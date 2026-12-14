@@ -27,6 +27,5 @@
 .message	simpleMessage	N-N-N N:N:N Wrote N rows x N columns to <tmp>/x (parquet, N <unit>), with its descriptor in its key `x`. [r8write_table]
 .message	simpleMessage	N-N-N N:N:N Wrote N rows x N columns to <tmp>/x (parquet, N <unit>). [r8write_table]
 .message	simpleMessage	N-N-N N:N:N Wrote N,N rows x N columns to <tmp>/x (parquet, N <unit>), with its descriptor in its key `x`. [r8write_table]
-r8_raise	r8_error_descriptor_type	`x` is a table type of no name, and the descriptor `x` describes a value of `x`. [descriptor_type]
 read	simpleError	R8.io: the Parquet file of the read is closed
 read_delimited	simpleError	R8.io stopped: interrupted, or at a time limit

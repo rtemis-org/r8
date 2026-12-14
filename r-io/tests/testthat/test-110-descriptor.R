@@ -218,6 +218,11 @@ test_that("a read by a descriptor refuses each option of a read of the cells, an
     "descriptor_type"
   )
   expect_s3_class(e, "r8_argument_error")
+  expect_match(
+    conditionMessage(e),
+    "Received: a table type of no name",
+    fixed = TRUE
+  )
   expect_message(
     y <- r8read_table(f, type = visits_type()),
     "::Visits by its descriptor",

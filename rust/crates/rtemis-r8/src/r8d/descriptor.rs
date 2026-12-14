@@ -136,31 +136,102 @@ pub fn read_without_descriptor() -> crate::diagnostic::Suggestion {
     )
 }
 
-/// The refusal of the argument `type` of a read of the cells of `file` by
-/// the descriptor that `found` names, of a value of `described`: `given` is
-/// the type's qualified name, `None` for a table type of no name, and `same`
-/// whether it is `described` under another declaration than the descriptor's.
+/// The refusal `descriptor_type` of the argument `type` of a read of the cells
+/// of `file` by the descriptor that `found` names, of a value of `described`:
+/// `given` is the type's qualified name, `None` for a table type of no name.
 /// A read by a descriptor takes the type that the descriptor names, under the
-/// declaration that it holds.
+/// declaration that it holds; the suggestions are the read by the descriptor,
+/// without `type`, and the read of the cells alone, as `type`.
 /// spec: R8/r8d#the-descriptor
-pub fn type_text(
-    given: Option<&str>,
-    described: &QualifiedName,
-    file: &str,
-    found: &Found<'_>,
-) -> String {
-    let descriptor = match found {
-        Found::File(d) => format!("the descriptor `{d}`"),
-        Found::Key => format!("the descriptor in the key `r8` of `{file}`"),
-    };
-    match given {
-        Some(g) if g == described.to_string() => format!(
-            "`type` is `{g}` under another declaration than the one that {descriptor} holds."
-        ),
-        Some(g) => format!("`type` is `{g}`, and {descriptor} describes a value of `{described}`."),
-        None => format!(
-            "`type` is a table type of no name, and {descriptor} describes a value of `{described}`."
-        ),
+pub struct TypeRefused<'a> {
+    /// The qualified name of the type given, `None` for a table type of no
+    /// name.
+    pub given: Option<&'a str>,
+    /// The type that the descriptor describes.
+    pub described: &'a QualifiedName,
+    /// The file of the cells, as the host names it.
+    pub file: &'a str,
+    /// Where the descriptor is.
+    pub found: &'a Found<'a>,
+}
+
+impl TypeRefused<'_> {
+    /// The descriptor as the headline names it.
+    fn descriptor(&self) -> String {
+        match self.found {
+            Found::File(d) => format!("the descriptor `{d}`"),
+            Found::Key => format!("the descriptor in the key `r8` of `{}`", self.file),
+        }
+    }
+}
+
+impl crate::diagnostic::Refusal for TypeRefused<'_> {
+    fn code(&self) -> String {
+        "descriptor_type".to_string()
+    }
+    fn kind(&self) -> crate::diagnostic::PairKind {
+        crate::diagnostic::PairKind::Argument
+    }
+    fn headline(&self, _s: &dyn crate::problem::Syntax) -> String {
+        let (descriptor, described) = (self.descriptor(), self.described);
+        match self.given {
+            Some(g) if g == described.to_string() => format!(
+                "`type` is `{g}` under another declaration than the one that {descriptor} holds."
+            ),
+            Some(g) => {
+                format!("`type` is `{g}`, and {descriptor} describes a value of `{described}`.")
+            }
+            None => format!(
+                "`type` is a table type of no name, and {descriptor} describes a value of `{described}`."
+            ),
+        }
+    }
+    fn expected(&self, _s: &dyn crate::problem::Syntax) -> String {
+        format!(
+            "`{}` under the declaration that {} holds, or no `type`",
+            self.described,
+            self.descriptor()
+        )
+    }
+    fn received(&self, _s: &dyn crate::problem::Syntax) -> crate::diagnostic::Received {
+        use crate::diagnostic::{Object, Received};
+        match self.given {
+            Some(g) => Received {
+                class: Some(g.to_string()),
+                ..Received::of(Object::Type)
+            },
+            None => Received {
+                text: Some("a table type of no name".to_string()),
+                ..Received::of(Object::Other)
+            },
+        }
+    }
+    fn suggestions(&self, _s: &dyn crate::problem::Syntax) -> Vec<crate::diagnostic::Suggestion> {
+        use crate::diagnostic::Suggestion;
+        use crate::diagnostic::call::{call, reference};
+        vec![
+            Suggestion::call(
+                call("R8io::read_table", &[("file", reference("file"))]),
+                format!(
+                    "reads the file by its descriptor, as a value of `{}`",
+                    self.described
+                ),
+            ),
+            Suggestion::call(
+                call(
+                    "R8io::read_table",
+                    &[
+                        ("file", reference("file")),
+                        ("type", reference("type")),
+                        (
+                            "descriptor",
+                            crate::diagnostic::call::CallExpr::Logical(false),
+                        ),
+                    ],
+                ),
+                "reads the cells alone, as `type`",
+            ),
+        ]
     }
 }
 
@@ -1094,18 +1165,34 @@ mod tests {
         assert_eq!(Found::Key.label(), "");
         assert_eq!(Found::Key.by(), "the descriptor in its key `r8`");
         let q = QualifiedName::parse("lab::Visits").unwrap();
+        let refused = |given, file, found| {
+            let r = TypeRefused {
+                given,
+                described: &q,
+                file,
+                found,
+            };
+            crate::diagnostic::Diagnostic::refusal(&r, &crate::problem::Neutral)
+                .render(&crate::problem::Neutral)
+        };
         assert_eq!(
-            type_text(Some("lab::Visits"), &q, "v.csv", &file),
-            "`type` is `lab::Visits` under another declaration than the one that the descriptor `v.csv.r8h` holds."
+            refused(Some("lab::Visits"), "v.csv", &file),
+            "`type` is `lab::Visits` under another declaration than the one that the descriptor `v.csv.r8h` holds. [descriptor_type]\n    \
+             Expected: `lab::Visits` under the declaration that the descriptor `v.csv.r8h` holds, or no `type`\n    \
+             Received: the R8 type `lab::Visits`\n  \
+             Suggestion: read_table(file = file) reads the file by its descriptor, as a value of `lab::Visits`;\n              \
+             read_table(type, file = file, descriptor = false) reads the cells alone, as `type`"
         );
-        assert_eq!(
-            type_text(Some("lab::Labs"), &q, "v.parquet", &Found::Key),
-            "`type` is `lab::Labs`, and the descriptor in the key `r8` of `v.parquet` describes a value of `lab::Visits`."
+        assert!(
+            refused(Some("lab::Labs"), "v.parquet", &Found::Key).starts_with(
+                "`type` is `lab::Labs`, and the descriptor in the key `r8` of `v.parquet` describes a value of `lab::Visits`. [descriptor_type]"
+            )
         );
-        assert_eq!(
-            type_text(None, &q, "v.csv", &file),
+        let none = refused(None, "v.csv", &file);
+        assert!(none.starts_with(
             "`type` is a table type of no name, and the descriptor `v.csv.r8h` describes a value of `lab::Visits`."
-        );
+        ));
+        assert!(none.contains("Received: a table type of no name"), "{none}");
     }
 
     #[test]

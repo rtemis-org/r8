@@ -103,7 +103,7 @@ trait Nest: Sized {
 
 pub use descriptor::{
     ColumnBuffer, DESCRIPTOR_MAGIC, Described, Descriptor, Differ, Found, KEY_LIMIT, LARGE_KEY,
-    Note, describe, descriptor_large_repeated, key_message, read_without_descriptor, type_text,
+    Note, TypeRefused, describe, descriptor_large_repeated, key_message, read_without_descriptor,
 };
 pub use read::{Cells, Reader, open_file};
 pub use walk::{Build, TableNode};
@@ -333,6 +333,44 @@ impl R8dError {
         match self {
             R8dError::Differs(_, differ) => R8dError::Differs(descriptor.to_string(), differ),
             other => other,
+        }
+    }
+}
+
+/// The refusal of a file by the error `error`, an error of state of the kind
+/// `file`: `file` is the file as the host names it, such as `` `visits.r8d` ``,
+/// or the descriptor ([`Found::subject`]); the code, the headline, and the
+/// suggestions are the error's, and where `descriptor` is true the suggestion
+/// is the read of the cells without the descriptor
+/// ([`descriptor::read_without_descriptor`]).
+/// spec: R8/r8d#files-in-r
+pub struct FileRefused<'a> {
+    /// The error.
+    pub error: &'a R8dError,
+    /// The file or the descriptor, as the host names it.
+    pub file: String,
+    /// Whether the refused file is the descriptor of a read of cells.
+    pub descriptor: bool,
+}
+
+impl crate::diagnostic::Condition for FileRefused<'_> {
+    fn code(&self) -> String {
+        self.error.code().to_string()
+    }
+    fn kind(&self) -> crate::diagnostic::StateKind {
+        crate::diagnostic::StateKind::File
+    }
+    fn severity(&self) -> crate::diagnostic::Severity {
+        crate::diagnostic::Severity::Error
+    }
+    fn headline(&self, s: &dyn crate::problem::Syntax) -> String {
+        self.error.text(&self.file, s)
+    }
+    fn suggestions(&self, s: &dyn crate::problem::Syntax) -> Vec<crate::diagnostic::Suggestion> {
+        if self.descriptor {
+            vec![descriptor::read_without_descriptor()]
+        } else {
+            self.error.suggestions(s)
         }
     }
 }
@@ -1227,5 +1265,35 @@ mod tests {
         assert!(Buffer::Names.fits(2, 2, false));
         assert!(!Buffer::Names.fits(1, 2, false));
         assert!(!Buffer::Int32.fits(u64::MAX, u64::MAX, false));
+    }
+
+    #[test]
+    fn a_refused_file_is_a_record_of_its_error() {
+        use crate::diagnostic::{Diagnostic, Kind, Severity};
+        use crate::problem::Neutral;
+        let record = |error: &R8dError, file: &str, descriptor: bool| {
+            let f = FileRefused {
+                error,
+                file: file.to_string(),
+                descriptor,
+            };
+            Diagnostic::condition(&f, &Neutral)
+        };
+        let d = record(&R8dError::Exists, "`v.r8d`", false);
+        assert_eq!(
+            (d.code.as_str(), d.kind, d.severity),
+            ("file_exists", Kind::File, Severity::Error)
+        );
+        assert_eq!(d.headline, R8dError::Exists.text("`v.r8d`", &Neutral));
+        assert_eq!(d.suggestions, R8dError::Exists.suggestions(&Neutral));
+        let d = record(&R8dError::NotDescriptor(None), "`v.csv.r8h`", true);
+        assert_eq!(d.code, "descriptor_magic");
+        assert!(
+            d.headline
+                .starts_with("`v.csv.r8h` is not an R8 descriptor"),
+            "{}",
+            d.headline
+        );
+        assert_eq!(d.suggestions, vec![descriptor::read_without_descriptor()]);
     }
 }

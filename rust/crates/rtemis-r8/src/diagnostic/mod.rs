@@ -897,36 +897,6 @@ impl Diagnostic {
         self
     }
 
-    /// The record of a message whose text a host words, of `code`, `kind`, and
-    /// `severity`, without a function ([`Diagnostic::with_function`]).
-    pub fn from_text(code: String, kind: Kind, severity: Severity, text: &str) -> Diagnostic {
-        let (first, rest) = match text.split_once('\n') {
-            Some((a, b)) => (a, Some(b.to_string())),
-            None => (text, None),
-        };
-        let tag = format!(" [{code}]");
-        let headline = if let Some(h) = first.strip_suffix(&format!("{tag}.")) {
-            format!("{h}.")
-        } else if let Some(h) = first.strip_suffix(&tag) {
-            h.to_string()
-        } else {
-            first.to_string()
-        };
-        Diagnostic {
-            code,
-            kind,
-            severity,
-            function: None,
-            headline,
-            detail: rest,
-            expected: None,
-            received: None,
-            suggestions: Vec::new(),
-            problems: Vec::new(),
-            cause: None,
-        }
-    }
-
     /// The record as a JSON object, which a host reads back
     /// ([`Diagnostic::from_json`]): `code`, `kind`, `severity`, `function`,
     /// `headline`, `detail`, `expected`, `received`, `suggestions` (each `call`
@@ -1181,15 +1151,20 @@ mod tests {
     }
 
     #[test]
-    fn a_text_keeps_its_lines_and_ends_its_headline_with_the_code() {
-        let d = Diagnostic::from_text(
-            "method_default".into(),
-            Kind::Declaration,
-            Severity::Error,
-            "The method gives `n` a default [method_default].\n- more",
-        );
-        assert_eq!(d.headline, "The method gives `n` a default.");
-        assert_eq!(d.function, None);
+    fn a_record_keeps_the_first_function_it_names() {
+        let d = Diagnostic {
+            code: "method_default".into(),
+            kind: Kind::Declaration,
+            severity: Severity::Error,
+            function: None,
+            headline: "The method gives `n` a default.".into(),
+            detail: Some("- more".into()),
+            expected: None,
+            received: None,
+            suggestions: Vec::new(),
+            problems: Vec::new(),
+            cause: None,
+        };
         let d = d.with_function(Some("demo::f".into()));
         assert_eq!(d.function.as_deref(), Some("demo::f"));
         assert_eq!(

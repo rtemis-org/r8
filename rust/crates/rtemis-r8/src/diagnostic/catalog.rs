@@ -421,6 +421,7 @@ pub static ENTRIES: &[Entry] = &[
     record("condition_missing", Value, Severity::Error),
     record("file_exists", File, Severity::Error),
     record("file_not_written", File, Severity::Error),
+    record("descriptor_type", Argument, Severity::Error),
     record("context_unknown", Value, Severity::Error),
     record("unknown_field", Value, Severity::Error),
     record("values_count", Value, Severity::Error),

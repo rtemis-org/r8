@@ -204,6 +204,16 @@ test_that("a read by a descriptor takes the descriptor's type alone", {
     "`type` is a table type of no name, and the descriptor `x.csv.r8h` describes a value of `R8::Raven`.",
     fixed = TRUE
   )
+  expect_match(
+    conditionMessage(e),
+    "Expected: `R8::Raven` under the declaration that the descriptor `x.csv.r8h` holds, or no `type`",
+    fixed = TRUE
+  )
+  expect_match(
+    conditionMessage(e),
+    "Received: a table type of no name",
+    fixed = TRUE
+  )
   refuses(
     .descriptor_type(bytes, "x.csv", found = "x.csv.r8h", type = 1),
     "not_table_type"

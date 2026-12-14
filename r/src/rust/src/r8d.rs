@@ -29,7 +29,7 @@ use rtemis_r8::diagnostic::call::{call, reference};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::relations::Relation;
-use rtemis_r8::diagnostic::{Diagnostic, Kind, Object, Severity, Suggestion};
+use rtemis_r8::diagnostic::{Diagnostic, Object, Suggestion};
 use rtemis_r8::file::{NotWritten, Replacement, WriteError};
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldType, Literal, TypeDef};
@@ -37,8 +37,8 @@ use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::r8d::{
-    Buffer, Build, Cells, Contents, Descriptor, Differ, FileLookup, Found, R8dError, Reader,
-    TableNode, describe, key_message, read_without_descriptor, type_text,
+    Buffer, Build, Cells, Contents, Descriptor, Differ, FileLookup, FileRefused, Found, R8dError,
+    Reader, TableNode, TypeRefused, describe, key_message,
 };
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::table::extract::{ExtractCall, Rows, extract};
@@ -62,10 +62,15 @@ fn jump_error() -> extendr_api::Error {
 /// The refusal of the file that R names `label`, of the code, the text, and
 /// the suggestions of `e`.
 fn file_refusal(e: &R8dError, label: &str) -> Robj {
-    let text = e.text(&format!("`{label}`"), &RSyntax);
-    let mut d = Diagnostic::from_text(e.code().to_string(), Kind::File, Severity::Error, &text);
-    d.suggestions = e.suggestions(&RSyntax);
-    refusal(&d)
+    let file = format!("`{label}`");
+    refusal(&Diagnostic::condition(
+        &FileRefused {
+            error: e,
+            file,
+            descriptor: false,
+        },
+        &RSyntax,
+    ))
 }
 
 /// The refusal of `x`, an object that is no R8 value, as an argument of
@@ -1067,10 +1072,15 @@ fn descriptor_location(found: &Nullable<String>) -> Found<'_> {
 /// The refusal of the bytes of a descriptor, whose subject is `subject`
 /// ([`Found::subject`]), with the read of the cells alone.
 fn descriptor_refusal(e: &R8dError, subject: &str) -> Robj {
-    let text = e.text(subject, &RSyntax);
-    let mut d = Diagnostic::from_text(e.code().to_string(), Kind::File, Severity::Error, &text);
-    d.suggestions = vec![read_without_descriptor()];
-    refusal(&d)
+    let file = subject.to_string();
+    refusal(&Diagnostic::condition(
+        &FileRefused {
+            error: e,
+            file,
+            descriptor: true,
+        },
+        &RSyntax,
+    ))
 }
 
 /// The descriptor of the table value `x` (`rtemis_r8::r8d::describe()`), under
@@ -1164,36 +1174,14 @@ fn r8_descriptor_type(
             && crate::construct::registry_declaration_hash(q, &*registry)
                 == d.contents().declaration_hash;
         if !same {
-            let text = type_text(
-                (!given.is_empty()).then_some(given.as_str()),
-                q,
+            let given = (!given.is_empty()).then_some(given.as_str());
+            let r = TypeRefused {
+                given,
+                described: q,
                 file,
-                &found,
-            );
-            let mut r = Diagnostic::from_text(
-                "descriptor_type".to_string(),
-                Kind::Argument,
-                Severity::Error,
-                &text,
-            );
-            r.suggestions = vec![
-                Suggestion::call(
-                    call("R8io::read_table", &[("file", reference("file"))]),
-                    format!("reads the file by its descriptor, as a value of `{q}`"),
-                ),
-                Suggestion::call(
-                    call(
-                        "R8io::read_table",
-                        &[
-                            ("file", reference("file")),
-                            ("type", reference("type")),
-                            ("descriptor", false.into()),
-                        ],
-                    ),
-                    "reads the cells alone, as `type`",
-                ),
-            ];
-            return Ok(refusal(&r));
+                found: &found,
+            };
+            return Ok(refusal(&Diagnostic::refusal(&r, &RSyntax)));
         }
     }
     let t = d.table();
