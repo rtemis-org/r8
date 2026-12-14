@@ -67,11 +67,6 @@ fn number(x: f64) -> Value {
 pub(crate) struct Encoder<'a> {
     pub(crate) lookup: &'a dyn TypeLookup,
     pub(crate) errors: Vec<ValueError>,
-    /// `true` writes an integer of a `type_semi_structured()` value as R8's JSON form
-    /// does, `{"$integer": n}`, for a document; `false` writes it as a
-    /// number, for the rule evaluator, which reads numbers alone.
-    /// spec: R8/class-system#free-form-values
-    pub(crate) integer_tags: bool,
     /// The paths of host-only fields that hold a value.
     #[cfg_attr(not(feature = "oracle"), allow(dead_code))]
     pub(crate) host_only: Vec<String>,
@@ -814,11 +809,7 @@ impl Encoder<'_> {
                         .filter(|s| !s[0].is_na())
                         .map(|s| Value::Bool(s[0].is_true())),
                     Rtype::Integers => x.as_integer_slice().filter(|s| s[0] != i32::MIN).map(|s| {
-                        if self.integer_tags {
-                            Value::from_iter([(rtemis_r8::semi_structured::INTEGER_TAG, s[0])])
-                        } else {
-                            Value::from(f64::from(s[0]))
-                        }
+                        Value::from_iter([(rtemis_r8::semi_structured::INTEGER_TAG, s[0])])
                     }),
                     Rtype::Doubles => x
                         .as_real_slice()
@@ -1676,20 +1667,6 @@ impl rtemis_r8::reader::HostValues for Values<'_> {
 }
 
 // ------------------------------------------------------------- entry points
-
-/// The JSON form of an R object of the field type `ft`, for the rule
-/// evaluator, in which an integer of a `type_semi_structured()` value is a number;
-/// `null` where the object has no JSON form.
-pub(crate) fn encode_field(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Value {
-    let robj = unsafe { Robj::from_sexp(x) };
-    let mut enc = Encoder {
-        lookup,
-        errors: Vec::new(),
-        integer_tags: false,
-        host_only: Vec::new(),
-    };
-    enc.value(&robj, ft, "")
-}
 
 /// The stored R form of a field's value given in its JSON form, such as an
 /// argument of a call document.

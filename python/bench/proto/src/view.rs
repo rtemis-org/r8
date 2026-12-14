@@ -22,7 +22,6 @@ use rtemis_r8::ir::{Column, EnumDef, FieldType};
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
-use serde_json::{Map, Value};
 
 use crate::Object;
 use crate::cells::{Cell, Text, Vector, utf8};
@@ -475,7 +474,10 @@ impl<'a> View<'a> {
     }
 
     fn mismatch(self, want: &str) -> Form {
-        Form::mismatch(want, &self.kind())
+        Form::new(
+            "type_mismatch",
+            format!("the value is {want}, found {}", self.kind()),
+        )
     }
 
     fn len(self) -> Option<usize> {
@@ -704,37 +706,5 @@ impl<'a> Access<'a> for View<'a> {
 
     fn value_type_name(self) -> Result<(QualifiedName, Option<String>), Unnamed> {
         Err(Unnamed::NotValue(self.kind()))
-    }
-
-    #[allow(clippy::only_used_in_recursion)]
-    fn to_value(self, ft: &FieldType, lookup: &dyn TypeLookup) -> Value {
-        if self.is_null_of(ft) {
-            return Value::Null;
-        }
-        if let View::Struct(f) = self {
-            let fields = f.plan.fields.iter().enumerate();
-            return Value::Object(
-                fields
-                    .map(|(i, f)| {
-                        let x = self.member_at(i, f.name.as_str());
-                        (f.name.to_string(), x.to_value(&f.ty, lookup))
-                    })
-                    .collect::<Map<_, _>>(),
-            );
-        }
-        if let Some(n) = self.len() {
-            return (0..n).map(|i| self.item(i).to_value(ft, lookup)).collect();
-        }
-        if let Ok(b) = self.logical() {
-            return b.into();
-        }
-        if let Ok(s) = self.character() {
-            return s.into();
-        }
-        match (self.storage(), self.integer(), self.double()) {
-            (Some(Storage::Integers), Ok(i), _) => i.into(),
-            (_, _, Ok(x)) => x.into(),
-            _ => Value::Null,
-        }
     }
 }

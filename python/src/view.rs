@@ -736,8 +736,4 @@ impl<'a> Access<'a> for PyView<'a> {
     fn same(self, other: Self) -> bool {
         self.0.same(other.0)
     }
-
-    fn to_value(self, ft: &FieldType, lookup: &dyn TypeLookup) -> Value {
-        self.0.to_value(ft, lookup)
-    }
 }

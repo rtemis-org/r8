@@ -212,10 +212,7 @@ unsafe extern "C" fn replace(
             for k in 0..count {
                 let key = ffi::PyTuple_GET_ITEM(names, k as ffi::Py_ssize_t);
                 let i = plan.find(Bound::ref_from_ptr(py, &key), usize::MAX)?;
-                given.push((
-                    i,
-                    plan.argument(i, Bound::ref_from_ptr(py, &*args.add(k)))?,
-                ));
+                given.push((i, plan.argument(i, Bound::ref_from_ptr(py, &*args.add(k)))?));
             }
             let (y, held) = allocate(py, ty, plan)?;
             plan.change(py, cells(x, plan.fields.len()), held, given)?;

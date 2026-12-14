@@ -1705,7 +1705,9 @@ impl Compiler<'_> {
         let member = |t: Ty| Some((Step::Field(seg.to_string(), None), t));
         let column = |t: Ty| Some((Step::Column(seg.to_string()), t));
         match ty {
-            Ty::Any | Ty::Json => member(Ty::Any),
+            // A member of a semi-structured value is a semi-structured value.
+            Ty::Json => member(Ty::Json),
+            Ty::Any => member(Ty::Any),
             Ty::Table { columns, open } => match columns.iter().find(|c| c.name.as_str() == seg) {
                 // A column is a vector of its type; a factor is one already.
                 Some(c) => column(match Ty::of(&c.ty, c.unit.as_deref()) {
@@ -2523,7 +2525,8 @@ impl Compiler<'_> {
                 let element = match &t[0] {
                     Ty::Array(e) => Some((**e).clone()),
                     Ty::Factor { .. } => Some(Ty::String),
-                    Ty::Any | Ty::Json => Some(Ty::Any),
+                    Ty::Json => Some(Ty::Json),
+                    Ty::Any => Some(Ty::Any),
                     _ => None,
                 };
                 match element {
@@ -2710,7 +2713,8 @@ impl Compiler<'_> {
         for (i, t) in [&at, &bt].into_iter().enumerate() {
             match t {
                 Ty::Array(e) => elements.push((**e).clone()),
-                Ty::Any | Ty::Json => elements.push(Ty::Any),
+                Ty::Json => elements.push(Ty::Json),
+                Ty::Any => elements.push(Ty::Any),
                 other => {
                     return self.error(
                         "rule_type",
@@ -2757,7 +2761,8 @@ impl Compiler<'_> {
                 value,
                 ordered: false,
             } => (Collection::BtreeMap, (**value).clone()),
-            Ty::Any | Ty::Json => (Collection::Dynamic, Ty::Any),
+            Ty::Json => (Collection::Dynamic, Ty::Json),
+            Ty::Any => (Collection::Dynamic, Ty::Any),
             other => {
                 return self.error(
                     "rule_type",

@@ -17,7 +17,6 @@ crate-type = ["cdylib"]
 [dependencies]
 pyo3 = "0.30"
 rtemis-r8 = { path = "../../../rust/crates/rtemis-r8" }
-serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 
 [profile.release]
 lto = true

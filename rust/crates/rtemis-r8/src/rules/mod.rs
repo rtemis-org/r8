@@ -4,14 +4,14 @@
 //! to the fields in scope, a struct's or a variant's, and [`RowRule::compile`]
 //! to the columns of a table, whose rows it reads. Both report declaration
 //! errors: an unknown operator or field, a type or unit mismatch, an unknown
-//! variant, loose equality. [`CompiledRule::check`] evaluates a rule over a
-//! value's JSON form, and [`RowRule::failing`] one over the rows of a table. A
-//! rule holds when its `when` condition is `false`, or when its condition or
-//! its invariant is missing: an absent field, a missing cell, and a comparison
-//! with `NaN` are missing, and so is an operator with a missing operand, save
-//! an `and` with a false operand and an `or` with a true one. `is_null()` is
-//! a presence test, and `is_na()` tests a value; neither is missing.
-//! [`RowRule::choose`] gives the rows where a rule is true.
+//! variant, loose equality. [`CompiledRule::check_access`] evaluates a rule
+//! over a value in any host form, and [`RowRule::failing`] one over the rows
+//! of a table. A rule holds when its `when` condition is `false`, or when its
+//! condition or its invariant is missing: an absent field, a missing cell, and
+//! a comparison with `NaN` are missing, and so is an operator with a missing
+//! operand, save an `and` with a false operand and an `or` with a true one.
+//! `is_null()` is a presence test, and `is_na()` tests a value; neither is
+//! missing. [`RowRule::choose`] gives the rows where a rule is true.
 //!
 //! Operators: `var`, `path`, `if`, `and`, `or`, `!`, `===`, `!==`, `<`, `<=`,
 //! `>`, `>=`, `+`, `-`, `*`, `/`, `%`, `^`, `min`, `max`, `in`, and `cat`.
@@ -167,7 +167,8 @@ impl CompiledRule {
         self.reads.iter().any(|f| f == name)
     }
 
-    /// Checks the rule against a value's JSON form.
+    /// Checks the rule against a JSON document without declared types, in
+    /// which every member reads as a semi-structured value.
     pub fn check(&self, value: &Value) -> Result<Outcome, String> {
         self.check_access(Json::new(value), &[], &NoLookup)
     }
@@ -189,7 +190,7 @@ impl CompiledRule {
         if let Some(w) = &self.when {
             match env.eval(w)? {
                 Err(Absent) => return Ok(Outcome::Holds),
-                Ok(v) => match truth(&env, v) {
+                Ok(v) => match truth(&env, v)? {
                     Some(false) => return Ok(Outcome::Holds),
                     Some(true) => {}
                     None => return Err("a rule's `when` condition is a logical".to_string()),
@@ -198,7 +199,7 @@ impl CompiledRule {
         }
         match env.eval(&self.invariant)? {
             Err(Absent) => Ok(Outcome::Holds),
-            Ok(v) => match truth(&env, v) {
+            Ok(v) => match truth(&env, v)? {
                 Some(true) => Ok(Outcome::Holds),
                 Some(false) => {
                     let (paths, total) = self.violation_paths(&env)?;
@@ -251,7 +252,7 @@ impl CompiledRule {
                 element: Some(el),
             };
             if let Ok(v) = e.eval(condition)?
-                && truth(&e, v) == Some(false)
+                && truth(&e, v)? == Some(false)
             {
                 total += 1;
                 if failing.len() < crate::validate::ERROR_LIMIT {
@@ -267,11 +268,11 @@ impl CompiledRule {
 }
 
 /// A logical result; a reference to a logical field is read in place.
-fn truth<'a, A: Access<'a>>(env: &Env<'_, A>, v: Val<'_, A>) -> Option<bool> {
-    match env.scalar(v) {
+fn truth<'a, A: Access<'a>>(env: &Env<'_, A>, v: Val<'_, A>) -> Result<Option<bool>, String> {
+    Ok(match env.scalar(v)? {
         Scalar::Bool(b) => Some(b),
         _ => None,
-    }
+    })
 }
 
 /// A lookup that holds no type: the lookup of a reader whose input holds
@@ -296,53 +297,10 @@ pub fn check_computed(
     compile_computed(logic, fields, lookup, &ty).map(|_| ())
 }
 
-/// Strict equality of two JSON values, as the dialect's `===` decides it:
-/// numbers by value, arrays element by element, everything else
-/// structurally.
-pub fn strict_equal(a: &Value, b: &Value) -> bool {
-    eval::strict_eq(a, b)
-}
-
-/// A number's value: a JSON number, or a non-finite double in its string
-/// form (`"Infinity"`, `"-Infinity"`, `"NaN"`).
-pub fn number_value(v: &Value) -> Option<f64> {
-    eval::as_number(v)
-}
-
-/// Evaluates a computed field's expression over a value's JSON form, in
-/// the scope of `fields`. `Ok(None)` when the expression reads an absent
-/// field.
-pub fn evaluate_computed(
-    logic: &crate::ir::Logic,
-    fields: &[FieldDef],
-    lookup: &dyn TypeLookup,
-    target: &FieldDef,
-    value: &Value,
-) -> Result<Option<Value>, String> {
-    let ty = Ty::of(&target.ty, target.unit.as_deref());
-    let expr = compile_computed(logic, fields, lookup, &ty).map_err(|e| {
-        e.into_iter()
-            .map(|x| x.message(&crate::problem::Neutral))
-            .collect::<Vec<_>>()
-            .join("; ")
-    })?;
-    let env = Env {
-        data: Json::new(value),
-        scope: fields,
-        lookup,
-        element: None,
-    };
-    Ok(env.eval(&expr)?.ok().map(|v| match v {
-        eval::Val::R(a, ft) if !ft.is_some_and(eval::readable) => {
-            a.to_value(ft.unwrap_or(&eval::UNTYPED), lookup)
-        }
-        v => env.scalar(v).to_value(),
-    }))
-}
-
 /// Evaluates a computed field's expression over a value in any host form,
 /// in the scope of `fields`. `Ok(None)` when the expression reads an absent
-/// field.
+/// field. A value without a scalar reading, such as a map or a struct, of a
+/// type other than the field's, is an error.
 pub fn evaluate_computed_access<'a, A: Access<'a>>(
     logic: &crate::ir::Logic,
     fields: &[FieldDef],
@@ -364,11 +322,23 @@ pub fn evaluate_computed_access<'a, A: Access<'a>>(
         element: None,
     };
     let declared = eval::unwrap_option(&target.ty);
-    Ok(env.eval(&expr)?.ok().map(|v| match v {
+    Ok(match env.eval(&expr)? {
+        Err(Absent) => None,
         // A field of the computed field's type: the value itself.
-        eval::Val::R(a, Some(ft)) if eval::unwrap_option(ft) == declared => Computed::Value(a),
-        v => Computed::Scalar(env.scalar(v)),
-    }))
+        Ok(eval::Val::R(a, Some(ft))) if eval::unwrap_option(ft) == declared => {
+            Some(Computed::Value(a))
+        }
+        Ok(v) => match env.scalar(v)? {
+            Scalar::Other(t) => {
+                return Err(format!(
+                    "computed field `{}` takes a scalar or an array of scalars, found {}",
+                    target.name,
+                    t.describe()
+                ));
+            }
+            s => Some(Computed::Scalar(s)),
+        },
+    })
 }
 
 /// The result of a computed field's expression.

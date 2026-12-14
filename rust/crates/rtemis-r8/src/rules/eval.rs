@@ -10,6 +10,16 @@
 //! [`crate::equal`]. A rule's literals, JSONLogic in the IR, become scalars
 //! when the rule is evaluated.
 //!
+//! Every read is by the value's type: the declared type of a field, the
+//! value type of a map, the element type of a vector or of a table's
+//! column, and the concrete type of a `dyn()` or a `subtype()` value. A value
+//! of `type_semi_structured()`, each member and item within it, and a value
+//! whose type the evaluator does not know read as one of the seven kinds of a
+//! semi-structured value ([`crate::access::SemiNode`]). A value without a
+//! scalar reading, such as a map, a struct, or a table, is
+//! [`Scalar::Other`], which no scalar equals and every operator of numbers,
+//! strings, logicals, or order refuses.
+//!
 //! A `var` that reaches an absent value (a missing member or `null`) makes
 //! the expression [`Absent`], and so does a comparison with `NaN`. The absence
 //! propagates through every operator except `is_null()`, `is_na()`, and an
@@ -19,12 +29,10 @@
 
 use std::cmp::Ordering;
 
-use serde_json::Value;
-
 use super::compile::{Collection, Expr, Op, Root, Step, VariantTag};
 use super::exact::ExactSum;
-use super::ty::TypeLookup;
-use crate::access::{Access, absent_at, valid_civil_datetime, valid_date, valid_posixct};
+use super::ty::{Ty, TypeLookup};
+use crate::access::{Access, SemiNode, absent_at, valid_civil_datetime, valid_date, valid_posixct};
 use crate::canonical::{
     civil_datetime_micros, civil_datetime_text, date_days, date_text, datetime_micros,
     datetime_text,
@@ -54,44 +62,23 @@ pub enum Scalar {
     /// Microseconds since the civil reading 1970-01-01T00:00:00, a civil
     /// date-time.
     Civil(i64),
-    /// An array, from a vector, a factor, `levels()`, or `dim()`.
+    /// An array, from a vector, a factor, a list of a semi-structured value,
+    /// `levels()`, or `dim()`.
     Array(Vec<Scalar>),
+    /// A value without a scalar reading, by its type: a map, a struct or an
+    /// enum value of fields, a matrix, a table, or a value whose type the
+    /// evaluator does not know and that is none of the seven kinds of a
+    /// semi-structured value. No scalar equals it, and an operator that reads
+    /// a number, a string, a logical, or an order refuses it, naming its type.
+    Other(Ty),
 }
 
 impl Scalar {
-    /// A value of the JSON host form without a declared type as a scalar.
-    /// A string stays a string; comparison with a number reads a
-    /// non-finite number's string form (`"NaN"`, `"Infinity"`,
-    /// `"-Infinity"`) as that number.
-    pub fn from_value(v: &Value) -> Scalar {
-        match v {
-            Value::Null => Scalar::Null,
-            Value::Bool(b) => Scalar::Bool(*b),
-            Value::Number(n) => Scalar::Num(n.as_f64().unwrap_or(f64::NAN)),
-            Value::String(s) => Scalar::Str(s.clone()),
-            Value::Array(a) => Scalar::Array(a.iter().map(Scalar::from_value).collect()),
-            Value::Object(_) => Scalar::Null,
-        }
-    }
-
-    /// The scalar's JSON form, for the JSON host form's callers.
-    pub fn to_value(&self) -> Value {
-        match self {
-            Scalar::Null => Value::Null,
-            Scalar::Bool(b) => Value::Bool(*b),
-            Scalar::Num(x) => number_value(*x),
-            Scalar::Str(s) => Value::from(s.as_str()),
-            Scalar::Date(d) => Value::from(date_text(*d)),
-            Scalar::DateTime(m) => Value::from(datetime_text(*m)),
-            Scalar::Civil(m) => Value::from(civil_datetime_text(*m)),
-            Scalar::Array(a) => Value::Array(a.iter().map(Scalar::to_value).collect()),
-        }
-    }
-
     /// The value as a rule's message shows it, in the host-neutral syntax
     /// ([`crate::problem::Neutral`]), since a rule's evaluation words its
     /// error before a host reads it: `null`, `true`, a number, a string
-    /// literal, a date, and an array in brackets.
+    /// literal, a date, an array in brackets, and a value without a scalar
+    /// reading by its type, such as "a map".
     pub fn shown_text(&self) -> String {
         match self {
             Scalar::Null => "null".to_string(),
@@ -111,14 +98,31 @@ impl Scalar {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
+            Scalar::Other(t) => t.describe(),
         }
     }
 
-    /// A number, or the string form of a non-finite number.
+    /// The kind of the value, as a message names it: "null", "a logical", "a
+    /// number", "a string", "a date", "a date-time", "a civil date-time", "an
+    /// array", and the type of a value without a scalar reading.
+    pub fn kind(&self) -> String {
+        match self {
+            Scalar::Null => "null".to_string(),
+            Scalar::Bool(_) => "a logical".to_string(),
+            Scalar::Num(_) => "a number".to_string(),
+            Scalar::Str(_) => "a string".to_string(),
+            Scalar::Date(_) => "a date".to_string(),
+            Scalar::DateTime(_) => "a date-time".to_string(),
+            Scalar::Civil(_) => "a civil date-time".to_string(),
+            Scalar::Array(_) => "an array".to_string(),
+            Scalar::Other(t) => t.describe(),
+        }
+    }
+
+    /// A number.
     fn number(&self) -> Option<f64> {
         match self {
             Scalar::Num(x) => Some(*x),
-            Scalar::Str(s) => as_number(&Value::from(s.as_str())),
             _ => None,
         }
     }
@@ -156,23 +160,14 @@ impl Scalar {
     }
 }
 
-fn number_value(x: f64) -> Value {
-    if x.is_finite() && x.fract() == 0.0 && x.abs() < 9.007_199_254_740_992e15 {
-        Value::from(x as i64)
-    } else if x.is_nan() {
-        Value::from("NaN")
-    } else if x.is_infinite() {
-        Value::from(if x > 0.0 { "Infinity" } else { "-Infinity" })
-    } else {
-        serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
-    }
-}
-
-/// An evaluated expression: a scalar, or a reference into the host form
-/// with its declared type, if known.
+/// An evaluated expression: a scalar, a reference into the host form with
+/// its type, if known, or the cells of a table's column with their type.
 pub(crate) enum Val<'l, A> {
     V(Scalar),
     R(A, Option<&'l FieldType>),
+    /// The cells of a column, a sequence of the column's type, which a rule
+    /// reads as a `vec()` of it.
+    Cells(A, &'l FieldType),
 }
 
 /// An operand of an operation of two operands: a literal of the compiled rule,
@@ -223,42 +218,31 @@ impl Suffix<'_> {
     }
 }
 
-/// The type of a value whose declared type is not known.
-pub(crate) static UNTYPED: FieldType = FieldType::SemiStructured;
+/// The types of the cells of a factor column that an open table holds
+/// without a declared type: an unordered factor, then an ordered one, each
+/// of the host's levels.
+static FACTOR_OPEN: [FieldType; 2] = [
+    FieldType::FactorOpen {
+        ordered: false,
+        missing: true,
+    },
+    FieldType::FactorOpen {
+        ordered: true,
+        missing: true,
+    },
+];
 
-/// A number: a JSON number, or a non-finite double in its string form.
-pub(crate) fn as_number(v: &Value) -> Option<f64> {
-    match v {
-        Value::Number(n) => n.as_f64(),
-        Value::String(s) => match s.as_str() {
-            "Infinity" => Some(f64::INFINITY),
-            "-Infinity" => Some(f64::NEG_INFINITY),
-            "NaN" => Some(f64::NAN),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// Strict equality of JSON values: numbers by value, everything else
-/// structurally.
-pub(crate) fn strict_eq(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Array(x), Value::Array(y)) => {
-            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| strict_eq(p, q))
-        }
-        _ => match (as_number(a), as_number(b)) {
-            (Some(x), Some(y)) if a.is_number() || b.is_number() => x == y,
-            _ => a == b,
-        },
-    }
-}
+/// The type of a member or an item of a semi-structured value, and the type
+/// by which the evaluator reads a value whose type it does not know: one of
+/// the seven kinds ([`SemiNode`]).
+pub(crate) static SEMI_STRUCTURED: FieldType = FieldType::SemiStructured;
 
 /// Strict equality of scalars: numbers by value, with `NaN` equal to
 /// itself; a date or date-time equal to the literal of the same instant;
-/// arrays element by element.
+/// arrays element by element. A value without a scalar reading equals none.
 fn scalar_eq(a: &Scalar, b: &Scalar) -> bool {
     match (a, b) {
+        (Scalar::Other(_), _) | (_, Scalar::Other(_)) => false,
         (Scalar::Num(_), _) | (_, Scalar::Num(_)) => match (a.number(), b.number()) {
             (Some(x), Some(y)) => x == y || (x.is_nan() && y.is_nan()),
             _ => false,
@@ -344,60 +328,96 @@ pub(crate) fn unwrap_option(ft: &FieldType) -> &FieldType {
     }
 }
 
-/// A value of the host form read as a scalar by its declared type; a value
-/// of an unknown type, or of a type without a scalar reading, through its
-/// JSON form.
+/// A value of the host form read as a scalar by its type: a scalar type, a
+/// factor, and a vector of these; an enum's unit variant as its name; and a
+/// value of `type_semi_structured()` by its kind ([`semi_scalar`]). A value
+/// whose type the evaluator does not know reads by its kind, and as
+/// [`Scalar::Other`] of an unknown type where it is none of the seven kinds. A
+/// value of another type is [`Scalar::Other`]. A value that does not read as
+/// its type is an error that states the problem of its form.
 pub(crate) fn read_scalar<'a, A: Access<'a>>(
     a: A,
     ty: Option<&FieldType>,
     lookup: &dyn TypeLookup,
-) -> Scalar {
+) -> Result<Scalar, String> {
     let Some(ft) = ty.map(unwrap_option) else {
-        return untyped_scalar(&a.to_value(&UNTYPED, lookup));
+        return Ok(semi_scalar(a).unwrap_or(Scalar::Other(Ty::Any)));
     };
-    match ft {
-        FieldType::Logical => a.logical().map_or(Scalar::Null, Scalar::Bool),
-        FieldType::Integer(_) => a.integer().map_or(Scalar::Null, |x| Scalar::Num(x as f64)),
-        FieldType::Position => a.position().map_or(Scalar::Null, |p| Scalar::Num(p as f64)),
-        FieldType::Double(_) => a.double().map_or(Scalar::Null, Scalar::Num),
-        FieldType::Character(_) => a
-            .character()
-            .map_or(Scalar::Null, |s| Scalar::Str(s.into_owned())),
-        FieldType::Date => a.date().map_or(Scalar::Null, Scalar::Date),
+    let form = crate::access::Form::into_message;
+    Ok(match ft {
+        FieldType::Logical => Scalar::Bool(a.logical().map_err(form)?),
+        FieldType::Integer(_) => Scalar::Num(a.integer().map_err(form)? as f64),
+        FieldType::Position => Scalar::Num(a.position().map_err(form)? as f64),
+        FieldType::Double(_) => Scalar::Num(a.double().map_err(form)?),
+        FieldType::Character(_) => Scalar::Str(a.character().map_err(form)?.into_owned()),
+        FieldType::Date => Scalar::Date(a.date().map_err(form)?),
         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
-            a.datetime().map_or(Scalar::Null, Scalar::DateTime)
+            Scalar::DateTime(a.datetime().map_err(form)?)
         }
-        FieldType::CivilDatetime => a.civil_datetime().map_or(Scalar::Null, Scalar::Civil),
+        FieldType::CivilDatetime => Scalar::Civil(a.civil_datetime().map_err(form)?),
         FieldType::Vec { element, .. } => {
-            let n = a.vec(element).unwrap_or(0);
-            Scalar::Array(read_items(a, element, n, lookup))
+            let n = a.vec(element).map_err(form)?;
+            Scalar::Array(read_items(a, element, n, lookup)?)
         }
-        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => match ft.factor_parts().map_or(
-            Err(crate::access::Form::mismatch(
-                crate::problem::ValueKind::Factor { ordered: None },
-                None,
-                "another value",
-            )),
-            |(l, o)| a.factor(l, o),
-        ) {
-            Ok(f) => {
-                let mut items = Vec::with_capacity(f.codes.len());
-                f.codes.each_in(0, f.codes.len(), |_, c| {
-                    items.push(
-                        f.level(c)
-                            .map_or(Scalar::Null, |l| Scalar::Str(l.to_string())),
-                    );
-                });
-                Scalar::Array(items)
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+            let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+            let f = a.factor(levels, ordered).map_err(form)?;
+            let mut items = Vec::with_capacity(f.codes.len());
+            f.codes.each_in(0, f.codes.len(), |_, c| {
+                items.push(
+                    f.level(c)
+                        .map_or(Scalar::Null, |l| Scalar::Str(l.to_string())),
+                );
+            });
+            Scalar::Array(items)
+        }
+        FieldType::SemiStructured => semi_scalar(a).map_err(form)?,
+        FieldType::Named { name } => match lookup.find(name) {
+            Some(TypeDef::Enum(def)) => {
+                let variant = a.variant(name, def).map_err(form)?;
+                match def.variants.iter().find(|v| v.name.as_str() == variant) {
+                    Some(v) if matches!(v.kind, VariantKind::Unit) => {
+                        Scalar::Str(variant.into_owned())
+                    }
+                    _ => Scalar::Other(Ty::of(ft, None)),
+                }
             }
-            Err(_) => Scalar::from_value(&a.to_value(ft, lookup)),
+            _ => Scalar::Other(Ty::of(ft, None)),
         },
-        _ => Scalar::from_value(&a.to_value(ft, lookup)),
+        other => Scalar::Other(Ty::of(other, None)),
+    })
+}
+
+/// A value of `type_semi_structured()` as a scalar, by its kind
+/// ([`SemiNode`]): null, a logical, a number from an integer or a double, a
+/// string, and an array from a list; a map is [`Scalar::Other`]. A node that
+/// is none of the seven kinds is the problem of its form.
+pub(crate) fn semi_scalar<'a, A: Access<'a>>(a: A) -> crate::access::Read<Scalar> {
+    Ok(match a.semi_structured()? {
+        SemiNode::Null => Scalar::Null,
+        SemiNode::Logical(b) => Scalar::Bool(b),
+        SemiNode::Integer(x) => Scalar::Num(f64::from(x)),
+        SemiNode::Double(x) => Scalar::Num(x),
+        SemiNode::Character(s) => Scalar::Str(s.into_owned()),
+        SemiNode::List(n) => Scalar::Array(
+            (0..n)
+                .map(|i| semi_scalar(a.item(i)))
+                .collect::<crate::access::Read<_>>()?,
+        ),
+        SemiNode::Map(_) => Scalar::Other(semi_map()),
+    })
+}
+
+/// The type of a map of a semi-structured value, as a message names it.
+fn semi_map() -> Ty {
+    Ty::Map {
+        value: Box::new(Ty::Json),
+        ordered: false,
     }
 }
 
-/// Whether `read_scalar` reads a value of `ft` without its JSON form: a
-/// scalar, a factor, or a vector of these.
+/// Whether `read_scalar` reads a value of `ft` as a scalar of its own: a
+/// scalar type, a factor, or a vector of these.
 pub(crate) fn readable(ft: &FieldType) -> bool {
     match unwrap_option(ft) {
         FieldType::Logical
@@ -408,6 +428,7 @@ pub(crate) fn readable(ft: &FieldType) -> bool {
         | FieldType::Date
         | FieldType::Posixct { .. }
         | FieldType::PosixctOpen { .. }
+        | FieldType::CivilDatetime
         | FieldType::Factor { .. }
         | FieldType::FactorOpen { .. } => true,
         FieldType::Vec { element, .. } => readable(element),
@@ -442,24 +463,25 @@ fn read_items<'a, A: Access<'a>>(
     element: &FieldType,
     n: usize,
     lookup: &dyn TypeLookup,
-) -> Vec<Scalar> {
+) -> Result<Vec<Scalar>, String> {
     let mut out = Vec::with_capacity(n);
     each_item(a, element, n, lookup, |x| {
         out.push(x);
         true
-    });
-    out
+    })?;
+    Ok(out)
 }
 
 /// Calls `f` with items `0..n` of a sequence of `element` as scalars, in
-/// order, until `f` returns `false`. Reads blocks of 4096 items in place.
+/// order, until `f` returns `false`. Reads blocks of 4096 items in place. An
+/// item that does not read as `element` is an error ([`read_scalar`]).
 fn each_item<'a, A: Access<'a>>(
     a: A,
     element: &FieldType,
     n: usize,
     lookup: &dyn TypeLookup,
     mut f: impl FnMut(Scalar) -> bool,
-) {
+) -> Result<(), String> {
     const BLOCK: usize = 4096;
     let inner = unwrap_option(element);
     let mut go = true;
@@ -504,65 +526,17 @@ fn each_item<'a, A: Access<'a>>(
             _ => {
                 for i in start..end {
                     let x = a.item(i);
-                    put(if x.is_absent() {
+                    put(if absent_at(x, element) {
                         Scalar::Null
                     } else {
-                        read_scalar(x, Some(element), lookup)
+                        read_scalar(x, Some(element), lookup)?
                     });
                 }
             }
         }
         start = end;
     }
-}
-
-/// A value of the JSON host form without a declared type: a factor's
-/// `{"levels", "codes"}` reads as its level strings.
-fn untyped_scalar(v: &Value) -> Scalar {
-    if let Value::Object(m) = v
-        && let (Some(Value::Array(levels)), Some(Value::Array(codes))) =
-            (m.get("levels"), m.get("codes"))
-    {
-        return Scalar::Array(
-            codes
-                .iter()
-                .map(|c| {
-                    c.as_u64()
-                        .and_then(|k| levels.get((k as usize).checked_sub(1)?))
-                        .map_or(Scalar::Null, Scalar::from_value)
-                })
-                .collect(),
-        );
-    }
-    Scalar::from_value(v)
-}
-
-/// `nrow()`, `ncol()`, and `dim()` of a value of the JSON host form without
-/// a declared type: a table's `"$length"` and columns, a matrix's `shape`.
-fn untyped_measure(op: Op, v: &Value) -> Option<Scalar> {
-    let shape = || -> Option<Vec<u64>> {
-        v.get("shape")?
-            .as_array()?
-            .iter()
-            .map(Value::as_u64)
-            .collect()
-    };
-    let rows = v.get("$length").and_then(Value::as_u64);
-    match op {
-        Op::Nrow => rows
-            .or_else(|| shape()?.first().copied())
-            .map(|x| Scalar::Num(x as f64)),
-        Op::Ncol => match (rows, v.as_object()) {
-            (Some(_), Some(m)) => Some(Scalar::Num(
-                m.keys().filter(|k| !k.starts_with('$')).count() as f64,
-            )),
-            _ => shape()?.get(1).map(|&x| Scalar::Num(x as f64)),
-        },
-        Op::Dim => {
-            shape().map(|s| Scalar::Array(s.into_iter().map(|x| Scalar::Num(x as f64)).collect()))
-        }
-        _ => None,
-    }
+    Ok(())
 }
 
 fn present<'l, A>(v: Scalar) -> Evaluated<'l, A> {
@@ -572,7 +546,7 @@ fn present<'l, A>(v: Scalar) -> Evaluated<'l, A> {
 macro_rules! value {
     ($self:ident, $e:expr) => {
         match $e? {
-            Ok(v) => $self.scalar(v),
+            Ok(v) => $self.scalar(v)?,
             Err(Absent) => return Ok(Err(Absent)),
         }
     };
@@ -606,35 +580,74 @@ pub(crate) struct Env<'l, A> {
 
 impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     /// The value of an evaluated expression, read by its declared type.
-    pub fn scalar(&self, v: Val<'l, A>) -> Scalar {
+    pub fn scalar(&self, v: Val<'l, A>) -> Result<Scalar, String> {
         match v {
-            Val::V(v) => v,
+            Val::V(v) => Ok(v),
             Val::R(a, ty) => read_scalar(a, ty, self.lookup),
+            Val::Cells(a, ty) => {
+                let n = a.vec(ty).map_err(crate::access::Form::into_message)?;
+                read_items(a, ty, n, self.lookup).map(Scalar::Array)
+            }
         }
     }
 
-    /// The fields of a value of type `ty`; `None` means the rule's scope.
+    /// The fields of a value of type `ty`; `None` means the rule's scope. A
+    /// `dyn()` or a `subtype()` value's fields are those of its concrete type.
     fn fields_of(&self, ty: Option<&'l FieldType>, cur: A) -> Option<&'l [FieldDef]> {
         let lookup = self.lookup;
-        match ty.map(unwrap_option) {
-            None => Some(self.scope),
-            Some(FieldType::Named { name }) => match lookup.find(name)? {
-                TypeDef::Struct(s) => Some(&s.fields),
-                TypeDef::Enum(e) => {
-                    let variant = cur.variant(name, e).ok()?;
-                    match &e.variants.iter().find(|v| v.name.as_str() == variant)?.kind {
-                        VariantKind::Struct { fields, .. } => Some(fields),
-                        VariantKind::Newtype { of } => match lookup.find(of)? {
-                            TypeDef::Struct(s) => Some(&s.fields),
-                            TypeDef::Enum(_) | TypeDef::Table(_) => None,
-                        },
-                        VariantKind::Unit => None,
-                    }
+        let concrete;
+        let name = match ty.map(unwrap_option) {
+            None => return Some(self.scope),
+            Some(FieldType::Named { name }) => name,
+            Some(ft @ (FieldType::Dyn { .. } | FieldType::Subtype { .. })) => {
+                concrete = crate::access::concrete(cur, ft, lookup)?.ok()?.0;
+                &concrete
+            }
+            _ => return None,
+        };
+        match lookup.find(name)? {
+            TypeDef::Struct(s) => Some(&s.fields),
+            TypeDef::Enum(e) => {
+                let variant = cur.variant(name, e).ok()?;
+                match &e.variants.iter().find(|v| v.name.as_str() == variant)?.kind {
+                    VariantKind::Struct { fields, .. } => Some(fields),
+                    VariantKind::Newtype { of } => match lookup.find(of)? {
+                        TypeDef::Struct(s) => Some(&s.fields),
+                        TypeDef::Enum(_) | TypeDef::Table(_) => None,
+                    },
+                    VariantKind::Unit => None,
                 }
-                TypeDef::Table(_) => None,
-            },
-            _ => None,
+            }
+            TypeDef::Table(_) => None,
         }
+    }
+
+    /// The type of the cells of the column `name` of a table of the type
+    /// `ty`, whose handle is `table`: the type that the table's type declares
+    /// for the column, and for another column of an open table, the type of
+    /// its kind, from the host form of its cells.
+    fn column_type(
+        &self,
+        ty: Option<&'l FieldType>,
+        table: A,
+        name: &str,
+        cells: A,
+    ) -> Option<&'l FieldType> {
+        let declared = match ty.map(unwrap_option) {
+            Some(FieldType::Table { columns, .. }) => columns
+                .iter()
+                .find(|c| c.field.name.as_str() == name)
+                .map(|c| &c.field.ty),
+            Some(FieldType::TableOf { of }) => match self.lookup.find(of)? {
+                TypeDef::Struct(s) => field_named(&s.fields, None, name).map(|f| &f.ty),
+                _ => None,
+            },
+            _ => return None,
+        };
+        declared.or_else(|| match table.column_kind(name, cells).ok()? {
+            crate::metadata::ColumnKind::Factor { ordered } => Some(&FACTOR_OPEN[ordered as usize]),
+            kind => kind.default_of(),
+        })
     }
 
     fn var(&self, root: Root, steps: &[Step]) -> Evaluated<'l, A> {
@@ -655,13 +668,27 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 return Ok(Err(Absent));
             }
             match s {
-                Step::Field(k, _) | Step::Key(k) | Step::Column(k) => {
+                // A column is the last step of a path: its cells are an
+                // array, which has no member.
+                Step::Column(k) => {
+                    let cells = cur.member(k);
+                    let cells_ty = self.column_type(ty, cur, k, cells);
+                    if cells.is_absent() {
+                        return Ok(Err(Absent));
+                    }
+                    return Ok(Ok(match cells_ty {
+                        Some(t) if !unwrap_option(t).is_factor() => Val::Cells(cells, t),
+                        t => Val::R(cells, t),
+                    }));
+                }
+                Step::Field(k, _) | Step::Key(k) => {
                     let at = match s {
                         Step::Field(_, at) => *at,
                         _ => None,
                     };
                     let next_ty = match ty.map(unwrap_option) {
                         Some(FieldType::BtreeMap { value, .. }) => Some(value.as_ref()),
+                        Some(FieldType::SemiStructured) => Some(&SEMI_STRUCTURED),
                         _ if at_root || ty.is_some() => self
                             .fields_of(if at_root { None } else { ty }, cur)
                             .and_then(|f| field_named(f, at, k))
@@ -741,7 +768,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 Err("a cell is read by the rows of a table".to_string())
             }
             Expr::IsNa(inner) => match self.eval(inner)? {
-                Ok(v) => present(Scalar::Bool(is_nan(&self.scalar(v)))),
+                Ok(v) => present(Scalar::Bool(is_nan(&self.scalar(v)?))),
                 Err(Absent) => present(Scalar::Bool(true)),
             },
             Expr::IsNull(inner) => present(Scalar::Bool(self.eval(inner)?.is_err())),
@@ -760,27 +787,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                         Err(f) => Err(f.into_message()),
                     };
                 }
-                // A value of the JSON host form without a declared type.
-                let json = match v {
-                    Val::R(a, ty) => a.to_value(ty.unwrap_or(&UNTYPED), self.lookup),
-                    Val::V(s) => s.to_value(),
-                };
-                let name = match (tag, &json) {
-                    (VariantTag::UnitOnly | VariantTag::Unknown, Value::String(s)) => {
-                        Some(s.as_str())
-                    }
-                    (VariantTag::Member(m), Value::Object(o)) => o.get(m).and_then(Value::as_str),
-                    (VariantTag::Unknown, Value::Object(_)) => {
-                        return Err(
-                            "the variant of an enum outside the lookup cannot be read".to_string()
-                        );
-                    }
-                    _ => None,
-                };
-                match name {
-                    Some(n) => present(Scalar::Bool(n == variant)),
-                    None => Err(format!("{json} is not a value of the enum")),
-                }
+                present(Scalar::Bool(self.variant_name(v, tag)? == variant.as_str()))
             }
             Expr::Levels { value, declared } => {
                 let v = val!(self.eval(value));
@@ -800,16 +807,12 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                         Err(e) => Err(e.into_message()),
                     };
                 }
-                // A factor of the JSON host form: `{"levels", "codes"}`.
-                if let Val::R(a, ty) = &v
-                    && let Value::Object(m) = a.to_value(ty.unwrap_or(&UNTYPED), self.lookup)
-                    && let Some(l) = m.get("levels")
-                {
-                    return present(Scalar::from_value(l));
-                }
                 match declared {
                     Some(d) => present(strings(d)),
-                    None => Err("the value carries no levels".to_string()),
+                    None => Err(format!(
+                        "`levels` takes a factor, found {}",
+                        self.kind_of(v)
+                    )),
                 }
             }
             Expr::Quantifier {
@@ -828,7 +831,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                         element: Some(el),
                     };
                     let holds = match env.eval(condition)? {
-                        Ok(v) => want_bool(&env.scalar(v), "a quantifier's condition")?,
+                        Ok(v) => want_bool(&env.scalar(v)?, "a quantifier's condition")?,
                         // An absent operand: the element holds.
                         Err(Absent) => *all,
                     };
@@ -848,13 +851,20 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                     {
                         return r.map(Ok);
                     }
-                    if let Val::R(a, None) = &v
-                        && *op != Op::Length
-                        && let Some(r) = untyped_measure(*op, &a.to_value(&UNTYPED, self.lookup))
+                    if let Val::Cells(a, ft) = &v
+                        && *op == Op::Length
                     {
-                        return present(r);
+                        let n = a.vec(ft).map_err(crate::access::Form::into_message)?;
+                        return present(Scalar::Num(n as f64));
                     }
-                    return apply(*op, &[self.scalar(v)]).map(|v| Ok(Val::V(v)));
+                    if *op != Op::Length {
+                        return Err(format!(
+                            "`{}` takes a table or a matrix, found {}",
+                            measure_name(*op),
+                            self.kind_of(v)
+                        ));
+                    }
+                    return apply(*op, &[self.scalar(v)?]).map(|v| Ok(Val::V(v)));
                 }
                 if let [x, y] = args.as_slice() {
                     return self.binary(*op, x, y);
@@ -873,7 +883,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 if let Some(r) = self.in_place(*op, &vals) {
                     return r.map(|v| v.map(Val::V));
                 }
-                let scalars: Vec<Scalar> = vals.into_iter().map(|v| self.scalar(v)).collect();
+                let scalars = vals
+                    .into_iter()
+                    .map(|v| self.scalar(v))
+                    .collect::<Result<Vec<Scalar>, String>>()?;
                 // `NaN` is missing, to an operator whose result is no number.
                 if matches!(
                     op,
@@ -908,7 +921,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             return r.map(|v| v.map(Val::V));
         }
         let [a, b] = vals;
-        let scalars = [self.scalar(a), self.scalar(b)];
+        let scalars = [self.scalar(a)?, self.scalar(b)?];
         // `NaN` is missing, to an operator whose result is no number.
         if matches!(
             op,
@@ -956,7 +969,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         let mut absent = false;
         for p in parts {
             let found = match self.eval(p) {
-                Ok(Ok(v)) => want_bool(&self.scalar(v), what),
+                Ok(Ok(v)) => self.scalar(v).and_then(|v| want_bool(&v, what)),
                 Ok(Err(Absent)) => {
                     absent = true;
                     continue;
@@ -979,12 +992,21 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     /// The operators that read references in place: `==` and `!=` of two
     /// struct or enum values, `in` over a vector, and `non_increasing()` and
     /// `non_decreasing()` of a vector, and the aggregates of a vector of
-    /// numbers; `None` for the others.
+    /// numbers; `None` for the others. A column's cells read as a vector.
     fn in_place(
         &self,
         op: Op,
         vals: &[Val<'l, A>],
     ) -> Option<Result<Result<Scalar, Absent>, String>> {
+        let lookup = self.lookup;
+        let scalar = |v: &Val<'l, A>| match v {
+            Val::V(s) => Ok(s.clone()),
+            Val::R(x, t) => read_scalar(*x, *t, lookup),
+            Val::Cells(x, t) => {
+                let n = x.vec(t).map_err(crate::access::Form::into_message)?;
+                read_items(*x, t, n, lookup).map(Scalar::Array)
+            }
+        };
         match (op, vals) {
             (Op::Eq | Op::Ne, [Val::R(a, ta), Val::R(b, tb)]) => {
                 let (ta, tb) = (ta.map(unwrap_option), tb.map(unwrap_option));
@@ -993,66 +1015,55 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                     // or a factor: compared in place, with each integer and
                     // double of `type_semi_structured()` compared as numbers.
                     (Some(fa), Some(fb)) if fa == fb && compares_in_place(fa) => {
-                        crate::equal::rule_equal(fa, *a, *b, self.lookup)
+                        crate::equal::rule_equal(fa, *a, *b, lookup)
                     }
                     // A value without a scalar reading, or of an unknown
-                    // type: compared by the digests of `R8V2` in which an
-                    // integer enters as a double.
+                    // type, read as a semi-structured value: compared by the
+                    // digests of `R8V2` in which an integer enters as a
+                    // double.
                     _ if !ta.is_some_and(readable) || !tb.is_some_and(readable) => {
                         crate::equal::canonical_equal(
-                            ta.unwrap_or(&UNTYPED),
+                            ta.unwrap_or(&SEMI_STRUCTURED),
                             *a,
-                            tb.unwrap_or(&UNTYPED),
+                            tb.unwrap_or(&SEMI_STRUCTURED),
                             *b,
-                            self.lookup,
+                            lookup,
                         )
                     }
                     _ => return None,
                 };
                 Some(Ok(Ok(Scalar::Bool(eq == (op == Op::Eq)))))
             }
-            (Op::In, [needle, Val::R(a, Some(ft))]) => {
-                let FieldType::Vec { element, .. } = unwrap_option(ft) else {
-                    return None;
-                };
-                let needle = match needle {
-                    Val::V(s) => s.clone(),
-                    Val::R(x, t) => read_scalar(*x, *t, self.lookup),
+            (Op::In, [needle, haystack]) => {
+                let (a, element) = sequence(haystack)?;
+                let needle = match scalar(needle) {
+                    Ok(x) => x,
+                    Err(e) => return Some(Err(e)),
                 };
                 if is_nan(&needle) {
                     return Some(Ok(Err(Absent)));
                 }
                 let n = a.vec(element).ok()?;
-                let found = contains(*a, element, n, &needle, self.lookup);
-                Some(Ok(Ok(Scalar::Bool(found))))
+                Some(contains(a, element, n, &needle, lookup).map(|found| Ok(Scalar::Bool(found))))
             }
-            (Op::Subset, [Val::R(a, Some(ft)), set]) => {
-                let FieldType::Vec { element, .. } = unwrap_option(ft) else {
-                    return None;
-                };
-                let set = match set {
-                    Val::V(s) => s.clone(),
-                    Val::R(x, t) => read_scalar(*x, *t, self.lookup),
-                };
-                let Scalar::Array(set) = set else {
-                    return None;
+            (Op::Subset, [subset, set]) => {
+                let (a, element) = sequence(subset)?;
+                let set = match scalar(set) {
+                    Ok(Scalar::Array(set)) => set,
+                    Ok(_) => return None,
+                    Err(e) => return Some(Err(e)),
                 };
                 let n = a.vec(element).ok()?;
                 let mut all = true;
-                each_item(*a, element, n, self.lookup, |x| {
+                let read = each_item(a, element, n, lookup, |x| {
                     all = set.iter().any(|y| scalar_eq(&x, y));
                     all
                 });
-                Some(Ok(Ok(Scalar::Bool(all))))
+                Some(read.map(|()| Ok(Scalar::Bool(all))))
             }
-            (
-                Op::Sum | Op::Mean | Op::Median | Op::Min | Op::Max | Op::Sd | Op::Variance,
-                [Val::R(a, Some(ft))],
-            )
-            | (Op::Quantile, [Val::R(a, Some(ft)), Val::V(_)]) => {
-                let FieldType::Vec { element, .. } = unwrap_option(ft) else {
-                    return None;
-                };
+            (Op::Sum | Op::Mean | Op::Median | Op::Min | Op::Max | Op::Sd | Op::Variance, [v])
+            | (Op::Quantile, [v, Val::V(_)]) => {
+                let (a, element) = sequence(v)?;
                 let n = a.vec(element).ok()?;
                 let mut r = match vals {
                     [_, Val::V(p)] => match Reduce::quantile(p) {
@@ -1061,18 +1072,16 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                     },
                     _ => Reduce::new(op),
                 };
-                Some(match each_number(*a, element, n, r.name(), |x| r.push(x)) {
+                Some(match each_number(a, element, n, r.name(), |x| r.push(x)) {
                     Ok(true) => r.finish().map(Ok),
                     Ok(false) => Ok(Err(Absent)),
                     Err(e) => Err(e),
                 })
             }
-            (Op::NonIncreasing | Op::NonDecreasing, [Val::R(a, Some(ft))]) => {
-                let FieldType::Vec { element, .. } = unwrap_option(ft) else {
-                    return None;
-                };
+            (Op::NonIncreasing | Op::NonDecreasing, [v]) => {
+                let (a, element) = sequence(v)?;
                 let n = a.vec(element).ok()?;
-                Some(monotone(*a, element, n, op == Op::NonIncreasing, self.lookup).map(Ok))
+                Some(monotone(a, element, n, op == Op::NonIncreasing, lookup).map(Ok))
             }
             _ => None,
         }
@@ -1080,64 +1089,62 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
 
     /// `length()`, `nrow()`, `ncol()`, and `dim()` of a reference, read
     /// without converting the value; `None` where the declared type gives no
-    /// direct reading.
+    /// direct reading. A value that does not read as its type is an error that
+    /// states the problem of its form.
     fn measure(&self, op: Op, a: A, ft: &'l FieldType) -> Option<Result<Val<'l, A>, String>> {
         let ft = unwrap_option(ft);
         let lookup = self.lookup;
-        let n = |x: u64| Some(Ok(Val::V(Scalar::Num(x as f64))));
-        match (op, ft) {
+        let n = |x: u64| Val::V(Scalar::Num(x as f64));
+        let shape = |s: &[u64]| match op {
+            Op::Nrow => s.first().map(|&x| n(x)),
+            Op::Ncol => s.get(1).map(|&x| n(x)),
+            Op::Dim => Some(Val::V(Scalar::Array(
+                s.iter().map(|&x| Scalar::Num(x as f64)).collect(),
+            ))),
+            _ => None,
+        };
+        let rows_columns = |t: crate::access::Table<'a, A>| {
+            n(if op == Op::Nrow {
+                t.rows
+            } else {
+                t.columns.len() as u64
+            })
+        };
+        let form = crate::access::Form::into_message;
+        Some(match (op, ft) {
             (Op::Length, FieldType::Vec { element, .. }) => {
-                a.vec(element).ok().and_then(|k| n(k as u64))
+                a.vec(element).map(|k| n(k as u64)).map_err(form)
             }
             (Op::Length, t @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. })) => {
                 let (levels, ordered) = t.factor_parts()?;
                 a.factor(levels, ordered)
-                    .ok()
-                    .and_then(|f| n(f.codes.len() as u64))
+                    .map(|f| n(f.codes.len() as u64))
+                    .map_err(form)
             }
-            (_, FieldType::Matrix { element, .. } | FieldType::Array { element, .. }) => {
-                let d = a.dense(element).ok()?;
-                match op {
-                    Op::Nrow => n(*d.shape.first()?),
-                    Op::Ncol => n(*d.shape.get(1)?),
-                    Op::Dim => Some(Ok(Val::V(Scalar::Array(
-                        d.shape.iter().map(|&x| Scalar::Num(x as f64)).collect(),
-                    )))),
-                    _ => None,
-                }
-            }
-            (_, FieldType::SparseMatrix { element, .. }) => {
-                let s = a.sparse(element).ok()?;
-                match op {
-                    Op::Nrow => n(s.shape[0]),
-                    Op::Ncol => n(s.shape[1]),
-                    Op::Dim => Some(Ok(Val::V(Scalar::Array(
-                        s.shape.iter().map(|&x| Scalar::Num(x as f64)).collect(),
-                    )))),
-                    _ => None,
+            (
+                Op::Nrow | Op::Ncol | Op::Dim,
+                FieldType::Matrix { element, .. } | FieldType::Array { element, .. },
+            ) => match a.dense(element) {
+                Ok(d) => Ok(shape(&d.shape)?),
+                Err(e) => Err(form(e)),
+            },
+            (Op::Nrow | Op::Ncol | Op::Dim, FieldType::SparseMatrix { element, .. }) => {
+                match a.sparse(element) {
+                    Ok(s) => Ok(shape(&s.shape)?),
+                    Err(e) => Err(form(e)),
                 }
             }
             (Op::Nrow | Op::Ncol, FieldType::Table { columns, open, .. }) => {
-                let t = a.table(columns, *open).ok()?;
-                n(if op == Op::Nrow {
-                    t.rows
-                } else {
-                    t.columns.len() as u64
-                })
+                a.table(columns, *open).map(rows_columns).map_err(form)
             }
             (Op::Nrow | Op::Ncol, FieldType::TableOf { of }) => {
                 let TypeDef::Struct(s) = lookup.find(of)? else {
                     return None;
                 };
-                let t = a.table(&s.fields, false).ok()?;
-                n(if op == Op::Nrow {
-                    t.rows
-                } else {
-                    t.columns.len() as u64
-                })
+                a.table(&s.fields, false).map(rows_columns).map_err(form)
             }
-            _ => None,
-        }
+            _ => return None,
+        })
     }
 
     /// Calls `f` with each element of a collection and its JSON Pointer
@@ -1148,44 +1155,60 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         kind: Collection,
         f: &mut dyn FnMut(Suffix<'a>, (A, Option<&'l FieldType>)) -> Result<bool, String>,
     ) -> Result<(), String> {
-        let (a, ty) = match c {
-            Val::R(a, ty) => (a, ty.map(unwrap_option)),
-            Val::V(v) => return Err(format!("{} is not a collection", v.shown_text())),
-        };
-        let as_array = match (kind, ty) {
-            (Collection::Array, _) => true,
-            (Collection::BtreeMap | Collection::IndexMap, _) => false,
-            (Collection::Dynamic, Some(FieldType::Vec { .. })) => true,
-            (Collection::Dynamic, Some(_)) => false,
-            (Collection::Dynamic, None) => a.vec(&UNTYPED).is_ok(),
-        };
-        if as_array {
-            let element = match ty {
-                Some(FieldType::Vec { element, .. }) => Some(element.as_ref()),
-                _ => None,
-            };
-            let n = a
-                .vec(element.unwrap_or(&UNTYPED))
-                .map_err(|_| "the value is not a collection".to_string())?;
-            let held = crate::problem::Held::of_element(element.unwrap_or(&UNTYPED));
+        let form = crate::access::Form::into_message;
+        if let Some((a, element)) = sequence(&c) {
+            let n = a.vec(element).map_err(form)?;
+            let held = crate::problem::Held::of_element(element);
             for i in 0..n {
-                if !f(Suffix::Index(i, held), (a.item(i), element))? {
+                if !f(Suffix::Index(i, held), (a.item(i), Some(element)))? {
                     break;
                 }
             }
             return Ok(());
         }
+        let (a, ty) = match c {
+            Val::R(a, ty) => (a, ty.map(unwrap_option)),
+            Val::V(v) => return Err(format!("{} is not a collection", v.shown_text())),
+            Val::Cells(..) => unreachable!("a column's cells are a sequence"),
+        };
+        let value = match ty {
+            Some(FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. }) => value,
+            // A semi-structured value, and a value whose type the evaluator
+            // does not know: a list's items and a map's entries, each a
+            // semi-structured value.
+            None | Some(FieldType::SemiStructured) => {
+                let semi = Some(&SEMI_STRUCTURED);
+                return match a.semi_structured().map_err(form)? {
+                    SemiNode::List(n) => {
+                        let held = crate::problem::Held::of_element(&SEMI_STRUCTURED);
+                        for i in 0..n {
+                            if !f(Suffix::Index(i, held), (a.item(i), semi))? {
+                                break;
+                            }
+                        }
+                        Ok(())
+                    }
+                    SemiNode::Map(entries) => {
+                        for (k, x) in entries {
+                            if !f(Suffix::Key(k), (x, semi))? {
+                                break;
+                            }
+                        }
+                        Ok(())
+                    }
+                    node => Err(format!("{} is not a collection", node.kind())),
+                };
+            }
+            Some(ft) => {
+                return Err(format!(
+                    "{} is not a collection",
+                    Ty::of(ft, None).describe()
+                ));
+            }
+        };
         let ordered =
             kind == Collection::IndexMap || matches!(ty, Some(FieldType::IndexMap { .. }));
-        let value_ty = match ty {
-            Some(FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. }) => {
-                Some(value.as_ref())
-            }
-            _ => None,
-        };
-        if a.map(value_ty.unwrap_or(&UNTYPED), ordered).is_err() {
-            return Err("the value is not a collection".to_string());
-        }
+        a.map(value, ordered).map_err(form)?;
         let mut entries = Vec::new();
         a.each_entry(|i, e| {
             if let Ok((k, x)) = e {
@@ -1198,11 +1221,76 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             }
         });
         for (suffix, x) in entries {
-            if !f(suffix, (x, value_ty))? {
+            if !f(suffix, (x, Some(value.as_ref())))? {
                 break;
             }
         }
         Ok(())
+    }
+
+    /// The kind of a value, as a message names it: the kind of a value of
+    /// `type_semi_structured()`, or of a value whose type the evaluator does
+    /// not know ([`SemiNode::kind`]), and the type of another.
+    fn kind_of(&self, v: Val<'l, A>) -> String {
+        match v {
+            Val::V(s) => s.kind(),
+            Val::Cells(_, ft) => Ty::Array(Box::new(Ty::of(ft, None))).describe(),
+            Val::R(a, ty) => match ty.map(unwrap_option) {
+                None | Some(FieldType::SemiStructured) => a
+                    .semi_structured()
+                    .map_or_else(|_| Ty::Any.describe(), |n| n.kind().to_string()),
+                Some(ft) => Ty::of(ft, None).describe(),
+            },
+        }
+    }
+
+    /// The name of the variant of a value that `is_variant()` tests, where
+    /// the lookup holds no enum of the value's type: the value's text, or the
+    /// member `tag` of a map that names the variant, read as a
+    /// semi-structured value.
+    fn variant_name(&self, v: Val<'l, A>, tag: &VariantTag) -> Result<String, String> {
+        let not_enum = |shown: String| format!("{shown} is not a value of the enum");
+        let a = match v {
+            Val::V(Scalar::Str(s)) if !matches!(tag, VariantTag::Member(_)) => return Ok(s),
+            Val::V(s) => return Err(not_enum(s.shown_text())),
+            Val::Cells(..) => return Err(not_enum(self.kind_of(v))),
+            Val::R(a, _) => a,
+        };
+        let node = a
+            .semi_structured()
+            .map_err(crate::access::Form::into_message)?;
+        match (tag, node) {
+            (VariantTag::UnitOnly | VariantTag::Unknown, SemiNode::Character(s)) => {
+                Ok(s.into_owned())
+            }
+            (VariantTag::Unknown, SemiNode::Map(_)) => {
+                Err("the variant of an enum outside the lookup cannot be read".to_string())
+            }
+            (VariantTag::Member(m), SemiNode::Map(entries)) => entries
+                .into_iter()
+                .find(|(k, _)| k == m)
+                .and_then(|(_, x)| match x.semi_structured() {
+                    Ok(SemiNode::Character(s)) => Some(s.into_owned()),
+                    _ => None,
+                })
+                .ok_or_else(|| not_enum(format!("a map without a string in `{m}`"))),
+            _ => Err(not_enum(
+                semi_scalar(a).map_or_else(|_| Ty::Any.describe(), |s| s.shown_text()),
+            )),
+        }
+    }
+}
+
+/// The handle and the element type of a reference to a sequence: a value of
+/// a `vec()` type, or a column's cells; `None` for another value.
+fn sequence<'l, A: Copy>(v: &Val<'l, A>) -> Option<(A, &'l FieldType)> {
+    match v {
+        Val::R(a, Some(ft)) => match unwrap_option(ft) {
+            FieldType::Vec { element, .. } => Some((*a, element.as_ref())),
+            _ => None,
+        },
+        Val::Cells(a, ft) => Some((*a, *ft)),
+        _ => None,
     }
 }
 
@@ -1218,18 +1306,18 @@ fn contains<'a, A: Access<'a>>(
     n: usize,
     needle: &Scalar,
     lookup: &dyn TypeLookup,
-) -> bool {
+) -> Result<bool, String> {
     match (unwrap_option(element), needle) {
         (FieldType::Double(_) | FieldType::Integer(_), Scalar::Num(x)) => {
             if let Some(s) = a.f64_slice() {
-                return s[..n.min(s.len())]
-                    .iter()
-                    .any(|&v| !crate::access::is_na_real(v) && scalar_eq(&Scalar::Num(v), needle));
+                return Ok(s[..n.min(s.len())].iter().any(|&v| {
+                    !crate::access::is_na_real(v) && scalar_eq(&Scalar::Num(v), needle)
+                }));
             }
             if let Some(s) = a.i32_slice() {
-                return s[..n.min(s.len())]
+                return Ok(s[..n.min(s.len())]
                     .iter()
-                    .any(|&v| v != i32::MIN && f64::from(v) == *x);
+                    .any(|&v| v != i32::MIN && f64::from(v) == *x));
             }
             vector_contains(a, element, n, needle, lookup)
         }
@@ -1245,13 +1333,13 @@ fn vector_contains<'a, A: Access<'a>>(
     n: usize,
     needle: &Scalar,
     lookup: &dyn TypeLookup,
-) -> bool {
+) -> Result<bool, String> {
     let mut found = false;
     each_item(a, element, n, lookup, |x| {
         found = scalar_eq(&x, needle);
         !found
-    });
-    found
+    })?;
+    Ok(found)
 }
 
 /// Whether items `0..n` of a vector are in order, scanning doubles in
@@ -1307,7 +1395,7 @@ fn monotone<'a, A: Access<'a>>(
             a.each_datetime(n, |_, r| step(r.ok().flatten().map(|m| m as f64)))
         }
         _ => {
-            let items = read_items(a, element, n, lookup);
+            let items = read_items(a, element, n, lookup)?;
             let mut ok = true;
             for w in items.windows(2) {
                 ok &= ok_pair(scalar_cmp(&w[0], &w[1]).map_err(|_| unordered())?);
@@ -1870,12 +1958,18 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
             bool_(ok)
         }
         Op::Nrow | Op::Ncol | Op::Dim => Err(format!(
-            "`{}` takes a table or a matrix",
-            match op {
-                Op::Nrow => "nrow",
-                Op::Ncol => "ncol",
-                _ => "dim",
-            }
+            "`{}` takes a table or a matrix, found {}",
+            measure_name(op),
+            a[0].kind()
         )),
+    }
+}
+
+/// The name of `nrow()`, `ncol()`, or `dim()`.
+fn measure_name(op: Op) -> &'static str {
+    match op {
+        Op::Nrow => "nrow",
+        Op::Ncol => "ncol",
+        _ => "dim",
     }
 }

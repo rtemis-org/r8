@@ -1,12 +1,9 @@
 //! The JSON form of a literal, an export: [`Literal::to_tree`] writes a
 //! literal by its type in the document form of that type, and
 //! [`Literal::from_tree`] reads a document's value by its type into a
-//! literal. The JSON value that [`crate::access::Access::to_value`] gives for
-//! a literal is written here as well.
+//! literal.
 
-use serde_json::Value;
-
-use super::{Literal, LiteralError, LiteralRef, Members, Reason, Step, VariantValue};
+use super::{Literal, LiteralError, Members, Reason, Step, VariantValue};
 use crate::access::{JsonOf, base64_encode};
 use crate::canonical::{civil_datetime_text, date_text, datetime_text};
 use crate::ir::{Double, FieldDef, FieldType, Number, TypeDef, VariantKind};
@@ -44,22 +41,6 @@ impl Literal {
     ) -> Result<Literal, LiteralError> {
         Literal::of(JsonOf::of(TreeRef::new(t)), ft, lookup)
     }
-}
-
-/// The JSON form of a literal's handle as a value of `ft`, `null` where it
-/// has none, for [`crate::access::Access::to_value`].
-pub(super) fn value_of(r: LiteralRef<'_>, ft: &FieldType, lookup: &dyn TypeLookup) -> Value {
-    let w = Writer { lookup };
-    let tree = match r {
-        LiteralRef::Of(l) => w.write(l, ft),
-        LiteralRef::Items(xs) => xs
-            .iter()
-            .map(|x| w.write(x, ft))
-            .collect::<Result<Box<[Tree]>, _>>()
-            .map(Tree::Array),
-        LiteralRef::Omitted => Ok(Tree::Null),
-    };
-    tree.map_or(Value::Null, |t| t.to_value())
 }
 
 /// A whole number as a document writes it: its digits.

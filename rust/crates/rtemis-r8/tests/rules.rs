@@ -148,15 +148,26 @@ fn bioc_doc(case: &str) -> IrDocument {
     common::from_value(input, &rtemis_r8::rules::NoLookup).unwrap()
 }
 
-fn rule_of(doc: &IrDocument, ty: &str, id: &str) -> CompiledRule {
-    let s = doc
-        .types
+fn struct_of<'d>(doc: &'d IrDocument, ty: &str) -> &'d rtemis_r8::ir::StructDef {
+    doc.types
         .iter()
         .find_map(|t| match t {
             TypeDef::Struct(s) if s.name.as_str() == ty => Some(s),
             _ => None,
         })
-        .unwrap();
+        .unwrap()
+}
+
+/// Checks `rule` against `value`, a value of the struct `ty` of `doc` in its
+/// JSON form, read by its fields' types.
+fn check_typed(doc: &IrDocument, ty: &str, rule: &CompiledRule, value: &Value) -> Outcome {
+    let fields = &struct_of(doc, ty).fields;
+    rule.check_access(rtemis_r8::access::Json::new(value), fields, doc)
+        .unwrap()
+}
+
+fn rule_of(doc: &IrDocument, ty: &str, id: &str) -> CompiledRule {
+    let s = struct_of(doc, ty);
     let r = s
         .rules
         .iter()
@@ -186,14 +197,15 @@ fn all_reports_each_failing_element_of_an_index_map() {
             Segment::Form("/value".into()),
         ]
     };
+    let checked = check_typed(&doc, "SummarizedExperiment", &rows, &se);
     assert_eq!(
-        rows.check(&se).unwrap(),
+        checked,
         Outcome::Violated {
             paths: vec![item(1), item(2)],
             total: 2
         }
     );
-    if let Outcome::Violated { paths: p, .. } = rows.check(&se).unwrap() {
+    if let Outcome::Violated { paths: p, .. } = checked {
         assert_eq!(rtemis_r8::problem::pointer(&p[0]), "/assays/1/value");
     }
 }
@@ -238,13 +250,50 @@ fn levels_reads_data_levels_and_compares_arrays_in_order() {
         })
     };
     assert_eq!(
-        r.check(&gr(json!(["chr1", "chr2"]))).unwrap(),
+        check_typed(&doc, "GRanges", &r, &gr(json!(["chr1", "chr2"]))),
         Outcome::Holds
     );
     assert_eq!(
-        r.check(&gr(json!(["chr2", "chr1"]))).unwrap(),
+        check_typed(&doc, "GRanges", &r, &gr(json!(["chr2", "chr1"]))),
         violated(&[""])
     );
+}
+
+/// A factor whose host form does not read as a factor is an error of the
+/// rule, worded by the form's problem: the rule neither holds nor fails.
+#[test]
+fn a_factor_that_does_not_read_is_an_error_of_the_rule() {
+    let doc = bioc_doc("granges");
+    let rule: RuleDef = serde_json::from_value(json!({
+        "id": "FIRST",
+        "invariant": {"===": [{"val": ["ranges", "seqnames"]}, ["chr1"]]},
+        "description": "m"
+    }))
+    .unwrap();
+    let r = CompiledRule::compile(&rule, &struct_of(&doc, "GRanges").fields, &doc).unwrap();
+    let gr = |seqnames: Value| {
+        json!({
+            "ranges": {"$length": 1, "seqnames": seqnames, "start": [1], "width": [1], "strand": ["*"]},
+            "mcols": {"$length": 1},
+            "seqinfo": {"seqnames": ["chr1"], "seqlengths": [null], "is_circular": [null], "genome": [null]},
+            "metadata": {}
+        })
+    };
+    assert_eq!(
+        check_typed(
+            &doc,
+            "GRanges",
+            &r,
+            &gr(json!({"levels": ["chr1"], "codes": [1]}))
+        ),
+        Outcome::Holds
+    );
+    let fields = &struct_of(&doc, "GRanges").fields;
+    let bad = gr(json!({"levels": "chr1", "codes": [1]}));
+    let err = r
+        .check_access(rtemis_r8::access::Json::new(&bad), fields, &doc)
+        .unwrap_err();
+    assert!(err.contains("factor"), "{err}");
 }
 
 #[test]

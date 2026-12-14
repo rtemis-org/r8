@@ -32,7 +32,6 @@ use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::{Problem, ValueForm, ValueKind, ValueRelation};
 use rtemis_r8::rules::{Shown, TypeLookup};
-use serde_json::Value;
 
 // ------------------------------------------------------------- attributes
 
@@ -2637,78 +2636,6 @@ impl<'a> Access<'a> for RView<'a> {
             },
             _ => false,
         }
-    }
-
-    fn to_value(self, ft: &FieldType, lookup: &dyn TypeLookup) -> Value {
-        match self {
-            RView::Missing | RView::Row(..) => Value::Null,
-            RView::Whole(x) | RView::Draft(x, _, _) | RView::Fields(x, _) => {
-                crate::values::encode_field(x, ft, lookup)
-            }
-            RView::Changed(c) => Value::Object(
-                c.fields
-                    .iter()
-                    .enumerate()
-                    .map(|(i, f)| {
-                        let x = self.member_at(i, f.name.as_str());
-                        (f.name.to_string(), x.to_value(&f.ty, lookup))
-                    })
-                    .collect(),
-            ),
-            RView::Elem(x, i) => elem_value(x, i, unwrap_option(ft)),
-        }
-    }
-}
-
-/// The JSON form of element `i` of an atomic vector, by the element's type.
-fn elem_value(x: SEXP, i: usize, ft: &FieldType) -> Value {
-    if RView::Elem(x, i).is_absent() {
-        return Value::Null;
-    }
-    match (ft, sexptype(x)) {
-        (FieldType::Factor { .. } | FieldType::FactorOpen { .. }, SEXPTYPE::INTSXP) => {
-            let levels = attr(x, sym_levels());
-            match usize::try_from(int_elt(x, i) - 1) {
-                Ok(k) if sexptype(levels) == SEXPTYPE::STRSXP && k < xlen(levels) => {
-                    string_elt(levels, k).map_or(Value::Null, |s| Value::from(s.into_owned()))
-                }
-                _ => Value::Null,
-            }
-        }
-        (FieldType::Date, _) => number_elt(x, i).map_or(Value::Null, |d| {
-            Value::from(rtemis_r8::canonical::date_text(d as i64))
-        }),
-        // A position from 1, written from 0.
-        (FieldType::Position, _) => {
-            number_elt(x, i).map_or(Value::Null, |d| Value::from(d as i64 - R_POSITION_BASE))
-        }
-        (FieldType::Posixct { .. } | FieldType::PosixctOpen { .. }, _) => {
-            number_elt(x, i).map_or(Value::Null, |s| {
-                Value::from(rtemis_r8::canonical::datetime_text(
-                    rtemis_r8::access::micros_nearest(s),
-                ))
-            })
-        }
-        (FieldType::CivilDatetime, _) => number_elt(x, i).map_or(Value::Null, |m| {
-            Value::from(rtemis_r8::canonical::civil_datetime_text(m as i64))
-        }),
-        (_, SEXPTYPE::LGLSXP) => Value::Bool(int_elt(x, i) != 0),
-        (_, SEXPTYPE::STRSXP) => {
-            string_elt(x, i).map_or(Value::Null, |s| Value::from(s.into_owned()))
-        }
-        (_, SEXPTYPE::INTSXP | SEXPTYPE::REALSXP) => {
-            let d = number_elt(x, i).unwrap_or(f64::NAN);
-            if d.is_nan() {
-                Value::from("NaN")
-            } else if d.is_infinite() {
-                Value::from(if d > 0.0 { "Infinity" } else { "-Infinity" })
-            } else if d.fract() == 0.0 && d.abs() < 9.007_199_254_740_992e15 {
-                Value::from(d as i64)
-            } else {
-                serde_json::Number::from_f64(d).map_or(Value::Null, Value::Number)
-            }
-        }
-        _ => Value::Null,
     }
 }
 

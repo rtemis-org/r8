@@ -195,6 +195,7 @@ pub(super) fn shown_scalar(s: Scalar) -> Shown {
         Scalar::DateTime(m) => Shown::DateTime(crate::canonical::datetime_text(m)),
         Scalar::Civil(m) => Shown::DateTime(crate::canonical::civil_datetime_text(m)),
         Scalar::Array(xs) => Shown::Length(xs.len() as u64),
+        Scalar::Other(t) => Shown::Kind(t.describe()),
     }
 }
 
@@ -202,7 +203,7 @@ pub(super) fn shown_scalar(s: Scalar) -> Shown {
 /// a table by its size alone.
 fn shown_val<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
     let Val::R(a, Some(ft)) = v else {
-        return shown_scalar(env.scalar(v));
+        return env.scalar(v).map_or(Shown::Other, shown_scalar);
     };
     let ft = unwrap_option(ft);
     match ft {
@@ -232,7 +233,9 @@ fn shown_val<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
         | FieldType::Character(_)
         | FieldType::Date
         | FieldType::Posixct { .. }
-        | FieldType::PosixctOpen { .. } => shown_scalar(env.scalar(Val::R(a, Some(ft)))),
+        | FieldType::PosixctOpen { .. } => env
+            .scalar(Val::R(a, Some(ft)))
+            .map_or(Shown::Other, shown_scalar),
         _ => Shown::Other,
     }
 }

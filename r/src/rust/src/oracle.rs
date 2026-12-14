@@ -40,7 +40,6 @@ fn encode_with_runtime(
     let mut enc = Encoder {
         lookup: docs,
         errors: Vec::new(),
-        integer_tags: true,
         host_only: Vec::new(),
     };
     let v = enc.members(x, name, variant, "");

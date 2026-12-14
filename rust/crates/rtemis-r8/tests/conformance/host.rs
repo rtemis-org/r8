@@ -977,8 +977,4 @@ impl<'a> Access<'a> for HostJson<'a> {
     fn same(self, other: Self) -> bool {
         self.j.same(other.j)
     }
-
-    fn to_value(self, ft: &FieldType, lookup: &dyn TypeLookup) -> Value {
-        self.j.to_value(ft, lookup)
-    }
 }

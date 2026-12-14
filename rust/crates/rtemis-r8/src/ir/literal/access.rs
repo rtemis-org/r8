@@ -402,8 +402,4 @@ impl<'a> Access<'a> for LiteralRef<'a> {
             _ => false,
         }
     }
-
-    fn to_value(self, ft: &FieldType, lookup: &dyn TypeLookup) -> serde_json::Value {
-        super::json::value_of(self, ft, lookup)
-    }
 }

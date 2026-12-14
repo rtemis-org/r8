@@ -28,7 +28,7 @@ use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
 use crate::name_index::{Found, NameIndex};
 use crate::problem::{Problem, ValueForm, ValueKind};
-use crate::rules::{NoLookup, TypeLookup};
+use crate::rules::TypeLookup;
 
 /// An attribute that a host form carries beyond its stored form: its name,
 /// and the attribute that holds it where it is an attribute of an attribute
@@ -158,6 +158,22 @@ pub enum SemiNode<'a, A> {
     List(usize),
     /// A map: each name with its value, in the host's order.
     Map(Vec<(Cow<'a, str>, A)>),
+}
+
+impl<A> SemiNode<'_, A> {
+    /// The node's kind, as a message names it: "null", "a logical", "an
+    /// integer", "a double", "a string", "a list", or "a map".
+    pub fn kind(&self) -> &'static str {
+        match self {
+            SemiNode::Null => "null",
+            SemiNode::Logical(_) => "a logical",
+            SemiNode::Integer(_) => "an integer",
+            SemiNode::Double(_) => "a double",
+            SemiNode::Character(_) => "a string",
+            SemiNode::List(_) => "a list",
+            SemiNode::Map(_) => "a map",
+        }
+    }
 }
 
 /// A problem with a value's host form.
@@ -1409,14 +1425,13 @@ pub trait Access<'a>: Copy + 'a {
         false
     }
 
-    /// Whether two values of a host-only field are identical in the host.
-    fn identical(self, other: Self) -> bool {
-        let semi = FieldType::SemiStructured;
-        self.to_value(&semi, &NoLookup) == other.to_value(&semi, &NoLookup)
+    /// Whether two present values of a host-only field are identical in the
+    /// host. The default compares none as identical: it serves a host form
+    /// that holds no host-only value, such as JSON, whose read of a present
+    /// one ([`Access::host_class`]) refuses it.
+    fn identical(self, _other: Self) -> bool {
+        false
     }
-
-    /// The value's JSON form, for the rule evaluator and for export.
-    fn to_value(self, ft: &FieldType, lookup: &dyn TypeLookup) -> Value;
 }
 
 /// The concrete type of a value of the field type `ft`, and the member of
@@ -2879,28 +2894,6 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         match (self, other) {
             (JsonOf::V(a), JsonOf::V(b)) => a.same(b),
             _ => false,
-        }
-    }
-
-    fn to_value(self, _ft: &FieldType, _lookup: &dyn TypeLookup) -> Value {
-        match self {
-            JsonOf::Missing => Value::Null,
-            JsonOf::Row(m, i) => Value::Object(
-                m.entries()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|(k, _)| !k.starts_with('$'))
-                    .map(|(k, c)| (k.to_string(), JsonOf::Cell(c, i).to_value(_ft, _lookup)))
-                    .collect(),
-            ),
-            JsonOf::Cell(c, i) if c.object_len().is_some() => {
-                let level = c.get("levels").and_then(|levels| {
-                    let code = c.get("codes")?.item(i)?.as_u64()?;
-                    (code >= 1).then(|| levels.item(code as usize - 1))?
-                });
-                level.map_or(Value::Null, Node::to_value)
-            }
-            _ => self.val().map_or(Value::Null, Node::to_value),
         }
     }
 }

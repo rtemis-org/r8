@@ -281,7 +281,6 @@ version = "0.7.0"
 dependencies = [
  "pyo3",
  "rtemis-r8",
- "serde_json",
 ]
 
 [[package]]
