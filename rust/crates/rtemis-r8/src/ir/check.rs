@@ -217,12 +217,12 @@ impl crate::rules::TypeLookup for Indexed<'_> {
             .map(|&i| &self.doc.types[i])
     }
 
-    fn implementor(
+    fn implementor<'v>(
         &self,
         tr: &QualifiedName,
-        value: &serde_json::Value,
+        member: &dyn Fn(&str) -> Option<&'v str>,
     ) -> Result<(QualifiedName, String), String> {
-        self.doc.implementor(tr, value)
+        self.doc.implementor(tr, member)
     }
 
     fn type_member(&self, tr: &QualifiedName) -> String {

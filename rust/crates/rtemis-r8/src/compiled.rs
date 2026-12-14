@@ -344,12 +344,12 @@ impl TypeLookup for Snapshot {
         self.documents.find(name)
     }
 
-    fn implementor(
+    fn implementor<'v>(
         &self,
         tr: &QualifiedName,
-        value: &serde_json::Value,
+        member: &dyn Fn(&str) -> Option<&'v str>,
     ) -> Result<(QualifiedName, String), String> {
-        self.documents.implementor(tr, value)
+        self.documents.implementor(tr, member)
     }
 
     fn type_member(&self, tr: &QualifiedName) -> String {

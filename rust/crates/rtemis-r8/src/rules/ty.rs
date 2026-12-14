@@ -9,20 +9,28 @@ pub trait TypeLookup {
     /// The declaration of the named type, if the lookup holds it.
     fn find(&self, name: &QualifiedName) -> Option<&TypeDef>;
 
-    /// The concrete type of a `dyn(trait)` value, and the member of the value
-    /// that names it. The default reads `"$type"`, a qualified name.
-    fn implementor(
+    /// The concrete type of a `dyn(tr)` value, and the member of the value
+    /// that names it, which `member` reads by its name: the member
+    /// [`TypeLookup::type_member`] names. A written tag value `v` names, in
+    /// the trait's namespace, or `ns::v` in the namespace `ns`, the type whose
+    /// impl of `tr` gives `v` as its `tag_value`, or else the type named `v`
+    /// there whose impl gives none or which inherits an impl through
+    /// `extends`; `"$type"` holds a qualified name. The lookup reads this
+    /// one member of the value, through `member`, and no other part of it.
+    fn implementor<'v>(
         &self,
-        _trait: &QualifiedName,
-        value: &serde_json::Value,
+        tr: &QualifiedName,
+        member: &dyn Fn(&str) -> Option<&'v str>,
     ) -> Result<(QualifiedName, String), String> {
-        dollar_type(value)
+        implementor_of(self, tr, member)
     }
 
-    /// The member that names a `dyn(trait)` value's type: the trait's tag
-    /// member, or `"$type"`.
-    fn type_member(&self, _trait: &QualifiedName) -> String {
-        "$type".to_string()
+    /// The member that names a `dyn(tr)` value's type: the tag member of the
+    /// trait that [`TypeLookup::trait_of`] gives, or `"$type"`.
+    fn type_member(&self, tr: &QualifiedName) -> String {
+        self.trait_of(tr)
+            .and_then(|t| t.tag.as_ref())
+            .map_or_else(|| "$type".to_string(), ToString::to_string)
     }
 
     /// The impls of the trait `tr` that the lookup holds.
@@ -151,11 +159,12 @@ pub trait TypeLookup {
 /// The longest `extends` chain that [`TypeLookup::is_subtype`] follows.
 const MAX_DEPTH: usize = 1024;
 
-pub(crate) fn dollar_type(value: &serde_json::Value) -> Result<(QualifiedName, String), String> {
-    let s = value
-        .get("$type")
-        .and_then(serde_json::Value::as_str)
-        .ok_or("a `type_dyn()` value names its type in `$type`")?;
+/// The type that a value names in its member `"$type"`, which `member`
+/// reads, and the member's name.
+pub(crate) fn dollar_type<'v>(
+    member: &dyn Fn(&str) -> Option<&'v str>,
+) -> Result<(QualifiedName, String), String> {
+    let s = member("$type").ok_or("a `type_dyn()` value names its type in `$type`")?;
     QualifiedName::parse(s)
         .map(|q| (q, "$type".to_string()))
         .map_err(|e| e.to_string())
@@ -167,18 +176,6 @@ impl TypeLookup for crate::ir::IrDocument {
             return None;
         }
         self.types.iter().find(|t| t.name() == &name.name)
-    }
-
-    /// Finds the implementor through the trait's tag member when the document declares the
-    /// trait with one: a bare tag value names an implementor in the trait's
-    /// namespace, and `namespace::Value` one in another namespace. Each
-    /// implementor's tag value is its impl's `tag_value`, or its type name.
-    fn implementor(
-        &self,
-        tr: &QualifiedName,
-        value: &serde_json::Value,
-    ) -> Result<(QualifiedName, String), String> {
-        implementor_of(self, tr, value)
     }
 
     fn impls_of(&self, tr: &QualifiedName) -> Vec<&crate::ir::ImplDef> {
@@ -213,34 +210,21 @@ impl TypeLookup for crate::ir::IrDocument {
         }
         out
     }
-
-    fn type_member(&self, tr: &QualifiedName) -> String {
-        (tr.namespace == self.namespace)
-            .then(|| self.traits.iter().find(|t| t.name == tr.name))
-            .flatten()
-            .and_then(|t| t.tag.as_ref().map(|n| n.to_string()))
-            .unwrap_or_else(|| "$type".to_string())
-    }
 }
 
-/// The implementor of the trait `tr` that a `dyn()` value names: through
-/// the trait's tag member when the trait declares one, and otherwise through
-/// `"$type"`. A written tag value `v` names, in the trait's namespace, or
-/// `ns::v` in the namespace `ns`, the type whose impl of `tr` gives `v` as
-/// its `tag_value`, or else the type named `v` there whose impl gives none
-/// or which inherits an impl through `extends`.
-fn implementor_of(
-    lookup: &dyn TypeLookup,
+/// The implementor of the trait `tr` that a `dyn()` value names, as
+/// [`TypeLookup::implementor`] states: through the trait's tag member when
+/// the lookup holds the trait with one, and otherwise through `"$type"`.
+fn implementor_of<'v, L: TypeLookup + ?Sized>(
+    lookup: &L,
     tr: &QualifiedName,
-    value: &serde_json::Value,
+    member: &dyn Fn(&str) -> Option<&'v str>,
 ) -> Result<(QualifiedName, String), String> {
     let tag = lookup.type_member(tr);
     if tag == "$type" {
-        return dollar_type(value);
+        return dollar_type(member);
     }
-    let written = value
-        .get(tag.as_str())
-        .and_then(serde_json::Value::as_str)
+    let written = member(tag.as_str())
         .ok_or_else(|| format!("a `type_dyn({tr})` value names its type in `{tag}`"))?;
     implementor_of_tag(lookup, tr, written)
         .map(|q| (q, tag.clone()))
@@ -258,7 +242,7 @@ fn implementor_of(
 }
 
 /// The written tag values of the registered implementors of `tr`.
-fn tag_values(lookup: &dyn TypeLookup, tr: &QualifiedName) -> Vec<String> {
+fn tag_values<L: TypeLookup + ?Sized>(lookup: &L, tr: &QualifiedName) -> Vec<String> {
     let mut out = Vec::new();
     for t in implementors(lookup, tr) {
         if let Some(v) = lookup.tag_value(tr, &t)
@@ -272,7 +256,7 @@ fn tag_values(lookup: &dyn TypeLookup, tr: &QualifiedName) -> Vec<String> {
 
 /// The implementors of `tr` that the lookup holds: the targets of its
 /// impls, each followed by the descendants that inherit its impl.
-pub fn implementors(lookup: &dyn TypeLookup, tr: &QualifiedName) -> Vec<QualifiedName> {
+pub fn implementors<L: TypeLookup + ?Sized>(lookup: &L, tr: &QualifiedName) -> Vec<QualifiedName> {
     let mut out: Vec<QualifiedName> = Vec::new();
     for imp in lookup.impls_of(tr) {
         let crate::ir::TypeRef::Named { name } = &imp.target else {
@@ -293,8 +277,8 @@ pub fn implementors(lookup: &dyn TypeLookup, tr: &QualifiedName) -> Vec<Qualifie
 }
 
 /// The implementor of `tr` whose written tag value is `written`.
-fn implementor_of_tag(
-    lookup: &dyn TypeLookup,
+fn implementor_of_tag<L: TypeLookup + ?Sized>(
+    lookup: &L,
     tr: &QualifiedName,
     written: &str,
 ) -> Option<QualifiedName> {
@@ -1070,17 +1054,6 @@ impl TypeLookup for DocumentSet {
         !self.stale.is_empty() && self.stale.contains(ty)
     }
 
-    /// Finds the implementor through the trait's declaring document, over the impls of
-    /// every document: the declaring document's first, then the others' in
-    /// order.
-    fn implementor(
-        &self,
-        tr: &QualifiedName,
-        value: &serde_json::Value,
-    ) -> Result<(QualifiedName, String), String> {
-        implementor_of(self, tr, value)
-    }
-
     fn descendants_of(&self, ty: &QualifiedName) -> Vec<QualifiedName> {
         self.descendants(ty)
     }
@@ -1104,13 +1077,6 @@ impl TypeLookup for DocumentSet {
     fn function_of(&self, f: &QualifiedName) -> Option<&crate::ir::FunctionDef> {
         self.namespace(&f.namespace)
             .and_then(|d| d.functions.iter().find(|x| x.name == f.name))
-    }
-
-    fn type_member(&self, tr: &QualifiedName) -> String {
-        match self.namespace(&tr.namespace) {
-            Some(d) => d.type_member(tr),
-            None => "$type".to_string(),
-        }
     }
 }
 

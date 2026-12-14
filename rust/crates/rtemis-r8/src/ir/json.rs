@@ -304,12 +304,12 @@ impl TypeLookup for Chain<'_> {
         self.first.find(name).or_else(|| self.then.find(name))
     }
 
-    fn implementor(
+    fn implementor<'v>(
         &self,
         tr: &QualifiedName,
-        value: &serde_json::Value,
+        member: &dyn Fn(&str) -> Option<&'v str>,
     ) -> Result<(QualifiedName, String), String> {
-        self.of_trait(tr).implementor(tr, value)
+        self.of_trait(tr).implementor(tr, member)
     }
 
     fn type_member(&self, tr: &QualifiedName) -> String {

@@ -90,9 +90,10 @@ fn a_set_built_from_documents_is_indexed() {
     assert_eq!(version(&clone, "a::X"), Some(3));
 }
 
-#[test]
-fn implementors_are_found_through_the_trait_tag_in_every_namespace() {
-    let home = IrDocument::from_json(
+/// The namespace `k`: the trait `Kernel`, whose tag member is `kind`, and
+/// its implementor `Linear`, whose tag value is `linear`.
+fn kernels() -> IrDocument {
+    IrDocument::from_json(
         &json!({
             "$ir": 1, "namespace": "k",
             "types": [{"kind": "struct", "name": "Linear", "version": 1, "fields": []}],
@@ -103,7 +104,12 @@ fn implementors_are_found_through_the_trait_tag_in_every_namespace() {
         .to_string(),
         &rtemis_r8::rules::NoLookup,
     )
-    .unwrap();
+    .unwrap()
+}
+
+#[test]
+fn implementors_are_found_through_the_trait_tag_in_every_namespace() {
+    let home = kernels();
     let other = IrDocument::from_json(
         &json!({
             "$ir": 1, "namespace": "ext",
@@ -117,7 +123,7 @@ fn implementors_are_found_through_the_trait_tag_in_every_namespace() {
     .unwrap();
     let set = DocumentSet::from(vec![home, other]);
     let tr = q("k::Kernel");
-    let found = |v: serde_json::Value| set.implementor(&tr, &v);
+    let found = |v: serde_json::Value| set.implementor(&tr, &|k: &str| v.get(k)?.as_str());
     assert_eq!(
         found(json!({"kind": "linear"})).unwrap(),
         (q("k::Linear"), "kind".to_string())
@@ -131,9 +137,48 @@ fn implementors_are_found_through_the_trait_tag_in_every_namespace() {
     assert!(found(json!({"kind": "ext::Linear"})).is_err());
     assert!(found(json!({"type": "linear"})).is_err());
     // A trait whose namespace the set does not hold reads `$type`.
+    let v = json!({"$type": "ext::Rbf"});
     assert_eq!(
-        set.implementor(&q("none::T"), &json!({"$type": "ext::Rbf"}))
+        set.implementor(&q("none::T"), &|k: &str| v.get(k)?.as_str())
             .unwrap(),
         (q("ext::Rbf"), "$type".to_string())
+    );
+}
+
+/// A lookup that holds the declarations of a document through `find`,
+/// `impls_of`, and `trait_of` alone, and takes the default of every other
+/// method, as R's lookup of the declarations a value was made under does.
+struct Holds(IrDocument);
+
+impl TypeLookup for Holds {
+    fn find(&self, name: &QualifiedName) -> Option<&TypeDef> {
+        self.0.find(name)
+    }
+
+    fn impls_of(&self, tr: &QualifiedName) -> Vec<&rtemis_r8::ir::ImplDef> {
+        self.0.impls_of(tr)
+    }
+
+    fn trait_of(&self, tr: &QualifiedName) -> Option<&rtemis_r8::ir::TraitDef> {
+        self.0.trait_of(tr)
+    }
+}
+
+#[test]
+fn a_lookup_that_holds_a_tagged_trait_dispatches_by_its_tag_member() {
+    let lookup = Holds(kernels());
+    let tr = q("k::Kernel");
+    assert_eq!(lookup.type_member(&tr), "kind");
+    let found = |v: serde_json::Value| lookup.implementor(&tr, &|k: &str| v.get(k)?.as_str());
+    assert_eq!(
+        found(json!({"kind": "linear"})).unwrap(),
+        (q("k::Linear"), "kind".to_string())
+    );
+    let untagged = found(json!({"$type": "k::Linear"})).unwrap_err();
+    assert!(untagged.contains("names its type in `kind`"), "{untagged}");
+    let unknown = found(json!({"kind": "rbf"})).unwrap_err();
+    assert!(
+        unknown.contains("the registered tag values are `linear`"),
+        "{unknown}"
     );
 }

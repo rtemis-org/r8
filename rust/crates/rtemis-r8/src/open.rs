@@ -497,7 +497,7 @@ fn type_of(v: &Value) -> Option<QualifiedName> {
 
 fn implementor(v: &mut Value, tr: &QualifiedName, types: &dyn TypeLookup, form: Form) {
     let (ty, from, to, written) = match form {
-        Form::Types => match types.implementor(tr, v) {
+        Form::Types => match types.implementor(tr, &|k: &str| v.get(k)?.as_str()) {
             Ok((ty, member)) => {
                 let written = ty.to_string();
                 (ty, member, TYPE.to_string(), written)

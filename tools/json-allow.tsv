@@ -3,7 +3,7 @@
 # a change removes uses of JSON. A raise is the user's decision, on a line that
 # ends `# raised YYYY-MM-DD: <decision title>`. A file absent here uses no JSON.
 11	python/src/objects.rs
-12	python/src/view.rs
+9	python/src/view.rs
 1	r-io/R/infer.R
 1	r-io/R/utils.R
 7	r/R/declare.R
@@ -23,31 +23,28 @@
 1	rust/crates/rtemis-r8-api/src/open.rs
 18	rust/crates/rtemis-r8-macros/src/lib.rs
 1	rust/crates/rtemis-r8-macros/src/methods.rs
-16	rust/crates/rtemis-r8/src/access.rs
+14	rust/crates/rtemis-r8/src/access.rs
 14	rust/crates/rtemis-r8/src/arguments.rs
 25	rust/crates/rtemis-r8/src/call.rs
 13	rust/crates/rtemis-r8/src/canonical.rs
-1	rust/crates/rtemis-r8/src/compiled.rs
 11	rust/crates/rtemis-r8/src/derive.rs
 23	rust/crates/rtemis-r8/src/diagnostic/call.rs
 10	rust/crates/rtemis-r8/src/diagnostic/mod.rs
 21	rust/crates/rtemis-r8/src/emit.rs
 1	rust/crates/rtemis-r8/src/impl_signature.rs
 1	rust/crates/rtemis-r8/src/ir/build.rs
-1	rust/crates/rtemis-r8/src/ir/check.rs
 2	rust/crates/rtemis-r8/src/ir/document.rs
-2	rust/crates/rtemis-r8/src/ir/json.rs
+1	rust/crates/rtemis-r8/src/ir/json.rs
 1	rust/crates/rtemis-r8/src/ir/json/forms.rs
 5	rust/crates/rtemis-r8/src/ir/logic.rs
 3	rust/crates/rtemis-r8/src/ir/mod.rs
 5	rust/crates/rtemis-r8/src/ir/number.rs
 9	rust/crates/rtemis-r8/src/open.rs
-2	rust/crates/rtemis-r8/src/r8d/mod.rs
+1	rust/crates/rtemis-r8/src/r8d/mod.rs
 1	rust/crates/rtemis-r8/src/r8d/write.rs
 1	rust/crates/rtemis-r8/src/rules/mod.rs
 1	rust/crates/rtemis-r8/src/rules/rows.rs
 4	rust/crates/rtemis-r8/src/rules/text.rs
-7	rust/crates/rtemis-r8/src/rules/ty.rs
 21	rust/crates/rtemis-r8/src/tree.rs
 1	rust/crates/rtemis-r8/src/validate.rs
 83	rust/crates/rtemis-r8/src/value_schema.rs

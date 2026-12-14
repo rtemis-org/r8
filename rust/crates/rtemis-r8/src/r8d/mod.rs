@@ -749,12 +749,12 @@ impl TypeLookup for FileLookup<'_> {
         self.0.lookup.find(name)
     }
 
-    fn implementor(
+    fn implementor<'v>(
         &self,
         r#trait: &QualifiedName,
-        value: &serde_json::Value,
+        member: &dyn Fn(&str) -> Option<&'v str>,
     ) -> Result<(QualifiedName, String), String> {
-        self.0.lookup.implementor(r#trait, value)
+        self.0.lookup.implementor(r#trait, member)
     }
 
     fn type_member(&self, r#trait: &QualifiedName) -> String {

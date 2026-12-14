@@ -1260,12 +1260,10 @@ impl Decoder<'_> {
             }
             FieldType::Named { name } => self.named_type(v, name, None),
             FieldType::Dyn { r#trait } => {
-                // The type member is read by name like any member the
-                // implementor's fields do not name, so the value is read in
-                // place.
-                let (ty, _) = v
-                    .with_value(|x| self.lookup.implementor(r#trait, x))
-                    .map_err(fail)?;
+                // The lookup reads the type member alone, and the value is
+                // read in place.
+                let member = |k: &str| v.get(k).and_then(|t| t.as_str());
+                let (ty, _) = self.lookup.implementor(r#trait, &member).map_err(fail)?;
                 self.named_type(v, &ty, None)
             }
             FieldType::Subtype { .. } => {

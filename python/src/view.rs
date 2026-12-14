@@ -10,8 +10,8 @@
 use std::borrow::Cow;
 
 use rtemis_r8::access::{
-    Access, Dense, Factor, Form, HostZone, Json, JsonOf, Names, Node as JsonNode, Read, SemiNode,
-    Sparse, Storage, Table, Unnamed, base64_encode, integer_of_double, out_of_range,
+    Access, Dense, Factor, Form, HostZone, JsonOf, Names, Node as JsonNode, Read, SemiNode, Sparse,
+    Storage, Table, Unnamed, base64_encode, integer_of_double, out_of_range,
 };
 use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
 use rtemis_r8::ir::{Column, EnumDef, FieldDef, FieldType};
@@ -243,23 +243,6 @@ impl<'a> PyView<'a> {
         match self.at() {
             Some(n) => n.read(f),
             None => f(&Node::None),
-        }
-    }
-
-    /// The members of a dictionary that are texts, among them the one that
-    /// names the type of a `dyn()` or a `subtype()` value: the lookup of a type
-    /// takes a JSON value, and the other members stay unread.
-    fn texts(self) -> Value {
-        match self.at() {
-            Some(Ref::Node(Node::Dict(m))) => Value::Object(
-                m.iter()
-                    .filter_map(|(k, v)| match v {
-                        Node::Str(s) => Some((k.to_string(), Value::String(s.to_string()))),
-                        _ => None,
-                    })
-                    .collect(),
-            ),
-            _ => Value::Null,
         }
     }
 
@@ -726,11 +709,11 @@ impl<'a> Access<'a> for PyView<'a> {
         r#trait: &QualifiedName,
         lookup: &dyn TypeLookup,
     ) -> Result<(QualifiedName, Option<String>), Unnamed> {
-        Json::new(&self.texts()).implementor(r#trait, lookup)
+        self.0.implementor(r#trait, lookup)
     }
 
     fn value_type_name(self) -> Result<(QualifiedName, Option<String>), Unnamed> {
-        Json::new(&self.texts()).value_type_name()
+        self.0.value_type_name()
     }
 
     fn same(self, other: Self) -> bool {

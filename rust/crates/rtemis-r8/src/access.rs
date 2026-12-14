@@ -1958,8 +1958,8 @@ pub trait Node<'a>: Copy + std::fmt::Debug + 'a {
     /// The two handles name the same node.
     fn same(self, other: Self) -> bool;
     /// Runs `f` on the node as a `serde_json::Value`, for the operations
-    /// whose interfaces take one: a `dyn()` value's implementor and an open
-    /// table's column type.
+    /// whose interfaces take one: the column types and the rules that a table
+    /// document lists.
     fn with_value<R>(self, f: impl FnOnce(&Value) -> R) -> R;
     /// The node as an owned `serde_json::Value`.
     fn to_value(self) -> Value;
@@ -2063,6 +2063,12 @@ impl<'a, N: Node<'a>> JsonOf<N> {
             JsonOf::Cell(c, i) if c.is_array() => c.item(i),
             _ => None,
         }
+    }
+
+    /// The text of the member `key` of the object the handle names, if it
+    /// names an object whose member `key` is a string.
+    fn member_text(self, key: &str) -> Option<&'a str> {
+        self.val()?.get(key)?.as_str()
     }
 
     fn kind(self) -> &'static str {
@@ -2871,21 +2877,14 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         r#trait: &QualifiedName,
         lookup: &dyn TypeLookup,
     ) -> Result<(QualifiedName, Option<String>), Unnamed> {
-        let found = match self.val() {
-            Some(v) => v.with_value(|v| lookup.implementor(r#trait, v)),
-            None => lookup.implementor(r#trait, &Value::Null),
-        };
-        found
+        lookup
+            .implementor(r#trait, &|k: &str| self.member_text(k))
             .map(|(ty, member)| (ty, Some(member)))
             .map_err(Unnamed::Unknown)
     }
 
     fn value_type_name(self) -> Result<(QualifiedName, Option<String>), Unnamed> {
-        let found = match self.val() {
-            Some(v) => v.with_value(crate::rules::dollar_type),
-            None => crate::rules::dollar_type(&Value::Null),
-        };
-        found
+        crate::rules::dollar_type(&|k: &str| self.member_text(k))
             .map(|(ty, member)| (ty, Some(member)))
             .map_err(Unnamed::Unknown)
     }
