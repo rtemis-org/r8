@@ -216,9 +216,23 @@ impl Form {
     pub fn message(&self) -> Cow<'_, str> {
         match &*self.parts {
             (Problem::Text(t), _) => Cow::Borrowed(t),
-            (problem, found) => {
-                Cow::Owned(problem.sentence(&[], found.as_ref(), None, &crate::problem::Neutral))
-            }
+            _ => Cow::Owned(self.sentence(&crate::problem::Neutral)),
+        }
+    }
+
+    /// The message in the syntax `s`: the text of a problem stated as text,
+    /// the sentence of its parts otherwise.
+    pub fn sentence(&self, s: &dyn crate::problem::Syntax) -> String {
+        match &*self.parts {
+            (Problem::Text(t), _) => t.clone(),
+            (problem, found) => problem.sentence(&[], found.as_ref(), None, s),
+        }
+    }
+
+    /// Withholds the value found ([`crate::rules::Shown::Sensitive`]).
+    pub fn withhold(&mut self) {
+        if let Some(f) = &mut self.parts.1 {
+            *f = crate::rules::Shown::Sensitive;
         }
     }
 

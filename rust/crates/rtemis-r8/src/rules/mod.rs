@@ -33,6 +33,7 @@ mod declared;
 mod diagnose;
 pub mod each;
 mod eval;
+mod eval_error;
 mod exact;
 mod extremes;
 pub mod fault;
@@ -54,10 +55,11 @@ pub use compile::{Cell, RowScope, RuleError};
 pub(crate) use declared::without_origin;
 pub use declared::{Declared, rules_of};
 pub use diagnose::{Diagnosis, SHOWN_CHARS, Shown};
+pub use eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 pub use fault::{Among, Fault, Shape};
 pub use read::{INTEGER_MIN, READ_CODES, ReadFault, read};
 pub(crate) use rows::Held;
-pub use rows::{Groups, NotChosen, RowError, RowRule, Tally, Undefined, choose_rows, when_refusal};
+pub use rows::{Groups, NotChosen, RowError, RowRule, Tally, choose_rows, when_refusal};
 pub(crate) use ty::dollar_type;
 pub use ty::implementors;
 pub use ty::{DocumentSet, Ty, TypeLookup};
@@ -170,7 +172,7 @@ impl CompiledRule {
 
     /// Checks the rule against a JSON document without declared types, in
     /// which every member reads as a semi-structured value.
-    pub fn check(&self, value: &Value) -> Result<Outcome, String> {
+    pub fn check(&self, value: &Value) -> Result<Outcome, Box<EvalError>> {
         self.check_access(Json::new(value), &[], &NoLookup)
     }
 
@@ -181,7 +183,7 @@ impl CompiledRule {
         value: A,
         scope: &[FieldDef],
         lookup: &dyn TypeLookup,
-    ) -> Result<Outcome, String> {
+    ) -> Result<Outcome, Box<EvalError>> {
         let env = Env {
             data: value,
             scope,
@@ -191,23 +193,23 @@ impl CompiledRule {
         if let Some(w) = &self.when {
             match env.eval(w)? {
                 Err(Absent) => return Ok(Outcome::Holds),
-                Ok(v) => match truth(&env, v)? {
-                    Some(false) => return Ok(Outcome::Holds),
-                    Some(true) => {}
-                    None => return Err("a rule's `when` condition is a logical".to_string()),
-                },
+                Ok(v) => {
+                    if !eval::want_bool(&env.scalar(v)?, Condition::When)? {
+                        return Ok(Outcome::Holds);
+                    }
+                }
             }
         }
         match env.eval(&self.invariant)? {
             Err(Absent) => Ok(Outcome::Holds),
-            Ok(v) => match truth(&env, v)? {
-                Some(true) => Ok(Outcome::Holds),
-                Some(false) => {
+            Ok(v) => {
+                if eval::want_bool(&env.scalar(v)?, Condition::Invariant)? {
+                    Ok(Outcome::Holds)
+                } else {
                     let (paths, total) = self.violation_paths(&env)?;
                     Ok(Outcome::Violated { paths, total })
                 }
-                None => Err("a rule's invariant is a logical".to_string()),
-            },
+            }
         }
     }
 
@@ -220,7 +222,7 @@ impl CompiledRule {
     fn violation_paths<'a, A: Access<'a>>(
         &self,
         env: &Env<'_, A>,
-    ) -> Result<(Vec<Vec<crate::problem::Segment>>, u64), String> {
+    ) -> Result<(Vec<Vec<crate::problem::Segment>>, u64), Box<EvalError>> {
         let Expr::Quantifier {
             all: true,
             collection,
@@ -269,7 +271,10 @@ impl CompiledRule {
 }
 
 /// A logical result; a reference to a logical field is read in place.
-fn truth<'a, A: Access<'a>>(env: &Env<'_, A>, v: Val<'_, A>) -> Result<Option<bool>, String> {
+fn truth<'a, A: Access<'a>>(
+    env: &Env<'_, A>,
+    v: Val<'_, A>,
+) -> Result<Option<bool>, Box<EvalError>> {
     Ok(match env.scalar(v)? {
         Scalar::Bool(b) => Some(b),
         _ => None,
@@ -298,24 +303,35 @@ pub fn check_computed(
     compile_computed(logic, fields, lookup, &ty).map(|_| ())
 }
 
+/// Why a computed field has no value: its expression does not compile, with
+/// each fault, or its evaluation fails.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ComputedError {
+    /// The expression does not compile in the scope of the fields.
+    Compile(Vec<RuleError>),
+    /// The evaluation fails.
+    Eval(Box<EvalError>),
+}
+
+impl From<Box<EvalError>> for ComputedError {
+    fn from(e: Box<EvalError>) -> ComputedError {
+        ComputedError::Eval(e)
+    }
+}
+
 /// Evaluates a computed field's expression over a value in any host form,
 /// in the scope of `fields`. `Ok(None)` when the expression reads an absent
 /// field. A value without a scalar reading, such as a map or a struct, of a
-/// type other than the field's, is an error.
+/// type other than the field's, is an error ([`EvalError::Computed`]).
 pub fn evaluate_computed_access<'a, A: Access<'a>>(
     logic: &crate::ir::Logic,
     fields: &[FieldDef],
     lookup: &dyn TypeLookup,
     target: &FieldDef,
     value: A,
-) -> Result<Option<Computed<A>>, String> {
+) -> Result<Option<Computed<A>>, ComputedError> {
     let ty = Ty::of(&target.ty, target.unit.as_deref());
-    let expr = compile_computed(logic, fields, lookup, &ty).map_err(|e| {
-        e.into_iter()
-            .map(|x| x.message(&crate::problem::Neutral))
-            .collect::<Vec<_>>()
-            .join("; ")
-    })?;
+    let expr = compile_computed(logic, fields, lookup, &ty).map_err(ComputedError::Compile)?;
     let env = Env {
         data: value,
         scope: fields,
@@ -331,11 +347,10 @@ pub fn evaluate_computed_access<'a, A: Access<'a>>(
         }
         Ok(v) => match env.scalar(v)? {
             Scalar::Other(t) => {
-                return Err(format!(
-                    "computed field `{}` takes a scalar or an array of scalars, found {}",
-                    target.name,
-                    t.describe()
-                ));
+                return Err(ComputedError::Eval(Box::new(EvalError::Computed {
+                    field: target.name.to_string(),
+                    found: Shown::Kind(t.describe()),
+                })));
             }
             s => Some(Computed::Scalar(s)),
         },

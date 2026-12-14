@@ -623,18 +623,15 @@ fn rule_problems(
                 });
             }
             Err(e) => {
-                let mut d =
+                let d =
                     crate::validate::diagnosis(r, rule.diagnose_access(view, &scope, lookup, &[]));
-                d.operands.clear();
-                list.push(ValueError {
-                    code: "rule_error",
-                    path: "/arguments".to_string(),
-                    rule: r.id.clone(),
-                    rule_index: Some(ri),
-                    message: e,
-                    diagnosis: Some(d),
-                    ..Default::default()
-                });
+                list.push(ValueError::rule_error(
+                    r.id.clone(),
+                    ri,
+                    "/arguments".to_string(),
+                    e,
+                    Some(d),
+                ));
             }
         }
     }

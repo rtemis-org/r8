@@ -219,6 +219,13 @@ impl Item {
             &e.segments,
             s,
         );
+        // The note of a rule's fault and of its error of evaluation is their
+        // sentence in the syntax `s`; of another problem of a rule, the
+        // message.
+        let note = || match &e.problem {
+            Some(p @ (Problem::Rule(_) | Problem::Evaluation(_))) => p.sentence(&[], None, None, s),
+            _ => e.message.clone(),
+        };
         if item.rule {
             item.subject = match (&e.rule, e.rule_index) {
                 (Some(id), _) => format!("rule {}", s.name(id.as_str())),
@@ -227,13 +234,13 @@ impl Item {
             };
             // A check that the rule fails states the fault in its message.
             if !matches!(e.code, "rule_violation" | "rule_error") {
-                item.note = Some(e.message.clone()).filter(|m| !m.is_empty());
+                item.note = Some(note()).filter(|m| !m.is_empty());
                 item.expected = String::new();
                 return item;
             }
         }
         if matches!(e.code, "rule_violation" | "rule_error") {
-            item.note = Some(e.message.clone()).filter(|m| !m.is_empty());
+            item.note = Some(note()).filter(|m| !m.is_empty());
             if !item.rule {
                 item.subject = "a rule".to_string();
             }
@@ -367,6 +374,10 @@ impl Item {
                 }
             }
             Problem::Text(t) => item.expected = t.clone(),
+            // A computed field's fault or error of evaluation.
+            Problem::Rule(_) | Problem::Evaluation(_) => {
+                item.expected = problem.sentence(&[], None, None, s);
+            }
             _ => {}
         }
         item
@@ -889,6 +900,45 @@ pub fn suggestions(groups: &[Group]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The note of a rule's error of evaluation and of a rule's fault is
+    /// their sentence in the host's syntax; the message holds the
+    /// host-neutral one.
+    #[test]
+    fn a_rules_note_is_worded_in_the_hosts_syntax() {
+        use crate::problem::r::RSyntax;
+        use crate::rules::{EvalError, Fault, Shape};
+        let e = ValueError::rule_error(
+            None,
+            0,
+            String::new(),
+            Box::new(EvalError::Incomparable {
+                left: Shown::Absent,
+                right: Shown::Bool(true),
+            }),
+            None,
+        );
+        assert_eq!(e.message, "cannot compare null and true");
+        assert_eq!(
+            Item::of(&e, &RSyntax).note.as_deref(),
+            Some("cannot compare NULL and TRUE")
+        );
+        let fault = Fault::wrong(
+            Shape::Form,
+            crate::rules::fault::Part::Function("R8::set"),
+            "is",
+            "a call",
+        );
+        let e = ValueError {
+            code: "rule_type",
+            rule_index: Some(0),
+            message: fault.sentence(&crate::problem::Neutral),
+            problem: Some(Problem::Rule(Box::new(fault.clone()))),
+            ..Default::default()
+        };
+        assert_eq!(Item::of(&e, &RSyntax).note, Some(fault.sentence(&RSyntax)));
+        assert_ne!(Some(e.message.clone()), Item::of(&e, &RSyntax).note);
+    }
 
     /// A value with more problems than its validation lists: the headline
     /// states the problems found and counts the listed ones by kind, and no

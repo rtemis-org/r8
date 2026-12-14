@@ -1607,7 +1607,7 @@ scenario(
     e <- refuses(r8set(x, calcs(big = n * 2147483647L)), "expression_no_value")
     expect_match(
       conditionMessage(e),
-      "outside the range of R's integers",
+      "outside the range from -2147483647 to 2147483647",
       fixed = TRUE
     )
     expect_match(conditionMessage(e), "as_double()", fixed = TRUE)

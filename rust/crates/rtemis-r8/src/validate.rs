@@ -70,6 +70,72 @@ pub struct ValueError {
     pub noun: Option<&'static str>,
 }
 
+impl ValueError {
+    /// `rule_error`: the rule `rule` at position `index` among its scope's
+    /// rules fails to evaluate at `path`, with the error `e` and the values
+    /// the rule reads (`diagnosis`), without the operands of its comparison.
+    /// The problem is the typed error ([`Problem::Evaluation`]), from which a
+    /// host words the message in its syntax; `message` is its sentence in the
+    /// host-neutral syntax. Every value the error found is withheld where the
+    /// rule reads a `sensitive` field, which the diagnosis shows as
+    /// [`Shown::Sensitive`]. spec: R8/class-system#validation-messages
+    pub fn rule_error(
+        rule: Option<Name>,
+        index: usize,
+        path: String,
+        mut e: Box<crate::rules::EvalError>,
+        diagnosis: Option<Box<crate::rules::Diagnosis>>,
+    ) -> ValueError {
+        let diagnosis = diagnosis.map(|mut d| {
+            d.operands.clear();
+            d
+        });
+        if diagnosis
+            .as_deref()
+            .is_some_and(|d| d.fields.iter().any(|(_, x)| *x == Shown::Sensitive))
+        {
+            e.withhold();
+        }
+        ValueError {
+            code: "rule_error",
+            path,
+            rule,
+            rule_index: Some(index),
+            message: e.sentence(&crate::problem::Neutral),
+            diagnosis,
+            problem: Some(Problem::Evaluation(e)),
+            ..Default::default()
+        }
+    }
+
+    /// The problems of the computed field at `path` without a value: one
+    /// `computed_error` for each fault of an expression that does not
+    /// compile, whose problem is the fault ([`Problem::Rule`]), and one for
+    /// an evaluation that fails, whose problem is the error
+    /// ([`Problem::Evaluation`]). spec: R8/class-system#validation-messages
+    pub fn computed_error(path: &str, e: crate::rules::ComputedError) -> Vec<ValueError> {
+        let one = |message: String, problem: Problem| ValueError {
+            code: "computed_error",
+            path: path.to_string(),
+            message,
+            problem: Some(problem),
+            ..Default::default()
+        };
+        match e {
+            crate::rules::ComputedError::Compile(faults) => faults
+                .into_iter()
+                .map(|f| one(f.message(&crate::problem::Neutral), Problem::Rule(f.fault)))
+                .collect(),
+            crate::rules::ComputedError::Eval(e) => {
+                vec![one(
+                    e.sentence(&crate::problem::Neutral),
+                    Problem::Evaluation(e),
+                )]
+            }
+        }
+    }
+}
+
 /// What a validation converts, as the functions of conversion ask for it; by
 /// default it converts neither, and refuses each. spec: R8/class-system#validation
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -3275,19 +3341,13 @@ impl<'l> Validator<'l, '_> {
                     let d =
                         (k < DIAGNOSED).then(|| diagnosis(r, rule.diagnose(v, n as usize, row)));
                     match error {
-                        Some(e) => self.errors.push(ValueError {
-                            code: "rule_error",
-                            path: crate::problem::pointer(&segments),
-                            segments,
-                            rule: rule.id.clone(),
-                            rule_index: Some(ri),
-                            message: e.to_string(),
-                            diagnosis: d.map(|mut d| {
-                                d.operands.clear();
-                                d
-                            }),
-                            ..Default::default()
-                        }),
+                        Some(e) => {
+                            let at = crate::problem::pointer(&segments);
+                            self.errors.push(ValueError {
+                                segments,
+                                ..ValueError::rule_error(rule.id.clone(), ri, at, e.into(), d)
+                            })
+                        }
                         None => {
                             self.errors.push(violation(
                                 &rule.id,
@@ -3300,7 +3360,16 @@ impl<'l> Validator<'l, '_> {
                     }
                 }
             }
-            Err(e) => self.rule_error(&rule.id, ri, &path.render(), e, None),
+            // The cells of a column that do not read, worded by the row
+            // evaluator.
+            Err(e) => self.push(ValueError {
+                code: "rule_error",
+                path: path.render(),
+                rule: rule.id.clone(),
+                rule_index: Some(ri),
+                message: e,
+                ..Default::default()
+            }),
         }
     }
 
@@ -3363,23 +3432,27 @@ impl<'l> Validator<'l, '_> {
         );
     }
 
-    fn rule_error(
+    /// Pushes the `rule_error` of the rule `id` at position `index`
+    /// ([`ValueError::rule_error`]); within a `sensitive` field, every value
+    /// the error found is withheld.
+    fn push_rule_error(
         &mut self,
         id: &Option<Name>,
         index: usize,
         path: &str,
-        e: String,
+        mut e: Box<crate::rules::EvalError>,
         diagnosis: Option<Box<crate::rules::Diagnosis>>,
     ) {
-        self.push(ValueError {
-            code: "rule_error",
-            path: path.to_string(),
-            rule: id.clone(),
-            rule_index: Some(index),
-            message: e,
+        if self.sensitive > 0 {
+            e.withhold();
+        }
+        self.push(ValueError::rule_error(
+            id.clone(),
+            index,
+            path.to_string(),
+            e,
             diagnosis,
-            ..Default::default()
-        });
+        ));
     }
 
     /// Checks the members of the object `v` against `fields`, with `allowed`
@@ -3562,9 +3635,8 @@ impl<'l> Validator<'l, '_> {
                 }
             }
             Err(e) => {
-                let mut d = diagnosis(r, rule.diagnose_access(v, fields, self.lookup, &[]));
-                d.operands.clear();
-                self.rule_error(&rule.id, ri, &path.render(), e, Some(d));
+                let d = diagnosis(r, rule.diagnose_access(v, fields, self.lookup, &[]));
+                self.push_rule_error(&rule.id, ri, &path.render(), e, Some(d));
             }
         }
     }

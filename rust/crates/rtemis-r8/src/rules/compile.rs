@@ -177,6 +177,70 @@ pub enum Op {
     AsDouble,
 }
 
+impl Op {
+    /// The operator of the dialect that the operation evaluates, by which an
+    /// error names it ([`super::text::operator_in`]): `min()` and `max()` for
+    /// the extremes of an array and of operands alike.
+    pub(super) fn operator(self) -> crate::ir::Operator {
+        use crate::ir::Operator as O;
+        match self {
+            Op::Eq => O::StrictEq,
+            Op::Ne => O::StrictNe,
+            Op::Lt => O::Lt,
+            Op::Le => O::Le,
+            Op::Gt => O::Gt,
+            Op::Ge => O::Ge,
+            Op::Not => O::Not,
+            Op::Add => O::Add,
+            Op::Sub => O::Sub,
+            Op::Mul => O::Mul,
+            Op::Div => O::Div,
+            Op::FloorMod => O::FloorMod,
+            Op::FloorDiv => O::FloorDiv,
+            Op::Min => O::Min,
+            Op::Max => O::Max,
+            Op::In => O::In,
+            Op::Cat => O::Cat,
+            Op::Length => O::Length,
+            Op::Subset => O::Subset,
+            Op::NonIncreasing => O::NonIncreasing,
+            Op::NonDecreasing => O::NonDecreasing,
+            Op::Floor => O::Floor,
+            Op::Ceiling => O::Ceiling,
+            Op::Round => O::Round,
+            Op::Nrow => O::Nrow,
+            Op::Ncol => O::Ncol,
+            Op::Dim => O::Dim,
+            Op::Abs => O::Abs,
+            Op::Sum => O::Sum,
+            Op::Nchar => O::Nchar,
+            Op::Mean => O::Mean,
+            Op::Sqrt => O::Sqrt,
+            Op::Log => O::Log,
+            Op::Exp => O::Exp,
+            Op::Pow => O::Pow,
+            Op::Median => O::Median,
+            Op::N => O::N,
+            Op::Count => O::Count,
+            Op::Sd => O::Sd,
+            Op::Variance => O::Variance,
+            Op::Quantile => O::Quantile,
+            Op::NUnique => O::NUnique,
+            Op::NaCount => O::NaCount,
+            Op::First => O::First,
+            Op::Last => O::Last,
+            Op::Log10 => O::Log10,
+            Op::Log2 => O::Log2,
+            Op::Log1p => O::Log1p,
+            Op::Sign => O::Sign,
+            Op::Trunc => O::Trunc,
+            Op::InBounds => O::InBounds,
+            Op::AsInteger => O::AsInteger,
+            Op::AsDouble => O::AsDouble,
+        }
+    }
+}
+
 /// Whether an expression is the missing constant, or arithmetic of constants of
 /// which one is missing, such as `-NA` and `NA + 1`.
 fn missing_constant(e: &Expr) -> bool {

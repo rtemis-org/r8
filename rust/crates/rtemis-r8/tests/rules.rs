@@ -3,7 +3,7 @@
 mod common;
 
 use rtemis_r8::ir::{FieldType, IrDocument, RuleDef, TypeDef};
-use rtemis_r8::rules::{CompiledRule, Outcome, RowRule};
+use rtemis_r8::rules::{CompiledRule, Condition, EvalError, Outcome, RowRule, Shown, Undefined};
 use serde_json::{Value, json};
 
 const SVM: &str = include_str!("fixtures/svm.ir.json");
@@ -133,7 +133,17 @@ fn conditions_take_logicals_only() {
     );
     assert_eq!(r.check(&json!({"meta": true})).unwrap(), Outcome::Holds);
     let err = r.check(&json!({"meta": 1})).unwrap_err();
-    assert!(err.contains("logical"), "{err}");
+    assert_eq!(
+        *err,
+        EvalError::NotLogical {
+            at: Condition::And,
+            found: Shown::Number("1".to_string()),
+        }
+    );
+    assert_eq!(
+        err.sentence(&rtemis_r8::problem::Neutral),
+        "an operand of `&&` is a logical, found 1"
+    );
 }
 
 fn bioc_doc(case: &str) -> IrDocument {
@@ -293,7 +303,10 @@ fn a_factor_that_does_not_read_is_an_error_of_the_rule() {
     let err = r
         .check_access(rtemis_r8::access::Json::new(&bad), fields, &doc)
         .unwrap_err();
-    assert!(err.contains("factor"), "{err}");
+    let EvalError::Read(form) = *err else {
+        panic!("{err:?}");
+    };
+    assert!(form.message().contains("factor"), "{}", form.message());
 }
 
 #[test]
@@ -304,7 +317,10 @@ fn division_by_zero_is_an_error_not_a_pass() {
         1,
         json!({"id": "D", "invariant": {"<": [{"/": [{"val": ["cost"]}, 0]}, 1]}, "description": "m"}),
     );
-    assert!(r.check(&json!({"cost": 1})).is_err());
+    assert_eq!(
+        *r.check(&json!({"cost": 1})).unwrap_err(),
+        EvalError::Undefined(Undefined::DivisionByZero)
+    );
 }
 
 #[test]
@@ -459,4 +475,44 @@ fn val_takes_an_array_of_names() {
         json!({"invariant": {">": [{"val": ["kernel.gamma"]}, 0]}}),
     );
     assert_eq!(e[0].code, "rule_field");
+}
+
+/// A computed field whose expression does not compile has one problem for
+/// each fault, each holding its fault.
+#[test]
+fn a_computed_field_has_one_problem_for_each_fault() {
+    use rtemis_r8::validate::ValueError;
+    let doc = IrDocument::from_json(
+        &json!({"$ir": 1, "namespace": "ns", "types": [
+            {"kind": "struct", "name": "T", "version": 1, "fields": [{"name": "z", "type": {"kind": "double"}}]}
+        ]})
+        .to_string(),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap();
+    let target = &struct_of(&doc, "T").fields[0];
+    let rule: RuleDef =
+        serde_json::from_value(json!({"invariant": {"+": [{"val": ["a"]}, {"val": ["b"]}]}}))
+            .unwrap();
+    let logic = &rule.invariant;
+    let value = json!({});
+    let Err(e) = rtemis_r8::rules::evaluate_computed_access(
+        logic,
+        &[],
+        &rtemis_r8::rules::NoLookup,
+        target,
+        rtemis_r8::access::Json::new(&value),
+    ) else {
+        panic!("the expression compiles");
+    };
+    let errors = ValueError::computed_error("/z", e);
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    for e in &errors {
+        assert_eq!(e.code, "computed_error");
+        assert_eq!(e.path, "/z");
+        assert!(matches!(
+            e.problem,
+            Some(rtemis_r8::problem::Problem::Rule(_))
+        ));
+    }
 }

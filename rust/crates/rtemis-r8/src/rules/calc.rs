@@ -1536,7 +1536,7 @@ fn note_error(error: &mut Option<RowError>, row: usize, s: u8) {
             *error = Some(RowError {
                 row,
                 count: 1,
-                cause: super::rows::Undefined::of_state(s),
+                cause: super::rows::cause_of_state(s),
             })
         }
     }

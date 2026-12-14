@@ -28,9 +28,10 @@ use super::compile::{
 };
 use super::diagnose::{Diagnosis, comparison, shown_scalar};
 use super::eval::{
-    INTEGER_MAX, LOGARITHM, NOT_WHOLE, OVERFLOW, POWER, ROOT, Scalar, ZERO, extreme, floor_div,
-    floored_mod, median, power, quantile7, unwrap_option, variance,
+    INTEGER_MAX, Scalar, extreme, floor_div, floored_mod, median, power, quantile7, unwrap_option,
+    variance,
 };
+use super::eval_error::Undefined;
 use super::exact::{ExactSum, PairSum};
 use super::extremes::ExtremeBatch;
 use super::parallel::{self, Cells, Part};
@@ -54,7 +55,7 @@ const BLOCK: usize = 1024;
 pub struct Failing {
     /// The first [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT) rows that fail,
     /// in order, each with the error of a row that has one.
-    pub rows: Vec<(usize, Option<&'static str>)>,
+    pub rows: Vec<(usize, Option<Undefined>)>,
     /// The number of rows that fail.
     pub total: u64,
 }
@@ -65,7 +66,18 @@ const EXACT_STATES: usize = 1 << 16;
 
 /// The states of a cell without a value: missing, and the errors.
 pub(super) const MISSING: u8 = 1;
-pub(super) const STATES: [&str; 8] = ["", "", ZERO, ROOT, LOGARITHM, POWER, OVERFLOW, NOT_WHOLE];
+/// The cause of each state of a cell without a value: none for a cell with a
+/// value and for a missing one, and the cause of each error.
+pub(super) const STATES: [Option<Undefined>; 8] = [
+    None,
+    None,
+    Some(Undefined::DivisionByZero),
+    Some(Undefined::NegativeRoot),
+    Some(Undefined::NonPositiveLog),
+    Some(Undefined::NegativePower),
+    Some(Undefined::IntegerOverflow),
+    Some(Undefined::NotWhole),
+];
 const ZERO_STATE: u8 = 2;
 const ROOT_STATE: u8 = 3;
 const LOG_STATE: u8 = 4;
@@ -102,74 +114,9 @@ pub(super) fn nan_of(v: f64, a: f64, b: f64) -> f64 {
     }
 }
 
-/// Why an expression has no value in a row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Undefined {
-    /// A division by zero, or 0 to a negative power.
-    DivisionByZero,
-    /// `sqrt` of a negative number.
-    NegativeRoot,
-    /// A logarithm of a number that is not positive.
-    NonPositiveLog,
-    /// A negative number to a power that is not a whole number.
-    NegativePower,
-    /// An integer outside R's integers, from `as_integer` or from a sum,
-    /// difference, or product of integers.
-    IntegerOverflow,
-    /// `as_integer` of a number that is not whole.
-    NotWhole,
-}
-
-impl Undefined {
-    /// The cause of the state `s` of a cell, one of `STATES`' errors.
-    pub(super) fn of_state(s: u8) -> Undefined {
-        match STATES[s as usize] {
-            ZERO => Undefined::DivisionByZero,
-            ROOT => Undefined::NegativeRoot,
-            LOGARITHM => Undefined::NonPositiveLog,
-            OVERFLOW => Undefined::IntegerOverflow,
-            NOT_WHOLE => Undefined::NotWhole,
-            _ => Undefined::NegativePower,
-        }
-    }
-
-    /// The cause's name, such as `division_by_zero`.
-    pub fn name(self) -> &'static str {
-        match self {
-            Undefined::DivisionByZero => "division_by_zero",
-            Undefined::NegativeRoot => "negative_root",
-            Undefined::NonPositiveLog => "non_positive_log",
-            Undefined::NegativePower => "negative_power",
-            Undefined::IntegerOverflow => "integer_overflow",
-            Undefined::NotWhole => "not_whole",
-        }
-    }
-
-    /// The cause of the name `name` ([`Undefined::name`]).
-    pub fn from_name(name: &str) -> Option<Undefined> {
-        [
-            Undefined::DivisionByZero,
-            Undefined::NegativeRoot,
-            Undefined::NonPositiveLog,
-            Undefined::NegativePower,
-            Undefined::IntegerOverflow,
-            Undefined::NotWhole,
-        ]
-        .into_iter()
-        .find(|u| u.name() == name)
-    }
-
-    /// The cause in words, such as `division by zero`.
-    pub fn text(self) -> &'static str {
-        match self {
-            Undefined::DivisionByZero => ZERO,
-            Undefined::NegativeRoot => ROOT,
-            Undefined::NonPositiveLog => LOGARITHM,
-            Undefined::NegativePower => POWER,
-            Undefined::IntegerOverflow => OVERFLOW,
-            Undefined::NotWhole => NOT_WHOLE,
-        }
-    }
+/// The cause of the state `s` of a cell, one of [`STATES`]' errors.
+pub(super) fn cause_of_state(s: u8) -> Undefined {
+    STATES[s as usize].unwrap_or(Undefined::NegativePower)
 }
 
 /// A row whose rule is an error.
@@ -268,7 +215,7 @@ impl RowRule {
             for (i, &v) in holds.iter().enumerate() {
                 if v != 1 && v != NA {
                     out.rows
-                        .push((lo + i, (v != 0).then(|| STATES[v as usize - 1])));
+                        .push((lo + i, if v == 0 { None } else { STATES[v as usize - 1] }));
                     if out.rows.len() == limit {
                         break;
                     }
@@ -317,7 +264,7 @@ impl RowRule {
                             error = Some(RowError {
                                 row: lo + i,
                                 count: 1,
-                                cause: Undefined::of_state(v - 1),
+                                cause: cause_of_state(v - 1),
                             })
                         }
                     }
@@ -382,7 +329,7 @@ impl RowRule {
                     }
                     e => {
                         out.errors += 1;
-                        Some(STATES[e as usize - 1])
+                        STATES[e as usize - 1]
                     }
                 };
                 if out.found.len() < limit {
@@ -408,7 +355,7 @@ impl RowRule {
             .rows
             .into_iter()
             .map(|(row, error)| match error {
-                Some(e) => Err(e.to_string()),
+                Some(e) => Err(e.text().to_string()),
                 None => Ok(self.path(row)),
             })
             .collect()
@@ -472,7 +419,7 @@ pub struct Tally {
     pub errors: u64,
     /// The first rows where it is false or an error: the row, unless the rule
     /// is of the table, the error, and the values that the rule reads.
-    pub found: Vec<(Option<usize>, Option<&'static str>, Diagnosis)>,
+    pub found: Vec<(Option<usize>, Option<Undefined>, Diagnosis)>,
 }
 
 /// Marks the cells of the row that an expression reads, without those of columns
@@ -2809,7 +2756,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
                 let out = x.numbers_with(y, n, |x, y| power(x, y).unwrap_or(f64::NAN));
                 let failed = x.with(y, n, |x, y| match power(x, y) {
-                    Err(e) if e == ZERO => ZERO_STATE,
+                    Err(Undefined::DivisionByZero) => ZERO_STATE,
                     Err(_) => POWER_STATE,
                     Ok(_) => 0,
                 });

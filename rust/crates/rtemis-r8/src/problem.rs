@@ -378,6 +378,10 @@ pub enum Problem {
     /// problem's.
     /// spec: R8/class-system#validation-messages
     Rule(Box<crate::rules::Fault>),
+    /// A rule that fails to evaluate over a value (`rule_error`,
+    /// `computed_error`): its error, whose sentence is the problem's.
+    /// spec: R8/class-system#validation-messages
+    Evaluation(Box<crate::rules::EvalError>),
 }
 
 // The numbers of a declaration's types are finite, so equality is reflexive.
@@ -806,7 +810,8 @@ impl Problem {
             | Problem::UnknownType(_)
             | Problem::Text(_)
             | Problem::ErrorLimit { .. }
-            | Problem::Rule(_) => return None,
+            | Problem::Rule(_)
+            | Problem::Evaluation(_) => return None,
         })
     }
 
@@ -923,7 +928,8 @@ impl Problem {
             | Problem::UnknownType(_)
             | Problem::Text(_)
             | Problem::ErrorLimit { .. }
-            | Problem::Rule(_) => return None,
+            | Problem::Rule(_)
+            | Problem::Evaluation(_) => return None,
         })
     }
 
@@ -939,8 +945,10 @@ impl Problem {
         suggestion: Option<&str>,
         s: &dyn Syntax,
     ) -> String {
-        if let Problem::Rule(f) = self {
-            return f.sentence(s);
+        match self {
+            Problem::Rule(f) => return f.sentence(s),
+            Problem::Evaluation(e) => return e.sentence(s),
+            _ => {}
         }
         let subject = if segments.is_empty() {
             "The value".to_string()

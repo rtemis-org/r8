@@ -1543,17 +1543,15 @@ fn problems_of(
                 });
             }
             Err(e) => {
-                let mut d =
+                let d =
                     rtemis_r8::validate::diagnosis(r, rule.diagnose_access(view, scope, docs, &[]));
-                d.operands.clear();
-                list.push(ValueError {
-                    code: "rule_error",
-                    rule: r.id.clone(),
-                    rule_index: Some(ri),
-                    message: e,
-                    diagnosis: Some(d),
-                    ..Default::default()
-                });
+                list.push(ValueError::rule_error(
+                    r.id.clone(),
+                    ri,
+                    String::new(),
+                    e,
+                    Some(d),
+                ));
             }
         }
     }

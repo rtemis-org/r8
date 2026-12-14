@@ -2098,15 +2098,7 @@ fn r8_resolve_value(fields: Robj, type_name: crate::utf8::Utf8) -> Result<List> 
                 diagnosis: None,
                 ..Default::default()
             }),
-            Err(e) => errors.push(ValueError {
-                code: "computed_error",
-                path: at,
-                rule: None,
-                rule_index: None,
-                message: e,
-                diagnosis: None,
-                ..Default::default()
-            }),
+            Err(e) => errors.extend(ValueError::computed_error(&at, e)),
         }
         }
         if !errors.is_empty() {

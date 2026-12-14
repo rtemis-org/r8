@@ -115,3 +115,47 @@ fn a_value_checked_alone_as_a_sensitive_fields_is_withheld() {
     assert_eq!(shown.len(), 1);
     assert!(shown[0].3);
 }
+
+/// A rule that reads a `sensitive` field and fails to evaluate states the
+/// operator and what it takes, and withholds every value it found.
+#[test]
+fn a_rule_error_over_a_sensitive_field_withholds_its_values() {
+    let doc: IrDocument = common::from_value(json!({
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [{
+            "kind": "struct", "name": "Note", "description": "", "version": 1,
+            "fields": [
+                {"name": "meta", "type": {"kind": "semi_structured"}, "sensitive": true},
+                {"name": "open", "type": {"kind": "semi_structured"}}
+            ],
+            "rules": [
+                {"id": "hidden", "invariant": {">": [{"val": ["meta"]}, 0]}, "description": "m"},
+                {"id": "shown", "invariant": {">": [{"val": ["open"]}, 0]}, "description": "m"}
+            ]
+        }]
+    }), &rtemis_r8::rules::NoLookup)
+    .unwrap();
+    assert_eq!(check_document(&doc), vec![]);
+    let v = json!({"$type": "ns::Note", "meta": "SECRET-3", "open": "OPEN-3"});
+    let errors = validate(&v, &QualifiedName::parse("ns::Note").unwrap(), &doc);
+    let by_rule = |id: &str| {
+        errors
+            .iter()
+            .find(|e| e.rule.as_ref().is_some_and(|r| r.as_str() == id))
+            .unwrap()
+    };
+    let hidden = by_rule("hidden");
+    assert_eq!(hidden.code, "rule_error");
+    assert_eq!(hidden.message, "cannot compare <sensitive> and <sensitive>");
+    assert_eq!(
+        hidden.problem,
+        Some(rtemis_r8::problem::Problem::Evaluation(Box::new(
+            rtemis_r8::rules::EvalError::Incomparable {
+                left: Shown::Sensitive,
+                right: Shown::Sensitive,
+            }
+        )))
+    );
+    assert!(by_rule("shown").message.contains("OPEN-3"));
+}

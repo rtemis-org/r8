@@ -340,6 +340,31 @@ test_that("a rule violation in a map names the key or the item in R", {
   })
 })
 
+test_that("a rule's error of evaluation writes its values in R, and withholds a sensitive field's", {
+  declare_in("msgevalerror", {
+    E <- new_struct(
+      "E",
+      fields = list(meta = type_semi_structured()),
+      rules = list(rule(meta > 0, id = "POS"))
+    )
+    e <- tryCatch(E(meta = TRUE), error = identity)
+    expect_identical(e$problems$code, "rule_error")
+    expect_match(conditionMessage(e), "cannot compare TRUE and 0", fixed = TRUE)
+    S <- new_struct(
+      "S",
+      fields = list(meta = field(type_semi_structured(), sensitive = TRUE)),
+      rules = list(rule(meta > 0, id = "POS"))
+    )
+    e <- tryCatch(S(meta = "SECRET"), error = identity)
+    expect_match(
+      conditionMessage(e),
+      "cannot compare <sensitive> and <sensitive>",
+      fixed = TRUE
+    )
+    expect_no_match(conditionMessage(e), "SECRET", fixed = TRUE)
+  })
+})
+
 test_that("list() is the empty map, and NULL stays absent", {
   declare_in("msgemptymap", {
     M <- new_struct(

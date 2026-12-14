@@ -278,7 +278,7 @@ fn rule_line<'a, A: Access<'a>>(
                     row: row.map(|r| r as u64),
                     columns: rule.columns().map(str::to_string).collect(),
                     kind: match error {
-                        Some(e) => Kind::Error(e, d),
+                        Some(e) => Kind::Error(e.text(), d),
                         None => Kind::Violation(d),
                     },
                 })
