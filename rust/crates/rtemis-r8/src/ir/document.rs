@@ -105,6 +105,19 @@ impl std::fmt::Display for ReadError {
 
 impl std::error::Error for ReadError {}
 
+impl ReadError {
+    /// The problems of the read, as a host reports them: those of a
+    /// declaration's defaults and rules, and `declaration_read` for a text or a
+    /// structure that is no IR document ([`DeclError::not_read`]).
+    /// spec: R8/class-system#ir-document
+    pub fn problems(self) -> Vec<DeclError> {
+        match self {
+            ReadError::Declaration(problems) => problems,
+            e => vec![DeclError::not_read(e)],
+        }
+    }
+}
+
 impl IrDocument {
     /// Reads an IR document from JSON text, its defaults by their types:
     /// the types that the document declares, then those of `external`

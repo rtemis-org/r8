@@ -108,7 +108,7 @@ def test_declare(case: Case) -> None:
     if "parse_error" in case.body["expect"]:
         with pytest.raises(R8Error) as e:
             check_declarations(text)
-        assert e.value.code == "ir_not_read"
+        assert e.value.code == "declaration_read"
     else:
         assert errors(check_declarations(text)) == errors(case.body["expect"]["errors"])
 

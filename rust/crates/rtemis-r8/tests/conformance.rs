@@ -96,7 +96,11 @@ fn run_declare(input: &Value, expect: &Value) -> Option<String> {
             let want = expected_errors(expect);
             (got != want).then(|| format!("errors {got:?} at the read, expected {want:?}"))
         }
-        (Err(_), true) => None,
+        // A structure that is no IR document is `declaration_read`.
+        (Err(e), true) => {
+            let codes: Vec<&str> = e.problems().iter().map(|p| p.code).collect();
+            (codes != ["declaration_read"]).then(|| format!("{codes:?}, expected declaration_read"))
+        }
         (Err(e), false) => Some(format!("did not read: {e}")),
         (Ok(_), true) => Some("read, but a parse error was expected".to_string()),
         (Ok(doc), false) => {

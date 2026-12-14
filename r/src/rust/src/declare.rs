@@ -265,16 +265,15 @@ fn r8_declare_type(ir: Robj, namespace: crate::utf8::Utf8) -> Result<List> {
 }
 
 /// Declares by `declare` the declaration that the R object `ir` holds, read
-/// against the registry's snapshot; a declaration whose defaults or rules do
-/// not read gives the list of their problems, as a declaration's check
-/// reports its own.
+/// against the registry's snapshot; a declaration that does not read, its
+/// structure (`declaration_read`), its defaults, or its rules, gives the list of
+/// its problems, as a declaration's check reports its own.
 /// spec: R8/class-system#rules
 fn with_declaration<T: rtemis_r8::ir::Mirrored>(
     ir: &Robj,
     declare: impl FnOnce(T) -> Result<List>,
 ) -> Result<List> {
     crate::irde::declaration_or_problems(unsafe { ir.get() }, &*registry().snapshot())
-        .map_err(|e| fail(format!("the declaration does not read: {e}")))?
         .map_or_else(|problems| Ok(problems_list(&problems)), declare)
 }
 

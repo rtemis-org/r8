@@ -13,9 +13,9 @@
 0	host:python/rtemis:wording
 1	host:python/src:codes
 0	host:python/src:descriptions
-1651	host:python/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
+1645	host:python/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
 4	host:python/src:raises
-38	host:python/src:wording
+36	host:python/src:wording
 4	host:r-io/R:codes
 8	host:r-io/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
 1463	host:r-io/R:lines
@@ -35,7 +35,7 @@
 0	host:r/src/rust/src:descriptions
 34934	host:r/src/rust/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
 102	host:r/src/rust/src:raises
-942	host:r/src/rust/src:wording
+941	host:r/src/rust/src:wording
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
 0	host:r/src:descriptions
 2780	host:r/src:lines  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
@@ -45,7 +45,7 @@
 57	list:r-io/tests/testthat/conditions-without-code.tsv
 41	list:r/tests/testthat/conditions-without-code.tsv
 7	python/src/capture.rs
-9	python/src/lib.rs
+7	python/src/lib.rs
 2	python/src/objects.rs
 20	python/src/view.rs
 6	r-io/R/infer.R
@@ -105,7 +105,7 @@
 7	r/src/rust/src/call.rs
 1	r/src/rust/src/civil.rs
 18	r/src/rust/src/construct.rs
-54	r/src/rust/src/declare.rs
+53	r/src/rust/src/declare.rs
 2	r/src/rust/src/diagnostic.rs
 93	r/src/rust/src/errors.rs
 100	r/src/rust/src/exports.rs

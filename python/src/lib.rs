@@ -83,11 +83,8 @@ fn check_declarations<'py>(py: Python<'py>, json: &str) -> PyResult<Bound<'py, P
         Ok(doc) => check_document(&doc),
         Err(rtemis_r8::ir::ReadError::Declaration(problems)) => problems,
         Err(e) => {
-            return Err(refusal(
-                py,
-                "ir_not_read",
-                format!("the IR document does not read: {e}"),
-            ));
+            let e = rtemis_r8::ir::DeclError::not_read(e);
+            return Err(refusal(py, e.code, e.message));
         }
     };
     let out = PyList::empty(py);
@@ -207,11 +204,8 @@ impl Declarations {
     fn new(py: Python<'_>, documents: Vec<String>) -> PyResult<Self> {
         let docs =
             DocumentSet::from_json(&documents, &rtemis_r8::rules::NoLookup).map_err(|e| {
-                refusal(
-                    py,
-                    "ir_not_read",
-                    format!("the IR documents do not read: {e}"),
-                )
+                let e = rtemis_r8::ir::DeclError::not_read(e);
+                refusal(py, e.code, e.message)
             })?;
         for doc in docs.documents() {
             if let Some(e) = check_document(doc).first() {

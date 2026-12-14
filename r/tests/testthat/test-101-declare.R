@@ -798,6 +798,35 @@ test_that("the text of json_ir() in an expression's lists is R8's JSON form", {
   )
 })
 
+test_that("a declaration's lists of no IR form, or with json_ir() text in a rule, give declaration_read", {
+  # Lists that are no form of the IR are one problem, `declaration_read`,
+  # whose message the core words from the reader's.
+  quaternion <- list(
+    kind = "struct",
+    name = "Q",
+    version = 1L,
+    fields = list(list(name = "a", type = list(kind = "quaternion")))
+  )
+  p <- r8_declare_type(quaternion, "rdq")
+  expect_identical(p[["code"]], "declaration_read")
+  expect_match(p[["message"]], "quaternion", fixed = TRUE)
+  # A json_ir() text where no declared type decides a number's kind, such as
+  # a rule's constant, is refused at its path: the reader of a type's form
+  # would read it in R's kinds.
+  ruled <- list(
+    kind = "struct",
+    name = "R",
+    version = 1L,
+    fields = list(list(name = "a", type = list(kind = "double"))),
+    rules = list(list(
+      invariant = list("<" = list(list(val = list("a")), json_ir("10")))
+    ))
+  )
+  p <- r8_declare_type(ruled, "rdq")
+  expect_identical(p[["code"]], "declaration_read")
+  expect_identical(p[["path"]], "/rules/0/invariant/</1")
+})
+
 test_that("a default of an R8 type takes a value with fields, in construction and in a JSON read", {
   out <- declare_in("dft", {
     Kernel <- new_enum(
