@@ -13,6 +13,7 @@
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
+use rtemis_r8::table::extract::ExtractCall;
 
 use super::{
     Held, each_columns, each_selections, is_refusal, kept_description, not_held_refusal_of,
@@ -75,10 +76,10 @@ fn kept(keep: Keep, x: SEXP, each: SEXP) -> Result<std::result::Result<(Robj, Ro
             unsafe { j.get() },
             "i",
             "columns",
-            Some("R8::select"),
+            ExtractCall::Select,
             1,
         )?,
-        Keep::Others => table_drop(&unsafe { Robj::from_sexp(x) }, &j, Some("R8::drop"))?,
+        Keep::Others => table_drop(&unsafe { Robj::from_sexp(x) }, &j, ExtractCall::Drop)?,
     };
     if is_refusal(&v) {
         return Ok(Err(v));

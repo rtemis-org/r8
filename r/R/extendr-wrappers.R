@@ -1924,15 +1924,6 @@ r8_is_column_type <- function(type) .Call(wrap__r8_is_column_type, type)
 #' @noRd
 r8_table_get <- function(x, i, j, threads, args) .Call(wrap__r8_table_get, x, i, j, threads, args)
 
-#' The table value `x` without the columns `j`.
-#'
-#' @param x An R8 table.
-#' @param j The columns.
-#' @return The value, or an object of class `r8_refused`.
-#' @keywords internal
-#' @noRd
-r8_table_drop <- function(x, j) .Call(wrap__r8_table_drop, x, j)
-
 #' The columns of the table value `x`, for R8's own functions.
 #'
 #' @param x An R8 table.

@@ -25,6 +25,7 @@ use rtemis_r8::plan::trace::{finish, stamp, stamp_core};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::table::NONE;
+use rtemis_r8::table::extract::ExtractCall;
 use rtemis_r8::table::join::plan::failed_plan;
 use rtemis_r8::table::join::{
     AsOf, Bounds, DurationUnit, How, Join, JoinChanges, JoinRefusal, Joined, MaxDistance,
@@ -820,7 +821,7 @@ fn join_value(hx: &Held, hy: &Held, how: How, joined: Joined) -> Result<Robj> {
 fn rows_of_x(hx: &Held, joined: &Joined) -> Result<Robj> {
     let cols: Vec<usize> = (0..hx.names.len()).collect();
     match &joined.x_rows {
-        None => with_columns(hx, &cols, hx.rows, &|i| hx.column(i), None),
+        None => with_columns(hx, &cols, hx.rows, &|k| hx.column(k), ExtractCall::Join),
         Some(at) => {
             let from: Vec<SEXP> = cols.iter().map(|&k| hx.column(k)).collect();
             let writes = match crate::strings::writes_for(from.iter().copied())? {
@@ -832,8 +833,8 @@ fn rows_of_x(hx: &Held, joined: &Joined) -> Result<Robj> {
                 hx,
                 &cols,
                 at.len() as u64,
-                &|i| unsafe { VECTOR_ELT(rows.get(), i as R_xlen_t) },
-                None,
+                &|k| unsafe { VECTOR_ELT(rows.get(), k as R_xlen_t) },
+                ExtractCall::Join,
             )
         }
     }

@@ -31,7 +31,7 @@ use std::sync::Arc;
 use crate::access::ColumnFacts;
 use crate::ir::{DoubleType, FieldType, RuleDef, TableDef};
 use crate::name::Name;
-use crate::name_index::NameIndex;
+use crate::name_index::{NameIndex, find_at};
 
 /// The kind of a table column's cells, as a host holds them: a logical, an
 /// integer, a double, a text, a date, a date-time, a civil date-time, or a
@@ -471,16 +471,23 @@ pub fn select(
     let keeps_type = satisfies(def, &|n| set.contains(n));
     let to = if keeps_type { def } else { raven };
     let order = column_order(to, &kept);
+    // Each kept column is found among the columns of each type at its place
+    // in the value, or by one lookup of its name.
+    let in_to = NameIndex::new(to.columns.len());
+    let in_def = NameIndex::new(def.columns.len());
     let composed = meta.compose(
         order
             .iter()
             .map(|&k| {
                 let name = kept[k];
-                if to.columns.iter().any(|c| c.name.as_str() == name) {
+                if find_at(&in_to, at[k], name, |j| to.columns[j].name.as_str()).is_some() {
                     return Part::new(None, ColumnFacts::default());
                 }
-                match def.columns.iter().find(|c| c.name.as_str() == name) {
-                    Some(c) => Part::new(Some(c.ty.clone()), declared_facts(c)),
+                match find_at(&in_def, at[k], name, |j| def.columns[j].name.as_str()) {
+                    Some(j) => {
+                        let c = &def.columns[j];
+                        Part::new(Some(c.ty.clone()), declared_facts(c))
+                    }
                     None => Part::At(at[k]),
                 }
             })

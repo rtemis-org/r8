@@ -147,6 +147,23 @@ fn scan<'n>(len: usize, name: &str, name_at: &impl Fn(usize) -> &'n str) -> Foun
     }
 }
 
+/// The first position of `name` among the names of `index`, whose name at
+/// position `i` is `name_at(i)`, tried first at `at`: `at` where the name
+/// there is `name`, by one comparison, and otherwise by one lookup. A declared
+/// column of a value of a table type is at its declared position, so a column
+/// of the value and its declaration find each other without an index.
+pub(crate) fn find_at<'n>(
+    index: &NameIndex,
+    at: usize,
+    name: &str,
+    name_at: impl Fn(usize) -> &'n str,
+) -> Option<usize> {
+    if at < index.len() && name_at(at) == name {
+        return Some(at);
+    }
+    index.find(name, name_at).first()
+}
+
 /// For each of `len` names, the first earlier position of the same name;
 /// `None` for the first occurrence of a name.
 pub fn earlier<'n>(len: usize, name_at: impl Fn(usize) -> &'n str) -> Vec<Option<usize>> {
@@ -223,6 +240,20 @@ mod tests {
             }
             assert_eq!(index.hashed.get().is_some(), names.len() > SCAN_LEN);
         }
+    }
+
+    #[test]
+    fn find_at_takes_the_name_at_its_place_without_a_lookup() {
+        let names = ["a", "b", "a", "c"];
+        let index = NameIndex::new(names.len());
+        let at = |i: usize| names[i];
+        // The name at the place given, though it occurs earlier.
+        assert_eq!(find_at(&index, 2, "a", at), Some(2));
+        assert_eq!(index.scans.load(Ordering::Relaxed), 0);
+        // Elsewhere, and past the end, the first position by a lookup.
+        assert_eq!(find_at(&index, 1, "a", at), Some(0));
+        assert_eq!(find_at(&index, 9, "c", at), Some(3));
+        assert_eq!(find_at(&index, 0, "d", at), None);
     }
 
     #[test]

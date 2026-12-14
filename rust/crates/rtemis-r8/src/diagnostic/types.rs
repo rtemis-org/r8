@@ -40,18 +40,21 @@ pub struct TypeChanged {
 
 impl TypeChanged {
     /// The type change of a selection of a value of the type `def`, named
-    /// `type_name`, whose result holds the columns that `kept` admits; `None`
-    /// where it holds every required column, and keeps the type.
+    /// `type_name`, whose result holds the column of `def` at position `j`
+    /// where `kept(j)`; `None` where it holds every required column, and
+    /// keeps the type.
     pub fn of_selection(
         function: &str,
         def: &TableDef,
         type_name: &str,
-        kept: &dyn Fn(&str) -> bool,
+        kept: &dyn Fn(usize) -> bool,
     ) -> Option<TypeChanged> {
         let lacking: Vec<String> = def
             .columns
             .iter()
-            .filter(|c| c.required && !kept(c.name.as_str()))
+            .enumerate()
+            .filter(|&(j, c)| c.required && !kept(j))
+            .map(|(_, c)| c)
             .map(|c| c.name.to_string())
             .collect();
         (!lacking.is_empty()).then(|| TypeChanged {
@@ -126,7 +129,8 @@ mod tests {
             &crate::rules::NoLookup,
         )
         .unwrap();
-        let kept = |c: &str| c == "arm";
+        // Each test reads the column of `def` at its position.
+        let kept = |j: usize| def.columns[j].name.as_str() == "arm";
         let t = TypeChanged::of_selection("R8::select", &def, "global::Visit", &kept).unwrap();
         assert_eq!(t.lacking, ["id"]);
         let d = t.record(&RSyntax);
@@ -135,14 +139,14 @@ mod tests {
             d.headline,
             "The result is a raven: it lacks column `id`, which `global::Visit` requires."
         );
-        let none = |_: &str| false;
+        let none = |_: usize| false;
         let t = TypeChanged::of_selection("R8::select", &def, "global::Visit", &none).unwrap();
         assert_eq!(
             t.record(&RSyntax).headline,
             "The result is a raven: it lacks columns `id` and `arm`, which `global::Visit` requires."
         );
         // An optional column is no required one.
-        let all = |c: &str| c != "lean";
+        let all = |j: usize| def.columns[j].name.as_str() != "lean";
         assert!(TypeChanged::of_selection("R8::select", &def, "global::Visit", &all).is_none());
     }
 

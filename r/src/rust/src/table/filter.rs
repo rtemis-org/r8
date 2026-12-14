@@ -12,6 +12,7 @@ use extendr_api::{Error, Result};
 use extendr_ffi::{R_xlen_t, VECTOR_ELT};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::problem::RSyntax;
+use rtemis_r8::table::extract::ExtractCall;
 
 use super::{
     Held, IndexPart, about_columns, call_threads, choose, dry_run_list, gather_rows, is_refusal,
@@ -132,8 +133,8 @@ impl Call {
             h,
             &cols,
             at.len() as u64,
-            &|i| unsafe { VECTOR_ELT(rows.get(), i as R_xlen_t) },
-            None,
+            &|k| unsafe { VECTOR_ELT(rows.get(), k as R_xlen_t) },
+            ExtractCall::Filter,
         )?;
         Ok(if is_refusal(&v) { Err(v) } else { Ok(v) })
     }

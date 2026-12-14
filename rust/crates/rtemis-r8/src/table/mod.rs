@@ -11,6 +11,9 @@
 //! - [`gather`]: the new columns of the cells of a host's columns at
 //!   positions, the rows that a selection, a filter, a sort, a join, or a
 //!   pivot gives;
+//! - [`extract`]: the columns, the type, and the messages of the table that
+//!   keeps some rows and some columns of a table, as `x[i, j]`, a selection, a
+//!   filter, a sort, and the semi and the anti join make it;
 //! - [`reshape`]: a table between its wide and its long form, the unpivot of
 //!   `r8unpivot()`;
 //! - [`changes`]: what a call does to the columns of its table, for the dry
@@ -42,6 +45,7 @@
 
 pub mod changes;
 pub mod convert;
+pub mod extract;
 pub mod facts;
 pub mod gather;
 mod input;

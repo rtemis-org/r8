@@ -475,7 +475,7 @@ fn table_value(
         // A selection without a required column of the file's type is a
         // raven, which a message states (`type_changed`).
         if !s.keeps_type {
-            let kept = |c: &str| at.iter().any(|&k| names[k] == c);
+            let kept = |j: usize| at.iter().any(|&k| names[k] == def.columns[j].name.as_str());
             if let Some(t) = rtemis_r8::diagnostic::types::TypeChanged::of_selection(
                 READ,
                 def,

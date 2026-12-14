@@ -37,6 +37,7 @@ use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::tick_block;
 use rtemis_r8::rules::{NotChosen, TypeLookup, choose_rows};
 use rtemis_r8::settings::StringWrites;
+use rtemis_r8::table::extract::{ExtractCall, extract};
 use rtemis_r8::table::facts::{Fact, Facts};
 use rtemis_r8::table::part::{number_rules, units_refusal};
 use rtemis_r8::table::sort;
@@ -1218,28 +1219,30 @@ fn part_of(h: &Held, from: &TableDef, i: usize, name: &str, def: &TableDef) -> C
     }
 }
 
-/// The value of the columns of `h` at `at`, 0-based, of `rows` rows, whose
-/// vectors `columns` gives by their place in `at`: of the type of `h` when they
-/// hold its required columns (`satisfies()`), and otherwise a raven, which keeps the declared types of the
-/// columns of a named type and the rules of the type whose columns remain.
-/// Where `note` names the function of the user's call, such as `R8::select`,
-/// the rules that the result leaves and a raven's type change are noted for
-/// the call's messages (`rules_dropped`, `type_changed`).
-/// spec: R8/class-system#a-tables-own-rules
+/// The value of the columns of `h` at `at`, 0-based, of `rows` rows, made by
+/// the call `call` (`rtemis_r8::table::extract::extract()`), whose vector of
+/// the column at position `k` of `h` `column` gives: of the type of `h`, with
+/// the identity of `h` where it holds every column of `h` in its place and `h`
+/// is of the registered declaration, and a raven where it lacks a required
+/// column of the type. The rules that the result leaves and a raven's change
+/// of type are noted for the call's messages (`rules_dropped`,
+/// `type_changed`).
+/// spec: R8/raven#operations
 fn with_columns(
     h: &Held,
     at: &[usize],
     rows: u64,
-    columns: &dyn Fn(usize) -> SEXP,
-    note: Option<&str>,
+    column: &dyn Fn(usize) -> SEXP,
+    call: ExtractCall,
 ) -> Result<Robj> {
-    // Every column, in its place: the type, the order, and the facts of `x`
-    // hold, and the value shares the identity of `x` where it is of the
-    // registered declaration.
-    let every =
-        !at.is_empty() && at.len() == h.names.len() && at.iter().enumerate().all(|(i, &k)| i == k);
-    if every && crate::value::is_of_registered_declaration(h.id, &h.q, &*h.docs) {
-        let cols: Vec<SEXP> = (0..at.len()).map(columns).collect();
+    let e = extract(h.def(), &h.q, &*h.docs, &h.names, &h.meta, at, call)
+        .map_err(|e| fail(e.to_string()))?;
+    // A list of no columns holds no count of rows, which `value_of()` stores.
+    if e.keeps_columns
+        && !at.is_empty()
+        && crate::value::is_of_registered_declaration(h.id, &h.q, &*h.docs)
+    {
+        let cols: Vec<SEXP> = at.iter().map(|&k| column(k)).collect();
         return Ok(unsafe {
             let list = Rf_protect(list_of(&cols));
             let x = own(crate::value::new(list, h.id));
@@ -1247,57 +1250,25 @@ fn with_columns(
             x
         });
     }
-    // The type, the order, the metadata, and the rules of the columns kept
-    // (`rtemis_r8::metadata::select`).
-    let names: Vec<&str> = h.names.iter().map(|n| n.as_ref()).collect();
-    let from = h.def();
-    let q = raven();
-    let raven_def = match h.docs.find(&q) {
-        Some(TypeDef::Table(t)) => Some(t),
-        _ => None,
-    };
-    let s = rtemis_r8::metadata::select(from, raven_def.unwrap_or(from), &names, &h.meta, at);
-    let q = match (s.keeps_type, raven_def) {
-        (true, _) => h.q.clone(),
-        (false, Some(_)) => q,
-        (false, None) => return Err(fail("`R8::Raven` is not registered")),
-    };
-    if let Some(f) = note
-        && !s.dropped.is_empty()
-    {
-        // A rule over a column that the selection removed reads a column that
-        // the result lacks; one over an optional column that `x` lacked, a
-        // column that the table lacks.
-        let input = |c: &str| names.contains(&c);
-        crate::conversion::note_rules(RulesDropped::of_selection(f, &s.rules, s.dropped, &input));
+    if let Some(r) = e.rules_dropped {
+        crate::conversion::note_rules(r);
     }
-    // A result without a required column of the type of `x` is a raven, which
-    // a message states (`type_changed`). spec: R8/raven#operations
-    if let Some(f) = note
-        && !s.keeps_type
-    {
-        let kept = |c: &str| at.iter().any(|&k| names[k] == c);
-        if let Some(t) = rtemis_r8::diagnostic::types::TypeChanged::of_selection(
-            f,
-            from,
-            &h.q.to_string(),
-            &kept,
-        ) {
-            crate::conversion::note_type_changed(t);
-        }
+    if let Some(t) = e.type_changed {
+        crate::conversion::note_type_changed(t);
     }
-    let list: Vec<SEXP> = s.order.iter().map(|&k| columns(k)).collect();
+    let q = if e.keeps_type { h.q.clone() } else { raven() };
+    let list: Vec<SEXP> = e.columns.iter().map(|&k| column(k)).collect();
     unsafe {
         // The names are the strings of `x`.
-        let strings = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, s.order.len() as R_xlen_t));
-        for (i, &k) in s.order.iter().enumerate() {
+        let strings = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, list.len() as R_xlen_t));
+        for (i, &k) in e.columns.iter().enumerate() {
             SET_STRING_ELT(
                 strings,
                 i as R_xlen_t,
-                STRING_ELT(h.names_of, at[k] as R_xlen_t),
+                STRING_ELT(h.names_of, k as R_xlen_t),
             );
         }
-        let out = value_of(&q, &list, strings, s.meta, &*h.docs, rows);
+        let out = value_of(&q, &list, strings, e.meta.into_owned(), &*h.docs, rows);
         Rf_unprotect(1);
         out
     }
@@ -1841,10 +1812,9 @@ fn r8_table_get(x: Robj, i: Robj, j: Robj, threads: i32, args: Robj) -> Result<R
     };
     let (rows_arg, columns_arg) = (arg(0), arg(1));
     let (x, i, j) = unsafe { (x.get(), i.get(), j.get()) };
-    // The user's index of columns, `x[j]` and `x[i, j]`, notes the rules that
-    // its result leaves; the selections of R8's own functions note none.
-    let note = matches!(columns_arg.as_str(), "i" | "j").then_some("base::[");
-    table_get(x, i, j, &rows_arg, &columns_arg, note, threads)
+    // R calls it for the user's index alone, `x[j]` and `x[i, j]`.
+    let call = ExtractCall::Index;
+    table_get(x, i, j, &rows_arg, &columns_arg, call, threads)
 }
 
 /// [`r8_table_get`]: a filter by a rule, a row index, and a selection of
@@ -1861,7 +1831,7 @@ fn table_get(
     js: SEXP,
     rows_arg: &str,
     columns_arg: &str,
-    note: Option<&str>,
+    call: ExtractCall,
     threads: i32,
 ) -> Result<Robj> {
     crate::interrupt::interruptible(x, || {
@@ -1889,7 +1859,7 @@ fn table_get(
             };
             let n = h.rows as usize;
             if is_null(is) {
-                return with_columns(&h, &cols, h.rows, &|i| h.column(cols[i]), note);
+                return with_columns(&h, &cols, h.rows, &|k| h.column(k), call);
             }
             let by_rule = sexptype(is) == SEXPTYPE::VECSXP;
             let asked = if by_rule {
@@ -1933,12 +1903,18 @@ fn table_get(
                     return refused;
                 }
             }
+            // The place among `cols`, and among the vectors gathered, of each
+            // column of `x` that `cols` holds.
+            let mut place = vec![0; h.names.len()];
+            for (i, &k) in cols.iter().enumerate() {
+                place[k] = i;
+            }
             with_columns(
                 &h,
                 &cols,
                 at.len() as u64,
-                &|i| unsafe { VECTOR_ELT(rows.get(), i as R_xlen_t) },
-                note,
+                &|k| unsafe { VECTOR_ELT(rows.get(), place[k] as R_xlen_t) },
+                call,
             )
         })
     })
@@ -1972,7 +1948,7 @@ fn select_names(argv: *const rtemis_r8::abi::Sexp, n: usize) -> Option<Result<Ro
         j,
         "i",
         "columns",
-        Some("R8::select"),
+        ExtractCall::Select,
         1,
     ))
 }
@@ -2082,7 +2058,7 @@ fn drop_names(argv: *const rtemis_r8::abi::Sexp, n: usize) -> Option<Result<Robj
     }
     let (x, j) = unsafe { (*argv as SEXP, *argv.add(1) as SEXP) };
     let (x, j) = unsafe { (Robj::from_sexp(x), Robj::from_sexp(j)) };
-    Some(table_drop(&x, &j, Some("R8::drop")))
+    Some(table_drop(&x, &j, ExtractCall::Drop))
 }
 
 /// The body of `drop_names()`.
@@ -2122,22 +2098,11 @@ unsafe extern "C" fn drop_dry_run(
     kept_columns_dry_run(argv, drop_names(argv, n), result, err)
 }
 
-/// The table value `x` without the columns `j`.
-///
-/// @param x An R8 table.
-/// @param j The columns.
-/// @return The value, or an object of class `r8_refused`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_table_drop(x: Robj, j: Robj) -> Result<Robj> {
-    table_drop(&x, &j, None)
-}
-
-/// [`r8_table_drop`]. It checks that the names in `j` are columns, each once, and
-/// no values: the columns left are valid. The result keeps the type where it holds
-/// every required column (`satisfies()`), and is a raven otherwise.
-fn table_drop(x: &Robj, j: &Robj, note: Option<&str>) -> Result<Robj> {
+/// The table value `x` without the columns `j`, made by the call `call`. It
+/// checks that the names in `j` are columns, each once, and no values: the
+/// columns left are valid. The result keeps the type where it holds every
+/// required column (`satisfies()`), and is a raven otherwise.
+fn table_drop(x: &Robj, j: &Robj, call: ExtractCall) -> Result<Robj> {
     let h = match Held::from_value(unsafe { x.get() }) {
         Ok(h) => h,
         Err(e) => return Ok(not_held_refusal(e, unsafe { x.get() })),
@@ -2157,7 +2122,7 @@ fn table_drop(x: &Robj, j: &Robj, note: Option<&str>) -> Result<Robj> {
         }
     }
     let kept: Vec<usize> = (0..h.names.len()).filter(|&k| !dropped[k]).collect();
-    with_columns(&h, &kept, h.rows, &|i| h.column(kept[i]), note)
+    with_columns(&h, &kept, h.rows, &|k| h.column(k), call)
 }
 
 /// How [`replace_held`] treats the columns that its changes name.
@@ -3109,8 +3074,8 @@ fn table_sort(x: Robj, by: Robj, descending: Robj, n_threads: i32) -> Result<Rob
                 &h,
                 &cols,
                 h.rows,
-                &|i| unsafe { VECTOR_ELT(rows.get(), i as R_xlen_t) },
-                None,
+                &|k| unsafe { VECTOR_ELT(rows.get(), k as R_xlen_t) },
+                ExtractCall::Sort,
             )
         })
     })
@@ -5557,7 +5522,6 @@ extendr_module! {
     fn r8_table_convert;
     fn r8_is_column_type;
     fn r8_table_get;
-    fn r8_table_drop;
     fn r8_table_columns;
     fn r8_columns_value;
     fn r8_base_types;
