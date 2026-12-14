@@ -88,15 +88,17 @@ pub(crate) trait Report {
 
 /// The host of the calls of typed functions in the expressions of a table
 /// function: the table's columns, the registered bodies in compiled code, and
-/// each function's closure by its qualified name, which `caller`, R8's
-/// `call_typed_function()`, calls, giving the values or the condition of an error.
+/// each function's closure by its qualified name, which R8's
+/// `call_typed_function()` calls, giving the values or the condition of an error.
 pub(crate) struct RFunctions<'h> {
     names: &'h [String],
     columns: SEXP,
     docs: &'h Snapshot,
     closures: HashMap<String, Robj>,
-    caller: Option<Function>,
-    settle: Option<Function>,
+    /// R8's functions in R ([`callers()`]), among them `call`,
+    /// `call_typed_function()`, and `settle`, `call_failure()`, which a call
+    /// through a closure looks up.
+    callers: &'h Robj,
     /// The progress that takes the calls done, their total, and the columns
     /// computed, or `None` without one.
     report: Option<&'h dyn Report>,
@@ -269,24 +271,27 @@ impl<'h> RFunctions<'h> {
     /// The closures of `functions`, a list named by qualified names, over the
     /// columns `columns`, a list named `names`, of a table that `docs` declares;
     /// `callers` holds R8's `call_typed_function()` and `call_failure()`, as
-    /// `call` and `settle`; `report` takes the calls done, or `None`;
-    /// `computed` holds the names of the columns computed, one for each
-    /// expression; and the cells of the key columns `keys` of the table value
-    /// `table` name the group of an error.
+    /// `call` and `settle`, which only a call through a closure looks up
+    /// ([`RFunctions::through_closure()`], [`RFunctions::settle_failure()`]);
+    /// `report` takes the calls done, or `None`; `computed` holds the names
+    /// of the columns computed, one for each expression; and the cells of the
+    /// key columns `keys` of the table value `table` name the group of an
+    /// error. Expressions that call no typed function, `functions` `NULL`,
+    /// take no closure.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         names: &'h [String],
         columns: SEXP,
         docs: &'h Snapshot,
         functions: &Robj,
-        callers: &Robj,
+        callers: &'h Robj,
         report: Option<&'h dyn Report>,
         computed: &[String],
         table: SEXP,
         keys: &[String],
     ) -> RFunctions<'h> {
         let mut closures = HashMap::new();
-        if let Ok(l) = List::try_from(functions.clone()) {
+        if let Some(Some(l)) = (!functions.is_null()).then(|| functions.as_list()) {
             for (name, f) in l.iter() {
                 closures.insert(name.to_string(), f);
             }
@@ -296,8 +301,7 @@ impl<'h> RFunctions<'h> {
             columns,
             docs,
             closures,
-            caller: crate::rview::element(callers, "call").as_function(),
-            settle: crate::rview::element(callers, "settle").as_function(),
+            callers,
             report,
             steps: std::cell::Cell::new(0),
             total: std::cell::Cell::new(0),
@@ -718,7 +722,8 @@ impl RFunctions<'_> {
             at: offset + at,
             message,
         };
-        let (Some(f), Some(caller)) = (self.closures.get(name), &self.caller) else {
+        let caller = crate::rview::element(self.callers, "call").as_function();
+        let (Some(f), Some(caller)) = (self.closures.get(name), caller) else {
             return Err(fail(
                 0,
                 format!("`{name}()` is not a function of the expression"),
@@ -819,7 +824,7 @@ impl RFunctions<'_> {
             no_rows = self.no_rows.get()
         )
         .into();
-        let called = call_in_r(caller, pairlist!(f.clone(), args, checked, site));
+        let called = call_in_r(&caller, pairlist!(f.clone(), args, checked, site));
         // The slot of these calls, after those of loops inside them, which
         // took theirs.
         let raised = RAISED.with(|r| {
@@ -1064,7 +1069,8 @@ impl RFunctions<'_> {
     fn settle_failure(&self, function: &QualifiedName, settle: Settle, at: usize) -> CallFailed {
         let name = function.to_string();
         let fail = |message: String| CallFailed { at, message };
-        let (Some(_), Some(settle_fn)) = (self.closures.get(&name), &self.settle) else {
+        let settle_fn = crate::rview::element(self.callers, "settle").as_function();
+        let (Some(_), Some(settle_fn)) = (self.closures.get(&name), settle_fn) else {
             return fail(format!("`{name}()` is not a function of the expression"));
         };
         let (kind, payload): (&str, Robj) = match settle {
@@ -1079,7 +1085,7 @@ impl RFunctions<'_> {
                 ("unwound", crate::diagnostic::record_r(&d).into())
             }
         };
-        let out = match call_in_r(settle_fn, pairlist!(name.as_str(), kind, payload)) {
+        let out = match call_in_r(&settle_fn, pairlist!(name.as_str(), kind, payload)) {
             Called::Value(v) => unsafe { Robj::from_sexp(v) },
             Called::Held => {
                 self.jumped.set(true);

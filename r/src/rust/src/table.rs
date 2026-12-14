@@ -5122,7 +5122,9 @@ impl CalcEntries {
 fn typed_functions(calcs: impl Iterator<Item = SEXP>) -> Result<Robj> {
     let mut pairs: Vec<(String, Robj)> = Vec::new();
     for c in calcs {
-        let Some(fs) = list_member(c, "functions").filter(|f| !is_null(*f)) else {
+        // A `calc()` that calls no typed function holds an empty list, which
+        // the loop skips by its length before an `Robj` protects it.
+        let Some(fs) = list_member(c, "functions").filter(|&f| xlen(f) > 0) else {
             continue;
         };
         let fs = unsafe { Robj::from_sexp(fs) };
