@@ -42,7 +42,7 @@ test_that("R reads each document of the corpus to its value or its refusal", {
             label = where
           )
         } else {
-          e <- res[["errors"]]
+          e <- problems_of(res)
           expect_identical(
             sort(paste(e[["path"]], e[["code"]])),
             sort(vapply(

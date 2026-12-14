@@ -38,7 +38,7 @@ same_construction <- function(type, fields, variant = "") {
   ref <- oracle_new_value(fields, qname, variant)
   r_form <- function(code) grepl("^r_", code) | code %in% R_FORM_CODES
   if (is.null(ref[["errors"]]) && inherits(in_place, "r8_problems")) {
-    expect_true(all(r_form(in_place[["errors"]][["code"]])), info = qname)
+    expect_true(all(r_form(problems_of(in_place)[["code"]])), info = qname)
     return(invisible(in_place))
   }
   if (is.null(ref[["errors"]])) {
@@ -48,8 +48,8 @@ same_construction <- function(type, fields, variant = "") {
     return(invisible(in_place))
   }
   expect_s3_class(in_place, "r8_problems")
-  ne <- in_place[["errors"]]
-  re <- ref[["errors"]]
+  ne <- problems_of(in_place)
+  re <- problems_of(ref)
   key <- function(e, keep) {
     sort(paste(e[["code"]], e[["path"]], e[["rule"]])[keep])
   }
@@ -123,7 +123,7 @@ test_that("scalars construct identically on both paths", {
     S,
     modifyList(base, list(ct = as.POSIXct(1704164645.1234567, tz = "UTC")))
   )
-  expect_identical(sub[["errors"]][["code"]], "not_microsecond")
+  expect_identical(problems_of(sub)[["code"]], "not_microsecond")
   # Invalid values.
   same_construction(
     S,
@@ -208,9 +208,9 @@ test_that("factors, maps, and semi-structured values construct identically", {
     F,
     modifyList(base, list(f = factor(c("hi", "lo"))))
   )
-  expect_identical(absent[["errors"]][["code"]], "levels_absent")
+  expect_identical(problems_of(absent)[["code"]], "levels_absent")
   unsorted <- same_construction(F, modifyList(base, list(h = c(b = 2, a = 1))))
-  expect_identical(unsorted[["errors"]][["code"]], "names_order")
+  expect_identical(problems_of(unsorted)[["code"]], "names_order")
   same_construction(F, modifyList(base, list(h = list(a = 1L, b = 2))))
   same_construction(F, modifyList(base, list(f = factor(c("lo", "top")))))
   same_construction(F, modifyList(base, list(h = c(1, 2))))
@@ -232,11 +232,11 @@ test_that("a factor code outside the levels is reported where it occurs", {
   bad <- structure(c(1L, 3L, 0L), levels = c("lo", "hi"), class = "factor")
   base <- list(f = factor("lo", levels = c("lo", "hi")), fd = factor("a"))
   in_place <- same_construction(F, modifyList(base, list(f = bad)))
-  expect_identical(in_place[["errors"]][["code"]], rep("invalid_code", 2L))
-  expect_identical(in_place[["errors"]][["path"]], c("/f/1", "/f/2"))
+  expect_identical(problems_of(in_place)[["code"]], rep("invalid_code", 2L))
+  expect_identical(problems_of(in_place)[["path"]], c("/f/1", "/f/2"))
   in_place <- same_construction(F, modifyList(base, list(fd = bad)))
   expect_identical(
-    in_place[["errors"]][["path"]],
+    problems_of(in_place)[["path"]],
     c("/fd/codes/1", "/fd/codes/2")
   )
 })
@@ -461,7 +461,7 @@ test_that("== compares maps and matrices in place and keeps string literals", {
   )
   same_construction(P, base)
   rules_of <- function(fields) {
-    sort(R8:::r8_new_value(fields, attr(P, "r8_name"), "")[["errors"]][[
+    sort(problems_of(R8:::r8_new_value(fields, attr(P, "r8_name"), ""))[[
       "rule"
     ]])
   }
@@ -514,8 +514,8 @@ test_that("a dgCMatrix out of compressed sparse column form is reported", {
   offsets@p <- c(0L, 2L, 2L)
   for (bad in list(unsorted, beyond, offsets)) {
     in_place <- same_construction(S, list(x = bad))
-    expect_identical(in_place[["errors"]][["code"]], "sparse_form")
-    expect_identical(in_place[["errors"]][["path"]], "/x")
+    expect_identical(problems_of(in_place)[["code"]], "sparse_form")
+    expect_identical(problems_of(in_place)[["path"]], "/x")
   }
 })
 

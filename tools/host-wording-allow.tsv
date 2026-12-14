@@ -28,14 +28,14 @@
 32	host:r-io/src/rust/src:wording
 295	host:r/R:codes
 144	host:r/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
-13753	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
+13712	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
 17	host:r/R:raises
-639	host:r/R:wording
+638	host:r/R:wording
 125	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
-35445	host:r/src/rust/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
+35425	host:r/src/rust/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
 102	host:r/src/rust/src:raises
-985	host:r/src/rust/src:wording
+983	host:r/src/rust/src:wording
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
 0	host:r/src:descriptions
 2780	host:r/src:lines  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
@@ -56,7 +56,7 @@
 32	r-io/src/rust/src/lib.rs
 3	r/R/bench.R
 10	r/R/call.R
-16	r/R/check.R
+15	r/R/check.R
 8	r/R/civil.R
 14	r/R/declare.R
 11	r/R/descriptions.R:descriptions  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
@@ -142,7 +142,7 @@
 20	r/src/rust/src/typed_calls.rs
 6	r/src/rust/src/utf8.rs
 14	r/src/rust/src/value.rs
-64	r/src/rust/src/values.rs
+62	r/src/rust/src/values.rs
 5	r/src/rust/src/version.rs
 2	r/src/rust_stored.c
 3	r/src/value.c

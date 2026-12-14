@@ -322,85 +322,32 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
     };
     use rtemis_r8::diagnostic::{Diagnostic, Suggestion, catalog};
     let entry = catalog::record_entry(key).ok_or_else(|| MessageRefusal::Key(key.to_string()))?;
-    let x = f.get("items")?;
-    let column = |name: &str| -> Vec<Option<String>> {
-        crate::rview::list_member(x, name)
-            .map(|v| {
-                crate::rview::strings(v)
-                    .into_iter()
-                    .map(|s| s.map(|s| s.into_owned()))
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let flags = |name: &str| -> Vec<bool> {
-        crate::rview::list_member(x, name)
-            .map(|v| {
-                (0..xlen(v))
-                    .map(|i| crate::rview::int_elt(v, i) == 1)
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let (subject, place, code) = (column("subject"), column("place"), column("code"));
-    let (expected, mut received, nearest) =
-        (column("expected"), column("received"), column("nearest"));
-    let (row, rename, note) = (flags("row"), flags("rename"), column("note"));
-    let (element, of_column) = (flags("element"), flags("column"));
-    let (reads, paths, wheres) = (column("reads"), column("path"), column("where"));
-    let fix = column("fix");
-    // The whole numbers of the column `name`, `None` where one is missing.
-    let counts = |name: &str| -> Vec<Option<u64>> {
-        crate::rview::list_member(x, name)
-            .map(|v| {
-                (0..xlen(v))
-                    .map(|i| {
-                        crate::rview::number_elt(v, i)
-                            .filter(|n| *n >= 0.0)
-                            .map(|n| n as u64)
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    // A problem of one of the value's rules carries the rule's position, and
-    // the `error_limit` item the problems that its list found and holds.
-    let rule_index = counts("rule_index");
-    let (problems_total, problems_listed) = (counts("problems_total"), counts("problems_listed"));
+    // The problems as the binding found them, which the pointer of the fact
+    // `errors` holds while this record is worded (`value_errors()`).
+    let held = unsafe { Robj::from_sexp(f.get("errors")?) };
+    let errors = crate::value_errors::value_errors_of(&held);
+    let mut items: Vec<Item> = errors
+        .iter()
+        .map(|e| Item::of(e, &rtemis_r8::problem::RSyntax))
+        .collect();
     // `options(r8.show_values = FALSE)` withholds the values that rules read.
     if f.flag("hide_values")? {
-        for (r, c) in received.iter_mut().zip(&code) {
-            if matches!(c.as_deref(), Some("rule_violation" | "rule_error")) {
-                *r = None;
+        for item in &mut items {
+            if matches!(item.code.as_str(), "rule_violation" | "rule_error") {
+                item.received = None;
             }
         }
     }
-    let at = |v: &[Option<String>], i: usize| v.get(i).cloned().flatten();
-    let mut items: Vec<Item> = (0..code.len())
-        .map(|i| Item {
-            subject: at(&subject, i).unwrap_or_default(),
-            place: at(&place, i),
-            row: row.get(i).copied().unwrap_or(false),
-            element: element.get(i).copied().unwrap_or(false),
-            column: of_column.get(i).copied().unwrap_or(false),
-            code: at(&code, i).unwrap_or_default(),
-            expected: at(&expected, i).unwrap_or_default(),
-            received: at(&received, i),
-            nearest: at(&nearest, i),
-            rename: rename.get(i).copied().unwrap_or(false),
-            note: at(&note, i),
-            reads: at(&reads, i)
-                .map(|r| r.split('\u{1f}').map(String::from).collect())
-                .unwrap_or_default(),
-            rule: rule_index.get(i).copied().flatten().is_some(),
-            fix: at(&fix, i),
-            problems_total: problems_total.get(i).copied().flatten(),
-            problems_listed: problems_listed.get(i).copied().flatten(),
-        })
+    let code: Vec<Option<String>> = errors.iter().map(|e| Some(e.code.to_string())).collect();
+    let paths: Vec<Option<String>> = errors.iter().map(|e| Some(e.path.clone())).collect();
+    let wheres: Vec<Option<String>> = errors
+        .iter()
+        .map(|e| Some(rtemis_r8::problem::r::r_path(&e.segments)))
         .collect();
+    let expected: Vec<Option<String>> = items.iter().map(|i| Some(i.expected.clone())).collect();
     // A typed argument that is no R8 table, or no tabular value, refused at its
     // root: the facts of a wrong kind of object word its record.
-    let wrong = wrong_kind(key, &items, f);
+    let wrong = wrong_kind(key, &items, errors, f)?;
     if key == "value_problems_result" {
         of_result(&mut items);
     }
@@ -470,17 +417,17 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
             texts.push(t);
         }
     }
-    let neutral = column("neutral_message");
-    let rule = column("rule");
-    let suggestion = column("suggestion");
-    let problems = (0..code.len())
-        .map(|i| rtemis_r8::diagnostic::ProblemRow {
-            code: at(&code, i).unwrap_or_default(),
-            path: at(&paths, i).unwrap_or_default(),
-            rule: at(&rule, i),
-            rule_index: rule_index.get(i).copied().flatten(),
-            message: at(&neutral, i).unwrap_or_default(),
-            suggestion: at(&suggestion, i),
+    let problems = errors
+        .iter()
+        .map(|e| rtemis_r8::diagnostic::ProblemRow {
+            code: e.code.to_string(),
+            path: e.path.clone(),
+            rule: e.rule.as_ref().map(|r| r.to_string()),
+            // The rule's position among its scope's rules, from 1, as
+            // `r8rules()` indexes it. spec: R8/class-system#positions
+            rule_index: e.rule_index.map(|i| i as u64 + 1),
+            message: crate::value_errors::sentence(e, &rtemis_r8::problem::Neutral),
+            suggestion: e.suggestion.clone(),
         })
         .collect();
     // A typed argument that is no R8 table, or no tabular value, is the
@@ -519,38 +466,51 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
 
 /// The facts of a wrong kind of object of the one problem of a call's
 /// arguments, where it is `not_implementor` or `missing_value` of
-/// `R8::Table` or `R8::Tabular` at an argument's root and R gives
-/// `wrong_kind`, the argument's name and value; `None` otherwise.
+/// `R8::Table` or `R8::Tabular` at an argument's root and the fact `inputs`
+/// is the frame of the typed call, which holds the argument; `None`
+/// otherwise.
 fn wrong_kind(
     key: &str,
     items: &[rtemis_r8::diagnostic::problems::Item],
+    errors: &[rtemis_r8::validate::ValueError],
     f: &Facts,
-) -> Option<rtemis_r8::diagnostic::facts::WrongKind> {
+) -> Result<Option<rtemis_r8::diagnostic::facts::WrongKind>> {
     use rtemis_r8::diagnostic::facts::{Takes, WrongKind, implementor_expected};
-    let [item] = items else { return None };
+    use rtemis_r8::problem::Segment;
+    let ([item], [e]) = (items, errors) else {
+        return Ok(None);
+    };
+    let [Segment::Field(argument)] = e.segments.as_slice() else {
+        return Ok(None);
+    };
     if key != "value_problems_argument"
         || !matches!(item.code.as_str(), "not_implementor" | "missing_value")
         || item.place.is_some()
     {
-        return None;
+        return Ok(None);
     }
-    let takes = [(Takes::Table, "R8::Table"), (Takes::Tabular, "R8::Tabular")]
+    let Some(takes) = [(Takes::Table, "R8::Table"), (Takes::Tabular, "R8::Tabular")]
         .into_iter()
-        .find(|(_, t)| item.expected == implementor_expected(t))?
-        .0;
-    let given = f
-        .get("wrong_kind")
-        .ok()
-        .filter(|g| !crate::rview::is_null(*g))?;
-    let argument = crate::rview::list_member(given, "argument")
-        .and_then(crate::rview::first_string)?
-        .into_owned();
-    let value = crate::rview::list_member(given, "value").unwrap_or_else(crate::rview::nil);
-    Some(WrongKind {
-        argument,
+        .find(|(_, t)| item.expected == implementor_expected(t))
+        .map(|(t, _)| t)
+    else {
+        return Ok(None);
+    };
+    let Ok(frame) = f.get("inputs") else {
+        return Ok(None);
+    };
+    let frame = unsafe { Robj::from_sexp(frame) };
+    if !frame.is_environment() {
+        return Ok(None);
+    }
+    let given = crate::value_errors::objects_given(errors, &frame);
+    let value = crate::rview::list_member(unsafe { given.get() }, argument)
+        .unwrap_or_else(crate::rview::nil);
+    Ok(Some(WrongKind {
+        argument: argument.clone(),
         takes,
         received: crate::diagnostic::received_of(value),
-    })
+    }))
 }
 
 /// The text of the assignment that caused a value's problems: `x$n <- value`

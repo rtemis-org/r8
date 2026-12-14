@@ -34,6 +34,7 @@ use rtemis_r8::rules::{Shown, TypeLookup};
 use rtemis_r8::validate::ValueError;
 use serde_json::{Map, Value};
 
+use crate::value_errors::value_errors;
 use crate::{declare::registry, rview::not_semi_structured};
 
 pub(crate) fn fail(message: impl Into<String>) -> Error {
@@ -1678,161 +1679,29 @@ pub(crate) fn decode_field<'a, N: Node<'a>>(
     Decoder { lookup }.value(v, ft)
 }
 
-pub(crate) fn errors_list(errors: &[ValueError]) -> List {
-    let code: Vec<String> = errors.iter().map(|e| e.code.to_string()).collect();
-    let path: Vec<String> = errors.iter().map(|e| e.path.clone()).collect();
-    let rule: Vec<Option<String>> = errors
-        .iter()
-        .map(|e| e.rule.as_ref().map(|r| r.to_string()))
-        .collect();
-    // The rule's position among its scope's rules, from 1, as `r8rules()`
-    // indexes it. spec: R8/class-system#positions
-    let rule_index: Vec<Option<i32>> = errors
-        .iter()
-        .map(|e| e.rule_index.and_then(|i| i32::try_from(i + 1).ok()))
-        .collect();
-    let message: Vec<String> = errors
-        .iter()
-        .map(|e| match &e.problem {
-            Some(p) => p.sentence(
-                &e.segments,
-                e.found.as_ref(),
-                e.suggestion.as_deref(),
-                &RSyntax,
-            ),
-            None => e.message.clone(),
-        })
-        .collect();
-    // The sentence under the neutral syntax, which the JSON form of a record
-    // holds.
-    let neutral: Vec<String> = errors
-        .iter()
-        .map(|e| match &e.problem {
-            Some(p) => p.sentence(
-                &e.segments,
-                e.found.as_ref(),
-                e.suggestion.as_deref(),
-                &rtemis_r8::problem::Neutral,
-            ),
-            None => e.message.clone(),
-        })
-        .collect();
-    let where_: Vec<String> = errors.iter().map(|e| r_path(&e.segments)).collect();
-    let suggestion: Vec<Option<String>> = errors.iter().map(|e| e.suggestion.clone()).collect();
-    // The levels of a factor type, all of them, as R writes a character vector,
-    // for the suggestion of `factor(x, levels = )`.
-    let levels: Vec<Option<String>> = errors
-        .iter()
-        .map(|e| match &e.problem {
-            Some(rtemis_r8::problem::Problem::Levels { levels, total, .. })
-                if levels.len() == *total =>
-            {
-                let items: Vec<String> = levels
-                    .iter()
-                    .map(|l| rtemis_r8::problem::Syntax::lit(&RSyntax, l))
-                    .collect();
-                Some(format!("c({})", items.join(", ")))
-            }
-            _ => None,
-        })
-        .collect();
-    // What a removal of attributes removes, and the suggestion of R's own
-    // expression for it, separated by U+001F; none where removing them
-    // changes the values.
-    let removal: Vec<Option<String>> = errors
-        .iter()
-        .map(|e| match &e.problem {
-            Some(rtemis_r8::problem::Problem::Attributes(found)) if found.removable => {
-                let (what, text) = removal(&found.attributes);
-                Some(format!("{what}\u{1f}{text}"))
-            }
-            _ => None,
-        })
-        .collect();
-    let diagnosis = List::from_values(
-        errors
-            .iter()
-            .map(|e| e.diagnosis.as_deref().map_or(Robj::from(()), diagnosis_r)),
-    );
-    // Each problem as a message groups it (`rtemis_r8::diagnostic::problems`).
-    let items: Vec<rtemis_r8::diagnostic::problems::Item> = errors
-        .iter()
-        .map(|e| rtemis_r8::diagnostic::problems::Item::of(e, &RSyntax))
-        .collect();
-    let item_text = |f: &dyn Fn(&rtemis_r8::diagnostic::problems::Item) -> Option<String>| {
-        Robj::from(items.iter().map(f).collect::<Vec<Option<String>>>())
-    };
-    // The counts of an `error_limit` item, doubles, which hold a count past
-    // R's integers.
-    let item_count = |f: &dyn Fn(&rtemis_r8::diagnostic::problems::Item) -> Option<u64>| {
-        let counts: Vec<Option<f64>> = items.iter().map(|i| f(i).map(|n| n as f64)).collect();
-        Robj::from(counts)
-    };
-    List::from_names_and_values(
-        [
-            "code",
-            "path",
-            "rule",
-            "rule_index",
-            "message",
-            "neutral_message",
-            "where",
-            "suggestion",
-            "diagnosis",
-            "subject",
-            "place",
-            "row",
-            "element",
-            "column",
-            "expected",
-            "received",
-            "nearest",
-            "rename",
-            "note",
-            "reads",
-            "levels",
-            "removal",
-            "fix",
-            "problems_total",
-            "problems_listed",
-        ],
-        [
-            Robj::from(code),
-            Robj::from(path),
-            Robj::from(rule),
-            Robj::from(rule_index),
-            Robj::from(message),
-            Robj::from(neutral),
-            Robj::from(where_),
-            Robj::from(suggestion),
-            Robj::from(diagnosis),
-            item_text(&|i| Some(i.subject.clone())),
-            item_text(&|i| i.place.clone()),
-            Robj::from(items.iter().map(|i| i.row).collect::<Vec<bool>>()),
-            Robj::from(items.iter().map(|i| i.element).collect::<Vec<bool>>()),
-            Robj::from(items.iter().map(|i| i.column).collect::<Vec<bool>>()),
-            item_text(&|i| Some(i.expected.clone())),
-            item_text(&|i| i.received.clone()),
-            item_text(&|i| i.nearest.clone()),
-            Robj::from(items.iter().map(|i| i.rename).collect::<Vec<bool>>()),
-            item_text(&|i| i.note.clone()),
-            // The names that a rule reads, separated by U+001F.
-            item_text(&|i| (!i.reads.is_empty()).then(|| i.reads.join("\u{1f}"))),
-            Robj::from(levels),
-            Robj::from(removal),
-            item_text(&|i| i.fix.clone()),
-            item_count(&|i| i.problems_total),
-            item_count(&|i| i.problems_listed),
-        ],
-    )
-    .unwrap_or_default()
+/// The levels of the factor type of the problem `e`, all of them, as R
+/// writes a character vector, for the suggestion of `factor(x, levels = )`;
+/// none where the problem lists a part of them.
+pub(crate) fn levels_text(e: &ValueError) -> Option<String> {
+    match &e.problem {
+        Some(rtemis_r8::problem::Problem::Levels { levels, total, .. })
+            if levels.len() == *total =>
+        {
+            let items: Vec<String> = levels
+                .iter()
+                .map(|l| rtemis_r8::problem::Syntax::lit(&RSyntax, l))
+                .collect();
+            Some(format!("c({})", items.join(", ")))
+        }
+        _ => None,
+    }
 }
 
 /// What a removal of the attributes `found` removes, and the suggestion of
 /// R's statements for it, which the core writes
 /// (`rtemis_r8::problem::action::HostAction::RemoveAttributes`).
 /// spec: R8/class-system#validation
-fn removal(found: &[rtemis_r8::access::HostAttribute]) -> (&'static str, String) {
+pub(crate) fn removal(found: &[rtemis_r8::access::HostAttribute]) -> (&'static str, String) {
     let own: Vec<&str> = found
         .iter()
         .filter(|a| a.of.is_none() && !a.bit)
@@ -1878,7 +1747,7 @@ pub(crate) fn shown_text(s: &rtemis_r8::rules::Shown, path: &str) -> Option<Stri
 /// (`lo = 2`, `length(values) = 14`); `operands`, the computed operands'
 /// values, named by their JSON Pointers into the invariant; and `element`,
 /// the line of `.x`, or `NULL`.
-fn diagnosis_r(d: &rtemis_r8::rules::Diagnosis) -> Robj {
+pub(crate) fn diagnosis_r(d: &rtemis_r8::rules::Diagnosis) -> Robj {
     let logic = |l: &Option<rtemis_r8::ir::Logic>| {
         l.as_ref()
             .and_then(|l| crate::irser::to_r(l).ok())
@@ -1932,7 +1801,7 @@ fn r8_value_identity(x: Robj) -> Result<List> {
             crate::checks::validate_access(v, &q, lookup, cache)
         });
         if !errors.is_empty() {
-            return Ok(list!(errors = errors_list(&errors)));
+            return Ok(list!(errors = value_errors(&errors)));
         }
         let canonical = rtemis_r8::canonical::canonical_access(v, &q, lookup);
         let hash = value_hash(v, &q, lookup, 1);
@@ -1982,7 +1851,7 @@ fn r8_value_hash(x: Robj, n_threads: i32) -> Result<Robj> {
             crate::checks::validate_access(v, &q, lookup, cache)
         });
         if !errors.is_empty() {
-            return Ok(list!(errors = errors_list(&errors)).into());
+            return Ok(list!(errors = value_errors(&errors)).into());
         }
         Ok(value_hash(v, &q, lookup, n_threads).into())
     })
@@ -2055,7 +1924,7 @@ fn r8_value_to_document(x: Robj, declarations: bool) -> Result<List> {
             crate::checks::validate_access(v, &q, lookup, cache)
         });
         if !errors.is_empty() {
-            return Ok(list!(errors = errors_list(&errors)));
+            return Ok(list!(errors = value_errors(&errors)));
         }
         let hash = |q: &QualifiedName| crate::construct::registry_value_hash(q, lookup);
         let json = rtemis_r8::canonical::document_with(v, &q, lookup, declarations, &hash);
@@ -2100,7 +1969,7 @@ fn r8_value_from_document(
             rtemis_r8::canonical::read_tree_with(text, &q, &*docs, cache, options)
         }) {
             Ok(t) => t,
-            Err(errors) => return Ok(list!(errors = errors_list(&errors))),
+            Err(errors) => return Ok(list!(errors = value_errors(&errors))),
         };
         let v = rtemis_r8::tree::TreeRef::new(&tree);
         let lookup: &dyn TypeLookup = &*docs;
@@ -2292,7 +2161,7 @@ fn r8_resolve_value(fields: Robj, type_name: crate::utf8::Utf8) -> Result<List> 
         }
         }
         if !errors.is_empty() {
-            return Ok(list!(errors = errors_list(&errors)));
+            return Ok(list!(errors = value_errors(&errors)));
         }
         let checked = crate::construct::with_cache(|cache| {
             crate::checks::check_access(
@@ -2304,7 +2173,7 @@ fn r8_resolve_value(fields: Robj, type_name: crate::utf8::Utf8) -> Result<List> 
             )
         });
         if !checked.errors.is_empty() {
-            return Ok(list!(errors = errors_list(&checked.errors)));
+            return Ok(list!(errors = value_errors(&checked.errors)));
         }
         let value = crate::construct::assemble(ws, &q, "", lookup)?;
         drop(kept);
@@ -2374,7 +2243,7 @@ fn r8_check_object(x: Robj, columns: Robj, r#type: Robj, name: crate::utf8::Utf8
         if errors.is_empty() {
             Ok(().into())
         } else {
-            Ok(list!(errors = errors_list(&errors)).into())
+            Ok(list!(errors = value_errors(&errors)).into())
         }
     })
 }
@@ -2397,7 +2266,7 @@ fn r8_value_check(x: Robj) -> Result<Robj> {
         let found = crate::rview::value_attributes(xs);
         if !found.attributes.is_empty() {
             let e = rtemis_r8::validate::value_attributes_error(found, q);
-            return Ok(list!(errors = errors_list(&[e])).into());
+            return Ok(list!(errors = value_errors(&[e])).into());
         }
         let errors = crate::construct::with_cache(|cache| {
             crate::checks::validate_access(crate::rview::RView::Whole(xs), &q, lookup, cache)
@@ -2405,7 +2274,7 @@ fn r8_value_check(x: Robj) -> Result<Robj> {
         if errors.is_empty() {
             Ok(().into())
         } else {
-            Ok(list!(errors = errors_list(&errors)).into())
+            Ok(list!(errors = value_errors(&errors)).into())
         }
     })
 }

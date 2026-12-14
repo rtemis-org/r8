@@ -750,45 +750,6 @@ logic_at <- function(x, pointer) {
 } # /R8::logic_at
 
 
-# %% problems_data ----
-#' The problems of a value error, for its condition object
-#'
-#' @param errors List: The problems, as the binding gives them, with `hint`.
-#'
-#' @return A data frame: `code`, `path`, `rule`, `rule_index`, `message`,
-#'   `neutral_message` (the sentence under the neutral syntax, which
-#'   `r8diagnostic()` reads), `where` (the path in R), `suggestion`, and
-#'   `hint`, and, unless
-#'   the option `r8.show_values` is `FALSE`, the list column `diagnosis`.
-#'
-#' @keywords internal
-#' @noRd
-problems_data <- function(errors) {
-  n <- length(errors[["code"]])
-  out <- list(
-    code = errors[["code"]] %||% character(),
-    path = errors[["path"]] %||% character(),
-    rule = errors[["rule"]] %||% rep(NA_character_, n),
-    rule_index = errors[["rule_index"]] %||% rep(NA_integer_, n),
-    message = errors[["message"]] %||% character(),
-    neutral_message = errors[["neutral_message"]] %||%
-      (errors[["message"]] %||% character()),
-    expected = errors[["expected"]] %||% rep(NA_character_, n),
-    where = errors[["where"]] %||% rep(NA_character_, n),
-    suggestion = errors[["suggestion"]] %||% rep(NA_character_, n),
-    hint = errors[["hint"]] %||% rep(NA_character_, n)
-  )
-  if (
-    !isFALSE(getOption("r8.show_values")) && !is.null(errors[["diagnosis"]])
-  ) {
-    out[["diagnosis"]] <- errors[["diagnosis"]]
-  }
-  # The columns are of length n; the frame is built without data.frame(),
-  # which takes about 100 microseconds.
-  structure(out, class = "data.frame", row.names = .set_row_names(n))
-} # /R8::problems_data
-
-
 # %% value_abort ----
 #' Signal a value's problems
 #'
@@ -799,10 +760,15 @@ problems_data <- function(errors) {
 #'
 #' @param what Character: The failed operation, such as `"Invalid"`.
 #' @param label Character: The type, or the type and variant.
-#' @param errors List: The problems, as the binding gives them (`errors_list()`
-#'   in `r/src/rust/src/values.rs`).
+#' @param errors The problems, of class `r8_value_errors`, as the binding
+#'   gives them (`value_errors()` in `r/src/rust/src/value_errors.rs`), which R
+#'   passes unread.
 #' @param inputs Optional named list: The R objects given for the fields,
-#'   whose conversions the hints suggest.
+#'   whose conversions the hints suggest; or the frame of a typed call, from
+#'   which the binding reads the arguments that hold a problem, every other
+#'   argument left unforced, and whose argument of the wrong kind of object,
+#'   refused at its root as no R8 table, the record names by its class and
+#'   size.
 #' @param table Logical: Whether `inputs` are the columns of a table.
 #' @param assign_op Optional character: The operator of the assignment that
 #'   caused the problems, `"$"`, `"[["`, or `"["`, or the function, such as
@@ -828,9 +794,6 @@ problems_data <- function(errors) {
 #'   names.
 #' @param fun Optional character: The qualified name of the function that
 #'   refused, the condition's `function`.
-#' @param wrong_kind Optional list: `argument` and `value`, an argument of a
-#'   typed call refused at its root as no R8 table, whose record names its class
-#'   and size.
 #' @param input_hints Logical: Whether the problems take the suggestions that
 #'   change the object given or its declared type (`r8_input_hints()`); an
 #'   argument or an option of R8's own functions, whose type the user does not
@@ -842,7 +805,7 @@ problems_data <- function(errors) {
 #'   the type are left out.
 #'
 #' @return Does not return; signals the error of `key`, whose field `problems`
-#'   holds `problems_data(errors)`.
+#'   holds the data frame of the problems (`r8_value_errors_frame()`).
 #'
 #' @keywords internal
 #' @noRd
@@ -863,16 +826,14 @@ value_abort <- function(
   column = NULL,
   column_of = NULL,
   fun = NULL,
-  wrong_kind = NULL,
   input_hints = TRUE,
   conform = FALSE,
   own_type = FALSE
 ) {
-  errors[["hint"]] <- hints <- if (input_hints) {
+  hints <- if (input_hints) {
     r8_input_hints(errors, inputs, table, conform, own_type)
-  } else {
-    rep(NA_character_, length(errors[["code"]]))
   }
+  show_values <- !isFALSE(getOption("r8.show_values"))
   r8_fail(
     key,
     what = what,
@@ -880,8 +841,9 @@ value_abort <- function(
     assign_op = assign_op,
     assign_names = assign_names,
     source = source,
-    items = errors,
-    hide_values = isFALSE(getOption("r8.show_values")),
+    errors = errors,
+    inputs = inputs,
+    hide_values = !show_values,
     hints = hints,
     type_name = type_name,
     variant = variant,
@@ -890,8 +852,7 @@ value_abort <- function(
     column_of = column_of,
     closing = closing,
     `function` = fun,
-    wrong_kind = wrong_kind,
-    data = list(problems = problems_data(errors))
+    data = list(problems = r8_value_errors_frame(errors, hints, show_values))
   )
 } # /R8::value_abort
 
@@ -1066,7 +1027,7 @@ constructor_body <- function(
 #' @noRd
 handle_construct_problems <- function(res, env, fn, qname, variant) {
   if (
-    identical(res[["errors"]][["code"]][1L], "type_unregistered") &&
+    identical(r8_value_error_codes(res[["errors"]])[1L], "type_unregistered") &&
       ensure_registered(fn)
   ) {
     f <- formals(fn)
@@ -1712,7 +1673,7 @@ r8from_json <- function(
     identical(declaration, "any")
   )
   if (!is.null(res[["errors"]])) {
-    if ("unknown_type" %in% res[["errors"]][["code"]]) {
+    if ("unknown_type" %in% r8_value_error_codes(res[["errors"]])) {
       unknown_type_abort(json)
     }
     value_abort(

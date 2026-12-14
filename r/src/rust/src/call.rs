@@ -8,7 +8,8 @@ use extendr_api::{Error, Result};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::tree::TreeRef;
 
-use crate::values::{decode_field, errors_list};
+use crate::value_errors::value_errors;
+use crate::values::decode_field;
 
 fn fail(message: impl Into<String>) -> Error {
     Error::Other(message.into())
@@ -94,11 +95,12 @@ fn call_of(head: &str, names: &[&str]) -> Result<Robj> {
 /// @param text Character: The document.
 /// @param admitted Character: The qualified names of the functions the call
 ///   may name.
-/// @return List: `errors`, the problems, for a call that does not hold; or
-///   `function`, the qualified name, `arguments`, the arguments given in their
-///   stored R form, by name, `unchecked`, the rules that the check did not
-///   decide, `name`, the symbol under which a frame binds the function, and
-///   `call`, the call of that symbol with the arguments' symbols.
+/// @return List: `errors`, the problems, and `unchecked`, the rules that the
+///   check did not decide (`rule_unchecked`), for a call that does not hold;
+///   or `function`, the qualified name, `arguments`, the arguments given in
+///   their stored R form, by name, `unchecked`, `name`, the symbol under which
+///   a frame binds the function, and `call`, the call of that symbol with the
+///   arguments' symbols. The problems are of class `r8_value_errors`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -116,7 +118,14 @@ fn r8_read_call(text: crate::utf8::Utf8, admitted: crate::utf8::Utf8s) -> Result
         });
         let call = match read {
             Ok(c) => c,
-            Err(errors) => return Ok(list!(errors = errors_list(&errors))),
+            Err(errors) => {
+                let (unchecked, errors): (Vec<_>, Vec<_>) =
+                    errors.into_iter().partition(|e| e.code == "rule_unchecked");
+                return Ok(list!(
+                    errors = value_errors(&errors),
+                    unchecked = value_errors(&unchecked)
+                ));
+            }
         };
         let def = rtemis_r8::rules::TypeLookup::function_of(&*docs, &call.function)
             .ok_or_else(|| fail("the function is not registered"))?;
@@ -143,7 +152,7 @@ fn r8_read_call(text: crate::utf8::Utf8, admitted: crate::utf8::Utf8s) -> Result
         Ok(list!(
             function = call.function.to_string(),
             arguments = List::from_names_and_values(&names, values)?,
-            unchecked = errors_list(&call.unchecked),
+            unchecked = value_errors(&call.unchecked),
             name = head,
             call = lang
         ))
@@ -198,7 +207,7 @@ fn r8_write_call(name: crate::utf8::Utf8, values: List) -> Result<List> {
         }
     }
     if !errors.is_empty() {
-        return Ok(list!(errors = errors_list(&errors)));
+        return Ok(list!(errors = value_errors(&errors)));
     }
     let text = rtemis_r8::call::write_call(&q, &args, &*docs);
     let read = crate::construct::with_cache(|cache| {
@@ -206,7 +215,7 @@ fn r8_write_call(name: crate::utf8::Utf8, values: List) -> Result<List> {
     });
     Ok(match read {
         Ok(_) => list!(json = text),
-        Err(errors) => list!(errors = errors_list(&errors)),
+        Err(errors) => list!(errors = value_errors(&errors)),
     })
 }
 

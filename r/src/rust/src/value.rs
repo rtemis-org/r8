@@ -1344,7 +1344,7 @@ fn r8_update_value(x: Robj, differences: bool) -> Result<List> {
             ),
             Some(Err(Refused::Other(message))) => list!(message = message),
             Some(Err(Refused::Invalid(ty, errors))) => {
-                list!(errors = crate::values::errors_list(&errors), of = ty)
+                list!(errors = crate::value_errors::value_errors(&errors), of = ty)
             }
         })
     })

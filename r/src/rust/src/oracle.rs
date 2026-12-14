@@ -16,7 +16,8 @@ use serde_json::Value;
 
 use crate::construct::registry_declaration_hash;
 use crate::declare::registry;
-use crate::values::{Decoder, Encoder, errors_list, fail};
+use crate::value_errors::value_errors;
+use crate::values::{Decoder, Encoder, fail};
 
 /// Encodes the fields `x` of a value of a named type to their JSON form and
 /// validates it.
@@ -85,7 +86,7 @@ fn r8_new_value_json(
             let value = Decoder { lookup: docs }.named_type(&v, &q, Some(&fields))?;
             Ok(list!(value = value))
         }
-        Err(errors) => Ok(list!(errors = errors_list(&errors))),
+        Err(errors) => Ok(list!(errors = value_errors(&errors))),
     }
 }
 
@@ -111,7 +112,7 @@ fn r8_document_identity(text: crate::utf8::Utf8, type_name: crate::utf8::Utf8) -
     });
     match result {
         Ok((canonical, hash)) => Ok(list!(canonical = canonical, hash = hash)),
-        Err(errors) => Ok(list!(errors = errors_list(&errors))),
+        Err(errors) => Ok(list!(errors = value_errors(&errors))),
     }
 }
 

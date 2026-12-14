@@ -76,38 +76,26 @@ unregistered_function_abort <- function(key) {
 #' @param key Character: `"Trait|method"`, or a function's qualified name.
 #' @param res The problems, of class `r8_problems`, with `suggestions`, the
 #'   closing lines of the record.
-#' @param env Environment: The frame of the generic or the function.
+#' @param env Environment: The frame of the generic or the function, whose
+#'   arguments that hold a problem the binding reads, every other argument
+#'   left unforced.
 #'
 #' @return Does not return; signals `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
 argument_abort <- function(key, res, env) {
-  errors <- res[["errors"]]
-  params <- sub("^/([^/]*).*$", "\\1", errors[["path"]])
-  inputs <- mget(
-    unique(params[nzchar(params)]),
-    envir = env,
-    ifnotfound = list(NULL)
-  )
-  # One argument of the wrong kind of object, or absent, at its root, which
-  # the record words by its class and size.
-  root <- length(params) == 1L &&
-    length(errors[["code"]]) == 1L &&
-    errors[["code"]] %in% c("not_implementor", "missing_value") &&
-    identical(errors[["path"]], paste0("/", params))
   value_abort(
     "Invalid arguments of",
     paste0(key_method(key), "()"),
-    errors,
-    inputs = inputs,
+    res[["errors"]],
+    inputs = env,
     key = "value_problems_argument",
     fun = key,
     closing = res[["suggestions"]],
     # An argument of R8's own functions, whose type the user does not
     # declare, takes no suggestion that changes its type.
-    own_type = startsWith(key, "R8::"),
-    wrong_kind = if (root) list(argument = params, value = inputs[[params]])
+    own_type = startsWith(key, "R8::")
   )
 } # /R8::argument_abort
 

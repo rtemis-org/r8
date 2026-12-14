@@ -380,10 +380,11 @@ pub(crate) fn is_time(expected: Option<&str>) -> bool {
 /// names are not sorted by code point, and `.POSIXct(unlist(x), tz = )` for a
 /// list of date-times in several zones given for a map of open date-times.
 ///
-/// @param errors List: The problems, with `code`, `where` (the path in R),
-///   `message`, `expected`, and `suggestion`.
-/// @param inputs Optional named list: The R objects given for the fields;
-///   `NULL` gives the suggestions that a problem's code decides alone.
+/// @param errors The problems, of class `r8_value_errors`.
+/// @param inputs Optional named list: The R objects given for the fields, or
+///   the frame of a typed call, whose arguments that hold a problem are read
+///   (`value_errors::objects_given()`); `NULL` gives the suggestions that a
+///   problem's code decides alone.
 /// @param table Logical: Whether the fields are the columns of a table.
 /// @param conform Logical: Whether `r8conform()` gave the fields, whose
 ///   permission arguments the suggestions name.
@@ -395,36 +396,32 @@ pub(crate) fn is_time(expected: Option<&str>) -> bool {
 /// @noRd
 #[extendr]
 fn r8_input_hints(
-    errors: List,
+    errors: Robj,
     inputs: Robj,
     table: bool,
     conform: bool,
     own_type: bool,
 ) -> Strings {
-    use crate::rview::{inherits, list_member, number_elt, sexptype, strings, xlen};
+    use crate::rview::{inherits, number_elt, sexptype, strings, xlen};
     use extendr_ffi::SEXPTYPE;
-    let e: Robj = errors.into();
-    let e = unsafe { e.get() };
-    let column = |name: &str| -> Vec<Option<String>> {
-        list_member(e, name)
-            .map(|v| {
-                strings(v)
-                    .into_iter()
-                    .map(|s| s.map(|s| s.into_owned()))
-                    .collect()
-            })
-            .unwrap_or_default()
+    use rtemis_r8::problem::Problem;
+    let errors = crate::value_errors::value_errors_of(&errors);
+    let n = errors.len();
+    let syntax = &rtemis_r8::problem::RSyntax;
+    let levels = crate::values::levels_text;
+    // What a removal of attributes removes, and R's statements for it; none
+    // where removing them changes the values.
+    let removal = |e: &rtemis_r8::validate::ValueError| match &e.problem {
+        Some(Problem::Attributes(found)) if found.removable => {
+            Some(crate::values::removal(&found.attributes))
+        }
+        _ => None,
     };
-    let (codes, wheres, messages) = (column("code"), column("where"), column("message"));
-    let (expected, own) = (column("expected"), column("suggestion"));
-    let paths = column("path");
-    let removals = column("removal");
-    let levels = column("levels");
-    let n = codes.len();
-    let x = unsafe { inputs.get() };
+    let given_objects = crate::value_errors::objects_given(errors, &inputs);
+    let x = unsafe { given_objects.get() };
     // The objects given, by field; none for a value checked whole, such as a
     // result.
-    let given = !crate::rview::is_null(x) && list_member(e, "where").is_some();
+    let given = !crate::rview::is_null(x);
     let names: Vec<Option<String>> = if given {
         let nm = unsafe { extendr_ffi::Rf_getAttrib(x, extendr_ffi::R_NamesSymbol) };
         strings(nm)
@@ -435,26 +432,33 @@ fn r8_input_hints(
         Vec::new()
     };
     let hint = |i: usize| -> Option<String> {
-        let code = codes[i].as_deref().unwrap_or_default();
+        let e = &errors[i];
+        let code = e.code;
         // The suggestions that the code alone decides, which need no object
         // given: `NA` is the missing value of one value, an element, and a
         // cell alike, which `type_option()` of the scalar type admits.
         match code {
             // A `null` argument of a document of a call: the core's suggestion
             // to omit it (`rtemis_r8::call::read_call()`).
-            "missing_value" if own.get(i).is_some_and(Option::is_some) => {
-                return own[i].clone();
+            "missing_value" if e.suggestion.is_some() => {
+                return e.suggestion.clone();
             }
             "nan_value" | "na_value" | "missing_value" if own_type => return None,
             // The NaN of a date or a date-time, whose missing value is `NA`
             // at one value and in a cell alike.
-            "nan_value" if is_time(expected.get(i).and_then(|e| e.as_deref())) => {
+            "nan_value"
+                if is_time(Some(
+                    rtemis_r8::diagnostic::problems::Item::of(e, syntax)
+                        .expected
+                        .as_str(),
+                )) =>
+            {
                 return Some(TIME_NAN_HINT.to_string());
             }
             "nan_value" => return Some(NAN_HINT.to_string()),
             "na_value" | "missing_value" => return Some(NA_HINT.to_string()),
             "levels_order" => {
-                let c = levels.get(i).cloned().flatten()?;
+                let c = levels(e)?;
                 return Some(format!(
                     "reorder the levels to the declared order with `factor(x, levels = {c})`, or with `reorder_levels = TRUE` in {CONVERTERS}"
                 ));
@@ -468,7 +472,7 @@ fn r8_input_hints(
                 ));
             }
             "levels_absent" | "levels_undeclared" => {
-                let c = levels.get(i).cloned().flatten()?;
+                let c = levels(e)?;
                 return Some(format!(
                     "give the factor the declared levels with `factor(x, levels = {c})`"
                 ));
@@ -483,7 +487,7 @@ fn r8_input_hints(
             // database, which the core words (`zone_repairs_text()`).
             "zone_unknown" => {
                 return Some(rtemis_r8::diagnostic::relations::zone_repairs_text(
-                    own.get(i).cloned().flatten().as_deref(),
+                    e.suggestion.as_deref(),
                     &rtemis_r8::problem::RSyntax,
                 ));
             }
@@ -496,7 +500,7 @@ fn r8_input_hints(
             _ if !given => return None,
             _ => {}
         }
-        let place = wheres.get(i).cloned().flatten().unwrap_or_default();
+        let place = rtemis_r8::problem::r::r_path(&e.segments);
         if place.is_empty() {
             return None;
         }
@@ -508,15 +512,12 @@ fn r8_input_hints(
         // value, are found at the problem's path.
         let obj = match field {
             Some(obj) => obj,
-            None if code == "unknown_attributes" => paths
-                .get(i)
-                .cloned()
-                .flatten()
-                .and_then(|p| crate::rview::at_pointer(x, &p))
-                .unwrap_or_else(crate::rview::nil),
+            None if code == "unknown_attributes" => {
+                crate::rview::at_pointer(x, &e.path).unwrap_or_else(crate::rview::nil)
+            }
             None => return None,
         };
-        let message = messages.get(i).cloned().flatten().unwrap_or_default();
+        let message = crate::value_errors::sentence(e, syntax);
         let of_type = code == "type_mismatch";
         Some(match code {
             // A factor whose ordered flag is the other one.
@@ -536,9 +537,7 @@ fn r8_input_hints(
             }
             // A data frame of a class of no table that a table field stores
             // (`rview::table_attributes()`): its columns as a plain data frame.
-            "unknown_attributes"
-                if inherits(obj, "data.frame") && removals.get(i).cloned().flatten().is_none() =>
-            {
+            "unknown_attributes" if inherits(obj, "data.frame") && removal(e).is_none() => {
                 "keep the columns as a plain data frame with `as.data.frame(x)`".to_string()
             }
             // The attributes that the value keeps its values without, which the
@@ -547,12 +546,11 @@ fn r8_input_hints(
             // A classed object or a matrix given for plain values has none,
             // since no removal makes it a value of the type.
             "unknown_attributes" => {
-                let removal = removals.get(i).cloned().flatten()?;
-                let (what, text) = removal.split_once('\u{1f}')?;
+                let (what, text) = removal(e)?;
                 if conform {
                     format!("remove the {what} with `remove_attributes = TRUE` in `r8conform()`")
                 } else {
-                    text.to_string()
+                    text
                 }
             }
             "unknown_field" if conform => {
@@ -593,31 +591,26 @@ fn r8_input_hints(
 /// The problem of a method that returns `Self` and returns a value of another
 /// type, as the problems of a result: the value expected, of the type
 /// `type_text` of the first dispatched argument, and the object received,
-/// `value`.
+/// `value`, described in R's words.
 ///
 /// @param type_text Character: The type of the first dispatched argument, its R8
 ///   type or its first class.
 /// @param value The result.
-/// @return List: The problem, as `errors_list()` gives a value's problems.
+/// @return The problem, of class `r8_value_errors`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_self_problems(type_text: &str, value: Robj) -> List {
+fn r8_self_problems(type_text: &str, value: Robj) -> Robj {
     let received = crate::diagnostic::received_of(unsafe { value.get() });
     let e = rtemis_r8::validate::ValueError {
         code: "return_type",
         message: format!("a value of `{type_text}`, the type of the first dispatched argument"),
+        found: Some(rtemis_r8::rules::Shown::Kind(
+            received.words(&rtemis_r8::problem::RSyntax),
+        )),
         ..Default::default()
     };
-    let mut list = crate::values::errors_list(&[e]);
-    let words = received.words(&rtemis_r8::problem::RSyntax);
-    let _ = list.set_elt(
-        list.names()
-            .and_then(|mut n| n.position(|m| m == "received"))
-            .unwrap_or(0),
-        Robj::from(words),
-    );
-    list
+    crate::value_errors::value_errors(&[e])
 }
 
 extendr_module! {

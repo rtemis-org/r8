@@ -744,3 +744,65 @@ test_that("names that repeat are refused in a table, a map, a semi-structured va
     )
   }
 })
+
+test_that("a value's problems cross as a pointer, and a condition saved and read back keeps them", {
+  S <- declare_in("vp1", {
+    new_struct("S", fields = list(n = type_integer(min = 0L)))
+  })
+  # The binding's call returns the core's problems in a pointer, which R
+  # reads for their codes alone.
+  res <- R8:::r8_new_value(list(n = -1L), "vp1::S", "")
+  expect_s3_class(res[["errors"]], "r8_value_errors")
+  expect_identical(typeof(res[["errors"]]), "externalptr")
+  expect_identical(R8:::r8_value_error_codes(res[["errors"]]), "below_min")
+  # The condition holds the problems as a data frame, and no pointer.
+  e <- tryCatch(S(n = -1L), error = identity)
+  expect_false("externalptr" %in% rapply(unclass(e), typeof, how = "unlist"))
+  file <- tempfile(fileext = ".rds")
+  on.exit(unlink(file), add = TRUE)
+  saveRDS(e, file)
+  back <- readRDS(file)
+  expect_identical(back[["problems"]], e[["problems"]])
+  expect_identical(back[["problems"]][["code"]], "below_min")
+  expect_identical(conditionMessage(back), conditionMessage(e))
+  # The binding builds the frame with the columns of every refusal's
+  # problems, and the column `diagnosis` where values are shown.
+  columns <- c(
+    "code",
+    "path",
+    "rule",
+    "rule_index",
+    "message",
+    "neutral_message",
+    "expected",
+    "where",
+    "suggestion",
+    "hint"
+  )
+  expect_identical(names(e[["problems"]]), c(columns, "diagnosis"))
+  op <- options(r8.show_values = FALSE)
+  on.exit(options(op), add = TRUE)
+  e <- tryCatch(S(n = -1L), error = identity)
+  expect_identical(names(e[["problems"]]), columns)
+  # A pointer read back from a file holds no problems.
+  saveRDS(res, file)
+  expect_identical(
+    R8:::r8_value_error_codes(readRDS(file)[["errors"]]),
+    character()
+  )
+})
+
+test_that("the refusal of a typed call reads only the arguments that hold a problem", {
+  f <- declare_in("vp2", {
+    new_function(
+      "f",
+      function(n = arg(type_integer(min = 0L)), later = stop("`later` ran")) n
+    )
+  })
+  # `later`, whose default fails when it runs, stays unevaluated.
+  e <- expect_error(f(-1L), class = "r8_error_value_problems_argument")
+  expect_identical(e[["problems"]][["code"]], "below_min")
+  # The suggestion that the object given decides reads the argument.
+  e <- expect_error(f(factor("a")), class = "r8_error_value_problems_argument")
+  expect_match(conditionMessage(e), "as.character()", fixed = TRUE)
+})

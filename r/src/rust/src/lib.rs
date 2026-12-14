@@ -47,6 +47,7 @@ mod text_keys;
 mod typed_calls;
 mod utf8;
 mod value;
+mod value_errors;
 mod values;
 mod version;
 
@@ -80,6 +81,7 @@ extendr_module! {
     use text;
     use typed_calls;
     use value;
+    use value_errors;
     use values;
     use version;
 }
@@ -114,6 +116,7 @@ extendr_module! {
     use text;
     use typed_calls;
     use value;
+    use value_errors;
     use values;
     use version;
 }

@@ -147,17 +147,11 @@ r8check_call <- function(functions, json, ..., load = NULL) {
   }
   fs <- call_functions(functions)
   res <- read_call(fs, json, load)
-  errors <- res[["errors"]]
-  undocumented_abort(errors, fs)
-  unchecked <- res[["unchecked"]]
-  if (!is.null(errors)) {
-    at <- errors[["code"]] == "rule_unchecked"
-    unchecked <- lapply(errors, `[`, at)
-    errors <- lapply(errors, `[`, !at)
-  }
+  undocumented_abort(res[["errors"]], fs)
+  show_values <- !isFALSE(getOption("r8.show_values"))
   structure(
-    problems_data(errors),
-    unchecked = problems_data(unchecked)
+    r8_value_errors_frame(res[["errors"]], NULL, show_values),
+    unchecked = r8_value_errors_frame(res[["unchecked"]], NULL, show_values)
   )
 } # /R8::r8check_call
 
@@ -198,17 +192,15 @@ r8call_from_json <- function(functions, json, ..., load = NULL) {
   }
   fs <- call_functions(functions)
   res <- read_call(fs, json, load)
-  errors <- res[["errors"]]
-  if (!is.null(errors)) {
-    undocumented_abort(errors, fs)
+  if (!is.null(res[["errors"]])) {
+    undocumented_abort(res[["errors"]], fs)
     # The function checks a rule that the document could not decide when it
-    # runs.
-    errors <- lapply(errors, `[`, errors[["code"]] != "rule_unchecked")
+    # runs, which `res[["unchecked"]]` holds.
     q <- if (length(fs) == 1L) names(fs) else "call"
     value_abort(
       "Invalid arguments of",
       paste0(sub("^.*::", "", q), "()"),
-      errors,
+      res[["errors"]],
       key = "value_problems_argument"
     )
   }
@@ -302,7 +294,8 @@ r8call_to_json <- function(...) {
 # %% undocumented_abort ----
 #' Raise the error of a function that a document cannot call
 #'
-#' @param errors List: The problems of a document.
+#' @param errors The problems of a document, of class `r8_value_errors`, or
+#'   `NULL`.
 #' @param fs Named list: The functions given.
 #'
 #' @return `NULL`, invisibly, where no function of `fs` has a parameter that a
@@ -311,7 +304,7 @@ r8call_to_json <- function(...) {
 #' @keywords internal
 #' @noRd
 undocumented_abort <- function(errors, fs) {
-  if (!any(errors[["code"]] == "function_not_documented")) {
+  if (!any(r8_value_error_codes(errors) == "function_not_documented")) {
     return(invisible(NULL))
   }
   for (q in names(fs)) {

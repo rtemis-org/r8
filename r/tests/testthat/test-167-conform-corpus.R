@@ -112,7 +112,7 @@ conform_run <- function(case) {
     }
   )
   if (inherits(value, "r8_problems")) {
-    e <- value[["errors"]]
+    e <- problems_of(value)
     return(list(errors = sort(paste(e[["path"]], e[["code"]]))))
   }
   doc <- r8_json_parse(r8to_json(value))

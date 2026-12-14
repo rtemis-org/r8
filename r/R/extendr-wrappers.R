@@ -171,11 +171,12 @@ r8_function_undocumented_params <- function(name) .Call(wrap__r8_function_undocu
 #' @param text Character: The document.
 #' @param admitted Character: The qualified names of the functions the call
 #'   may name.
-#' @return List: `errors`, the problems, for a call that does not hold; or
-#'   `function`, the qualified name, `arguments`, the arguments given in their
-#'   stored R form, by name, `unchecked`, the rules that the check did not
-#'   decide, `name`, the symbol under which a frame binds the function, and
-#'   `call`, the call of that symbol with the arguments' symbols.
+#' @return List: `errors`, the problems, and `unchecked`, the rules that the
+#'   check did not decide (`rule_unchecked`), for a call that does not hold;
+#'   or `function`, the qualified name, `arguments`, the arguments given in
+#'   their stored R form, by name, `unchecked`, `name`, the symbol under which
+#'   a frame binds the function, and `call`, the call of that symbol with the
+#'   arguments' symbols. The problems are of class `r8_value_errors`.
 #' @keywords internal
 #' @noRd
 r8_read_call <- function(text, admitted) .Call(wrap__r8_read_call, text, admitted)
@@ -1484,10 +1485,11 @@ r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, fact
 #' names are not sorted by code point, and `.POSIXct(unlist(x), tz = )` for a
 #' list of date-times in several zones given for a map of open date-times.
 #'
-#' @param errors List: The problems, with `code`, `where` (the path in R),
-#'   `message`, `expected`, and `suggestion`.
-#' @param inputs Optional named list: The R objects given for the fields;
-#'   `NULL` gives the suggestions that a problem's code decides alone.
+#' @param errors The problems, of class `r8_value_errors`.
+#' @param inputs Optional named list: The R objects given for the fields, or
+#'   the frame of a typed call, whose arguments that hold a problem are read
+#'   (`value_errors::objects_given()`); `NULL` gives the suggestions that a
+#'   problem's code decides alone.
 #' @param table Logical: Whether the fields are the columns of a table.
 #' @param conform Logical: Whether `r8conform()` gave the fields, whose
 #'   permission arguments the suggestions name.
@@ -1502,12 +1504,12 @@ r8_input_hints <- function(errors, inputs, table, conform, own_type) .Call(wrap_
 #' The problem of a method that returns `Self` and returns a value of another
 #' type, as the problems of a result: the value expected, of the type
 #' `type_text` of the first dispatched argument, and the object received,
-#' `value`.
+#' `value`, described in R's words.
 #'
 #' @param type_text Character: The type of the first dispatched argument, its R8
 #'   type or its first class.
 #' @param value The result.
-#' @return List: The problem, as `errors_list()` gives a value's problems.
+#' @return The problem, of class `r8_value_errors`.
 #' @keywords internal
 #' @noRd
 r8_self_problems <- function(type_text, value) .Call(wrap__r8_self_problems, type_text, value)
@@ -2773,6 +2775,32 @@ r8_value_other <- function(x) .Call(wrap__r8_value_other, x)
 #' @keywords internal
 #' @noRd
 r8_update_value <- function(x, differences) .Call(wrap__r8_update_value, x, differences)
+
+#' The codes of a value's problems.
+#'
+#' @param x The problems, of class `r8_value_errors`, or `NULL`.
+#' @return Character: One code per problem.
+#' @keywords internal
+#' @noRd
+r8_value_error_codes <- function(x) .Call(wrap__r8_value_error_codes, x)
+
+#' The problems of a value as a data frame, the condition's field `problems`
+#' and the result of `r8check_call()`: `code`, `path` (the JSON Pointer),
+#' `rule`, `rule_index` (from 1, as `r8rules()` indexes it), `message` (the
+#' sentence in R), `neutral_message` (the sentence in the neutral syntax, which
+#' `r8diagnostic()` reads), `expected`, `where` (the path in R),
+#' `suggestion`, and `hint`, and, where `show_values` and `x` holds problems,
+#' the list column `diagnosis`.
+#'
+#' @param x The problems, of class `r8_value_errors`, or `NULL` for none.
+#' @param hints Optional character: The suggestion of each problem that the
+#'   object given decides (`r8_input_hints()`), `NA` where none applies.
+#' @param show_values Logical: Whether the frame holds the values that a
+#'   violated rule read; `FALSE` under `options(r8.show_values = FALSE)`.
+#' @return A data frame of one row per problem.
+#' @keywords internal
+#' @noRd
+r8_value_errors_frame <- function(x, hints, show_values) .Call(wrap__r8_value_errors_frame, x, hints, show_values)
 
 #' Resolves a struct value: given its fields, with context fields filled by
 #' the caller, evaluates each absent computed field in dependency order over

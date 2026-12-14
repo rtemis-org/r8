@@ -1087,7 +1087,7 @@ fn table<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> Result<Option<Robj
     }
 }
 
-pub(crate) use crate::values::errors_list;
+use crate::value_errors::value_errors;
 
 /// Assembles a value of the type `q` from validated fields: each field in
 /// declaration order, in its stored form, an absent field with a default
@@ -1560,9 +1560,10 @@ fn r8_construct_fields(
 }
 
 /// `list(errors = <problems>)` with the class `r8_problems`, which no R8
-/// value carries.
+/// value carries; the problems are of class `r8_value_errors`
+/// (`value_errors()`).
 pub(crate) fn problems(errors: &[ValueError]) -> Result<Robj> {
-    let mut r: Robj = list!(errors = errors_list(errors)).into();
+    let mut r: Robj = list!(errors = value_errors(errors)).into();
     r.set_class(["r8_problems"])?;
     Ok(r)
 }
