@@ -47,6 +47,8 @@ pub enum ValueKind {
     Vec,
     /// A list without names.
     UnnamedList,
+    /// A list with names: R's form of a map whose values are not scalars.
+    NamedList,
     /// A map; `ordered`, whether it holds its entries in their order
     /// (`type_index_map()`).
     Map {
@@ -138,6 +140,7 @@ impl ValueKind {
             ValueKind::SemiStructured => "a JSON value",
             ValueKind::Vec => "a vector",
             ValueKind::UnnamedList => "a list without names",
+            ValueKind::NamedList => "a list with names",
             ValueKind::Map { .. } => "a map",
             ValueKind::MapKey => "a string key",
             ValueKind::Factor { ordered: None } => "a factor",
@@ -208,6 +211,7 @@ fn json_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
         | ValueKind::ZoneAttribute
         | ValueKind::Atomic
         | ValueKind::UnnamedList
+        | ValueKind::NamedList
         | ValueKind::Factor { .. }
         | ValueKind::DenseItems
         | ValueKind::DenseDims(_)
@@ -223,9 +227,8 @@ fn json_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ValueRelation {
     /// A value of the type made under another declaration than the registered
-    /// one: the words of what differs, and of whether `r8update()` converts
-    /// it.
-    OtherDeclaration(String),
+    /// one: what differs, and whether `update` converts it.
+    OtherDeclaration(Box<crate::update::OtherDeclaration>),
     /// A value of the descendant of the type, by its qualified name, whose
     /// value of the type `r8upcast()` gives.
     Descendant(String),
@@ -237,10 +240,11 @@ pub enum ValueRelation {
 }
 
 impl ValueRelation {
-    /// The clause that follows the expectation of a value of `of`.
-    pub(super) fn clause(&self, of: &crate::name::QualifiedName) -> String {
+    /// The clause that follows the expectation of a value of `of`, in the
+    /// syntax `s`.
+    pub(super) fn clause(&self, of: &crate::name::QualifiedName, s: &dyn super::Syntax) -> String {
         match self {
-            ValueRelation::OtherDeclaration(what) => format!(", found one {what}"),
+            ValueRelation::OtherDeclaration(o) => format!(", found one {}", o.message(s)),
             ValueRelation::Descendant(child) => format!(
                 ", found one of its descendant `{child}`; r8upcast() gives its value of `{of}`"
             ),
@@ -257,7 +261,7 @@ mod tests {
     use super::*;
 
     /// Every kind, with one count of dimensions.
-    const ALL: [ValueKind; 32] = [
+    const ALL: [ValueKind; 33] = [
         ValueKind::Logical,
         ValueKind::Integer,
         ValueKind::Position,
@@ -278,6 +282,7 @@ mod tests {
         ValueKind::SemiStructured,
         ValueKind::Vec,
         ValueKind::UnnamedList,
+        ValueKind::NamedList,
         ValueKind::Map { ordered: false },
         ValueKind::Map { ordered: true },
         ValueKind::MapKey,
@@ -332,6 +337,7 @@ mod tests {
                 ValueKind::Atomic,
                 ValueKind::SemiStructured,
                 ValueKind::UnnamedList,
+                ValueKind::NamedList,
                 ValueKind::MapKey,
                 ValueKind::Factor { ordered: None },
                 ValueKind::Factor {
@@ -356,6 +362,7 @@ mod tests {
                 ValueKind::ZoneAttribute,
                 ValueKind::Atomic,
                 ValueKind::UnnamedList,
+                ValueKind::NamedList,
                 ValueKind::Factor { ordered: None },
                 ValueKind::Factor {
                     ordered: Some(true),

@@ -40,7 +40,10 @@ fn rows() -> Vec<(&'static str, Problem)> {
         ("r.character", r(K::Character)),
         ("r.date", r(K::Date)),
         ("r.datetime", r(datetime)),
-        ("r.datetime.civil_given", r(K::Datetime { civil_given: true })),
+        (
+            "r.datetime.civil_given",
+            r(K::Datetime { civil_given: true }),
+        ),
         ("r.civil_datetime", r(civil)),
         (
             "r.civil_datetime.instant_given",
@@ -61,12 +64,17 @@ fn rows() -> Vec<(&'static str, Problem)> {
         ("r.value", r(K::Value)),
         ("r.vec", r(K::Vec)),
         ("r.map", r(K::Map { ordered: false })),
+        ("r.named_list", r(K::NamedList)),
         ("r.value_of", value_of("pkg::Point", ValueForm::R, None)),
         (
             "r.value_of.other_declaration",
-            point(ValueRelation::OtherDeclaration(
-                "made under another declaration of `pkg::Point` than the registered one, which this version of R8 does not read; r8update() does not convert it: its declaration is not read".to_string(),
-            )),
+            point(ValueRelation::OtherDeclaration(Box::new(
+                rtemis_r8::update::OtherDeclaration {
+                    name: QualifiedName::parse("pkg::Point").unwrap(),
+                    changes: Vec::new(),
+                    read: false,
+                },
+            ))),
         ),
         (
             "r.value_of.descendant",
@@ -114,7 +122,10 @@ fn rows() -> Vec<(&'static str, Problem)> {
         ("json.table", json(K::Table)),
         ("json.record", json(K::Record)),
         ("json.variant_name", Problem::VariantName(q("pkg::Color"))),
-        ("json.value_of", value_of("pkg::Shape", ValueForm::Json, None)),
+        (
+            "json.value_of",
+            value_of("pkg::Shape", ValueForm::Json, None),
+        ),
         ("literal.logical", lit(K::Logical)),
         ("literal.integer", lit(K::Integer)),
         ("literal.double", lit(K::Double)),
@@ -131,7 +142,10 @@ fn rows() -> Vec<(&'static str, Problem)> {
         ("literal.sparse", lit(K::Sparse)),
         ("literal.table", lit(K::Table)),
         ("literal.record", lit(K::Record)),
-        ("literal.value_of", value_of("pkg::Shape", ValueForm::Literal, None)),
+        (
+            "literal.value_of",
+            value_of("pkg::Shape", ValueForm::Literal, None),
+        ),
         ("r8.date", r8(K::Date)),
         ("r8.datetime", r8(datetime)),
         ("r8.civil_datetime", r8(civil)),
@@ -145,7 +159,10 @@ fn rows() -> Vec<(&'static str, Problem)> {
         ("type.logical", Problem::Type(Box::new(FieldType::Logical))),
         ("type.date", Problem::Type(Box::new(FieldType::Date))),
         ("implementor.table", Problem::Implementor(q("R8::Table"))),
-        ("implementor.tabular", Problem::Implementor(q("pkg::Tabular"))),
+        (
+            "implementor.tabular",
+            Problem::Implementor(q("pkg::Tabular")),
+        ),
         ("subtype_of", Problem::SubtypeOf(q("pkg::Point"))),
         ("at_least_one_level", Problem::AtLeastOneLevel),
         ("one_zone", Problem::OneZone),

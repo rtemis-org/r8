@@ -26,6 +26,7 @@ pub(super) fn form_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
         | ValueKind::Atomic
         | ValueKind::SemiStructured
         | ValueKind::UnnamedList
+        | ValueKind::NamedList
         | ValueKind::MapKey
         | ValueKind::Factor { .. }
         | ValueKind::Level

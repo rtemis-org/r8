@@ -197,7 +197,7 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
         } else {
             crate::access::column_type(&meta, i, k, None, table, *cells)
                 .err()
-                .map(|f| fact(k, f.code, f.message))
+                .map(|f| fact(k, f.code, f.into_message()))
         };
         if let Some(p) = problem {
             let mut line = Line::new(Of::Column(k.to_string()));

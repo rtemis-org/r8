@@ -791,7 +791,8 @@ impl Held {
         if !crate::value::current(id)
             && let Some(o) = crate::value::other(x)
         {
-            return Err(NotHeld::Other(format!("the value was {}", o.message())));
+            let why = o.message(&RSyntax);
+            return Err(NotHeld::Other(format!("the value was {why}")));
         }
         let names_of = crate::value::names_of(id);
         let names: Vec<Cow<'static, str>> = (0..xlen(names_of))
@@ -3628,7 +3629,7 @@ fn about_columns(x: SEXP) -> Result<(Vec<Robj>, usize)> {
                     rtemis_r8::access::column_type(&h.meta, i, k, None, v, cells).map_err(|e| {
                         fail(format!(
                             "the type of column `{k}` does not read: {}",
-                            e.message
+                            e.message()
                         ))
                     })?;
                 base_type.push(base_type_of(&t, k)?);

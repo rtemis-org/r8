@@ -153,7 +153,7 @@ fn a_literal_refuses_what_is_no_value_of_the_seven_kinds() {
     };
     assert_eq!(f.code, "map_name_reserved");
     assert_eq!(
-        f.message,
+        f.message(),
         "The value must be a map whose names are not `$integer` alone, which R8's JSON form \
          reads as an integer; found a map whose only name is `$integer`."
     );
@@ -168,7 +168,7 @@ fn a_literal_refuses_what_is_no_value_of_the_seven_kinds() {
     let day = of(&Literal::Date(3));
     assert!(
         matches!(&day.reason, Reason::Form(f) if f.code == "not_json"
-            && f.message == "a date is no value of type_json()"),
+            && f.message() == "a date is no value of type_json()"),
         "{day:?}"
     );
     let deep = json!([[[1]]]);

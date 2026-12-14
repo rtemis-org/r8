@@ -261,20 +261,21 @@ fn a_rule_over_rows_is_the_rule_over_each_row() {
             .filter_map(
                 |(i, row)| match by_row.check_access(Json::new(row), &fields, &docs) {
                     Ok(Outcome::Holds) => None,
-                    Ok(Outcome::Violated(_)) => Some((i, false)),
+                    Ok(Outcome::Violated { .. }) => Some((i, false)),
                     Err(_) => Some((i, true)),
                 },
             )
-            .take(rtemis_r8::validate::ERROR_LIMIT + 1)
             .collect();
-        let got: Vec<(usize, bool)> = checked
-            .failing(Json::new(&table), ROWS)
-            .unwrap()
-            .into_iter()
-            .map(|(i, e)| (i, e.is_some()))
-            .collect();
-        assert_eq!(got, expected, "{condition} when {when}");
-        failing += got.len();
+        let found = checked.failing(Json::new(&table), ROWS).unwrap();
+        let got: Vec<(usize, bool)> = found.rows.iter().map(|&(i, e)| (i, e.is_some())).collect();
+        let kept = expected.len().min(rtemis_r8::validate::ERROR_LIMIT);
+        assert_eq!(got, expected[..kept], "{condition} when {when}");
+        assert_eq!(
+            found.total,
+            expected.len() as u64,
+            "{condition} when {when}"
+        );
+        failing += expected.len();
     }
     // The expressions reach every outcome.
     assert!(

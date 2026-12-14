@@ -258,7 +258,10 @@ pub(super) fn value_error(code: &'static str, why: impl Into<String>) -> R8dErro
 /// A problem of the host form of the value at `place`, under the host's
 /// code.
 pub(super) fn host_form_error(place: &str, e: HostForm) -> R8dError {
-    value_error(e.code, format!("{place} cannot be written: {}", e.message))
+    value_error(
+        e.code,
+        format!("{place} cannot be written: {}", e.message()),
+    )
 }
 
 /// Writes the value `v` of the named type `q`, a struct, an enum, or a

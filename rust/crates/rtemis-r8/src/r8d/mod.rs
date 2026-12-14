@@ -189,6 +189,14 @@ pub enum R8dError {
     Differs(String, Differ),
 }
 
+impl From<crate::access::Form> for R8dError {
+    /// A problem of a host form that keeps the host from building the value
+    /// read: [`R8dError::Build`] of its code and its message.
+    fn from(f: crate::access::Form) -> Self {
+        R8dError::Build(f.code, f.into_message())
+    }
+}
+
 impl R8dError {
     /// The suggestions of the refusal, written in the syntax `s`: for a file
     /// that exists, `overwrite` set in the call; for a value in a host-only

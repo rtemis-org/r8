@@ -1842,7 +1842,7 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
     if let Some(o) = crate::value::other(xs) {
         return Ok(Replaced::Problems(vec![ValueError {
             code: "declaration_changed",
-            message: format!("The value was {}.", o.message()),
+            message: o.sentence(&RSyntax),
             ..Default::default()
         }]));
     }

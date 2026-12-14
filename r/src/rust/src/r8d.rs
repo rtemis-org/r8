@@ -339,7 +339,7 @@ fn declaration_line(x: SEXP, q: &QualifiedName, registry: &DocumentSet) -> Optio
             "`{q}` is not registered: the value has the declaration that the file holds."
         ))
     } else {
-        crate::value::other(x).map(|o| format!("The value was {}.", o.message()))
+        crate::value::other(x).map(|o| o.sentence(&RSyntax))
     }
 }
 

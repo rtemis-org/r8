@@ -705,10 +705,11 @@ fn check<'a, A: Access<'a>>(
         // One zone.
         if kind == ColumnKind::DateTime {
             if table.is_none() {
-                table = Some(
-                    x.table(&x_def.columns, x_def.open)
-                        .map_err(|f| UnpivotRefusal::TableUnread { why: f.message })?,
-                );
+                table = Some(x.table(&x_def.columns, x_def.open).map_err(|f| {
+                    UnpivotRefusal::TableUnread {
+                        why: f.into_message(),
+                    }
+                })?);
             }
             let t = table.as_ref().expect("the table, read above");
             let zones: Vec<(Option<String>, &str)> = keys

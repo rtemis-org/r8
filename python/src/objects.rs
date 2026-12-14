@@ -78,7 +78,7 @@ fn semi_structured<'py>(py: Python<'py>, l: &Literal) -> Result<Object<'py>, R8d
             .collect::<Result<Vec<_>, R8dError>>()?
             .into_py_dict(py)
             .map(|d| d.into_any()),
-        other => return Err(kind_refusal(other)).map_err(|f| R8dError::Build(f.code, f.message)),
+        other => return Err(kind_refusal(other).into()),
     };
     object.map_err(refused)
 }

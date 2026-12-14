@@ -342,7 +342,8 @@ pub(super) fn form_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
         ValueKind::Raw => "a raw vector",
         ValueKind::Vec => "a vector",
         ValueKind::UnnamedList => "an unnamed list",
-        ValueKind::Map { .. } => "a map",
+        ValueKind::Map { .. } => "a named list or a named vector, or `list()` for the empty map",
+        ValueKind::NamedList => "a named list, or `list()` for the empty map",
         ValueKind::Factor { ordered: None } => "a factor",
         ValueKind::Factor {
             ordered: Some(true),

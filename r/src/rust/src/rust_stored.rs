@@ -1010,7 +1010,7 @@ pub(crate) fn value_of_fields(
         ));
     }
     if !crate::value::fit(fields) {
-        return Err(("too_deep", rtemis_r8::access::too_deep().message));
+        return Err(("too_deep", rtemis_r8::access::too_deep().into_message()));
     }
     let Some(vt) =
         crate::exports::codec(&q.to_string()).map_err(|e| (e.key(), e.text(&RSyntax)))?
@@ -1136,7 +1136,7 @@ fn lend(
     if let Some(o) = crate::value::other(x) {
         return Err((
             "declaration_changed".into(),
-            format!("the value was {}", o.message()),
+            format!("the value was {}", o.message(&RSyntax)),
         ));
     }
     if state_of(x).is_none() {

@@ -87,10 +87,17 @@ pub struct CompiledRule {
 pub enum Outcome {
     /// The rule holds.
     Holds,
-    /// The rule is violated; each path is relative to the value checked:
-    /// empty for the value itself, and for an invariant that is an `all()`,
-    /// the path of each failing element.
-    Violated(Vec<Vec<crate::problem::Segment>>),
+    /// The rule is violated.
+    Violated {
+        /// The paths of the violations, relative to the value checked: empty
+        /// for the value itself, and for an invariant that is an `all()`, the
+        /// path of each of the first
+        /// [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT) failing elements.
+        paths: Vec<Vec<crate::problem::Segment>>,
+        /// The number of violations: 1 for the value itself, the number of
+        /// failing elements for an `all()`. spec: R8/cleanup#typed-messages
+        total: u64,
+    },
 }
 
 fn var_segments(steps: &[Step]) -> Option<Vec<crate::problem::Segment>> {
@@ -193,16 +200,25 @@ impl CompiledRule {
             Err(Absent) => Ok(Outcome::Holds),
             Ok(v) => match truth(&env, v) {
                 Some(true) => Ok(Outcome::Holds),
-                Some(false) => Ok(Outcome::Violated(self.violation_paths(&env)?)),
+                Some(false) => {
+                    let (paths, total) = self.violation_paths(&env)?;
+                    Ok(Outcome::Violated { paths, total })
+                }
                 None => Err("a rule's invariant is a logical".to_string()),
             },
         }
     }
 
+    /// The paths of the violations of a rule that does not hold, with their
+    /// number: for an invariant that is an `all()` over the value's data,
+    /// every element is evaluated, the paths of the first
+    /// [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT) failing elements are
+    /// kept, and the others are counted; otherwise one empty path, the value
+    /// itself.
     fn violation_paths<'a, A: Access<'a>>(
         &self,
         env: &Env<'_, A>,
-    ) -> Result<Vec<Vec<crate::problem::Segment>>, String> {
+    ) -> Result<(Vec<Vec<crate::problem::Segment>>, u64), String> {
         let Expr::Quantifier {
             all: true,
             collection,
@@ -210,22 +226,23 @@ impl CompiledRule {
             condition,
         } = &self.invariant
         else {
-            return Ok(vec![Vec::new()]);
+            return Ok((vec![Vec::new()], 1));
         };
         let Expr::Var {
             root: Root::Data,
             steps,
         } = collection.as_ref()
         else {
-            return Ok(vec![Vec::new()]);
+            return Ok((vec![Vec::new()], 1));
         };
         let Some(base) = var_segments(steps) else {
-            return Ok(vec![Vec::new()]);
+            return Ok((vec![Vec::new()], 1));
         };
         let Ok(c) = env.eval(collection)? else {
-            return Ok(vec![Vec::new()]);
+            return Ok((vec![Vec::new()], 1));
         };
         let mut failing = Vec::new();
+        let mut total = 0u64;
         env.each_element(c, *kind, &mut |suffix, el| {
             let e = Env {
                 data: env.data,
@@ -236,14 +253,16 @@ impl CompiledRule {
             if let Ok(v) = e.eval(condition)?
                 && truth(&e, v) == Some(false)
             {
-                let mut path = base.clone();
-                path.extend(suffix.segments());
-                failing.push(path);
+                total += 1;
+                if failing.len() < crate::validate::ERROR_LIMIT {
+                    let mut path = base.clone();
+                    path.extend(suffix.segments());
+                    failing.push(path);
+                }
             }
-            // One path past the limit marks the list as truncated.
-            Ok(failing.len() <= crate::validate::ERROR_LIMIT)
+            Ok(true)
         })?;
-        Ok(failing)
+        Ok((failing, total))
     }
 }
 

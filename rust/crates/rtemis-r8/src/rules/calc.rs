@@ -1729,10 +1729,10 @@ pub fn column_types<'a, A: Access<'a>>(
 ) -> Result<Vec<(String, Option<FieldType>)>, NotComputed> {
     let t = table
         .table(&def.columns, def.open)
-        .map_err(|f| NotComputed::Table(f.message))?;
+        .map_err(|f| NotComputed::Table(f.into_message()))?;
     let meta = table
         .table_metadata(&def.columns, &t)
-        .map_err(|f| NotComputed::Table(f.message))?;
+        .map_err(|f| NotComputed::Table(f.into_message()))?;
     let held = Held::new(&def.columns, table, &t, &meta);
     let mut columns = Vec::with_capacity(t.columns.len());
     for (i, (name, _)) in t.columns.iter().enumerate() {
@@ -1768,7 +1768,7 @@ fn with_row_scope<'a, A: Access<'a>, R>(
     let begun = Instant::now();
     let t = table
         .table(&def.columns, def.open)
-        .map_err(|f| NotComputed::Table(f.message))?;
+        .map_err(|f| NotComputed::Table(f.into_message()))?;
     let rows = t.rows as usize;
     if u32::try_from(rows).is_err() {
         return Err(NotComputed::Table(format!(
@@ -1777,7 +1777,7 @@ fn with_row_scope<'a, A: Access<'a>, R>(
     }
     let meta = table
         .table_metadata(&def.columns, &t)
-        .map_err(|f| NotComputed::Table(f.message))?;
+        .map_err(|f| NotComputed::Table(f.into_message()))?;
     let held = Held::new(&def.columns, table, &t, &meta);
     let (by, budget) = match grouping {
         Grouping::By(by, budget) => (by, budget),

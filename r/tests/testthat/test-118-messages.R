@@ -830,3 +830,85 @@ scenario(
     )
   }
 )
+
+test_that("a value with more problems than a validation lists states their number in the headline", {
+  declare_in("msglimit", {
+    Positive <- new_struct(
+      "Positive",
+      fields = list(x = type_vec(type_double(min = 0)))
+    )
+    e <- tryCatch(Positive(x = -as.double(1:300)), error = identity)
+    m <- conditionMessage(e)
+    expect_match(
+      m,
+      "`msglimit::Positive` has 300 problems; the first 100 are listed: 100 type failures. [value_problems]\n",
+      fixed = TRUE
+    )
+    expect_match(m, "100 values at `x[1]`, `x[2]`", fixed = TRUE)
+    expect_no_match(m, "are listed\n", fixed = TRUE)
+  })
+})
+
+test_that("every violation of a rule past the limit is counted in the headline", {
+  declare_in("msglimit", {
+    Ruled <- new_table_type(
+      "Ruled",
+      columns = list(a = type_double()),
+      rules = list(rule(a > 0, id = "POS"))
+    )
+    e <- tryCatch(Ruled(a = -as.double(1:300)), error = identity)
+    expect_match(
+      conditionMessage(e),
+      "`msglimit::Ruled` has 300 problems; the first 100 are listed: 100 rule violations.",
+      fixed = TRUE
+    )
+    Twice <- new_table_type(
+      "Twice",
+      columns = list(a = type_double()),
+      rules = list(rule(a > 0, id = "POS"), rule(a > -1, id = "ABOVE"))
+    )
+    e <- tryCatch(Twice(a = -as.double(2:301)), error = identity)
+    expect_match(
+      conditionMessage(e),
+      "`msglimit::Twice` has 600 problems; the first 100 are listed: 100 rule violations.",
+      fixed = TRUE
+    )
+    Each <- new_struct(
+      "Each",
+      fields = list(x = type_vec(type_double())),
+      rules = list(rule(all(x, .x > 0), id = "POS"))
+    )
+    e <- tryCatch(Each(x = -as.double(1:1500)), error = identity)
+    expect_match(
+      conditionMessage(e),
+      "`msglimit::Each` has 1,500 problems; the first 100 are listed: 100 rule violations.",
+      fixed = TRUE
+    )
+    every <- new_function(
+      "every",
+      function(x = arg(type_vec(type_double()))) x,
+      rules = list(rule(all(x, .x > 0), id = "POS"))
+    )
+    e <- tryCatch(every(-as.double(1:300)), error = identity)
+    expect_match(
+      conditionMessage(e),
+      "The call has 300 problems; the first 100 are listed: 100 rule violations.",
+      fixed = TRUE
+    )
+  })
+})
+
+test_that("a table's columns of another kind are invalid columns in the headline", {
+  declare_in("msgcolumns", {
+    W <- new_table_type(
+      "W",
+      columns = list(a = type_double(), b = type_double())
+    )
+    e <- tryCatch(W(a = c("x", "y"), b = c("x", "y")), error = identity)
+    expect_match(
+      conditionMessage(e),
+      "`msgcolumns::W` has 2 invalid columns. [value_problems]",
+      fixed = TRUE
+    )
+  })
+})

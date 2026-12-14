@@ -490,6 +490,25 @@ impl P<'_> {
         }
     }
 
+    /// The element that the path's last segment names, which
+    /// [`Validator::tally`] counts, read without the path's segments.
+    fn element(&self) -> Option<u64> {
+        match self {
+            P::Idx(_, i) | P::Arr(_, i) => Some(*i as u64),
+            _ => None,
+        }
+    }
+
+    /// The element that the last segment of the path followed by `tail`
+    /// names.
+    fn element_with(&self, tail: &[Segment]) -> Option<u64> {
+        if tail.is_empty() {
+            self.element()
+        } else {
+            last_element(tail)
+        }
+    }
+
     fn segments(&self) -> Vec<Segment> {
         let mut out = match self {
             P::Root(_) => return Vec::new(),
@@ -515,6 +534,34 @@ impl P<'_> {
 
 fn esc(s: &str) -> String {
     s.replace('~', "~0").replace('/', "~1")
+}
+
+/// The element that the last of `segments` names.
+fn last_element(segments: &[Segment]) -> Option<u64> {
+    match segments.last() {
+        Some(Segment::Element(i, _)) => Some(*i),
+        _ => None,
+    }
+}
+
+/// The violation of the rule `id` at position `index`, at `segments`.
+fn violation(
+    id: &Option<Name>,
+    description: &Option<String>,
+    index: usize,
+    segments: Vec<Segment>,
+    diagnosis: Option<Box<crate::rules::Diagnosis>>,
+) -> ValueError {
+    ValueError {
+        code: "rule_violation",
+        path: crate::problem::pointer(&segments),
+        segments,
+        rule: id.clone(),
+        rule_index: Some(index),
+        message: description.clone().unwrap_or_default(),
+        diagnosis,
+        ..Default::default()
+    }
 }
 
 /// A table that reads, as [`Validator::table`] gives it: its metadata, and its
@@ -823,6 +870,90 @@ fn scan_clean<'a, A: Access<'a>>(inner: &FieldType, optional: bool, v: A, n: usi
 /// report of a large invalid value stays small.
 pub const ERROR_LIMIT: usize = 100;
 
+/// The `error_limit` item of a list of errors that holds `listed` of the
+/// `total` found. spec: R8/cleanup#typed-messages
+pub fn error_limit(total: u64, listed: u64) -> ValueError {
+    let problem = Problem::ErrorLimit { total, listed };
+    ValueError {
+        code: "error_limit",
+        message: problem.sentence(&[], None, None, &crate::problem::Neutral),
+        problem: Some(problem),
+        ..Default::default()
+    }
+}
+
+/// The errors of a check outside a validation, such as the violations of
+/// the rules of a call's arguments: the first [`ERROR_LIMIT`] are listed, the
+/// others counted, and [`ErrorList::into_errors`] closes a list past the
+/// limit with its [`error_limit`] item. spec: R8/cleanup#typed-messages
+#[derive(Debug, Default)]
+pub struct ErrorList {
+    errors: Vec<ValueError>,
+    total: u64,
+}
+
+impl ErrorList {
+    /// Counts an error, and gives whether the list holds it.
+    pub fn tally(&mut self) -> bool {
+        self.total += 1;
+        self.errors.len() < ERROR_LIMIT
+    }
+
+    /// Counts `n` errors that the list does not hold, such as the violations
+    /// of a rule past the paths it keeps.
+    pub fn tally_unlisted(&mut self, n: u64) {
+        self.total += n;
+    }
+
+    /// Counts the error `e`, and holds it within the limit.
+    pub fn push(&mut self, e: ValueError) {
+        if self.tally() {
+            self.errors.push(e);
+        }
+    }
+
+    /// Counts an error, and builds it with `f` and holds it within the
+    /// limit, so that an error past the limit is never built.
+    pub fn push_with(&mut self, f: impl FnOnce() -> ValueError) {
+        if self.tally() {
+            self.errors.push(f());
+        }
+    }
+
+    /// Counts the `total` violations of the rule `r`, the `ri`th of its
+    /// declaration, and holds those at `paths` within the limit, each at its
+    /// path below `prefix`, the first [`DIAGNOSED`] with the diagnosis of the
+    /// rule that `diagnose` gives at a path.
+    pub fn push_violations(
+        &mut self,
+        (r, ri): (&RuleDef, usize),
+        paths: Vec<Vec<Segment>>,
+        total: u64,
+        prefix: &str,
+        diagnose: impl Fn(&[Segment]) -> crate::rules::Diagnosis,
+    ) {
+        self.tally_unlisted(total - paths.len() as u64);
+        for (k, p) in paths.into_iter().enumerate() {
+            self.push_with(|| {
+                let d = (k < DIAGNOSED).then(|| diagnosis(r, diagnose(&p)));
+                let mut e = violation(&r.id, &r.description, ri, p, d);
+                e.path.insert_str(0, prefix);
+                e
+            });
+        }
+    }
+
+    /// The errors held, with the `error_limit` item where the list counted
+    /// more.
+    pub fn into_errors(mut self) -> Vec<ValueError> {
+        let listed = self.errors.len() as u64;
+        if self.total > listed {
+            self.errors.push(error_limit(self.total, listed));
+        }
+        self.errors
+    }
+}
+
 struct Validator<'l, 'c> {
     lookup: &'l dyn TypeLookup,
     errors: Vec<ValueError>,
@@ -905,15 +1036,30 @@ impl<'l, 'c> Validator<'l, 'c> {
         });
     }
 
-    fn push(&mut self, e: ValueError) {
+    /// Counts an error of the element `element`, and gives whether the
+    /// report lists it: an error past the limit is counted, and neither its
+    /// path nor its message is written. spec: R8/cleanup#typed-messages
+    fn tally(&mut self, element: Option<u64>) -> bool {
         self.count += 1;
-        if let Some(Segment::Element(i, _)) = e.segments.last()
-            && self.last != Some(*i)
+        if let Some(i) = element
+            && self.last != Some(i)
         {
-            self.last = Some(*i);
+            self.last = Some(i);
             self.elements += 1;
         }
-        if self.errors.len() < self.limit {
+        self.errors.len() < self.limit
+    }
+
+    /// Counts `n` errors that a rule found past the paths it keeps, which the
+    /// report does not list. Their elements are not counted: only the check of
+    /// a column's cells reads them ([`check_column`]), and it evaluates no
+    /// rule.
+    fn tally_unlisted(&mut self, n: u64) {
+        self.count += n as usize;
+    }
+
+    fn push(&mut self, e: ValueError) {
+        if self.tally(last_element(&e.segments)) {
             self.errors.push(e);
         }
     }
@@ -925,18 +1071,8 @@ impl<'l, 'c> Validator<'l, 'c> {
     /// The errors, with an `error_limit` entry past [`ERROR_LIMIT`], and the
     /// changes.
     fn into_checked(mut self) -> Checked {
-        if self.count > ERROR_LIMIT {
-            let limit = ValueError {
-                code: "error_limit",
-                path: String::new(),
-                rule: None,
-                rule_index: None,
-                message: format!(
-                    "the value has more than {ERROR_LIMIT} errors; the first {ERROR_LIMIT} are listed"
-                ),
-                diagnosis: None,
-                ..Default::default()
-            };
+        if self.count > self.errors.len() {
+            let limit = error_limit(self.count as u64, self.errors.len() as u64);
             self.errors.push(limit);
         }
         Checked {
@@ -952,7 +1088,8 @@ impl<'l> Validator<'l, '_> {
     }
 
     /// A problem at `path`: its parts, and its message in the host-neutral
-    /// syntax. A value found within a `sensitive` field is withheld.
+    /// syntax. A value found within a `sensitive` field is withheld. A
+    /// problem past the limit is counted alone.
     fn report(
         &mut self,
         code: &'static str,
@@ -961,6 +1098,9 @@ impl<'l> Validator<'l, '_> {
         found: Option<Shown>,
         suggestion: Option<String>,
     ) {
+        if !self.tally(path.element()) {
+            return;
+        }
         let segments = path.segments();
         let found = if self.sensitive > 0 {
             found.map(|_| Shown::Sensitive)
@@ -973,7 +1113,7 @@ impl<'l> Validator<'l, '_> {
             suggestion.as_deref(),
             &crate::problem::Neutral,
         );
-        self.push(ValueError {
+        self.errors.push(ValueError {
             code,
             path: path.render(),
             message,
@@ -996,10 +1136,7 @@ impl<'l> Validator<'l, '_> {
     fn form(&mut self, f: Form, path: &P) {
         let suffix = P::Raw(path, &f.suffix);
         let p = if f.suffix.is_empty() { *path } else { suffix };
-        let (problem, found) = match f.detail {
-            Some(d) => *d,
-            None => (Problem::Text(f.message), None),
-        };
+        let (problem, found) = *f.parts;
         self.report(f.code, &p, problem, found, None);
     }
 
@@ -1007,9 +1144,7 @@ impl<'l> Validator<'l, '_> {
     /// one value (`scalar_length`) holds `ft` in its problem, whose vector a
     /// message suggests.
     fn scalar_form(&mut self, mut f: Form, ft: &FieldType, path: &P) {
-        if let Some(d) = f.detail.as_mut()
-            && let (Problem::OneValue(of @ None), _) = &mut **d
-        {
+        if let (Problem::OneValue(of @ None), _) = &mut *f.parts {
             *of = Some(Box::new(ft.clone()));
         }
         self.form(f, path)
@@ -3128,14 +3263,19 @@ impl<'l> Validator<'l, '_> {
         path: &P,
     ) {
         match rule.failing(v, n as usize) {
-            Ok(rows) => {
-                for (k, (row, error)) in rows.into_iter().enumerate() {
+            Ok(failing) => {
+                self.tally_unlisted(failing.total - failing.rows.len() as u64);
+                for (k, (row, error)) in failing.rows.into_iter().enumerate() {
+                    let tail = rule.path(row);
+                    if !self.tally(path.element_with(&tail)) {
+                        continue;
+                    }
                     let mut segments = path.segments();
-                    segments.extend(rule.path(row));
+                    segments.extend(tail);
                     let d =
                         (k < DIAGNOSED).then(|| diagnosis(r, rule.diagnose(v, n as usize, row)));
                     match error {
-                        Some(e) => self.push(ValueError {
+                        Some(e) => self.errors.push(ValueError {
                             code: "rule_error",
                             path: crate::problem::pointer(&segments),
                             segments,
@@ -3149,7 +3289,13 @@ impl<'l> Validator<'l, '_> {
                             ..Default::default()
                         }),
                         None => {
-                            self.violation(&rule.id, &rule.description, ri, segments, d);
+                            self.errors.push(violation(
+                                &rule.id,
+                                &rule.description,
+                                ri,
+                                segments,
+                                d,
+                            ));
                         }
                     }
                 }
@@ -3215,26 +3361,6 @@ impl<'l> Validator<'l, '_> {
             &P::Root(""),
             format!("rule {index} does not compile; check the declaration"),
         );
-    }
-
-    fn violation(
-        &mut self,
-        id: &Option<Name>,
-        description: &Option<String>,
-        index: usize,
-        segments: Vec<Segment>,
-        diagnosis: Option<Box<crate::rules::Diagnosis>>,
-    ) {
-        self.push(ValueError {
-            code: "rule_violation",
-            path: crate::problem::pointer(&segments),
-            segments,
-            rule: id.clone(),
-            rule_index: Some(index),
-            message: description.clone().unwrap_or_default(),
-            diagnosis,
-            ..Default::default()
-        });
     }
 
     fn rule_error(
@@ -3421,13 +3547,18 @@ impl<'l> Validator<'l, '_> {
     ) {
         match rule.check_access(v, fields, self.lookup) {
             Ok(Outcome::Holds) => {}
-            Ok(Outcome::Violated(paths)) => {
+            Ok(Outcome::Violated { paths, total }) => {
+                self.tally_unlisted(total - paths.len() as u64);
                 for (k, p) in paths.into_iter().enumerate() {
+                    if !self.tally(path.element_with(&p)) {
+                        continue;
+                    }
                     let d = (k < DIAGNOSED)
                         .then(|| diagnosis(r, rule.diagnose_access(v, fields, self.lookup, &p)));
                     let mut segments = path.segments();
                     segments.extend(p);
-                    self.violation(&rule.id, &rule.description, ri, segments, d);
+                    self.errors
+                        .push(violation(&rule.id, &rule.description, ri, segments, d));
                 }
             }
             Err(e) => {
@@ -4157,6 +4288,84 @@ mod tests {
         assert_eq!(entry.compiled.as_ref().err(), Some(errors));
         let again = cache.get_or_compile_in(rule, &scope, &crate::rules::NoLookup);
         assert_eq!(again.err().as_ref(), Some(errors));
+    }
+
+    /// A list of errors holds the first `ERROR_LIMIT`, counts the others
+    /// without building them, and closes with an `error_limit` item of the
+    /// total and the number listed.
+    #[test]
+    fn an_error_list_holds_the_first_errors_and_counts_the_others() {
+        use super::{ERROR_LIMIT, ErrorList, ValueError};
+        let mut list = ErrorList::default();
+        for _ in 0..ERROR_LIMIT + 20 {
+            list.push(ValueError {
+                code: "rule_violation",
+                ..Default::default()
+            });
+        }
+        let mut built = 0;
+        list.push_with(|| {
+            built += 1;
+            ValueError::default()
+        });
+        list.tally_unlisted(1_000);
+        let errors = list.into_errors();
+        assert_eq!(built, 0);
+        assert_eq!(errors.len(), ERROR_LIMIT + 1);
+        assert_eq!(
+            errors[ERROR_LIMIT].problem,
+            Some(crate::problem::Problem::ErrorLimit {
+                total: (ERROR_LIMIT + 1_021) as u64,
+                listed: ERROR_LIMIT as u64
+            })
+        );
+        assert_eq!(
+            errors[ERROR_LIMIT].message,
+            "The value has 1,121 problems; the first 100 are listed."
+        );
+        assert!(ErrorList::default().into_errors().is_empty());
+    }
+
+    /// A value with more errors than the limit lists the first
+    /// `ERROR_LIMIT` and one `error_limit` entry, and the check of a column
+    /// counts every element with an error, past the problems it lists.
+    #[test]
+    fn errors_past_the_limit_are_counted_and_not_listed() {
+        use super::ERROR_LIMIT;
+        use crate::ir::FieldType;
+        let positive = FieldType::Double(DoubleType {
+            lower: Some(Bound::inclusive(0.0)),
+            ..Default::default()
+        });
+        let ty = FieldType::Vec {
+            element: Box::new(positive.clone()),
+            min_length: None,
+            max_length: None,
+            unique: false,
+        };
+        let n = ERROR_LIMIT * 3;
+        let value = serde_json::Value::from(vec![-1.0; n]);
+        let errors = super::validate_field(&value, &ty, &crate::rules::NoLookup);
+        assert_eq!(errors.len(), ERROR_LIMIT + 1);
+        let last = &errors[ERROR_LIMIT - 1];
+        assert_eq!(last.path, format!("/{}", ERROR_LIMIT - 1));
+        assert_eq!(
+            last.message,
+            format!("`/{}` must be at least 0; found -1.", ERROR_LIMIT - 1)
+        );
+        assert_eq!(errors[ERROR_LIMIT].code, "error_limit");
+        let column = super::check_column(
+            "x",
+            &positive,
+            false,
+            crate::access::Json::new(&value),
+            n as u64,
+            &crate::rules::NoLookup,
+            &mut RuleCache::new(),
+            5,
+        );
+        assert_eq!(column.rows, n as u64);
+        assert_eq!(column.errors.len(), 5);
     }
 
     const NA: f64 = f64::from_bits(crate::abi::NA_DOUBLE_BITS);

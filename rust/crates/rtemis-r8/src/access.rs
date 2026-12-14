@@ -167,37 +167,52 @@ pub struct Form {
     pub code: &'static str,
     /// A JSON Pointer suffix below the value read, empty for the value itself.
     pub suffix: String,
-    /// The message.
-    pub message: String,
-    /// What the value fails and the value found, when the reader states the
-    /// problem by its parts; `None` reports `message` as text. Boxed, so a
-    /// read's result stays small.
-    pub detail: Option<Box<(crate::problem::Problem, Option<crate::rules::Shown>)>>,
+    /// The parts of the problem: what the value fails, and the value found.
+    /// A reader that states the problem as text gives [`Problem::Text`].
+    /// Boxed, so a read's result stays small.
+    pub parts: Box<(Problem, Option<crate::rules::Shown>)>,
 }
 
 impl Form {
-    /// A problem with the value itself, with the code `code`.
+    /// A problem with the value itself, with the code `code`, stated as the
+    /// text `message`.
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
-        Form {
-            code,
-            suffix: String::new(),
-            message: message.into(),
-            detail: None,
-        }
+        Form::problem(code, crate::problem::Problem::Text(message.into()), None)
     }
 
-    /// A problem with the value itself, stated by its parts.
+    /// A problem with the value itself, stated by its parts. Its message is
+    /// worded when it is read ([`Form::message`]), so that a validation
+    /// words only the problems it lists. spec: R8/cleanup#typed-messages
     pub fn problem(
         code: &'static str,
         problem: crate::problem::Problem,
         found: Option<crate::rules::Shown>,
     ) -> Self {
-        let message = problem.sentence(&[], found.as_ref(), None, &crate::problem::Neutral);
         Form {
             code,
             suffix: String::new(),
-            message,
-            detail: Some(Box::new((problem, found))),
+            parts: Box::new((problem, found)),
+        }
+    }
+
+    /// The message in the host-neutral syntax: the text of a problem stated
+    /// as text, the sentence of its parts otherwise.
+    pub fn message(&self) -> Cow<'_, str> {
+        match &*self.parts {
+            (Problem::Text(t), _) => Cow::Borrowed(t),
+            (problem, found) => {
+                Cow::Owned(problem.sentence(&[], found.as_ref(), None, &crate::problem::Neutral))
+            }
+        }
+    }
+
+    /// [`Form::message`], taking the form.
+    pub fn into_message(self) -> String {
+        match *self.parts {
+            (Problem::Text(t), _) => t,
+            (problem, found) => {
+                problem.sentence(&[], found.as_ref(), None, &crate::problem::Neutral)
+            }
         }
     }
 

@@ -37,8 +37,9 @@ fn fixture_rule(doc: &IrDocument, id: &str) -> CompiledRule {
 /// A violation at JSON Pointers whose parts are fields and positions.
 fn violated(paths: &[&str]) -> Outcome {
     use rtemis_r8::problem::Segment;
-    Outcome::Violated(
-        paths
+    Outcome::Violated {
+        total: paths.len() as u64,
+        paths: paths
             .iter()
             .map(|p| {
                 p.split('/')
@@ -50,7 +51,7 @@ fn violated(paths: &[&str]) -> Outcome {
                     .collect()
             })
             .collect(),
-    )
+    }
 }
 
 #[test]
@@ -187,9 +188,12 @@ fn all_reports_each_failing_element_of_an_index_map() {
     };
     assert_eq!(
         rows.check(&se).unwrap(),
-        Outcome::Violated(vec![item(1), item(2)])
+        Outcome::Violated {
+            paths: vec![item(1), item(2)],
+            total: 2
+        }
     );
-    if let Outcome::Violated(p) = rows.check(&se).unwrap() {
+    if let Outcome::Violated { paths: p, .. } = rows.check(&se).unwrap() {
         assert_eq!(rtemis_r8::problem::pointer(&p[0]), "/assays/1/value");
     }
 }

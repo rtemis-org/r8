@@ -336,6 +336,15 @@ pub enum Problem {
     UnknownType(String),
     /// A problem of a value's form, as text.
     Text(String),
+    /// More problems than a list of problems holds (`error_limit`), which
+    /// holds the first [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT).
+    /// spec: R8/cleanup#typed-messages
+    ErrorLimit {
+        /// The number of problems found.
+        total: u64,
+        /// The number of problems that the list holds.
+        listed: u64,
+    },
     /// A factor of exactly the declared levels, in their order, of which
     /// `total` exist: a factor whose host form states other levels
     /// (`levels_order`, `levels_absent`, `levels_undeclared`).
@@ -695,7 +704,7 @@ impl Problem {
                     _ => value_of(of),
                 };
                 if let Some(r) = relation {
-                    w.push_str(&r.clause(of));
+                    w.push_str(&r.clause(of, s));
                 }
                 w
             }
@@ -818,6 +827,7 @@ impl Problem {
             | Problem::Repeats { .. }
             | Problem::UnknownType(_)
             | Problem::Text(_)
+            | Problem::ErrorLimit { .. }
             | Problem::Rule(_) => return None,
         })
     }
@@ -934,6 +944,7 @@ impl Problem {
             | Problem::Repeats { .. }
             | Problem::UnknownType(_)
             | Problem::Text(_)
+            | Problem::ErrorLimit { .. }
             | Problem::Rule(_) => return None,
         })
     }
@@ -1021,6 +1032,11 @@ impl Problem {
                     format!("{subject} has the type `{t}`, which is not registered")
                 }
                 Problem::Text(t) => format!("{subject}: {t}"),
+                Problem::ErrorLimit { total, listed } => format!(
+                    "{subject} has {} problems; the first {} are listed",
+                    crate::message::group_digits(*total),
+                    crate::message::group_digits(*listed)
+                ),
                 _ => unreachable!("every requirement has a phrase"),
             },
         };

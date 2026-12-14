@@ -20,8 +20,9 @@ use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldType, TypeDef, VariantKind};
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::update::Effect;
+use rtemis_r8::update::{Effect, OtherDeclaration};
 use rtemis_r8::validate::ValueError;
 
 use crate::construct::{GENERATION, mkchar};
@@ -1044,89 +1045,9 @@ pub(crate) fn declarations_within(x: SEXP) -> Option<Vec<Within>> {
     Some(out)
 }
 
-/// What differs between the declaration that a value was made under and the
-/// registered one.
-pub(crate) struct Other {
-    q: QualifiedName,
-    changes: Vec<rtemis_r8::update::Change>,
-    /// Whether R8 reads the declaration that the value was made under.
-    read: bool,
-}
-
-impl Other {
-    /// Whether the value's fields mean the same under both.
-    pub(crate) fn keeps_meaning(&self) -> bool {
-        self.read && self.changes.iter().all(|c| c.effect < Effect::Meaning)
-    }
-
-    /// What differs, as a message goes on after "the value was" or "one".
-    fn what(&self) -> String {
-        const SHOWN: usize = 4;
-        let q = &self.q;
-        if !self.read {
-            return format!(
-                "made under another declaration of `{q}` than the registered one, which this version of R8 does not read"
-            );
-        }
-        // The changes that keep `r8update()` from converting the value first.
-        let mut found: Vec<&rtemis_r8::update::Change> = self.changes.iter().collect();
-        found.retain(|c| c.effect > Effect::None);
-        found.sort_by_key(|c| std::cmp::Reverse(c.effect));
-        let mut lines: Vec<String> = found
-            .iter()
-            .take(SHOWN)
-            .map(|c| {
-                if c.type_name == q.to_string() {
-                    c.message.clone()
-                } else {
-                    format!("{} (in `{}`)", c.message, c.type_name)
-                }
-            })
-            .collect();
-        if found.len() > SHOWN {
-            lines.push(format!("and {} more", found.len() - SHOWN));
-        }
-        format!(
-            "made under another declaration of `{q}` than the registered one: {}",
-            lines.join("; ")
-        )
-    }
-
-    /// Why `r8update()` does not convert the value.
-    fn reason(&self) -> &'static str {
-        match self.changes.iter().find(|c| c.effect == Effect::Meaning) {
-            None => "its declaration does not read",
-            Some(c) => match c.code {
-                "field_added" => "it lacks a field without a default",
-                "column_added" => "it lacks a column that the registered declaration requires",
-                "field_removed" => "it holds a field that was removed",
-                "variant_removed" => "its variant was removed",
-                "version_changed" => "another version states that the fields mean something else",
-                _ => "its fields may mean something else",
-            },
-        }
-    }
-
-    /// What differs, and whether `r8update()` converts the value.
-    pub(crate) fn message(&self) -> String {
-        if self.keeps_meaning() {
-            format!(
-                "{}; r8update() gives its value under the registered one",
-                self.what()
-            )
-        } else {
-            format!(
-                "{}; r8update() does not convert it: {}",
-                self.what(),
-                self.reason()
-            )
-        }
-    }
-}
-
 /// What differs for the value `x` of a registered type; `None` for one of the
 /// registered declaration and for one whose type is not registered.
-pub(crate) fn other(x: SEXP) -> Option<Other> {
+pub(crate) fn other(x: SEXP) -> Option<OtherDeclaration> {
     let id = id(x).filter(|&id| !current(id))?;
     let q = QualifiedName::parse(&type_name(x)?).ok()?;
     let docs = crate::declare::registry().snapshot();
@@ -1150,23 +1071,10 @@ pub(crate) fn other(x: SEXP) -> Option<Other> {
     let before = declared(unsafe { VECTOR_ELT(id, ID_RECORD) }).map_or_else(Vec::new, |d| d.1);
     let after: Vec<String> = lookup.ancestors(&q).iter().map(|a| a.to_string()).collect();
     if made.is_some() && before != after {
-        let text = |of: &[String]| match of {
-            [] => "none".to_string(),
-            _ => of.join(", "),
-        };
-        changes.push(rtemis_r8::update::Change {
-            code: "ancestors_changed",
-            type_name: q.to_string(),
-            message: format!(
-                "the ancestors of `{q}` were {}, and are {}",
-                text(&before),
-                text(&after)
-            ),
-            effect: Effect::Form,
-        });
+        changes.push(rtemis_r8::update::ancestors_changed(&q, &before, &after));
     }
-    Some(Other {
-        q,
+    Some(OtherDeclaration {
+        name: q,
         changes,
         read: made.is_some(),
     })
@@ -1189,7 +1097,7 @@ fn r8_value_other(x: Robj) -> Robj {
         Some(o) => {
             let changes: Vec<&str> = o.changes.iter().map(|c| c.message.as_str()).collect();
             list!(
-                message = o.message(),
+                message = o.message(&RSyntax),
                 changes = changes,
                 keeps_meaning = o.keeps_meaning()
             )
@@ -1263,7 +1171,7 @@ fn update_value(
                 o.reason()
             )));
         }
-        found.add(&o.q.to_string(), &o.changes);
+        found.add(&o.name.to_string(), &o.changes);
     }
     let Some(names) = field_names(def, variant.as_deref(), lookup) else {
         return Err(Refused::Altered(

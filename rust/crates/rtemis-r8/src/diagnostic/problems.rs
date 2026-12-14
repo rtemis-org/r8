@@ -12,7 +12,7 @@
 //!
 //! spec: R8/class-system#the-messages-of-r8s-errors-in-r
 
-use crate::message::pluralize;
+use crate::message::{group_digits, pluralize};
 use crate::problem::{Position, Problem, Segment, Syntax, and_list};
 use crate::rules::Shown;
 use crate::validate::ValueError;
@@ -37,6 +37,9 @@ pub struct Item {
     pub row: bool,
     /// Whether `place` is an element of a vector, the value itself.
     pub element: bool,
+    /// Whether the subject is a whole column of the table checked, such as a
+    /// column of another kind than its type's.
+    pub column: bool,
     /// The problem's code.
     pub code: String,
     /// What the value is expected to be.
@@ -62,6 +65,12 @@ pub struct Item {
     /// it replaces (`column_type_changed`), the expression's type or the new
     /// type stated.
     pub fix: Option<String>,
+    /// The number of problems found by the list that an `error_limit` item
+    /// closes; `None` for an item of one problem.
+    pub problems_total: Option<u64>,
+    /// The number of those problems that the list holds, for an
+    /// `error_limit` item; `None` for an item of one problem.
+    pub problems_listed: Option<u64>,
 }
 
 /// The action that the problem `p` of `subject` decides, as the host `s`
@@ -178,6 +187,7 @@ impl Item {
             place,
             row,
             element,
+            column: matches!(seg.as_slice(), [Segment::Column(_)]),
             code: e.code.to_string(),
             expected: e.message.clone(),
             received: e.found.as_ref().map(|f| s.shown(f)),
@@ -187,6 +197,14 @@ impl Item {
             reads: Vec::new(),
             rule: e.rule.is_some() || e.rule_index.is_some(),
             fix: None,
+            problems_total: match &e.problem {
+                Some(Problem::ErrorLimit { total, .. }) => Some(*total),
+                _ => None,
+            },
+            problems_listed: match &e.problem {
+                Some(Problem::ErrorLimit { listed, .. }) => Some(*listed),
+                _ => None,
+            },
         };
         item.fix = fix_of(
             e.problem.as_ref(),
@@ -450,7 +468,8 @@ pub struct Group {
 /// order of their first item.
 pub fn group(items: &[Item]) -> Vec<Group> {
     let mut out: Vec<Group> = Vec::new();
-    for it in items {
+    // The headline states the problems that an `error_limit` item counts.
+    for it in items.iter().filter(|i| i.problems_total.is_none()) {
         let at = out.iter().position(|g| {
             g.subject == it.subject && g.code == it.code && g.expected == it.expected
         });
@@ -631,19 +650,21 @@ const COLUMN_CODES: [&str; 2] = ["column_type_changed", "calc_type_declared"];
 
 /// The headline of the problems `items` of the value `label`, written as code,
 /// which names their kinds: the values that fail their types, as invalid
-/// values in columns for a table and invalid fields for a struct; the
-/// violations of rules that read one field or column; and those of rules that
-/// read several, cross-field or cross-column. `what` is the action that failed
-/// for another operation than a check (`"Cannot write"`), and `from` what the
-/// value comes from.
+/// values in columns for a table, invalid columns for a table's whole
+/// columns, and invalid fields for a struct; the violations of rules that read
+/// one field or column; and those of rules that read several, cross-field or
+/// cross-column. `what` is the action that failed for another operation than a
+/// check (`"Cannot write"`), and `from` what the value comes from.
 pub fn headline(what: Option<&str>, label: &str, from: Option<&str>, items: &[Item]) -> String {
+    let (listed, found) = listed(items);
+    let items = &listed[..];
     let n = items.len();
     let subject = match from {
         Some(f) => format!("{label} from {f}"),
         None => label.to_string(),
     };
     let types: Vec<&Item> = items.iter().filter(|i| !is_rule(i)).collect();
-    let table = items.iter().any(|i| i.row);
+    let table = items.iter().any(|i| i.row || i.column);
     let mut parts = Vec::new();
     if !types.is_empty() {
         let t = types.len();
@@ -658,7 +679,7 @@ pub fn headline(what: Option<&str>, label: &str, from: Option<&str>, items: &[It
             )
         } else if types
             .iter()
-            .all(|i| COLUMN_CODES.contains(&i.code.as_str()))
+            .all(|i| i.column || COLUMN_CODES.contains(&i.code.as_str()))
         {
             pluralize(t as u64, "invalid column", "invalid columns")
         } else if types
@@ -674,15 +695,43 @@ pub fn headline(what: Option<&str>, label: &str, from: Option<&str>, items: &[It
     if parts.is_empty() {
         parts.push(pluralize(n as u64, "problem", "problems"));
     }
-    match what {
-        Some(w) => format!("{w} {subject}: {}.", and_list(&parts)),
-        None if parts.len() > 1 => format!(
+    match (what, found) {
+        (Some(w), Some(t)) => format!(
+            "{w} {subject}: {} problems; the first {n} are listed: {}.",
+            group_digits(t),
+            and_list(&parts)
+        ),
+        (None, Some(t)) => format!(
+            "{subject} has {} problems; the first {n} are listed: {}.",
+            group_digits(t),
+            and_list(&parts)
+        ),
+        (Some(w), None) => format!("{w} {subject}: {}.", and_list(&parts)),
+        (None, None) if parts.len() > 1 => format!(
             "{subject} has {}: {}.",
             pluralize(n as u64, "problem", "problems"),
             and_list(&parts)
         ),
-        None => format!("{subject} has {}.", parts[0]),
+        (None, None) => format!("{subject} has {}.", parts[0]),
     }
+}
+
+/// The items of `items` that list problems, and the number of problems that
+/// they stand for where a list closed by an `error_limit` item found more
+/// than it holds: the items listed, and the problems that each such list
+/// counted and does not hold. spec: R8/cleanup#typed-messages
+fn listed(items: &[Item]) -> (Vec<Item>, Option<u64>) {
+    let listed: Vec<Item> = items
+        .iter()
+        .filter(|i| i.problems_total.is_none())
+        .cloned()
+        .collect();
+    let unlisted = items
+        .iter()
+        .filter_map(|i| Some(i.problems_total?.saturating_sub(i.problems_listed?)))
+        .reduce(|a, b| a + b);
+    let total = unlisted.map(|u| listed.len() as u64 + u);
+    (listed, total)
 }
 
 /// The headline of the problems of a typed function's result, the function
@@ -714,6 +763,8 @@ pub fn of_result(items: &mut [Item]) {
 /// cross-argument rule. ``, `The call has 2 type failures.`, and `The call has
 /// 3 problems: 1 type failure, 1 missing argument, and 1 rule violation.`
 pub fn arguments_headline(items: &[Item], s: &dyn Syntax) -> String {
+    let (listed, found) = listed(items);
+    let items = &listed[..];
     let n = items.len();
     let missing = |i: &Item| i.code == "missing_argument";
     if let [i] = items {
@@ -745,7 +796,13 @@ pub fn arguments_headline(items: &[Item], s: &dyn Syntax) -> String {
         ));
     }
     parts.extend(rule_parts(items, "argument"));
-    if parts.len() > 1 {
+    if let Some(t) = found {
+        format!(
+            "The call has {} problems; the first {n} are listed: {}.",
+            group_digits(t),
+            and_list(&parts)
+        )
+    } else if parts.len() > 1 {
         format!(
             "The call has {}: {}.",
             pluralize(n as u64, "problem", "problems"),
@@ -827,12 +884,74 @@ pub fn suggestions(groups: &[Group]) -> Vec<String> {
 mod tests {
     use super::*;
 
+    /// A value with more problems than its validation lists: the headline
+    /// states the problems found and counts the listed ones by kind, and no
+    /// group holds the `error_limit` item.
+    #[test]
+    fn a_headline_states_the_problems_past_the_limit() {
+        use crate::ir::{Bound, DoubleType, FieldType};
+        use crate::validate::ERROR_LIMIT;
+        let ty = FieldType::Vec {
+            element: Box::new(FieldType::Double(DoubleType {
+                lower: Some(Bound::inclusive(0.0)),
+                ..Default::default()
+            })),
+            min_length: None,
+            max_length: None,
+            unique: false,
+        };
+        let n = ERROR_LIMIT * 3;
+        let value = serde_json::Value::from(vec![-1.0; n]);
+        let errors = crate::validate::validate_field(&value, &ty, &crate::rules::NoLookup);
+        let items: Vec<Item> = errors
+            .iter()
+            .map(|e| Item::of(e, &crate::problem::Neutral))
+            .collect();
+        assert_eq!(items.last().and_then(|i| i.problems_total), Some(n as u64));
+        assert_eq!(
+            items.last().and_then(|i| i.problems_listed),
+            Some(ERROR_LIMIT as u64)
+        );
+        assert_eq!(
+            headline(None, "`x`", None, &items),
+            format!(
+                "`x` has {n} problems; the first {ERROR_LIMIT} are listed: {ERROR_LIMIT} type failures."
+            )
+        );
+        assert_eq!(
+            headline(Some("Cannot write"), "`x`", None, &items),
+            format!(
+                "Cannot write `x`: {n} problems; the first {ERROR_LIMIT} are listed: {ERROR_LIMIT} type failures."
+            )
+        );
+        assert_eq!(
+            arguments_headline(&items, &crate::problem::Neutral),
+            format!(
+                "The call has {n} problems; the first {ERROR_LIMIT} are listed: {ERROR_LIMIT} type failures."
+            )
+        );
+        let groups = group(&items);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].code, "below_min");
+        // A problem of one item beside the validation's: counted once.
+        let mut more = items.clone();
+        more.push(cell("y", 1, "type_mismatch", "a number", "\"a\""));
+        assert!(
+            headline(None, "`x`", None, &more).starts_with(&format!("`x` has {} problems", n + 1)),
+            "{}",
+            headline(None, "`x`", None, &more)
+        );
+    }
+
     fn cell(column: &str, row: usize, code: &str, expected: &str, received: &str) -> Item {
         Item {
+            problems_total: None,
+            problems_listed: None,
             subject: format!("`{column}`"),
             place: Some(row.to_string()),
             row: true,
             element: false,
+            column: false,
             code: code.into(),
             expected: expected.into(),
             received: Some(received.into()),
@@ -944,10 +1063,13 @@ mod tests {
     #[test]
     fn received_texts_that_are_lists_are_separated_by_semicolons() {
         let at = |place: &str, received: &str| Item {
+            problems_total: None,
+            problems_listed: None,
             subject: "`j`".into(),
             place: Some(place.into()),
             row: false,
             element: false,
+            column: false,
             code: "unknown_attributes".into(),
             expected: "a value without attributes beyond those of its type".into(),
             received: Some(received.into()),
@@ -973,10 +1095,13 @@ mod tests {
     #[test]
     fn a_struct_has_invalid_fields() {
         let field = |name: &str, code: &str, e: &str, r: &str| Item {
+            problems_total: None,
+            problems_listed: None,
             subject: format!("`{name}`"),
             place: None,
             row: false,
             element: false,
+            column: false,
             code: code.into(),
             expected: e.into(),
             received: Some(r.into()),
@@ -1018,10 +1143,13 @@ mod tests {
     /// A rule's problem, reading `reads`.
     fn rule(reads: &[&str], row: Option<usize>) -> Item {
         Item {
+            problems_total: None,
+            problems_listed: None,
             subject: "rule `r`".into(),
             place: row.map(|r| r.to_string()),
             row: row.is_some(),
             element: false,
+            column: false,
             code: "rule_violation".into(),
             expected: "lo <= hi".into(),
             received: None,
@@ -1037,10 +1165,13 @@ mod tests {
     /// A field's or an argument's problem of its type.
     fn typed(subject: &str) -> Item {
         Item {
+            problems_total: None,
+            problems_listed: None,
             subject: format!("`{subject}`"),
             place: None,
             row: false,
             element: false,
+            column: false,
             code: "below_min".into(),
             expected: "an integer at least 1".into(),
             received: Some("0".into()),
@@ -1152,6 +1283,7 @@ mod tests {
             place: Some(at.into()),
             row: false,
             element: true,
+            column: false,
             subject: "the value".into(),
             ..cell("x", 1, "below_min", "a number at least 0", received)
         };

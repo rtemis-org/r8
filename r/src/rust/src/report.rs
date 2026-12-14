@@ -215,7 +215,7 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
                 &Internal {
                     check: "the columns of the table".to_string(),
                 }
-                .record(&f.message, &RSyntax),
+                .record(&f.message(), &RSyntax),
             )),
         }
     })

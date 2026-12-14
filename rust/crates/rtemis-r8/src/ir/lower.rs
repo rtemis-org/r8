@@ -611,7 +611,7 @@ pub(crate) fn rules_over_defaults<'a, A: crate::access::Access<'a>>(
         if unset.iter().any(|n| rule.reads_field(n)) {
             continue;
         }
-        let Ok(Outcome::Violated(paths)) = rule.check_access(view, scope, lookup) else {
+        let Ok(Outcome::Violated { paths, .. }) = rule.check_access(view, scope, lookup) else {
             continue;
         };
         let at = paths.first().map_or(&[][..], Vec::as_slice);

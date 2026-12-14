@@ -597,7 +597,7 @@ fn read_by(bytes: &[u8], cells: &Value) -> Result<Described, Refused> {
     let t = host
         .root()
         .table(&def.columns, true)
-        .map_err(|e| (e.code.to_string(), e.message, None))?;
+        .map_err(|e| (e.code.to_string(), e.into_message(), None))?;
     let names: Vec<&str> = t.columns.iter().map(|(n, _)| n.as_ref()).collect();
     d.check_shape(&names, t.rows).map_err(refused)?;
     let table = d.table();

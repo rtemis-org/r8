@@ -1290,7 +1290,7 @@ fn run_check(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     };
     let (rows, lines) = match done {
         Ok(found) => found,
-        Err(f) => return Some(f.message),
+        Err(f) => return Some(f.into_message()),
     };
     let lines: Vec<Value> = lines
         .into_iter()

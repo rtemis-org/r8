@@ -315,13 +315,13 @@ impl LiteralError {
     /// `type_json()` ([`crate::problem::Syntax::vector_as_list`]); the
     /// host-neutral message otherwise. spec: R8/class-system#free-form-values
     pub fn message_in(&self, s: &dyn crate::problem::Syntax) -> String {
-        let Reason::Form(Form {
-            detail: Some(d), ..
-        }) = &self.reason
-        else {
+        let Reason::Form(form) = &self.reason else {
             return self.reason.to_string();
         };
-        let (problem, found) = &**d;
+        let (problem, found) = &*form.parts;
+        if let crate::problem::Problem::Text(_) = problem {
+            return self.reason.to_string();
+        }
         let out = problem.sentence(&[], found.as_ref(), None, s);
         match problem {
             crate::problem::Problem::SemiStructured { vector: true, .. } => {
@@ -346,7 +346,7 @@ fn zone_text(z: &Option<Box<str>>) -> String {
 impl std::fmt::Display for Reason {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Reason::Form(form) => f.write_str(&form.message),
+            Reason::Form(form) => f.write_str(&form.message()),
             Reason::IntegerRange(x) => write!(
                 f,
                 "{x} lies outside R8's integers, -2147483647 to 2147483647"

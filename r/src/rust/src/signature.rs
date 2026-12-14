@@ -43,7 +43,7 @@ use rtemis_r8::ir::{
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::Segment;
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::validate::{Change, Checked, ValueError};
+use rtemis_r8::validate::{Change, Checked, ErrorList, ValueError};
 
 use crate::construct::{GENERATION, normalize, problems, with_cache};
 
@@ -1519,7 +1519,8 @@ pub(crate) fn argument_problems(
 /// members are the fields of `scope`, each rule compiled by `compiled`, given
 /// the rule's position and the rule: a violation at each path that breaks a
 /// rule, or the error of a rule that does not evaluate. A rule without a
-/// compiled form is not checked.
+/// compiled form is not checked. The first `ERROR_LIMIT` problems are listed
+/// and the others counted (`ErrorList`). spec: R8/cleanup#typed-messages
 fn problems_of(
     rules: &[RuleDef],
     mut compiled: impl FnMut(usize, &RuleDef) -> Option<std::sync::Arc<rtemis_r8::rules::CompiledRule>>,
@@ -1528,7 +1529,7 @@ fn problems_of(
     docs: &Snapshot,
 ) -> Vec<ValueError> {
     let view = RView::Draft(held, "", None);
-    let mut errors = Vec::new();
+    let mut list = ErrorList::default();
     for (ri, r) in rules.iter().enumerate() {
         let Some(rule) = compiled(ri, r) else {
             continue;
@@ -1536,26 +1537,16 @@ fn problems_of(
         let found = rule.check_access(view, scope, docs);
         match found {
             Ok(rtemis_r8::rules::Outcome::Holds) => {}
-            Ok(rtemis_r8::rules::Outcome::Violated(paths)) => {
-                for p in paths.into_iter().take(rtemis_r8::validate::DIAGNOSED) {
-                    let d = rule.diagnose_access(view, scope, docs, &p);
-                    errors.push(ValueError {
-                        code: "rule_violation",
-                        path: rtemis_r8::problem::pointer(&p),
-                        segments: p,
-                        rule: r.id.clone(),
-                        rule_index: Some(ri),
-                        message: r.description.clone().unwrap_or_default(),
-                        diagnosis: Some(rtemis_r8::validate::diagnosis(r, d)),
-                        ..Default::default()
-                    });
-                }
+            Ok(rtemis_r8::rules::Outcome::Violated { paths, total }) => {
+                list.push_violations((r, ri), paths, total, "", |p| {
+                    rule.diagnose_access(view, scope, docs, p)
+                });
             }
             Err(e) => {
                 let mut d =
                     rtemis_r8::validate::diagnosis(r, rule.diagnose_access(view, scope, docs, &[]));
                 d.operands.clear();
-                errors.push(ValueError {
+                list.push(ValueError {
                     code: "rule_error",
                     rule: r.id.clone(),
                     rule_index: Some(ri),
@@ -1566,7 +1557,7 @@ fn problems_of(
             }
         }
     }
-    errors
+    list.into_errors()
 }
 
 /// Validates a result that the test did not pass.

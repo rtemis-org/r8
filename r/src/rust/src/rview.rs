@@ -1070,6 +1070,17 @@ pub(crate) fn number_elt(x: SEXP, i: usize) -> Option<f64> {
     }
 }
 
+/// The kind of R's object that holds a map whose values are of the type
+/// `inner`: a named list or a named vector, or a named list alone for values
+/// that are not scalars. spec: R8/cleanup#typed-messages
+pub(crate) fn map_kind(inner: &FieldType, ordered: bool) -> ValueKind {
+    if inner.is_scalar() {
+        ValueKind::Map { ordered }
+    } else {
+        ValueKind::NamedList
+    }
+}
+
 /// The `tzone` of a `POSIXct` vector `x`, which R8 reads as its zone: absent,
 /// or one string that is not `NA`. R writes one name; a vector whose `tzone`
 /// holds several names or `NA` states no zone, and is refused.
@@ -1206,7 +1217,7 @@ impl<'a> RView<'a> {
 
     /// What the view reads, for a message: an object's class when it has a
     /// class attribute.
-    fn description(self) -> String {
+    pub(crate) fn description(self) -> String {
         match self.sexp().map(classes) {
             Some(c) if !c.is_empty() => format!("an object of class {c}"),
             _ => self.found_form().to_string(),
@@ -1264,7 +1275,7 @@ fn relation(x: SEXP, name: &QualifiedName) -> Option<ValueRelation> {
         .is_some_and(|t| **t == *name.to_string().as_str())
         && let Some(o) = crate::value::other(x)
     {
-        return Some(ValueRelation::OtherDeclaration(o.message()));
+        return Some(ValueRelation::OtherDeclaration(Box::new(o)));
     }
     if !inherits(x, "r8_value") {
         return None;
@@ -2134,12 +2145,10 @@ impl<'a> Access<'a> for RView<'a> {
     }
 
     fn map(self, value: &FieldType, ordered: bool) -> Read<usize> {
+        let inner = unwrap_option(value);
+        let want = map_kind(inner, ordered);
         let Some(x) = self.sexp() else {
-            return Err(Form::mismatch(
-                ValueKind::Map { ordered },
-                R,
-                self.found_form(),
-            ));
+            return Err(Form::mismatch(want, R, self.found_form()));
         };
         let names = attr(x, sym_names());
         // `list()`, a zero-length list without names, is the empty map.
@@ -2147,18 +2156,11 @@ impl<'a> Access<'a> for RView<'a> {
             return Ok(0);
         }
         if sexptype(names) != SEXPTYPE::STRSXP || xlen(names) != xlen(x) {
-            return Err(Form::new(
-                "type_mismatch",
-                "a map is a named list or a named vector; `list()` is the empty map",
-            ));
+            return Err(Form::mismatch(want, R, self.found_form()));
         }
         if sexptype(x) != SEXPTYPE::VECSXP {
-            let inner = unwrap_option(value);
             if !inner.is_scalar() {
-                return Err(Form::new(
-                    "type_mismatch",
-                    "a map of non-scalar values is a named list",
-                ));
+                return Err(Form::mismatch(want, R, self.found_form()));
             }
             // Values of `NA` alone are missing values of any scalar type.
             if !logical_na_alone(x) {
@@ -2382,12 +2384,7 @@ impl<'a> Access<'a> for RView<'a> {
     fn column_kind(self, name: &str, cells: Self) -> Read<ColumnKind> {
         let col = match cells {
             RView::Whole(c) => c,
-            _ => {
-                return Err(Form::new(
-                    "type_mismatch",
-                    format!("column `{name}` is absent"),
-                ));
-            }
+            _ => return Err(Form::mismatch(ValueKind::Vec, R, cells.found_form())),
         };
         column_kind(col).ok_or_else(|| {
             let class = attr(col, sym_class());

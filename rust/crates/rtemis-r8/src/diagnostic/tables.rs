@@ -318,10 +318,13 @@ pub fn entry_problems(
     let mut suggestions: Vec<Suggestion> = Vec::new();
     for e in errors {
         items.push(Item {
+            problems_total: None,
+            problems_listed: None,
             subject: subject.clone(),
             place: None,
             row: false,
             element: false,
+            column: false,
             code: e.code.to_string(),
             expected: e.fault.expected(s),
             received: Some(e.fault.received(s)),
@@ -405,10 +408,13 @@ pub fn expression_problems(
     for (name, es) in errors {
         for e in es {
             items.push(Item {
+                problems_total: None,
+                problems_listed: None,
                 subject: subject(name),
                 place: None,
                 row: false,
                 element: false,
+                column: false,
                 code: e.code.to_string(),
                 expected: e.fault.expected(s),
                 received: Some(e.fault.received(s)),

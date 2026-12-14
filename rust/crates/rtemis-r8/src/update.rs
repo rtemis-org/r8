@@ -47,6 +47,120 @@ pub enum Effect {
     Meaning,
 }
 
+/// A value of a registered type made under another declaration of the type
+/// than the registered one: what differs, and whether `update` converts the
+/// value. spec: R8/class-system#values-of-another-declaration
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherDeclaration {
+    /// The type's qualified name.
+    pub name: QualifiedName,
+    /// What differs between the declaration that the value was made under and
+    /// the registered one.
+    pub changes: Vec<Change>,
+    /// Whether R8 reads the declaration that the value was made under.
+    pub read: bool,
+}
+
+impl OtherDeclaration {
+    /// The most changes that [`OtherDeclaration::what`] names.
+    const SHOWN: usize = 4;
+
+    /// Whether the value's fields mean the same under both declarations.
+    pub fn keeps_meaning(&self) -> bool {
+        self.read && self.changes.iter().all(|c| c.effect < Effect::Meaning)
+    }
+
+    /// What differs, as a sentence goes on after "the value was" or "one":
+    /// the changes that keep `update` from converting the value first, at
+    /// most four of them, and the number of the others.
+    pub fn what(&self) -> String {
+        let q = &self.name;
+        if !self.read {
+            return format!(
+                "made under another declaration of `{q}` than the registered one, which this version of R8 does not read"
+            );
+        }
+        let mut found: Vec<&Change> = self.changes.iter().collect();
+        found.retain(|c| c.effect > Effect::None);
+        found.sort_by_key(|c| std::cmp::Reverse(c.effect));
+        let mut lines: Vec<String> = found
+            .iter()
+            .take(Self::SHOWN)
+            .map(|c| {
+                if c.type_name == q.to_string() {
+                    c.message.clone()
+                } else {
+                    format!("{} (in `{}`)", c.message, c.type_name)
+                }
+            })
+            .collect();
+        if found.len() > Self::SHOWN {
+            lines.push(format!("and {} more", found.len() - Self::SHOWN));
+        }
+        format!(
+            "made under another declaration of `{q}` than the registered one: {}",
+            lines.join("; ")
+        )
+    }
+
+    /// Why `update` does not convert the value.
+    pub fn reason(&self) -> &'static str {
+        match self.changes.iter().find(|c| c.effect == Effect::Meaning) {
+            None => "its declaration does not read",
+            Some(c) => match c.code {
+                "field_added" => "it lacks a field without a default",
+                "column_added" => "it lacks a column that the registered declaration requires",
+                "field_removed" => "it holds a field that was removed",
+                "variant_removed" => "its variant was removed",
+                "version_changed" => "another version states that the fields mean something else",
+                _ => "its fields may mean something else",
+            },
+        }
+    }
+
+    /// What differs, and whether `update` converts the value, named in the
+    /// syntax `s`, as a sentence goes on after "the value was".
+    pub fn message(&self, s: &dyn crate::problem::Syntax) -> String {
+        let update = s.function("R8::update");
+        if self.keeps_meaning() {
+            format!(
+                "{}; {update} gives its value under the registered one",
+                self.what()
+            )
+        } else {
+            format!(
+                "{}; {update} does not convert it: {}",
+                self.what(),
+                self.reason()
+            )
+        }
+    }
+
+    /// The sentence "The value was ..." of [`OtherDeclaration::message`].
+    pub fn sentence(&self, s: &dyn crate::problem::Syntax) -> String {
+        format!("The value was {}.", self.message(s))
+    }
+}
+
+/// The change of the ancestors of the type `name`, from `before` to `after`,
+/// each by qualified name: a change of the value's form.
+pub fn ancestors_changed(name: &QualifiedName, before: &[String], after: &[String]) -> Change {
+    let text = |of: &[String]| match of {
+        [] => "none".to_string(),
+        _ => of.join(", "),
+    };
+    Change {
+        code: "ancestors_changed",
+        type_name: name.to_string(),
+        message: format!(
+            "the ancestors of `{name}` were {}, and are {}",
+            text(before),
+            text(after)
+        ),
+        effect: Effect::Form,
+    }
+}
+
 /// Why a record of the declarations that a value was made under is refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeclarationRecordError {

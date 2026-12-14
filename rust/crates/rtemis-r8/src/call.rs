@@ -27,7 +27,7 @@ use crate::name::QualifiedName;
 use crate::problem::{Neutral, Problem, Segment};
 use crate::rules::{Outcome, TypeLookup};
 use crate::tree::{Tree, TreeRef};
-use crate::validate::{RuleCache, ValueError, validate_field_access};
+use crate::validate::{ErrorList, RuleCache, ValueError, validate_field_access};
 
 /// The parameters of `def` that a document cannot hold, by name: those
 /// without a type, `...`, and those of a type `host_class()` outside
@@ -579,7 +579,9 @@ pub fn check_param_defaults(
 /// The violations of the rules of `def` by the arguments `given`, with the
 /// defaults in JSON form of omitted arguments; a rule that reads an omitted
 /// argument whose default the function decides or is written in a host's
-/// language goes to `unchecked`. The rules are compiled for the call.
+/// language goes to `unchecked`. The rules are compiled for the call. The
+/// first [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT) problems are listed and
+/// the others counted ([`ErrorList`]).
 fn rule_problems(
     def: &FunctionDef,
     given: &[(String, Tree)],
@@ -590,9 +592,10 @@ fn rule_problems(
     let scope: Vec<FieldDef> = def.rule_scope();
     let (record, decided) = rule_record(&def.params, given, lookup);
     let view = JsonOf::of(TreeRef::new(&record));
+    let mut list = ErrorList::default();
     for (ri, r) in def.rules.iter().enumerate() {
         let Ok(rule) = crate::rules::CompiledRule::compile(r, &scope, lookup) else {
-            errors.push(document_error(
+            list.push(document_error(
                 "rule_invalid",
                 "/arguments",
                 format!("rule {ri} does not compile; check the declaration"),
@@ -614,31 +617,16 @@ fn rule_problems(
         }
         match rule.check_access(view, &scope, lookup) {
             Ok(Outcome::Holds) => {}
-            Ok(Outcome::Violated(paths)) => {
-                for (k, p) in paths.into_iter().enumerate() {
-                    let diagnosis = (k < crate::validate::DIAGNOSED).then(|| {
-                        crate::validate::diagnosis(
-                            r,
-                            rule.diagnose_access(view, &scope, lookup, &p),
-                        )
-                    });
-                    errors.push(ValueError {
-                        code: "rule_violation",
-                        path: format!("/arguments{}", crate::problem::pointer(&p)),
-                        segments: p,
-                        rule: r.id.clone(),
-                        rule_index: Some(ri),
-                        message: r.description.clone().unwrap_or_default(),
-                        diagnosis,
-                        ..Default::default()
-                    });
-                }
+            Ok(Outcome::Violated { paths, total }) => {
+                list.push_violations((r, ri), paths, total, "/arguments", |p| {
+                    rule.diagnose_access(view, &scope, lookup, p)
+                });
             }
             Err(e) => {
                 let mut d =
                     crate::validate::diagnosis(r, rule.diagnose_access(view, &scope, lookup, &[]));
                 d.operands.clear();
-                errors.push(ValueError {
+                list.push(ValueError {
                     code: "rule_error",
                     path: "/arguments".to_string(),
                     rule: r.id.clone(),
@@ -650,6 +638,7 @@ fn rule_problems(
             }
         }
     }
+    errors.extend(list.into_errors());
 }
 
 /// The text of the document of a call of `f` with `arguments`, each a

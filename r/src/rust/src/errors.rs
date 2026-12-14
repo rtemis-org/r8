@@ -346,21 +346,27 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
     let (expected, mut received, nearest) =
         (column("expected"), column("received"), column("nearest"));
     let (row, rename, note) = (flags("row"), flags("rename"), column("note"));
-    let element = flags("element");
+    let (element, of_column) = (flags("element"), flags("column"));
     let (reads, paths, wheres) = (column("reads"), column("path"), column("where"));
     let fix = column("fix");
-    // A problem of one of the value's rules carries the rule's position.
-    let rule_index: Vec<Option<u64>> = crate::rview::list_member(x, "rule_index")
-        .map(|v| {
-            (0..xlen(v))
-                .map(|i| {
-                    crate::rview::number_elt(v, i)
-                        .filter(|n| *n >= 0.0)
-                        .map(|n| n as u64)
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    // The whole numbers of the column `name`, `None` where one is missing.
+    let counts = |name: &str| -> Vec<Option<u64>> {
+        crate::rview::list_member(x, name)
+            .map(|v| {
+                (0..xlen(v))
+                    .map(|i| {
+                        crate::rview::number_elt(v, i)
+                            .filter(|n| *n >= 0.0)
+                            .map(|n| n as u64)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    // A problem of one of the value's rules carries the rule's position, and
+    // the `error_limit` item the problems that its list found and holds.
+    let rule_index = counts("rule_index");
+    let (problems_total, problems_listed) = (counts("problems_total"), counts("problems_listed"));
     // `options(r8.show_values = FALSE)` withholds the values that rules read.
     if f.flag("hide_values")? {
         for (r, c) in received.iter_mut().zip(&code) {
@@ -376,6 +382,7 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
             place: at(&place, i),
             row: row.get(i).copied().unwrap_or(false),
             element: element.get(i).copied().unwrap_or(false),
+            column: of_column.get(i).copied().unwrap_or(false),
             code: at(&code, i).unwrap_or_default(),
             expected: at(&expected, i).unwrap_or_default(),
             received: at(&received, i),
@@ -387,6 +394,8 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
                 .unwrap_or_default(),
             rule: rule_index.get(i).copied().flatten().is_some(),
             fix: at(&fix, i),
+            problems_total: problems_total.get(i).copied().flatten(),
+            problems_listed: problems_listed.get(i).copied().flatten(),
         })
         .collect();
     // A typed argument that is no R8 table, or no tabular value, refused at its

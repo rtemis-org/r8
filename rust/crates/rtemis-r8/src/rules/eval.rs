@@ -757,7 +757,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 {
                     return match a.variant(name, def) {
                         Ok(n) => present(Scalar::Bool(n == variant.as_str())),
-                        Err(f) => Err(f.message),
+                        Err(f) => Err(f.into_message()),
                     };
                 }
                 // A value of the JSON host form without a declared type.
@@ -797,7 +797,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                                     .collect(),
                             )),
                         },
-                        Err(e) => Err(e.message),
+                        Err(e) => Err(e.into_message()),
                     };
                 }
                 // A factor of the JSON host form: `{"levels", "codes"}`.

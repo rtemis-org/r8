@@ -29,8 +29,8 @@ use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::r::{r_path, r_string, shown_value};
-use rtemis_r8::problem::{RSyntax, ValueKind};
-use rtemis_r8::rules::TypeLookup;
+use rtemis_r8::problem::{Problem, RSyntax, ValueKind};
+use rtemis_r8::rules::{Shown, TypeLookup};
 use rtemis_r8::validate::ValueError;
 use serde_json::{Map, Value};
 
@@ -79,34 +79,42 @@ pub(crate) struct Encoder<'a> {
 
 impl Encoder<'_> {
     fn err(&mut self, code: &'static str, path: &str, message: String) -> Value {
-        self.errors.push(ValueError {
+        self.refuse(ValueError {
             code,
             path: path.to_string(),
-            rule: None,
-            rule_index: None,
             message,
-            diagnosis: None,
             ..Default::default()
-        });
+        })
+    }
+
+    /// Records the problem `e`; the value read is `null`.
+    fn refuse(&mut self, e: ValueError) -> Value {
+        self.errors.push(e);
         Value::Null
     }
 
-    /// The problem `f` of the host form at `path`, worded as the validator's
-    /// read of the same form words it (`rview`).
+    /// The problem `f` of the host form at `path`, as the validator's read
+    /// of the same form reports it (`rview`): a problem stated by its parts
+    /// keeps them, what the value fails and the value found, which the
+    /// condition's `expected` and `received` give; a problem stated as text
+    /// is its message. spec: R8/cleanup#typed-messages
     fn form(&mut self, f: rtemis_r8::access::Form, path: &str) -> Value {
-        self.err(f.code, path, f.message)
+        let message = f.message().into_owned();
+        let (problem, found) = *f.parts;
+        self.refuse(ValueError {
+            code: f.code,
+            path: path.to_string(),
+            message,
+            problem: (!matches!(problem, Problem::Text(_))).then_some(problem),
+            found,
+            ..Default::default()
+        })
     }
 
     /// `type_mismatch`: the object at `path` is not of the kind `want` that
     /// the field holds (`rview::mismatch()`).
     fn mismatch(&mut self, path: &str, want: ValueKind) -> Value {
         self.form(crate::rview::mismatch(want), path)
-    }
-
-    /// `type_mismatch`: the object at `path` is not of the form the field
-    /// holds, as the text `message` states it.
-    fn form_text(&mut self, path: &str, message: &str) -> Value {
-        self.form(rtemis_r8::access::Form::new("type_mismatch", message), path)
     }
 
     /// Rejects attributes other than `allowed` on a base-type input.
@@ -488,10 +496,8 @@ impl Encoder<'_> {
                     Some(n) if n.len() == x.len() => n,
                     None if empty_list => Vec::new(),
                     _ => {
-                        return self.form_text(
-                            path,
-                            "a map is a named list or a named vector; `list()` is the empty map",
-                        );
+                        let want = crate::rview::map_kind(unwrap_option(value).0, ordered);
+                        return self.mismatch(path, want);
                     }
                 };
                 // The place of an item in the document: a `type_btree_map()`
@@ -513,8 +519,7 @@ impl Encoder<'_> {
                     None => {
                         let (inner, _) = unwrap_option(value);
                         if !inner.is_scalar() {
-                            return self
-                                .form_text(path, "a map of non-scalar values is a named list");
+                            return self.mismatch(path, ValueKind::NamedList);
                         }
                         self.atomic(x, value, path, &at).unwrap_or_default()
                     }
@@ -950,7 +955,25 @@ impl Encoder<'_> {
     fn dynamic(&mut self, x: &Robj, ft: &FieldType, path: &str) -> Value {
         let ty = crate::value::type_name(unsafe { x.get() });
         let Some(q) = ty.and_then(|t| QualifiedName::parse(&t).ok()) else {
-            return self.form_text(path, "a type_dyn() field holds an R8 value");
+            // An object that is no value of an R8 type, refused as the
+            // validator refuses it (`not_implementor`, `not_subtype`).
+            let found = Some(Shown::Kind(
+                crate::rview::RView::Whole(unsafe { x.get() }).description(),
+            ));
+            let f = match ft {
+                FieldType::Dyn { r#trait } => rtemis_r8::access::Form::problem(
+                    "not_implementor",
+                    Problem::Implementor(r#trait.clone()),
+                    found,
+                ),
+                FieldType::Subtype { of } => rtemis_r8::access::Form::problem(
+                    "not_subtype",
+                    Problem::SubtypeOf(of.clone()),
+                    found,
+                ),
+                _ => crate::rview::mismatch(ValueKind::Value),
+            };
+            return self.form(f, path);
         };
         let (member, written) = match ft {
             FieldType::Dyn { r#trait } => match self.lookup.tag_value(r#trait, &q) {
@@ -1762,6 +1785,12 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
     let item_text = |f: &dyn Fn(&rtemis_r8::diagnostic::problems::Item) -> Option<String>| {
         Robj::from(items.iter().map(f).collect::<Vec<Option<String>>>())
     };
+    // The counts of an `error_limit` item, doubles, which hold a count past
+    // R's integers.
+    let item_count = |f: &dyn Fn(&rtemis_r8::diagnostic::problems::Item) -> Option<u64>| {
+        let counts: Vec<Option<f64>> = items.iter().map(|i| f(i).map(|n| n as f64)).collect();
+        Robj::from(counts)
+    };
     List::from_names_and_values(
         [
             "code",
@@ -1777,6 +1806,7 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             "place",
             "row",
             "element",
+            "column",
             "expected",
             "received",
             "nearest",
@@ -1786,6 +1816,8 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             "levels",
             "removal",
             "fix",
+            "problems_total",
+            "problems_listed",
         ],
         [
             Robj::from(code),
@@ -1801,6 +1833,7 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             item_text(&|i| i.place.clone()),
             Robj::from(items.iter().map(|i| i.row).collect::<Vec<bool>>()),
             Robj::from(items.iter().map(|i| i.element).collect::<Vec<bool>>()),
+            Robj::from(items.iter().map(|i| i.column).collect::<Vec<bool>>()),
             item_text(&|i| Some(i.expected.clone())),
             item_text(&|i| i.received.clone()),
             item_text(&|i| i.nearest.clone()),
@@ -1811,6 +1844,8 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             Robj::from(levels),
             Robj::from(removal),
             item_text(&|i| i.fix.clone()),
+            item_count(&|i| i.problems_total),
+            item_count(&|i| i.problems_listed),
         ],
     )
     .unwrap_or_default()
@@ -1998,7 +2033,7 @@ fn r8_values_equal(x: Robj, y: Robj) -> Result<Robj> {
             return Ok(false.into());
         }
         if let Some(o) = crate::value::other(xs).or_else(|| crate::value::other(ys)) {
-            return Ok(list!(message = o.message()).into());
+            return Ok(list!(message = o.message(&RSyntax)).into());
         }
         let lookup: &dyn TypeLookup = &*docs;
         if lookup.is_stale(&q) {
@@ -2014,7 +2049,7 @@ fn r8_values_equal(x: Robj, y: Robj) -> Result<Robj> {
             )
         });
         if let Some(o) = met.and_then(crate::value::other) {
-            return Ok(list!(message = o.message()).into());
+            return Ok(list!(message = o.message(&RSyntax)).into());
         }
         Ok(eq.into())
     })

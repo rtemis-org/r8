@@ -78,11 +78,11 @@ pub fn key_columns<'a, A: Access<'a>>(
 ) -> Result<KeyColumns<'a, A>, NotComputed> {
     let t = table
         .table(&def.columns, def.open)
-        .map_err(|f| NotComputed::Table(f.message))?;
+        .map_err(|f| NotComputed::Table(f.into_message()))?;
     let rows = t.rows as usize;
     let meta = table
         .table_metadata(&def.columns, &t)
-        .map_err(|f| NotComputed::Table(f.message))?;
+        .map_err(|f| NotComputed::Table(f.into_message()))?;
     let held = Held::new(&def.columns, table, &t, &meta);
     let names: Vec<String> = held.names().map(str::to_string).collect();
     let mut cells = Vec::with_capacity(by.len());

@@ -48,6 +48,16 @@ use crate::table::keys::NAN_KEY;
 /// The rows of a block.
 const BLOCK: usize = 1024;
 
+/// The rows of a table that fail a row rule ([`RowRule::failing`]).
+#[derive(Debug, Default)]
+pub struct Failing {
+    /// The first [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT) rows that fail,
+    /// in order, each with the error of a row that has one.
+    pub rows: Vec<(usize, Option<&'static str>)>,
+    /// The number of rows that fail.
+    pub total: u64,
+}
+
 /// The exact sums of the ranges of an exact pass, 568 bytes each, at most:
 /// the ranges are fewer where the groups that the pass sums are many.
 const EXACT_STATES: usize = 1 << 16;
@@ -233,33 +243,37 @@ impl RowRule {
         }
     }
 
-    /// The rows of `0..rows` that fail the rule, with the error of a row that
-    /// has one, in order; one past the limit of reported problems marks the
-    /// list as truncated.
-    pub fn failing<'a, A: Access<'a>>(
-        &self,
-        table: A,
-        rows: usize,
-    ) -> Result<Vec<(usize, Option<&'static str>)>, String> {
-        let mut out = Vec::new();
+    /// The rows of `0..rows` that fail the rule: every row is evaluated, the
+    /// first [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT) that fail are kept
+    /// with the error of a row that has one, and the others are counted. A
+    /// row where the rule is `NA` holds it. spec: R8/cleanup#typed-messages
+    pub fn failing<'a, A: Access<'a>>(&self, table: A, rows: usize) -> Result<Failing, String> {
+        let mut out = Failing::default();
         if rows == 0 {
             return Ok(out);
         }
         let eval = Eval::new(&self.rows, &|n| table.member(n), rows, None, 1)?;
+        let limit = crate::validate::ERROR_LIMIT;
         for lo in (0..rows).step_by(BLOCK) {
             let hi = (lo + BLOCK).min(rows);
-            for (i, &v) in eval.holds(&self.rows, lo, hi)?.iter().enumerate() {
-                match v {
-                    1 | NA => {}
-                    0 => out.push((lo + i, None)),
-                    e => out.push((lo + i, Some(STATES[e as usize - 1]))),
+            let holds = eval.holds(&self.rows, lo, hi)?;
+            // One pass counts a block's failing rows; its rows are walked
+            // only while fewer than the limit are kept.
+            let failing = holds.iter().filter(|&&v| v != 1 && v != NA).count();
+            out.total += failing as u64;
+            if failing == 0 || out.rows.len() == limit {
+                continue;
+            }
+            for (i, &v) in holds.iter().enumerate() {
+                if v != 1 && v != NA {
+                    out.rows
+                        .push((lo + i, (v != 0).then(|| STATES[v as usize - 1])));
+                    if out.rows.len() == limit {
+                        break;
+                    }
                 }
             }
-            if out.len() > crate::validate::ERROR_LIMIT {
-                break;
-            }
         }
-        out.truncate(crate::validate::ERROR_LIMIT + 1);
         Ok(out)
     }
 
@@ -390,6 +404,7 @@ impl RowRule {
             .and_then(Value::as_u64)
             .ok_or("a table has `$length`")? as usize;
         self.failing(Json::new(table), rows)?
+            .rows
             .into_iter()
             .map(|(row, error)| match error {
                 Some(e) => Err(e.to_string()),
@@ -569,7 +584,7 @@ impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Held<'t, 'a, A, C> {
                 let unit = self.meta.facts(i).and_then(|f| f.unit.clone());
                 Ok((cell, unit))
             }
-            Err(f) => Err(f.message),
+            Err(f) => Err(f.into_message()),
         }
     }
 }
@@ -620,10 +635,10 @@ pub fn choose_rows<'a, A: Access<'a>>(
 ) -> Result<Vec<u32>, NotChosen> {
     let t = table
         .table(&def.columns, def.open)
-        .map_err(|f| NotChosen::Table(f.message))?;
+        .map_err(|f| NotChosen::Table(f.into_message()))?;
     let meta = table
         .table_metadata(&def.columns, &t)
-        .map_err(|f| NotChosen::Table(f.message))?;
+        .map_err(|f| NotChosen::Table(f.into_message()))?;
     let rows = t.rows as usize;
     let held = Held::new(&def.columns, table, &t, &meta);
     RowRule::filter(condition, &held, lookup)
