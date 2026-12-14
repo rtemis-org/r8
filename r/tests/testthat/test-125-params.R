@@ -172,6 +172,11 @@ test_that("params() refuses what declares no parameter", {
   refused(params(x, arg(type_integer())), "params_argument_unnamed")
   refused(params(x, ... = arg(type_double())), "params_dots_typed")
   refused(params(x, `a b` = 1), "param_name_invalid")
+  # A name outside ASCII, which R reads as a symbol in a UTF-8 session alone.
+  refused(
+    do.call(params, setNames(list(quote(x), 1), c("", "gr\u00f6\u00dfe"))),
+    "param_name_invalid"
+  )
   refused(params(x, n = arg()), "param_arg_empty")
   refused(params(x, n = arg(type_double(), 1, "d")), "param_arg_positional")
   refused(params(x, n = arg(type_double(), 1, , "x")), "param_arg_positional")

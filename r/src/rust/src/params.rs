@@ -37,29 +37,6 @@ const BODY_CALLS: [&str; 9] = [
     "if",
 ];
 
-/// R's reserved words, which `make.names()` changes.
-const RESERVED: [&str; 19] = [
-    "if",
-    "else",
-    "repeat",
-    "while",
-    "function",
-    "for",
-    "in",
-    "next",
-    "break",
-    "TRUE",
-    "FALSE",
-    "NULL",
-    "Inf",
-    "NaN",
-    "NA",
-    "NA_integer_",
-    "NA_real_",
-    "NA_character_",
-    "NA_complex_",
-];
-
 /// The classes of an object that is a type.
 const TYPE_CLASSES: [&str; 3] = ["r8_type", "r8_field_type", "r8_trait"];
 
@@ -669,24 +646,6 @@ fn params_list(
     out
 }
 
-/// Whether `make.names()` keeps the name `n`.
-fn syntactic(r: &mut Reader, n: &str) -> bool {
-    if !n.is_ascii() || n.starts_with("..") {
-        let s = Robj::from(n);
-        let out = r.run("name_ok", &[unsafe { s.get() }]);
-        return is_true(out);
-    }
-    let starts = match n.chars().next() {
-        Some(c) if c.is_ascii_alphabetic() => true,
-        Some('.') => !n[1..].starts_with(|c: char| c.is_ascii_digit()),
-        _ => false,
-    };
-    starts
-        && n.chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_')
-        && !RESERVED.contains(&n)
-}
-
 /// The name of a parameter (`param_name()` in R): `g` as given, or the name
 /// that an argument without one gives.
 fn param_name(r: &mut Reader, g: &str, e: SEXP, i: usize, symbol: bool) -> Res<String> {
@@ -698,7 +657,7 @@ fn param_name(r: &mut Reader, g: &str, e: SEXP, i: usize, symbol: bool) -> Res<S
         if g.starts_with(".r8_") {
             return refuse("param_name_reserved_prefix", vec![("given", Robj::from(g))]);
         }
-        if !syntactic(r, g) {
+        if !rtemis_r8::name::is_syntactic_r_name(g) {
             return refuse("param_name_invalid", vec![("given", Robj::from(g))]);
         }
         if BODY_CALLS.contains(&g) {

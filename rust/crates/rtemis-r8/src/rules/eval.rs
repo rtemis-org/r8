@@ -88,13 +88,19 @@ impl Scalar {
         }
     }
 
-    /// The value as a rule's message shows it.
+    /// The value as a rule's message shows it, in the host-neutral syntax
+    /// ([`crate::problem::Neutral`]), since a rule's evaluation words its
+    /// error before a host reads it: `null`, `true`, a number, a string
+    /// literal, a date, and an array in brackets.
     pub fn shown_text(&self) -> String {
         match self {
             Scalar::Null => "null".to_string(),
             Scalar::Bool(b) => b.to_string(),
             Scalar::Num(x) => number_text(*x),
-            Scalar::Str(s) => format!("\"{s}\""),
+            Scalar::Str(s) => crate::problem::Syntax::lit(
+                &crate::problem::Neutral,
+                &crate::problem::Lit::Str(s.clone()),
+            ),
             Scalar::Date(d) => date_text(*d),
             Scalar::DateTime(m) => datetime_text(*m),
             Scalar::Civil(m) => civil_datetime_text(*m),

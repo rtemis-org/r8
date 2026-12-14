@@ -1838,6 +1838,13 @@ test_that("r8schema() of a table gives its columns, which declare a table type",
       columns = list(`Age (years)` = type_double())
     )
     expect_identical(format(Ages)[[2L]], "  `Age (years)`: double")
+    # A name outside ASCII prints in backticks, which R parses in every
+    # locale.
+    Sizes <- new_table_type(
+      "Sizes",
+      columns = setNames(list(type_double()), "gr\u00f6\u00dfe")
+    )
+    expect_identical(format(Sizes)[[2L]], "  `gr\u00f6\u00dfe`: double")
     expect_error(
       new_table_type("Bad", columns = list(`$x` = type_double())),
       class = "r8_error_declaration_failed"

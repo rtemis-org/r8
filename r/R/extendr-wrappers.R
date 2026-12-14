@@ -1388,10 +1388,11 @@ r8_rule_operators <- function() .Call(wrap__r8_rule_operators)
 
 #' The R source of an R value, on one line and cut at 60 characters: the type
 #' and the variant of an R8 value; a date as `as.Date()`, a date-time as
-#' `as.POSIXct(tz = "UTC")`, a civil date-time as `r8as_civil()`, a double in the fewest digits that identify it, an
-#' integer with `L`, each vector with its names. Another value is the text
-#' `deparsed`, which R's `deparse()` writes, cut; `NULL` where `deparsed` is
-#' `NULL`.
+#' `as.POSIXct(tz = "UTC")`, a civil date-time as `r8as_civil()`, a double in
+#' the fewest digits that identify it, an integer with `L`, a string in R's
+#' print form (`r_string()`), each vector with its names. Another value is the
+#' text `deparsed`, which R's `deparse()` writes, cut; `NULL` where `deparsed`
+#' is `NULL`.
 #'
 #' @param x The value.
 #' @param deparsed Optional Character: `deparse1(x)`.

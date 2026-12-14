@@ -1951,7 +1951,10 @@ fn argument_suggestions(
         return match ty {
             FieldType::Character(CharacterType {
                 values: Some(v), ..
-            }) if !v.is_empty() => vec![format!("options({arg} = \"{}\") sets the option", v[0])],
+            }) if !v.is_empty() => {
+                let value = rtemis_r8::problem::r::r_string(&v[0]);
+                vec![format!("options({arg} = {value}) sets the option")]
+            }
             _ if key == "threads" => vec![format!("options({arg} = NULL) uses the default")],
             _ => Vec::new(),
         };
@@ -2018,12 +2021,11 @@ fn r8_argument_rules(fun: &str, values: List) -> Result<Robj> {
             && let Some(to) =
                 crate::rview::list_member(vs, "rownames_to").and_then(crate::rview::first_string)
         {
-            let s = &rtemis_r8::problem::RSyntax;
-            use rtemis_r8::diagnostic::call::Writer;
+            use rtemis_r8::problem::{RSyntax, Syntax};
             found.push(format!(
-                "r8to_raven(x, rownames_to = {}) keeps the row names in the column `{}`",
-                s.string(&to),
-                to.replace('\\', "\\\\").replace('`', "\\`")
+                "r8to_raven(x, rownames_to = {}) keeps the row names in the column {}",
+                rtemis_r8::problem::r::r_string(&to),
+                RSyntax.name(&to)
             ));
         }
     }

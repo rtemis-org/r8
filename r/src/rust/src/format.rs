@@ -9,8 +9,6 @@
 //!
 //! spec: R8/class-system#notation-of-a-type
 
-use std::borrow::Cow;
-
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
 use extendr_ffi::SEXPTYPE;
@@ -18,6 +16,7 @@ use rtemis_r8::ir::{
     ColumnDef, FieldDef, FieldType, Literal, Logic, RuleDef, TypeDef, VariantKind,
 };
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::problem::r::{r_name, r_string};
 use rtemis_r8::rules::TypeLookup;
 
 use crate::rview::{
@@ -60,84 +59,6 @@ fn plain(t: &FieldType) -> String {
     rtemis_r8::ir::notation::notation(t).replace('`', "")
 }
 
-/// The words of R's syntax that a name is not, after R's `isValidName()`.
-const RESERVED: [&str; 19] = [
-    "if",
-    "else",
-    "repeat",
-    "while",
-    "function",
-    "for",
-    "in",
-    "next",
-    "break",
-    "TRUE",
-    "FALSE",
-    "NULL",
-    "Inf",
-    "NaN",
-    "NA",
-    "NA_integer_",
-    "NA_real_",
-    "NA_character_",
-    "NA_complex_",
-];
-
-/// Whether R parses `name` as a symbol, as `make.names(name) == name` tests
-/// it: a letter or a dot first, no digit after a first dot, then letters,
-/// digits, dots, and underscores, and no reserved word.
-fn syntactic(name: &str) -> bool {
-    let mut chars = name.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    if !(first.is_alphabetic() || first == '.') {
-        return false;
-    }
-    if first == '.' && chars.next().is_some_and(|c| c.is_ascii_digit()) {
-        return false;
-    }
-    name.chars()
-        .all(|c| c.is_alphabetic() || c.is_ascii_digit() || c == '.' || c == '_')
-        && !RESERVED.contains(&name)
-}
-
-/// A name as R code writes it: as it is where R parses it as a symbol, and in
-/// backticks otherwise.
-pub(crate) fn r_symbol(name: &str) -> Cow<'_, str> {
-    if syntactic(name) {
-        Cow::Borrowed(name)
-    } else {
-        Cow::Owned(format!("`{name}`"))
-    }
-}
-
-/// A string as R source, in double quotes, as R's `encodeString(x, quote =
-/// "\"")` writes it in a UTF-8 session.
-fn r_string(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            '\u{7}' => out.push_str("\\a"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            '\u{b}' => out.push_str("\\v"),
-            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
-                out.push_str(&format!("\\{:03o}", c as u32));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
 /// R source of the items of a vector: the item alone for one item without a
 /// name, and `c(...)` otherwise, each named item `name = item`.
 fn vector_text(items: Vec<String>, names: Option<Vec<Option<String>>>) -> String {
@@ -147,14 +68,7 @@ fn vector_text(items: Vec<String>, names: Option<Vec<Option<String>>>) -> String
             .zip(names.iter())
             .map(|(item, n)| {
                 let n = n.as_deref().unwrap_or("NA");
-                format!(
-                    "{} = {item}",
-                    if syntactic(n) {
-                        n.to_string()
-                    } else {
-                        format!("`{n}`")
-                    }
-                )
+                format!("{} = {item}", r_name(n))
             })
             .collect(),
         None => items,
@@ -252,7 +166,7 @@ fn declared_default(f: &FieldDef, lookup: &dyn TypeLookup) -> Option<String> {
     };
     let datetime = |micros: i64| {
         let text = rtemis_r8::canonical::datetime_text(micros);
-        format!("\"{}\"", datetime_source(&text))
+        r_string(&datetime_source(&text))
     };
     let text = match (base, d) {
         // A value of an enum is its variant's name.
@@ -355,10 +269,11 @@ fn r8_not_value_text() -> String {
 
 /// The R source of an R value, on one line and cut at 60 characters: the type
 /// and the variant of an R8 value; a date as `as.Date()`, a date-time as
-/// `as.POSIXct(tz = "UTC")`, a civil date-time as `r8as_civil()`, a double in the fewest digits that identify it, an
-/// integer with `L`, each vector with its names. Another value is the text
-/// `deparsed`, which R's `deparse()` writes, cut; `NULL` where `deparsed` is
-/// `NULL`.
+/// `as.POSIXct(tz = "UTC")`, a civil date-time as `r8as_civil()`, a double in
+/// the fewest digits that identify it, an integer with `L`, a string in R's
+/// print form (`r_string()`), each vector with its names. Another value is the
+/// text `deparsed`, which R's `deparse()` writes, cut; `NULL` where `deparsed`
+/// is `NULL`.
 ///
 /// @param x The value.
 /// @param deparsed Optional Character: `deparse1(x)`.
@@ -384,7 +299,7 @@ fn r8_default_text(x: Robj, deparsed: Robj) -> Robj {
         let items: Vec<String> = (0..n)
             .map(|i| match crate::rview::number_elt(xs, i) {
                 Some(d) if d.is_finite() => {
-                    format!("\"{}\"", rtemis_r8::canonical::date_text(d.floor() as i64))
+                    r_string(&rtemis_r8::canonical::date_text(d.floor() as i64))
                 }
                 _ => "NA".to_string(),
             })
@@ -396,12 +311,9 @@ fn r8_default_text(x: Robj, deparsed: Robj) -> Robj {
     {
         let items: Vec<String> = (0..n)
             .map(|i| match crate::rview::number_elt(xs, i) {
-                Some(s) if s.is_finite() => format!(
-                    "\"{}\"",
-                    datetime_source(&rtemis_r8::canonical::datetime_text(
-                        rtemis_r8::access::micros_nearest(s)
-                    ))
-                ),
+                Some(s) if s.is_finite() => r_string(&datetime_source(
+                    &rtemis_r8::canonical::datetime_text(rtemis_r8::access::micros_nearest(s)),
+                )),
                 _ => "NA".to_string(),
             })
             .collect();
@@ -417,9 +329,7 @@ fn r8_default_text(x: Robj, deparsed: Robj) -> Robj {
     {
         let items: Vec<String> = (0..n)
             .map(|i| match crate::rview::number_elt(xs, i) {
-                Some(m) if m.is_finite() => {
-                    format!("\"{}\"", rtemis_r8::civil::display(m as i64))
-                }
+                Some(m) if m.is_finite() => r_string(&rtemis_r8::civil::display(m as i64)),
                 _ => "NA".to_string(),
             })
             .collect();
@@ -434,6 +344,13 @@ fn r8_default_text(x: Robj, deparsed: Robj) -> Robj {
             .map(|i| match crate::rview::int_elt(xs, i) {
                 i32::MIN => "NA_integer_".to_string(),
                 v => format!("{v}L"),
+            })
+            .collect();
+        Some(vector_text(items, names_of(xs)))
+    } else if sexptype(xs) == SEXPTYPE::STRSXP && plain_vector(xs) && n > 0 {
+        let items = (0..n)
+            .map(|i| {
+                string_elt(xs, i).map_or_else(|| "NA_character_".to_string(), |s| r_string(&s))
             })
             .collect();
         Some(vector_text(items, names_of(xs)))
@@ -452,7 +369,7 @@ fn r8_default_text(x: Robj, deparsed: Robj) -> Robj {
 /// The line of a field, `name: type [unit] = default`, and its description on
 /// the next line, indented by two more spaces.
 fn field_line(indent: &str, f: &FieldDef, default: Option<String>) -> String {
-    let mut s = format!("{indent}{}: {}", r_symbol(f.name.as_str()), plain(&f.ty));
+    let mut s = format!("{indent}{}: {}", r_name(f.name.as_str()), plain(&f.ty));
     if let Some(u) = f.unit.as_deref().filter(|u| !u.is_empty()) {
         s.push_str(&format!(" [{u}]"));
     }
@@ -937,8 +854,8 @@ fn r8_format_lines(kind: &str, facts: List) -> Result<Vec<String>> {
             }
         }
         "host_class" => lines.push(format!(
-            "<r8 host class \"{}\"{}, {}>",
-            f.text("class").unwrap_or_default(),
+            "<r8 host class {}{}, {}>",
+            r_string(&f.text("class").unwrap_or_default()),
             f.nonempty("package")
                 .map(|p| format!(" of {p}"))
                 .unwrap_or_default(),
@@ -962,7 +879,7 @@ extendr_module! {
 
 #[cfg(test)]
 mod tests {
-    use super::{split, syntactic};
+    use super::split;
 
     #[test]
     fn splits_lines_as_r_does() {
@@ -973,25 +890,5 @@ mod tests {
         assert_eq!(s("\n"), [""]);
         assert_eq!(s("\na"), ["", "a"]);
         assert_eq!(s("a\n\n"), ["a", ""]);
-    }
-
-    #[test]
-    fn names_r_parses_as_symbols() {
-        for n in ["a", "x.y_z", "...", "..1", "Sepal.Length", "caf\u{e9}"] {
-            assert!(syntactic(n), "{n}");
-        }
-        for n in [
-            "",
-            "if",
-            "in",
-            "TRUE",
-            "NA_real_",
-            ".1a",
-            "_a",
-            "a b",
-            "Age (years)",
-        ] {
-            assert!(!syntactic(n), "{n}");
-        }
     }
 }

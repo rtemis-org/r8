@@ -388,7 +388,9 @@ fn value_text(v: SEXP) -> Option<String> {
         SEXPTYPE::REALSXP if xlen(v) == 1 => Some(rtemis_r8::memory::limit_text(unsafe {
             extendr_ffi::REAL_ELT(v, 0)
         })),
-        SEXPTYPE::STRSXP if xlen(v) == 1 => string_elt(v, 0).map(|s| format!("\"{s}\"")),
+        SEXPTYPE::STRSXP if xlen(v) == 1 => {
+            string_elt(v, 0).map(|s| rtemis_r8::problem::r::r_string(&s))
+        }
         _ => None,
     }
 }

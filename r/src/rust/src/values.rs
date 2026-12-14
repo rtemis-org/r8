@@ -29,7 +29,7 @@ use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
-use rtemis_r8::problem::r::{r_path, shown_value};
+use rtemis_r8::problem::r::{r_path, r_string, shown_value};
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::validate::ValueError;
 use serde_json::{Map, Value};
@@ -327,7 +327,7 @@ impl Encoder<'_> {
                     if found.name() != zone.as_deref() {
                         let said = |z: Option<&str>| {
                             z.map_or("whose zone is unset".to_string(), |z| {
-                                format!("in the zone \"{z}\"")
+                                format!("in the zone {}", r_string(z))
                             })
                         };
                         self.err(
@@ -1835,9 +1835,9 @@ fn removal(found: &[rtemis_r8::access::HostAttribute]) -> (&'static str, String)
         (["names"], false) => with("names", "unname(x)".into()),
         (["row.names"], false) => with("row names", "rownames(x) <- NULL".into()),
         (["Dimnames"], false) => with("dimnames", "dimnames(x) <- NULL".into()),
-        ([n], false) => with("attribute", format!("attr(x, \"{n}\") <- NULL")),
+        ([n], false) => with("attribute", format!("attr(x, {}) <- NULL", r_string(n))),
         (names, nested) => {
-            let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
+            let quoted: Vec<String> = names.iter().map(|n| r_string(n)).collect();
             let all = format!("attributes(x)[c({})] <- NULL", quoted.join(", "));
             if nested {
                 (

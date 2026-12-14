@@ -5,10 +5,9 @@
 //! - A name is bare where it is a syntactic name of R in ASCII and not one of
 //!   R's reserved words ([`crate::name::is_syntactic_r_name`]), and in
 //!   backticks otherwise: `age`, `` `Sepal Length` ``, `` `if` ``.
-//! - A string is in double quotes, with the escapes of Rust's `Debug` form of a
-//!   string, each of which R reads, and a character above U+FFFF that it
-//!   escapes as `\U{...}`, R's escape of more than four hexadecimal digits
-//!   ([`r_string`]).
+//! - A string is in double quotes, in the form of R's `print()`: R's escapes
+//!   of a quote, a backslash, and the C0 controls, and `\u` or `\U{...}` for a
+//!   fixed set of code points that print nothing ([`r_string`]).
 //! - A path is an R expression: `kernel$gamma`, `w[[3]]`, `params[["key"]]`
 //!   ([`r_path`]).
 //! - A function of R8 or R8.io is named as R names it: `type_` and the name
@@ -22,6 +21,7 @@ use super::{Held, Lit, Segment, Syntax};
 use crate::diagnostic::call::{CallExpr, Writer, is_scalar};
 use crate::duration::DurationUnit;
 use crate::rules::Shown;
+use std::sync::LazyLock;
 
 /// How R writes the parts of a message and the calls of a suggestion.
 #[derive(Debug)]
@@ -100,34 +100,64 @@ pub fn r_name(n: &str) -> String {
     }
 }
 
-/// A string as an R literal in double quotes: `"`, `\`, a newline, a carriage
-/// return, and a tab escaped as `\"`, `\\`, `\n`, `\r`, and `\t`; a control
-/// character, a character that combines with the one before it, and one that
-/// does not print as `\u{...}`, or `\U{...}` above U+FFFF, which R's `\u`
-/// does not reach. R's parser reads the literal back to `s`. U+0000, which an
-/// R string does not hold, is `\0`, which R's parser refuses.
+/// A string as an R literal, in the form of R's `print()` and `deparse()`: in
+/// double quotes; `"`, `\`, a newline, a carriage return, a tab, a bell, a
+/// backspace, a form feed, and a vertical tab as `\"`, `\\`, `\n`, `\r`, `\t`,
+/// `\a`, `\b`, `\f`, and `\v`; a code point of the fixed set of `escaped()`
+/// as `\u` and four lowercase hexadecimal digits, `\u200b`, or above U+FFFF
+/// as `\U{...}` and six, `\U{10ffff}`; the other C0 controls and DEL in three
+/// octal digits, `\001`, or as `\u0001` in a literal that holds a `\u` or
+/// `\U` escape, since R's parser refuses a literal that mixes octal and
+/// Unicode escapes; and every other character as it is. R's parser reads the
+/// literal back to `s`. U+0000 is `\000`, which R's parser refuses, since no R
+/// string holds it.
+/// spec: R8/class-system#declaring-types-in-r
 pub fn r_string(s: &str) -> String {
+    use std::fmt::Write as _;
+    let unicode = s.chars().any(|c| !c.is_ascii() && escaped(c));
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for c in s.chars() {
-        match c {
-            // Rust's `Debug` form of a string leaves a single quote as it is.
-            '\'' => out.push('\''),
-            c if u32::from(c) > 0xFFFF => {
-                let e = c.escape_debug().to_string();
-                match e.strip_prefix("\\u") {
-                    Some(hex) => {
-                        out.push_str("\\U");
-                        out.push_str(hex);
-                    }
-                    None => out.push_str(&e),
-                }
-            }
-            c => out.extend(c.escape_debug()),
-        }
+        let _ = match c {
+            '"' => out.write_str("\\\""),
+            '\\' => out.write_str("\\\\"),
+            '\n' => out.write_str("\\n"),
+            '\r' => out.write_str("\\r"),
+            '\t' => out.write_str("\\t"),
+            '\u{7}' => out.write_str("\\a"),
+            '\u{8}' => out.write_str("\\b"),
+            '\u{c}' => out.write_str("\\f"),
+            '\u{b}' => out.write_str("\\v"),
+            c if (c < ' ' || c == '\u{7f}') && unicode => write!(out, "\\u{:04x}", u32::from(c)),
+            c if c < ' ' || c == '\u{7f}' => write!(out, "\\{:03o}", u32::from(c)),
+            c if u32::from(c) > 0xFFFF && escaped(c) => write!(out, "\\U{{{:06x}}}", u32::from(c)),
+            c if escaped(c) => write!(out, "\\u{:04x}", u32::from(c)),
+            c => out.write_char(c),
+        };
     }
     out.push('"');
     out
+}
+
+/// Whether an R string literal writes the character `c`, outside ASCII, as an
+/// escape: a C1 control, U+2028 or U+2029, a zero-width character (U+200B to
+/// U+200D, U+2060, and U+FEFF), a bidirectional control (U+061C, U+200E,
+/// U+200F, U+202A to U+202E, and U+2066 to U+2069), or a code point that
+/// Unicode leaves unassigned. The set is fixed, so that every machine writes
+/// the same literal: R's own `print()` reads its set from the session's locale.
+fn escaped(c: char) -> bool {
+    static UNASSIGNED: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"^\p{Cn}$").expect("a class of Unicode"));
+    matches!(
+        c,
+        '\u{80}'..='\u{9f}'
+            | '\u{61c}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{feff}'
+    ) || (!c.is_ascii() && UNASSIGNED.is_match(c.encode_utf8(&mut [0; 4])))
 }
 
 /// A problem's path as an R expression, positions from 1: `kernel$gamma`; an
@@ -672,25 +702,52 @@ mod tests {
     }
 
     #[test]
-    fn writes_a_string_that_r_reads_back() {
+    fn writes_a_string_as_r_prints_it() {
         assert_eq!(r_string("agee"), "\"agee\"");
         assert_eq!(r_string("a\"b\\c'd"), "\"a\\\"b\\\\c'd\"");
-        assert_eq!(r_string("\n\t\r"), "\"\\n\\t\\r\"");
         assert_eq!(
-            r_string("\u{1}\u{1b}\u{7f}\u{85}"),
-            "\"\\u{1}\\u{1b}\\u{7f}\\u{85}\""
+            r_string("\n\t\r\u{7}\u{8}\u{c}\u{b}"),
+            "\"\\n\\t\\r\\a\\b\\f\\v\""
         );
-        // Printable text other than ASCII is written as it is.
-        assert_eq!(r_string("größe 😀 é"), "\"größe 😀 é\"");
-        // A character that combines with the one before it, and one that does
-        // not print.
+        // The other C0 controls and DEL in octal, as R's `print("\001")`.
+        assert_eq!(r_string("\u{1}\u{1b}\u{7f}"), "\"\\001\\033\\177\"");
+        assert_eq!(r_string("a\0b"), "\"a\\000b\"");
+        // Text outside ASCII as it is: a combining mark, a vowel sign, a
+        // soft hyphen, a private use, and a tag character print as R prints
+        // them.
+        for t in [
+            "größe 😀 é",
+            "e\u{301}",
+            "हिंदी",
+            "a\u{ad}b",
+            "\u{e000}",
+            "\u{e0001}",
+        ] {
+            assert_eq!(r_string(t), format!("\"{t}\""), "{t}");
+        }
+        // The fixed set: C1 controls, the separators of lines and paragraphs,
+        // zero-width characters, bidirectional controls, and unassigned code
+        // points, as R's `print()` writes them.
         assert_eq!(
-            r_string("e\u{301}\u{200b}\u{feff}"),
-            "\"e\\u{301}\\u{200b}\\u{feff}\""
+            r_string("\u{80}\u{9f}\u{2028}\u{2029}\u{200b}\u{200d}\u{2060}\u{feff}"),
+            "\"\\u0080\\u009f\\u2028\\u2029\\u200b\\u200d\\u2060\\ufeff\""
         );
-        // R's `\u` takes at most four hexadecimal digits.
-        assert_eq!(r_string("\u{e0001}\u{f0000}"), "\"\\U{e0001}\\U{f0000}\"");
-        assert_eq!(r_string("a\0b"), "\"a\\0b\"");
+        assert_eq!(
+            r_string("\u{61c}\u{200e}\u{202e}\u{2066}\u{2069}\u{378}"),
+            "\"\\u061c\\u200e\\u202e\\u2066\\u2069\\u0378\""
+        );
+        // A literal that holds a Unicode escape writes a C0 control as one
+        // too, since R's parser refuses a literal that mixes octal and Unicode
+        // escapes.
+        assert_eq!(
+            r_string("a\u{1}\u{7f}\n\u{202e}"),
+            "\"a\\u0001\\u007f\\n\\u202e\""
+        );
+        // Above U+FFFF, R writes six digits in braces.
+        assert_eq!(
+            r_string("\u{2fffe}\u{10ffff}"),
+            "\"\\U{02fffe}\\U{10ffff}\""
+        );
     }
 
     #[test]
@@ -746,7 +803,7 @@ mod tests {
     fn writes_literals_and_values_shown() {
         let s = RSyntax;
         assert_eq!(s.lit(&Lit::Num(0.5)), "0.5");
-        assert_eq!(s.lit(&Lit::Str("a\u{e0001}".into())), "\"a\\U{e0001}\"");
+        assert_eq!(s.lit(&Lit::Str("a\u{2fffe}".into())), "\"a\\U{02fffe}\"");
         assert_eq!(s.shown(&Shown::Bool(true)), "TRUE");
         assert_eq!(s.shown(&Shown::Missing), "NA");
         assert_eq!(s.shown(&Shown::Absent), "NULL");
@@ -883,6 +940,6 @@ mod tests {
             "list(`if` = c(\"a\" = 1L), `Sepal Length` = c(\"b\" = 2L))"
         );
         assert_eq!(s.call(&reference("if")), "`if`");
-        assert_eq!(s.call(&"\u{1}\u{e0001}".into()), "\"\\u{1}\\U{e0001}\"");
+        assert_eq!(s.call(&"\u{1}\u{2fffe}".into()), "\"\\u0001\\U{02fffe}\"");
     }
 }

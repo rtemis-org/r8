@@ -4467,8 +4467,9 @@ fn bind_rows(xs: &List) -> Result<Robj> {
             if inherits(a, "POSIXct") {
                 let (za, zb) = (crate::rview::host_zone(a), crate::rview::host_zone(b));
                 if za.name() != zb.name() {
-                    let text =
-                        |z: Option<&str>| z.map_or("unset".to_string(), |z| format!("\"{z}\""));
+                    let text = |z: Option<&str>| {
+                        z.map_or("unset".to_string(), rtemis_r8::problem::r::r_string)
+                    };
                     let texts = Some((text(za.name()), text(zb.name())));
                     return Ok(differing_in(k, n, "zone", texts));
                 }
@@ -4562,7 +4563,7 @@ fn levels_text(levels: &[Option<String>]) -> String {
         .take(8)
         .map(|l| {
             l.as_deref()
-                .map_or("NA".to_string(), |l| format!("\"{l}\""))
+                .map_or("NA".to_string(), rtemis_r8::problem::r::r_string)
         })
         .collect();
     match levels.len() {

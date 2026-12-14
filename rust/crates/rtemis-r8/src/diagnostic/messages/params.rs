@@ -30,13 +30,14 @@ messages! {
         m.given
     );
 
-    /// A parameter's name is not a syntactic name of R.
+    /// A parameter's name is not a syntactic name of R in ASCII
+    /// ([`crate::name::is_syntactic_r_name`]).
     ParamNameInvalid = "param_name_invalid" {
         /// The parameter's name.
         given: String,
     }
     |m, s| format!(
-        "`{}` is not a parameter's name, a syntactic R name.",
+        "`{}` is not a parameter's name, a syntactic R name in ASCII.",
         m.given
     );
 

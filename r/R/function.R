@@ -199,10 +199,10 @@ function_params <- function(fn) {
 #' function (`function_info()`), kept by the name that calls it; `qualified`,
 #' the function of `pkg::name`; `evaluate`, the value of an expression or the
 #' message of its error; `matched`, `match.call()` or the message of its error;
-#' `texts`, the text of each default; `name_ok`, whether `make.names()` keeps a
-#' name; `type_object`, whether a name or `pkg::name` gives a type; `finish`, a
-#' type with an S7 class as its host class and an R8 type registered, or the
-#' condition raised; and base R's `c` and `-`, which a constant default calls.
+#' `texts`, the text of each default; `type_object`, whether a name or
+#' `pkg::name` gives a type; `finish`, a type with an S7 class as its host class
+#' and an R8 type registered, or the condition raised; and base R's `c` and `-`,
+#' which a constant default calls.
 #'
 #' @return List, as `r8_read_params()` takes it.
 #'
@@ -246,7 +246,6 @@ param_reader <- function() {
       tryCatch(as.list(match.call(f, e, envir = env))[-1L], error = failed)
     },
     texts = function(x) vapply(x, deparse1, "", collapse = "\n"),
-    name_ok = function(x) identical(make.names(x), x),
     type_object = function(e, env) {
       x <- if (is.name(e)) {
         get0(as.character(e), envir = env)

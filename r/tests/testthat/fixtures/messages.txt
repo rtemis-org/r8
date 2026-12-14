@@ -2113,7 +2113,7 @@ Parameter `n`: `min` and `exclusive_min` violate a cross-argument rule. [value_p
 ## param_name_invalid (error)
 class: r8_error_param_name_invalid r8_declaration_error r8_error error condition
 kind: declaration
-`a b` is not a parameter's name, a syntactic R name. [param_name_invalid]
+`a b` is not a parameter's name, a syntactic R name in ASCII. [param_name_invalid]
 
 ## param_name_quoted (error)
 class: r8_error_param_name_quoted r8_declaration_error r8_error error condition

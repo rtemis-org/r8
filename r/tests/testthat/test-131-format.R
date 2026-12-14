@@ -317,6 +317,17 @@ test_that("a default prints in one exact R form in a field and in its type", {
     format(field(type_vec(type_double()), default = c(1, 0.1 + 0.2)))[[1L]],
     "<r8 field> vector of double = c(1, 0.30000000000000004)"
   )
+  # A string in R's print form: a control in octal, a combining mark as it
+  # is, and a bidirectional control as `\u`, beside which a control is `\u`
+  # too, so that R's parser reads the literal back.
+  for (case in list(
+    c("a\u0001e\u0301", "\"a\\001e\u0301\""),
+    c("a\u0001e\u0301\u202e", "\"a\\u0001e\u0301\\u202e\"")
+  )) {
+    text <- format(field(type_character(), default = case[[1L]]))[[1L]]
+    expect_identical(text, paste("<r8 field> character =", case[[2L]]))
+    expect_identical(eval(str2lang(case[[2L]])), case[[1L]])
+  }
 })
 
 test_that("a matrix and an array of any element print as their shape", {

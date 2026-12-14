@@ -318,17 +318,27 @@ test_that("R's syntax writes names and strings that R's parser reads back", {
     expect_identical(str2lang(text), as.name(n), info = text)
   }
   expect_identical(r8_call_text("{\"$ref\":\"if\"}", "r"), "`if`")
-  # Control characters, text other than ASCII, a combining mark, and a
-  # character above U+FFFF.
+  # Control characters, text other than ASCII, a combining mark, zero-width
+  # and bidirectional controls, unassigned code points, and characters above
+  # U+FFFF.
   for (s in c(
     "a\"b\\c'd",
     "\u0001\t\n\r\u007f",
     "gr\u00f6\u00dfe \U0001F600",
     "e\u0301\u200b\ufeff",
-    "\U000E0001"
+    "\U000E0001",
+    "\u0080\u2028\u202e\u2066\u0378\U0002FFFE",
+    "\u0001\u007f\u0080"
   )) {
     text <- r8_call_text(json_string(s), "r")
     expect_identical(eval(str2lang(text)), s, info = text)
+  }
+  # The form of R's print, for the code points that every UTF-8 session
+  # escapes.
+  if (l10n_info()[["UTF-8"]]) {
+    for (s in c("a\u0001\u007f\a\v", "\u0080\u2028\u0378\U0002FFFE")) {
+      expect_identical(r8_call_text(json_string(s), "r"), deparse(s))
+    }
   }
 })
 

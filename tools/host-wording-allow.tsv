@@ -28,14 +28,14 @@
 32	host:r-io/src/rust/src:wording
 295	host:r/R:codes
 144	host:r/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
-13754	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
+13753	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
 17	host:r/R:raises
 639	host:r/R:wording
 125	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
-35717	host:r/src/rust/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
+35615	host:r/src/rust/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
 102	host:r/src/rust/src:raises
-1104	host:r/src/rust/src:wording
+1083	host:r/src/rust/src:wording
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
 0	host:r/src:descriptions
 2780	host:r/src:lines  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
@@ -107,10 +107,10 @@
 19	r/src/rust/src/construct.rs
 54	r/src/rust/src/declare.rs
 2	r/src/rust/src/diagnostic.rs
-96	r/src/rust/src/errors.rs
+95	r/src/rust/src/errors.rs
 100	r/src/rust/src/exports.rs
 5	r/src/rust/src/fieldtype.rs
-91	r/src/rust/src/format.rs
+75	r/src/rust/src/format.rs
 7	r/src/rust/src/interrupt.rs
 15	r/src/rust/src/irde.rs
 2	r/src/rust/src/irser.rs
@@ -124,9 +124,9 @@
 9	r/src/rust/src/report.rs
 57	r/src/rust/src/rust_stored.rs
 110	r/src/rust/src/rview.rs
-6	r/src/rust/src/settings.rs
+5	r/src/rust/src/settings.rs
 48	r/src/rust/src/signature.rs
-67	r/src/rust/src/table.rs
+65	r/src/rust/src/table.rs
 3	r/src/rust/src/table/cells.rs
 3	r/src/rust/src/table/changes.rs
 3	r/src/rust/src/table/each.rs
@@ -142,7 +142,7 @@
 20	r/src/rust/src/typed_calls.rs
 6	r/src/rust/src/utf8.rs
 37	r/src/rust/src/value.rs
-86	r/src/rust/src/values.rs
+85	r/src/rust/src/values.rs
 5	r/src/rust/src/version.rs
 2	r/src/rust_stored.c
 3	r/src/value.c

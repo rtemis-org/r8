@@ -549,13 +549,14 @@ fn wrong_kind(
 /// for `[`, `x[i, c("a", "b")] <- value` for `[,`, the write of cells, with the
 /// first three names of more than four, and `op()` for the function `op`.
 fn assignment_text(op: &str, names: &[String]) -> String {
-    let quoted = |n: &String| format!("\"{n}\"");
+    use rtemis_r8::problem::r::{r_name, r_string};
+    let quoted = |n: &String| r_string(n);
     let first = names.first().map_or("", String::as_str);
     if op == "$" {
-        return format!("x${first} <- value");
+        return format!("x${} <- value", r_name(first));
     }
     if op == "[[" {
-        return format!("x[[\"{first}\"]] <- value");
+        return format!("x[[{}]] <- value", r_string(first));
     }
     if op != "[" && op != "[," {
         return format!("{op}()");
