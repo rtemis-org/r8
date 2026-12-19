@@ -298,19 +298,25 @@ pub fn assign<'m, 'n>(
             })
             .collect();
         declared_at.sort_unstable();
-        let composed = meta.compose(
-            columns
+        let part = |(k, s): (usize, &Source)| match *s {
+            Source::X(i) if declared_at.binary_search(&i).is_ok() => {
+                ColumnPart::new(None, ColumnFacts::default())
+            }
+            Source::X(i) => ColumnPart::At(i),
+            Source::Given(j) => ColumnPart::new(type_of(k, j), facts_of(j)),
+        };
+        // A call that keeps every column of `x` in its place, each declared
+        // one storing nothing, and adds the given columns after them extends
+        // the metadata of `x`, at a cost in the added columns alone.
+        let appends = d.at.iter().all(|&k| k >= width)
+            && declared_at
                 .iter()
-                .enumerate()
-                .map(|(k, s)| match *s {
-                    Source::X(i) if declared_at.binary_search(&i).is_ok() => {
-                        ColumnPart::new(None, ColumnFacts::default())
-                    }
-                    Source::X(i) => ColumnPart::At(i),
-                    Source::Given(j) => ColumnPart::new(type_of(k, j), facts_of(j)),
-                })
-                .collect(),
-        );
+                .all(|&i| meta.stored_type(i).is_none() && meta.facts(i).is_none());
+        let composed = if appends {
+            meta.extend(columns.iter().enumerate().skip(width).map(part).collect())
+        } else {
+            meta.compose(columns.iter().enumerate().map(part).collect())
+        };
         let composed = match stated {
             Some(facts) => composed.map_facts(|k, _| facts.get(k).cloned().unwrap_or_default()),
             None => retarget_facts(composed, &|t| (!changed.contains(t)).then(|| t.to_string())),

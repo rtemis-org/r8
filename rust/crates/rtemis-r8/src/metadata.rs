@@ -589,6 +589,13 @@ impl Part {
 /// value with each of them before it encodes the type.
 const SMALL: usize = 8;
 
+/// The number of types that a structure does not store up to which
+/// [`TableMetadata::extend`] adds them to its types. Each new type is compared
+/// by value with every stored type and with each new type before it, so the
+/// limit bounds that scan, which grows with the product of their numbers; past
+/// it, the builder interns the types by their bytes.
+const NEW_TYPES: usize = 8;
+
 /// The index of a structure's column types: for each column, 0 for its
 /// default or `k` for the `k`th stored type, in the narrowest width that
 /// holds the number of types.
@@ -612,6 +619,54 @@ impl Index {
             1 => Index::U8(entries.iter().map(|&e| e as u8).collect()),
             2 => Index::U16(entries.iter().map(|&e| e as u16).collect()),
             _ => Index::U32(entries.into()),
+        }
+    }
+
+    /// A new index of `count` types: the entries of this index of `len`
+    /// columns, each renumbered by `old` where it is given (entry `e` becomes `old[e - 1]`),
+    /// followed by the entries `more`, in the width of `count`. Where `old` is
+    /// none and the width is that of this index, the entries are copied as
+    /// they are.
+    #[must_use]
+    fn extend(&self, len: usize, old: Option<&[u32]>, more: &[u32], count: usize) -> Index {
+        fn cat<T: Copy>(v: &[T], more: impl Iterator<Item = T>) -> Box<[T]> {
+            let mut out = Vec::with_capacity(v.len() + more.size_hint().0);
+            out.extend_from_slice(v);
+            out.extend(more);
+            out.into()
+        }
+        fn renumbered<T: Copy + Default>(
+            index: &Index,
+            len: usize,
+            old: Option<&[u32]>,
+            more: &[u32],
+            to: fn(u32) -> T,
+        ) -> Box<[T]> {
+            let mut out: Vec<T> = Vec::with_capacity(len + more.len());
+            match index {
+                Index::Default => out.resize(len, T::default()),
+                _ => out.extend((0..len).map(|i| {
+                    let e = index.get(i);
+                    to(match old {
+                        Some(o) if e > 0 => o[e as usize - 1],
+                        _ => e,
+                    })
+                })),
+            }
+            out.extend(more.iter().map(|&e| to(e)));
+            out.into()
+        }
+        let w = width(count);
+        match (self, old) {
+            (Index::Default, _) if w == 0 => Index::Default,
+            (Index::U8(v), None) if w == 1 => Index::U8(cat(v, more.iter().map(|&e| e as u8))),
+            (Index::U16(v), None) if w == 2 => Index::U16(cat(v, more.iter().map(|&e| e as u16))),
+            (Index::U32(v), None) if w == 4 => Index::U32(cat(v, more.iter().copied())),
+            _ => match w {
+                1 => Index::U8(renumbered(self, len, old, more, |e| e as u8)),
+                2 => Index::U16(renumbered(self, len, old, more, |e| e as u16)),
+                _ => Index::U32(renumbered(self, len, old, more, |e| e)),
+            },
         }
     }
 
@@ -1040,6 +1095,119 @@ impl TableMetadata {
             len: entries.len(),
             index: Index::new(&entries, types.len()),
             types,
+            facts,
+            rules: self.rules.clone(),
+        }
+    }
+
+    /// A new structure: the metadata of the columns of this structure, in
+    /// their order, followed by the columns `added`, as a table holds them
+    /// that adds columns after those of this one; this structure is
+    /// unchanged. It is equal to [`TableMetadata::compose`] of each column of
+    /// this structure and then `added`, and reads the parts `added` alone:
+    /// where each part of its own stores no type or a type equal to one that
+    /// this structure stores, the result shares the list of types and copies
+    /// the index; a type that this structure does not store joins the types
+    /// in the order of their bytes, and the index is written again in the
+    /// width of their number, its entries renumbered. Past eight such types
+    /// (`NEW_TYPES`), the result is composed: each new type is compared by
+    /// value with the stored types and the new types before it, a scan that
+    /// the limit bounds, and the builder interns more by their bytes. The result shares the rules of this
+    /// structure. Each position of a [`Part::At`] is less than
+    /// [`TableMetadata::len`]. spec: R8/class-system#table-metadata
+    #[must_use]
+    pub fn extend(&self, added: Vec<Part>) -> TableMetadata {
+        let own = |p: &Part| match p {
+            Part::New(c) => c.ty.clone().filter(|t| !is_default(t)),
+            Part::At(_) => None,
+        };
+        // Each type of its own that this structure does not store, once by
+        // value, in the order of the columns.
+        let mut fresh: Vec<FieldType> = Vec::new();
+        for t in added.iter().filter_map(own) {
+            if fresh.len() > NEW_TYPES {
+                break;
+            }
+            if !self.types.contains(&t) && !fresh.contains(&t) {
+                fresh.push(t);
+            }
+        }
+        if fresh.len() > NEW_TYPES {
+            return self.compose((0..self.len).map(Part::At).chain(added).collect());
+        }
+        // The types, and each one's entry among them (`rank`, the stored
+        // types first): every type in the order of its bytes, a type that
+        // encodes as an earlier one taking that one's entry, as the builder
+        // merges them.
+        let n = self.types.len();
+        let (types, rank) = if fresh.is_empty() {
+            (Arc::clone(&self.types), None)
+        } else {
+            let all: Vec<&FieldType> = self.types.iter().chain(&fresh).collect();
+            let bytes: Vec<Vec<u8>> = all.iter().map(|t| crate::record::type_bytes(t)).collect();
+            let mut order: Vec<usize> = (0..all.len()).collect();
+            order.sort_by(|&a, &b| bytes[a].cmp(&bytes[b]));
+            let mut rank = vec![0u32; all.len()];
+            let mut types = Vec::new();
+            for (p, &k) in order.iter().enumerate() {
+                if p > 0 && bytes[order[p - 1]] == bytes[k] {
+                    rank[k] = rank[order[p - 1]];
+                } else {
+                    types.push(all[k].clone());
+                    rank[k] = types.len() as u32;
+                }
+            }
+            (stored_types(types), Some(rank))
+        };
+        let entry = |k: usize| rank.as_ref().map_or(k as u32 + 1, |r| r[k]);
+        let more: Vec<u32> = added
+            .iter()
+            .map(|p| match (p, own(p)) {
+                (Part::At(i), _) => match self.index.get(*i) {
+                    0 => 0,
+                    e => entry(e as usize - 1),
+                },
+                (_, None) => 0,
+                (_, Some(t)) => {
+                    entry(self.types.iter().position(|s| *s == t).unwrap_or_else(|| {
+                        n + fresh
+                            .iter()
+                            .position(|f| *f == t)
+                            .expect("a type of its own is stored or fresh")
+                    }))
+                }
+            })
+            .collect();
+        // The entries of this structure keep their numbers where every stored
+        // type keeps its place.
+        let old = rank
+            .as_deref()
+            .map(|r| &r[..n])
+            .filter(|r| r.iter().enumerate().any(|(k, &e)| e != k as u32 + 1));
+        let index = self.index.extend(self.len, old, &more, types.len());
+        let tail: Vec<Option<Box<ColumnFacts>>> = added
+            .into_iter()
+            .map(|p| match p {
+                Part::At(i) => self.facts.get(i).cloned().flatten(),
+                Part::New(c) => (!c.facts.is_empty()).then(|| Box::new(c.facts)),
+            })
+            .collect();
+        // The facts are none, or one entry for each column.
+        let facts = if self.facts.is_empty() && tail.iter().all(Option::is_none) {
+            Box::new([]) as Box<[_]>
+        } else {
+            let mut all = if self.facts.is_empty() {
+                vec![None; self.len]
+            } else {
+                self.facts.to_vec()
+            };
+            all.extend(tail);
+            all.into()
+        };
+        TableMetadata {
+            len: self.len + more.len(),
+            types,
+            index,
             facts,
             rules: self.rules.clone(),
         }
@@ -1632,6 +1800,95 @@ mod tests {
         assert_eq!(f.facts(0), None);
         assert_eq!(f.facts(1).and_then(|f| f.unit.as_deref()), Some("s"));
         assert!(!m.map_facts(|_, _| ColumnFacts::default()).has_facts());
+    }
+
+    #[test]
+    fn an_extension_is_the_composition_of_every_column_and_the_added_ones() {
+        let every = |m: &TableMetadata, added: &[Part]| {
+            m.compose(
+                (0..m.len())
+                    .map(Part::At)
+                    .chain(added.iter().cloned())
+                    .collect(),
+            )
+        };
+        let r_double = ColumnKind::Double.default_type();
+        // Columns that store no type, of a structure that stores none.
+        let m = TableMetadata::empty(3);
+        let added = vec![
+            Part::new(r_double.clone(), ColumnFacts::default()),
+            Part::new(None, ColumnFacts::default()),
+        ];
+        let e = m.extend(added.clone());
+        assert_eq!(e.len(), 5);
+        assert_eq!(e, every(&m, &added));
+        assert!(e.stores_nothing());
+        // Facts, a type that the structure stores, and a column of its own.
+        let mut b = TableMetadata::builder(3);
+        b.push(Some(factor(&["x", "y"], false)), unit("kg"));
+        b.push(None, ColumnFacts::default());
+        b.push(Some(double(1.0)), ColumnFacts::default());
+        let m = b.finish().with_rules(vec![RuleDef {
+            id: Some(Name::new("R").unwrap()),
+            invariant: crate::ir::Logic::Bool(true),
+            when: None,
+            description: None,
+            inherited_from: None,
+        }]);
+        for added in [
+            vec![Part::new(r_double.clone(), ColumnFacts::default())],
+            vec![
+                Part::new(Some(double(1.0)), unit("m")),
+                Part::At(0),
+                Part::new(None, ColumnFacts::default()),
+            ],
+            Vec::new(),
+        ] {
+            let e = m.extend(added.clone());
+            assert!(Arc::ptr_eq(&e.types, &m.types));
+            assert_eq!(e, every(&m, &added));
+        }
+        // Types that the structure does not store join its types in the order
+        // of their bytes: before and after those it stores, the same type
+        // twice, and past eight such types.
+        for added in [
+            vec![Part::new(Some(double(2.0)), ColumnFacts::default())],
+            vec![
+                Part::new(Some(factor(&["a"], true)), ColumnFacts::default()),
+                Part::new(Some(double(-1.0)), unit("m")),
+                Part::new(Some(double(-1.0)), ColumnFacts::default()),
+                Part::At(2),
+            ],
+            (0..12)
+                .map(|k| Part::new(Some(double(10.0 + k as f64)), ColumnFacts::default()))
+                .collect(),
+        ] {
+            let e = m.extend(added.clone());
+            assert_eq!(e, every(&m, &added));
+        }
+        // A type of its own in a structure that stores none, and an index past
+        // 255 types.
+        let added = vec![Part::new(Some(double(0.0)), ColumnFacts::default())];
+        assert_eq!(
+            TableMetadata::empty(4).extend(added.clone()),
+            every(&TableMetadata::empty(4), &added)
+        );
+        let mut b = TableMetadata::builder(255);
+        for k in 0..255 {
+            b.push(Some(double(k as f64)), ColumnFacts::default());
+        }
+        let wide = b.finish();
+        let added = vec![Part::new(Some(double(-5.0)), ColumnFacts::default())];
+        let e = wide.extend(added.clone());
+        assert_eq!(e.types().len(), 256);
+        assert_eq!(e, every(&wide, &added));
+        // Facts of the added columns alone.
+        let m = TableMetadata::empty(2);
+        let added = vec![Part::new(None, unit("s"))];
+        let e = m.extend(added.clone());
+        assert_eq!(e.facts(2).and_then(|f| f.unit.as_deref()), Some("s"));
+        assert_eq!(e.facts(0), None);
+        assert_eq!(e, every(&m, &added));
     }
 
     #[test]
