@@ -83,6 +83,36 @@ pub struct Statement {
     pub text: Option<String>,
 }
 
+/// The statements of the fact `fact` that the argument `arg` of a call
+/// states: each text of `StatementArg::Texts` under the name of its column, a
+/// missing text removing the fact; none for `StatementArg::Null`. `None`
+/// for another object, and for texts whose names are missing, empty, or
+/// repeated, which the caller refuses as `not_column_facts`.
+/// spec: R8/raven#operations
+pub(crate) fn statements(
+    fact: Fact,
+    arg: &crate::table::assign::StatementArg<'_>,
+) -> Option<Vec<Statement>> {
+    use crate::table::assign::StatementArg;
+    let texts = match arg {
+        StatementArg::Null => return Some(Vec::new()),
+        StatementArg::Other => return None,
+        StatementArg::Texts(t) => t,
+    };
+    let mut seen = HashSet::with_capacity(texts.len());
+    texts
+        .iter()
+        .map(|&(column, text)| {
+            let column = column.filter(|k| !k.is_empty() && seen.insert(*k))?;
+            Some(Statement {
+                column: column.to_string(),
+                fact,
+                text: text.map(str::to_string),
+            })
+        })
+        .collect()
+}
+
 /// A fact of a column of a result that differs from the table's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChangedFact<'f> {

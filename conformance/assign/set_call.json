@@ -1,0 +1,489 @@
+{
+  "$corpus": 1,
+  "description": "The reader of a call of `r8set()` (`rtemis_r8::table::assign::SetCall`): the kind of each argument read in the call's order of refusals, the columns of `x` that `types` converts, and the computed columns in the place of their `calc()` entries.",
+  "cases": [
+    {
+      "id": "vectors-in-the-order-of-the-entries",
+      "op": "set_call",
+      "input": {
+        "values": [
+          {
+            "name": "a",
+            "kind": "vector"
+          },
+          {
+            "name": "m",
+            "kind": "calc"
+          },
+          {
+            "name": "b",
+            "kind": "vector"
+          }
+        ]
+      },
+      "options": {},
+      "expect": {
+        "columns": [
+          {
+            "vector": 0
+          },
+          {
+            "vector": 2
+          }
+        ],
+        "names": [
+          "a",
+          "b"
+        ],
+        "converted": [],
+        "statements": []
+      }
+    },
+    {
+      "id": "an-entry-that-is-null",
+      "op": "set_call",
+      "input": {
+        "values": [
+          {
+            "name": "a",
+            "kind": "vector"
+          },
+          {
+            "name": "z",
+            "kind": "null"
+          },
+          {
+            "kind": "vector"
+          }
+        ]
+      },
+      "options": {},
+      "expect": {
+        "fault": "column_null"
+      }
+    },
+    {
+      "id": "an-entry-of-another-kind",
+      "op": "set_call",
+      "input": {
+        "values": [
+          {
+            "name": "a",
+            "kind": "vector"
+          },
+          {
+            "name": "b",
+            "kind": "other"
+          }
+        ]
+      },
+      "options": {},
+      "expect": {
+        "fault": "not_values"
+      }
+    },
+    {
+      "id": "a-vector-without-a-name",
+      "op": "set_call",
+      "input": {
+        "values": [
+          {
+            "name": "a",
+            "kind": "vector"
+          },
+          {
+            "name": "",
+            "kind": "vector"
+          }
+        ]
+      },
+      "options": {},
+      "expect": {
+        "fault": "values_unnamed"
+      }
+    },
+    {
+      "id": "a-name-of-two-vectors",
+      "op": "set_call",
+      "input": {
+        "values": [
+          {
+            "name": "a",
+            "kind": "vector"
+          },
+          {
+            "name": "a",
+            "kind": "vector"
+          }
+        ]
+      },
+      "options": {},
+      "expect": {
+        "fault": "name_repeated"
+      }
+    },
+    {
+      "id": "by-without-a-calc-before-the-facts",
+      "op": "set_call",
+      "input": {
+        "values": [
+          {
+            "name": "a",
+            "kind": "vector"
+          }
+        ],
+        "by": true,
+        "units": "other"
+      },
+      "options": {},
+      "expect": {
+        "fault": "by_without_aggregate"
+      }
+    },
+    {
+      "id": "by-without-entries-reads-nothing",
+      "op": "set_call",
+      "input": {
+        "values": [],
+        "by": true
+      },
+      "options": {},
+      "expect": {
+        "columns": [],
+        "names": [],
+        "converted": [],
+        "statements": []
+      }
+    },
+    {
+      "id": "the-facts-before-types",
+      "op": "set_call",
+      "input": {
+        "values": [
+          {
+            "name": "a",
+            "kind": "vector"
+          }
+        ],
+        "units": "other",
+        "types": [
+          {
+            "name": "a",
+            "type": "other"
+          }
+        ]
+      },
+      "options": {},
+      "expect": {
+        "fault": "not_column_facts"
+      }
+    },
+    {
+      "id": "a-fact-without-its-column",
+      "op": "set_call",
+      "input": {
+        "descriptions": [
+          {
+            "column": null,
+            "text": "dose"
+          }
+        ]
+      },
+      "options": {},
+      "expect": {
+        "fault": "not_column_facts"
+      }
+    },
+    {
+      "id": "types-of-a-repeated-name",
+      "op": "set_call",
+      "input": {
+        "types": [
+          {
+            "name": "a",
+            "type": "double"
+          },
+          {
+            "name": "a",
+            "type": "double"
+          }
+        ]
+      },
+      "options": {},
+      "expect": {
+        "fault": "not_column_types"
+      }
+    },
+    {
+      "id": "the-facts-that-the-call-states",
+      "op": "set_call",
+      "input": {
+        "units": [
+          {
+            "column": "a",
+            "text": "kg"
+          },
+          {
+            "column": "b",
+            "text": null
+          }
+        ],
+        "of": [
+          {
+            "column": "c",
+            "text": "a"
+          }
+        ]
+      },
+      "options": {},
+      "expect": {
+        "columns": [],
+        "names": [],
+        "converted": [],
+        "statements": [
+          {
+            "column": "a",
+            "fact": "unit",
+            "text": "kg"
+          },
+          {
+            "column": "b",
+            "fact": "unit",
+            "text": null
+          },
+          {
+            "column": "c",
+            "fact": "of",
+            "text": "a"
+          }
+        ]
+      }
+    },
+    {
+      "id": "types-converts-columns-without-an-entry",
+      "op": "set_call",
+      "input": {
+        "values": [
+          {
+            "name": "a",
+            "kind": "vector"
+          },
+          {
+            "name": "d",
+            "kind": "calc"
+          }
+        ],
+        "types": [
+          {
+            "name": "c",
+            "type": "double"
+          },
+          {
+            "name": "a",
+            "type": "double"
+          },
+          {
+            "name": "b",
+            "type": "double"
+          }
+        ]
+      },
+      "options": {
+        "held": [
+          "a",
+          "b",
+          "c"
+        ]
+      },
+      "expect": {
+        "columns": [
+          {
+            "vector": 0
+          },
+          {
+            "vector": 2
+          },
+          {
+            "vector": 3
+          }
+        ],
+        "names": [
+          "a",
+          "b",
+          "c"
+        ],
+        "converted": [
+          1,
+          2
+        ],
+        "statements": []
+      }
+    },
+    {
+      "id": "the-first-name-of-types-without-a-vector",
+      "op": "set_call",
+      "input": {
+        "values": [
+          {
+            "name": "a",
+            "kind": "vector"
+          },
+          {
+            "name": "d",
+            "kind": "calc"
+          }
+        ],
+        "types": [
+          {
+            "name": "e",
+            "type": "double"
+          },
+          {
+            "name": "d",
+            "type": "double"
+          }
+        ]
+      },
+      "options": {
+        "held": [
+          "a",
+          "b",
+          "c"
+        ]
+      },
+      "expect": {
+        "fault": "types_without_vector"
+      }
+    },
+    {
+      "id": "computed-columns-in-the-place-of-their-entries",
+      "op": "set_call",
+      "input": {
+        "values": [
+          {
+            "name": "",
+            "kind": "calc"
+          },
+          {
+            "name": "b",
+            "kind": "vector"
+          },
+          {
+            "name": "m",
+            "kind": "calc"
+          }
+        ],
+        "types": [
+          {
+            "name": "k",
+            "type": "double"
+          }
+        ]
+      },
+      "options": {
+        "held": [
+          "a",
+          "k"
+        ],
+        "computed": {
+          "names": [
+            "x",
+            "y",
+            "m"
+          ],
+          "entry": [
+            0,
+            0,
+            1
+          ]
+        }
+      },
+      "expect": {
+        "columns": [
+          {
+            "computed": {
+              "entry": 0,
+              "column": 0
+            }
+          },
+          {
+            "computed": {
+              "entry": 0,
+              "column": 1
+            }
+          },
+          {
+            "vector": 1
+          },
+          {
+            "computed": {
+              "entry": 2,
+              "column": 2
+            }
+          },
+          {
+            "vector": 3
+          }
+        ],
+        "names": [
+          "x",
+          "y",
+          "b",
+          "m",
+          "k"
+        ],
+        "converted": [
+          1
+        ],
+        "statements": []
+      }
+    },
+    {
+      "id": "a-computed-name-of-a-converted-column",
+      "op": "set_call",
+      "input": {
+        "values": [
+          {
+            "name": "",
+            "kind": "calc"
+          },
+          {
+            "name": "b",
+            "kind": "vector"
+          },
+          {
+            "name": "m",
+            "kind": "calc"
+          }
+        ],
+        "types": [
+          {
+            "name": "k",
+            "type": "double"
+          }
+        ]
+      },
+      "options": {
+        "held": [
+          "a",
+          "k"
+        ],
+        "computed": {
+          "names": [
+            "k",
+            "y",
+            "m"
+          ],
+          "entry": [
+            0,
+            0,
+            1
+          ]
+        }
+      },
+      "expect": {
+        "fault": "name_repeated"
+      }
+    }
+  ]
+}

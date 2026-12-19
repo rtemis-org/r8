@@ -660,6 +660,44 @@ test_that("r8set(x, types = ) refuses a name of neither a vector of values nor a
   )
 })
 
+test_that("r8set() names the first name of types without a vector, in the order of the call", {
+  r <- r8to_raven(data.frame(n = 1:2))
+  e <- expect_error(
+    r8set(r, types = list(z = type_double(), y = type_double())),
+    class = "r8_error_types_without_vector"
+  )
+  expect_match(conditionMessage(e), "`types` names `z`", fixed = TRUE)
+  e <- expect_error(
+    r8set(r, types = list(y = type_double(), z = type_double())),
+    class = "r8_error_types_without_vector"
+  )
+  expect_match(conditionMessage(e), "`types` names `y`", fixed = TRUE)
+})
+
+test_that("r8set() refuses its arguments in the order of the call", {
+  r <- r8to_raven(data.frame(n = 1:2))
+  # A fact argument before the computation of a calc() entry.
+  expect_error(
+    r8set(r, calcs(m = no_column * 2), unit = "a"),
+    class = "r8_error_not_column_facts"
+  )
+  # A fact argument before a `types` that is no list.
+  expect_error(
+    r8set(r, list(m = 1:2), unit = "a", types = "b"),
+    class = "r8_error_not_column_facts"
+  )
+  expect_error(
+    r8set(r, list(m = 1:2), types = "b"),
+    class = "r8_error_not_column_types"
+  )
+  # A name repeated across a vector and a computed column, once the
+  # computation names its columns.
+  expect_error(
+    r8set(r, c(list(m = 1:2), calcs(m = n * 2L))),
+    class = "r8_error_name_repeated"
+  )
+})
+
 test_that("r8set(x, types = ) checks a declared column against its declaration", {
   T1 <- declare_in("wr9", {
     new_table_type("T1", columns = list(a = type_integer()), open = TRUE)

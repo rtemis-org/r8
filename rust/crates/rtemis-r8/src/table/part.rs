@@ -329,34 +329,6 @@ mod computed_type_tests {
     }
 }
 
-/// The positions among `held`, the columns of a table, of the columns that
-/// the names `types` of `r8set()` convert, in the order of `held`: each name
-/// of `types` that names no entry of `values`, whose names are `entries`,
-/// each with whether it is a vector, and that names a column. A name of a
-/// vector states the vector's type. A name of a `calc()` entry, and a name of
-/// neither an entry nor a column, is refused (`types_without_vector`): `Err`
-/// holds it. spec: R8/class-system#writes
-pub fn converted_columns<'a, 'e>(
-    types: impl IntoIterator<Item = &'a str>,
-    entries: impl IntoIterator<Item = (&'e str, bool)>,
-    held: &[impl AsRef<str>],
-) -> Result<Vec<usize>, &'a str> {
-    let entries: Vec<(&str, bool)> = entries.into_iter().collect();
-    let mut out = Vec::new();
-    for name in types {
-        match (
-            entries.iter().find(|e| e.0 == name),
-            held.iter().position(|h| h.as_ref() == name),
-        ) {
-            (Some((_, true)), _) => {}
-            (None, Some(i)) => out.push(i),
-            _ => return Err(name),
-        }
-    }
-    out.sort_unstable();
-    Ok(out)
-}
-
 /// The problems `errors` of the columns that `r8set()` sets, each missing
 /// value of a column whose type `types` states with the suggestion of the
 /// call that admits it, the type in `type_option()`:
@@ -401,18 +373,6 @@ mod set_types_tests {
     use super::*;
     use crate::ir::FieldType;
     use crate::problem::{RSyntax, Segment};
-
-    #[test]
-    fn a_name_of_types_converts_a_column_that_no_entry_sets() {
-        let held = ["a", "b", "c"];
-        let entries = [("a", true), ("d", false)];
-        assert_eq!(
-            converted_columns(["c", "a", "b"], entries, &held),
-            Ok(vec![1, 2])
-        );
-        assert_eq!(converted_columns(["d"], entries, &held), Err("d"));
-        assert_eq!(converted_columns(["e"], entries, &held), Err("e"));
-    }
 
     #[test]
     fn a_missing_value_of_a_stated_type_suggests_its_option() {

@@ -928,28 +928,6 @@ fn r8_table_new(
 
 /// The column types of `types`, a named list or `NULL`, by the name of their
 /// column.
-/// The types of `types`, an argument of column types: a list without a class,
-/// of field types each named once by a column; `None` for another object.
-pub(crate) fn column_types_arg(types: SEXP) -> Option<HashMap<String, FieldType>> {
-    if sexptype(types) != SEXPTYPE::VECSXP
-        || unsafe { extendr_ffi::Rf_isObject(types) } != extendr_ffi::Rboolean::FALSE
-    {
-        return None;
-    }
-    let names = names_of(types);
-    if names.len() != xlen(types) || names.iter().any(String::is_empty) {
-        return None;
-    }
-    let mut out = HashMap::with_capacity(names.len());
-    for (i, k) in names.into_iter().enumerate() {
-        let ty = crate::fieldtype::field_type(unsafe { VECTOR_ELT(types, i as R_xlen_t) }).ok()?;
-        if out.insert(k, ty).is_some() {
-            return None;
-        }
-    }
-    Some(out)
-}
-
 fn given_types(types: SEXP) -> Result<HashMap<String, FieldType>> {
     names_of(types)
         .into_iter()

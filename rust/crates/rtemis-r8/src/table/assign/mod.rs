@@ -7,6 +7,8 @@
 //!   of `r8set()` checks.
 //! - [`cells`]: the storage in which the cells that `x[i, j] <- value` writes
 //!   enter each column.
+//! - [`SetCall`]: the reader of a call of `r8set()`, which reads the kind of
+//!   each argument in the call's order of refusals.
 //!
 //! The host reads the table value and the vectors, checks the cells of the
 //! part that the description names against its declarations and rules, puts
@@ -18,6 +20,9 @@
 //! spec: R8/class-system#writes
 
 pub mod cells;
+mod set_call;
+
+pub use set_call::{SetArgs, SetCall, SetColumn, SetFault, StatementArg, TypeArg, ValueEntry};
 
 use std::borrow::Cow;
 use std::collections::HashSet;

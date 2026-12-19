@@ -135,6 +135,7 @@
             "set_rules",
             "keep_rules",
             "assign",
+            "set_call",
             "rules_of",
             "r8d_write",
             "r8d_read",
@@ -4049,6 +4050,348 @@
                 }
               ]
             }
+          }
+        },
+        {
+          "required": [
+            "input",
+            "options"
+          ],
+          "properties": {
+            "op": {
+              "const": "set_call"
+            },
+            "input": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "values": {
+                  "description": "The entries of `values`, each its `name` and its `kind`.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "null",
+                          "vector",
+                          "calc",
+                          "other"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "by": {
+                  "description": "Whether `by` names a column.",
+                  "type": "boolean"
+                },
+                "types": {
+                  "description": "The elements of `types`, each its `name`, empty for none, and `type`, `other` for an object that is no column type.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "type"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "double",
+                          "other"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "units": {
+                  "description": "A fact argument: `null` states nothing, an array of texts each by its column, a missing `column` or `text` the host's missing value, and any other value another object.",
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "text"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "column": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "text": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "descriptions": {
+                  "description": "A fact argument: `null` states nothing, an array of texts each by its column, a missing `column` or `text` the host's missing value, and any other value another object.",
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "text"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "column": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "text": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "of": {
+                  "description": "A fact argument: `null` states nothing, an array of texts each by its column, a missing `column` or `text` the host's missing value, and any other value another object.",
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "text"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "column": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "text": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "options": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "held": {
+                  "description": "The names of the columns of `x`, in order.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "computed": {
+                  "description": "The computed columns: their `names`, and the `entry` of each, its `calc()` entry counted among the `calc()` entries from 0.",
+                  "type": "object",
+                  "required": [
+                    "names",
+                    "entry"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "names": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "entry": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "fault"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "fault": {
+                      "enum": [
+                        "not_values",
+                        "column_null",
+                        "values_unnamed",
+                        "name_repeated",
+                        "by_without_aggregate",
+                        "not_column_facts",
+                        "not_column_types",
+                        "types_without_vector"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "columns",
+                    "names",
+                    "converted",
+                    "statements"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "required": [
+                              "vector"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "vector": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "computed"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "computed": {
+                                "type": "object",
+                                "required": [
+                                  "entry",
+                                  "column"
+                                ],
+                                "additionalProperties": false,
+                                "properties": {
+                                  "entry": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "column": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "names": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "converted": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "statements": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "column",
+                          "fact",
+                          "text"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "column": {
+                            "type": "string"
+                          },
+                          "fact": {
+                            "enum": [
+                              "unit",
+                              "description",
+                              "of"
+                            ]
+                          },
+                          "text": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "not": {
+            "required": [
+              "type"
+            ]
           }
         },
         {

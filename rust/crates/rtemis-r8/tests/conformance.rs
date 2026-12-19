@@ -533,6 +533,7 @@ fn conformance_corpus() {
                 "missing" => run_missing(ir.as_ref(), case),
                 "text" => run_text(case),
                 "clean_names" => run_clean_names(case),
+                "set_call" => run_set_call(case),
                 "plan" => run_plan(ir.as_ref(), case),
                 "refine" => run_refine(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
                 "r8d_write" => r8d_cases::run_write(ir.as_ref(), case),
@@ -873,6 +874,140 @@ fn run_missing(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
 
 /// Runs one `clean_names` case: the clean names of the input's names in the
 /// style of `options.style`, after the names of `like`, compared exactly.
+/// A case of `set_call`: the reader of a call of `r8set()` over the kinds of
+/// its arguments (`SetCall::of()`), then the columns of `x` that `types`
+/// converts (`SetCall::add_converted()`), over `options.held`, and the
+/// computed columns of `options.computed` (`SetCall::add_computed()`).
+fn run_set_call(case: &Value) -> Option<String> {
+    use rtemis_r8::ir::FieldType;
+    use rtemis_r8::table::assign::{
+        SetArgs, SetCall, SetColumn, SetFault, StatementArg, TypeArg, ValueEntry,
+    };
+    let input = &case["input"];
+    let options = &case["options"];
+    let values: Vec<(Option<&str>, ValueEntry)> = input["values"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|v| {
+                    let kind = match v["kind"].as_str() {
+                        Some("null") => ValueEntry::Null,
+                        Some("vector") => ValueEntry::Vector,
+                        Some("calc") => ValueEntry::Calc,
+                        _ => ValueEntry::Other,
+                    };
+                    (v["name"].as_str(), kind)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    fn statement(v: &Value) -> StatementArg<'_> {
+        match v {
+            Value::Null => StatementArg::Null,
+            Value::Array(a) => StatementArg::Texts(
+                a.iter()
+                    .map(|s| (s["column"].as_str(), s["text"].as_str()))
+                    .collect(),
+            ),
+            _ => StatementArg::Other,
+        }
+    }
+    let types: Vec<(&str, TypeArg)> = input["types"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|t| {
+                    let ty = match t["type"].as_str() {
+                        Some("other") => TypeArg::Other,
+                        _ => TypeArg::Type(FieldType::Double(Default::default())),
+                    };
+                    (t["name"].as_str().unwrap_or_default(), ty)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let args = SetArgs {
+        values,
+        by: input["by"].as_bool().unwrap_or(false),
+        types,
+        units: statement(&input["units"]),
+        descriptions: statement(&input["descriptions"]),
+        of: statement(&input["of"]),
+    };
+    let held: Vec<&str> = options["held"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let position = |k: &str| held.iter().position(|h| *h == k);
+    let strings = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|s| s.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let computed = strings(&options["computed"]["names"]);
+    let entry: Vec<usize> = options["computed"]["entry"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|e| e.as_u64().map(|e| e as usize))
+                .collect()
+        })
+        .unwrap_or_default();
+    let read = || -> Result<(SetCall, Vec<usize>), SetFault> {
+        let mut call = SetCall::of(&args)?;
+        let converted = call.add_converted(&position)?;
+        if !computed.is_empty() {
+            call.add_computed(&computed, &entry)?;
+        }
+        Ok((call, converted))
+    };
+    let got = match read() {
+        Err(fault) => {
+            let s = rtemis_r8::problem::RSyntax;
+            let d = fault.record(
+                rtemis_r8::diagnostic::Received::of(rtemis_r8::diagnostic::Object::Null),
+                &s,
+            );
+            serde_json::json!({ "fault": d.code })
+        }
+        Ok((call, converted)) => {
+            let columns: Vec<Value> = call
+                .columns
+                .iter()
+                .map(|c| match *c {
+                    SetColumn::Vector(i) => serde_json::json!({ "vector": i }),
+                    SetColumn::Computed { entry, column } => {
+                        serde_json::json!({ "computed": { "entry": entry, "column": column } })
+                    }
+                })
+                .collect();
+            let names: Vec<&str> = (0..call.columns.len()).map(|i| call.name(i)).collect();
+            let statements: Vec<Value> = call
+                .statements
+                .iter()
+                .map(|s| {
+                    serde_json::json!({
+                        "column": s.column,
+                        "fact": s.fact.name(),
+                        "text": s.text,
+                    })
+                })
+                .collect();
+            serde_json::json!({
+                "columns": columns,
+                "names": names,
+                "converted": converted,
+                "statements": statements,
+            })
+        }
+    };
+    (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
+}
+
 fn run_clean_names(case: &Value) -> Option<String> {
     use rtemis_r8::name::clean::{Like, Style, clean_names};
     let style = Style::parse(case["options"]["style"].as_str()?)?;
