@@ -220,6 +220,12 @@ pub struct Options {
     /// their change of storage is recorded (`stored_as_integer`,
     /// `stored_as_double`), which is refused otherwise (`column_type`).
     pub types_given: bool,
+    /// Reads a table's own rules as the rules that the call gives, as
+    /// `r8to_raven(x, rules = )` gives them: a problem of a rule itself is
+    /// placed at the table, as [`check_own_rules()`] places it, and otherwise
+    /// at the rule in the value's `"$rules"`.
+    /// spec: R8/class-system#a-tables-own-rules
+    pub rules_given: bool,
     /// Removes the attributes that a host form carries beyond those of its
     /// stored form ([`crate::access::Access::attributes`]), such as the names
     /// of an R vector given for a scalar (`attributes_removed`), which are
@@ -3256,7 +3262,8 @@ impl<'l> Validator<'l, '_> {
         }
         if !meta.rules().is_empty() && self.count == before {
             let scope = crate::rules::Held::new(columns, v, &t, &meta);
-            self.own_rules(meta.rules(), rules, &scope, v, n, path, true);
+            let held = !self.options.rules_given;
+            self.own_rules(meta.rules(), rules, &scope, v, n, path, held);
         }
         Some(TableRead { meta, extra })
     }

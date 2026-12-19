@@ -3074,14 +3074,15 @@ fn retyped_raven(
     // rule reads a name that is none of them, whose problem names the columns
     // of the table.
     let place = |n: &str| names.iter().position(|m| *m == n);
-    let checked = |r: &RuleDef| {
+    let checked = |r: &&RuleDef| {
         every_rule
             || rtemis_r8::rules::rule_reads(r)
                 .iter()
                 .any(|n| place(n).is_some_and(|i| taken[i]))
     };
+    let kept: Vec<RuleDef> = meta.rules().iter().filter(checked).cloned().collect();
     let mut part = taken.clone();
-    for r in meta.rules().iter().filter(|r| checked(r)) {
+    for r in &kept {
         for n in rtemis_r8::rules::rule_reads(r) {
             match place(&n) {
                 Some(i) => part[i] = true,
@@ -3095,17 +3096,12 @@ fn retyped_raven(
         &pick.iter().map(|&i| names[i]).collect::<Vec<_>>(),
     );
     set_rows(unsafe { draft.get() }, h.rows);
-    let draft_meta = meta.gather(&pick).with_rules(
-        meta.rules()
-            .iter()
-            .filter(|r| checked(r))
-            .cloned()
-            .collect(),
-    );
+    let draft_meta = meta.gather(&pick).with_rules(kept);
     // The columns of `h` are stored forms, so only the constraints of the
     // types given are checked.
     let options = rtemis_r8::validate::Options {
         types_given: true,
+        rules_given: every_rule,
         held: true,
         ..crate::conversion::options()
     };
@@ -3119,7 +3115,9 @@ fn retyped_raven(
         )
     });
     if !found.errors.is_empty() {
-        number_rules(&mut found.errors, &def.rules, meta.rules(), &checked);
+        number_rules(&mut found.errors, &def.rules, meta.rules(), &|r| {
+            checked(&r)
+        });
         return problems(&found.errors).map(Err);
     }
     let out = assemble_columns(

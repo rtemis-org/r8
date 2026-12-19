@@ -1358,11 +1358,14 @@ fn run_call(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
 }
 
 /// Runs one `set_rules` case: the problems of a table value's rows against
-/// the rules given as its own, in place of those it has.
+/// the rules given as its own, in place of those it has, by
+/// `check_own_rules()` and by the validation of the table holding them in
+/// `"$rules"` with `Options::rules_given`, as `r8to_raven(x, rules = )` checks
+/// them, which report each problem at the same place.
 fn run_set_rules(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::ir::{RuleDef, TypeDef};
     use rtemis_r8::rules::TypeLookup;
-    use rtemis_r8::validate::{RuleCache, check_own_rules};
+    use rtemis_r8::validate::{Options, RuleCache, check_access, check_own_rules};
     let Some(docs) = ir else {
         return Some("a `set_rules` case needs the suite's `ir`".into());
     };
@@ -1394,7 +1397,33 @@ fn run_set_rules(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     } else {
         expected_errors(&case["expect"])
     };
-    (got != want).then(|| format!("errors {got:?}, expected {want:?}, messages {messages:?}"))
+    if got != want {
+        return Some(format!(
+            "errors {got:?}, expected {want:?}, messages {messages:?}"
+        ));
+    }
+    let mut held = case["input"].clone();
+    held["$rules"] = case["options"]["rules"].clone();
+    let options = Options {
+        rules_given: true,
+        ..Options::default()
+    };
+    let checked = check_access(
+        rtemis_r8::access::Json::new(&held),
+        &ty,
+        docs,
+        &mut RuleCache::new(),
+        options,
+    );
+    let given = sorted_errors(checked.errors.into_iter().map(|e| {
+        let rule = match (&e.rule, e.rule_index) {
+            (Some(r), _) => Some(r.to_string()),
+            (None, Some(i)) => Some(format!("#{i}")),
+            (None, None) => None,
+        };
+        (e.path, e.code.to_string(), rule)
+    }));
+    (given != want).then(|| format!("with `rules_given`, errors {given:?}, expected {want:?}"))
 }
 
 /// Runs one `keep_rules` case: the rules that a table keeps after the renames
