@@ -521,6 +521,51 @@ test_that("the key of a full join admits the keys of both tables", {
   )
 })
 
+test_that("the key of a right and a full join takes the key of y at the rows that only y has", {
+  # The key of `x` is `1:4`, a compact sequence, which R holds in no array.
+  x <- Raven(id = 1:4, v = c(0.5, 1.5, 2.5, 3.5))
+  y <- Raven(id = c(9L, 2L, 7L), w = c(10, 20, 30))
+  full <- r8join(x, y, by = "id", how = "full", verbosity = 0L)
+  expect_identical(full$id, c(1:4, 9L, 7L))
+  expect_identical(full$v, c(0.5, 1.5, 2.5, 3.5, NA, NA))
+  expect_identical(full$w, c(NA, 20, NA, NA, 10, 30))
+  right <- r8join(x, y, by = "id", how = "right", verbosity = 0L)
+  expect_identical(right$id, c(2L, 9L, 7L))
+  expect_identical(right$v, c(1.5, NA, NA))
+  # A key of texts, in both forms of the writes of strings, on enough rows
+  # that the threads gather blocks of texts ahead of R's thread.
+  n <- 3000L
+  a <- Raven(site = sprintf("s%04d", seq_len(n)), k = seq_len(n))
+  b <- Raven(
+    site = sprintf("s%04d", seq(2L, 2L * n, by = 2L)),
+    w = as.double(seq_len(n))
+  )
+  for (form in c("api", "direct")) {
+    with_opts(list(r8.string_writes = form), {
+      full <- r8join(
+        a,
+        b,
+        by = "site",
+        how = "full",
+        n_threads = 2L,
+        verbosity = 0L
+      )
+      right <- r8join(a, b, by = "site", how = "right", verbosity = 0L)
+    })
+    expect_identical(
+      full$site,
+      sprintf("s%04d", c(seq_len(n), seq(n + 2L, 2L * n, by = 2L))),
+      info = form
+    )
+    expect_identical(full$k, c(seq_len(n), rep(NA, n %/% 2L)), info = form)
+    expect_identical(
+      right$site,
+      sprintf("s%04d", seq(2L, 2L * n, by = 2L)),
+      info = form
+    )
+  }
+})
+
 test_that("a join notes the rules it keeps and leaves, under verbosity", {
   Visits <- declared(
     "RuledVisits",

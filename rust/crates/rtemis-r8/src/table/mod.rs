@@ -60,7 +60,7 @@ pub mod summary;
 
 /// The position of no row: the partner of a row of a join that matches none,
 /// and the cell of a pivot that no row gives. A gather writes the column's
-/// fill at it ([`gather::FillValue`]).
+/// fill at it ([`gather::Fill`]).
 pub const NONE: u32 = u32::MAX;
 
 /// The refusal of a call of the typed function `function`, or of the method

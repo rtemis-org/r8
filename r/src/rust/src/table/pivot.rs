@@ -33,7 +33,7 @@ use rtemis_r8::plan::trace::{finish, stamp, stamp_core};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::calc::Outcome;
-use rtemis_r8::table::gather::{GatherColumn, GatherPositions};
+use rtemis_r8::table::gather::{Fill, GatherColumn, GatherPositions};
 use rtemis_r8::table::reshape::pivot::plan::failed_plan;
 use rtemis_r8::table::reshape::pivot::{
     Aggregate, Pivot, PivotChanges, PivotError, PivotRefusal, Pivoted, PlanCall, Source,
@@ -591,19 +591,23 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
                 from: h.column(column),
                 positions: GatherPositions::PivotName(&p, name),
                 fill: p.absent[name].then(|| {
-                    fill_of[column]
-                        .as_ref()
-                        .map_or_else(missing_fill, |(v, _)| fill_value(unsafe { v.get() }))
+                    Fill::Value(
+                        fill_of[column]
+                            .as_ref()
+                            .map_or_else(missing_fill, |(v, _)| fill_value(unsafe { v.get() })),
+                    )
                 }),
             },
             Source::Aggregate { entry, name } => GatherColumn {
                 from: unsafe { over[entry].get() },
                 positions: GatherPositions::PivotName(&p, name),
                 fill: p.absent[name].then(|| {
-                    fill_aggregate
-                        .get(entry)
-                        .or(absent_of.get(entry))
-                        .map_or_else(missing_fill, |v| fill_value(unsafe { v.get() }))
+                    Fill::Value(
+                        fill_aggregate
+                            .get(entry)
+                            .or(absent_of.get(entry))
+                            .map_or_else(missing_fill, |v| fill_value(unsafe { v.get() })),
+                    )
                 }),
             },
         })

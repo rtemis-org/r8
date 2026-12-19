@@ -40,6 +40,7 @@ pub mod types;
 
 pub use crate::duration::DurationUnit;
 use crate::table::NONE;
+use crate::table::gather::{Fill, FillValue, GatherColumn, GatherPositions, HostColumns};
 pub use default_keys::DefaultKeys;
 pub use dry_run::{Change, ChangedColumn, JoinChanges, JoinKey, OrderedChanges};
 pub use ordered::{
@@ -335,6 +336,9 @@ pub struct Joined {
     /// The sorts of an as-of or an overlap join that memory refused, for the
     /// message `join_sort_memory`.
     pub sort_memory: Option<SortMemory>,
+    /// Whether `y_rows` holds [`NONE`]: a left or a full join with a row of
+    /// `x` that matches none.
+    y_none: bool,
 }
 
 /// The messages of a join, each where the call raises it: the keys that a
@@ -381,6 +385,55 @@ impl JoinMessages<'_> {
 }
 
 impl Joined {
+    /// The columns of the result to gather, in its order, over `x` and `y`,
+    /// the host's columns of the two tables in their order: each column of
+    /// `x` at `x_rows` where it is `Some`, each column of `y` outside its keys
+    /// at `y_rows`, and each key at `x_rows`, which takes the key of `y` at
+    /// `y_rows` at a row that only `y` has ([`Fill::Column`]). A column
+    /// takes `missing`, the missing value of each storage
+    /// ([`FillValue::missing()`]), where its positions hold [`NONE`], and no
+    /// fill otherwise: the kind of join and the rows of `x` that match none
+    /// state where they do, without a pass over the positions. A host shares
+    /// each column of `x` where `x_rows` is `None`, and takes every other
+    /// column of the result from the gather, in order. spec:
+    /// R8/joins#the-result
+    pub fn columns_to_gather<'a, H: HostColumns>(
+        &'a self,
+        x: &[H::Column],
+        y: &[H::Column],
+        missing: FillValue<H::Text>,
+    ) -> Vec<GatherColumn<'a, H>> {
+        let x_at = self.x_rows.as_deref();
+        // The rows that only `y` has are the last.
+        let y_alone = x_at.is_some_and(|at| at.last() == Some(&NONE));
+        let y_at = self.y_rows.as_deref().unwrap_or(&[]);
+        let x_fill = y_alone.then_some(Fill::Value(missing));
+        let y_fill = self.y_none.then_some(Fill::Value(missing));
+        self.columns
+            .iter()
+            .filter_map(|c| match c.source {
+                Source::X(i) => x_at.map(|at| GatherColumn {
+                    from: x[i],
+                    positions: GatherPositions::Rows(at),
+                    fill: x_fill,
+                }),
+                Source::Key { x: i, y: j } => x_at.map(|at| GatherColumn {
+                    from: x[i],
+                    positions: GatherPositions::Rows(at),
+                    fill: y_alone.then_some(Fill::Column {
+                        column: y[j],
+                        positions: y_at,
+                    }),
+                }),
+                Source::Y(j) => Some(GatherColumn {
+                    from: y[j],
+                    positions: GatherPositions::Rows(y_at),
+                    fill: y_fill,
+                }),
+            })
+            .collect()
+    }
+
     /// The messages of the join of the kind `how` that gave `self`. A semi
     /// and an anti join raise no message of rules, as a filter raises none:
     /// their result holds rows of `x` with the type and the rules of `x`
@@ -1249,6 +1302,7 @@ fn joined<'a, A: Access<'a>>(
     drop(ordered_keys);
     let nx = xs.rows as u64;
     let refused = |memory| memory_refusal(memory, rows as u64, nx);
+    let y_none = matches!(call.how, How::Left | How::Full) && counts.unmatched > 0;
     let (x_rows, y_rows) = match call.how {
         How::Semi | How::Anti => {
             let all = if call.how == How::Semi {
@@ -1306,6 +1360,7 @@ fn joined<'a, A: Access<'a>>(
         memory,
         endpoints_missing,
         sort_memory,
+        y_none,
     })
 }
 
@@ -2342,6 +2397,93 @@ mod tests {
         .unwrap();
         assert_eq!(j.x_rows, Some(vec![0, 1, 1, 2, 3]));
         assert_eq!(j.y_rows, Some(vec![3, 0, 1, NONE, 2]));
+    }
+
+    #[test]
+    fn the_columns_to_gather_fill_where_a_row_has_no_partner() {
+        use crate::table::gather::gather;
+        use crate::table::gather::tests::{Col, Plain};
+        let (x, xv, y, yv) = visits();
+        // The host's columns of the two tables: a missing patient is -99.
+        let xc = [
+            Col::Integers(vec![1, 1, 2, 3, -99]),
+            Col::Doubles(vec![120.0, 135.0, 118.0, 141.0, 125.0]),
+        ];
+        let yc = [
+            Col::Integers(vec![3, 1, 4, 2]),
+            Col::Integers(vec![70, 50, 40, 60]),
+        ];
+        let (xs, ys): (Vec<&Col>, Vec<&Col>) = (xc.iter().collect(), yc.iter().collect());
+        let host = Plain::default();
+        let missing = FillValue::missing(&host);
+        let na = i32::MIN;
+        // The cells of each gathered column, the doubles by their bits, and
+        // the kind of its fill: 0 none, 1 a value, 2 a column.
+        let gathered = |how| {
+            let j = join(Json::new(&xv), &x, Json::new(&yv), &y, &call(&["id"], how)).unwrap();
+            let columns = j.columns_to_gather::<Plain<'_>>(&xs, &ys, missing);
+            let fills: Vec<u8> = columns
+                .iter()
+                .map(|c| match c.fill {
+                    None => 0,
+                    Some(Fill::Value(_)) => 1,
+                    Some(Fill::Column { .. }) => 2,
+                })
+                .collect();
+            let cells: Vec<Vec<i64>> = gather(&columns, &mut Plain::default(), 4)
+                .into_iter()
+                .map(|c| match c {
+                    Col::Integers(v) => v.into_iter().map(i64::from).collect(),
+                    Col::Doubles(v) => v.into_iter().map(|d| d.to_bits() as i64).collect(),
+                    other => panic!("{other:?}"),
+                })
+                .collect();
+            (fills, cells)
+        };
+        let bits = |v: &[f64]| -> Vec<i64> { v.iter().map(|d| d.to_bits() as i64).collect() };
+        let na_double = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
+        // A left join shares the columns of `x`; the visit of a missing
+        // patient takes the missing age.
+        assert_eq!(
+            gathered(How::Left),
+            (vec![1], vec![vec![50, 50, 60, 70, i64::from(na)]])
+        );
+        // An inner join gathers every column, without a fill.
+        assert_eq!(
+            gathered(How::Inner),
+            (
+                vec![0, 0, 0],
+                vec![
+                    vec![1, 1, 2, 3],
+                    bits(&[120.0, 135.0, 118.0, 141.0]),
+                    vec![50, 50, 60, 70],
+                ]
+            )
+        );
+        // A right join: patient 4, whom no visit names, takes the key of `y`.
+        assert_eq!(
+            gathered(How::Right),
+            (
+                vec![2, 1, 0],
+                vec![
+                    vec![1, 1, 2, 3, 4],
+                    bits(&[120.0, 135.0, 118.0, 141.0, na_double]),
+                    vec![50, 50, 60, 70, 40],
+                ]
+            )
+        );
+        // A full join: both, and the age of the visit that matches none.
+        assert_eq!(
+            gathered(How::Full),
+            (
+                vec![2, 1, 1],
+                vec![
+                    vec![1, 1, 2, 3, -99, 4],
+                    bits(&[120.0, 135.0, 118.0, 141.0, 125.0, na_double]),
+                    vec![50, 50, 60, 70, i64::from(na), 40],
+                ]
+            )
+        );
     }
 
     #[test]

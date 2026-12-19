@@ -1267,7 +1267,7 @@ fn extracted_value(h: &Held, columns: &[usize], rows: Rows<'_>, call: ExtractCal
                 Ok(w) => w,
                 Err(refused) => return Ok(refused),
             };
-            (Some(gather_rows(&from, at, None, writes)), at.len() as u64)
+            (Some(gather_rows(&from, at, writes)), at.len() as u64)
         }
     };
     let list: Vec<SEXP> = match &gathered {
@@ -4588,7 +4588,7 @@ fn summary_table(
                 Err(refused) => return Ok(Err(refused)),
             };
             let at: Vec<u32> = first.iter().map(|&r| (r - 1) as u32).collect();
-            Some(gather_rows(&from, &at, None, writes))
+            Some(gather_rows(&from, &at, writes))
         }
         _ => None,
     };

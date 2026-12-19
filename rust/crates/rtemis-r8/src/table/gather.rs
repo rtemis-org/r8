@@ -5,7 +5,7 @@
 //! arrays and writes the new columns: the numbers on the call's threads, and
 //! the texts through the host on the calling thread, which the call's other
 //! threads gather ahead of it. A position [`NONE`] takes the column's fill
-//! value ([`FillValue`]).
+//! ([`Fill`]): a value of each storage, or the cell of another column.
 //!
 //! spec: R8/raven#operations, R8/joins#the-result, R8/reshape#the-wide-form
 
@@ -56,8 +56,10 @@ const NAP: std::time::Duration = std::time::Duration::from_micros(20);
 /// missing cell in a validity mask, as Arrow's arrays in Python do, writes
 /// the mask of each new column in [`HostColumns::finish()`], from the
 /// column's positions and fill: a cell is missing where the source's cell is,
-/// or where its position is [`NONE`] and the fill is the missing value
-/// ([`FillValue::missing()`]). That is one read of a position and of one bit
+/// where its position is [`NONE`] and the fill is the missing value
+/// ([`FillValue::missing()`]), or where its position is [`NONE`] and the
+/// fill column's cell at the cell's position of the fill is missing
+/// ([`Fill::Column`]). That is one read of a position and of one bit
 /// of the source's mask, and one write of one bit, per cell, on the calling
 /// thread, beside the read of a position and the copy of 4 or 8 bytes per
 /// cell of the core's gather.
@@ -98,19 +100,20 @@ pub trait HostColumns {
     /// or eight texts that the calling thread read itself.
     fn write_texts(&self, new: &mut Self::NewColumn, start: usize, texts: &[Self::Text]);
 
-    /// Writes into `new` the cells of `from`, a column whose cells the host
-    /// holds in no array, such as one of R's ALTREP vectors, at `positions`,
-    /// and the cell of `fill` at a position [`NONE`]. The host checks the
-    /// positions against `from`, whose cells [`gather()`] does not read.
-    /// [`gather()`] calls it before any other thread starts, so that a host
-    /// whose read of a column leaves the call by a jump of its own, as an
-    /// ALTREP class of R may, leaves no thread running.
+    /// Writes into `new` the cells of `from` at `positions`, and the cell of
+    /// `fill` at a position [`NONE`], where `from`, or the column of a fill
+    /// [`Fill::Column`], is a column whose cells the host holds in no array,
+    /// such as one of R's ALTREP vectors. The host checks the positions
+    /// against `from` and the fill's column, whose cells [`gather()`] does
+    /// not read. [`gather()`] calls it before any other thread starts, so
+    /// that a host whose read of a column leaves the call by a jump of its
+    /// own, as an ALTREP class of R may, leaves no thread running.
     fn gather_unheld(
         &self,
         from: Self::Column,
         new: &mut Self::NewColumn,
         positions: &[u32],
-        fill: Option<FillValue<Self::Text>>,
+        fill: Option<Fill<'_, Self::Column, Self::Text>>,
     );
 
     /// The text of a missing cell, such as R's `NA_character_`.
@@ -123,15 +126,36 @@ pub trait HostColumns {
 }
 
 /// A column to gather: the host's column `from`, the positions of its cells
-/// that the new column takes, and the cell that a position [`NONE`] takes,
+/// that the new column takes, and the cells that a position [`NONE`] takes,
 /// where the positions may hold it.
 pub struct GatherColumn<'a, H: HostColumns + ?Sized> {
     /// The column whose cells the new column takes.
     pub from: H::Column,
     /// The positions of the cells, one for each cell of the new column.
     pub positions: GatherPositions<'a>,
-    /// The cell at a position [`NONE`]; `None` where no position is `NONE`.
-    pub fill: Option<FillValue<H::Text>>,
+    /// The cells at a position [`NONE`]; `None` where no position is `NONE`.
+    pub fill: Option<Fill<'a, H::Column, H::Text>>,
+}
+
+/// The cells that the positions [`NONE`] of a gathered column take: a value
+/// of the column's storage, or the cells of another column of the host.
+/// spec: R8/raven#operations, R8/joins#the-result
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Fill<'a, C, T> {
+    /// The value of the column's storage at every position `NONE`.
+    Value(FillValue<T>),
+    /// At the cell `j` of a position `NONE`, the cell of `column` at
+    /// `positions[j]`: a column of the gathered column's storage, and one
+    /// position within it for each cell of the new column, read only where
+    /// the gathered column's position is `NONE`. The key of a right and a
+    /// full join takes the key of `y` at the rows that only `y` has
+    /// ([`crate::table::join::Joined::columns_to_gather()`]).
+    Column {
+        /// The column whose cells the positions `NONE` take.
+        column: C,
+        /// The position in `column` of each cell of the new column.
+        positions: &'a [u32],
+    },
 }
 
 /// The positions of a column to gather.
@@ -221,8 +245,42 @@ pub fn gather<H: HostColumns>(
 /// The cells of a column of numbers to gather on any thread, and the new
 /// column's, with its fill.
 enum Numbers<'a> {
-    Doubles(&'a [f64], &'a mut [f64], Option<f64>),
-    Integers(&'a [i32], &'a mut [i32], Option<i32>),
+    Doubles(&'a [f64], &'a mut [f64], CellFill<'a, f64>),
+    Integers(&'a [i32], &'a mut [i32], CellFill<'a, i32>),
+}
+
+/// The cells that the positions [`NONE`] of a column take in a kernel of one
+/// storage: none, where no position is `NONE`; a value; or the cells of
+/// another column at the positions of the same cells ([`Fill`]).
+#[derive(Clone, Copy)]
+enum CellFill<'a, T> {
+    None,
+    Value(T),
+    Column(&'a [T], &'a [u32]),
+}
+
+/// The fill of the column `i` of the call in a kernel of one storage, whose
+/// arrays `slice` gives and whose value of a [`FillValue`] `value` gives,
+/// where the host holds the fill's column in an array. A fill's column of
+/// another storage panics: the key of `y` that fills a key of `x` is of its
+/// kind, and two columns of one kind have one storage.
+fn cell_fill<'a, H: HostColumns, T>(
+    h: &'a H,
+    fill: Option<Fill<'a, H::Column, H::Text>>,
+    slice: impl Fn(&'a H, H::Column) -> Option<&'a [T]>,
+    value: impl Fn(FillValue<H::Text>) -> T,
+    i: usize,
+) -> CellFill<'a, T> {
+    match fill {
+        None => CellFill::None,
+        Some(Fill::Value(f)) => CellFill::Value(value(f)),
+        Some(Fill::Column { column, positions }) => match slice(h, column) {
+            Some(cells) => CellFill::Column(cells, positions),
+            None => {
+                panic!("the column {i} of a gather takes its fill from a column of another storage")
+            }
+        },
+    }
 }
 
 impl Numbers<'_> {
@@ -241,11 +299,12 @@ impl Numbers<'_> {
 type NumberJob<'a> = (Numbers<'a>, GatherPositions<'a>, usize);
 
 /// A column of texts to gather on the calling thread: its texts, the new
-/// column, the column, and its place in the call.
+/// column, the column, its fill, and its place in the call.
 type Texts<'a, 'c, H> = (
     &'a [<H as HostColumns>::Text],
     &'a mut <H as HostColumns>::NewColumn,
     &'a GatherColumn<'c, H>,
+    CellFill<'a, <H as HostColumns>::Text>,
     usize,
 );
 
@@ -276,63 +335,75 @@ pub(crate) fn gather_with<H: HostColumns>(
         if m == 0 {
             continue;
         }
-        let fill = c.fill;
-        if let Some(from) = h.f64_slice(c.from) {
-            let to = h.f64_slice_mut(new).expect("a new column of doubles");
-            assert_eq!(to.len(), m, "a new column of one cell for each position");
-            // A column of no cells, of a table that a join fills, takes the
-            // fill at every position, each of which is `NONE`.
-            match fill {
-                Some(f) if from.is_empty() => {
+        if let Some(Fill::Column { positions, .. }) = c.fill
+            && positions.len() != m
+        {
+            panic!(
+                "the column {i} of a gather has {} positions of its fill's column for {m} cells",
+                positions.len()
+            );
+        }
+        // A column that the host holds in no array, or whose fill's column
+        // it holds in none, is gathered by the host.
+        let held = |column| {
+            h.f64_slice(column).is_some()
+                || h.i32_slice(column).is_some()
+                || h.text_slice(column).is_some()
+        };
+        if !held(c.from) || matches!(c.fill, Some(Fill::Column { column, .. }) if !held(column)) {
+            c.positions
+                .with(&mut buf, |at| h.gather_unheld(c.from, new, at, c.fill));
+        } else if let Some(from) = h.f64_slice(c.from) {
+            match cell_fill(h, c.fill, H::f64_slice, |f| f.double, i) {
+                CellFill::Value(f) if from.is_empty() => {
+                    // A column of no cells, of a table that a join fills,
+                    // takes the fill at every position, each of which is
+                    // `NONE`.
                     none_only(c.positions, &mut buf, i);
-                    to.fill(f.double);
+                    let to = h.f64_slice_mut(new).expect("a new column of doubles");
+                    to.fill(f);
                 }
-                _ => {
-                    numbers.push((
-                        Numbers::Doubles(from, to, fill.map(|f| f.double)),
-                        c.positions,
-                        i,
-                    ));
+                fill => {
+                    let to = h.f64_slice_mut(new).expect("a new column of doubles");
+                    assert_eq!(to.len(), m, "a new column of one cell for each position");
+                    numbers.push((Numbers::Doubles(from, to, fill), c.positions, i));
                     cells += m;
                 }
             }
         } else if let Some(from) = h.i32_slice(c.from) {
-            let to = h.i32_slice_mut(new).expect("a new column of integers");
-            assert_eq!(to.len(), m, "a new column of one cell for each position");
-            match fill {
-                Some(f) if from.is_empty() => {
+            match cell_fill(h, c.fill, H::i32_slice, |f| f.integer, i) {
+                CellFill::Value(f) if from.is_empty() => {
                     none_only(c.positions, &mut buf, i);
-                    to.fill(f.integer);
+                    let to = h.i32_slice_mut(new).expect("a new column of integers");
+                    to.fill(f);
                 }
-                _ => {
-                    numbers.push((
-                        Numbers::Integers(from, to, fill.map(|f| f.integer)),
-                        c.positions,
-                        i,
-                    ));
+                fill => {
+                    let to = h.i32_slice_mut(new).expect("a new column of integers");
+                    assert_eq!(to.len(), m, "a new column of one cell for each position");
+                    numbers.push((Numbers::Integers(from, to, fill), c.positions, i));
                     cells += m;
                 }
             }
         } else if let Some(from) = h.text_slice(c.from) {
-            match (fill, c.positions) {
-                (Some(f), _) if from.is_empty() => {
+            match (
+                cell_fill(h, c.fill, H::text_slice, |f| f.text, i),
+                c.positions,
+            ) {
+                (CellFill::Value(f), _) if from.is_empty() => {
                     none_only(c.positions, &mut buf, i);
-                    let block = vec![f.text; TEXT_BLOCK.min(m)];
+                    let block = vec![f; TEXT_BLOCK.min(m)];
                     for start in (0..m).step_by(TEXT_BLOCK) {
                         tick_block();
                         h.write_texts(new, start, &block[..TEXT_BLOCK.min(m - start)]);
                     }
                 }
-                (_, GatherPositions::Rows(at)) => {
-                    ahead.push((from, at, fill.map(|f| f.text), i));
-                    texts.push((from, new, c, i));
+                (fill, GatherPositions::Rows(at)) => {
+                    ahead.push((from, at, fill, i));
+                    texts.push((from, new, c, fill, i));
                     cells += m;
                 }
-                _ => texts.push((from, new, c, i)),
+                (fill, _) => texts.push((from, new, c, fill, i)),
             }
-        } else {
-            c.positions
-                .with(&mut buf, |at| h.gather_unheld(c.from, new, at, fill));
         }
     }
     let threaded = threads > 1 && cells >= cells_for_threads;
@@ -353,10 +424,9 @@ pub(crate) fn gather_with<H: HostColumns>(
             let rows = texts.iter_mut().filter(held).map(|t| &mut *t.1);
             ahead.write(h, rows);
             // The columns of a pivot's names.
-            for (from, new, c, i) in texts.iter_mut().filter(|t| !held(t)) {
-                let fill = c.fill.map(|f| f.text);
+            for (from, new, c, fill, i) in texts.iter_mut().filter(|t| !held(t)) {
                 c.positions
-                    .with(&mut buf, |at| copy_texts(h, from, new, at, fill, *i));
+                    .with(&mut buf, |at| copy_texts(h, from, new, at, *fill, *i));
             }
         },
     );
@@ -388,32 +458,33 @@ fn none_only(positions: GatherPositions<'_>, buf: &mut Vec<u32>, i: usize) {
 }
 
 /// Writes the cells of `from`, the column `i` of the call, at `at` into
-/// `to`, and `fill` at a position [`NONE`], by blocks of [`WALK`] positions
-/// with a tick of progress and a call of `between` before each.
+/// `to`, and the cells of `fill` at a position [`NONE`], by blocks of
+/// [`WALK`] positions with a tick of progress and a call of `between` before
+/// each.
 fn walk<T: Copy>(
     from: &[T],
     to: &mut [T],
     at: &[u32],
-    fill: Option<T>,
+    fill: CellFill<'_, T>,
     i: usize,
     between: &dyn Fn(),
 ) {
-    for (part, out) in at.chunks(WALK).zip(to.chunks_mut(WALK)) {
+    for (b, (part, out)) in at.chunks(WALK).zip(to.chunks_mut(WALK)).enumerate() {
         tick_block();
         between();
-        take_with(from, out, part, fill, i);
+        take_with(from, out, part, b * WALK, fill, i);
     }
 }
 
 /// Writes the texts of `from`, the column `i` of the call, at `at` into the
-/// new column `new` through the host, and `fill` at a position [`NONE`], in
-/// order, with a tick of progress every [`TEXT_BLOCK`] texts.
+/// new column `new` through the host, and the texts of `fill` at a position
+/// [`NONE`], in order, with a tick of progress every [`TEXT_BLOCK`] texts.
 fn copy_texts<H: HostColumns>(
     host: &H,
     from: &[H::Text],
     new: &mut H::NewColumn,
     at: &[u32],
-    fill: Option<H::Text>,
+    fill: CellFill<'_, H::Text>,
     i: usize,
 ) {
     for (b, part) in at.chunks(TEXT_BLOCK).enumerate() {
@@ -423,36 +494,37 @@ fn copy_texts<H: HostColumns>(
 }
 
 /// Writes the texts of `from`, the column `i` of the call, at `at` into the
-/// new column `new` from its cell `start`, and `fill` at a position
-/// [`NONE`], eight a step: [`take_with()`] checks the step's positions and
-/// reads its texts into an array on the stack, which the host writes at
-/// once. The texts pass once from `from` to the host; a block of 1,024
-/// texts gathered first and then written takes a second pass over the block.
+/// new column `new` from its cell `start`, and the texts of `fill` at a
+/// position [`NONE`], eight a step: [`take_with()`] checks the step's
+/// positions and reads its texts into an array on the stack, which the host
+/// writes at once. The texts pass once from `from` to the host; a block of
+/// 1,024 texts gathered first and then written takes a second pass over the
+/// block.
 fn write_at<H: HostColumns>(
     host: &H,
     new: &mut H::NewColumn,
     start: usize,
     from: &[H::Text],
     at: &[u32],
-    fill: Option<H::Text>,
+    fill: CellFill<'_, H::Text>,
     i: usize,
 ) {
     let mut step = [host.missing_text(); 8];
     let (steps, rest) = at.as_chunks::<8>();
     for (s, a) in steps.iter().enumerate() {
-        take_with(from, &mut step, a, fill, i);
+        take_with(from, &mut step, a, start + 8 * s, fill, i);
         host.write_texts(new, start + 8 * s, &step);
     }
     if !rest.is_empty() {
         let out = &mut step[..rest.len()];
-        take_with(from, out, rest, fill, i);
+        take_with(from, out, rest, start + 8 * steps.len(), fill, i);
         host.write_texts(new, start + 8 * steps.len(), out);
     }
 }
 
 /// A column of texts whose positions the call holds: its texts, its
 /// positions, its fill, and its place in the call.
-type AheadColumn<'a, T> = (&'a [T], &'a [u32], Option<T>, usize);
+type AheadColumn<'a, T> = (&'a [T], &'a [u32], CellFill<'a, T>, usize);
 
 /// The columns of texts whose positions the call holds, by blocks of
 /// [`TEXT_BLOCK`] texts: the blocks of each column in order, column after
@@ -505,27 +577,28 @@ impl<'a, T: Copy + Send + Sync> Ahead<'a, T> {
         }
     }
 
-    /// The column of block `b` and its positions.
-    fn place(&self, mut b: usize) -> (usize, &'a [u32]) {
+    /// The column of block `b`, the cell of the column where it starts, and
+    /// its positions.
+    fn place(&self, mut b: usize) -> (usize, usize, &'a [u32]) {
         for (k, &(_, at, _, _)) in self.columns.iter().enumerate() {
             let n = at.len().div_ceil(TEXT_BLOCK);
             if b < n {
                 let start = b * TEXT_BLOCK;
-                return (k, &at[start..at.len().min(start + TEXT_BLOCK)]);
+                return (k, start, &at[start..at.len().min(start + TEXT_BLOCK)]);
             }
             b -= n;
         }
         unreachable!("a block of the columns");
     }
 
-    /// Gathers the texts of column `k` at `part`, a block of its positions,
-    /// into `out`.
-    fn gather_block(&self, k: usize, part: &[u32], out: &mut Vec<T>) {
+    /// Gathers the texts of column `k` at `part`, a block of its positions
+    /// from its cell `start`, into `out`.
+    fn gather_block(&self, k: usize, start: usize, part: &[u32], out: &mut Vec<T>) {
         let (from, _, fill, i) = self.columns[k];
         if out.len() < part.len() {
             out.resize(TEXT_BLOCK, self.missing);
         }
-        take_with(from, &mut out[..part.len()], part, fill, i);
+        take_with(from, &mut out[..part.len()], part, start, fill, i);
     }
 
     /// The first block that no thread has taken, claimed for a thread other
@@ -553,10 +626,10 @@ impl<'a, T: Copy + Send + Sync> Ahead<'a, T> {
     fn gather_ahead(&self) {
         let _stop = StopOnPanic(&self.stop);
         while let Some(b) = self.claim() {
-            let (k, part) = self.place(b);
+            let (k, start, part) = self.place(b);
             let slot = &self.ring[b % self.ring.len()];
             let mut out = slot.1.lock().unwrap_or_else(PoisonError::into_inner);
-            self.gather_block(k, part, &mut out);
+            self.gather_block(k, start, part, &mut out);
             drop(out);
             slot.0.store(b + 1, Ordering::Release);
         }
@@ -655,12 +728,51 @@ fn outside(needed: u64, len: usize, i: usize) -> ! {
     );
 }
 
-/// [`take_filled()`] where `fill` is given, and [`take()`] otherwise.
+/// [`take()`] where no position is [`NONE`], [`take_filled()`] where the fill
+/// is a value, and [`take_or_column()`] where it is a column, whose
+/// positions for `at` start at `start`.
 #[inline(always)]
-fn take_with<T: Copy>(from: &[T], to: &mut [T], at: &[u32], fill: Option<T>, i: usize) {
+fn take_with<T: Copy>(
+    from: &[T],
+    to: &mut [T],
+    at: &[u32],
+    start: usize,
+    fill: CellFill<'_, T>,
+    i: usize,
+) {
     match fill {
-        Some(f) => take_filled(from, to, at, f, i),
-        None => take(from, to, at, i),
+        CellFill::None => take(from, to, at, i),
+        CellFill::Value(f) => take_filled(from, to, at, f, i),
+        CellFill::Column(other, other_at) => {
+            take_or_column(from, to, at, other, &other_at[start..start + at.len()], i)
+        }
+    }
+}
+
+/// Writes the cell of `from`, the column `i` of the call, at `at[j]` into
+/// `to[j]`, and the cell of `other` at `other_at[j]` where `at[j]` is
+/// [`NONE`], one cell a step, each position checked against its column
+/// ([`outside()`], [`outside_fill()`]): the key of a right and a full join,
+/// one column of the call.
+fn take_or_column<T: Copy>(
+    from: &[T],
+    to: &mut [T],
+    at: &[u32],
+    other: &[T],
+    other_at: &[u32],
+    i: usize,
+) {
+    debug_assert_eq!(to.len(), at.len());
+    for ((o, &k), &q) in to.iter_mut().zip(at).zip(other_at) {
+        *o = if k == NONE {
+            *other
+                .get(q as usize)
+                .unwrap_or_else(|| outside_fill(u64::from(q) + 1, other.len(), i))
+        } else {
+            *from
+                .get(k as usize)
+                .unwrap_or_else(|| outside(u64::from(k) + 1, from.len(), i))
+        };
     }
 }
 
@@ -696,6 +808,20 @@ fn take<T: Copy>(from: &[T], to: &mut [T], at: &[u32], i: usize) {
             .get(k as usize)
             .unwrap_or_else(|| outside(u64::from(k) + 1, len, i));
     }
+}
+
+/// The panic of a position outside the fill's column of the column `i`, of
+/// `len` cells, of which a cell needs `needed`, or of [`NONE`] there.
+#[cold]
+#[inline(never)]
+fn outside_fill(needed: u64, len: usize, i: usize) -> ! {
+    if needed > u64::from(u32::MAX) {
+        panic!("the column {i} of a gather takes the position `NONE` in its fill's column");
+    }
+    panic!(
+        "the column {i} of a gather takes the position {} in its fill's column, outside its {len} cells",
+        needed - 1
+    );
 }
 
 /// [`take()`], with `fill` at a position [`NONE`]. Each step compares the
@@ -928,16 +1054,24 @@ pub(crate) mod tests {
             from: &'a Col,
             new: &mut Col,
             positions: &[u32],
-            fill: Option<FillValue<&'static str>>,
+            fill: Option<Fill<'_, &'a Col, &'static str>>,
         ) {
-            let (Col::Unheld(from), Col::Unheld(to)) = (from, new) else {
-                panic!("{from:?}")
+            let cells = |c: &Col| match c {
+                Col::Unheld(v) | Col::Integers(v) => v.clone(),
+                other => panic!("{other:?}"),
             };
-            for (o, &k) in to.iter_mut().zip(positions) {
-                *o = if k == NONE {
-                    fill.unwrap().integer
-                } else {
-                    from[k as usize]
+            let from = cells(from);
+            let (Col::Unheld(to) | Col::Integers(to)) = new else {
+                panic!("{new:?}")
+            };
+            for (j, (o, &k)) in to.iter_mut().zip(positions).enumerate() {
+                *o = match (k == NONE, fill) {
+                    (false, _) => from[k as usize],
+                    (true, Some(Fill::Value(f))) => f.integer,
+                    (true, Some(Fill::Column { column, positions })) => {
+                        cells(column)[positions[j] as usize]
+                    }
+                    (true, None) => panic!("`NONE` without a fill"),
                 };
             }
         }
@@ -998,7 +1132,7 @@ pub(crate) mod tests {
             .map(|from| GatherColumn {
                 from,
                 positions: at,
-                fill,
+                fill: fill.map(Fill::Value),
             })
             .collect();
         let news = gather_with(&columns, &mut host, threads, least);
@@ -1122,7 +1256,7 @@ pub(crate) mod tests {
     fn the_blocks_taken_ahead_stay_within_the_ring() {
         let from: Vec<&'static str> = vec!["a", "b"];
         let at: Vec<u32> = vec![1; 40 * TEXT_BLOCK];
-        let ahead = Ahead::new(vec![(&from[..], &at[..], None, 0)], true, "NA");
+        let ahead = Ahead::new(vec![(&from[..], &at[..], CellFill::None, 0)], true, "NA");
         assert_eq!(ahead.blocks, 40);
         let taken: Vec<usize> = std::iter::from_fn(|| ahead.claim()).collect();
         assert_eq!(taken, (0..AHEAD).collect::<Vec<_>>());
@@ -1130,7 +1264,7 @@ pub(crate) mod tests {
         ahead.written.store(1, Ordering::Release);
         assert_eq!((ahead.claim(), ahead.claim()), (Some(AHEAD), None));
         // One thread takes no ring.
-        let alone = Ahead::new(vec![(&from[..], &at[..], None, 0)], false, "NA");
+        let alone = Ahead::new(vec![(&from[..], &at[..], CellFill::None, 0)], false, "NA");
         assert_eq!(alone.claim(), None);
     }
 
@@ -1331,5 +1465,180 @@ pub(crate) mod tests {
         let (news, blocks) = run(&cols, GatherPositions::Rows(&[]), None, 4, 0);
         assert_eq!(news, [Col::Texts(vec![]), Col::Texts(vec![])]);
         assert!(blocks.is_empty());
+    }
+
+    /// The new columns of `cols` at `at`, each filled at `NONE` from its
+    /// column of `others` at `other_at`, on `threads` threads, the call's
+    /// threads taking part from every cell.
+    fn run_filled(
+        cols: &[Col],
+        others: &[Col],
+        at: &[u32],
+        other_at: &[u32],
+        threads: usize,
+    ) -> (Vec<Col>, Vec<(usize, usize)>) {
+        let mut host = Plain::default();
+        let columns: Vec<GatherColumn<'_, Plain<'_>>> = cols
+            .iter()
+            .zip(others)
+            .map(|(from, other)| GatherColumn {
+                from,
+                positions: GatherPositions::Rows(at),
+                fill: Some(Fill::Column {
+                    column: other,
+                    positions: other_at,
+                }),
+            })
+            .collect();
+        let news = gather_with(&columns, &mut host, threads, 0);
+        assert_eq!(host.finished, cols.len());
+        (news, host.blocks.take())
+    }
+
+    /// The cells of `c` at `at`, and of `other` at `other_at` where `at` is
+    /// `NONE`, by the definition.
+    fn expected_filled(c: &Col, other: &Col, at: &[u32], other_at: &[u32]) -> Col {
+        fn pick<T: Copy>(v: &[T], w: &[T], at: &[u32], other_at: &[u32]) -> Vec<T> {
+            at.iter()
+                .zip(other_at)
+                .map(|(&k, &q)| {
+                    if k == NONE {
+                        w[q as usize]
+                    } else {
+                        v[k as usize]
+                    }
+                })
+                .collect()
+        }
+        match (c, other) {
+            (Col::Doubles(v), Col::Doubles(w)) => Col::Doubles(pick(v, w, at, other_at)),
+            (Col::Integers(v), Col::Integers(w)) => Col::Integers(pick(v, w, at, other_at)),
+            (Col::Texts(v), Col::Texts(w)) => Col::Texts(pick(v, w, at, other_at)),
+            (Col::Unheld(v) | Col::Integers(v), Col::Unheld(w) | Col::Integers(w)) => {
+                Col::Unheld(pick(v, w, at, other_at))
+            }
+            _ => panic!("{c:?} and {other:?}"),
+        }
+    }
+
+    #[test]
+    fn none_takes_the_cell_of_the_fills_column_at_its_position() {
+        // The rows of a full join: the rows of `x`, some twice, then the rows
+        // that only `y` has, whose key is `y`'s at its own row; enough blocks
+        // of texts that the threads gather some ahead.
+        let n = 3 * TEXT_BLOCK + 5;
+        let cols = columns(n);
+        let others: Vec<Col> = columns(n + 40)
+            .into_iter()
+            .map(|c| match c {
+                Col::Doubles(v) => Col::Doubles(v.iter().map(|d| -d).collect()),
+                Col::Texts(v) => Col::Texts(v.iter().rev().copied().collect()),
+                other => other,
+            })
+            .collect();
+        let at: Vec<u32> = (0..n as u32)
+            .chain(0..9)
+            .chain(std::iter::repeat_n(NONE, 2 * TEXT_BLOCK + 3))
+            .collect();
+        let other_at: Vec<u32> = (0..at.len() as u32)
+            .map(|j| (j * 7) % (n as u32 + 40))
+            .collect();
+        let (one, _) = run_filled(&cols, &others, &at, &other_at, 1);
+        for ((new, c), other) in one.iter().zip(&cols).zip(&others) {
+            assert_eq!(*new, expected_filled(c, other, &at, &other_at));
+        }
+        for threads in [2, 4] {
+            let (news, blocks) = run_filled(&cols, &others, &at, &other_at, threads);
+            assert_eq!(news, one);
+            assert!(in_order(&blocks, at.len(), 1));
+        }
+        // `NONE` among the rows, as the fill by a column admits anywhere.
+        let mixed: Vec<u32> = (0..40).map(|j| if j % 3 == 0 { NONE } else { j }).collect();
+        let mixed_at: Vec<u32> = (0..40).rev().collect();
+        let (news, _) = run_filled(&cols, &others, &mixed, &mixed_at, 1);
+        for ((new, c), other) in news.iter().zip(&cols).zip(&others) {
+            assert_eq!(*new, expected_filled(c, other, &mixed, &mixed_at));
+        }
+    }
+
+    #[test]
+    fn a_column_of_no_cells_takes_every_cell_from_its_fills_column() {
+        // A full join of a table `x` of no rows: every row is `y`'s alone.
+        let empty = columns(0);
+        let others = columns(6);
+        let at = vec![NONE; 6];
+        let other_at: Vec<u32> = vec![5, 4, 3, 2, 1, 0];
+        for threads in [1, 4] {
+            let (news, _) = run_filled(&empty, &others, &at, &other_at, threads);
+            for ((new, c), other) in news.iter().zip(&empty).zip(&others) {
+                assert_eq!(*new, expected_filled(c, other, &at, &other_at));
+            }
+        }
+    }
+
+    #[test]
+    fn a_column_or_a_fills_column_that_the_host_holds_in_no_array_goes_to_the_host() {
+        let at: Vec<u32> = vec![1, 0, NONE, NONE];
+        let other_at: Vec<u32> = vec![0, 0, 1, 0];
+        let unheld = Col::Unheld(vec![10, 11, 12]);
+        let held = Col::Integers(vec![20, 21]);
+        // An unheld column filled from a held one, and the reverse: the host
+        // gathers both.
+        for (from, other, gathered) in [
+            (&unheld, &held, Col::Unheld(vec![11, 10, 21, 20])),
+            (&held, &unheld, Col::Integers(vec![21, 20, 11, 10])),
+        ] {
+            let mut host = Plain::default();
+            let columns = [GatherColumn::<'_, Plain<'_>> {
+                from,
+                positions: GatherPositions::Rows(&at),
+                fill: Some(Fill::Column {
+                    column: other,
+                    positions: &other_at,
+                }),
+            }];
+            let news = gather_with(&columns, &mut host, 4, 0);
+            assert_eq!(news, [gathered]);
+            assert_eq!(host.finished, 1);
+        }
+    }
+
+    #[test]
+    fn a_fill_of_another_storage_or_another_length_panics() {
+        let cols = columns(4);
+        let at: Vec<u32> = vec![1, NONE];
+        let said = panic_of(|| {
+            run_filled(&cols[..1], &cols[1..2], &at, &[0, 0], 1);
+        });
+        assert_eq!(
+            said,
+            "the column 0 of a gather takes its fill from a column of another storage"
+        );
+        let said = panic_of(|| {
+            run_filled(&cols[..1], &cols[..1], &at, &[0], 1);
+        });
+        assert_eq!(
+            said,
+            "the column 0 of a gather has 1 positions of its fill's column for 2 cells"
+        );
+        for c in 0..3 {
+            for threads in [1, 4] {
+                let one = &cols[c..c + 1];
+                let said = panic_of(|| {
+                    run_filled(one, one, &at, &[0, 9], threads);
+                });
+                assert_eq!(
+                    said,
+                    "the column 0 of a gather takes the position 9 in its fill's column, outside its 4 cells"
+                );
+                let said = panic_of(|| {
+                    run_filled(one, one, &at, &[0, NONE], threads);
+                });
+                assert_eq!(
+                    said,
+                    "the column 0 of a gather takes the position `NONE` in its fill's column"
+                );
+            }
+        }
     }
 }

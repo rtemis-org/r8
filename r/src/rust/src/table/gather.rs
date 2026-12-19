@@ -15,7 +15,9 @@ use extendr_ffi::{
 use rtemis_r8::progress::tick_block;
 use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::NONE;
-use rtemis_r8::table::gather::{FillValue, GatherColumn, GatherPositions, HostColumns, gather};
+use rtemis_r8::table::gather::{
+    Fill, FillValue, GatherColumn, GatherPositions, HostColumns, gather,
+};
 
 use super::{NewColumns, SHALLOW_DUPLICATE_ATTRIB, copy_region, threads};
 use crate::rview::{sexptype, xlen};
@@ -38,22 +40,16 @@ pub(super) struct RVectors {
     writes: StringWrites,
 }
 
-/// A list of the elements of each vector of `columns` at `at`, with its
-/// attributes, and the element of `fill` at a position [`NONE`], where `at`
-/// may hold it: the rows of a selection, a filter, a sort, or a join
-/// ([`gather_columns()`]).
-pub(super) fn gather_rows(
-    columns: &[SEXP],
-    at: &[u32],
-    fill: Option<FillValue<Str>>,
-    writes: StringWrites,
-) -> Robj {
+/// A list of the elements of each vector of `columns` at `at`, each within
+/// its vector, with its attributes: the rows of an extract and the keys of a
+/// summary ([`gather_columns()`]).
+pub(super) fn gather_rows(columns: &[SEXP], at: &[u32], writes: StringWrites) -> Robj {
     let columns: Vec<GatherColumn<'_, RVectors>> = columns
         .iter()
         .map(|&from| GatherColumn {
             from,
             positions: GatherPositions::Rows(at),
-            fill,
+            fill: None,
         })
         .collect();
     gather_columns(&columns, writes)
@@ -200,15 +196,18 @@ impl HostColumns for RVectors {
         }
     }
 
-    /// Gathers an ALTREP vector: the numbers by runs through
+    /// Gathers a column that R holds in no array, an ALTREP vector, or whose
+    /// fill's column R holds in none: the numbers by runs through
     /// `*_GET_REGION()` ([`gather_regions()`]), and the strings element by
-    /// element through `SET_STRING_ELT()`, which the call counts.
+    /// element through `SET_STRING_ELT()`, which the call counts. A position
+    /// [`NONE`] takes the fill's value, or the cell of the fill's column
+    /// ([`fill_from_column()`]).
     fn gather_unheld(
         &self,
         from: SEXP,
         new: &mut NewVector,
         positions: &[u32],
-        fill: Option<FillValue<Str>>,
+        fill: Option<Fill<'_, SEXP, Str>>,
     ) {
         if positions.is_empty() {
             return;
@@ -219,14 +218,18 @@ impl HostColumns for RVectors {
                 .iter()
                 .all(|&k| u64::from(k) < len || (k == NONE && fill.is_some()))
         );
-        let fill = fill.unwrap_or_else(missing_fill);
+        let (value, column) = match fill {
+            Some(Fill::Value(f)) => (f, None),
+            Some(Fill::Column { column, positions }) => (missing_fill(), Some((column, positions))),
+            None => (missing_fill(), None),
+        };
         let (v, t) = (new.0, sexptype(from));
         // SAFETY: on R's thread; `v` is a new vector of type `t` with one
         // element for each position, and every position lies within `from`.
         unsafe {
             match t {
                 SEXPTYPE::REALSXP | SEXPTYPE::INTSXP | SEXPTYPE::LGLSXP => {
-                    gather_regions(from, v, t, positions, fill)
+                    gather_regions(from, v, t, positions, value)
                 }
                 _ => {
                     crate::strings::count(StringWrites::Api);
@@ -234,7 +237,7 @@ impl HostColumns for RVectors {
                         tick_block();
                         for (j, &k) in chunk.iter().enumerate() {
                             let e = if k == NONE {
-                                fill.text.0
+                                value.text.0
                             } else {
                                 STRING_ELT(from, k as R_xlen_t)
                             };
@@ -242,6 +245,9 @@ impl HostColumns for RVectors {
                         }
                     }
                 }
+            }
+            if let Some((column, q)) = column {
+                fill_from_column(v, t, positions, column, q);
             }
         }
     }
@@ -254,6 +260,41 @@ impl HostColumns for RVectors {
     /// levels.
     fn finish(&mut self, new: &mut NewVector, column: &GatherColumn<'_, Self>) {
         unsafe { SHALLOW_DUPLICATE_ATTRIB(new.0, column.from) };
+    }
+}
+
+/// Writes into `v`, the new vector of type `t` of a gather at the positions
+/// `at`, the cell of `column` at `q[k]` at each index `k` where `at[k]` is
+/// [`NONE`]: the key of a right and a full join at the rows that only `y` has,
+/// from the key of `y`. `column` is of type `t`, and `q` has one position
+/// within `column` for each [`NONE`] of `at`: a call that gives another
+/// panics, which R raises as `compiled_panic`.
+///
+/// # Safety
+///
+/// On R's main thread; `v` has one element of type `t` for each position of
+/// `at`.
+unsafe fn fill_from_column(v: SEXP, t: SEXPTYPE, at: &[u32], column: SEXP, q: &[u32]) {
+    assert_eq!(sexptype(column), t);
+    assert_eq!(q.len(), at.len());
+    let len = xlen(column) as u64;
+    for (c, (at, q)) in at.chunks(1024).zip(q.chunks(1024)).enumerate() {
+        tick_block();
+        for (j, (&p, &r)) in at.iter().zip(q).enumerate() {
+            if p != NONE {
+                continue;
+            }
+            assert!(u64::from(r) < len);
+            let (k, r) = (c * 1024 + j, r as R_xlen_t);
+            unsafe {
+                match t {
+                    SEXPTYPE::REALSXP => *REAL(v).add(k) = REAL_ELT(column, r),
+                    SEXPTYPE::INTSXP => *INTEGER(v).add(k) = INTEGER_ELT(column, r),
+                    SEXPTYPE::LGLSXP => *LOGICAL(v).add(k) = LOGICAL_ELT(column, r),
+                    _ => SET_STRING_ELT(v, k as R_xlen_t, STRING_ELT(column, r)),
+                }
+            }
+        }
     }
 }
 

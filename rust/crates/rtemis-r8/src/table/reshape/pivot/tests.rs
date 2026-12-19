@@ -7,7 +7,7 @@ use crate::access::Json;
 use crate::diagnostic::Refusal;
 use crate::problem::r::RSyntax;
 use crate::table::gather::tests::{Col, FILL, Plain, expected, panic_of};
-use crate::table::gather::{GatherColumn, GatherPositions, gather_with};
+use crate::table::gather::{Fill, GatherColumn, GatherPositions, gather_with};
 
 /// A lookup that holds no type.
 struct NoTypes;
@@ -980,7 +980,7 @@ fn the_pivot_places_its_rows_in_the_form_of_the_smaller_memory() {
             .map(|j| GatherColumn {
                 from: &value,
                 positions: GatherPositions::PivotName(&p, j),
-                fill: Some(FILL),
+                fill: Some(Fill::Value(FILL)),
             })
             .collect();
         for threads in [1, 4] {
@@ -997,7 +997,7 @@ fn the_pivot_places_its_rows_in_the_form_of_the_smaller_memory() {
             .map(|j| GatherColumn {
                 from: &short,
                 positions: GatherPositions::PivotName(&p, j),
-                fill: Some(FILL),
+                fill: Some(Fill::Value(FILL)),
             })
             .collect();
         for threads in [1, 4] {

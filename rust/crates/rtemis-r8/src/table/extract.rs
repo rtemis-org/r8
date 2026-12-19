@@ -69,8 +69,10 @@ impl ExtractCall {
     }
 }
 
-/// The lookup of an extract holds no declaration of `R8::Raven`, the type of
-/// an extract that lacks a required column of its table's type.
+/// The lookup of an extract or a join holds no declaration of `R8::Raven`,
+/// the type of an extract that lacks a required column of its table's type
+/// and of a join whose result is no value of the type of `x`
+/// ([`super::join::JoinedTable::keeps_type`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RavenUnregistered;
 

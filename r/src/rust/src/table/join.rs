@@ -14,25 +14,22 @@
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
-use extendr_ffi::{
-    INTEGER, INTEGER_ELT, LOGICAL, LOGICAL_ELT, R_xlen_t, REAL, REAL_ELT, Rf_coerceVector,
-    Rf_protect, Rf_unprotect, SET_STRING_ELT, SEXPTYPE, STRING_ELT, VECTOR_ELT,
-};
+use extendr_ffi::{R_xlen_t, Rf_protect, Rf_unprotect, SEXPTYPE, VECTOR_ELT};
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::ir::TypeDef;
 use rtemis_r8::plan::Status;
 use rtemis_r8::plan::trace::{finish, stamp, stamp_core};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::table::NONE;
-use rtemis_r8::table::extract::{ExtractCall, Rows};
+use rtemis_r8::table::extract::{ExtractCall, RavenUnregistered, Rows};
+use rtemis_r8::table::gather::Fill;
 use rtemis_r8::table::join::plan::failed_plan;
 use rtemis_r8::table::join::{
     AsOf, Bounds, DurationUnit, How, Join, JoinChanges, JoinRefusal, Joined, MaxDistance,
     MustMatch, Ordered, Overlap, PlanCall, Relationship, SearchDirection, Source,
 };
 
-use super::gather::{gather_rows, missing_fill};
+use super::gather::{RVectors, gather_columns, missing_fill};
 use super::{
     Held, extracted_value, internal, not_held_refusal_of, raven, refusal, threads, value_of,
     with_threads,
@@ -825,143 +822,65 @@ fn rows_of_x(hx: &Held, joined: &Joined) -> Result<Robj> {
 }
 
 /// The value of a left, an inner, a right, and a full join: each column of
-/// the result from its source in `joined`, the columns of `x` shared where
-/// its rows are the rows of `x`, each once and in order, and gathered
-/// otherwise, with a missing cell at a row that only `y` has; the columns of
-/// `y` gathered, with a missing cell at a row of `x` that matches none; and
-/// each key of a right and a full join with the key of `y` at the rows that
-/// only `y` has. spec: R8/joins#the-result
+/// the result from its source in `joined`, gathered by the core
+/// ([`Joined::columns_to_gather()`]), and each column of `x` shared where the
+/// rows of the result are the rows of `x`, each once and in order. A row that
+/// only `y` has takes a missing cell in a column of `x` and the key of `y` in
+/// a key; a row of `x` that matches none takes a missing cell in a column of
+/// `y`. spec: R8/joins#the-result
 fn joined_value(hx: &Held, hy: &Held, joined: Joined) -> Result<Robj> {
-    let Joined {
-        rows,
-        x_rows,
-        y_rows,
-        columns,
-        table,
-        ..
-    } = joined;
-    // The columns of `x`, in its order.
     let x_cols: Vec<SEXP> = (0..hx.names.len()).map(|k| hx.column(k)).collect();
-    // The columns of `y` outside its keys, in the order of the result.
-    let y_at = y_rows.as_deref().unwrap_or(&[]);
-    let y_used: Vec<usize> = columns
-        .iter()
-        .filter_map(|c| match c.source {
-            Source::Y(j) => Some(j),
-            _ => None,
-        })
-        .collect();
-    let y_cols: Vec<SEXP> = y_used.iter().map(|&j| hy.column(j)).collect();
-    // The form of the writes of the strings of the columns gathered.
-    let x_from: &[SEXP] = if x_rows.is_some() { &x_cols } else { &[] };
-    let writes = match crate::strings::writes_for(x_from.iter().chain(&y_cols).copied())? {
+    let y_cols: Vec<SEXP> = (0..hy.names.len()).map(|k| hy.column(k)).collect();
+    let columns = joined.columns_to_gather::<RVectors>(&x_cols, &y_cols, missing_fill());
+    // The form of the writes of the strings of the columns gathered and of
+    // the keys of `y` that fill them.
+    let fills = columns.iter().filter_map(|c| match c.fill {
+        Some(Fill::Column { column, .. }) => Some(column),
+        _ => None,
+    });
+    let writes = match crate::strings::writes_for(columns.iter().map(|c| c.from).chain(fills))? {
         Ok(w) => w,
         Err(refused) => return Ok(refused),
     };
-    let x_gathered = x_rows
-        .as_deref()
-        .map(|at| gather_rows(&x_cols, at, at.contains(&NONE).then(missing_fill), writes));
-    let x_column = |k: usize| match &x_gathered {
-        Some(g) => unsafe { VECTOR_ELT(g.get(), k as R_xlen_t) },
-        None => x_cols[k],
-    };
-    let y_gathered = gather_rows(
-        &y_cols,
-        y_at,
-        y_at.contains(&NONE).then(missing_fill),
-        writes,
-    );
-    let mut out: Vec<SEXP> = Vec::with_capacity(columns.len());
-    let mut next_y = 0;
-    for c in &columns {
-        let v = match c.source {
-            Source::X(i) => x_column(i),
-            Source::Key { x: i, y: j } => {
-                let v = x_column(i);
-                if let Some(xr) = &x_rows
-                    && xr.last() == Some(&NONE)
-                {
-                    key_of_y_alone(v, hy.column(j), xr, y_at)?;
-                }
+    let gathered = gather_columns(&columns, writes);
+    let mut next = 0;
+    let out: Vec<SEXP> = joined
+        .columns
+        .iter()
+        .map(|c| match c.source {
+            Source::X(i) | Source::Key { x: i, .. } if joined.x_rows.is_none() => x_cols[i],
+            _ => {
+                // SAFETY: `gathered` is the list of the columns of `columns`,
+                // in the order of `joined.columns` less the shared columns.
+                let v = unsafe { VECTOR_ELT(gathered.get(), next as R_xlen_t) };
+                next += 1;
                 v
             }
-            Source::Y(_) => {
-                let v = unsafe { VECTOR_ELT(y_gathered.get(), next_y as R_xlen_t) };
-                next_y += 1;
-                v
-            }
-        };
-        out.push(v);
-    }
-    let q = if table.keeps_type {
+        })
+        .collect();
+    let q = if joined.table.keeps_type {
         hx.q.clone()
     } else {
         let q = raven();
         if !matches!(hx.docs.find(&q), Some(TypeDef::Table(_))) {
-            return Err(Error::Other("`R8::Raven` is not registered".to_string()));
+            return Err(Error::Other(RavenUnregistered.to_string()));
         }
         q
     };
-    let names: Vec<&str> = columns.iter().map(|c| c.name.as_str()).collect();
+    let names: Vec<&str> = joined.columns.iter().map(|c| c.name.as_str()).collect();
     unsafe {
         let names = Rf_protect(crate::value::strings(&names));
-        let value = value_of(&q, &out, names, table.meta, &*hx.docs, rows as u64);
+        let value = value_of(
+            &q,
+            &out,
+            names,
+            joined.table.meta,
+            &*hx.docs,
+            joined.rows as u64,
+        );
         Rf_unprotect(1);
         value
     }
-}
-
-/// Writes into `v`, a key of `x` gathered at the rows `x_rows` of the result,
-/// the cells of `y_key`, the key of `y` that it pairs with, at the rows `y_rows`
-/// where a row has no row of `x`: the rows that only `y` has, which are the
-/// last. The two keys are of one kind (`join_outer_kinds`), and `y_key` takes
-/// the storage of `v` where it differs. spec: R8/joins#the-result
-fn key_of_y_alone(v: SEXP, y_key: SEXP, x_rows: &[u32], y_rows: &[u32]) -> Result<()> {
-    let t = sexptype(v);
-    let from: Robj = if sexptype(y_key) == t {
-        unsafe { Robj::from_sexp(y_key) }
-    } else {
-        unsafe {
-            let c = Rf_protect(Rf_coerceVector(y_key, t));
-            let r = Robj::from_sexp(c);
-            Rf_unprotect(1);
-            r
-        }
-    };
-    let y_key = unsafe { from.get() };
-    let start = x_rows.iter().rposition(|&r| r != NONE).map_or(0, |k| k + 1);
-    // The rows of the result that only `y` has, with their rows of `y`.
-    let alone = || {
-        y_rows[start..x_rows.len()]
-            .iter()
-            .enumerate()
-            .map(move |(k, &j)| (start + k, j as R_xlen_t))
-    };
-    unsafe {
-        match t {
-            SEXPTYPE::REALSXP => {
-                let p = REAL(v);
-                alone().for_each(|(r, j)| *p.add(r) = REAL_ELT(y_key, j));
-            }
-            SEXPTYPE::INTSXP => {
-                let p = INTEGER(v);
-                alone().for_each(|(r, j)| *p.add(r) = INTEGER_ELT(y_key, j));
-            }
-            SEXPTYPE::LGLSXP => {
-                let p = LOGICAL(v);
-                alone().for_each(|(r, j)| *p.add(r) = LOGICAL_ELT(y_key, j));
-            }
-            SEXPTYPE::STRSXP => {
-                alone().for_each(|(r, j)| SET_STRING_ELT(v, r as R_xlen_t, STRING_ELT(y_key, j)));
-            }
-            _ => {
-                return Err(Error::Other(format!(
-                    "a key of a right or a full join is stored as {t:?}"
-                )));
-            }
-        }
-    }
-    Ok(())
 }
 
 extendr_module! {

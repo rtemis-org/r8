@@ -33,9 +33,9 @@
 636	host:r/R:wording
 122	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
-34811	host:r/src/rust/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
-102	host:r/src/rust/src:raises
-916	host:r/src/rust/src:wording
+34767	host:r/src/rust/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
+101	host:r/src/rust/src:raises
+914	host:r/src/rust/src:wording
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
 0	host:r/src:descriptions
 2818	host:r/src:lines  # raised 2026-12-14: The C routine of x[i, j] <- value raises the C glue's lines
@@ -131,7 +131,7 @@
 3	r/src/rust/src/table/changes.rs
 3	r/src/rust/src/table/each.rs
 3	r/src/rust/src/table/filter.rs
-9	r/src/rust/src/table/join.rs
+7	r/src/rust/src/table/join.rs
 5	r/src/rust/src/table/map.rs
 5	r/src/rust/src/table/pivot.rs
 3	r/src/rust/src/table/rename.rs
