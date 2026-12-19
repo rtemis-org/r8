@@ -57,14 +57,14 @@ const NA_REAL: f64 = f64::from_bits(rtemis_r8::abi::NA_DOUBLE_BITS);
 /// the suggestions of `e`.
 fn file_refusal(e: &R8dError, label: &str) -> Robj {
     let file = format!("`{label}`");
-    refusal(&Diagnostic::condition(
+    refusal(
         &FileRefused {
             error: e,
             file,
             descriptor: false,
-        },
-        &RSyntax,
-    ))
+        }
+        .record(&RSyntax),
+    )
 }
 
 /// The refusal of `x`, an object that is no R8 value, as an argument of
@@ -223,10 +223,7 @@ fn resolve_declarations(
 ) -> std::result::Result<MadeUnder, R8dError> {
     let registry = crate::declare::registry().snapshot();
     let unread = |what: String| {
-        R8dError::Value(
-            "r8d_value",
-            format!("{what} made under a declaration that this version of R8 does not read"),
-        )
+        R8dError::value(what + " made under a declaration that this version of R8 does not read")
     };
     if crate::value::is_of_registered_declaration(id, q, &*registry) {
         return Ok(MadeUnder(vec![registry]));
@@ -243,13 +240,10 @@ fn resolve_declarations(
         .iter()
         .find(|w| rtemis_r8::identity::declaration_hash(&w.q, &made) != w.hash)
     {
-        return Err(R8dError::Value(
-            "r8d_value",
-            format!(
-                "it holds values of `{}` made under two declarations, and a file holds one declaration of each type",
-                w.q
-            ),
-        ));
+        return Err(R8dError::value(format!(
+            "it holds values of `{}` made under two declarations, and a file holds one declaration of each type",
+            w.q
+        )));
     }
     Ok(made)
 }
@@ -707,10 +701,7 @@ impl Build for RBuild<'_> {
             .map(|&e| i32::try_from(e))
             .collect::<std::result::Result<_, _>>()
             .map_err(|_| {
-                R8dError::Build(
-                    "r8d_value",
-                    "a matrix or an array has an extent beyond the range of R's".to_string(),
-                )
+                R8dError::build("a matrix or an array has an extent beyond the range of R's")
             })?;
         unsafe {
             let d = Rf_protect(Rf_allocVector(SEXPTYPE::INTSXP, dim.len() as R_xlen_t));
@@ -732,7 +723,7 @@ impl Build for RBuild<'_> {
         indptr: SEXP,
         data: SEXP,
     ) -> std::result::Result<SEXP, R8dError> {
-        let fail = |why: String| R8dError::Build("r8d_value", why);
+        let fail = |why: String| R8dError::build(why);
         let dim: Vec<i32> = shape
             .iter()
             .map(|&e| i32::try_from(e))
@@ -769,7 +760,7 @@ impl Build for RBuild<'_> {
         table: TableNode<'_>,
         columns: SEXP,
     ) -> std::result::Result<SEXP, R8dError> {
-        let fail = |why: String| R8dError::Build("r8d_value", why);
+        let fail = |why: String| R8dError::build(why);
         let names: Vec<&str> = table.columns.iter().map(|c| c.name.as_str()).collect();
         // The value that `value_of_list()` makes, held until it is protected.
         let mut made: Option<Robj> = None;
@@ -848,7 +839,7 @@ impl Build for RBuild<'_> {
                             None => crate::rust_stored::from_fields(vt, fields),
                             Some(v) => crate::rust_stored::from_variant(vt, v, fields),
                         }
-                        .map_err(|m| R8dError::Build("r8d_value", m))?;
+                        .map_err(R8dError::build)?;
                         crate::rust_stored::wrap(vt, state, id)
                     }
                 }
@@ -863,8 +854,8 @@ impl Build for RBuild<'_> {
     }
 
     fn semi_structured(&mut self, value: Literal) -> std::result::Result<SEXP, R8dError> {
-        let x = crate::literal::semi_structured(&value)
-            .map_err(|e| R8dError::Build("r8d_value", e.to_string()))?;
+        let x =
+            crate::literal::semi_structured(&value).map_err(|e| R8dError::build(e.to_string()))?;
         Ok(self.keep(unsafe { x.get() }))
     }
 }
@@ -1072,14 +1063,14 @@ fn descriptor_location(found: &Nullable<String>) -> Found<'_> {
 /// ([`Found::subject`]), with the read of the cells alone.
 fn descriptor_refusal(e: &R8dError, subject: &str) -> Robj {
     let file = subject.to_string();
-    refusal(&Diagnostic::condition(
+    refusal(
         &FileRefused {
             error: e,
             file,
             descriptor: true,
-        },
-        &RSyntax,
-    ))
+        }
+        .record(&RSyntax),
+    )
 }
 
 /// The descriptor of the table value `x` (`rtemis_r8::r8d::describe()`), under

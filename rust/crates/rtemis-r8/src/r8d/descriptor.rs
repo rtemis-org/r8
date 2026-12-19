@@ -964,7 +964,7 @@ fn key_diagnostic(
             "raise the reader's limit of the size of metadata to read the file as written",
         ));
     }
-    Some(Diagnostic {
+    Some(Diagnostic::checked(Diagnostic {
         code: "descriptor_large".to_string(),
         kind: Kind::Cost,
         severity: Severity::Info,
@@ -979,7 +979,7 @@ fn key_diagnostic(
         suggestions,
         problems: Vec::new(),
         cause: None,
-    })
+    }))
 }
 
 /// The summary of the writes that a command counted, each function with its

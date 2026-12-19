@@ -495,9 +495,7 @@ pub struct WrongKind {
 impl WrongKind {
     /// The record, of the kind of what the function takes ([`Takes::kind`]).
     pub fn record(&self, s: &dyn Syntax) -> super::Diagnostic {
-        let mut d = super::Diagnostic::refusal(self, s);
-        d.kind = self.takes.kind();
-        d
+        super::Diagnostic::refusal_of(self, self.takes.kind(), s)
     }
 }
 
@@ -723,9 +721,7 @@ pub struct TableOfTableType {
 impl TableOfTableType {
     /// The record, of the kind `declaration`, as `table_of_struct` is.
     pub fn record(&self, s: &dyn Syntax) -> super::Diagnostic {
-        let mut d = super::Diagnostic::refusal(self, s);
-        d.kind = super::Kind::Declaration;
-        d
+        super::Diagnostic::refusal_of(self, super::Kind::Declaration, s)
     }
 }
 

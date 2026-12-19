@@ -914,46 +914,6 @@ pub fn from_facts(
     Ok(Diagnostic::refusal(&refusal, s))
 }
 
-/// The codes of the records of R8.io, each with its kind's name. A record
-/// whose condition is one of R8's carries R8's code, which R8's catalog holds:
-/// `zone_unknown` ([`IoRefusal::TimeZoneUnknown`]), and the message
-/// `memory_share` of a read ([`crate::memory::ReadMemory::share()`]).
-pub const CODES: [(&str, &str); 33] = [
-    ("no_columns", "argument"),
-    ("column_not_vector", "argument"),
-    ("factor_no_levels", "argument"),
-    ("recode_missing", "argument"),
-    ("recode_not_admitted", "argument"),
-    ("format_unknown", "argument"),
-    ("argument_of_delimited", "argument"),
-    ("parquet_compressed", "argument"),
-    ("delimited_compressed", "argument"),
-    ("delimiter_invalid", "argument"),
-    ("descriptor_option", "argument"),
-    ("descriptor_delimiter", "argument"),
-    ("descriptor_invalid", "argument"),
-    ("categorical_without_inference", "argument"),
-    ("keep_text_closed", "argument"),
-    ("column_not_read", "argument"),
-    ("recode_undeclared", "argument"),
-    ("recode_twice", "argument"),
-    ("recode_of_missing", "argument"),
-    ("recode_reads", "argument"),
-    ("recode_of_another_type", "argument"),
-    ("limits_undeclared", "argument"),
-    ("limits_nowhere", "argument"),
-    ("limits_factor", "argument"),
-    ("cells_unread", "value"),
-    ("read_memory", "value"),
-    ("file_missing", "file"),
-    ("file_unreadable", "file"),
-    ("file_not_decompressed", "file"),
-    ("header_unnamed", "file"),
-    ("header_repeated", "file"),
-    ("file_too_many_rows", "file"),
-    ("lines_unequal", "file"),
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -984,7 +944,7 @@ mod tests {
             &Neutral,
         );
         assert_eq!(d.kind, rtemis_r8::diagnostic::Kind::File);
-        assert!(CODES.iter().any(|(c, _)| *c == d.code));
+        assert!(rtemis_r8::diagnostic::catalog::record_entry(&d.code).is_some());
     }
 
     /// Each variant once; the match has no wildcard, so that a variant added
@@ -1167,35 +1127,27 @@ mod tests {
         out
     }
 
-    /// The code of every record of R8.io is in [`CODES`], with its kind, or is
-    /// R8's code of its condition, in R8's catalog; every entry of [`CODES`]
-    /// names a record.
+    /// The code of every record of R8.io is an entry of R8's catalog, of the
+    /// record's kind and severity, and every entry of R8.io's
+    /// (`catalog::IO_ENTRIES`) is the code of a record.
     #[test]
-    fn every_code_is_listed_once() {
+    fn every_code_is_in_the_catalog() {
         let records = every_record();
         for d in &records {
-            let kind = d.kind.name();
-            match CODES.iter().find(|(c, _)| *c == d.code) {
-                Some((_, k)) => assert_eq!(*k, kind, "{}", d.code),
-                None => assert_eq!(
-                    rtemis_r8::diagnostic::catalog::of_code(&d.code),
-                    Some((d.kind, d.severity)),
-                    "`{}` is neither in CODES nor in R8's catalog",
-                    d.code
-                ),
-            }
-        }
-        for (c, _) in CODES {
-            assert!(records.iter().any(|d| d.code == c), "`{c}` names no record");
-            assert!(
-                rtemis_r8::diagnostic::catalog::record_entry(c).is_none(),
-                "`{c}` is R8's code"
+            assert_eq!(
+                rtemis_r8::diagnostic::catalog::of_code(&d.code),
+                Some((d.kind, d.severity)),
+                "`{}`",
+                d.code
             );
         }
-        let mut codes: Vec<&str> = CODES.iter().map(|(c, _)| *c).collect();
-        codes.sort_unstable();
-        codes.dedup();
-        assert_eq!(codes.len(), CODES.len());
+        for e in rtemis_r8::diagnostic::catalog::IO_ENTRIES {
+            assert!(
+                records.iter().any(|d| d.code == e.code),
+                "`{}` names no record of R8.io",
+                e.code
+            );
+        }
     }
 
     /// A name of `time_zone` outside the database is R8's `zone_unknown`, with

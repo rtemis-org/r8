@@ -852,9 +852,16 @@ pub trait Condition {
 impl Diagnostic {
     /// The record of an argument error or a value error.
     pub fn refusal(f: &dyn Refusal, s: &dyn Syntax) -> Diagnostic {
+        Diagnostic::refusal_of(f, f.kind().into(), s)
+    }
+
+    /// The record of an argument error or a value error of the kind `kind`,
+    /// for a refusal whose record takes a kind outside [`PairKind`], such as
+    /// an argument of a declaration ([`facts::WrongKind::record`]).
+    pub(crate) fn refusal_of(f: &dyn Refusal, kind: Kind, s: &dyn Syntax) -> Diagnostic {
         Diagnostic {
             code: f.code(),
-            kind: f.kind().into(),
+            kind,
             severity: Severity::Error,
             function: f.function(),
             headline: f.headline(s),
@@ -870,9 +877,17 @@ impl Diagnostic {
 
     /// The record of an error of state or of a warning.
     pub fn condition(f: &dyn Condition, s: &dyn Syntax) -> Diagnostic {
+        Diagnostic::condition_of(f, f.kind().into(), s)
+    }
+
+    /// The record of an error of state or of a warning of the kind `kind`,
+    /// for a condition whose code is another message's, such as a refused
+    /// file that carries the code of the value's problem
+    /// ([`crate::r8d::FileRefused::record`]).
+    pub(crate) fn condition_of(f: &dyn Condition, kind: Kind, s: &dyn Syntax) -> Diagnostic {
         Diagnostic {
             code: f.code(),
-            kind: f.kind().into(),
+            kind,
             severity: f.severity(),
             function: f.function(),
             headline: f.headline(s),
@@ -886,10 +901,29 @@ impl Diagnostic {
         .checked()
     }
 
-    /// The record, whose suggestions the crate's tests check: each begins in
-    /// lowercase, with its imperative verb or its gloss's verb, and ends
-    /// without a period.
-    fn checked(self) -> Diagnostic {
+    /// The record, checked in a build with debug assertions: its code is an
+    /// entry of the catalog of its severity and its kind
+    /// (`catalog::kind_of()`), and the crate's tests check its suggestions,
+    /// each of which begins in lowercase, with its imperative verb or its
+    /// gloss's verb, and ends without a period. A release build compiles
+    /// neither check, so the record passes through unchanged.
+    /// spec: R8/cleanup#typed-messages
+    pub(crate) fn checked(self) -> Diagnostic {
+        #[cfg(debug_assertions)]
+        {
+            let kind = catalog::kind_of(&self.code, self.severity);
+            assert!(
+                kind == Some(self.kind),
+                "the record `{}` ({}) of kind `{}`, where the catalog gives {}",
+                self.code,
+                self.severity.name(),
+                self.kind.name(),
+                kind.map_or("no entry".to_string(), |k| format!(
+                    "the kind `{}`",
+                    k.name()
+                ))
+            );
+        }
         #[cfg(test)]
         for x in &self.suggestions {
             for t in [
@@ -1131,6 +1165,56 @@ pub fn summary_key<'a>(kind: &'a str, code: &'a str) -> &'a str {
 mod tests {
     use super::*;
     use crate::problem::Neutral;
+
+    /// A record of the code `code` with no part but its kind and severity.
+    fn bare(code: &str, kind: Kind, severity: Severity) -> Diagnostic {
+        Diagnostic {
+            code: code.into(),
+            kind,
+            severity,
+            function: None,
+            headline: "A record.".into(),
+            detail: None,
+            expected: None,
+            received: None,
+            suggestions: Vec::new(),
+            problems: Vec::new(),
+            cause: None,
+        }
+    }
+
+    /// A record passes the check where the catalog gives its code the same
+    /// kind at its severity, an entry's or the family of a wrong kind of
+    /// object's.
+    #[test]
+    fn a_record_of_the_catalogs_kind_passes_the_check() {
+        bare("column_exists", Kind::Argument, Severity::Error).checked();
+        bare("not_struct_value", Kind::Type, Severity::Error).checked();
+        assert_eq!(
+            catalog::kind_of("column_exists", Severity::Error),
+            Some(Kind::Argument)
+        );
+        assert_eq!(catalog::kind_of("column_exists", Severity::Warning), None);
+        assert_eq!(
+            catalog::kind_of("not_struct_value", Severity::Warning),
+            None
+        );
+    }
+
+    /// A record of another kind than its code's entry fails the check.
+    #[test]
+    #[should_panic(expected = "where the catalog gives the kind `argument`")]
+    fn a_record_of_another_kind_fails_the_check() {
+        bare("column_exists", Kind::Type, Severity::Error).checked();
+    }
+
+    /// A record of a code that the catalog does not hold at its severity
+    /// fails the check.
+    #[test]
+    #[should_panic(expected = "where the catalog gives no entry")]
+    fn a_record_of_a_severity_without_an_entry_fails_the_check() {
+        bare("column_exists", Kind::Argument, Severity::Warning).checked();
+    }
 
     #[test]
     fn renders_a_headline_and_aligned_lines() {

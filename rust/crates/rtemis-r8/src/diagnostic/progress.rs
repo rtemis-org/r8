@@ -99,8 +99,7 @@ mod tests {
     #[test]
     fn each_line_is_a_progress_entry_of_the_catalog() {
         for p in Progress::ALL {
-            let entry = crate::diagnostic::catalog::ENTRIES
-                .iter()
+            let entry = crate::diagnostic::catalog::entries()
                 .find(|e| e.code == p.code())
                 .unwrap_or_else(|| panic!("`{}` is no entry of the catalog", p.code()));
             assert_eq!(

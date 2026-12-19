@@ -122,7 +122,7 @@ impl PivotTypes {
             "  {} gives those cells a value, and the columns keep their types.",
             s.name("fill")
         ));
-        Some(Diagnostic {
+        Some(Diagnostic::checked(Diagnostic {
             code: "pivot_types".to_string(),
             kind: Kind::Types,
             severity: Severity::Info,
@@ -134,7 +134,7 @@ impl PivotTypes {
             suggestions: Vec::new(),
             problems: Vec::new(),
             cause: None,
-        })
+        }))
     }
 }
 
@@ -236,5 +236,6 @@ impl PivotByDefault {
             problems: Vec::new(),
             cause: None,
         }
+        .checked()
     }
 }

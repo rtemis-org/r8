@@ -2094,20 +2094,6 @@ fn io_record(key: &str, facts: List) -> String {
     record_json(&d.unwrap_or_else(|e| e.record(&s)))
 }
 
-/// The codes of R8.io's records (`rtemis_r8_io::records::CODES`), which the
-/// check of conditions of R8.io's tests admits beside R8's catalog.
-///
-/// @return Character.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn io_record_codes() -> Vec<&'static str> {
-    rtemis_r8_io::records::CODES
-        .iter()
-        .map(|(code, _)| *code)
-        .collect()
-}
-
 /// The message of a read of a table from a file
 /// (`rtemis_r8_io::message::table_read()`): the file, the type of the value,
 /// its rows and columns, the time of the read from 0.2 s, and the lines of
@@ -2276,7 +2262,6 @@ extendr_module! {
     fn unread_record;
     fn lines_record;
     fn io_record;
-    fn io_record_codes;
     fn file_report_lines;
     fn inference_report_lines;
     fn read_delimited;

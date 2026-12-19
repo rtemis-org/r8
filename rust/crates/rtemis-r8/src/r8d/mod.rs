@@ -212,6 +212,18 @@ impl From<crate::access::Form> for R8dError {
 }
 
 impl R8dError {
+    /// [`R8dError::Value`] of the code `r8d_value`: the value cannot be written,
+    /// for the reason `why`.
+    pub fn value(why: impl Into<String>) -> R8dError {
+        R8dError::Value("r8d_value", why.into())
+    }
+
+    /// [`R8dError::Build`] of the code `r8d_value`: the host cannot build the
+    /// value read, for the reason `why`.
+    pub fn build(why: impl Into<String>) -> R8dError {
+        R8dError::Build("r8d_value", why.into())
+    }
+
     /// The suggestions of the refusal, written in the syntax `s`: for a file
     /// that exists, `overwrite` set in the call; for a value in a host-only
     /// field, the RDS file that holds it, and the value without the field; for
@@ -365,6 +377,25 @@ pub struct FileRefused<'a> {
     pub file: String,
     /// Whether the refused file is the descriptor of a read of cells.
     pub descriptor: bool,
+}
+
+impl FileRefused<'_> {
+    /// The record of the refusal, of the kind of its code's entry of the
+    /// catalog: `file` for a code of the file, such as `r8d_magic`, and the
+    /// entry's own kind for a code that the error carries from the value's
+    /// problem ([`R8dError::Value`], [`R8dError::Cell`], [`R8dError::Build`],
+    /// and [`R8dError::Zone`]), such as `zone_unknown`, an argument error. Its
+    /// headline names the file in every case. A code that the catalog lacks
+    /// gives the record of the code `internal` of
+    /// [`MessageRefusal::Key`](crate::diagnostic::messages::MessageRefusal::Key).
+    /// spec: R8/r8d#files-in-r
+    pub fn record(&self, s: &dyn crate::problem::Syntax) -> crate::diagnostic::Diagnostic {
+        use crate::diagnostic::{Condition, Diagnostic, catalog, messages::MessageRefusal};
+        match catalog::record_entry(&self.code()) {
+            Some(e) => Diagnostic::condition_of(self, e.kind, s),
+            None => MessageRefusal::Key(self.code()).record(s),
+        }
+    }
 }
 
 impl crate::diagnostic::Condition for FileRefused<'_> {
@@ -1289,7 +1320,7 @@ mod tests {
 
     #[test]
     fn a_refused_file_is_a_record_of_its_error() {
-        use crate::diagnostic::{Diagnostic, Kind, Severity};
+        use crate::diagnostic::{Kind, Severity};
         use crate::problem::Neutral;
         let record = |error: &R8dError, file: &str, descriptor: bool| {
             let f = FileRefused {
@@ -1297,7 +1328,7 @@ mod tests {
                 file: file.to_string(),
                 descriptor,
             };
-            Diagnostic::condition(&f, &Neutral)
+            f.record(&Neutral)
         };
         let d = record(&R8dError::Exists, "`v.r8d`", false);
         assert_eq!(
@@ -1315,5 +1346,21 @@ mod tests {
             d.headline
         );
         assert_eq!(d.suggestions, vec![descriptor::read_without_descriptor()]);
+        let d = record(&R8dError::Magic, "`v.r8d`", false);
+        assert_eq!((d.code.as_str(), d.kind), ("r8d_magic", Kind::File));
+        // A code carried from the value's problem takes its entry's kind, and
+        // the headline names the file.
+        let zone = R8dError::Zone("`at`".into(), "Mars/Base".into());
+        let d = record(&zone, "`v.r8d`", false);
+        assert_eq!((d.code.as_str(), d.kind), ("zone_unknown", Kind::Argument));
+        assert!(d.headline.contains("`v.r8d`"), "{}", d.headline);
+        // A code that the catalog lacks is R8's internal failure.
+        let d = record(
+            &R8dError::Value("no_such_code", "why".into()),
+            "`v.r8d`",
+            false,
+        );
+        assert_eq!((d.code.as_str(), d.kind), ("internal", Kind::Internal));
+        assert!(d.headline.contains("`no_such_code`"), "{}", d.headline);
     }
 }

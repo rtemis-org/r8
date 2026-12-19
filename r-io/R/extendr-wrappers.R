@@ -88,14 +88,6 @@ lines_record <- function(label, width, lines) .Call(wrap__lines_record, label, w
 #' @noRd
 io_record <- function(key, facts) .Call(wrap__io_record, key, facts)
 
-#' The codes of R8.io's records (`rtemis_r8_io::records::CODES`), which the
-#' check of conditions of R8.io's tests admits beside R8's catalog.
-#'
-#' @return Character.
-#' @keywords internal
-#' @noRd
-io_record_codes <- function() .Call(wrap__io_record_codes)
-
 #' The lines that a report of a file adds to those of its check.
 #'
 #' @param other_lines Double: The lines of another width.

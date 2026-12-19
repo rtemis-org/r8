@@ -9,6 +9,6 @@
 if (identical(Sys.getenv("R8_CHECK_CONDITIONS"), "true")) {
   signal_start(
     environment(),
-    c(utils::getFromNamespace("r8_catalog_codes", "R8")(), io_record_codes())
+    utils::getFromNamespace("r8_catalog_codes", "R8")()
   )
 }

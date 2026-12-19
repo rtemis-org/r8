@@ -201,7 +201,7 @@ impl Replaced {
         if rules > 0 {
             what.push(pluralize(rules, "rule", "rules"));
         }
-        Some(Diagnostic {
+        Some(Diagnostic::checked(Diagnostic {
             code: "convert_replaced".to_string(),
             kind: Kind::Types,
             severity: Severity::Info,
@@ -222,7 +222,7 @@ impl Replaced {
             suggestions: Vec::new(),
             problems: Vec::new(),
             cause: None,
-        })
+        }))
     }
 }
 

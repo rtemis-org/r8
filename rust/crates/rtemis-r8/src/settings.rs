@@ -561,6 +561,7 @@ pub fn message_noted(
         problems: Vec::new(),
         cause: None,
     }
+    .checked()
 }
 
 #[cfg(test)]

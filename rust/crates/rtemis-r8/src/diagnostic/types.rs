@@ -90,6 +90,7 @@ impl TypeChanged {
             problems: Vec::new(),
             cause: None,
         }
+        .checked()
     }
 }
 

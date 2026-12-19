@@ -616,6 +616,7 @@ fn message(code: &str, headline: String, lines: Vec<String>) -> Diagnostic {
         problems: Vec::new(),
         cause: None,
     }
+    .checked()
 }
 
 /// The messages of one command of the host, such as one top-level expression

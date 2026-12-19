@@ -643,7 +643,7 @@ pub extern "C" fn r8_conversion_count() {
 #[extendr]
 fn r8_conversion_classes() -> Vec<String> {
     let mut classes: Vec<String> = Vec::new();
-    for e in rtemis_r8::diagnostic::catalog::ENTRIES {
+    for e in rtemis_r8::diagnostic::catalog::entries() {
         let call = matches!(
             e.kind,
             Kind::Conversion | Kind::Rules | Kind::Types | Kind::Default | Kind::Cost

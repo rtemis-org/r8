@@ -195,6 +195,7 @@ pub fn method_missing_refusal(
         problems: Vec::new(),
         cause: None,
     }
+    .checked()
 }
 
 #[cfg(test)]

@@ -5,14 +5,12 @@
 # The check of the conditions that R8 signals during a run of the tests (rule
 # `core-decides-host-converts`): each error, warning, and message that a
 # function of R8 or R8.io signals carries one of the codes that the package's
-# `setup-conditions.R` passes, those of the core's catalog and, for R8.io, of
-# its records (`io_record_codes()`), and its text begins with its record's
-# headline and the code in brackets, as the core renders the record; a
-# compiled error carries the code of the compiled code, and an error of a
-# file the code of the core's error of files
-# (`rtemis_r8::r8d::R8dError::code()`). A progress line (kind `progress`)
-# holds its headline without the code, and a text that a caller outside R8
-# and R8.io gives `.message()` is the caller's own line.
+# `setup-conditions.R` passes, those of the core's catalog, and its text
+# begins with its record's headline and the code in brackets, as the core
+# renders the record; a compiled error carries the code of the compiled code.
+# A progress line (kind `progress`) holds its headline without the code, and
+# a text that a caller outside R8 and R8.io gives `.message()` is the caller's
+# own line.
 # The functions of base R that signal (`stop()`, `warning()`, `message()`,
 # `signalCondition()`, and `.handleSimpleError()` and `.signalSimpleWarning()`,
 # through which R signals an error and a warning of C code to calling handlers)
@@ -143,8 +141,8 @@ signal_pattern <- function(text) {
 }
 
 # Whether the condition `cond` is a condition of the core's record: a class of
-# R8, a code of the catalog, of compiled code, or of an error of a file, and a
-# text that begins with the headline and the code.
+# R8, a code of the catalog or of compiled code, and a text that begins with
+# the headline and the code.
 signal_recorded <- function(cond) {
   if (!inherits(cond, c("r8_error", "r8_warning", "r8_info"))) {
     return(FALSE)
@@ -153,9 +151,7 @@ signal_recorded <- function(cond) {
   if (!is.character(code) || length(code) != 1L) {
     return(FALSE)
   }
-  # The core words an error of a file and gives its code
-  # (`R8dError::code()`), which no catalog lists.
-  coded <- cond[["kind"]] %in% c("compiled", "panic", "file")
+  coded <- cond[["kind"]] %in% c("compiled", "panic")
   if (!isTRUE(coded) && !code %in% r8_signals$codes) {
     return(FALSE)
   }

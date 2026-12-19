@@ -333,6 +333,7 @@ impl MemoryShare {
             problems: Vec::new(),
             cause: None,
         }
+        .checked()
     }
 }
 

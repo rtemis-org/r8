@@ -94,7 +94,7 @@ impl UnpivotTypes {
                 )
             })
             .collect();
-        Some(Diagnostic {
+        Some(Diagnostic::checked(Diagnostic {
             code: "unpivot_types".to_string(),
             kind: Kind::Types,
             severity: Severity::Info,
@@ -106,7 +106,7 @@ impl UnpivotTypes {
             suggestions: Vec::new(),
             problems: Vec::new(),
             cause: None,
-        })
+        }))
     }
 }
 

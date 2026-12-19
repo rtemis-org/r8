@@ -144,6 +144,7 @@ fn message(
         problems: Vec::new(),
         cause: None,
     }
+    .checked()
 }
 
 #[cfg(test)]

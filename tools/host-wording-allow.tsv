@@ -16,16 +16,16 @@
 1642	host:python/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
 4	host:python/src:raises
 36	host:python/src:wording
-4	host:r-io/R:codes
+24	host:r-io/R:codes  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
 8	host:r-io/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
 1463	host:r-io/R:lines
 0	host:r-io/R:raises
-29	host:r-io/R:wording
-0	host:r-io/src/rust/src:codes
+49	host:r-io/R:wording  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
+1	host:r-io/src/rust/src:codes  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
 0	host:r-io/src/rust/src:descriptions
-1854	host:r-io/src/rust/src:lines
+1846	host:r-io/src/rust/src:lines
 5	host:r-io/src/rust/src:raises
-28	host:r-io/src/rust/src:wording
+29	host:r-io/src/rust/src:wording  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
 293	host:r/R:codes
 144	host:r/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
 13564	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
@@ -33,7 +33,7 @@
 623	host:r/R:wording
 107	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
-33792	host:r/src/rust/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
+33783	host:r/src/rust/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
 89	host:r/src/rust/src:raises
 823	host:r/src/rust/src:wording
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
@@ -48,12 +48,13 @@
 7	python/src/lib.rs
 2	python/src/objects.rs
 20	python/src/view.rs
-6	r-io/R/infer.R
-6	r-io/R/read.R
+9	r-io/R/infer.R  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
+20	r-io/R/read.R  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
 16	r-io/R/report.R
 8	r-io/R/report.R:descriptions
 1	r-io/R/utils.R
-28	r-io/src/rust/src/lib.rs
+3	r-io/R/write.R  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
+29	r-io/src/rust/src/lib.rs  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
 3	r/R/bench.R
 10	r/R/call.R
 15	r/R/check.R

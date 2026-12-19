@@ -153,7 +153,7 @@ impl JoinRules {
             .into_iter()
             .flatten()
             .collect();
-        Some(Diagnostic {
+        Some(Diagnostic::checked(Diagnostic {
             code: "join_rules".to_string(),
             kind: Kind::Rules,
             severity: Severity::Info,
@@ -174,7 +174,7 @@ impl JoinRules {
             ],
             problems: Vec::new(),
             cause: None,
-        })
+        }))
     }
 }
 

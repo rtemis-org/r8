@@ -718,7 +718,7 @@ impl Updated {
             .iter()
             .map(|c| format!("  `{}`: {} [{}]", c.type_name, c.message, c.code))
             .collect();
-        Some(Diagnostic {
+        Some(Diagnostic::checked(Diagnostic {
             code: "updated".to_string(),
             kind: Kind::OtherDeclaration,
             severity: Severity::Info,
@@ -730,7 +730,7 @@ impl Updated {
             suggestions: Vec::new(),
             problems: Vec::new(),
             cause: None,
-        })
+        }))
     }
 }
 

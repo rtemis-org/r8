@@ -370,7 +370,7 @@ fn r8_record_from_json(json: &str) -> extendr_api::Result<List> {
 #[extendr]
 fn r8_catalog_codes() -> Vec<String> {
     use rtemis_r8::diagnostic::catalog;
-    let mut codes: Vec<String> = catalog::ENTRIES.iter().map(|e| e.code()).collect();
+    let mut codes: Vec<String> = catalog::entries().map(|e| e.code()).collect();
     codes.extend(catalog::refusals().into_iter().map(|(code, _)| code));
     codes.sort();
     codes.dedup();

@@ -67,7 +67,8 @@ const fn record(code: &'static str, kind: Kind, severity: Severity) -> Entry {
 /// the one that the compiled code returned.
 pub const COMPILED: [&str; 2] = ["compiled_error", "compiled_panic"];
 
-/// The messages of the catalog, in the order of their codes.
+/// The messages of R8's conditions, in the order of their codes; R8.io's are
+/// [`IO_ENTRIES`].
 pub static ENTRIES: &[Entry] = &[
     record("aggregates_not_list", Declaration, Severity::Error),
     record("arg_outside_params", Declaration, Severity::Error),
@@ -422,6 +423,22 @@ pub static ENTRIES: &[Entry] = &[
     record("condition_missing", Value, Severity::Error),
     record("file_exists", File, Severity::Error),
     record("file_not_written", File, Severity::Error),
+    // The codes of `r8d::R8dError`, of a `.r8d` file and of its descriptor.
+    record("r8d_io", File, Severity::Error),
+    record("r8d_not_file", File, Severity::Error),
+    record("r8d_magic", File, Severity::Error),
+    record("r8d_record", File, Severity::Error),
+    record("r8d_version", File, Severity::Error),
+    record("r8d_truncated", File, Severity::Error),
+    record("r8d_checksum", File, Severity::Error),
+    record("r8d_footer", File, Severity::Error),
+    record("r8d_cells", File, Severity::Error),
+    record("r8d_value", File, Severity::Error),
+    record("r8d_host_only", File, Severity::Error),
+    record("descriptor_magic", File, Severity::Error),
+    record("descriptor_rows", File, Severity::Error),
+    record("descriptor_columns", File, Severity::Error),
+    record("descriptor_cells", File, Severity::Error),
     record("descriptor_type", Argument, Severity::Error),
     record("context_unknown", Value, Severity::Error),
     record("unknown_field", Value, Severity::Error),
@@ -694,6 +711,49 @@ pub static RECORD_KEYS: &[(&str, &[&str])] = &[
     ("calc_host_function", &["calc_host_function"]),
 ];
 
+/// The messages of R8.io's records (`rtemis_r8_io::records`), each the code of
+/// a record that R8.io builds; [`entries()`] gives them after [`ENTRIES`].
+pub static IO_ENTRIES: &[Entry] = &[
+    record("no_columns", Argument, Severity::Error),
+    record("column_not_vector", Argument, Severity::Error),
+    record("factor_no_levels", Argument, Severity::Error),
+    record("recode_missing", Argument, Severity::Error),
+    record("recode_not_admitted", Argument, Severity::Error),
+    record("format_unknown", Argument, Severity::Error),
+    record("argument_of_delimited", Argument, Severity::Error),
+    record("parquet_compressed", Argument, Severity::Error),
+    record("delimited_compressed", Argument, Severity::Error),
+    record("delimiter_invalid", Argument, Severity::Error),
+    record("descriptor_option", Argument, Severity::Error),
+    record("descriptor_delimiter", Argument, Severity::Error),
+    record("descriptor_invalid", Argument, Severity::Error),
+    record("categorical_without_inference", Argument, Severity::Error),
+    record("keep_text_closed", Argument, Severity::Error),
+    record("column_not_read", Argument, Severity::Error),
+    record("recode_undeclared", Argument, Severity::Error),
+    record("recode_twice", Argument, Severity::Error),
+    record("recode_of_missing", Argument, Severity::Error),
+    record("recode_reads", Argument, Severity::Error),
+    record("recode_of_another_type", Argument, Severity::Error),
+    record("limits_undeclared", Argument, Severity::Error),
+    record("limits_nowhere", Argument, Severity::Error),
+    record("limits_factor", Argument, Severity::Error),
+    record("cells_unread", Value, Severity::Error),
+    record("read_memory", Value, Severity::Error),
+    record("file_missing", File, Severity::Error),
+    record("file_unreadable", File, Severity::Error),
+    record("file_not_decompressed", File, Severity::Error),
+    record("header_unnamed", File, Severity::Error),
+    record("header_repeated", File, Severity::Error),
+    record("file_too_many_rows", File, Severity::Error),
+    record("lines_unequal", File, Severity::Error),
+];
+
+/// Every entry of the catalog: [`ENTRIES`], then [`IO_ENTRIES`].
+pub fn entries() -> impl Iterator<Item = &'static Entry> {
+    ENTRIES.iter().chain(IO_ENTRIES)
+}
+
 /// The entries of the family of refusals of an argument of the wrong kind of
 /// object ([`super::facts::WrongKind`]): one record for each [`Takes`], of the
 /// kind of what the function takes.
@@ -703,9 +763,7 @@ pub fn refusals() -> Vec<(String, Kind)> {
 
 /// The entry of the record of the code `code`, an error.
 pub fn record_entry(code: &str) -> Option<&'static Entry> {
-    ENTRIES
-        .iter()
-        .find(|e| e.code == code && e.severity == Severity::Error)
+    entries().find(|e| e.code == code && e.severity == Severity::Error)
 }
 
 /// The entry of the message of the key `key`: the code of an error, the code
@@ -718,15 +776,28 @@ pub fn record_by_key(key: &str) -> Option<&'static Entry> {
     } else {
         (key, Severity::Error)
     };
-    ENTRIES
-        .iter()
-        .find(|e| e.code == code && e.severity == severity)
+    entries().find(|e| e.code == code && e.severity == severity)
+}
+
+/// The catalog's kind of the code `code` at the severity `severity`: its
+/// entry's, or, for an error of the family of refusals of an argument of the
+/// wrong kind of object, its [`Takes`]'s; `None` where the catalog holds no
+/// message of that code and severity. Read by the check of each record in a
+/// build with debug assertions (`Diagnostic::checked()`).
+#[cfg(debug_assertions)]
+pub(crate) fn kind_of(code: &str, severity: Severity) -> Option<Kind> {
+    let entry = entries().find(|e| e.code == code && e.severity == severity);
+    match entry {
+        Some(e) => Some(e.kind),
+        None if severity == Severity::Error => Takes::from_code(code).map(Takes::kind),
+        None => None,
+    }
 }
 
 /// The kind and the severity of the code `code`, of an entry or of the family
 /// of refusals.
 pub fn of_code(code: &str) -> Option<(Kind, Severity)> {
-    if let Some(e) = ENTRIES.iter().find(|e| e.code == code) {
+    if let Some(e) = entries().find(|e| e.code == code) {
         return Some((e.kind, e.severity));
     }
     refusals()
@@ -749,7 +820,7 @@ mod tests {
     #[test]
     fn each_code_is_a_name_of_one_message() {
         let mut seen = std::collections::HashSet::new();
-        for e in ENTRIES {
+        for e in entries() {
             assert!(is_code(e.code), "the code `{}`", e.code);
             assert!(
                 seen.insert(e.code.to_string()),
@@ -767,8 +838,7 @@ mod tests {
     /// names a condition of its own.
     #[test]
     fn no_code_is_another_code_marked_invalid() {
-        let codes: std::collections::HashSet<String> = ENTRIES
-            .iter()
+        let codes: std::collections::HashSet<String> = entries()
             .map(|e| e.code.to_string())
             .chain(refusals().into_iter().map(|(c, _)| c))
             .collect();
@@ -784,7 +854,7 @@ mod tests {
     fn the_codes_of_records_are_entries() {
         for (key, codes) in RECORD_KEYS {
             for c in *codes {
-                assert!(ENTRIES.iter().any(|e| e.code == *c), "`{c}` of `{key}`");
+                assert!(entries().any(|e| e.code == *c), "`{c}` of `{key}`");
             }
         }
     }

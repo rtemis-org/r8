@@ -82,7 +82,12 @@ test_that("R reads the files of the corpus as the crate reads them", {
       expect <- case[["expect"]]
       if (!is.null(expect[["refused"]])) {
         e <- refuses(r8read(file), expect[["refused"]])
-        expect_s3_class(e, "r8_file_error")
+        # A code of the file is a file error, and `zone_unknown`, which the
+        # refusal carries from the value's problem, an argument error; each
+        # names the file.
+        zone <- expect[["refused"]] == "zone_unknown"
+        expect_s3_class(e, if (zone) "r8_argument_error" else "r8_file_error")
+        expect_match(conditionMessage(e), basename(file), fixed = TRUE)
         next
       }
       expect_message(v <- r8read(file), "is not registered", fixed = TRUE)
