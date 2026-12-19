@@ -207,7 +207,7 @@ test_that("R8Api builds a value from fields and replaces the fields of one", {
   expect_true("enum KFold 3 KFold (k = 3, seed = 1) " %in% out, info = info)
   expect_true("r_stored pkgr::Split 3 TRUE " %in% out, info = info)
   expect_true(
-    "codes declaration_changed unknown_type unknown_type invalid_argument unknown_variant " %in%
+    "codes declaration_changed unknown_type type_name_invalid invalid_argument unknown_variant " %in%
       out,
     info = info
   )
