@@ -57,6 +57,7 @@ use extendr_api::prelude::*;
 use extendr_ffi::{
     R_BaseEnv, R_NilValue, Rf_findFun, Rf_install, Rf_lcons, Rf_protect, Rf_unprotect, SET_TAG,
 };
+use rtemis_r8::diagnostic::progress::Progress as Line;
 use rtemis_r8::message::{Body, Path, Place, Size, map_end_text, map_start_text};
 use rtemis_r8::progress::Level;
 use rtemis_r8::text::{ColorDepth, Theme};
@@ -462,24 +463,25 @@ impl Progress {
         crate::rview::element(&self.hook, name)
     }
 
-    /// Writes the line of `text`, the phase `phase` of the map, through R8's
-    /// `map_line()`, which signals it and prints it under the command's
-    /// throttle, by the map's kind; `wall` and `cpu`, the seconds of an end
-    /// line, which a counted end line adds to the command's summary.
+    /// Writes the line `text` of the kind `line`, `map_started` or
+    /// `map_completed`, through R8's `map_line()`, which signals its record and
+    /// prints it under the command's throttle, by the map's kind; `wall` and
+    /// `cpu`, the seconds of an end line, which a counted end line adds to the
+    /// command's summary.
     fn say(
         &self,
+        line: Line,
         text: String,
-        phase: &std::ffi::CStr,
         wall: f64,
         cpu: f64,
     ) -> std::result::Result<(), Reported> {
         let callers = crate::typed_calls::callers();
-        let line = crate::rview::element(&callers, "say");
-        let text = Robj::from(text);
-        let phase = Robj::from(phase.to_str().unwrap_or("end"));
+        let say = crate::rview::element(&callers, "say");
+        let phase = Robj::from(line.phase());
+        let record = Robj::from(crate::message::progress(line, text));
         let nested = Robj::from(self.nested);
         let (wall, cpu) = (Robj::from(wall), Robj::from(cpu));
-        hook_call(&line, &[&text, &phase, &nested, &wall, &cpu]).map(|_| ())
+        hook_call(&say, &[&record, &phase, &nested, &wall, &cpu]).map(|_| ())
     }
 
     /// The size of the map at a report: its columns, groups, and calls.
@@ -529,7 +531,7 @@ impl Progress {
             hook_call(&inform, &[&level])?;
             let cpu = cpu_now() - self.cpu;
             let text = map_end_text(wall, cpu, self.threads, &self.place, crate::message::HOST);
-            self.say(text, c"end", wall, cpu)?;
+            self.say(Line::MapCompleted, text, wall, cpu)?;
         }
         Ok(())
     }
@@ -596,7 +598,7 @@ impl Report for Progress {
                 } else {
                     let text =
                         map_start_text(&label()?, &self.size(), &self.place, crate::message::HOST);
-                    self.say(text, c"start", 0.0, 0.0)?;
+                    self.say(Line::MapStarted, text, 0.0, 0.0)?;
                 }
             }
             let handle = self.state.borrow().handle.clone();

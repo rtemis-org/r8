@@ -5,10 +5,26 @@
 
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
+use rtemis_r8::diagnostic::progress::Progress;
 use rtemis_r8::message::{Body, Path, Place, Size, line_text, map_end_text, map_start_text};
 
 /// The language of the host, in the texts of messages.
 pub(crate) const HOST: &str = "R";
+
+/// The record of the progress line `text` of the kind `p`, as the R list of
+/// `crate::diagnostic::record_r()`, without a function: R names the function
+/// as it prints the line (`.message()`).
+pub(crate) fn progress(p: Progress, text: String) -> List {
+    crate::diagnostic::record_r(&p.record(text, None))
+}
+
+/// The record `map_completed_repeated` of the `n` end lines of maps, nested
+/// or outer, that a command counted, with their wall and CPU seconds
+/// (`rtemis_r8::message::maps_completed_text()`).
+pub(crate) fn maps_completed(nested: bool, n: u64, wall: f64, cpu: f64) -> List {
+    let text = rtemis_r8::message::maps_completed_text(nested, n, wall, cpu, HOST);
+    progress(Progress::MapCompletedRepeated, text)
+}
 
 /// Whether a package registered the body of the function `qname` in compiled
 /// code, by the lookup that a call uses.
@@ -36,7 +52,8 @@ fn r8_body_in_rust(qnames: Robj) -> Logicals {
     Logicals::from_values(registered)
 }
 
-/// The text of a message of a long map, and the engine of its work.
+/// The record of a line of a long map, `map_started` or `map_completed`, and
+/// the engine of its work.
 ///
 /// @param phase Character \{"start", "end"\}: The message.
 /// @param fields List: `label`, the function's name; `path`, `"rust"` for a
@@ -44,7 +61,7 @@ fn r8_body_in_rust(qnames: Robj) -> Logicals {
 ///   functions called and whether each body is compiled code; for `"start"`,
 ///   `columns`, `groups`, `items`, and `calls`, each or `NULL`; for `"end"`,
 ///   `wall`, `cpu`, and `threads`.
-/// @return List: `text` and `engine`.
+/// @return List: `record`, the line's record, and `engine`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -99,7 +116,8 @@ fn r8_map_message(phase: &str, fields: List) -> Result<List> {
         ),
         other => return Err(Error::Other(format!("no message `{other}`"))),
     };
-    Ok(list!(text = text, engine = place.engine().name(HOST)))
+    let record = progress(Progress::of_map_phase(phase), text);
+    Ok(list!(record = record, engine = place.engine().name(HOST)))
 }
 
 /// The line of a message, `<timestamp> <text> [<caller>]`, the caller named as

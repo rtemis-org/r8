@@ -92,7 +92,9 @@ r8write <- function(x, file, ..., overwrite = FALSE, verbosity = 1L) {
 #'   each once; `NULL` reads every column. A file of a value of another type
 #'   refuses `columns`.
 #' @param verbosity Integer [0, Inf): 0 writes no message; 1 the message of the
-#'   write or of the read, and the rules that a read of some columns leaves.
+#'   write or of the read, a condition of the class `r8_progress` and the code
+#'   `file_written` or `file_read`, and the rules that a read of some columns
+#'   leaves.
 #'
 #' @export
 r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
@@ -286,8 +288,9 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
 #' @param seconds Numeric \[0, Inf): The time of the read of the cells, which
 #'   the time of the message adds.
 #'
-#' @return List: `value`, the value, and `message`, the text of the message of
-#'   the read. Cells that differ from those that the descriptor describes, by
+#' @return List: `value`, the value, and `message`, the record of the
+#'   progress line of the read, of the code `file_read`, which [.message()]
+#'   writes. Cells that differ from those that the descriptor describes, by
 #'   their rows, their columns, or a column's digest, raise `r8_file_error`,
 #'   which names each column that differs.
 #'
@@ -295,7 +298,7 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
 #' x <- R8::Raven(id = 1:3, site = factor(c("a", "b", "a")))
 #' d <- .descriptor(x, "x.csv")
 #' columns <- list(id = 1:3, site = factor(c("a", "b", "a")))
-#' .descriptor_value(d[["bytes"]], columns, 3L, "x.csv", found = "x.csv.r8h")[["message"]]
+#' .descriptor_value(d[["bytes"]], columns, 3L, "x.csv", found = "x.csv.r8h")[["message"]][["headline"]]
 #'
 #' @keywords internal
 #' @export

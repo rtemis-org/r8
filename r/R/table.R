@@ -2867,12 +2867,15 @@ r8summarize <- function(
 #' calls, and nested otherwise, such as a map that a typed function of another
 #' map calls; a nested map writes its lines at no more than the verbosity of
 #' the map that encloses it, so that `verbosity = 0L` silences the maps inside
-#' the call. Each line is a message of the class `r8_progress`, which every
-#' handler sees and `suppressMessages()` silences. The first start line and the
+#' the call. Each line is a message of the class `r8_progress`, of the code
+#' `map_started` or `map_completed` (class `r8_info_map_started` or
+#' `r8_info_map_completed`), which every handler sees and `suppressMessages()`
+#' silences. The first start line and the
 #' first end line of each kind (outer and nested) print in a top-level
 #' command; the others are counted, and when the command ends, one line of
 #' each kind states the end lines counted, with their wall time and CPU time:
-#' `999 more nested maps of r8map() completed: 298 s, CPU 297 s [r8map]`. The
+#' `999 more nested maps of r8map() completed: 298 s, CPU 297 s [r8map]`, of
+#' the code `map_completed_repeated`. The
 #' progress line is written to standard error directly, and `verbosity = 0L`
 #' or `options(r8.progress = FALSE)` turns it off. A hook in `r8.progress` with
 #' a fourth function, `message(event)`, receives every line, as a list of
@@ -3282,10 +3285,10 @@ map_progress <- function(total, label, run, verbosity, place, hook, plan_end) {
   frame <- environment()
   drawn <- FALSE
   say <- function(phase, fields, wall = 0, cpu = 0) {
-    text <- r8_map_message(phase, c(list(label = label), place, fields))[[
-      "text"
+    record <- r8_map_message(phase, c(list(label = label), place, fields))[[
+      "record"
     ]]
-    map_line(text, phase, nested, wall, cpu)
+    map_line(record, phase, nested, wall, cpu)
   }
   report <- function() {
     now <- proc.time()[["elapsed"]]

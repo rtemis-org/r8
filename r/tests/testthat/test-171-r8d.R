@@ -164,11 +164,15 @@ test_that("the read writes one message, and none at verbosity 0", {
   file <- tempfile(fileext = ".r8d")
   on.exit(unlink(file), add = TRUE)
   r8write(every_kind(), file, verbosity = 0L)
-  expect_message(
+  m <- expect_message(
     r8read(file),
     paste0("Read ", file, " as a raven: 3 rows x 16 columns."),
     fixed = TRUE
   )
+  # The line is a progress line of R8's catalog, which holds no code.
+  expect_s3_class(m, c("r8_info_file_read", "r8_progress", "r8_info"))
+  expect_identical(m$code, "file_read")
+  expect_no_match(conditionMessage(m), "[file_read]", fixed = TRUE)
   expect_silent(r8read(file, verbosity = 0L))
 })
 
@@ -279,9 +283,13 @@ test_that("a write states the file, what it holds, the format, and the size, and
     ),
     fixed = TRUE
   )
-  # The message is R8's message of the end of a call, a condition of class
+  # The message is R8's progress line of the write, a condition of class
   # `message`.
-  expect_s3_class(m, "message")
+  expect_s3_class(
+    m,
+    c("r8_info_file_written", "r8_progress", "r8_info", "message")
+  )
+  expect_identical(m$function_name, "R8::write")
   Point <- declare_in("r8d_message", {
     new_struct("Point", fields = list(x = type_double(), y = type_double()))
   })

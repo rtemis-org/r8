@@ -4,10 +4,11 @@
 \alias{.message}
 \title{Write a message of R8}
 \usage{
-.message(text, caller, ..., phase = "end")
+.message(x, caller, ..., phase = "end")
 }
 \arguments{
-\item{text}{Character: The message, which a function of R8 words.}
+\item{x}{List or Character: The record of a progress line, as R8's
+function gives it, or a text, which the caller words.}
 
 \item{caller}{Character: The qualified name of the function that writes it,
 such as \code{"R8io::read_table"}, which the line writes as R names it,
@@ -24,15 +25,23 @@ marks.}
 \code{NULL}, invisibly.
 }
 \description{
-Writes a message of a function of R8, or of a package built on R8: to the function
-\code{message(event)} of the progress hook \code{r8.progress} where it has one, and
-otherwise by \code{\link[=message]{message()}} as the line \verb{<timestamp> <text> [<caller>]}, so that
-every message of R8 reaches one channel in one layout. A progress line that
-a map draws is cleared first, so that the message starts a line of its own;
-the map's next report draws it again. Where R8's messages
-show styles (\code{message_style()}), the timestamp and the caller are gray and
-each name in backticks teal. The event of the hook is a
-list of \code{level} (\code{"info"}), \code{phase}, \code{text}, \code{caller}, and \code{time}.
+Writes a line of the progress of a function of R8, or of a package built on
+R8: \code{x} is a record of a progress line, as a function of R8 gives it, such
+as the \code{message} of \code{\link[=.descriptor_value]{.descriptor_value()}}, or a text of the caller's own.
+The line goes to the function \code{message(event)} of the progress hook
+\code{r8.progress} where it has one, and otherwise to \code{\link[=message]{message()}} as the line
+\verb{<timestamp> <text> [<caller>]}, so that every message of R8 reaches one
+channel in one layout. A record is a condition of the classes
+\verb{r8_info_<code>}, such as \code{r8_info_file_read}, \code{r8_progress}, \code{r8_info},
+\code{message}, and \code{condition} (\code{progress_condition()}), whose code names what
+the line states and whose line holds no code: it is signaled to every
+handler, also where the hook takes the line, and prints where no handler
+muffles it. A text is the caller's own line, a \code{simpleMessage} of no code.
+A progress line that a map draws is cleared first, so that the message
+starts a line of its own; the map's next report draws it again. Where R8's
+messages show styles (\code{message_style()}), the timestamp and the caller are
+gray and each name in backticks teal. The event of the hook is a list of
+\code{level} (\code{"info"}), \code{phase}, \code{text}, \code{caller}, and \code{time}.
 }
 \examples{
 .message("2 columns read.", "R8io::read_table")

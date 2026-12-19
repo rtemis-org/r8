@@ -22,7 +22,9 @@ refused, naming the parameter to use.}
 \item{overwrite}{Logical: Whether the write replaces a file at \code{file}.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message; 1 the message of the
-write or of the read, and the rules that a read of some columns leaves.}
+write or of the read, a condition of the class \code{r8_progress} and the code
+\code{file_written} or \code{file_read}, and the rules that a read of some columns
+leaves.}
 
 \item{columns}{Optional Character: The columns of a table to read, by name,
 each once; \code{NULL} reads every column. A file of a value of another type

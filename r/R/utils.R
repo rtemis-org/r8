@@ -398,8 +398,9 @@ R8_COMMAND_END <- "R8 messages"
 #' summary of each other kind of message, in the order of a call's messages
 #' (`r8_messages_end()`, `rtemis_r8::table::summaries()`); then a line of
 #' the counted end lines of outer maps and one of nested maps
-#' (`r8_maps_end()`), each a condition of the class `r8_progress`
-#' (`map_condition()`); and empties the binding's state for the next command.
+#' (`r8_maps_end()`), each a condition of the code `map_completed_repeated`
+#' and the class `r8_progress` (`progress_condition()`); and empties the
+#' binding's state for the next command.
 #' A command that fails with an error runs no task callback, so its message
 #' prints when the next command completes.
 #'
@@ -413,8 +414,8 @@ r8_command_end <- function(...) {
   for (record in .Call(wrap__r8_messages_end)) {
     message(r8_condition(record))
   }
-  for (text in r8_maps_end()) {
-    message(map_condition(text, "map_end_repeated"))
+  for (record in r8_maps_end()) {
+    message(progress_condition(record, "R8::map"))
   }
   FALSE
 } # /R8::r8_command_end

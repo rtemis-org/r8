@@ -40,8 +40,9 @@ descriptor's types, which differ from those that it describes.}
 the time of the message adds.}
 }
 \value{
-List: \code{value}, the value, and \code{message}, the text of the message of
-the read. Cells that differ from those that the descriptor describes, by
+List: \code{value}, the value, and \code{message}, the record of the
+progress line of the read, of the code \code{file_read}, which \code{\link[=.message]{.message()}}
+writes. Cells that differ from those that the descriptor describes, by
 their rows, their columns, or a column's digest, raise \code{r8_file_error},
 which names each column that differs.
 }
@@ -60,7 +61,7 @@ otherwise, as \code{\link[=r8read]{r8read()}} gives the value of a file.
 x <- R8::Raven(id = 1:3, site = factor(c("a", "b", "a")))
 d <- .descriptor(x, "x.csv")
 columns <- list(id = 1:3, site = factor(c("a", "b", "a")))
-.descriptor_value(d[["bytes"]], columns, 3L, "x.csv", found = "x.csv.r8h")[["message"]]
+.descriptor_value(d[["bytes"]], columns, 3L, "x.csv", found = "x.csv.r8h")[["message"]][["headline"]]
 
 }
 \keyword{internal}

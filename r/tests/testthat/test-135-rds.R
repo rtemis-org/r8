@@ -209,6 +209,8 @@ test_that("r8write_rds() states what it wrote, and returns the file invisibly", 
     ),
     fixed = TRUE
   )
+  expect_s3_class(m, c("r8_info_file_written", "r8_progress"))
+  expect_identical(m$function_name, "R8::write_rds")
   m <- expect_message(r8write_rds(list(1, 2, 3), file, overwrite = TRUE))
   expect_match(
     conditionMessage(m),

@@ -9,7 +9,9 @@
 # headline and the code in brackets, as the core renders the record; a
 # compiled error carries the code of the compiled code, and an error of a
 # file the code of the core's error of files
-# (`rtemis_r8::r8d::R8dError::code()`).
+# (`rtemis_r8::r8d::R8dError::code()`). A progress line (kind `progress`)
+# holds its headline without the code, and a text that a caller outside R8
+# and R8.io gives `.message()` is the caller's own line.
 # The functions of base R that signal (`stop()`, `warning()`, `message()`,
 # `signalCondition()`, and `.handleSimpleError()` and `.signalSimpleWarning()`,
 # through which R signals an error and a warning of C code to calling handlers)
@@ -155,6 +157,15 @@ signal_recorded <- function(cond) {
     return(FALSE)
   }
   headline <- cond[["headline"]]
+  # A progress line holds its text without the code (`.message()`), and
+  # writes a second line of the text as `\n` inside its one line.
+  if (identical(cond[["kind"]], "progress")) {
+    first <- strsplit(headline, "\n", fixed = TRUE)[[1L]][[1L]]
+    return(
+      is.character(first) &&
+        grepl(first, signal_plain(conditionMessage(cond)), fixed = TRUE)
+    )
+  }
   is.character(headline) &&
     startsWith(
       signal_plain(conditionMessage(cond)),
@@ -317,6 +328,15 @@ signal_seen <- function(env, what) {
     head <- head[[3L]]
   }
   fun <- if (is.symbol(head)) as.character(head) else "<anonymous>"
+  # A text that a caller outside R8 and R8.io gives `.message()` is the
+  # caller's own line; R8.io's own texts are R8.io's conditions.
+  if (
+    fun == ".message" &&
+      !inherits(cond, "r8_info") &&
+      signal_caller(p, parents) != "r8"
+  ) {
+    return(invisible())
+  }
   key <- paste(fun, class(cond)[[1L]], signal_pattern(text), sep = "\t")
   if (is.null(r8_signals$found[[key]])) {
     r8_signals$found[[key]] <- signal_test()

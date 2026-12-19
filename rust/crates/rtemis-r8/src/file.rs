@@ -24,6 +24,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::diagnostic::progress::Progress;
 use crate::diagnostic::{Condition, Diagnostic, Object, Received, Severity, StateKind, Suggestion};
 use crate::message::pluralize;
 use crate::problem::{Syntax, and_list};
@@ -345,9 +346,11 @@ pub enum DescriptorWritten<'a> {
     Key,
 }
 
-/// The message of a write: what the file holds, the file as the host names it,
-/// its format, and its size ([`crate::text::format_size`]), then the
-/// descriptor that the write writes with a table's cells. A table, a value
+/// The record `file_written` of the progress line of a write
+/// ([`Progress::FileWritten`]), without a function: what the file holds, the
+/// file as the host names it, its format, and its size
+/// ([`crate::text::format_size`]), then the descriptor that the write writes
+/// with a table's cells. A table, a value
 /// that the host describes with rows and columns, is stated by them, and any
 /// other value as [`Received::words`] states it: `Wrote 150 rows x 5 columns
 /// to visits.csv (csv, 7.07 KiB).`, ``Wrote a value of `labkit::Fit` to
@@ -364,7 +367,7 @@ pub fn write_message(
     bytes: u64,
     descriptor: Option<DescriptorWritten<'_>>,
     s: &dyn Syntax,
-) -> String {
+) -> Diagnostic {
     let held = match (what.object, what.rows, what.columns) {
         (Object::Value | Object::Table, Some(rows), Some(columns)) => format!(
             "{} x {}",
@@ -382,7 +385,8 @@ pub fn write_message(
         ),
         Some(DescriptorWritten::Key) => ", with its descriptor in its key `r8`".to_string(),
     };
-    format!("Wrote {held} to {label} ({format}, {size}){beside}.")
+    let text = format!("Wrote {held} to {label} ({format}, {size}){beside}.");
+    Progress::FileWritten.record(text, None)
 }
 
 #[cfg(test)]
@@ -623,7 +627,7 @@ mod tests {
             ..Received::of(Object::Table)
         };
         assert_eq!(
-            write_message("visits.csv", &table, "csv", 7240, None, &s),
+            write_message("visits.csv", &table, "csv", 7240, None, &s).headline,
             "Wrote 150 rows x 5 columns to visits.csv (csv, 7.07 KiB)."
         );
         let one = Received {
@@ -633,7 +637,7 @@ mod tests {
             ..Received::of(Object::Value)
         };
         assert_eq!(
-            write_message("x.r8d", &one, "r8d", 120, None, &s),
+            write_message("x.r8d", &one, "r8d", 120, None, &s).headline,
             "Wrote 1 row x 1 column to x.r8d (r8d, 120 B)."
         );
         let fit = Received {
@@ -641,7 +645,7 @@ mod tests {
             ..Received::of(Object::Value)
         };
         assert_eq!(
-            write_message("fit.r8d", &fit, "r8d", 2365, None, &s),
+            write_message("fit.r8d", &fit, "r8d", 2365, None, &s).headline,
             "Wrote a value of `labkit::Fit` to fit.r8d (r8d, 2.31 KiB)."
         );
         let list = Received {
@@ -649,7 +653,7 @@ mod tests {
             ..Received::of(Object::List)
         };
         assert_eq!(
-            write_message("fit.rds", &list, "rds", 120, None, &s),
+            write_message("fit.rds", &list, "rds", 120, None, &s).headline,
             "Wrote a list of 3 elements to fit.rds (rds, 120 B)."
         );
         assert_eq!(
@@ -660,7 +664,8 @@ mod tests {
                 7240,
                 Some(DescriptorWritten::File("visits.csv.r8h", 1045)),
                 &s
-            ),
+            )
+            .headline,
             "Wrote 150 rows x 5 columns to visits.csv (csv, 7.07 KiB), and its descriptor to visits.csv.r8h (1.02 KiB)."
         );
         assert_eq!(
@@ -671,7 +676,8 @@ mod tests {
                 7240,
                 Some(DescriptorWritten::Key),
                 &s
-            ),
+            )
+            .headline,
             "Wrote 150 rows x 5 columns to visits.parquet (parquet, 7.07 KiB), with its descriptor in its key `r8`."
         );
     }

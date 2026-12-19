@@ -1104,8 +1104,10 @@ fn table_columns<C: ColumnDecl>(
 /// The seconds from which the message of a read states its time.
 pub const TIMED: f64 = 0.2;
 
-/// The message of a read of a `.r8d` file, or of a table's cells by its
-/// descriptor: the file as the host names it, the value's type, `None` for a
+/// The record `file_read` of the progress line of a read of a `.r8d` file, or
+/// of a table's cells by its descriptor
+/// ([`crate::diagnostic::progress::Progress::FileRead`]), without a
+/// function: the file as the host names it, the value's type, `None` for a
 /// raven, the descriptor that the read takes, `by`, and, for a table, its
 /// rows and its columns, with the columns of the file, `of`, where the read
 /// selects some; the time of the read where it is [`TIMED`] or more; then
@@ -1124,7 +1126,7 @@ pub fn read_message(
     of: Option<u64>,
     seconds: f64,
     declaration: Option<&str>,
-) -> String {
+) -> crate::diagnostic::Diagnostic {
     use crate::message::{duration, group_digits, pluralize};
     let time = if seconds >= TIMED {
         format!(", in {}", duration(seconds))
@@ -1157,7 +1159,7 @@ pub fn read_message(
         text.push_str("\n  ");
         text.push_str(line);
     }
-    text
+    crate::diagnostic::progress::Progress::FileRead.record(text, None)
 }
 
 /// Reads up to `buf.len()` bytes, fewer at the end of `source`, and returns
@@ -1190,7 +1192,8 @@ mod tests {
                 None,
                 0.01,
                 None
-            ),
+            )
+            .headline,
             "Read v.r8d as labkit::Visits: 1,204 rows x 12 columns."
         );
         assert_eq!(
@@ -1202,7 +1205,8 @@ mod tests {
                 Some(3000),
                 0.31,
                 None
-            ),
+            )
+            .headline,
             "Read w.r8d as a raven: 10,000 rows x 2 of 3,000 columns, in 310 ms."
         );
         assert_eq!(
@@ -1214,15 +1218,16 @@ mod tests {
                 Some(1),
                 0.0,
                 Some("A line.")
-            ),
+            )
+            .headline,
             "Read w.r8d as a raven: 1 row x 1 column.\n  A line."
         );
         assert_eq!(
-            read_message("f.r8d", Some("labkit::Fit"), None, None, None, 0.0, None),
+            read_message("f.r8d", Some("labkit::Fit"), None, None, None, 0.0, None).headline,
             "Read f.r8d as labkit::Fit."
         );
         assert_eq!(
-            read_message("f.r8d", Some("labkit::Fit"), None, None, None, 0.5, None),
+            read_message("f.r8d", Some("labkit::Fit"), None, None, None, 0.5, None).headline,
             "Read f.r8d as labkit::Fit, in 500 ms."
         );
         assert_eq!(
@@ -1234,7 +1239,8 @@ mod tests {
                 None,
                 0.0,
                 None
-            ),
+            )
+            .headline,
             "Read v.csv as a raven by its descriptor v.csv.r8h: 3 rows x 3 columns."
         );
     }

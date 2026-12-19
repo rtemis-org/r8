@@ -31,7 +31,7 @@ compression of the file.}
 \item{overwrite}{Logical: Whether the write replaces a file at \code{file}.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message; 1 the message of the
-write.}
+write, a condition of the class \code{r8_progress} and the code \code{file_written}.}
 }
 \value{
 \code{r8write_rds()}: \code{file}, invisibly. \code{r8read_rds()}: The object. A file

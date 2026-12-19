@@ -51,8 +51,8 @@ impl Entry {
 
 use Kind::{
     Argument, Called, CodecMissing, Compiled, Conversion, Cost, Declaration, Default, Dispatch,
-    File, Internal, Operation, OtherDeclaration, OtherDeclarationDispatch, Panic, Result, Rules,
-    Setting, Stale, Type, Types, Value,
+    File, Internal, Operation, OtherDeclaration, OtherDeclarationDispatch, Panic, Progress, Result,
+    Rules, Setting, Stale, Type, Types, Value,
 };
 
 const fn record(code: &'static str, kind: Kind, severity: Severity) -> Entry {
@@ -586,6 +586,11 @@ pub static ENTRIES: &[Entry] = &[
     record("join_sort_memory_repeated", Cost, Severity::Info),
     record("setting_value", Setting, Severity::Info),
     record("updated", OtherDeclaration, Severity::Info),
+    record("file_read", Progress, Severity::Info),
+    record("file_written", Progress, Severity::Info),
+    record("map_started", Progress, Severity::Info),
+    record("map_completed", Progress, Severity::Info),
+    record("map_completed_repeated", Progress, Severity::Info),
 ];
 
 /// The keys of the dispatcher whose messages are records of typed facts, each

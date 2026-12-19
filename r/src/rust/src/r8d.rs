@@ -109,7 +109,7 @@ fn not_a_value(x: SEXP) -> Robj {
 /// @param label Character: The file as the call gave it, which the message and
 ///   a refusal name.
 /// @param overwrite Logical: Whether the write replaces a file at `file`.
-/// @return `list(message = <text>)`, or an object of class `r8_refused`.
+/// @return `list(message = <file_written record>)`, or an object of class `r8_refused`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -138,11 +138,13 @@ fn r8_write_r8d(x: Robj, file: &str, label: &str, overwrite: bool) -> Result<Rob
     })
 }
 
-/// The message of the write of `x` to the file `label` in `format`, of
-/// `bytes` bytes (`rtemis_r8::file::write_message()`): a table by its rows and
-/// columns, and any other object as the line Received describes it.
-fn write_message(x: SEXP, label: &str, format: &str, bytes: u64) -> String {
-    rtemis_r8::file::write_message(label, &received_of(x), format, bytes, None, &RSyntax)
+/// The record `file_written` of the write of `x` to the file `label` in
+/// `format`, of `bytes` bytes (`rtemis_r8::file::write_message()`): a table by
+/// its rows and columns, and any other object as the line Received describes
+/// it.
+fn write_message(x: SEXP, label: &str, format: &str, bytes: u64) -> List {
+    let d = rtemis_r8::file::write_message(label, &received_of(x), format, bytes, None, &RSyntax);
+    crate::diagnostic::record_r(&d)
 }
 
 /// The refusal of a write that does not write the file `label`
@@ -189,7 +191,7 @@ fn r8_file_new(file: &str, label: &str, overwrite: bool) -> Robj {
 /// @param overwrite Logical: Whether the write replaces a file at `file`.
 /// @param format Character: The format of the file, as the message names it,
 ///   such as `"rds"`.
-/// @return `list(message = <text>)`, or an object of class `r8_refused`.
+/// @return `list(message = <file_written record>)`, or an object of class `r8_refused`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -288,7 +290,7 @@ impl TypeLookup for MadeUnder {
 /// @param label Character: The file, as the message and a refusal name it.
 /// @param columns Optional Character: The columns of a table, by name, each
 ///   once.
-/// @return `list(value = <value>, message = <text>)`, or an object of class
+/// @return `list(value = <value>, message = <file_read record>)`, or an object of class
 ///   `r8_refused`.
 /// @keywords internal
 /// @noRd
@@ -389,7 +391,7 @@ fn read_value(reader: &mut Reader<File>, label: &str, start: Instant) -> Result<
         start.elapsed().as_secs_f64(),
         declaration.as_deref(),
     );
-    Ok(list!(value = x, message = message).into())
+    Ok(list!(value = x, message = crate::diagnostic::record_r(&message)).into())
 }
 
 /// The table that `reader` reads, of the columns `columns` or every column,
@@ -556,7 +558,7 @@ fn table_value(
             start.elapsed().as_secs_f64(),
             declaration.as_deref(),
         );
-        Ok(list!(value = x, message = message).into())
+        Ok(list!(value = x, message = crate::diagnostic::record_r(&message)).into())
     }
 }
 
@@ -1253,7 +1255,7 @@ fn r8_descriptor_type(
 ///   descriptor's types, whose cells differ from those that it describes.
 /// @param seconds Numeric [0, Inf): The time of the read of the cells.
 /// @param threads Integer [1, Inf): The threads.
-/// @return `list(value = <value>, message = <text>)`, or an object of class
+/// @return `list(value = <value>, message = <file_read record>)`, or an object of class
 ///   `r8_refused` or `r8_problems`.
 /// @keywords internal
 /// @noRd

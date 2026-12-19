@@ -5,17 +5,26 @@
 # %% .message ----
 #' Write a message of R8
 #'
-#' Writes a message of a function of R8, or of a package built on R8: to the function
-#' `message(event)` of the progress hook `r8.progress` where it has one, and
-#' otherwise by [message()] as the line `<timestamp> <text> [<caller>]`, so that
-#' every message of R8 reaches one channel in one layout. A progress line that
-#' a map draws is cleared first, so that the message starts a line of its own;
-#' the map's next report draws it again. Where R8's messages
-#' show styles (`message_style()`), the timestamp and the caller are gray and
-#' each name in backticks teal. The event of the hook is a
-#' list of `level` (`"info"`), `phase`, `text`, `caller`, and `time`.
+#' Writes a line of the progress of a function of R8, or of a package built on
+#' R8: `x` is a record of a progress line, as a function of R8 gives it, such
+#' as the `message` of [.descriptor_value()], or a text of the caller's own.
+#' The line goes to the function `message(event)` of the progress hook
+#' `r8.progress` where it has one, and otherwise to [message()] as the line
+#' `<timestamp> <text> [<caller>]`, so that every message of R8 reaches one
+#' channel in one layout. A record is a condition of the classes
+#' `r8_info_<code>`, such as `r8_info_file_read`, `r8_progress`, `r8_info`,
+#' `message`, and `condition` (`progress_condition()`), whose code names what
+#' the line states and whose line holds no code: it is signaled to every
+#' handler, also where the hook takes the line, and prints where no handler
+#' muffles it. A text is the caller's own line, a `simpleMessage` of no code.
+#' A progress line that a map draws is cleared first, so that the message
+#' starts a line of its own; the map's next report draws it again. Where R8's
+#' messages show styles (`message_style()`), the timestamp and the caller are
+#' gray and each name in backticks teal. The event of the hook is a list of
+#' `level` (`"info"`), `phase`, `text`, `caller`, and `time`.
 #'
-#' @param text Character: The message, which a function of R8 words.
+#' @param x List or Character: The record of a progress line, as R8's
+#'   function gives it, or a text, which the caller words.
 #' @param caller Character: The qualified name of the function that writes it,
 #'   such as `"R8io::read_table"`, which the line writes as R names it,
 #'   `r8read_table`.
@@ -32,9 +41,12 @@
 #'
 #' @keywords internal
 #' @export
-.message <- function(text, caller, ..., phase = "end") {
+.message <- function(x, caller, ..., phase = "end") {
   if (...length() > 0L) {
     .refuse_dots(...)
+  }
+  if (is.list(x)) {
+    return(progress_line(progress_condition(x, caller), phase))
   }
   hook <- getOption("r8.progress")
   time <- Sys.time()
@@ -43,14 +55,14 @@
     hook[["message"]](list(
       level = "info",
       phase = phase,
-      text = text,
+      text = x,
       caller = caller,
       time = time
     ))
   } else {
     message(r8_message_line(
       format(time, "%Y-%m-%d %H:%M:%S"),
-      text,
+      x,
       caller,
       message_style()
     ))
@@ -63,17 +75,16 @@
 #' Signal the start or end line of a map, and print it under the command's
 #' throttle
 #'
-#' The line `text` of the phase `phase` of a map of `r8map()` is a condition of
-#' R8 (`map_condition()`), which every handler sees. Where the progress hook
-#' `r8.progress` has `message`, the hook takes every line, as `.message()` gives
-#' it. Otherwise a line that no handler muffles prints under the command's
-#' throttle (`r8_signal_info()`, `r8_map_throttle()`): the first line of each
-#' phase and kind (outer or nested) prints, and the others are counted; R8's
-#' task callback writes one line of the counted end lines of each kind, with
-#' their count, wall time, and CPU time, when the command ends
-#' (`r8_command_end()`).
+#' The line `record` of the phase `phase` of a map of `r8map()`, of the code
+#' `map_started` or `map_completed`, is a progress line (`progress_line()`).
+#' Without a hook that takes it, a line that no handler muffles prints under
+#' the command's throttle (`r8_map_throttle()`): the first line of each phase
+#' and kind (outer or nested) prints, and the others are counted; R8's task
+#' callback writes one line of the counted end lines of each kind, of the code
+#' `map_completed_repeated`, with their count, wall time, and CPU time, when
+#' the command ends (`r8_command_end()`).
 #'
-#' @param text Character: The line, which the core words.
+#' @param record List: The line's record, which the core words.
 #' @param phase Character \{"start", "end"\}: The line's phase.
 #' @param nested Logical: Whether another map was open at the map's start.
 #' @param wall Numeric: The map's wall seconds, for an end line.
@@ -84,61 +95,76 @@
 #'
 #' @keywords internal
 #' @noRd
-map_line <- function(text, phase, nested, wall = 0, cpu = 0) {
-  cond <- map_condition(
-    text,
-    paste0("map_", phase),
-    list(phase = phase, nested = nested, wall = wall, cpu = cpu)
+map_line <- function(record, phase, nested, wall = 0, cpu = 0) {
+  fields <- list(phase = phase, nested = nested, wall = wall, cpu = cpu)
+  progress_line(
+    progress_condition(record, "R8::map", fields),
+    phase,
+    function(c) r8_map_throttle(phase, nested, wall, cpu)
   )
-  hook <- getOption("r8.progress")
-  if (is.list(hook) && is.function(hook[["message"]])) {
-    withRestarts(signalCondition(cond), muffleMessage = function() NULL)
-    .message(text, "R8::map", phase = phase)
-  } else {
-    r8_signal_info(cond, function(c) {
-      r8_map_throttle(phase, nested, wall, cpu)
-    })
-  }
-  invisible(NULL)
 } # /R8::map_line
 
 
-# %% map_condition ----
-#' The condition of a line of a map
+# %% progress_line ----
+#' Signal a progress line, and print it
 #'
-#' A condition of the classes `r8_info_<code>`, `r8_progress`, `r8_info`,
-#' `message`, and `condition`, whose message is the line
-#' `<timestamp> <text> [r8map]` as `.message()` writes it, with the field
-#' `text` and the fields `fields`. The codes are `map_start` and `map_end`, of
-#' a map's lines, and `map_end_repeated`, of the line of the end lines that a
-#' command counted.
+#' The condition `cond` of a progress line (`progress_condition()`) is
+#' signaled to every handler. Where the progress hook `r8.progress` has
+#' `message`, the hook takes the line, as `.message()` gives a text of the
+#' condition's function. Otherwise a line that no handler muffles prints where
+#' `throttle` answers 1 or 2 (`r8_signal_info()`), at every call by default.
 #'
-#' @param text Character: The text of the line, which the core words.
-#' @param code Character: The condition's code.
+#' @param cond A condition of `progress_condition()`.
+#' @param phase Character \{"start", "end"\}: The line's phase.
+#' @param throttle Function: The answer for a line that no handler took, as
+#'   `r8_signal_info()` takes it.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+progress_line <- function(cond, phase, throttle = function(c) 1L) {
+  hook <- getOption("r8.progress")
+  if (is.list(hook) && is.function(hook[["message"]])) {
+    r8_signal_info(cond, function(c) 0L)
+    .message(cond[["headline"]], cond[["function_name"]], phase = phase)
+  } else {
+    r8_signal_info(cond, throttle)
+  }
+} # /R8::progress_line
+
+
+# %% progress_condition ----
+#' The condition of a progress line
+#'
+#' A condition of the classes of `record`, `r8_info_<code>`, `r8_progress`,
+#' `r8_info`, `message`, and `condition`, whose message is the line
+#' `<timestamp> <text> [<caller>]` as `.message()` writes it, without the code,
+#' with the field `function_name`, `caller`, the record's fields `code`,
+#' `kind`, `severity`, and `headline`, the line's text, and the fields
+#' `fields`. The codes are those of the core's progress lines
+#' (`rtemis_r8::diagnostic::progress::Progress`): `file_read`,
+#' `file_written`, `map_started`, `map_completed`, and
+#' `map_completed_repeated`.
+#'
+#' @param record List: The record of the line, which the core words.
+#' @param caller Character: The qualified name of the function that writes the
+#'   line, such as `"R8::map"`.
 #' @param fields List: Further fields of the condition.
 #'
 #' @return A condition.
 #'
 #' @keywords internal
 #' @noRd
-map_condition <- function(text, code, fields = list()) {
+progress_condition <- function(record, caller, fields = list()) {
   line <- r8_message_line(
     format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
-    text,
-    "R8::map",
+    record[["headline"]],
+    caller,
     message_style()
   )
-  structure(
-    class = c(
-      paste0("r8_info_", code),
-      "r8_progress",
-      "r8_info",
-      "message",
-      "condition"
-    ),
-    c(
-      list(message = paste0(line, "\n"), call = NULL, code = code, text = text),
-      fields
-    )
-  )
-} # /R8::map_condition
+  out <- c(record[c("code", "kind", "severity", "headline")], fields)
+  out[["message"]] <- paste0(line, "\n")
+  out[["function_name"]] <- caller
+  structure(out, class = record[["class"]])
+} # /R8::progress_condition

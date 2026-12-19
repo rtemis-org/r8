@@ -449,9 +449,10 @@ r8_map_throttle <- function(phase, nested, wall, cpu) .Call(wrap__r8_map_throttl
 #' Ends R's top-level command for the lines of maps: the line of the end
 #' lines that it counted of each kind, outer then nested, worded by the core
 #' (`rtemis_r8::message::maps_completed_text()`), with their count, wall
-#' time, and CPU time; the counts start empty for the next command.
+#' time, and CPU time, each the record `map_completed_repeated`; the counts
+#' start empty for the next command.
 #'
-#' @return Character: The lines, empty where the command counted no end
+#' @return List: The records, empty where the command counted no end
 #'   line.
 #' @keywords internal
 #' @noRd
@@ -1550,7 +1551,8 @@ r8_word_namespace <- function(word) .Call(wrap__r8_word_namespace, word)
 #' @noRd
 r8_body_in_rust <- function(qnames) .Call(wrap__r8_body_in_rust, qnames)
 
-#' The text of a message of a long map, and the engine of its work.
+#' The record of a line of a long map, `map_started` or `map_completed`, and
+#' the engine of its work.
 #'
 #' @param phase Character \{"start", "end"\}: The message.
 #' @param fields List: `label`, the function's name; `path`, `"rust"` for a
@@ -1558,7 +1560,7 @@ r8_body_in_rust <- function(qnames) .Call(wrap__r8_body_in_rust, qnames)
 #'   functions called and whether each body is compiled code; for `"start"`,
 #'   `columns`, `groups`, `items`, and `calls`, each or `NULL`; for `"end"`,
 #'   `wall`, `cpu`, and `threads`.
-#' @return List: `text` and `engine`.
+#' @return List: `record`, the line's record, and `engine`.
 #' @keywords internal
 #' @noRd
 r8_map_message <- function(phase, fields) .Call(wrap__r8_map_message, phase, fields)
@@ -1697,7 +1699,7 @@ r8_progress_force <- function(width, unicode) .Call(wrap__r8_progress_force, wid
 #' @param label Character: The file as the call gave it, which the message and
 #'   a refusal name.
 #' @param overwrite Logical: Whether the write replaces a file at `file`.
-#' @return `list(message = <text>)`, or an object of class `r8_refused`.
+#' @return `list(message = <file_written record>)`, or an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd
 r8_write_r8d <- function(x, file, label, overwrite) .Call(wrap__r8_write_r8d, x, file, label, overwrite)
@@ -1730,7 +1732,7 @@ r8_file_new <- function(file, label, overwrite) .Call(wrap__r8_file_new, file, l
 #' @param overwrite Logical: Whether the write replaces a file at `file`.
 #' @param format Character: The format of the file, as the message names it,
 #'   such as `"rds"`.
-#' @return `list(message = <text>)`, or an object of class `r8_refused`.
+#' @return `list(message = <file_written record>)`, or an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd
 r8_file_place <- function(x, new, file, label, overwrite, format) .Call(wrap__r8_file_place, x, new, file, label, overwrite, format)
@@ -1748,7 +1750,7 @@ r8_file_place <- function(x, new, file, label, overwrite, format) .Call(wrap__r8
 #' @param label Character: The file, as the message and a refusal name it.
 #' @param columns Optional Character: The columns of a table, by name, each
 #'   once.
-#' @return `list(value = <value>, message = <text>)`, or an object of class
+#' @return `list(value = <value>, message = <file_read record>)`, or an object of class
 #'   `r8_refused`.
 #' @keywords internal
 #' @noRd
@@ -1820,7 +1822,7 @@ r8_descriptor_type <- function(descriptor, file, found, type_name) .Call(wrap__r
 #'   descriptor's types, whose cells differ from those that it describes.
 #' @param seconds Numeric [0, Inf): The time of the read of the cells.
 #' @param threads Integer [1, Inf): The threads.
-#' @return `list(value = <value>, message = <text>)`, or an object of class
+#' @return `list(value = <value>, message = <file_read record>)`, or an object of class
 #'   `r8_refused` or `r8_problems`.
 #' @keywords internal
 #' @noRd

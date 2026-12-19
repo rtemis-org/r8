@@ -44,7 +44,7 @@ RDS_MAGIC <- as.raw(c(0x52, 0x38, 0x53, 0x00)) # "R8S\0"
 #'   compression of the file.
 #' @param overwrite Logical: Whether the write replaces a file at `file`.
 #' @param verbosity Integer [0, Inf): 0 writes no message; 1 the message of the
-#'   write.
+#'   write, a condition of the class `r8_progress` and the code `file_written`.
 #'
 #' @return `r8write_rds()`: `file`, invisibly. `r8read_rds()`: The object. A file
 #'   that is damaged, or that `r8write_rds()` did not write, raises `r8_file_error`.

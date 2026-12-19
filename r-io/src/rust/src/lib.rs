@@ -1741,7 +1741,7 @@ fn write_table_check(path: &str, label: &str, beside: bool, overwrite: bool) -> 
 /// table's descriptor where `descriptor` holds one, through a new file in the
 /// directory of each file written, which then takes its place
 /// (`rtemis_r8::file::Replacement`), and words the message of the write
-/// (`rtemis_r8::file::write_message()`). The check of the targets refuses a
+/// (the headline of `rtemis_r8::file::write_message()`). The check of the targets refuses a
 /// file that exists, the `.r8h` file of a descriptor beside a CSV or TSV file
 /// included, without `overwrite` (`file_exists`), before anything is written;
 /// the new files take their places once both are written, the cells first, so
@@ -1860,7 +1860,7 @@ fn write_table_file(
         } else {
             ().into()
         };
-        Ok(list!(message = message, stays = stays).into())
+        Ok(list!(message = message.headline, stays = stays).into())
     })
 }
 

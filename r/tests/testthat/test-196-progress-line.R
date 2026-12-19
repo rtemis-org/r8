@@ -18,18 +18,23 @@ declared <- function(expr) {
 # Ends the current command, as R8's task callback does when a top-level
 # command completes, which a test run reaches only when it ends: the messages
 # that the callback writes, taken, among them the line of the end lines of
-# maps that the command counted of each kind, or `NULL` without one. The
-# callback is removed.
+# maps that the command counted of each kind, with their codes in the
+# attribute `codes`, or `NULL` without one. The callback is removed.
 command_ended <- function() {
   said <- NULL
+  codes <- NULL
   withCallingHandlers(
     R8:::r8_command_end(),
     message = function(m) {
       said <<- c(said, conditionMessage(m))
+      codes <<- c(codes, m[["code"]])
       invokeRestart("muffleMessage")
     }
   )
   removeTaskCallback(R8:::R8_COMMAND_END)
+  if (!is.null(said)) {
+    attr(said, "codes") <- codes
+  }
   said
 }
 
@@ -175,6 +180,7 @@ test_that("a map inside another adds its level to the line", {
     out$ended,
     "^[0-9-]+ [0-9:]+ 2 more nested maps of r8map\\(\\) completed: [0-9.]+ m?s, CPU [0-9.]+ m?s \\[r8map\\]\n$"
   )
+  expect_identical(attr(out$ended, "codes"), "map_completed_repeated")
   # A map of a table's columns inside a map of a list.
   over_groups <- declared(new_function(
     "over_groups",
@@ -497,7 +503,8 @@ test_that("the lines of maps pass the command's throttle, outer and nested apart
     r8_progress = function(m) seen[[length(seen) + 1L]] <<- m
   ))
   expect_identical(out$value, 210 + c(1, 2, 3))
-  ends <- Filter(function(m) inherits(m, "r8_info_map_end"), seen)
+  ends <- Filter(function(m) inherits(m, "r8_info_map_completed"), seen)
+  expect_identical(unique(vapply(ends, `[[`, "", "code")), "map_completed")
   expect_identical(
     vapply(ends, `[[`, logical(1L), "nested"),
     c(TRUE, TRUE, TRUE, FALSE)

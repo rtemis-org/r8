@@ -19,7 +19,11 @@ refuses <- function(expr, code) {
 # `x.csv` by its descriptor `x.csv.r8h`; the message of the read checked.
 read_by <- function(bytes, columns, rows = length(columns[[1L]])) {
   res <- .descriptor_value(bytes, columns, rows, "x.csv", found = "x.csv.r8h")
-  expect_match(res[["message"]], "by its descriptor x.csv.r8h", fixed = TRUE)
+  expect_match(
+    res[["message"]][["headline"]],
+    "by its descriptor x.csv.r8h",
+    fixed = TRUE
+  )
   res[["value"]]
 }
 
@@ -165,7 +169,7 @@ test_that("a descriptor in the key of a Parquet file is its text in base64, name
   res <- .descriptor_value(k[["key"]], as.list(x), 3L, "x.parquet")
   expect_identical(res[["value"]], x)
   expect_match(
-    res[["message"]],
+    res[["message"]][["headline"]],
     "by the descriptor in its key `r8`",
     fixed = TRUE
   )

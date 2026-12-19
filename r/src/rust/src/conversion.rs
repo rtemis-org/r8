@@ -876,29 +876,19 @@ fn r8_map_throttle(phase: &str, nested: bool, wall: f64, cpu: f64) -> i32 {
 /// Ends R's top-level command for the lines of maps: the line of the end
 /// lines that it counted of each kind, outer then nested, worded by the core
 /// (`rtemis_r8::message::maps_completed_text()`), with their count, wall
-/// time, and CPU time; the counts start empty for the next command.
+/// time, and CPU time, each the record `map_completed_repeated`; the counts
+/// start empty for the next command.
 ///
-/// @return Character: The lines, empty where the command counted no end
+/// @return List: The records, empty where the command counted no end
 ///   line.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_maps_end() -> Vec<String> {
+fn r8_maps_end() -> List {
     MESSAGES.with(|m| {
         let counted = std::mem::take(&mut m.borrow_mut().maps_counted);
-        counted
-            .iter()
-            .enumerate()
-            .filter(|(_, (n, _, _))| *n > 0)
-            .map(|(i, (n, wall, cpu))| {
-                rtemis_r8::message::maps_completed_text(
-                    i == 1,
-                    *n,
-                    *wall,
-                    *cpu,
-                    crate::message::HOST,
-                )
-            })
+        let ends = counted.into_iter().enumerate().filter(|(_, c)| c.0 > 0);
+        ends.map(|(i, (n, wall, cpu))| crate::message::maps_completed(i == 1, n, wall, cpu))
             .collect()
     })
 }
