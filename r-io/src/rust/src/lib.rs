@@ -2056,10 +2056,8 @@ impl FactSource for Facts<'_> {
         Err(FactError::new(self.key, name, FactProblem::NotNumber))
     }
     fn flag(&self, name: &str) -> std::result::Result<bool, FactError> {
-        Ok(self
-            .list
-            .iter()
-            .any(|(n, x)| n == name && x.as_bool() == Some(true)))
+        let x = self.list.iter().find(|(n, x)| *n == name && !x.is_null());
+        rtemis_r8::diagnostic::messages::flag_of(self.key, name, x.map(|(_, x)| x.as_bool()))
     }
     fn one_string(&self, name: &str) -> std::result::Result<Option<String>, FactError> {
         Ok(self.one(name).ok().flatten().flatten())

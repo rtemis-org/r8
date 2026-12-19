@@ -7,9 +7,11 @@ use rtemis_r8::access::Json;
 use rtemis_r8::ir::{IrDocument, Literal, Logic, TypeDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::calc::{
-    Argument, Call, CallFailed, CallValue, Data, Functions, NotComputed, compute,
+    Argument, Call, CallFailed, CallValue, Data, Functions, Kind, NotComputed, compute,
 };
-use rtemis_r8::rules::{CallCause, DocumentSet, RowsNotEvaluated, TypeLookup, Undefined};
+use rtemis_r8::rules::{
+    CallCause, DocumentSet, OperandFault, RowsNotEvaluated, TypeLookup, Undefined,
+};
 use serde_json::{Value, json};
 
 fn docs() -> DocumentSet {
@@ -397,8 +399,15 @@ fn the_evaluators_refusals_write_their_texts() {
             Undefined::DivisionByZero.text(),
         ),
         (
-            RowsNotEvaluated::Internal("the operands are of one kind"),
-            "the operands are of one kind",
+            call(CallCause::Kind {
+                given: CallValue::Text("a".to_string()),
+                declared: Kind::Double,
+            }),
+            "the function gives a text, and its declared return type is a double",
+        ),
+        (
+            RowsNotEvaluated::Internal(OperandFault::CompareKinds),
+            "the operands of a comparison are of two kinds",
         ),
     ];
     for (e, text) in texts {

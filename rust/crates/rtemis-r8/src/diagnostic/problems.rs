@@ -16,7 +16,7 @@ mod record;
 
 pub use record::{
     ColumnWritten, Context, Objects, Site, Source, TypesArgument, assignment_text, given_context,
-    given_suggestions, record,
+    given_suggestions, optional_flag, record,
 };
 
 use crate::message::{group_digits, pluralize};

@@ -23,7 +23,7 @@
 49	host:r-io/R:wording  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
 1	host:r-io/src/rust/src:codes  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
 0	host:r-io/src/rust/src:descriptions
-1846	host:r-io/src/rust/src:lines
+1844	host:r-io/src/rust/src:lines
 5	host:r-io/src/rust/src:raises
 29	host:r-io/src/rust/src:wording  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
 294	host:r/R:codes  # raised 2026-12-19: r8from_json()'s refusal of unregistered types names its code in R

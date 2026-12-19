@@ -216,6 +216,9 @@ pub enum FactProblem {
     NotWhole,
     /// The fact holds a number below 0, where it holds counts.
     NotCount,
+    /// The fact is a value other than one logical `TRUE` or `FALSE`, where
+    /// the message reads a flag.
+    NotLogical,
     /// The fact is a string that is none of the values the message names.
     Unknown,
     /// The fact is not the IR of an expression, where the message reads one.
@@ -288,6 +291,10 @@ impl fmt::Display for FactError {
                 f,
                 "the fact `{fact}` of the message `{key}` holds a number below 0, where it holds counts"
             ),
+            FactProblem::NotLogical => write!(
+                f,
+                "the fact `{fact}` of the message `{key}` is a value other than one `TRUE` or `FALSE`"
+            ),
             FactProblem::Lengths {
                 found,
                 expected,
@@ -352,6 +359,14 @@ pub enum MessageRefusal {
 impl From<FactError> for MessageRefusal {
     fn from(e: FactError) -> MessageRefusal {
         MessageRefusal::Fact(e)
+    }
+}
+
+impl FactError {
+    /// The text of the refusal's record in the syntax `s`, as a host prints
+    /// it ([`MessageRefusal::record()`], [`Diagnostic::render()`]).
+    pub fn render(self, s: &dyn Syntax) -> String {
+        MessageRefusal::from(self).record(s).render(s)
     }
 }
 
@@ -437,6 +452,20 @@ pub fn whole_number(key: &str, name: &str, v: Option<f64>) -> Result<i64, FactEr
         return Err(FactError::new(key, name, FactProblem::NotWhole));
     }
     Ok(v as i64)
+}
+
+/// The fact `name` of the message `key` as [`FactSource::flag`] reads it,
+/// from the host's value `given`: `None` where the host gives no value, such
+/// as R's `NULL`, is [`FactProblem::Missing`]; `Some(None)`, a value other than
+/// one logical `TRUE` or `FALSE` (a missing logical included), is
+/// [`FactProblem::NotLogical`].
+pub fn flag_of(key: &str, name: &str, given: Option<Option<bool>>) -> Result<bool, FactError> {
+    let problem = match given {
+        Some(Some(flag)) => return Ok(flag),
+        Some(None) => FactProblem::NotLogical,
+        None => FactProblem::Missing,
+    };
+    Err(FactError::new(key, name, problem))
 }
 
 /// A number of values: `1 value`, `3 values`.
@@ -740,7 +769,12 @@ mod tests {
             whole_number(self.key, name, self.string(name)?.parse().ok())
         }
         fn flag(&self, name: &str) -> Result<bool, FactError> {
-            Ok(self.string(name)? == "TRUE")
+            let given = self.facts.get(name).map(|v| match v.as_slice() {
+                ["TRUE"] => Some(true),
+                ["FALSE"] => Some(false),
+                _ => None,
+            });
+            flag_of(self.key, name, given)
         }
         fn one_string(&self, name: &str) -> Result<Option<String>, FactError> {
             match self.facts.get(name).map(Vec::as_slice) {
@@ -1628,5 +1662,62 @@ mod tests {
             );
             assert_eq!(d.cause.expect("a cause").headline, cause);
         }
+    }
+
+    /// A fact read as a flag is one `TRUE` or `FALSE`: another value, a
+    /// missing logical included, is refused, and a fact left out is false
+    /// where the message admits it. spec: R8/cleanup#typed-messages
+    #[test]
+    fn a_flag_fact_of_another_value_is_refused() {
+        use crate::diagnostic::problems::{Context, Site, TypesArgument, given_context};
+        let given = |facts: &[(&'static str, &[&'static str])]| Given {
+            key: "value_problems",
+            facts: facts.iter().map(|(n, v)| (*n, v.to_vec())).collect(),
+        };
+        assert_eq!(given_context(&given(&[])), Ok(None));
+        let hints = given(&[("input_hints", &["TRUE"]), ("table", &["FALSE"])]);
+        assert_eq!(
+            given_context(&hints).map(|g| g.map(|g| (g.table, g.conform, g.own_type))),
+            Ok(Some((false, false, false)))
+        );
+        for fact in ["input_hints", "table", "conform", "own_type"] {
+            for value in [&["yes"][..], &["NA"], &["TRUE", "TRUE"]] {
+                let src = given(&[("input_hints", &["TRUE"]), (fact, value)]);
+                let e = given_context(&src).expect_err(fact);
+                assert_eq!(
+                    (e.fact.as_str(), e.problem),
+                    (fact, FactProblem::NotLogical)
+                );
+            }
+        }
+        let flags = |v: &'static str| {
+            Context::of_facts(
+                Site::Argument,
+                &given(&[("what", &["Invalid"]), ("flags", &[v])]),
+            )
+        };
+        assert_eq!(
+            flags("calc").map(|c| c.flags),
+            Ok(Some(TypesArgument::Calc))
+        );
+        assert_eq!(
+            flags("raven").map(|c| c.flags),
+            Ok(Some(TypesArgument::Raven))
+        );
+        let e = flags("other").expect_err("a value that no closing names");
+        assert_eq!(
+            (e.fact.as_str(), e.problem),
+            ("flags", FactProblem::Unknown)
+        );
+        assert_eq!(
+            e.to_string(),
+            "the fact `flags` of the message `value_problems` is none of the values that the message names"
+        );
+        assert_eq!(
+            flag_of("value_problems", "table", Some(None))
+                .unwrap_err()
+                .to_string(),
+            "the fact `table` of the message `value_problems` is a value other than one `TRUE` or `FALSE`"
+        );
     }
 }

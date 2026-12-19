@@ -16,7 +16,7 @@ use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::Received;
 use rtemis_r8::diagnostic::given::{GivenFactor, GivenFacts};
-use rtemis_r8::diagnostic::problems::{Objects, given_context};
+use rtemis_r8::diagnostic::problems::{Objects, given_context, optional_flag};
 use rtemis_r8::diagnostic::tables::{Check, Internal};
 use rtemis_r8::problem::r::r_path;
 use rtemis_r8::problem::{Neutral, RSyntax, Segment};
@@ -202,11 +202,11 @@ fn r8_value_errors_frame(x: Robj, #[extendr(default = "list()")] facts: Robj) ->
     let f = Facts::of("r8_value_errors_frame", facts);
     let hint = rtemis_r8::diagnostic::problems::given_suggestions(
         errors,
-        given_context(&f).as_ref(),
+        given_context(&f).map_err(|e| e.render(&RSyntax))?.as_ref(),
         &Given::of(&f),
         &RSyntax,
     );
-    let show_values = !f.flag("hide_values").unwrap_or(false);
+    let show_values = !optional_flag(&f, "hide_values").map_err(|e| e.render(&RSyntax))?;
     let mut names = vec![
         "code",
         "path",

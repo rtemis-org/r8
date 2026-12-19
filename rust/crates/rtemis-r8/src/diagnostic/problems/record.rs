@@ -158,15 +158,10 @@ fn absent<T>(r: Result<T, FactError>) -> Result<Option<T>, FactError> {
     }
 }
 
-/// Whether the fact `name` is true; false where the host leaves it out.
-fn flag(src: &dyn FactSource, name: &str) -> Result<bool, FactError> {
+/// Whether the fact `name` is true, as [`FactSource::flag`] reads it; false
+/// where the host leaves it out, and a [`FactError`] for any other value.
+pub fn optional_flag(src: &dyn FactSource, name: &str) -> Result<bool, FactError> {
     Ok(absent(src.flag(name))?.unwrap_or(false))
-}
-
-/// Whether the fact `name` is true; false where the host leaves it out or
-/// gives another value.
-fn flag_or_false(src: &dyn FactSource, name: &str) -> bool {
-    src.flag(name).unwrap_or(false)
 }
 
 /// The fact `name` as one string; `None` where the host leaves it out or
@@ -177,14 +172,17 @@ fn text(src: &dyn FactSource, name: &str) -> Result<Option<String>, FactError> {
 
 /// The context of the suggestions that the objects given decide, from the
 /// facts `input_hints`, `table`, `conform`, and `own_type`, each false where
-/// the host leaves it out or gives another value; `None` without
+/// the host leaves it out ([`optional_flag()`]); `None` without
 /// `input_hints`.
-pub fn given_context(src: &dyn FactSource) -> Option<GivenContext> {
-    flag_or_false(src, "input_hints").then(|| GivenContext {
-        table: flag_or_false(src, "table"),
-        conform: flag_or_false(src, "conform"),
-        own_type: flag_or_false(src, "own_type"),
-    })
+pub fn given_context(src: &dyn FactSource) -> Result<Option<GivenContext>, FactError> {
+    if !optional_flag(src, "input_hints")? {
+        return Ok(None);
+    }
+    Ok(Some(GivenContext {
+        table: optional_flag(src, "table")?,
+        conform: optional_flag(src, "conform")?,
+        own_type: optional_flag(src, "own_type")?,
+    }))
 }
 
 impl Context {
@@ -216,21 +214,20 @@ impl Context {
             source,
             type_name: text(src, "type_name")?,
             variant: text(src, "variant")?.unwrap_or_default(),
-            flags: text(src, "flags")?.map(|f| {
-                if f == "calc" {
-                    TypesArgument::Calc
-                } else {
-                    TypesArgument::Raven
-                }
-            }),
+            flags: match text(src, "flags")?.as_deref() {
+                None => None,
+                Some("raven") => Some(TypesArgument::Raven),
+                Some("calc") => Some(TypesArgument::Calc),
+                Some(_) => return Err(FactError::new(src.key(), "flags", FactProblem::Unknown)),
+            },
             column,
             closing: absent(src.optional_strings("closing"))?
                 .unwrap_or_default()
                 .into_iter()
                 .flatten()
                 .collect(),
-            hide_values: flag(src, "hide_values")?,
-            given: given_context(src),
+            hide_values: optional_flag(src, "hide_values")?,
+            given: given_context(src)?,
         })
     }
 }

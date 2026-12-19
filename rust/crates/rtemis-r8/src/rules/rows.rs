@@ -660,7 +660,7 @@ impl<'e, 'a> Block<'e, 'a> {
             Block::Bool(x) => Ok(x),
             Block::One(Scalar::Bool(b)) => Ok(vec![u8::from(b); n]),
             Block::Nothing(s) => Ok(vec![logical_of_state(s); n]),
-            _ => Err(RowsNotEvaluated::Internal("a condition is a logical")),
+            _ => Err(RowsNotEvaluated::Internal(OperandFault::LogicalKind)),
         }
     }
 
@@ -670,7 +670,7 @@ impl<'e, 'a> Block<'e, 'a> {
             Block::Number(x, s) => Ok((Operand::Many(x.all()), s.clone())),
             Block::One(Scalar::Num(x)) => Ok((Operand::One(*x), None)),
             Block::Nothing(s) => Ok((Operand::One(NA_NUMBER), (*s > MISSING).then(|| vec![*s; n]))),
-            _ => Err(RowsNotEvaluated::Internal("the operand is a number")),
+            _ => Err(RowsNotEvaluated::Internal(OperandFault::NumberKind)),
         }
     }
 
@@ -1172,8 +1172,51 @@ pub enum RowsNotEvaluated {
         cause: CallCause,
     },
     /// An operand is of another kind or shape than its operator reads, which
-    /// the compilation of the rule rules out: the requirement it states.
-    Internal(&'static str),
+    /// the compilation of the rule rules out.
+    Internal(OperandFault),
+}
+
+/// An operand of the evaluator of rows of another kind or shape than its
+/// operator reads, which the compilation of a rule or an expression rules
+/// out. spec: R8/cleanup#typed-messages
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OperandFault {
+    /// A condition gives values of another kind than logical.
+    LogicalKind,
+    /// An operand read as numbers gives values of another kind.
+    NumberKind,
+    /// The operand of `first()` or `last()` has no kind.
+    ExtremeKind,
+    /// An expression reads a whole field, where the evaluator reads cells.
+    WholeField,
+    /// The branches of an `if` give values of more than one kind.
+    BranchKinds,
+    /// The operands of a comparison are of two kinds.
+    CompareKinds,
+    /// The operand of `%in%` gives no cells.
+    MemberOperand,
+    /// The cells of an operand are of more than one kind.
+    CellKinds,
+}
+
+impl OperandFault {
+    /// The fault, as a message states it after its subject.
+    pub fn text(self) -> &'static str {
+        match self {
+            OperandFault::LogicalKind => "a condition gives values of another kind than logical",
+            OperandFault::NumberKind => "an operand read as numbers gives values of another kind",
+            OperandFault::ExtremeKind => "the operand of `first()` or `last()` has no kind",
+            OperandFault::WholeField => {
+                "an expression reads a whole field, where the evaluator reads cells"
+            }
+            OperandFault::BranchKinds => {
+                "the branches of an `if` give values of more than one kind"
+            }
+            OperandFault::CompareKinds => "the operands of a comparison are of two kinds",
+            OperandFault::MemberOperand => "the operand of `%in%` gives no cells",
+            OperandFault::CellKinds => "the cells of the operand are of more than one kind",
+        }
+    }
 }
 
 /// Why a call of a typed function gives no values.
@@ -1192,12 +1235,12 @@ pub enum CallCause {
         calls: usize,
     },
     /// The function gives a value of another kind than its declared return
-    /// type: the two kinds with their articles.
+    /// type; `Display` words the two kinds.
     Kind {
-        /// The kind of the value given.
-        gives: &'static str,
+        /// The value given.
+        given: CallValue,
         /// The declared return type's kind.
-        declared: &'static str,
+        declared: Kind,
     },
 }
 
@@ -1210,7 +1253,7 @@ impl std::fmt::Display for RowsNotEvaluated {
             ),
             RowsNotEvaluated::Row(e) => f.write_str(e.cause.text()),
             RowsNotEvaluated::Call { cause, .. } => write!(f, "{cause}"),
-            RowsNotEvaluated::Internal(requirement) => f.write_str(requirement),
+            RowsNotEvaluated::Internal(fault) => f.write_str(fault.text()),
         }
     }
 }
@@ -1222,9 +1265,11 @@ impl std::fmt::Display for CallCause {
             CallCause::Count { given, calls } => {
                 write!(f, "the host gives {given} values for {calls} calls")
             }
-            CallCause::Kind { gives, declared } => write!(
+            CallCause::Kind { given, declared } => write!(
                 f,
-                "the function gives {gives}, and its declared return type is {declared}"
+                "the function gives {}, and its declared return type is {}",
+                given.noun(),
+                declared.noun()
             ),
         }
     }
@@ -2162,9 +2207,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                             let v = match &mut values {
                                 Some(v) => v,
                                 None => values.insert(values_like(&b, g).ok_or(
-                                    RowsNotEvaluated::Internal(
-                                        "the operand of `first()` or `last()` has no kind",
-                                    ),
+                                    RowsNotEvaluated::Internal(OperandFault::ExtremeKind),
                                 )?),
                             };
                             put_cell(v, k, &b, i)?;
@@ -2259,9 +2302,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             })),
             Expr::If(parts) => self.choice(parts, lo, hi),
             Expr::Op(op, args) => self.operation(e, *op, args, lo, hi),
-            _ => Err(RowsNotEvaluated::Internal(
-                "the expression reads a whole field",
-            )),
+            _ => Err(RowsNotEvaluated::Internal(OperandFault::WholeField)),
         }
     }
 
@@ -2711,9 +2752,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     .collect(),
             ));
         }
-        Err(RowsNotEvaluated::Internal(
-            "the values of an `if` are of one kind",
-        ))
+        Err(RowsNotEvaluated::Internal(OperandFault::BranchKinds))
     }
 
     fn operation<'e>(
@@ -2931,9 +2970,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 };
                 Ok(Block::Number(Numbers::Own(out), states))
             }
-            _ => Err(RowsNotEvaluated::Internal(
-                "the operator reads a whole field",
-            )),
+            _ => Err(RowsNotEvaluated::Internal(OperandFault::WholeField)),
         }
     }
 
@@ -3087,7 +3124,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Block::Bool(x) => Ok(x.clone()),
             Block::One(s) => Block::One(s.clone()).logicals(n),
             Block::Nothing(s) => Block::Nothing(*s).logicals(n),
-            _ => Err(RowsNotEvaluated::Internal("the operands are of one kind")),
+            _ => Err(RowsNotEvaluated::Internal(OperandFault::CompareKinds)),
         };
         let (x, y) = (logicals(a)?, logicals(b)?);
         Ok(Block::Bool(
@@ -3165,7 +3202,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     })
                     .collect(),
             )),
-            _ => Err(RowsNotEvaluated::Internal("`in` takes a value")),
+            _ => Err(RowsNotEvaluated::Internal(OperandFault::MemberOperand)),
         }
     }
 }
@@ -3228,7 +3265,7 @@ fn values_like(b: &Block<'_, '_>, g: usize) -> Option<Values> {
 
 /// Sets place `k` of `v` to cell `i` of `b`, a cell with a value.
 fn put_cell(v: &mut Values, k: usize, b: &Block<'_, '_>, i: usize) -> Result<(), RowsNotEvaluated> {
-    let other = || RowsNotEvaluated::Internal("the cells of the operand are of more than one kind");
+    let other = || RowsNotEvaluated::Internal(OperandFault::CellKinds);
     match v {
         Values::Numbers(x) if b.is_number() => x[k] = calc::number(b, i),
         Values::Times(x, _) => x[k] = b.time(i).map_err(|_| other())?,
@@ -3314,8 +3351,8 @@ impl CallValues {
             (Values::Times(x, Instant::Civil), CallValue::Civil(t)) => x[k] = t,
             (_, v) => {
                 return Err(CallCause::Kind {
-                    gives: v.noun(),
-                    declared: self.kind.noun(),
+                    given: v,
+                    declared: self.kind,
                 });
             }
         }

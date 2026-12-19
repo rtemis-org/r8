@@ -1228,7 +1228,7 @@ read_outcome <- function(res, label, declared, recode_in, verbosity = 1L) {
       "file_unreadable",
       file = label,
       why = res[["message"]],
-      encoding = if (identical(res[["refused"]], "encoding")) TRUE
+      encoding = identical(res[["refused"]], "encoding")
     )
   }
   if (!is.null(res[["memory"]]) && verbosity >= 1L) {

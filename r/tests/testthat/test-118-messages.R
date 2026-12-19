@@ -544,8 +544,8 @@ test_that("an optional text is none for NULL, NA, and an empty string", {
 
 test_that("a message that the core refuses is an internal error naming the refusal", {
   # The same key, facts, and severity that the core accepts, then each refusal:
-  # a fact of another form, a key outside the catalog, another severity, and
-  # numbers given for strings.
+  # a fact of another form, a key outside the catalog, another severity,
+  # numbers given for strings, and a missing logical given for a flag.
   expect_identical(
     r8_message("compiled_error", list(message = "boom", code = NULL), "error")[[
       "code"
@@ -564,19 +564,26 @@ test_that("a message that the core refuses is an internal error naming the refus
       list(message = "boom", code = NULL),
       "warning"
     ),
-    r8_message("unknown_column", list(name = "a", fields = 1:2), "error")
+    r8_message("unknown_column", list(name = "a", fields = 1:2), "error"),
+    r8_message(
+      "internal_companion",
+      list(qname = "demo::f", plan = NA),
+      "error"
+    )
   )
   keys <- c(
     "compiled_error",
     "no_such_message",
     "compiled_error",
-    "unknown_column"
+    "unknown_column",
+    "internal_companion"
   )
   causes <- c(
     "the fact `code` of the message `compiled_error` holds 2 values",
     "the catalog holds no message of the key `no_such_message`",
     "the message `compiled_error` is an error, which the host raises as a warning",
-    "the fact `fields` of the message `unknown_column` holds values other than strings"
+    "the fact `fields` of the message `unknown_column` holds values other than strings",
+    "the fact `plan` of the message `internal_companion` is a value other than one `TRUE` or `FALSE`"
   )
   for (i in seq_along(refused)) {
     r <- refused[[i]]
@@ -631,6 +638,13 @@ test_that("the problems of a value read from another object are an internal fail
   expect_error(
     .Call(R8:::wrap__r8_value_errors_frame, "a", list()),
     headline,
+    fixed = TRUE
+  )
+  # A fact read as a flag is one `TRUE` or `FALSE`: a missing logical is
+  # refused.
+  expect_error(
+    .Call(R8:::wrap__r8_value_errors_frame, NULL, list(input_hints = NA)),
+    "the fact `input_hints` of the message `r8_value_errors_frame` is a value other than one `TRUE` or `FALSE`",
     fixed = TRUE
   )
 })

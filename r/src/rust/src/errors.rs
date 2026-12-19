@@ -185,7 +185,7 @@ impl<'a> Facts<'a> {
         })
     }
 
-    /// Whether the fact `name` is `TRUE`, as R's `isTRUE()` tests it.
+    /// Whether the fact `name` is `TRUE` ([`FactSource::flag`]).
     pub(crate) fn flag(&self, name: &str) -> Result<bool> {
         FactSource::flag(self, name).map_err(MessageRefusal::from)
     }
@@ -208,7 +208,7 @@ impl<'a> Facts<'a> {
 
 /// R's list of facts as the core reads it: a string as R's `paste0()` writes
 /// one value, the strings of a vector with `"NA"` for a missing string,
-/// `isTRUE()` for a flag, and the first number for a count.
+/// one `TRUE` or `FALSE` for a flag, and the first number for a count.
 impl FactSource for Facts<'_> {
     fn key(&self) -> &str {
         self.key
@@ -228,9 +228,9 @@ impl FactSource for Facts<'_> {
     }
     fn flag(&self, name: &str) -> std::result::Result<bool, FactError> {
         let x = self.lookup(name)?;
-        Ok(sexptype(x) == SEXPTYPE::LGLSXP
-            && xlen(x) == 1
-            && unsafe { *extendr_ffi::LOGICAL(x) } == 1)
+        let given =
+            (sexptype(x) != SEXPTYPE::NILSXP).then(|| unsafe { Robj::from_sexp(x) }.as_bool());
+        rtemis_r8::diagnostic::messages::flag_of(self.key, name, given)
     }
     fn one_string(&self, name: &str) -> std::result::Result<Option<String>, FactError> {
         let x = self.lookup(name)?;
