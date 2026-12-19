@@ -254,7 +254,7 @@ impl crate::rules::TypeLookup for Indexed<'_> {
         &self,
         tr: &QualifiedName,
         member: &dyn Fn(&str) -> Option<&'v str>,
-    ) -> Result<(QualifiedName, String), String> {
+    ) -> Result<(QualifiedName, String), crate::rules::ImplementorError> {
         self.doc.implementor(tr, member)
     }
 

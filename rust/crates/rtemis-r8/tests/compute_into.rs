@@ -415,7 +415,12 @@ fn a_failed_stage_holds_its_row_and_the_later_stages_stay_pending() {
     assert_eq!(evaluate.kind, "r8.evaluate");
     assert_eq!(evaluate.status, Status::Failed);
     assert_eq!(evaluate.meta.row, Some(9_001));
-    assert!(evaluate.meta.message.is_some());
+    // The refusal's code, and its cause's text as the message.
+    assert_eq!(evaluate.meta.code.as_deref(), Some("expression_no_value"));
+    assert_eq!(
+        evaluate.meta.message.as_deref(),
+        Some(rtemis_r8::rules::Undefined::DivisionByZero.text())
+    );
     assert!(evaluate.t_end.unwrap() >= evaluate.t_start.unwrap());
     assert_eq!(plan.nodes[0].status, Status::Failed);
     assert_eq!(plan.nodes[4].status, Status::Pending);

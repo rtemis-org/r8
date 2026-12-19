@@ -349,6 +349,9 @@ pub enum Problem {
     },
     /// A type the lookup does not hold.
     UnknownType(String),
+    /// A value that names no type, or no implementor of its trait.
+    /// spec: R8/class-system#trait-typed-fields
+    UnnamedType(crate::rules::ImplementorError),
     /// A problem of a value's form, as text.
     Text(String),
     /// More problems than a list of problems holds (`error_limit`), which
@@ -872,6 +875,7 @@ impl Problem {
             | Problem::UnknownColumn { .. }
             | Problem::Repeats { .. }
             | Problem::UnknownType(_)
+            | Problem::UnnamedType(_)
             | Problem::Text(_)
             | Problem::ErrorLimit { .. }
             | Problem::Rule(_)
@@ -986,6 +990,7 @@ impl Problem {
             | Problem::UnknownColumn { .. }
             | Problem::Repeats { .. }
             | Problem::UnknownType(_)
+            | Problem::UnnamedType(_)
             | Problem::Text(_)
             | Problem::ErrorLimit { .. }
             | Problem::Rule(_)
@@ -1087,6 +1092,7 @@ impl Problem {
                 Problem::UnknownType(t) => {
                     format!("{subject} has the type `{t}`, which is not registered")
                 }
+                Problem::UnnamedType(e) => format!("{subject}: {e}"),
                 Problem::Text(t) => format!("{subject}: {t}"),
                 Problem::ErrorLimit { total, listed } => format!(
                     "{subject} has {} problems; the first {} are listed",

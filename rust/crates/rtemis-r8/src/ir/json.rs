@@ -308,7 +308,7 @@ impl TypeLookup for Chain<'_> {
         &self,
         tr: &QualifiedName,
         member: &dyn Fn(&str) -> Option<&'v str>,
-    ) -> Result<(QualifiedName, String), String> {
+    ) -> Result<(QualifiedName, String), crate::rules::ImplementorError> {
         self.of_trait(tr).implementor(tr, member)
     }
 

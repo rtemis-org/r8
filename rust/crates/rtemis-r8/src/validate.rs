@@ -3844,7 +3844,9 @@ impl<'l> Validator<'l, '_> {
                 Some(m) => self.named_type(&ty, v, path, &[m.as_str()]),
                 None => self.named_type(&ty, v, path, &[]),
             },
-            Err(Unnamed::Unknown(msg)) => self.error("unknown_type", path, msg),
+            Err(Unnamed::Unknown(e)) => {
+                self.report("unknown_type", path, Problem::UnnamedType(e), None, None)
+            }
             Err(Unnamed::NotValue(found)) => self.not_implementor(tr, found, path),
         }
     }
@@ -3884,7 +3886,9 @@ impl<'l> Validator<'l, '_> {
                 format!("`{ty}` is not a registered type"),
             ),
             Ok((ty, _)) => self.not_subtype(of, format!("a value of `{ty}`"), path),
-            Err(Unnamed::Unknown(msg)) => self.error("unknown_type", path, msg),
+            Err(Unnamed::Unknown(e)) => {
+                self.report("unknown_type", path, Problem::UnnamedType(e), None, None)
+            }
             Err(Unnamed::NotValue(found)) => self.not_subtype(of, found, path),
         }
     }

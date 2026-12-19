@@ -21,7 +21,7 @@ pub trait TypeLookup {
         &self,
         tr: &QualifiedName,
         member: &dyn Fn(&str) -> Option<&'v str>,
-    ) -> Result<(QualifiedName, String), String> {
+    ) -> Result<(QualifiedName, String), ImplementorError> {
         implementor_of(self, tr, member)
     }
 
@@ -160,15 +160,75 @@ pub trait TypeLookup {
 /// The longest `extends` chain that [`TypeLookup::is_subtype`] follows.
 const MAX_DEPTH: usize = 1024;
 
+/// Why a `dyn()` value names no implementor of its trait
+/// ([`TypeLookup::implementor`]), and why a value names no type in `"$type"`.
+/// spec: R8/class-system#trait-typed-fields
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImplementorError {
+    /// The value has no member `"$type"`.
+    TypeMissing,
+    /// The member `"$type"` holds no qualified name.
+    TypeInvalid(crate::name::NameError),
+    /// The value has no tag member `tag` of the trait `r#trait`.
+    TagMissing {
+        /// The trait.
+        r#trait: QualifiedName,
+        /// The trait's tag member.
+        tag: String,
+    },
+    /// No implementor of the trait `r#trait` has the tag value `written`;
+    /// `known` holds the tag values of the registered implementors.
+    TagUnknown {
+        /// The trait.
+        r#trait: QualifiedName,
+        /// The tag value as the value writes it.
+        written: String,
+        /// The written tag values of the registered implementors.
+        known: Vec<String>,
+    },
+}
+
+/// The text of the error, one sentence without its final period, which a
+/// problem writes after its subject. It names R's `type_dyn()` in every syntax.
+impl std::fmt::Display for ImplementorError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ImplementorError::TypeMissing => {
+                f.write_str("a `type_dyn()` value names its type in `$type`")
+            }
+            ImplementorError::TypeInvalid(e) => write!(f, "{e}"),
+            ImplementorError::TagMissing { r#trait, tag } => {
+                write!(f, "a `type_dyn({trait})` value names its type in `{tag}`")
+            }
+            ImplementorError::TagUnknown {
+                r#trait,
+                written,
+                known,
+            } => {
+                let listed = if known.is_empty() {
+                    "none".to_string()
+                } else {
+                    let quoted: Vec<String> = known.iter().map(|v| format!("`{v}`")).collect();
+                    quoted.join(", ")
+                };
+                write!(
+                    f,
+                    "no registered implementor of `{trait}` has the tag value `{written}`; the registered tag values are {listed}"
+                )
+            }
+        }
+    }
+}
+
 /// The type that a value names in its member `"$type"`, which `member`
 /// reads, and the member's name.
 pub(crate) fn dollar_type<'v>(
     member: &dyn Fn(&str) -> Option<&'v str>,
-) -> Result<(QualifiedName, String), String> {
-    let s = member("$type").ok_or("a `type_dyn()` value names its type in `$type`")?;
+) -> Result<(QualifiedName, String), ImplementorError> {
+    let s = member("$type").ok_or(ImplementorError::TypeMissing)?;
     QualifiedName::parse(s)
         .map(|q| (q, "$type".to_string()))
-        .map_err(|e| e.to_string())
+        .map_err(ImplementorError::TypeInvalid)
 }
 
 impl TypeLookup for crate::ir::IrDocument {
@@ -220,25 +280,21 @@ fn implementor_of<'v, L: TypeLookup + ?Sized>(
     lookup: &L,
     tr: &QualifiedName,
     member: &dyn Fn(&str) -> Option<&'v str>,
-) -> Result<(QualifiedName, String), String> {
+) -> Result<(QualifiedName, String), ImplementorError> {
     let tag = lookup.type_member(tr);
     if tag == "$type" {
         return dollar_type(member);
     }
-    let written =
-        member(tag).ok_or_else(|| format!("a `type_dyn({tr})` value names its type in `{tag}`"))?;
+    let written = member(tag).ok_or_else(|| ImplementorError::TagMissing {
+        r#trait: tr.clone(),
+        tag: tag.to_string(),
+    })?;
     implementor_of_tag(lookup, tr, written)
         .map(|q| (q, tag.to_string()))
-        .ok_or_else(|| {
-            let known = tag_values(lookup, tr);
-            let listed = if known.is_empty() {
-                "none".to_string()
-            } else {
-                known.iter().map(|v| format!("`{v}`")).collect::<Vec<_>>().join(", ")
-            };
-            format!(
-                "no registered implementor of `{tr}` has the tag value `{written}`; the registered tag values are {listed}"
-            )
+        .ok_or_else(|| ImplementorError::TagUnknown {
+            r#trait: tr.clone(),
+            written: written.to_string(),
+            known: tag_values(lookup, tr),
         })
 }
 
@@ -1133,4 +1189,44 @@ fn collect_reachable(
     // The type follows the types it reaches.
     let me = out.remove(mark);
     out.push(me);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A value without `"$type"`, and one whose `"$type"` holds no qualified
+    /// name, name no type, each with its text.
+    #[test]
+    fn a_value_without_a_qualified_type_names_none() {
+        let none: &dyn Fn(&str) -> Option<&'static str> = &|_| None;
+        let err = dollar_type(none).unwrap_err();
+        assert_eq!(err, ImplementorError::TypeMissing);
+        assert_eq!(
+            err.to_string(),
+            "a `type_dyn()` value names its type in `$type`"
+        );
+        let bare: &dyn Fn(&str) -> Option<&'static str> = &|_| Some("Point");
+        let err = dollar_type(bare).unwrap_err();
+        assert!(matches!(err, ImplementorError::TypeInvalid(_)), "{err:?}");
+        assert_eq!(
+            err.to_string(),
+            QualifiedName::parse("Point").unwrap_err().to_string()
+        );
+    }
+
+    /// A tag value that no implementor has lists none where the lookup holds
+    /// no implementor.
+    #[test]
+    fn an_unknown_tag_lists_none_without_implementors() {
+        let e = ImplementorError::TagUnknown {
+            r#trait: QualifiedName::parse("k::Kernel").unwrap(),
+            written: "rbf".into(),
+            known: Vec::new(),
+        };
+        assert_eq!(
+            e.to_string(),
+            "no registered implementor of `k::Kernel` has the tag value `rbf`; the registered tag values are none"
+        );
+    }
 }

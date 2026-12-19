@@ -273,8 +273,8 @@ pub type Read<T> = Result<T, Form>;
 /// Why a value of a `dyn()` or `subtype()` type does not name its type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unnamed {
-    /// The value names no type, or one that is not known: the message.
-    Unknown(String),
+    /// The value names no type, or one that is not known.
+    Unknown(crate::rules::ImplementorError),
     /// The host's object is not a value of an R8 type: what it is.
     NotValue(String),
 }

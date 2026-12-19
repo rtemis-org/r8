@@ -805,7 +805,7 @@ impl TypeLookup for FileLookup<'_> {
         &self,
         r#trait: &QualifiedName,
         member: &dyn Fn(&str) -> Option<&'v str>,
-    ) -> Result<(QualifiedName, String), String> {
+    ) -> Result<(QualifiedName, String), crate::rules::ImplementorError> {
         self.0.lookup.implementor(r#trait, member)
     }
 

@@ -2206,6 +2206,17 @@ impl Timer {
         n.meta.row = row.map(|r| r as u64 + 1);
     }
 
+    /// Marks stage `i` failed, or the call where `i` is `None`, at the row of
+    /// `error`, with the code of the refusal that R raises for it,
+    /// `expression_no_value`, and its cause's text as the message, as
+    /// [`crate::plan::trace::fail_core`] marks a refused stage.
+    /// spec: R8/raven#summaries
+    fn fail_row(&mut self, i: Option<usize>, error: &super::rows::RowError) {
+        self.fail(i, error.cause.text().to_string(), None, Some(error.row));
+        let n = &mut self.plan.nodes[i.unwrap_or(0)];
+        n.meta.code = Some("expression_no_value".to_string());
+    }
+
     /// The first `call` stage of expression `at` that has not run, of the
     /// function `function` where it is given.
     fn pending_call(&self, at: usize, function: Option<&str>) -> Option<usize> {
@@ -2388,7 +2399,7 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                     Failed::Row(error) => {
                         if let Some(tm) = timer.as_mut() {
                             let i = tm.pending_call(at, None);
-                            tm.fail(i, error.cause.text().to_string(), None, Some(error.row));
+                            tm.fail_row(i, &error);
                         }
                         let first_row = groups
                             .as_ref()
@@ -2480,7 +2491,7 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                     let ended = Instant::now();
                     if let Some(e) = &error {
                         tm.time(i, started, ended);
-                        tm.fail(Some(i), e.cause.text().to_string(), None, Some(e.row));
+                        tm.fail_row(Some(i), e);
                     } else {
                         tm.stamp(i, started, ended);
                     }

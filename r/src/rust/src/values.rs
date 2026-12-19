@@ -39,8 +39,8 @@ use serde_json::{Map, Value};
 use crate::value_errors::value_errors;
 use crate::{declare::registry, rview::not_semi_structured};
 
-pub(crate) fn fail(message: impl Into<String>) -> Error {
-    Error::Other(message.into())
+pub(crate) fn fail(message: impl std::fmt::Display) -> Error {
+    Error::Other(message.to_string())
 }
 
 /// R8's failure `internal` of a named type `name` that a decoder finds missing

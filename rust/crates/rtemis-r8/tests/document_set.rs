@@ -5,7 +5,7 @@ mod common;
 
 use rtemis_r8::ir::{IrDocument, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
-use rtemis_r8::rules::{DocumentSet, TypeLookup};
+use rtemis_r8::rules::{DocumentSet, ImplementorError, TypeLookup};
 use serde_json::json;
 
 fn ty(name: &str, version: u32) -> TypeDef {
@@ -175,10 +175,28 @@ fn a_lookup_that_holds_a_tagged_trait_dispatches_by_its_tag_member() {
         (q("k::Linear"), "kind".to_string())
     );
     let untagged = found(json!({"$type": "k::Linear"})).unwrap_err();
-    assert!(untagged.contains("names its type in `kind`"), "{untagged}");
+    assert_eq!(
+        untagged,
+        ImplementorError::TagMissing {
+            r#trait: tr.clone(),
+            tag: "kind".into(),
+        }
+    );
+    assert_eq!(
+        untagged.to_string(),
+        "a `type_dyn(k::Kernel)` value names its type in `kind`"
+    );
     let unknown = found(json!({"kind": "rbf"})).unwrap_err();
-    assert!(
-        unknown.contains("the registered tag values are `linear`"),
-        "{unknown}"
+    assert_eq!(
+        unknown,
+        ImplementorError::TagUnknown {
+            r#trait: tr.clone(),
+            written: "rbf".into(),
+            known: vec!["linear".into()],
+        }
+    );
+    assert_eq!(
+        unknown.to_string(),
+        "no registered implementor of `k::Kernel` has the tag value `rbf`; the registered tag values are `linear`"
     );
 }

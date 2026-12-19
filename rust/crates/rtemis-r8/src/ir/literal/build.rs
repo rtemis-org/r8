@@ -180,10 +180,12 @@ impl Builder<'_> {
                                 value: Box::new(value),
                             })
                         }
-                        Err(
-                            crate::access::Unnamed::Unknown(why)
-                            | crate::access::Unnamed::NotValue(why),
-                        ) => Err(Reason::Unnamed(why).into()),
+                        Err(crate::access::Unnamed::Unknown(e)) => {
+                            Err(Reason::Unnamed(e.to_string()).into())
+                        }
+                        Err(crate::access::Unnamed::NotValue(why)) => {
+                            Err(Reason::Unnamed(why).into())
+                        }
                     },
                 )
             }

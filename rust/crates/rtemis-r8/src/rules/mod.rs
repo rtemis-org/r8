@@ -60,7 +60,7 @@ pub(crate) use rows::Held;
 pub use rows::{Groups, NotChosen, RowError, RowRule, Tally, choose_rows, when_refusal};
 pub(crate) use ty::dollar_type;
 pub use ty::implementors;
-pub use ty::{DocumentSet, Ty, TypeLookup};
+pub use ty::{DocumentSet, ImplementorError, Ty, TypeLookup};
 
 use compile::{Expr, Root, Step, compile, compile_computed};
 pub use eval::Scalar;

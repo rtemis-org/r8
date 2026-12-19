@@ -348,7 +348,7 @@ impl TypeLookup for Snapshot {
         &self,
         tr: &QualifiedName,
         member: &dyn Fn(&str) -> Option<&'v str>,
-    ) -> Result<(QualifiedName, String), String> {
+    ) -> Result<(QualifiedName, String), crate::rules::ImplementorError> {
         self.documents.implementor(tr, member)
     }
 

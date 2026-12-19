@@ -405,6 +405,18 @@ fn a_subtype_field_admits_the_struct_and_its_descendants() {
         ["unknown_type"]
     );
     assert_eq!(codes(json!({"x": {"a": 1}})), ["unknown_type"]);
+    // The problem is typed, and the message states its text after the subject.
+    let e = &validate(&json!({"x": {"a": 1}}), &q("ns::H"), &*docs)[0];
+    assert_eq!(
+        e.problem,
+        Some(rtemis_r8::problem::Problem::UnnamedType(
+            rtemis_r8::rules::ImplementorError::TypeMissing
+        ))
+    );
+    assert_eq!(
+        e.message,
+        "`/x`: a `type_dyn()` value names its type in `$type`."
+    );
     // The child's rules apply through the field.
     assert_eq!(
         codes(json!({"x": {"$type": "ns::C", "a": 1, "b": 2, "c": -3}})),
