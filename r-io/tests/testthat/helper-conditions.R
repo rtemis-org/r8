@@ -4,8 +4,9 @@
 
 # The check of the conditions that R8 signals during a run of the tests (rule
 # `core-decides-host-converts`): each error, warning, and message that a
-# function of R8 or R8.io signals carries a code of the core's catalog or of
-# R8.io's records (`io_record_codes()`), and its text begins with its record's
+# function of R8 or R8.io signals carries one of the codes that the package's
+# `setup-conditions.R` passes, those of the core's catalog and, for R8.io, of
+# its records (`io_record_codes()`), and its text begins with its record's
 # headline and the code in brackets, as the core renders the record; a
 # compiled error carries the code of the compiled code, and an error of a
 # file the code of the core's error of files
@@ -28,7 +29,9 @@
 # `conditions-without-code.tsv` does not list, with its test. The list only
 # shrinks (`just check-host-wording` in r8), and it is empty at the release of
 # 0.7.0. `setup-conditions.R` starts the check where `R8_CHECK_CONDITIONS` is
-# `"true"`, as `just test` sets it.
+# `"true"`, as `just test` sets it. R8.io's `helper-conditions.R` is this file
+# with its second line `# ::R8.io::`, which `just copy-helper` in `r-io/`
+# writes and `just check-host-wording` compares.
 # spec: R8/cleanup#the-check-of-conditions-in-the-tests
 
 r8_signals <- new.env(parent = emptyenv())
@@ -398,22 +401,20 @@ signal_end <- function() {
 }
 
 
-# Starts the check: traces the functions of base R that signal, and defers
-# its end to the end of the run. `tests` is the environment of the tests, the
-# parent of each test file's environment, where testthat sources the setup
-# files: a copy of R8.io's namespace, whose parent is R8.io's imports. The
-# helpers are in the attached package under `load_all()`, and in `tests` under
+# Starts the check: assigns `codes`, the codes of the package's conditions,
+# then traces the functions of base R that signal, and defers its end to the
+# end of the run. `tests` is the environment of the tests, the parent of each
+# test file's environment, where testthat sources the setup files: a copy of
+# the package's namespace, whose parent is its imports. The helpers are in
+# the attached package under `load_all()`, and in `tests` under
 # `test_check()`, off the search path. A tracer runs in the frame of the traced
 # function of base R, where a name resolves through base R, the global
 # environment, and the search path: each tracer's call holds the function
 # `signal_seen()` itself, which reaches every other name of the check through
 # its own environment, in both modes.
-signal_start <- function(tests) {
+signal_start <- function(tests, codes) {
   r8_signals$tests <- tests
-  r8_signals$codes <- c(
-    utils::getFromNamespace("r8_catalog_codes", "R8")(),
-    io_record_codes()
-  )
+  r8_signals$codes <- codes
   r8_signals$recorded <- character()
   for (what in r8_signals$traced) {
     suppressMessages(trace(

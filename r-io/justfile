@@ -107,6 +107,10 @@ test:
     R8_CHECK_CONDITIONS="${R8_CHECK_CONDITIONS-true}" {{ rscript }} -e "testthat::test_local(stop_on_failure = TRUE)"
     @just _msg "Done"
 
+# Write tests/testthat/helper-conditions.R as R8's ../r/tests/testthat/helper-conditions.R with its second line `# ::R8.io::`, the copy that `just check-host-wording` at the root compares
+copy-helper:
+    sed '2s/.*/# ::R8.io::/' ../r/tests/testthat/helper-conditions.R > tests/testthat/helper-conditions.R
+
 # Build the source tarball
 build: clean
     @just _msg "─── Building {{ pkg }} package... ───"

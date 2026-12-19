@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Tests of tools/check-host-wording.py: which allowances rise above their
-committed floor without a raise note, and the codes that it reads from the
-catalog. Run from the repository root; the recipe
-`check-host-wording` of the justfile runs it first.
+committed floor without a raise note, the codes that it reads from the
+catalog, and the comparison of R8.io's copy of the helper of conditions. Run
+from the repository root; the recipe `check-host-wording` of the justfile runs
+it first.
 spec: R8/cleanup#the-guard-of-the-hosts
 """
 
@@ -108,6 +109,22 @@ def main() -> int:
     if got_codes != want_codes:
         print(f"test-check-host-wording: the catalog's codes are {sorted(got_codes)}")
         failed += 1
+    # R8.io's copy of the helper: R8's with its second line `COPY_LINE`.
+    source = "# a\n# ::R8::\nx <- 1\ny <- 2\n"
+    copies = [
+        ("# a\n# ::R8.io::\nx <- 1\ny <- 2\n", None),
+        ("# a\n# ::R8::\nx <- 1\ny <- 2\n", 2),
+        ("# a\n# ::R8.io::\nx <- 3\ny <- 2\n", 3),
+        ("# a\n# ::R8.io::\nx <- 1\n", 4),
+        ("# a\n# ::R8.io::\nx <- 1\ny <- 2\nz <- 3\n", 5),
+    ]
+    for copy, want in copies:
+        got = guard.copy_differs(source, copy)
+        if got != want:
+            print(
+                f"test-check-host-wording: the copy {copy!r} differs at {got}, not {want}"
+            )
+            failed += 1
     return 1 if failed else 0
 
 
