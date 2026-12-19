@@ -10,8 +10,11 @@
 \item{record}{Raw: The record.}
 }
 \value{
-Named list of field types. A record that does not read, such as one of
-another build's format, is an error that states why.
+Named list of field types. A record that does not read is an error of
+the kind \code{file}: \code{record_format} for bytes of another format, such as one
+of another build, \code{record_writer_version} for a record that rtemis-r8 of
+another major or minor version wrote, and \code{record_damaged} for one that
+does not decode.
 }
 \description{
 For a package that decides the types of a table's columns in its own build of

@@ -30,9 +30,11 @@ use rtemis_r8::abi::{
     POSITION_TYPE, Position,
 };
 pub(crate) use rtemis_r8::diagnostic::messages::dispatch::CodecStale;
+use rtemis_r8::diagnostic::records::RecordSource;
 use rtemis_r8::exports::ImplRow;
 use rtemis_r8::ir::{IrDocument, TraitDef, TypeDef, TypeRef};
 use rtemis_r8::name::{Name, QualifiedName};
+use rtemis_r8::problem::RSyntax;
 
 fn fail(message: impl Into<String>) -> Error {
     Error::Other(message.into())
@@ -289,8 +291,8 @@ fn record_declarations(e: &Exports, ns: &str) -> Result<Declarations> {
         return Err(fail("the exports table has no declaration record"));
     }
     let bytes = unsafe { std::slice::from_raw_parts(e.ir_record, e.ir_record_len) };
-    let entries = record::decode(bytes)
-        .map_err(|e| fail(format!("the exports table's record does not read: {e}")))?;
+    let entries =
+        record::decode(bytes).map_err(|e| fail(RecordSource::Exports.text(&e, &RSyntax)))?;
     let mut out = Declarations::default();
     for entry in entries {
         let own = entry.namespace.as_str() == ns;
@@ -340,7 +342,7 @@ fn signature(
         None => {
             let bytes = unsafe { std::slice::from_raw_parts(entry.signature, entry.signature_len) };
             let t = record::decode(bytes)
-                .map_err(|e| fail(format!("the signature of an impl entry does not read: {e}")))?
+                .map_err(|e| fail(RecordSource::ImplSignature.text(&e, &RSyntax)))?
                 .into_iter()
                 .find_map(|e| match e.declaration {
                     Declaration::Trait(t) => Some(std::rc::Rc::new(t)),
@@ -863,11 +865,7 @@ fn entry_function(entry: &FunctionEntry, ns: &str) -> Result<(String, rtemis_r8:
     }
     let bytes = unsafe { std::slice::from_raw_parts(entry.declaration, entry.declaration_len) };
     let f = record::decode(bytes)
-        .map_err(|e| {
-            fail(format!(
-                "the declaration of the function entry `{name}` does not read: {e}"
-            ))
-        })?
+        .map_err(|e| fail(RecordSource::FunctionEntry(&name).text(&e, &RSyntax)))?
         .into_iter()
         .find_map(|e| match e.declaration {
             Declaration::Function(f) if e.namespace.as_str() == ns => Some(f),

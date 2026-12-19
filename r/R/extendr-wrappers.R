@@ -538,7 +538,10 @@ r8_is_registered <- function(name) .Call(wrap__r8_is_registered, name)
 #' @param check Logical: Check each declaration; `FALSE` at package load,
 #'   where `check_namespaces()` checks the package's namespaces whole after
 #'   every declaration is registered.
-#' @return List: `name`, `code`, `path`, and `message` of each problem.
+#' @return List: `name`, `code`, `path`, and `message` of each problem; for a
+#'   record that does not read, the refusal of the core's record
+#'   (`r8_refused`), whose code is `record_format`, `record_writer_version`, or
+#'   `record_damaged` (`RecordSource::record()`). spec: R8/class-system#declaration-record
 #' @keywords internal
 #' @noRd
 r8_declare_records <- function(records, source, check) .Call(wrap__r8_declare_records, records, source, check)
@@ -1244,11 +1247,12 @@ r8_nearest_name <- function(name, candidates) .Call(wrap__r8_nearest_name, name,
 #' (`rtemis_r8::record::encode_column_types()`), as a named list of
 #' `r8_field_type` objects in the record's order, each distinct type built
 #' once. Another package gives R8 the column types that it decides in this
-#' form, such as R8.io's reader of files. A record that does not read, such as
-#' one of another build's format, is an R error that states why.
+#' form, such as R8.io's reader of files.
 #'
 #' @param record Raw: The record.
-#' @return Named list.
+#' @return Named list; for a record that does not read, such as one of another
+#'   build's format, the refusal of the core's record (`r8_refused`,
+#'   `RecordSource::record()`). spec: R8/class-system#declaration-record
 #' @keywords internal
 #' @noRd
 r8_column_types_of_record <- function(record) .Call(wrap__r8_column_types_of_record, record)

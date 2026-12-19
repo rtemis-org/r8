@@ -1142,12 +1142,9 @@ mod tests {
         let cut =
             SerializedFault::Declarations(DeclarationRecordError::Record(RecordError::Truncated));
         let d = serialized_refusal(None, cut, &RSyntax);
-        assert!(
-            !d.cause
-                .as_ref()
-                .is_some_and(|c| c.headline.contains("reinstall")),
-            "{:?}",
-            d.cause
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some("the record of its declarations does not read: the record ends inside a value")
         );
         // A column's difference is the cause, and the value read is the
         // received object; each part's name reads back as the part.

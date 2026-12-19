@@ -524,7 +524,9 @@ declare <- function(
 #' @param check Logical: Check each declaration; `FALSE` at package load,
 #'   where `check_namespaces()` checks the package's namespaces whole.
 #'
-#' @return `NULL`, invisibly.
+#' @return `NULL`, invisibly. A record that does not read is an error of the
+#'   kind `file`, of the code `record_format`, `record_writer_version`, or
+#'   `record_damaged`, which names the package to reinstall.
 #'
 #' @keywords internal
 #' @noRd
@@ -532,7 +534,7 @@ register_records <- function(records, source = "", check = TRUE) {
   if (length(records) == 0L) {
     return(invisible(NULL))
   }
-  problems <- r8_declare_records(records, source, check)
+  problems <- unwrap(r8_declare_records(records, source, check))
   if (length(problems[["code"]]) > 0L) {
     declaration_failed(problems[["name"]][[1L]], problems)
   }

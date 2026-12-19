@@ -42,6 +42,7 @@ pub mod host_calls;
 pub mod join_rules;
 pub mod messages;
 pub mod problems;
+pub mod records;
 pub mod relations;
 pub mod rules_dropped;
 pub mod styled;

@@ -159,12 +159,12 @@ impl fmt::Display for RecordError {
             RecordError::Magic => f.write_str("the bytes are not an R8 declaration record"),
             RecordError::Newer { format, writer } => write!(
                 f,
-                "the record has format {format}, written by rtemis-r8 {writer}; this rtemis-r8 {} reads format {FORMAT}; reinstall the package that holds the record",
+                "the record has format {format}, written by rtemis-r8 {writer}; this rtemis-r8 {} reads format {FORMAT}",
                 env!("CARGO_PKG_VERSION")
             ),
             RecordError::Writer(writer) => write!(
                 f,
-                "the record was written by rtemis-r8 {writer}; this rtemis-r8 {} reads the records of rtemis-r8 {}; reinstall the package that holds the record",
+                "the record was written by rtemis-r8 {writer}; this rtemis-r8 {} reads the records of rtemis-r8 {}",
                 env!("CARGO_PKG_VERSION"),
                 release(env!("CARGO_PKG_VERSION"))
             ),
@@ -200,12 +200,12 @@ impl fmt::Display for RecordError {
             }
             RecordError::ColumnTypesFormat(format) => write!(
                 f,
-                "the column types have record format {format}; this rtemis-r8 {} reads format {FORMAT}; reinstall the package that gave them",
+                "the column types have record format {format}; this rtemis-r8 {} reads format {FORMAT}",
                 env!("CARGO_PKG_VERSION")
             ),
             RecordError::ColumnTypesWriter(writer) => write!(
                 f,
-                "the column types were written by rtemis-r8 {writer}; this rtemis-r8 {} reads the column types of rtemis-r8 {}; reinstall the package that gave them",
+                "the column types were written by rtemis-r8 {writer}; this rtemis-r8 {} reads the column types of rtemis-r8 {}",
                 env!("CARGO_PKG_VERSION"),
                 release(env!("CARGO_PKG_VERSION"))
             ),
@@ -217,6 +217,45 @@ impl fmt::Display for RecordError {
 }
 
 impl std::error::Error for RecordError {}
+
+impl RecordError {
+    /// The code of the refusal of a record with this fault
+    /// ([`crate::diagnostic::records::RecordRefused`]): `record_format` for
+    /// bytes of another format than this crate reads, `record_writer_version`
+    /// for a record that `rtemis-r8` of another major or minor version wrote,
+    /// and `record_damaged` for a record of this format and writer that does
+    /// not decode. spec: R8/class-system#declaration-record
+    pub fn code(&self) -> &'static str {
+        match self {
+            RecordError::Magic
+            | RecordError::Newer { .. }
+            | RecordError::TableMagic
+            | RecordError::TableFormat(_)
+            | RecordError::ColumnTypesMagic
+            | RecordError::ColumnTypesFormat(_) => "record_format",
+            RecordError::Writer(_) | RecordError::ColumnTypesWriter(_) => "record_writer_version",
+            _ => "record_damaged",
+        }
+    }
+
+    /// Whether the fault is one of the decoding of entries after a header
+    /// that this crate reads: a record that another build of this release
+    /// wrote, of another layout, gives one.
+    pub fn is_decoding_fault(&self) -> bool {
+        matches!(
+            self,
+            RecordError::Truncated
+                | RecordError::Varint
+                | RecordError::Tag(..)
+                | RecordError::Utf8
+                | RecordError::Name(_)
+                | RecordError::Depth
+                | RecordError::Key(_)
+                | RecordError::Number(_)
+                | RecordError::Trailing
+        )
+    }
+}
 
 /// The major and minor version of the crate version `version`: `0.7` of
 /// `0.7.2`.

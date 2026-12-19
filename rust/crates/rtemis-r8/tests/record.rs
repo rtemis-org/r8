@@ -818,8 +818,12 @@ fn column_types_of_a_writer_of_another_release_are_refused() {
     );
     let patch = format!("{major}.{minor}.99");
     assert!(record::decode_column_types(&with_writer(&bytes, 4, &patch)).is_ok());
-    let e = RecordError::ColumnTypesWriter("9.9.0".to_string()).to_string();
-    assert!(e.contains("reinstall the package that gave them"), "{e}");
+    let e = RecordError::ColumnTypesWriter("9.9.0".to_string());
+    assert!(
+        e.to_string()
+            .starts_with("the column types were written by rtemis-r8 9.9.0")
+    );
+    assert_eq!(e.code(), "record_writer_version");
 }
 
 #[test]
@@ -950,7 +954,7 @@ fn the_declarations_of_a_value_read_back_from_their_record() {
 #[test]
 fn a_record_of_declarations_is_refused_with_its_reason() {
     use rtemis_r8::canonical::declaration_record;
-    use rtemis_r8::update::read_declaration_record;
+    use rtemis_r8::update::{DeclarationRecordError, read_declaration_record};
     let doc = IrDocument::from_json(
         &json!({
             "$ir": 1,
@@ -981,16 +985,14 @@ fn a_record_of_declarations_is_refused_with_its_reason() {
         e.contains(&format!("has format {}", record::FORMAT - 1)),
         "{e}"
     );
-    // A record that does not decode may be of another build of this version.
+    // A record that does not decode is a fault of decoding, which a record of
+    // another build of this version gives.
     let mut trailing = bytes.clone();
     trailing.push(0);
-    let e = read_declaration_record(&reseal(trailing), &outer, hash)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        e.contains("another build of rtemis-r8") && e.contains("reinstall the package"),
-        "{e}"
-    );
+    let e = read_declaration_record(&reseal(trailing), &outer, hash).unwrap_err();
+    assert_eq!(e, DeclarationRecordError::Record(RecordError::Trailing));
+    assert!(RecordError::Trailing.is_decoding_fault());
+    assert!(!RecordError::Checksum.is_decoding_fault());
     // Another hash.
     let e = read_declaration_record(&bytes, &outer, Digest([0; 32]))
         .unwrap_err()

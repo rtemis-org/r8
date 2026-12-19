@@ -140,17 +140,21 @@ fn field_type_list(t: &FieldType) -> Robj {
 /// (`rtemis_r8::record::encode_column_types()`), as a named list of
 /// `r8_field_type` objects in the record's order, each distinct type built
 /// once. Another package gives R8 the column types that it decides in this
-/// form, such as R8.io's reader of files. A record that does not read, such as
-/// one of another build's format, is an R error that states why.
+/// form, such as R8.io's reader of files.
 ///
 /// @param record Raw: The record.
-/// @return Named list.
+/// @return Named list; for a record that does not read, such as one of another
+///   build's format, the refusal of the core's record (`r8_refused`,
+///   `RecordSource::record()`). spec: R8/class-system#declaration-record
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_column_types_of_record(record: Raw) -> extendr_api::Result<Robj> {
-    let columns = rtemis_r8::record::decode_column_types(record.as_slice())
-        .map_err(|e| Error::Other(e.to_string()))?;
+    use rtemis_r8::{diagnostic::records::RecordSource::ColumnTypes, problem::RSyntax};
+    let columns = match rtemis_r8::record::decode_column_types(record.as_slice()) {
+        Ok(columns) => columns,
+        Err(e) => return Ok(crate::table::refusal(&ColumnTypes.record(&e, &RSyntax))),
+    };
     let mut built: std::collections::HashMap<Vec<u8>, Robj> = std::collections::HashMap::new();
     let values: Vec<Robj> = columns
         .iter()

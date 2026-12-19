@@ -440,20 +440,22 @@ test_that(".column_types() states why bytes are no record of column types", {
   expect_error(
     .column_types(charToRaw("R8K")),
     "the bytes are not the record of an R8 table's column types",
-    fixed = TRUE
-  )
-  expect_error(
-    .column_types(as.raw(c(0x52, 0x38, 0x4b, 0x00, 0x02, 0x00, 0x00, 0x00))),
-    "the column types have record format 2",
-    fixed = TRUE
+    fixed = TRUE,
+    class = "r8_error_record_format"
   )
   # Column types of another format, or written by rtemis-r8 of another major
   # or minor version, come from a package built against another rtemis-r8,
   # such as an R8.io installed before R8.
-  expect_error(
+  e <- expect_error(
     .column_types(as.raw(c(0x52, 0x38, 0x4b, 0x00, 0x02, 0x00, 0x00, 0x00))),
-    "reinstall the package that gave them",
-    fixed = TRUE
+    "the column types have record format 2",
+    fixed = TRUE,
+    class = "r8_error_record_format"
+  )
+  expect_s3_class(e, "r8_file_error")
+  expect_match(
+    conditionMessage(e),
+    "Suggestion: reinstall the package that gave the column types$"
   )
   other <- c(
     as.raw(c(0x52, 0x38, 0x4b, 0x00, 0x01, 0x05)),
@@ -463,6 +465,7 @@ test_that(".column_types() states why bytes are no record of column types", {
   expect_error(
     .column_types(other),
     "the column types were written by rtemis-r8 9.0.0",
-    fixed = TRUE
+    fixed = TRUE,
+    class = "r8_error_record_writer_version"
   )
 })

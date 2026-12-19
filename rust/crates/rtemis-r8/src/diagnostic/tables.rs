@@ -1616,11 +1616,6 @@ pub fn serialized_refusal(
     let type_name = type_name.map(str::to_string);
     let (why, received) = match fault {
         SerializedFault::Part(part) => (part.why().to_string(), None),
-        // The fault of the record itself, without the advice of
-        // `DeclarationRecordError`'s text to reinstall a package.
-        SerializedFault::Declarations(DeclarationRecordError::Record(e)) => {
-            (format!("{}: {e}", SerializedPart::Declarations.why()), None)
-        }
         SerializedFault::Declarations(e) => {
             (format!("{}: {e}", SerializedPart::Declarations.why()), None)
         }

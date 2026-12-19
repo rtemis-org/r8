@@ -278,12 +278,30 @@ test_that("a type object outside a package carries its record, which registers i
   expect_true(is.raw(record))
   expect_null(attr(P, "r8_ir"))
   expect_identical(rawToChar(record[1:3]), "R8D")
-  # A damaged record is refused with the source named.
+  # A damaged record is refused with its holder named and the action that
+  # writes it again.
   bad <- record
   bad[length(bad)] <- xor(bad[length(bad)], as.raw(1L))
-  expect_error(
-    R8:::r8_declare_records(list(bad), "somepkg", TRUE),
-    "package 'somepkg' do not read: the record's checksum does not match its content; reinstall 'somepkg'"
+  e <- expect_error(
+    R8:::register_records(list(bad), "somepkg"),
+    class = "r8_error_record_damaged"
+  )
+  expect_s3_class(e, "r8_file_error")
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "The declarations of package 'somepkg' do not read: the record's checksum does not match its content. [record_damaged]\n",
+      "  Suggestion: reinstall 'somepkg'"
+    )
+  )
+  e <- expect_error(
+    R8:::register_records(list(bad[1:3])),
+    class = "r8_error_record_format"
+  )
+  expect_match(
+    conditionMessage(e),
+    "The declarations that the type object carries do not read: the bytes are not an R8 declaration record.",
+    fixed = TRUE
   )
   # Registering the record again changes nothing.
   before <- r8to_json(P)

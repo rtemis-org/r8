@@ -659,8 +659,11 @@ report_text <- function(x) {
 #'
 #' @param record Raw: The record.
 #'
-#' @return Named list of field types. A record that does not read, such as one of
-#'   another build's format, is an error that states why.
+#' @return Named list of field types. A record that does not read is an error of
+#'   the kind `file`: `record_format` for bytes of another format, such as one
+#'   of another build, `record_writer_version` for a record that rtemis-r8 of
+#'   another major or minor version wrote, and `record_damaged` for one that
+#'   does not decode.
 #'
 #' @examples
 #' tryCatch(.column_types(charToRaw("R8K")), error = conditionMessage)
@@ -668,5 +671,5 @@ report_text <- function(x) {
 #' @keywords internal
 #' @export
 .column_types <- function(record) {
-  r8_column_types_of_record(record)
+  unwrap(r8_column_types_of_record(record))
 } # /R8::.column_types

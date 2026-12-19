@@ -246,7 +246,7 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
   )
   expect_true("r_stored not_pinned " %in% out, info = info)
   expect_true("wrap other_module unknown_type " %in% out, info = info)
-  expect_true("pin bad_record " %in% out, info = info)
+  expect_true("pin record_format " %in% out, info = info)
   # A child whose R declaration declares the same fields without `extends`
   # has the same declaration hash, and is reported.
   pkg <- test_path("packages", "r8pkgR")
