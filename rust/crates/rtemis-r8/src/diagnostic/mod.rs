@@ -31,6 +31,7 @@
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
+pub mod abi;
 pub mod call;
 pub mod catalog;
 pub mod codecs;

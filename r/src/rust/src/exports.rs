@@ -29,6 +29,7 @@ use rtemis_r8::abi::{
     ABI_VERSION, Codec, Exports, FunctionEntry, ImplEntry, MethodFn, POSITION_ANY, POSITION_CLASS,
     POSITION_TYPE, Position,
 };
+use rtemis_r8::diagnostic::abi::{AbiRefused, AbiTable};
 pub(crate) use rtemis_r8::diagnostic::messages::dispatch::CodecStale;
 use rtemis_r8::diagnostic::records::RecordSource;
 use rtemis_r8::exports::ImplRow;
@@ -38,6 +39,12 @@ use rtemis_r8::problem::RSyntax;
 
 fn fail(message: impl Into<String>) -> Error {
     Error::Other(message.into())
+}
+
+/// The error of a table of the package's compiled code whose value differs
+/// from the installed R8's, worded by the core with its code.
+fn abi_refused(table: AbiTable, found: usize) -> Error {
+    fail(AbiRefused { table, found }.text(&RSyntax))
 }
 
 /// The size of `R8Exports` in R8's header, the one size of a table that R8
@@ -153,19 +160,17 @@ fn type_tables(e: &Exports) -> Result<Vec<*const Codec>> {
     let base = e.types.cast::<u8>();
     let stride = unsafe { (*e.types).size };
     if stride != CODEC_SIZE {
-        return Err(fail(format!(
-            "the codec tables have size {stride}, and this R8 reads {CODEC_SIZE}; reinstall the package against the installed R8"
-        )));
+        return Err(abi_refused(AbiTable::Codecs, stride as usize));
     }
     let mut out = Vec::with_capacity(e.n_types);
     for i in 0..e.n_types {
         let v = unsafe { base.add(i * stride as usize) }.cast::<Codec>();
         let size = unsafe { (*v).size };
         if size != stride {
-            return Err(fail(format!(
-                "codec table {} has size {size}; the first has size {stride}",
-                i + 1
-            )));
+            return Err(abi_refused(
+                AbiTable::Codec(i + 1, stride as usize),
+                size as usize,
+            ));
         }
         out.push(v);
     }
@@ -180,10 +185,7 @@ fn impl_entries(e: &Exports) -> Result<Vec<&ImplEntry>> {
     }
     let size = rtemis_r8::abi::IMPL_ENTRY_SIZE;
     if e.impl_size != size {
-        return Err(fail(format!(
-            "the impl entries have size {}, and this R8 reads {size}; reinstall the package against the installed R8",
-            e.impl_size
-        )));
+        return Err(abi_refused(AbiTable::ImplEntries, e.impl_size));
     }
     let base = e.impls.cast::<u8>();
     Ok((0..e.n_impls)
@@ -257,15 +259,10 @@ fn exports_of(ptr: &Robj) -> Result<Exports> {
     // The two first members, which every table of this ABI holds.
     let (version, size) = unsafe { ((*p).abi_version, (*p).size) };
     if version != ABI_VERSION {
-        return Err(fail(format!(
-            "the package was built against R8 ABI version {}, and this R8 provides version {ABI_VERSION}; reinstall the package",
-            version
-        )));
+        return Err(abi_refused(AbiTable::Version, version as usize));
     }
     if size != EXPORTS_SIZE {
-        return Err(fail(format!(
-            "the exports table has {size} bytes, and this R8 reads {EXPORTS_SIZE}; reinstall the package against the installed R8"
-        )));
+        return Err(abi_refused(AbiTable::Exports, size as usize));
     }
     // The table is of this header's layout, whose every member is a number or
     // a pointer.
@@ -835,10 +832,7 @@ fn function_entries(e: &Exports) -> Result<Vec<&FunctionEntry>> {
     }
     let size = rtemis_r8::abi::FUNCTION_ENTRY_SIZE;
     if e.function_size != size {
-        return Err(fail(format!(
-            "the function entries have size {}, and this R8 reads {size}; reinstall the package against the installed R8",
-            e.function_size
-        )));
+        return Err(abi_refused(AbiTable::FunctionEntries, e.function_size));
     }
     let base = e.functions.cast::<u8>();
     Ok((0..e.n_functions)

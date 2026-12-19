@@ -553,6 +553,8 @@ pub static ENTRIES: &[Entry] = &[
     record("internal", Internal, Severity::Error),
     record("method_missing", Dispatch, Severity::Error),
     record("declaration_leaves_stale", Stale, Severity::Warning),
+    record("abi_version_differs", Stale, Severity::Error),
+    record("abi_size_differs", Stale, Severity::Error),
     record("calc_host_function", Declaration, Severity::Error),
     record("table_of_table_type", Declaration, Severity::Error),
     record("converted", Conversion, Severity::Info),

@@ -581,9 +581,15 @@ scenario(
       )
     )
     info <- paste(out, collapse = "\n")
-    expect_true(any(grepl("^table .*reinstall the package", out)), info = info)
     expect_true(
-      any(grepl("^entries .*the impl entries have size", out)),
+      any(grepl(
+        "^table .*reinstall the package .*\\[abi_size_differs\\]",
+        out
+      )),
+      info = info
+    )
+    expect_true(
+      any(grepl("^entries The package's impl entries have [0-9]+ bytes", out)),
       info = info
     )
     expect_true("after 5 " %in% out, info = info)
