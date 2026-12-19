@@ -381,10 +381,6 @@ fn the_evaluators_refusals_write_their_texts() {
     };
     let texts = [
         (
-            NotEvaluated::TooManyRows(5_000_000_000),
-            "rows are chosen in a table of at most 4,294,967,295; this one has 5000000000",
-        ),
-        (
             call(CallCause::Host("the weights sum to 0".to_string())),
             "the weights sum to 0",
         ),
@@ -408,4 +404,14 @@ fn the_evaluators_refusals_write_their_texts() {
     for (e, text) in texts {
         assert_eq!(e.to_string(), text, "{e:?}");
     }
+}
+
+/// A table of more rows than `u32::MAX`, which a `usize` of 64 bits counts.
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn the_refusal_of_too_many_rows_states_the_limit() {
+    assert_eq!(
+        NotEvaluated::TooManyRows(5_000_000_000).to_string(),
+        "rows are chosen in a table of at most 4,294,967,295; this one has 5000000000"
+    );
 }

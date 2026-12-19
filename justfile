@@ -8,9 +8,9 @@ default:
 
 # The Cargo workspace is in rust/, the R package in r/.
 
-# The checks of the allowances of JSON and of host wording, rustfmt check, clippy with warnings as errors, the documentation of the workspace crates with warnings as errors, with every feature and with the default features, and their tests
+# The checks of the allowances of JSON and of host wording, rustfmt check, clippy with warnings as errors, the documentation of the workspace crates with warnings as errors, with every feature and with the default features, their tests, and the clippy of `rtemis-r8` with its tests and its build for wasm32-unknown-emscripten
 [working-directory: "rust"]
-rust-check: prune check-json check-host-wording
+rust-check: prune check-json check-host-wording && ci-wasm32
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked
@@ -88,7 +88,7 @@ msrv-bindings:
     cd r-io/src/rust && sh ../../tools/cargo-locked.sh . cargo +{{ msrv_version }} build --lib --release --target-dir "{{ justfile_directory() }}/target/msrv" --config 'patch.crates-io.rtemis-r8.path="{{ crates }}/rtemis-r8"' --config 'patch.crates-io.rtemis-r8-io.path="{{ crates }}/rtemis-r8-io"'
 
 # The checks that CI gates a push on, with the toolchain of rust/rust-toolchain.toml: versions, the workspace's checks and its clippy for wasm32-unknown-emscripten, and the Rust checks of both binding crates
-ci: check-versions check-json check-host-wording rust-check ci-wasm32
+ci: check-versions check-json check-host-wording rust-check
     cd r && just rust-check
     cd r-io && just rust-check
 
@@ -98,7 +98,7 @@ ci: check-versions check-json check-host-wording rust-check ci-wasm32
 [private]
 [working-directory: "rust"]
 ci-wasm32:
-    cargo clippy -p rtemis-r8 --all-features --target wasm32-unknown-emscripten --locked -- -D warnings
+    cargo clippy -p rtemis-r8 --all-features --all-targets --target wasm32-unknown-emscripten --locked -- -D warnings
     cargo build -p rtemis-r8 --lib --all-features --target wasm32-unknown-emscripten --locked
 
 # Branches: devel is the development line, where the binding builds against

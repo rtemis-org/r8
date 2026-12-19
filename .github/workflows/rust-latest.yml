@@ -47,7 +47,7 @@ jobs:
         run: |
           cargo fmt --all --check
           cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-          cargo clippy -p rtemis-r8 --all-features --target wasm32-unknown-emscripten --locked -- -D warnings
+          cargo clippy -p rtemis-r8 --all-features --all-targets --target wasm32-unknown-emscripten --locked -- -D warnings
           cargo test --workspace --all-features --locked
       - name: Binding crate of R8
         if: ${{ !cancelled() }}
