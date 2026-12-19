@@ -29,6 +29,7 @@ use crate::problem::Syntax;
 pub mod build;
 pub mod declaration;
 pub mod dispatch;
+pub mod document;
 pub mod file;
 pub mod params;
 pub mod r_package;
@@ -662,10 +663,11 @@ pub(crate) use {fact_name, messages};
 type FromFacts = fn(&str, &dyn FactSource, &dyn Syntax) -> Option<Result<Diagnostic, FactError>>;
 
 /// Each module of messages: its keys and its arm of [`from_facts()`].
-const MODULES: [(&[&str], FromFacts); 8] = [
+const MODULES: [(&[&str], FromFacts); 9] = [
     (build::KEYS, build::from_facts),
     (declaration::KEYS, declaration::from_facts),
     (dispatch::KEYS, dispatch::from_facts),
+    (document::KEYS, document::from_facts),
     (file::KEYS, file::from_facts),
     (params::KEYS, params::from_facts),
     (r_package::KEYS, r_package::from_facts),
@@ -791,7 +793,55 @@ mod tests {
                 "`{key}` is no record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 260);
+        assert_eq!(seen.len(), 261);
+    }
+
+    /// A document's unregistered types are worded by namespace, each in one
+    /// of three forms, and a namespace that an installed package declares
+    /// suggests the read that loads it.
+    #[test]
+    fn a_documents_unregistered_types_are_worded_by_namespace() {
+        let src = Given {
+            key: "document_types_unregistered",
+            facts: HashMap::from([
+                ("types", vec!["a::X", "b::Y", "a::Z", "c::W"]),
+                ("namespaces", vec!["a", "b", "c"]),
+                ("owners", vec!["pa", "", ""]),
+                ("owner_versions", vec!["1.0", "", ""]),
+                ("provider_namespaces", vec!["b", "b"]),
+                ("providers", vec!["pb", "pb2"]),
+            ]),
+        };
+        let d = from_facts("document_types_unregistered", &src, &RSyntax)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (d.code.as_str(), d.kind),
+            ("document_types_unregistered", Kind::Value)
+        );
+        assert_eq!(
+            d.render(&RSyntax),
+            "The document names types that no loaded package declares. [document_types_unregistered]\n\
+             - `a::X`, `a::Z`: package 'pa' 1.0 is loaded and declares no such type.\n\
+             - `b::Y`: namespace `b` is declared by the installed packages 'pb', 'pb2'.\n\
+             - `c::W`: no installed package declares namespace `c`.\n  \
+             Suggestion: r8from_json(type, json = json, load = \"pb\") loads 'pb', which declares `b`, before the read"
+        );
+        let src = Given {
+            key: "document_types_unregistered",
+            facts: HashMap::from([
+                ("types", vec!["a::X"]),
+                ("namespaces", vec!["a"]),
+                ("owners", vec!["pa", ""]),
+                ("owner_versions", vec!["1.0"]),
+                ("provider_namespaces", vec![]),
+                ("providers", vec![]),
+            ]),
+        };
+        let e = from_facts("document_types_unregistered", &src, &Neutral)
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(e.fact, "owners");
     }
 
     /// A message reads its facts by the names the host gives them, and names

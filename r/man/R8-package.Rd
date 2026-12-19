@@ -68,8 +68,8 @@ result that does not satisfy the return type, or a replacement method or
 are \code{r8_argument_error}, an argument that does not satisfy what the
 function takes, such as the arguments of a generic's call that do not
 satisfy their types, \code{r8_codec_missing_error}, a Rust-stored type whose
-codec is not registered, and \code{r8_unknown_type_error}, a document that
-names a type no loaded package declares.
+codec is not registered, and \code{r8_error_document_types_unregistered}, a
+document that names a type no loaded package declares.
 \item \code{r8_dispatch_error}: a generic or trait method with no impl for the
 value's type, a conversion without a \code{From} impl, or \code{r8next_impl()}
 without a next impl.

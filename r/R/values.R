@@ -1638,8 +1638,8 @@ r8to_json <- function(x, ..., declarations = FALSE) {
 #'   A document without `"$declarations"`, as one written by hand, claims none.
 #'
 #' @return An R8 value. A document that names types no loaded package declares
-#'   raises `r8_unknown_type_error`, which names each namespace and the
-#'   installed packages that declare it.
+#'   raises `r8_error_document_types_unregistered`, an `r8_value_error`, which
+#'   names each namespace and the installed packages that declare it.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
@@ -1676,8 +1676,8 @@ r8from_json <- function(
     identical(declaration, "any")
   )
   if (!is.null(res[["errors"]])) {
-    if (isTRUE(res[["unregistered"]])) {
-      unknown_type_abort(json)
+    if (length(res[["unregistered"]]) > 0L) {
+      unknown_types_fail(res[["unregistered"]])
     }
     value_abort(
       "Cannot read",
@@ -1740,86 +1740,42 @@ load_packages <- function(load) {
 } # /R8::load_packages
 
 
-# %% unknown_type_abort ----
-#' Signal the unregistered types a document names
+# %% unknown_types_fail ----
+#' Refuse a document that names unregistered types
 #'
-#' Reads the document's `"$type"` and `"$types"`, and names, for each
-#' unregistered type, its namespace and the installed packages that declare
-#' it (`Config/R8/namespace`, or the package name for a package that imports
-#' R8).
+#' Gives the core the facts of each namespace of `types` that R holds: its
+#' loaded owner and the owner's version, and the installed packages that
+#' declare it (`Config/R8/namespace`, or the package name for a package that
+#' imports R8). The core words the refusal `document_types_unregistered`.
 #'
-#' @param json Character: The JSON document.
+#' @param types Character: The qualified names of the unregistered types.
 #'
-#' @return Does not return; signals `r8_unknown_type_error`.
+#' @return Does not return; raises `r8_error_document_types_unregistered`, an
+#'   `r8_value_error`.
 #'
 #' @keywords internal
 #' @noRd
-unknown_type_abort <- function(json) {
-  doc <- r8_json_parse(paste(json, collapse = "\n"))
-  named <- unique(c(
-    if (is.character(doc[["$type"]])) doc[["$type"]],
-    names(doc[["$types"]])
-  ))
-  missing <- named[!vapply(named, r8_is_registered, logical(1))]
-  if (length(missing) == 0L) {
-    return(invisible(NULL))
-  }
-  namespaces <- unique(sub("::.*$", "", missing))
-  providers <- r8_namespace_providers()
-  lines <- vapply(
-    namespaces,
-    function(ns) {
-      types <- missing[startsWith(missing, paste0(ns, "::"))]
-      owner <- r8_namespace_owner(ns)
-      pkgs <- providers[[ns]] %||% character()
-      what <- paste0("`", types, "`", collapse = ", ")
-      if (nzchar(owner)) {
-        paste0(
-          what,
-          ": package '",
-          owner,
-          "' ",
-          utils::packageVersion(owner),
-          " is loaded and declares no such type."
-        )
-      } else if (length(pkgs) > 0L) {
-        paste0(
-          what,
-          ": namespace `",
-          ns,
-          "` is declared by the installed ",
-          if (length(pkgs) == 1L) "package " else "packages ",
-          paste0("'", pkgs, "'", collapse = ", "),
-          "; read with load = \"",
-          pkgs[[1L]],
-          "\"."
-        )
-      } else {
-        paste0(what, ": no installed package declares namespace `", ns, "`.")
-      }
-    },
-    ""
+unknown_types_fail <- function(types) {
+  namespaces <- unique(sub("::.*$", "", types))
+  owners <- vapply(namespaces, r8_namespace_owner, "", USE.NAMES = FALSE)
+  versions <- vapply(
+    owners,
+    function(o) if (nzchar(o)) as.character(utils::packageVersion(o)) else "",
+    "",
+    USE.NAMES = FALSE
   )
-  cond <- structure(
-    class = c(
-      "r8_unknown_type_error",
-      "r8_value_error",
-      "r8_error",
-      "error",
-      "condition"
-    ),
-    list(
-      message = paste0(
-        "The document names types that no loaded package declares:\n",
-        paste0("- ", lines, collapse = "\n")
-      ),
-      call = NULL,
-      namespace = namespaces,
-      packages = providers[namespaces]
-    )
+  providers <- r8_namespace_providers()[namespaces]
+  r8_fail(
+    "document_types_unregistered",
+    types = types,
+    namespaces = namespaces,
+    owners = owners,
+    owner_versions = versions,
+    provider_namespaces = rep(namespaces, lengths(providers)),
+    providers = as.character(unlist(providers, use.names = FALSE)),
+    data = list(namespace = namespaces, packages = providers)
   )
-  stop(cond)
-} # /R8::unknown_type_abort
+} # /R8::unknown_types_fail
 
 
 # %% r8_namespace_providers ----

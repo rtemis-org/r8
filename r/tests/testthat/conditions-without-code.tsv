@@ -4,5 +4,3 @@
 # them. The list only shrinks (`just check-host-wording` in r8), and it is
 # empty at the release of 0.7.0.
 # spec: R8/cleanup#the-check-of-conditions-in-the-tests
-r8_raise	r8_error_x	A. [x]
-unknown_type_abort	r8_unknown_type_error	The document names types that no loaded package declares:

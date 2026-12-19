@@ -170,7 +170,8 @@ test_that("a document naming an unregistered type names its namespace", {
     "\"plain\":{\"$type\":\"nopkg::Thing\",\"a\":1}}"
   )
   err <- tryCatch(r8from_json(e$Model, json), error = function(e) e)
-  expect_s3_class(err, "r8_unknown_type_error")
+  expect_s3_class(err, "r8_error_document_types_unregistered")
+  expect_s3_class(err, "r8_value_error")
   expect_match(
     conditionMessage(err),
     "no installed package declares namespace `nopkg`",

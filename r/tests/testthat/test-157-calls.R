@@ -34,7 +34,7 @@ test_that("each exported function's refusal names its function and the user's ca
     .descriptor_value = quote(.descriptor_value(as.raw(1), list(), 0, "x.csv")),
     .fail = quote(.fail("unknown_column", name = "a", fields = "b")),
     .raise = quote(.raise(
-      "{\"code\": \"x\", \"kind\": \"argument\", \"severity\": \"error\", \"headline\": \"A.\"}"
+      "{\"code\": \"no_columns\", \"kind\": \"argument\", \"severity\": \"error\", \"headline\": \"A.\"}"
     )),
     .raise_record = quote(.raise_record(
       r8_message("unknown_column", list(name = "a", fields = "b"), "error")

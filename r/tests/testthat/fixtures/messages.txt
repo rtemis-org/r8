@@ -926,6 +926,16 @@ class: r8_error_dispatched_position_scalar r8_declaration_error r8_error error c
 kind: declaration
 A dispatched position names the kind of an R object, which holds one value as a vector of one, so a scalar type names no position: write type_vec(type_factor_open()). [dispatched_position_scalar]
 
+## document_types_unregistered (error)
+class: r8_error_document_types_unregistered r8_value_error r8_error error condition
+kind: value
+The document names types that no loaded package declares. [document_types_unregistered]
+- `pa::X`, `pa::Z`: package 'pkga' 1.0.0 is loaded and declares no such type.
+- `pb::Y`: namespace `pb` is declared by the installed packages 'pkgb', 'pkgb2'.
+- `pc::W`: no installed package declares namespace `pc`.
+  Suggestion: r8from_json(type, json = json, load = "pkgb") loads 'pkgb', which declares `pb`, before the read
+suggestion: list(call = "r8from_json(type, json = json, load = \"pkgb\")")
+
 ## drop_of_table (error)
 class: r8_error_drop_of_table r8_operation_error r8_error error condition
 kind: operation

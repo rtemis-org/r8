@@ -26,11 +26,11 @@
 1846	host:r-io/src/rust/src:lines
 5	host:r-io/src/rust/src:raises
 29	host:r-io/src/rust/src:wording  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
-293	host:r/R:codes
+294	host:r/R:codes  # raised 2026-12-19: r8from_json()'s refusal of unregistered types names its code in R
 144	host:r/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
-13564	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
-16	host:r/R:raises
-623	host:r/R:wording
+13519	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
+15	host:r/R:raises
+610	host:r/R:wording
 107	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
 33781	host:r/src/rust/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
@@ -43,7 +43,7 @@
 20	host:r/src:wording
 0	list:python/tests/conditions-without-code.tsv
 16	list:r-io/tests/testthat/conditions-without-code.tsv
-2	list:r/tests/testthat/conditions-without-code.tsv
+0	list:r/tests/testthat/conditions-without-code.tsv
 7	python/src/capture.rs
 7	python/src/lib.rs
 2	python/src/objects.rs
@@ -96,7 +96,7 @@
 59	r/R/traits.R
 13	r/R/types.R
 5	r/R/utils.R
-50	r/R/values.R
+37	r/R/values.R
 5	r/R/values.R:descriptions
 1	r/R/variant.R
 16	r/R/zzz.R

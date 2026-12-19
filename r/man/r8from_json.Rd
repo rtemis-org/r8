@@ -28,8 +28,8 @@ A document without \code{"$declarations"}, as one written by hand, claims none.}
 }
 \value{
 An R8 value. A document that names types no loaded package declares
-raises \code{r8_unknown_type_error}, which names each namespace and the
-installed packages that declare it.
+raises \code{r8_error_document_types_unregistered}, an \code{r8_value_error}, which
+names each namespace and the installed packages that declare it.
 }
 \description{
 Reads a document of \code{type}: checks \code{"$type"}, the versions in \code{"$types"}, and

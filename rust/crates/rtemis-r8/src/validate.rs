@@ -95,6 +95,24 @@ impl ValueError {
         self.code == "unknown_type"
     }
 
+    /// The qualified names of the types that the problems `errors` name and
+    /// the registry does not hold ([`Problem::UnknownType`]), each once, in
+    /// the problems' order: the facts `types` of the refusal of a document,
+    /// `document_types_unregistered`
+    /// ([`crate::diagnostic::messages::document::DocumentTypesUnregistered`]).
+    /// spec: R8/class-system#trait-typed-fields
+    pub fn unregistered_types(errors: &[ValueError]) -> Vec<String> {
+        let mut types: Vec<String> = Vec::new();
+        for e in errors {
+            if let Some(Problem::UnknownType(q)) = &e.problem
+                && !types.contains(q)
+            {
+                types.push(q.clone());
+            }
+        }
+        types
+    }
+
     /// The problem's suggestion in the syntax `s`, as a message of a value's
     /// problems states it ([`crate::diagnostic::problems::Item::of`]): `None`
     /// where the problem has none.
@@ -3838,11 +3856,7 @@ impl<'l> Validator<'l, '_> {
 
     fn dynamic<'a, A: Access<'a>>(&mut self, tr: &QualifiedName, v: A, path: &P) {
         match v.implementor(tr, self.lookup) {
-            Ok((ty, _)) if self.lookup.find(&ty).is_none() => self.error(
-                "unknown_type",
-                path,
-                format!("`{ty}` is not a registered type"),
-            ),
+            Ok((ty, _)) if self.lookup.find(&ty).is_none() => self.unknown_type(&ty, path),
             Ok((ty, _)) if self.lookup.implements(tr, &ty).is_none() => {
                 self.not_implementor(tr, format!("a value of `{ty}`"), path);
             }
@@ -3887,11 +3901,7 @@ impl<'l> Validator<'l, '_> {
                 Some(m) => self.named_type(&ty, v, path, &[m.as_str()]),
                 None => self.named_type(&ty, v, path, &[]),
             },
-            Ok((ty, _)) if self.lookup.find(&ty).is_none() => self.error(
-                "unknown_type",
-                path,
-                format!("`{ty}` is not a registered type"),
-            ),
+            Ok((ty, _)) if self.lookup.find(&ty).is_none() => self.unknown_type(&ty, path),
             Ok((ty, _)) => self.not_subtype(of, format!("a value of `{ty}`"), path),
             Err(Unnamed::Unknown(e)) => {
                 self.report("unknown_type", path, Problem::UnnamedType(e), None, None)

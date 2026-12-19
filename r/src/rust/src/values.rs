@@ -1891,8 +1891,8 @@ fn r8_value_to_document(x: Robj, declarations: bool) -> Result<List> {
 /// @param any Logical: A document of other declarations than the registered ones
 ///   is read as one of these.
 /// @return List: `list(value = <R8 value>)` or `list(errors = <problems>,
-///   unregistered = <TRUE where the document names a type that the registry
-///   does not hold>)`.
+///   unregistered = <the qualified names of the types that the document names
+///   and the registry does not hold, each once, in the problems' order>)`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1918,7 +1918,7 @@ fn r8_value_from_document(
         }) {
             Ok(t) => t,
             Err(e) => {
-                let unknown = e.iter().any(ValueError::is_unknown_type);
+                let unknown = ValueError::unregistered_types(&e);
                 return Ok(list!(errors = value_errors(&e), unregistered = unknown));
             }
         };

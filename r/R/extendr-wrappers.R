@@ -2855,8 +2855,8 @@ r8_value_to_document <- function(x, declarations) .Call(wrap__r8_value_to_docume
 #' @param any Logical: A document of other declarations than the registered ones
 #'   is read as one of these.
 #' @return List: `list(value = <R8 value>)` or `list(errors = <problems>,
-#'   unregistered = <TRUE where the document names a type that the registry
-#'   does not hold>)`.
+#'   unregistered = <the qualified names of the types that the document names
+#'   and the registry does not hold, each once, in the problems' order>)`.
 #' @keywords internal
 #' @noRd
 r8_value_from_document <- function(text, type_name, any) .Call(wrap__r8_value_from_document, text, type_name, any)
