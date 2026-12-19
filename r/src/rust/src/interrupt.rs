@@ -4,7 +4,10 @@
 //! `rtemis_r8::progress`, which asks R in a C frame that holds the jump under
 //! the scope of the walk's frame (`r8_check_interrupt()` in `view.c`) and ends
 //! the walk by unwinding, so that no jump crosses a Rust frame; the frame then
-//! continues the jump, and the caller receives R's own interrupt or error.
+//! continues the jump, and the caller receives R's own interrupt or error. In
+//! a build whose panics abort, such as the build for WebAssembly, no hook is
+//! installed: a long walk runs to its end, and R's check after it receives the
+//! interrupt or the time limit's error.
 
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -106,7 +109,8 @@ impl CallState {
 /// call's state is restored. A jump of R that no protection catches, such as
 /// that of an allocation that fails, passes the frame and restores the call's
 /// state as it passes. The long walk runs inside R8's protection, which holds
-/// a jump out of the walk itself, and with the hook of the user's interrupt.
+/// a jump out of the walk itself, and with the hook of the user's interrupt;
+/// a walk that the held jump ends returns [`walk_ended()`].
 /// spec: R8/class-system#c-interface
 pub(crate) fn interruptible_if<T>(long: bool, f: impl FnOnce() -> Result<T>) -> Result<T> {
     let state = CallState::now();
@@ -120,7 +124,8 @@ pub(crate) fn interruptible_if<T>(long: bool, f: impl FnOnce() -> Result<T>) -> 
         }
         return out.unwrap_or_else(|p| resume_unwind(p));
     }
-    let before = rtemis_r8::progress::set_hook(Some(hook));
+    // No hook where panics abort, since its unwinding would abort the process.
+    let before = rtemis_r8::progress::set_hook(cfg!(panic = "unwind").then_some(hook as fn()));
     let mut f = Some(f);
     let out = crate::rust_stored::in_scope(
         || {
@@ -147,11 +152,13 @@ pub(crate) fn interruptible_if<T>(long: bool, f: impl FnOnce() -> Result<T>) -> 
     }
 }
 
-/// Ends a walk of [`interruptible_if()`] that R left by a jump, which a
-/// protection inside the walk holds (`crate::value::looking()`): the frame of
-/// `interruptible_if()` continues the jump.
-pub(crate) fn end_walk() -> ! {
-    resume_unwind(Box::new(Ended))
+/// The error that ends a walk of [`interruptible_if()`] that R left by a
+/// jump, which a protection inside the walk holds (`crate::value::looking()`):
+/// each frame returns it unchanged, and the frame of `interruptible_if()`
+/// drops it and continues the held jump. Where no jump is held, the caller
+/// receives it, the record of `Check::JumpProtection`.
+pub(crate) fn walk_ended() -> Error {
+    protection_failed()
 }
 
 /// The error of the protection of a long walk that ran nothing, or of a jump

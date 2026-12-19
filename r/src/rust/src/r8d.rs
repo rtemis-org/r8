@@ -133,7 +133,7 @@ fn r8_write_r8d(x: Robj, file: &str, label: &str, overwrite: bool) -> Result<Rob
         match written {
             Some(Ok(bytes)) => Ok(list!(message = write_message(xs, label, "r8d", bytes)).into()),
             Some(Err(e)) => Ok(file_refusal(&e, label)),
-            None => crate::interrupt::end_walk(),
+            None => Err(crate::interrupt::walk_ended()),
         }
     })
 }
@@ -373,7 +373,7 @@ fn read_value(reader: &mut Reader<File>, label: &str, start: Instant) -> Result<
             crate::checks::validate_access(RView::Whole(unsafe { x.get() }), &q, lookup, cache)
         })
     })
-    .unwrap_or_else(|| crate::interrupt::end_walk());
+    .ok_or_else(crate::interrupt::walk_ended)?;
     // A file that a host wrote holds a valid value; the problems of any
     // other are the read's error (`value_problems_file`).
     if !errors.is_empty() {
@@ -407,7 +407,7 @@ fn read_table(
         columns,
         start,
         None,
-        |k| unsafe { vector_of(reader.column(k)) },
+        |k| Ok(unsafe { vector_of(reader.column(k)) }),
         |_, _| Ok(()),
         &|e| file_refusal(&e, label),
     )
@@ -419,7 +419,8 @@ fn read_table(
 /// those of `contents` and under those of `contents` otherwise, checked by
 /// `check` under them, and validated; with the message of the read, which
 /// names the descriptor that the read takes, `by`. A refusal of a column or
-/// of the check is worded by `refuse`.
+/// of the check is worded by `refuse`; the error of a walk that a jump of R
+/// ended (`crate::interrupt::walk_ended()`) returns unchanged.
 #[allow(clippy::too_many_arguments)]
 fn table_value(
     contents: &Contents,
@@ -427,7 +428,7 @@ fn table_value(
     columns: SEXP,
     start: Instant,
     by: Option<&str>,
-    mut column: impl FnMut(usize) -> std::result::Result<SEXP, R8dError>,
+    mut column: impl FnMut(usize) -> Result<std::result::Result<SEXP, R8dError>>,
     check: impl FnOnce(SEXP, &dyn TypeLookup) -> std::result::Result<(), R8dError>,
     refuse: &dyn Fn(R8dError) -> Robj,
 ) -> Result<Robj> {
@@ -484,14 +485,16 @@ fn table_value(
             let c = &table.columns[k];
             SET_STRING_ELT(strings, j as R_xlen_t, mkchar(&c.name));
             match column(k) {
-                Ok(v) => {
-                    SET_VECTOR_ELT(list, j as R_xlen_t, v);
-                }
-                Err(e) => {
+                Ok(Ok(v)) => SET_VECTOR_ELT(list, j as R_xlen_t, v),
+                Ok(Err(e)) => {
                     Rf_unprotect(2);
                     return Ok(refuse(e));
                 }
-            }
+                Err(e) => {
+                    Rf_unprotect(2);
+                    return Err(e);
+                }
+            };
         }
         let value = if keeps_type && !registered {
             crate::value::table_identity_under(
@@ -523,7 +526,7 @@ fn table_value(
         };
         let mut check = Some(check);
         let checked = crate::value::looking(|| (check.take().expect("one check"))(x.get(), lookup))
-            .unwrap_or_else(|| crate::interrupt::end_walk());
+            .ok_or_else(crate::interrupt::walk_ended)?;
         if let Err(e) = checked {
             return Ok(refuse(e));
         }
@@ -533,7 +536,7 @@ fn table_value(
                 crate::checks::validate_access(RView::Whole(x.get()), &q, lookup, cache)
             })
         })
-        .unwrap_or_else(|| crate::interrupt::end_walk());
+        .ok_or_else(crate::interrupt::walk_ended)?;
         // A file that a host wrote holds a valid value; the problems of any
         // other are the read's error (`value_problems_file`).
         if !errors.is_empty() {
@@ -1111,10 +1114,8 @@ fn r8_descriptor(x: Robj, label: &str, key: bool, caller: &str, threads: i32) ->
     let threads = usize::try_from(threads).unwrap_or(1).max(1);
     let lookup: &dyn TypeLookup = &made;
     let described = crate::interrupt::interruptible_if(true, || {
-        Ok(
-            crate::value::looking(|| describe(RView::Whole(xs), &q, lookup, threads))
-                .unwrap_or_else(|| crate::interrupt::end_walk()),
-        )
+        crate::value::looking(|| describe(RView::Whole(xs), &q, lookup, threads))
+            .ok_or_else(crate::interrupt::walk_ended)
     })?;
     let described = match described {
         Ok(d) => d,
@@ -1323,9 +1324,9 @@ fn r8_descriptor_value(
             Some(&by),
             |k| {
                 let x = unsafe { VECTOR_ELT(cols, k as R_xlen_t) };
-                let mut b = crate::value::looking(|| d.buffer(k, RView::Whole(x)))
-                    .unwrap_or_else(|| crate::interrupt::end_walk())?;
-                unsafe { vector_of(b.cells(d)) }
+                let b = crate::value::looking(|| d.buffer(k, RView::Whole(x)));
+                let b = b.ok_or_else(crate::interrupt::walk_ended)?;
+                Ok(b.and_then(|mut b| unsafe { vector_of(b.cells(d)) }))
             },
             |v, lookup| d.check_cells(RView::Whole(v), lookup, threads),
             &differ,

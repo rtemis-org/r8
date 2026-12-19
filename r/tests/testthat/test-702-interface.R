@@ -69,6 +69,10 @@ scenario(
         "t <- Signal(name = 'b', values = 1)",
         "e <- tryCatch(t$name, error = identity)",
         "cat('get_field', class(e)[1], conditionMessage(e), works(), '\\n')",
+        "# A jump of R that ends a long walk of an .r8d write reaches the caller",
+        "# as R's own error.",
+        "e <- tryCatch(R8::r8write(t, tempfile(fileext = '.r8d'), verbosity = 0L), error = identity)",
+        "cat('walk', class(e)[1], conditionMessage(e), works(), '\\n')",
         "# An error that a codec's `get_field` returns is R8's condition of the",
         "# codec's message and code.",
         "invisible(register(21))",
@@ -120,6 +124,7 @@ scenario(
     )
     expect_true("from_fields simpleError `by` is NA 2 3 " %in% out, info = info)
     expect_true("get_field simpleError `by` is NA 2 3 " %in% out, info = info)
+    expect_true("walk simpleError `by` is NA 2 3 " %in% out, info = info)
     expect_true("hooked 8 " %in% out, info = info)
     expect_true("again 5 " %in% out, info = info)
     expect_true(
