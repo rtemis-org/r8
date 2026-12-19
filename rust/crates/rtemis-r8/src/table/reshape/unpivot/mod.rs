@@ -30,6 +30,7 @@
 //! spec: R8/reshape#the-long-form
 
 pub mod dry_run;
+mod materialize;
 pub mod plan;
 mod refusal;
 pub mod types;

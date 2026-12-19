@@ -9,8 +9,8 @@
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_ffi::{
-    DATAPTR_OR_NULL, INTEGER, INTEGER_ELT, LOGICAL, LOGICAL_ELT, R_xlen_t, REAL, REAL_ELT,
-    SET_STRING_ELT, SEXPTYPE, STRING_ELT,
+    DATAPTR_OR_NULL, INTEGER, INTEGER_ELT, LOGICAL, LOGICAL_ELT, R_LevelsSymbol, R_xlen_t, REAL,
+    REAL_ELT, Rf_setAttrib, SET_STRING_ELT, SEXPTYPE, STRING_ELT,
 };
 use rtemis_r8::progress::tick_block;
 use rtemis_r8::settings::StringWrites;
@@ -18,9 +18,10 @@ use rtemis_r8::table::NONE;
 use rtemis_r8::table::gather::{
     Fill, FillValue, GatherColumn, GatherPositions, HostColumns, gather,
 };
+use rtemis_r8::table::reshape::{Source, Unpivoted};
 
 use super::{NewColumns, SHALLOW_DUPLICATE_ATTRIB, copy_region, threads};
-use crate::rview::{sexptype, xlen};
+use crate::rview::{sexptype, sym_class, xlen};
 use crate::strings::Str;
 
 /// A new vector of a gather, which [`RVectors`] allocates and protects, and,
@@ -68,6 +69,77 @@ pub(super) fn gather_columns(columns: &[GatherColumn<'_, RVectors>], writes: Str
     };
     drop(gather(columns, &mut host, threads()));
     host.out.into_list()
+}
+
+/// A list of the columns of the unpivot `u` of the table whose columns are
+/// `x`, in order, written by the core ([`Unpivoted::materialize()`]) on the
+/// call's threads, the strings in the form `writes`. A column of `x` that R
+/// holds in no array, an ALTREP vector such as `seq_len(n)`, is read from a
+/// held copy ([`held_copy()`]), since the core's kernels read arrays; a call
+/// with a copy of a character vector writes every string through
+/// `SET_STRING_ELT()`, as R8 writes a column whose source is ALTREP. spec:
+/// R8/reshape#the-long-form, R8/class-system#settings
+pub(super) fn materialize_unpivoted(u: &Unpivoted, x: &[SEXP], writes: StringWrites) -> Robj {
+    let mut copies = NewColumns::with_capacity(x.len());
+    let mut writes = writes;
+    let x: Vec<SEXP> = x
+        .iter()
+        .map(|&c| {
+            if is_held(c) {
+                return c;
+            }
+            if sexptype(c) == SEXPTYPE::STRSXP {
+                writes = StringWrites::Api;
+            }
+            held_copy(c, &mut copies)
+        })
+        .collect();
+    let mut host = RVectors {
+        out: NewColumns::with_capacity(u.columns.len()),
+        writes,
+    };
+    drop(u.materialize(&x, &mut host, threads()));
+    drop(copies);
+    host.out.into_list()
+}
+
+/// Whether R holds the elements of `x`, a vector of numbers or of strings,
+/// as an array; any other vector is held, and the core refuses its storage.
+fn is_held(x: SEXP) -> bool {
+    match sexptype(x) {
+        // SAFETY: a character vector of the call.
+        SEXPTYPE::STRSXP => unsafe { crate::strings::held(x) }.is_some(),
+        SEXPTYPE::REALSXP | SEXPTYPE::INTSXP | SEXPTYPE::LGLSXP => {
+            !unsafe { DATAPTR_OR_NULL(x) }.is_null()
+        }
+        _ => true,
+    }
+}
+
+/// A copy of `x`, an ALTREP vector of numbers or of strings, that R holds as
+/// an array, with the attributes of `x`, protected by `holder`: the numbers
+/// by runs through `*_GET_REGION()`, which the vector's class answers without
+/// materializing it, and the strings element by element.
+fn held_copy(x: SEXP, holder: &mut NewColumns) -> SEXP {
+    let (t, n) = (sexptype(x), xlen(x));
+    let v = holder.alloc(t, n);
+    // SAFETY: on R's thread; `v` is a new vector of type `t` and of the
+    // length of `x`.
+    unsafe {
+        match t {
+            SEXPTYPE::STRSXP => {
+                for i in 0..n {
+                    if i % 1024 == 0 {
+                        tick_block();
+                    }
+                    SET_STRING_ELT(v, i as R_xlen_t, STRING_ELT(x, i as R_xlen_t));
+                }
+            }
+            _ => copy_region(x, v, t, 0, n, 0),
+        }
+        SHALLOW_DUPLICATE_ATTRIB(v, x);
+    }
+    v
 }
 
 /// R's missing element of each storage, the fill of the rows of a join that
@@ -155,6 +227,14 @@ impl HostColumns for RVectors {
         NewVector(v, std::ptr::null_mut(), 0)
     }
 
+    fn allocate_codes(&mut self, len: usize) -> NewVector {
+        NewVector(
+            self.out.alloc(SEXPTYPE::INTSXP, len),
+            std::ptr::null_mut(),
+            0,
+        )
+    }
+
     fn f64_slice_mut<'n>(&self, new: &'n mut NewVector) -> Option<&'n mut [f64]> {
         let v = new.0;
         // SAFETY: a new double vector, which only `new` writes.
@@ -191,6 +271,30 @@ impl HostColumns for RVectors {
             StringWrites::Api => {
                 for (k, s) in texts.iter().enumerate() {
                     unsafe { SET_STRING_ELT(v, (start + k) as R_xlen_t, s.0) };
+                }
+            }
+        }
+    }
+
+    /// Writes `texts` at `positions` in the form of the call, and counts the
+    /// column at the call that writes its cell 0.
+    fn scatter_texts(&self, new: &mut NewVector, positions: &[u32], texts: &[Str]) {
+        assert_eq!(positions.len(), texts.len());
+        if positions.first() == Some(&0) {
+            crate::strings::count(self.writes);
+        }
+        let v = new.0;
+        match self.writes {
+            StringWrites::Direct => {
+                // SAFETY: as for `write_texts()`.
+                let to = unsafe { crate::rview::slice_mut(new.1, new.2) };
+                for (&p, &s) in positions.iter().zip(texts) {
+                    to[p as usize] = s;
+                }
+            }
+            StringWrites::Api => {
+                for (&p, s) in positions.iter().zip(texts) {
+                    unsafe { SET_STRING_ELT(v, p as R_xlen_t, s.0) };
                 }
             }
         }
@@ -260,6 +364,40 @@ impl HostColumns for RVectors {
     /// levels.
     fn finish(&mut self, new: &mut NewVector, column: &GatherColumn<'_, Self>) {
         unsafe { SHALLOW_DUPLICATE_ATTRIB(new.0, column.from) };
+    }
+
+    /// Copies the attributes of the column's first source, such as its class
+    /// and levels; makes the names column a factor of the levels of `u`; and
+    /// gives a value column of combined levels those levels.
+    fn finish_unpivoted(
+        &mut self,
+        new: &mut NewVector,
+        from: Option<SEXP>,
+        u: &Unpivoted,
+        column: usize,
+    ) {
+        let v = new.0;
+        if let Some(from) = from {
+            unsafe { SHALLOW_DUPLICATE_ATTRIB(v, from) };
+        }
+        let levels = match &u.columns[column].source {
+            Source::Names => &u.levels,
+            Source::Values(values) => match &values.recode {
+                Some(recode) => &recode.levels,
+                None => return,
+            },
+            Source::Repeated(_) => return,
+        };
+        let levels: Vec<&str> = levels.iter().map(String::as_str).collect();
+        // SAFETY: on R's thread; `v` is a new vector of this call, which
+        // `self.out` protects, and `Rf_setAttrib()` protects the vector of
+        // levels.
+        unsafe {
+            Rf_setAttrib(v, R_LevelsSymbol, crate::value::strings(&levels));
+            if from.is_none() {
+                Rf_setAttrib(v, sym_class(), crate::value::strings(&["factor"]));
+            }
+        }
     }
 }
 

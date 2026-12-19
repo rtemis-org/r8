@@ -495,6 +495,48 @@ test_that("the cells of each kind of column are written in the long form's order
   )
 })
 
+test_that("a column that R holds in no array, a compact sequence or a deferred conversion to texts, is read and stays as it is", {
+  inspected <- function(x, what) {
+    lines <- utils::capture.output(.Internal(inspect(x)))
+    any(grepl(what, lines, fixed = TRUE))
+  }
+  n <- 3000L
+  x <- Raven(
+    id = seq_len(n),
+    site = as.character(seq_len(n)),
+    a = as.double(seq_len(n)),
+    b = -as.double(seq_len(n))
+  )
+  # The table holds the vectors given.
+  held <- unclass(x)
+  expect_true(inspected(held$id, "(compact)"))
+  expect_true(inspected(held$site, "deferred string conversion"))
+  for (order in c("row_major", "column_major")) {
+    out <- r8unpivot(x, c("a", "b"), row_order = order, verbosity = 0L)
+    each <- if (order == "row_major") 2L else 1L
+    times <- if (order == "row_major") 1L else 2L
+    expect_identical(out$id, rep(seq_len(n), times = times, each = each))
+    expect_identical(
+      out$site,
+      rep(as.character(seq_len(n)), times = times, each = each)
+    )
+  }
+  expect_true(inspected(held$id, "(compact)"))
+})
+
+test_that("dates given as integers are stored as doubles at construction, so that their unpivot is one value column of dates", {
+  x <- converted(Raven(
+    id = 1:2,
+    d1 = structure(c(20000L, 20001L), class = "Date"),
+    d2 = as.Date(c("2026-01-05", NA))
+  ))
+  out <- r8unpivot(x, c("d1", "d2"), verbosity = 0L)
+  expect_identical(
+    out$value,
+    as.Date(c(20000, 20458, 20001, NA))
+  )
+})
+
 test_that("row_order = \"column_major\" gives the rows of each stacked column together: the rows of row_major, sorted stably by the names column", {
   x <- kinds()
   # Every kind of value column and of repeated column, at both values of

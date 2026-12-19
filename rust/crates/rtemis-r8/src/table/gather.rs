@@ -16,6 +16,7 @@ use std::sync::{Mutex, PoisonError};
 use crate::progress::tick_block;
 use crate::table::NONE;
 use crate::table::reshape::pivot::Pivoted;
+use crate::table::reshape::unpivot::Unpivoted;
 
 /// The positions of a column of numbers between two ticks of progress.
 const WALK: usize = 1 << 14;
@@ -35,7 +36,7 @@ const AHEAD: usize = 32;
 
 /// The cells of a call, its numbers and the texts whose positions it holds,
 /// at which a second thread takes part.
-const CELLS_FOR_THREADS: usize = 1 << 20;
+pub(crate) const CELLS_FOR_THREADS: usize = 1 << 20;
 
 /// The time for which a thread that gathers ahead sleeps while the ring is
 /// full ([`Ahead::help()`]): about the time in which R's thread writes half
@@ -94,11 +95,28 @@ pub trait HostColumns {
     /// ([`HostColumns::i32_slice()`]) allocates.
     fn i32_slice_mut<'n>(&self, new: &'n mut Self::NewColumn) -> Option<&'n mut [i32]>;
 
+    /// A new column of the codes of a factor, of `len` cells, which
+    /// [`HostColumns::i32_slice_mut()`] gives as integers: the names column of
+    /// an unpivot ([`Unpivoted::materialize()`]), whose levels
+    /// [`HostColumns::finish_unpivoted()`] sets.
+    fn allocate_codes(&mut self, len: usize) -> Self::NewColumn;
+
     /// Writes `texts` into `new`, a column of texts, from its cell `start`.
     /// [`gather()`] writes each new column of texts in order, each cell once,
     /// in runs of at most 1,024 texts: a block that another thread gathered,
     /// or eight texts that the calling thread read itself.
+    /// [`Unpivoted::materialize()`] writes each cell once, the cell 0 in its
+    /// first call, in runs of at most 16,384 texts, or of the stacked columns
+    /// of one row of `x` where they are more.
     fn write_texts(&self, new: &mut Self::NewColumn, start: usize, texts: &[Self::Text]);
+
+    /// Writes `texts[i]` into the cell `positions[i]` of `new`, a column of
+    /// texts; each position lies within `new`. [`Unpivoted::materialize()`]
+    /// writes a repeated column of texts in row-major order by it, so that
+    /// consecutive positions take different texts: a block of at most 1,024
+    /// rows of `x`, one stacked position at a time. Each cell is written
+    /// once, the cell 0 in the first call.
+    fn scatter_texts(&self, new: &mut Self::NewColumn, positions: &[u32], texts: &[Self::Text]);
 
     /// Writes into `new` the cells of `from` at `positions`, and the cell of
     /// `fill` at a position [`NONE`], where `from`, or the column of a fill
@@ -123,6 +141,20 @@ pub trait HostColumns {
     /// cell is written: the attributes of the column's source, such as R's
     /// class and levels, or a validity mask.
     fn finish(&mut self, new: &mut Self::NewColumn, column: &GatherColumn<'_, Self>);
+
+    /// Completes `new`, the column `column` of the unpivot `u`, once every
+    /// cell is written: the attributes of `from`, its first source, such as
+    /// R's class; for the names column, whose `from` is `None`, a factor of
+    /// the levels `u.levels`; for a value column of combined levels
+    /// ([`crate::table::reshape::unpivot::Recode`]), those levels; or a
+    /// validity mask.
+    fn finish_unpivoted(
+        &mut self,
+        new: &mut Self::NewColumn,
+        from: Option<Self::Column>,
+        u: &Unpivoted,
+        column: usize,
+    );
 }
 
 /// A column to gather: the host's column `from`, the positions of its cells
@@ -983,6 +1015,11 @@ pub(crate) mod tests {
         pub(crate) write_time: Option<std::time::Duration>,
         /// The number of columns finished.
         pub(crate) finished: usize,
+        /// The column of an unpivot finished, in order, and whether it has a
+        /// source.
+        pub(crate) finished_unpivoted: Vec<(usize, bool)>,
+        /// The number of calls of `scatter_texts()`.
+        pub(crate) scattered: RefCell<usize>,
         cols: PhantomData<&'a Col>,
     }
 
@@ -1021,6 +1058,10 @@ pub(crate) mod tests {
             }
         }
 
+        fn allocate_codes(&mut self, len: usize) -> Col {
+            Col::Integers(vec![0; len])
+        }
+
         fn f64_slice_mut<'n>(&self, new: &'n mut Col) -> Option<&'n mut [f64]> {
             match new {
                 Col::Doubles(v) => Some(v),
@@ -1047,6 +1088,17 @@ pub(crate) mod tests {
             }
             v[start..start + texts.len()].copy_from_slice(texts);
             self.blocks.borrow_mut().push((start, texts.len()));
+        }
+
+        fn scatter_texts(&self, new: &mut Col, positions: &[u32], texts: &[&'static str]) {
+            let Col::Texts(v) = new else {
+                panic!("{new:?}")
+            };
+            assert_eq!(positions.len(), texts.len());
+            for (&p, &t) in positions.iter().zip(texts) {
+                v[p as usize] = t;
+            }
+            *self.scattered.borrow_mut() += 1;
         }
 
         fn gather_unheld(
@@ -1082,6 +1134,16 @@ pub(crate) mod tests {
 
         fn finish(&mut self, _: &mut Col, _: &GatherColumn<'_, Self>) {
             self.finished += 1;
+        }
+
+        fn finish_unpivoted(
+            &mut self,
+            _: &mut Col,
+            from: Option<&'a Col>,
+            _: &Unpivoted,
+            column: usize,
+        ) {
+            self.finished_unpivoted.push((column, from.is_some()));
         }
     }
 
