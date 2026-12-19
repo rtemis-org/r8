@@ -129,9 +129,9 @@ pub struct Diagnosis {
     /// value, in the order the rule first reads them.
     pub fields: Vec<(Vec<crate::problem::Segment>, Shown)>,
     /// Each computed operand of the comparison the rule tests, such as
-    /// `sum(p)` in `sum(p) <= 1`, as a JSON Pointer into the rule's
-    /// invariant (`/<=/0`), with its value.
-    pub operands: Vec<(String, Shown)>,
+    /// `sum(p)` in `sum(p) <= 1`, as its positions in the rule's invariant
+    /// ([`crate::ir::Logic::at`], `[0]`), with its value.
+    pub operands: Vec<(Vec<usize>, Shown)>,
     /// The element `.x` of an `all()` that fails, for a violation at an
     /// element.
     pub element: Option<Shown>,
@@ -140,17 +140,9 @@ pub struct Diagnosis {
 // A rule's numbers are finite, so equality of diagnoses is reflexive.
 impl Eq for Diagnosis {}
 
-/// The JSONLogic operator of a comparison.
-pub(super) fn comparison(op: Op) -> Option<&'static str> {
-    Some(match op {
-        Op::Eq => "===",
-        Op::Ne => "!==",
-        Op::Lt => "<",
-        Op::Le => "<=",
-        Op::Gt => ">",
-        Op::Ge => ">=",
-        _ => return None,
-    })
+/// Whether `op` is a comparison, whose computed operands a diagnosis shows.
+pub(super) fn is_comparison(op: Op) -> bool {
+    matches!(op, Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge)
 }
 
 /// The paths of the fields an expression reads, in order, each once; the
@@ -320,7 +312,7 @@ impl CompiledRule {
             out.fields.push((segments, s));
         }
         if path.is_empty() {
-            out.operands = operands(&env, &self.invariant, "");
+            out.operands = operands(&env, &self.invariant, &[]);
             return out;
         }
         // A failing element of an `all()`: its value and the computed
@@ -366,7 +358,7 @@ impl CompiledRule {
                 out.element = Some(Shown::Sensitive);
             } else {
                 out.element = Some(shown_val(&e, Val::R(el.0, el.1)));
-                out.operands = operands(&e, condition, "/all/1");
+                out.operands = operands(&e, condition, &[1]);
             }
             Ok(false)
         });
@@ -374,16 +366,20 @@ impl CompiledRule {
     }
 }
 
-/// The computed operands of a comparison at the top of `e`, whose pointer
-/// in the invariant is `at`: each operand that is neither a field nor a
-/// literal, with its value.
-fn operands<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, e: &Expr, at: &str) -> Vec<(String, Shown)> {
+/// The computed operands of a comparison at the top of `e`, whose positions
+/// in the invariant are `at`: each operand that is neither a field nor a
+/// literal, with its positions and its value.
+fn operands<'l, 'a, A: Access<'a>>(
+    env: &Env<'l, A>,
+    e: &Expr,
+    at: &[usize],
+) -> Vec<(Vec<usize>, Shown)> {
     let Expr::Op(op, args) = e else {
         return Vec::new();
     };
-    let Some(name) = comparison(*op) else {
+    if !is_comparison(*op) {
         return Vec::new();
-    };
+    }
     let mut out = Vec::new();
     for (i, x) in args.iter().enumerate() {
         if matches!(x, Expr::Var { .. } | Expr::Lit(_)) {
@@ -394,7 +390,7 @@ fn operands<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, e: &Expr, at: &str) -> Vec<
             Ok(Err(_)) => Shown::Absent,
             Err(_) => Shown::Other,
         };
-        out.push((format!("{at}/{name}/{i}"), s));
+        out.push(([at, &[i]].concat(), s));
     }
     out
 }

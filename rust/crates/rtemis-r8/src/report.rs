@@ -8,8 +8,12 @@
 use std::collections::HashMap;
 
 use crate::access::{Access, Form};
+use crate::ir::notation::notation;
 use crate::ir::{Column, ColumnDef, RuleDef};
+use crate::problem::{Segment, Syntax};
+use crate::rules::Shown;
 use crate::rules::fault::{Part, name, phrase};
+use crate::rules::text::text_in;
 use crate::rules::{Among, Diagnosis, Fault, Held, RowRule, RuleError, Shape, TypeLookup};
 use crate::validate::{RuleCache, ValueError, check_column};
 
@@ -74,6 +78,222 @@ pub enum Kind {
     Error(&'static str, Diagnosis),
     /// A rule that does not fit the columns.
     Unread(Vec<RuleError>),
+}
+
+/// The texts of a report's lines and problems in a host's syntax: the columns
+/// of the tables `rules` and `problems` of `R8::Report` that a host words.
+/// spec: R8/raven#checks
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Texts {
+    /// The texts of each line, in order.
+    pub lines: Vec<LineText>,
+    /// The texts of each problem, in the order of the lines.
+    pub problems: Vec<ProblemText>,
+}
+
+/// The texts of a line of a report.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LineText {
+    /// The rule's ID, `rule k` for the rule at position `k` from 1 without
+    /// one, or the column.
+    pub rule: String,
+    /// The rule's text, with `when` and its condition, the notation of the
+    /// declared column's type, or `""` for a column that the type does not
+    /// declare.
+    pub requirement: String,
+}
+
+/// The texts of a problem of a report.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProblemText {
+    /// The rule or the column of the problem's line ([`LineText::rule`]).
+    pub rule: String,
+    /// The columns read, `dbp, sbp`.
+    pub columns: String,
+    /// What was found: a column's value, `age = 152`, or the values that a
+    /// rule reads with its computed operands, `dbp = 130, sbp = 118,
+    /// mean(x) = 4`.
+    pub found: String,
+    /// The code: the value's, `rule_violation`, or `rule_error`.
+    pub code: &'static str,
+    /// What the value or the rule fails: the requirement of a value, `must be
+    /// at most 130`; a violated rule's description, or its text without one;
+    /// and a rule's error after the rule's text where the rule read values.
+    pub message: String,
+}
+
+impl Texts {
+    /// The texts of `lines`, a report of `rules` and of the declared `columns`
+    /// (none for a report of rules alone), in the syntax `s`.
+    pub fn of<C: Column>(
+        lines: &[Line],
+        rules: &[RuleDef],
+        columns: &[C],
+        s: &dyn Syntax,
+    ) -> Texts {
+        let mut out = Texts::default();
+        for line in lines {
+            let (label, requirement, rule) = match &line.of {
+                Of::Rule(i) => {
+                    let r = &rules[*i];
+                    let label =
+                        r.id.as_ref()
+                            .map_or_else(|| format!("rule {}", i + 1), |id| id.to_string());
+                    (label, rule_text(r, s), Some(r))
+                }
+                Of::Column(c) => {
+                    let declared = columns.iter().find(|d| d.field().name.as_str() == c);
+                    let requirement = declared
+                        .map_or_else(String::new, |d| notation(&d.field().ty).replace('`', ""));
+                    (c.clone(), requirement, None)
+                }
+            };
+            for p in &line.problems {
+                out.problems.push(p.text(&label, rule, s));
+            }
+            out.lines.push(LineText {
+                rule: label,
+                requirement,
+            });
+        }
+        out
+    }
+}
+
+impl Problem {
+    /// The texts of the problem of the line `label`, of the rule `rule` where
+    /// the line is a rule's, in the syntax `s`.
+    fn text(&self, label: &str, rule: Option<&RuleDef>, s: &dyn Syntax) -> ProblemText {
+        let whole = || rule.map_or_else(String::new, |r| rule_text(r, s));
+        let (found, code, message) = match &self.kind {
+            Kind::Value(e) => (
+                value_found(e, &self.columns, s),
+                e.code,
+                value_message(e, s),
+            ),
+            Kind::Violation(d) => {
+                let mut found = read(d, s);
+                if let Some(invariant) = rule.map(|r| &r.invariant) {
+                    let operands: Vec<String> = d
+                        .operands
+                        .iter()
+                        .filter_map(|(at, x)| {
+                            Some(format!(
+                                "{} = {}",
+                                text_in(invariant.at(at)?, s),
+                                value_text(x, s)?
+                            ))
+                        })
+                        .collect();
+                    if !operands.is_empty() {
+                        if !found.is_empty() {
+                            found.push_str(", ");
+                        }
+                        found.push_str(&operands.join(", "));
+                    }
+                }
+                // A violation is explained by the rule's description, or else
+                // by the rule.
+                let message = rule
+                    .and_then(|r| r.description.clone().filter(|d| !d.is_empty()))
+                    .unwrap_or_else(whole);
+                (found, "rule_violation", message)
+            }
+            Kind::Error(m, d) => {
+                let found = read(d, s);
+                let message = if found.is_empty() {
+                    m.to_string()
+                } else {
+                    format!("{}: {m}", whole())
+                };
+                (found, "rule_error", message)
+            }
+            Kind::Unread(errors) => {
+                let texts: Vec<String> = errors.iter().map(|e| e.message(s)).collect();
+                let code = errors.first().map_or("rule_error", |e| e.code);
+                (String::new(), code, texts.join("; "))
+            }
+        };
+        ProblemText {
+            rule: label.to_string(),
+            columns: self.columns.join(", "),
+            found,
+            code,
+            message,
+        }
+    }
+}
+
+/// The text of the rule `r` in the syntax `s`: its invariant, and `when` with
+/// its condition.
+pub fn rule_text(r: &RuleDef, s: &dyn Syntax) -> String {
+    match &r.when {
+        Some(w) => format!("{}, when {}", text_in(&r.invariant, s), text_in(w, s)),
+        None => text_in(&r.invariant, s),
+    }
+}
+
+/// A value as `s` writes it, for a value that a line of a report shows; `None`
+/// for a length, a dimension, and a value of another kind, which a field's
+/// line writes in its own form ([`field_text`]).
+fn value_text(x: &Shown, s: &dyn Syntax) -> Option<String> {
+    match x {
+        Shown::Length(_) | Shown::Dim(_) | Shown::Other => None,
+        _ => Some(s.shown(x)),
+    }
+}
+
+/// The path `segments` in the syntax `s`, as code without its quotes.
+fn code_path(segments: &[Segment], s: &dyn Syntax) -> String {
+    let quoted = s.path(segments);
+    quoted
+        .strip_prefix('`')
+        .and_then(|p| p.strip_suffix('`'))
+        .map_or_else(|| quoted.clone(), str::to_string)
+}
+
+/// The line of a field that a rule reads, at `path`, written as code in the
+/// syntax `s`: `lo = 2`, `length(values) = 14`, or `dim(m) = 2 x 3`; `None` for
+/// a value that the line does not show.
+pub fn field_text(path: &str, x: &Shown, s: &dyn Syntax) -> Option<String> {
+    match x {
+        Shown::Length(n) => Some(format!("length({path}) = {n}")),
+        Shown::Dim(_) => Some(format!("dim({path}) = {}", s.shown(x))),
+        _ => value_text(x, s).map(|v| format!("{path} = {v}")),
+    }
+}
+
+/// The values that a rule reads: `dbp = 130, sbp = 118`.
+fn read(d: &Diagnosis, s: &dyn Syntax) -> String {
+    let parts: Vec<String> = d
+        .fields
+        .iter()
+        .filter_map(|(p, x)| field_text(&code_path(p, s), x, s))
+        .collect();
+    parts.join(", ")
+}
+
+/// The value found in a column, `age = 152`, where the problem reads one
+/// column.
+fn value_found(e: &ValueError, columns: &[String], s: &dyn Syntax) -> String {
+    match (e.found.as_ref().and_then(|f| value_text(f, s)), columns) {
+        (Some(v), [c]) => format!("{c} = {v}"),
+        _ => String::new(),
+    }
+}
+
+/// What a value fails: `must be at most 130`, with what is found of a column
+/// as a whole, `must <requirement>; found <description>`.
+fn value_message(e: &ValueError, s: &dyn Syntax) -> String {
+    let requirement = e.problem.as_ref().and_then(|p| p.requirement(s));
+    match (requirement, &e.found) {
+        (Some(r), Some(f)) if f.is_description() => format!("must {r}; found {}", s.shown(f)),
+        (Some(r), _) => format!("must {r}"),
+        (None, _) => match &e.problem {
+            Some(crate::problem::Problem::Text(t)) => t.clone(),
+            _ => e.message.clone(),
+        },
+    }
 }
 
 /// The rows of `table` held against `rules`, with at most `limit` problems for
@@ -618,5 +838,145 @@ mod summary_tests {
                 "  bp  holds, 3 rows without an answer",
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod text_tests {
+    use super::*;
+    use crate::access::Json;
+    use crate::problem::{Neutral, RSyntax};
+    use crate::rules::NoLookup;
+    use serde_json::json;
+
+    /// A table type of three columns and two rules: `PRESSURES`, `dbp < sbp`,
+    /// and a rule without an ID, with a description and a condition, whose
+    /// left operand is computed.
+    fn visits() -> crate::ir::TableDef {
+        let doc = json!({"$ir": 1, "namespace": "ns", "types": [{
+            "kind": "table", "name": "Visits", "description": "", "version": 1,
+            "columns": [
+                {"name": "age", "type": {"kind": "double", "min": 0.0, "max": 130.0}, "description": ""},
+                {"name": "dbp", "type": {"kind": "double"}, "description": ""},
+                {"name": "sbp", "type": {"kind": "double"}, "description": ""}
+            ],
+            "open": true,
+            "rules": [
+                {"id": "PRESSURES", "invariant": {"<": [{"val": ["dbp"]}, {"val": ["sbp"]}]}},
+                {
+                    "invariant": {">": [{"/": [{"val": ["sbp"]}, {"val": ["dbp"]}]}, 1]},
+                    "when": {">": [{"val": ["dbp"]}, 60]},
+                    "description": "sbp exceeds dbp."
+                }
+            ]
+        }]});
+        let doc = crate::ir::IrDocument::from_json(&doc.to_string(), &NoLookup).unwrap();
+        match doc.types.into_iter().next() {
+            Some(crate::ir::TypeDef::Table(t)) => t,
+            _ => unreachable!("the document holds one table"),
+        }
+    }
+
+    /// The rows of the test: the age of the second is above its maximum,
+    /// and both rules fail on it.
+    fn table() -> serde_json::Value {
+        json!({"$length": 2, "age": [40.0, 152.0], "dbp": [80.0, 130.0], "sbp": [120.0, 118.0]})
+    }
+
+    fn lines(t: &Texts) -> Vec<[&str; 2]> {
+        t.lines
+            .iter()
+            .map(|l| [l.rule.as_str(), l.requirement.as_str()])
+            .collect()
+    }
+
+    fn problems(t: &Texts) -> Vec<[&str; 5]> {
+        t.problems
+            .iter()
+            .map(|p| [&*p.rule, &*p.columns, &*p.found, p.code, &*p.message])
+            .collect()
+    }
+
+    /// A line names its rule by its ID, or by its position, and states the
+    /// rule with its condition, or its column's type; a problem states the
+    /// values read, the computed operands, and the rule's description, or
+    /// else the rule.
+    #[test]
+    fn a_reports_texts_name_each_line_and_problem() {
+        let t = visits();
+        let table = table();
+        let (_, found) = check_table(
+            Json::new(&table),
+            &|_| None,
+            &t.columns,
+            true,
+            &t.rules,
+            &NoLookup,
+            10,
+        )
+        .unwrap();
+        let r = Texts::of(&found, &t.rules, &t.columns, &RSyntax);
+        assert_eq!(
+            lines(&r),
+            [
+                ["age", "double [0, 130]"],
+                ["dbp", "double"],
+                ["sbp", "double"],
+                ["PRESSURES", "dbp < sbp"],
+                ["rule 2", "sbp / dbp > 1, when dbp > 60"],
+            ]
+        );
+        let ratio = "sbp = 118, dbp = 130, sbp / dbp = 0.9076923076923077";
+        assert_eq!(
+            problems(&r),
+            [
+                [
+                    "age",
+                    "age",
+                    "age = 152",
+                    "above_max",
+                    "must be at most 130"
+                ],
+                [
+                    "PRESSURES",
+                    "dbp, sbp",
+                    "dbp = 130, sbp = 118",
+                    "rule_violation",
+                    "dbp < sbp"
+                ],
+                [
+                    "rule 2",
+                    "sbp, dbp",
+                    ratio,
+                    "rule_violation",
+                    "sbp exceeds dbp."
+                ],
+            ]
+        );
+        // The neutral syntax writes a field's path as a JSON Pointer.
+        let n = Texts::of(&found, &t.rules, &t.columns, &Neutral);
+        assert_eq!(lines(&n), lines(&r));
+        assert_eq!(n.problems[1].found, "/dbp = 130, /sbp = 118");
+        assert_eq!(
+            n.problems[2].found,
+            "/sbp = 118, /dbp = 130, sbp / dbp = 0.9076923076923077"
+        );
+    }
+
+    /// A report of rules alone has a line for each rule.
+    #[test]
+    fn a_report_of_rules_has_a_line_for_each_rule() {
+        let t = visits();
+        let table = table();
+        let (_, found) = check_rules(Json::new(&table), &t.rules, &NoLookup, 10).unwrap();
+        let r = Texts::of::<ColumnDef>(&found, &t.rules, &[], &RSyntax);
+        assert_eq!(
+            lines(&r),
+            [
+                ["PRESSURES", "dbp < sbp"],
+                ["rule 2", "sbp / dbp > 1, when dbp > 60"],
+            ]
+        );
+        assert_eq!(r.problems.len(), 2);
     }
 }

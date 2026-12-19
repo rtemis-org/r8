@@ -31,6 +31,7 @@ use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::r::{r_path, r_string, shown_value};
 use rtemis_r8::problem::{Problem, RSyntax, ValueKind};
+use rtemis_r8::report::field_text;
 use rtemis_r8::rules::{Shown, TypeLookup};
 use rtemis_r8::validate::ValueError;
 use serde_json::{Map, Value};
@@ -1683,24 +1684,11 @@ pub(crate) fn decode_field<'a, N: Node<'a>>(
     Decoder { lookup }.value(v, ft)
 }
 
-/// The line of a value of a diagnosis at `path`, as R writes it: `lo = 2`,
-/// `length(values) = 14`, `dim(m) = 3 x 4`; `None` for a value not shown.
-pub(crate) fn shown_text(s: &rtemis_r8::rules::Shown, path: &str) -> Option<String> {
-    use rtemis_r8::rules::Shown;
-    match s {
-        Shown::Length(n) => Some(format!("length({path}) = {n}")),
-        Shown::Dim(d) => Some(format!(
-            "dim({path}) = {}",
-            d.iter().map(u64::to_string).collect::<Vec<_>>().join(" x ")
-        )),
-        _ => shown_value(s).map(|v| format!("{path} = {v}")),
-    }
-}
-
 /// A diagnosis as an R list: `invariant` and `when`, the rule's expressions
 /// as the lists `rule()` builds; `fields`, one line per field read
 /// (`lo = 2`, `length(values) = 14`); `operands`, the computed operands'
-/// values, named by their JSON Pointers into the invariant; and `element`,
+/// values, named by their JSON Pointers into the invariant
+/// ([`rtemis_r8::ir::Logic::pointer`]); and `element`,
 /// the line of `.x`, or `NULL`.
 pub(crate) fn diagnosis_r(d: &rtemis_r8::rules::Diagnosis) -> Robj {
     let logic = |l: &Option<rtemis_r8::ir::Logic>| {
@@ -1711,21 +1699,24 @@ pub(crate) fn diagnosis_r(d: &rtemis_r8::rules::Diagnosis) -> Robj {
     let fields: Vec<String> = d
         .fields
         .iter()
-        .filter_map(|(p, s)| shown_text(s, &r_path(p)))
+        .filter_map(|(p, s)| field_text(&r_path(p), s, &RSyntax))
         .collect();
     // An operand that a value does not show, such as the levels of a factor,
     // which `shown_value()` writes as a length, is left out.
-    let shown: Vec<(&str, String)> = d
+    let shown: Vec<(String, String)> = d
         .operands
         .iter()
-        .filter_map(|(p, s)| shown_value(s).map(|v| (p.as_str(), v)))
+        .filter_map(|(at, s)| {
+            let pointer = d.invariant.as_ref()?.pointer(at)?;
+            Some((pointer, shown_value(s)?))
+        })
         .collect();
     let mut operands = Robj::from(shown.iter().map(|(_, v)| v.as_str()).collect::<Vec<_>>());
-    let _ = operands.set_names(shown.iter().map(|(p, _)| *p).collect::<Vec<_>>());
+    let _ = operands.set_names(shown.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>());
     let element = d
         .element
         .as_ref()
-        .and_then(|s| shown_text(s, ".x"))
+        .and_then(|s| field_text(".x", s, &RSyntax))
         .map_or(Robj::from(()), Robj::from);
     list!(
         invariant = logic(&d.invariant),

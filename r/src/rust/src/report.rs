@@ -7,134 +7,68 @@ use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::tables::{Altered, Internal, ObjectAltered};
-use rtemis_r8::ir::{FieldType, TypeDef};
-use rtemis_r8::problem::{Problem as Requirement, RSyntax, Syntax};
-use rtemis_r8::report::{Kind, Line, Of, check_rules, check_table};
-use rtemis_r8::rules::{Diagnosis, TypeLookup};
-use rtemis_r8::validate::ValueError;
+use rtemis_r8::ir::{ColumnDef, FieldType, RuleDef, TypeDef};
+use rtemis_r8::problem::RSyntax;
+use rtemis_r8::report::{Line, ProblemText, Texts, check_rules, check_table};
+use rtemis_r8::rules::TypeLookup;
 
 use crate::declare::registry;
 use crate::rview::{RView, is_null};
-use crate::values::shown_text;
-use rtemis_r8::problem::r::{r_path, shown_value};
 
 fn fail(m: impl Into<String>) -> Error {
     Error::Other(m.into())
 }
 
-/// A report as R vectors: `rows`, the number of rows; of each line, `column`, `rule`,
-/// `checked`, `failed`, `missing`, and `errors`; of each problem, `line`, `row`,
-/// `columns`, `found`, `code`, and `message`; and of each computed operand of a rule,
-/// `operand_of`, its problem, `operand_at`, its place in the rule's invariant, and
-/// `operand`, its value.
-fn report_to_list(rows: u64, lines: &[Line]) -> Result<Robj> {
-    let (mut column, mut rule) = (Vec::new(), Vec::new());
+/// A report as R vectors: `rows`, the number of rows; of each line, `rule`,
+/// `requirement`, `checked`, `failed`, `missing`, and `errors`; and of each
+/// problem, `rule`, `row`, `columns`, `found`, `code`, and `message`, as
+/// [`Texts`] words them. `rules` are the rules that the report's lines name,
+/// and `columns` the declared columns.
+fn report_to_list(rows: u64, lines: &[Line], rules: &[RuleDef], columns: &[ColumnDef]) -> Robj {
+    let texts = Texts::of(lines, rules, columns, &RSyntax);
     let mut counts: [Vec<f64>; 4] = Default::default();
-    let (mut line, mut row) = (Vec::new(), Vec::new());
-    let (mut columns, mut found, mut code, mut message) =
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let (mut operand_of, mut operand_at, mut operand) = (Vec::new(), Vec::new(), Vec::new());
-    for (k, l) in lines.iter().enumerate() {
-        let (c, r) = match &l.of {
-            Of::Column(c) => (Rstr::from(c.as_str()), Rint::na()),
-            Of::Rule(i) => (Rstr::na(), Rint::from(*i as i32 + 1)),
-        };
-        column.push(c);
-        rule.push(r);
+    for l in lines {
         for (to, n) in counts
             .iter_mut()
             .zip([l.checked, l.failed, l.missing, l.errors])
         {
             to.push(n as f64);
         }
-        for p in &l.problems {
-            line.push(k as i32 + 1);
-            row.push(p.row.map_or(Rfloat::na(), |r| Rfloat::from(r as f64 + 1.0)));
-            columns.push(p.columns.join(", "));
-            let (f, c, m) = match &p.kind {
-                Kind::Value(e) => (found_value(e, &p.columns), e.code, value_message(e)),
-                Kind::Violation(d) => (read(d), "rule_violation", String::new()),
-                Kind::Error(m, d) => (read(d), "rule_error", m.to_string()),
-                Kind::Unread(errors) => {
-                    let texts: Vec<String> = errors.iter().map(|e| e.message(&RSyntax)).collect();
-                    let code = errors.first().map_or("rule_error", |e| e.code);
-                    (String::new(), code, texts.join("; "))
-                }
-            };
-            found.push(f);
-            code.push(c);
-            message.push(m);
-            if let Kind::Violation(d) = &p.kind {
-                for (at, s) in &d.operands {
-                    if let Some(v) = shown_value(s) {
-                        operand_of.push(found.len() as i32);
-                        operand_at.push(at.clone());
-                        operand.push(v);
-                    }
-                }
-            }
-        }
     }
+    let row: Doubles = lines
+        .iter()
+        .flat_map(|l| &l.problems)
+        .map(|p| p.row.map_or(Rfloat::na(), |r| Rfloat::from(r as f64 + 1.0)))
+        .collect();
     let [checked, failed, missing, errors] = counts;
     let lines: Robj = list!(
-        column = column.into_iter().collect::<Strings>(),
-        rule = rule.into_iter().collect::<Integers>(),
+        rule = texts
+            .lines
+            .iter()
+            .map(|l| l.rule.as_str())
+            .collect::<Vec<_>>(),
+        requirement = texts
+            .lines
+            .iter()
+            .map(|l| l.requirement.as_str())
+            .collect::<Vec<_>>(),
         checked = checked,
         failed = failed,
         missing = missing,
         errors = errors
     )
     .into();
+    let of = |f: fn(&ProblemText) -> &str| texts.problems.iter().map(f).collect::<Vec<_>>();
     let problems: Robj = list!(
-        line = line,
-        row = row.into_iter().collect::<Doubles>(),
-        columns = columns,
-        found = found,
-        code = code,
-        message = message,
-        operand_of = operand_of,
-        operand_at = operand_at,
-        operand = operand
+        rule = of(|p| &p.rule),
+        row = row,
+        columns = of(|p| &p.columns),
+        found = of(|p| &p.found),
+        code = of(|p| p.code),
+        message = of(|p| &p.message)
     )
     .into();
-    Ok(list!(rows = rows as f64, lines = lines, problems = problems).into())
-}
-
-/// The values that a rule reads: `dbp = 130, sbp = 118`.
-fn read(d: &Diagnosis) -> String {
-    let parts: Vec<String> = d
-        .fields
-        .iter()
-        .filter_map(|(p, s)| shown_text(s, &r_path(p)))
-        .collect();
-    parts.join(", ")
-}
-
-/// The value found in a column: `age = 152`.
-fn found_value(e: &ValueError, columns: &[String]) -> String {
-    match (e.found.as_ref().and_then(shown_value), columns) {
-        (Some(v), [c]) => format!("{c} = {v}"),
-        _ => String::new(),
-    }
-}
-
-/// What a value fails: `must be at most 130`.
-fn value_message(e: &ValueError) -> String {
-    let requirement = e
-        .problem
-        .as_ref()
-        .and_then(|p: &Requirement| p.requirement(&RSyntax));
-    match (requirement, &e.found) {
-        // What is found of a column as a whole.
-        (Some(r), Some(f)) if f.is_description() => {
-            format!("must {r}; found {}", RSyntax.shown(f))
-        }
-        (Some(r), _) => format!("must {r}"),
-        (None, _) => match &e.problem {
-            Some(Requirement::Text(t)) => t.clone(),
-            _ => e.message.clone(),
-        },
-    }
+    list!(rows = rows as f64, lines = lines, problems = problems).into()
 }
 
 /// The refusal of `type` of a check, which is no type of a table.
@@ -188,6 +122,7 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
         };
         let done = if is_null(unsafe { r#type.get() }) {
             check_rules(view, &given, lookup, limit)
+                .map(|(rows, lines)| report_to_list(rows, &lines, &given, &[]))
         } else {
             let ty = crate::fieldtype::field_type(unsafe { r#type.get() })
                 .map_err(|e| fail(e.to_string()))?;
@@ -207,9 +142,10 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
             let units = crate::table::units_of(unsafe { value.get() });
             let unit_of = |name: &str| units.get(name).cloned();
             check_table(view, &unit_of, &columns, open, &all, lookup, limit)
+                .map(|(rows, lines)| report_to_list(rows, &lines, &all, &columns))
         };
         match done {
-            Ok((rows, lines)) => report_to_list(rows, &lines),
+            Ok(report) => Ok(report),
             Err(f) => Ok(crate::table::refusal(
                 &Internal {
                     check: "the columns of the table".to_string(),

@@ -1425,15 +1425,6 @@ r8_default_text <- function(x, deparsed) .Call(wrap__r8_default_text, x, deparse
 #' @noRd
 r8_not_value_text <- function() .Call(wrap__r8_not_value_text)
 
-#' The text of the rule `x`, an R list of `rule()` or of a declaration: its
-#' invariant and `when` with its condition.
-#'
-#' @param x List: The rule.
-#' @return Character.
-#' @keywords internal
-#' @noRd
-r8_rule_line_text <- function(x) .Call(wrap__r8_rule_line_text, x)
-
 #' The text of a registered type object: the header `<r8 kind name vN>`, with
 #' the type it extends, its description, its fields, columns, or variants, and
 #' its rules.

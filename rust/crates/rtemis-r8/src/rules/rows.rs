@@ -24,7 +24,7 @@ use super::compile::{
     ArgValue, CallArg, Cell, Expr, Op, RowScope, Rows, RuleError, compile_rows, declared_cell,
     reads_cell_outside,
 };
-use super::diagnose::{Diagnosis, comparison, shown_scalar};
+use super::diagnose::{Diagnosis, is_comparison, shown_scalar};
 use super::eval::{
     INTEGER_MAX, Scalar, extreme, floor_div, floored_mod, median, power, quantile7, unwrap_option,
     variance,
@@ -375,11 +375,11 @@ impl RowRule {
                 .push((vec![Segment::Field(c.name.to_string())], s));
         }
         if let Expr::Op(op, args) = &self.rows.invariant
-            && let Some(name) = comparison(*op)
+            && is_comparison(*op)
         {
             for (i, x) in args.iter().enumerate() {
                 if !matches!(x, Expr::Cell(_) | Expr::Lit(_)) {
-                    out.operands.push((format!("/{name}/{i}"), shown(x)));
+                    out.operands.push((vec![i], shown(x)));
                 }
             }
         }

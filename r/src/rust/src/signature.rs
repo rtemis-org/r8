@@ -2282,7 +2282,7 @@ fn r8_function_text(
                 .map(|r| {
                     (
                         r.id.as_ref().map(|i| i.to_string()),
-                        crate::format::rule_text(&r.invariant, r.when.as_ref()),
+                        rtemis_r8::report::rule_text(r, &rtemis_r8::problem::RSyntax),
                     )
                 })
                 .collect::<Vec<(Option<String>, String)>>(),

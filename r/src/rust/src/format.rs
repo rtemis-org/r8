@@ -16,7 +16,8 @@ use rtemis_r8::ir::{
     ColumnDef, FieldDef, FieldType, Literal, Logic, RuleDef, TypeDef, VariantKind,
 };
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::problem::r::{r_name, r_string};
+use rtemis_r8::problem::r::{RSyntax, r_name, r_string};
+use rtemis_r8::report::rule_text;
 use rtemis_r8::rules::TypeLookup;
 
 use crate::rview::{
@@ -203,33 +204,6 @@ fn declared_default(f: &FieldDef, lookup: &dyn TypeLookup) -> Option<String> {
     Some(rtemis_r8::message::cut_text(&text, 60))
 }
 
-/// The text of a rule, its invariant and `when` with its condition, in the
-/// core's syntax of rules.
-pub(crate) fn rule_text(invariant: &Logic, when: Option<&Logic>) -> String {
-    let invariant = rtemis_r8::rules::text::text_in(invariant, &rtemis_r8::problem::r::RSyntax);
-    match when {
-        Some(w) => format!(
-            "{invariant}, when {}",
-            rtemis_r8::rules::text::text_in(w, &rtemis_r8::problem::r::RSyntax)
-        ),
-        None => invariant,
-    }
-}
-
-/// The text of the rule `x`, an R list of `rule()` or of a declaration: its
-/// invariant and `when` with its condition.
-///
-/// @param x List: The rule.
-/// @return Character.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_rule_line_text(x: Robj) -> Result<String> {
-    let r: RuleDef = crate::irde::from_r(unsafe { x.get() })
-        .map_err(|e| fail(format!("the rule does not read: {e}")))?;
-    Ok(rule_text(&r.invariant, r.when.as_ref()))
-}
-
 /// Whether `x` has no attribute but its names.
 fn plain_vector(x: SEXP) -> bool {
     match crate::rview::attrib_count(x) {
@@ -406,7 +380,7 @@ fn rule_lines(lines: &mut Vec<String>, rules: &[RuleDef], indent: &str) {
         lines.push(rule_line(
             indent,
             r.id.as_ref().map(|id| id.as_str()),
-            &rule_text(&r.invariant, r.when.as_ref()),
+            &rule_text(r, &RSyntax),
         ));
     }
 }
@@ -696,7 +670,7 @@ fn object_rule_lines(rules: SEXP, indent: &str) -> Result<Vec<String>> {
             Ok(rule_line(
                 indent,
                 r.id.as_ref().map(|id| id.as_str()),
-                &rule_text(&r.invariant, r.when.as_ref()),
+                &rule_text(&r, &RSyntax),
             ))
         })
         .collect()
@@ -768,7 +742,7 @@ fn r8_format_lines(kind: &str, facts: List) -> Result<Vec<String>> {
             lines.push(format!(
                 "<r8 rule{}> {}",
                 r.id.as_ref().map(|id| format!(" {id}")).unwrap_or_default(),
-                rule_text(&r.invariant, r.when.as_ref())
+                rule_text(&r, &RSyntax)
             ));
             lines.extend(description_lines(r.description.as_deref()));
         }
@@ -875,7 +849,6 @@ extendr_module! {
     mod format;
     fn r8_default_text;
     fn r8_not_value_text;
-    fn r8_rule_line_text;
     fn r8_type_lines;
     fn r8_variant_lines;
     fn r8_field_type_lines;

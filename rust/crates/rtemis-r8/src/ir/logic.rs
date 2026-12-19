@@ -320,6 +320,36 @@ pub enum Logic {
 }
 
 impl Logic {
+    /// The subexpression at `positions`, each the position of an operand from
+    /// 0, from the expression down: `[0]` is `sum(p)` in `sum(p) <= 1`, and
+    /// `[1, 0]` the left operand of the condition of an `all()`; `None` where
+    /// a position is past the operands or below a constant.
+    /// spec: R8/raven#checks
+    pub fn at(&self, positions: &[usize]) -> Option<&Logic> {
+        positions.iter().try_fold(self, |e, &i| match e {
+            Logic::Call { args, .. } => args.get(i),
+            _ => None,
+        })
+    }
+
+    /// The JSON Pointer of the subexpression at `positions` ([`Logic::at`]),
+    /// each step the operator and the operand's position, `/<=/0`, with `~`
+    /// and `/` of an operator escaped (`/~1/0` in `a / b`), as the diagnosis
+    /// of a value's problem exports it; `None` where [`Logic::at`] gives none.
+    pub fn pointer(&self, positions: &[usize]) -> Option<String> {
+        let mut out = String::new();
+        let mut e = self;
+        for &i in positions {
+            let Logic::Call { op, args } = e else {
+                return None;
+            };
+            e = args.get(i)?;
+            let key = op.as_str().replace('~', "~0").replace('/', "~1");
+            out.push_str(&format!("/{key}/{i}"));
+        }
+        Some(out)
+    }
+
     /// The string of a string literal.
     pub fn as_str(&self) -> Option<&str> {
         match self {
@@ -449,7 +479,33 @@ impl schemars::JsonSchema for Logic {
 
 #[cfg(test)]
 mod tests {
-    use super::Operator;
+    use super::{Logic, Operator};
+
+    fn call(op: Operator, args: Vec<Logic>) -> Logic {
+        Logic::Call {
+            op,
+            args: args.into(),
+        }
+    }
+
+    /// A subexpression is found by the positions of its operands, and named
+    /// by its pointer: `[1, 0]` in `all(xs, sum(p) / n <= 1)`.
+    #[test]
+    fn a_subexpression_is_at_its_positions() {
+        let field = |n: &str| Logic::String(n.into());
+        let ratio = call(Operator::Div, vec![field("p"), field("n")]);
+        let condition = call(Operator::Le, vec![ratio.clone(), Logic::Integer(1)]);
+        let all = call(Operator::All, vec![field("xs"), condition.clone()]);
+        assert_eq!(all.at(&[]), Some(&all));
+        assert_eq!(all.at(&[1]), Some(&condition));
+        assert_eq!(all.at(&[1, 0]), Some(&ratio));
+        assert_eq!(all.pointer(&[1, 0]).as_deref(), Some("/all/1/<=/0"));
+        assert_eq!(all.pointer(&[1, 0, 1]).as_deref(), Some("/all/1/<=/0/~1/1"));
+        // Past the operands, and below a constant.
+        assert_eq!(all.at(&[2]), None);
+        assert_eq!(all.at(&[1, 1, 0]), None);
+        assert_eq!(all.pointer(&[1, 1, 0]), None);
+    }
 
     /// The derive macro reads the JSONLogic text of `#[r8()]` with its own
     /// list of operators, `OPERATORS` of `rtemis-r8-macros/src/lib.rs`, since

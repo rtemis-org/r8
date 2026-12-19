@@ -301,132 +301,29 @@ table_columns_and_value <- function(x) {
 #' @noRd
 table_report <- function(res, against) {
   lines <- res[["lines"]]
-  type <- against[["type"]]
-  rules <- against[["rules"]]
-  if (!is.null(type)) {
-    own <- if (inherits(type, "r8_type")) {
-      r8_type_ir(attr(type, "r8_name"))[["rules"]]
-    } else {
-      type[["rules"]]
-    }
-    rules <- c(own, rules)
-  }
-  labels <- vapply(
-    seq_along(rules),
-    function(k) rules[[k]][["id"]] %||% paste("rule", k),
-    ""
-  )
-  texts <- vapply(rules, r8_rule_line_text, "")
-  said <- vapply(rules, function(r) r[["description"]] %||% "", "")
-  of_rule <- !is.na(lines[["rule"]])
-  at <- lines[["rule"]]
-  name <- ifelse(of_rule, labels[at], lines[["column"]])
-  requirement <- ifelse(of_rule, texts[at], column_requirement(type, lines))
   found <- res[["problems"]]
-  k <- found[["line"]]
-  found[["found"]] <- with_operands(found, rules, at)
-  message <- found[["message"]]
-  # A violation is explained by the rule's description, or else by the rule.
-  plain <- found[["code"]] == "rule_violation"
-  message[plain] <- ifelse(
-    nzchar(said[at[k[plain]]]),
-    said[at[k[plain]]],
-    texts[at[k[plain]]]
-  )
-  failed <- found[["code"]] == "rule_error" & nzchar(found[["found"]])
-  message[failed] <- paste0(texts[at[k[failed]]], ": ", message[failed])
+  type <- against[["type"]]
   type_report(
     type = if (!is.null(type)) type_label(type),
     rows = as.integer(res[["rows"]]),
     rules = report_rules_type(
-      rule = as.character(name),
-      requirement = as.character(requirement),
+      rule = lines[["rule"]],
+      requirement = lines[["requirement"]],
       checked = as.integer(lines[["checked"]]),
       failed = as.integer(lines[["failed"]]),
       missing = as.integer(lines[["missing"]]),
       errors = as.integer(lines[["errors"]])
     ),
     problems = report_problems_type(
-      rule = as.character(name[k]),
+      rule = found[["rule"]],
       row = as.integer(found[["row"]]),
-      columns = as.character(found[["columns"]]),
-      found = as.character(found[["found"]]),
-      code = as.character(found[["code"]]),
-      message = as.character(message)
+      columns = found[["columns"]],
+      found = found[["found"]],
+      code = found[["code"]],
+      message = found[["message"]]
     )
   )
 } # /R8::table_report
-
-
-# %% with_operands ----
-#' The values found by a report, with the computed operands of its rules
-#'
-#' @param found List: The problems of `r8_report()`.
-#' @param rules List: The rules.
-#' @param at Integer: The rule of each line.
-#'
-#' @return Character: `"x = 10, mean(x) = 4"`, one per problem.
-#'
-#' @keywords internal
-#' @noRd
-with_operands <- function(found, rules, at) {
-  out <- found[["found"]]
-  of <- found[["operand_of"]]
-  if (length(of) == 0L) {
-    return(out)
-  }
-  rule <- at[found[["line"]][of]]
-  place <- found[["operand_at"]]
-  key <- paste(rule, place)
-  first <- which(!duplicated(key))
-  text <- vapply(
-    first,
-    function(i) {
-      r8_rule_text(logic_at(rules[[rule[[i]]]][["invariant"]], place[[i]]))
-    },
-    ""
-  )
-  values <- paste0(text[match(key, key[first])], " = ", found[["operand"]])
-  joined <- vapply(split(values, of), paste, "", collapse = ", ")
-  i <- as.integer(names(joined))
-  out[i] <- paste0(out[i], ifelse(nzchar(out[i]), ", ", ""), joined)
-  out
-} # /R8::with_operands
-
-
-# %% column_requirement ----
-#' What a type requires of each column of a report
-#'
-#' @param type A table type, or `NULL`.
-#' @param lines List: The lines of the report.
-#'
-#' @return Character: The notation of each column's type, `""` for a column that the
-#'   type does not declare.
-#'
-#' @keywords internal
-#' @noRd
-column_requirement <- function(type, lines) {
-  out <- rep("", length(lines[["column"]]))
-  if (is.null(type)) {
-    return(out)
-  }
-  columns <- if (inherits(type, "r8_type")) {
-    r8_type_ir(attr(type, "r8_name"))[["columns"]]
-  } else {
-    type[["columns"]]
-  }
-  names <- if (is.null(names(columns))) {
-    vapply(columns, `[[`, "", "name")
-  } else {
-    names(columns)
-  }
-  at <- match(lines[["column"]], names)
-  for (i in which(!is.na(at))) {
-    of <- columns[[at[[i]]]][["type"]]
-    out[[i]] <- plain_notation(r8_type_notation(unclass(of)))
-  }
-  out
-} # /R8::column_requirement
 
 
 # %% type_label ----
