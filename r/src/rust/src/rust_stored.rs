@@ -3,8 +3,8 @@
 //! (`src/rust_stored.c`), and the value functions of `R8Api` (`src/view.c`).
 
 use std::ffi::{CStr, c_char, c_void};
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
@@ -30,6 +30,10 @@ static MEMORY: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 static PROTECT: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 static SYMBOLS: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 static TAKE: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
+/// Whether the validation of a value that Rust code made panics, read once
+/// from `R8_TEST_PANIC_IN_VALIDATION` when R8 loads: the tests' path of a
+/// panic after the value owns its state.
+static PANIC_IN_VALIDATION: AtomicBool = AtomicBool::new(false);
 
 /// Receives the functions of `rust_stored.c` from `R_init_R8()`.
 ///
@@ -62,6 +66,8 @@ pub unsafe extern "C" fn r8_set_rust_stored_functions(
     PROTECT.store(protect, Ordering::Release);
     SYMBOLS.store(symbols, Ordering::Release);
     TAKE.store(take, Ordering::Release);
+    let panics = std::env::var_os("R8_TEST_PANIC_IN_VALIDATION").is_some();
+    PANIC_IN_VALIDATION.store(panics, Ordering::Relaxed);
 }
 
 /// Takes the state back from `x`, a value that [`wrap()`] made
@@ -766,12 +772,13 @@ fn new_value(
         .map_err(|_| VariantMismatch::Undeclared(&q, variant.as_deref()).fault())?;
     // The value takes the state only when the wrapper returns.
     let out = catch_jump(|| wrap(vt, state, id)).ok_or_else(jumped)?;
-    // The caller drops the state of a value that fails, so the value gives
-    // it back.
-    if let Err(e) = validate(out, &q, lookup) {
+    // The caller drops the state of a value that fails or panics, so the
+    // value gives it back before the panic continues.
+    let checked = catch_unwind(AssertUnwindSafe(|| validate(out, &q, lookup)));
+    if !matches!(checked, Ok(Ok(()))) {
         take(out);
-        return Err(e);
     }
+    checked.unwrap_or_else(|p| resume_unwind(p))?;
     unsafe { *value = out.cast() };
     Ok(())
 }
@@ -892,11 +899,17 @@ fn validate(
     }
     let errors = catch_jump_and_message(|| unsafe {
         extendr_ffi::Rf_protect(x);
-        let found = crate::construct::with_cache(|cache| {
-            crate::checks::validate_access(crate::rview::RView::Whole(x), q, lookup, cache)
-        });
+        let found = catch_unwind(AssertUnwindSafe(|| {
+            assert!(
+                !PANIC_IN_VALIDATION.load(Ordering::Relaxed),
+                "R8_TEST_PANIC_IN_VALIDATION"
+            );
+            crate::construct::with_cache(|cache| {
+                crate::checks::validate_access(crate::rview::RView::Whole(x), q, lookup, cache)
+            })
+        }));
         extendr_ffi::Rf_unprotect(1);
-        found
+        found.unwrap_or_else(|p| resume_unwind(p))
     })
     .map_err(|_| jumped("R raised an error while a field was read"))?;
     if errors.is_empty() {

@@ -278,6 +278,38 @@ test_that("a kept vector stays as it was, and a value outlives its package's unl
   }
 })
 
+test_that("a panic in the validation of a state the package built frees the state once", {
+  skip_if(
+    !nzchar(Sys.getenv("R8_PACKAGE_TESTS")),
+    "set R8_PACKAGE_TESTS to install the test packages"
+  )
+  lib <- install_test_packages()
+  # R8 reads the variable when it loads, and the validation of each value that
+  # Rust code makes panics after the value owns its state; the value gives the
+  # state back, and the package's code drops it once.
+  out <- run_r(
+    lib,
+    c(
+      "Sys.setenv(R8_TEST_PANIC_IN_VALIDATION = 'true')",
+      "suppressPackageStartupMessages(library(r8pkgR))",
+      "say <- function(...) cat(..., '\\n')",
+      "live <- function() R8:::r8_rust_stored_memory()[1]",
+      "x <- Interval(lo = 1, hi = 3)",
+      "invisible(gc()); before <- live()",
+      "e <- tryCatch(middle(x), error = identity)",
+      "say('panic', e[['code']])",
+      "for (i in 1:3) invisible(gc())",
+      "say('live', live() - before)",
+      "rm(x); invisible(gc())",
+      "say('collected')"
+    )
+  )
+  info <- paste(out, collapse = "\n")
+  for (line in c("panic panic ", "live 0 ", "collected ")) {
+    expect_true(line %in% out, info = paste(line, info, sep = "\n"))
+  }
+})
+
 test_that("the conformance tests pass against the Rust-stored pkgr::Probe", {
   skip_if(
     !nzchar(Sys.getenv("R8_PACKAGE_TESTS")),
