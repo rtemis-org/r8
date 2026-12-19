@@ -80,11 +80,20 @@
             "bind",
             "convert",
             "summarize",
-            "map"
+            "map",
+            "set_rules"
           ],
           "skips": {
             "r8d/descriptor:describe-dates-of-integers": "R holds a date as a double, and the case's dates are stored as integers",
-            "r8d/descriptor:an-open-factor-of-no-levels": "R refuses an open factor of no levels when it builds a table (factor_no_levels), so R holds no value of the case"
+            "r8d/descriptor:an-open-factor-of-no-levels": "R refuses an open factor of no levels when it builds a table (factor_no_levels), so R holds no value of the case",
+            "set_rules/raven:aggregate": "`r8to_raven(x, rules = )` reports a problem of a rule itself at `/$rules/<i>`, the place of a rule that a value holds, and the case expects the table",
+            "set_rules/raven:unknown-column": "`r8to_raven(x, rules = )` reports a problem of a rule itself at `/$rules/<i>`, the place of a rule that a value holds, and the case expects the table",
+            "set_rules/raven:kind": "`r8to_raven(x, rules = )` reports a problem of a rule itself at `/$rules/<i>`, the place of a rule that a value holds, and the case expects the table",
+            "set_rules/raven:duplicate-id": "`r8to_raven(x, rules = )` reports a problem of a rule itself at `/$rules/<i>`, the place of a rule that a value holds, and the case expects the table",
+            "set_rules/raven:repeated-rule": "`r8to_raven(x, rules = )` reports a problem of a rule itself at `/$rules/<i>`, the place of a rule that a value holds, and the case expects the table",
+            "set_rules/raven:after-the-types-rules": "`r8to_raven()` makes the rules of a named table type the raven's own, and `rules = ` replaces them, so the case's rules are the raven's only rules",
+            "set_rules/raven:the-types-id": "`r8to_raven()` makes the rules of a named table type the raven's own, and `rules = ` replaces them, so the case's rules are the raven's only rules",
+            "set_rules/raven:blank-message": "R's `rule()` refuses a blank description (rule_description_invalid), so R holds no rule of the case"
           }
         },
         "R8.io": {

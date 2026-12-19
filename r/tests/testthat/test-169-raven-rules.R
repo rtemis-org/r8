@@ -11,7 +11,11 @@
 # of columns leave each rule that reads a column the result lacks, and a
 # message of the class `r8_rules` names it. A table of a named type that
 # becomes a raven keeps its column types, their facts, and its rules, and
-# `r8rules()` gives the same list of rules for the value and the raven.
+# `r8rules()` gives the same list of rules for the value and the raven. The
+# cases of the operation `set_rules` of the conformance corpus
+# (`conformance/set_rules/`), which the crate's tests run too, set the rules of
+# a table through `r8to_raven(rules = )`. A source package has no corpus, so
+# that test skips outside the repository.
 # spec: R8/class-system#a-tables-own-rules
 
 # The codes of the problems of a refusal.
@@ -607,6 +611,70 @@ test_that("rbind() keeps the rules that every value shares and refuses other rul
     fixed = TRUE
   )
   expect_match(conditionMessage(e), "r8to_raven(x, rules = )", fixed = TRUE)
+})
+
+test_that("R sets the rules of the corpus's tables as the crate sets them", {
+  dir <- corpus_dir("set_rules")
+  skip_if(is.null(dir), "the conformance corpus is not in a source package")
+  suite <- corpus_suites(dir)[["raven.json"]]
+  versions <- corpus_declare(suite[["ir"]])
+  # A rule of a case, `{"id", "invariant", "when", "description"}`, as
+  # `rule(json_ir())` builds it.
+  rule_of <- function(r) {
+    ir <- function(x) if (!is.null(x)) call("json_ir", r8_ir_json(x))
+    eval(bquote(rule(
+      .(ir(r[["invariant"]])),
+      when = .(ir(r[["when"]])),
+      description = .(r[["description"]]),
+      id = .(r[["id"]])
+    )))
+  }
+  # A problem as `path code rule`, the rule by its ID or its place from 0.
+  problem <- function(path, code, id, index) {
+    paste(path, code, if (!is.null(id) && !is.na(id)) id else index)
+  }
+  ran <- 0L
+  report <- corpus_report("set_rules", "set_rules")
+  report$run(
+    for (case in suite[["cases"]]) {
+      report$start("set_rules/raven.json", case)
+      ran <- ran + 1L
+      if (report$skip_listed()) {
+        next
+      }
+      id <- case[["id"]]
+      x <- corpus_value(case[["input"]], case[["type"]], versions)
+      rules <- lapply(case[["options"]][["rules"]], rule_of)
+      want <- case[["expect"]]
+      if (isTRUE(want[["valid"]])) {
+        expect_length(r8rules(r8to_raven(x, rules = rules)), length(rules))
+      } else {
+        e <- expect_error(
+          r8to_raven(x, rules = rules),
+          class = "r8_error_value_problems",
+          info = id
+        )
+        p <- e[["problems"]]
+        expect_identical(
+          sort(unname(mapply(
+            problem,
+            p$path,
+            p$code,
+            p$rule,
+            p$rule_index - 1L
+          ))),
+          sort(vapply(
+            want[["errors"]],
+            function(w) problem(w$path, w$code, w$rule, w$rule_index),
+            ""
+          )),
+          info = id
+        )
+      }
+    }
+  )
+  report$close()
+  expect_identical(ran, length(suite[["cases"]]))
 })
 
 scenario(
