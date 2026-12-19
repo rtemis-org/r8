@@ -9,7 +9,7 @@
 //! (bounds, names, rules, positions of impls) are read and written by their
 //! own derives. Each form
 //! takes its IR type's name in the JSON Schema of the document
-//! ([`crate::ir::schema`]).
+//! (`crate::ir::schema()`, of the feature `schema`).
 //! spec: R8/class-system#ir-document
 
 use std::collections::BTreeMap;

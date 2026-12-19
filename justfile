@@ -8,12 +8,13 @@ default:
 
 # The Cargo workspace is in rust/, the R package in r/.
 
-# The checks of the allowances of JSON and of host wording, rustfmt check, clippy with warnings as errors, the documentation of the workspace crates with warnings as errors, and their tests
+# The checks of the allowances of JSON and of host wording, rustfmt check, clippy with warnings as errors, the documentation of the workspace crates with warnings as errors, with every feature and with the default features, and their tests
 [working-directory: "rust"]
 rust-check: prune check-json check-host-wording
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked
+    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
     cargo test --workspace --all-features --locked
 
 # The Cargo build directories of the repository, each marked by the

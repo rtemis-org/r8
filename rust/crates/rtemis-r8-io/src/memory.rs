@@ -7,7 +7,7 @@
 //!
 //! 1. Before the file is loaded: a delimited file's text, from the file's size
 //!    ([`text_need()`]); a Parquet file's stored cells, from its metadata
-//!    ([`crate::parquet::Parquet::stored_need()`]).
+//!    (`crate::parquet::Parquet::stored_need()`, of the feature `parquet`).
 //! 2. Before the columns are built, from an upper bound of the rows: a delimited
 //!    file's line ends ([`crate::Csv::rows_bound()`]), a Parquet file's rows.
 //!    The text or the stored cells, the columns, each at the width of its kind

@@ -586,13 +586,14 @@ pub struct UnreadColumn {
 const UNREAD_COLUMNS_NAMED: usize = 10;
 
 /// The record of a Parquet file that holds columns that R8 does not read
-/// (`file_unreadable`, [`crate::parquet::ParquetError::Columns`]): the headline
-/// counts them and the columns that read, the detail names the first ten, each
-/// with its form, and counts the others, and the suggestion is the action that
-/// reads through Arrow every column whose Arrow type has an R8 kind, the
-/// columns that R8 reads and those of INT96 and FLOAT16 among them, and sets
-/// their types (`HostAction::ParquetReadExcept`), with the host's code where
-/// it has some. A file whose every column is left out has no suggestion.
+/// (`file_unreadable`, `crate::parquet::ParquetError::Columns` of the feature
+/// `parquet`): the headline counts them and the columns that read, the detail
+/// names the first ten, each with its form, and counts the others, and the
+/// suggestion is the action that reads through Arrow every column whose Arrow
+/// type has an R8 kind, the columns that R8 reads and those of INT96 and
+/// FLOAT16 among them, and sets their types (`HostAction::ParquetReadExcept`),
+/// with the host's code where it has some. A file whose every column is left
+/// out has no suggestion.
 /// spec: R8/io#parquet
 pub fn columns_unread_record(
     file: &str,
