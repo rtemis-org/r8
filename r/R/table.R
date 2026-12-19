@@ -1232,7 +1232,7 @@ check_table <- function(x, arg = "x") {
     if (missing(i)) {
       return(x)
     }
-    cols <- index_value(i, x, substitute(i), env, "x[c(%s)]")
+    cols <- index_value(i, x, substitute(i), env, "list")
     if (inherits(cols, "r8_rule")) {
       r8_fail(
         "rule_after_comma",
@@ -1250,7 +1250,7 @@ check_table <- function(x, arg = "x") {
     row_index(index_value(i, x, written, env, "rule"))
   }
   cols <- if (!missing(j)) {
-    index_value(j, x, substitute(j), env, "x[, c(%s)]")
+    index_value(j, x, substitute(j), env, "matrix")
   }
   out <- table_result(
     r8_table_get(x, rows, cols, threads_of(NULL), c("i", "j"), written),
@@ -1272,8 +1272,10 @@ check_table <- function(x, arg = "x") {
 #' @param x The table.
 #' @param e Language object: The index as written.
 #' @param env Environment: The caller's.
-#' @param form Character: `"rule"` for an index of rows; otherwise the form of an
-#'   index of columns, with `%s` for their names.
+#' @param form Character: The form of the index that the error gives: `"rule"`
+#'   for an index of rows, and for an index of columns `"list"` (`x[i]`),
+#'   `"matrix"` (`x[, j]`), or `"names"` (the names alone), which the core
+#'   writes (`IndexForm`).
 #'
 #' @return The value.
 #'
@@ -1301,13 +1303,12 @@ index_value <- function(value, x, e, env, form) {
       if (length(lost) == 0L) {
         stop(cond)
       }
-      text <- paste(deparse(e, width.cutoff = 60L), collapse = " ")
       r8_fail(
         "index_reads_column",
-        name = lost[[1L]],
-        rule = if (identical(form, "rule")) paste0("rule(", text, ")"),
-        by_name = if (!identical(form, "rule")) {
-          sprintf(form, paste0("\"", lost, "\"", collapse = ", "))
+        names = lost,
+        form = form,
+        code = if (identical(form, "rule")) {
+          paste(deparse(e, width.cutoff = 60L), collapse = " ")
         },
         received = e
       )
@@ -1324,9 +1325,9 @@ index_value <- function(value, x, e, env, form) {
 #' force the argument of a parameter declared with `columns_of`, whose expression
 #' holds a name that is a column of the table (`naming_value()` in
 #' `r/src/view.c`): where that name is no variable where the argument is
-#' evaluated, raises `index_reads_column` with the names as strings, or, for the
-#' parameter `rule`, which takes a `rule()` in every function of R8, with the
-#' argument written in `rule()`; otherwise returns, and R raises its own error.
+#' evaluated, raises `index_reads_column`, whose form is the names alone, or,
+#' for the parameter `rule`, which takes a `rule()` in every function of R8, a
+#' rule of the argument's code; otherwise returns, and R raises its own error.
 #'
 #' @param cond The condition raised.
 #' @param e Language object: The argument as written.
@@ -1348,19 +1349,12 @@ columns_hint <- function(cond, e, x, env, arg) {
   if (length(lost) == 0L) {
     return(invisible(NULL))
   }
-  if (identical(arg, "rule")) {
-    text <- paste(deparse(e, width.cutoff = 60L), collapse = " ")
-    r8_fail(
-      "index_reads_column",
-      name = lost[[1L]],
-      rule = paste0("rule(", text, ")"),
-      received = e
-    )
-  }
+  rule <- identical(arg, "rule")
   r8_fail(
     "index_reads_column",
-    name = lost[[1L]],
-    by_name = sprintf("c(%s)", paste0("\"", lost, "\"", collapse = ", ")),
+    names = lost,
+    form = if (rule) "rule" else "names",
+    code = if (rule) paste(deparse(e, width.cutoff = 60L), collapse = " "),
     received = e
   )
 } # /R8::columns_hint
@@ -4121,7 +4115,7 @@ table_columns_arg <- function(
   arg = "columns",
   of = quote(x)
 ) {
-  value <- index_value(value, x, e, env, "c(%s)")
+  value <- index_value(value, x, e, env, "names")
   if (is.character(value) && !is.object(value)) {
     return(value)
   }

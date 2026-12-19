@@ -365,7 +365,7 @@ fn group_text(f: &Facts) -> Result<Option<String>> {
 /// (`rtemis_r8::diagnostic::relations`), where `key` names one.
 fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic::Diagnostic>> {
     use rtemis_r8::diagnostic::relations::{
-        Called, CalledAt, ColumnOf, MapNeed, Operation, OperationRefused, Relation,
+        Called, CalledAt, ColumnOf, IndexForm, MapNeed, Operation, OperationRefused, Relation,
     };
     use rtemis_r8::diagnostic::{Cause, Diagnostic, Object, Received};
     let s = rtemis_r8::problem::RSyntax;
@@ -548,9 +548,8 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
             received: received()?,
         },
         "index_reads_column" => Relation::IndexReadsColumn {
-            name: f.text("name")?,
-            rule: f.optional_text("rule")?,
-            by_name: f.optional_text("by_name")?,
+            names: f.strings("names")?,
+            form: IndexForm::of_facts(f)?,
             received: received()?,
         },
         "unknown_variant" => Relation::UnknownVariant {

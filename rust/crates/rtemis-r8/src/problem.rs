@@ -1177,7 +1177,8 @@ impl Syntax for Neutral {
             | A::FactorOfLevels { .. }
             | A::NanToNa
             | A::OneZone
-            | A::RoundMicroseconds => None,
+            | A::RoundMicroseconds
+            | A::IndexByNames { .. } => None,
         }
     }
 }

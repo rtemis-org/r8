@@ -89,6 +89,16 @@ pub enum HostAction {
     /// `.POSIXct(round(unclass(x) * 1e6) / 1e6, tz = attr(x, "tzone"))` in
     /// R. spec: R8/class-system#validation
     RoundMicroseconds,
+    /// Index the columns of the table `x` by their names `names`, as strings:
+    /// `x[c("a", "b")]` in R, or `x[, c("a", "b")]` where `matrix` holds, R's
+    /// list-style and matrix-style indexing (`` ?`[.data.frame` ``).
+    /// spec: R8/raven#operations
+    IndexByNames {
+        /// The names of the columns.
+        names: Vec<String>,
+        /// Whether the index is the second of two, `x[, j]`.
+        matrix: bool,
+    },
 }
 
 impl HostAction {
@@ -161,6 +171,9 @@ impl HostAction {
             HostAction::RoundMicroseconds => {
                 self.with_code("round to the nearest microsecond", code)
             }
+            HostAction::IndexByNames { .. } => {
+                self.with_code("index the columns by their names", code)
+            }
         }
     }
 
@@ -197,7 +210,7 @@ mod tests {
 
     /// The number of the variants of [`HostAction`], which [`variant()`]
     /// numbers.
-    const VARIANTS: usize = 13;
+    const VARIANTS: usize = 14;
 
     /// The number of the variant of `a`: a new variant fails to compile here,
     /// and its number then needs a sample in [`samples()`].
@@ -216,6 +229,7 @@ mod tests {
             HostAction::OneZone => 10,
             HostAction::RoundMicroseconds => 11,
             HostAction::IntegerAsDouble { .. } => 12,
+            HostAction::IndexByNames { .. } => 13,
         }
     }
 
@@ -249,6 +263,10 @@ mod tests {
             HostAction::RoundMicroseconds,
             HostAction::IntegerAsDouble {
                 path: vec![Segment::Field("k".into())],
+            },
+            HostAction::IndexByNames {
+                names: vec!["a".into(), "b".into()],
+                matrix: true,
             },
         ]
     }

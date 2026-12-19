@@ -401,8 +401,9 @@ impl Syntax for RSyntax {
         }
     }
     /// R's code of each action: `as.list()`, which keeps each item's kind and
-    /// the vector's names; `r8map(split(x, x[[key]]), f)`; and the statements
-    /// and the code of the methods below.
+    /// the vector's names; `r8map(split(x, x[[key]]), f)`; `x[c("a")]` and
+    /// `x[, c("a")]` for columns by name; and the statements and the code of
+    /// the methods below.
     fn action(&self, a: &super::action::HostAction) -> Option<String> {
         use super::action::HostAction as A;
         match a {
@@ -430,6 +431,14 @@ impl Syntax for RSyntax {
             // instants. spec: R8/class-system#validation
             A::RoundMicroseconds => {
                 Some(".POSIXct(round(unclass(x) * 1e6) / 1e6, tz = attr(x, \"tzone\"))".to_string())
+            }
+            A::IndexByNames { names, matrix } => {
+                let names = self.call(&crate::diagnostic::call::CallExpr::from(names.as_slice()));
+                Some(if *matrix {
+                    format!("x[, {names}]")
+                } else {
+                    format!("x[{names}]")
+                })
             }
         }
     }
