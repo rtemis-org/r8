@@ -2,9 +2,10 @@
 //! record that words them: the core's `ValueError`s, held in an external
 //! pointer of class `r8_value_errors`, which R passes to `value_abort()`
 //! unread. R reads their codes alone (`r8_value_error_codes()`); the record
-//! (`errors::value_problems()`), the suggestions of the objects given
-//! (`given_suggestions()`), and the data frame of the condition's `problems`
-//! (`r8_value_errors_frame()`) read the typed problems. The pointer
+//! (`errors::value_problems()`, through the core's `problems::record()`),
+//! and the data frame of the condition's `problems`
+//! (`r8_value_errors_frame()`), read the typed problems, and [`Given`]
+//! describes the objects given to the core. The pointer
 //! never reaches a user: a condition is saved and serialized, and it holds
 //! the data frame. R's collector frees the problems with the pointer.
 //! spec: R8/cleanup#typed-messages
@@ -13,7 +14,9 @@ use crate::errors::Facts;
 use extendr_api::Result;
 use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::Diagnostic;
-use rtemis_r8::diagnostic::given::{GivenContext, GivenFactor, GivenFacts};
+use rtemis_r8::diagnostic::Received;
+use rtemis_r8::diagnostic::given::{GivenFactor, GivenFacts};
+use rtemis_r8::diagnostic::problems::{Objects, given_context};
 use rtemis_r8::diagnostic::tables::{Check, Internal};
 use rtemis_r8::problem::r::r_path;
 use rtemis_r8::problem::{Neutral, RSyntax, Segment};
@@ -126,31 +129,37 @@ pub(crate) fn given_facts(errors: &[ValueError], inputs: &Robj) -> Vec<Option<Gi
         .collect()
 }
 
-/// The suggestion of each of the problems `errors` that its code or the
-/// object given decides (`rtemis_r8::diagnostic::given::suggestions_of_given()`),
-/// in R, from the facts `f` of `value_abort()`: the objects given `inputs`,
-/// and the flags `input_hints`, `table`, `conform`, and `own_type`, each
-/// `FALSE` where `f` does not give it; none without `input_hints`. The
-/// condition's text and its column `hint` read the same facts.
-pub(crate) fn given_suggestions(errors: &[ValueError], f: &Facts) -> Vec<Option<String>> {
-    let flag = |name| f.flag(name).unwrap_or(false);
-    if !flag("input_hints") {
-        return vec![None; errors.len()];
+/// The objects that a call gave, as R holds them: the fact `inputs`, a list
+/// of the objects by name, or the frame of a typed call; `NULL` for none.
+pub(crate) struct Given(Robj);
+
+impl Given {
+    /// The objects of the fact `inputs` of `f`.
+    pub(crate) fn of(f: &Facts) -> Given {
+        Given(
+            f.get("inputs")
+                .map_or_else(|_| Robj::from(()), |x| unsafe { Robj::from_sexp(x) }),
+        )
     }
-    let context = GivenContext {
-        table: flag("table"),
-        conform: flag("conform"),
-        own_type: flag("own_type"),
-    };
-    let inputs = f
-        .get("inputs")
-        .map_or_else(|_| Robj::from(()), |x| unsafe { Robj::from_sexp(x) });
-    rtemis_r8::diagnostic::given::suggestions_of_given(
-        errors,
-        &given_facts(errors, &inputs),
-        &context,
-        &RSyntax,
-    )
+}
+
+impl Objects for Given {
+    fn given(&self, errors: &[ValueError]) -> Vec<Option<GivenFacts>> {
+        given_facts(errors, &self.0)
+    }
+
+    /// The argument `name` of the frame of a typed call, read by
+    /// `base::mget()`, described by its class and size; `None` where the
+    /// objects are no frame.
+    fn argument(&self, errors: &[ValueError], name: &str) -> Option<Received> {
+        if !self.0.is_environment() {
+            return None;
+        }
+        let given = objects_given(errors, &self.0);
+        let value = crate::rview::list_member(unsafe { given.get() }, name)
+            .unwrap_or_else(crate::rview::nil);
+        Some(crate::diagnostic::received_of(value))
+    }
 }
 
 /// The codes of a value's problems.
@@ -179,9 +188,9 @@ fn r8_value_error_codes(x: Robj) -> Result<Vec<String>> {
 /// @param facts List: The facts of the condition's message, which
 ///   `value_abort()` gives `r8_message()`: `inputs`, `input_hints`, `table`,
 ///   `conform`, and `own_type` decide the column `hint`
-///   (`given_suggestions()`), and `hide_values`, `TRUE` under
-///   `options(r8.show_values = FALSE)`, withholds the values that a violated
-///   rule read. A fact not given is `NULL` or `FALSE`.
+///   (`rtemis_r8::diagnostic::problems::given_suggestions()`), and
+///   `hide_values`, `TRUE` under `options(r8.show_values = FALSE)`, withholds
+///   the values that a violated rule read. A fact not given is `NULL` or `FALSE`.
 /// @return A data frame of one row per problem.
 /// @keywords internal
 /// @noRd
@@ -191,7 +200,12 @@ fn r8_value_errors_frame(x: Robj, #[extendr(default = "list()")] facts: Robj) ->
     let errors = value_errors_of(&x).map_err(|d| crate::values::fail(d.render(&RSyntax)))?;
     let n = errors.len();
     let f = Facts::of("r8_value_errors_frame", facts);
-    let hint = given_suggestions(errors, &f);
+    let hint = rtemis_r8::diagnostic::problems::given_suggestions(
+        errors,
+        given_context(&f).as_ref(),
+        &Given::of(&f),
+        &RSyntax,
+    );
     let show_values = !f.flag("hide_values").unwrap_or(false);
     let mut names = vec![
         "code",

@@ -1,0 +1,806 @@
+//! The record of a value's problems: the headline of its site, a group for
+//! each subject and code, the line of the rules that invalid fields kept from
+//! running, and the suggestions, each once, in a fixed order.
+//!
+//! A host reads the call's facts into a [`Context`] and describes the objects
+//! that the call gave through [`Objects`]; [`record()`] decides and words the
+//! rest.
+//!
+//! spec: R8/cleanup#typed-messages
+
+use super::{
+    Item, arguments_headline, detail, group, headline, of_result, options_headline,
+    replace_rules_suggestion, result_headline, suggestions,
+};
+use crate::diagnostic::facts::{Takes, WrongKind, implementor_expected};
+use crate::diagnostic::given::{
+    GivenContext, GivenFacts, flags_closing, is_time_nan, suggestions_of_given,
+};
+use crate::diagnostic::messages::{FactError, FactProblem, FactSource};
+use crate::diagnostic::{Diagnostic, ProblemRow, Received, Suggestion, catalog};
+use crate::ir::{TypeDef, VariantKind};
+use crate::name::QualifiedName;
+use crate::problem::{Lit, Segment, Syntax};
+use crate::rules::TypeLookup;
+use crate::validate::ValueError;
+
+/// The site of a value's problems, which decides the record's code, its kind,
+/// and its headline: a value (`value_problems`), a file
+/// (`value_problems_file`), the arguments of a call
+/// (`value_problems_argument`), options (`value_problems_option`), or a
+/// function's result (`value_problems_result`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Site {
+    /// A value, such as one that a constructor or a write refuses.
+    Value,
+    /// A value read from a file.
+    File,
+    /// The arguments of a call.
+    Argument,
+    /// Options or settings.
+    Option,
+    /// A function's result.
+    Result,
+}
+
+impl Site {
+    /// Every site, in the order of [`Site::code`].
+    pub const ALL: [Site; 5] = [
+        Site::Value,
+        Site::File,
+        Site::Argument,
+        Site::Option,
+        Site::Result,
+    ];
+
+    /// The code of the site's record in the catalog.
+    pub fn code(self) -> &'static str {
+        match self {
+            Site::Value => "value_problems",
+            Site::File => "value_problems_file",
+            Site::Argument => "value_problems_argument",
+            Site::Option => "value_problems_option",
+            Site::Result => "value_problems_result",
+        }
+    }
+
+    /// The site whose record has the code `code`; `None` for another code.
+    pub fn of_code(code: &str) -> Option<Site> {
+        Site::ALL.into_iter().find(|s| s.code() == code)
+    }
+}
+
+/// Where the problems come from, after the label of the headline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    /// An assignment by the operator or the function `op` (`$`, `[[`, `[`,
+    /// `[,` for a write of cells, or a function such as `r8set`) of the
+    /// names `names`.
+    Assignment {
+        /// The operator or the function.
+        op: String,
+        /// The names that the assignment replaces.
+        names: Vec<String>,
+    },
+    /// A place that the host words, such as a file.
+    Text(String),
+}
+
+/// The flags that a closing names, where a table's extra columns of doubles
+/// took a type that refuses non-finite values ([`flags_closing()`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Flags {
+    /// The types of a raven's columns, `to_raven(x, types = )`.
+    Raven,
+    /// The type of a computed column, `calc(type = )`.
+    Calc,
+}
+
+/// The column that an assignment replaces, `name`, and the type of its table,
+/// `of`, whose declared columns a closing names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColumnWritten {
+    /// The column's name.
+    pub name: String,
+    /// The qualified name of the table's type.
+    pub of: String,
+}
+
+/// The facts of a call that refused a value's problems.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Context {
+    /// The site of the problems.
+    pub site: Site,
+    /// The failed operation, such as `Invalid`, which a headline of a value
+    /// leaves out.
+    pub what: String,
+    /// The type, or the type and its variant, as the headline names it;
+    /// empty for the arguments of a call and for options.
+    pub label: String,
+    /// Where the problems come from.
+    pub source: Option<Source>,
+    /// The qualified type whose rules invalid fields kept from running.
+    pub type_name: Option<String>,
+    /// The type's variant, or empty.
+    pub variant: String,
+    /// The flags that a closing names.
+    pub flags: Option<Flags>,
+    /// The column that an assignment replaces.
+    pub column: Option<ColumnWritten>,
+    /// The suggestions of the site, each beginning with its action, after
+    /// those that the problems decide.
+    pub closing: Vec<String>,
+    /// Whether the values that rules read are withheld, as
+    /// `options(r8.show_values = FALSE)` asks.
+    pub hide_values: bool,
+    /// The context of the suggestions that the objects given decide; `None`
+    /// where the problems take none, as an argument of R8's own functions.
+    pub given: Option<GivenContext>,
+}
+
+/// The objects that a call gave, as the host describes them.
+pub trait Objects {
+    /// The facts of the object given for the place of each of `errors`,
+    /// `None` where no object is given.
+    fn given(&self, errors: &[ValueError]) -> Vec<Option<GivenFacts>>;
+    /// The description of the call's argument `name`, which holds the
+    /// problems `errors`; `None` where the host holds no frame of the call.
+    fn argument(&self, errors: &[ValueError], name: &str) -> Option<Received>;
+}
+
+/// The value of a fact that the host may leave out: `None` where it gives no
+/// fact of the name.
+fn absent<T>(r: Result<T, FactError>) -> Result<Option<T>, FactError> {
+    match r {
+        Ok(v) => Ok(Some(v)),
+        Err(e) if e.problem == FactProblem::Missing => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Whether the fact `name` is true; false where the host leaves it out.
+fn flag(src: &dyn FactSource, name: &str) -> Result<bool, FactError> {
+    Ok(absent(src.flag(name))?.unwrap_or(false))
+}
+
+/// Whether the fact `name` is true; false where the host leaves it out or
+/// gives another value.
+fn flag_or_false(src: &dyn FactSource, name: &str) -> bool {
+    src.flag(name).unwrap_or(false)
+}
+
+/// The fact `name` as one string; `None` where the host leaves it out or
+/// gives no value.
+fn text(src: &dyn FactSource, name: &str) -> Result<Option<String>, FactError> {
+    Ok(absent(src.optional_string(name))?.flatten())
+}
+
+/// The context of the suggestions that the objects given decide, from the
+/// facts `input_hints`, `table`, `conform`, and `own_type`, each false where
+/// the host leaves it out or gives another value; `None` without
+/// `input_hints`.
+pub fn given_context(src: &dyn FactSource) -> Option<GivenContext> {
+    flag_or_false(src, "input_hints").then(|| GivenContext {
+        table: flag_or_false(src, "table"),
+        conform: flag_or_false(src, "conform"),
+        own_type: flag_or_false(src, "own_type"),
+    })
+}
+
+impl Context {
+    /// The context of the site `site` from the facts of `src`: `what`;
+    /// `label`, which a value, a file, and a result require; `assign_op` with
+    /// `assign_names`, or else `source`; `type_name` and `variant`; `flags`
+    /// (`"raven"` or `"calc"`); `column` with `column_of`; `closing`;
+    /// `hide_values`; and the facts of [`given_context()`].
+    pub fn of_facts(site: Site, src: &dyn FactSource) -> Result<Context, FactError> {
+        let label = match site {
+            Site::Value | Site::File | Site::Result => src.string("label")?,
+            Site::Argument | Site::Option => String::new(),
+        };
+        let source = match text(src, "assign_op")? {
+            Some(op) => Some(Source::Assignment {
+                op,
+                names: src.strings("assign_names")?,
+            }),
+            None => text(src, "source")?.map(Source::Text),
+        };
+        let column = match (text(src, "column")?, text(src, "column_of")?) {
+            (Some(name), Some(of)) => Some(ColumnWritten { name, of }),
+            _ => None,
+        };
+        Ok(Context {
+            site,
+            what: src.string("what")?,
+            label,
+            source,
+            type_name: text(src, "type_name")?,
+            variant: text(src, "variant")?.unwrap_or_default(),
+            flags: text(src, "flags")?.map(|f| {
+                if f == "calc" {
+                    Flags::Calc
+                } else {
+                    Flags::Raven
+                }
+            }),
+            column,
+            closing: absent(src.optional_strings("closing"))?
+                .unwrap_or_default()
+                .into_iter()
+                .flatten()
+                .collect(),
+            hide_values: flag(src, "hide_values")?,
+            given: given_context(src),
+        })
+    }
+}
+
+/// The suggestion of each of `errors` that its code or the object given
+/// decides ([`suggestions_of_given()`]), in the context `given`; none without
+/// one.
+pub fn given_suggestions(
+    errors: &[ValueError],
+    given: Option<&GivenContext>,
+    objects: &dyn Objects,
+    s: &dyn Syntax,
+) -> Vec<Option<String>> {
+    match given {
+        Some(context) => suggestions_of_given(errors, &objects.given(errors), context, s),
+        None => vec![None; errors.len()],
+    }
+}
+
+/// The record of the value's problems `errors` in the context `context`:
+/// the headline of its site, a group for each subject and code with its lines
+/// `Expected:` and `Received:`, the line of the rules not evaluated, and the
+/// suggestions, each once: those of the groups; those that each problem's
+/// code or the object given decides, less the suggestion of a double's NaN
+/// where the closing of the flags admits it; the closings of a written column;
+/// the closing of the flags; the calls that write and read a document of
+/// another declaration; the site's closings; and, for a write after which a
+/// rule fails its check, the replacement of the raven's rules. A typed
+/// argument that is no R8 table, or no tabular value, refused at its root, is
+/// the record of the plain export's refusal ([`WrongKind`]), which keeps the
+/// problems. `lookup` finds the types whose rules and columns the record
+/// names, and `s` writes the record in the host's syntax.
+pub fn record(
+    errors: &[ValueError],
+    context: &Context,
+    objects: &dyn Objects,
+    lookup: &dyn TypeLookup,
+    s: &dyn Syntax,
+) -> Diagnostic {
+    let mut items: Vec<Item> = errors.iter().map(|e| Item::of(e, s)).collect();
+    if context.hide_values {
+        for item in &mut items {
+            if matches!(item.code.as_str(), "rule_violation" | "rule_error") {
+                item.received = None;
+            }
+        }
+    }
+    let wrong = wrong_kind(context.site, &items, errors, objects);
+    if context.site == Site::Result {
+        of_result(&mut items);
+    }
+    let groups = group(&items);
+    let from = context.source.as_ref().map(|source| match source {
+        Source::Assignment { op, names } => format!("`{}`", assignment_text(op, names, s)),
+        Source::Text(t) => t.clone(),
+    });
+    let label = format!("`{}`", context.label);
+    let head = match context.site {
+        Site::Argument => arguments_headline(&items, s),
+        Site::Option => options_headline(&items),
+        Site::Result => result_headline(&label, from.as_deref()),
+        Site::Value | Site::File => headline(
+            (context.what != "Invalid").then_some(context.what.as_str()),
+            &label,
+            from.as_deref(),
+            &items,
+        ),
+    };
+    let mut lines = detail(&groups);
+    let skipped = fields_blocking_rules(
+        context.type_name.as_deref(),
+        &context.variant,
+        errors,
+        lookup,
+    );
+    if skipped > 0 {
+        lines.push_str(&format!(
+            "\n  The rules were not evaluated: {skipped} {} invalid",
+            if skipped == 1 {
+                "field is"
+            } else {
+                "fields are"
+            }
+        ));
+    }
+    let admits = context
+        .flags
+        .and_then(|f| flags_closing(errors, f == Flags::Calc, s));
+    let column_lines = context.column.as_ref().map_or_else(Vec::new, |c| {
+        let op = match &context.source {
+            Some(Source::Assignment { op, .. }) => Some(op.as_str()),
+            _ => None,
+        };
+        column_closing(c, errors, op, lookup, s)
+    });
+    let mut texts = suggestions(&groups);
+    let given = given_suggestions(errors, context.given.as_ref(), objects, s);
+    let admitted = admits.is_some();
+    let hints = errors.iter().zip(given).filter_map(|(e, h)| {
+        let covered = admitted && e.code == "nan_value" && !is_time_nan(e);
+        h.filter(|_| !covered)
+    });
+    for t in hints
+        .chain(column_lines)
+        .chain(admits)
+        .chain(declaration_hint(errors))
+        .chain(context.closing.iter().cloned())
+    {
+        if !t.is_empty() && !texts.contains(&t) {
+            texts.push(t);
+        }
+    }
+    let problems = errors
+        .iter()
+        .map(|e| ProblemRow {
+            code: e.code.to_string(),
+            path: e.path.clone(),
+            rule: e.rule.as_ref().map(|r| r.to_string()),
+            // The rule's position among its scope's rules, from 1, as
+            // `r8rules()` indexes it. spec: R8/class-system#positions
+            rule_index: e.rule_index.map(|i| i as u64 + 1),
+            message: e
+                .sentence(&crate::problem::Neutral)
+                .unwrap_or_else(|| e.message.clone()),
+            suggestion: e.nearest.clone(),
+        })
+        .collect();
+    // spec: R8/class-system#r8s-own-typed-functions
+    if let Some(w) = &wrong {
+        let mut d = w.record(s);
+        d.problems = problems;
+        return d;
+    }
+    let entry = catalog::record_entry(context.site.code())
+        .expect("every site's code is an entry of the catalog");
+    Diagnostic {
+        code: entry.code(),
+        kind: entry.kind,
+        severity: entry.severity,
+        function: None,
+        headline: head,
+        detail: (!lines.is_empty()).then_some(lines),
+        expected: None,
+        received: None,
+        suggestions: texts
+            .into_iter()
+            .map(Suggestion::words)
+            // A write or a change of columns after which a rule fails its check.
+            .chain(
+                from.is_some()
+                    .then(|| replace_rules_suggestion(&items))
+                    .flatten(),
+            )
+            .collect(),
+        problems,
+        cause: None,
+    }
+}
+
+/// The refusal of a wrong kind of object, where the one problem of a call's
+/// arguments is `not_implementor` or `missing_value` of `R8::Table` or
+/// `R8::Tabular` at an argument's root and `objects` describes the argument;
+/// `None` otherwise.
+fn wrong_kind(
+    site: Site,
+    items: &[Item],
+    errors: &[ValueError],
+    objects: &dyn Objects,
+) -> Option<WrongKind> {
+    let ([item], [e]) = (items, errors) else {
+        return None;
+    };
+    let [Segment::Field(argument)] = e.segments.as_slice() else {
+        return None;
+    };
+    if site != Site::Argument
+        || !matches!(item.code.as_str(), "not_implementor" | "missing_value")
+        || item.place.is_some()
+    {
+        return None;
+    }
+    let takes = [(Takes::Table, "R8::Table"), (Takes::Tabular, "R8::Tabular")]
+        .into_iter()
+        .find(|(_, t)| item.expected == implementor_expected(t))
+        .map(|(t, _)| t)?;
+    Some(WrongKind {
+        argument: argument.clone(),
+        takes,
+        received: objects.argument(errors, argument)?,
+    })
+}
+
+/// The text of the assignment by the operator or the function `op` of the
+/// names `names`, in the syntax `s`: `x$n <- value` for `$`, `x[["n"]] <- value`
+/// for `[[`, `x[c("a", "b")] <- value` for `[`, `x[i, c("a", "b")] <- value`
+/// for `[,`, the write of cells, with the first three names of more than four,
+/// and `op()` for a function.
+pub fn assignment_text(op: &str, names: &[String], s: &dyn Syntax) -> String {
+    let quoted = |n: &String| s.lit(&Lit::Str(n.clone()));
+    let first = names.first().cloned().unwrap_or_default();
+    if op == "$" {
+        let name = crate::report::code_path(&[Segment::Field(first)], s);
+        return format!("x${name} <- value");
+    }
+    if op == "[[" {
+        return format!("x[[{}]] <- value", quoted(&first));
+    }
+    if op != "[" && op != "[," {
+        return format!("{op}()");
+    }
+    let rows = if op == "[," { "i, " } else { "" };
+    let shown: Vec<String> = if names.len() > 4 {
+        names[..3]
+            .iter()
+            .map(quoted)
+            .chain(std::iter::once("...".to_string()))
+            .collect()
+    } else {
+        names.iter().map(quoted).collect()
+    };
+    let index = shown.join(", ");
+    if names.len() == 1 {
+        format!("x[{rows}{index}] <- value")
+    } else {
+        format!("x[{rows}c({index})] <- value")
+    }
+}
+
+/// The number of invalid top-level fields of `errors` that kept the rules of
+/// the type `type_name`, or of its variant `variant`, from running: 0 where
+/// the type has no rules or a rule ran, a problem whose code begins with
+/// `rule_`.
+fn fields_blocking_rules(
+    type_name: Option<&str>,
+    variant: &str,
+    errors: &[ValueError],
+    lookup: &dyn TypeLookup,
+) -> usize {
+    let Some(q) = type_name.and_then(|t| QualifiedName::parse(t).ok()) else {
+        return 0;
+    };
+    if errors.iter().any(|e| e.code.starts_with("rule_")) {
+        return 0;
+    }
+    let has_rules = match lookup.find(&q) {
+        Some(TypeDef::Struct(t)) => !t.rules.is_empty(),
+        Some(TypeDef::Table(t)) => !t.rules.is_empty(),
+        Some(TypeDef::Enum(e)) => e.variants.iter().any(|v| {
+            v.name.as_str() == variant
+                && matches!(&v.kind, VariantKind::Struct { rules, .. } if !rules.is_empty())
+        }),
+        None => false,
+    };
+    if !has_rules {
+        return 0;
+    }
+    // A field by its name; every other place at the top, such as an element,
+    // is one place.
+    let mut fields: Vec<&str> = Vec::new();
+    for e in errors.iter().filter(|e| !e.segments.is_empty()) {
+        let top = match &e.segments[0] {
+            Segment::Field(k) | Segment::Column(k) => k.as_str(),
+            _ => "",
+        };
+        if !fields.contains(&top) {
+            fields.push(top);
+        }
+    }
+    fields.len()
+}
+
+/// What an assignment to the column `c` by the operator or function `op` may
+/// be instead, where `errors` are of its values: for a column that the type
+/// declares, a transformed column is another quantity, under another name, or
+/// a column of a raven, and a write of its cells (`[,`) has no closing; for
+/// another column, whose write keeps its type, `r8set()` with `types`
+/// replaces the column and its type, where the problems are of the type and
+/// not of values that no type admits, and not all violations of the table's
+/// rules, which `r8set()` checks as well.
+/// spec: R8/class-system#writes
+fn column_closing(
+    c: &ColumnWritten,
+    errors: &[ValueError],
+    op: Option<&str>,
+    lookup: &dyn TypeLookup,
+    s: &dyn Syntax,
+) -> Vec<String> {
+    const OTHER: [&str; 5] = [
+        "column_length",
+        "column_name",
+        "column_type",
+        "declaration_changed",
+        "unknown_column",
+    ];
+    if errors.iter().any(|e| OTHER.contains(&e.code)) {
+        return Vec::new();
+    }
+    let declared = QualifiedName::parse(&c.of)
+        .ok()
+        .and_then(|q| match lookup.find(&q) {
+            Some(TypeDef::Table(t)) => Some(t.columns.iter().any(|d| d.name.as_str() == c.name)),
+            _ => None,
+        })
+        .unwrap_or(false);
+    let k = crate::report::code_path(&[Segment::Column(c.name.clone())], s);
+    if !declared {
+        const ANY_TYPE: [&str; 3] = ["column_length", "not_microsecond", "unknown_attributes"];
+        let write = matches!(op, Some("$" | "[[" | "[" | "[," | "r8set"));
+        let of_rules = errors
+            .iter()
+            .all(|e| matches!(e.code, "rule_violation" | "rule_error"));
+        if !write
+            || of_rules
+            || errors
+                .iter()
+                .any(|e| ANY_TYPE.contains(&e.code) || e.code == "column_type_changed")
+        {
+            return Vec::new();
+        }
+        return vec![format!(
+            "r8set(x, list({k} = value), types = list({k} = T)) replaces the column with one of the type T"
+        )];
+    }
+    if op == Some("[,") {
+        return Vec::new();
+    }
+    vec![
+        format!(
+            "give a transformed column a name other than `{}`, which `{}` declares",
+            c.name, c.of
+        ),
+        format!(
+            "r8set(r8to_raven(x), list({k} = value), types = list({k} = T)) replaces the column, in a raven, with one of the type T"
+        ),
+    ]
+}
+
+/// The calls that write and read a document of another declaration, where a
+/// problem of `errors` is a document that does not hold its declarations
+/// (`declaration_changed` at `/$declarations`).
+fn declaration_hint(errors: &[ValueError]) -> Vec<String> {
+    if !errors
+        .iter()
+        .any(|e| e.code == "declaration_changed" && e.path == "/$declarations")
+    {
+        return Vec::new();
+    }
+    vec![
+        "r8to_json(x, declarations = TRUE) writes a document that holds its declarations"
+            .to_string(),
+        "r8from_json(type, json, declaration = \"any\") reads it as one of the registered"
+            .to_string(),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagnostic::Object;
+    use crate::ir::IrDocument;
+    use crate::problem::{Problem, RSyntax};
+    use crate::rules::{DocumentSet, NoLookup};
+
+    /// The objects of a call that gave none, and that describes an argument
+    /// where `argument` holds its description.
+    struct Stub {
+        argument: Option<Received>,
+    }
+
+    impl Objects for Stub {
+        fn given(&self, errors: &[ValueError]) -> Vec<Option<GivenFacts>> {
+            vec![None; errors.len()]
+        }
+        fn argument(&self, _: &[ValueError], _: &str) -> Option<Received> {
+            self.argument.clone()
+        }
+    }
+
+    const NONE: Stub = Stub { argument: None };
+
+    /// A problem of the field `field` with the code `code` and the message
+    /// `message`.
+    fn problem(field: &str, code: &'static str, message: &str) -> ValueError {
+        ValueError {
+            code,
+            path: format!("/{field}"),
+            segments: vec![Segment::Field(field.into())],
+            message: message.into(),
+            ..Default::default()
+        }
+    }
+
+    /// The context of the site `site` of the type `demo::T`.
+    fn context(site: Site) -> Context {
+        Context {
+            site,
+            what: "Invalid".into(),
+            label: "demo::T".into(),
+            source: None,
+            type_name: None,
+            variant: String::new(),
+            flags: None,
+            column: None,
+            closing: Vec::new(),
+            hide_values: false,
+            given: None,
+        }
+    }
+
+    /// A lookup that holds `demo::T`, a table of the columns `a` and `b` with
+    /// a rule.
+    fn types() -> DocumentSet {
+        let doc = r#"{"$ir": 1, "namespace": "demo", "types": [{"kind": "table", "name": "T", "description": "", "version": 1, "columns": [{"name": "a", "type": {"kind": "double"}, "description": ""}, {"name": "b", "type": {"kind": "double"}, "description": ""}], "rules": [{"invariant": {"<": [{"val": ["a"]}, {"val": ["b"]}]}}]}]}"#;
+        DocumentSet::from(vec![IrDocument::from_json(doc, &NoLookup).unwrap()])
+    }
+
+    /// The headline, the detail, and the suggestions of `d` in R.
+    fn lines(d: &Diagnostic) -> (String, String, Vec<String>) {
+        (
+            d.headline.clone(),
+            d.detail.clone().unwrap_or_default(),
+            d.suggestions.iter().map(|x| x.text(&RSyntax)).collect(),
+        )
+    }
+
+    /// Each site takes its code and its headline.
+    #[test]
+    fn each_site_has_its_code_and_headline() {
+        let e = [problem("a", "type_mismatch", "a number")];
+        let got: Vec<(String, String)> = Site::ALL
+            .into_iter()
+            .map(|site| {
+                let d = record(&e, &context(site), &NONE, &NoLookup, &RSyntax);
+                (d.code, d.headline)
+            })
+            .collect();
+        let field = "`demo::T` has 1 invalid field.";
+        let argument = "`a` fails its declared type.";
+        assert_eq!(
+            got,
+            [
+                ("value_problems", field),
+                ("value_problems_file", field),
+                ("value_problems_argument", argument),
+                ("value_problems_option", argument),
+                (
+                    "value_problems_result",
+                    "The result of `demo::T` fails its return type."
+                ),
+            ]
+            .map(|(c, h)| (c.to_string(), h.to_string()))
+        );
+        for site in Site::ALL {
+            assert_eq!(Site::of_code(site.code()), Some(site));
+        }
+        assert_eq!(Site::of_code("value_problems_other"), None);
+    }
+
+    /// A write of a declared column names the write, the rules that invalid
+    /// fields kept from running, and the column's closings before the site's.
+    #[test]
+    fn a_write_of_a_declared_column_names_its_closings() {
+        let mut c = context(Site::Value);
+        c.type_name = Some("demo::T".into());
+        c.source = Some(Source::Assignment {
+            op: "$".into(),
+            names: vec!["a".into()],
+        });
+        c.column = Some(ColumnWritten {
+            name: "a".into(),
+            of: "demo::T".into(),
+        });
+        c.closing = vec!["the site's closing".into()];
+        let two = [
+            problem("a", "type_mismatch", "m"),
+            problem("b", "type_mismatch", "m"),
+        ];
+        let (head, detail, suggestions) = lines(&record(&two, &c, &NONE, &types(), &RSyntax));
+        assert_eq!(head, "`demo::T` from `x$a <- value` has 2 invalid fields.");
+        assert!(detail.ends_with("\n  The rules were not evaluated: 2 fields are invalid"));
+        assert_eq!(
+            suggestions,
+            [
+                "give a transformed column a name other than `a`, which `demo::T` declares",
+                "r8set(r8to_raven(x), list(a = value), types = list(a = T)) replaces the column, in a raven, with one of the type T",
+                "the site's closing",
+            ]
+        );
+        // A column that the type does not declare is replaced with its type.
+        c.column = Some(ColumnWritten {
+            name: "z".into(),
+            of: "demo::T".into(),
+        });
+        let e = [problem("a", "type_mismatch", "a number")];
+        let (_, detail, suggestions) = lines(&record(&e, &c, &NONE, &types(), &RSyntax));
+        assert!(detail.ends_with("\n  The rules were not evaluated: 1 field is invalid"));
+        assert_eq!(
+            suggestions,
+            [
+                "r8set(x, list(z = value), types = list(z = T)) replaces the column with one of the type T",
+                "the site's closing",
+            ]
+        );
+        // A rule that ran leaves no line of rules not evaluated.
+        let ran = [problem("a", "rule_violation", "m")];
+        let (_, detail, _) = lines(&record(&ran, &c, &NONE, &types(), &RSyntax));
+        assert!(!detail.contains("not evaluated"));
+    }
+
+    /// An argument that is no R8 table, refused at its root, is the plain
+    /// export's refusal where the host describes it, which keeps the problem.
+    #[test]
+    fn a_wrong_kind_of_argument_is_the_plain_refusal() {
+        let mut e = problem("x", "not_implementor", "m");
+        e.problem = Some(Problem::Implementor(
+            QualifiedName::parse("R8::Table").unwrap(),
+        ));
+        let list = Received {
+            object: Object::List,
+            class: Some("list".into()),
+            length: Some(2),
+            rows: None,
+            columns: None,
+            text: None,
+            at: None,
+        };
+        let described = Stub {
+            argument: Some(list),
+        };
+        let c = context(Site::Argument);
+        let d = record(
+            std::slice::from_ref(&e),
+            &c,
+            &described,
+            &NoLookup,
+            &RSyntax,
+        );
+        assert_eq!(d.code, "not_r8_table");
+        assert_eq!(d.headline, "`x` is a list, not an R8 table.");
+        assert_eq!(d.problems.len(), 1);
+        // Without a description, or at another site, the record is the site's.
+        let d = record(std::slice::from_ref(&e), &c, &NONE, &NoLookup, &RSyntax);
+        assert_eq!(d.code, "value_problems_argument");
+        let d = record(&[e], &context(Site::Value), &described, &NoLookup, &RSyntax);
+        assert_eq!(d.code, "value_problems");
+    }
+
+    /// An assignment is written in each of its forms.
+    #[test]
+    fn an_assignment_is_written_in_each_form() {
+        let names = |n: &[&str]| n.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let s = &RSyntax;
+        assert_eq!(assignment_text("$", &names(&["a"]), s), "x$a <- value");
+        assert_eq!(
+            assignment_text("$", &names(&["my col"]), s),
+            "x$`my col` <- value"
+        );
+        assert_eq!(
+            assignment_text("[[", &names(&["a"]), s),
+            "x[[\"a\"]] <- value"
+        );
+        assert_eq!(assignment_text("[", &names(&["a"]), s), "x[\"a\"] <- value");
+        assert_eq!(
+            assignment_text("[", &names(&["a", "b"]), s),
+            "x[c(\"a\", \"b\")] <- value"
+        );
+        assert_eq!(
+            assignment_text("[,", &names(&["a", "b", "c", "d", "e"]), s),
+            "x[i, c(\"a\", \"b\", \"c\", ...)] <- value"
+        );
+        assert_eq!(assignment_text("r8set", &[], s), "r8set()");
+    }
+}

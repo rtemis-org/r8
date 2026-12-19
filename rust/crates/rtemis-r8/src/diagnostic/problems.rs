@@ -12,6 +12,13 @@
 //!
 //! spec: R8/class-system#the-messages-of-r8s-errors-in-r
 
+mod record;
+
+pub use record::{
+    ColumnWritten, Context, Flags, Objects, Site, Source, assignment_text, given_context,
+    given_suggestions, record,
+};
+
 use crate::message::{group_digits, pluralize};
 use crate::problem::action::HostAction;
 use crate::problem::{Position, Problem, Segment, Syntax, and_list};

@@ -244,7 +244,7 @@ fn value_text(x: &Shown, s: &dyn Syntax) -> Option<String> {
 }
 
 /// The path `segments` in the syntax `s`, as code without its quotes.
-fn code_path(segments: &[Segment], s: &dyn Syntax) -> String {
+pub(crate) fn code_path(segments: &[Segment], s: &dyn Syntax) -> String {
     let quoted = s.path(segments);
     quoted
         .strip_prefix('`')
