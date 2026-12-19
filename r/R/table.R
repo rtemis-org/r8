@@ -2313,7 +2313,15 @@ subset.r8_table <- function(x, ...) {
 #' doubles for an integer column are stored as integers with a message, and a
 #' vector of another type is refused. `types` states a new type, `r8set(x,
 #' list(age = c(40.5, 52)), types = list(age = type_double()))`, and
-#' `calc(type = )` the new type of an expression. A [calc()] of another kind
+#' `calc(type = )` the new type of an expression. A name of `types` that no
+#' entry of `values` sets converts that column of `x` to the type:
+#' `r8set(x, types = list(age = type_option(type_double())))` is
+#' `r8set(x, list(age = x$age), types = list(age = type_option(type_double())))`,
+#' with the same checks and messages. A column with missing values converts to
+#' a type in [type_option()] alone. A column of texts converted to another kind
+#' is refused; `R8.io::r8set_types()` reads texts as the values of their types.
+#' A name of `types` that is neither a vector of `values` nor such a column is
+#' refused (`types_without_vector`). A [calc()] of another kind
 #' than the column it replaces, such as `age + 1` for an integer `age`, is
 #' refused (`column_type_changed`): `age + 1L` keeps the integer, and
 #' `calc(age + 1, type = type_double())` states the double. A column that the
@@ -2348,9 +2356,11 @@ subset.r8_table <- function(x, ...) {
 #'   names of the columns. `NA` removes a description.
 #' @param of Optional named Character: The column whose original texts a column
 #'   holds, by the names of the columns that hold the texts. `NA` removes it.
-#' @param types Optional List: The new types of the columns that vectors of
-#'   `values` replace, field types named by the columns, such as
-#'   `list(age = type_double())`. A replaced column keeps its type otherwise.
+#' @param types Optional List: The new types of columns, field types named by
+#'   the columns, such as `list(age = type_double())`: of a column that a
+#'   vector of `values` adds or replaces, or of a column of `x` that no entry
+#'   of `values` sets, whose values are converted to the type. A replaced
+#'   column keeps its type otherwise.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
 #'   use; `NULL` takes the setting `n_threads` ([r8setting()]), the option
 #'   `r8.n_threads` or the built-in count. A result is the same for any number
@@ -2385,6 +2395,9 @@ subset.r8_table <- function(x, ...) {
 #' # A replaced column keeps its type; `types` states a new one.
 #' r8set(visits, list(patient = c(1, 1, 2)))
 #' r8set(visits, list(patient = c("a", "a", "b")), types = list(patient = type_character()))
+#'
+#' # `types` alone converts a column of `x` to the type.
+#' r8set(visits, types = list(patient = type_double()))
 #'
 #' # An expression over the columns.
 #' r8set(visits, calcs(bmi = weight / height^2))
@@ -2436,7 +2449,7 @@ r8set <- function(
   ),
   types = arg(
     default = NULL,
-    description = "The new types of the columns that vectors of `values` replace, a list of field types named by the columns, such as `list(age = type_double())`; a replaced column keeps its type otherwise."
+    description = "The new types of columns, a list of field types named by the columns, such as `list(age = type_double())`: of a column that a vector of `values` adds or replaces, or of a column of `x` that no entry of `values` sets, whose values are converted to the type; a replaced column keeps its type otherwise."
   ),
   n_threads = arg(
     type_integer(min = 1L),

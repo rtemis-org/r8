@@ -223,13 +223,14 @@ messages! {
         s.call(&call("R8::calcs", &[("", source(&m.text.0))]))
     );
 
-    /// `types` names an entry of `values` that is no vector.
+    /// `types` names neither a vector of `values` nor a column of `x` that
+    /// no entry of `values` sets.
     TypesWithoutVector = "types_without_vector" {
         /// The name.
         name: String,
     }
     |m, s| format!(
-        "`types` names `{}`, which is not a vector of `values`: `types` states the type of a vector that replaces a column, and {} the type of a {} entry.",
+        "`types` names `{}`, which is neither a vector of `values` nor a column of `x` that no entry of `values` sets: `types` states the type of a vector of `values` or converts a column of `x` to it, and {} states the type of a {} entry.",
         m.name,
         s.call(&call("R8::calc", &[("type", hole("type"))])),
         s.function("R8::calc")

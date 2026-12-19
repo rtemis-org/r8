@@ -369,14 +369,8 @@ impl Call {
                 CalcDone::Done(c) => out = Some(c),
             }
         }
-        let n = columns.len();
-        let (mut names, mut vectors) = (Vec::with_capacity(n), Vec::with_capacity(n));
-        let (mut finite, mut types, mut units, mut is_computed) = (
-            Vec::with_capacity(n),
-            Vec::with_capacity(n),
-            Vec::with_capacity(n),
-            Vec::with_capacity(n),
-        );
+        let (mut names, mut vectors, mut finite) = (vec![], vec![], vec![]);
+        let (mut types, mut units, mut is_computed) = (vec![], vec![], vec![]);
         for &(name, column) in &columns {
             names.push(name);
             match (column, &out, &computed) {
@@ -453,15 +447,20 @@ impl Call {
     /// The problems `errors` of the columns `vectors`, named `names`, with the
     /// facts of their message for R8's `table_result()` (`construct_error()`):
     /// `context`, a list of `inputs`, the columns by name; `assign_op`,
-    /// `"r8set"`; `flags`, `"calc"` where an entry computes columns; and
-    /// `column`, the name of the one column of a call of one column.
+    /// `"r8set"`; `flags`, `"calc"` where an entry computes columns; `column`,
+    /// the name of the one column of a call of one column, whose type `types`
+    /// does not state; and `table`, `TRUE`, since the inputs are columns. A
+    /// missing value of a column whose type `types` states takes the
+    /// suggestion of its type in `type_option()`
+    /// (`rtemis_r8::table::part::with_stated_types()`).
     fn problems(
         &self,
         errors: &[rtemis_r8::validate::ValueError],
         names: &[&str],
         vectors: &[SEXP],
     ) -> Result<Robj> {
-        let p = crate::construct::problems(errors)?;
+        let errors = rtemis_r8::table::part::with_stated_types(errors, &self.types);
+        let p = crate::construct::problems(&errors)?;
         let inputs = List::from_pairs(
             names
                 .iter()
@@ -473,16 +472,16 @@ impl Call {
         } else {
             ().into()
         };
-        let column: Robj = if names.len() == 1 {
-            names[0].into()
-        } else {
-            ().into()
+        let column: Robj = match names {
+            [k] if !self.types.contains_key(*k) => (*k).into(),
+            _ => ().into(),
         };
         let context = list!(
             inputs = inputs,
             assign_op = "r8set",
             flags = flags,
-            column = column
+            column = column,
+            table = true
         );
         Ok(with_members(p, &[("context", context.into())]))
     }
@@ -878,7 +877,7 @@ fn read_call(
         .record(&RSyntax);
         refusal(&d)
     };
-    let Some(tags) = tags else {
+    let Some(mut tags) = tags else {
         return Ok(Err(wrong_kind("values", Takes::Values, values)));
     };
     let elements: Vec<SEXP> = (0..xlen(values))
@@ -895,7 +894,7 @@ fn read_call(
             List::from_pairs([("name", Robj::from(name)), ("received", Robj::from(()))]),
         )));
     }
-    let values: Vec<Value> = elements
+    let mut values: Vec<Value> = elements
         .iter()
         .map(|&v| {
             if inherits(v, "r8_calc") {
@@ -954,17 +953,6 @@ fn read_call(
             None => return Ok(Err(wrong_kind("types", Takes::ColumnTypes, types_arg))),
         }
     };
-    if let Some(name) = types.keys().find(|k| {
-        !values
-            .iter()
-            .zip(&tags)
-            .any(|(v, t)| matches!(v, Value::Vector(_)) && t == *k)
-    }) {
-        return Ok(Err(crate::errors::refusal_of(
-            "types_without_vector",
-            List::from_pairs([("name", Robj::from(name.as_str()))]),
-        )));
-    }
     let threads = match call_threads(arg(7))? {
         Ok(t) => t,
         Err(refused) => return Ok(Err(refused)),
@@ -979,6 +967,23 @@ fn read_call(
         Ok(h) => h,
         Err(e) => return Ok(Err(not_held_refusal_of(e, "x", x))),
     };
+    // A name of `types` that no entry sets converts the column of `x`, as its
+    // vector given in `values` does.
+    let entries = tags.iter().zip(&values);
+    let entries = entries.map(|(t, v)| (t.as_str(), matches!(v, Value::Vector(_))));
+    let keys = types.keys().map(String::as_str);
+    match rtemis_r8::table::part::converted_columns(keys, entries, &h.names) {
+        Ok(at) => {
+            for i in at {
+                tags.push(h.names[i].to_string());
+                values.push(Value::Vector(h.column(i)));
+            }
+        }
+        Err(k) => {
+            let name = List::from_pairs([("name", Robj::from(k))]);
+            return Ok(Err(crate::errors::refusal_of("types_without_vector", name)));
+        }
+    }
     Ok(Ok(Call {
         x,
         h,

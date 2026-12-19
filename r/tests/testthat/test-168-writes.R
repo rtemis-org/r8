@@ -542,6 +542,103 @@ scenario(
   }
 )
 
+test_that("r8set(x, types = ) converts a column that no entry of values sets, as its vector given in values does", {
+  r <- r8to_raven(data.frame(n = c(1L, NA, 3L), d = c(1, 2, 3)))
+  y <- unconverted(r8set(r, types = list(n = type_option(type_double()))))
+  expect_identical(y$n, c(1, NA, 3))
+  expect_identical(r8columns(y)$type[[1L]], "optional double")
+  expect_identical(
+    y,
+    r8set(r, list(n = r$n), types = list(n = type_option(type_double())))
+  )
+  # Two columns at once, each in its place.
+  z <- r8set(
+    r,
+    types = list(d = type_integer(), n = type_option(type_double()))
+  )
+  expect_identical(names(z), c("n", "d"))
+  expect_identical(z$d, 1:3)
+  expect_length(
+    signaled(r8set(r, types = list(d = type_integer()), verbosity = 0)),
+    0L
+  )
+  p <- r8dry_run(r8set(r, types = list(n = type_option(type_double()))))
+  ch <- as.data.frame(p$columns)
+  expect_identical(ch$type_to[[1L]], "optional double")
+  expect_identical(r$n, c(1L, NA, 3L))
+})
+
+test_that("r8set(x, types = ) refuses a type without missing values for a column with some, suggesting its option", {
+  r <- r8to_raven(data.frame(n = c(1L, NA, 3L)))
+  e <- refuses_write(
+    r,
+    r8set(r, types = list(n = type_double())),
+    "value_problems"
+  )
+  expect_identical(unique(codes(e)), "missing_value")
+  expect_match(
+    conditionMessage(e),
+    "r8set(x, types = list(n = type_option(type_double())))",
+    fixed = TRUE
+  )
+  expect_no_match(conditionMessage(e), "list(n = value)", fixed = TRUE)
+  expect_error(
+    r8dry_run(r8set(r, types = list(n = type_double()))),
+    class = "r8_error_value_problems"
+  )
+})
+
+test_that("r8set(x, types = ) refuses a column of texts converted to numbers, naming R8.io::r8set_types()", {
+  r <- r8to_raven(data.frame(s = c("1", "2")))
+  e <- refuses_write(
+    r,
+    r8set(r, types = list(s = type_double())),
+    "value_problems"
+  )
+  expect_identical(codes(e), "type_mismatch")
+  expect_match(conditionMessage(e), "R8.io::r8set_types()", fixed = TRUE)
+  e <- expect_error(
+    r8set(r, list(s = r$s), types = list(s = type_double())),
+    class = "r8_error_value_problems"
+  )
+  expect_match(conditionMessage(e), "R8.io::r8set_types()", fixed = TRUE)
+  # Texts that name the levels of a factor are stored as those levels.
+  f <- r8set(r, types = list(s = type_factor(levels = c("1", "2"))))
+  expect_identical(f$s, factor(c("1", "2")))
+})
+
+test_that("r8set(x, types = ) refuses a name of neither a vector of values nor a column of x", {
+  r <- r8to_raven(data.frame(n = 1:2))
+  e <- expect_error(
+    r8set(r, types = list(z = type_double())),
+    class = "r8_error_types_without_vector"
+  )
+  expect_match(
+    conditionMessage(e),
+    "neither a vector of `values` nor a column of `x`",
+    fixed = TRUE
+  )
+  # A column that a calc() entry sets takes its type from calc(type = ).
+  expect_error(
+    r8set(r, calcs(n = n * 2L), types = list(n = type_double())),
+    class = "r8_error_types_without_vector"
+  )
+})
+
+test_that("r8set(x, types = ) checks a declared column against its declaration", {
+  T1 <- declare_in("wr9", {
+    new_table_type("T1", columns = list(a = type_integer()), open = TRUE)
+  })
+  x <- T1(a = 1:2)
+  e <- refuses_write(
+    x,
+    r8set(x, types = list(a = type_double())),
+    "value_problems"
+  )
+  expect_identical(codes(e), "calc_type_declared")
+  expect_identical(r8set(x, types = list(a = type_integer()))$a, 1:2)
+})
+
 test_that("x[i, j] <- value writes the cells of named columns, each keeping its type", {
   r <- kinds()
   r[2, "i"] <- 20L

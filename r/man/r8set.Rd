@@ -41,9 +41,11 @@ names of the columns. \code{NA} removes a description.}
 \item{of}{Optional named Character: The column whose original texts a column
 holds, by the names of the columns that hold the texts. \code{NA} removes it.}
 
-\item{types}{Optional List: The new types of the columns that vectors of
-\code{values} replace, field types named by the columns, such as
-\code{list(age = type_double())}. A replaced column keeps its type otherwise.}
+\item{types}{Optional List: The new types of columns, field types named by
+the columns, such as \code{list(age = type_double())}: of a column that a
+vector of \code{values} adds or replaces, or of a column of \code{x} that no entry
+of \code{values} sets, whose values are converted to the type. A replaced
+column keeps its type otherwise.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in Rust may
 use; \code{NULL} takes the setting \code{n_threads} (\code{\link[=r8setting]{r8setting()}}), the option
@@ -136,7 +138,15 @@ computed from: \code{r8set(x, list(calc(log(each(c("a", "b"))), names = c("a", "
 A column that \code{r8set()} replaces keeps its type, as an assignment \code{x$a <- value} keeps it: a vector is checked against the column's type, whole
 doubles for an integer column are stored as integers with a message, and a
 vector of another type is refused. \code{types} states a new type, \code{r8set(x, list(age = c(40.5, 52)), types = list(age = type_double()))}, and
-\code{calc(type = )} the new type of an expression. A \code{\link[=calc]{calc()}} of another kind
+\code{calc(type = )} the new type of an expression. A name of \code{types} that no
+entry of \code{values} sets converts that column of \code{x} to the type:
+\code{r8set(x, types = list(age = type_option(type_double())))} is
+\code{r8set(x, list(age = x$age), types = list(age = type_option(type_double())))},
+with the same checks and messages. A column with missing values converts to
+a type in \code{\link[=type_option]{type_option()}} alone. A column of texts converted to another kind
+is refused; \code{R8.io::r8set_types()} reads texts as the values of their types.
+A name of \code{types} that is neither a vector of \code{values} nor such a column is
+refused (\code{types_without_vector}). A \code{\link[=calc]{calc()}} of another kind
 than the column it replaces, such as \code{age + 1} for an integer \code{age}, is
 refused (\code{column_type_changed}): \code{age + 1L} keeps the integer, and
 \code{calc(age + 1, type = type_double())} states the double. A column that the
@@ -176,6 +186,9 @@ r8set(visits, list(weight = c(60.5, 62, 82)))
 # A replaced column keeps its type; `types` states a new one.
 r8set(visits, list(patient = c(1, 1, 2)))
 r8set(visits, list(patient = c("a", "a", "b")), types = list(patient = type_character()))
+
+# `types` alone converts a column of `x` to the type.
+r8set(visits, types = list(patient = type_double()))
 
 # An expression over the columns.
 r8set(visits, calcs(bmi = weight / height^2))
