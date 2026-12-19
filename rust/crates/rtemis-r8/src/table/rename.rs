@@ -15,8 +15,8 @@
 //!
 //! spec: R8/raven#operations
 
+use hashbrown::{HashMap, HashSet};
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
 
 use crate::access::ColumnFacts;
 use crate::access::is_column_name;
@@ -272,7 +272,21 @@ pub fn rename<'n>(
         Some(v) => v[k].clone(),
         None => name_at(k),
     };
-    if let Some(r) = repeated(&renamed, &find, to) {
+    // The new name of each column of `x`: by position where many are renamed,
+    // and by a scan of the few otherwise.
+    let new_at: Option<Vec<Option<&str>>> = texts.as_ref().map(|_| {
+        let mut v = vec![None; meta.len()];
+        for &(k, t) in &renamed {
+            v[k] = Some(t);
+        }
+        v
+    });
+    let new_of = |k: usize| match &new_at {
+        Some(v) => v[k],
+        None => renamed.iter().find(|&&(j, _)| j == k).map(|&(_, t)| t),
+    };
+    let scan = texts.as_deref().zip(new_at.as_deref());
+    if let Some(r) = repeated(&renamed, &find, to, scan) {
         return Err(RenameRefusal::Relation(Box::new(r)));
     }
     let olds: Vec<Cow<'n, str>> = renamed.iter().map(|&(k, _)| old(k)).collect();
@@ -305,28 +319,27 @@ pub fn rename<'n>(
     if let Some(r) = refused {
         return Err(RenameRefusal::Unit(Box::new(r)));
     }
-    let new_of: HashMap<usize, &str> = renamed.iter().copied().collect();
     let taken: HashSet<&str> = renamed
         .iter()
         .map(|&(_, t)| t)
         .filter(|t| is_declared(t))
         .collect();
     if !taken.is_empty() {
-        values(def, &taken, &new_of, &find, check)?;
+        values(def, &taken, &renamed, &new_of, &find, check)?;
     }
     // A column that takes a declared name moves to its declared place; the
     // result's names are read where one does.
     let columns = (!taken.is_empty() && !def.columns.is_empty())
         .then(|| {
             let names: Vec<Cow<'_, str>> = (0..meta.len())
-                .map(|j| new_of.get(&j).map_or_else(|| old(j), |t| Cow::Borrowed(*t)))
+                .map(|j| new_of(j).map_or_else(|| old(j), Cow::Borrowed))
                 .collect();
             let refs: Vec<&str> = names.iter().map(|n| &**n).collect();
             column_order(def, &refs)
         })
         .filter(|order| order.iter().enumerate().any(|(k, &i)| k != i));
     // A column of a declared name stores no type and no fact.
-    let part = |k: usize| match new_of.get(&k) {
+    let part = |k: usize| match new_of(k) {
         Some(t) if taken.contains(t) => Part::new(None, ColumnFacts::default()),
         _ => Part::At(k),
     };
@@ -338,14 +351,20 @@ pub fn rename<'n>(
     // The facts `of` and `source_name` that name a renamed column, and the
     // table's own rules, read each renamed column by its new name.
     // spec: R8/class-system#a-tables-own-rules
-    let moved: HashMap<&str, &str> = olds
-        .iter()
-        .zip(&renamed)
-        .map(|(o, &(_, t))| (&**o, t))
-        .collect();
-    let to_new = |t: &str| moved.get(t).map(|n| n.to_string());
-    let meta = retarget_facts(meta, &|t| Some(to_new(t).unwrap_or_else(|| t.to_string())));
-    let meta = meta.rename_rules(&to_new);
+    // The map from old names to new ones is made only where a fact or a rule
+    // reads it.
+    let meta = if meta.has_facts() || !meta.rules().is_empty() {
+        let moved: HashMap<&str, &str> = olds
+            .iter()
+            .zip(&renamed)
+            .map(|(o, &(_, t))| (&**o, t))
+            .collect();
+        let to_new = |t: &str| moved.get(t).map(|n| n.to_string());
+        let meta = retarget_facts(meta, &|t| Some(to_new(t).unwrap_or_else(|| t.to_string())));
+        meta.rename_rules(&to_new)
+    } else {
+        meta
+    };
     Ok(Renamed {
         columns,
         renamed: renamed
@@ -356,29 +375,53 @@ pub fn rename<'n>(
     })
 }
 
+/// The names of `x` and the new name of each renamed column, by position.
+type Scan<'t, 'a> = (&'t [Cow<'t, str>], &'a [Option<&'t str>]);
+
 /// The first name that two columns of the result take, in the order of the
 /// columns at its second place, as a scan of the result's names in order
 /// finds it: `name_repeated` where `to` holds the name twice, and otherwise
 /// `column_exists`, a column of `x` that keeps the name. The names of `x`
 /// are distinct, so each such name is the new name of a renamed column.
-fn repeated(
-    renamed: &[(usize, &str)],
+///
+/// Where `scan` gives the names of `x` and the new name of each renamed
+/// column by position, as a call of many names reads them, one pass over
+/// the result's names through a set finds the first name seen twice;
+/// otherwise each new name is looked for among the renamed columns and the
+/// kept one, by `find`.
+fn repeated<'t>(
+    renamed: &[(usize, &'t str)],
     find: &dyn Fn(&str) -> Option<usize>,
     to: &[Option<&str>],
+    scan: Option<Scan<'t, '_>>,
 ) -> Option<Relation> {
-    let moved: HashSet<usize> = renamed.iter().map(|&(k, _)| k).collect();
-    let mut by_name: HashMap<&str, Vec<usize>> = HashMap::with_capacity(renamed.len());
-    for &(k, t) in renamed {
-        by_name.entry(t).or_default().push(k);
-    }
-    let (name, _) = by_name
-        .into_iter()
-        .filter_map(|(t, mut at)| {
-            at.extend(find(t).filter(|k| !moved.contains(k)));
-            at.sort_unstable();
-            at.get(1).map(|&second| (t, second))
-        })
-        .min_by_key(|&(_, second)| second)?;
+    let name = match scan {
+        Some((texts, new_at)) => {
+            let mut seen: HashSet<&str> = HashSet::with_capacity(texts.len());
+            texts
+                .iter()
+                .zip(new_at)
+                .map(|(old, new)| new.unwrap_or(old))
+                .find(|&t| !seen.insert(t))?
+        }
+        None => {
+            let moved: HashSet<usize> = renamed.iter().map(|&(k, _)| k).collect();
+            renamed
+                .iter()
+                .filter_map(|&(_, t)| {
+                    let mut at: Vec<usize> = renamed
+                        .iter()
+                        .filter(|&&(_, u)| u == t)
+                        .map(|&(k, _)| k)
+                        .chain(find(t).filter(|k| !moved.contains(k)))
+                        .collect();
+                    at.sort_unstable();
+                    at.get(1).map(|&second| (t, second))
+                })
+                .min_by_key(|&(_, second)| second)?
+                .0
+        }
+    };
     let received = Received {
         text: Some(name.to_string()),
         ..Received::of(Object::Text)
@@ -405,10 +448,11 @@ fn repeated(
 /// reading one of them read, checked against their declarations and those
 /// rules, by `check`; the problems, each rule numbered among the type's
 /// rules, refuse.
-fn values(
+fn values<'t>(
     def: &TableDef,
     taken: &HashSet<&str>,
-    new_of: &HashMap<usize, &str>,
+    renamed: &[(usize, &'t str)],
+    new_of: &dyn Fn(usize) -> Option<&'t str>,
     find: &dyn Fn(&str) -> Option<usize>,
     check: impl FnOnce(&[(usize, &str)], &FieldType) -> Vec<ValueError>,
 ) -> Result<(), RenameRefusal> {
@@ -424,7 +468,7 @@ fn values(
     }
     // Each column of the result named in `taken` or `read`, by its position
     // in `x`: a renamed column by its new name, and another by its own.
-    let at_new: HashMap<&str, usize> = new_of.iter().map(|(&k, &t)| (t, k)).collect();
+    let at_new: HashMap<&str, usize> = renamed.iter().map(|&(k, t)| (t, k)).collect();
     let mut pick: Vec<(usize, &str)> = taken
         .iter()
         .copied()
@@ -433,7 +477,7 @@ fn values(
         .into_iter()
         .filter_map(|n| match at_new.get(n) {
             Some(&k) => Some((k, n)),
-            None => find(n).filter(|k| !new_of.contains_key(k)).map(|k| (k, n)),
+            None => find(n).filter(|&k| new_of(k).is_none()).map(|k| (k, n)),
         })
         .collect();
     pick.sort_unstable();

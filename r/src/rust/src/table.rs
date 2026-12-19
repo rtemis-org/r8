@@ -2525,7 +2525,8 @@ fn computed_unit_refusal<'a>(
 /// rename and its refusals (`rtemis_r8::table::rename::rename()`), reading the
 /// names of `x` by the pointers of their strings; the value holds the columns
 /// of `x` in the order that the core gives, under the strings of the names
-/// that it keeps and new strings for the new names. A column that takes a
+/// that it keeps and, for each new name, the string of `to` where it holds
+/// UTF-8 text, or a new string. A column that takes a
 /// declared column's name is checked against that column, with the type's
 /// rules that read it; every other column keeps its values and its type and
 /// is not read.
@@ -2592,7 +2593,7 @@ fn rename(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
             )
         })
     };
-    let r = rtemis_r8::table::rename::rename(
+    let r = match rtemis_r8::table::rename::rename(
         h.def(),
         &h.q,
         &h.meta,
@@ -2601,43 +2602,43 @@ fn rename(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
         &at,
         &given,
         check,
-    );
-    let r = match r {
+    ) {
         Ok(r) => r,
         Err(r) => return rename_refusal(r),
     };
     let n = h.meta.len();
+    // The string of the new name of the renamed column `i`: the caller's own
+    // where it holds the UTF-8 text that R8 would write, and a new one
+    // otherwise. `to` is a character vector wherever a column is renamed, as
+    // the declaration of `r8rename()` and the core's count of the names hold.
+    let new_name = |i: usize| match unsafe { STRING_ELT(to, i as R_xlen_t) } {
+        c if crate::utf8::is_utf8_text(c) => c,
+        _ => crate::construct::mkchar(&r.renamed[i].1),
+    };
+    // The columns of `x` in the order of the result, under the strings of
+    // their names, and the new names at the places of the renamed columns.
+    let moved = r.columns.as_ref();
+    let mut place = vec![0; moved.map_or(0, |_| n)];
     unsafe {
-        let names = match &r.columns {
-            // The strings of the names of `x`, and new ones at the renamed
-            // columns.
-            None => {
-                let names = Rf_protect(crate::value::Rf_shallow_duplicate(h.names_of));
-                for (k, t) in &r.renamed {
-                    SET_STRING_ELT(names, *k as R_xlen_t, crate::construct::mkchar(t));
-                }
-                names
+        let names = Rf_protect(match moved {
+            None => crate::value::Rf_shallow_duplicate(h.names_of),
+            Some(_) => Rf_allocVector(SEXPTYPE::STRSXP, n as R_xlen_t),
+        });
+        let columns = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t));
+        for j in 0..n {
+            let k = moved.map_or(j, |order| order[j]);
+            if moved.is_some() {
+                SET_STRING_ELT(names, j as R_xlen_t, STRING_ELT(h.names_of, k as R_xlen_t));
+                place[k] = j;
             }
-            Some(order) => {
-                let new: HashMap<usize, &str> =
-                    r.renamed.iter().map(|(k, t)| (*k, t.as_str())).collect();
-                let names = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, n as R_xlen_t));
-                for (i, &k) in order.iter().enumerate() {
-                    let s = match new.get(&k) {
-                        Some(t) => crate::construct::mkchar(t),
-                        None => STRING_ELT(h.names_of, k as R_xlen_t),
-                    };
-                    SET_STRING_ELT(names, i as R_xlen_t, s);
-                }
-                names
-            }
-        };
-        let columns: Vec<SEXP> = match &r.columns {
-            None => (0..n).map(|k| h.column(k)).collect(),
-            Some(order) => order.iter().map(|&k| h.column(k)).collect(),
-        };
-        let out = value_of(&h.q, &columns, names, r.meta, &*h.docs, h.rows);
-        Rf_unprotect(1);
+            SET_VECTOR_ELT(columns, j as R_xlen_t, h.column(k));
+        }
+        let place_of = |k: usize| moved.map_or(k, |_| place[k]) as R_xlen_t;
+        for (i, &(k, _)) in r.renamed.iter().enumerate() {
+            SET_STRING_ELT(names, place_of(k), new_name(i));
+        }
+        let out = value_of_list(&h.q, columns, names, r.meta, &*h.docs, h.rows);
+        Rf_unprotect(2);
         out
     }
 }

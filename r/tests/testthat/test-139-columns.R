@@ -134,6 +134,10 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
   expect_identical(x$b, 1:2)
   expect_identical(r8columns(x)$unit, c(NA, "m", NA))
   expect_identical(names(x), c("b", "a", "c"))
+  # A new name in Latin-1 is written in UTF-8, as one in UTF-8 is kept.
+  l <- r8rename(r, c("a", "c"), c(iconv("é", "UTF-8", "latin1"), "ü"))
+  expect_identical(names(l), c("é", "b", "ü"))
+  expect_identical(Encoding(names(l)), c("UTF-8", "unknown", "UTF-8"))
   refuses(r8rename(r, 3, "z"), "value_problems_argument")
   refuses(r8rename(r, "z", "y"), "unknown_column")
   refuses(r8rename(r, "a", "b"), "column_exists")

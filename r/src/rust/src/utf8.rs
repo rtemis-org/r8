@@ -24,6 +24,12 @@ pub(crate) fn is_marked_utf8(c: SEXP) -> bool {
     (unsafe { Rf_getCharCE(c) }) == cetype_t::CE_UTF8
 }
 
+/// Whether the bytes of the `CHARSXP` `c` are the string that R8 writes of
+/// its text: ASCII, or marked as UTF-8.
+pub(crate) fn is_utf8_text(c: SEXP) -> bool {
+    bytes_of(c).is_ascii() || is_marked_utf8(c)
+}
+
 /// The bytes of a `CHARSXP`.
 fn bytes_of<'a>(c: SEXP) -> &'a [u8] {
     unsafe { std::slice::from_raw_parts(R_CHAR(c).cast::<u8>(), LENGTH(c) as usize) }
