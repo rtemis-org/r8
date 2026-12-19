@@ -16,6 +16,9 @@
 //!   filter, a sort, and the semi and the anti join make it;
 //! - [`reshape`]: a table between its wide and its long form, the unpivot of
 //!   `r8unpivot()`;
+//! - [`assign`]: subset assignment, the decisions of a call that writes
+//!   columns or cells of a table value, such as the storage of the cells that
+//!   `x[i, j] <- value` writes;
 //! - [`changes`]: what a call does to the columns of its table, for the dry
 //!   run of a call whose result's columns each come from a column of the
 //!   table or are new;
@@ -43,6 +46,7 @@
 //!
 //! spec: R8/raven#operations
 
+pub mod assign;
 pub mod changes;
 pub mod convert;
 pub mod extract;

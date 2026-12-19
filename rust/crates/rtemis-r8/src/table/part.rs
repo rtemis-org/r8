@@ -13,6 +13,7 @@ use crate::diagnostic::tables::{TableRefusal, Taking};
 use crate::ir::{ColumnDef, RuleDef};
 use crate::metadata::differing_units;
 use crate::name_index::NameIndex;
+use crate::problem::{Segment, pointer};
 use crate::validate::ValueError;
 
 /// The refusal of the first of `columns`, each its name in the result and its
@@ -66,6 +67,28 @@ pub fn number_rules(
         .collect();
     for e in errors {
         e.rule_index = e.rule_index.map(|i| at.get(i).copied().unwrap_or(i));
+    }
+}
+
+/// Places the problems `errors` of a value checked alone at the rows of the
+/// table that its cells write: the element `e` of a value of one cell for each
+/// row of `at` is the row `at[e]`, and the one cell of a value of length
+/// `len` 1 is the first row that it writes, `at[0]`. A problem without an
+/// element, such as one of a value of another kind, keeps its path.
+/// spec: R8/class-system#writes
+pub fn number_rows(errors: &mut [ValueError], at: &[u32], len: usize) {
+    for e in errors {
+        let row = e.segments.iter_mut().find_map(|s| match s {
+            Segment::Element(i, _) => Some(i),
+            _ => None,
+        });
+        if let Some(i) = row {
+            let k = if len == 1 { 0 } else { *i as usize };
+            if let Some(&r) = at.get(k) {
+                *i = u64::from(r);
+                e.path = pointer(&e.segments);
+            }
+        }
     }
 }
 
@@ -413,5 +436,34 @@ mod set_types_tests {
                 "r8set(x, types = list(n = type_option(type_double()))) admits the missing values"
             )
         );
+    }
+
+    #[test]
+    fn number_rows_places_a_lone_values_problems_at_the_rows_it_writes() {
+        use crate::problem::Held;
+        let at_element = |i: u64| ValueError {
+            code: "not_integer",
+            segments: vec![
+                Segment::Field("a".into()),
+                Segment::Element(i, Held::Unboxed),
+            ],
+            ..Default::default()
+        };
+        let mut errors = vec![
+            at_element(1),
+            ValueError {
+                code: "not_a_level",
+                path: "/a".into(),
+                segments: vec![Segment::Field("a".into())],
+                ..Default::default()
+            },
+        ];
+        number_rows(&mut errors, &[4, 7, 9], 3);
+        assert_eq!(errors[0].segments[1], Segment::Element(7, Held::Unboxed));
+        assert_eq!(errors[0].path, pointer(&errors[0].segments));
+        assert_eq!(errors[1].path, "/a");
+        let mut one = vec![at_element(0)];
+        number_rows(&mut one, &[5, 6], 1);
+        assert_eq!(one[0].segments[1], Segment::Element(5, Held::Unboxed));
     }
 }

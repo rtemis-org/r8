@@ -1,24 +1,15 @@
 //! `x[i, j] <- value` of a table: the cells of the rows `i` of the named
 //! columns `j` take `value`, as `x$a[i] <- value` writes them for each column
-//! `a`. Each column keeps its type: the new cells are spliced into a copy of
-//! the column in the column's storage, and the new columns go through the
-//! write of whole columns ([`super::write_columns()`]), which checks them
-//! against their types and the rules that read them once.
-//!
-//! A value of the column's storage is spliced as it is; a logical vector of
-//! missing values gives missing cells of any kind; an integer value of a
-//! double column is stored as doubles, and whole doubles of an integer column
-//! as integers, each with the message of the change. Doubles of an integer
-//! column that are not all whole give a column of doubles, which the write
-//! refuses at the rows of the fractions (`not_integer`). Any other value is
-//! checked alone against the column's type: a value that the type admits in
-//! another storage, such as texts that name levels of a factor column or a
-//! `Date` held as integers, is spliced in its stored form with the message of
-//! each change, and the type refuses any other, such as a text that names no
-//! level (`not_a_level`), a factor of other levels, or a date-time of another
-//! zone than the column's.
+//! `a`. The core chooses the storage of the new cells in each column
+//! ([`StoredAs::of()`]) from the host's description of the column and of the
+//! value; this module describes them, splices the cells into a copy of the
+//! column in that storage, and passes the new columns to the write of whole
+//! columns ([`super::write_columns()`]), which checks them against their types
+//! and the rules that read them once.
 //!
 //! spec: R8/class-system#writes
+
+use std::borrow::Cow;
 
 use extendr_api::Result;
 use extendr_api::SEXP;
@@ -32,6 +23,8 @@ use rtemis_r8::diagnostic::relations::{Operation, OperationRefused};
 use rtemis_r8::diagnostic::tables::{Check, Internal};
 use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType};
 use rtemis_r8::problem::RSyntax;
+use rtemis_r8::table::assign::cells::{ColumnCells, GivenCells, StoredAs, whole_integers};
+use rtemis_r8::table::part::number_rows;
 use rtemis_r8::validate::{Change, ValueError};
 
 use super::{
@@ -123,68 +116,69 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
     let lookup = &*h.docs;
     let mut made: Vec<Change> = Vec::new();
     let mut new: Vec<Robj> = Vec::with_capacity(cols.len());
+    let given = given_cells(value);
     for &c in &cols {
         let k = &*h.names[c];
         let col = h.column(c);
-        let spliced = if same_storage(col, value) {
-            splice(col, value, &at)
-        } else if all_missing_logical(value) {
-            splice_missing(col, &at)
-        } else if plain(col, SEXPTYPE::REALSXP) && plain(value, SEXPTYPE::INTSXP) {
+        let same = same_storage(col, value);
+        let zone = inherits(col, "POSIXct").then(|| crate::rview::host_zone(col));
+        let stored = StoredAs::of(column_cells(col), given, same, zone.as_ref(), || {
+            held_column_type(&h, k).map(Cow::Owned)
+        });
+        let spliced = match stored {
+            Some(StoredAs::Given) => splice(col, value, &at),
+            Some(StoredAs::Missing) => splice_missing(col, &at),
             // The write checks the cells against the column's type at their
             // rows; the check alone gives the change of storage.
-            let ty = held_column_type(&h, k).unwrap_or(FieldType::Double(Default::default()));
-            let (_, changes) = alone(&h, k, &ty, value, lookup)?;
-            made.extend(changes);
-            let doubles = as_doubles(value);
-            splice(col, unsafe { doubles.get() }, &at)
-        } else if plain(col, SEXPTYPE::INTSXP) && plain(value, SEXPTYPE::REALSXP) {
-            match whole_integers(value) {
-                Some(ints) => {
-                    let ty =
-                        held_column_type(&h, k).unwrap_or(FieldType::Integer(Default::default()));
-                    let (_, changes) = alone(&h, k, &ty, value, lookup)?;
-                    made.extend(changes);
-                    splice(col, unsafe { ints.get() }, &at)
+            Some(StoredAs::Doubles(ty)) => {
+                let (_, changes) = alone(&h, k, &ty, value, lookup)?;
+                made.extend(changes);
+                let doubles = as_doubles(value);
+                splice(col, unsafe { doubles.get() }, &at)
+            }
+            Some(StoredAs::Integers(ty)) => {
+                let (_, changes) = alone(&h, k, &ty, value, lookup)?;
+                made.extend(changes);
+                let ints =
+                    own(unsafe { Rf_allocVector(SEXPTYPE::INTSXP, xlen(value) as R_xlen_t) });
+                whole_integers(doubles(value), integers_mut(unsafe { ints.get() }));
+                splice(col, unsafe { ints.get() }, &at)
+            }
+            // The write of a column of doubles refuses the fractions at their
+            // rows.
+            Some(StoredAs::Fractions) => spliced_doubles(col, value, &at),
+            Some(StoredAs::ByType(ty)) => {
+                let (mut checked, changes) = alone(&h, k, &ty, value, lookup)?;
+                if !checked.is_empty() {
+                    number_rows(&mut checked, &at, xlen(value));
+                    return problems(&checked);
                 }
-                // The write of a column of doubles refuses the fractions at
-                // their rows.
-                None => {
-                    let doubles = as_doubles(col);
-                    splice(unsafe { doubles.get() }, value, &at)
+                // A value that the column's type admits in another storage,
+                // such as texts that name levels of a factor column, is
+                // spliced in the stored form that construction gives it, with
+                // the message of each change. spec: R8/class-system#writes
+                match crate::construct::normalize(value, &ty, lookup)? {
+                    Some(stored) if same_storage(col, unsafe { stored.get() }) => {
+                        made.extend(changes);
+                        splice(col, unsafe { stored.get() }, &at)
+                    }
+                    _ => {
+                        return Ok(refusal(&Diagnostic::condition(
+                            &Internal::of(
+                                &Check::CellsStored {
+                                    column: k.to_string(),
+                                },
+                                &RSyntax,
+                            ),
+                            &RSyntax,
+                        )));
+                    }
                 }
             }
-        } else {
-            let Some(ty) = held_column_type(&h, k) else {
+            None => {
                 return Err(extendr_api::Error::Other(format!(
                     "the type of the column `{k}` does not read"
                 )));
-            };
-            let ty = of_cells(ty, col);
-            let (checked, changes) = alone(&h, k, &ty, value, lookup)?;
-            if !checked.is_empty() {
-                return problems(&at_rows(checked, &at, xlen(value)));
-            }
-            // A value that the column's type admits in another storage, such
-            // as texts that name levels of a factor column, is spliced in the
-            // stored form that construction gives it, with the message of
-            // each change. spec: R8/class-system#writes
-            match crate::construct::normalize(value, &ty, lookup)? {
-                Some(stored) if same_storage(col, unsafe { stored.get() }) => {
-                    made.extend(changes);
-                    splice(col, unsafe { stored.get() }, &at)
-                }
-                _ => {
-                    return Ok(refusal(&Diagnostic::condition(
-                        &Internal::of(
-                            &Check::CellsStored {
-                                column: k.to_string(),
-                            },
-                            &RSyntax,
-                        ),
-                        &RSyntax,
-                    )));
-                }
             }
         };
         new.push(spliced);
@@ -268,51 +262,6 @@ fn alone(
     Ok((checked.errors, checked.changes))
 }
 
-/// The problems of a value checked alone (`alone()`), each at the row of the
-/// table that its cell writes: the element `e` of a value of one cell for each
-/// row of `at` is the row `at[e]`, and the one cell of a value of length 1 is
-/// the first row that it writes, `at[0]`. A problem without an element, such
-/// as a value of another kind, keeps its path. spec: R8/class-system#writes
-fn at_rows(errors: Vec<ValueError>, at: &[u32], len: usize) -> Vec<ValueError> {
-    use rtemis_r8::problem::{Segment, pointer};
-    errors
-        .into_iter()
-        .map(|mut e| {
-            let row = e.segments.iter_mut().find_map(|s| match s {
-                Segment::Element(i, _) => Some(i),
-                _ => None,
-            });
-            if let Some(i) = row {
-                let k = if len == 1 { 0 } else { *i as usize };
-                if let Some(&r) = at.get(k) {
-                    *i = u64::from(r);
-                    e.path = pointer(&e.segments);
-                }
-            }
-            e
-        })
-        .collect()
-}
-
-/// The type of the cells of the column `col` of the type `ty`: the cells of a
-/// column of `type_posixct_open()` share the column's zone, so that a cell of
-/// another zone is refused (`zone_mismatch`); any other type is its own.
-/// spec: R8/class-system#writes
-fn of_cells(ty: FieldType, col: SEXP) -> FieldType {
-    match ty {
-        FieldType::Option { inner } => FieldType::Option {
-            inner: Box::new(of_cells(*inner, col)),
-        },
-        FieldType::PosixctOpen {
-            round_to_microsecond,
-        } if inherits(col, "POSIXct") => FieldType::Posixct {
-            zone: crate::rview::host_zone(col).name().map(Into::into),
-            round_to_microsecond,
-        },
-        ty => ty,
-    }
-}
-
 /// Whether `v` is an R vector of the type `t` without a class.
 fn plain(v: SEXP, t: SEXPTYPE) -> bool {
     sexptype(v) == t && is_null(attr(v, sym_class()))
@@ -344,24 +293,60 @@ fn all_missing_logical(value: SEXP) -> bool {
         && (0..xlen(value)).all(|i| unsafe { *LOGICAL(value).add(i) } == i32::MIN)
 }
 
-/// The integers of the whole doubles `value`, all within R's integers, missing
-/// for `NA`; `None` where one is a fraction, `NaN`, infinite, or outside them.
-fn whole_integers(value: SEXP) -> Option<Robj> {
-    let n = xlen(value);
-    let kept = own(unsafe { Rf_allocVector(SEXPTYPE::INTSXP, n as R_xlen_t) });
-    let out = unsafe { kept.get() };
-    for i in 0..n {
-        let d = unsafe { *REAL(value).add(i) };
-        let cell = if d.to_bits() == unsafe { R_NaReal }.to_bits() {
-            i32::MIN
-        } else if d.is_finite() && d.fract() == 0.0 && d.abs() <= f64::from(i32::MAX) {
-            d as i32
-        } else {
-            return None;
-        };
-        unsafe { *INTEGER(out).add(i) = cell };
+/// The column `col` as [`StoredAs::of()`] reads it.
+fn column_cells(col: SEXP) -> ColumnCells {
+    if plain(col, SEXPTYPE::INTSXP) {
+        ColumnCells::Integers
+    } else if plain(col, SEXPTYPE::REALSXP) {
+        ColumnCells::Doubles
+    } else {
+        ColumnCells::Other
     }
-    Some(kept)
+}
+
+/// The value `value` as [`StoredAs::of()`] reads it.
+fn given_cells<'a>(value: SEXP) -> GivenCells<'a> {
+    if plain(value, SEXPTYPE::INTSXP) {
+        GivenCells::Integers
+    } else if plain(value, SEXPTYPE::REALSXP) {
+        GivenCells::Doubles(doubles(value))
+    } else if all_missing_logical(value) {
+        GivenCells::Missing
+    } else {
+        GivenCells::Other
+    }
+}
+
+/// The cells of the double vector `v`, which the caller keeps protected.
+fn doubles<'a>(v: SEXP) -> &'a [f64] {
+    let n = xlen(v);
+    if n == 0 {
+        return &[];
+    }
+    unsafe { std::slice::from_raw_parts(REAL(v), n) }
+}
+
+/// The cells of the new integer vector `v`, to write.
+fn integers_mut<'a>(v: SEXP) -> &'a mut [i32] {
+    let n = xlen(v);
+    if n == 0 {
+        return &mut [];
+    }
+    unsafe { std::slice::from_raw_parts_mut(INTEGER(v), n) }
+}
+
+/// A column of doubles of the plain integers `col`, missing for `NA`, whose
+/// cells at `at` take the doubles `value`, one for every row or one for each
+/// row of `at`, in one pass over the column.
+fn spliced_doubles(col: SEXP, value: SEXP, at: &[u32]) -> Robj {
+    let out = as_doubles(col);
+    let o = unsafe { out.get() };
+    let v = doubles(value);
+    let one = v.len() == 1;
+    for (k, &r) in at.iter().enumerate() {
+        unsafe { *REAL(o).add(r as usize) = v[if one { 0 } else { k }] };
+    }
+    out
 }
 
 /// The doubles of the plain integers `v`, missing for `NA`.

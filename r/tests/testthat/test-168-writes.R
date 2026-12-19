@@ -672,6 +672,16 @@ test_that("x[i, j] <- value stores another storage of numbers with a message, an
   expect_match(conditionMessage(e), "x[i, \"i\"] <- value", fixed = TRUE)
 })
 
+test_that("x[i, j] <- value stores R's NA of either sign in an integer column as NA_integer_", {
+  r <- kinds()
+  minus_na <- -NA_real_
+  expect_true(is.na(minus_na) && !is.nan(minus_na))
+  converted(r[2:3, "i"] <- c(minus_na, 5))
+  expect_identical(r$i, c(1L, NA, 5L))
+  converted(r[1:2, "i"] <- c(NA_real_, 6))
+  expect_identical(r$i, c(NA, 6L, 5L))
+})
+
 test_that("x[i, j] <- value stores texts that name levels of a factor column, with a message, and refuses a text that names none", {
   r <- kinds()
   converted(r[c(1, 3), "f"] <- c("hi", "hi"))
