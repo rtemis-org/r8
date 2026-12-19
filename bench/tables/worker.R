@@ -128,7 +128,8 @@ has <- c(
   collapse = has_collapse,
   dplyr = requireNamespace("dplyr", quietly = TRUE),
   tidyr = requireNamespace("tidyr", quietly = TRUE),
-  DuckDB = requireNamespace("duckdb", quietly = TRUE) && requireNamespace("DBI", quietly = TRUE)
+  DuckDB = requireNamespace("duckdb", quietly = TRUE) && requireNamespace("DBI", quietly = TRUE),
+  janitor = requireNamespace("janitor", quietly = TRUE)
 )
 systems <- wanted("systems", SYSTEMS[has[SYSTEMS]])
 if (identical(cfg$threads, "1")) {

@@ -24,8 +24,9 @@
 # form with `row_order = "column_major"` (reshape.R); "R8 R body" and "R8 Rust
 # body" map a typed function whose body is R code and one whose body is in
 # Rust (summaries.R); "data.table set()" is data.table's `set()`, the form of
-# `:=` for a loop.
-SYSTEMS <- c("R8", "R8 column-major", "R8 R body", "R8 Rust body", "base R", "data.table", "data.table set()", "collapse", "dplyr", "tidyr", "DuckDB")
+# `:=` for a loop; "janitor" is janitor's `clean_names()`, a reference beside
+# R8's cleaning of names and no peer of the comparison.
+SYSTEMS <- c("R8", "R8 column-major", "R8 R body", "R8 Rust body", "base R", "data.table", "data.table set()", "collapse", "dplyr", "tidyr", "DuckDB", "janitor")
 
 # Whether the system `s` is R8, in any of its forms of call.
 is_r8 <- function(s) startsWith(s, "R8")
@@ -275,9 +276,52 @@ write_cells <- function() {
   )
 }
 
-# The scenarios of the wide table of the kind "wide": a write of a column.
+# The rename of the column `d1`, on a table of the kinds of data.R and on the
+# wide table of the kind "wide".
+rename_column <- function() {
+  scenario(
+    "rename",
+    "change",
+    "Rename one column",
+    systems = list(
+      R8 = sys(function(D, S) R8::r8rename(D$v, "d1", "d1_new")),
+      `base R` = sys(function(D, S) {
+        d <- D$d
+        names(d)[1L] <- "d1_new"
+        d
+      }),
+      data.table = sys(
+        function(D, S) data.table::setnames(D$dt, 1L, "d1_new"),
+        after = function(D, S) data.table::setnames(D$dt, 1L, "d1")
+      )
+    )
+  )
+}
+
+# The cleaning of every name of the wide table, each name written as a header
+# with a unit (`Value d1 (mg)`, cleaned to `value_d1_mg`), in R8 and in
+# janitor's `clean_names()` of a data frame of the same columns and names.
+clean_names_wide <- function() {
+  scenario(
+    "clean_names",
+    "change",
+    "Clean the names of the columns",
+    setup = function(D, S) {
+      S$spaced_d <- D$d
+      names(S$spaced_d) <- paste0("Value ", names(D$d), " (mg)")
+      S$spaced <- R8::r8to_raven(S$spaced_d)
+    },
+    systems = list(
+      R8 = sys(function(D, S) R8::r8clean_names(S$spaced)),
+      janitor = sys(function(D, S) janitor::clean_names(S$spaced_d))
+    )
+  )
+}
+
+# The scenarios of the wide table of the kind "wide": a write of a column, a
+# rename of one column, and the cleaning of every name.
 wide_kind <- function(cfg) {
-  list(write_column())
+  list(write_column(), rename_column(), clean_names_wide())
 }
 
 # The scenarios of a table of the kinds of data.R.
@@ -400,23 +444,7 @@ table_kind <- function(cfg) {
     )
   ))
   for (x in write_cells()) add(x)
-  add(scenario(
-    "rename",
-    "change",
-    "Rename one column",
-    systems = list(
-      R8 = sys(function(D, S) R8::r8rename(D$v, "d1", "d1_new")),
-      `base R` = sys(function(D, S) {
-        d <- D$d
-        names(d)[1L] <- "d1_new"
-        d
-      }),
-      data.table = sys(
-        function(D, S) data.table::setnames(D$dt, 1L, "d1_new"),
-        after = function(D, S) data.table::setnames(D$dt, 1L, "d1")
-      )
-    )
-  ))
+  add(rename_column())
   add(scenario(
     "from_data_frame",
     "interop",

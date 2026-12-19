@@ -16,6 +16,10 @@ THREADED <- c("R8", "R8 column-major", "R8 R body", "R8 Rust body", "data.table"
 # The columns of the table of the kind "wide", of 10 rows: the width of a table
 # of the user's scale, on which a call reads each column's name or pointer.
 WIDE_COLUMNS <- 100000L
+# The scenarios of the kind "wide" in the tiers: the write of a column and the
+# rename of one column. The cleaning of every name, `clean_names`, runs in the
+# windows of step 5.2 of rust-tables alone.
+WIDE_SCENARIOS <- c("write_column", "rename")
 
 # The shapes of the keys of a join (joins.R).
 JOIN_SHAPES <- c("match100", "match50", "match0", "sorted", "repeat10", "skew", "ylarge", "text", "text_native")
@@ -112,7 +116,8 @@ bench_configs <- function(
     for (t in threads) {
       add(
         kind = "wide", rows = 10, columns = WIDE_COLUMNS, missing = "0", threads = t,
-        calls = 0L, passes = "time", systems = systems_of(t, c("R8", "base R", "data.table"))
+        calls = 0L, passes = "time", systems = systems_of(t, c("R8", "base R", "data.table")),
+        scenarios = WIDE_SCENARIOS
       )
     }
   }
@@ -293,7 +298,8 @@ peers_configs <- function() {
   for (t in c("1", "default")) {
     add(
       kind = "wide", rows = 10, columns = WIDE_COLUMNS, missing = "0", threads = t,
-      calls = 0L, passes = "time", systems = of(t), rounds = QUICK_SMALL_ROUNDS
+      calls = 0L, passes = "time", systems = of(t), rounds = QUICK_SMALL_ROUNDS,
+      scenarios = WIDE_SCENARIOS
     )
   }
   for (k in c("altrep", "materialized")) for (t in c("1", "default")) {
@@ -322,7 +328,8 @@ quick_configs <- function() {
   }
   add(
     kind = "wide", rows = 10, columns = WIDE_COLUMNS, missing = "0", threads = "default",
-    calls = 0L, passes = "time", systems = "R8", rounds = QUICK_SMALL_ROUNDS
+    calls = 0L, passes = "time", systems = "R8", rounds = QUICK_SMALL_ROUNDS,
+    scenarios = WIDE_SCENARIOS
   )
   out
 }
@@ -376,7 +383,8 @@ TIME_VSIZE <- "8G"
 TIME_NSIZE <- "50000000"
 
 # Runs worker.R for one configuration and pass in a fresh process, with
-# `lib` first on the library path; `systems` replaces the configuration's.
+# `lib` first on the library path; `systems` replaces the configuration's, and
+# `scenarios` takes the configuration's `scenarios` where it names them.
 run_worker <- function(
   lib,
   cfg,
@@ -386,7 +394,7 @@ run_worker <- function(
   out,
   bench_dir,
   systems = cfg$systems,
-  scenarios = "all"
+  scenarios = cfg$scenarios %||% "all"
 ) {
   rscript <- file.path(R.home("bin"), "Rscript")
   args <- c(

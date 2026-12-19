@@ -489,6 +489,7 @@ On one thread, R8's median time is the lowest of the three systems in `r sum(sum
 - **R8**: a raven (`r8to_raven()` of the data frame, which shares its columns), and the table functions of R8 (`r8filter()`, `[`, `r8select()`, `r8sort()`, `rbind()`, `r8set()` with `calc()`, `r8summarize()`, `r8rename()`, and `r8map()`). The work of R8 runs in its Rust core, on the threads that `n_threads` and the option `r8.n_threads` give. "R8 column-major" is the long form by `r8unpivot(row_order = "column_major")`, which gives the rows of each stacked column together.
 - **base R**: a data frame, with `[`, `order()`, `rbind()`, `$<-`, `names<-`, `table()`, and `tapply()`.
 - **data.table**: a data.table of the same columns (`setDT()` of a list of them), in its idiom: `dt[i]`, `dt[order(...)]`, `rbindlist()`, `:=`, `setnames()`, and `dt[, j, keyby = ]`. `:=` and `setnames()` change the table in place; the benchmark restores it after each run, outside the time.
+- **janitor**: `clean_names()` of a data frame, in the cleaning of the names of the wide table alone, a reference beside R8 and no peer of the comparison.
 - **collapse**, **dplyr**, and **DuckDB**, in the grouped summaries alone: `fsummarise()` of `fgroup_by()`, `summarise(.by = )`, and SQL over the data frame registered in DuckDB (`duckdb_register()`), whose result returns to R.
 
 ### Threads
@@ -655,13 +656,31 @@ A write of one cell, `v[1L, "d1"] <- z1`, gives a new raven in R8 and a new data
 #| results: asis
 if (any(d$kind == "wide")) {
   WC <- max(d$columns[d$kind == "wide"])
-  wide <- function(s) shown(m("write_column", s, kind = "wide", rows = 10, columns = WC))
+  wide_m <- function(id, s) m(id, s, kind = "wide", rows = 10, columns = WC)
+  wide <- function(s, id = "write_column") shown(wide_m(id, s))
   cat(
     "A write of a column of a table of 10 rows and ", format(WC, big.mark = ","), " columns, `v$d1 <- z`, takes ",
     wide("R8"), " in R8, ", wide("base R"), " in base R, and ", wide("data.table"), " in data.table's `dt[, d1 := z]`. ",
     "R8 and base R make a new list of the table's columns, which shares every column other than `d1`; data.table changes its table in place.\n\n",
     sep = ""
   )
+  if (!is.na(wide_m("rename", "R8"))) {
+    cat(
+      "A rename of one column of the same table takes ", wide("R8", "rename"), " in R8's `r8rename(v, \"d1\", \"d1_new\")`, ",
+      wide("base R", "rename"), " in base R's `names(d)[1] <- \"d1_new\"`, and ", wide("data.table", "rename"), " in data.table's `setnames()`, ",
+      "which changes its table in place; R8 and base R give a new table, and R8's carries the renamed column's facts and the rules that read it under the new name.\n\n",
+      sep = ""
+    )
+  }
+  if (!is.na(wide_m("clean_names", "R8"))) {
+    cat(
+      "The cleaning of every name of the same table, each written as a header with a unit (`Value d1 (mg)`, cleaned to `value_d1_mg`), takes ",
+      wide("R8", "clean_names"), " in R8's `r8clean_names()` and ", wide("janitor", "clean_names"), " in janitor's `clean_names()` of the data frame, ",
+      "a reference beside R8 and no peer of the comparison. janitor gives the data frame under the new names; ",
+      "R8 gives a new raven that carries its columns' facts and its rules under the new names, and signals the message `names_cleaned` where a name loses a letter, a digit, or a symbol that the cleaning holds no word for.\n\n",
+      sep = ""
+    )
+  }
 }
 ```
 
