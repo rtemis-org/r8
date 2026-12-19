@@ -228,7 +228,7 @@ scenario(
   "a long call ends when a time limit is reached",
   situation = "A user sets a time limit, or interrupts, while R8 checks, hashes, or writes a value of hundreds of thousands of values, or filters, orders, binds, and writes a table of millions of rows.",
   risk = "The call goes on to its end, whatever the user does.",
-  result = "The call ends with an error that says why, and R8 works afterwards.",
+  result = "The call ends with R's own error of the time limit, which no class of R8's wraps, and R8 works afterwards.",
   code = {
     # The scenario allocates hundreds of MB.
     skip_on_cran()
@@ -258,16 +258,22 @@ scenario(
       `r8to_json() of a table` = function(h) r8to_json(r)
     )
     for (call in names(calls)) {
-      message <- tryCatch(
+      e <- tryCatch(
         {
           setTimeLimit(elapsed = 0.01, transient = TRUE)
           calls[[call]](h)
           "done"
         },
-        error = conditionMessage
+        error = identity
       )
       setTimeLimit()
-      expect_match(message, "time limit", info = call)
+      expect_s3_class(e, "simpleError")
+      expect_false(any(startsWith(class(e), "r8_")), info = call)
+      expect_identical(
+        conditionMessage(e),
+        "reached elapsed time limit",
+        info = call
+      )
     }
     expect_identical(r8validate(out$P(x = 1)), out$P(x = 1))
   }

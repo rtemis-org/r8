@@ -1,9 +1,10 @@
 //! The user's interrupt and R's time limits during a long walk of a value.
 //!
 //! R raises both by a jump. [`interruptible`] runs a walk with the hook of
-//! `rtemis_r8::progress`, which asks R in a C frame that catches the jump
-//! (`r8_check_interrupt()` in `view.c`) and ends the walk by unwinding, so that no
-//! jump crosses a Rust frame.
+//! `rtemis_r8::progress`, which asks R in a C frame that holds the jump under
+//! the scope of the walk's frame (`r8_check_interrupt()` in `view.c`) and ends
+//! the walk by unwinding, so that no jump crosses a Rust frame; the frame then
+//! continues the jump, and the caller receives R's own interrupt or error.
 
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -25,10 +26,9 @@ pub unsafe extern "C" fn r8_set_interrupt_functions(check: *mut ()) {
     CHECK.store(check, Ordering::Release);
 }
 
-/// The payload of the unwinding: the user's interrupt, or a time limit.
-struct Ended {
-    by_user: bool,
-}
+/// The payload of the unwinding that a held jump of R starts: the user's
+/// interrupt, or the error of a time limit of R.
+struct Ended;
 
 fn hook() {
     let f = CHECK.load(Ordering::Acquire);
@@ -36,10 +36,8 @@ fn hook() {
         return;
     }
     let f: unsafe extern "C" fn() -> i32 = unsafe { std::mem::transmute(f) };
-    match unsafe { f() } {
-        0 => {}
-        1 => resume_unwind(Box::new(Ended { by_user: false })),
-        _ => resume_unwind(Box::new(Ended { by_user: true })),
+    if unsafe { f() } != 0 {
+        resume_unwind(Box::new(Ended));
     }
 }
 
@@ -119,7 +117,6 @@ pub(crate) fn interruptible_if<T>(long: bool, f: impl FnOnce() -> Result<T>) -> 
             drop(out);
             state.restore();
             crate::rust_stored::resume_jump();
-            return Err(Error::Other("R8 stopped".to_string()));
         }
         return out.unwrap_or_else(|p| resume_unwind(p));
     }
@@ -141,21 +138,29 @@ pub(crate) fn interruptible_if<T>(long: bool, f: impl FnOnce() -> Result<T>) -> 
         drop(out);
         state.restore();
         crate::rust_stored::resume_jump();
-        return Err(Error::Other("R8 stopped".to_string()));
     }
     match out {
         Ok(Some(Some(v))) => v,
-        // The protection refused to run, or ran nothing.
-        Ok(_) => Err(Error::Other(
-            "R8 stopped: its protection of R's jumps did not run".to_string(),
-        )),
-        Err(p) => match p.downcast::<Ended>() {
-            Ok(e) if e.by_user => Err(Error::Other("R8 stopped: interrupted".to_string())),
-            Ok(_) => Err(Error::Other(
-                "R8 stopped: reached a time limit of setTimeLimit() or setSessionTimeLimit()"
-                    .to_string(),
-            )),
-            Err(p) => resume_unwind(p),
-        },
+        Err(p) if !p.is::<Ended>() => resume_unwind(p),
+        // The protection ran nothing, or a jump ended the walk and is not held.
+        _ => Err(protection_failed()),
     }
+}
+
+/// Ends a walk of [`interruptible_if()`] that R left by a jump, which a
+/// protection inside the walk holds (`crate::value::looking()`): the frame of
+/// `interruptible_if()` continues the jump.
+pub(crate) fn end_walk() -> ! {
+    resume_unwind(Box::new(Ended))
+}
+
+/// The error of the protection of a long walk that ran nothing, or of a jump
+/// that ended the walk and is not held: the core's record of
+/// `Check::JumpProtection`, whose text R raises as its error.
+fn protection_failed() -> Error {
+    use rtemis_r8::diagnostic::tables::{Check, Internal};
+    Error::Other(Internal::text_of(
+        &Check::JumpProtection,
+        &rtemis_r8::problem::RSyntax,
+    ))
 }

@@ -53,12 +53,6 @@ use crate::table::refusal;
 /// R's `NA_real_`.
 const NA_REAL: f64 = f64::from_bits(rtemis_r8::abi::NA_DOUBLE_BITS);
 
-/// The error of a call that R ended by a jump, which continues once the call
-/// returns.
-fn jump_error() -> extendr_api::Error {
-    extendr_api::Error::Other("R8 stopped".to_string())
-}
-
 /// The refusal of the file that R names `label`, of the code, the text, and
 /// the suggestions of `e`.
 fn file_refusal(e: &R8dError, label: &str) -> Robj {
@@ -139,7 +133,7 @@ fn r8_write_r8d(x: Robj, file: &str, label: &str, overwrite: bool) -> Result<Rob
         match written {
             Some(Ok(bytes)) => Ok(list!(message = write_message(xs, label, "r8d", bytes)).into()),
             Some(Err(e)) => Ok(file_refusal(&e, label)),
-            None => Err(jump_error()),
+            None => crate::interrupt::end_walk(),
         }
     })
 }
@@ -379,7 +373,7 @@ fn read_value(reader: &mut Reader<File>, label: &str, start: Instant) -> Result<
             crate::checks::validate_access(RView::Whole(unsafe { x.get() }), &q, lookup, cache)
         })
     })
-    .ok_or_else(jump_error)?;
+    .unwrap_or_else(|| crate::interrupt::end_walk());
     // A file that a host wrote holds a valid value; the problems of any
     // other are the read's error (`value_problems_file`).
     if !errors.is_empty() {
@@ -529,7 +523,7 @@ fn table_value(
         };
         let mut check = Some(check);
         let checked = crate::value::looking(|| (check.take().expect("one check"))(x.get(), lookup))
-            .ok_or_else(jump_error)?;
+            .unwrap_or_else(|| crate::interrupt::end_walk());
         if let Err(e) = checked {
             return Ok(refuse(e));
         }
@@ -539,7 +533,7 @@ fn table_value(
                 crate::checks::validate_access(RView::Whole(x.get()), &q, lookup, cache)
             })
         })
-        .ok_or_else(jump_error)?;
+        .unwrap_or_else(|| crate::interrupt::end_walk());
         // A file that a host wrote holds a valid value; the problems of any
         // other are the read's error (`value_problems_file`).
         if !errors.is_empty() {
@@ -1117,8 +1111,10 @@ fn r8_descriptor(x: Robj, label: &str, key: bool, caller: &str, threads: i32) ->
     let threads = usize::try_from(threads).unwrap_or(1).max(1);
     let lookup: &dyn TypeLookup = &made;
     let described = crate::interrupt::interruptible_if(true, || {
-        crate::value::looking(|| describe(RView::Whole(xs), &q, lookup, threads))
-            .ok_or_else(jump_error)
+        Ok(
+            crate::value::looking(|| describe(RView::Whole(xs), &q, lookup, threads))
+                .unwrap_or_else(|| crate::interrupt::end_walk()),
+        )
     })?;
     let described = match described {
         Ok(d) => d,
@@ -1328,7 +1324,7 @@ fn r8_descriptor_value(
             |k| {
                 let x = unsafe { VECTOR_ELT(cols, k as R_xlen_t) };
                 let mut b = crate::value::looking(|| d.buffer(k, RView::Whole(x)))
-                    .ok_or_else(|| R8dError::Io("R8 stopped".to_string()))??;
+                    .unwrap_or_else(|| crate::interrupt::end_walk())?;
                 unsafe { vector_of(b.cells(d)) }
             },
             |v, lookup| d.check_cells(RView::Whole(v), lookup, threads),

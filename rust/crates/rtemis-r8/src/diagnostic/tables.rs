@@ -1837,6 +1837,11 @@ pub enum Check {
         /// Whether a read or `parquet_close()` has taken the file.
         taken: bool,
     },
+    /// The protection of a long walk against R's jumps, which holds the jump
+    /// of the user's interrupt or of a time limit of R under the scope of the
+    /// walk's frame; it ran nothing, or a jump ended the walk where none is
+    /// held. spec: R8/class-system#c-interface
+    JumpProtection,
 }
 
 impl Check {
@@ -1876,6 +1881,7 @@ impl Check {
             Check::ParquetOpened { .. } => {
                 "the Parquet file that `parquet_open()` opened for the read".to_string()
             }
+            Check::JumpProtection => "the protection of a long walk against R's jumps".to_string(),
         }
     }
 
@@ -1904,6 +1910,10 @@ impl Check {
             Check::ParquetOpened { taken: false } => {
                 Some("the object given holds no file of `parquet_open()`".to_string())
             }
+            Check::JumpProtection => Some(
+                "the protection ran nothing, or a jump of R ended the walk and is not held"
+                    .to_string(),
+            ),
             Check::Companion { function, plan } => Some(format!(
                 "`{}` has no body in Rust of its {}",
                 s.function(function),
@@ -2518,6 +2528,10 @@ mod tests {
         assert_eq!(
             d.cause.map(|c| c.headline).as_deref(),
             Some("the object given holds no file of `parquet_open()`")
+        );
+        assert_eq!(
+            Internal::text_of(&Check::JumpProtection, &RSyntax),
+            "R8 failed while checking the protection of a long walk against R's jumps. [internal]\n       Cause: the protection ran nothing, or a jump of R ended the walk and is not held\n  Suggestion: report the error to R8's maintainers, with its code and its cause"
         );
     }
 

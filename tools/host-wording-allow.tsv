@@ -33,12 +33,12 @@
 636	host:r/R:wording
 122	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
-34763	host:r/src/rust/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
-100	host:r/src/rust/src:raises
-905	host:r/src/rust/src:wording
+34758	host:r/src/rust/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
+95	host:r/src/rust/src:raises
+898	host:r/src/rust/src:wording
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
 0	host:r/src:descriptions
-2818	host:r/src:lines  # raised 2026-12-14: The C routine of x[i, j] <- value raises the C glue's lines
+2802	host:r/src:lines  # raised 2026-12-14: The C routine of x[i, j] <- value raises the C glue's lines
 0	host:r/src:raises
 20	host:r/src:wording
 0	list:python/tests/conditions-without-code.tsv
@@ -111,7 +111,7 @@
 96	r/src/rust/src/exports.rs
 4	r/src/rust/src/fieldtype.rs
 73	r/src/rust/src/format.rs
-7	r/src/rust/src/interrupt.rs
+1	r/src/rust/src/interrupt.rs
 15	r/src/rust/src/irde.rs
 2	r/src/rust/src/irser.rs
 3	r/src/rust/src/literal.rs
@@ -119,7 +119,7 @@
 32	r/src/rust/src/params.rs
 10	r/src/rust/src/pins.rs
 3	r/src/rust/src/progress.rs
-18	r/src/rust/src/r8d.rs
+17	r/src/rust/src/r8d.rs
 41	r/src/rust/src/reader.rs
 8	r/src/rust/src/report.rs
 49	r/src/rust/src/rust_stored.rs

@@ -13,7 +13,6 @@
 // uses, so the owner's memory is only read.
 
 #include <setjmp.h>
-#include <signal.h>
 
 // A jump buffer that leaves the signal mask alone: sigsetjmp(buf, 0) saves
 // no mask, where setjmp() on macOS and the BSDs saves it with a system call
@@ -269,9 +268,9 @@ static SEXP r8_namespace(SEXP dispatch);
 int r8_calc_site(void);
 
 // The kind of a protection: R8's own code, whose callback opens the scope
-// again; a package's code, whose callback calls R; and the check of an
-// interrupt, whose jump ends at the protection and is never held.
-typedef enum ProtectMode { PROTECT_OWN, PROTECT_PACKAGE, PROTECT_END } ProtectMode;
+// again; and a package's code, or R8's check of the user's interrupt, whose
+// callback calls R.
+typedef enum ProtectMode { PROTECT_OWN, PROTECT_PACKAGE } ProtectMode;
 
 typedef struct Protected {
   SEXP (*fn)(void *);
@@ -345,7 +344,7 @@ static R8Status protect_on(ProtectMode mode, SEXP (*fn)(void *data), void *data,
   p.fn = fn;
   p.data = data;
   p.outer = scope;
-  p.may_hold = mode != PROTECT_END && scope != 0;
+  p.may_hold = scope != 0;
   p.reopen = mode == PROTECT_OWN;
   if (R8_SETJMP(p.jump)) {
     scope = p.outer;
@@ -654,34 +653,20 @@ static SEXP check_interrupt(void *data) {
   return R_NilValue;
 }
 
-static SEXP limit_reached(SEXP condition, void *reached) {
-  (void) condition;
-  *(int *) reached = 1;
-  return R_NilValue;
-}
-
-static SEXP check_both(void *reached) {
-  return R_tryCatchError(check_interrupt, NULL, limit_reached, reached);
-}
-
-// Whether the user interrupted R (2), a time limit of R is reached (1), or neither
-// (0); R's jump ends here. The interrupt is raised again, which R takes once
-// R8's code has returned. A held jump also ends the work (2), and the frame
-// that opened the scope continues it.
+// Whether a jump of R ends the walk (1), or none does (0): R's check of the
+// user's interrupt raises the interrupt, or the error of a time limit of R.
+// The check runs as a package's code does (PROTECT_PACKAGE), so that under
+// the scope of the walk's frame (`interruptible_if()` in `interrupt.rs`) the
+// jump is held, and the frame continues it once R8's code has returned: the
+// caller receives R's own interrupt or error. A jump held earlier also ends
+// the walk. spec: R8/class-system#c-interface
 int r8_check_interrupt(void) {
   if (held) {
-    return 2;
+    return 1;
   }
-  int reached = 0;
   SEXP value = R_NilValue;
   R8Error err = {{0}, {0}};
-  if (protect_on(PROTECT_END, check_both, &reached, &value, &err) == R8_UNWIND) {
-#ifndef _WIN32
-    raise(SIGINT);
-#endif
-    return 2;
-  }
-  return reached;
+  return protect_on(PROTECT_PACKAGE, check_interrupt, NULL, &value, &err) == R8_UNWIND;
 }
 
 
