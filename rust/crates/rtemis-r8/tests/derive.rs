@@ -29,14 +29,14 @@ enum Kernel {
 #[r8(namespace = "rtemis", version = 1)]
 #[r8(rule(
     id = "RBF_GAMMA",
-    invariant = r#"{"<=": [{"var": "kernel.gamma"}, 10]}"#,
-    message = "gamma is at most 10."
+    invariant = r#"{"<=": [{"val": ["kernel", "gamma"]}, 10.0]}"#,
+    description = "gamma is at most 10."
 ))]
 #[r8(rule(
     id = "RBF_COST",
-    invariant = r#"{"<=": [{"var": "cost"}, 100]}"#,
-    when = r#"{"is_variant": [{"var": "kernel"}, "Rbf"]}"#,
-    message = "cost is at most 100 with the Rbf kernel."
+    invariant = r#"{"<=": [{"val": ["cost"]}, 100.0]}"#,
+    when = r#"{"is_variant": [{"val": ["kernel"]}, "Rbf"]}"#,
+    description = "cost is at most 100 with the Rbf kernel."
 ))]
 struct Svm {
     /// Cost of a margin violation.
@@ -54,7 +54,11 @@ struct Svm {
 }
 
 fn fixture() -> IrDocument {
-    IrDocument::from_json(include_str!("fixtures/svm.ir.json")).unwrap()
+    IrDocument::from_json(
+        include_str!("fixtures/svm.ir.json"),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -260,7 +264,7 @@ fn a_newtype_variant_is_flattened_with_the_tag() {
     let text = r.to_document().unwrap();
     assert_eq!(
         text,
-        r#"{"$type":"demo::Rows","$types":{"demo::Ranges":1,"demo::Rows":1},"$declarations":{"demo::Ranges":"sha256:5470bf935b42395179cbb7b6109f38213f8d6ecc62ef8c99547dcde5e5de7431","demo::Rows":"sha256:53dd3a0d902ef3d1044a91ab460aa46de4c47e8d13dbf07bf05297953f7a3fd6"},"start":5,"kind":"Ranged"}"#
+        r#"{"$type":"demo::Rows","$types":{"demo::Ranges":1,"demo::Rows":1},"$declarations":{"demo::Ranges":"sha256:0505c6a93c2e0acab524ef566e4c8e9d0d719473babaad92a4b3bb175b4ab416","demo::Rows":"sha256:62b5904511e294680cf2a5edb1e0ae2ff512804a34d97a009f1bef44f8a33390"},"start":5,"kind":"Ranged"}"#
     );
     assert_eq!(Rows::from_document(&text).unwrap(), r);
     let bad = Rows::Ranged(Ranges { start: -1 });
@@ -271,14 +275,14 @@ fn a_newtype_variant_is_flattened_with_the_tag() {
 /// A rule of each operator of one kind of operand, as the derive writes it.
 #[derive(R8)]
 #[r8(namespace = "operators", version = 1)]
-#[r8(rule(invariant = r#"{"<": [{"abs": [{"var": "x"}]}, 10]}"#))]
+#[r8(rule(invariant = r#"{"<": [{"abs": [{"val": ["x"]}]}, 10]}"#))]
 #[r8(rule(
-    invariant = r#"{"<": [{"sqrt": [{"exp": [{"log": [{"pmax": [{"var": "x"}, 1]}]}]}]}, 10]}"#
+    invariant = r#"{"<": [{"sqrt": [{"exp": [{"log": [{"pmax": [{"val": ["x"]}, 1]}]}]}]}, 10]}"#
 ))]
-#[r8(rule(invariant = r#"{"<": [{"pmin": [{"var": "x"}, 1]}, 2]}"#))]
-#[r8(rule(invariant = r#"{"!": [{"is_na": [{"path": ["x"]}]}]}"#))]
-#[r8(rule(invariant = r#"{"<": [{"nchar": [{"var": "s"}]}, 10]}"#))]
-#[r8(rule(invariant = r#"{"<": [{"mean": [{"var": "v"}]}, {"sum": [{"var": "v"}]}]}"#))]
+#[r8(rule(invariant = r#"{"<": [{"pmin": [{"val": ["x"]}, 1]}, 2]}"#))]
+#[r8(rule(invariant = r#"{"!": [{"is_na": [{"val": ["x"]}]}]}"#))]
+#[r8(rule(invariant = r#"{"<": [{"nchar": [{"val": ["s"]}]}, 10]}"#))]
+#[r8(rule(invariant = r#"{"<": [{"mean": [{"val": ["v"]}]}, {"sum": [{"val": ["v"]}]}]}"#))]
 #[allow(dead_code)]
 struct Operators {
     x: f64,
@@ -290,4 +294,104 @@ struct Operators {
 fn a_derived_rule_takes_every_operator() {
     let set = Operators::declarations();
     assert_eq!(rtemis_r8::ir::check_document(&set.documents()[0]), vec![]);
+}
+
+/// Rules whose constants are `{"$integer": 10}` and `10`.
+#[derive(R8)]
+#[r8(namespace = "kinds", version = 1)]
+#[r8(rule(invariant = r#"{"<": [{"val": ["n"]}, {"$integer": 10}]}"#))]
+#[r8(rule(invariant = r#"{"<": [{"val": ["x"]}, 10]}"#))]
+#[allow(dead_code)]
+struct Kinds {
+    n: i32,
+    x: f64,
+}
+
+#[test]
+fn a_derived_rule_reads_its_numbers_as_a_document_does() {
+    use rtemis_r8::ir::Logic;
+    let set = Kinds::declarations();
+    let Some(TypeDef::Struct(s)) = set.documents()[0]
+        .types
+        .iter()
+        .find(|t| t.name().as_str() == "Kinds")
+        .cloned()
+    else {
+        panic!("Kinds is a struct")
+    };
+    let texts = [
+        json!({"<": [{"val": ["n"]}, {"$integer": 10}]}),
+        json!({"<": [{"val": ["x"]}, 10]}),
+    ];
+    for (rule, text) in s.rules.iter().zip(&texts) {
+        assert_eq!(rule.invariant, Logic::from_value(text).unwrap());
+    }
+    let constant = |r: &Logic| match r {
+        Logic::Call { args, .. } => args[1].clone(),
+        other => panic!("{other:?} is no operation"),
+    };
+    assert_eq!(constant(&s.rules[0].invariant), Logic::Integer(10));
+    assert!(matches!(constant(&s.rules[1].invariant), Logic::Double(_)));
+}
+
+/// Counts and amounts that admit another storage of a host.
+#[derive(R8, Debug, Clone, PartialEq)]
+#[r8(namespace = "demo", version = 1)]
+struct Admits {
+    #[r8(min = 0, whole_doubles)]
+    count: i32,
+    #[r8(integers)]
+    amount: Vec<f64>,
+}
+
+#[test]
+fn whole_doubles_and_integers_are_members_of_the_derived_types() {
+    let set = Admits::declarations();
+    let doc = &set.documents()[0];
+    let Some(TypeDef::Struct(s)) = doc.types.iter().find(|t| t.name().as_str() == "Admits") else {
+        panic!("Admits is a struct")
+    };
+    let types: Vec<serde_json::Value> = s
+        .fields
+        .iter()
+        .map(|f| serde_json::to_value(&f.ty).unwrap())
+        .collect();
+    assert_eq!(
+        types,
+        [
+            json!({"kind": "integer", "min": 0, "whole_doubles": true}),
+            json!({"kind": "vec", "element": {"kind": "double", "integers": true}}),
+        ]
+    );
+}
+
+#[test]
+fn a_flag_of_another_storage_applies_to_its_own_kind() {
+    use rtemis_r8::derive::{Constraints, constrain};
+    use rtemis_r8::ir::{DoubleType, FieldType, IntegerType};
+    let int = FieldType::Integer(IntegerType::default());
+    let dbl = FieldType::Double(DoubleType::default());
+    let whole = Constraints {
+        whole_doubles: true,
+        ..Default::default()
+    };
+    let integers = Constraints {
+        integers: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        constrain(dbl.clone(), whole, false).unwrap_err(),
+        "`whole_doubles` applies to an integer field"
+    );
+    assert_eq!(
+        constrain(int.clone(), integers, false).unwrap_err(),
+        "`integers` applies to a double field"
+    );
+    assert!(matches!(
+        constrain(int, whole, false).unwrap(),
+        FieldType::Integer(IntegerType {
+            whole_doubles: true,
+            ..
+        })
+    ));
 }

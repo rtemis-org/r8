@@ -6,45 +6,58 @@
 # `spread()`, `portion()`, `counted()`, and `filled()` return one value, which
 # the expressions of R8::calc() call once for each group; `count_of()` gives the
 # calls of `counted()` so far.
+# `wide()` forces 33 typed parameters, beyond the 32 that a call holds on the
+# C stack (`R8_FORCED`, R8's `src/view.c`), beside `...`.
 
 clip <- R8::new_function(
   "clip",
   function(
-    x = R8::arg_vec(R8::type_double(), description = "The values."),
-    lo = R8::arg_double(description = "The lower bound."),
-    hi = R8::arg_double(description = "The upper bound.")
+    x = R8::arg(R8::type_vec(R8::type_double()), description = "The values."),
+    lo = R8::arg(R8::type_double(), description = "The lower bound."),
+    hi = R8::arg(R8::type_double(), description = "The upper bound.")
   ) {
     R8::rust()
   },
   rules = list(order = R8::rule(lo <= hi)),
-  return_type = R8::vec(R8::type_double()),
+  return_type = R8::type_vec(R8::type_double()),
   description = "Holds each element between `lo` and `hi`."
 )
 
 level <- R8::new_function(
   "level",
   function(
-    x = R8::arg_vec(R8::type_double(), description = "Inflows, in order."),
-    lo = R8::arg_double(default = 0, description = "The floor."),
-    hi = R8::arg_double(description = "The capacity.")
+    x = R8::arg(
+      R8::type_vec(R8::type_double()),
+      description = "Inflows, in order."
+    ),
+    lo = R8::arg(R8::type_double(), 0, description = "The floor."),
+    hi = R8::arg(R8::type_double(), description = "The capacity.")
   ) {
     R8::rust()
   },
   rules = list(order = R8::rule(lo <= hi)),
-  return_type = R8::vec(R8::type_double()),
+  return_type = R8::type_vec(R8::type_double()),
   description = "Holds a running sum between `lo` and `hi`."
 )
 
 tally <- R8::new_function(
   "tally",
   function(
-    x = R8::arg_vec(R8::type_integer()),
-    label = R8::arg_character(default = "n"),
-    flags = R8::arg_option(R8::vec(R8::type_logical())),
-    bytes = R8::arg_raw(default = as.raw(1:3)),
-    na.rm = R8::arg_logical(default = FALSE),
+    x = R8::arg(R8::type_vec(R8::type_integer())),
+    label = R8::arg(R8::type_character(), "n"),
+    flags = R8::arg(R8::type_option(R8::type_vec(R8::type_logical())), NULL),
+    bytes = R8::arg(
+      R8::type_raw(),
+      NULL,
+      description = "The bytes; three where omitted."
+    ),
+    na.rm = R8::arg(R8::type_logical(), FALSE),
     data = NULL,
-    k = R8::arg_integer(default = length(x)),
+    k = R8::arg(
+      R8::type_integer(),
+      NULL,
+      description = "The count; the length of `x` where omitted."
+    ),
     ...
   ) {
     R8::rust()
@@ -54,7 +67,12 @@ tally <- R8::new_function(
 
 fraction <- R8::new_function(
   "fraction",
-  function(part = R8::arg_double(), whole = R8::arg_double()) R8::rust(),
+  function(
+    part = R8::arg(R8::type_double()),
+    whole = R8::arg(R8::type_double())
+  ) {
+    R8::rust()
+  },
   return_type = R8::type_double(max = 1)
 )
 
@@ -66,7 +84,9 @@ unwound <- R8::new_function(
 
 spread <- R8::new_function(
   "spread",
-  function(x = R8::arg_vec(R8::type_double(), description = "The values.")) {
+  function(
+    x = R8::arg(R8::type_vec(R8::type_double()), description = "The values.")
+  ) {
     R8::rust()
   },
   return_type = R8::type_double(),
@@ -76,10 +96,14 @@ spread <- R8::new_function(
 portion <- R8::new_function(
   "portion",
   function(
-    x = R8::arg_vec(R8::type_double(), description = "The parts."),
-    whole = R8::arg_vec(R8::type_double(), description = "The wholes."),
-    scale = R8::arg_double(
-      default = 1,
+    x = R8::arg(R8::type_vec(R8::type_double()), description = "The parts."),
+    whole = R8::arg(
+      R8::type_vec(R8::type_double()),
+      description = "The wholes."
+    ),
+    scale = R8::arg(
+      R8::type_double(),
+      1,
       description = "The factor of the ratio."
     )
   ) {
@@ -92,7 +116,9 @@ portion <- R8::new_function(
 
 counted <- R8::new_function(
   "counted",
-  function(x = R8::arg_vec(R8::type_double(), description = "The values.")) {
+  function(
+    x = R8::arg(R8::type_vec(R8::type_double()), description = "The values.")
+  ) {
     R8::rust()
   },
   return_type = R8::type_double(),
@@ -109,8 +135,9 @@ count_of <- R8::new_function(
 filled <- R8::new_function(
   "filled",
   function(
-    x = R8::arg_vec(R8::type_double(), description = "The values."),
-    n = R8::arg_integer(
+    x = R8::arg(R8::type_vec(R8::type_double()), description = "The values."),
+    n = R8::arg(
+      R8::type_integer(),
       description = "The length of the vector that R allocates."
     )
   ) {
@@ -118,4 +145,48 @@ filled <- R8::new_function(
   },
   return_type = R8::type_double(),
   description = "The length of `x`, after R allocates a vector of `n` doubles."
+)
+
+wide <- R8::new_function(
+  "wide",
+  function(
+    p01 = R8::arg(R8::type_double(), 0),
+    p02 = R8::arg(R8::type_double(), 0),
+    p03 = R8::arg(R8::type_double(), 0),
+    p04 = R8::arg(R8::type_double(), 0),
+    p05 = R8::arg(R8::type_double(), 0),
+    p06 = R8::arg(R8::type_double(), 0),
+    p07 = R8::arg(R8::type_double(), 0),
+    p08 = R8::arg(R8::type_double(), 0),
+    p09 = R8::arg(R8::type_double(), 0),
+    p10 = R8::arg(R8::type_double(), 0),
+    p11 = R8::arg(R8::type_double(), 0),
+    p12 = R8::arg(R8::type_double(), 0),
+    p13 = R8::arg(R8::type_double(), 0),
+    p14 = R8::arg(R8::type_double(), 0),
+    p15 = R8::arg(R8::type_double(), 0),
+    p16 = R8::arg(R8::type_double(), 0),
+    p17 = R8::arg(R8::type_double(), 0),
+    p18 = R8::arg(R8::type_double(), 0),
+    p19 = R8::arg(R8::type_double(), 0),
+    p20 = R8::arg(R8::type_double(), 0),
+    p21 = R8::arg(R8::type_double(), 0),
+    p22 = R8::arg(R8::type_double(), 0),
+    p23 = R8::arg(R8::type_double(), 0),
+    p24 = R8::arg(R8::type_double(), 0),
+    p25 = R8::arg(R8::type_double(), 0),
+    p26 = R8::arg(R8::type_double(), 0),
+    p27 = R8::arg(R8::type_double(), 0),
+    p28 = R8::arg(R8::type_double(), 0),
+    p29 = R8::arg(R8::type_double(), 0),
+    p30 = R8::arg(R8::type_double(), 0),
+    p31 = R8::arg(R8::type_double(), 0),
+    p32 = R8::arg(R8::type_double(), 0),
+    p33 = R8::arg(R8::type_double(), description = "The last value."),
+    ...
+  ) {
+    R8::rust()
+  },
+  return_type = R8::type_double(),
+  description = "The sum of the 33 values and the count of the further arguments."
 )

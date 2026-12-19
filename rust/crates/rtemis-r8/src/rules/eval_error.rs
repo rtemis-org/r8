@@ -1,0 +1,372 @@
+//! The error of a rule's evaluation ([`EvalError`]): a typed fact about the
+//! value that a rule reads, worded in a host's syntax when a message is
+//! written ([`EvalError::sentence`]), as a [`super::Fault`] is for a rule
+//! that does not compile.
+//!
+//! An operator is named as rule text writes it ([`super::text::operator_in`]),
+//! and a value found as a diagnosis shows it ([`Shown`]): bounded, written by
+//! [`Syntax::shown`], and withheld where the rule reads a `sensitive` field
+//! ([`EvalError::withhold`]).
+//!
+//! spec: R8/class-system#validation-messages
+
+use super::diagnose::Shown;
+use super::text::operator_in;
+use crate::access::Form;
+use crate::ir::Operator;
+use crate::problem::Syntax;
+
+/// Why an expression has no value: the same cause in a rule of a value, in a
+/// row of a table, and in a computed column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Undefined {
+    /// A division by zero, or 0 to a negative power.
+    DivisionByZero,
+    /// `sqrt` of a negative number.
+    NegativeRoot,
+    /// A logarithm of a number that is not positive.
+    NonPositiveLog,
+    /// A negative number to a power that is not a whole number.
+    NegativePower,
+    /// An integer outside `-2147483647..=2147483647`, from `as_integer` or
+    /// from a sum, difference, or product of integers.
+    IntegerOverflow,
+    /// `as_integer` of a number that is not whole.
+    NotWhole,
+}
+
+impl Undefined {
+    /// The cause's name, such as `division_by_zero`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Undefined::DivisionByZero => "division_by_zero",
+            Undefined::NegativeRoot => "negative_root",
+            Undefined::NonPositiveLog => "non_positive_log",
+            Undefined::NegativePower => "negative_power",
+            Undefined::IntegerOverflow => "integer_overflow",
+            Undefined::NotWhole => "not_whole",
+        }
+    }
+
+    /// The cause of the name `name` ([`Undefined::name`]).
+    pub fn from_name(name: &str) -> Option<Undefined> {
+        [
+            Undefined::DivisionByZero,
+            Undefined::NegativeRoot,
+            Undefined::NonPositiveLog,
+            Undefined::NegativePower,
+            Undefined::IntegerOverflow,
+            Undefined::NotWhole,
+        ]
+        .into_iter()
+        .find(|u| u.name() == name)
+    }
+
+    /// The cause in words, the same in every syntax, such as `division by
+    /// zero`.
+    pub fn text(self) -> &'static str {
+        match self {
+            Undefined::DivisionByZero => "division by zero",
+            Undefined::NegativeRoot => "`sqrt` of a negative number",
+            Undefined::NonPositiveLog => "a logarithm of a number that is not positive",
+            Undefined::NegativePower => "a negative number to a power that is not a whole number",
+            Undefined::IntegerOverflow => {
+                "an integer outside the range from -2147483647 to 2147483647"
+            }
+            Undefined::NotWhole => "`as_integer` of a number that is not whole",
+        }
+    }
+}
+
+/// A position of an expression that takes a logical.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Condition {
+    /// The condition of an `if`.
+    If,
+    /// The condition of `all()` or `any()`, for one element.
+    Quantifier,
+    /// An operand of `&&`.
+    And,
+    /// An operand of `||`.
+    Or,
+    /// The operand of `!`.
+    Not,
+    /// A rule's invariant.
+    Invariant,
+    /// A rule's `when` condition.
+    When,
+}
+
+impl Condition {
+    fn text(self, s: &dyn Syntax) -> String {
+        match self {
+            Condition::If => "an `if` condition".to_string(),
+            Condition::Quantifier => "a quantifier's condition".to_string(),
+            Condition::And => format!("an operand of `{}`", operator_in(Operator::And, s)),
+            Condition::Or => format!("an operand of `{}`", operator_in(Operator::Or, s)),
+            Condition::Not => format!("the operand of `{}`", operator_in(Operator::Not, s)),
+            Condition::Invariant => "a rule's invariant".to_string(),
+            Condition::When => "a rule's `when` condition".to_string(),
+        }
+    }
+}
+
+/// What an operator takes, as its error states it after the operator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Takes {
+    /// Numbers.
+    Numbers,
+    /// An array of numbers; the value found is the array.
+    NumberArray,
+    /// An array of numbers; the value found is an element of the array.
+    NumberElements,
+    /// An array.
+    Array,
+    /// Arrays.
+    Arrays,
+    /// A string.
+    String,
+    /// A factor.
+    Factor,
+    /// A table or a matrix.
+    TableOrMatrix,
+    /// Strings and numbers, which `paste0()` joins.
+    Joinable,
+    /// An array, which `%in%` searches.
+    Searchable,
+    /// A string, the needle of `%in%` over a string.
+    Needle,
+    /// An array, whose elements `length()` counts.
+    Countable,
+    /// An array whose elements are scalars or arrays of them, which
+    /// `n_unique()` compares; the value found is an element of the array.
+    Elements,
+}
+
+impl Takes {
+    fn text(self) -> &'static str {
+        match self {
+            Takes::Numbers => "takes numbers",
+            Takes::NumberArray | Takes::NumberElements => "takes an array of numbers",
+            Takes::Array => "takes an array",
+            Takes::Arrays => "takes arrays",
+            Takes::String => "takes a string",
+            Takes::Factor => "takes a factor",
+            Takes::TableOrMatrix => "takes a table or a matrix",
+            Takes::Joinable => "joins strings and numbers",
+            Takes::Searchable => "searches an array",
+            Takes::Needle => "over a string takes a string",
+            Takes::Countable => "counts the elements of an array",
+            Takes::Elements => "takes an array whose elements are scalars or arrays",
+        }
+    }
+}
+
+/// An operation outside the place that reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Misplaced {
+    /// `.x` outside `all()` and `any()`.
+    Element,
+    /// A cell, which the rows of a table give.
+    Cell,
+    /// An aggregate of the rows of a table, such as `n()`.
+    Aggregate(Operator),
+}
+
+/// The error of a rule's evaluation over a value: a failure that compilation
+/// does not exclude, such as a division by zero or an operand of another
+/// kind than its operator takes in a field of `type_semi_structured()`.
+/// spec: R8/class-system#validation-messages
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EvalError {
+    /// An operand that its operator does not take.
+    Operand {
+        /// The operator.
+        op: Operator,
+        /// What the operator takes.
+        takes: Takes,
+        /// The operand, or the element of it, found.
+        found: Shown,
+    },
+    /// Two values without an order between them.
+    Incomparable {
+        /// The left operand.
+        left: Shown,
+        /// The right operand.
+        right: Shown,
+    },
+    /// An array whose elements have no order, read by `non_increasing()` or
+    /// `non_decreasing()`: a missing element, or elements of kinds without
+    /// an order.
+    Unordered,
+    /// A condition whose value is not a logical.
+    NotLogical {
+        /// The condition.
+        at: Condition,
+        /// The value found.
+        found: Shown,
+    },
+    /// A value that a quantifier reads as a collection and that is none.
+    NotCollection(Shown),
+    /// A value that `is_variant()` reads and that is no value of an enum.
+    NotVariant(Shown),
+    /// A map that holds no string in the member that names the variant.
+    NoVariantMember(String),
+    /// A value of an enum outside the lookup, as a map whose member that
+    /// names the variant is unknown.
+    UnknownEnum,
+    /// The probability of `quantile()`: a number from 0 to 1.
+    Probability(Shown),
+    /// An aggregate without a value: of an empty array, or a spread (`sd()`,
+    /// `var()`) of one number.
+    NoValue {
+        /// The aggregate.
+        op: Operator,
+        /// The array holds one number.
+        one: bool,
+    },
+    /// An operation without a value ([`Undefined`]).
+    Undefined(Undefined),
+    /// An operation outside the place that reads it.
+    Misplaced(Misplaced),
+    /// A value whose host form does not read as its type: the problem of its
+    /// form.
+    Read(Form),
+    /// The value of a computed field of another kind than a scalar or an
+    /// array of scalars.
+    Computed {
+        /// The computed field.
+        field: String,
+        /// The type of the value found, described.
+        found: Shown,
+    },
+}
+
+/// A value found, as an error of evaluation writes it: an array by its number
+/// of elements, and every other value by [`Syntax::shown`].
+fn found_text(x: &Shown, s: &dyn Syntax) -> String {
+    match x {
+        Shown::Length(1) => "an array of 1 element".to_string(),
+        Shown::Length(n) => format!("an array of {n} elements"),
+        x => s.shown(x),
+    }
+}
+
+impl EvalError {
+    /// The sentence of the error in the syntax `s`, without a final period,
+    /// as [`super::Fault::sentence`] writes a rule's fault.
+    pub fn sentence(&self, s: &dyn Syntax) -> String {
+        let op = |o: Operator| format!("`{}`", operator_in(o, s));
+        match self {
+            EvalError::Operand {
+                op: o,
+                takes,
+                found,
+            } => {
+                let mut t = format!("{} {}, found ", op(*o), takes.text());
+                if *takes == Takes::NumberElements {
+                    t.push_str("the element ");
+                }
+                t.push_str(&found_text(found, s));
+                if *o == Operator::Length && matches!(found, Shown::String { .. }) {
+                    t.push_str("; ");
+                    t.push_str(&op(Operator::Nchar));
+                    t.push_str(" counts a string's characters");
+                }
+                t
+            }
+            EvalError::Incomparable { left, right } => format!(
+                "cannot compare {} and {}",
+                found_text(left, s),
+                found_text(right, s)
+            ),
+            EvalError::Unordered => {
+                "an ordered array holds numbers, dates, or date-times".to_string()
+            }
+            EvalError::NotLogical { at, found } => {
+                format!(
+                    "{} is a logical, found {}",
+                    at.text(s),
+                    found_text(found, s)
+                )
+            }
+            EvalError::NotCollection(found) => {
+                format!("{} is not a collection", found_text(found, s))
+            }
+            EvalError::NotVariant(found) => {
+                format!("{} is not a value of the enum", found_text(found, s))
+            }
+            EvalError::NoVariantMember(m) => format!(
+                "a map without a string in {} is not a value of the enum",
+                s.name(m)
+            ),
+            EvalError::UnknownEnum => {
+                "the variant of an enum outside the lookup cannot be read".to_string()
+            }
+            EvalError::Probability(found) => format!(
+                "the probability of {} is a number from 0 to 1, found {}",
+                op(Operator::Quantile),
+                found_text(found, s)
+            ),
+            EvalError::NoValue { op: o, one } => format!(
+                "{} of {} has no value",
+                op(*o),
+                if *one { "one number" } else { "an empty array" }
+            ),
+            EvalError::Undefined(u) => u.text().to_string(),
+            EvalError::Misplaced(Misplaced::Element) => {
+                "`.x` is read inside `all()` or `any()`".to_string()
+            }
+            EvalError::Misplaced(Misplaced::Cell) => {
+                "a cell is read by the rows of a table".to_string()
+            }
+            EvalError::Misplaced(Misplaced::Aggregate(o)) => {
+                format!("{} reads the rows of a table", op(*o))
+            }
+            EvalError::Read(f) => f.sentence(s),
+            EvalError::Computed { field, found } => format!(
+                "computed field {} takes a scalar or an array of scalars, found {}",
+                s.name(field),
+                found_text(found, s)
+            ),
+        }
+    }
+
+    /// Withholds every value that the error found ([`Shown::Sensitive`]), for
+    /// a rule that reads a `sensitive` field: the error states the operator
+    /// and the kind it takes, and no value.
+    /// spec: R8/class-system#validation-messages
+    pub fn withhold(&mut self) {
+        match self {
+            EvalError::Operand { found, .. }
+            | EvalError::NotLogical { found, .. }
+            | EvalError::NotCollection(found)
+            | EvalError::NotVariant(found)
+            | EvalError::Probability(found) => *found = Shown::Sensitive,
+            EvalError::Incomparable { left, right } => {
+                *left = Shown::Sensitive;
+                *right = Shown::Sensitive;
+            }
+            EvalError::Read(f) => f.withhold(),
+            EvalError::Unordered
+            | EvalError::NoVariantMember(_)
+            | EvalError::UnknownEnum
+            | EvalError::NoValue { .. }
+            | EvalError::Undefined(_)
+            | EvalError::Misplaced(_)
+            | EvalError::Computed { .. } => {}
+        }
+    }
+}
+
+impl From<Form> for Box<EvalError> {
+    fn from(f: Form) -> Box<EvalError> {
+        Box::new(EvalError::Read(f))
+    }
+}
+
+impl From<Undefined> for Box<EvalError> {
+    fn from(u: Undefined) -> Box<EvalError> {
+        Box::new(EvalError::Undefined(u))
+    }
+}

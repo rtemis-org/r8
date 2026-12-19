@@ -20,7 +20,7 @@ fn a_type_constrains_its_values_by_rules_bounds_and_open_fields() {
             {"kind": "struct", "name": "Ruled", "description": "", "version": 1,
              "fields": [{"name": "lo", "type": {"kind": "double"}, "description": ""},
                         {"name": "hi", "type": {"kind": "double"}, "description": ""}],
-             "rules": [{"invariant": {"<=": [{"var": "lo"}, {"var": "hi"}]}}]},
+             "rules": [{"invariant": {"<=": [{"val": ["lo"]}, {"val": ["hi"]}]}}]},
             {"kind": "struct", "name": "Bounded", "description": "", "version": 1,
              "fields": [{"name": "n", "type": {"kind": "vec", "element": {"kind": "integer", "min": 0}}, "description": ""}]},
             {"kind": "struct", "name": "Holds", "description": "", "version": 1,
@@ -30,7 +30,9 @@ fn a_type_constrains_its_values_by_rules_bounds_and_open_fields() {
         ],
         "traits": [], "impls": []
     });
-    let docs = DocumentSet::from(vec![IrDocument::from_json(&doc.to_string()).unwrap()]);
+    let docs = DocumentSet::from(vec![
+        IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup).unwrap(),
+    ]);
     let q = |s: &str| QualifiedName::parse(s).unwrap();
     assert!(!constrains(&q("ns::Plain"), &docs));
     assert!(constrains(&q("ns::Ruled"), &docs));

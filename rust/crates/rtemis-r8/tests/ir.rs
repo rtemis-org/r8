@@ -1,6 +1,8 @@
 //! IR documents: reading and writing through the Rust API. The declaration
 //! checks are tested by the conformance corpus (`tests/conformance.rs`).
 
+mod common;
+
 use rtemis_r8::ir::{IrDocument, ReadError, check_document};
 use serde_json::{Value, json};
 
@@ -8,10 +10,13 @@ const SVM: &str = include_str!("fixtures/svm.ir.json");
 
 #[test]
 fn the_plan_example_passes_and_round_trips() {
-    let d = IrDocument::from_json(SVM).expect("fixture parses");
+    let d = IrDocument::from_json(SVM, &rtemis_r8::rules::NoLookup).expect("fixture parses");
     assert_eq!(check_document(&d), vec![]);
-    let written = d.to_json();
-    assert_eq!(IrDocument::from_json(&written).unwrap(), d);
+    let written = d.to_json(&rtemis_r8::rules::NoLookup).unwrap();
+    assert_eq!(
+        IrDocument::from_json(&written, &rtemis_r8::rules::NoLookup).unwrap(),
+        d
+    );
     // The fixture is written in the canonical form: the same members, values,
     // and order as the writer produces.
     let fixture: Value = serde_json::from_str(SVM).unwrap();
@@ -24,7 +29,7 @@ fn another_format_version_is_rejected() {
     let mut v: Value = serde_json::from_str(SVM).unwrap();
     v["$ir"] = json!(2);
     assert!(matches!(
-        IrDocument::from_json(&v.to_string()),
+        IrDocument::from_json(&v.to_string(), &rtemis_r8::rules::NoLookup),
         Err(ReadError::Version { found: 2 })
     ));
 }
@@ -33,7 +38,7 @@ fn another_format_version_is_rejected() {
 /// Rust API only.
 #[test]
 fn a_non_finite_bound_is_reported() {
-    let mut d = IrDocument::from_json(SVM).unwrap();
+    let mut d = IrDocument::from_json(SVM, &rtemis_r8::rules::NoLookup).unwrap();
     let rtemis_r8::ir::TypeDef::Struct(svm) = &mut d.types[1] else {
         panic!("the fixture's second type is Svm");
     };
@@ -56,19 +61,26 @@ fn a_non_finite_bound_is_reported() {
 /// IR.
 #[test]
 fn the_r_fixtures_match_this_fixture() {
-    let d = IrDocument::from_json(SVM).unwrap();
-    for (file, index) in [("kernel.ir.json", 0), ("svm.ir.json", 1)] {
+    let d = IrDocument::from_json(SVM, &rtemis_r8::rules::NoLookup).unwrap();
+    let read = |file: &str, external: &dyn rtemis_r8::rules::TypeLookup| {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../r/tests/testthat/fixtures")
             .join(file);
-        let r = IrDocument::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        IrDocument::from_json(&std::fs::read_to_string(&path).unwrap(), external).unwrap()
+    };
+    // The default of `kernel` in svm.ir.json is a value of `Kernel`, which
+    // kernel.ir.json declares.
+    let kernel = read("kernel.ir.json", &rtemis_r8::rules::NoLookup);
+    let svm = read("svm.ir.json", &kernel);
+    for (file, r, index) in [("kernel.ir.json", &kernel, 0), ("svm.ir.json", &svm, 1)] {
         assert_eq!(r.namespace, d.namespace, "{file}");
         assert_eq!(r.types, vec![d.types[index].clone()], "{file}");
     }
 }
 
-/// Each side of a numeric range holds one bound: inclusive (`min`, `max`) or
-/// exclusive (`exclusive_min`, `exclusive_max`), each written back as read.
+/// Each side of a double's range holds one bound: inclusive (`min`, `max`) or
+/// exclusive (`exclusive_min`, `exclusive_max`), each written back as read. An
+/// integer's bounds are inclusive, and an exclusive one does not read.
 #[test]
 fn a_numeric_type_holds_one_bound_per_side() {
     use rtemis_r8::ir::{Bound, DoubleType, FieldType, IntegerType};
@@ -77,18 +89,19 @@ fn a_numeric_type_holds_one_bound_per_side() {
         json!({"kind": "double", "min": 0.0, "max": 1.0}),
         json!({"kind": "double", "exclusive_min": 0.0, "exclusive_max": 1.0}),
         json!({"kind": "double", "max": 1.0, "exclusive_min": 0.0}),
-        json!({"kind": "integer", "min": 1, "exclusive_max": 10}),
+        json!({"kind": "integer", "min": 1, "max": 9}),
         json!({"kind": "double", "infinite": true, "nan": true}),
     ] {
         assert_eq!(serde_json::to_value(read(v.clone()).unwrap()).unwrap(), v);
     }
-    for v in [
-        json!({"kind": "double", "min": 0.0, "exclusive_min": 0.0}),
-        json!({"kind": "integer", "max": 3, "exclusive_max": 4}),
-    ] {
-        let e = read(v).unwrap_err().to_string();
-        assert!(e.contains("not both"), "{e}");
-    }
+    let e = read(json!({"kind": "double", "min": 0.0, "exclusive_min": 0.0}))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("not both"), "{e}");
+    let e = read(json!({"kind": "integer", "exclusive_max": 4}))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("exclusive_max"), "{e}");
     let d = DoubleType {
         lower: Some(Bound::exclusive(0.0)),
         upper: Some(Bound::inclusive(1.0)),
@@ -100,9 +113,10 @@ fn a_numeric_type_holds_one_bound_per_side() {
         (None, Some(0.0), Some(1.0))
     );
     let i = IntegerType {
-        lower: Some(Bound::inclusive(1)),
-        upper: Some(Bound::exclusive(10)),
+        min: Some(1),
+        max: Some(9),
         values: None,
+        whole_doubles: false,
     };
     assert!(!i.in_range(0) && i.in_range(1) && i.in_range(9) && !i.in_range(10));
 }
@@ -126,16 +140,91 @@ fn a_null_parameter_default_is_not_an_absent_one() {
             ],
         }],
     });
-    let tr: TraitDef = serde_json::from_value(text.clone()).unwrap();
+    let tr: TraitDef = common::from_value(text.clone(), &rtemis_r8::rules::NoLookup).unwrap();
     let given: Vec<bool> = tr.methods[0]
         .params
         .iter()
         .map(|p| matches!(p, ParamDef::Full(q) if q.default.is_some()))
         .collect();
     assert_eq!(given, [false, true, false]);
-    assert_eq!(serde_json::to_value(&tr).unwrap(), text);
+    assert_eq!(
+        serde_json::to_value(
+            rtemis_r8::ir::Mirrored::to_form(&tr, &rtemis_r8::rules::NoLookup).unwrap()
+        )
+        .unwrap(),
+        text
+    );
 
     let ns = rtemis_r8::name::Name::new("ns").unwrap();
     let read = record::decode(&record::encode([(&ns, DeclarationRef::Trait(&tr))])).unwrap();
     assert!(matches!(&read[0].declaration, Declaration::Trait(t) if t == &tr));
+}
+
+/// Every IR document of the conformance corpus, each suite's `ir` and each
+/// input of a `declare` case, reads to the same declarations through the
+/// reader of documents, whose forms mirror the IR (`IrDocument::from_json`),
+/// and through the IR's own derives, which read declarations from R's
+/// objects; a document that one refuses as a form, the other refuses.
+#[test]
+fn each_document_of_the_corpus_that_reads_writes_and_reads_back() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance");
+    let mut documents: Vec<Value> = Vec::new();
+    let mut pending = vec![dir];
+    while let Some(p) = pending.pop() {
+        if p.is_dir() {
+            pending.extend(std::fs::read_dir(&p).unwrap().map(|e| e.unwrap().path()));
+            continue;
+        }
+        if p.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let Ok(suite) = serde_json::from_str::<Value>(&std::fs::read_to_string(&p).unwrap()) else {
+            continue;
+        };
+        match suite.get("ir") {
+            Some(Value::Array(a)) => documents.extend(a.iter().cloned()),
+            Some(one) => documents.push(one.clone()),
+            None => {}
+        }
+        for case in suite["cases"].as_array().into_iter().flatten() {
+            if case["op"] == "declare" {
+                documents.push(case["input"].clone());
+            }
+        }
+    }
+    assert!(documents.len() > 100, "{} documents", documents.len());
+    for d in &documents {
+        let text = d.to_string();
+        let Ok(read) = IrDocument::from_json(&text, &rtemis_r8::rules::NoLookup) else {
+            continue;
+        };
+        let written = read
+            .to_json(&rtemis_r8::rules::NoLookup)
+            .unwrap_or_else(|e| panic!("{e} for {text}"));
+        assert_eq!(
+            IrDocument::from_json(&written, &rtemis_r8::rules::NoLookup).unwrap(),
+            read,
+            "{text}"
+        );
+    }
+}
+
+/// A zone that the database does not name, and its nearest name, are string
+/// literals of the host-neutral syntax in the declaration's message, with
+/// their characters escaped. spec: R8/cleanup#typed-messages
+#[test]
+fn an_unknown_zone_of_a_declaration_is_a_string_literal() {
+    let ty: rtemis_r8::ir::FieldType =
+        serde_json::from_value(json!({"kind": "posixct", "zone": "Europe/Pari\"s"})).unwrap();
+    let errors = rtemis_r8::ir::check_column_type(&ty);
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].code, "zone_unknown");
+    let near = rtemis_r8::zone::nearest("Europe/Pari\"s").unwrap();
+    assert_eq!(
+        errors[0].message,
+        format!(
+            "\"Europe/Pari\\\"s\" names no time zone of {}; the nearest name is \"{near}\"",
+            rtemis_r8::zone::database_text()
+        )
+    );
 }

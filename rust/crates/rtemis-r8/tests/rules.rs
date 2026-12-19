@@ -1,14 +1,16 @@
 //! Evaluation of compiled rules over JSON values.
 
+mod common;
+
 use rtemis_r8::ir::{FieldType, IrDocument, RuleDef, TypeDef};
-use rtemis_r8::rules::{CompiledRule, Outcome, RowRule};
+use rtemis_r8::rules::{CompiledRule, Condition, EvalError, Outcome, RowRule, Shown, Undefined};
 use serde_json::{Value, json};
 
 const SVM: &str = include_str!("fixtures/svm.ir.json");
 const BIOC: &str = include_str!("../../../../conformance/declare/exercise/bioconductor.json");
 
 fn svm_doc() -> IrDocument {
-    IrDocument::from_json(SVM).unwrap()
+    IrDocument::from_json(SVM, &rtemis_r8::rules::NoLookup).unwrap()
 }
 
 /// Compiles a rule given as JSON against struct `index` of `doc`.
@@ -32,23 +34,34 @@ fn fixture_rule(doc: &IrDocument, id: &str) -> CompiledRule {
     CompiledRule::compile(r, &s.fields, doc).unwrap()
 }
 
+/// The rule's outcome over a JSON document without declared types, in which
+/// every member reads as a semi-structured value.
+fn check(rule: &CompiledRule, value: &Value) -> Result<Outcome, Box<EvalError>> {
+    rule.check_access(
+        rtemis_r8::access::Json::new(value),
+        &[],
+        &rtemis_r8::rules::NoLookup,
+    )
+}
+
 /// A violation at JSON Pointers whose parts are fields and positions.
 fn violated(paths: &[&str]) -> Outcome {
     use rtemis_r8::problem::Segment;
-    Outcome::Violated(
-        paths
+    Outcome::Violated {
+        total: paths.len() as u64,
+        paths: paths
             .iter()
             .map(|p| {
                 p.split('/')
                     .skip(1)
                     .map(|k| match k.parse::<u64>() {
-                        Ok(i) => Segment::Element(i),
+                        Ok(i) => Segment::Element(i, rtemis_r8::problem::Held::Unboxed),
                         Err(_) => Segment::Field(k.to_string()),
                     })
                     .collect()
             })
             .collect(),
-    )
+    }
 }
 
 #[test]
@@ -56,11 +69,11 @@ fn a_variant_field_is_absent_for_other_variants() {
     let doc = svm_doc();
     let gamma = fixture_rule(&doc, "RBF_GAMMA");
     let linear = json!({"cost": 1, "kernel": "Linear"});
-    assert_eq!(gamma.check(&linear).unwrap(), Outcome::Holds);
+    assert_eq!(check(&gamma, &linear).unwrap(), Outcome::Holds);
     let small = json!({"cost": 1, "kernel": {"type": "Rbf", "gamma": 0.5}});
-    assert_eq!(gamma.check(&small).unwrap(), Outcome::Holds);
+    assert_eq!(check(&gamma, &small).unwrap(), Outcome::Holds);
     let large = json!({"cost": 1, "kernel": {"type": "Rbf", "gamma": 20}});
-    assert_eq!(gamma.check(&large).unwrap(), violated(&[""]));
+    assert_eq!(check(&gamma, &large).unwrap(), violated(&[""]));
 }
 
 #[test]
@@ -68,10 +81,10 @@ fn when_selects_the_values_a_rule_applies_to() {
     let doc = svm_doc();
     let cost = fixture_rule(&doc, "RBF_COST");
     let rbf = json!({"cost": 500, "kernel": {"type": "Rbf", "gamma": 0.5}});
-    assert_eq!(cost.check(&rbf).unwrap(), violated(&[""]));
+    assert_eq!(check(&cost, &rbf).unwrap(), violated(&[""]));
     // Kernel has a struct variant, so a Linear value is an object too.
     let linear = json!({"cost": 500, "kernel": {"type": "Linear"}});
-    assert_eq!(cost.check(&linear).unwrap(), Outcome::Holds);
+    assert_eq!(check(&cost, &linear).unwrap(), Outcome::Holds);
 }
 
 #[test]
@@ -80,15 +93,15 @@ fn an_absent_operand_makes_the_rule_hold() {
     let r = compile(
         &doc,
         1,
-        json!({"id": "MTRY_MAX", "invariant": {"<=": [{"var": "mtry"}, 10]}, "message": "m"}),
+        json!({"id": "MTRY_MAX", "invariant": {"<=": [{"val": ["mtry"]}, 10]}, "description": "m"}),
     );
     assert_eq!(
-        r.check(&json!({"cost": 1, "mtry": null})).unwrap(),
+        check(&r, &json!({"cost": 1, "mtry": null})).unwrap(),
         Outcome::Holds
     );
-    assert_eq!(r.check(&json!({"cost": 1})).unwrap(), Outcome::Holds);
+    assert_eq!(check(&r, &json!({"cost": 1})).unwrap(), Outcome::Holds);
     assert_eq!(
-        r.check(&json!({"cost": 1, "mtry": 50})).unwrap(),
+        check(&r, &json!({"cost": 1, "mtry": 50})).unwrap(),
         violated(&[""])
     );
 }
@@ -100,37 +113,47 @@ fn is_null_is_a_presence_test() {
     let r = compile(
         &doc,
         1,
-        json!({"id": "W", "invariant": {"or": [{"is_null": [{"var": "weights"}]}, {"!": [{"is_null": [{"var": "mtry"}]}]}]}, "message": "m"}),
+        json!({"id": "W", "invariant": {"or": [{"is_null": [{"val": ["weights"]}]}, {"!": [{"is_null": [{"val": ["mtry"]}]}]}]}, "description": "m"}),
     );
     assert_eq!(
-        r.check(&json!({"weights": null, "mtry": null})).unwrap(),
+        check(&r, &json!({"weights": null, "mtry": null})).unwrap(),
         Outcome::Holds
     );
     assert_eq!(
-        r.check(&json!({"weights": [1, 2], "mtry": 3})).unwrap(),
+        check(&r, &json!({"weights": [1, 2], "mtry": 3})).unwrap(),
         Outcome::Holds
     );
     assert_eq!(
-        r.check(&json!({"weights": [1, 2], "mtry": null})).unwrap(),
+        check(&r, &json!({"weights": [1, 2], "mtry": null})).unwrap(),
         violated(&[""])
     );
 }
 
 #[test]
 fn conditions_take_logicals_only() {
-    // A `type_json()` field compiles as any value; the evaluator still
+    // A `type_semi_structured()` field compiles as any value; the evaluator still
     // refuses a number where a logical belongs.
     let doc = IrDocument::from_json(&json!({"$ir": 1, "namespace": "ns", "types": [
-        {"kind": "struct", "name": "T", "version": 1, "fields": [{"name": "meta", "type": {"kind": "json"}}]}
-    ]}).to_string()).unwrap();
+        {"kind": "struct", "name": "T", "version": 1, "fields": [{"name": "meta", "type": {"kind": "semi_structured"}}]}
+    ]}).to_string(), &rtemis_r8::rules::NoLookup).unwrap();
     let r = compile(
         &doc,
         0,
-        json!({"id": "T", "invariant": {"and": [{"var": "meta"}, true]}, "message": "m"}),
+        json!({"id": "T", "invariant": {"and": [{"val": ["meta"]}, true]}, "description": "m"}),
     );
-    assert_eq!(r.check(&json!({"meta": true})).unwrap(), Outcome::Holds);
-    let err = r.check(&json!({"meta": 1})).unwrap_err();
-    assert!(err.contains("logical"), "{err}");
+    assert_eq!(check(&r, &json!({"meta": true})).unwrap(), Outcome::Holds);
+    let err = check(&r, &json!({"meta": 1})).unwrap_err();
+    assert_eq!(
+        *err,
+        EvalError::NotLogical {
+            at: Condition::And,
+            found: Shown::Number("1".to_string()),
+        }
+    );
+    assert_eq!(
+        err.sentence(&rtemis_r8::problem::Neutral),
+        "an operand of `&&` is a logical, found 1"
+    );
 }
 
 fn bioc_doc(case: &str) -> IrDocument {
@@ -142,18 +165,29 @@ fn bioc_doc(case: &str) -> IrDocument {
         .find(|c| c["id"] == case)
         .unwrap()["input"]
         .clone();
-    serde_json::from_value(input).unwrap()
+    common::from_value(input, &rtemis_r8::rules::NoLookup).unwrap()
 }
 
-fn rule_of(doc: &IrDocument, ty: &str, id: &str) -> CompiledRule {
-    let s = doc
-        .types
+fn struct_of<'d>(doc: &'d IrDocument, ty: &str) -> &'d rtemis_r8::ir::StructDef {
+    doc.types
         .iter()
         .find_map(|t| match t {
             TypeDef::Struct(s) if s.name.as_str() == ty => Some(s),
             _ => None,
         })
-        .unwrap();
+        .unwrap()
+}
+
+/// Checks `rule` against `value`, a value of the struct `ty` of `doc` in its
+/// JSON form, read by its fields' types.
+fn check_typed(doc: &IrDocument, ty: &str, rule: &CompiledRule, value: &Value) -> Outcome {
+    let fields = &struct_of(doc, ty).fields;
+    rule.check_access(rtemis_r8::access::Json::new(value), fields, doc)
+        .unwrap()
+}
+
+fn rule_of(doc: &IrDocument, ty: &str, id: &str) -> CompiledRule {
+    let s = struct_of(doc, ty);
     let r = s
         .rules
         .iter()
@@ -179,15 +213,19 @@ fn all_reports_each_failing_element_of_an_index_map() {
     let item = |i| {
         vec![
             Segment::Field("assays".into()),
-            Segment::Element(i),
+            Segment::Element(i, rtemis_r8::problem::Held::Boxed),
             Segment::Form("/value".into()),
         ]
     };
+    let checked = check_typed(&doc, "SummarizedExperiment", &rows, &se);
     assert_eq!(
-        rows.check(&se).unwrap(),
-        Outcome::Violated(vec![item(1), item(2)])
+        checked,
+        Outcome::Violated {
+            paths: vec![item(1), item(2)],
+            total: 2
+        }
     );
-    if let Outcome::Violated(p) = rows.check(&se).unwrap() {
+    if let Outcome::Violated { paths: p, .. } = checked {
         assert_eq!(rtemis_r8::problem::pointer(&p[0]), "/assays/1/value");
     }
 }
@@ -210,11 +248,16 @@ fn row_rules_report_the_cell_and_decode_factors() {
         "width": [10, 100, 0],
         "strand": ["+", "-", "*"]
     });
-    let paths: Vec<String> = end_fits
-        .check_rows(&ranges)
-        .unwrap()
+    let failing = end_fits
+        .failing(rtemis_r8::access::Json::new(&ranges), 3)
+        .unwrap();
+    let paths: Vec<String> = failing
+        .rows
         .iter()
-        .map(|p| rtemis_r8::problem::pointer(p))
+        .map(|&(row, error)| {
+            assert_eq!(error, None);
+            rtemis_r8::problem::pointer(&end_fits.path(row))
+        })
         .collect();
     assert_eq!(paths, vec!["/start/1".to_string()]);
 }
@@ -232,13 +275,53 @@ fn levels_reads_data_levels_and_compares_arrays_in_order() {
         })
     };
     assert_eq!(
-        r.check(&gr(json!(["chr1", "chr2"]))).unwrap(),
+        check_typed(&doc, "GRanges", &r, &gr(json!(["chr1", "chr2"]))),
         Outcome::Holds
     );
     assert_eq!(
-        r.check(&gr(json!(["chr2", "chr1"]))).unwrap(),
+        check_typed(&doc, "GRanges", &r, &gr(json!(["chr2", "chr1"]))),
         violated(&[""])
     );
+}
+
+/// A factor whose host form does not read as a factor is an error of the
+/// rule, worded by the form's problem: the rule neither holds nor fails.
+#[test]
+fn a_factor_that_does_not_read_is_an_error_of_the_rule() {
+    let doc = bioc_doc("granges");
+    let rule: RuleDef = serde_json::from_value(json!({
+        "id": "FIRST",
+        "invariant": {"===": [{"val": ["ranges", "seqnames"]}, ["chr1"]]},
+        "description": "m"
+    }))
+    .unwrap();
+    let r = CompiledRule::compile(&rule, &struct_of(&doc, "GRanges").fields, &doc).unwrap();
+    let gr = |seqnames: Value| {
+        json!({
+            "ranges": {"$length": 1, "seqnames": seqnames, "start": [1], "width": [1], "strand": ["*"]},
+            "mcols": {"$length": 1},
+            "seqinfo": {"seqnames": ["chr1"], "seqlengths": [null], "is_circular": [null], "genome": [null]},
+            "metadata": {}
+        })
+    };
+    assert_eq!(
+        check_typed(
+            &doc,
+            "GRanges",
+            &r,
+            &gr(json!({"levels": ["chr1"], "codes": [1]}))
+        ),
+        Outcome::Holds
+    );
+    let fields = &struct_of(&doc, "GRanges").fields;
+    let bad = gr(json!({"levels": "chr1", "codes": [1]}));
+    let err = r
+        .check_access(rtemis_r8::access::Json::new(&bad), fields, &doc)
+        .unwrap_err();
+    let EvalError::Read(form) = *err else {
+        panic!("{err:?}");
+    };
+    assert!(form.message().contains("factor"), "{}", form.message());
 }
 
 #[test]
@@ -247,9 +330,12 @@ fn division_by_zero_is_an_error_not_a_pass() {
     let r = compile(
         &doc,
         1,
-        json!({"id": "D", "invariant": {"<": [{"/": [{"var": "cost"}, 0]}, 1]}, "message": "m"}),
+        json!({"id": "D", "invariant": {"<": [{"/": [{"val": ["cost"]}, 0]}, 1]}, "description": "m"}),
     );
-    assert!(r.check(&json!({"cost": 1})).is_err());
+    assert_eq!(
+        *check(&r, &json!({"cost": 1})).unwrap_err(),
+        EvalError::Undefined(Undefined::DivisionByZero)
+    );
 }
 
 #[test]
@@ -259,10 +345,10 @@ fn round_halves_to_even_as_r_does() {
         let r = compile(
             &doc,
             1,
-            json!({"id": "R", "invariant": {"===": [{"round": [{"var": "cost"}]}, want]}, "message": "m"}),
+            json!({"id": "R", "invariant": {"===": [{"round": [{"val": ["cost"]}]}, want]}, "description": "m"}),
         );
         assert_eq!(
-            r.check(&json!({"cost": x})).unwrap(),
+            check(&r, &json!({"cost": x})).unwrap(),
             Outcome::Holds,
             "round({x})"
         );
@@ -273,10 +359,10 @@ fn round_halves_to_even_as_r_does() {
 fn the_order_of_the_operands_does_not_decide_a_rule() {
     let doc = svm_doc();
     let of =
-        |invariant: Value, v: Value| compile(&doc, 1, json!({"invariant": invariant})).check(&v);
+        |invariant: Value, v: Value| check(&compile(&doc, 1, json!({"invariant": invariant})), &v);
     let (a, b) = (
-        json!({">": [{"var": "kernel.gamma"}, 0]}),
-        json!({">": [{"var": "cost"}, 10]}),
+        json!({">": [{"val": ["kernel", "gamma"]}, 0]}),
+        json!({">": [{"val": ["cost"]}, 10]}),
     );
     // `kernel.gamma` is absent and `cost` fails.
     let v = json!({"cost": 1.0, "kernel": {"type": "Linear"}});
@@ -287,9 +373,161 @@ fn the_order_of_the_operands_does_not_decide_a_rule() {
         assert_eq!(of(either, v.clone()).unwrap(), Outcome::Holds);
     }
     // An operand that decides absorbs an error.
-    let error = json!({">": [{"/": [1, {"-": [{"var": "cost"}, 1]}]}, 0]});
+    let error = json!({">": [{"/": [1, {"-": [{"val": ["cost"]}, 1]}]}, 0]});
     for both in [json!({"and": [error, b]}), json!({"and": [b, error]})] {
         assert_eq!(of(both, v.clone()).unwrap(), violated(&[""]));
     }
     assert!(of(json!({"or": [b, error]}), v).is_err());
+}
+
+/// The errors of a rule given as JSON against struct `index` of `doc`: the
+/// reader's refusals of its invariant, at their paths under `/invariant`, or
+/// the compiler's.
+fn refused(doc: &IrDocument, index: usize, rule: Value) -> Vec<rtemis_r8::rules::RuleError> {
+    let TypeDef::Struct(s) = &doc.types[index] else {
+        panic!("not a struct")
+    };
+    let tree: rtemis_r8::tree::Exact = serde_json::from_value(rule["invariant"].clone()).unwrap();
+    if let Err(errors) = rtemis_r8::rules::read(&tree.0, "/invariant") {
+        return errors;
+    }
+    let rule: RuleDef = serde_json::from_value(rule).unwrap();
+    CompiledRule::compile(&rule, &s.fields, doc).unwrap_err()
+}
+
+/// A path is `val` of an array of names: JSONLogic's `var` is refused with
+/// `val`'s form of its operand, both readings of a string with a period
+/// among them, and an operator that R8 lacks names the nearest one.
+/// spec: R8/class-system#rules
+#[test]
+fn var_is_refused_with_both_readings_of_its_path() {
+    let doc = svm_doc();
+    let e = refused(
+        &doc,
+        1,
+        json!({"invariant": {">": [{"var": "kernel.gamma"}, 0]}}), // rewrite-val: keep
+    );
+    assert_eq!(
+        (e[0].code, e[0].path.as_str()),
+        ("rule_operator", "/invariant/>/0/var")
+    );
+    assert_eq!(
+        e[0].fault
+            .hint_text(&rtemis_r8::problem::Neutral)
+            .as_deref(),
+        Some(
+            "write `{\"val\": [\"kernel\", \"gamma\"]}` for the field `gamma` of `kernel`, \
+             or `{\"val\": [\"kernel.gamma\"]}` for the name `kernel.gamma`"
+        )
+    );
+    let e = refused(&doc, 1, json!({"invariant": {">": [{"var": "cost"}, 0]}})); // rewrite-val: keep
+    assert_eq!(
+        e[0].fault
+            .hint_text(&rtemis_r8::problem::Neutral)
+            .as_deref(),
+        Some("write `{\"val\": [\"cost\"]}`")
+    );
+    let e = refused(
+        &doc,
+        1,
+        json!({"invariant": {">": [{"path": ["cost"]}, 0]}}), // rewrite-val: keep
+    );
+    assert_eq!(
+        (e[0].code, e[0].path.as_str()),
+        ("rule_operator", "/invariant/>/0/path")
+    );
+    assert_eq!(e[0].fault.nearest(), None);
+    let e = refused(
+        &doc,
+        1,
+        json!({"invariant": {"lenght": [{"val": ["weights"]}]}}),
+    );
+    assert_eq!(e[0].code, "rule_operator");
+    assert_eq!(e[0].fault.nearest(), Some(("lenght", "length")));
+    assert_eq!(
+        e[0].message(&rtemis_r8::problem::Neutral),
+        "`lenght` is not an operator of R8 rules; the nearest operator is `length`"
+    );
+}
+
+/// `val` takes an array of one or more names, each a column name; another
+/// array is `rule_path`, a string `rule_operands_form`, and `.x` outside
+/// `all()` and `any()` is `rule_element`.
+/// spec: R8/class-system#rules
+#[test]
+fn val_takes_an_array_of_names() {
+    let doc = svm_doc();
+    for (operand, found) in [
+        (json!([]), "no name"),
+        (json!(["kernel", 1]), "a number at position 1"),
+        (json!(["kernel", ""]), "an empty name"),
+    ] {
+        let e = refused(&doc, 1, json!({"invariant": {">": [{"val": operand}, 0]}}));
+        assert_eq!(
+            (e[0].code, e[0].path.as_str()),
+            ("rule_path", "/invariant/>/0/val")
+        );
+        assert_eq!(e[0].fault.received(&rtemis_r8::problem::Neutral), found);
+    }
+    let e = refused(&doc, 1, json!({"invariant": {">": [{"val": "cost"}, 0]}}));
+    assert_eq!(
+        (e[0].code, e[0].path.as_str()),
+        ("rule_operands_form", "/invariant/>/0/val")
+    );
+    assert_eq!(
+        e[0].fault.received(&rtemis_r8::problem::Neutral),
+        "a string"
+    );
+    let e = refused(&doc, 1, json!({"invariant": {">": [{"val": [".x"]}, 0]}}));
+    assert_eq!(
+        (e[0].code, e[0].path.as_str()),
+        ("rule_element", "/invariant/>/0/val")
+    );
+    // A name with a period is one name.
+    let e = refused(
+        &doc,
+        1,
+        json!({"invariant": {">": [{"val": ["kernel.gamma"]}, 0]}}),
+    );
+    assert_eq!(e[0].code, "rule_field");
+}
+
+/// A computed field whose expression does not compile has one problem for
+/// each fault, each holding its fault.
+#[test]
+fn a_computed_field_has_one_problem_for_each_fault() {
+    use rtemis_r8::validate::ValueError;
+    let doc = IrDocument::from_json(
+        &json!({"$ir": 1, "namespace": "ns", "types": [
+            {"kind": "struct", "name": "T", "version": 1, "fields": [{"name": "z", "type": {"kind": "double"}}]}
+        ]})
+        .to_string(),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap();
+    let target = &struct_of(&doc, "T").fields[0];
+    let rule: RuleDef =
+        serde_json::from_value(json!({"invariant": {"+": [{"val": ["a"]}, {"val": ["b"]}]}}))
+            .unwrap();
+    let logic = &rule.invariant;
+    let value = json!({});
+    let Err(e) = rtemis_r8::rules::evaluate_computed_access(
+        logic,
+        &[],
+        &rtemis_r8::rules::NoLookup,
+        target,
+        rtemis_r8::access::Json::new(&value),
+    ) else {
+        panic!("the expression compiles");
+    };
+    let errors = ValueError::computed_error("/z", e);
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    for e in &errors {
+        assert_eq!(e.code, "computed_error");
+        assert_eq!(e.path, "/z");
+        assert!(matches!(
+            e.problem,
+            Some(rtemis_r8::problem::Problem::Rule(_))
+        ));
+    }
 }

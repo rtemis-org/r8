@@ -10,7 +10,10 @@ type_logical()
 An \code{r8_field_type}.
 }
 \description{
-A logical value, \code{TRUE} or \code{FALSE}, never \code{NA}.
+One logical value, \code{TRUE} or \code{FALSE}: a logical vector of length 1 in R.
+R8's types are scalars: \code{type_vec(type_logical())} declares a vector of
+logical values, and \code{type_option(type_logical())} admits the missing value,
+\code{NA}.
 }
 \examples{
 type_logical()

@@ -6,11 +6,12 @@
 
 use rtemis_r8::R8;
 use rtemis_r8::derive::{Encode, R8 as _, Subtype};
-use rtemis_r8::ir::{FieldDef, InheritedChange, StructDef, TypeDef, check_document, extend};
+use rtemis_r8::ir::{
+    FieldDef, InheritedChange, Literal, StructDef, TypeDef, check_document, extend,
+};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::tree::Tree;
 use serde_json::json;
 
 /// A numeric range.
@@ -18,7 +19,7 @@ use serde_json::json;
 #[r8(namespace = "demo", version = 1, extensible)]
 #[r8(rule(
     id = "ordered",
-    invariant = r#"{"<=": [{"var": "lo"}, {"var": "hi"}]}"#
+    invariant = r#"{"<=": [{"val": ["lo"]}, {"val": ["hi"]}]}"#
 ))]
 pub struct Range {
     /// The lower end.
@@ -32,7 +33,7 @@ pub struct Range {
 /// A labeled range.
 #[derive(R8, Debug, Clone, PartialEq)]
 #[r8(namespace = "demo", version = 2, extensible)]
-#[r8(rule(id = "labeled", invariant = r#"{"!==": [{"var": "label"}, ""]}"#))]
+#[r8(rule(id = "labeled", invariant = r#"{"!==": [{"val": ["label"]}, ""]}"#))]
 pub struct Window {
     #[r8(
         extends,
@@ -87,10 +88,10 @@ fn own(s: &StructDef) -> StructDef {
     out
 }
 
-fn change(name: &str, default: Option<Option<serde_json::Value>>) -> InheritedChange {
+fn change(name: &str, default: Option<Option<Literal>>) -> InheritedChange {
     InheritedChange {
         name: Name::new(name).unwrap(),
-        default: default.map(|d| d.map(|v| Box::new(Tree::from_value(&v)))),
+        default: default.map(|d| d.map(Box::new)),
         sensitive: false,
         description: None,
     }
@@ -114,9 +115,9 @@ fn a_derived_child_is_the_lowering_of_its_own_members() {
         &Range::qualified_name(),
         &range,
         &[
-            change("lo", Some(Some(json!(0)))),
+            change("lo", Some(Some(Literal::double(0.0)))),
             hi,
-            change("unit", Some(Some(json!("s")))),
+            change("unit", Some(Some(Literal::Character("s".into())))),
         ],
     )
     .unwrap();
@@ -150,10 +151,7 @@ fn a_derived_child_is_the_lowering_of_its_own_members() {
     );
     let field =
         |n: &str| -> &FieldDef { pane.fields.iter().find(|f| f.name.as_str() == n).unwrap() };
-    assert_eq!(
-        field("lo").default.as_deref(),
-        Some(&Tree::from_value(&json!(0)))
-    );
+    assert_eq!(field("lo").default.as_deref(), Some(&Literal::double(0.0)));
     assert_eq!(field("unit").default, None);
     assert!(field("hi").sensitive);
     assert_eq!(&*field("hi").description, "The upper end of the window.");

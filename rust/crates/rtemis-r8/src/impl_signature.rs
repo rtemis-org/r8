@@ -8,11 +8,10 @@
 //! host. [`check_method`] compares a method with the registered trait's,
 //! [`check_function`] a function's body with the registered function, and
 //! [`own_return_type`] gives the result type of a method that returns a
-//! narrower type than its trait declares. [`trait_hash`] identifies a trait's
-//! declaration.
+//! narrower type than its trait declares; [`crate::identity::trait_hash`]
+//! identifies a trait's declaration.
 //! spec: R8/class-system#signatures-of-impls-in-rust
 
-use crate::canonical;
 use crate::ir::notation::notation;
 use crate::ir::{
     CharacterType, DoubleType, FieldType, FunctionDef, IntegerType, MethodDef, ParamDef,
@@ -85,7 +84,7 @@ fn check_params(have: &MethodDef, want: &MethodDef, out: &mut Vec<String>) {
     check_param_list(
         &have.params,
         &want.params,
-        (&have.dispatched(), &want.dispatched()),
+        (&have.dispatch_positions(), &want.dispatch_positions()),
         out,
     );
 }
@@ -142,30 +141,51 @@ fn check_param_list(
         if name == "..." {
             continue;
         }
+        // A parameter whose value the function decides receives the host's
+        // null where a call omits it, which compiled code takes as an option
+        // of the declared type.
+        let decided = matches!(w, ParamDef::Full(q) if q.decided_default);
         let same = match (h.ty(), w.ty()) {
+            (Some(FieldType::Option { inner }), Some(w)) if decided => {
+                **inner == *w || **inner == bare(w)
+            }
+            (Some(_), Some(_)) if decided => false,
             (Some(h), Some(w)) => h == w || *h == bare(w),
             (Some(_), None) => false,
             (None, Some(w)) => !has_own_type(&bare(w)),
             (None, None) => true,
         };
         if !same {
-            out.push(format!(
-                "its parameter `{name}` is {}, and in the declaration {}",
-                type_text(h.ty()),
-                type_text(w.ty())
-            ));
+            out.push(match w.ty() {
+                Some(t) if decided => format!(
+                    "its parameter `{name}` is {}, and in the declaration {}, whose value the function decides where a call omits it",
+                    type_text(h.ty()),
+                    type_text(Some(&FieldType::Option {
+                        inner: Box::new(bare(t))
+                    }))
+                ),
+                _ => format!(
+                    "its parameter `{name}` is {}, and in the declaration {}",
+                    type_text(h.ty()),
+                    type_text(w.ty())
+                ),
+            });
             continue;
         }
-        let default = |p: &ParamDef| match p {
-            ParamDef::Full(p) => p.default.as_ref().map(|t| t.to_value()),
-            ParamDef::Name(_) => None,
-        };
+        fn default(p: &ParamDef) -> Option<&crate::ir::Literal> {
+            match p {
+                ParamDef::Full(p) => p.default.as_deref(),
+                ParamDef::Name(_) => None,
+            }
+        }
         if let Some(d) = default(h)
-            && default(w).map(|v| canonical::canonical_text(&v))
-                != Some(canonical::canonical_text(&d))
+            && default(w) != Some(d)
         {
+            let text = (h.ty())
+                .and_then(|t| d.to_tree(t, &crate::rules::NoLookup).ok())
+                .map_or_else(|| d.kind().to_string(), |t| t.to_value().to_string());
             out.push(format!(
-                "the default of its parameter `{name}` is {d}, and the declaration's is another"
+                "the default of its parameter `{name}` is {text}, and the declaration's is another"
             ));
         }
     }
@@ -327,26 +347,6 @@ pub fn own_return_type(
     }
 }
 
-/// The hash of a trait's declaration: the SHA-256 of the canonical text of
-/// its IR with the descriptions emptied, `sha256:<hex>`.
-pub fn trait_hash(t: &TraitDef) -> String {
-    let mut t = t.clone();
-    t.description.clear();
-    for f in &mut t.required_fields {
-        f.description = Box::default();
-    }
-    for m in &mut t.methods {
-        m.description.clear();
-        for p in &mut m.params {
-            if let ParamDef::Full(full) = p {
-                full.description = Box::default();
-                *p = full.clone().into();
-            }
-        }
-    }
-    canonical::text_hash(&serde_json::to_value(&t).expect("a declaration serializes"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,19 +354,19 @@ mod tests {
     use serde_json::json;
 
     fn doc() -> IrDocument {
-        serde_json::from_value(json!({
+        crate::ir::json::test_support::from_value(json!({
             "$ir": 1,
             "namespace": "p",
             "types": [
                 {"kind": "struct", "name": "Range", "version": 1, "fields": []},
                 {"kind": "struct", "name": "Window", "version": 1, "fields": [], "extends": "p::Range"},
             ],
-        }))
+        }), &crate::rules::NoLookup)
         .unwrap()
     }
 
     fn method(v: serde_json::Value) -> MethodDef {
-        serde_json::from_value(v).unwrap()
+        crate::ir::json::test_support::from_value(v, &crate::rules::NoLookup).unwrap()
     }
 
     fn range() -> TypeRef {
@@ -529,14 +529,18 @@ mod tests {
 
     #[test]
     fn an_accessor_gives_a_required_field() {
-        let t: TraitDef = serde_json::from_value(json!({
+        let t: TraitDef = crate::ir::json::test_support::from_value(json!({
             "name": "T",
             "methods": [{"name": "f", "params": ["x"]}],
             "required_fields": [{"name": "label", "type": {"kind": "character", "pattern": "a"}}],
-        }))
+        }), &crate::rules::NoLookup)
         .unwrap();
         let field = |n: &str, k: &str| -> RequiredField {
-            serde_json::from_value(json!({"name": n, "type": {"kind": k}})).unwrap()
+            crate::ir::json::test_support::from_value(
+                json!({"name": n, "type": {"kind": k}}),
+                &crate::rules::NoLookup,
+            )
+            .unwrap()
         };
         assert!(check_fields(&[field("label", "character")], &t).is_empty());
         let wrong = check_fields(&[field("label", "double"), field("name", "character")], &t);
@@ -552,29 +556,42 @@ mod tests {
 
     #[test]
     fn the_hash_of_a_trait_excludes_descriptions() {
-        let t = |d: &str, min: i32| -> TraitDef {
-            serde_json::from_value(json!({
+        let t =
+            |d: &str, min: i32| -> TraitDef {
+                crate::ir::json::test_support::from_value(json!({
                 "name": "T", "description": d,
                 "methods": [{"name": "f", "description": d, "params": ["x",
                     {"name": "by", "type": {"kind": "double", "min": min}, "description": d}]}],
-            }))
+            }), &crate::rules::NoLookup)
             .unwrap()
-        };
-        assert_eq!(trait_hash(&t("a", 0)), trait_hash(&t("b", 0)));
-        assert_ne!(trait_hash(&t("a", 0)), trait_hash(&t("a", 1)));
-        let described: TraitDef = serde_json::from_value(json!({
+            };
+        assert_eq!(
+            crate::identity::trait_hash(&t("a", 0)),
+            crate::identity::trait_hash(&t("b", 0))
+        );
+        assert_ne!(
+            crate::identity::trait_hash(&t("a", 0)),
+            crate::identity::trait_hash(&t("a", 1))
+        );
+        let described: TraitDef = crate::ir::json::test_support::from_value(json!({
             "name": "T", "methods": [{"name": "f", "params": ["x", {"name": "y", "description": "d"}]}],
-        }))
+        }), &crate::rules::NoLookup)
         .unwrap();
-        let plain: TraitDef = serde_json::from_value(json!({
-            "name": "T", "methods": [{"name": "f", "params": ["x", "y"]}],
-        }))
+        let plain: TraitDef = crate::ir::json::test_support::from_value(
+            json!({
+                "name": "T", "methods": [{"name": "f", "params": ["x", "y"]}],
+            }),
+            &crate::rules::NoLookup,
+        )
         .unwrap();
-        assert_eq!(trait_hash(&described), trait_hash(&plain));
+        assert_eq!(
+            crate::identity::trait_hash(&described),
+            crate::identity::trait_hash(&plain)
+        );
     }
 
     fn function(v: serde_json::Value) -> FunctionDef {
-        serde_json::from_value(v).unwrap()
+        crate::ir::json::test_support::from_value(v, &crate::rules::NoLookup).unwrap()
     }
 
     fn function_found(have: serde_json::Value, want: serde_json::Value) -> Vec<String> {
@@ -599,7 +616,7 @@ mod tests {
                 {"name": "lo", "type": {"kind": "double"}},
             ],
             "return_type": bounded,
-            "rules": [{"invariant": {">=": [{"var": "lo"}, 0]}}],
+            "rules": [{"invariant": {">=": [{"val": ["lo"]}, 0]}}],
         });
         assert!(function_found(have.clone(), want).is_empty());
         let renamed = json!({
@@ -623,6 +640,31 @@ mod tests {
             [
                 "its parameter `x` is vector of double, and in the declaration vector of integer",
                 "it returns vector of double, and the declaration integer",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_function_body_takes_a_decided_parameter_as_an_option() {
+        let want = json!({
+            "name": "f",
+            "params": [{
+                "name": "k",
+                "type": {"kind": "integer", "min": 1},
+                "decided_default": true,
+                "description": "The count.",
+            }],
+        });
+        let option = json!({
+            "name": "f",
+            "params": [{"name": "k", "type": {"kind": "option", "inner": {"kind": "integer"}}}],
+        });
+        assert!(function_found(option, want.clone()).is_empty());
+        let plain = json!({"name": "f", "params": [{"name": "k", "type": {"kind": "integer"}}]});
+        assert_eq!(
+            function_found(plain, want),
+            [
+                "its parameter `k` is integer, and in the declaration optional integer, whose value the function decides where a call omits it"
             ]
         );
     }

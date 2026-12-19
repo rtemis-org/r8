@@ -8,7 +8,7 @@ use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 use syn::{Error, FnArg, Pat, Result, Type};
 
-use crate::methods::{borrowed_param, facts, optional_reference, param_name, unbound};
+use crate::methods::{borrowed_param_conversion, facts, optional_reference, param_name, unbound};
 use crate::{c_str, description, field_name, valid_name};
 
 /// The arguments of `#[r8::function]`.
@@ -114,10 +114,10 @@ pub fn expand(args: &Args, mut item: syn::ItemFn) -> Result<Tokens> {
         let arg = format_ident!("__r8_arg_{}", k);
         let (facts, _) = facts(p)?;
         let ty = &*p.ty;
-        if let Some((hold, lend, param_type)) = borrowed_param(ty, &arg, k, &name) {
+        if let Some((hold, lend, param_type)) = borrowed_param_conversion(ty, &arg, k, &name) {
             convert.push(hold);
             call_args.push(lend);
-            params.push(quote! { #sign::param(#name, #param_type, #facts) });
+            params.push(quote! { #sign::param(#name, #param_type, #facts, |_: &mut #api::rtemis_r8::rules::DocumentSet| {}) });
             continue;
         }
         match ty {
@@ -148,6 +148,7 @@ pub fn expand(args: &Args, mut item: syn::ItemFn) -> Result<Tokens> {
                                 inner: ::std::boxed::Box::new(#field),
                             }),
                             #facts,
+                            <#elem as #api::rtemis_r8::derive::Encode>::register,
                         )
                     });
                 } else {
@@ -156,7 +157,7 @@ pub fn expand(args: &Args, mut item: syn::ItemFn) -> Result<Tokens> {
                     });
                     call_args.push(quote! { &*#arg });
                     params.push(quote! {
-                        #sign::param(#name, #api::ParamType::Typed(#field), #facts)
+                        #sign::param(#name, #api::ParamType::Typed(#field), #facts, <#elem as #api::rtemis_r8::derive::Encode>::register)
                     });
                 }
                 register.push(quote! {
@@ -178,7 +179,7 @@ pub fn expand(args: &Args, mut item: syn::ItemFn) -> Result<Tokens> {
                 });
                 call_args.push(quote! { #arg });
                 params.push(quote! {
-                    #sign::param(#name, <#ty as #api::FromR>::param_type(), #facts)
+                    #sign::param(#name, <#ty as #api::FromR>::param_type(), #facts, <#ty as #api::FromR>::register)
                 });
                 register.push(quote! { <#ty as #api::FromR>::register(__r8_set); });
             }

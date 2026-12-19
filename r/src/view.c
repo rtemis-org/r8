@@ -13,7 +13,6 @@
 // uses, so the owner's memory is only read.
 
 #include <setjmp.h>
-#include <signal.h>
 
 // A jump buffer that leaves the signal mask alone: sigsetjmp(buf, 0) saves
 // no mask, where setjmp() on macOS and the BSDs saves it with a system call
@@ -28,6 +27,7 @@
 #define R8_SETJMP(b) sigsetjmp(b, 0)
 #define R8_LONGJMP(b, v) siglongjmp(b, v)
 #endif
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -242,26 +242,86 @@ static void set_error(R8Error *err, const char *code, const char *message) {
 
 // R8Api.protect: runs a callback under R_UnwindProtect, whose cleanup
 // jumps back here when R jumps, so the callback's caller sees R8_UNWIND
-// instead of the jump. Two continuation tokens keep the jump caught last:
-// `continuation`, of R8's own protections (R8's Rust code, the checks of an
-// interrupt, the construction of views), and `package_continuation`, of the
-// R8Api.protect that packages call, whose jump the frame that called the
-// compiled code continues once the code has returned (`r8_compiled_returned()`,
-// `r8_continue_held()`). A protection of R8 that returns normally clears its
-// own token, so a jump that a package's code caught stays held until R8
-// continues it.
+// instead of the jump. A frame of R8 that continues a jump once the code that
+// it calls has returned runs that code in a scope (`r8_in_scope()`), which
+// the frame's return and a jump of R that passes the frame close alike, so
+// that no scope outlives its frame. Each protection suspends the scope while its
+// callback runs, and the protections of R8's own code open it again inside
+// their callbacks, which return to the same frame. A jump that a protection
+// catches directly under an open scope is held: no evaluation of R lies
+// between the catch and the frame that continues it, so the jump's target is
+// still on the stack. Its value is kept in `held_value`, since an outer
+// protection on the token that returns normally writes the token's value;
+// every protection refuses to run until the frame continues the jump
+// (`r8_continue_held()`). A jump caught outside a scope is dropped, and the
+// caller reports an error.
+// spec: R8/class-system#c-interface
 static SEXP continuation = NULL;
-static SEXP package_continuation = NULL;
+static SEXP held_value = NULL;
+static int scope = 0;
+static int held = 0;
+
+static SEXP r8_namespace(SEXP dispatch);
+
+// The place of the innermost call of a compiled body that a computed column
+// makes, among the binding's calls, or -1 outside one (`typed_calls.rs`).
+int r8_calc_site(void);
+
+// The kind of a protection: R8's own code, whose callback opens the scope
+// again; and a package's code, or R8's check of the user's interrupt, whose
+// callback calls R.
+typedef enum ProtectMode { PROTECT_OWN, PROTECT_PACKAGE } ProtectMode;
 
 typedef struct Protected {
   SEXP (*fn)(void *);
   void *data;
+  // The scope at the protection's call, which its return restores.
+  int outer;
+  // Whether a jump that the protection catches is held.
+  int may_hold;
+  // Whether the callback runs in the scope of the protection's caller.
+  int reopen;
   R8_JMP_BUF jump;
 } Protected;
 
 static SEXP protected_body(void *p) {
   Protected *q = p;
+  if (q->reopen) {
+    scope = q->outer;
+  }
   return q->fn(q->data);
+}
+
+// The calling handler of R's errors of a batch of calls of compiled bodies
+// that a computed column makes, whose calls are at the place `p` among the
+// calls that run: inside one of them (`r8_calc_site()`), R8's
+// `calc_site_failed()` raises the error `calc_call_failed`, which names the
+// column, the function, and the group of the call, with the condition as its
+// parent; outside them, the handler declines. An error inside a call's
+// R8Api.protect jumps to the protection's R_UnwindProtect, whose context
+// restores R's stack of handlers, this one included.
+// spec: R8/raven#summaries
+static SEXP batch_site_failed(SEXP cond, void *p) {
+  int site = (int) (intptr_t) p;
+  if (r8_calc_site() < site) {
+    return R_NilValue;
+  }
+  SEXP at = PROTECT(Rf_ScalarInteger(site));
+  SEXP call = PROTECT(Rf_lang3(Rf_install("calc_site_failed"), cond, at));
+  Rf_eval(call, r8_namespace(R_NilValue));
+  UNPROTECT(2);
+  return R_NilValue;
+}
+
+// Runs `fn(data)`, a batch of calls of compiled bodies whose calls are at the
+// place `site` among the calls that run, under one calling handler of R's
+// errors (`batch_site_failed()`), which names each call's errors once: a
+// handler in each call's R8Api.protect costs the call more than its body, as
+// R_withCallingErrorHandler() allocates a closure, an environment, and an
+// external pointer for each handler.
+// spec: R8/raven#summaries
+SEXP r8_with_sites_named(SEXP (*fn)(void *data), void *data, int site) {
+  return R_withCallingErrorHandler(fn, data, batch_site_failed, (void *) (intptr_t) site);
 }
 
 static void protected_cleanup(void *p, Rboolean jump) {
@@ -270,122 +330,181 @@ static void protected_cleanup(void *p, Rboolean jump) {
   }
 }
 
-static R8Status protect_on(SEXP token, SEXP (*fn)(void *data), void *data, SEXP *value,
-                           R8Error *err) {
+static R8Status protect_on(ProtectMode mode, SEXP (*fn)(void *data), void *data,
+                           SEXP *value, R8Error *err) {
   if (fn == NULL || value == NULL) {
     set_error(err, "invalid_argument", "`fn` or `value` is NULL");
     return R8_ERROR;
   }
+  if (held) {
+    set_error(err, "unwind", "a jump of R is held; the code returns before it calls R");
+    return R8_UNWIND;
+  }
   Protected p;
   p.fn = fn;
   p.data = data;
+  p.outer = scope;
+  p.may_hold = scope != 0;
+  p.reopen = mode == PROTECT_OWN;
   if (R8_SETJMP(p.jump)) {
+    scope = p.outer;
+    if (p.may_hold) {
+      held = 1;
+      SETCAR(held_value, CAR(continuation));
+    }
+    SETCAR(continuation, R_NilValue);
     set_error(err, "unwind", "R raised a condition inside R8Api.protect");
     return R8_UNWIND;
   }
-  *value = R_UnwindProtect(protected_body, &p, protected_cleanup, &p, token);
+  scope = 0;
+  *value = R_UnwindProtect(protected_body, &p, protected_cleanup, &p, continuation);
+  scope = p.outer;
   // R_UnwindProtect() keeps the result in the token, which R8 preserves;
   // clearing it leaves the result to the caller.
-  SETCAR(token, R_NilValue);
+  SETCAR(continuation, R_NilValue);
   return R8_OK;
 }
 
 // R8Api.protect of R8's own code.
 static R8Status api_protect(SEXP (*fn)(void *data), void *data, SEXP *value,
                             R8Error *err) {
-  return protect_on(continuation, fn, data, value, err);
+  return protect_on(PROTECT_OWN, fn, data, value, err);
 }
 
-// The number of calls of a package's compiled code from R8's C frames that
-// have not returned (`r8_compiled_enter()`, `r8_compiled_returned()`).
-static int depth = 0;
-
-// Whether the R8Api.protect of a package's compiled code, which R8 called from
-// a C frame, caught a jump that R8 has not yet continued or dropped. While it
-// holds, the package's R8Api.protect reports the same jump without running its
-// function, so the continuation keeps the jump and its value until the
-// compiled code returns.
-static int pending = 0;
-
-// R8Api.protect as packages call it: api_protect(), with the jump that it
-// catches inside a call from R8 pending. A package's own .Call() that calls it
-// handles the status itself.
+// R8Api.protect as packages call it: a jump that it catches directly under
+// the scope of the frame of R8 that called the package's code is held, and
+// that frame continues it once the code has returned. A package's own .Call()
+// that calls it handles the status itself.
 static R8Status package_protect(SEXP (*fn)(void *data), void *data, SEXP *value,
                                 R8Error *err) {
-  if (pending) {
-    set_error(err, "unwind", "a jump of R is pending; the compiled code returns before it calls R");
-    return R8_UNWIND;
-  }
-  R8Status status = protect_on(package_continuation, fn, data, value, err);
-  if (status == R8_UNWIND && depth > 0) {
-    pending = 1;
-  }
-  return status;
+  return protect_on(PROTECT_PACKAGE, fn, data, value, err);
 }
 
 // R8Api.protect as packages call it, for R8's Rust code that calls R as a
-// package's code does, between `r8_compiled_enter()` and `r8_compiled_held()`, so
-// that a jump out of the call is held.
+// package's code does, within the scope of `r8_in_scope()`.
 R8Status r8_package_protect(SEXP (*fn)(void *data), void *data, SEXP *value, R8Error *err) {
   return package_protect(fn, data, value, err);
 }
 
-// Before R8 calls a package's compiled code, from a C frame or a Rust frame.
-void r8_compiled_enter(void) { depth++; }
+// A call of `r8_in_scope()` that opened the scope.
+typedef struct Scoped {
+  SEXP (*fn)(void *);
+  void *data;
+  void (*jumped)(void *);
+  // Whether `fn` returned.
+  int returned;
+} Scoped;
 
-// The error of compiled code that returned R8_UNWIND without a jump that its
-// R8Api.protect caught.
-const char *r8_unwound_text(void) {
-  return "the compiled code returned R8_UNWIND, and R8Api.protect caught no jump of R "
-         "[unwind_without_jump]";
+static SEXP scoped_body(void *p) {
+  Scoped *s = p;
+  SEXP out = s->fn(s->data);
+  s->returned = 1;
+  return out;
 }
 
-// After a package's compiled code, which R8 called from a C frame, returns
-// `status`: a jump of R that its R8Api.protect caught continues, whatever the
-// code returns, so an interrupt stays an interrupt; R8_UNWIND without a jump is
-// an error.
-void r8_compiled_returned(R8Status status) {
-  if (depth > 0) {
-    depth--;
-  }
-  if (pending) {
-    pending = 0;
-    R_ContinueUnwind(package_continuation);
-  }
-  if (status == R8_UNWIND) {
-    Rf_error("%s", r8_unwound_text());
+// Closes the scope at the return of the frame that opened it, and at a jump of
+// R that passes the frame: a jump held under the scope has its target inside
+// the frame, so a jump that passes the frame drops it, and `jumped()` restores
+// the state of the frame's call. It calls no R.
+static void scoped_cleanup(void *p) {
+  Scoped *s = p;
+  scope = 0;
+  if (!s->returned) {
+    held = 0;
+    SETCAR(held_value, R_NilValue);
+    if (s->jumped != NULL) {
+      s->jumped(s->data);
+    }
   }
 }
 
-// After a package's compiled code that R8 called from a Rust frame: whether its
-// R8Api.protect caught a jump of R, which stays held, so that the package's
-// R8Api.protect runs nothing, until the Rust frames have returned and
-// `r8_continue_held()` continues it.
-int r8_compiled_held(void) {
-  if (depth > 0) {
-    depth--;
+// Runs `fn(data)` in the scope of a frame that continues a held jump once the
+// code that it calls has returned, and returns its value. Where the scope is
+// closed, the frame is the outermost frame of R8 over an evaluation of R: it
+// opens the scope and runs `fn` under R_ExecWithCleanup(), whose cleanup
+// closes it when `fn` returns and when a jump of R passes the frame, so that
+// an allocation that fails, an interrupt, or an error of R that no protection
+// catches leaves no scope open for the session; `jumped(data)`, where not
+// NULL, runs at such a jump, before it continues. Where the scope is open, `fn`
+// runs in it, and the frame that opened it closes it.
+// spec: R8/class-system#c-interface
+SEXP r8_in_scope(SEXP (*fn)(void *), void *data, void (*jumped)(void *)) {
+  if (scope != 0) {
+    return fn(data);
   }
-  return pending;
+  Scoped s = {fn, data, jumped, 0};
+  scope = 1;
+  return R_ExecWithCleanup(scoped_body, &s, scoped_cleanup, &s);
 }
 
-// Whether a jump of R that a package's R8Api.protect caught is held.
-int r8_jump_held(void) { return pending; }
+// Restores the scope `before`, which `r8_scope_suspend()` returned.
+void r8_scope_close(int before) { scope = before; }
 
-// Continues the jump that `r8_compiled_held()` held.
+// Suspends the scope for an evaluation of R that no protection runs, so that
+// an R8 entry that the evaluation reaches starts outside it; returns the scope
+// before, which `r8_scope_close()` restores.
+int r8_scope_suspend(void) {
+  int before = scope;
+  scope = 0;
+  return before;
+}
+
+// Whether a jump of R is held.
+int r8_jump_held(void) { return held; }
+
+// Continues the held jump, with its value; returns when no jump is held.
 void r8_continue_held(void) {
-  if (pending) {
-    pending = 0;
-    R_ContinueUnwind(package_continuation);
+  if (held) {
+    held = 0;
+    SETCAR(continuation, CAR(held_value));
+    SETCAR(held_value, R_NilValue);
+    R_ContinueUnwind(continuation);
   }
 }
 
-// Drops the jump that a package's R8Api.protect caught, for R8's Rust code,
-// which calls a codec function from a Rust frame and reports the jump as the
-// error `unwind`.
-void r8_drop_unwind(void) {
-  if (pending) {
-    pending = 0;
-    SETCAR(package_continuation, R_NilValue);
+void r8_compiled_returned(R8Status status);
+void r8_fail_arguments(const char *function);
+static void r8_fail_status(R8Status status);
+void r8_fail_c(const char *key, const char **names, const SEXP *values);
+void r8_raise_record(SEXP record);
+void r8_compiled_abort(R8Error *err, SEXP dispatch);
+
+// A call of a package's compiled function that R8 makes from a C frame, in
+// the scope (`r8_call_compiled()`).
+typedef struct CompiledCall {
+  R8MethodFn fn;
+  const R8CallInputs *inputs;
+  const SEXP *argv;
+  size_t n;
+  SEXP *result;
+  R8Error *err;
+  R8Status status;
+} CompiledCall;
+
+static SEXP compiled_body(void *p) {
+  CompiledCall *c = p;
+  c->status = c->fn(c->inputs, c->argv, c->n, c->result, c->err);
+  return R_NilValue;
+}
+
+// Calls the compiled function `fn` of a package from a C frame, in the scope
+// (`r8_in_scope()`), and returns its status after `r8_compiled_returned()`.
+static R8Status r8_call_compiled(R8MethodFn fn, const R8CallInputs *inputs, const SEXP *argv,
+                                 size_t n, SEXP *result, R8Error *err) {
+  CompiledCall c = {fn, inputs, argv, n, result, err, R8_ERROR};
+  r8_in_scope(compiled_body, &c, NULL);
+  r8_compiled_returned(c.status);
+  return c.status;
+}
+
+// After a package's compiled code, which R8 called from a C frame in the scope
+// (`r8_in_scope()`), returns `status`: a held jump continues, whatever the
+// code returns, so an interrupt stays an interrupt; R8_UNWIND without a jump
+// is an error.
+void r8_compiled_returned(R8Status status) {
+  r8_continue_held();
+  if (status == R8_UNWIND) {
+    r8_fail_status(status);
   }
 }
 
@@ -426,8 +545,10 @@ static R8Status make_view(R_altrep_class_t cls, SEXP owner, const void *data,
   // error and the API keeps its rule that a callee never jumps.
   ViewArgs a = {cls, owner, data, n};
   R8Status status = api_protect(view_body, &a, value, err);
-  if (status == R8_UNWIND) {
-    set_error(err, "r_error", "R could not allocate the view");
+  // A held jump returns R8_UNWIND, and the frame of R8 that called the
+  // package's code continues it.
+  if (status == R8_UNWIND && !held) {
+    set_error(err, "host_error", "R could not allocate the view");
     return R8_ERROR;
   }
   return status;
@@ -462,7 +583,7 @@ R8Status r8_api_value_state(SEXP value, const char *type_name, const void *modul
 R8Status r8_api_upcast_state(SEXP value, const char *type_name, const void *module,
                              const void **state, R8Error *err);
 R8Status r8_api_value_of_fields(const char *type_name, const char *variant,
-                                const char *declaration_hash, SEXP fields, SEXP *value,
+                                const uint8_t *declaration_hash, SEXP fields, SEXP *value,
                                 R8Error *err);
 R8Status r8_api_with_fields(SEXP value, SEXP fields, SEXP *new_value, R8Error *err);
 R8Status r8_api_pin(const void *module, const uint8_t *record, size_t len, R8Error *err);
@@ -514,13 +635,14 @@ static const R8Api *r8_api(uint32_t abi_version) {
 void r8_register_api(void) {
   continuation = R_MakeUnwindCont();
   R_PreserveObject(continuation);
-  package_continuation = R_MakeUnwindCont();
-  R_PreserveObject(package_continuation);
+  held_value = Rf_cons(R_NilValue, R_NilValue);
+  R_PreserveObject(held_value);
   R_RegisterCCallable("R8", "r8_api", (DL_FUNC) r8_api);
 }
 
-// R8Api.protect for R8's own Rust code (rust_stored.rs), whose callers convert
-// R8_UNWIND into R8_ERROR, since R8's API functions never jump.
+// R8Api.protect for R8's own Rust code (rust_stored.rs), whose callers report
+// R8_UNWIND as an error, since R8's API functions never jump: `unwind` where
+// the jump is held, and `host_error` where it was dropped.
 R8Status r8_protect(SEXP (*fn)(void *data), void *data, SEXP *value, R8Error *err) {
   return api_protect(fn, data, value, err);
 }
@@ -531,97 +653,108 @@ static SEXP check_interrupt(void *data) {
   return R_NilValue;
 }
 
-static SEXP limit_reached(SEXP condition, void *reached) {
-  (void) condition;
-  *(int *) reached = 1;
-  return R_NilValue;
-}
-
-static SEXP check_both(void *reached) {
-  return R_tryCatchError(check_interrupt, NULL, limit_reached, reached);
-}
-
-// Whether the user interrupted R (2), a time limit of R is reached (1), or neither
-// (0); R's jump ends here. The interrupt is raised again, which R takes once
-// R8's code has returned.
+// Whether a jump of R ends the walk (1), or none does (0): R's check of the
+// user's interrupt raises the interrupt, or the error of a time limit of R.
+// The check runs as a package's code does (PROTECT_PACKAGE), so that under
+// the scope of the walk's frame (`interruptible_if()` in `interrupt.rs`) the
+// jump is held, and the frame continues it once R8's code has returned: the
+// caller receives R's own interrupt or error. A jump held earlier also ends
+// the walk. spec: R8/class-system#c-interface
 int r8_check_interrupt(void) {
-  int reached = 0;
+  if (held) {
+    return 1;
+  }
   SEXP value = R_NilValue;
   R8Error err = {{0}, {0}};
-  if (api_protect(check_both, &reached, &value, &err) == R8_UNWIND) {
-#ifndef _WIN32
-    raise(SIGINT);
-#endif
-    return 2;
-  }
-  return reached;
+  return protect_on(PROTECT_PACKAGE, check_interrupt, NULL, &value, &err) == R8_UNWIND;
 }
 
-// Continues the jump of R that R8Api.protect caught last.
-void r8_continue_unwind(void) { R_ContinueUnwind(continuation); }
 
 // The number of the fields of `ancestor` when the registered type
 // `type_name` is a subtype of it, and -1 otherwise; and the value of a struct
 // over the list of its fields (construct.rs).
-int r8_inherited_fields(const char *type_name, const char *ancestor);
-SEXP r8_value_of_fields(const char *type_name, SEXP fields, R8Error *err);
+int r8_inherited_field_count(const char *type_name, const char *ancestor);
+SEXP r8_value_of_fields(const char *type_name, SEXP fields, SEXP *refusal);
+
+R_xlen_t r8_attrib_count(SEXP x);
+
+// Whether the value `x` carries an attribute beyond the names of its fields
+// and its class, or the S4 bit, which a function that builds a new value from
+// `x` refuses (`value_attributes_abort()`): a count of its attributes, a few
+// nanoseconds. spec: R8/class-system#values-in-r
+static int value_foreign(SEXP x) {
+  R_xlen_t own = 1 + (Rf_getAttrib(x, R_NamesSymbol) != R_NilValue);
+  return Rf_isS4(x) || r8_attrib_count(x) != own;
+}
 
 // `r8upcast()` for the value `x` of a descendant of the struct `type`, a
 // qualified name: a value over `x`'s first fields, which precede those that
 // its descendants add, read here, in a C frame, since a Rust-stored value's
 // field read may raise an R error. The fields are `x`'s own objects and are
 // not validated: the rules of a subtype include those of `type`, which read
-// its fields only.
+// its fields only. A value that carries attributes or the S4 bit beyond those
+// of R8's values is refused by R8's `value_attributes_abort()`. `r8upcast()`
+// refuses a value of a type that `type` is no ancestor of (`not_ancestor`) and
+// a stale value before it calls here, so another value is the failure of R8's
+// own call (`internal_c_arguments`).
 // spec: R8/class-system#inheritance
 static SEXP r8_upcast(SEXP x, SEXP type) {
   if (TYPEOF(type) != STRSXP || XLENGTH(type) != 1) {
-    Rf_error("a type is named by one string");
+    r8_fail_arguments(__func__);
+  }
+  if (value_foreign(x)) {
+    SEXP quoted = PROTECT(Rf_lang2(R_QuoteSymbol, x));
+    SEXP call = PROTECT(Rf_lang2(Rf_install("value_attributes_abort"), quoted));
+    Rf_eval(call, r8_namespace(R_NilValue));
+    UNPROTECT(2);
   }
   const char *target = CHAR(STRING_ELT(type, 0));
   SEXP own = r8_c_type(x);
-  int n = own == R_NilValue || !r8_identity_current(r8_value_id(x)) ? -1 : r8_inherited_fields(CHAR(STRING_ELT(own, 0)), target);
+  int n = own == R_NilValue || !r8_identity_current(r8_value_id(x))
+              ? -1
+              : r8_inherited_field_count(CHAR(STRING_ELT(own, 0)), target);
   if (n < 0 || XLENGTH(x) < n) {
-    Rf_error("`x` is not a value of a subtype of `%s`", target);
+    r8_fail_arguments(__func__);
   }
   SEXP fields = PROTECT(Rf_allocVector(VECSXP, n));
   for (int i = 0; i < n; i++) {
     SET_VECTOR_ELT(fields, i, VECTOR_ELT(x, i));
   }
-  R8Error err = {{0}, {0}};
-  SEXP out = r8_value_of_fields(target, fields, &err);
+  SEXP refusal = R_NilValue;
+  SEXP out = r8_value_of_fields(target, fields, &refusal);
   if (out == NULL) {
-    Rf_error("%s", err.message);
+    r8_raise_record(refusal);
   }
   UNPROTECT(1);
   return out;
 }
 
-static void r8_abort3(const char *name, SEXP a, SEXP b, SEXP c, SEXP ns);
-
-// The call of the generic whose method's frame is running: R's
-// `sys.call(sys.parent())` in that frame.
-static SEXP generic_call(void) {
-  SEXP parent = PROTECT(Rf_lang1(Rf_install("sys.parent")));
-  SEXP call = PROTECT(Rf_lang2(Rf_install("sys.call"), parent));
-  SEXP env = PROTECT(R_GetCurrentEnv());
-  int failed = 0;
-  SEXP out = R_tryEvalSilent(call, env, &failed);
-  UNPROTECT(3);
-  return failed || TYPEOF(out) != LANGSXP ? R_NilValue : out;
-}
+static void r8_abort2(const char *name, SEXP a, SEXP b, SEXP ns);
 
 // Calls the impl function at the address of `fn` with the elements of the
-// list `args`; R8_ERROR raises an R error of the impl's message and code, from
-// the generic's call, and R8_UNWIND continues the jump that R8Api.protect
+// list `args`; R8_ERROR raises an R error of the impl's message and code, and
+// R8_UNWIND continues the jump that R8Api.protect
 // caught. R calls it through `.Call()` on a native symbol, so the jump
 // continues from a C frame.
 static SEXP r8_invoke(SEXP fn, SEXP args) {
   if (TYPEOF(fn) != EXTPTRSXP || TYPEOF(args) != VECSXP) {
-    Rf_error("a compiled method calls R8 with its function and its arguments");
+    r8_fail_arguments(__func__);
   }
   R8MethodFn call = (R8MethodFn) R_ExternalPtrAddrFn(fn);
   if (call == NULL) {
-    Rf_error("the package of this compiled method is unloaded; load it again");
+    // The package's library unloaded (`r8_clear_external_ptrs()`); the tag holds
+    // the impl's trait, positions, method, and package (`r8_impl_fn()`).
+    SEXP tag = R_ExternalPtrTag(fn);
+    if (TYPEOF(tag) != STRSXP || XLENGTH(tag) != 4) {
+      r8_fail_arguments(__func__);
+    }
+    const char *names[] = {"key_text", "tuple", "method", "pkg", ""};
+    SEXP values[] = {PROTECT(Rf_ScalarString(STRING_ELT(tag, 0))),
+                     PROTECT(Rf_ScalarString(STRING_ELT(tag, 1))),
+                     PROTECT(Rf_ScalarString(STRING_ELT(tag, 2))),
+                     PROTECT(Rf_ScalarString(STRING_ELT(tag, 3)))};
+    r8_fail_c("rust_body_unregistered", names, values);
+    UNPROTECT(4);
   }
   R_xlen_t n = XLENGTH(args);
   const SEXP *argv = n > 0 ? (const SEXP *) R_alloc((size_t) n, sizeof(SEXP)) : NULL;
@@ -631,27 +764,15 @@ static SEXP r8_invoke(SEXP fn, SEXP args) {
   R8CallInputs inputs = {sizeof(R8CallInputs), 0, 0};
   SEXP result = R_NilValue;
   R8Error err = {{0}, {0}};
-  r8_compiled_enter();
-  R8Status status = call(&inputs, argv, (size_t) n, &result, &err);
-  r8_compiled_returned(status);
+  R8Status status = r8_call_compiled(call, &inputs, argv, (size_t) n, &result, &err);
   if (status == R8_OK) {
     return result;
   }
   if (status == R8_ERROR) {
-    // A callee may leave the buffers without an end.
-    err.code[sizeof(err.code) - 1] = '\0';
-    err.message[sizeof(err.message) - 1] = '\0';
-    // R8's `compiled_abort()` raises the classed condition, r8_compiled_error
-    // or r8_panic, from the generic's call.
-    SEXP ns = PROTECT(R_FindNamespace(PROTECT(Rf_mkString("R8"))));
-    // `compiled_abort()` names an empty code or message.
-    SEXP code = PROTECT(Rf_mkString(err.code));
-    SEXP message = PROTECT(Rf_mkString(err.message));
-    r8_abort3("compiled_abort", code, message, PROTECT(generic_call()), ns);
-    UNPROTECT(5);
+    // The condition's call is the user's call of the generic.
+    r8_compiled_abort(&err, R_NilValue);
   }
-  Rf_error("the impl function returned the status %d, none of R8_OK, R8_ERROR, and R8_UNWIND",
-           (int) status);
+  r8_fail_status(status);
   return R_NilValue;
 }
 
@@ -663,7 +784,7 @@ void r8_pin_library(const void *address);
 // registered none; register_exports() reads that as no exports.
 static SEXP r8_package_exports(SEXP pkg) {
   if (TYPEOF(pkg) != STRSXP || XLENGTH(pkg) != 1) {
-    Rf_error("`pkg` is one package name");
+    r8_fail_arguments(__func__);
   }
   R8ExportsFn fn = (R8ExportsFn) R_GetCCallable(CHAR(STRING_ELT(pkg, 0)), "r8_exports");
   const R8Exports *e = fn == NULL ? NULL : fn();
@@ -686,24 +807,353 @@ static SEXP native_symbol(DL_FUNC f) {
 }
 
 // The value of `sym` in the frame of `env`, its promise forced, or `absent`
-// for a symbol the frame does not bind. R 4.5.0 adds R_getVarEx() to the API;
-// on earlier R, and in webR builds, evaluating the symbol in `env` after a
-// test of the frame forces the promise the same way. webR builds take the
-// second path because extendr-ffi 0.9.0 declares R_getVarEx() and R_getVar()
-// with two arguments, and wasm-ld rejects a C object that declares either
-// with R's signature ("function signature mismatch").
+// for a symbol the frame does not bind (R_getVarEx()). In webR builds,
+// evaluating the symbol in `env` after a test of the frame forces the promise
+// the same way: extendr-ffi 0.9.0 declares R_getVarEx() and R_getVar() with
+// two arguments, and wasm-ld rejects a C object that declares either with R's
+// signature ("function signature mismatch").
 SEXP r8_get_var(SEXP sym, SEXP env, SEXP absent) {
-#if defined(__EMSCRIPTEN__) && R_VERSION >= R_Version(4, 5, 0)
+#ifdef __EMSCRIPTEN__
   return R_existsVarInFrame(env, sym) ? Rf_eval(sym, env) : absent;
-#elif R_VERSION >= R_Version(4, 5, 0)
-  return R_getVarEx(sym, env, FALSE, absent);
 #else
-  return Rf_findVarInFrame(env, sym) == R_UnboundValue ? absent : Rf_eval(sym, env);
+  return R_getVarEx(sym, env, FALSE, absent);
 #endif
+}
+
+// The frame of a call that R8's generated code passes: the environment of `f`,
+// a closure that the code makes and binds in the frame, `.r8_frame <- function()
+// NULL` (R8's `frame_closure()`), or `f` itself, an environment.
+// spec: R8/class-system#checks-at-a-call
+static SEXP frame_of(SEXP f) {
+  return TYPEOF(f) == CLOSXP ? R_ClosureEnv(f) : f;
 }
 
 // The Rust routine behind `.Call(wrap__r8_new_value, ...)`.
 SEXP wrap__r8_new_value(SEXP fields, SEXP type_name, SEXP variant);
+
+// The Rust routine that constructs a value from a constructor's call.
+SEXP wrap__r8_construct_fields(SEXP fields, SEXP frame, SEXP type_name, SEXP variant);
+
+// The Rust routine that replaces a field of a value.
+SEXP wrap__r8_set_field(SEXP x, SEXP name, SEXP value);
+
+// The Rust routine that writes cells of a table (`r8_set_cells()`).
+SEXP wrap__r8_set_cells(SEXP x, SEXP i, SEXP j, SEXP value, SEXP written);
+
+// Whether the Rust routines of the call made changes to the values given to
+// it, which no hold keeps (conversion.rs).
+int r8_conversion_pending(void);
+
+// Whether R's current command has printed each of the call's changes, and the
+// count of a call of them in its throttle (conversion.rs).
+int r8_conversion_is_repeated(void);
+void r8_conversion_count(void);
+void r8_conversion_clear(void);
+
+// The mode of the changes that a call of R8 adds, with its permissions, and
+// its restoration (conversion.rs).
+int r8_conversion_enter(int mode, int reorder_levels, int round_to_microsecond,
+                        int remove_attributes, int drop_members);
+void r8_conversion_leave(int state);
+
+// The classes of the condition of a call's changes (conversion.rs).
+SEXP wrap__r8_conversion_classes(void);
+
+static SEXP r8_namespace(SEXP dispatch);
+
+// The depth of frames beyond which a call signals its message without
+// looking for its handlers: the time of R's `sys.frames()` grows with the
+// square of the depth.
+#define HEARD_DEPTH 40
+
+// Whether a handler that may take a message of a call, of its changes or of
+// its notes, is established above `env`, the frame of a function: a frame of
+// base R's `withCallingHandlers()` or `tryCatch()`, recognized by the body of
+// its function, whose handlers (`...names()`) name a class of the messages
+// (`r8_conversion_classes()`); any
+// global handler (`globalCallingHandlers()`); or a frame deeper than
+// HEARD_DEPTH. In base R, these three functions alone establish handlers,
+// which R8's `r8_hearing_check()` confirms against the running R before a
+// call goes unsignaled (`count_unheard()`). A frame that establishes a
+// handler counts while it lives, also inside the running handler, where R has
+// set its handler aside: such a call is signaled.
+// spec: R8/class-system#validation
+static int heard(SEXP env) {
+  static SEXP nframe_call = NULL, frames_call, names_call, global_call, classes;
+  static SEXP sym_function, sym_wch, sym_try;
+  if (nframe_call == NULL) {
+    nframe_call = Rf_lang1(Rf_install("sys.nframe"));
+    R_PreserveObject(nframe_call);
+    frames_call = Rf_lang1(Rf_install("sys.frames"));
+    R_PreserveObject(frames_call);
+    names_call = Rf_lang1(Rf_install("...names"));
+    R_PreserveObject(names_call);
+    global_call = Rf_lang1(Rf_install("globalCallingHandlers"));
+    R_PreserveObject(global_call);
+    classes = wrap__r8_conversion_classes();
+    R_PreserveObject(classes);
+    sym_function = Rf_install("sys.function");
+    sym_wch = Rf_install("withCallingHandlers");
+    sym_try = Rf_install("tryCatch");
+  }
+  if (Rf_asInteger(Rf_eval(nframe_call, env)) > HEARD_DEPTH) {
+    return 1;
+  }
+  SEXP frames = PROTECT(Rf_eval(frames_call, env));
+  // The bodies of the functions bound in base R at the call, a traced one
+  // included.
+  SEXP wch = R_NilValue, tc = R_NilValue;
+  int found = 0, i = 0;
+  for (SEXP p = frames; p != R_NilValue && !found; p = CDR(p)) {
+    i++;
+    SEXP frame = CAR(p);
+    if (R_ParentEnv(frame) != R_BaseNamespace) {
+      continue;
+    }
+    if (wch == R_NilValue) {
+      wch = R_ClosureBody(Rf_eval(sym_wch, R_BaseEnv));
+      tc = R_ClosureBody(Rf_eval(sym_try, R_BaseEnv));
+    }
+    SEXP which = PROTECT(Rf_ScalarInteger(i));
+    SEXP call = PROTECT(Rf_lang2(sym_function, which));
+    SEXP f = Rf_eval(call, env);
+    UNPROTECT(2);
+    if (TYPEOF(f) != CLOSXP || (R_ClosureBody(f) != wch && R_ClosureBody(f) != tc)) {
+      continue;
+    }
+    SEXP names = PROTECT(Rf_eval(names_call, frame));
+    if (TYPEOF(names) == STRSXP) {
+      for (R_xlen_t a = 0; a < XLENGTH(names) && !found; a++) {
+        for (R_xlen_t b = 0; b < XLENGTH(classes) && !found; b++) {
+          found = strcmp(CHAR(STRING_ELT(names, a)), CHAR(STRING_ELT(classes, b))) == 0;
+        }
+      }
+    }
+    UNPROTECT(1);
+  }
+  UNPROTECT(1);
+  if (!found) {
+    found = Rf_length(Rf_eval(global_call, R_BaseEnv)) > 0;
+  }
+  return found;
+}
+
+// The outcome of R8's `r8_hearing_check()`, which runs before the first call
+// that `count_unheard()` would count: -1 before it, 1 when `heard()` finds the
+// handlers of the running R, and 0 when it does not, after which every call
+// signals its message.
+static int heard_checked = -1;
+
+// Counts the call's messages, of its changes and of its notes, in the
+// throttle of R's current command without R code when the command has printed
+// each of them and no handler that may take them is established above `env`
+// (`heard()`), and returns whether it counted them: no handler would see the
+// signals. R8's `r8_inform()` raises the messages of any other call.
+// spec: R8/class-system#validation
+static int count_unheard(SEXP env, SEXP ns) {
+  if (!r8_conversion_is_repeated()) {
+    return 0;
+  }
+  if (heard_checked < 0) {
+    SEXP call = PROTECT(Rf_lang1(Rf_install("r8_hearing_check")));
+    heard_checked = Rf_asLogical(Rf_eval(call, ns)) == 1;
+    UNPROTECT(1);
+  }
+  if (!heard_checked || heard(env)) {
+    return 0;
+  }
+  r8_conversion_count();
+  return 1;
+}
+
+// Raises the messages of the call's Rust routines, of the changes that they
+// made and of their notes, by R8's `r8_inform()` in the namespace `ns`, once
+// they have returned, so that a handler of a message that exits by a jump
+// leaves no Rust frame; a call that no handler hears is counted without R
+// code (`count_unheard()`), from the frame of the function that called the
+// routines. At `verbosity` 0 the messages are dropped, neither signaled nor
+// counted. Each caller first asks whether the call has messages
+// (`r8_conversion_pending()`), so that a call without them, R8's common case,
+// finds neither the namespace, which `R_FindNamespace()` finds by R code, nor
+// the verbosity.
+// spec: R8/class-system#validation
+static void r8_inform_pending(SEXP ns, int verbosity) {
+  if (verbosity == 0) {
+    r8_conversion_clear();
+    return;
+  }
+  if (!count_unheard(R_GetCurrentEnv(), ns)) {
+    SEXP level = PROTECT(Rf_ScalarInteger(verbosity));
+    SEXP call = PROTECT(Rf_lang2(Rf_install("r8_inform"), level));
+    Rf_eval(call, ns);
+    UNPROTECT(2);
+  }
+}
+
+// Raises the messages of the call's Rust routines where it has any, by
+// `r8_inform_pending()`. A macro, so that `ns` and `v`, the verbosity, are
+// evaluated only for a call with messages: `r8_namespace()` finds the
+// namespace by R code, and `frame_verbosity()` forces the frame's
+// `verbosity`, which only a call with messages may force.
+#define R8_INFORM(ns, v) do { if (r8_conversion_pending()) r8_inform_pending((ns), (v)); } while (0)
+
+int r8_signature_forces(SEXP key, SEXP sym);
+
+// The verbosity of a call of the typed function or generic `key` whose frame
+// is `env`: the stored value of its parameter `verbosity`, which the check has
+// converted and the declaration requires to be a count (`param_verbosity`),
+// and 1 for a function without one. spec: R8/class-system#typed-functions
+static int frame_verbosity(SEXP key, SEXP env) {
+  static SEXP sym = NULL;
+  if (sym == NULL) {
+    sym = Rf_install("verbosity");
+  }
+  if (TYPEOF(key) != SYMSXP || TYPEOF(env) != ENVSXP || !r8_signature_forces(key, sym)) {
+    return 1;
+  }
+  SEXP v = r8_get_var(sym, env, R_NilValue);
+  if (TYPEOF(v) == INTSXP && XLENGTH(v) == 1 && INTEGER(v)[0] != NA_INTEGER) {
+    return INTEGER(v)[0];
+  }
+  if (TYPEOF(v) == REALSXP && XLENGTH(v) == 1 && R_FINITE(REAL(v)[0])) {
+    return (int) REAL(v)[0];
+  }
+  return 1;
+}
+
+// Whether a handler that may take the message of a call's changes is
+// established above `env` (`heard()`), for R8's `r8_hearing_check()` and its
+// tests.
+static SEXP r8_c_heard(SEXP env) {
+  return Rf_ScalarLogical(heard(env));
+}
+
+// A flag of R8's arguments, one logical value that is not `NA`, as R's
+// `isTRUE()` and `isFALSE()` take it: 1 or 0, and -1 for any other object.
+static int flag_of(SEXP x) {
+  if (TYPEOF(x) != LGLSXP || XLENGTH(x) != 1) {
+    return -1;
+  }
+  int v = LOGICAL(x)[0];
+  return v == NA_LOGICAL ? -1 : v != 0;
+}
+
+// The argument `verbosity`, one whole number from 0 of a vector without a
+// class: its value, and -1 for any other object.
+static int verbosity_of(SEXP x) {
+  if (Rf_isObject(x) || XLENGTH(x) != 1) {
+    return -1;
+  }
+  if (TYPEOF(x) == INTSXP) {
+    int v = INTEGER(x)[0];
+    return v == NA_INTEGER || v < 0 ? -1 : v;
+  }
+  if (TYPEOF(x) == REALSXP) {
+    double v = REAL(x)[0];
+    return R_FINITE(v) && v >= 0 && v <= INT_MAX && v == (int) v ? (int) v : -1;
+  }
+  return -1;
+}
+
+// The flag `x`, the argument `name` of the calling function: `flag_of()`, and
+// for any other object the value of R8's `check_flag()`, which refuses it or
+// reads it.
+static int checked_flag(SEXP x, const char *name) {
+  int v = flag_of(x);
+  if (v >= 0) {
+    return v;
+  }
+  SEXP arg = PROTECT(Rf_mkString(name));
+  SEXP call = PROTECT(Rf_lang3(Rf_install("check_flag"), x, arg));
+  v = Rf_asLogical(Rf_eval(call, r8_namespace(R_NilValue))) == 1;
+  UNPROTECT(2);
+  return v;
+}
+
+// The count `x`, the argument `verbosity` of the calling function:
+// `verbosity_of()`, and for any other object the value of R8's
+// `verbosity_of()`, which refuses it or reads it.
+static int checked_verbosity(SEXP x) {
+  int v = verbosity_of(x);
+  if (v >= 0) {
+    return v;
+  }
+  SEXP call = PROTECT(Rf_lang2(Rf_install("verbosity_of"), x));
+  v = Rf_asInteger(Rf_eval(call, r8_namespace(R_NilValue)));
+  UNPROTECT(1);
+  return v;
+}
+
+// Enters the mode of the changes that the calling function of R8 adds while
+// it runs, and returns the state before, which `r8_c_leave()` restores on
+// exit (`r8_conversion_enter()` in conversion.rs). At `verbosity` 0 its
+// routines add no change, so that nothing is signaled, printed, or counted
+// (mode 2); a function whose purpose is conversion and that names its target
+// type (`explicit`) adds only the changes that a permission argument asked
+// for (mode 1); any other adds every change (mode 0). The permissions
+// `reorder_levels`, `round_to_microsecond`, `remove_attributes`, and
+// `drop_members` hold for the validation of its routines while the mode
+// holds. The arguments are checked as the call's own, before the mode is
+// entered: a count of a vector without a class and flags here, and any other
+// object by R8's `verbosity_of()` and `check_flag()`, which refuse it or read
+// it.
+// spec: R8/class-system#validation
+static SEXP r8_c_enter(SEXP verbosity, SEXP explicit_, SEXP reorder_levels,
+                       SEXP round_to_microsecond, SEXP remove_attributes,
+                       SEXP drop_members) {
+  int v = checked_verbosity(verbosity);
+  int e = checked_flag(explicit_, "explicit");
+  int f0 = checked_flag(reorder_levels, "reorder_levels");
+  int f1 = checked_flag(round_to_microsecond, "round_to_microsecond");
+  int f2 = checked_flag(remove_attributes, "remove_attributes");
+  int f3 = checked_flag(drop_members, "drop_members");
+  int mode = v == 0 ? 2 : (e ? 1 : 0);
+  return Rf_ScalarInteger(r8_conversion_enter(mode, f0, f1, f2, f3));
+}
+
+// Restores the state that `r8_c_enter()` returned.
+static SEXP r8_c_leave(SEXP state) {
+  r8_conversion_leave(Rf_asInteger(state));
+  return R_NilValue;
+}
+
+// Raises the message of the changes that the calling function of R8 made, at
+// its `verbosity`, read as `r8_c_enter()` reads it (`r8_inform_pending()`).
+// A call without changes, R8's common case, returns before the namespace is
+// found (`R_FindNamespace()` evaluates R code).
+// spec: R8/class-system#validation
+static SEXP r8_c_inform(SEXP verbosity) {
+  R8_INFORM(r8_namespace(R_NilValue), checked_verbosity(verbosity));
+  return R_NilValue;
+}
+
+// Replaces the field `name` of the R8 value `x` with `value`, as the method of
+// `$<-` (`op` "$") and of `[[<-` (`op` "[["): returns the new value, after the
+// message of the changes of its stored form. The write runs once: a refusal,
+// and an `x` that is not an R8 value, are signaled by R8's `refuse_field()`
+// from its result, with `op`.
+// spec: R8/class-system#writes
+static SEXP r8_c_set(SEXP x, SEXP name, SEXP value, SEXP op) {
+  SEXP res =
+      PROTECT(r8_value_id(x) != R_NilValue ? wrap__r8_set_field(x, name, value) : R_NilValue);
+  if (r8_value_id(res) != R_NilValue) {
+    R8_INFORM(r8_namespace(R_NilValue), 1);
+    UNPROTECT(1);
+    return res;
+  }
+  // Each argument quoted, so that a symbol or a call given as a value is
+  // passed as it is.
+  SEXP call = PROTECT(Rf_lang6(Rf_install("refuse_field"), R_NilValue, R_NilValue, R_NilValue,
+                               R_NilValue, R_NilValue));
+  SEXP args[5] = {x, name, value, op, res};
+  SEXP a = CDR(call);
+  for (int i = 0; i < 5; i++, a = CDR(a)) {
+    SETCAR(a, Rf_lang2(R_QuoteSymbol, args[i]));
+  }
+  SEXP out = Rf_eval(call, r8_namespace(R_NilValue));
+  UNPROTECT(2);
+  return out;
+}
 
 // Whether `x` is a value of another declaration than the registered one, or a
 // list without a class that holds one, within `levels` lists.
@@ -723,6 +1173,36 @@ static int holds_other(SEXP x, int levels) {
   return 0;
 }
 
+// Whether the argument `sym` of the frame `env` is missing, as `missing()`
+// reads it, where `test` is the call `missing(.)`. From R 4.6, an argument
+// bound to a value, or to a promise of a constant or of a call, is read
+// without an evaluation; a promise of a symbol, whose argument may be missing
+// where the symbol is bound, is read by `missing()`.
+static int is_missing(SEXP test, SEXP sym, SEXP env) {
+#if R_VERSION >= R_Version(4, 6, 0)
+  SEXP e = R_NilValue;
+  switch (R_GetBindingType(sym, env)) {
+  case R_BindingTypeMissing:
+    return 1;
+  case R_BindingTypeValue:
+    return 0;
+  case R_BindingTypeDelayed:
+    e = R_DelayedBindingExpression(sym, env);
+    break;
+  case R_BindingTypeForced:
+    e = R_ForcedBindingExpression(sym, env);
+    break;
+  default:
+    e = sym;
+  }
+  if (TYPEOF(e) != SYMSXP && TYPEOF(e) != PROMSXP) {
+    return 0;
+  }
+#endif
+  SETCADR(test, sym);
+  return Rf_asLogical(Rf_eval(test, env)) == 1;
+}
+
 // Constructs a value from a constructor's frame. Each field, named in
 // `names` in declaration order, is its value in `env`, its promise forced
 // with R's own evaluation, so an error raised while forcing propagates as R
@@ -731,18 +1211,23 @@ static int holds_other(SEXP x, int levels) {
 // is NULL when `missing()` holds for it, an argument not supplied or a
 // missing argument passed through, which construction reports as missing.
 // The forcing runs in C frames, before any Rust frame exists, and the fields
-// go to the Rust constructor as one list.
+// go to the Rust constructor as one list, in the order of the declaration,
+// with the frame, through which it reads the constructor's formals; the
+// message of the changes that the fields' stored forms make is raised once it
+// has returned.
 static SEXP r8_construct_frame(SEXP env, SEXP names, SEXP required, SEXP type_name,
                                SEXP variant) {
   // One `missing(.)` call, kept for the session, its argument set per field.
+  // It holds base's `missing()` itself, which its evaluation does not look up.
   static SEXP test = NULL;
   if (test == NULL) {
-    test = Rf_lang2(Rf_install("missing"), R_NilValue);
+    test = Rf_lang2(Rf_findFun(Rf_install("missing"), R_BaseEnv), R_NilValue);
     R_PreserveObject(test);
   }
+  env = frame_of(env);
   if (TYPEOF(env) != ENVSXP || TYPEOF(names) != STRSXP || TYPEOF(required) != LGLSXP ||
       XLENGTH(required) != XLENGTH(names)) {
-    Rf_error("a constructor calls R8 with its frame and its fields");
+    r8_fail_arguments(__func__);
   }
   R_xlen_t n = Rf_xlength(names);
   SEXP fields = PROTECT(Rf_allocVector(VECSXP, n));
@@ -750,8 +1235,7 @@ static SEXP r8_construct_frame(SEXP env, SEXP names, SEXP required, SEXP type_na
     SEXP sym = Rf_installChar(STRING_ELT(names, i));
     int absent = 0;
     if (LOGICAL(required)[i] == 1) {
-      SETCADR(test, sym);
-      absent = Rf_asLogical(Rf_eval(test, env)) == 1;
+      absent = is_missing(test, sym, env);
     }
     if (!absent) {
       SEXP v = r8_get_var(sym, env, R_NilValue);
@@ -767,8 +1251,9 @@ static SEXP r8_construct_frame(SEXP env, SEXP names, SEXP required, SEXP type_na
     }
   }
   Rf_setAttrib(fields, R_NamesSymbol, names);
-  SEXP out = wrap__r8_new_value(fields, type_name, variant);
-  UNPROTECT(1);
+  SEXP out = PROTECT(wrap__r8_construct_fields(fields, env, type_name, variant));
+  R8_INFORM(r8_namespace(R_NilValue), 1);
+  UNPROTECT(2);
   return out;
 }
 
@@ -862,13 +1347,17 @@ static SEXP quoted(SEXP x) {
   return TYPEOF(x) == SYMSXP || TYPEOF(x) == LANGSXP ? Rf_lang2(Rf_install("quote"), x) : x;
 }
 
-// R8's namespace, the parent of `.r8_dispatch`, which a reload replaces.
+// R8's namespace, the parent of `.r8_dispatch`, which a reload replaces; a
+// typed function passes no dispatch cache, and its errors find the namespace
+// by name.
 static SEXP r8_namespace(SEXP dispatch) {
-#if R_VERSION >= R_Version(4, 5, 0)
+  if (TYPEOF(dispatch) != ENVSXP) {
+    // The namespace registry holds the namespace.
+    SEXP ns = R_FindNamespace(PROTECT(Rf_mkString("R8")));
+    UNPROTECT(1);
+    return ns;
+  }
   return R_ParentEnv(dispatch);
-#else
-  return ENCLOS(dispatch);
-#endif
 }
 
 // The impl of the trait method `key`, a symbol "Trait|method", for the
@@ -883,7 +1372,7 @@ static SEXP r8_namespace(SEXP dispatch) {
 static SEXP find_n(SEXP *args, int n, SEXP key, SEXP dispatch) {
   if (TYPEOF(key) != SYMSXP || TYPEOF(dispatch) != ENVSXP ||
       strchr(CHAR(PRINTNAME(key)), '|') == NULL) {
-    Rf_error("a generic calls R8 with its key and the dispatch cache");
+    r8_fail_arguments(__func__);
   }
   static SEXP select_sym = NULL;
   if (select_sym == NULL) {
@@ -940,10 +1429,13 @@ static SEXP r8_find3(SEXP x, SEXP y, SEXP z, SEXP key, SEXP dispatch) {
 // ...)`, which validate what a test does not pass. The outcomes are the
 // constants of signature.rs.
 enum { R8_PASS = 0, R8_CHECK = 1, R8_TO_INTEGER = 2, R8_TO_DOUBLE = 3, R8_SELF = 4 };
-int r8_signature_forced(SEXP key, SEXP *out, int capacity);
+int r8_signature_forced_params(SEXP key, SEXP *out, int *columns_of, int *required,
+                               int capacity);
+SEXP wrap__r8_argument_missing(SEXP key, SEXP name);
 int r8_signature_test(SEXP key, const SEXP *symbols, const SEXP *values, int n,
                       int *outcomes, int *dispatched, int *n_dispatched);
 int r8_signature_result(SEXP key, SEXP tuple, SEXP value);
+void r8_signature_note(SEXP key, int at, SEXP tuple, SEXP value);
 SEXP wrap__r8_check_args(SEXP key, SEXP values);
 SEXP wrap__r8_check_result(SEXP key, SEXP tuple, SEXP value);
 
@@ -963,6 +1455,15 @@ static int is_problems(SEXP x) {
   return TYPEOF(x) == VECSXP && Rf_inherits(x, "r8_problems");
 }
 
+// Calls R8's function `name` with two values; it raises an R error.
+static void r8_abort2(const char *name, SEXP a, SEXP b, SEXP ns) {
+  a = PROTECT(quoted(a));
+  b = PROTECT(quoted(b));
+  SEXP call = PROTECT(Rf_lang3(Rf_install(name), a, b));
+  Rf_eval(call, ns);
+  UNPROTECT(3);
+}
+
 // Calls R8's function `name` with three values; it raises an R error.
 static void r8_abort3(const char *name, SEXP a, SEXP b, SEXP c, SEXP ns) {
   a = PROTECT(quoted(a));
@@ -973,12 +1474,297 @@ static void r8_abort3(const char *name, SEXP a, SEXP b, SEXP c, SEXP ns) {
   UNPROTECT(4);
 }
 
+// The Rust routine of R8's messages (`r8_message()`, `errors.rs`).
+SEXP wrap__r8_message(SEXP key, SEXP facts, SEXP severity);
+
+// Raises the record of R8's message `key`, which the core words from the facts
+// `values`, named by `names`, an array that ends with "" (`r8_message()`), as
+// R8's R code raises it (`r8_raise()`); the caller protects each value.
+// spec: R8/cleanup#typed-messages
+void r8_fail_c(const char *key, const char **names, const SEXP *values) {
+  SEXP facts = PROTECT(Rf_mkNamed(VECSXP, names));
+  for (R_xlen_t i = 0; i < XLENGTH(facts); i++) {
+    SET_VECTOR_ELT(facts, i, values[i]);
+  }
+  SEXP k = PROTECT(Rf_mkString(key));
+  SEXP record = PROTECT(wrap__r8_message(k, facts, PROTECT(Rf_mkString("error"))));
+  r8_abort2("r8_raise", record, PROTECT(Rf_allocVector(VECSXP, 0)), r8_namespace(R_NilValue));
+  UNPROTECT(5);
+}
+
+// Raises `record`, a record of the core that the binding returned, as R8's R
+// code raises it (`r8_raise()`).
+void r8_raise_record(SEXP record) {
+  PROTECT(record);
+  r8_abort2("r8_raise", record, PROTECT(Rf_allocVector(VECSXP, 0)), r8_namespace(R_NilValue));
+  UNPROTECT(2);
+}
+
+// Raises the error `err` that a package's compiled code returned with
+// R8_ERROR through R8's `compiled_abort()`, which raises `compiled_error` or
+// `compiled_panic` with the code's code and message, and names an empty code
+// or message; R8's namespace is that of the dispatch cache `dispatch`, or the
+// registry's for R_NilValue (`r8_namespace()`).
+void r8_compiled_abort(R8Error *err, SEXP dispatch) {
+  SEXP ns = r8_namespace(dispatch);
+  // A callee may leave the buffers without an end.
+  err->code[sizeof(err->code) - 1] = '\0';
+  err->message[sizeof(err->message) - 1] = '\0';
+  SEXP code = PROTECT(Rf_mkString(err->code));
+  SEXP message = PROTECT(Rf_mkString(err->message));
+  r8_abort2("compiled_abort", code, message, ns);
+  UNPROTECT(2);
+}
+
+// Raises the failure of the check of the arguments that R8's own code gives
+// its C function `function`, such as a `.Call()` of a routine of
+// `r8_native_symbols()` with arguments of other types (`internal_c_arguments`).
+void r8_fail_arguments(const char *function) {
+  const char *names[] = {"c_function", ""};
+  SEXP values[] = {PROTECT(Rf_mkString(function))};
+  r8_fail_c("internal_c_arguments", names, values);
+  UNPROTECT(1);
+}
+
+// Raises the failure of the check of the status `status` that a package's
+// compiled code returned: R8_UNWIND without a jump that R8Api.protect caught
+// (`internal_unwound`), or a status that is none of `R8Status`'s
+// (`internal_status`).
+static void r8_fail_status(R8Status status) {
+  const char *names[] = {status == R8_UNWIND ? "" : "status", ""};
+  SEXP values[] = {PROTECT(Rf_ScalarInteger((int) status))};
+  r8_fail_c(status == R8_UNWIND ? "internal_unwound" : "internal_status", names, values);
+  UNPROTECT(1);
+}
+
+// Refuses a call of the method or function `key` whose frame `env` binds its
+// parameter `sym`, where `required`, to the missing argument: a parameter
+// without a default whose argument the call does not give. The core words the
+// refusal (`call_argument_missing`). A promise of the missing argument of
+// another frame is not one: forcing it raises R's error, which names that
+// frame's parameter. A parameter with a default takes no lookup.
+// spec: R8/class-system#parameters
+static void refuse_missing(int required, SEXP key, SEXP sym, SEXP env, SEXP dispatch) {
+#if R_VERSION >= R_Version(4, 6, 0)
+  if (!required || R_GetBindingType(sym, env) != R_BindingTypeMissing) {
+#else
+  if (!required || Rf_findVarInFrame(env, sym) != R_MissingArg) {
+#endif
+    return;
+  }
+  SEXP name = PROTECT(Rf_ScalarString(PRINTNAME(sym)));
+  SEXP record = PROTECT(wrap__r8_argument_missing(key, name));
+  r8_abort2("r8_raise", record, PROTECT(Rf_allocVector(VECSXP, 0)), r8_namespace(dispatch));
+  UNPROTECT(3);
+}
+
 // The parameters a call forces that fit on the C stack.
 #define R8_FORCED 32
 
+// The arguments that a call of a compiled body takes: the symbols of its `n`
+// parameters in the order of the formals, the list `args` of their values,
+// protected by the caller, and for each whether the check of the call wrote it.
+typedef struct {
+  const SEXP *params;
+  int n;
+  SEXP args;
+  int *written;
+} R8Taken;
+
+// Writes the value `v` of the forced parameter `sym` to the arguments `taken`,
+// where `from` is the place after the last one written.
+static int take(R8Taken *taken, int from, SEXP sym, SEXP v) {
+  for (int j = from; j < taken->n; j++) {
+    if (taken->params[j] == sym) {
+      SET_VECTOR_ELT(taken->args, j, v);
+      taken->written[j] = 1;
+      return j + 1;
+    }
+  }
+  return from;
+}
+
+// The argument `sym` of the frame `env` that names the columns of `table`, a
+// parameter declared with `columns_of` or the rows `i` of `x[i, j] <- value`,
+// as it forces it, and R8's `columns_hint()`, which a calling handler
+// evaluates in `ns` for an error raised while it forces it: `expr` is the
+// argument's expression, `where` the frame of its names, and `form` the
+// parameter's name, or "rule" for an index of rows.
+typedef struct {
+  SEXP sym, env, expr, table, where, ns, form;
+} R8Naming;
+
+static SEXP naming_forced(void *data) {
+  R8Naming *h = (R8Naming *) data;
+  return r8_get_var(h->sym, h->env, R_MissingArg);
+}
+
+static SEXP naming_hint(SEXP cond, void *data) {
+  R8Naming *h = (R8Naming *) data;
+  SEXP expr = PROTECT(quoted(h->expr));
+  SEXP call = PROTECT(Rf_lang6(Rf_install("columns_hint"), cond, expr, h->table, h->where, h->form));
+  // The function raises R8's error or returns, and R raises its own.
+  Rf_eval(call, h->ns);
+  UNPROTECT(2);
+  return R_NilValue;
+}
+
+// Whether the expression `e` holds, outside the heads of its calls, a name
+// among the strings `names`.
+static int names_a_column(SEXP e, SEXP names) {
+  if (TYPEOF(e) == SYMSXP) {
+    const char *s = CHAR(PRINTNAME(e));
+    for (R_xlen_t k = 0; k < XLENGTH(names); k++) {
+      if (strcmp(s, CHAR(STRING_ELT(names, k))) == 0) {
+        return 1;
+      }
+    }
+    return 0;
+  }
+  if (TYPEOF(e) == LANGSXP) {
+    for (SEXP a = CDR(e); a != R_NilValue; a = CDR(a)) {
+      if (names_a_column(CAR(a), names)) {
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+// The value of the parameter `sym` of the frame `env`, whose strings name
+// columns of the table `table`: forced as `r8_get_var()` forces it, inside a
+// calling handler of R's errors where the argument's expression holds a name
+// that is a column of the table, so that an error of that name is R8's
+// `index_reads_column` (R8's `columns_hint()`). Reading a promise's expression
+// is API from R 4.6; on earlier R, R raises its own error.
+// spec: R8/class-system#parameters
+static SEXP naming_value(SEXP sym, SEXP env, SEXP table, SEXP dispatch) {
+#if R_VERSION >= R_Version(4, 6, 0)
+  SEXP names = Rf_getAttrib(table, R_NamesSymbol);
+  if (TYPEOF(names) == STRSXP && R_GetBindingType(sym, env) == R_BindingTypeDelayed) {
+    SEXP e = PROTECT(R_DelayedBindingExpression(sym, env));
+    if (names_a_column(e, names)) {
+      SEXP where = PROTECT(R_DelayedBindingEnvironment(sym, env));
+      SEXP form = PROTECT(Rf_ScalarString(PRINTNAME(sym)));
+      R8Naming h = {sym, env, e, table, where, r8_namespace(dispatch), form};
+      SEXP v = R_withCallingErrorHandler(naming_forced, &h, naming_hint, &h);
+      UNPROTECT(3);
+      return v;
+    }
+    UNPROTECT(1);
+  }
+#endif
+  return r8_get_var(sym, env, R_MissingArg);
+}
+
+// Whether `e` is a call of `rule()` or `R8::rule()`, whose names R8 reads as
+// columns: the test of R8's `is_rule_fn()`, which reads the call's head by its
+// name, a bare `rule` or `R8::rule`, so that a function `rule` of the caller
+// leaves it as it is, under the rule `r8-words-in-r8-calls` (`R8/rules.md`).
+// spec: R8/class-system#writes
+static int is_rule_call(SEXP e) {
+  if (TYPEOF(e) != LANGSXP) {
+    return 0;
+  }
+  SEXP head = CAR(e), rule = Rf_install("rule");
+  return head == rule || (TYPEOF(head) == LANGSXP && Rf_length(head) == 3 &&
+                          CAR(head) == Rf_install("::") && CADR(head) == Rf_install("R8") &&
+                          CADDR(head) == rule);
+}
+
+// The rows of `x[i, j] <- value` as the binding takes them: the parameter `i`
+// of the method's frame `env`, whose expression is `written`, forced, and a
+// `rule()` as the list of its rule. Where the expression holds, outside a
+// `rule()` call and the heads of its calls, a name that is a column of `x`,
+// `i` is forced inside a calling handler of R's errors, so that an error of
+// that name is R8's `index_reads_column`. spec: R8/class-system#writes
+static SEXP cells_rows(SEXP x, SEXP written, SEXP env) {
+  SEXP sym = Rf_install("i");
+  SEXP names = Rf_getAttrib(x, R_NamesSymbol);
+  SEXP i;
+  if (!is_rule_call(written) && TYPEOF(names) == STRSXP && names_a_column(written, names)) {
+    // The caller's frame, in which `columns_hint()` looks the names up; the
+    // handler runs in the method's frame, so that R8's error names the call of
+    // the write.
+    SEXP where = PROTECT(Rf_eval(PROTECT(Rf_lang1(Rf_install("parent.frame"))), env));
+    SEXP form = PROTECT(Rf_mkString("rule"));
+    R8Naming h = {sym, env, written, x, where, env, form};
+    i = R_withCallingErrorHandler(naming_forced, &h, naming_hint, &h);
+    UNPROTECT(3);
+  } else {
+    i = r8_get_var(sym, env, R_MissingArg);
+  }
+  if (!Rf_inherits(i, "r8_rule")) {
+    return i;
+  }
+  // The frame `env` binds `i`, which keeps it.
+  SEXP out = Rf_allocVector(VECSXP, 1);
+  SET_VECTOR_ELT(out, 0, i);
+  return out;
+}
+
+// Writes `value` to the cells of the rows `i` of the columns `j` of the R8
+// table `x`, as the method of `x[i, j] <- value` whose frame is `env`, with
+// `written` the expression of `i`, `NULL` without one: returns the new value,
+// after the message of the changes of its stored form. It reads `x`, then `i`,
+// then `j` and `value`, as the method's body in R read them. A refusal, and an
+// `x` that is not an R8 value, are signaled by R8's `refuse_cells()`, evaluated
+// in the method's frame. spec: R8/class-system#writes
+static SEXP r8_c_set_cells(SEXP written, SEXP env) {
+  SEXP x = r8_get_var(Rf_install("x"), env, R_NilValue);
+  SEXP res = R_NilValue;
+  if (r8_value_id(x) != R_NilValue) {
+    SEXP rows = PROTECT(written == R_NilValue ? R_NilValue : cells_rows(x, written, env));
+    SEXP j = r8_get_var(Rf_install("j"), env, R_NilValue);
+    SEXP value = r8_get_var(Rf_install("value"), env, R_NilValue);
+    res = PROTECT(wrap__r8_set_cells(x, rows, j, value, written));
+    if (r8_value_id(res) != R_NilValue) {
+      R8_INFORM(r8_namespace(R_NilValue), 1);
+      UNPROTECT(2);
+      return res;
+    }
+    UNPROTECT(2);
+  }
+  PROTECT(res);
+  SEXP call = PROTECT(Rf_lang5(Rf_install("refuse_cells"), Rf_install("x"), Rf_install("j"),
+                               Rf_install("value"), R_NilValue));
+  SETCAR(CDR(CDDDR(call)), Rf_lang2(R_QuoteSymbol, res));
+  SEXP out = Rf_eval(call, env);
+  UNPROTECT(2);
+  return out;
+}
+
+// The collector of `r8bench()`, which the binding holds (`bench.rs`):
+// `r8_collecting` is nonzero while a benchmark collects the plans of the calls
+// that its expression runs; `r8_bench_open()` opens the record of a call whose
+// check passed, and `r8_bench_close()` ends it at its result.
+// spec: R8/raven#benchmarks
+extern int r8_collecting;
+double r8_bench_clock(void);
+void r8_bench_open(SEXP env, double start);
+void r8_bench_close(SEXP env);
+
+// Whether the calls of the typed function `key` record their plans for
+// `r8bench()`: those of `R8::join`, `R8::unpivot`, `R8::pivot`, `R8::set`,
+// `R8::summarize`, and `R8::map_columns`, the method of `r8map()` for a table.
+static SEXP join_key = NULL, unpivot_key = NULL, pivot_key = NULL, set_key = NULL,
+            summarize_key = NULL, map_key = NULL;
+static int records_plan(SEXP key) {
+  if (join_key == NULL) {
+    join_key = Rf_install("R8::join");
+    unpivot_key = Rf_install("R8::unpivot");
+    pivot_key = Rf_install("R8::pivot");
+    set_key = Rf_install("R8::set");
+    summarize_key = Rf_install("R8::summarize");
+    map_key = Rf_install("R8::map_columns");
+  }
+  return key == join_key || key == unpivot_key || key == pivot_key || key == set_key ||
+         key == summarize_key || key == map_key;
+}
+
 // Checks the arguments of a call of the typed generic of the method `key`,
-// whose frame is `env`, and returns the method's impl for them, as
-// `find_n()` does.
+// whose frame is `env` (`frame_of()`), and returns the method's impl for them,
+// as `find_n()` does.
 //
 // The typed and the dispatched parameters are forced in the order of the
 // formals with R's own evaluation, so a missing argument without a default
@@ -988,33 +1774,46 @@ static void r8_abort3(const char *name, SEXP a, SEXP b, SEXP c, SEXP ns) {
 // values stay protected from their forcing to the dispatch, whatever the
 // frame's bindings become. A value that its type converts, such as a whole
 // double for an integer, is bound in the frame in its stored form, which the
-// method receives.
+// method receives, and the call's message states each such change.
 // spec: R8/class-system#checks-at-a-call
 //
 // A function of new_function() (`find` 0) has no dispatched parameter; its key
-// is its qualified name, and the routine returns NULL once the arguments are
-// checked. A function whose declaration is not registered, as in another
-// process, registers the record that it carries (R8's `function_unregistered()`)
-// and is checked once more.
-static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find) {
-  if (TYPEOF(env) != ENVSXP || TYPEOF(key) != SYMSXP || TYPEOF(dispatch) != ENVSXP) {
-    Rf_error("a typed generic calls R8 with its frame, its key, and the dispatch cache");
+// is its qualified name, it passes no dispatch cache (`dispatch` NULL), and the
+// routine returns NULL once the arguments are checked. A function whose
+// declaration is not registered, as in another process, registers the record
+// that it carries (R8's `register_function_record()`) and is checked once more.
+// While `r8bench()` collects plans, the check of a call of a table function
+// that records its plan opens the call's record once it passes, with the
+// check's start.
+//
+// For a compiled body, `taken` holds the call's arguments: where every value
+// passes as it is, the check writes the values that it tested. A call that
+// converts a value leaves them to the caller, which reads the stored forms
+// from the frame.
+static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find, R8Taken *taken) {
+  env = frame_of(env);
+  if (TYPEOF(env) != ENVSXP || TYPEOF(key) != SYMSXP ||
+      (find && TYPEOF(dispatch) != ENVSXP)) {
+    r8_fail_arguments(__func__);
   }
+  double started = r8_collecting && records_plan(key) ? r8_bench_clock() : -1.0;
   SEXP few[R8_FORCED], few_values[R8_FORCED];
-  int few_outcomes[R8_FORCED];
+  int few_outcomes[R8_FORCED], few_columns_of[R8_FORCED], few_required[R8_FORCED];
   int registered = 0;
   for (;;) {
     SEXP *symbols = few, *values = few_values;
-    int *outcomes = few_outcomes;
-    int n = r8_signature_forced(key, symbols, R8_FORCED);
+    int *outcomes = few_outcomes, *columns_of = few_columns_of, *required = few_required;
+    int n = r8_signature_forced_params(key, symbols, columns_of, required, R8_FORCED);
     if (n > R8_FORCED) {
       symbols = (SEXP *) R_alloc((size_t) n, sizeof(SEXP));
       values = (SEXP *) R_alloc((size_t) n, sizeof(SEXP));
       outcomes = (int *) R_alloc((size_t) n, sizeof(int));
-      n = r8_signature_forced(key, symbols, n);
+      columns_of = (int *) R_alloc((size_t) n, sizeof(int));
+      required = (int *) R_alloc((size_t) n, sizeof(int));
+      n = r8_signature_forced_params(key, symbols, columns_of, required, n);
     }
     if (n < 0 && !find && !registered) {
-      r8_abort3("function_unregistered", PROTECT(Rf_ScalarString(PRINTNAME(key))), env,
+      r8_abort3("register_function_record", PROTECT(Rf_ScalarString(PRINTNAME(key))), env,
                 R_NilValue, r8_namespace(dispatch));
       UNPROTECT(1);
       registered = 1;
@@ -1025,7 +1824,11 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find) {
                 R_NilValue, r8_namespace(dispatch));
     }
     for (int i = 0; i < n; i++) {
-      values[i] = PROTECT(r8_get_var(symbols[i], env, R_MissingArg));
+      refuse_missing(required[i], key, symbols[i], env, dispatch);
+      // A target is an earlier parameter, forced before.
+      values[i] = PROTECT(columns_of[i] >= 0 && columns_of[i] < i
+                            ? naming_value(symbols[i], env, values[columns_of[i]], dispatch)
+                            : r8_get_var(symbols[i], env, R_MissingArg));
     }
     int at[3], n_at = 0;
     int outcome =
@@ -1033,6 +1836,11 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find) {
     if (outcome < 0) {
       UNPROTECT(n);
       continue;
+    }
+    if (taken != NULL && outcome == R8_PASS) {
+      for (int i = 0, at_param = 0; i < n; i++) {
+        at_param = take(taken, at_param, symbols[i], values[i]);
+      }
     }
     if (outcome == R8_CHECK) {
       SEXP list = PROTECT(Rf_allocVector(VECSXP, n));
@@ -1058,14 +1866,21 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find) {
     if (outcome != R8_PASS) {
       for (int i = 0; i < n; i++) {
         if (outcomes[i] == R8_TO_INTEGER || outcomes[i] == R8_TO_DOUBLE) {
+          r8_signature_note(key, i, R_BlankString, values[i]);
           SEXP v = PROTECT(converted(values[i], outcomes[i]));
           Rf_defineVar(symbols[i], v, env);
           UNPROTECT(1);
         }
       }
     }
+    // The message of the arguments' changes, before the dispatch, at the
+    // verbosity of the call.
+    R8_INFORM(r8_namespace(dispatch), frame_verbosity(key, env));
     if (!find) {
       UNPROTECT(n);
+      if (started >= 0) {
+        r8_bench_open(env, started);
+      }
       return R_NilValue;
     }
     SEXP args[3];
@@ -1079,24 +1894,31 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find) {
 }
 
 static SEXP r8_call(SEXP env, SEXP key, SEXP dispatch) {
-  return checked_call(env, key, dispatch, 1);
+  return checked_call(env, key, dispatch, 1, NULL);
 }
 
 // Checks the arguments of a call of a function of new_function(), whose frame is
 // `env` and whose key is its qualified name; returns NULL.
 // spec: R8/class-system#typed-functions
 static SEXP r8_check_call(SEXP env, SEXP key, SEXP dispatch) {
-  return checked_call(env, key, dispatch, 0);
+  return checked_call(env, key, dispatch, 0, NULL);
 }
 
 int r8_native_function(SEXP key, R8MethodFn *call, const SEXP **params);
+R8MethodFn r8_native_companion(SEXP key, int which);
+SEXP r8_take_own_refusal(void);
 
 // The result `value` of the typed function `key`, checked against its return
-// type, in its stored form; R8's `result_abort()` raises the error.
-static SEXP function_result(SEXP value, SEXP key, SEXP dispatch) {
+// type, in its stored form; R8's `result_abort()` raises the error, and the
+// call's message states a change that the stored form makes.
+static SEXP function_result(SEXP value, SEXP key, SEXP dispatch, SEXP env) {
   int outcome = r8_signature_result(key, R_BlankString, value);
   if (outcome == R8_TO_INTEGER || outcome == R8_TO_DOUBLE) {
-    return converted(value, outcome);
+    r8_signature_note(key, -1, R_BlankString, value);
+    SEXP out = PROTECT(converted(value, outcome));
+    R8_INFORM(r8_namespace(dispatch), frame_verbosity(key, env));
+    UNPROTECT(1);
+    return out;
   }
   if (outcome == R8_CHECK) {
     PROTECT(value);
@@ -1108,6 +1930,7 @@ static SEXP function_result(SEXP value, SEXP key, SEXP dispatch) {
     }
     SEXP out = TYPEOF(checked) == VECSXP && XLENGTH(checked) == 1 ? VECTOR_ELT(checked, 0)
                                                                     : value;
+    R8_INFORM(r8_namespace(dispatch), frame_verbosity(key, env));
     UNPROTECT(3);
     return out;
   }
@@ -1118,103 +1941,219 @@ static SEXP function_result(SEXP value, SEXP key, SEXP dispatch) {
   return value;
 }
 
-// The body that the package of the typed function `key` registered, and the
-// symbols of its parameters, copied for the call; R8's `native_abort()` raises
-// the error when no package registered one.
-static R8MethodFn native_body(SEXP key, SEXP dispatch, SEXP **params, int *n) {
+// The result `value` of the typed function `key`, checked against its return
+// type, in its stored form: the routine `value`, which the closure of a function
+// whose body is R code calls on each value that the body gives.
+// spec: R8/class-system#typed-functions
+// While `r8bench()` collects plans, the result of a call of a table function
+// that records its plan ends the call's record.
+static SEXP r8_value(SEXP key, SEXP value) {
+  if (TYPEOF(key) != SYMSXP) {
+    r8_fail_arguments(__func__);
+  }
+  SEXP env = R_GetCurrentEnv();
+  SEXP out = function_result(value, key, R_NilValue, env);
+  if (r8_collecting && records_plan(key)) {
+    PROTECT(out);
+    r8_bench_close(env);
+    UNPROTECT(1);
+  }
+  return out;
+}
+
+// The body that the package of the typed function `key` registered, with its
+// `*n` parameters, the symbols that the registration holds, in `*held`; R8's
+// `native_abort()` raises the error when no package registered one.
+static R8MethodFn native_body(SEXP key, SEXP dispatch, const SEXP **held, int *n) {
   R8MethodFn call = NULL;
-  const SEXP *held = NULL;
-  *n = r8_native_function(key, &call, &held);
+  *n = r8_native_function(key, &call, held);
   if (*n < 0 || call == NULL) {
     r8_abort3("native_abort", PROTECT(Rf_ScalarString(PRINTNAME(key))), R_NilValue,
               R_NilValue, r8_namespace(dispatch));
   }
-  // The registration holds the symbols, which R code that runs during the call
-  // may replace by registering the package again; symbols live for the session.
-  *params = *n > 0 ? (SEXP *) R_alloc((size_t) *n, sizeof(SEXP)) : NULL;
-  for (int i = 0; i < *n; i++) {
-    (*params)[i] = held[i];
-  }
   return call;
 }
 
-// Calls the typed function `key` whose body is compiled code, from its frame
-// `env`. Each parameter of the declaration is evaluated in order, `...` as a
-// list, with R's own evaluation, so a missing argument without a default raises
-// R's error; then the routine checks and converts the arguments as `check`
-// does, reads the parameters' values from the frame, in which no R code runs
-// after the check, finds the body that the function's package registered
-// (`r8_native_function()`) again, passes it the values, and checks the result.
-// R8_ERROR raises R8's `compiled_abort()` from the function's call, and a jump
-// that R8Api.protect caught continues (`r8_compiled_returned()`).
-// spec: R8/class-system#typed-functions
-static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
+// The arguments of a call of the typed function `key` whose body is compiled
+// code, from its frame `env`, as a list, unprotected, with `*call` the body
+// that the function's package registered. Each parameter of the declaration is
+// evaluated in order, `...` as a list, with R's own evaluation, after the core
+// refuses the missing argument of a required parameter that the call forces,
+// of any number of them (`refuse_missing()`); then the routine checks and
+// converts the arguments as `check` does. Where every parameter has a type, the
+// check evaluates them in that order, and the routine evaluates none before it.
+// The check gives the values that it tested; the routine reads the others from
+// the frame, in which no R code runs after the check, and finds the body that
+// the function's package registered (`r8_native_function()`) again, whose
+// parameters the arguments follow.
+static SEXP native_arguments(SEXP env, SEXP key, SEXP dispatch, R8MethodFn *call) {
   static SEXP list_fn = NULL;
   if (list_fn == NULL) {
     // base's list(), whatever `list` names in the function's frame.
     list_fn = Rf_findFun(Rf_install("list"), R_BaseEnv);
   }
-  SEXP *params = NULL;
+  const SEXP *held = NULL;
   int n = 0;
-  R8MethodFn call = native_body(key, dispatch, &params, &n);
-  SEXP args = PROTECT(Rf_allocVector(VECSXP, n));
+  native_body(key, dispatch, &held, &n);
+  // The `n` parameters and whether the check wrote each, then the forced
+  // parameters, at most `n` of them, which are parameters of the body: their
+  // targets of `columns_of`, for the hint of a name that is a column
+  // (`naming_value()`), and which are required, whose missing argument the
+  // core refuses (`refuse_missing()`); `n` slots each, on the C stack up to
+  // `R8_FORCED` parameters and allocated beyond. The registration holds the
+  // symbols, which R code that runs during the call may replace by
+  // registering the package again; the call keeps a copy, and symbols live
+  // for the session.
+  SEXP few_symbols[2 * R8_FORCED];
+  int few_ints[3 * R8_FORCED];
+  SEXP *params = n <= R8_FORCED ? few_symbols : (SEXP *) R_alloc(2 * (size_t) n, sizeof(SEXP));
+  int *written = n <= R8_FORCED ? few_ints : (int *) R_alloc(3 * (size_t) n, sizeof(int));
+  SEXP *forced = params + n;
+  int *columns_of = written + n, *required = written + 2 * (size_t) n;
   for (int i = 0; i < n; i++) {
+    params[i] = held[i];
+    written[i] = 0;
+  }
+  int n_forced = r8_signature_forced_params(key, forced, columns_of, required, n);
+  int every = n_forced == n;
+  for (int i = 0; every && i < n; i++) {
+    every = forced[i] == params[i];
+  }
+  SEXP args = PROTECT(Rf_allocVector(VECSXP, n));
+  for (int i = 0; !every && i < n; i++) {
     if (params[i] == R_DotsSymbol) {
       SEXP dots = PROTECT(Rf_lang2(list_fn, R_DotsSymbol));
       SET_VECTOR_ELT(args, i, Rf_eval(dots, env));
       UNPROTECT(1);
-    } else {
-      SET_VECTOR_ELT(args, i, Rf_eval(params[i], env));
+      continue;
     }
+    SEXP table = R_NilValue;
+    for (int j = 0; j < n_forced && j < n; j++) {
+      refuse_missing(forced[j] == params[i] && required[j], key, params[i], env, dispatch);
+      if (forced[j] != params[i] || columns_of[j] < 0 || columns_of[j] >= j) {
+        continue;
+      }
+      for (int k = 0; k < i; k++) {
+        if (params[k] == forced[columns_of[j]]) {
+          table = VECTOR_ELT(args, k);
+        }
+      }
+    }
+    SET_VECTOR_ELT(args, i,
+                   table == R_NilValue ? Rf_eval(params[i], env)
+                                       : naming_value(params[i], env, table, dispatch));
   }
-  checked_call(env, key, dispatch, 0);
+  R8Taken taken = {params, n, args, written};
+  checked_call(env, key, dispatch, 0, &taken);
   for (int i = 0; i < n; i++) {
-    if (params[i] != R_DotsSymbol) {
-      // A forced parameter, bound in its stored form by the check.
+    if (!written[i] && params[i] != R_DotsSymbol) {
+      // A parameter without a type, or one bound in its stored form by the
+      // check.
       SET_VECTOR_ELT(args, i, r8_get_var(params[i], env, R_NilValue));
     }
   }
-  SEXP *again = NULL;
   int m = 0;
-  R8MethodFn now = native_body(key, dispatch, &again, &m);
+  R8MethodFn now = native_body(key, dispatch, &held, &m);
   int same = m == n;
   for (int i = 0; same && i < n; i++) {
-    same = again[i] == params[i];
+    same = held[i] == params[i];
   }
   if (!same) {
     r8_abort3("native_abort", PROTECT(Rf_ScalarString(PRINTNAME(key))), R_NilValue,
               R_NilValue, r8_namespace(dispatch));
   }
-  call = now;
-  const SEXP *argv = n > 0 ? (const SEXP *) R_alloc((size_t) n, sizeof(SEXP)) : NULL;
+  *call = now;
+  UNPROTECT(1);
+  return args;
+}
+
+// The result of the compiled body `call` of a typed function on the arguments
+// `args`, unprotected. R8_ERROR raises R8's `compiled_abort()` from
+// the function's call, or, for a body of R8 whose work refused, the refusal
+// that it left, through R8's `table_result()` with the first argument, and a
+// jump that R8Api.protect caught continues (`r8_compiled_returned()`).
+static SEXP native_run(R8MethodFn call, SEXP args, SEXP dispatch) {
+  int n = (int) XLENGTH(args);
+  SEXP few[R8_FORCED];
+  SEXP *argv = n <= R8_FORCED ? few : (SEXP *) R_alloc((size_t) n, sizeof(SEXP));
   for (int i = 0; i < n; i++) {
-    ((SEXP *) argv)[i] = VECTOR_ELT(args, i);
+    argv[i] = VECTOR_ELT(args, i);
   }
   R8CallInputs inputs = {sizeof(R8CallInputs), 0, 0};
   SEXP result = R_NilValue;
   R8Error err = {{0}, {0}};
-  r8_compiled_enter();
-  R8Status status = call(&inputs, argv, (size_t) n, &result, &err);
-  r8_compiled_returned(status);
+  R8Status status = r8_call_compiled(call, &inputs, argv, (size_t) n, &result, &err);
   if (status == R8_ERROR) {
-    err.code[sizeof(err.code) - 1] = '\0';
-    err.message[sizeof(err.message) - 1] = '\0';
-    SEXP ns = r8_namespace(dispatch);
-    SEXP code = PROTECT(Rf_mkString(err.code));
-    SEXP message = PROTECT(Rf_mkString(err.message));
-    SEXP sys_call = PROTECT(Rf_lang1(Rf_install("sys.call")));
-    SEXP fcall = PROTECT(Rf_eval(sys_call, env));
-    r8_abort3("compiled_abort", code, message, fcall, ns);
-    UNPROTECT(4);
+    // A body of R8 whose work refused left the refusal, which R8 raises from
+    // the function's frame as the export's own error.
+    SEXP refusal = r8_take_own_refusal();
+    if (refusal != R_NilValue) {
+      PROTECT(refusal);
+      r8_abort2("table_result", refusal, n > 0 ? VECTOR_ELT(args, 0) : R_NilValue,
+                r8_namespace(dispatch));
+      UNPROTECT(1);
+    }
+    r8_compiled_abort(&err, dispatch);
   }
   if (status != R8_OK) {
-    Rf_error("the compiled body returned the status %d, none of R8_OK, R8_ERROR, and R8_UNWIND",
-             (int) status);
+    r8_fail_status(status);
   }
-  PROTECT(result);
-  SEXP out = function_result(result, key, dispatch);
-  UNPROTECT(2);
+  return result;
+}
+
+// Calls the typed function `key` whose body is compiled code, from its frame
+// `env`: the routine evaluates and checks the arguments
+// (`native_arguments()`), passes them to the body, and checks the result.
+// While `r8bench()` collects plans, the result of a call of a table function
+// that records its plan ends the call's record.
+// spec: R8/class-system#typed-functions
+static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
+  env = frame_of(env);
+  R8MethodFn call = NULL;
+  SEXP args = PROTECT(native_arguments(env, key, dispatch, &call));
+  SEXP result = PROTECT(native_run(call, args, dispatch));
+  SEXP out = PROTECT(function_result(result, key, dispatch, env));
+  // The changes of the values that the body gave to R8's interface, such as
+  // `R8Api.with_fields`, at the verbosity of the call.
+  R8_INFORM(r8_namespace(dispatch), frame_verbosity(key, env));
+  if (r8_collecting && records_plan(key)) {
+    r8_bench_close(env);
+  }
+  UNPROTECT(3);
   return out;
+}
+
+// Calls a companion of the typed function `key`, a function of R8 whose body
+// is compiled code, from its frame `env`: for `which` "dry_run", the body that
+// describes what the call would change, for `r8dry_run()`; for "explain", the
+// body of the call's plan, for `r8explain()`. The routine evaluates and checks
+// the arguments as the routine `native` does (`native_arguments()`), and the
+// companion's body (`r8_native_companion()`) gives the description, which R8's
+// `dry_run_stop_from()` signals with the first argument, the table, or the
+// plan, which R8's `signal_explained()` signals; a refusal raises the
+// function's error. A dry run and a plan write no message: the changes and
+// the notes of the body go.
+// spec: R8/io#a-dry-run-of-a-call
+static SEXP r8_companion(SEXP env, SEXP key, SEXP which) {
+  env = frame_of(env);
+  int plan = TYPEOF(which) == STRSXP && XLENGTH(which) == 1 &&
+             strcmp(CHAR(STRING_ELT(which, 0)), "explain") == 0;
+  R8MethodFn call = NULL;
+  SEXP args = PROTECT(native_arguments(env, key, R_NilValue, &call));
+  R8MethodFn body = r8_native_companion(key, plan ? 1 : 0);
+  if (body == NULL) {
+    const char *names[] = {"qname", "plan", ""};
+    SEXP values[] = {PROTECT(Rf_ScalarString(PRINTNAME(key))), PROTECT(Rf_ScalarLogical(plan))};
+    r8_fail_c("internal_companion", names, values);
+  }
+  SEXP result = PROTECT(native_run(body, args, R_NilValue));
+  r8_conversion_clear();
+  SEXP first = XLENGTH(args) > 0 ? VECTOR_ELT(args, 0) : R_NilValue;
+  SEXP signal = PROTECT(Rf_lang3(Rf_install(plan ? "signal_explained" : "dry_run_stop_from"),
+                                 result, PROTECT(quoted(first))));
+  Rf_eval(signal, r8_namespace(R_NilValue));
+  UNPROTECT(4);
+  return R_NilValue;
 }
 
 // Whether `out` is a value of the type of `x`: the same type for a value of
@@ -1257,7 +2196,7 @@ static SEXP r8_result(SEXP visible, SEXP f, SEXP key, SEXP x, SEXP dispatch) {
   }
   if (TYPEOF(visible) != VECSXP || XLENGTH(visible) != 2 || TYPEOF(key) != SYMSXP ||
       TYPEOF(dispatch) != ENVSXP) {
-    Rf_error("a typed generic calls R8 with its result, its key, and the dispatch cache");
+    r8_fail_arguments(__func__);
   }
   SEXP value = VECTOR_ELT(visible, 0);
   SEXP provider = Rf_getAttrib(f, provider_sym);
@@ -1300,7 +2239,7 @@ static SEXP r8_result(SEXP visible, SEXP f, SEXP key, SEXP x, SEXP dispatch) {
 // spec: R8/class-system#replacement-methods
 static SEXP r8_replaced(SEXP x, SEXP out, SEXP key) {
   if (TYPEOF(key) != SYMSXP) {
-    Rf_error("a replacement generic calls R8 with its key");
+    r8_fail_arguments(__func__);
   }
   if (same_type(x, out)) {
     return out;
@@ -1380,11 +2319,13 @@ static SEXP r8_require(SEXP x) {
 // The C routines that R calls through `.Call()` on a native symbol:
 // list(invoke, exports, construct, find, replaced, find2, find3, call,
 // result, upcast, variant, is_variant, type, variant_of, is_value, names,
-// require, get, fields, check, native). R8's `.Call` routines
-// are the Rust code's, registered by extendr; these continue a jump, call R_GetCCallable(), evaluate R code, or
-// read the fields of Rust-stored values from C frames.
+// require, get, fields, check, native, value, heard, enter, leave, inform,
+// companion, set, set_cells).
+// R8's `.Call` routines are the Rust code's, registered by extendr; these
+// continue a jump, call R_GetCCallable(), evaluate R code, or read the fields
+// of Rust-stored values from C frames.
 SEXP r8_native_symbols(void) {
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 21));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 29));
   SET_VECTOR_ELT(out, 0, native_symbol((DL_FUNC) r8_invoke));
   SET_VECTOR_ELT(out, 1, native_symbol((DL_FUNC) r8_package_exports));
   SET_VECTOR_ELT(out, 2, native_symbol((DL_FUNC) r8_construct_frame));
@@ -1406,7 +2347,15 @@ SEXP r8_native_symbols(void) {
   SET_VECTOR_ELT(out, 18, native_symbol((DL_FUNC) r8_c_fields));
   SET_VECTOR_ELT(out, 19, native_symbol((DL_FUNC) r8_check_call));
   SET_VECTOR_ELT(out, 20, native_symbol((DL_FUNC) r8_native));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 21));
+  SET_VECTOR_ELT(out, 21, native_symbol((DL_FUNC) r8_value));
+  SET_VECTOR_ELT(out, 22, native_symbol((DL_FUNC) r8_c_heard));
+  SET_VECTOR_ELT(out, 23, native_symbol((DL_FUNC) r8_c_enter));
+  SET_VECTOR_ELT(out, 24, native_symbol((DL_FUNC) r8_c_leave));
+  SET_VECTOR_ELT(out, 25, native_symbol((DL_FUNC) r8_c_inform));
+  SET_VECTOR_ELT(out, 26, native_symbol((DL_FUNC) r8_companion));
+  SET_VECTOR_ELT(out, 27, native_symbol((DL_FUNC) r8_c_set));
+  SET_VECTOR_ELT(out, 28, native_symbol((DL_FUNC) r8_c_set_cells));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 29));
   SET_STRING_ELT(names, 0, Rf_mkChar("invoke"));
   SET_STRING_ELT(names, 1, Rf_mkChar("exports"));
   SET_STRING_ELT(names, 2, Rf_mkChar("construct"));
@@ -1428,6 +2377,14 @@ SEXP r8_native_symbols(void) {
   SET_STRING_ELT(names, 18, Rf_mkChar("fields"));
   SET_STRING_ELT(names, 19, Rf_mkChar("check"));
   SET_STRING_ELT(names, 20, Rf_mkChar("native"));
+  SET_STRING_ELT(names, 21, Rf_mkChar("value"));
+  SET_STRING_ELT(names, 22, Rf_mkChar("heard"));
+  SET_STRING_ELT(names, 23, Rf_mkChar("enter"));
+  SET_STRING_ELT(names, 24, Rf_mkChar("leave"));
+  SET_STRING_ELT(names, 25, Rf_mkChar("inform"));
+  SET_STRING_ELT(names, 26, Rf_mkChar("companion"));
+  SET_STRING_ELT(names, 27, Rf_mkChar("set"));
+  SET_STRING_ELT(names, 28, Rf_mkChar("set_cells"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(2);
   return out;

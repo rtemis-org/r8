@@ -91,14 +91,6 @@ run_alternating <- function(row, system, modes, rounds = ROUNDS) {
   for (r in seq_len(rounds)) for (m in modes) run_row(row, system, m)
 }
 
-# A directory the rows' processes share, for the document of the JSON
-# read's peak memory.
-Sys.setenv(R8_BENCH_TMP = local({
-  d <- tempfile("r8bench")
-  dir.create(d)
-  d
-}))
-
 systems <- c("S3", "S4", "RC", "R6", "S7", "R8", "R8 Rust")
 r_systems <- setdiff(systems, "R8 Rust")
 
@@ -121,10 +113,6 @@ for (s in r_systems) run_row("types", s, repeat_n = 5L)
 if (!is.null(lib_alloc)) for (s in r_systems) run_row("types", s, "memory", first_lib = lib_alloc)
 for (s in systems) for (m in c("", "compact")) run_row("big", s, m)
 for (s in systems) run_alternating("peak", s, c("value", "control"))
-for (s in c("R8", "R8 Rust")) {
-  run_row("peak", s, "json_write")
-  run_alternating("peak", s, c("json", "json_control"))
-}
 run_row("table", "R8")
 run_alternating("peak", "R8", c("vec", "table", "rows"))
 for (s in NAMESPACE_SYSTEMS) run_alternating("namespace", s, c("pkg", "control"))

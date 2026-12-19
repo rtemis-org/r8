@@ -43,22 +43,20 @@ $(STATLIB):
 	fi
 
 	# A build against a local rtemis-r8 (R8_CRATES_PATH set) rewrites the
-	# rtemis-r8 entry of Cargo.lock without its crates.io source; the lock is
-	# saved before and restored after each cargo command, so the committed lock
-	# keeps the crates.io release.
-	@SAVE_LOCK@
+	# rtemis-r8 entry of Cargo.lock without its crates.io source. Such a build
+	# runs each cargo command through tools/cargo-locked.sh, which saves the
+	# lock before the command and restores it after while holding the lock
+	# directory rust/.cargo-lock.d, so the committed lock keeps the crates.io
+	# release when builds run at the same time.
 	export CARGO_HOME=$(CARGOTMP) && \
 	export PATH="$(PATH):$(HOME)/.cargo/bin" && \
-	@PANIC_EXPORTS@RUSTFLAGS="$(RUSTFLAGS) --print=native-static-libs" cargo build @CRAN_FLAGS@ @CARGO_CONFIG@ @FEATURES@ --lib @PROFILE@ --manifest-path=./rust/Cargo.toml --target-dir $(TARGET_DIR) @TARGET@; \
-	status=$$?; @RESTORE_LOCK@ exit $$status
+	@PANIC_EXPORTS@RUSTFLAGS="$(RUSTFLAGS) --print=native-static-libs" @LOCKED@cargo build @CRAN_FLAGS@ @CARGO_CONFIG@ @FEATURES@ --lib @PROFILE@ --manifest-path=./rust/Cargo.toml --target-dir $(TARGET_DIR) @TARGET@
 
 	if [ "@RUN_DOCUMENT@" = "yes" ]; then \
 		export CARGO_HOME=$(CARGOTMP) && \
 		export PATH="$(PATH):$(HOME)/.cargo/bin" && \
-		cargo run @CRAN_FLAGS@ @CARGO_CONFIG@ --bin document --manifest-path=./rust/Cargo.toml --target-dir $(TARGET_DIR) @TARGET@; \
-		status=$$?; @RESTORE_LOCK@ exit $$status; \
+		@LOCKED@cargo run @CRAN_FLAGS@ @CARGO_CONFIG@ --bin document --manifest-path=./rust/Cargo.toml --target-dir $(TARGET_DIR) @TARGET@; \
 	fi
-	@DROP_LOCK@
 
 	# CARGOTMP is removed after every build.
 	rm -Rf $(CARGOTMP);

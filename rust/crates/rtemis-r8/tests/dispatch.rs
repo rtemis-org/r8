@@ -3,6 +3,8 @@
 //! resolution of the next impl.
 //! spec: R8/class-system#multiple-dispatch
 
+mod common;
+
 use rtemis_r8::ir::dispatch::{Arg, Selection, impls_by_namespace, positions, select};
 use rtemis_r8::ir::{ImplDef, TraitDef, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
@@ -30,12 +32,15 @@ fn struct_of(name: &str, own: &str, parent: Option<(&str, &[&str])>) -> TypeDef 
     if let Some((p, _)) = parent {
         s["extends"] = json!(p);
     }
-    serde_json::from_value(s).unwrap()
+    common::from_value(s, &rtemis_r8::rules::NoLookup).unwrap()
 }
 
 fn combine() -> TraitDef {
-    serde_json::from_value(json!({"name": "Combine", "methods": [{"name": "combine",
-        "params": [{"name": "x", "dispatch": true}, {"name": "y", "dispatch": true}]}]}))
+    common::from_value(
+        json!({"name": "Combine", "methods": [{"name": "combine",
+        "params": [{"name": "x", "dispatch": true}, {"name": "y", "dispatch": true}]}]}),
+        &rtemis_r8::rules::NoLookup,
+    )
     .unwrap()
 }
 
@@ -52,8 +57,11 @@ fn imp(target: &str, other: &str) -> ImplDef {
             json!({"kind": "named", "name": s})
         }
     };
-    serde_json::from_value(json!({"trait": "core::Combine", "target": pos(target),
-        "type_args": [pos(other)], "methods": []}))
+    common::from_value(
+        json!({"trait": "core::Combine", "target": pos(target),
+        "type_args": [pos(other)], "methods": []}),
+        &rtemis_r8::rules::NoLookup,
+    )
     .unwrap()
 }
 
@@ -247,7 +255,8 @@ fn the_next_impl_is_the_unique_less_specific_one() {
             vec!["core::A1".to_string(), "core::B".to_string()]
         ]
     );
-    // From (A1, B), the next is (A, B), then the default.
+    // From (A1, B), the next is (A, B), then none: the trait's default
+    // implementation.
     let a1b = (0..impls.len())
         .find(|&k| tuple(k) == ["core::A1", "core::B"])
         .unwrap();
@@ -257,15 +266,18 @@ fn the_next_impl_is_the_unique_less_specific_one() {
     assert_eq!(tuple(k), ["core::A", "core::B"]);
     assert_eq!(
         select(&*docs, &impls, arity, &args, Some(k)),
-        Selection::Default
+        Selection::None
     );
 }
 
 #[test]
 fn an_impl_for_a_raven_applies_to_every_table_after_its_own() {
     let table = |name: &str| -> TypeDef {
-        serde_json::from_value(json!({"kind": "table", "name": name, "version": 1,
-            "open": true, "columns": []}))
+        common::from_value(
+            json!({"kind": "table", "name": name, "version": 1,
+            "open": true, "columns": []}),
+            &rtemis_r8::rules::NoLookup,
+        )
         .unwrap()
     };
     let r = Registry::new();
@@ -284,9 +296,12 @@ fn an_impl_for_a_raven_applies_to_every_table_after_its_own() {
             .is_empty()
     );
     let impl_of = |target: &str| -> ImplDef {
-        serde_json::from_value(json!({"trait": "R8::Combine",
+        common::from_value(
+            json!({"trait": "R8::Combine",
             "target": {"kind": "named", "name": target}, "type_args": [{"kind": "any"}],
-            "methods": []}))
+            "methods": []}),
+            &rtemis_r8::rules::NoLookup,
+        )
         .unwrap()
     };
     assert!(codes(&r.declare_impl(&r8, impl_of("R8::Raven")).unwrap()).is_empty());
@@ -314,4 +329,173 @@ fn an_impl_for_a_raven_applies_to_every_table_after_its_own() {
         panic!("an impl applies");
     };
     assert_eq!(positions(impls[k], arity)[0].to_string(), "pa::Visits");
+}
+
+#[test]
+fn a_table_implements_a_trait_of_one_position_through_its_raven() {
+    let table = |name: &str| -> TypeDef {
+        common::from_value(
+            json!({"kind": "table", "name": name, "version": 1,
+            "open": true, "columns": []}),
+            &rtemis_r8::rules::NoLookup,
+        )
+        .unwrap()
+    };
+    let r = Registry::new();
+    let r8 = name("R8");
+    assert!(
+        r.declare_type(&r8, table("Raven"))
+            .unwrap()
+            .problems
+            .is_empty()
+    );
+    let tabular: TraitDef = common::from_value(
+        json!({"name": "Tabular", "methods": [
+        {"name": "columns", "params": ["x"]}]}),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap();
+    let declared = r.declare_trait(&r8, tabular).unwrap();
+    assert!(declared.problems.is_empty(), "{:?}", declared.problems);
+    for t in [table("Visits"), struct_of("Point", "x", None)] {
+        assert!(r.declare_type(&name("pa"), t).unwrap().problems.is_empty());
+    }
+    let impl_of = |target: &str| -> ImplDef {
+        common::from_value(
+            json!({"trait": "R8::Tabular",
+            "target": {"kind": "named", "name": target}, "methods": []}),
+            &rtemis_r8::rules::NoLookup,
+        )
+        .unwrap()
+    };
+    assert!(codes(&r.declare_impl(&r8, impl_of("R8::Raven")).unwrap()).is_empty());
+    let docs = r.snapshot();
+    let tr = q("R8::Tabular");
+    // A field of `dyn(R8::Tabular)` admits a table of any type, as dispatch
+    // does, and a struct alone through an impl of its own.
+    assert_eq!(docs.implements(&tr, &q("R8::Raven")), Some(q("R8::Raven")));
+    assert_eq!(docs.implements(&tr, &q("pa::Visits")), Some(q("R8::Raven")));
+    assert_eq!(docs.implements(&tr, &q("pa::Point")), None);
+    // The table's own impl comes first.
+    assert!(codes(&r.declare_impl(&name("pa"), impl_of("pa::Visits")).unwrap()).is_empty());
+    let docs = r.snapshot();
+    assert_eq!(
+        docs.implements(&tr, &q("pa::Visits")),
+        Some(q("pa::Visits"))
+    );
+}
+
+#[test]
+fn a_dispatched_position_on_an_r_object_is_written_as_type_vec_of_its_element() {
+    use rtemis_r8::ir::dispatch::{NoPosition, base_position};
+    use rtemis_r8::ir::{BaseElement, BaseShape, FieldType, TypeRef};
+    let vec_of = |e: FieldType| FieldType::Vec {
+        element: Box::new(e),
+        min_length: None,
+        max_length: None,
+        unique: false,
+    };
+    let double = FieldType::Double(Default::default());
+    assert_eq!(
+        base_position(&vec_of(double.clone())),
+        Ok(TypeRef::Base {
+            shape: BaseShape::Vector,
+            element: Some(BaseElement::Double),
+        })
+    );
+    let class = |t: &TypeRef| match t {
+        TypeRef::HostClass { class, .. } => class.clone(),
+        other => other.to_string(),
+    };
+    for (scalar, c) in [
+        (FieldType::Date, "Date"),
+        (
+            FieldType::FactorOpen {
+                ordered: false,
+                missing: false,
+            },
+            "factor",
+        ),
+        (
+            FieldType::PosixctOpen {
+                round_to_microsecond: false,
+            },
+            "POSIXct",
+        ),
+        (FieldType::CivilDatetime, "r8_civil_datetime"),
+    ] {
+        let p = base_position(&vec_of(scalar.clone())).unwrap();
+        assert_eq!(class(&p), c);
+        assert_eq!(
+            base_position(&scalar),
+            Err(NoPosition::Scalar(vec_of(scalar.clone())))
+        );
+    }
+    assert_eq!(
+        base_position(&double),
+        Err(NoPosition::Scalar(vec_of(double.clone())))
+    );
+    let positive = FieldType::Double(rtemis_r8::ir::DoubleType {
+        lower: Some(rtemis_r8::ir::Bound {
+            value: 0.0,
+            exclusive: false,
+        }),
+        ..Default::default()
+    });
+    assert_eq!(base_position(&positive), Err(NoPosition::Other));
+    assert_eq!(base_position(&vec_of(positive)), Err(NoPosition::Other));
+    let missing = FieldType::FactorOpen {
+        ordered: false,
+        missing: true,
+    };
+    assert_eq!(base_position(&vec_of(missing)), Err(NoPosition::Other));
+}
+
+#[test]
+fn a_host_class_that_a_field_type_states_is_refused_in_every_position_of_a_document() {
+    use rtemis_r8::ir::{IrDocument, check_document};
+    let host = |class: &str| json!({"kind": "host_class", "host": "r", "class": class, "system": "implicit"});
+    let s3 =
+        |class: &str| json!({"kind": "host_class", "host": "r", "class": class, "system": "s3"});
+    let doc = json!({
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [{"kind": "struct", "name": "T", "version": 1, "fields": [
+            {"name": "num", "type": {"kind": "option", "inner": host("numeric")}},
+            {"name": "day", "type": s3("Date")},
+            {"name": "fit", "type": {"kind": "option", "inner": s3("lm")}},
+            {"name": "own", "type": {"kind": "option",
+                "inner": {"kind": "host_class", "host": "r", "package": "pkg",
+                    "class": "factor", "system": "s3"}}}
+        ]}],
+        "functions": [{"name": "f",
+            "params": [{"name": "x", "type": host("matrix")},
+                {"name": "y", "type": {"kind": "option", "inner": s3("factor")}}],
+            "return_type": host("numeric")}]
+    });
+    let doc = IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup).unwrap();
+    let mut got: Vec<(String, &str)> = check_document(&doc)
+        .into_iter()
+        .map(|e| (e.path, e.code))
+        .collect();
+    got.sort();
+    let want = [
+        "/functions/0/params/0/type",
+        "/functions/0/params/1/type/inner",
+        "/functions/0/return_type",
+        "/types/0/fields/0/type/inner",
+        "/types/0/fields/1/type",
+    ];
+    assert_eq!(
+        got,
+        want.iter()
+            .map(|p| (p.to_string(), "host_class_field_type"))
+            .collect::<Vec<_>>()
+    );
+    let message = check_document(&doc)
+        .into_iter()
+        .find(|e| e.path == "/types/0/fields/0/type/inner")
+        .unwrap()
+        .message;
+    assert!(message.contains("type_vec(type_double())"), "{message}");
 }

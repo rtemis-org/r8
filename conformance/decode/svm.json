@@ -154,6 +154,40 @@
       "type": "rtemis::Svm"
     },
     {
+      "description": "A whole number beyond 64 bits is out of range in every host, which reads it as a double or as an integer of any size.",
+      "expect": {
+        "errors": [
+          {
+            "code": "out_of_range",
+            "path": "/mtry"
+          }
+        ]
+      },
+      "id": "mtry-beyond-64-bits",
+      "input": {
+        "mtry": 1267650600228229401496703205376
+      },
+      "op": "decode",
+      "type": "rtemis::Svm"
+    },
+    {
+      "description": "A negative whole number beyond 64 bits is out of range.",
+      "expect": {
+        "errors": [
+          {
+            "code": "out_of_range",
+            "path": "/mtry"
+          }
+        ]
+      },
+      "id": "mtry-negative-beyond-64-bits",
+      "input": {
+        "mtry": -1e30
+      },
+      "op": "decode",
+      "type": "rtemis::Svm"
+    },
+    {
       "description": "mtry is at least 1.",
       "expect": {
         "errors": [
@@ -512,19 +546,24 @@
             "invariant": {
               "<=": [
                 {
-                  "var": "kernel.gamma"
+                  "val": [
+                    "kernel",
+                    "gamma"
+                  ]
                 },
                 10
               ]
             },
-            "message": "gamma is at most 10."
+            "description": "gamma is at most 10."
           },
           {
             "id": "RBF_COST",
             "invariant": {
               "<=": [
                 {
-                  "var": "cost"
+                  "val": [
+                    "cost"
+                  ]
                 },
                 100
               ]
@@ -532,12 +571,14 @@
             "when": {
               "is_variant": [
                 {
-                  "var": "kernel"
+                  "val": [
+                    "kernel"
+                  ]
                 },
                 "Rbf"
               ]
             },
-            "message": "cost is at most 100 with the Rbf kernel."
+            "description": "cost is at most 100 with the Rbf kernel."
           }
         ]
       }

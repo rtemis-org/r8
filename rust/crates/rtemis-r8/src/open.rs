@@ -110,7 +110,7 @@ pub struct SubtypeOf<P: Extensible> {
     /// The declaration hash of the value's type in the declarations that a
     /// document was read with, which [`SubtypeOf::downcast`] compares with
     /// the type's own; `None` for a holder made in Rust.
-    declaration: Option<Box<str>>,
+    declaration: Option<crate::identity::Digest>,
 }
 
 impl<P: Extensible + PartialEq> PartialEq for SubtypeOf<P> {
@@ -146,13 +146,13 @@ pub(crate) fn reading<T>(types: &dyn TypeLookup, f: impl FnOnce() -> T) -> T {
 }
 
 /// The declaration hash of `name` in the declarations of the current read.
-fn read_declaration(name: &QualifiedName) -> Option<Box<str>> {
+fn read_declaration(name: &QualifiedName) -> Option<crate::identity::Digest> {
     let p = READING.with(|c| c.get())?;
     // SAFETY: `reading()` keeps the lookup alive while the cell holds it.
     let types = unsafe { &*p };
     types
         .find(name)
-        .map(|_| crate::canonical::declaration_hash(name, types).into())
+        .map(|_| crate::identity::declaration_hash(name, types))
 }
 
 impl<P: Extensible> SubtypeOf<P> {
@@ -191,7 +191,9 @@ impl<P: Extensible> SubtypeOf<P> {
     }
 
     /// The value as a `T`, when its type is `T` exactly; an `Err` for a value
-    /// that `T` does not decode.
+    /// that `T` does not decode, and for a value made under another
+    /// declaration of `T`, the sentence of `declaration_changed` with its
+    /// code.
     pub fn downcast<T: R8 + Subtype<P>>(&self) -> Result<Option<T>, String> {
         if self.name.to_string() != T::NAME {
             return Ok(None);
@@ -199,10 +201,10 @@ impl<P: Extensible> SubtypeOf<P> {
         // A value read under another declaration of its type than the one
         // `T` was compiled with decodes by the wrong fields.
         if let Some(read) = &self.declaration {
-            let own = crate::canonical::declaration_hash(&self.name, &T::declarations());
-            if **read != *own {
+            let own = crate::identity::declaration_hash(&self.name, &T::declarations());
+            if *read != own {
                 return Err(format!(
-                    "`{}` was read under another declaration than the one this code was compiled with [declaration_changed]",
+                    "The value is made under another declaration of `{}` than the one this code is compiled with. [declaration_changed]",
                     self.name
                 ));
             }
@@ -220,7 +222,7 @@ impl<P: Extensible + Subtype<Q>, Q> Subtype<Q> for SubtypeOf<P> {
             name: self.name.clone(),
             base: self.base.with_upcast(value),
             rest: self.rest.clone(),
-            declaration: self.declaration.clone(),
+            declaration: self.declaration,
         }
     }
 }
@@ -495,7 +497,7 @@ fn type_of(v: &Value) -> Option<QualifiedName> {
 
 fn implementor(v: &mut Value, tr: &QualifiedName, types: &dyn TypeLookup, form: Form) {
     let (ty, from, to, written) = match form {
-        Form::Types => match types.implementor(tr, v) {
+        Form::Types => match types.implementor(tr, &|k: &str| v.get(k)?.as_str()) {
             Ok((ty, member)) => {
                 let written = ty.to_string();
                 (ty, member, TYPE.to_string(), written)
@@ -505,7 +507,12 @@ fn implementor(v: &mut Value, tr: &QualifiedName, types: &dyn TypeLookup, form: 
         Form::Tags => match type_of(v) {
             Some(ty) => {
                 let written = types.tag_value(tr, &ty).unwrap_or_else(|| ty.to_string());
-                (ty, TYPE.to_string(), types.type_member(tr), written)
+                (
+                    ty,
+                    TYPE.to_string(),
+                    types.type_member(tr).to_string(),
+                    written,
+                )
             }
             None => return,
         },

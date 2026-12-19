@@ -41,11 +41,11 @@ test_that("Kernel and Svm declared in R produce the IR of the fixture", {
           description = "Kernel function."
         ),
         weights = field(
-          option(vec(type_double(min = 0))),
+          type_option(type_vec(type_double(min = 0))),
           description = "Case weights."
         ),
         mtry = field(
-          option(type_integer(min = 1L)),
+          type_option(type_integer(min = 1L)),
           context = TRUE,
           description = "Variables per split."
         )
@@ -53,13 +53,13 @@ test_that("Kernel and Svm declared in R produce the IR of the fixture", {
       rules = list(
         rule(
           kernel$gamma <= 10,
-          message = "gamma is at most 10.",
+          description = "gamma is at most 10.",
           id = "RBF_GAMMA"
         ),
         rule(
           cost <= 100,
           when = is_variant(kernel, "Rbf"),
-          message = "cost is at most 100 with the Rbf kernel.",
+          description = "cost is at most 100 with the Rbf kernel.",
           id = "RBF_COST"
         )
       ),
@@ -69,11 +69,11 @@ test_that("Kernel and Svm declared in R produce the IR of the fixture", {
     list(Kernel = Kernel, Svm = Svm)
   })
   expect_identical(
-    R8:::r8_canonical_json(r8declaration(types[["Kernel"]])),
+    R8:::r8_canonical_json(r8to_json(types[["Kernel"]])),
     fixture_canonical("kernel.ir.json")
   )
   expect_identical(
-    R8:::r8_canonical_json(r8declaration(types[["Svm"]])),
+    R8:::r8_canonical_json(r8to_json(types[["Svm"]])),
     fixture_canonical("svm.ir.json")
   )
   expect_s3_class(types[["Svm"]], c("r8_struct_type", "r8_type"))
@@ -86,55 +86,69 @@ test_that("Kernel and Svm declared in R produce the IR of the fixture", {
 test_that("rules compile from R expressions to JSONLogic", {
   compile <- function(e) {
     out <- R8:::r8_logic(e)
-    if (is.character(out)) {
-      R8:::r8_abort(out, class = "r8_declaration_error")
+    if (inherits(out, "r8_refused")) {
+      R8:::r8_raise(out[["record"]])
     }
     out
   }
   expect_identical(
     compile(quote(kernel$gamma <= 10)),
-    list("<=" = list(list(var = "kernel.gamma"), 10))
+    list("<=" = list(list(val = list("kernel", "gamma")), 10))
   )
   expect_identical(
     compile(quote(a == 1L)),
-    list("===" = list(list(var = "a"), 1L))
+    list("===" = list(list(val = list("a")), 1L))
   )
   expect_identical(
     compile(quote(is.null(a) || !is.null(b))),
     list(
       or = list(
-        list(is_null = list(list(var = "a"))),
-        list("!" = list(list(is_null = list(list(var = "b")))))
+        list(is_null = list(list(val = list("a")))),
+        list("!" = list(list(is_null = list(list(val = list("b"))))))
       )
     )
   )
   expect_identical(
     compile(quote(x %in% c("a", "b"))),
-    list("in" = list(list(var = "x"), list("a", "b")))
+    list("in" = list(list(val = list("x")), list("a", "b")))
   )
   expect_identical(
     compile(quote(all(assays, nrow(.x$values) == n))),
     list(
       all = list(
-        list(var = "assays"),
+        list(val = list("assays")),
         list(
           "===" = list(
-            list(nrow = list(list(var = ".x.values"))),
-            list(var = "n")
+            list(nrow = list(list(val = list(".x", "values")))),
+            list(val = list("n"))
           )
         )
       )
     )
   )
-  expect_error(compile(quote(sd(x) > 1)), class = "r8_declaration_error")
-  expect_error(compile(quote(x == NA)), class = "r8_declaration_error")
+  expect_error(
+    compile(quote(mad(x) > 1)),
+    class = "r8_error_unknown_rule_function"
+  )
+  expect_error(compile(quote(x == NA)), class = "r8_error_rule_compares_na")
+  # A path's names are taken literally, a period and a space included; a
+  # name is a column name.
+  expect_identical(
+    compile(quote(Sepal.Length > `a b`$c)),
+    list(
+      ">" = list(list(val = list("Sepal.Length")), list(val = list("a b", "c")))
+    )
+  )
+  expect_error(
+    compile(quote(`$a` > 0)),
+    class = "r8_error_rule_path"
+  )
 })
 
 test_that("declaration errors name the problem and its location", {
   expect_error(
     declare_in("demo", new_struct("class", fields = list(x = type_double()))),
-    "reserved word",
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
   e <- expect_error(
     declare_in("demo", {
@@ -148,10 +162,10 @@ test_that("declaration errors name the problem and its location", {
       new_struct(
         "S",
         fields = list(k = K),
-        rules = list(rule(k == "B", message = "m", id = "R"))
+        rules = list(rule(k == "B", description = "m", id = "R"))
       )
     }),
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
   expect_match(conditionMessage(e), "is_variant")
   expect_match(conditionMessage(e), "rule_type")
@@ -164,11 +178,10 @@ test_that("declaration errors name the problem and its location", {
           dose_mg = field(type_double(), unit = "mg"),
           max_g = field(type_double(), unit = "g")
         ),
-        rules = list(rule(dose_mg <= max_g, message = "m", id = "DOSE"))
+        rules = list(rule(dose_mg <= max_g, description = "m", id = "DOSE"))
       )
     ),
-    "rule_unit",
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
   expect_error(
     declare_in(
@@ -178,46 +191,45 @@ test_that("declaration errors name the problem and its location", {
         fields = list(x = field(type_integer(min = 1L), default = 0L))
       )
     ),
-    "default_invalid"
+    class = "r8_error_declaration_failed"
   )
 })
 
-test_that("a numeric type takes one bound per side", {
+test_that("a double takes one bound per side, and an integer inclusive bounds", {
   expect_error(
     type_double(min = 0, exclusive_min = 0),
-    "bound the same side",
-    class = "r8_declaration_error"
+    class = "r8_error_value_problems_argument"
   )
   expect_error(
     type_double(max = 1, exclusive_max = 2),
-    "bound the same side",
-    class = "r8_declaration_error"
+    class = "r8_error_value_problems_argument"
   )
-  expect_error(
-    type_integer(min = 1L, exclusive_min = 0L),
-    "bound the same side",
-    class = "r8_declaration_error"
+  e <- expect_error(
+    type_integer(exclusive_min = 0L),
+    class = "r8_error_call_arguments_unmatched"
   )
+  expect_match(
+    conditionMessage(e),
+    "write min = 1L: the bounds `min` and `max` are inclusive",
+    fixed = TRUE
+  )
+  e <- expect_error(
+    type_integer(min = 0L, exclusive_max = 10L),
+    class = "r8_error_call_arguments_unmatched"
+  )
+  expect_match(conditionMessage(e), "write max = 9L", fixed = TRUE)
   T <- declare_in("bounds", {
     new_struct(
       "Range",
       fields = list(
         p = type_double(exclusive_min = 0, max = 1),
-        n = type_integer(min = 1L, exclusive_max = 10L)
+        n = type_integer(min = 1L, max = 9L)
       )
     )
   })
   expect_identical(T(p = 1, n = 9L)$n, 9L)
-  expect_error(
-    T(p = 0, n = 1L),
-    "must be above 0; found 0",
-    class = "r8_value_error"
-  )
-  expect_error(
-    T(p = 0.5, n = 10L),
-    "must be below 10; found 10",
-    class = "r8_value_error"
-  )
+  expect_error(T(p = 0, n = 1L), class = "r8_error_value_problems")
+  expect_error(T(p = 0.5, n = 10L), class = "r8_error_value_problems")
 })
 
 test_that("a unit variant is an R8 value, and an unknown variant is an error", {
@@ -228,7 +240,7 @@ test_that("a unit variant is an R8 value, and an unknown variant is an error", {
   v <- K@Circle
   expect_s3_class(v, c("demo::Figure@Circle", "demo::Figure", "r8_value"))
   expect_identical(R8:::value_variant(v), "Circle")
-  expect_error(K@Hexagon, class = "r8_value_error")
+  expect_error(K@Hexagon, class = "r8_error_unknown_variant")
 })
 
 test_that("enum variants are built once and rebuilt after a redeclaration", {
@@ -245,7 +257,7 @@ test_that("enum variants are built once and rebuilt after a redeclaration", {
   expect_identical(E@B, E@B)
   expect_identical(E@A, E@A)
   expect_identical(E@B(x = 1)$x, 1)
-  expect_error(E@C, "not a variant", class = "r8_value_error")
+  expect_error(E@C, class = "r8_error_unknown_variant")
   E <- declare_in(
     "variants",
     new_enum(
@@ -257,7 +269,7 @@ test_that("enum variants are built once and rebuilt after a redeclaration", {
     )
   )
   expect_identical(E@C(y = 2L)$y, 2L)
-  expect_error(E@B, "not a variant", class = "r8_value_error")
+  expect_error(E@B, class = "r8_error_unknown_variant")
 })
 
 test_that("a type object outside a package carries its record, which registers it", {
@@ -266,17 +278,35 @@ test_that("a type object outside a package carries its record, which registers i
   expect_true(is.raw(record))
   expect_null(attr(P, "r8_ir"))
   expect_identical(rawToChar(record[1:3]), "R8D")
-  # A damaged record is refused with the source named.
+  # A damaged record is refused with its holder named and the action that
+  # writes it again.
   bad <- record
   bad[length(bad)] <- xor(bad[length(bad)], as.raw(1L))
-  expect_error(
-    R8:::r8_declare_records(list(bad), "somepkg", TRUE),
-    "package 'somepkg' do not read: the record's checksum does not match its content; reinstall 'somepkg'"
+  e <- expect_error(
+    R8:::register_records(list(bad), "somepkg"),
+    class = "r8_error_record_damaged"
+  )
+  expect_s3_class(e, "r8_file_error")
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "The declarations of package 'somepkg' do not read: the record's checksum does not match its content. [record_damaged]\n",
+      "  Suggestion: reinstall 'somepkg'"
+    )
+  )
+  e <- expect_error(
+    R8:::register_records(list(bad[1:3])),
+    class = "r8_error_record_format"
+  )
+  expect_match(
+    conditionMessage(e),
+    "The declarations that the type object carries do not read: the bytes are not an R8 declaration record.",
+    fixed = TRUE
   )
   # Registering the record again changes nothing.
-  before <- r8declaration(P)
+  before <- r8to_json(P)
   R8:::register_records(list(record))
-  expect_identical(r8declaration(P), before)
+  expect_identical(r8to_json(P), before)
 })
 
 test_that("a restored registry takes back the declarations made after its save", {
@@ -288,7 +318,13 @@ test_that("a restored registry takes back the declarations made after its save",
   # A token other than the most recent save's is an error.
   outer <- R8:::r8_registry_save()
   inner <- R8:::r8_registry_save()
-  expect_error(R8:::r8_registry_release(outer), "reverse order")
+  res <- R8:::r8_registry_release(outer)
+  expect_s3_class(res, "r8_refused")
+  expect_error(
+    R8:::r8_raise(res[["record"]]),
+    "reverse order of their saves",
+    class = "r8_error_internal"
+  )
   R8:::r8_registry_release(inner)
   R8:::r8_registry_release(outer)
   # The namespace claims made after a save are taken back too.
@@ -307,7 +343,7 @@ test_that("re-declaring a type replaces it", {
     "demo",
     new_struct("Again", fields = list(x = type_double(), y = type_logical()))
   )
-  expect_match(r8declaration(T2), "\"y\"")
+  expect_match(r8to_json(T2), "\"y\"")
 })
 
 test_that("a computed field compiles its expression", {
@@ -318,14 +354,14 @@ test_that("a computed field compiles its expression", {
       fields = list(
         dose_mg = field(type_double(), unit = "mg"),
         dose_g = field(
-          option(type_double()),
+          type_option(type_double()),
           compute = calc(dose_mg / 1000),
           unit = "g"
         )
       )
     )
   )
-  expect_match(r8declaration(T), "\"policy\":\"computed\"")
+  expect_match(r8to_json(T), "\"policy\":\"computed\"")
   expect_error(
     declare_in(
       "demo",
@@ -334,14 +370,14 @@ test_that("a computed field compiles its expression", {
         fields = list(
           dose_mg = field(type_double(), unit = "mg"),
           dose_g = field(
-            option(type_double()),
+            type_option(type_double()),
             compute = calc(dose_mg + 1),
             unit = "g"
           )
         )
       )
     ),
-    "rule_unit"
+    class = "r8_error_declaration_failed"
   )
 })
 
@@ -355,7 +391,7 @@ test_that("every valid name can be a field, a variant, or a method", {
         name = type_character(),
         description = type_character(),
         version = type_integer(),
-        rules = type_json()
+        rules = type_semi_structured()
       )
     )
   )
@@ -386,28 +422,37 @@ test_that("member lists are named and their names are distinct", {
       "demo",
       new_struct("Dup", fields = list(a = type_double(), a = type_logical()))
     ),
-    "twice",
-    class = "r8_declaration_error"
+    class = "r8_error_members_named_twice"
   )
   expect_error(
     declare_in("demo", new_struct("Unnamed", fields = list(type_double()))),
-    "named",
-    class = "r8_declaration_error"
+    class = "r8_error_members_unnamed"
   )
   expect_error(
     declare_in(
       "demo",
       new_enum("DupV", variants = list(A = variant(), A = variant()))
     ),
-    "twice",
-    class = "r8_declaration_error"
+    class = "r8_error_members_named_twice"
   )
 })
 
 test_that("qualified rule functions compile like bare ones, and r8is_variant() tests R values", {
   expect_identical(
     R8:::r8_logic(quote(base::is.null(a))),
-    list(is_null = list(list(var = "a")))
+    list(is_null = list(list(val = list("a"))))
+  )
+  # The namespace of R's function of each word: base, or stats.
+  for (w in c("median", "sd", "var")) {
+    expect_identical(
+      R8:::r8_logic(str2lang(sprintf("stats::%s(a) > 1", w))),
+      R8:::r8_logic(str2lang(sprintf("%s(a) > 1", w)))
+    )
+  }
+  x <- Raven(g = c("a", "a", "b"), d = c(1, 2, 5))
+  expect_identical(
+    r8summarize(x, list(m = calc(stats::median(d))), by = "g"),
+    r8summarize(x, list(m = calc(median(d))), by = "g")
   )
   K <- declare_in(
     "demo",
@@ -415,7 +460,7 @@ test_that("qualified rule functions compile like bare ones, and r8is_variant() t
   )
   expect_true(r8is_variant(K@A, "A"))
   expect_false(r8is_variant(K@A, "B"))
-  expect_error(r8is_variant(1, "A"), class = "r8_type_error")
+  expect_error(r8is_variant(1, "A"), class = "r8_error_not_enum_value")
   expect_false(exists(
     "is_variant",
     envir = asNamespace("R8"),
@@ -428,7 +473,7 @@ test_that("a failed declaration leaves the registry unchanged", {
     "regfail",
     new_struct("Point", fields = list(x = type_double(min = 0)))
   )
-  before <- r8declaration(Point)
+  before <- r8to_json(Point)
   # A failed replacement keeps the registered declaration.
   expect_error(
     declare_in(
@@ -438,9 +483,9 @@ test_that("a failed declaration leaves the registry unchanged", {
         fields = list(x = field(type_double(min = 0), default = -1))
       )
     ),
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
-  expect_identical(r8declaration(Point), before)
+  expect_identical(r8to_json(Point), before)
   expect_s3_class(Point(x = 1), "regfail::Point")
   # A failed new declaration registers nothing.
   expect_error(
@@ -451,9 +496,16 @@ test_that("a failed declaration leaves the registry unchanged", {
         fields = list(n = field(type_integer(min = 1L), default = 0L))
       )
     ),
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
-  expect_error(R8:::r8_type_document("regfail::Line"), "not registered")
+  res <- R8:::r8_type_document("regfail::Line")
+  expect_s3_class(res, "r8_refused")
+  expect_error(
+    R8:::r8_raise(res[["record"]]),
+    "`regfail::Line` is not registered.",
+    fixed = TRUE,
+    class = "r8_error_unknown_type"
+  )
   # A failed first declaration in a namespace leaves no document for it.
   expect_error(
     declare_in(
@@ -463,16 +515,16 @@ test_that("a failed declaration leaves the registry unchanged", {
         fields = list(n = field(type_integer(min = 1L), default = 0L))
       )
     ),
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
-  expect_error(R8:::r8_type_document("regfresh::Bad"), "not registered")
+  expect_s3_class(R8:::r8_type_document("regfresh::Bad"), "r8_refused")
   expect_length(R8:::r8_check_namespaces("regfresh")[["code"]], 0L)
   # An identical declaration is accepted again.
   expect_no_error(declare_in(
     "regfail",
     new_struct("Point", fields = list(x = type_double(min = 0)))
   ))
-  expect_identical(r8declaration(Point), before)
+  expect_identical(r8to_json(Point), before)
 })
 
 test_that("a type and a trait of one name are refused in either order", {
@@ -482,8 +534,7 @@ test_that("a type and a trait of one name are refused in either order", {
   )
   expect_error(
     declare_in("collide", new_struct("Size", fields = list(a = type_double()))),
-    "duplicate_type",
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
   declare_in("collide", new_struct("Figure", fields = list(a = type_double())))
   expect_error(
@@ -491,7 +542,7 @@ test_that("a type and a trait of one name are refused in either order", {
       "collide",
       new_trait("Figure", methods = list(area = trait_method(params(x))))
     ),
-    "duplicate_type"
+    class = "r8_error_declaration_failed"
   )
 })
 
@@ -501,7 +552,11 @@ test_that("the check of a whole namespace finds a type a replacement invalidates
     new_struct(
       "A",
       fields = list(b = B),
-      rules = list(rule(b$x > 0, message = "b$x is positive.", id = "POSITIVE"))
+      rules = list(rule(
+        b$x > 0,
+        description = "b$x is positive.",
+        id = "POSITIVE"
+      ))
     )
   })
   expect_length(R8:::r8_check_namespaces("replaced")[["code"]], 0L)
@@ -518,8 +573,12 @@ test_that("declaring a type takes time independent of the namespace's size", {
       "scaling",
       new_struct(
         paste0("T", i),
-        fields = list(a = type_double(min = 0), b = vec(type_integer())),
-        rules = list(rule(a >= 0, message = "a is not negative.", id = "ORDER"))
+        fields = list(a = type_double(min = 0), b = type_vec(type_integer())),
+        rules = list(rule(
+          a >= 0,
+          description = "a is not negative.",
+          id = "ORDER"
+        ))
       )
     )
   }
@@ -542,49 +601,55 @@ test_that("declaring a type takes time independent of the namespace's size", {
 })
 
 test_that("field-type arguments are checked at their call, with the core's messages", {
+  # NA is a missing bound, refused; NULL is no bound.
+  expect_error(
+    type_integer(min = NA),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_error(
+    type_double(max = NA_real_),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_identical(
+    unclass(type_integer(min = 1)),
+    unclass(type_integer(min = 1L))
+  )
   expect_error(
     type_integer(min = 1.5),
-    "whole numbers",
-    class = "r8_declaration_error"
+    class = "r8_error_value_problems_argument"
   )
   expect_error(
     type_integer(values = c(1, NA)),
-    "whole numbers",
-    class = "r8_declaration_error"
+    class = "r8_error_value_problems_argument"
   )
   expect_error(
     type_double(min = Inf),
-    "`min` is one finite number",
-    class = "r8_declaration_error"
+    class = "r8_error_value_problems_argument"
   )
   expect_error(
     type_double(min = 0, exclusive_min = 0),
-    "bound the same side",
-    class = "r8_declaration_error"
+    class = "r8_error_value_problems_argument"
   )
-  expect_error(
+  e <- expect_error(
     type_character(pattern = "(a"),
-    "does not compile",
-    class = "r8_declaration_error"
+    class = "r8_error_pattern_invalid"
+  )
+  expect_identical(e[["cause"]][["headline"]], "unclosed group")
+  expect_error(
+    type_vec(type_logical(), min_length = 3, max_length = 2),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_error(type_vec(1), class = "r8_error_not_field_type")
+  expect_error(
+    type_btree_map(type_logical(), keys = type_logical()),
+    class = "r8_error_not_character_type"
   )
   expect_error(
-    vec(type_logical(), min_length = 3, max_length = 2),
-    "at most",
-    class = "r8_declaration_error"
-  )
-  expect_error(vec(1), "A field type is", class = "r8_declaration_error")
-  expect_error(
-    btree_map(type_logical(), keys = type_logical()),
-    "type_character",
-    class = "r8_declaration_error"
-  )
-  expect_error(
-    field(option(type_logical()), compute = calc(x + 1), context = TRUE),
-    "not both",
-    class = "r8_declaration_error"
+    field(type_option(type_logical()), compute = calc(x + 1), context = TRUE),
+    class = "r8_error_value_problems_argument"
   )
   expect_identical(
-    unclass(vec(type_double(min = 0), max_length = 3L)),
+    unclass(type_vec(type_double(min = 0), max_length = 3L)),
     list(
       kind = "vec",
       element = type_double(min = 0),
@@ -603,7 +668,7 @@ test_that("a field with a reserved name fails as a declaration, with its code an
       "demo",
       new_struct("Reserved", fields = list(`if` = type_double()))
     ),
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
   expect_match(
     conditionMessage(e),
@@ -612,13 +677,185 @@ test_that("a field with a reserved name fails as a declaration, with its code an
   )
 })
 
-test_that("an integer beyond 2^53 in a rule keeps its value through R", {
-  r <- rule(a < json_ir("9007199254740993"), message = "m", id = "BIG")
-  expect_s3_class(r$invariant[["<"]][[2L]], "r8_int64")
-  expect_identical(unclass(r$invariant[["<"]][[2L]]), "9007199254740993")
-  r2 <- rule(a < int64("9007199254740993"), message = "m", id = "BIG2")
-  expect_identical(r2$invariant, r$invariant)
-  expect_error(int64("1.5"), class = "r8_declaration_error")
+test_that("a field's extensions are values of type_semi_structured(), each refused at its place", {
+  extended <- function(extensions) {
+    declare_in(
+      "demo",
+      new_struct(
+        "Extended",
+        fields = list(x = field(type_double(), extensions = extensions))
+      )
+    )
+  }
+  expect_no_error(extended(list(
+    "a:n" = 1L,
+    "a:x" = 1.5,
+    "a:m" = list(b = "c", d = list(TRUE, NULL))
+  )))
+  expect_no_error(extended(list()))
+  # A value of an R class, such as a date, a factor, or the text of json_ir(),
+  # is no value of type_semi_structured(), as in a field of that type.
+  at_value <- "extension_value_invalid at /fields/0/extensions/a:v"
+  for (bad in list(
+    list(given = list("a:v" = c(1, 2)), at = at_value),
+    list(given = list("a:v" = NA), at = at_value),
+    list(
+      given = list("a:m" = list(b = Inf)),
+      at = "extension_value_invalid at /fields/0/extensions/a:m/b"
+    ),
+    list(given = list("a:v" = as.Date("2026-12-13")), at = at_value),
+    list(given = list("a:v" = factor("a")), at = at_value),
+    list(given = list("a:v" = json_ir("3")), at = at_value),
+    list(given = list("a:v" = structure(1L, class = "Kind")), at = at_value),
+    list(
+      given = list("a:m" = list(b = factor("a"))),
+      at = "extension_value_invalid at /fields/0/extensions/a:m/b"
+    ),
+    list(given = list(1), at = "declaration_read at /fields/0/extensions"),
+    list(given = TRUE, at = "declaration_read at /fields/0/extensions")
+  )) {
+    e <- expect_error(
+      extended(bad$given),
+      class = "r8_error_declaration_failed"
+    )
+    expect_match(conditionMessage(e), bad$at, fixed = TRUE)
+  }
+  e <- expect_error(extended(list("a:v" = as.Date("2026-12-13"))))
+  expect_match(
+    conditionMessage(e),
+    "the value of extension `a:v` is invalid: The value carries the attribute \"class\"",
+    fixed = TRUE
+  )
+  # A vector's message suggests its list of items, which R8 reads as an
+  # array.
+  e <- expect_error(extended(list("a:v" = c(1, 2))))
+  expect_match(
+    conditionMessage(e),
+    "found a numeric vector of length 2; give the value as a list of its items, with `as.list()`.",
+    fixed = TRUE
+  )
+  expect_no_error(extended(list("a:v" = as.list(c(1, 2)))))
+  # A factor's list holds factors, which are no values of
+  # type_semi_structured().
+  e <- expect_error(extended(list("a:v" = factor(c("a", "b")))))
+  expect_match(conditionMessage(e), "found a factor of length 2", fixed = TRUE)
+  expect_no_match(conditionMessage(e), "as.list()", fixed = TRUE)
+})
+
+test_that("a rule's whole number is one of R's integers", {
+  r <- rule(a < int64("5"), description = "m", id = "SMALL")
+  expect_identical(r$invariant[["<"]][[2L]], 5L)
+  e <- expect_error(
+    rule(a < int64("9007199254740993"), description = "m", id = "BIG2"),
+    class = "r8_error_rule_number"
+  )
+  expect_match(
+    conditionMessage(e),
+    "write `9007199254740993.0`, a double",
+    fixed = TRUE
+  )
+  # The text of json_ir() is R8's JSON form: a plain number is a double, and
+  # `{"$integer": n}` an integer.
+  constant <- function(text) {
+    r <- eval(bquote(rule(a < json_ir(.(text)), description = "m", id = "C")))
+    r$invariant[["<"]][[2L]]
+  }
+  expect_identical(constant("10"), 10)
+  expect_identical(constant("3000000000"), 3e9)
+  expect_identical(constant('{"$integer": 10}'), 10L)
+  e <- expect_error(
+    constant('{"$integer": 3000000000}'),
+    class = "r8_error_rule_number"
+  )
+  expect_match(
+    conditionMessage(e),
+    "write `3000000000`, a double",
+    fixed = TRUE
+  )
+  expect_error(
+    rule(json_ir('{"!": {"val": ["a"]}}'), description = "m", id = "ONE"), # rewrite-operands: keep
+    class = "r8_error_rule_operands_form"
+  )
+  expect_error(int64("1.5"), class = "r8_error_int64_text_invalid")
+  # The text of int64() is one integer of 64 bits, in R and in a rule alike.
+  expect_identical(
+    unclass(int64("-9223372036854775808")),
+    "-9223372036854775808"
+  )
+  expect_identical(
+    unclass(int64("18446744073709551615")),
+    "18446744073709551615"
+  )
+  expect_error(
+    int64("18446744073709551616"),
+    class = "r8_error_int64_text_invalid"
+  )
+  expect_error(
+    rule(a < int64("18446744073709551616"), description = "m", id = "BIG3"),
+    class = "r8_error_int64_text_invalid"
+  )
+  expect_error(int64(NA_character_), class = "r8_error_int64_text_invalid")
+  expect_error(int64(1), class = "r8_error_int64_text_invalid")
+})
+
+test_that("the text of json_ir() in an expression's lists is R8's JSON form", {
+  # An expression read from R's lists keeps each R number's kind. A json_ir()
+  # text reads as JSON, both as the whole expression and as a constant: a
+  # plain number is a double, and `{"$integer": n}` an integer.
+  m <- list(val = list("m"))
+  expect_identical(
+    r8_logic_json(json_ir('{"<": [{"val": ["m"]}, 10]}')),
+    '{"<":[{"val":["m"]},10]}'
+  )
+  expect_identical(
+    r8_logic_json(json_ir('{"<": [{"val": ["m"]}, {"$integer": 10}]}')),
+    '{"<":[{"val":["m"]},{"$integer":10}]}'
+  )
+  expect_identical(
+    r8_logic_json(list("<" = list(m, json_ir("10")))),
+    '{"<":[{"val":["m"]},10]}'
+  )
+  expect_identical(
+    r8_logic_json(list("<" = list(m, json_ir('{"$integer": 10}')))),
+    '{"<":[{"val":["m"]},{"$integer":10}]}'
+  )
+  expect_identical(
+    r8_logic_json(list("in" = list(m, json_ir('[1, {"$integer": 2}]')))),
+    '{"in":[{"val":["m"]},[1,{"$integer":2}]]}'
+  )
+  expect_identical(
+    r8_logic_json(list("<" = list(m, 10L))),
+    '{"<":[{"val":["m"]},{"$integer":10}]}'
+  )
+})
+
+test_that("a declaration's lists of no IR form, or with json_ir() text in a rule, give declaration_read", {
+  # Lists that are no form of the IR are one problem, `declaration_read`,
+  # whose message the core words from the reader's.
+  quaternion <- list(
+    kind = "struct",
+    name = "Q",
+    version = 1L,
+    fields = list(list(name = "a", type = list(kind = "quaternion")))
+  )
+  p <- r8_declare_type(quaternion, "rdq")
+  expect_identical(p[["code"]], "declaration_read")
+  expect_match(p[["message"]], "quaternion", fixed = TRUE)
+  # A json_ir() text where no declared type decides a number's kind, such as
+  # a rule's constant, is refused at its path: the reader of a type's form
+  # would read it in R's kinds.
+  ruled <- list(
+    kind = "struct",
+    name = "R",
+    version = 1L,
+    fields = list(list(name = "a", type = list(kind = "double"))),
+    rules = list(list(
+      invariant = list("<" = list(list(val = list("a")), json_ir("10")))
+    ))
+  )
+  p <- r8_declare_type(ruled, "rdq")
+  expect_identical(p[["code"]], "declaration_read")
+  expect_identical(p[["path"]], "/rules/0/invariant/</1")
 })
 
 test_that("a default of an R8 type takes a value with fields, in construction and in a JSON read", {
@@ -658,7 +895,7 @@ test_that("a default of an R8 type takes a value with fields, in construction an
   expect_identical(r$cost, 3)
 })
 
-test_that("a default is an R value of its type, written in its JSON form", {
+test_that("a default is an R value of its type, held as a literal of its type", {
   Defaults <- declare_in(
     "dftr",
     new_struct(
@@ -666,28 +903,31 @@ test_that("a default is an R value of its type, written in its JSON form", {
       fields = list(
         day = field(type_date(), default = as.Date("2026-01-02")),
         at = field(
-          type_posixct(),
+          type_posixct(zone = "UTC"),
           default = as.POSIXct("2026-01-02", tz = "UTC")
         ),
         limit = field(type_double(infinite = TRUE), default = Inf),
         bytes = field(type_raw(), default = as.raw(1:3)),
-        cells = field(vec(option(type_double())), default = c(1, NA)),
-        weights = field(btree_map(type_double()), default = c(a = 1, b = 2)),
-        steps = field(index_map(type_double()), default = list(b = 1, a = 2)),
+        cells = field(type_vec(type_option(type_double())), default = c(1, NA)),
+        weights = field(
+          type_btree_map(type_double()),
+          default = c(a = 1, b = 2)
+        ),
+        steps = field(
+          type_index_map(type_double()),
+          default = list(b = 1, a = 2)
+        ),
         group = field(
           type_factor(levels = c("a", "b")),
           default = factor("b", levels = c("a", "b"))
         ),
-        m = field(type_matrix(type_double()), default = diag(2)),
-        rows = field(
-          type_table(list(k = type_integer())),
-          default = data.frame(k = 1:2)
-        )
+        m = field(type_matrix(type = type_double()), default = diag(2))
       )
     )
   )
   x <- Defaults()
   expect_identical(x$day, as.Date("2026-01-02"))
+  expect_identical(x$at, as.POSIXct("2026-01-02", tz = "UTC"))
   expect_identical(x$limit, Inf)
   expect_identical(x$bytes, as.raw(1:3))
   expect_identical(x$cells, c(1, NA))
@@ -702,21 +942,37 @@ test_that("a default is an R value of its type, written in its JSON form", {
   expect_identical(r8hash(r), r8hash(x))
 })
 
+test_that("a default given in another storage is the constructor's formal in its stored form", {
+  D <- declare_in("dfts", {
+    new_struct(
+      "D",
+      fields = list(
+        n = field(type_integer(), default = 2),
+        g = field(type_factor(levels = c("a", "b")), default = "b")
+      )
+    )
+  })
+  expect_identical(formals(D)[["n"]], 2L)
+  expect_identical(formals(D)[["g"]], factor("b", levels = c("a", "b")))
+  x <- unconverted(D())
+  expect_identical(x$n, 2L)
+  expect_identical(x$g, factor("b", levels = c("a", "b")))
+})
+
 test_that("a default outside its type in R is a declaration error", {
-  refused <- function(type, default, message = "default_invalid") {
+  refused <- function(type, default, code = "declaration_failed") {
     expect_error(
       declare_in(
         "dftx",
         new_struct("Bad", fields = list(v = field(type, default = default)))
       ),
-      message,
-      class = "r8_declaration_error"
+      class = paste0("r8_error_", code)
     )
   }
-  # The JSON form of a date, a raw vector, or a factor is not its R form.
-  refused(type_date(), "2026-01-02", "default of `v` is invalid.*Date")
+  # The JSON form of a date or a raw vector is not its R form.
+  refused(type_date(), "2026-01-02", "declaration_failed")
   refused(type_raw(), "aGk=")
-  refused(type_factor(levels = "a"), "a")
+  refused(type_factor(levels = "a"), "b")
   refused(type_integer(), NA)
   refused(type_double(), c(a = 1))
   Point <- declare_in(
@@ -728,31 +984,29 @@ test_that("a default outside its type in R is a declaration error", {
     new_struct("Spot", fields = list(x = type_double()))
   )
   refused(Point, Spot(x = 1))
-  refused(Point, list(x = 1), "a value of that type")
+  refused(Point, list(x = 1), "declaration_failed")
   refused(
-    option(host_class("lm")),
+    type_option(host_class("lm")),
     structure(list(), class = "lm"),
-    "no JSON form"
+    "declaration_failed"
   )
-})
-
-test_that("a rule's number beyond 2^53 is a declaration error", {
-  e <- expect_error(
+  # A declaration holds no table; its message names the two ways out.
+  expect_error(
     declare_in(
-      "big",
+      "dftx",
       new_struct(
-        "Big",
-        fields = list(a = type_double()),
-        rules = list(rule(
-          a < int64("9007199254740993"),
-          message = "m",
-          id = "TOO_BIG"
-        ))
+        "Rows",
+        fields = list(
+          rows = field(
+            type_table(columns = list(k = type_integer())),
+            default = data.frame(k = 1:2)
+          )
+        )
       )
     ),
-    class = "r8_declaration_error"
+    "type_option\\(type_table\\(\\.\\.\\.\\)\\)",
+    class = "r8_error_declaration_failed"
   )
-  expect_match(conditionMessage(e), "rule_number", fixed = TRUE)
 })
 
 test_that("variant() refuses parts it would drop", {
@@ -760,45 +1014,44 @@ test_that("variant() refuses parts it would drop", {
     S <- new_struct("S", fields = list(x = type_double()))
     expect_error(
       variant(of = S, fields = list(y = type_double())),
-      "takes no fields of its own",
-      class = "r8_declaration_error"
+      class = "r8_error_variant_of_with_fields"
     )
     expect_error(
-      variant(of = S, rules = rule(x > 0)),
-      "takes no rules of its own",
-      class = "r8_declaration_error"
+      variant(of = S, rules = list(rule(x > 0))),
+      class = "r8_error_variant_of_with_rules"
     )
     expect_error(
-      variant(rules = rule(x > 0)),
-      "a variant without fields takes no rules",
-      class = "r8_declaration_error"
+      variant(rules = list(rule(x > 0))),
+      class = "r8_error_variant_rules_without_fields"
     )
     expect_s3_class(variant(of = S), "r8_variant")
   })
 })
 
-test_that("a fill policy is a struct field's, of type option()", {
+test_that("a fill policy is a struct field's, of type type_option()", {
   declare_in("fill1", {
     expect_error(
       new_struct("A", fields = list(a = field(type_double(), context = TRUE))),
-      "resolve_option",
-      class = "r8_declaration_error"
+      class = "r8_error_declaration_failed"
     )
     expect_error(
       new_struct(
         "B",
         fields = list(
-          t = type_table(list(c = field(option(type_double()), context = TRUE)))
+          t = type_table(
+            columns = list(
+              c = field(type_option(type_double()), context = TRUE)
+            )
+          )
         )
       ),
-      "resolve_position",
-      class = "r8_declaration_error"
+      class = "r8_error_declaration_failed"
     )
     C <- new_struct(
       "C",
       fields = list(
         mg = type_double(),
-        g = field(option(type_double()), compute = calc(mg / 1000))
+        g = field(type_option(type_double()), compute = calc(mg / 1000))
       )
     )
     expect_identical(r8resolve(C(mg = 500))$g, 0.5)
@@ -810,22 +1063,23 @@ test_that("column() declares a table column's own facts", {
     Runs <- new_struct(
       "Runs",
       fields = list(
-        t = type_table(list(
-          id = column(type_character(), unique = TRUE),
-          note = column(option(type_character()), required = FALSE)
-        ))
+        t = type_table(
+          columns = list(
+            id = column(type_character(), unique = TRUE),
+            note = column(type_option(type_character()), required = FALSE)
+          )
+        )
       )
     )
     ok <- Runs(t = data.frame(id = c("a", "b")))
     expect_s3_class(ok, "r8_value")
     expect_error(
       Runs(t = data.frame(id = c("a", "a"))),
-      class = "r8_value_error"
+      class = "r8_error_value_problems"
     )
     expect_error(
       new_struct("Bad", fields = list(x = column(type_double()))),
-      "column_position",
-      class = "r8_declaration_error"
+      class = "r8_error_declaration_failed"
     )
     cols <- R8:::type_ir(Runs)[["fields"]][[1L]][["type"]][["columns"]]
     expect_true(cols[[1L]][["unique"]])

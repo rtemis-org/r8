@@ -2,8 +2,9 @@
 //! `rust()`: `clip()` and `level()`, which call `levels`, a module without
 //! R8; `tally()`, of each borrowed parameter type, an R value, a default
 //! written in R, and `...`; `fraction()`, which returns an error, panics,
-//! and returns a result that its return type refuses; and `unwound()`, which
-//! returns the error code of a jump of R without one.
+//! and returns a result that its return type refuses; `unwound()`, which
+//! returns the error code of a jump of R without one; and `wide()`, of 33
+//! typed parameters and `...`.
 
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -28,13 +29,15 @@ pub fn tally(
     x: &[i32],
     label: &str,
     flags: Option<&[bool]>,
-    bytes: &[u8],
+    bytes: Option<&[u8]>,
     #[r8(name = "na.rm")] na_rm: bool,
     data: r8::Sexp,
-    k: i32,
+    k: Option<i32>,
     dots: r8::Dots,
 ) -> String {
     let sum: i64 = x.iter().map(|v| i64::from(*v)).sum();
+    let bytes = bytes.map_or(3, <[u8]>::len);
+    let k = k.unwrap_or_else(|| i32::try_from(x.len()).unwrap_or(i32::MAX));
     let flags = flags.map_or_else(
         || "none".to_string(),
         |f| f.iter().filter(|b| **b).count().to_string(),
@@ -45,8 +48,7 @@ pub fn tally(
         "an R value"
     };
     format!(
-        "{label}: sum {sum}, flags {flags}, bytes {}, na.rm {na_rm}, k {k}, {} more, data {data}",
-        bytes.len(),
+        "{label}: sum {sum}, flags {flags}, bytes {bytes}, na.rm {na_rm}, k {k}, {} more, data {data}",
         dots.len()
     )
 }
@@ -121,4 +123,53 @@ pub fn filled(x: &[f64], n: i32) -> r8::Result<f64> {
         Ok(_) => Ok(x.len() as f64),
         Err(r8::Jumped::Unwind(e) | r8::Jumped::Error(e)) => Err(e),
     }
+}
+
+/// The sum of the 33 values and the count of the further arguments; a call
+/// forces more typed parameters than R8 holds on the C stack, beside `...`.
+#[r8::function]
+#[allow(clippy::too_many_arguments)]
+pub fn wide(
+    p01: f64,
+    p02: f64,
+    p03: f64,
+    p04: f64,
+    p05: f64,
+    p06: f64,
+    p07: f64,
+    p08: f64,
+    p09: f64,
+    p10: f64,
+    p11: f64,
+    p12: f64,
+    p13: f64,
+    p14: f64,
+    p15: f64,
+    p16: f64,
+    p17: f64,
+    p18: f64,
+    p19: f64,
+    p20: f64,
+    p21: f64,
+    p22: f64,
+    p23: f64,
+    p24: f64,
+    p25: f64,
+    p26: f64,
+    p27: f64,
+    p28: f64,
+    p29: f64,
+    p30: f64,
+    p31: f64,
+    p32: f64,
+    p33: f64,
+    dots: r8::Dots,
+) -> f64 {
+    dots.len() as f64
+        + [
+            p01, p02, p03, p04, p05, p06, p07, p08, p09, p10, p11, p12, p13, p14, p15, p16, p17,
+            p18, p19, p20, p21, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32, p33,
+        ]
+        .iter()
+        .sum::<f64>()
 }

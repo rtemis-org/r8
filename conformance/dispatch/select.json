@@ -187,6 +187,19 @@
               ]
             }
           ]
+        },
+        {
+          "name": "Shape",
+          "description": "",
+          "methods": [
+            {
+              "name": "shape",
+              "description": "",
+              "params": [
+                "x"
+              ]
+            }
+          ]
         }
       ],
       "impls": [
@@ -328,6 +341,42 @@
             "host": "r",
             "class": "data.frame",
             "system": "s3"
+          },
+          "methods": []
+        },
+        {
+          "trait": "core::Shape",
+          "target": {
+            "kind": "base",
+            "shape": "vector",
+            "element": "double"
+          },
+          "methods": []
+        },
+        {
+          "trait": "core::Shape",
+          "target": {
+            "kind": "base",
+            "shape": "matrix",
+            "element": "double"
+          },
+          "methods": []
+        },
+        {
+          "trait": "core::Shape",
+          "target": {
+            "kind": "base",
+            "shape": "matrix"
+          },
+          "methods": []
+        },
+        {
+          "trait": "core::Shape",
+          "target": {
+            "kind": "host_class",
+            "host": "r",
+            "class": "list",
+            "system": "implicit"
           },
           "methods": []
         }
@@ -525,7 +574,7 @@
     },
     {
       "id": "no-impl",
-      "description": "No impl applies: the trait's default implementation.",
+      "description": "No impl applies: the call has no method, and the trait's default implementation serves none.",
       "op": "dispatch",
       "type": "core::Combine",
       "input": [
@@ -533,7 +582,7 @@
         "core::A"
       ],
       "expect": {
-        "default": true
+        "none": true
       }
     },
     {
@@ -598,7 +647,7 @@
         }
       ],
       "expect": {
-        "default": true
+        "none": true
       }
     },
     {
@@ -756,7 +805,7 @@
         }
       ],
       "expect": {
-        "default": true
+        "none": true
       }
     },
     {
@@ -772,6 +821,116 @@
         "impl": [
           "core::C",
           "any"
+        ]
+      }
+    },
+    {
+      "id": "base-vector-exact",
+      "description": "A vector of doubles matches the position of its kind.",
+      "op": "dispatch",
+      "type": "core::Shape",
+      "input": [
+        {
+          "base": {
+            "storage": "double",
+            "dims": 0
+          }
+        }
+      ],
+      "expect": {
+        "impl": [
+          "vector of double"
+        ]
+      }
+    },
+    {
+      "id": "base-matrix-exact",
+      "description": "A matrix of doubles matches a matrix of doubles before a matrix of any element.",
+      "op": "dispatch",
+      "type": "core::Shape",
+      "input": [
+        {
+          "base": {
+            "storage": "double",
+            "dims": 2
+          }
+        }
+      ],
+      "expect": {
+        "impl": [
+          "matrix of double"
+        ]
+      }
+    },
+    {
+      "id": "base-matrix-any",
+      "description": "A matrix of integers matches a matrix of any element.",
+      "op": "dispatch",
+      "type": "core::Shape",
+      "input": [
+        {
+          "base": {
+            "storage": "integer",
+            "dims": 2
+          }
+        }
+      ],
+      "expect": {
+        "impl": [
+          "matrix"
+        ]
+      }
+    },
+    {
+      "id": "base-array-not-matrix",
+      "description": "An array matches no matrix position and no vector position.",
+      "op": "dispatch",
+      "type": "core::Shape",
+      "input": [
+        {
+          "base": {
+            "storage": "double",
+            "dims": 3
+          }
+        }
+      ],
+      "expect": {
+        "none": true
+      }
+    },
+    {
+      "id": "base-vector-other-element",
+      "description": "A vector of integers matches no vector of doubles.",
+      "op": "dispatch",
+      "type": "core::Shape",
+      "input": [
+        {
+          "base": {
+            "storage": "integer",
+            "dims": 0
+          }
+        }
+      ],
+      "expect": {
+        "none": true
+      }
+    },
+    {
+      "id": "base-implicit-class",
+      "description": "An implicit class matches an object of its kind without dim.",
+      "op": "dispatch",
+      "type": "core::Shape",
+      "input": [
+        {
+          "base": {
+            "storage": "list",
+            "dims": 0
+          }
+        }
+      ],
+      "expect": {
+        "impl": [
+          "list"
         ]
       }
     }

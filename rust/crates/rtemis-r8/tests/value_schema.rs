@@ -12,6 +12,40 @@ use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::value_schema::json_schema;
 use serde_json::Value;
 
+/// The operations whose cases hold no value of their type to check: a
+/// `dispatch` case names a trait, the input of a `refine` and an `update`
+/// case are declarations, that of a `check` case is a table that its type may
+/// refuse, a `plan` case may map a list, and the errors of a `set_rules` case
+/// are those of the rules given. The input of an `r8d_write` and a
+/// `descriptor_write` case is a host's form, and its result is a file; that of
+/// a `descriptor_read` case is a descriptor and cells, and that of a
+/// `document_read` case a document's text. The input of a `join` case is two
+/// tables of two types, and that of a `bind` case tables of their own types;
+/// an `identity` case reads declarations alone, and a `plan_hash` case a
+/// call's arguments. The input of a `conform` case
+/// is a host's form too, whose tags no document holds: its stored value stands
+/// for it, and a refusal of the host's form has no document. A case that
+/// `requires` facts, other than a `conform` case, holds a host's form.
+const NOT_VALUES: &[&str] = &[
+    "dispatch",
+    "refine",
+    "update",
+    "check",
+    "call",
+    "missing",
+    "plan",
+    "set_rules",
+    "rules_of",
+    "r8d_write",
+    "descriptor_write",
+    "descriptor_read",
+    "document_read",
+    "join",
+    "bind",
+    "identity",
+    "plan_hash",
+];
+
 /// Error codes whose every instance a JSON Schema rejects. The others (rules,
 /// distinct keys and cells, column lengths, factor codes beyond the levels,
 /// the calendar and canonical forms of dates and bytes, sparse indices, and
@@ -48,7 +82,9 @@ fn suites(dir: &Path) -> Vec<PathBuf> {
         if path.is_dir() {
             out.extend(suites(&path));
         } else if path.extension().is_some_and(|e| e == "json")
-            && path.file_name().is_some_and(|n| n != "corpus.schema.json")
+            && path
+                .file_name()
+                .is_some_and(|n| n != "corpus.schema.json" && n != "hosts.json")
         {
             out.push(path);
         }
@@ -79,6 +115,25 @@ fn under_dyn(docs: &DocumentSet, ty: &QualifiedName, expect: &Value) -> bool {
     })
 }
 
+/// `true` when an expected error lies in the cells of an extra column of the
+/// root table, which the type that the document lists for the column in
+/// `"$columns"` governs and a schema of the table type does not state.
+fn in_extra_column(docs: &DocumentSet, ty: &QualifiedName, expect: &Value) -> bool {
+    let Some(TypeDef::Table(t)) = docs.find(ty) else {
+        return false;
+    };
+    t.open
+        && expect["errors"].as_array().unwrap().iter().any(|e| {
+            let first = e["path"]
+                .as_str()
+                .unwrap()
+                .split('/')
+                .nth(1)
+                .unwrap_or_default();
+            !first.starts_with('$') && !t.columns.iter().any(|c| c.name.as_str() == first)
+        })
+}
+
 #[test]
 fn exported_schemas_agree_with_validation() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance");
@@ -89,26 +144,33 @@ fn exported_schemas_agree_with_validation() {
         let docs = DocumentSet::from(match ir {
             Value::Array(a) => a
                 .iter()
-                .map(|d| IrDocument::from_json(&d.to_string()).unwrap())
+                .map(|d| {
+                    IrDocument::from_json(&d.to_string(), &rtemis_r8::rules::NoLookup).unwrap()
+                })
                 .collect(),
-            one => vec![IrDocument::from_json(&one.to_string()).unwrap()],
+            one => {
+                vec![IrDocument::from_json(&one.to_string(), &rtemis_r8::rules::NoLookup).unwrap()]
+            }
         });
         let name = path.strip_prefix(&dir).unwrap().display().to_string();
-        // Value cases; a `dispatch` case names a trait, the input of a `refine`
-        // and an `update` case are declarations, that of a `check` case is a
-        // table that its type may refuse, and a `plan` case may map a list.
         for case in suite["cases"].as_array().unwrap() {
-            if ["dispatch", "refine", "update", "check", "call", "plan"]
-                .contains(&case["op"].as_str().unwrap_or_default())
-            {
+            let op = case["op"].as_str().unwrap_or_default();
+            if NOT_VALUES.contains(&op) || (op != "conform" && case.get("requires").is_some()) {
                 continue;
             }
+            let input = if op == "conform" {
+                match case["expect"].get("value") {
+                    Some(v) => v,
+                    None => continue,
+                }
+            } else {
+                &case["input"]
+            };
             let ty = QualifiedName::parse(case["type"].as_str().unwrap()).unwrap();
             let schema = json_schema(&ty, &docs);
             let validator = jsonschema::validator_for(&schema)
                 .unwrap_or_else(|e| panic!("{name}: the schema of {ty} does not compile: {e}"));
             let id = case["id"].as_str().unwrap();
-            let input = &case["input"];
             let codes: Vec<&str> = case["expect"]["errors"]
                 .as_array()
                 .map(|a| a.iter().map(|e| e["code"].as_str().unwrap()).collect())
@@ -135,6 +197,7 @@ fn exported_schemas_agree_with_validation() {
                 }
             } else if codes.iter().all(|c| STRUCTURAL.contains(c))
                 && !under_dyn(&docs, &ty, &case["expect"])
+                && !in_extra_column(&docs, &ty, &case["expect"])
             {
                 if validator.is_valid(input) {
                     failures.push(format!(
@@ -158,7 +221,11 @@ fn exported_schemas_agree_with_validation() {
 #[test]
 #[ignore]
 fn print_svm_schema() {
-    let doc = IrDocument::from_json(include_str!("fixtures/svm.ir.json")).unwrap();
+    let doc = IrDocument::from_json(
+        include_str!("fixtures/svm.ir.json"),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap();
     let ty = QualifiedName::parse("rtemis::Svm").unwrap();
     println!(
         "{}",
@@ -180,27 +247,34 @@ fn closed_schemas_list_the_registered_implementors() {
         let docs = DocumentSet::from(match ir {
             Value::Array(a) => a
                 .iter()
-                .map(|d| IrDocument::from_json(&d.to_string()).unwrap())
+                .map(|d| {
+                    IrDocument::from_json(&d.to_string(), &rtemis_r8::rules::NoLookup).unwrap()
+                })
                 .collect(),
-            one => vec![IrDocument::from_json(&one.to_string()).unwrap()],
+            one => {
+                vec![IrDocument::from_json(&one.to_string(), &rtemis_r8::rules::NoLookup).unwrap()]
+            }
         });
         let name = path.strip_prefix(&dir).unwrap().display().to_string();
-        // Value cases; a `dispatch` case names a trait, the input of a `refine`
-        // and an `update` case are declarations, that of a `check` case is a
-        // table that its type may refuse, and a `plan` case may map a list.
         for case in suite["cases"].as_array().unwrap() {
-            if ["dispatch", "refine", "update", "check", "call", "plan"]
-                .contains(&case["op"].as_str().unwrap_or_default())
-            {
+            let op = case["op"].as_str().unwrap_or_default();
+            if NOT_VALUES.contains(&op) || (op != "conform" && case.get("requires").is_some()) {
                 continue;
             }
+            let input = if op == "conform" {
+                match case["expect"].get("value") {
+                    Some(v) => v,
+                    None => continue,
+                }
+            } else {
+                &case["input"]
+            };
             let ty = QualifiedName::parse(case["type"].as_str().unwrap()).unwrap();
             let validator = jsonschema::validator_for(&json_schema_with(&ty, &docs, true))
                 .unwrap_or_else(|e| {
                     panic!("{name}: the closed schema of {ty} does not compile: {e}")
                 });
             let id = case["id"].as_str().unwrap();
-            let input = &case["input"];
             let codes: Vec<&str> = case["expect"]["errors"]
                 .as_array()
                 .map(|a| a.iter().map(|e| e["code"].as_str().unwrap()).collect())

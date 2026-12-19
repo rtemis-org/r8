@@ -2,10 +2,15 @@
 members = ["crates/rtemis-r8", "crates/rtemis-r8-macros", "crates/rtemis-r8-api", "crates/rtemis-r8-abi-check", "crates/rtemis-r8-io"]
 resolver = "3"
 
+# A test's panic names its line; full debug information would keep, on macOS,
+# every object file beside each test binary.
+[profile.dev]
+debug = "line-tables-only"
+
 [workspace.package]
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 license = "BSD-3-Clause"
 authors = ["E.D. Gennatas"]
 repository = "https://github.com/rtemis-org/r8"

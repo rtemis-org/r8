@@ -10,12 +10,14 @@ use extendr_api::Result;
 use extendr_api::prelude::*;
 use rtemis_r8::canonical::read_document;
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::rules::DocumentSet;
+use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::validate::{ValueError, validate};
 use serde_json::Value;
 
+use crate::construct::registry_declaration_hash;
 use crate::declare::registry;
-use crate::values::{Decoder, Encoder, errors_list, fail};
+use crate::value_errors::value_errors;
+use crate::values::{Decoder, Encoder, fail};
 
 /// Encodes the fields `x` of a value of a named type to their JSON form and
 /// validates it.
@@ -81,10 +83,10 @@ fn r8_new_value_json(
         .and_then(|v| rtemis_r8::canonical::normalize(&v, &q, docs))
     {
         Ok(v) => {
-            let value = Decoder { lookup: docs }.named(&v, &q, Some(&fields))?;
+            let value = Decoder { lookup: docs }.named_type(&v, &q, Some(&fields))?;
             Ok(list!(value = value))
         }
-        Err(errors) => Ok(list!(errors = errors_list(&errors))),
+        Err(errors) => Ok(list!(errors = value_errors(&errors))),
     }
 }
 
@@ -110,7 +112,7 @@ fn r8_document_identity(text: crate::utf8::Utf8, type_name: crate::utf8::Utf8) -
     });
     match result {
         Ok((canonical, hash)) => Ok(list!(canonical = canonical, hash = hash)),
-        Err(errors) => Ok(list!(errors = errors_list(&errors))),
+        Err(errors) => Ok(list!(errors = value_errors(&errors))),
     }
 }
 
@@ -118,15 +120,17 @@ fn r8_document_identity(text: crate::utf8::Utf8, type_name: crate::utf8::Utf8) -
 /// interface, whose `value_of_fields` takes it.
 ///
 /// @param type_name Character: The qualified type name.
-/// @return Character: The hash.
+/// @return Raw: The 32 bytes of the hash.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_declaration_hash(type_name: crate::utf8::Utf8) -> Result<String> {
+fn r8_declaration_hash(type_name: crate::utf8::Utf8) -> Result<Raw> {
     let type_name: &str = &type_name;
     let q = QualifiedName::parse(type_name).map_err(|e| fail(e.to_string()))?;
     let docs = registry().snapshot();
-    Ok(rtemis_r8::canonical::declaration_hash(&q, &*docs))
+    Ok(Raw::from_bytes(
+        rtemis_r8::identity::declaration_hash(&q, &*docs).bytes(),
+    ))
 }
 
 /// An R-stored value of any type over any fields, unchecked, as one that another
@@ -135,8 +139,8 @@ fn r8_declaration_hash(type_name: crate::utf8::Utf8) -> Result<String> {
 /// @param fields List: The fields, by name.
 /// @param type_name Character: The qualified type name.
 /// @param variant Character: The enum variant, or `""` for a struct.
-/// @param declaration Character: The text that names the declaration, or `""`
-///   for the registered one.
+/// @param declaration Character: A text whose SHA-256 digest is the declaration
+///   hash, or `""` for the registered declaration.
 /// @return The value.
 /// @keywords internal
 /// @noRd
@@ -152,14 +156,14 @@ fn r8_any_value(
     let declaration: &str = &declaration;
     let q = QualifiedName::parse(type_name).map_err(|e| fail(e.to_string()))?;
     let variant = (!variant.is_empty()).then_some(variant);
-    let text = if declaration.is_empty() {
-        crate::value::declaration(&q, &*registry().snapshot())
-    } else {
-        declaration.to_string()
+    let docs = registry().snapshot();
+    let (hash, ancestors) = match declaration {
+        "" => (registry_declaration_hash(&q, &*docs), docs.ancestors(&q)),
+        text => (rtemis_r8::identity::Digest::of(text.as_bytes()), Vec::new()),
     };
     let names: Vec<&str> = fields.names().map(Iterator::collect).unwrap_or_default();
     let class = [type_name, "r8_value"];
-    let id = crate::value::other_identity(&q, variant, &names, &class, &text);
+    let id = crate::value::other_identity(&q, variant, &names, &class, hash, &ancestors);
     let plain = List::from_values(fields.values());
     Ok(unsafe { Robj::from_sexp(crate::value::new(plain.get(), id)) })
 }

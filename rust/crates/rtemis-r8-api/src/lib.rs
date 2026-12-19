@@ -1,5 +1,6 @@
-//! R8's C services for an R package's Rust code: Rust-stored types, whose
-//! values R8 holds in Rust, and impls of R8 traits written in Rust.
+//! R8's C services for an R package's Rust code: the Rust bodies of typed
+//! functions that R declares, Rust-stored types, whose values R8 holds in
+//! Rust, and impls of R8 traits written in Rust.
 //!
 //! A package declares a struct with `#[derive(R8)]` and `#[r8(storage = "rust")]`,
 //! marks the Rust trait of each R8 trait with

@@ -4,7 +4,7 @@
     {
       "description": "The Svm defaults.",
       "expect": {
-        "hash": "sha256:4fc4f82ab100305a9987767b1cda11a6296e3a589e1282ae1814a389c5dc0e10"
+        "hash": "sha256:311470a5a139cd94e1529a2615a6c56b1d2ba0688b49198369bdd7fa30ae1427"
       },
       "id": "svm-defaults",
       "input": {},
@@ -14,7 +14,7 @@
     {
       "description": "The same value with defaults written out and members in another order hashes the same.",
       "expect": {
-        "hash": "sha256:4fc4f82ab100305a9987767b1cda11a6296e3a589e1282ae1814a389c5dc0e10"
+        "hash": "sha256:311470a5a139cd94e1529a2615a6c56b1d2ba0688b49198369bdd7fa30ae1427"
       },
       "id": "svm-defaults-explicit",
       "input": {
@@ -30,7 +30,7 @@
     {
       "description": "A struct variant.",
       "expect": {
-        "hash": "sha256:19ae193b21096023f06c62c1ef9795b367b4a2127c8da84d114f7f4558900643"
+        "hash": "sha256:b86fbe0a68dcc0ac8f087f817db8ddc01dad78938137c1c3040e5c070a824b40"
       },
       "id": "svm-rbf",
       "input": {
@@ -47,7 +47,7 @@
     {
       "description": "A matrix with a missing cell, an infinity, and dimnames; a date and a date-time.",
       "expect": {
-        "hash": "sha256:71976c0b9ebffd958bcc53d013ffecb1711a3f1b49266946b6521847204edefa"
+        "hash": "sha256:b9551e99bbf2f13e70e610ccf1fffedfaf06e19a8caf4a5f8b6b5cf5c442d3da"
       },
       "id": "matrix-dates",
       "input": {
@@ -79,7 +79,7 @@
     {
       "description": "A table with a declared factor, a missing cell, a date column, and an extra column.",
       "expect": {
-        "hash": "sha256:0e3a57e72605850d96400d25ba78abf1343d681def67249592e79e0cfc58c65d"
+        "hash": "sha256:17708c2b039301c7407c915f617c6bcbdafb442c8b7230cd9dc7565fa41b2bb3"
       },
       "id": "table",
       "input": {
@@ -126,7 +126,7 @@
     {
       "description": "A sparse matrix.",
       "expect": {
-        "hash": "sha256:c49dbbe043e9b2a2b575dd44411e7ac2fd777bc8e078f23b9524a6c2ba5c873c"
+        "hash": "sha256:1e9fcca4d521b2c87debba845abfada0a3feb56f44ba588d96f7b6a9cf53d268"
       },
       "id": "sparse",
       "input": {
@@ -158,7 +158,7 @@
     {
       "description": "A factor whose levels come from the data, and a logical column.",
       "expect": {
-        "hash": "sha256:db4212960f81f6a9ad4a3df7cac7a9c9f78f7d39be6e3d6c12b164a09fa96d59"
+        "hash": "sha256:f95115ac7db3446b97f68ad60ddb860e31893e8453be3239cc4a3ffb530f5d70"
       },
       "id": "factor-from-data",
       "input": {
@@ -197,7 +197,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:38725dfc0b7ced642c949c68577fb1051ed8324023f3de0eada4e01b0bf025d6"
+        "hash": "sha256:d188c21c5212057533ce1510513026d34a24cc1303a4b63e8fe217620b112936"
       }
     }
   ],
@@ -228,7 +228,7 @@
                   "name": "gamma",
                   "type": {
                     "kind": "double",
-                    "exclusive_min": 0.0
+                    "exclusive_min": 0
                   },
                   "description": "Kernel width."
                 }
@@ -246,7 +246,7 @@
               "name": "cost",
               "type": {
                 "kind": "double",
-                "exclusive_min": 0.0
+                "exclusive_min": 0
               },
               "default": 1,
               "description": "Cost of a margin violation."
@@ -270,7 +270,7 @@
                   "kind": "vec",
                   "element": {
                     "kind": "double",
-                    "min": 0.0
+                    "min": 0
                   }
                 }
               },
@@ -297,19 +297,24 @@
               "invariant": {
                 "<=": [
                   {
-                    "var": "kernel.gamma"
+                    "val": [
+                      "kernel",
+                      "gamma"
+                    ]
                   },
                   10
                 ]
               },
-              "message": "gamma is at most 10."
+              "description": "gamma is at most 10."
             },
             {
               "id": "RBF_COST",
               "invariant": {
                 "<=": [
                   {
-                    "var": "cost"
+                    "val": [
+                      "cost"
+                    ]
                   },
                   100
                 ]
@@ -317,12 +322,14 @@
               "when": {
                 "is_variant": [
                   {
-                    "var": "kernel"
+                    "val": [
+                      "kernel"
+                    ]
                   },
                   "Rbf"
                 ]
               },
-              "message": "cost is at most 100 with the Rbf kernel."
+              "description": "cost is at most 100 with the Rbf kernel."
             }
           ]
         }
@@ -514,7 +521,7 @@
                   {
                     "name": "f",
                     "type": {
-                      "kind": "factor"
+                      "kind": "factor_open"
                     },
                     "description": ""
                   },

@@ -5,42 +5,60 @@
 \title{Double field type}
 \usage{
 type_double(
+  ...,
   min = NULL,
   max = NULL,
   exclusive_min = NULL,
   exclusive_max = NULL,
   infinite = FALSE,
   nan = FALSE,
-  values = NULL
+  values = NULL,
+  integers = FALSE
 )
 }
 \arguments{
-\item{min}{Optional Numeric: Smallest admitted value.}
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
-\item{max}{Optional Numeric: Largest admitted value.}
+\item{min}{Optional Numeric: Smallest admitted value; \code{NULL} for no lower
+bound.}
 
-\item{exclusive_min}{Optional Numeric: The value must be above it. Given
-with \code{min}, it raises \code{r8_declaration_error}.}
+\item{max}{Optional Numeric: Largest admitted value; \code{NULL} for no upper
+bound.}
 
-\item{exclusive_max}{Optional Numeric: The value must be below it. Given
-with \code{max}, it raises \code{r8_declaration_error}.}
+\item{exclusive_min}{Optional Numeric: The value must be above it; \code{NULL}
+for no such bound. Given with \code{min}, it breaks the rule \code{min_side} and
+raises \code{value_problems_argument}.}
+
+\item{exclusive_max}{Optional Numeric: The value must be below it; \code{NULL}
+for no such bound. Given with \code{max}, it breaks the rule \code{max_side} and
+raises \code{value_problems_argument}.}
 
 \item{infinite}{Logical: If TRUE, admit \code{Inf} and \code{-Inf} within the bounds.}
 
 \item{nan}{Logical: If TRUE, admit \code{NaN}, whatever the bounds and \code{values} are.}
 
 \item{values}{Optional Numeric: The admitted values.}
+
+\item{integers}{Logical: If TRUE, an integer vector is a form of the value,
+stored as doubles without a message.}
 }
 \value{
 An \code{r8_field_type}.
 }
 \description{
-A double: a finite number within the bounds. \code{infinite = TRUE} admits the
+One double: a finite number within the bounds, a double vector of length 1
+in R. R8's types are scalars: \code{type_vec(type_double())} declares a vector of
+doubles. \code{infinite = TRUE} admits the
 infinities that the bounds do not exclude, so that
 \code{type_double(min = 0, infinite = TRUE)} is \verb{[0, Inf]}. \code{nan = TRUE} admits \code{NaN},
 the result of a calculation that is undefined, which is in no range:
 \code{type_double(min = 0, max = 1, nan = TRUE)} is \verb{[0, 1] or NaN}. A missing value,
-\code{NA}, is admitted by \code{\link[=option]{option()}}, as of every type.
+\code{NA_real_}, is admitted by \code{\link[=type_option]{type_option()}}, as of every type. An integer is
+stored as a double, and the change prints an \code{r8_conversion} message
+(\code{stored_as_double}); \code{integers = TRUE} declares the conversion, which is
+then made without a message.
 }
 \details{
 A calculation on a value's field is R's and has no type. Its result is checked
@@ -48,5 +66,6 @@ where it enters a field, a column, an argument, or a result that declares one.
 }
 \examples{
 type_double(exclusive_min = 0)
+type_double(min = 0, integers = TRUE)
 
 }

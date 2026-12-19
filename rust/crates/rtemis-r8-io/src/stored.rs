@@ -1,5 +1,4 @@
-//! A cell as a file stores it, its canonical text, and the time zone of a clock
-//! reading.
+//! A cell as a file stores it, and its canonical text.
 //!
 //! spec: R8/io#the-crate
 
@@ -32,8 +31,9 @@ pub enum Stored<'a> {
     Date(i32),
     /// The microseconds since 1970-01-01T00:00:00Z.
     DateTime(i64),
-    /// A clock reading without a time zone, as the microseconds since 1970-01-01
-    /// 00:00:00 of the same clock.
+    /// A civil date-time, a clock reading without a time zone, as the
+    /// microseconds since the civil reading 1970-01-01 00:00:00
+    /// (`rtemis_r8::civil`).
     Clock(i64),
 }
 
@@ -65,52 +65,5 @@ pub fn number_text(x: f64) -> String {
     match Shown::number(x) {
         Shown::Number(t) => t,
         _ => x.to_string(),
-    }
-}
-
-/// The time zone of the clock readings of a file: a date-time without an offset is
-/// the instant at which a clock of this zone shows it.
-#[derive(Debug, Clone)]
-pub struct Zone {
-    tz: Option<jiff::tz::TimeZone>,
-}
-
-impl Default for Zone {
-    fn default() -> Self {
-        Zone::utc()
-    }
-}
-
-impl Zone {
-    /// Coordinated Universal Time.
-    pub fn utc() -> Zone {
-        Zone { tz: None }
-    }
-
-    /// The zone of an IANA name, such as `America/New_York`, from the database that
-    /// the crate holds; `None` for a name that it does not hold.
-    pub fn named(name: &str) -> Option<Zone> {
-        if name == "UTC" {
-            return Some(Zone::utc());
-        }
-        jiff::tz::db()
-            .get(name)
-            .ok()
-            .map(|tz| Zone { tz: Some(tz) })
-    }
-
-    /// The instant, in microseconds since 1970-01-01T00:00:00Z, at which a clock of
-    /// the zone shows the reading; `None` where the clock never shows it or shows it
-    /// twice, as at the changes of daylight saving time.
-    pub fn instant(&self, clock: i64) -> Option<i64> {
-        let Some(tz) = &self.tz else {
-            return Some(clock);
-        };
-        let civil = jiff::Timestamp::from_microsecond(clock)
-            .ok()?
-            .to_zoned(jiff::tz::TimeZone::UTC)
-            .datetime();
-        let at = tz.to_ambiguous_timestamp(civil).unambiguous().ok()?;
-        Some(at.as_microsecond())
     }
 }

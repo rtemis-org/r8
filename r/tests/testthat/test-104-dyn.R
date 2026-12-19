@@ -2,8 +2,8 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# Fields that hold a value of any type that implements a trait, dyn(Trait),
-# or of any struct that extends another, subtype(Struct).
+# Fields that hold a value of any type that implements a trait, type_dyn(Trait),
+# or of any struct that extends another, type_subtype(Struct).
 #
 # spec: R8/class-system#dyn
 
@@ -35,26 +35,26 @@ dyn_types <- function(ns) {
     )
     impl(
       Algorithm,
-      Glmnet,
+      target = Glmnet,
       methods = list(fit = function(x) "glmnet"),
       tag_value = "GLMNET"
     )
-    impl(Algorithm, Cart, methods = list(fit = function(x) "cart"))
-    impl(Plain, Cart, methods = list(label = function(x) "cart"))
-    impl(Plain, Color, methods = list(label = function(x) "color"))
+    impl(Algorithm, target = Cart, methods = list(fit = function(x) "cart"))
+    impl(Plain, target = Cart, methods = list(label = function(x) "cart"))
+    impl(Plain, target = Color, methods = list(label = function(x) "color"))
     Model <- new_struct(
       "Model",
       fields = list(
-        algo = option(dyn(Algorithm)),
-        plain = option(dyn(Plain)),
-        base = option(subtype(Cart))
+        algo = type_option(type_dyn(Algorithm)),
+        plain = type_option(type_dyn(Plain)),
+        base = type_option(type_subtype(Cart))
       )
     )
     environment()
   })
 }
 
-test_that("a dyn() field holds an implementor, and a subtype() field a struct or a descendant", {
+test_that("a type_dyn() field holds an implementor, and a type_subtype() field a struct or a descendant", {
   e <- dyn_types("dyn1")
   m <- e$Model(
     algo = e$Glmnet(alpha = 0.5),
@@ -63,17 +63,42 @@ test_that("a dyn() field holds an implementor, and a subtype() field a struct or
   expect_s3_class(m$algo, "dyn1::Glmnet")
   expect_error(
     e$Model(plain = e$Point(x = 1)),
-    "not_implementor|does not implement",
-    class = "r8_value_error"
+    class = "r8_error_value_problems"
   )
   expect_s3_class(
     e$Model(base = e$Pruned(depth = 1L, prune = FALSE)),
     "r8_value"
   )
-  expect_error(e$Model(base = e$Point(x = 1)), class = "r8_value_error")
+  expect_error(
+    e$Model(base = e$Point(x = 1)),
+    class = "r8_error_value_problems"
+  )
 })
 
-test_that("a dyn() value round-trips by tag value, by $type, and as a unit-only enum", {
+test_that("a type_dyn(Tabular) field holds a raven and a value of a declared table type", {
+  declare_in("dyn_tab", {
+    Vitals <- new_table_type("Vitals", columns = list(age = type_double()))
+    Study <- new_struct("Study", fields = list(data = type_dyn(Tabular)))
+    # Every table is a raven, whose impl of Tabular applies, as at dispatch.
+    s <- Study(data = Vitals(age = c(40, 52)))
+    expect_s3_class(s$data, "dyn_tab::Vitals")
+    expect_s3_class(Study(data = Raven(a = 1)), "r8_value")
+    expect_identical(r8to_json(r8from_json(Study, r8to_json(s))), r8to_json(s))
+    # A field holds R8 values alone, as its Expected states.
+    e <- expect_error(
+      Study(data = data.frame(a = 1)),
+      class = "r8_error_value_problems"
+    )
+    expect_match(
+      conditionMessage(e),
+      "a value of an R8 type that implements `R8::Tabular`",
+      fixed = TRUE
+    )
+    expect_no_match(conditionMessage(e), "a data frame or", fixed = TRUE)
+  })
+})
+
+test_that("a type_dyn() value round-trips by tag value, by $type, and as a unit-only enum", {
   e <- dyn_types("dyn2")
   m <- e$Model(
     algo = e$Glmnet(alpha = 0.5),
@@ -100,50 +125,42 @@ test_that("tag values are names and unique among a trait's implementors", {
     expect_error(
       impl(
         e$Algorithm,
-        Other,
+        target = Other,
         methods = list(fit = function(x) NULL),
         tag_value = "GLMNET"
       ),
-      "duplicate_tag"
+      class = "r8_error_declaration_failed"
     )
     expect_error(
       impl(
         e$Algorithm,
-        Other,
+        target = Other,
         methods = list(fit = function(x) NULL),
         tag_value = "a-b"
       ),
-      "tag_value_invalid"
+      class = "r8_error_declaration_failed"
     )
     expect_error(
       impl(
         e$Plain,
-        Other,
+        target = Other,
         methods = list(label = function(x) NULL),
         tag_value = "O"
       ),
-      "tag_without_member"
+      class = "r8_error_declaration_failed"
     )
   })
 })
 
-test_that("dyn() takes a trait or a generic, and subtype() a struct", {
+test_that("type_dyn() takes a trait or a generic, and type_subtype() a struct", {
   e <- dyn_types("dyn4")
-  expect_error(dyn(e$Color), "is an enum", class = "r8_declaration_error")
-  expect_error(dyn(e$Cart), "subtype\\(Cart\\)", class = "r8_declaration_error")
-  expect_error(
-    subtype(e$Algorithm),
-    "dyn\\(\\) of the trait",
-    class = "r8_declaration_error"
-  )
-  expect_identical(unclass(subtype(e$Cart))[["kind"]], "subtype")
-  expect_error(
-    dyn("dyn4::Cart"),
-    "takes a trait object",
-    class = "r8_declaration_error"
-  )
+  expect_error(type_dyn(e$Color), class = "r8_error_dyn_of_enum")
+  expect_error(type_dyn(e$Cart), class = "r8_error_dyn_of_struct")
+  expect_error(type_subtype(e$Algorithm), class = "r8_error_subtype_of_trait")
+  expect_identical(unclass(type_subtype(e$Cart))[["kind"]], "subtype")
+  expect_error(type_dyn("dyn4::Cart"), class = "r8_error_dyn_of_invalid")
   g <- declare_in("dyn4", generic("g", params(x)))
-  expect_identical(unclass(dyn(g))[["trait"]], "dyn4::g")
+  expect_identical(unclass(type_dyn(g))[["trait"]], "dyn4::g")
 })
 
 test_that("a document naming an unregistered type names its namespace", {
@@ -161,17 +178,16 @@ test_that("a document naming an unregistered type names its namespace", {
   )
   expect_error(
     r8from_json(e$Model, json, load = "no.such.package.r8"),
-    "is not installed",
-    class = "r8_type_error"
+    class = "r8_error_package_not_installed"
   )
 })
 
-test_that("r8schema() writes a dyn() field open or as its registered implementors", {
+test_that("r8to_json_schema() writes a type_dyn() field open or as its registered implementors", {
   e <- dyn_types("dyn6")
-  open <- R8:::r8_json_parse(r8schema(e$Model))
+  open <- R8:::r8_json_parse(r8to_json_schema(e$Model))
   algo <- open[["properties"]][["algo"]][["anyOf"]][[1L]]
   expect_identical(algo[["x-r8"]][["dyn"]], "dyn6::Algorithm")
-  closed <- R8:::r8_json_parse(r8schema(e$Model, closed = TRUE))
+  closed <- R8:::r8_json_parse(r8to_json_schema(e$Model, closed = TRUE))
   alts <- closed[["properties"]][["algo"]][["anyOf"]][[1L]][["anyOf"]]
   tags <- vapply(
     alts,
@@ -189,31 +205,52 @@ test_that("a value that is not a subtype or an implementor is named by what it i
       "Planar",
       methods = list(area = trait_method(params(x)))
     )
-    impl(Planar, Range, methods = list(area = function(x) x$lo))
+    impl(Planar, target = Range, methods = list(area = function(x) x$lo))
     S <- new_struct(
       "S",
-      fields = list(r = option(subtype(Range)), p = option(dyn(Planar)))
+      fields = list(
+        r = type_option(type_subtype(Range)),
+        p = type_option(type_dyn(Planar))
+      )
     )
     list(S = S, Other = Other)
   })
   S <- t[["S"]]
-  refused <- function(expr, text) {
-    expect_error(expr, text, fixed = TRUE, class = "r8_value_error")
+  refused <- function(expr, code) {
+    expect_error(expr, class = paste0("r8_error_", code))
   }
   refused(
     S(r = c(2, 5)),
-    "`r` must be a value of `dynmsg::Range` or of a struct that extends it; found a numeric vector. [not_subtype]"
+    "value_problems"
   )
   refused(
     S(r = t[["Other"]]()),
-    "`r` must be a value of `dynmsg::Range` or of a struct that extends it; found a value of `dynmsg::Other`. [not_subtype]"
+    "value_problems"
   )
   refused(
     S(p = data.frame()),
-    "`p` must be a value of a type that implements `dynmsg::Planar`; found an object of class \"data.frame\". [not_implementor]"
+    "value_problems"
   )
   refused(
     S(p = t[["Other"]]()),
-    "found a value of `dynmsg::Other`. [not_implementor]"
+    "value_problems"
   )
+})
+
+test_that("a trait without methods marks a family of types read by its tag", {
+  t <- declare_in("dynmark", {
+    H <- new_trait("Hyperparameters", tag = "algorithm")
+    G <- new_struct("GLMNET", fields = list(alpha = type_double()))
+    R <- new_struct("Ranger", fields = list(trees = type_integer()))
+    impl(H, target = G, tag_value = "glmnet")
+    impl(H, target = R, tag_value = "ranger")
+    S <- new_struct("Setup", fields = list(hp = type_dyn(H)))
+    list(G = G, R = R, S = S)
+  })
+  s <- t[["S"]](hp = t[["R"]](trees = 10L))
+  j <- r8to_json(s)
+  expect_match(j, '"algorithm":"ranger"', fixed = TRUE)
+  expect_true(r8equal(r8from_json(t[["S"]], j), s))
+  e <- expect_error(t[["S"]](hp = 1), class = "r8_error_value_problems")
+  expect_identical(e[["problems"]][["code"]], "not_implementor")
 })

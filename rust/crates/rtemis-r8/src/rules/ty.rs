@@ -9,20 +9,29 @@ pub trait TypeLookup {
     /// The declaration of the named type, if the lookup holds it.
     fn find(&self, name: &QualifiedName) -> Option<&TypeDef>;
 
-    /// The concrete type of a `dyn(trait)` value, and the member of the value
-    /// that names it. The default reads `"$type"`, a qualified name.
-    fn implementor(
+    /// The concrete type of a `dyn(tr)` value, and the member of the value
+    /// that names it, which `member` reads by its name: the member
+    /// [`TypeLookup::type_member`] names. A written tag value `v` names, in
+    /// the trait's namespace, or `ns::v` in the namespace `ns`, the type whose
+    /// impl of `tr` gives `v` as its `tag_value`, or else the type named `v`
+    /// there whose impl gives none or which inherits an impl through
+    /// `extends`; `"$type"` holds a qualified name. The lookup reads this
+    /// one member of the value, through `member`, and no other part of it.
+    fn implementor<'v>(
         &self,
-        _trait: &QualifiedName,
-        value: &serde_json::Value,
+        tr: &QualifiedName,
+        member: &dyn Fn(&str) -> Option<&'v str>,
     ) -> Result<(QualifiedName, String), String> {
-        dollar_type(value)
+        implementor_of(self, tr, member)
     }
 
-    /// The member that names a `dyn(trait)` value's type: the trait's tag
-    /// member, or `"$type"`.
-    fn type_member(&self, _trait: &QualifiedName) -> String {
-        "$type".to_string()
+    /// The member that names a `dyn(tr)` value's type: the tag member of the
+    /// trait that [`TypeLookup::trait_of`] gives, or `"$type"`, borrowed from
+    /// the trait's declaration.
+    fn type_member(&self, tr: &QualifiedName) -> &str {
+        self.trait_of(tr)
+            .and_then(|t| t.tag.as_ref())
+            .map_or("$type", |n| n.as_str())
     }
 
     /// The impls of the trait `tr` that the lookup holds.
@@ -56,15 +65,26 @@ pub trait TypeLookup {
     }
 
     /// The type whose impl of the trait `tr` applies to the type `ty`: `ty`,
-    /// or its nearest ancestor through `extends` with an impl, as dispatch
-    /// finds it; `None` when neither has one.
+    /// its nearest ancestor through `extends` with an impl, or, for a table
+    /// type, `R8::Raven`, the open table of no declared column that every
+    /// table is, in the order of the chain that dispatch follows; `None` when
+    /// none has one.
     fn implements(&self, tr: &QualifiedName, ty: &QualifiedName) -> Option<QualifiedName> {
         if self.impl_for(tr, ty).is_some() {
             return Some(ty.clone());
         }
-        self.ancestors(ty)
+        if let Some(a) = self
+            .ancestors(ty)
             .into_iter()
             .find(|a| self.impl_for(tr, a).is_some())
+        {
+            return Some(a);
+        }
+        let raven = QualifiedName::parse(crate::ir::dispatch::RAVEN).ok()?;
+        (*ty != raven
+            && matches!(self.find(ty), Some(TypeDef::Table(_)))
+            && self.impl_for(tr, &raven).is_some())
+        .then_some(raven)
     }
 
     /// The written tag value of the type `ty` for the trait `tr`, when the
@@ -88,6 +108,14 @@ pub trait TypeLookup {
     /// disagree with its parent's, or its parent is stale.
     fn is_stale(&self, _ty: &QualifiedName) -> bool {
         false
+    }
+
+    /// The type `name` compiled once for the declarations the lookup holds
+    /// ([`crate::compiled::Snapshot`]); `None` where the lookup keeps no
+    /// compiled types, and a validation compiles what it reads.
+    /// spec: R8/class-system#validation
+    fn compiled(&self, _name: &QualifiedName) -> Option<&crate::compiled::CompiledType> {
+        None
     }
 
     /// Whether the type `ty` is a subtype of the struct `base`: `base`, or a
@@ -132,11 +160,12 @@ pub trait TypeLookup {
 /// The longest `extends` chain that [`TypeLookup::is_subtype`] follows.
 const MAX_DEPTH: usize = 1024;
 
-pub(crate) fn dollar_type(value: &serde_json::Value) -> Result<(QualifiedName, String), String> {
-    let s = value
-        .get("$type")
-        .and_then(serde_json::Value::as_str)
-        .ok_or("a `dyn()` value names its type in `$type`")?;
+/// The type that a value names in its member `"$type"`, which `member`
+/// reads, and the member's name.
+pub(crate) fn dollar_type<'v>(
+    member: &dyn Fn(&str) -> Option<&'v str>,
+) -> Result<(QualifiedName, String), String> {
+    let s = member("$type").ok_or("a `type_dyn()` value names its type in `$type`")?;
     QualifiedName::parse(s)
         .map(|q| (q, "$type".to_string()))
         .map_err(|e| e.to_string())
@@ -148,18 +177,6 @@ impl TypeLookup for crate::ir::IrDocument {
             return None;
         }
         self.types.iter().find(|t| t.name() == &name.name)
-    }
-
-    /// Finds the implementor through the trait's tag member when the document declares the
-    /// trait with one: a bare tag value names an implementor in the trait's
-    /// namespace, and `namespace::Value` one in another namespace. Each
-    /// implementor's tag value is its impl's `tag_value`, or its type name.
-    fn implementor(
-        &self,
-        tr: &QualifiedName,
-        value: &serde_json::Value,
-    ) -> Result<(QualifiedName, String), String> {
-        implementor_of(self, tr, value)
     }
 
     fn impls_of(&self, tr: &QualifiedName) -> Vec<&crate::ir::ImplDef> {
@@ -194,37 +211,24 @@ impl TypeLookup for crate::ir::IrDocument {
         }
         out
     }
-
-    fn type_member(&self, tr: &QualifiedName) -> String {
-        (tr.namespace == self.namespace)
-            .then(|| self.traits.iter().find(|t| t.name == tr.name))
-            .flatten()
-            .and_then(|t| t.tag.as_ref().map(|n| n.to_string()))
-            .unwrap_or_else(|| "$type".to_string())
-    }
 }
 
-/// The implementor of the trait `tr` that a `dyn()` value names: through
-/// the trait's tag member when the trait declares one, and otherwise through
-/// `"$type"`. A written tag value `v` names, in the trait's namespace, or
-/// `ns::v` in the namespace `ns`, the type whose impl of `tr` gives `v` as
-/// its `tag_value`, or else the type named `v` there whose impl gives none
-/// or which inherits an impl through `extends`.
-fn implementor_of(
-    lookup: &dyn TypeLookup,
+/// The implementor of the trait `tr` that a `dyn()` value names, as
+/// [`TypeLookup::implementor`] states: through the trait's tag member when
+/// the lookup holds the trait with one, and otherwise through `"$type"`.
+fn implementor_of<'v, L: TypeLookup + ?Sized>(
+    lookup: &L,
     tr: &QualifiedName,
-    value: &serde_json::Value,
+    member: &dyn Fn(&str) -> Option<&'v str>,
 ) -> Result<(QualifiedName, String), String> {
     let tag = lookup.type_member(tr);
     if tag == "$type" {
-        return dollar_type(value);
+        return dollar_type(member);
     }
-    let written = value
-        .get(tag.as_str())
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| format!("a `dyn({tr})` value names its type in `{tag}`"))?;
+    let written =
+        member(tag).ok_or_else(|| format!("a `type_dyn({tr})` value names its type in `{tag}`"))?;
     implementor_of_tag(lookup, tr, written)
-        .map(|q| (q, tag.clone()))
+        .map(|q| (q, tag.to_string()))
         .ok_or_else(|| {
             let known = tag_values(lookup, tr);
             let listed = if known.is_empty() {
@@ -239,7 +243,7 @@ fn implementor_of(
 }
 
 /// The written tag values of the registered implementors of `tr`.
-fn tag_values(lookup: &dyn TypeLookup, tr: &QualifiedName) -> Vec<String> {
+fn tag_values<L: TypeLookup + ?Sized>(lookup: &L, tr: &QualifiedName) -> Vec<String> {
     let mut out = Vec::new();
     for t in implementors(lookup, tr) {
         if let Some(v) = lookup.tag_value(tr, &t)
@@ -253,7 +257,7 @@ fn tag_values(lookup: &dyn TypeLookup, tr: &QualifiedName) -> Vec<String> {
 
 /// The implementors of `tr` that the lookup holds: the targets of its
 /// impls, each followed by the descendants that inherit its impl.
-pub fn implementors(lookup: &dyn TypeLookup, tr: &QualifiedName) -> Vec<QualifiedName> {
+pub fn implementors<L: TypeLookup + ?Sized>(lookup: &L, tr: &QualifiedName) -> Vec<QualifiedName> {
     let mut out: Vec<QualifiedName> = Vec::new();
     for imp in lookup.impls_of(tr) {
         let crate::ir::TypeRef::Named { name } = &imp.target else {
@@ -274,8 +278,8 @@ pub fn implementors(lookup: &dyn TypeLookup, tr: &QualifiedName) -> Vec<Qualifie
 }
 
 /// The implementor of `tr` whose written tag value is `written`.
-fn implementor_of_tag(
-    lookup: &dyn TypeLookup,
+fn implementor_of_tag<L: TypeLookup + ?Sized>(
+    lookup: &L,
     tr: &QualifiedName,
     written: &str,
 ) -> Option<QualifiedName> {
@@ -321,13 +325,24 @@ pub enum Ty {
         /// result of integers that rounding leaves exact. A double field or
         /// literal, and a quotient, are not.
         exact: bool,
+        /// The number is of R's integer kind, by R's arithmetic: an integer
+        /// field or literal, a count, and a sum, difference, product,
+        /// remainder, absolute value, smallest, largest, or choice of
+        /// integers. A double operand, a quotient, a power, and a rounding
+        /// give a double. `int` implies `exact`.
+        int: bool,
     },
+    /// A position, held from 0 (`type_position()`), which a rule compares
+    /// with a position alone and bounds with `in_bounds()`.
+    Position,
     /// A string.
     String,
     /// A date.
     Date,
     /// A date-time.
     Posixct,
+    /// A civil date-time.
+    Civil,
     /// A factor; `levels` holds the declared levels.
     Factor {
         /// The declared levels.
@@ -355,8 +370,8 @@ pub enum Ty {
     },
     /// A named struct or enum.
     Named(QualifiedName),
-    /// Any JSON value (`type_json()`).
-    Json,
+    /// A value of `type_semi_structured()`.
+    SemiStructured,
     /// A host-only R value, which rules cannot read.
     HostOnly,
     /// Unknown until run time: `dyn()`, `type_raw()`, and named types the
@@ -372,18 +387,23 @@ impl Ty {
             FieldType::Integer(_) => Ty::Number {
                 unit: unit.map(str::to_string),
                 exact: true,
+                int: true,
             },
             FieldType::Double(_) => Ty::Number {
                 unit: unit.map(str::to_string),
                 exact: false,
+                int: false,
             },
+            FieldType::Position => Ty::Position,
             FieldType::Character(_) => Ty::String,
             FieldType::Raw => Ty::Any,
             FieldType::Date => Ty::Date,
-            FieldType::Posixct => Ty::Posixct,
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => Ty::Posixct,
+            FieldType::CivilDatetime => Ty::Civil,
             FieldType::Factor { levels, .. } => Ty::Factor {
-                levels: levels.clone(),
+                levels: Some(levels.clone()),
             },
+            FieldType::FactorOpen { .. } => Ty::Factor { levels: None },
             FieldType::Matrix { element, .. }
             | FieldType::Array { element, .. }
             | FieldType::SparseMatrix { element, .. } => {
@@ -398,7 +418,7 @@ impl Ty {
                 columns: Box::default(),
                 open: true,
             },
-            FieldType::Json => Ty::Json,
+            FieldType::SemiStructured => Ty::SemiStructured,
             FieldType::HostClass { .. } => Ty::HostOnly,
             FieldType::Vec { element, .. } => Ty::Array(Box::new(Ty::of(element, unit))),
             FieldType::Option { inner, .. } => Ty::of(inner, unit),
@@ -417,21 +437,29 @@ impl Ty {
 
     /// A short name for messages.
     pub fn describe(&self) -> String {
+        self.describe_in(&crate::problem::Neutral)
+    }
+
+    /// A short description of the type in the syntax `s`, for messages: a
+    /// value of the host alone is named by the host's language.
+    pub fn describe_in(&self, s: &dyn crate::problem::Syntax) -> String {
         match self {
             Ty::Bool => "a logical".into(),
             Ty::Number { unit: Some(u), .. } => format!("a number in `{u}`"),
             Ty::Number { unit: None, .. } => "a number".into(),
+            Ty::Position => "a position".into(),
             Ty::String => "a string".into(),
             Ty::Date => "a date".into(),
             Ty::Posixct => "a date-time".into(),
+            Ty::Civil => "a civil date-time".into(),
             Ty::Factor { .. } => "a factor".into(),
-            Ty::Array(e) => format!("an array of {}", e.describe()),
+            Ty::Array(e) => format!("an array of {}", e.describe_in(s)),
             Ty::Table { .. } => "a table".into(),
             Ty::Matrix(_) => "a matrix".into(),
             Ty::Map { .. } => "a map".into(),
             Ty::Named(q) => format!("a `{q}`"),
-            Ty::Json => "a JSON value".into(),
-            Ty::HostOnly => "a host-only R value".into(),
+            Ty::SemiStructured => "a semi-structured value".into(),
+            Ty::HostOnly => format!("a value that only {} holds", s.host()),
             Ty::Any => "a value of unknown type".into(),
         }
     }
@@ -530,6 +558,53 @@ impl From<Vec<crate::ir::IrDocument>> for DocumentSet {
     }
 }
 
+impl DocumentSet {
+    /// Reads the IR documents `texts`, JSON text, as one set: the defaults
+    /// of each by their types, those that the set declares and then those
+    /// of `external` ([`crate::rules::NoLookup`] where the set holds every
+    /// type that a default reaches). A document that does not read is
+    /// [`crate::ir::ReadError::Document`] with its position; a default that
+    /// is no value of its type is [`crate::ir::ReadError::Declaration`], its
+    /// path led by its document's position.
+    /// spec: R8/class-system#ir-document
+    pub fn from_json<S: AsRef<str>>(
+        texts: &[S],
+        external: &dyn TypeLookup,
+    ) -> Result<DocumentSet, crate::ir::ReadError> {
+        crate::ir::read_set(texts, external)
+    }
+
+    /// Whether the IR documents `written` read to the declarations of the
+    /// IR documents `original`, each set read as [`DocumentSet::from_json`]
+    /// reads it: `None` where `original` does not read, and `Some(false)`
+    /// where `written` does not read or reads to other declarations. The two
+    /// sets are equal by `==` of their typed IR, each type's declaration by
+    /// [`crate::identity::equal_declaration`], under which a default of `-0`
+    /// and one of `0` are one declaration, with one declaration hash. The
+    /// test of a round trip of IR documents through another tool's JSON, such
+    /// as JavaScript's, jsonlite, and Python's `json`.
+    /// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+    pub fn reads_same<S: AsRef<str>>(original: &[S], written: &[S]) -> Option<bool> {
+        let read = |texts: &[S]| DocumentSet::from_json(texts, &crate::rules::NoLookup).ok();
+        let same = |a: &crate::ir::IrDocument, b: &crate::ir::IrDocument| {
+            a == b
+                || (a.ir_version == b.ir_version
+                    && a.namespace == b.namespace
+                    && a.traits == b.traits
+                    && a.impls == b.impls
+                    && a.functions == b.functions
+                    && a.types.len() == b.types.len()
+                    && (a.types.iter().zip(&b.types))
+                        .all(|(x, y)| crate::identity::equal_declaration(x, y)))
+        };
+        let original = read(original)?;
+        Some(read(written).is_some_and(|w| {
+            let (a, b) = (original.documents(), w.documents());
+            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| same(x, y))
+        }))
+    }
+}
+
 impl FromIterator<crate::ir::IrDocument> for DocumentSet {
     fn from_iter<I: IntoIterator<Item = crate::ir::IrDocument>>(iter: I) -> Self {
         DocumentSet::from(iter.into_iter().collect::<Vec<_>>())
@@ -590,6 +665,25 @@ impl DocumentSet {
 
     fn at(&self, (d, t): (u32, u32)) -> &TypeDef {
         &self.docs[d as usize].types[t as usize]
+    }
+
+    /// The place of the type `name`: its document and its position there.
+    pub(crate) fn position(&self, name: &QualifiedName) -> Option<(u32, u32)> {
+        self.slot(name.namespace.as_str(), name.name.as_str())
+    }
+
+    /// The type at `place`, a place that [`DocumentSet::position`] gave.
+    pub(crate) fn type_at(&self, place: (u32, u32)) -> &TypeDef {
+        self.at(place)
+    }
+
+    /// An empty slot for each type of each document, in the documents'
+    /// order.
+    pub(crate) fn slots<T>(&self) -> Box<[Box<[std::sync::OnceLock<T>]>]> {
+        self.docs
+            .iter()
+            .map(|d| d.types.iter().map(|_| std::sync::OnceLock::new()).collect())
+            .collect()
     }
 
     fn slot(&self, ns: &str, name: &str) -> Option<(u32, u32)> {
@@ -928,9 +1022,12 @@ impl DocumentSet {
     /// The qualified names of `q` and of every named type it reaches
     /// through field types, newtype variants, and `extends`, each once, the
     /// reached types before the types that reach them.
-    pub fn reached(&self, q: &crate::name::QualifiedName) -> Vec<crate::name::QualifiedName> {
+    pub fn reachable_from(
+        &self,
+        q: &crate::name::QualifiedName,
+    ) -> Vec<crate::name::QualifiedName> {
         let mut out = Vec::new();
-        reached_into(self, q, &mut out);
+        collect_reachable(self, q, &mut out);
         out
     }
 
@@ -958,17 +1055,6 @@ impl TypeLookup for DocumentSet {
         !self.stale.is_empty() && self.stale.contains(ty)
     }
 
-    /// Finds the implementor through the trait's declaring document, over the impls of
-    /// every document: the declaring document's first, then the others' in
-    /// order.
-    fn implementor(
-        &self,
-        tr: &QualifiedName,
-        value: &serde_json::Value,
-    ) -> Result<(QualifiedName, String), String> {
-        implementor_of(self, tr, value)
-    }
-
     fn descendants_of(&self, ty: &QualifiedName) -> Vec<QualifiedName> {
         self.descendants(ty)
     }
@@ -993,41 +1079,19 @@ impl TypeLookup for DocumentSet {
         self.namespace(&f.namespace)
             .and_then(|d| d.functions.iter().find(|x| x.name == f.name))
     }
-
-    fn type_member(&self, tr: &QualifiedName) -> String {
-        match self.namespace(&tr.namespace) {
-            Some(d) => d.type_member(tr),
-            None => "$type".to_string(),
-        }
-    }
 }
 
-fn reached_into(
+fn collect_reachable(
     reg: &DocumentSet,
     q: &crate::name::QualifiedName,
     out: &mut Vec<crate::name::QualifiedName>,
 ) {
     use crate::ir::{FieldDef, FieldType, VariantKind};
     fn of_type(reg: &DocumentSet, t: &FieldType, out: &mut Vec<crate::name::QualifiedName>) {
-        match t {
-            FieldType::Named { name }
-            | FieldType::MatrixOf { of: name }
-            | FieldType::TableOf { of: name }
-            | FieldType::Subtype { of: name } => reached_into(reg, name, out),
-            FieldType::Matrix { element, .. }
-            | FieldType::Array { element, .. }
-            | FieldType::SparseMatrix { element, .. }
-            | FieldType::Vec { element, .. } => of_type(reg, element, out),
-            FieldType::Option { inner, .. } => of_type(reg, inner, out),
-            FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => {
-                of_type(reg, value, out)
-            }
-            FieldType::Table { columns, .. } => {
-                for c in columns {
-                    of_type(reg, &c.ty, out);
-                }
-            }
-            _ => {}
+        let mut named = Vec::new();
+        t.collect_named_types(true, &mut named);
+        for name in named {
+            collect_reachable(reg, name, out);
         }
     }
     fn of_fields(
@@ -1051,7 +1115,7 @@ fn reached_into(
     match def {
         TypeDef::Struct(s) => {
             if let Some(p) = &s.extends {
-                reached_into(reg, p, out);
+                collect_reachable(reg, p, out);
             }
             of_fields(reg, &s.fields, out)
         }
@@ -1059,7 +1123,7 @@ fn reached_into(
             for v in &e.variants {
                 match &v.kind {
                     VariantKind::Struct { fields, .. } => of_fields(reg, fields, out),
-                    VariantKind::Newtype { of } => reached_into(reg, of, out),
+                    VariantKind::Newtype { of } => collect_reachable(reg, of, out),
                     VariantKind::Unit => {}
                 }
             }

@@ -1,0 +1,79 @@
+{
+  "$corpus": 1,
+  "description": "A member of a struct's host form that is not a field: refused, or dropped with drop_members.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "conform_members",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Visit",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          },
+          {
+            "name": "site",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "a-member-that-is-not-a-field-is-refused",
+      "description": "A member that is not a field is refused.",
+      "op": "conform",
+      "type": "conform_members::Visit",
+      "input": {
+        "x": 1,
+        "sitee": "a"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "unknown_field",
+            "path": "/sitee"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-member-that-is-not-a-field-is-dropped",
+      "description": "With drop_members, the member is dropped.",
+      "op": "conform",
+      "type": "conform_members::Visit",
+      "options": {
+        "drop_members": true
+      },
+      "input": {
+        "x": 1,
+        "sitee": "a"
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "members_dropped",
+            "path": "/sitee"
+          }
+        ],
+        "value": {
+          "x": 1
+        }
+      }
+    }
+  ]
+}

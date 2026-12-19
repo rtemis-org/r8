@@ -143,6 +143,6 @@ impl Drop for Token {
 }
 
 /// The number of R objects that tokens keep alive.
-pub fn kept() -> usize {
+pub fn kept_count() -> usize {
     LIVE.load(Ordering::Relaxed)
 }

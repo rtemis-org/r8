@@ -1,0 +1,6413 @@
+{
+  "$corpus": 1,
+  "description": "Joins of two tables by equal keys and an ordered match: as-of joins, which match each row to the nearest row of y in a direction and within a distance, and overlap joins, which match a point to the intervals that hold it; their results, messages, and refusals.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "oj",
+    "types": [
+      {
+        "kind": "table",
+        "name": "Visits",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "patient_id",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "visit_date",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "sbp",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": "",
+            "unit": "mmHg"
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Labs",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "patient_id",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "lab_date",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "hba1c",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Notes",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "patient_id",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "day",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "note",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Weights",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "patient_id",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "day",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "kg",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": "",
+            "unit": "kg"
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Doses",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "patient_id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "given_at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct",
+                "zone": "UTC"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "dose",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Vitals",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "patient_id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "taken_at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct",
+                "zone": "UTC"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "hr",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Series",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "t",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "nan": true
+              }
+            },
+            "description": "",
+            "unit": "h"
+          },
+          {
+            "name": "value",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Marks",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "nan": true
+              }
+            },
+            "description": "",
+            "unit": "h"
+          },
+          {
+            "name": "mark",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "MarksInMinutes",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": "",
+            "unit": "min"
+          },
+          {
+            "name": "mark",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Ticks",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "tick",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "code",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Rates",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": "",
+            "unit": "h"
+          },
+          {
+            "name": "rate",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Events",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "patient_id",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "event_date",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "code",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Stays",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "patient_id",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "admitted",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "discharged",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "ward",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "asof-backward",
+      "description": "Each visit with its patient's last lab on or before the visit; a visit before every lab, of a patient without labs, of a missing patient, or of a missing date matches none, and a lab of a missing date matches no visit.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "y": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            2,
+            4,
+            1
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-25",
+            "2026-01-15",
+            "2026-01-01",
+            null
+          ],
+          "hba1c": [
+            6.1,
+            6.4,
+            7.0,
+            6.6,
+            7.2,
+            5.5,
+            6.9
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Labs",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "lab_date"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ],
+          "lab_date": [
+            "2026-01-10",
+            "2026-01-25",
+            "2026-01-15",
+            null,
+            null,
+            null,
+            null
+          ],
+          "hba1c": [
+            6.4,
+            6.6,
+            7.2,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "visit_date": "optional date",
+          "sbp": "optional double",
+          "lab_date": "optional date",
+          "hba1c": "optional double"
+        },
+        "keeps_type": false,
+        "messages": [],
+        "dry_run": {
+          "rows_after": 7,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "x",
+              "column": "visit_date",
+              "to": "visit_date",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "x",
+              "column": "sbp",
+              "to": "sbp",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "table": "y",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "merged",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "y",
+              "column": "lab_date",
+              "to": "lab_date",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "y",
+              "column": "hba1c",
+              "to": "hba1c",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            }
+          ],
+          "by_default": false,
+          "x_unmatched": 4,
+          "x_several": 0,
+          "y_unmatched": 4,
+          "y_several": 0,
+          "relationship_found": "one_to_one",
+          "keeps_type": false,
+          "result_type": "R8::Raven",
+          "ordered": {
+            "x": [
+              "visit_date"
+            ],
+            "y": [
+              "lab_date"
+            ],
+            "condition": "visit_date >= lab_date",
+            "max_distance": null,
+            "x_missing": 1,
+            "y_missing": 1
+          }
+        },
+        "plan": {
+          "plan": {
+            "nodes": [
+              {
+                "node_id": "s1",
+                "parent_id": null,
+                "kind": "R8::join_asof",
+                "label": "left as-of join by patient_id",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "keys": [
+                    "patient_id"
+                  ],
+                  "rows": 7,
+                  "rows_y": 7,
+                  "rows_after": 7,
+                  "unmatched": 4,
+                  "index": "search",
+                  "columns": 5,
+                  "path": "rust",
+                  "format": 1,
+                  "plan_hash": "sha256:edf4b7e2e3ac6187bb4e897d988c16313a66b6f40548ab34e289808a2b540675",
+                  "n_threads": 1
+                }
+              },
+              {
+                "node_id": "s2",
+                "parent_id": "s1",
+                "kind": "r8.check",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s3",
+                "parent_id": "s1",
+                "kind": "r8.encode",
+                "label": "by patient_id",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s2"
+                  ],
+                  "threads": false,
+                  "keys": [
+                    "patient_id"
+                  ],
+                  "rows": 7,
+                  "rows_y": 7
+                }
+              },
+              {
+                "node_id": "s4",
+                "parent_id": "s1",
+                "kind": "r8.match",
+                "label": "left, visit_date >= lab_date",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s3"
+                  ],
+                  "threads": false,
+                  "unmatched": 4,
+                  "index": "search"
+                }
+              },
+              {
+                "node_id": "s5",
+                "parent_id": "s1",
+                "kind": "r8.verify",
+                "label": "many_to_one",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s4"
+                  ],
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s6",
+                "parent_id": "s1",
+                "kind": "r8.pair",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s5"
+                  ],
+                  "threads": false,
+                  "rows_after": 7
+                }
+              },
+              {
+                "node_id": "s7",
+                "parent_id": "s1",
+                "kind": "r8.gather",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s6"
+                  ],
+                  "threads": false,
+                  "columns": 5
+                }
+              },
+              {
+                "node_id": "s8",
+                "parent_id": "s1",
+                "kind": "r8.assemble",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "inputs": [
+                    "s7"
+                  ],
+                  "threads": false
+                }
+              }
+            ]
+          },
+          "headline": "r8join_asof(): left as-of join by patient_id, 7 rows of x and 7 of y, 7 rows after, in Rust",
+          "mermaid": "flowchart LR\n  subgraph s1[\"r8join_asof(): left as-of join by patient_id\"]\n    s2[\"check\"]:::r\n    s3[\"encode by patient_id, 7 rows of x and 7 of y\"]:::rust\n    s4[\"match left, visit_date >= lab_date, search index\"]:::rust\n    s5[\"verify many_to_one\"]:::rust\n    s6[\"pair, 7 rows\"]:::rust\n    s7[\"gather, 5 columns\"]:::rust\n    s8[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n  s5 --> s6\n  s6 --> s7\n  s7 --> s8\n"
+        }
+      }
+    },
+    {
+      "id": "asof-backward-strict",
+      "description": "Without exact matches, a lab of the visit's date is passed over for the one before it.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "y": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            2,
+            4,
+            1
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-25",
+            "2026-01-15",
+            "2026-01-01",
+            null
+          ],
+          "hba1c": [
+            6.1,
+            6.4,
+            7.0,
+            6.6,
+            7.2,
+            5.5,
+            6.9
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Labs",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "lab_date",
+        "allow_exact_matches": false
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-25",
+            "2026-01-12",
+            null,
+            null,
+            null,
+            null
+          ],
+          "hba1c": [
+            6.1,
+            6.6,
+            7.0,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "visit_date": "optional date",
+          "sbp": "optional double",
+          "lab_date": "optional date",
+          "hba1c": "optional double"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
+      "id": "asof-forward",
+      "description": "Each visit with its patient's first lab on or after the visit.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "y": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            2,
+            4,
+            1
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-25",
+            "2026-01-15",
+            "2026-01-01",
+            null
+          ],
+          "hba1c": [
+            6.1,
+            6.4,
+            7.0,
+            6.6,
+            7.2,
+            5.5,
+            6.9
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Labs",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "lab_date",
+        "search_direction": "forward"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ],
+          "lab_date": [
+            "2026-01-10",
+            null,
+            "2026-01-15",
+            "2026-01-12",
+            null,
+            null,
+            null
+          ],
+          "hba1c": [
+            6.4,
+            null,
+            7.2,
+            7.0,
+            null,
+            null,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "visit_date": "optional date",
+          "sbp": "optional double",
+          "lab_date": "optional date",
+          "hba1c": "optional double"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
+      "id": "asof-forward-strict",
+      "description": "Forward and without exact matches, each visit takes the first lab after it.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "y": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            2,
+            4,
+            1
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-25",
+            "2026-01-15",
+            "2026-01-01",
+            null
+          ],
+          "hba1c": [
+            6.1,
+            6.4,
+            7.0,
+            6.6,
+            7.2,
+            5.5,
+            6.9
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Labs",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "lab_date",
+        "search_direction": "forward",
+        "allow_exact_matches": false
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ],
+          "lab_date": [
+            "2026-01-25",
+            null,
+            null,
+            "2026-01-12",
+            null,
+            null,
+            null
+          ],
+          "hba1c": [
+            6.6,
+            null,
+            null,
+            7.0,
+            null,
+            null,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "visit_date": "optional date",
+          "sbp": "optional double",
+          "lab_date": "optional date",
+          "hba1c": "optional double"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
+      "id": "asof-max-distance-includes-its-bound",
+      "description": "A lab seven days before the visit is within a distance of one week; the distance is a duration for a column of dates.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "y": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            2,
+            4,
+            1
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-25",
+            "2026-01-15",
+            "2026-01-01",
+            null
+          ],
+          "hba1c": [
+            6.1,
+            6.4,
+            7.0,
+            6.6,
+            7.2,
+            5.5,
+            6.9
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Labs",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "lab_date",
+        "max_distance": {
+          "value": 1,
+          "unit": "weeks"
+        }
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ],
+          "lab_date": [
+            "2026-01-10",
+            "2026-01-25",
+            "2026-01-15",
+            null,
+            null,
+            null,
+            null
+          ],
+          "hba1c": [
+            6.4,
+            6.6,
+            7.2,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "visit_date": "optional date",
+          "sbp": "optional double",
+          "lab_date": "optional date",
+          "hba1c": "optional double"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
+      "id": "asof-max-distance-leaves-a-far-row",
+      "description": "The nearest lab farther than six days matches none, and no farther lab takes its place.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "y": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            2,
+            4,
+            1
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-25",
+            "2026-01-15",
+            "2026-01-01",
+            null
+          ],
+          "hba1c": [
+            6.1,
+            6.4,
+            7.0,
+            6.6,
+            7.2,
+            5.5,
+            6.9
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Labs",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "lab_date",
+        "max_distance": {
+          "value": 6,
+          "unit": "days"
+        }
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ],
+          "lab_date": [
+            "2026-01-10",
+            null,
+            "2026-01-15",
+            null,
+            null,
+            null,
+            null
+          ],
+          "hba1c": [
+            6.4,
+            null,
+            7.2,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "visit_date": "optional date",
+          "sbp": "optional double",
+          "lab_date": "optional date",
+          "hba1c": "optional double"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
+      "id": "asof-inner",
+      "description": "The visits that match a lab, in the order of the visits.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "y": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            2,
+            4,
+            1
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-25",
+            "2026-01-15",
+            "2026-01-01",
+            null
+          ],
+          "hba1c": [
+            6.1,
+            6.4,
+            7.0,
+            6.6,
+            7.2,
+            5.5,
+            6.9
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Labs",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "lab_date",
+        "how": "inner"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15"
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0
+          ],
+          "lab_date": [
+            "2026-01-10",
+            "2026-01-25",
+            "2026-01-15"
+          ],
+          "hba1c": [
+            6.4,
+            6.6,
+            7.2
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "visit_date": "optional date",
+          "sbp": "optional double",
+          "lab_date": "optional date",
+          "hba1c": "optional double"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
+      "id": "asof-semi",
+      "description": "The visits that match a lab, with the columns of the visits alone.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "y": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            2,
+            4,
+            1
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-25",
+            "2026-01-15",
+            "2026-01-01",
+            null
+          ],
+          "hba1c": [
+            6.1,
+            6.4,
+            7.0,
+            6.6,
+            7.2,
+            5.5,
+            6.9
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Labs",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "lab_date",
+        "how": "semi"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15"
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "visit_date": "optional date",
+          "sbp": "optional double"
+        },
+        "keeps_type": true,
+        "messages": []
+      }
+    },
+    {
+      "id": "asof-anti",
+      "description": "The visits that match no lab.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "y": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            2,
+            4,
+            1
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-25",
+            "2026-01-15",
+            "2026-01-01",
+            null
+          ],
+          "hba1c": [
+            6.1,
+            6.4,
+            7.0,
+            6.6,
+            7.2,
+            5.5,
+            6.9
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Labs",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "lab_date",
+        "how": "anti"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "visit_date": "optional date",
+          "sbp": "optional double"
+        },
+        "keeps_type": true,
+        "messages": []
+      }
+    },
+    {
+      "id": "asof-right",
+      "description": "The matched visits in their order, then each lab that no visit matched, in the order of the labs, with its key.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "y": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            2,
+            4,
+            1
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-25",
+            "2026-01-15",
+            "2026-01-01",
+            null
+          ],
+          "hba1c": [
+            6.1,
+            6.4,
+            7.0,
+            6.6,
+            7.2,
+            5.5,
+            6.9
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Labs",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "lab_date",
+        "how": "right"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            2,
+            4,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            null,
+            null,
+            null,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            null,
+            null,
+            null,
+            null
+          ],
+          "lab_date": [
+            "2026-01-10",
+            "2026-01-25",
+            "2026-01-15",
+            "2026-01-05",
+            "2026-01-12",
+            "2026-01-01",
+            null
+          ],
+          "hba1c": [
+            6.4,
+            6.6,
+            7.2,
+            6.1,
+            7.0,
+            5.5,
+            6.9
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "visit_date": "optional date",
+          "sbp": "optional double",
+          "lab_date": "optional date",
+          "hba1c": "optional double"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
+      "id": "asof-full",
+      "description": "Every visit, then each lab that no visit matched.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "y": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            2,
+            4,
+            1
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-25",
+            "2026-01-15",
+            "2026-01-01",
+            null
+          ],
+          "hba1c": [
+            6.1,
+            6.4,
+            7.0,
+            6.6,
+            7.2,
+            5.5,
+            6.9
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Labs",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "lab_date",
+        "how": "full"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1,
+            1,
+            2,
+            4,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null,
+            null,
+            null,
+            null,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0,
+            null,
+            null,
+            null,
+            null
+          ],
+          "lab_date": [
+            "2026-01-10",
+            "2026-01-25",
+            "2026-01-15",
+            null,
+            null,
+            null,
+            null,
+            "2026-01-05",
+            "2026-01-12",
+            "2026-01-01",
+            null
+          ],
+          "hba1c": [
+            6.4,
+            6.6,
+            7.2,
+            null,
+            null,
+            null,
+            null,
+            6.1,
+            7.0,
+            5.5,
+            6.9
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "visit_date": "optional date",
+          "sbp": "optional double",
+          "lab_date": "optional date",
+          "hba1c": "optional double"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
+      "id": "asof-must-match-x-refuses-an-unmatched-visit",
+      "description": "A visit that matches no lab refuses the join where every row of x must match.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "y": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            2,
+            4,
+            1
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-25",
+            "2026-01-15",
+            "2026-01-01",
+            null
+          ],
+          "hba1c": [
+            6.1,
+            6.4,
+            7.0,
+            6.6,
+            7.2,
+            5.5,
+            6.9
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Labs",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "lab_date",
+        "must_match": "x"
+      },
+      "expect": {
+        "refused": "join_must_match"
+      }
+    },
+    {
+      "id": "asof-ties-all-match",
+      "description": "Two labs of the nearest date both match, in the order of the labs, under the relationship many_to_many.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-01-20",
+            "2026-01-15"
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-10",
+            "2026-01-10",
+            "2026-01-12"
+          ],
+          "hba1c": [
+            6.1,
+            6.4,
+            6.5,
+            7.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Labs",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "lab_date",
+        "relationship": "many_to_many"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            1,
+            1,
+            2
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-01-10",
+            "2026-01-20",
+            "2026-01-20",
+            "2026-01-15"
+          ],
+          "sbp": [
+            120.0,
+            120.0,
+            135.0,
+            135.0,
+            118.0
+          ],
+          "lab_date": [
+            "2026-01-10",
+            "2026-01-10",
+            "2026-01-10",
+            "2026-01-10",
+            "2026-01-12"
+          ],
+          "hba1c": [
+            6.4,
+            6.5,
+            6.4,
+            6.5,
+            7.0
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "visit_date": "optional date",
+          "sbp": "optional double",
+          "lab_date": "optional date",
+          "hba1c": "optional double"
+        },
+        "keeps_type": false,
+        "messages": [],
+        "dry_run": {
+          "rows_after": 5,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "x",
+              "column": "visit_date",
+              "to": "visit_date",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "x",
+              "column": "sbp",
+              "to": "sbp",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "table": "y",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "merged",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "y",
+              "column": "lab_date",
+              "to": "lab_date",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "y",
+              "column": "hba1c",
+              "to": "hba1c",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            }
+          ],
+          "by_default": false,
+          "x_unmatched": 0,
+          "x_several": 2,
+          "y_unmatched": 1,
+          "y_several": 2,
+          "relationship_found": "many_to_many",
+          "keeps_type": false,
+          "result_type": "R8::Raven",
+          "ordered": {
+            "x": [
+              "visit_date"
+            ],
+            "y": [
+              "lab_date"
+            ],
+            "condition": "visit_date >= lab_date",
+            "max_distance": null,
+            "x_missing": 0,
+            "y_missing": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "asof-ties-refuse-many-to-one",
+      "description": "Two labs of the nearest date refuse the default relationship many_to_one.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-01-20",
+            "2026-01-15"
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-10",
+            "2026-01-10",
+            "2026-01-12"
+          ],
+          "hba1c": [
+            6.1,
+            6.4,
+            6.5,
+            7.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Labs",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "lab_date"
+      },
+      "expect": {
+        "refused": "join_relationship"
+      }
+    },
+    {
+      "id": "asof-without-by-takes-the-shared-names",
+      "description": "Without by, the keys are the names that both tables share other than the ordered columns.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "y": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            2,
+            4,
+            1
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-25",
+            "2026-01-15",
+            "2026-01-01",
+            null
+          ],
+          "hba1c": [
+            6.1,
+            6.4,
+            7.0,
+            6.6,
+            7.2,
+            5.5,
+            6.9
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Labs",
+        "asof": "visit_date",
+        "asof_y": "lab_date"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ],
+          "lab_date": [
+            "2026-01-10",
+            "2026-01-25",
+            "2026-01-15",
+            null,
+            null,
+            null,
+            null
+          ],
+          "hba1c": [
+            6.4,
+            6.6,
+            7.2,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "visit_date": "optional date",
+          "sbp": "optional double",
+          "lab_date": "optional date",
+          "hba1c": "optional double"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_by_default"
+        ]
+      }
+    },
+    {
+      "id": "asof-ordered-name-of-both-is-refused",
+      "description": "The ordered column of y is a column of the result, so a name that both tables hold needs suffix_y.",
+      "op": "join",
+      "type": "oj::Notes",
+      "input": {
+        "x": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "day": [
+            "2026-03-01",
+            "2026-03-05",
+            "2026-03-02"
+          ],
+          "note": [
+            "a",
+            "b",
+            "c"
+          ]
+        },
+        "y": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "day": [
+            "2026-02-27",
+            "2026-03-04",
+            "2026-03-03"
+          ],
+          "kg": [
+            70.5,
+            70.1,
+            82.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Weights",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "day"
+      },
+      "expect": {
+        "refused": "join_names"
+      }
+    },
+    {
+      "id": "asof-suffix-y-without-by",
+      "description": "suffix_y names the ordered column of y, and the keys are the other shared names.",
+      "op": "join",
+      "type": "oj::Notes",
+      "input": {
+        "x": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "day": [
+            "2026-03-01",
+            "2026-03-05",
+            "2026-03-02"
+          ],
+          "note": [
+            "a",
+            "b",
+            "c"
+          ]
+        },
+        "y": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "day": [
+            "2026-02-27",
+            "2026-03-04",
+            "2026-03-03"
+          ],
+          "kg": [
+            70.5,
+            70.1,
+            82.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Weights",
+        "asof": "day",
+        "suffix_y": "_w"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "day": [
+            "2026-03-01",
+            "2026-03-05",
+            "2026-03-02"
+          ],
+          "note": [
+            "a",
+            "b",
+            "c"
+          ],
+          "day_w": [
+            "2026-02-27",
+            "2026-03-04",
+            null
+          ],
+          "kg": [
+            70.5,
+            70.1,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "day": "optional date",
+          "note": "optional character",
+          "day_w": "optional date",
+          "kg": "optional double"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_by_default"
+        ]
+      }
+    },
+    {
+      "id": "asof-by-empty-matches-across-the-table",
+      "description": "With by of no names, each row takes the nearest row of the whole of y.",
+      "op": "join",
+      "type": "oj::Notes",
+      "input": {
+        "x": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "day": [
+            "2026-03-01",
+            "2026-03-05",
+            "2026-03-02"
+          ],
+          "note": [
+            "a",
+            "b",
+            "c"
+          ]
+        },
+        "y": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "day": [
+            "2026-02-27",
+            "2026-03-04",
+            "2026-03-03"
+          ],
+          "kg": [
+            70.5,
+            70.1,
+            82.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Weights",
+        "by": [],
+        "asof": "day",
+        "suffix_y": "_w"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "day": [
+            "2026-03-01",
+            "2026-03-05",
+            "2026-03-02"
+          ],
+          "note": [
+            "a",
+            "b",
+            "c"
+          ],
+          "patient_id_w": [
+            1,
+            1,
+            1
+          ],
+          "day_w": [
+            "2026-02-27",
+            "2026-03-04",
+            "2026-02-27"
+          ],
+          "kg": [
+            70.5,
+            70.1,
+            70.5
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "day": "optional date",
+          "note": "optional character",
+          "patient_id_w": "optional integer",
+          "day_w": "optional date",
+          "kg": "optional double"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
+      "id": "asof-number-for-dates-is-refused",
+      "description": "A distance of a column of dates is a duration, not a number.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "y": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            2,
+            4,
+            1
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-25",
+            "2026-01-15",
+            "2026-01-01",
+            null
+          ],
+          "hba1c": [
+            6.1,
+            6.4,
+            7.0,
+            6.6,
+            7.2,
+            5.5,
+            6.9
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Labs",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "lab_date",
+        "max_distance": 7
+      },
+      "expect": {
+        "refused": "join_max_distance"
+      }
+    },
+    {
+      "id": "asof-duration-of-part-of-a-day-is-refused",
+      "description": "A distance of a column of dates is a whole number of days.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "y": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            2,
+            4,
+            1
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-25",
+            "2026-01-15",
+            "2026-01-01",
+            null
+          ],
+          "hba1c": [
+            6.1,
+            6.4,
+            7.0,
+            6.6,
+            7.2,
+            5.5,
+            6.9
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Labs",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "lab_date",
+        "max_distance": {
+          "value": 36,
+          "unit": "hours"
+        }
+      },
+      "expect": {
+        "refused": "join_max_distance"
+      }
+    },
+    {
+      "id": "asof-dates-against-date-times-is-refused",
+      "description": "Ordered columns of dates and of date-times are refused.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "y": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "given_at": [
+            "2026-01-05T08:00:00.000000Z",
+            "2026-01-05T20:00:00.000000Z",
+            "2026-01-06T09:30:00.000000Z"
+          ],
+          "dose": [
+            5.0,
+            2.5,
+            5.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Doses",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "given_at"
+      },
+      "expect": {
+        "refused": "join_ordered_kinds"
+      }
+    },
+    {
+      "id": "asof-text-is-refused",
+      "description": "A column of texts does not order an as-of join.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "y": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            1,
+            2,
+            3,
+            1,
+            2
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-08",
+            "2026-02-01",
+            "2026-01-25",
+            null
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5",
+            "e6",
+            "e7"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Events",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "code"
+      },
+      "expect": {
+        "refused": "join_ordered_type"
+      }
+    },
+    {
+      "id": "asof-unknown-column-is-refused",
+      "description": "An ordered column that y lacks is refused.",
+      "op": "join",
+      "type": "oj::Visits",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            null,
+            1
+          ],
+          "visit_date": [
+            "2026-01-10",
+            "2026-02-01",
+            "2026-01-15",
+            "2026-01-03",
+            "2026-01-20",
+            "2026-01-10",
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            130.0,
+            128.0
+          ]
+        },
+        "y": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            2,
+            4,
+            1
+          ],
+          "lab_date": [
+            "2026-01-05",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-25",
+            "2026-01-15",
+            "2026-01-01",
+            null
+          ],
+          "hba1c": [
+            6.1,
+            6.4,
+            7.0,
+            6.6,
+            7.2,
+            5.5,
+            6.9
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Labs",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "visit_date",
+        "asof_y": "lab_day"
+      },
+      "expect": {
+        "refused": "join_key_unknown"
+      }
+    },
+    {
+      "id": "asof-date-times-within-minutes",
+      "description": "Each dose with the last vitals within 30 minutes before it; a distance of exactly 30 minutes matches.",
+      "op": "join",
+      "type": "oj::Doses",
+      "input": {
+        "x": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "given_at": [
+            "2026-01-05T08:00:00.000000Z",
+            "2026-01-05T20:00:00.000000Z",
+            "2026-01-06T09:30:00.000000Z"
+          ],
+          "dose": [
+            5.0,
+            2.5,
+            5.0
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2
+          ],
+          "taken_at": [
+            "2026-01-05T07:45:00.000000Z",
+            "2026-01-05T12:00:00.000000Z",
+            "2026-01-06T06:00:00.000000Z",
+            "2026-01-06T09:00:00.000000Z"
+          ],
+          "hr": [
+            72.0,
+            80.0,
+            90.0,
+            88.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Vitals",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "given_at",
+        "asof_y": "taken_at",
+        "max_distance": {
+          "value": 30,
+          "unit": "minutes"
+        }
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "given_at": [
+            "2026-01-05T08:00:00.000000Z",
+            "2026-01-05T20:00:00.000000Z",
+            "2026-01-06T09:30:00.000000Z"
+          ],
+          "dose": [
+            5.0,
+            2.5,
+            5.0
+          ],
+          "taken_at": [
+            "2026-01-05T07:45:00.000000Z",
+            null,
+            "2026-01-06T09:00:00.000000Z"
+          ],
+          "hr": [
+            72.0,
+            null,
+            88.0
+          ]
+        },
+        "types": {
+          "patient_id": "integer",
+          "given_at": "optional date-time in UTC",
+          "dose": "double",
+          "taken_at": "optional date-time in UTC",
+          "hr": "optional double"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_types"
+        ]
+      }
+    },
+    {
+      "id": "asof-date-times-within-seconds",
+      "description": "A distance of 900 seconds takes the vitals 15 minutes before a dose and leaves those 30 minutes before.",
+      "op": "join",
+      "type": "oj::Doses",
+      "input": {
+        "x": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "given_at": [
+            "2026-01-05T08:00:00.000000Z",
+            "2026-01-05T20:00:00.000000Z",
+            "2026-01-06T09:30:00.000000Z"
+          ],
+          "dose": [
+            5.0,
+            2.5,
+            5.0
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2
+          ],
+          "taken_at": [
+            "2026-01-05T07:45:00.000000Z",
+            "2026-01-05T12:00:00.000000Z",
+            "2026-01-06T06:00:00.000000Z",
+            "2026-01-06T09:00:00.000000Z"
+          ],
+          "hr": [
+            72.0,
+            80.0,
+            90.0,
+            88.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Vitals",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "given_at",
+        "asof_y": "taken_at",
+        "max_distance": {
+          "value": 900,
+          "unit": "seconds"
+        }
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "given_at": [
+            "2026-01-05T08:00:00.000000Z",
+            "2026-01-05T20:00:00.000000Z",
+            "2026-01-06T09:30:00.000000Z"
+          ],
+          "dose": [
+            5.0,
+            2.5,
+            5.0
+          ],
+          "taken_at": [
+            "2026-01-05T07:45:00.000000Z",
+            null,
+            null
+          ],
+          "hr": [
+            72.0,
+            null,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "integer",
+          "given_at": "optional date-time in UTC",
+          "dose": "double",
+          "taken_at": "optional date-time in UTC",
+          "hr": "optional double"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_types"
+        ]
+      }
+    },
+    {
+      "id": "asof-date-times-within-a-tenth-of-an-hour",
+      "description": "A distance of 0.1 hours is 6 minutes: it takes the vitals 6 minutes before a dose, at the bound, and leaves those 6 minutes and 1 second before.",
+      "op": "join",
+      "type": "oj::Doses",
+      "input": {
+        "x": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "given_at": [
+            "2026-01-05T08:00:00.000000Z",
+            "2026-01-05T20:00:00.000000Z",
+            "2026-01-06T09:30:00.000000Z"
+          ],
+          "dose": [
+            5.0,
+            2.5,
+            5.0
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2
+          ],
+          "taken_at": [
+            "2026-01-05T07:54:00.000000Z",
+            "2026-01-05T12:00:00.000000Z",
+            "2026-01-06T06:00:00.000000Z",
+            "2026-01-06T09:23:59.000000Z"
+          ],
+          "hr": [
+            72.0,
+            80.0,
+            90.0,
+            88.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Vitals",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "given_at",
+        "asof_y": "taken_at",
+        "max_distance": {
+          "value": 0.1,
+          "unit": "hours"
+        }
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "given_at": [
+            "2026-01-05T08:00:00.000000Z",
+            "2026-01-05T20:00:00.000000Z",
+            "2026-01-06T09:30:00.000000Z"
+          ],
+          "dose": [
+            5.0,
+            2.5,
+            5.0
+          ],
+          "taken_at": [
+            "2026-01-05T07:54:00.000000Z",
+            null,
+            null
+          ],
+          "hr": [
+            72.0,
+            null,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "integer",
+          "given_at": "optional date-time in UTC",
+          "dose": "double",
+          "taken_at": "optional date-time in UTC",
+          "hr": "optional double"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_types"
+        ]
+      }
+    },
+    {
+      "id": "asof-date-times-within-a-millisecond",
+      "description": "A distance of 0.001 seconds is 1,000 microseconds: it takes the vitals 1 millisecond before a dose, at the bound, and leaves those 1,001 microseconds before.",
+      "op": "join",
+      "type": "oj::Doses",
+      "input": {
+        "x": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "given_at": [
+            "2026-01-05T08:00:00.000000Z",
+            "2026-01-05T20:00:00.000000Z",
+            "2026-01-06T09:30:00.000000Z"
+          ],
+          "dose": [
+            5.0,
+            2.5,
+            5.0
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2
+          ],
+          "taken_at": [
+            "2026-01-05T07:59:59.999000Z",
+            "2026-01-05T12:00:00.000000Z",
+            "2026-01-06T06:00:00.000000Z",
+            "2026-01-06T09:29:59.998999Z"
+          ],
+          "hr": [
+            72.0,
+            80.0,
+            90.0,
+            88.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Vitals",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "given_at",
+        "asof_y": "taken_at",
+        "max_distance": {
+          "value": 0.001,
+          "unit": "seconds"
+        }
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "given_at": [
+            "2026-01-05T08:00:00.000000Z",
+            "2026-01-05T20:00:00.000000Z",
+            "2026-01-06T09:30:00.000000Z"
+          ],
+          "dose": [
+            5.0,
+            2.5,
+            5.0
+          ],
+          "taken_at": [
+            "2026-01-05T07:59:59.999000Z",
+            null,
+            null
+          ],
+          "hr": [
+            72.0,
+            null,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "integer",
+          "given_at": "optional date-time in UTC",
+          "dose": "double",
+          "taken_at": "optional date-time in UTC",
+          "hr": "optional double"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_types"
+        ]
+      }
+    },
+    {
+      "id": "asof-distance-finer-than-a-microsecond-is-refused",
+      "description": "A distance of 1e-7 seconds names no whole number of microseconds.",
+      "op": "join",
+      "type": "oj::Doses",
+      "input": {
+        "x": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "given_at": [
+            "2026-01-05T08:00:00.000000Z",
+            "2026-01-05T20:00:00.000000Z",
+            "2026-01-06T09:30:00.000000Z"
+          ],
+          "dose": [
+            5.0,
+            2.5,
+            5.0
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2
+          ],
+          "taken_at": [
+            "2026-01-05T07:45:00.000000Z",
+            "2026-01-05T12:00:00.000000Z",
+            "2026-01-06T06:00:00.000000Z",
+            "2026-01-06T09:00:00.000000Z"
+          ],
+          "hr": [
+            72.0,
+            80.0,
+            90.0,
+            88.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Vitals",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "given_at",
+        "asof_y": "taken_at",
+        "max_distance": {
+          "value": 1e-07,
+          "unit": "seconds"
+        }
+      },
+      "expect": {
+        "refused": "join_max_distance"
+      }
+    },
+    {
+      "id": "asof-date-times-forward-within-hours",
+      "description": "Each dose with the first vitals within four hours after it.",
+      "op": "join",
+      "type": "oj::Doses",
+      "input": {
+        "x": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "given_at": [
+            "2026-01-05T08:00:00.000000Z",
+            "2026-01-05T20:00:00.000000Z",
+            "2026-01-06T09:30:00.000000Z"
+          ],
+          "dose": [
+            5.0,
+            2.5,
+            5.0
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2
+          ],
+          "taken_at": [
+            "2026-01-05T07:45:00.000000Z",
+            "2026-01-05T12:00:00.000000Z",
+            "2026-01-06T06:00:00.000000Z",
+            "2026-01-06T09:00:00.000000Z"
+          ],
+          "hr": [
+            72.0,
+            80.0,
+            90.0,
+            88.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Vitals",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "given_at",
+        "asof_y": "taken_at",
+        "search_direction": "forward",
+        "max_distance": {
+          "value": 4,
+          "unit": "hours"
+        }
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "given_at": [
+            "2026-01-05T08:00:00.000000Z",
+            "2026-01-05T20:00:00.000000Z",
+            "2026-01-06T09:30:00.000000Z"
+          ],
+          "dose": [
+            5.0,
+            2.5,
+            5.0
+          ],
+          "taken_at": [
+            "2026-01-05T12:00:00.000000Z",
+            null,
+            null
+          ],
+          "hr": [
+            80.0,
+            null,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "integer",
+          "given_at": "optional date-time in UTC",
+          "dose": "double",
+          "taken_at": "optional date-time in UTC",
+          "hr": "optional double"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_types"
+        ]
+      }
+    },
+    {
+      "id": "asof-numbers-forward-within-a-distance",
+      "description": "Each reading with the first mark at or after it within one hour.",
+      "op": "join",
+      "type": "oj::Series",
+      "input": {
+        "x": {
+          "$length": 4,
+          "id": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "t": [
+            0.5,
+            2.0,
+            3.5,
+            1.0
+          ],
+          "value": [
+            10.0,
+            20.0,
+            30.0,
+            40.0
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "id": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "at": [
+            1.0,
+            2.0,
+            3.0,
+            5.0
+          ],
+          "mark": [
+            "p",
+            "q",
+            "r",
+            "s"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Marks",
+        "by": [
+          "id"
+        ],
+        "asof": "t",
+        "asof_y": "at",
+        "search_direction": "forward",
+        "max_distance": 1.0
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "t": [
+            0.5,
+            2.0,
+            3.5,
+            1.0
+          ],
+          "value": [
+            10.0,
+            20.0,
+            30.0,
+            40.0
+          ],
+          "at": [
+            1.0,
+            2.0,
+            null,
+            null
+          ],
+          "mark": [
+            "p",
+            "q",
+            null,
+            null
+          ]
+        },
+        "types": {
+          "id": "integer",
+          "t": "optional double or NaN",
+          "value": "optional double",
+          "at": "optional double or NaN",
+          "mark": "optional character"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
+      "id": "asof-numbers-backward-within-a-distance",
+      "description": "Each reading with the last mark at or before it within half an hour; a distance of exactly 0.5 matches.",
+      "op": "join",
+      "type": "oj::Series",
+      "input": {
+        "x": {
+          "$length": 4,
+          "id": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "t": [
+            0.5,
+            2.0,
+            3.5,
+            1.0
+          ],
+          "value": [
+            10.0,
+            20.0,
+            30.0,
+            40.0
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "id": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "at": [
+            1.0,
+            2.0,
+            3.0,
+            5.0
+          ],
+          "mark": [
+            "p",
+            "q",
+            "r",
+            "s"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Marks",
+        "by": [
+          "id"
+        ],
+        "asof": "t",
+        "asof_y": "at",
+        "max_distance": 0.5
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "t": [
+            0.5,
+            2.0,
+            3.5,
+            1.0
+          ],
+          "value": [
+            10.0,
+            20.0,
+            30.0,
+            40.0
+          ],
+          "at": [
+            null,
+            2.0,
+            3.0,
+            null
+          ],
+          "mark": [
+            null,
+            "q",
+            "r",
+            null
+          ]
+        },
+        "types": {
+          "id": "integer",
+          "t": "optional double or NaN",
+          "value": "optional double",
+          "at": "optional double or NaN",
+          "mark": "optional character"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
+      "id": "asof-distance-of-doubles-is-exact",
+      "description": "The distance from -1 to 2^53 is 2^53 + 1, beyond a distance of 2^53, which their rounded difference equals.",
+      "op": "join",
+      "type": "oj::Series",
+      "input": {
+        "x": {
+          "$length": 1,
+          "id": [
+            1
+          ],
+          "t": [
+            9007199254740992.0
+          ],
+          "value": [
+            1.0
+          ]
+        },
+        "y": {
+          "$length": 1,
+          "id": [
+            1
+          ],
+          "at": [
+            -1.0
+          ],
+          "mark": [
+            "p"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Marks",
+        "by": [
+          "id"
+        ],
+        "asof": "t",
+        "asof_y": "at",
+        "max_distance": 9007199254740992.0
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1
+          ],
+          "t": [
+            9007199254740992.0
+          ],
+          "value": [
+            1.0
+          ],
+          "at": [
+            null
+          ],
+          "mark": [
+            null
+          ]
+        },
+        "types": {
+          "id": "integer",
+          "t": "optional double or NaN",
+          "value": "optional double",
+          "at": "optional double or NaN",
+          "mark": "optional character"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
+      "id": "asof-nan-matches-none",
+      "description": "A NaN ordered value matches no row in x and in y, with no message.",
+      "op": "join",
+      "type": "oj::Series",
+      "input": {
+        "x": {
+          "$length": 3,
+          "id": [
+            1,
+            1,
+            1
+          ],
+          "t": [
+            "NaN",
+            2.0,
+            3.0
+          ],
+          "value": [
+            1.0,
+            2.0,
+            3.0
+          ]
+        },
+        "y": {
+          "$length": 2,
+          "id": [
+            1,
+            1
+          ],
+          "at": [
+            1.0,
+            "NaN"
+          ],
+          "mark": [
+            "p",
+            "q"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Marks",
+        "by": [
+          "id"
+        ],
+        "asof": "t",
+        "asof_y": "at"
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            1,
+            1
+          ],
+          "t": [
+            "NaN",
+            2.0,
+            3.0
+          ],
+          "value": [
+            1.0,
+            2.0,
+            3.0
+          ],
+          "at": [
+            null,
+            1.0,
+            1.0
+          ],
+          "mark": [
+            null,
+            "p",
+            "p"
+          ]
+        },
+        "types": {
+          "id": "integer",
+          "t": "optional double or NaN",
+          "value": "optional double",
+          "at": "optional double or NaN",
+          "mark": "optional character"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
+      "id": "asof-integers-against-doubles",
+      "description": "An ordered column of integers orders against one of doubles by value.",
+      "op": "join",
+      "type": "oj::Series",
+      "input": {
+        "x": {
+          "$length": 4,
+          "id": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "t": [
+            0.5,
+            2.0,
+            3.5,
+            1.0
+          ],
+          "value": [
+            10.0,
+            20.0,
+            30.0,
+            40.0
+          ]
+        },
+        "y": {
+          "$length": 3,
+          "id": [
+            1,
+            1,
+            2
+          ],
+          "tick": [
+            1,
+            3,
+            0
+          ],
+          "code": [
+            "a",
+            "b",
+            "c"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Ticks",
+        "by": [
+          "id"
+        ],
+        "asof": "t",
+        "asof_y": "tick"
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "t": [
+            0.5,
+            2.0,
+            3.5,
+            1.0
+          ],
+          "value": [
+            10.0,
+            20.0,
+            30.0,
+            40.0
+          ],
+          "tick": [
+            null,
+            1,
+            3,
+            0
+          ],
+          "code": [
+            null,
+            "a",
+            "b",
+            "c"
+          ]
+        },
+        "types": {
+          "id": "integer",
+          "t": "optional double or NaN",
+          "value": "optional double",
+          "tick": "optional integer",
+          "code": "optional character"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
+      "id": "asof-integers-against-whole-doubles-bound-by-the-whole-part",
+      "description": "A distance that is not whole bounds an ordered column of integers against one of whole doubles by its whole part, which matches the same rows, whatever the values of the doubles.",
+      "op": "join",
+      "type": "oj::Ticks",
+      "input": {
+        "x": {
+          "$length": 3,
+          "id": [
+            1,
+            1,
+            1
+          ],
+          "tick": [
+            1,
+            4,
+            9
+          ],
+          "code": [
+            "a",
+            "b",
+            "c"
+          ]
+        },
+        "y": {
+          "$length": 2,
+          "id": [
+            1,
+            1
+          ],
+          "t": [
+            0.0,
+            2.0
+          ],
+          "value": [
+            10.0,
+            20.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Series",
+        "by": [
+          "id"
+        ],
+        "asof": "tick",
+        "asof_y": "t",
+        "max_distance": 2.5
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            1,
+            1
+          ],
+          "tick": [
+            1,
+            4,
+            9
+          ],
+          "code": [
+            "a",
+            "b",
+            "c"
+          ],
+          "t": [
+            0.0,
+            2.0,
+            null
+          ],
+          "value": [
+            10.0,
+            20.0,
+            null
+          ]
+        },
+        "types": {
+          "id": "integer",
+          "tick": "optional integer",
+          "code": "optional character",
+          "t": "optional double or NaN",
+          "value": "optional double"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
+      "id": "asof-without-shared-names-is-refused",
+      "description": "Tables that share no name other than the ordered columns are refused without by.",
+      "op": "join",
+      "type": "oj::Series",
+      "input": {
+        "x": {
+          "$length": 4,
+          "id": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "t": [
+            0.5,
+            2.0,
+            3.5,
+            1.0
+          ],
+          "value": [
+            10.0,
+            20.0,
+            30.0,
+            40.0
+          ]
+        },
+        "y": {
+          "$length": 3,
+          "at": [
+            0.0,
+            2.0,
+            3.0
+          ],
+          "rate": [
+            1.5,
+            2.5,
+            3.5
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Rates",
+        "asof": "t",
+        "asof_y": "at"
+      },
+      "expect": {
+        "refused": "join_by_none"
+      }
+    },
+    {
+      "id": "asof-numbers-by-empty",
+      "description": "With by of no names, each reading takes the last rate at or before it.",
+      "op": "join",
+      "type": "oj::Series",
+      "input": {
+        "x": {
+          "$length": 4,
+          "id": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "t": [
+            0.5,
+            2.0,
+            3.5,
+            1.0
+          ],
+          "value": [
+            10.0,
+            20.0,
+            30.0,
+            40.0
+          ]
+        },
+        "y": {
+          "$length": 3,
+          "at": [
+            0.0,
+            2.0,
+            3.0
+          ],
+          "rate": [
+            1.5,
+            2.5,
+            3.5
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Rates",
+        "by": [],
+        "asof": "t",
+        "asof_y": "at"
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "t": [
+            0.5,
+            2.0,
+            3.5,
+            1.0
+          ],
+          "value": [
+            10.0,
+            20.0,
+            30.0,
+            40.0
+          ],
+          "at": [
+            0.0,
+            2.0,
+            3.0,
+            0.0
+          ],
+          "rate": [
+            1.5,
+            2.5,
+            3.5,
+            1.5
+          ]
+        },
+        "types": {
+          "id": "integer",
+          "t": "optional double or NaN",
+          "value": "optional double",
+          "at": "optional double",
+          "rate": "optional double"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
+      "id": "asof-units-that-differ-are-refused",
+      "description": "Ordered columns of hours and of minutes are refused.",
+      "op": "join",
+      "type": "oj::Series",
+      "input": {
+        "x": {
+          "$length": 4,
+          "id": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "t": [
+            0.5,
+            2.0,
+            3.5,
+            1.0
+          ],
+          "value": [
+            10.0,
+            20.0,
+            30.0,
+            40.0
+          ]
+        },
+        "y": {
+          "$length": 1,
+          "id": [
+            1
+          ],
+          "at": [
+            60.0
+          ],
+          "mark": [
+            "p"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::MarksInMinutes",
+        "by": [
+          "id"
+        ],
+        "asof": "t",
+        "asof_y": "at"
+      },
+      "expect": {
+        "refused": "join_ordered_units"
+      }
+    },
+    {
+      "id": "asof-duration-for-numbers-is-refused",
+      "description": "A distance of a column of numbers is a number, not a duration.",
+      "op": "join",
+      "type": "oj::Series",
+      "input": {
+        "x": {
+          "$length": 4,
+          "id": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "t": [
+            0.5,
+            2.0,
+            3.5,
+            1.0
+          ],
+          "value": [
+            10.0,
+            20.0,
+            30.0,
+            40.0
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "id": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "at": [
+            1.0,
+            2.0,
+            3.0,
+            5.0
+          ],
+          "mark": [
+            "p",
+            "q",
+            "r",
+            "s"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Marks",
+        "by": [
+          "id"
+        ],
+        "asof": "t",
+        "asof_y": "at",
+        "max_distance": {
+          "value": 1,
+          "unit": "hours"
+        }
+      },
+      "expect": {
+        "refused": "join_max_distance"
+      }
+    },
+    {
+      "id": "asof-negative-distance-is-refused",
+      "description": "A negative distance is refused.",
+      "op": "join",
+      "type": "oj::Series",
+      "input": {
+        "x": {
+          "$length": 4,
+          "id": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "t": [
+            0.5,
+            2.0,
+            3.5,
+            1.0
+          ],
+          "value": [
+            10.0,
+            20.0,
+            30.0,
+            40.0
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "id": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "at": [
+            1.0,
+            2.0,
+            3.0,
+            5.0
+          ],
+          "mark": [
+            "p",
+            "q",
+            "r",
+            "s"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Marks",
+        "by": [
+          "id"
+        ],
+        "asof": "t",
+        "asof_y": "at",
+        "max_distance": -1.0
+      },
+      "expect": {
+        "refused": "join_max_distance"
+      }
+    },
+    {
+      "id": "overlap-point-in-closed-open",
+      "description": "Each event with its patient's stay that holds it, start included and end left out; a stay of a missing end matches none, with a message, and an event of a missing date matches none.",
+      "op": "join",
+      "type": "oj::Events",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            1,
+            2,
+            3,
+            1,
+            2
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-08",
+            "2026-02-01",
+            "2026-01-25",
+            null
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5",
+            "e6",
+            "e7"
+          ]
+        },
+        "y": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            3
+          ],
+          "admitted": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-05",
+            "2026-01-20",
+            "2026-02-01"
+          ],
+          "discharged": [
+            "2026-01-10",
+            "2026-01-15",
+            "2026-01-08",
+            null,
+            "2026-02-01"
+          ],
+          "ward": [
+            "ICU",
+            "Ward A",
+            "ICU",
+            "Ward B",
+            "Day unit"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Stays",
+        "by": [
+          "patient_id"
+        ],
+        "point": "event_date",
+        "endpoints_y": [
+          "admitted",
+          "discharged"
+        ],
+        "bounds": "[)"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            1,
+            2,
+            3,
+            1,
+            2
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-08",
+            "2026-02-01",
+            "2026-01-25",
+            null
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5",
+            "e6",
+            "e7"
+          ],
+          "admitted": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-10",
+            null,
+            null,
+            null,
+            null
+          ],
+          "discharged": [
+            "2026-01-10",
+            "2026-01-15",
+            "2026-01-15",
+            null,
+            null,
+            null,
+            null
+          ],
+          "ward": [
+            "ICU",
+            "Ward A",
+            "Ward A",
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "event_date": "optional date",
+          "code": "optional character",
+          "admitted": "optional date",
+          "discharged": "optional date",
+          "ward": "optional character"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_endpoints_missing"
+        ],
+        "dry_run": {
+          "rows_after": 7,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "x",
+              "column": "event_date",
+              "to": "event_date",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "x",
+              "column": "code",
+              "to": "code",
+              "change": "kept",
+              "type": "optional character",
+              "type_to": "optional character"
+            },
+            {
+              "table": "y",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "merged",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "y",
+              "column": "admitted",
+              "to": "admitted",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "y",
+              "column": "discharged",
+              "to": "discharged",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "y",
+              "column": "ward",
+              "to": "ward",
+              "change": "kept",
+              "type": "optional character",
+              "type_to": "optional character"
+            }
+          ],
+          "by_default": false,
+          "x_unmatched": 4,
+          "x_several": 0,
+          "y_unmatched": 3,
+          "y_several": 1,
+          "relationship_found": "many_to_one",
+          "keeps_type": false,
+          "result_type": "R8::Raven",
+          "ordered": {
+            "x": [
+              "event_date"
+            ],
+            "y": [
+              "admitted",
+              "discharged"
+            ],
+            "condition": "event_date in [admitted, discharged)",
+            "max_distance": null,
+            "x_missing": 1,
+            "y_missing": 1
+          }
+        },
+        "plan": {
+          "plan": {
+            "nodes": [
+              {
+                "node_id": "s1",
+                "parent_id": null,
+                "kind": "R8::join_overlap",
+                "label": "left overlap join by patient_id",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "keys": [
+                    "patient_id"
+                  ],
+                  "rows": 7,
+                  "rows_y": 5,
+                  "rows_after": 7,
+                  "unmatched": 4,
+                  "index": "interval tree",
+                  "columns": 6,
+                  "path": "rust",
+                  "format": 1,
+                  "plan_hash": "sha256:ba9aa2e89d6b7f5cd43a763228a6a54c1a490c1e44537b1a816305d9d2589568",
+                  "n_threads": 1
+                }
+              },
+              {
+                "node_id": "s2",
+                "parent_id": "s1",
+                "kind": "r8.check",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s3",
+                "parent_id": "s1",
+                "kind": "r8.encode",
+                "label": "by patient_id",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s2"
+                  ],
+                  "threads": false,
+                  "keys": [
+                    "patient_id"
+                  ],
+                  "rows": 7,
+                  "rows_y": 5
+                }
+              },
+              {
+                "node_id": "s4",
+                "parent_id": "s1",
+                "kind": "r8.match",
+                "label": "left, event_date in [admitted, discharged)",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s3"
+                  ],
+                  "threads": false,
+                  "unmatched": 4,
+                  "index": "interval tree"
+                }
+              },
+              {
+                "node_id": "s5",
+                "parent_id": "s1",
+                "kind": "r8.verify",
+                "label": "many_to_one",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s4"
+                  ],
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s6",
+                "parent_id": "s1",
+                "kind": "r8.pair",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s5"
+                  ],
+                  "threads": false,
+                  "rows_after": 7
+                }
+              },
+              {
+                "node_id": "s7",
+                "parent_id": "s1",
+                "kind": "r8.gather",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s6"
+                  ],
+                  "threads": false,
+                  "columns": 6
+                }
+              },
+              {
+                "node_id": "s8",
+                "parent_id": "s1",
+                "kind": "r8.assemble",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "inputs": [
+                    "s7"
+                  ],
+                  "threads": false
+                }
+              }
+            ]
+          },
+          "headline": "r8join_overlap(): left overlap join by patient_id, 7 rows of x and 5 of y, 7 rows after, in Rust",
+          "mermaid": "flowchart LR\n  subgraph s1[\"r8join_overlap(): left overlap join by patient_id\"]\n    s2[\"check\"]:::r\n    s3[\"encode by patient_id, 7 rows of x and 5 of y\"]:::rust\n    s4[\"match left, event_date in [admitted, discharged), interval tree index\"]:::rust\n    s5[\"verify many_to_one\"]:::rust\n    s6[\"pair, 7 rows\"]:::rust\n    s7[\"gather, 6 columns\"]:::rust\n    s8[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n  s5 --> s6\n  s6 --> s7\n  s7 --> s8\n"
+        }
+      }
+    },
+    {
+      "id": "overlap-point-in-open-closed-without-by",
+      "description": "With the end included and the start left out; without by, the keys are the shared names other than the point and the endpoints.",
+      "op": "join",
+      "type": "oj::Events",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            1,
+            2,
+            3,
+            1,
+            2
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-08",
+            "2026-02-01",
+            "2026-01-25",
+            null
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5",
+            "e6",
+            "e7"
+          ]
+        },
+        "y": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            3
+          ],
+          "admitted": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-05",
+            "2026-01-20",
+            "2026-02-01"
+          ],
+          "discharged": [
+            "2026-01-10",
+            "2026-01-15",
+            "2026-01-08",
+            null,
+            "2026-02-01"
+          ],
+          "ward": [
+            "ICU",
+            "Ward A",
+            "ICU",
+            "Ward B",
+            "Day unit"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Stays",
+        "point": "event_date",
+        "endpoints_y": [
+          "admitted",
+          "discharged"
+        ],
+        "bounds": "(]"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            1,
+            2,
+            3,
+            1,
+            2
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-08",
+            "2026-02-01",
+            "2026-01-25",
+            null
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5",
+            "e6",
+            "e7"
+          ],
+          "admitted": [
+            null,
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-05",
+            null,
+            null,
+            null
+          ],
+          "discharged": [
+            null,
+            "2026-01-10",
+            "2026-01-15",
+            "2026-01-08",
+            null,
+            null,
+            null
+          ],
+          "ward": [
+            null,
+            "ICU",
+            "Ward A",
+            "ICU",
+            null,
+            null,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "event_date": "optional date",
+          "code": "optional character",
+          "admitted": "optional date",
+          "discharged": "optional date",
+          "ward": "optional character"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_by_default",
+          "join_endpoints_missing"
+        ]
+      }
+    },
+    {
+      "id": "overlap-point-in-open",
+      "description": "With both ends left out, an event on a day of admission or discharge matches no stay.",
+      "op": "join",
+      "type": "oj::Events",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            1,
+            2,
+            3,
+            1,
+            2
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-08",
+            "2026-02-01",
+            "2026-01-25",
+            null
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5",
+            "e6",
+            "e7"
+          ]
+        },
+        "y": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            3
+          ],
+          "admitted": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-05",
+            "2026-01-20",
+            "2026-02-01"
+          ],
+          "discharged": [
+            "2026-01-10",
+            "2026-01-15",
+            "2026-01-08",
+            null,
+            "2026-02-01"
+          ],
+          "ward": [
+            "ICU",
+            "Ward A",
+            "ICU",
+            "Ward B",
+            "Day unit"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Stays",
+        "by": [
+          "patient_id"
+        ],
+        "point": "event_date",
+        "endpoints_y": [
+          "admitted",
+          "discharged"
+        ],
+        "bounds": "()"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            1,
+            2,
+            3,
+            1,
+            2
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-08",
+            "2026-02-01",
+            "2026-01-25",
+            null
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5",
+            "e6",
+            "e7"
+          ],
+          "admitted": [
+            null,
+            null,
+            "2026-01-10",
+            null,
+            null,
+            null,
+            null
+          ],
+          "discharged": [
+            null,
+            null,
+            "2026-01-15",
+            null,
+            null,
+            null,
+            null
+          ],
+          "ward": [
+            null,
+            null,
+            "Ward A",
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "event_date": "optional date",
+          "code": "optional character",
+          "admitted": "optional date",
+          "discharged": "optional date",
+          "ward": "optional character"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_endpoints_missing"
+        ]
+      }
+    },
+    {
+      "id": "overlap-point-in-closed",
+      "description": "With both ends included, an event on the day that one stay ends and the next begins matches both, and a stay of one day holds its day.",
+      "op": "join",
+      "type": "oj::Events",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            1,
+            2,
+            3,
+            1,
+            2
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-08",
+            "2026-02-01",
+            "2026-01-25",
+            null
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5",
+            "e6",
+            "e7"
+          ]
+        },
+        "y": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            3
+          ],
+          "admitted": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-05",
+            "2026-01-20",
+            "2026-02-01"
+          ],
+          "discharged": [
+            "2026-01-10",
+            "2026-01-15",
+            "2026-01-08",
+            null,
+            "2026-02-01"
+          ],
+          "ward": [
+            "ICU",
+            "Ward A",
+            "ICU",
+            "Ward B",
+            "Day unit"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Stays",
+        "by": [
+          "patient_id"
+        ],
+        "point": "event_date",
+        "endpoints_y": [
+          "admitted",
+          "discharged"
+        ],
+        "bounds": "[]",
+        "relationship": "many_to_many"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            1,
+            1,
+            2,
+            3,
+            1,
+            2
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-08",
+            "2026-02-01",
+            "2026-01-25",
+            null
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e2",
+            "e3",
+            "e4",
+            "e5",
+            "e6",
+            "e7"
+          ],
+          "admitted": [
+            "2026-01-01",
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-10",
+            "2026-01-05",
+            "2026-02-01",
+            null,
+            null
+          ],
+          "discharged": [
+            "2026-01-10",
+            "2026-01-10",
+            "2026-01-15",
+            "2026-01-15",
+            "2026-01-08",
+            "2026-02-01",
+            null,
+            null
+          ],
+          "ward": [
+            "ICU",
+            "ICU",
+            "Ward A",
+            "Ward A",
+            "ICU",
+            "Day unit",
+            null,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "event_date": "optional date",
+          "code": "optional character",
+          "admitted": "optional date",
+          "discharged": "optional date",
+          "ward": "optional character"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_endpoints_missing"
+        ]
+      }
+    },
+    {
+      "id": "overlap-point-in-closed-refuses-many-to-one",
+      "description": "An event in two stays refuses the default relationship many_to_one.",
+      "op": "join",
+      "type": "oj::Events",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            1,
+            2,
+            3,
+            1,
+            2
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-08",
+            "2026-02-01",
+            "2026-01-25",
+            null
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5",
+            "e6",
+            "e7"
+          ]
+        },
+        "y": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            3
+          ],
+          "admitted": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-05",
+            "2026-01-20",
+            "2026-02-01"
+          ],
+          "discharged": [
+            "2026-01-10",
+            "2026-01-15",
+            "2026-01-08",
+            null,
+            "2026-02-01"
+          ],
+          "ward": [
+            "ICU",
+            "Ward A",
+            "ICU",
+            "Ward B",
+            "Day unit"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Stays",
+        "by": [
+          "patient_id"
+        ],
+        "point": "event_date",
+        "endpoints_y": [
+          "admitted",
+          "discharged"
+        ],
+        "bounds": "[]"
+      },
+      "expect": {
+        "refused": "join_relationship"
+      }
+    },
+    {
+      "id": "overlap-by-empty",
+      "description": "With by of no names, each event takes the stay of any patient that holds it.",
+      "op": "join",
+      "type": "oj::Events",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            1,
+            2,
+            3,
+            1,
+            2
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-08",
+            "2026-02-01",
+            "2026-01-25",
+            null
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5",
+            "e6",
+            "e7"
+          ]
+        },
+        "y": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            3
+          ],
+          "admitted": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-05",
+            "2026-01-20",
+            "2026-02-01"
+          ],
+          "discharged": [
+            "2026-01-10",
+            "2026-01-15",
+            "2026-01-08",
+            null,
+            "2026-02-01"
+          ],
+          "ward": [
+            "ICU",
+            "Ward A",
+            "ICU",
+            "Ward B",
+            "Day unit"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Stays",
+        "by": [],
+        "point": "event_date",
+        "endpoints_y": [
+          "admitted",
+          "discharged"
+        ],
+        "bounds": "[)",
+        "suffix_y": "_stay"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            1,
+            2,
+            3,
+            1,
+            2
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-08",
+            "2026-02-01",
+            "2026-01-25",
+            null
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5",
+            "e6",
+            "e7"
+          ],
+          "patient_id_stay": [
+            1,
+            1,
+            1,
+            1,
+            null,
+            null,
+            null
+          ],
+          "admitted": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-10",
+            "2026-01-01",
+            null,
+            null,
+            null
+          ],
+          "discharged": [
+            "2026-01-10",
+            "2026-01-15",
+            "2026-01-15",
+            "2026-01-10",
+            null,
+            null,
+            null
+          ],
+          "ward": [
+            "ICU",
+            "Ward A",
+            "Ward A",
+            "ICU",
+            null,
+            null,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "event_date": "optional date",
+          "code": "optional character",
+          "patient_id_stay": "optional integer",
+          "admitted": "optional date",
+          "discharged": "optional date",
+          "ward": "optional character"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_endpoints_missing"
+        ]
+      }
+    },
+    {
+      "id": "overlap-interval-in-x",
+      "description": "Each stay with the events of its patient that it holds, the intervals in x and the points in y.",
+      "op": "join",
+      "type": "oj::Stays",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            3
+          ],
+          "admitted": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-05",
+            "2026-01-20",
+            "2026-02-01"
+          ],
+          "discharged": [
+            "2026-01-10",
+            "2026-01-15",
+            "2026-01-08",
+            null,
+            "2026-02-01"
+          ],
+          "ward": [
+            "ICU",
+            "Ward A",
+            "ICU",
+            "Ward B",
+            "Day unit"
+          ]
+        },
+        "y": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            1,
+            2,
+            3,
+            1,
+            2
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-08",
+            "2026-02-01",
+            "2026-01-25",
+            null
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5",
+            "e6",
+            "e7"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Events",
+        "by": [
+          "patient_id"
+        ],
+        "endpoints": [
+          "admitted",
+          "discharged"
+        ],
+        "point_y": "event_date",
+        "bounds": "[)",
+        "how": "inner",
+        "relationship": "one_to_many"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            1
+          ],
+          "admitted": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-10"
+          ],
+          "discharged": [
+            "2026-01-10",
+            "2026-01-15",
+            "2026-01-15"
+          ],
+          "ward": [
+            "ICU",
+            "Ward A",
+            "Ward A"
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-12"
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e3"
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "admitted": "optional date",
+          "discharged": "optional date",
+          "ward": "optional character",
+          "event_date": "optional date",
+          "code": "optional character"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_endpoints_missing"
+        ],
+        "plan": {
+          "plan": {
+            "nodes": [
+              {
+                "node_id": "s1",
+                "parent_id": null,
+                "kind": "R8::join_overlap",
+                "label": "inner overlap join by patient_id",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "keys": [
+                    "patient_id"
+                  ],
+                  "rows": 5,
+                  "rows_y": 7,
+                  "rows_after": 3,
+                  "unmatched": 3,
+                  "index": "sorted points",
+                  "columns": 6,
+                  "path": "rust",
+                  "format": 1,
+                  "plan_hash": "sha256:eb60f36cdc469d42efcf4b86cfd91c668c43ebe0412eed163db33da55cc763b1",
+                  "n_threads": 1
+                }
+              },
+              {
+                "node_id": "s2",
+                "parent_id": "s1",
+                "kind": "r8.check",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s3",
+                "parent_id": "s1",
+                "kind": "r8.encode",
+                "label": "by patient_id",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s2"
+                  ],
+                  "threads": false,
+                  "keys": [
+                    "patient_id"
+                  ],
+                  "rows": 5,
+                  "rows_y": 7
+                }
+              },
+              {
+                "node_id": "s4",
+                "parent_id": "s1",
+                "kind": "r8.match",
+                "label": "inner, event_date in [admitted, discharged)",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s3"
+                  ],
+                  "threads": false,
+                  "unmatched": 3,
+                  "index": "sorted points"
+                }
+              },
+              {
+                "node_id": "s5",
+                "parent_id": "s1",
+                "kind": "r8.verify",
+                "label": "one_to_many",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s4"
+                  ],
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s6",
+                "parent_id": "s1",
+                "kind": "r8.pair",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s5"
+                  ],
+                  "threads": false,
+                  "rows_after": 3
+                }
+              },
+              {
+                "node_id": "s7",
+                "parent_id": "s1",
+                "kind": "r8.gather",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s6"
+                  ],
+                  "threads": false,
+                  "columns": 6
+                }
+              },
+              {
+                "node_id": "s8",
+                "parent_id": "s1",
+                "kind": "r8.assemble",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "inputs": [
+                    "s7"
+                  ],
+                  "threads": false
+                }
+              }
+            ]
+          },
+          "headline": "r8join_overlap(): inner overlap join by patient_id, 5 rows of x and 7 of y, 3 rows after, in Rust",
+          "mermaid": "flowchart LR\n  subgraph s1[\"r8join_overlap(): inner overlap join by patient_id\"]\n    s2[\"check\"]:::r\n    s3[\"encode by patient_id, 5 rows of x and 7 of y\"]:::rust\n    s4[\"match inner, event_date in [admitted, discharged), sorted points index\"]:::rust\n    s5[\"verify one_to_many\"]:::rust\n    s6[\"pair, 3 rows\"]:::rust\n    s7[\"gather, 6 columns\"]:::rust\n    s8[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n  s5 --> s6\n  s6 --> s7\n  s7 --> s8\n"
+        }
+      }
+    },
+    {
+      "id": "overlap-without-bounds-is-refused",
+      "description": "An overlap join states its bounds.",
+      "op": "join",
+      "type": "oj::Events",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            1,
+            2,
+            3,
+            1,
+            2
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-08",
+            "2026-02-01",
+            "2026-01-25",
+            null
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5",
+            "e6",
+            "e7"
+          ]
+        },
+        "y": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            3
+          ],
+          "admitted": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-05",
+            "2026-01-20",
+            "2026-02-01"
+          ],
+          "discharged": [
+            "2026-01-10",
+            "2026-01-15",
+            "2026-01-08",
+            null,
+            "2026-02-01"
+          ],
+          "ward": [
+            "ICU",
+            "Ward A",
+            "ICU",
+            "Ward B",
+            "Day unit"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Stays",
+        "by": [
+          "patient_id"
+        ],
+        "point": "event_date",
+        "endpoints_y": [
+          "admitted",
+          "discharged"
+        ]
+      },
+      "expect": {
+        "refused": "join_bounds_missing"
+      }
+    },
+    {
+      "id": "overlap-two-points-are-refused",
+      "description": "An overlap join takes a point of one table and the endpoints of the other.",
+      "op": "join",
+      "type": "oj::Events",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            1,
+            2,
+            3,
+            1,
+            2
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-08",
+            "2026-02-01",
+            "2026-01-25",
+            null
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5",
+            "e6",
+            "e7"
+          ]
+        },
+        "y": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            3
+          ],
+          "admitted": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-05",
+            "2026-01-20",
+            "2026-02-01"
+          ],
+          "discharged": [
+            "2026-01-10",
+            "2026-01-15",
+            "2026-01-08",
+            null,
+            "2026-02-01"
+          ],
+          "ward": [
+            "ICU",
+            "Ward A",
+            "ICU",
+            "Ward B",
+            "Day unit"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Stays",
+        "by": [
+          "patient_id"
+        ],
+        "point": "event_date",
+        "point_y": "admitted",
+        "bounds": "[)"
+      },
+      "expect": {
+        "refused": "join_overlap_sides"
+      }
+    },
+    {
+      "id": "overlap-one-endpoint-is-refused",
+      "description": "Endpoints are two columns, the start and the end.",
+      "op": "join",
+      "type": "oj::Events",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            1,
+            2,
+            3,
+            1,
+            2
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-08",
+            "2026-02-01",
+            "2026-01-25",
+            null
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5",
+            "e6",
+            "e7"
+          ]
+        },
+        "y": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            3
+          ],
+          "admitted": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-05",
+            "2026-01-20",
+            "2026-02-01"
+          ],
+          "discharged": [
+            "2026-01-10",
+            "2026-01-15",
+            "2026-01-08",
+            null,
+            "2026-02-01"
+          ],
+          "ward": [
+            "ICU",
+            "Ward A",
+            "ICU",
+            "Ward B",
+            "Day unit"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Stays",
+        "by": [
+          "patient_id"
+        ],
+        "point": "event_date",
+        "endpoints_y": [
+          "admitted"
+        ],
+        "bounds": "[)"
+      },
+      "expect": {
+        "refused": "join_endpoints_count"
+      }
+    },
+    {
+      "id": "overlap-inverted-interval-is-refused",
+      "description": "A stay discharged before its admission is refused.",
+      "op": "join",
+      "type": "oj::Events",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            1,
+            2,
+            3,
+            1,
+            2
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-08",
+            "2026-02-01",
+            "2026-01-25",
+            null
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5",
+            "e6",
+            "e7"
+          ]
+        },
+        "y": {
+          "$length": 2,
+          "patient_id": [
+            1,
+            2
+          ],
+          "admitted": [
+            "2026-01-01",
+            "2026-01-09"
+          ],
+          "discharged": [
+            "2026-01-10",
+            "2026-01-05"
+          ],
+          "ward": [
+            "ICU",
+            "ICU"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Stays",
+        "by": [
+          "patient_id"
+        ],
+        "point": "event_date",
+        "endpoints_y": [
+          "admitted",
+          "discharged"
+        ],
+        "bounds": "[)"
+      },
+      "expect": {
+        "refused": "join_endpoints_inverted"
+      }
+    },
+    {
+      "id": "overlap-text-is-refused",
+      "description": "A column of texts does not order an overlap join.",
+      "op": "join",
+      "type": "oj::Events",
+      "input": {
+        "x": {
+          "$length": 7,
+          "patient_id": [
+            1,
+            1,
+            1,
+            2,
+            3,
+            1,
+            2
+          ],
+          "event_date": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-08",
+            "2026-02-01",
+            "2026-01-25",
+            null
+          ],
+          "code": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5",
+            "e6",
+            "e7"
+          ]
+        },
+        "y": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            1,
+            3
+          ],
+          "admitted": [
+            "2026-01-01",
+            "2026-01-10",
+            "2026-01-05",
+            "2026-01-20",
+            "2026-02-01"
+          ],
+          "discharged": [
+            "2026-01-10",
+            "2026-01-15",
+            "2026-01-08",
+            null,
+            "2026-02-01"
+          ],
+          "ward": [
+            "ICU",
+            "Ward A",
+            "ICU",
+            "Ward B",
+            "Day unit"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Stays",
+        "by": [
+          "patient_id"
+        ],
+        "point": "code",
+        "endpoints_y": [
+          "admitted",
+          "discharged"
+        ],
+        "bounds": "[)"
+      },
+      "expect": {
+        "refused": "join_ordered_type"
+      }
+    }
+  ]
+}

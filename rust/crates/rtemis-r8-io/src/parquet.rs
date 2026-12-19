@@ -4,8 +4,9 @@
 //! INT64, and the integer logical types as whole numbers; FLOAT and DOUBLE as doubles;
 //! STRING, ENUM, JSON, and UUID as quoted texts; DATE as dates; TIMESTAMP as
 //! date-times, those not adjusted to UTC as clock readings; DECIMAL of scale 0 as
-//! whole numbers and of another scale as doubles. A column of another type, and a
-//! nested or repeated column, are refused.
+//! whole numbers and of another scale as doubles. A file that holds a column of
+//! another type, or a nested or repeated column, is refused as it opens, with
+//! every such column named ([`ParquetError::Columns`]).
 //!
 //! spec: R8/io#parquet
 
@@ -21,12 +22,16 @@ use parquet::basic::{
 use parquet::column::reader::{ColumnReader, ColumnReaderImpl};
 use parquet::column::writer::ColumnWriter;
 use parquet::data_type::{ByteArray, DataType, FixedLenByteArray};
+use parquet::file::metadata::KeyValue;
 use parquet::file::properties::WriterProperties;
 use parquet::file::reader::{FileReader, SerializedFileReader};
 use parquet::file::writer::SerializedFileWriter;
 use parquet::schema::types::{ColumnDescriptor, Type};
+use rtemis_r8::memory::{MemoryLimit, MemoryRefusal, Need, bytes, try_reserve};
+use rtemis_r8::problem::ArrowType;
 use rtemis_r8::progress;
 
+use crate::memory::{self as need, MemoryRefused, ReadMemory, Source};
 use crate::read::{MISSING_DATETIME, MISSING_INTEGER, read_stored};
 use crate::{ColumnSpec, Kind, Read, ReadOptions, Stored, is_missing_double};
 
@@ -35,24 +40,39 @@ use crate::{ColumnSpec, Kind, Read, ReadOptions, Stored, is_missing_double};
 pub enum ParquetError {
     /// The file is not Parquet, or is damaged: the message of the reader.
     File(String),
-    /// A column whose type has no R8 kind.
-    Column {
-        /// The name of the column.
-        column: String,
-        /// Its type in the file.
-        stored: String,
+    /// A file that holds columns whose type has no R8 kind: the refusal
+    /// `file_unreadable` that [`crate::records::columns_unread_record()`] words.
+    Columns {
+        /// The path of the file, as the read gives it.
+        file: String,
+        /// Each such column, in the order of the file.
+        unread: Vec<UnreadColumn>,
+        /// The number of the file's columns that R8 reads.
+        read: u64,
     },
+    /// A read whose need of memory the limit refuses, or an allocation of it
+    /// that the allocator refused: the refusal `read_memory`.
+    Memory(Box<MemoryRefused>),
 }
+
+pub use crate::records::UnreadColumn;
 
 impl fmt::Display for ParquetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ParquetError::File(m) => f.write_str(m),
-            ParquetError::Column { column, stored } => {
-                write!(
-                    f,
-                    "the column `{column}` is of the type {stored}, which R8 does not read"
-                )
+            ParquetError::Columns { file, unread, read } => {
+                let d = crate::records::columns_unread_record(
+                    file,
+                    unread,
+                    *read,
+                    &rtemis_r8::problem::Neutral,
+                );
+                f.write_str(&d.headline)
+            }
+            ParquetError::Memory(m) => {
+                use rtemis_r8::diagnostic::Refusal;
+                f.write_str(&m.headline(&rtemis_r8::problem::Neutral))
             }
         }
     }
@@ -64,6 +84,45 @@ impl From<parquet::errors::ParquetError> for ParquetError {
     fn from(e: parquet::errors::ParquetError) -> Self {
         ParquetError::File(e.to_string())
     }
+}
+
+/// A column that does not read: the file's error, or an allocation that the
+/// allocator refused.
+enum StockError {
+    Parquet(ParquetError),
+    Memory(MemoryRefusal),
+}
+
+impl From<ParquetError> for StockError {
+    fn from(e: ParquetError) -> Self {
+        StockError::Parquet(e)
+    }
+}
+
+impl From<parquet::errors::ParquetError> for StockError {
+    fn from(e: parquet::errors::ParquetError) -> Self {
+        StockError::Parquet(e.into())
+    }
+}
+
+impl From<MemoryRefusal> for StockError {
+    fn from(e: MemoryRefusal) -> Self {
+        StockError::Memory(e)
+    }
+}
+
+/// The bytes of a value of the physical type `p` in memory.
+fn value_bytes(p: PhysicalType) -> u64 {
+    (match p {
+        PhysicalType::BOOLEAN => std::mem::size_of::<bool>(),
+        PhysicalType::INT32 => std::mem::size_of::<i32>(),
+        PhysicalType::INT64 => std::mem::size_of::<i64>(),
+        PhysicalType::INT96 => 12,
+        PhysicalType::FLOAT => std::mem::size_of::<f32>(),
+        PhysicalType::DOUBLE => std::mem::size_of::<f64>(),
+        PhysicalType::BYTE_ARRAY => std::mem::size_of::<ByteArray>(),
+        PhysicalType::FIXED_LEN_BYTE_ARRAY => std::mem::size_of::<FixedLenByteArray>(),
+    }) as u64
 }
 
 /// How the values of a column are read.
@@ -120,34 +179,77 @@ struct Stock {
 pub struct Parquet {
     reader: SerializedFileReader<File>,
     header: Vec<String>,
-    of: Vec<Result<Of, String>>,
+    of: Vec<Of>,
 }
 
 impl Parquet {
-    /// Opens a file and reads its schema; a nested or repeated column is refused.
+    /// Opens a file and reads its schema. A file that holds a column that R8
+    /// does not read, a nested group, a repeated field, or a column of a type
+    /// without an R8 kind (`of()`), is refused with every such column and the
+    /// number of those that read ([`ParquetError::Columns`]).
+    /// spec: R8/io#parquet
     pub fn open(path: &str) -> Result<Parquet, ParquetError> {
         let file = File::open(path).map_err(|e| ParquetError::File(e.to_string()))?;
         let reader = SerializedFileReader::new(file)?;
         let schema = reader.metadata().file_metadata().schema_descr_ptr();
-        let mut header = Vec::new();
-        for field in schema.root_schema().get_fields() {
+        let fields = schema.root_schema().get_fields();
+        // The leaf column of each field that is no group, which holds its values.
+        let mut leaf = vec![None; fields.len()];
+        for k in 0..schema.num_columns() {
+            let root = schema.get_column_root_idx(k);
+            if !fields[root].is_group() {
+                leaf[root] = Some(k);
+            }
+        }
+        let mut header = Vec::with_capacity(fields.len());
+        let mut kinds = Vec::with_capacity(fields.len());
+        let mut unread = Vec::new();
+        for (field, leaf) in fields.iter().zip(leaf) {
             let repeated = field.get_basic_info().has_repetition()
                 && field.get_basic_info().repetition() == Repetition::REPEATED;
-            if field.is_group() || repeated {
-                return Err(ParquetError::Column {
-                    column: field.name().to_string(),
-                    stored: (if field.is_group() {
-                        "a nested group"
-                    } else {
-                        "a repeated field"
-                    })
-                    .to_string(),
-                });
+            let nested = |form: &str| Err((form.to_string(), ArrowType::Nested));
+            let found = match leaf {
+                _ if field.is_group() => nested("a nested group"),
+                _ if repeated => nested("a repeated field"),
+                Some(k) => of(schema.column(k).as_ref()),
+                None => nested("a nested group"),
+            };
+            match found {
+                Ok(o) => kinds.push(o),
+                Err((form, arrow)) => unread.push(UnreadColumn {
+                    name: field.name().to_string(),
+                    form,
+                    arrow,
+                }),
             }
             header.push(field.name().to_string());
         }
-        let of = schema.columns().iter().map(|c| of(c)).collect();
-        Ok(Parquet { reader, header, of })
+        if !unread.is_empty() {
+            return Err(ParquetError::Columns {
+                file: path.to_string(),
+                read: kinds.len() as u64,
+                unread,
+            });
+        }
+        Ok(Parquet {
+            reader,
+            header,
+            of: kinds,
+        })
+    }
+
+    /// The text of the key `key` of the file's key-value metadata, such as the
+    /// key `r8` of a table's descriptor; `None` where the file holds no such key,
+    /// or holds it without a value.
+    pub fn key(&self, key: &str) -> Option<&str> {
+        self.reader
+            .metadata()
+            .file_metadata()
+            .key_value_metadata()?
+            .iter()
+            .find(|kv| kv.key == key)?
+            .value
+            .as_deref()
     }
 
     /// The names of the columns.
@@ -160,24 +262,115 @@ impl Parquet {
         self.reader.metadata().file_metadata().num_rows().max(0) as u64
     }
 
-    /// The cells, as the columns of `specs`, one for each name of the header. A
-    /// column whose kind is inferred and that has no value has the kind of its type.
+    /// The cells, as the columns of `specs`, one for each name of the header,
+    /// without a limit of memory but the address space
+    /// ([`Parquet::read_within()`]).
     ///
     /// # Panics
     ///
     /// Where `specs` has another length than the header.
     pub fn read(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, ParquetError> {
-        assert_eq!(specs.len(), self.header.len(), "one column for each name");
-        let mut stocks = Vec::with_capacity(self.header.len());
-        for (k, of) in self.of.iter().enumerate() {
-            let of = of.clone().map_err(|stored| ParquetError::Column {
-                column: self.header[k].clone(),
-                stored,
-            })?;
-            stocks.push(self.stock(k, of)?);
-        }
+        let mut memory =
+            ReadMemory::new(MemoryLimit::Unlimited, "R8io::read_table", "", Source::File);
+        self.read_within(specs, options, &mut memory)
+    }
+
+    /// The need of the stored cells of the file, from its metadata, checked
+    /// before they are read: for each column, its values in memory, the number
+    /// of values of its column chunks at the width of its physical type; the
+    /// uncompressed bytes of the chunks of a column of byte arrays, whose pages
+    /// its values hold; and the place of each cell, 8 bytes a row; with the
+    /// definition levels of one column, 2 bytes a row. spec: R8/io#memory
+    pub fn stored_need(&self) -> Need {
+        let meta = self.reader.metadata();
         let rows = self.rows();
-        Ok(read_stored(
+        let schema = meta.file_metadata().schema_descr();
+        let mut total = 0u64;
+        let mut levels = 0u64;
+        for k in 0..self.header.len() {
+            let p = schema.column(k).physical_type();
+            for g in meta.row_groups() {
+                let c = g.column(k);
+                let values = c.num_values().max(0) as u64;
+                total = total.saturating_add(bytes(values, value_bytes(p)));
+                if matches!(
+                    p,
+                    PhysicalType::BYTE_ARRAY | PhysicalType::FIXED_LEN_BYTE_ARRAY
+                ) {
+                    total = total.saturating_add(c.uncompressed_size().max(0) as u64);
+                }
+            }
+            total = total.saturating_add(bytes(rows, 8));
+            if schema.column(k).max_def_level() > 0 {
+                levels = bytes(rows, 2);
+            }
+        }
+        Need::default().part(need::STORED, total.saturating_add(levels))
+    }
+
+    /// The cells, as the columns of `specs`, one for each name of the header,
+    /// under the memory of the read `memory`: the need of the stored cells is
+    /// admitted before they are read ([`Parquet::stored_need()`]), and the need
+    /// of the columns before they are built, with the stored cells held and the
+    /// exact bytes of the stored texts ([`crate::memory`]). A column whose kind
+    /// is inferred and that has no value has the kind of its type. A string
+    /// `""` or `"NA"` is a text in a column of text or of a factor, as a quoted
+    /// cell is where [`ReadOptions::na_quoted`] is false: the file's nulls are
+    /// its missing cells, and `na_quoted` is an option of delimited texts.
+    ///
+    /// # Panics
+    ///
+    /// Where `specs` has another length than the header.
+    pub fn read_within(
+        &self,
+        specs: &[ColumnSpec],
+        options: &ReadOptions,
+        memory: &mut ReadMemory,
+    ) -> Result<Read, ParquetError> {
+        assert_eq!(specs.len(), self.header.len(), "one column for each name");
+        let options = &options.clone().na_quoted(false);
+        let rows = self.rows();
+        let columns = self.header.len() as u64;
+        let refused = ParquetError::Memory;
+        let stored = self.stored_need();
+        memory.admit(&stored, rows, columns).map_err(refused)?;
+        let mut stocks = Vec::with_capacity(self.header.len());
+        for (k, &of) in self.of.iter().enumerate() {
+            match self.stock(k, of) {
+                Ok(s) => stocks.push(s),
+                Err(StockError::Parquet(e)) => return Err(e),
+                Err(StockError::Memory(e)) => {
+                    return Err(refused(Box::new(memory.refused(e, rows, columns))));
+                }
+            }
+        }
+        // The columns, with the stored cells held. spec: R8/io#memory
+        let texts = specs.iter().zip(&stocks).fold(0u64, |t, (spec, s)| {
+            let reads_text = spec.keep_text
+                || matches!(
+                    spec.kind,
+                    Kind::Text | Kind::FactorOpen { .. } | Kind::Smart
+                )
+                || (spec.kind == Kind::Infer && s.kind() == Kind::Text);
+            if !reads_text {
+                return t;
+            }
+            t.saturating_add(match &s.values {
+                Values::Bytes(v) if matches!(s.of, Of::Text) => {
+                    v.iter().fold(0u64, |n, b| n.saturating_add(b.len() as u64))
+                }
+                _ => bytes(rows, need::TYPED_TEXT),
+            })
+        });
+        let held = stored.total();
+        let columns_need = Need::default()
+            .part(need::STORED, held)
+            .part(need::COLUMNS, need::columns_bytes(specs, rows))
+            .part(need::TEXTS, texts);
+        memory
+            .admit(&columns_need, rows, columns)
+            .map_err(refused)?;
+        let mut read = read_stored(
             specs,
             rows,
             |k| {
@@ -186,11 +379,17 @@ impl Parquet {
             },
             |k| stocks[k].kind(),
             options,
-        ))
+        );
+        match read.memory.take() {
+            Some(e) => Err(refused(Box::new(memory.refused(e, rows, columns)))),
+            None => Ok(read),
+        }
     }
 
-    /// The cells of column `k` of every row group.
-    fn stock(&self, k: usize, of: Of) -> Result<Stock, ParquetError> {
+    /// The cells of column `k` of every row group, its values and its
+    /// definition levels reserved by `try_reserve_exact()` from the counts of
+    /// its column chunks.
+    fn stock(&self, k: usize, of: Of) -> Result<Stock, StockError> {
         let groups = self.reader.metadata().num_row_groups();
         let mut defs: Vec<i16> = Vec::new();
         let mut values = match self
@@ -210,6 +409,24 @@ impl Parquet {
             PhysicalType::FIXED_LEN_BYTE_ARRAY => Values::Fixed(Vec::new()),
             PhysicalType::INT96 => unreachable!("INT96 is refused"),
         };
+        let meta = self.reader.metadata();
+        let count: u64 = meta
+            .row_groups()
+            .iter()
+            .map(|g| g.column(k).num_values().max(0) as u64)
+            .sum();
+        let count = usize::try_from(count).unwrap_or(usize::MAX);
+        values.reserve(count)?;
+        if meta
+            .file_metadata()
+            .schema_descr()
+            .column(k)
+            .max_def_level()
+            > 0
+        {
+            let rows = usize::try_from(self.rows()).unwrap_or(usize::MAX);
+            try_reserve(&mut defs, rows, need::STORED)?;
+        }
         for g in 0..groups {
             let group = self.reader.get_row_group(g)?;
             let n = group.metadata().num_rows().max(0) as usize;
@@ -262,7 +479,8 @@ impl Parquet {
                 "the column `{}` holds a text that is not UTF-8, its value {}",
                 self.header[k],
                 k_bad + 1
-            )));
+            ))
+            .into());
         }
         let sub_micros = match (of, &values) {
             (Of::Timestamp { per_second, .. }, Values::Int64(v)) if per_second > 1_000_000 => {
@@ -304,6 +522,19 @@ fn all<T: DataType>(
 }
 
 impl Values {
+    /// Room for `n` more values, reserved by `try_reserve_exact()`.
+    fn reserve(&mut self, n: usize) -> Result<(), MemoryRefusal> {
+        match self {
+            Values::Bool(v) => try_reserve(v, n, need::STORED),
+            Values::Int32(v) => try_reserve(v, n, need::STORED),
+            Values::Int64(v) => try_reserve(v, n, need::STORED),
+            Values::Float(v) => try_reserve(v, n, need::STORED),
+            Values::Double(v) => try_reserve(v, n, need::STORED),
+            Values::Bytes(v) => try_reserve(v, n, need::STORED),
+            Values::Fixed(v) => try_reserve(v, n, need::STORED),
+        }
+    }
+
     fn len(&self) -> usize {
         match self {
             Values::Bool(v) => v.len(),
@@ -317,16 +548,37 @@ impl Values {
     }
 }
 
-/// How a column of a file is read, or the name of its type where R8 does not read it.
-fn of(c: &ColumnDescriptor) -> Result<Of, String> {
+/// How a column of a file is read, or its form where R8 does not read it: `TIME`,
+/// `a raw BYTE_ARRAY` for a byte array without a logical type, or the physical
+/// type, such as `INT96`, with its logical type.
+fn of(c: &ColumnDescriptor) -> Result<Of, (String, ArrowType)> {
     let p = c.physical_type();
+    // The form of a column that R8 does not read, as the refusal names it, and
+    // the Arrow type that arrow's reader gives it: INT96 a timestamp, FLOAT16
+    // a 16-bit float, UNKNOWN the null type, and another type of bytes binary.
     let refused = || {
-        Err(match c.logical_type_ref() {
-            Some(l) => format!("{p} ({l:?})"),
-            None if c.converted_type() != ConvertedType::NONE => {
-                format!("{p} ({})", c.converted_type())
+        let bytes = matches!(
+            p,
+            PhysicalType::BYTE_ARRAY | PhysicalType::FIXED_LEN_BYTE_ARRAY
+        );
+        let arrow = match c.logical_type_ref() {
+            Some(LogicalType::Float16) => ArrowType::HalfFloat,
+            Some(LogicalType::Unknown) => ArrowType::Null,
+            _ if p == PhysicalType::INT96 => ArrowType::Timestamp,
+            _ if bytes => ArrowType::Binary,
+            _ => ArrowType::Other,
+        };
+        Err(match (c.logical_type_ref(), c.converted_type()) {
+            (Some(LogicalType::Time { .. }), _)
+            | (None, ConvertedType::TIME_MILLIS | ConvertedType::TIME_MICROS) => {
+                ("TIME".to_string(), ArrowType::Time)
             }
-            None => p.to_string(),
+            (None, ConvertedType::NONE) if p == PhysicalType::BYTE_ARRAY => {
+                ("a raw BYTE_ARRAY".to_string(), arrow)
+            }
+            (Some(l), _) => (format!("{p} ({l:?})"), arrow),
+            (None, t) if t != ConvertedType::NONE => (format!("{p} ({t})"), arrow),
+            (None, _) => (p.to_string(), arrow),
         })
     };
     let decimal = || Of::Decimal {
@@ -414,7 +666,7 @@ fn of(c: &ColumnDescriptor) -> Result<Of, String> {
 }
 
 /// A whole number of a decimal's big-endian two's complement bytes.
-fn unscaled(b: &[u8]) -> Option<i128> {
+fn unscaled_value(b: &[u8]) -> Option<i128> {
     if b.is_empty() || b.len() > 16 {
         return None;
     }
@@ -425,7 +677,7 @@ fn unscaled(b: &[u8]) -> Option<i128> {
 }
 
 fn bytes_decimal(b: &[u8], scale: i32) -> Stored<'static> {
-    match unscaled(b) {
+    match unscaled_value(b) {
         Some(u) => decimal(u, scale),
         None => Stored::Double(f64::NAN),
     }
@@ -448,7 +700,10 @@ fn decimal(v: i128, scale: i32) -> Stored<'static> {
 }
 
 impl Stock {
-    /// The kind of a column whose kind is inferred and that has no value.
+    /// The kind of a column whose kind is inferred and that has no value: a
+    /// timestamp adjusted to UTC a date-time, and one that is not a civil
+    /// date-time, which a read with a zone ([`ReadOptions::zone`]) reads as a
+    /// date-time.
     fn kind(&self) -> Kind {
         match self.of {
             Of::Logical => Kind::Logical,
@@ -458,7 +713,8 @@ impl Stock {
             Of::Text | Of::Uuid => Kind::Text,
             Of::Date => Kind::Date,
             Of::Timestamp { .. } if self.sub_micros => Kind::Text,
-            Of::Timestamp { .. } => Kind::DateTime,
+            Of::Timestamp { utc: true, .. } => Kind::DateTime,
+            Of::Timestamp { utc: false, .. } => Kind::Civil,
         }
     }
 
@@ -573,6 +829,9 @@ pub enum Column<'a> {
     Date(&'a [i32]),
     /// The microseconds since 1970-01-01T00:00:00Z, or [`MISSING_DATETIME`].
     DateTime(&'a [i64]),
+    /// The microseconds since the civil reading 1970-01-01 00:00:00, or
+    /// [`MISSING_DATETIME`].
+    Civil(&'a [i64]),
 }
 
 /// The rows of a row group.
@@ -580,13 +839,17 @@ const GROUP: usize = 1 << 20;
 
 /// Writes the columns, each of `rows` cells, as a Parquet file: logical as BOOLEAN,
 /// integer as INT32, double as DOUBLE, text as STRING, a factor as the STRING of its
-/// labels, date as DATE, and date-time as TIMESTAMP of microseconds adjusted to UTC. Every column is OPTIONAL,
-/// a missing cell is a null, and the pages are compressed with snappy.
+/// labels, date as DATE, date-time as TIMESTAMP of microseconds adjusted to UTC,
+/// and civil date-time as TIMESTAMP of microseconds not adjusted to UTC. Every
+/// column is OPTIONAL, a missing cell is a null, and the pages are compressed
+/// with snappy. The file's key-value metadata holds `keys`, each a key and its
+/// text, such as the key `r8` of a table's descriptor.
 pub fn write_parquet<W: Write + Send>(
     to: W,
     names: &[&str],
     columns: &[Column<'_>],
     rows: usize,
+    keys: &[(&str, &str)],
 ) -> Result<(), ParquetError> {
     let fields = names
         .iter()
@@ -600,6 +863,11 @@ pub fn write_parquet<W: Write + Send>(
         .set_compression(Compression::SNAPPY)
         .set_max_row_group_row_count(Some(GROUP))
         .set_created_by(format!("rtemis-r8-io {}", env!("CARGO_PKG_VERSION")))
+        .set_key_value_metadata((!keys.is_empty()).then(|| {
+            keys.iter()
+                .map(|(k, v)| KeyValue::new(k.to_string(), v.to_string()))
+                .collect()
+        }))
         .build();
     let mut writer = SerializedFileWriter::new(to, Arc::new(schema), Arc::new(props))?;
     let mut start = 0;
@@ -631,10 +899,10 @@ fn field(name: &str, c: &Column<'_>) -> Result<Type, ParquetError> {
             (PhysicalType::BYTE_ARRAY, Some(LogicalType::String))
         }
         Column::Date(_) => (PhysicalType::INT32, Some(LogicalType::Date)),
-        Column::DateTime(_) => (
+        Column::DateTime(_) | Column::Civil(_) => (
             PhysicalType::INT64,
             Some(LogicalType::Timestamp(TimestampType {
-                is_adjusted_to_u_t_c: true,
+                is_adjusted_to_u_t_c: matches!(c, Column::DateTime(_)),
                 unit: TimeUnit::MICROS,
             })),
         ),
@@ -653,7 +921,7 @@ fn put(
     end: usize,
 ) -> Result<(), ParquetError> {
     let mut defs = Vec::with_capacity(end - start);
-    fn kept<T: Copy, U>(
+    fn keep_present<T: Copy, U>(
         x: &[T],
         defs: &mut Vec<i16>,
         missing: impl Fn(T) -> bool,
@@ -673,7 +941,7 @@ fn put(
     }
     match (w, c) {
         (ColumnWriter::BoolColumnWriter(w), Column::Logical(x)) => {
-            let v = kept(
+            let v = keep_present(
                 &x[start..end],
                 &mut defs,
                 |v| v == MISSING_INTEGER,
@@ -682,15 +950,15 @@ fn put(
             w.write_batch(&v, Some(&defs), None)?;
         }
         (ColumnWriter::Int32ColumnWriter(w), Column::Integer(x) | Column::Date(x)) => {
-            let v = kept(&x[start..end], &mut defs, |v| v == MISSING_INTEGER, |v| v);
+            let v = keep_present(&x[start..end], &mut defs, |v| v == MISSING_INTEGER, |v| v);
             w.write_batch(&v, Some(&defs), None)?;
         }
         (ColumnWriter::DoubleColumnWriter(w), Column::Double(x)) => {
-            let v = kept(&x[start..end], &mut defs, is_missing_double, |v| v);
+            let v = keep_present(&x[start..end], &mut defs, is_missing_double, |v| v);
             w.write_batch(&v, Some(&defs), None)?;
         }
-        (ColumnWriter::Int64ColumnWriter(w), Column::DateTime(x)) => {
-            let v = kept(&x[start..end], &mut defs, |v| v == MISSING_DATETIME, |v| v);
+        (ColumnWriter::Int64ColumnWriter(w), Column::DateTime(x) | Column::Civil(x)) => {
+            let v = keep_present(&x[start..end], &mut defs, |v| v == MISSING_DATETIME, |v| v);
             w.write_batch(&v, Some(&defs), None)?;
         }
         (ColumnWriter::ByteArrayColumnWriter(w), Column::Text(x)) => {
@@ -712,7 +980,7 @@ fn put(
                 .iter()
                 .map(|l| ByteArray::from(l.as_bytes().to_vec()))
                 .collect();
-            let v = kept(
+            let v = keep_present(
                 &codes[start..end],
                 &mut defs,
                 |k| k == MISSING_INTEGER || k < 1 || k as usize > labels.len(),

@@ -1,0 +1,357 @@
+# test-175-each.R
+# ::R8::
+# 2026- EDG rtemis.org
+
+# Columns selected by `each()`, the names of the columns that an entry
+# computes, `calcs()`, and the refusals of `r8summarize()`, `r8set()`, and
+# `r8map()` over entries. The core resolves each selection; the conformance
+# corpus (`conformance/summarize/summarize.json`) has the cases of every host.
+# spec: R8/raven#selections
+
+refuses <- function(expr, code) {
+  expect_error(expr, class = paste0("r8_error_", code))
+}
+
+# The code of the problem that refuses an entry, which the core gives.
+entry_code <- function(expr) {
+  e <- expect_error(expr, class = "r8_error_entry_problems")
+  codes <- regmatches(
+    conditionMessage(e),
+    gregexpr("\\[[a-z_0-9]+\\]", conditionMessage(e))
+  )[[1L]]
+  gsub("[][]", "", codes[[2L]])
+}
+
+wards <- function() {
+  Raven(
+    ward = c("ICU", "ICU", "Cardiology", "Oncology"),
+    level = factor(c("a", "b", "a", "b")),
+    alpha = c(1, 2, 3, 4),
+    beta = c(10, 20, 40, 80),
+    beds = c(3L, 4L, 5L, 6L),
+    seen = as.Date("2026-01-01") + 0:3,
+    open = c(TRUE, FALSE, TRUE, TRUE)
+  )
+}
+
+test_that("each() is a value that prints its selection", {
+  s <- each(base_type = "double", starts_with = c("a", "b"))
+  expect_s3_class(s, "r8_each")
+  expect_identical(
+    format(s),
+    "<r8 each> each(base_type = \"double\", starts_with = c(\"a\", \"b\"))"
+  )
+  expect_identical(format(each()), "<r8 each> each()")
+  xs <- c("alpha", "beta")
+  expect_identical(each(xs)$names, xs)
+  expect_identical(each("alpha", "beta")$names, xs)
+  refuses(each(type = "double"), "unknown_each_argument")
+  refuses(each(1), "value_problems_argument")
+  refuses(each(base_type = 1), "value_problems_argument")
+})
+
+test_that("each() selects by base type, name, and pattern; arguments by AND, values by OR", {
+  x <- wards()
+  names_of <- function(s) names(r8summarize(x, list(calc(first(val(s))))))
+  expect_identical(
+    names_of(each(base_type = "double")),
+    c("alpha_first", "beta_first")
+  )
+  expect_identical(
+    names_of(each(base_type = c("double", "integer"))),
+    c("alpha_first", "beta_first", "beds_first")
+  )
+  expect_identical(
+    names_of(each(base_type = "double", starts_with = "b")),
+    "beta_first"
+  )
+  expect_identical(
+    names_of(each(ends_with = "a")),
+    c("alpha_first", "beta_first")
+  )
+  expect_identical(names_of(each(matches = "^b.+s$")), "beds_first")
+  expect_identical(
+    names_of(each(base_type = "double", exclude = "alpha")),
+    "beta_first"
+  )
+  # Named columns keep the order given; the others the table's.
+  expect_identical(
+    names_of(each("beta", "alpha")),
+    c("beta_first", "alpha_first")
+  )
+  expect_identical(names_of(each(base_type = "date")), "seen_first")
+  expect_identical(names_of(each(base_type = "logical")), "open_first")
+  expect_identical(names_of(each(base_type = "factor")), "level_first")
+  expect_identical(names_of(each(base_type = "character")), "ward_first")
+})
+
+
+test_that("a grouped call leaves its keys out, and refuses a key named", {
+  x <- wards()
+  s <- r8summarize(x, calcs(n_unique(each())), by = "ward")
+  expect_false("ward_n_unique" %in% names(s))
+  expect_identical(names(s)[1:2], c("ward", "level_n_unique"))
+  expect_identical(
+    entry_code(r8summarize(x, calcs(n_unique(each("ward"))), by = "ward")),
+    "each_key"
+  )
+})
+
+test_that("a selection that does not fit the table is refused", {
+  x <- wards()
+  code <- function(s) entry_code(r8summarize(x, list(calc(first(val(s))))))
+  expect_identical(code(each("gamma")), "each_column")
+  expect_identical(code(each("ward", base_type = "double")), "each_column")
+  expect_identical(code(each(starts_with = "z")), "each_none")
+  expect_identical(code(each(base_type = "numeric")), "each_base_type")
+  expect_identical(code(each(matches = "[")), "each_pattern")
+  expect_identical(
+    code(each(base_type = "double", exclude = "gamma")),
+    "each_column"
+  )
+})
+
+test_that("an entry is named after its column and its outer function, or by its name", {
+  x <- wards()
+  xs <- c("alpha", "beta")
+  s <- r8summarize(
+    x,
+    calcs(
+      n = n(),
+      mean(each(xs)),
+      sd(alpha),
+      wmean = sum(beds * each(xs)) / sum(beds),
+      na_count(each("alpha")),
+      count(is.na(alpha))
+    )
+  )
+  expect_identical(
+    names(s),
+    c(
+      "n",
+      "alpha_mean",
+      "beta_mean",
+      "alpha_sd",
+      "alpha_wmean",
+      "beta_wmean",
+      "alpha_na_count",
+      "alpha_count"
+    )
+  )
+  expect_identical(names(r8summarize(x, calcs(n()))), "n")
+  expect_identical(
+    names(r8summarize(
+      x,
+      list(calc(mean(each(xs)), names = paste0("avg_", xs)))
+    )),
+    c("avg_alpha", "avg_beta")
+  )
+  # Identical each() calls denote one column.
+  cv <- r8summarize(x, calcs(cv = sd(each(xs)) / mean(each(xs))))
+  expect_identical(names(cv), c("alpha_cv", "beta_cv"))
+  expect_identical(cv$beta_cv, sd(x$beta) / mean(x$beta))
+})
+
+test_that("a name that does not fit is refused", {
+  x <- wards()
+  xs <- c("alpha", "beta")
+  expect_identical(entry_code(r8summarize(x, calcs(alpha + beta))), "calc_name")
+  expect_identical(
+    entry_code(r8summarize(x, list(calc(mean(each(xs)), names = "a")))),
+    "calc_names"
+  )
+  expect_identical(
+    entry_code(r8summarize(x, list(m = calc(mean(each(xs)), names = xs)))),
+    "calc_names"
+  )
+  expect_identical(
+    entry_code(r8summarize(
+      x,
+      list(a = calc(mean(alpha)), a = calc(sd(alpha)))
+    )),
+    "calc_name_repeated"
+  )
+  expect_identical(
+    entry_code(r8summarize(x, calcs(mean(each(xs)), mean(each(xs))))),
+    "calc_name_repeated"
+  )
+  expect_identical(
+    entry_code(r8summarize(x, calcs(ward = n()), by = "ward")),
+    "calc_name_key"
+  )
+  expect_identical(
+    entry_code(r8summarize(x, calcs(mean(each(xs)) / sd(each(rev(xs)))))),
+    "each_two"
+  )
+})
+
+test_that("calcs() is identical to a list of calc() values", {
+  expect_identical(
+    calcs(n = n(), mean(sbp)),
+    list(n = calc(n()), calc(mean(sbp)))
+  )
+  expect_null(names(calcs(mean(sbp), sd(sbp))))
+  xs <- c("a", "b")
+  expect_identical(calcs(mean(each(xs))), list(calc(mean(each(xs)))))
+  stored <- calc(n())
+  refuses(calcs(), "calcs_none")
+  refuses(calcs(mean(sbp), ), "calcs_empty")
+  refuses(calcs(calc(mean(sbp))), "calcs_calc")
+  refuses(calcs(!!!list(1)), "calcs_splice")
+  refuses(calcs(val(stored)), "calcs_stored")
+  refuses(calcs(stored), "calcs_stored")
+  refuses(calcs(type = type_double()), "calcs_option")
+  refuses(calcs(a = n(), a = mean(sbp)), "name_repeated")
+})
+
+test_that("r8summarize() refuses arguments out of place, with the call to write", {
+  x <- wards()
+  refuses(r8summarize(x, calc(n())), "aggregates_not_list")
+  refuses(r8summarize(x, calcs(n()), n = calc(n())), "calc_after_aggregates")
+  refuses(r8summarize(x, calcs(n()), calc(n())), "calc_after_aggregates")
+  refuses(r8summarize(x, calcs(n()), "ward"), "call_arguments_unmatched")
+  refuses(
+    r8summarize(x, calcs(n()), group = "ward"),
+    "call_arguments_unmatched"
+  )
+  refuses(r8summarize(x, list(calc(n()), by = "ward")), "by_in_aggregates")
+  # `by` written inside calcs() is an entry of a text, refused the same way.
+  e <- refuses(r8summarize(x, calcs(n(), by = "ward")), "by_in_aggregates")
+  expect_match(conditionMessage(e), "to r8summarize()", fixed = TRUE)
+  e <- refuses(
+    r8summarize(x, calcs(n()), by = calc(n())),
+    "value_problems_argument"
+  )
+  expect_match(
+    conditionMessage(e),
+    "r8summarize(x, calcs(n = n()), by = \"ward\") gives the calc() in the list of entries",
+    fixed = TRUE
+  )
+  e <- refuses(
+    r8set(x, calcs(n()), by = calc(n())),
+    "value_problems_argument"
+  )
+  expect_match(conditionMessage(e), "r8set(x, calcs(n = n()), by", fixed = TRUE)
+  refuses(r8summarize(x, list(calc(n()), 2)), "not_calc")
+  refuses(r8summarize(x, list()), "not_calcs")
+})
+
+test_that("r8set() names the columns of an entry with each(), and refuses a repeated name", {
+  x <- wards()
+  xs <- c("alpha", "beta")
+  s <- r8set(x, calcs(log(each(xs))))
+  expect_identical(names(s), c(names(x), "alpha_log", "beta_log"))
+  expect_identical(s$beta_log, log(x$beta))
+  # names = replaces the columns in place.
+  s <- r8set(x, list(flag = !x$open, calc(log(each(xs)), names = xs)))
+  expect_identical(names(s), c(names(x), "flag"))
+  expect_identical(s$alpha, log(x$alpha))
+  # Over each row's group.
+  s <- r8set(x, calcs(share = each(xs) / sum(each(xs))), by = "ward")
+  expect_identical(s$alpha_share, x$alpha / ave(x$alpha, x$ward, FUN = sum))
+  refuses(r8set(x, list(1:4)), "values_unnamed")
+  refuses(r8set(x, list(a = 1:4, a = 5:8)), "name_repeated")
+  refuses(
+    r8set(x, list(alpha_log = 1:4, calc(log(each("alpha"))))),
+    "name_repeated"
+  )
+})
+
+test_that("r8map() keeps the names of the columns that each() selects", {
+  x <- wards()
+  m <- r8map(x, calc(median(each(base_type = "double"))), by = "ward")
+  expect_identical(names(m), c("ward", "alpha", "beta"))
+  expect_identical(m$beta, c(40, 15, 80))
+  expect_identical(entry_code(r8map(x, calc(median(alpha)))), "map_each")
+  expect_identical(
+    entry_code(r8map(x, calc(median(alpha), names = "m"))),
+    "map_each"
+  )
+  # names = gives the names of a map's columns.
+  expect_identical(
+    names(r8map(x, calc(median(each("alpha", "beta")), names = c("a", "b")))),
+    c("a", "b")
+  )
+  refuses(r8map(x, calc(median(each())), args = list(a = 1)), "args_of_table")
+})
+
+test_that("each() in a rule is refused", {
+  x <- wards()
+  refuses(r8filter(x, rule(each() > 0)), "expression_problems")
+})
+
+test_that("a dry run and a plan name the columns of the selections", {
+  x <- wards()
+  p <- r8dry_run(r8summarize(
+    x,
+    calcs(mean(each("alpha", "beta"))),
+    by = "ward"
+  ))
+  columns <- as.data.frame(p$columns)
+  expect_identical(
+    columns$to[columns$change == "added"],
+    c("alpha_mean", "beta_mean")
+  )
+  # A map's columns come from the columns they read, whatever their names.
+  m <- r8dry_run(r8map(
+    x,
+    calc(median(each("beta", "alpha")), names = c("b", "a")),
+    by = "ward"
+  ))
+  columns <- as.data.frame(m$columns)
+  expect_identical(
+    columns$to[match(c("alpha", "beta"), columns$column)],
+    c("a", "b")
+  )
+  expect_false("added" %in% columns$change)
+  plan <- r8explain(r8summarize(x, calcs(mean(each("alpha", "beta")))))
+  expect_match(plan$headline, "alpha_mean, beta_mean", fixed = TRUE)
+})
+
+test_that("a dry run states what each selection considers, selects, and leaves out", {
+  x <- wards()
+  p <- r8dry_run(r8summarize(
+    x,
+    calcs(n = n(), mean(each(base_type = "double"))),
+    by = "ward"
+  ))
+  s <- as.data.frame(p$selections)
+  expect_identical(unique(s$entry), 2L)
+  expect_identical(unique(s$each), "each(base_type = \"double\")")
+  expect_identical(s$column, names(x))
+  expect_identical(s$column[s$selected], c("alpha", "beta"))
+  expect_identical(s$left_out[s$column == "ward"], "key")
+  expect_identical(s$left_out[s$column == "beds"], "base_type")
+  expect_true(all(is.na(s$left_out[s$selected])))
+  # The entries count among every value of r8set().
+  q <- r8dry_run(r8set(x, list(flag = !x$open, calc(log(each("beta"))))))
+  expect_identical(as.data.frame(q$selections)$entry, 2L)
+  # A call without each() has no selections.
+  expect_null(r8dry_run(r8summarize(x, calcs(n = n())))$selections)
+  expect_null(r8dry_run(r8select(x, "alpha"))$selections)
+})
+
+test_that("r8select() and r8drop() take the columns that an each() selects", {
+  x <- wards()
+  expect_identical(
+    names(r8select(x, each(base_type = "double"))),
+    c("alpha", "beta")
+  )
+  expect_identical(names(r8select(x, each("beta", "ward"))), c("beta", "ward"))
+  expect_identical(
+    names(r8drop(x, each(starts_with = c("a", "b")))),
+    c("ward", "level", "seen", "open")
+  )
+  # Outside a grouped call, a selection leaves no key out.
+  expect_identical(names(r8select(x, each())), names(x))
+  p <- r8dry_run(r8select(x, each(matches = "^b")))
+  columns <- as.data.frame(p$columns)
+  expect_identical(columns$column[columns$change == "kept"], c("beta", "beds"))
+  s <- as.data.frame(p$selections)
+  expect_true(all(is.na(s$entry)))
+  expect_identical(s$left_out[!s$selected], rep("matches", 5L))
+  refuses(r8select(x, each("gamma")), "selection_problems")
+  refuses(r8drop(x, each(starts_with = "z")), "selection_problems")
+  refuses(r8select(x, 1), "method_missing")
+  refuses(r8drop(list(a = 1), each()), "not_r8_table")
+})

@@ -1,0 +1,418 @@
+# test-195-table-corpus.R
+# ::R8::
+# 2026- EDG rtemis.org
+
+# R's functions `x[i, j]`, `r8rename()`, `rbind()`, and `r8convert()` give the
+# result tables, the refusals, and the messages of the cases of `index`,
+# `take`, `rename`, `bind`, and `convert` of the conformance corpus.
+#
+# A result table is checked in four layers: its hash against the reference
+# hash, its document against the expected document with the members of each
+# object in any order, its type and the zones of its open date-time columns,
+# and its `.r8d` file, which reads back to the same hash and writes again to
+# the same bytes. A refusal and each message compare each part of the
+# condition exactly. A source package has no corpus, so the test skips outside
+# the repository.
+# spec: R8/rust-tables#steps
+
+# A parsed JSON value with the members of each object in code point order and
+# each number a double, so that two documents compare as their canonical
+# texts do.
+table_canon <- function(x) {
+  if (is.numeric(x)) {
+    return(as.double(x))
+  }
+  if (!is.list(x)) {
+    return(x)
+  }
+  x <- lapply(x, table_canon)
+  if (!is.null(names(x))) {
+    x <- x[order(names(x), method = "radix")]
+  }
+  x
+}
+
+# The paths at which two canonical documents differ, for the message of a
+# failure.
+table_diff <- function(a, b, at = "") {
+  if (identical(a, b)) {
+    return(character())
+  }
+  if (!is.list(a) || !is.list(b)) {
+    return(at)
+  }
+  keys <- union(names(a), names(b))
+  if (is.null(keys)) {
+    if (length(a) != length(b)) {
+      return(at)
+    }
+    keys <- seq_along(a)
+  }
+  unlist(lapply(keys, function(k) {
+    table_diff(a[[k]], b[[k]], paste0(at, "/", k))
+  }))
+}
+
+# The parts of a condition of R8, as a case states them, read from its printed
+# text: the first line is the headline and ` [code]`; the lines before the
+# first label are the detail; a line `    Expected: `, `    Received: `,
+# `       Cause: `, or `  Suggestion: ` begins a part; after a suggestion, a
+# line of 14 spaces and text is the next suggestion, aligned with the first,
+# and a line of 16 spaces continues the suggestion; another line without a
+# label continues the part before it. The case
+# then compares with the text that the user reads.
+table_condition <- function(cnd) {
+  lines <- strsplit(sub("\n$", "", conditionMessage(cnd)), "\n")[[1L]]
+  first <- regmatches(
+    lines[[1L]],
+    regexec("^(.*) \\[([a-z0-9_]+)\\]$", lines[[1L]])
+  )[[1L]]
+  out <- list(code = first[[3L]], headline = first[[2L]])
+  # The labels end at the 13th column; a problem's own labels end further in.
+  label <- "^ *(Expected|Received|Cause|Suggestion): (.*)$"
+  at_label <- function(line) {
+    m <- regexpr(":", line, fixed = TRUE)
+    m == 13L
+  }
+  key <- "detail"
+  for (line in lines[-1L]) {
+    m <- regmatches(line, regexec(label, line))[[1L]]
+    if (length(m) > 0L && at_label(line)) {
+      key <- tolower(m[[2L]])
+      text <- m[[3L]]
+      if (identical(key, "suggestion")) {
+        out[["suggestions"]] <- c(out[["suggestions"]], text)
+        next
+      }
+      out[[key]] <- text
+    } else if (identical(key, "suggestion") && grepl("^ {14}[^ ]", line)) {
+      out[["suggestions"]] <- c(out[["suggestions"]], substring(line, 15L))
+    } else if (identical(key, "suggestion")) {
+      n <- length(out[["suggestions"]])
+      out[["suggestions"]][[n]] <- paste0(
+        out[["suggestions"]][[n]],
+        "\n",
+        sub("^ {16}", "", line)
+      )
+    } else {
+      out[[key]] <- if (is.null(out[[key]])) {
+        line
+      } else {
+        paste0(out[[key]], "\n", line)
+      }
+    }
+  }
+  if (is.null(out[["suggestions"]])) {
+    out[["suggestions"]] <- character()
+  }
+  # Each suggestion but the last ends in `;`.
+  n <- length(out[["suggestions"]])
+  if (n > 1L) {
+    out[["suggestions"]][-n] <- sub(";$", "", out[["suggestions"]][-n])
+  }
+  out[c(
+    "code",
+    "headline",
+    "detail",
+    "expected",
+    "received",
+    "cause",
+    "suggestions"
+  )[
+    c(
+      "code",
+      "headline",
+      "detail",
+      "expected",
+      "received",
+      "cause",
+      "suggestions"
+    ) %in%
+      names(out)
+  ]]
+}
+
+# The parts of a condition of a case, in the order of `table_condition()`.
+table_expected_condition <- function(c) {
+  out <- list(
+    code = c[["code"]],
+    headline = c[["headline"]],
+    detail = c[["detail"]],
+    expected = c[["expected"]],
+    received = c[["received"]],
+    cause = c[["cause"]],
+    suggestions = as.character(unlist(c[["suggestions"]]))
+  )
+  out[!vapply(out, is.null, TRUE)]
+}
+
+# The type object of a table type that `r8_declare_type()` registered from
+# the IR of a suite, with the class and the name that `declare()` gives the
+# type objects of table types.
+table_type_object <- function(qname) {
+  structure(
+    function(...) NULL,
+    class = c("r8_table_type", "r8_type", "function"),
+    r8_name = qname
+  )
+}
+
+# A condition's parts as one line of text, for the message of a failure.
+table_text <- function(x) {
+  paste(deparse(x, width.cutoff = 500L), collapse = " ")
+}
+
+# The R object of an index of a case: a vector as its JSON array writes it, or
+# a tagged node as its tag states.
+table_index <- function(x) {
+  if (is.null(x)) {
+    return(quote(expr = ))
+  }
+  if (length(x) == 0L && is.list(x) && is.null(names(x))) {
+    return(integer())
+  }
+  conform_object(x)
+}
+
+test_that("R's functions give the tables and the refusals of the corpus", {
+  dir <- corpus_dir("table")
+  skip_if(is.null(dir), "the conformance corpus is not in a source package")
+  report <- corpus_report(
+    "table",
+    c("index", "take", "rename", "bind", "convert")
+  )
+  out <- file.path(dirname(dirname(dir)), "target", "conformance", "R8")
+  suites <- corpus_suites(dir)
+  expect_setequal(
+    names(suites),
+    c("bind.json", "convert.json", "index.json", "rename.json", "take.json")
+  )
+  ran <- 0L
+  for (file in names(suites)) {
+    suite <- suites[[file]]
+    versions <- list()
+    integers <- list()
+    for (doc in suite[["ir"]]) {
+      ns <- doc[["namespace"]]
+      for (t in doc[["types"]]) {
+        q <- paste0(ns, "::", t[["name"]])
+        versions[[q]] <- t[["version"]]
+        integers[[q]] <- unlist(lapply(t[["columns"]], function(column) {
+          if (identical(column[["type"]][["kind"]], "integer")) column[["name"]]
+        }))
+        # R declares its own namespace when it loads.
+        if (!identical(ns, "R8")) {
+          expect_length(r8_declare_type(t, ns)[["code"]], 0L)
+        }
+      }
+    }
+    value_of <- function(type, doc, tagged) {
+      if (tagged) {
+        # A JSON number reads as a double; a declared integer column takes
+        # its integers here, so that the construction converts nothing.
+        columns <- as.list(conform_object(doc))
+        for (n in intersect(integers[[type]], names(columns))) {
+          columns[[n]] <- as.integer(columns[[n]])
+        }
+        return(r8_new_value(columns, type, ""))
+      }
+      doc <- c(
+        list(
+          `$type` = type,
+          `$types` = stats::setNames(list(versions[[type]]), type)
+        ),
+        doc
+      )
+      res <- r8_value_from_document(corpus_json(doc), type, FALSE)
+      expect_null(res[["errors"]])
+      res[["value"]]
+    }
+    for (case in suite[["cases"]]) {
+      report$start(paste0("table/", file), case)
+      id <- case[["id"]]
+      op <- case[["op"]]
+      o <- case[["options"]]
+      want <- case[["expect"]]
+      where <- paste0(sub("[.]json$", "", file), ":", id)
+      texts <- !is.null(want[["refused"]]) || !is.null(want[["messages"]])
+      if (report$skip_listed()) {
+        next
+      }
+      if (texts && !identical(o[["syntax"]], "R")) {
+        report$skip("texts of another syntax")
+        next
+      }
+      tagged <- !is.null(case[["requires"]])
+      call <- switch(
+        op,
+        index = {
+          x <- value_of(case[["type"]], case[["input"]], tagged)
+          if (identical(o[["form"]], "x[j]")) {
+            j <- table_index(o[["j"]])
+            function() x[j]
+          } else {
+            e <- as.call(list(
+              quote(`[`),
+              quote(x),
+              table_index(o[["i"]]),
+              table_index(o[["j"]])
+            ))
+            function() eval(e)
+          }
+        },
+        take = {
+          x <- value_of(case[["type"]], case[["input"]], tagged)
+          rows <- as.integer(unlist(o[["rows"]])) + 1L
+          columns <- o[["columns"]]
+          j <- if (!is.null(columns[["names"]])) {
+            as.character(unlist(columns[["names"]]))
+          } else {
+            as.integer(unlist(columns[["positions"]])) + 1L
+          }
+          function() x[rows, j]
+        },
+        rename = {
+          x <- value_of(case[["type"]], case[["input"]], tagged)
+          from <- as.character(unlist(o[["from"]]))
+          to <- as.character(unlist(o[["to"]]))
+          function() r8rename(x, from, to)
+        },
+        bind = {
+          tables <- lapply(case[["input"]], function(t) {
+            value_of(t[["type"]], t[["document"]], tagged)
+          })
+          function() do.call(rbind, tables)
+        },
+        convert = {
+          x <- value_of(case[["type"]], case[["input"]], tagged)
+          to <- table_type_object(o[["to"]])
+          function() r8convert(x, to)
+        },
+        stop("the runner has no operation ", op)
+      )
+      messages <- list()
+      got <- tryCatch(
+        withCallingHandlers(
+          call(),
+          message = function(m) {
+            messages[[length(messages) + 1L]] <<- table_condition(m)
+            invokeRestart("muffleMessage")
+          }
+        ),
+        error = function(e) structure(list(e), class = "table_refused")
+      )
+      problems <- character()
+      if (!is.null(want[["refused"]])) {
+        if (!inherits(got, "table_refused")) {
+          problems <- "the call gave a value; the case expects a refusal"
+        } else {
+          g <- table_condition(got[[1L]])
+          w <- table_expected_condition(want[["refused"]])
+          for (k in union(names(g), names(w))) {
+            if (!identical(g[[k]], w[[k]])) {
+              problems <- c(
+                problems,
+                paste0(
+                  "refusal ",
+                  k,
+                  ": R gives ",
+                  encodeString(paste(g[[k]], collapse = " | "), quote = "\""),
+                  "; the case states ",
+                  encodeString(paste(w[[k]], collapse = " | "), quote = "\"")
+                )
+              )
+            }
+          }
+        }
+        hash <- NULL
+      } else if (inherits(got, "table_refused")) {
+        problems <- paste("refused:", conditionMessage(got[[1L]]))
+        hash <- NULL
+      } else {
+        value <- want[["value"]]
+        hash <- r8hash(got)
+        if (!identical(hash, value[["hash"]])) {
+          problems <- c(
+            problems,
+            paste0(
+              "hash ",
+              hash,
+              "; the case states ",
+              value[["hash"]]
+            )
+          )
+        }
+        doc <- r8_json_parse(r8to_json(got))
+        type <- doc[["$type"]]
+        doc <- doc[setdiff(names(doc), c("$type", "$types", "$declarations"))]
+        diff <- table_diff(
+          table_canon(doc),
+          table_canon(value[["document"]])
+        )
+        if (length(diff) > 0L) {
+          problems <- c(
+            problems,
+            paste0(
+              "the document differs at ",
+              paste(diff, collapse = ", "),
+              ": R gives ",
+              r8to_json(got)
+            )
+          )
+        }
+        if (!identical(type, value[["type"]])) {
+          problems <- c(
+            problems,
+            paste0(
+              "type ",
+              type,
+              "; the case states ",
+              value[["type"]]
+            )
+          )
+        }
+        for (column in names(value[["zones"]])) {
+          zone <- attr(got[[column]], "tzone", exact = TRUE)
+          if (!identical(zone, value[["zones"]][[column]])) {
+            problems <- c(problems, paste0("zone of `", column, "`"))
+          }
+        }
+        # The `.r8d` file reads back to the same hash and writes again to the
+        # same bytes; it is kept for the comparison of two hosts' files.
+        f <- file.path(out, paste0("table-", sub("[.]json$", "", file)))
+        dir.create(f, showWarnings = FALSE)
+        f <- file.path(f, paste0(id, ".r8d"))
+        r8write(got, f, overwrite = TRUE, verbosity = 0L)
+        back <- r8read(f, verbosity = 0L)
+        again <- tempfile(fileext = ".r8d")
+        r8write(back, again, verbosity = 0L)
+        if (!identical(r8hash(back), hash)) {
+          problems <- c(problems, "the `.r8d` file reads back to another hash")
+        }
+        if (!identical(readBin(f, "raw", 1e6), readBin(again, "raw", 1e6))) {
+          problems <- c(problems, "the `.r8d` file writes again to other bytes")
+        }
+        unlink(again)
+      }
+      want_messages <- lapply(want[["messages"]], table_expected_condition)
+      if (!identical(messages, want_messages)) {
+        problems <- c(
+          problems,
+          paste0(
+            "messages: R gives ",
+            paste(vapply(messages, table_text, ""), collapse = ", "),
+            "; the case states ",
+            paste(vapply(want_messages, table_text, ""), collapse = ", ")
+          )
+        )
+      }
+      if (!is.null(hash)) {
+        report$hash(hash)
+      }
+      report$run(expect_identical(problems, character(), info = where))
+      ran <- ran + 1L
+    }
+  }
+  report$close()
+  expect_gte(ran, 50L)
+})

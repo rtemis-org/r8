@@ -49,8 +49,9 @@ text. The declaration states this in a message.
 operators, S4 generics, and functions that are not generics raise
 \code{r8_declaration_error}. For \code{r8convert} and \code{r8converter}, the error
 names the converter's form. A converter from \code{r8converter(Target)} is
-the generic of the conversions to \code{Target}: \code{implement(as_target, Source)} and \code{implement(as_target, "character")} declare the conversion
-from an R8 type or a class, an impl of \code{From(source)} for \code{Target}, and
+the generic of the conversions to \code{Target}: \code{implement(as_target, Source)} and \code{implement(as_target, type_vec(type_character()))} declare
+the conversion from an R8 type or a kind of R's objects, an impl of
+\code{From(source)} for \code{Target}, and
 the method takes exactly \code{(x)}.
 }
 

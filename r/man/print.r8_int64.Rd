@@ -9,7 +9,7 @@
 \arguments{
 \item{x}{An \code{r8_int64}.}
 
-\item{...}{Not used.}
+\item{...}{Passed to \code{print()} of the text: \code{output_type} and \code{theme}.}
 }
 \value{
 \code{x}, invisibly.

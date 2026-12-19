@@ -18,6 +18,9 @@ pub const SHOWN_CHARS: usize = 40;
 pub enum Shown {
     /// A number, in its shortest decimal form that reads back exactly.
     Number(String),
+    /// A position, from 0, which each host writes in its convention
+    /// (`Syntax::base()`).
+    Position(i64),
     /// A logical.
     Bool(bool),
     /// A string, cut at [`SHOWN_CHARS`] characters; `cut` marks a cut
@@ -32,6 +35,17 @@ pub enum Shown {
     Date(String),
     /// A date-time, RFC 3339 in UTC.
     DateTime(String),
+    /// A date-time, by its zone: a name of the IANA database, or `None` for
+    /// an unset zone. The zone required is [`crate::problem::Problem::Zone`].
+    /// spec: R8/class-system#validation
+    Zone(Option<String>),
+    /// Date-times in two zones, each a name or `None` for an unset zone, in
+    /// the order found. The requirement is [`crate::problem::Problem::OneZone`].
+    /// Boxed, so that a `Shown` stays the size of a string and a flag.
+    Zones(Box<[Option<String>; 2]>),
+    /// A column in the unit given. The unit required is
+    /// [`crate::problem::Problem::Unit`].
+    Unit(String),
     /// A vector or a factor: its length.
     Length(u64),
     /// A matrix, an array, or a table: its dimensions (a table's rows and
@@ -45,11 +59,42 @@ pub enum Shown {
     Missing,
     /// A value of another kind than required, described: "a string".
     Kind(String),
+    /// A list whose name at this position, from 0, is missing, such as R's
+    /// `NA`, which no name of a map can be.
+    MissingName(i64),
     /// A struct, an enum, a map, or another value a diagnosis does not show.
     Other,
 }
 
 impl Shown {
+    /// Whether the value found describes a value as a whole, by its kind,
+    /// its length or dimensions, its zones, its unit, or a missing name,
+    /// which a report of a column writes after "found"; `false` for an element
+    /// shown by its value and for an absent, missing, or withheld value. Every
+    /// variant is listed, so that a new one states its answer.
+    /// spec: R8/cleanup#typed-messages
+    pub fn is_description(&self) -> bool {
+        match self {
+            Shown::Kind(_)
+            | Shown::Length(_)
+            | Shown::Dim(_)
+            | Shown::Zone(_)
+            | Shown::Zones(_)
+            | Shown::Unit(_)
+            | Shown::MissingName(_) => true,
+            Shown::Number(_)
+            | Shown::Position(_)
+            | Shown::Bool(_)
+            | Shown::String { .. }
+            | Shown::Date(_)
+            | Shown::DateTime(_)
+            | Shown::Sensitive
+            | Shown::Absent
+            | Shown::Missing
+            | Shown::Other => false,
+        }
+    }
+
     /// A number, in its shortest decimal form that reads back exactly, and
     /// `NaN`, `Inf`, and `-Inf` for the values that are not finite.
     pub fn number(x: f64) -> Shown {
@@ -149,7 +194,7 @@ fn sensitive(scope: &[FieldDef], lookup: &dyn TypeLookup, path: &[Step]) -> bool
     let mut fields: Vec<&FieldDef> = scope.iter().collect();
     for step in path {
         let seg = match step {
-            Step::Field(k) | Step::Column(k) => k.as_str(),
+            Step::Field(k, _) | Step::Column(k) => k.as_str(),
             // A map's value is the map's field's own.
             Step::Key(_) | Step::OrderedKey(_) => continue,
         };
@@ -187,24 +232,28 @@ pub(super) fn shown_scalar(s: Scalar) -> Shown {
         Scalar::Str(t) => Shown::string(&t),
         Scalar::Date(d) => Shown::Date(crate::canonical::date_text(d)),
         Scalar::DateTime(m) => Shown::DateTime(crate::canonical::datetime_text(m)),
+        Scalar::Civil(m) => Shown::DateTime(crate::canonical::civil_datetime_text(m)),
         Scalar::Array(xs) => Shown::Length(xs.len() as u64),
+        Scalar::Other(t) => Shown::Kind(t.describe()),
     }
 }
 
 /// A value as a diagnosis shows it, read in place: a vector, a matrix, or
 /// a table by its size alone.
-fn shown<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
+fn shown_val<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
     let Val::R(a, Some(ft)) = v else {
-        return shown_scalar(env.scalar(v));
+        return env.scalar(v).map_or(Shown::Other, shown_scalar);
     };
     let ft = unwrap_option(ft);
     match ft {
         FieldType::Vec { element, .. } => a
             .vec(element)
             .map_or(Shown::Other, |n| Shown::Length(n as u64)),
-        FieldType::Factor { levels, ordered } => a
-            .factor(levels.as_deref(), *ordered)
-            .map_or(Shown::Other, |f| Shown::Length(f.codes.len() as u64)),
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+            let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+            a.factor(levels, ordered)
+                .map_or(Shown::Other, |f| Shown::Length(f.codes.len() as u64))
+        }
         FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => a
             .dense(element)
             .map_or(Shown::Other, |d| Shown::Dim(d.shape.clone())),
@@ -216,12 +265,16 @@ fn shown<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
                 Shown::Dim(vec![t.rows, t.columns.len() as u64])
             })
         }
+        FieldType::Position => a.position().map_or(Shown::Other, Shown::Position),
         FieldType::Logical
         | FieldType::Integer(_)
         | FieldType::Double(_)
         | FieldType::Character(_)
         | FieldType::Date
-        | FieldType::Posixct => shown_scalar(env.scalar(Val::R(a, Some(ft)))),
+        | FieldType::Posixct { .. }
+        | FieldType::PosixctOpen { .. } => env
+            .scalar(Val::R(a, Some(ft)))
+            .map_or(Shown::Other, shown_scalar),
         _ => Shown::Other,
     }
 }
@@ -258,7 +311,7 @@ impl CompiledRule {
                     steps: p.clone(),
                 };
                 match env.eval(&var) {
-                    Ok(Ok(v)) => shown(&env, v),
+                    Ok(Ok(v)) => shown_val(&env, v),
                     Ok(Err(_)) => Shown::Absent,
                     Err(_) => Shown::Other,
                 }
@@ -312,7 +365,7 @@ impl CompiledRule {
             if element_sensitive {
                 out.element = Some(Shown::Sensitive);
             } else {
-                out.element = Some(shown(&e, Val::R(el.0, el.1)));
+                out.element = Some(shown_val(&e, Val::R(el.0, el.1)));
                 out.operands = operands(&e, condition, "/all/1");
             }
             Ok(false)
@@ -337,7 +390,7 @@ fn operands<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, e: &Expr, at: &str) -> Vec<
             continue;
         }
         let s = match env.eval(x) {
-            Ok(Ok(v)) => shown(env, v),
+            Ok(Ok(v)) => shown_val(env, v),
             Ok(Err(_)) => Shown::Absent,
             Err(_) => Shown::Other,
         };

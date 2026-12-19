@@ -893,14 +893,18 @@
                       {
                         "length": [
                           {
-                            "var": "seqlengths"
+                            "val": [
+                              "seqlengths"
+                            ]
                           }
                         ]
                       },
                       {
                         "length": [
                           {
-                            "var": "seqnames"
+                            "val": [
+                              "seqnames"
+                            ]
                           }
                         ]
                       }
@@ -911,14 +915,18 @@
                       {
                         "length": [
                           {
-                            "var": "is_circular"
+                            "val": [
+                              "is_circular"
+                            ]
                           }
                         ]
                       },
                       {
                         "length": [
                           {
-                            "var": "seqnames"
+                            "val": [
+                              "seqnames"
+                            ]
                           }
                         ]
                       }
@@ -929,14 +937,18 @@
                       {
                         "length": [
                           {
-                            "var": "genome"
+                            "val": [
+                              "genome"
+                            ]
                           }
                         ]
                       },
                       {
                         "length": [
                           {
-                            "var": "seqnames"
+                            "val": [
+                              "seqnames"
+                            ]
                           }
                         ]
                       }
@@ -944,7 +956,7 @@
                   }
                 ]
               },
-              "message": "seqnames, seqlengths, is_circular, and genome have one entry per sequence."
+              "description": "seqnames, seqlengths, is_circular, and genome have one entry per sequence."
             }
           ]
         }
@@ -968,7 +980,7 @@
                   {
                     "name": "seqnames",
                     "type": {
-                      "kind": "factor"
+                      "kind": "factor_open"
                     },
                     "description": "Sequence of each range, a dense factor; an Rle input is expanded by r8conform()."
                   },
@@ -1010,10 +1022,18 @@
                             {
                               "+": [
                                 {
-                                  "var": "start"
+                                  "as_double": [
+                                    {
+                                      "val": [
+                                        "start"
+                                      ]
+                                    }
+                                  ]
                                 },
                                 {
-                                  "var": "width"
+                                  "val": [
+                                    "width"
+                                  ]
                                 }
                               ]
                             },
@@ -1023,7 +1043,7 @@
                         2147483647
                       ]
                     },
-                    "message": "The end position, start + width - 1, fits in an integer."
+                    "description": "The end position, start + width - 1, fits in an integer."
                   }
                 ]
               },
@@ -1062,7 +1082,7 @@
             {
               "name": "metadata",
               "type": {
-                "kind": "json"
+                "kind": "semi_structured"
               },
               "default": {},
               "description": "Free-form metadata with a JSON form."
@@ -1076,16 +1096,22 @@
                   {
                     "levels": [
                       {
-                        "var": "ranges.seqnames"
+                        "val": [
+                          "ranges",
+                          "seqnames"
+                        ]
                       }
                     ]
                   },
                   {
-                    "var": "seqinfo.seqnames"
+                    "val": [
+                      "seqinfo",
+                      "seqnames"
+                    ]
                   }
                 ]
               },
-              "message": "The sequence factor's levels are the sequence names of seqinfo."
+              "description": "The sequence factor's levels are the sequence names of seqinfo."
             },
             {
               "id": "MCOLS_ROWS",
@@ -1094,20 +1120,24 @@
                   {
                     "nrow": [
                       {
-                        "var": "mcols"
+                        "val": [
+                          "mcols"
+                        ]
                       }
                     ]
                   },
                   {
                     "nrow": [
                       {
-                        "var": "ranges"
+                        "val": [
+                          "ranges"
+                        ]
                       }
                     ]
                   }
                 ]
               },
-              "message": "mcols has one row per range."
+              "description": "mcols has one row per range."
             },
             {
               "id": "NAMES_LENGTH",
@@ -1116,20 +1146,24 @@
                   {
                     "length": [
                       {
-                        "var": "names"
+                        "val": [
+                          "names"
+                        ]
                       }
                     ]
                   },
                   {
                     "nrow": [
                       {
-                        "var": "ranges"
+                        "val": [
+                          "ranges"
+                        ]
                       }
                     ]
                   }
                 ]
               },
-              "message": "names has one entry per range."
+              "description": "names has one entry per range."
             }
           ]
         },
@@ -1183,7 +1217,7 @@
             {
               "name": "metadata",
               "type": {
-                "kind": "json"
+                "kind": "semi_structured"
               },
               "default": {},
               "description": "Free-form metadata with a JSON form."
@@ -1195,11 +1229,13 @@
               "invariant": {
                 "non_decreasing": [
                   {
-                    "var": "ends"
+                    "val": [
+                      "ends"
+                    ]
                   }
                 ]
               },
-              "message": "Element ends are non-decreasing."
+              "description": "Element ends are non-decreasing."
             }
           ]
         }
@@ -1364,7 +1400,7 @@
             {
               "name": "metadata",
               "type": {
-                "kind": "json"
+                "kind": "semi_structured"
               },
               "default": {},
               "description": "Free-form metadata with a JSON form."
@@ -1376,21 +1412,28 @@
               "invariant": {
                 "all": [
                   {
-                    "var": "assays"
+                    "val": [
+                      "assays"
+                    ]
                   },
                   {
                     "===": [
                       {
                         "nrow": [
                           {
-                            "var": ".x.values"
+                            "val": [
+                              ".x",
+                              "values"
+                            ]
                           }
                         ]
                       },
                       {
                         "nrow": [
                           {
-                            "var": "row_data"
+                            "val": [
+                              "row_data"
+                            ]
                           }
                         ]
                       }
@@ -1398,28 +1441,35 @@
                   }
                 ]
               },
-              "message": "Every assay has one row per feature."
+              "description": "Every assay has one row per feature."
             },
             {
               "id": "ASSAY_COLS",
               "invariant": {
                 "all": [
                   {
-                    "var": "assays"
+                    "val": [
+                      "assays"
+                    ]
                   },
                   {
                     "===": [
                       {
                         "ncol": [
                           {
-                            "var": ".x.values"
+                            "val": [
+                              ".x",
+                              "values"
+                            ]
                           }
                         ]
                       },
                       {
                         "nrow": [
                           {
-                            "var": "col_data"
+                            "val": [
+                              "col_data"
+                            ]
                           }
                         ]
                       }
@@ -1427,7 +1477,7 @@
                   }
                 ]
               },
-              "message": "Every assay has one column per sample."
+              "description": "Every assay has one column per sample."
             },
             {
               "id": "COL_NAMES_LENGTH",
@@ -1436,20 +1486,24 @@
                   {
                     "length": [
                       {
-                        "var": "col_names"
+                        "val": [
+                          "col_names"
+                        ]
                       }
                     ]
                   },
                   {
                     "nrow": [
                       {
-                        "var": "col_data"
+                        "val": [
+                          "col_data"
+                        ]
                       }
                     ]
                   }
                 ]
               },
-              "message": "col_names has one entry per sample."
+              "description": "col_names has one entry per sample."
             }
           ]
         },
@@ -1522,7 +1576,7 @@
             {
               "name": "metadata",
               "type": {
-                "kind": "json"
+                "kind": "semi_structured"
               },
               "default": {},
               "description": "Free-form metadata with a JSON form.",
@@ -1544,21 +1598,28 @@
               "invariant": {
                 "all": [
                   {
-                    "var": "assays"
+                    "val": [
+                      "assays"
+                    ]
                   },
                   {
                     "===": [
                       {
                         "nrow": [
                           {
-                            "var": ".x.values"
+                            "val": [
+                              ".x",
+                              "values"
+                            ]
                           }
                         ]
                       },
                       {
                         "nrow": [
                           {
-                            "var": "row_data"
+                            "val": [
+                              "row_data"
+                            ]
                           }
                         ]
                       }
@@ -1566,7 +1627,7 @@
                   }
                 ]
               },
-              "message": "Every assay has one row per feature.",
+              "description": "Every assay has one row per feature.",
               "inherited_from": "SummarizedExperiment::SummarizedExperiment"
             },
             {
@@ -1574,21 +1635,28 @@
               "invariant": {
                 "all": [
                   {
-                    "var": "assays"
+                    "val": [
+                      "assays"
+                    ]
                   },
                   {
                     "===": [
                       {
                         "ncol": [
                           {
-                            "var": ".x.values"
+                            "val": [
+                              ".x",
+                              "values"
+                            ]
                           }
                         ]
                       },
                       {
                         "nrow": [
                           {
-                            "var": "col_data"
+                            "val": [
+                              "col_data"
+                            ]
                           }
                         ]
                       }
@@ -1596,7 +1664,7 @@
                   }
                 ]
               },
-              "message": "Every assay has one column per sample.",
+              "description": "Every assay has one column per sample.",
               "inherited_from": "SummarizedExperiment::SummarizedExperiment"
             },
             {
@@ -1606,20 +1674,24 @@
                   {
                     "length": [
                       {
-                        "var": "col_names"
+                        "val": [
+                          "col_names"
+                        ]
                       }
                     ]
                   },
                   {
                     "nrow": [
                       {
-                        "var": "col_data"
+                        "val": [
+                          "col_data"
+                        ]
                       }
                     ]
                   }
                 ]
               },
-              "message": "col_names has one entry per sample.",
+              "description": "col_names has one entry per sample.",
               "inherited_from": "SummarizedExperiment::SummarizedExperiment"
             },
             {
@@ -1627,11 +1699,13 @@
               "invariant": {
                 "is_null": [
                   {
-                    "var": "row_names"
+                    "val": [
+                      "row_names"
+                    ]
                   }
                 ]
               },
-              "message": "Feature names come from row_ranges."
+              "description": "Feature names come from row_ranges."
             },
             {
               "id": "RSE_NO_ROW_DATA",
@@ -1640,14 +1714,16 @@
                   {
                     "ncol": [
                       {
-                        "var": "row_data"
+                        "val": [
+                          "row_data"
+                        ]
                       }
                     ]
                   },
                   0
                 ]
               },
-              "message": "Feature annotations live in the metadata columns of row_ranges."
+              "description": "Feature annotations live in the metadata columns of row_ranges."
             },
             {
               "id": "ROW_RANGES_LENGTH",
@@ -1656,14 +1732,19 @@
                   {
                     "nrow": [
                       {
-                        "var": "row_ranges.ranges"
+                        "val": [
+                          "row_ranges",
+                          "ranges"
+                        ]
                       }
                     ]
                   },
                   {
                     "nrow": [
                       {
-                        "var": "row_data"
+                        "val": [
+                          "row_data"
+                        ]
                       }
                     ]
                   }
@@ -1672,12 +1753,14 @@
               "when": {
                 "is_variant": [
                   {
-                    "var": "row_ranges"
+                    "val": [
+                      "row_ranges"
+                    ]
                   },
                   "GRanges"
                 ]
               },
-              "message": "row_ranges has one range per feature."
+              "description": "row_ranges has one range per feature."
             }
           ]
         }

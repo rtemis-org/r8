@@ -4,16 +4,20 @@
 \alias{r8from_json}
 \title{Read an R8 value from JSON}
 \usage{
-r8from_json(type, json, load = NULL, declaration = "registered")
+r8from_json(type, json, ..., load = NULL, declaration = "registered")
 }
 \arguments{
 \item{type}{An R8 type object.}
 
 \item{json}{Character: The JSON document.}
 
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{load}{Optional Character: Packages to load, with \code{loadNamespace()},
 before the read, such as the package that declares an implementor of a
-\code{dyn()} field.}
+\code{type_dyn()} field.}
 
 \item{declaration}{Character \{"registered", "any"\}: \code{"registered"} refuses a
 document that was written under another declaration of a type than the

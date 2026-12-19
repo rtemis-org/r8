@@ -4,12 +4,38 @@
 \alias{r8convert}
 \title{Convert a value to an R8 type}
 \usage{
-r8convert(x, type)
+r8convert(
+  x,
+  type,
+  ...,
+  reorder_levels = FALSE,
+  round_to_microsecond = FALSE,
+  verbosity = 1L
+)
 }
 \arguments{
 \item{x}{The value to convert.}
 
 \item{type}{An R8 type object.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
+\item{reorder_levels}{Logical: If TRUE, a factor whose levels are its
+type's levels in another order is re-coded to the declared order, which a
+message states (\code{levels_reordered}); otherwise it is refused
+(\code{levels_order}).}
+
+\item{round_to_microsecond}{Logical: If TRUE, a date-time below the
+microsecond is rounded to the nearest microsecond, a tie to the even
+count, which a message states (\code{datetime_rounded}); otherwise it is
+refused (\code{not_microsecond}).}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, 1
+the summary of the changes that the call makes to the values given,
+grouped by kind, and what a table type replaces, and 2 and above a line for
+each change.}
 }
 \value{
 A value of \code{type}. A source without an impl raises
@@ -20,18 +46,59 @@ A value of \code{type}. A source without an impl raises
 Returns \code{x} when it is a value of \code{type}, and its upcast when \code{type} is an
 ancestor of its type (\code{r8upcast()}). Otherwise calls the \code{From(source)}
 impl of \code{type} for the nearest source with one: for an R8 value, its type,
-then its ancestors through \code{extends}, nearest first; for any other object,
-its class vector as \code{\link[=.class2]{.class2()}} gives it, which includes the implicit
-classes, such as \code{"matrix"}, \code{"integer"}, and \code{"numeric"}, and an S4
-object's superclasses. The impl receives \code{x}
+then its ancestors through \code{extends}, nearest first; for an object with a
+class, its class vector as \code{\link[=.class2]{.class2()}} gives it, with an S4 object's
+superclasses; for an object without a class, its base kind, such as
+\code{type_vec(type_double())}, then, for a matrix or an array, the shape of any
+element, \code{type_matrix()}. The impl receives \code{x}
 unchanged, and its result must be a value of \code{type}. Conversions are not
 chained.
 }
+\details{
+A table type converts, after the impls of the sources, any value that gives
+named columns (\link{Tabular}): a data frame or a value of another table. The
+columns are checked as the constructor checks them, with every problem in
+one error. \link{Raven} converts a table as \code{\link[=r8to_raven]{r8to_raven()}} does: the raven keeps the
+types, the units, the descriptions, and the rules.
+}
+\section{Tables of R8}{
+
+The type decides the columns that it declares. The result keeps everything
+else of \code{x}, a raven or a value of another table type: the types, the units,
+and the descriptions of the other columns, and the rules of \code{x}. A rule of \code{x}
+that the type declares is held once, by the type. A rule whose ID another rule
+of the type has takes a number, such as \code{BP_2}. A rule that reads a column that
+\code{x} lacks is dropped, which a message states (\code{rules_dropped}).
+
+One message, of the condition class \code{r8_types}, lists what the declaration
+replaces (\code{convert_replaced}): a bound, a set of values, a pattern, or the
+absence of missing cells that the column states in \code{x} and the type does not
+declare; a unit that the type does not declare; a description, an \code{of}, or a
+source name that it declares otherwise or not at all; and each rule that takes
+another ID or another description. A column without a unit takes the declared
+one, and a column of another unit is refused (\code{unit_differs}).
+
+The conversion reads the cells of the columns whose types do not follow from
+those of \code{x}, and of the columns that the rules to check read.
+}
+
+\section{Changes of storage}{
+
+The changes of storage that the type determines, such as a whole double
+stored as an integer, are made without a message: the call names the type.
+The changes that \code{reorder_levels} and \code{round_to_microsecond} permit are
+stated in one message.
+}
+
 \examples{
 op <- options(r8.namespace = "demo")
 Pct <- new_struct("Pct", fields = list(p = type_double(min = 0, max = 100)))
-impl(From("numeric"), Pct, methods = list(from = function(x) Pct(p = x * 100)))
+impl(From(type_vec(type_double())), target = Pct, methods = list(
+  from = function(x) Pct(p = x * 100)
+))
 r8convert(0.25, Pct)$p
+Ages <- new_table_type("Ages", columns = list(age = type_double(min = 0)))
+r8convert(data.frame(age = c(40, 52)), Ages)
 options(op)
 
 }

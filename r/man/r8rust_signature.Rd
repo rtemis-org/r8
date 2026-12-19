@@ -14,11 +14,12 @@ r8rust_signature(f)
 
 \item{x}{Character: Rust text.}
 
-\item{...}{Not used.}
+\item{...}{Passed to \code{print()} of the text: \code{output_type} and \code{theme}.}
 }
 \value{
 Character: The Rust text, of class \code{r8_rust_text}, which prints as
-the text.
+the text. A function that the registry does not hold, and whose record
+does not register it, signals \code{function_unregistered}.
 }
 \description{
 \code{r8rust_signature()} writes the Rust function that the body of a typed
@@ -35,7 +36,7 @@ function then takes the body \code{rust()} (\code{\link[=new_function]{new_funct
 op <- options(r8.namespace = "demo")
 level <- new_function(
   "level",
-  function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) {
+  function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) {
     y <- numeric(length(x))
     s <- 0
     for (i in seq_along(x)) {
@@ -45,7 +46,7 @@ level <- new_function(
     y
   },
   rules = list(rule(lo <= hi)),
-  return_type = vec(type_double()),
+  return_type = type_vec(type_double()),
   description = "Holds a running level between `lo` and `hi`."
 )
 r8rust_signature(level)

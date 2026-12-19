@@ -29,17 +29,27 @@ use rtemis_r8::abi::{
     ABI_VERSION, Codec, Exports, FunctionEntry, ImplEntry, MethodFn, POSITION_ANY, POSITION_CLASS,
     POSITION_TYPE, Position,
 };
+use rtemis_r8::diagnostic::abi::{AbiRefused, AbiTable};
+pub(crate) use rtemis_r8::diagnostic::messages::dispatch::CodecStale;
+use rtemis_r8::diagnostic::records::RecordSource;
 use rtemis_r8::exports::ImplRow;
 use rtemis_r8::ir::{IrDocument, TraitDef, TypeDef, TypeRef};
 use rtemis_r8::name::{Name, QualifiedName};
+use rtemis_r8::problem::RSyntax;
 
 fn fail(message: impl Into<String>) -> Error {
     Error::Other(message.into())
 }
 
-/// The size of `R8Exports` of this ABI version, which every exports table
-/// holds; a table of a later R8 is larger.
-const EXPORTS_SIZE: u32 = rtemis_r8::abi::EXPORTS_MIN_SIZE as u32;
+/// The error of a table of the package's compiled code whose value differs
+/// from the installed R8's, worded by the core with its code.
+fn abi_refused(table: AbiTable, found: usize) -> Error {
+    fail(AbiRefused { table, found }.text(&RSyntax))
+}
+
+/// The size of `R8Exports` in R8's header, the one size of a table that R8
+/// reads.
+const EXPORTS_SIZE: u32 = rtemis_r8::abi::EXPORTS_SIZE as u32;
 
 /// A registered impl function.
 #[derive(Clone, Copy)]
@@ -48,12 +58,13 @@ struct ImplFn {
 }
 
 /// A registered codec of a Rust-stored type.
-#[derive(Clone, Copy)]
 struct CodecPtr {
     table: *const Codec,
     /// The generation of the registry at which the type's declaration was the
     /// one that the codec was compiled against.
     current: Option<u64>,
+    /// The package that registered the codec.
+    package: String,
 }
 
 // The tables are static data of loaded shared objects, read on R's main
@@ -81,25 +92,27 @@ struct Compiled {
     owned: HashMap<String, Owned>,
 }
 
-fn compiled() -> &'static Mutex<Compiled> {
+fn compiled_entries() -> &'static Mutex<Compiled> {
     static COMPILED: OnceLock<Mutex<Compiled>> = OnceLock::new();
     COMPILED.get_or_init(|| Mutex::new(Compiled::default()))
 }
 
 /// The codec of the Rust-stored type `name`, when a package registered one. A
 /// type that was declared otherwise after that has no codec to build a value
-/// with, which the error says.
-pub(crate) fn codec(name: &str) -> std::result::Result<Option<*const Codec>, String> {
-    let mut c = compiled().lock().unwrap_or_else(|e| e.into_inner());
+/// with: the core's message `codec_stale`, which names the package that
+/// registered the codec.
+pub(crate) fn codec(name: &str) -> std::result::Result<Option<*const Codec>, CodecStale> {
+    let mut c = compiled_entries().lock().unwrap_or_else(|e| e.into_inner());
     let Some(v) = c.types.get_mut(name) else {
         return Ok(None);
     };
     let now = crate::construct::GENERATION.load(std::sync::atomic::Ordering::Relaxed);
     if v.current != Some(now) {
         if !crate::pins::is_current(unsafe { (*v.table).module }, name) {
-            return Err(format!(
-                "`{name}` was declared again after its package registered its compiled code; load the package again"
-            ));
+            return Err(CodecStale {
+                type_name: name.to_string(),
+                pkg: Some(v.package.clone()),
+            });
         }
         v.current = Some(now);
     }
@@ -114,7 +127,7 @@ pub(crate) fn codec(name: &str) -> std::result::Result<Option<*const Codec>, Str
 /// @noRd
 #[extendr]
 fn r8_compiled_types() -> Result<List> {
-    let c = compiled()
+    let c = compiled_entries()
         .lock()
         .map_err(|_| fail("the registry of compiled exports is unavailable"))?;
     let mut names: Vec<&String> = c.types.keys().collect();
@@ -134,32 +147,30 @@ fn r8_compiled_types() -> Result<List> {
     Ok(list!(type_name = type_name, complete = complete))
 }
 
-/// The size of `R8Codec` of this ABI version, which every codec table holds.
-const CODEC_SIZE: u32 = rtemis_r8::abi::CODEC_MIN_SIZE as u32;
+/// The size of `R8Codec` in R8's header, the one size of a codec that R8
+/// reads.
+const CODEC_SIZE: u32 = rtemis_r8::abi::CODEC_SIZE as u32;
 
-/// The codec tables of an exports table. The array's stride is the `size` of
-/// its entries, so a package built against a later header, whose entries
-/// carry appended fields, is read at the offsets it wrote.
+/// The codec tables of an exports table, each of the size of `R8Codec` in
+/// R8's header, which is the array's stride.
 fn type_tables(e: &Exports) -> Result<Vec<*const Codec>> {
     if e.types.is_null() || e.n_types == 0 {
         return Ok(Vec::new());
     }
     let base = e.types.cast::<u8>();
     let stride = unsafe { (*e.types).size };
-    if stride < CODEC_SIZE {
-        return Err(fail(format!(
-            "the codec tables have size {stride}; ABI version {ABI_VERSION} requires at least {CODEC_SIZE}"
-        )));
+    if stride != CODEC_SIZE {
+        return Err(abi_refused(AbiTable::Codecs, stride as usize));
     }
     let mut out = Vec::with_capacity(e.n_types);
     for i in 0..e.n_types {
         let v = unsafe { base.add(i * stride as usize) }.cast::<Codec>();
         let size = unsafe { (*v).size };
         if size != stride {
-            return Err(fail(format!(
-                "codec table {} has size {size}; the first has size {stride}",
-                i + 1
-            )));
+            return Err(abi_refused(
+                AbiTable::Codec(i + 1, stride as usize),
+                size as usize,
+            ));
         }
         out.push(v);
     }
@@ -172,12 +183,9 @@ fn impl_entries(e: &Exports) -> Result<Vec<&ImplEntry>> {
     if e.impls.is_null() || e.n_impls == 0 {
         return Ok(Vec::new());
     }
-    let size = rtemis_r8::abi::IMPL_ENTRY_MIN_SIZE;
-    if e.impl_size < size {
-        return Err(fail(format!(
-            "the impl entries have size {}; ABI version {ABI_VERSION} requires at least {size}",
-            e.impl_size
-        )));
+    let size = rtemis_r8::abi::IMPL_ENTRY_SIZE;
+    if e.impl_size != size {
+        return Err(abi_refused(AbiTable::ImplEntries, e.impl_size));
     }
     let base = e.impls.cast::<u8>();
     Ok((0..e.n_impls)
@@ -227,9 +235,7 @@ fn positions(entry: &ImplEntry, package: &str) -> Result<Vec<TypeRef>> {
 }
 
 /// The `R8Exports` an external pointer holds, checked: the tag, the ABI
-/// version, and the size. The table is copied, its members past the end of a
-/// smaller table of an earlier R8 zero, so that no reference spans memory that
-/// the table does not hold.
+/// version, and the size, which is the size of `R8Exports` in R8's header.
 fn exports_of(ptr: &Robj) -> Result<Exports> {
     let x = unsafe { ptr.get() };
     if ptr.rtype() != Rtype::ExternalPtr {
@@ -253,24 +259,14 @@ fn exports_of(ptr: &Robj) -> Result<Exports> {
     // The two first members, which every table of this ABI holds.
     let (version, size) = unsafe { ((*p).abi_version, (*p).size) };
     if version != ABI_VERSION {
-        return Err(fail(format!(
-            "the package was built against R8 ABI version {}, and this R8 provides version {ABI_VERSION}; reinstall the package",
-            version
-        )));
+        return Err(abi_refused(AbiTable::Version, version as usize));
     }
-    if size < EXPORTS_SIZE {
-        return Err(fail(format!(
-            "the exports table has {} bytes, fewer than the {EXPORTS_SIZE} of ABI version {ABI_VERSION}; reinstall the package against the installed R8",
-            size
-        )));
+    if size != EXPORTS_SIZE {
+        return Err(abi_refused(AbiTable::Exports, size as usize));
     }
-    let n = (size as usize).min(std::mem::size_of::<Exports>());
-    let mut e = std::mem::MaybeUninit::<Exports>::zeroed();
-    // Every member is a number or a pointer, for which zero is a value.
-    unsafe {
-        std::ptr::copy_nonoverlapping(p.cast::<u8>(), e.as_mut_ptr().cast::<u8>(), n);
-        Ok(e.assume_init())
-    }
+    // The table is of this header's layout, whose every member is a number or
+    // a pointer.
+    Ok(unsafe { std::ptr::read(p) })
 }
 
 /// The declarations of an exports table's declaration record.
@@ -292,8 +288,8 @@ fn record_declarations(e: &Exports, ns: &str) -> Result<Declarations> {
         return Err(fail("the exports table has no declaration record"));
     }
     let bytes = unsafe { std::slice::from_raw_parts(e.ir_record, e.ir_record_len) };
-    let entries = record::decode(bytes)
-        .map_err(|e| fail(format!("the exports table's record does not read: {e}")))?;
+    let entries =
+        record::decode(bytes).map_err(|e| fail(RecordSource::Exports.text(&e, &RSyntax)))?;
     let mut out = Declarations::default();
     for entry in entries {
         let own = entry.namespace.as_str() == ns;
@@ -343,7 +339,7 @@ fn signature(
         None => {
             let bytes = unsafe { std::slice::from_raw_parts(entry.signature, entry.signature_len) };
             let t = record::decode(bytes)
-                .map_err(|e| fail(format!("the signature of an impl entry does not read: {e}")))?
+                .map_err(|e| fail(RecordSource::ImplSignature.text(&e, &RSyntax)))?
                 .into_iter()
                 .find_map(|e| match e.declaration {
                     Declaration::Trait(t) => Some(std::rc::Rc::new(t)),
@@ -436,7 +432,7 @@ fn read_rows(
 /// @param package Character: The registering package.
 /// @return List: One element per method, accessor, or tag member that differs,
 ///   each a list of `of` (the trait), `member`, `target` (the impl's positions,
-///   `""` for an accessor and a tag), `messages`, and, for a method,
+///   `NA` for an accessor and a tag), `messages`, and, for a method,
 ///   `signature`, its IR as compiled code has it.
 /// @keywords internal
 /// @noRd
@@ -449,7 +445,8 @@ fn r8_exports_signatures(ptr: Robj, package: crate::utf8::Utf8) -> Result<List> 
     let (rows, problems) = read_rows(e, package, &reg)?;
     let mut out: Vec<Robj> = Vec::new();
     for p in problems {
-        let signature = crate::irser::to_r(&p.signature).map_err(|e| fail(e.to_string()))?;
+        let signature = crate::irser::declaration_to_r(&p.signature, lookup)
+            .map_err(|e| fail(e.to_string()))?;
         out.push(
             list!(
                 of = p.r#trait,
@@ -475,7 +472,7 @@ fn r8_exports_signatures(ptr: Robj, package: crate::utf8::Utf8) -> Result<List> 
                     list!(
                         of = name.as_str(),
                         member = m.member.as_str(),
-                        target = "",
+                        target = Robj::from(Rstr::na()),
                         messages = m.message.as_str()
                     )
                     .into(),
@@ -508,7 +505,9 @@ fn r8_exports_document(ptr: Robj, ns: crate::utf8::Utf8) -> Result<Robj> {
         impls: Vec::new(),
         functions: Vec::new(),
     };
-    crate::irser::to_r(&doc).map_err(|e| fail(e.to_string()))
+    // Each default written against the record's types, then the registry's.
+    let reg = crate::declare::snapshot()?;
+    crate::irser::declaration_to_r(&doc, &*reg).map_err(|e| fail(e.to_string()))
 }
 
 /// The parent that a declaration extends.
@@ -520,12 +519,12 @@ fn parent_of(t: &TypeDef) -> Option<&QualifiedName> {
 }
 
 /// Compares the types and traits of an exports table with the registered
-/// declarations. A trait of the record compares by its hash
-/// (`impl_signature::trait_hash()`). A type of the record compares by declaration hash and by its parent,
-/// which the hash excludes: the Rust hash reads
-/// the registry with the record's types in place of its namespace's types
-/// of the same names, and the R hash reads the registry alone. A codec whose
-/// type has no declaration in the record is an error.
+/// declarations. A type of the record compares by declaration hash and by its
+/// parent, which the hash excludes, and a trait by its hash
+/// (`identity::trait_hash()`). The Rust hashes read the registry with
+/// the record's types in place of its namespace's types of the same names,
+/// and the R hashes read the registry alone. A codec whose type has no
+/// declaration in the record is an error.
 ///
 /// @param ptr The external pointer that `r8_exports` returned.
 /// @param ns Character: The package's namespace.
@@ -560,7 +559,7 @@ fn r8_exports_compare(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
     let hash_r = |q: &QualifiedName| {
         lookup_r
             .find(q)
-            .map(|_| rtemis_r8::canonical::declaration_hash(q, lookup_r))
+            .map(|_| rtemis_r8::identity::declaration_hash(q, lookup_r))
     };
     let mut names = Vec::new();
     let mut status = Vec::new();
@@ -571,7 +570,7 @@ fn r8_exports_compare(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
         let s = match &hash_r(&q) {
             None => "missing",
             Some(h)
-                if *h == rtemis_r8::canonical::declaration_hash(&q, lookup_rust)
+                if *h == rtemis_r8::identity::declaration_hash(&q, lookup_rust)
                     && lookup_r.find(&q).and_then(parent_of) == parent_of(t) =>
             {
                 "same"
@@ -587,11 +586,8 @@ fn r8_exports_compare(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
             namespace: namespace.clone(),
             name: t.name.clone(),
         };
-        let rust = rtemis_r8::impl_signature::trait_hash(t);
-        let s = match lookup_r
-            .trait_of(&q)
-            .map(rtemis_r8::impl_signature::trait_hash)
-        {
+        let rust = rtemis_r8::identity::trait_hash(t);
+        let s = match lookup_r.trait_of(&q).map(rtemis_r8::identity::trait_hash) {
             None => "missing",
             Some(h) if h == rust => "same",
             Some(_) => "differs",
@@ -615,7 +611,8 @@ fn r8_exports_compare(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
 /// @return List: of each impl function, `trait_name`; `tuple`, the key of its
 ///   positions; and `method`. `changed` holds the types of other packages whose
 ///   registered declarations do not refine those that the code was compiled
-///   against: `type_name`, and `message`, of each difference.
+///   against: `type_name`, and `message`, of each difference. Or the
+///   `r8_refused` list of the registry's refusal of an impl.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -663,6 +660,7 @@ fn r8_register_exports(
             CodecPtr {
                 table: v,
                 current: None,
+                package: package.to_string(),
             },
         ));
     }
@@ -682,7 +680,7 @@ fn r8_register_exports(
     // A narrower result type is checked against the impls declared before it.
     impls.sort_by_key(|i| i.methods.iter().any(|m| m.return_type().is_some()));
     for i in impls {
-        crate::declare::declare_impl(i, ns)?;
+        crate::declare::ok_or_return!(crate::declare::declare_impl(i, ns)?, |r| r);
     }
     let keys: Vec<ImplKey> = rows
         .iter()
@@ -698,13 +696,13 @@ fn r8_register_exports(
     crate::pins::put(package, e.module, own.chain(held.foreign).collect());
     let mut changed_type = Vec::new();
     let mut changed_message = Vec::new();
-    for (name, found) in crate::pins::changed(e.module, &namespace) {
+    for (name, found) in crate::pins::changed_types(e.module, &namespace) {
         for d in found {
             changed_type.push(name.clone());
             changed_message.push(d.message);
         }
     }
-    let mut c = compiled()
+    let mut c = compiled_entries()
         .lock()
         .map_err(|_| fail("the registry of compiled exports is unavailable"))?;
     if let Some(old) = c.owned.remove(package) {
@@ -761,11 +759,14 @@ fn r8_exports_traits(ptr: Robj) -> Result<Vec<String>> {
 
 /// The compiled impl function of `method` of the trait `trait_name` for the
 /// positions `tuple`, as an external pointer to the function, which R passes
-/// to R8's C routine `invoke` (`r8_native_symbols()`).
+/// to R8's C routine `invoke` (`r8_native_symbols()`). Its tag holds the
+/// trait, the positions, the method, and the package `pkg`, which `invoke`
+/// names in `rust_body_unregistered` once the package's library unloads.
 ///
 /// @param trait_name Character: The qualified trait name.
 /// @param tuple Character: The key of the positions (`tuple_key()`).
 /// @param method Character: The method.
+/// @param pkg Character: The package whose exports hold the function.
 /// @return An external pointer.
 /// @keywords internal
 /// @noRd
@@ -774,12 +775,13 @@ fn r8_impl_fn(
     trait_name: crate::utf8::Utf8,
     tuple: crate::utf8::Utf8,
     method: crate::utf8::Utf8,
+    pkg: crate::utf8::Utf8,
 ) -> Result<Robj> {
     let trait_name: &str = &trait_name;
     let tuple: &str = &tuple;
     let method: &str = &method;
     let f = {
-        let c = compiled()
+        let c = compiled_entries()
             .lock()
             .map_err(|_| fail("the registry of compiled exports is unavailable"))?;
         c.impls
@@ -795,10 +797,11 @@ fn r8_impl_fn(
             "`{tuple}` has no compiled impl of `{trait_name}` (method `{method}`)"
         )));
     };
+    let tag: Robj = vec![trait_name, tuple, method, &*pkg].into();
     Ok(unsafe {
         Robj::from_sexp(extendr_ffi::R_MakeExternalPtr(
             f.call as *mut std::ffi::c_void,
-            extendr_ffi::R_NilValue,
+            tag.get(),
             extendr_ffi::R_NilValue,
         ))
     })
@@ -823,21 +826,14 @@ fn r8_clear_external_ptrs(ptrs: List) {
 }
 
 /// The function entries of an exports table, whose array has the stride
-/// `function_size`; none in a table of fewer bytes than the members of the
-/// entries need.
+/// `function_size`, the size of `R8FunctionEntry` in R8's header.
 fn function_entries(e: &Exports) -> Result<Vec<&FunctionEntry>> {
-    if (e.size as usize) < rtemis_r8::abi::EXPORTS_FUNCTIONS_SIZE
-        || e.functions.is_null()
-        || e.n_functions == 0
-    {
+    if e.functions.is_null() || e.n_functions == 0 {
         return Ok(Vec::new());
     }
-    let size = rtemis_r8::abi::FUNCTION_ENTRY_MIN_SIZE;
-    if e.function_size < size {
-        return Err(fail(format!(
-            "the function entries have size {}; ABI version {ABI_VERSION} requires at least {size}",
-            e.function_size
-        )));
+    let size = rtemis_r8::abi::FUNCTION_ENTRY_SIZE;
+    if e.function_size != size {
+        return Err(abi_refused(AbiTable::FunctionEntries, e.function_size));
     }
     let base = e.functions.cast::<u8>();
     Ok((0..e.n_functions)
@@ -864,11 +860,7 @@ fn entry_function(entry: &FunctionEntry, ns: &str) -> Result<(String, rtemis_r8:
     }
     let bytes = unsafe { std::slice::from_raw_parts(entry.declaration, entry.declaration_len) };
     let f = record::decode(bytes)
-        .map_err(|e| {
-            fail(format!(
-                "the declaration of the function entry `{name}` does not read: {e}"
-            ))
-        })?
+        .map_err(|e| fail(RecordSource::FunctionEntry(&name).text(&e, &RSyntax)))?
         .into_iter()
         .find_map(|e| match e.declaration {
             Declaration::Function(f) if e.namespace.as_str() == ns => Some(f),
@@ -932,12 +924,15 @@ fn r8_exports_functions(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
     ))
 }
 
-/// A registered function body: the compiled function, and the symbols of the
-/// declaration's parameters in order, `...` included.
+/// A registered function body: the compiled function, the symbols of the
+/// declaration's parameters in order, `...` included, and, for a body of R8
+/// itself, the bodies of its companions (`Own`).
 struct Native {
     call: MethodFn,
     params: Vec<extendr_ffi::SEXP>,
     package: String,
+    dry_run: Option<MethodFn>,
+    explain: Option<MethodFn>,
 }
 
 thread_local! {
@@ -1009,11 +1004,233 @@ fn r8_register_functions(
                     call: *call,
                     params: params.clone(),
                     package: package.to_string(),
+                    dry_run: None,
+                    explain: None,
                 },
             );
         }
     });
     Ok(rows.into_iter().map(|(_, q, _, _)| q).collect())
+}
+
+/// A function of R8 whose body is in Rust: its qualified name, its declared
+/// parameters' names in order, `...` included where it is a parameter and not
+/// the end of the positional parameters, its body, the bodies of its
+/// dry run and its plan, and the generic of R8 whose method it is, which a
+/// record of its arguments names as the function that the user calls. Each
+/// body takes the checked arguments of the call in the order of `params`.
+pub(crate) struct Own {
+    pub(crate) name: &'static str,
+    pub(crate) params: &'static [&'static str],
+    pub(crate) body: MethodFn,
+    /// The body that describes what a call would change, for `r8dry_run()`.
+    pub(crate) dry_run: Option<MethodFn>,
+    /// The body that gives the plan of a call, for `r8explain()`.
+    pub(crate) explain: Option<MethodFn>,
+    pub(crate) generic: Option<&'static str>,
+}
+
+/// The functions of R8 whose bodies are in Rust.
+fn own_rows() -> [Own; 15] {
+    [
+        crate::table::SELECT,
+        crate::table::DROP,
+        crate::table::SELECT_EACH,
+        crate::table::DROP_EACH,
+        crate::table::JOIN,
+        crate::table::JOIN_ASOF,
+        crate::table::JOIN_OVERLAP,
+        crate::table::RENAME,
+        crate::table::CLEAN_NAMES,
+        crate::table::UNPIVOT,
+        crate::table::SET,
+        crate::table::FILTER,
+        crate::table::SUMMARIZE,
+        crate::table::PIVOT,
+        crate::table::MAP_COLUMNS,
+    ]
+}
+
+/// The generic of R8 whose method is the function `q`, one of R8's functions
+/// whose bodies are in Rust: `R8::select` for `R8::select_names`.
+pub(crate) fn own_generic(q: &str) -> Option<&'static str> {
+    own_rows()
+        .into_iter()
+        .find(|r| r.name == q)
+        .and_then(|r| r.generic)
+}
+
+/// Registers the bodies of R8's own functions under the package `R8`, after
+/// R8 declares the functions when it loads. One error reports each function of
+/// `declared`, R8's functions whose body is `rust()`, without a row, each row
+/// without a declared function, and each row whose parameters differ from the
+/// declaration's in name or order.
+///
+/// @param declared Character: The qualified names of R8's functions whose body
+///   is `rust()`.
+/// @return `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_register_own(declared: Vec<String>) -> Result<()> {
+    let reg = crate::declare::snapshot()?;
+    let lookup: &dyn rtemis_r8::rules::TypeLookup = &*reg;
+    let rows = own_rows();
+    let mut problems = Vec::new();
+    for q in &declared {
+        if !rows.iter().any(|r| r.name == q) {
+            problems.push(format!(
+                "`{q}()` has the body rust() and no row of R8's bodies"
+            ));
+        }
+    }
+    let mut native = Vec::new();
+    for row in &rows {
+        if !declared.iter().any(|q| q == row.name) {
+            problems.push(format!(
+                "the row of `{}()` names no function of R8 whose body is rust()",
+                row.name
+            ));
+            continue;
+        }
+        let Some(f) = QualifiedName::parse(row.name)
+            .ok()
+            .and_then(|q| lookup.function_of(&q))
+        else {
+            problems.push(format!("`{}()` is not declared", row.name));
+            continue;
+        };
+        let params: Vec<&str> = f.params.iter().map(|p| p.name()).collect();
+        if params != row.params {
+            problems.push(format!(
+                "the row of `{}()` takes ({}), and its declaration ({})",
+                row.name,
+                row.params.join(", "),
+                params.join(", ")
+            ));
+            continue;
+        }
+        let install = |s: &str| {
+            let c = std::ffi::CString::new(s).unwrap_or_default();
+            unsafe { Rf_install(c.as_ptr()) }
+        };
+        native.push((
+            install(row.name) as usize,
+            Native {
+                call: row.body,
+                params: row.params.iter().map(|p| install(p)).collect(),
+                package: "R8".to_string(),
+                dry_run: row.dry_run,
+                explain: row.explain,
+            },
+        ));
+    }
+    if !problems.is_empty() {
+        return Err(fail(format!(
+            "R8's functions with bodies in Rust do not match their declarations: {}",
+            problems.join("; ")
+        )));
+    }
+    clear_native("R8");
+    NATIVE.with(|n| n.borrow_mut().extend(native));
+    Ok(())
+}
+
+thread_local! {
+    /// The refusal of the last call of a body of R8 that returned `R8_ERROR`:
+    /// an object of class `r8_refused` or `r8_problems`, which the routine
+    /// `native` raises from the function's frame.
+    static REFUSED: std::cell::RefCell<Option<Robj>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Writes the text `s` into the field `to` of an error report, truncated to
+/// whole UTF-8 characters, and NUL-terminated.
+fn fill_text(to: &mut [std::os::raw::c_char], s: &str) {
+    let mut n = s.len().min(to.len() - 1);
+    while !s.is_char_boundary(n) {
+        n -= 1;
+    }
+    for (d, b) in to.iter_mut().zip(&s.as_bytes()[..n]) {
+        *d = *b as std::os::raw::c_char;
+    }
+    to[n] = 0;
+}
+
+/// Returns `R8_ERROR` from a body of R8 whose work refused, with `refusal`
+/// in the slot that the routine `native` takes (`r8_take_own_refusal()`), and the
+/// error report's code. The refusal is an object of class `r8_refused`, or the
+/// problems of an argument (`crate::signature::argument_refusal()`).
+pub(crate) fn refuse(refusal: Robj, err: *mut rtemis_r8::abi::Error) -> rtemis_r8::abi::Status {
+    REFUSED.with(|r| *r.borrow_mut() = Some(refusal));
+    fill_text(unsafe { &mut (*err).code }, "refused");
+    rtemis_r8::abi::ERROR
+}
+
+/// The status of a body of R8 whose work `f` gives the result, a refusal, or
+/// R8's own error: the result in `*result`, which the routine protects as the
+/// body returns; the refusal in the slot (`refuse()`); and the text of an error,
+/// or of a panic, in the error report, which R raises as the compiled body's
+/// error.
+pub(crate) fn own_status(
+    result: *mut rtemis_r8::abi::Sexp,
+    err: *mut rtemis_r8::abi::Error,
+    f: impl FnOnce() -> Result<std::result::Result<Robj, Robj>>,
+) -> rtemis_r8::abi::Status {
+    let (code, message) = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(Ok(Ok(v))) => {
+            unsafe { *result = v.get() as rtemis_r8::abi::Sexp };
+            return rtemis_r8::abi::OK;
+        }
+        Ok(Ok(Err(refusal))) => return refuse(refusal, err),
+        Ok(Err(e)) => ("r8_error", e.to_string()),
+        Err(p) => (
+            "panic",
+            p.downcast_ref::<String>()
+                .cloned()
+                .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_else(|| "a panic without a message".to_string()),
+        ),
+    };
+    unsafe {
+        fill_text(&mut (*err).code, code);
+        fill_text(&mut (*err).message, &message);
+    }
+    rtemis_r8::abi::ERROR
+}
+
+/// The refusal that a body of R8 left (`refuse()`), taken from the slot, or
+/// `R_NilValue`. Allocates no R memory; the caller protects the object at
+/// once.
+#[unsafe(no_mangle)]
+pub extern "C" fn r8_take_own_refusal() -> extendr_ffi::SEXP {
+    REFUSED.with(|r| match r.borrow_mut().take() {
+        Some(x) => unsafe { x.get() },
+        None => unsafe { extendr_ffi::R_NilValue },
+    })
+}
+
+/// The body of a companion of the function whose key is the symbol `key`,
+/// which the routine `companion` calls: for `which` 0, the dry-run body; for
+/// 1, the body of the plan. `None` for a function without such a body, which
+/// R8's companions call only for its own functions (`Own`).
+///
+/// # Safety
+///
+/// `key` is a symbol.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_native_companion(
+    key: extendr_ffi::SEXP,
+    which: std::os::raw::c_int,
+) -> Option<MethodFn> {
+    NATIVE.with(|n| {
+        let n = n.try_borrow().ok()?;
+        let v = n.get(&(key as usize))?;
+        match which {
+            0 => v.dry_run,
+            1 => v.explain,
+            _ => None,
+        }
+    })
 }
 
 /// Removes the function bodies that `package` registered, whose library
@@ -1093,6 +1310,7 @@ fn r8_rust_signature_text(qname: crate::utf8::Utf8) -> Result<String> {
 extendr_module! {
     mod exports;
     fn r8_clear_functions;
+    fn r8_register_own;
     fn r8_exports_functions;
     fn r8_register_functions;
     fn r8_rust_signature_text;

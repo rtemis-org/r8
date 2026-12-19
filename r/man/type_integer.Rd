@@ -4,35 +4,40 @@
 \alias{type_integer}
 \title{Integer field type}
 \usage{
-type_integer(
-  min = NULL,
-  max = NULL,
-  exclusive_min = NULL,
-  exclusive_max = NULL,
-  values = NULL
-)
+type_integer(..., min = NULL, max = NULL, values = NULL, whole_doubles = FALSE)
 }
 \arguments{
-\item{min}{Optional Integer: Smallest admitted value.}
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
-\item{max}{Optional Integer: Largest admitted value.}
+\item{min}{Optional Integer: Smallest admitted value, included; \code{NULL} for
+no lower bound. An integer above \code{k} is \code{min = k + 1L}.}
 
-\item{exclusive_min}{Optional Integer: The value must be above it. Given
-with \code{min}, it raises \code{r8_declaration_error}.}
-
-\item{exclusive_max}{Optional Integer: The value must be below it. Given
-with \code{max}, it raises \code{r8_declaration_error}.}
+\item{max}{Optional Integer: Largest admitted value, included; \code{NULL} for
+no upper bound. An integer below \code{k} is \code{max = k - 1L}.}
 
 \item{values}{Optional Integer: The admitted values.}
+
+\item{whole_doubles}{Logical: If TRUE, a double of whole numbers in range
+is a form of the value, stored as integers without a message.}
 }
 \value{
 An \code{r8_field_type}.
 }
 \description{
-An integer from -2147483647 to 2147483647. A double given for an integer
-field converts when it is a whole number in range.
+One integer from -2147483647 to 2147483647: an integer vector of length 1 in
+R. R8's types are scalars: \code{type_vec(type_integer())} declares a vector of
+integers, and \code{type_option(type_integer())} admits the missing value,
+\code{NA_integer_}. A double that is finite, whole, and in range is stored as an
+integer, and the change prints an \code{r8_conversion} message
+(\code{stored_as_integer}); a double of another value is refused. \code{whole_doubles = TRUE} declares the conversion, which
+is then made without a message: the type of a count that R code often
+writes as \code{10} rather than \code{10L}. \code{-0} is stored as \code{0L}, and \code{NA_real_} as
+\code{NA_integer_} where the type admits a missing value.
 }
 \examples{
 type_integer(min = 1L)
+type_integer(min = 0L, whole_doubles = TRUE)
 
 }

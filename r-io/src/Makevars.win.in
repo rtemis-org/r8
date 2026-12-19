@@ -34,14 +34,15 @@ $(STATLIB):
 	fi
 
 	# A build against local crates (R8_CRATES_PATH set) rewrites their entries of
-	# Cargo.lock without their crates.io source; the lock is saved before and
-	# restored after each cargo command.
-	@SAVE_LOCK@
+	# Cargo.lock without their crates.io source. Such a build runs each cargo
+	# command through tools/cargo-locked.sh, which saves the lock before the
+	# command and restores it after while holding the lock directory
+	# rust/.cargo-lock.d, so the committed lock keeps the crates.io releases
+	# when builds run at the same time.
 	# Static library.
 	export CARGO_HOME=$(CARGOTMP) && \
 	export LIBRARY_PATH="$(LIBRARY_PATH);$(CURDIR)/$(TARGET_DIR)/libgcc_mock" && \
-	RUSTFLAGS="$(RUSTFLAGS) --print=native-static-libs" cargo build @CRAN_FLAGS@ @CARGO_CONFIG@ --target=$(TARGET) --lib @PROFILE@ --manifest-path=rust/Cargo.toml --target-dir=$(TARGET_DIR); \
-	status=$$?; @RESTORE_LOCK@ exit $$status
+	RUSTFLAGS="$(RUSTFLAGS) --print=native-static-libs" @LOCKED@cargo build @CRAN_FLAGS@ @CARGO_CONFIG@ --target=$(TARGET) --lib @PROFILE@ --manifest-path=rust/Cargo.toml --target-dir=$(TARGET_DIR)
 
 	# R/extendr-wrappers.R, in development builds (NOT_CRAN or DEBUG set). CRAN builds
 	# (@RUN_DOCUMENT@ is "no") install the R/extendr-wrappers.R of the source
@@ -49,10 +50,8 @@ $(STATLIB):
 	if [ "@RUN_DOCUMENT@" = "yes" ]; then \
 		export CARGO_HOME=$(CARGOTMP) && \
 		export PATH="$(PATH):$(HOME)/.cargo/bin" && \
-		cargo run @CRAN_FLAGS@ @CARGO_CONFIG@ --bin document --target $(TARGET) --manifest-path=./rust/Cargo.toml --target-dir $(TARGET_DIR); \
-		status=$$?; @RESTORE_LOCK@ exit $$status; \
+		@LOCKED@cargo run @CRAN_FLAGS@ @CARGO_CONFIG@ --bin document --target $(TARGET) --manifest-path=./rust/Cargo.toml --target-dir $(TARGET_DIR); \
 	fi
-	@DROP_LOCK@
 
 	# CARGOTMP is removed after every build.
 	rm -Rf $(CARGOTMP);

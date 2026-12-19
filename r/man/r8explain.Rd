@@ -16,7 +16,8 @@ r8explain(call)
 \method{print}{r8_plan}(x, ...)
 }
 \arguments{
-\item{call}{A call of \code{r8map()}, \code{r8summarize()}, or \code{r8set()}, unevaluated.}
+\item{call}{A call of \code{r8map()}, \code{r8summarize()}, \code{r8set()}, \code{r8join()},
+\code{r8unpivot()}, or \code{r8pivot()}, unevaluated.}
 
 \item{x}{An \code{r8_plan}.}
 
@@ -32,9 +33,10 @@ An \code{r8_plan}: a list of \code{engine}, the languages of the call's work,
 \code{"rust"}, \code{"r"}, or \code{"rust+r"}; \code{headline}, the call's summary in the words
 of \code{r8map()}'s start line; and \code{nodes}, the call's node, then one node for
 each stage, each with the members of rtemis's session records: \code{node_id}
-(\code{"s1"}, \code{"s2"}, ...), \code{parent_id}, \code{kind} (the function, then \code{"r8.check"},
-\code{"r8.compile"}, ...), \code{label}, \code{status} (\code{"pending"}), \code{t_start}, \code{t_end},
-and \code{meta}. The call's \code{meta} holds the call, R8's version, the record's
+(\code{"s1"}, \code{"s2"}, ...), \code{parent_id}, \code{kind} (the function's qualified name,
+such as \code{"R8::map"}, then \code{"r8.check"}, \code{"r8.compile"}, ...), \code{label},
+\code{status} (\code{"pending"}), \code{t_start}, \code{t_end}, and \code{meta}. The call's \code{meta}
+holds the call, R8's version, the record's
 format, the plan hash, the threads, the platform, and each typed function's
 name and body's language with its body's identity: the package and its
 version, or, for a function of no package, \code{body_hash}, the SHA-256 of its
@@ -44,26 +46,38 @@ bodies, so that it is the same for a body in R and in Rust. An equal plan
 hash, equal body identities, and equal inputs give an equal result. A stage's
 \code{meta} holds its engine, the stages that it reads (\code{inputs}), whether it may
 run on worker threads, and its counts; in the plan of a run, \code{busy}, the
-seconds that it worked, and, for a stage that failed, \code{message} and, where
-it has them, \code{group} and \code{row}, the group and its first row, from 1, or,
-for a map over items, \code{row}, the item.
+seconds that it worked, and, for a stage that failed, \code{message}, the
+headline of a refusal beside its \code{code}, and, where it has them, \code{group}
+and \code{row}, the group and its first row, from 1, or, for a map over items,
+\code{row}, the item.
 \code{as.data.frame()} gives one row for each stage:
 \code{node_id}, \code{stage}, \code{label}, \code{engine}, \code{function} and \code{language}, of the
 typed function that a \code{call} stage calls, \code{calls}, \code{threads}, \code{inputs},
 \code{status}, and, for the plan of a run that \code{\link[=r8bench]{r8bench()}} collects, \code{t_start},
 \code{t_end}, and \code{busy}, seconds, which are \code{NA} before a run. \code{format(plan)}
-gives the lines that \code{print()} writes, and \code{format(plan, "mermaid")} the
+gives the lines that \code{print()} writes: the headline, each stage's engine and
+text in the plan's order, and, for a plan that calls a typed function, what
+the plan does not state; \code{format(plan, "mermaid")} gives the
 plan's Mermaid flowchart, as one string, in which each stage's class is its
 engine, \code{rust} or \code{r}.
 }
 \description{
-\code{r8explain(call)} takes a call of \code{r8map()}, \code{r8summarize()}, or \code{r8set()},
-unevaluated, and returns its plan: the stages of the call, where each runs, in
+\code{r8explain(call)} takes a call of \code{r8map()}, \code{r8summarize()}, \code{r8set()},
+\code{r8join()}, \code{r8unpivot()}, or \code{r8pivot()}, unevaluated, and returns its plan: the stages of the call, where each runs, in
 Rust or in R, the typed function that each calls and the language of its body,
 the calls, and the stages that each reads. It evaluates the call's arguments in
-the caller's frame, runs the function's checks, compiles its expressions against
+the caller's frame, where a table function in an argument runs and only the call
+itself is explained, runs the function's checks, compiles its expressions against
 the table, and numbers the groups of the rows, then stops before it evaluates a
-row or calls a typed function.
+row or calls a typed function. Numbering the groups reads the cells of the key
+columns; \code{\link[=r8dry_run]{r8dry_run()}} gives what a call would change from its checks, and
+reads no cell of these three functions. For \code{r8join()}, it reads and matches
+the keys and runs every check of the call, as the join does, then stops before
+it pairs the rows: a call that the join refuses is refused with the same error.
+For \code{r8unpivot()}, it runs every check of the call and reads the stacked
+columns only to count the rows that \code{drop_missing} keeps. For \code{r8pivot()}, it
+runs every check of the call, which reads the id columns and the names
+column, and writes no cell.
 }
 \section{Stages}{
 
@@ -82,6 +96,40 @@ that no other stage reads. A map over the items of a list or a vector has
 \code{"rust"}, \code{"r"}, or \code{"rust+r"}, is that of its evaluation and its calls, as the
 messages of \code{r8map()} state it. Where a table function's checks call another,
 the first that R8 enters is the call explained.
+
+A join has the stages \code{check}, in R; \code{encode}, of the keys of both tables, each
+row's key as one number; \code{match}, of the rows of \code{y} that each row of \code{x}
+matches, by an index of \code{y}: \code{"direct"} where the encoded keys of \code{y} span a
+short range, by each key's offset from the least, \code{"hash"} otherwise, by a hash
+table, and \code{"empty"} where every key of \code{y} is missing or \code{NaN}; \code{verify}, of the checks of
+\code{relationship} and \code{must_match}, where the call checks a match; \code{pair}, of the
+rows of the result; \code{gather}, of its columns, in Rust; and \code{assemble}, of the
+value, in R. Each stage reads the one before. The call's \code{meta} holds the rows
+of \code{x} (\code{rows}), of \code{y} (\code{rows_y}), and of the result (\code{rows_after}), the rows of
+\code{x} that match none (\code{unmatched}), the result's columns, the index's kind
+(\code{index}), and the keys; its plan hash covers both tables' declarations, the
+keys that the call takes, from \code{by} or by default, and the arguments \code{how},
+\code{relationship}, \code{must_match}, and \code{suffix_y}.
+
+An unpivot has the stages \code{check}, in R; \code{unify}, of the stacked columns'
+kinds, units, zones, and levels, and of their types into each value column's
+type; \code{keep}, with \code{drop_missing} alone, of the rows of the long form that hold
+a cell of a value column; \code{gather}, of the result's columns in the order
+\code{row_order}, which labels it, in Rust; and \code{assemble}, of the value, in R.
+Each stage reads the one before. The call's \code{meta} holds the rows of \code{x}
+(\code{rows}) and of the result (\code{rows_after}) and the result's columns; its plan
+hash covers the table's declaration and the arguments \code{columns}, \code{names_to},
+\code{values_to}, \code{labels}, \code{drop_missing}, and \code{row_order}.
+
+A pivot has the stages \code{check}, in R and in Rust, with the aggregates
+compiled; \code{group}, of the rows by the id columns and by the names column;
+\code{place}, of each row in its cell, with the result's columns, types, and
+rules; \code{aggregate}, with \code{aggregates} alone, of the entries over the rows of
+each cell and over no rows; \code{gather}, of the result's columns, in Rust; and
+\code{assemble}, of the value, in R. Each stage reads the one before. The call's
+\code{meta} holds the rows of \code{x} (\code{rows}) and of the result (\code{rows_after}) and
+the result's columns; its plan hash covers the table's declaration and the
+arguments \code{names_from}, \code{values_from}, \code{aggregates}, \code{by}, and \code{separator}.
 }
 
 \section{What a plan does not state}{
@@ -100,7 +148,7 @@ m <- Raven(
 )
 spread <- new_function(
   "spread",
-  function(x = arg_vec(type_double())) max(x) - min(x),
+  function(x = arg(type_vec(type_double()))) max(x) - min(x),
   return_type = type_double()
 )
 plan <- r8explain(r8map(m, spread, by = "combo"))

@@ -1,0 +1,65 @@
+name: Rust latest
+
+# The lints and tests of the workspace and of the binding crates on devel, with
+# the latest stable and beta toolchains. The workflow runs each Monday and on
+# demand; no push or pull request runs it. Rust CI and R CI lint with the
+# channel of rust/rust-toolchain.toml; a failure here names the lints that a
+# change of that channel brings, which the commit of the change fixes.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  R8_CRATES_PATH: ${{ github.workspace }}/rust/crates
+
+jobs:
+  latest:
+    name: Lints and tests with ${{ matrix.toolchain }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: [stable, beta]
+    # RUSTUP_TOOLCHAIN takes precedence over rust/rust-toolchain.toml.
+    env:
+      RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: devel
+      # extendr-ffi links against R, so R is present for the binding crates.
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+          targets: wasm32-unknown-emscripten
+          components: clippy, rustfmt
+      - name: Workspace
+        working-directory: rust
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+          cargo clippy -p rtemis-r8 --all-features --target wasm32-unknown-emscripten --locked -- -D warnings
+          cargo test --workspace --all-features --locked
+      - name: Binding crate of R8
+        if: ${{ !cancelled() }}
+        working-directory: r/src/rust
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --config "patch.crates-io.rtemis-r8.path=\"$R8_CRATES_PATH/rtemis-r8\"" -- -D warnings
+          cargo clippy --all-targets --features oracle --config "patch.crates-io.rtemis-r8.path=\"$R8_CRATES_PATH/rtemis-r8\"" -- -D warnings
+          cargo clippy --all-targets --features alloc-stats --config "patch.crates-io.rtemis-r8.path=\"$R8_CRATES_PATH/rtemis-r8\"" -- -D warnings
+      - name: Binding crate of R8.io
+        if: ${{ !cancelled() }}
+        working-directory: r-io/src/rust
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --config "patch.crates-io.rtemis-r8.path=\"$R8_CRATES_PATH/rtemis-r8\"" --config "patch.crates-io.rtemis-r8-io.path=\"$R8_CRATES_PATH/rtemis-r8-io\"" -- -D warnings

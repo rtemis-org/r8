@@ -147,7 +147,7 @@ install_version <- function(path, libs = character(), lib = tempfile("lib")) {
 # The R declarations of the types in the Rust code of the package at `path`.
 generate_types <- function(path, libs = character()) {
   code <- sprintf(
-    "pkgbuild::compile_dll(%s, quiet = TRUE); R8::r8document_rust(%s)",
+    "pkgbuild::compile_dll(%s, quiet = TRUE); R8::r8document_rust(path = %s)",
     deparse(path),
     deparse(path)
   )

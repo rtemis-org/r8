@@ -134,10 +134,7 @@ table_of("GBM with vectors of 10^6 (median time, ms)", list(
   row_spec("Field write keeping the original", "ms", big("write_keep")),
   row_spec("Whole-value validation", "ms", big("validate")),
   row_spec("Whole-value validation, compact feature indices", "ms", big("validate", "compact", "GBM 1e6 compact")),
-  delta_spec("Peak resident memory beyond the input, MB", "MB", function(s) peak_delta("peak", s, "value", "control")),
-  row_spec("JSON write (R8)", "ms", big("json_write")),
-  row_spec("JSON read (R8)", "ms", big("json_read")),
-  delta_spec("Peak resident memory of a JSON read beyond its text, MB (R8)", "MB", function(s) peak_delta("peak", s, "json", "json_control"))
+  delta_spec("Peak resident memory beyond the input, MB", "MB", function(s) peak_delta("peak", s, "value", "control"))
 ))
 ns <- function(metric, mode = "pkg") function(s) value_of("namespace", s, "GBM x 200", metric, mode)
 table_of("Types: 200 GBM types", list(
@@ -162,10 +159,10 @@ table_of("Types: 200 GBM types", list(
   "S7, R6, and RC lazy-load their class objects, which reading the bindings brings into memory; R8 registers its types as its package loads and compiles a type's rules at its first value."
 ))
 cat("\n### R8: 10^6 values of a two-double struct\n\n")
-cat("| | `vec(S)` | `type_table(S)` |\n|---|---:|---:|\n")
-cat("| Construction, s | ", fmt(value_of("table", "R8", "vec(S) 1e6", "construct"), "s"), " | ",
+cat("| | `type_vec(S)` | `type_table(of = S)` |\n|---|---:|---:|\n")
+cat("| Construction, s | ", fmt(value_of("table", "R8", "type_vec(S) 1e6", "construct"), "s"), " | ",
     fmt(value_of("table", "R8", "type_table(S) 1e6", "construct"), "s"), " |\n", sep = "")
-cat("| Size (obj_size()), MB | ", fmt(value_of("table", "R8", "vec(S) 1e6", "size"), "MB"), " | ",
+cat("| Size (obj_size()), MB | ", fmt(value_of("table", "R8", "type_vec(S) 1e6", "size"), "MB"), " | ",
     fmt(value_of("table", "R8", "type_table(S) 1e6", "size"), "MB"), " |\n", sep = "")
 cat("| Peak resident memory beyond the input, MB | ", fmt_delta(peak_delta("peak", "R8", "vec", "rows"), "MB"), " | ",
     fmt_delta(peak_delta("peak", "R8", "table", "rows"), "MB"), " |\n", sep = "")

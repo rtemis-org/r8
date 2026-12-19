@@ -3,12 +3,11 @@
 //! `subtype(Parent)` values.
 //! spec: R8/class-system#inheritance
 
-use rtemis_r8::canonical::declaration_hash;
+use rtemis_r8::identity::declaration_hash;
 use rtemis_r8::ir::{InheritedChange, IrDocument, StructDef, TypeDef, check_document, extend};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::tree::Tree;
 use rtemis_r8::validate::validate;
 use serde_json::json;
 
@@ -21,9 +20,11 @@ fn name(s: &str) -> Name {
 }
 
 fn st(v: serde_json::Value) -> StructDef {
-    let doc =
-        IrDocument::from_json(&json!({"$ir": 1, "namespace": "ns", "types": [v]}).to_string())
-            .unwrap();
+    let doc = IrDocument::from_json(
+        &json!({"$ir": 1, "namespace": "ns", "types": [v]}).to_string(),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap();
     match doc.types.into_iter().next().unwrap() {
         TypeDef::Struct(s) => s,
         _ => panic!("a struct"),
@@ -35,7 +36,7 @@ fn double(n: &str) -> serde_json::Value {
 }
 
 fn positive(n: &str, id: &str) -> serde_json::Value {
-    json!({"id": id, "invariant": {">": [{"var": n}, 0]}})
+    json!({"id": id, "invariant": {">": [{"val": [n]}, 0]}})
 }
 
 /// `A { a }`, `B: A { b }`, `C: B { c }`, each with one rule on its own
@@ -47,7 +48,7 @@ fn chain() -> (StructDef, StructDef, StructDef) {
         "fields": [double("b")], "rules": [positive("b", "B_POS")]}));
     let change = InheritedChange {
         name: name("a"),
-        default: Some(Some(Box::new(Tree::from_value(&json!(1.5))))),
+        default: Some(Some(Box::new(rtemis_r8::ir::Literal::double(1.5)))),
         sensitive: true,
         description: Some("The a of B.".into()),
     };
@@ -197,6 +198,7 @@ fn the_registry_checks_a_child_against_its_parent() {
             {"kind": "enum", "name": "A", "version": 1, "variants": [{"name": "X", "kind": "unit"}]}
         ]})
         .to_string(),
+        &rtemis_r8::rules::NoLookup,
     )
     .unwrap();
     r3.declare_type(&name("ns"), e.types[0].clone()).unwrap();
@@ -215,7 +217,11 @@ fn inherited_members_precede_the_childs_own() {
     swapped.fields.reverse();
     let doc = IrDocument {
         types: vec![TypeDef::Struct(swapped)],
-        ..IrDocument::from_json(r#"{"$ir": 1, "namespace": "ns"}"#).unwrap()
+        ..IrDocument::from_json(
+            r#"{"$ir": 1, "namespace": "ns"}"#,
+            &rtemis_r8::rules::NoLookup,
+        )
+        .unwrap()
     };
     let codes: Vec<_> = check_document(&doc).iter().map(|e| e.code).collect();
     assert_eq!(codes, ["extends_order"]);
@@ -223,7 +229,11 @@ fn inherited_members_precede_the_childs_own() {
     orphan.extends = None;
     let doc = IrDocument {
         types: vec![TypeDef::Struct(orphan)],
-        ..IrDocument::from_json(r#"{"$ir": 1, "namespace": "ns"}"#).unwrap()
+        ..IrDocument::from_json(
+            r#"{"$ir": 1, "namespace": "ns"}"#,
+            &rtemis_r8::rules::NoLookup,
+        )
+        .unwrap()
     };
     let codes: Vec<_> = check_document(&doc).iter().map(|e| e.code).collect();
     assert_eq!(codes, ["extends_order", "extends_order"]);
@@ -235,7 +245,7 @@ fn the_defaults_of_a_child_satisfy_its_rules() {
         "fields": [{"name": "a", "type": {"kind": "double"}, "default": 1}]}));
     let mut c = st(
         json!({"kind": "struct", "name": "C", "version": 1, "fields": [],
-        "rules": [{"id": "BIG", "invariant": {">": [{"var": "a"}, 5]}}]}),
+        "rules": [{"id": "BIG", "invariant": {">": [{"val": ["a"]}, 5]}}]}),
     );
     extend(&mut c, &q("ns::A"), &a, &[]).unwrap();
     let r = registry_of(vec![a]);
@@ -350,7 +360,7 @@ fn every_struct_with_rules_and_defaults_checks_its_defaults() {
             {"name": "lo", "type": {"kind": "double"}, "default": 5},
             {"name": "hi", "type": {"kind": "double"}, "default": 1}
         ],
-        "rules": [{"id": "ORDER", "invariant": {"<": [{"var": "lo"}, {"var": "hi"}]}}]}));
+        "rules": [{"id": "ORDER", "invariant": {"<": [{"val": ["lo"]}, {"val": ["hi"]}]}}]}));
     let r = Registry::new();
     assert_eq!(codes_of(&r, range), ["default_violates_rule"]);
     // A rule over a computed field, absent before resolution, holds.
@@ -358,9 +368,9 @@ fn every_struct_with_rules_and_defaults_checks_its_defaults() {
         "fields": [
             {"name": "mg", "type": {"kind": "double"}, "default": 250},
             {"name": "g", "type": {"kind": "option", "inner": {"kind": "double"}},
-                "resolve": {"policy": "computed", "expr": {"/": [{"var": "mg"}, 1000]}}}
+                "resolve": {"policy": "computed", "expr": {"/": [{"val": ["mg"]}, 1000]}}}
         ],
-        "rules": [{"id": "SMALL", "invariant": {"<": [{"var": "g"}, 0.1]}}]}));
+        "rules": [{"id": "SMALL", "invariant": {"<": [{"val": ["g"]}, 0.1]}}]}));
     let out = r
         .declare_type(&name("ns"), TypeDef::Struct(computed))
         .unwrap();

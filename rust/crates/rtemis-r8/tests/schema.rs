@@ -1,5 +1,7 @@
 //! The JSON Schema of the IR document: the published copy matches the IR
-//! types, and the schema accepts exactly the documents the reader accepts.
+//! types, and the schema accepts exactly the documents whose structure the
+//! reader accepts. The reader also reads each default by its type, which the
+//! schema leaves to R8.
 #![cfg(feature = "schema")]
 
 use rtemis_r8::ir::{IrDocument, schema};
@@ -76,6 +78,46 @@ fn cases() -> Vec<(&'static str, Value)> {
             with_fields(json!([field("a", json!({"kind": "integer", "min": "1"}))])),
         ),
         (
+            "factor without levels",
+            with_fields(json!([field("g", json!({"kind": "factor"}))])),
+        ),
+        (
+            "factor of stated levels",
+            with_fields(json!([field(
+                "g",
+                json!({"kind": "factor", "levels": ["a", "b"]})
+            )])),
+        ),
+        (
+            "factor of open levels",
+            with_fields(json!([field(
+                "g",
+                json!({"kind": "factor_open", "ordered": true})
+            )])),
+        ),
+        (
+            "open factor with levels",
+            with_fields(json!([field(
+                "g",
+                json!({"kind": "factor_open", "levels": ["a"]})
+            )])),
+        ),
+        (
+            "date-time of a stated zone",
+            with_fields(json!([field(
+                "t",
+                json!({"kind": "posixct", "zone": "Asia/Tokyo"})
+            )])),
+        ),
+        (
+            "date-time of any zone",
+            with_fields(json!([field("t", json!({"kind": "posixct_open"}))])),
+        ),
+        (
+            "date-time zone as a number",
+            with_fields(json!([field("t", json!({"kind": "posixct", "zone": 9}))])),
+        ),
+        (
             "unknown resolve policy",
             with_fields(
                 json!([{"name": "a", "type": {"kind": "option", "inner": {"kind": "logical"}},
@@ -86,7 +128,7 @@ fn cases() -> Vec<(&'static str, Value)> {
             "computed resolve",
             with_fields(
                 json!([{"name": "a", "type": {"kind": "option", "inner": {"kind": "double"}},
-                "resolve": {"policy": "computed", "expr": {"*": [{"var": "b"}, 2]}}}]),
+                "resolve": {"policy": "computed", "expr": {"*": [{"val": ["b"]}, 2]}}}]),
             ),
         ),
         (
@@ -146,14 +188,26 @@ fn cases() -> Vec<(&'static str, Value)> {
             json!({"$ir": 1, "namespace": "ns", "impls": [{"trait": "ns::MatrixLike", "target": {"kind": "host_class", "host": "r", "package": "Matrix", "class": "dgCMatrix", "system": "s4"}, "methods": []}]}),
         ),
         (
-            "migration rename",
+            "migrations, a member of no type",
             json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "struct", "name": "T", "version": 2, "fields": [], "migrations": [{"from_version": 1, "steps": [{"op": "rename", "from": "a", "to": "b"}]}]}]}),
+        ),
+        (
+            "aliases, a member of no struct",
+            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "struct", "name": "T", "version": 1, "fields": [], "aliases": ["old::T"]}]}),
+        ),
+        (
+            "aliases, empty, a member of no table",
+            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "table", "name": "T", "version": 1, "columns": [], "aliases": []}]}),
+        ),
+        (
+            "aliases, a member of no enum",
+            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "enum", "name": "T", "version": 1, "variants": [{"name": "A", "kind": "unit"}], "aliases": ["old::T"]}]}),
         ),
         (
             "open table with row rules",
             with_fields(json!([field(
                 "t",
-                json!({"kind": "table", "columns": [{"name": "a", "type": {"kind": "integer"}, "unique": true}], "open": true, "rules": [{"id": "R", "invariant": {">=": [{"var": "a"}, 0]}, "message": "m"}]})
+                json!({"kind": "table", "columns": [{"name": "a", "type": {"kind": "integer"}, "unique": true}], "open": true, "rules": [{"id": "R", "invariant": {">=": [{"val": ["a"]}, 0]}, "description": "m"}]})
             )])),
         ),
         (
@@ -199,21 +253,42 @@ fn cases() -> Vec<(&'static str, Value)> {
             )])),
         ),
         (
-            "migration unknown op",
-            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "struct", "name": "T", "version": 2, "fields": [], "migrations": [{"from_version": 1, "steps": [{"op": "shuffle"}]}]}]}),
+            "extensions of every kind without a declared type",
+            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "enum", "name": "E", "version": 1, "variants": [{"name": "A", "kind": "unit"}], "extensions": {"x:a": null, "x:b": [true, 1, 2.5, "s"], "x:c": {"k": {"j": []}}}}]}),
+        ),
+        (
+            "an extension's integer",
+            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "enum", "name": "E", "version": 1, "variants": [{"name": "A", "kind": "unit"}], "extensions": {"x:a": {"$integer": 1}, "x:b": [{"$integer": -2147483647}], "x:c": {"$integer": 1, "k": 2}}}]}),
+        ),
+        (
+            "an extension's integer with a fraction",
+            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "enum", "name": "E", "version": 1, "variants": [{"name": "A", "kind": "unit"}], "extensions": {"x:a": {"$integer": 1.5}}}]}),
+        ),
+        (
+            "an extension's integer beyond R8's integers",
+            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "enum", "name": "E", "version": 1, "variants": [{"name": "A", "kind": "unit"}], "extensions": {"x:a": [{"$integer": 2147483648_i64}]}}]}),
+        ),
+        (
+            "an extension's integer as a string",
+            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "enum", "name": "E", "version": 1, "variants": [{"name": "A", "kind": "unit"}], "extensions": {"x:a": {"k": {"$integer": "1"}}}}]}),
+        ),
+        (
+            "a rule's integer and double",
+            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "struct", "name": "T", "version": 1, "fields": [field("a", json!({"kind": "integer"}))], "rules": [{"invariant": {"<": [{"val": ["a"]}, {"$integer": 10}]}}, {"invariant": {"<": [{"val": ["a"]}, 3000000000_i64]}}]}]}),
         ),
     ]
 }
 
 /// The schema and the reader agree on every case: a schema validator outside
-/// R8 accepts a document exactly when `rtemis-r8` reads it.
+/// R8 accepts a document exactly when `rtemis-r8` reads it. Each case's
+/// defaults fit their types.
 #[test]
 fn schema_and_reader_agree() {
     let validator = jsonschema::validator_for(&schema()).expect("the schema compiles");
     let mut disagreements = Vec::new();
     let (mut accepted, mut rejected) = (0, 0);
     for (label, doc) in cases() {
-        let read = IrDocument::from_json(&doc.to_string()).is_ok();
+        let read = IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup).is_ok();
         let valid = validator.is_valid(&doc);
         if read {
             accepted += 1;
@@ -230,4 +305,24 @@ fn schema_and_reader_agree() {
         accepted >= 10 && rejected >= 10,
         "{accepted} accepted, {rejected} rejected"
     );
+}
+
+/// A default that its type refuses passes the schema, which describes the
+/// structure of a document, and the reader refuses it as `default_invalid`
+/// (spec: R8/class-system#ir-document).
+#[test]
+fn a_default_its_type_refuses_passes_the_schema() {
+    let validator = jsonschema::validator_for(&schema()).expect("the schema compiles");
+    let doc = with_fields(json!([
+        {"name": "n", "type": {"kind": "integer"}, "default": "x"}
+    ]));
+    assert!(validator.is_valid(&doc));
+    match IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup) {
+        Err(rtemis_r8::ir::ReadError::Declaration(problems)) => {
+            assert_eq!(problems.len(), 1);
+            assert_eq!(problems[0].code, "default_invalid");
+            assert_eq!(problems[0].path, "/types/0/fields/0/default");
+        }
+        other => panic!("expected a refused default, got {other:?}"),
+    }
 }

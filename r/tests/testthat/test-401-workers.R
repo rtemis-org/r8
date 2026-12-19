@@ -68,7 +68,7 @@ scenario(
         "cat('record', is.raw(attr(S, 'r8_record')), is.null(attr(S, 'r8_ir')), '\n')",
         "mirai::daemons(1)",
         "# The worker has no declaration of S or K; S's record holds both.",
-        "m <- mirai::mirai({ v <- S(cost = 2); list(cost = v$cost, kernel = R8::r8variant(v$kernel)) }, S = S)",
+        "m <- mirai::mirai({ v <- S(cost = 2); list(cost = v$cost, kernel = R8::r8variant_name(v$kernel)) }, S = S)",
         "r <- mirai::collect_mirai(m)",
         "cat('mirai', r$cost, r$kernel, '\n')",
         "m2 <- mirai::mirai(tryCatch(S(cost = -1), r8_value_error = function(e) 'refused'), S = S)",

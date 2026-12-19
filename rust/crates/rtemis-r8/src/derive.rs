@@ -4,7 +4,7 @@
 //! implemented for `bool`; `i8`, `i16`, `i32`, `u8`, and `u16` (integer);
 //! `u32`, `f32`, `f64`, `i64`, and `u64` (double); `String`; `Vec<T>`;
 //! `Option<T>`; `HashMap<String, T>` and `BTreeMap<String, T>`;
-//! `serde_json::Value` (`type_json()`); and [`Bytes`] (`type_raw()`).
+//! `serde_json::Value` (`type_semi_structured()`); and [`Bytes`] (`type_raw()`).
 //! `usize` has no implementation, so a field of that type does not compile.
 //! The derive implements [`Encode`] and [`R8`] for a struct or an enum.
 //!
@@ -20,10 +20,13 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::Value;
 
-use crate::canonical::{declaration_hash, read_document, to_document};
-use crate::ir::{FieldType, InheritedChange, StructDef, TypeDef};
+use crate::canonical::{read_document, to_document};
+use crate::compiled::Snapshot;
+use crate::identity::{Digest, declaration_hash};
+use crate::ir::{FieldType, InheritedChange, Literal, LiteralError, StructDef, TypeDef};
 use crate::name::{Name, QualifiedName};
-use crate::rules::{DocumentSet, TypeLookup};
+use crate::rules::{DocumentSet, NoLookup, TypeLookup};
+use crate::tree::Tree;
 use crate::validate::ValueError;
 
 #[doc(hidden)]
@@ -94,8 +97,9 @@ pub trait R8: Encode {
     /// The declarations of `types`, checked once against the type's own as
     /// [`to_document_in`](R8::to_document_in) checks them on each call, for
     /// writing and reading many documents: the check compares a declaration
-    /// hash per type, which costs more than a small document's write.
-    fn checked_in(types: &dyn TypeLookup) -> Result<Checked<'_, Self>, Vec<ValueError>>
+    /// hash per type, which costs more than a small document's write. Each
+    /// type's rules are compiled once, with the type ([`Snapshot`]).
+    fn check_in(types: &Snapshot) -> Result<Checked<'_, Self>, Vec<ValueError>>
     where
         Self: Sized,
     {
@@ -103,31 +107,29 @@ pub trait R8: Encode {
         Ok(Checked {
             types,
             hashes: std::cell::RefCell::new(HashMap::new()),
-            rules: std::cell::RefCell::new(crate::validate::RuleCache::new()),
             of: std::marker::PhantomData,
         })
     }
 }
 
 /// Declarations that hold a type `T` and each named type it reaches as `T`
-/// declares them ([`R8::checked_in`]); the borrow keeps them unchanged while
-/// the handle lives, so it keeps their declaration hashes and compiled rules
-/// between documents.
+/// declares them ([`R8::check_in`]); the borrow keeps them unchanged while
+/// the handle lives, so it keeps their declaration hashes, and the snapshot
+/// its compiled types, between documents.
 pub struct Checked<'a, T> {
-    types: &'a dyn TypeLookup,
-    hashes: std::cell::RefCell<HashMap<QualifiedName, std::sync::Arc<str>>>,
-    rules: std::cell::RefCell<crate::validate::RuleCache>,
+    types: &'a Snapshot,
+    hashes: std::cell::RefCell<HashMap<QualifiedName, Digest>>,
     of: std::marker::PhantomData<fn() -> T>,
 }
 
 impl<T: R8> Checked<'_, T> {
     /// The declaration hash of `q` in the declarations, computed once.
-    fn hash(&self, q: &QualifiedName) -> std::sync::Arc<str> {
+    fn hash(&self, q: &QualifiedName) -> Digest {
         if let Some(h) = self.hashes.borrow().get(q) {
-            return h.clone();
+            return *h;
         }
-        let h: std::sync::Arc<str> = crate::canonical::value_declaration_hash(q, self.types).into();
-        self.hashes.borrow_mut().insert(q.clone(), h.clone());
+        let h = crate::identity::value_declaration_hash(q, self.types);
+        self.hashes.borrow_mut().insert(q.clone(), h);
         h
     }
 
@@ -136,8 +138,7 @@ impl<T: R8> Checked<'_, T> {
         let mut v = value.encode().map_err(|e| vec![encode_error(e)])?;
         let name = T::qualified_name();
         crate::open::name_tags(&mut v, &name, self.types);
-        let errors =
-            crate::validate::validate_cached(&v, &name, self.types, &mut self.rules.borrow_mut());
+        let errors = crate::validate::validate(&v, &name, self.types);
         if !errors.is_empty() {
             return Err(errors);
         }
@@ -163,7 +164,7 @@ impl<T: R8> Checked<'_, T> {
             text,
             &name,
             self.types,
-            &mut self.rules.borrow_mut(),
+            &mut crate::validate::RuleCache::new(),
             options,
         )?;
         crate::open::name_types(&mut v, &name, self.types);
@@ -294,11 +295,11 @@ let range: &Range = w.upcast();
 assert_eq!(range.hi, w.to_range().hi);
 
 // A function that keeps the type of its argument.
-fn shifted<T: RangeLike>(x: &T, by: f64) -> T {
+fn shift<T: RangeLike>(x: &T, by: f64) -> T {
     x.with_range(Range { lo: x.lo() + by, hi: x.hi() + by })
 }
 
-let w = shifted(&w, 1.0);
+let w = shift(&w, 1.0);
 assert_eq!((w.lo(), w.hi(), w.label.as_str()), (&1.0, &5.0, "w"));
 ```
 "##
@@ -311,6 +312,16 @@ assert_eq!((w.lo(), w.hi(), w.label.as_str()), (&1.0, &5.0, "w"));
 pub trait Extensible: R8 + Clone + Subtype<Self> {}
 
 /// Declarations that the derive refuses when the crate compiles.
+///
+/// A rule outside the dialect, such as JSONLogic's shorthand of one operand,
+/// which [`crate::rules::read()`] refuses as `rule_operands_form`:
+///
+/// ```compile_fail
+/// use rtemis_r8::R8;
+/// #[derive(R8)]
+/// #[r8(namespace = "demo", version = 1, rule(id = "SET", invariant = r#"{"!": {"is_null": [{"val": ["lo"]}]}}"#))] // rewrite-operands: keep
+/// struct Range { lo: Option<f64> }
+/// ```
 ///
 /// A parent that is not extensible:
 ///
@@ -412,20 +423,118 @@ pub trait Extensible: R8 + Clone + Subtype<Self> {}
 #[cfg(all(doctest, feature = "macros"))]
 struct RefusedByTheDerive;
 
+thread_local! {
+    /// Set while the derive collects the declarations that a default reads
+    /// against ([`literal_of`]): each declaration then holds no default, so
+    /// that a default of a type that reaches back to the type it is the
+    /// default of reads once.
+    static SHAPES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Restores the flag of [`SHAPES`] when dropped, a panic included.
+struct Restore(bool);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        SHAPES.set(self.0);
+    }
+}
+
+/// The literal of `tree`, the JSON form that an attribute of the derive
+/// writes, as a value of `ty`: read without a lookup, and where that fails,
+/// against the declarations, without their defaults, that `register` adds,
+/// the named types that the Rust type of the field or the parameter
+/// reaches. spec: R8/class-system#types-declared-in-rust
+#[doc(hidden)]
+pub fn literal_of(
+    tree: &Tree,
+    ty: &FieldType,
+    register: impl FnOnce(&mut DocumentSet),
+) -> Result<Literal, LiteralError> {
+    Literal::from_tree(tree, ty, &NoLookup).or_else(|_| {
+        let _restore = Restore(SHAPES.replace(true));
+        let mut set = DocumentSet::default();
+        register(&mut set);
+        Literal::from_tree(tree, ty, &set)
+    })
+}
+
+/// The default of the field `field` of type `ty`, from `#[r8(default =
+/// "...")]` ([`literal_of`]): none for the null of an option
+/// ([`crate::ir::field_default`]), and none while the derive collects the
+/// declarations that a default reads against.
+///
+/// # Panics
+///
+/// When `tree` is no value of `ty`; the message names the field.
+#[doc(hidden)]
+pub fn field_default(
+    field: &str,
+    ty: &FieldType,
+    tree: Tree,
+    register: impl FnOnce(&mut DocumentSet),
+) -> Option<Box<Literal>> {
+    if SHAPES.get() {
+        return None;
+    }
+    let l = literal_of(&tree, ty, register)
+        .unwrap_or_else(|e| panic!("field `{field}`: the default is invalid: {e}"));
+    crate::ir::field_default(Some(Box::new(l)), ty)
+}
+
+/// A change to an inherited field as `#[r8(extends, inherited(...))]`
+/// writes it: its default as the JSON form of the field's type, which
+/// [`extend`] reads by the type of the parent's field.
+#[doc(hidden)]
+pub struct Inherited {
+    /// The inherited field.
+    pub name: Name,
+    /// `Some(Some(d))` replaces the inherited default, and `Some(None)`
+    /// removes it from an `option()` field.
+    pub default: Option<Option<Tree>>,
+    /// The child marks the field sensitive.
+    pub sensitive: bool,
+    /// The child's description, which replaces the inherited one.
+    pub description: Option<Box<str>>,
+}
+
 /// The declaration of `child`, which holds the fields and rules it adds,
-/// lowered onto its parent `P` with the changes to inherited fields.
+/// lowered onto its parent `P` with the changes to inherited fields, each
+/// default read by the type of the parent's field.
 ///
 /// # Panics
 ///
 /// When the declaration cannot extend `P`, such as a field of a name that
-/// `P` holds; the message lists each problem.
+/// `P` holds, or a default is no value of its field's type; the message
+/// lists each problem.
 #[doc(hidden)]
-pub fn extended<P: Extensible>(mut child: StructDef, changes: &[InheritedChange]) -> TypeDef {
+pub fn extend<P: Extensible>(mut child: StructDef, changes: &[Inherited]) -> TypeDef {
     let parent = P::qualified_name();
     let TypeDef::Struct(def) = P::type_def() else {
         unreachable!("the derive implements `Extensible` for structs only");
     };
-    if let Err(errors) = crate::ir::extend(&mut child, &parent, &def, changes) {
+    let changes: Vec<InheritedChange> = (changes.iter())
+        .map(|c| {
+            let field = def.fields.iter().find(|f| f.name == c.name);
+            let default = match (&c.default, field) {
+                (Some(Some(t)), Some(f)) if !SHAPES.get() => {
+                    let l = literal_of(t, &f.ty, P::register).unwrap_or_else(|e| {
+                        panic!("inherited field `{}`: the default is invalid: {e}", c.name)
+                    });
+                    Some(Some(Box::new(l)))
+                }
+                (Some(Some(_)), _) => None,
+                (d, _) => d.as_ref().map(|_| None),
+            };
+            InheritedChange {
+                name: c.name.clone(),
+                default,
+                sensitive: c.sensitive,
+                description: c.description.clone(),
+            }
+        })
+        .collect();
+    if let Err(errors) = crate::ir::extend(&mut child, &parent, &def, &changes) {
         let lines: Vec<String> = errors
             .iter()
             .map(|e| format!("{} [{}]", e.message, e.code))
@@ -600,7 +709,7 @@ impl Encode for String {
 
 impl Encode for Value {
     fn field_type() -> FieldType {
-        FieldType::Json
+        FieldType::SemiStructured
     }
     fn encode(&self) -> Result<Value, String> {
         Ok(self.clone())
@@ -705,6 +814,8 @@ pub struct Constraints {
     pub min_length: Option<u64>,
     pub max_length: Option<u64>,
     pub unique: bool,
+    pub whole_doubles: bool,
+    pub integers: bool,
 }
 
 /// An integer bound of a constraint: a whole number in the integer range.
@@ -779,11 +890,19 @@ pub fn constrain(mut ft: FieldType, c: Constraints, filled: bool) -> Result<Fiel
         || c.max.is_some()
         || c.exclusive_min.is_some()
         || c.exclusive_max.is_some();
-    match scalar(&mut ft) {
+    let target = scalar(&mut ft);
+    if c.whole_doubles && !matches!(target, FieldType::Integer(_)) {
+        return Err("`whole_doubles` applies to an integer field".to_string());
+    }
+    if c.integers && !matches!(target, FieldType::Double(_)) {
+        return Err("`integers` applies to a double field".to_string());
+    }
+    match target {
         FieldType::Double(d) => {
             if c.pattern.is_some() {
                 return Err("`pattern` applies to a String field".to_string());
             }
+            d.integers |= c.integers;
             if c.min.is_some() || c.exclusive_min.is_some() {
                 d.lower = bound(c.min, c.exclusive_min, ("min", "exclusive_min"))?;
             }
@@ -799,19 +918,26 @@ pub fn constrain(mut ft: FieldType, c: Constraints, filled: bool) -> Result<Fiel
                     "`pattern`, `infinite`, and `nan` do not apply to an integer field".to_string(),
                 );
             }
-            if c.min.is_some() || c.exclusive_min.is_some() {
-                i.lower = bound(
-                    int_bound(c.min, "min")?,
-                    int_bound(c.exclusive_min, "exclusive_min")?,
-                    ("min", "exclusive_min"),
-                )?;
+            i.whole_doubles |= c.whole_doubles;
+            // An integer's bounds are inclusive: `exclusive_min = k` is
+            // `min = k + 1`. spec: R8/class-system#ir-document
+            if let Some(k) = c.exclusive_min {
+                return Err(format!(
+                    "the bounds of an integer field are inclusive: write `min = {}` for `exclusive_min = {k}`",
+                    k + 1.0
+                ));
             }
-            if c.max.is_some() || c.exclusive_max.is_some() {
-                i.upper = bound(
-                    int_bound(c.max, "max")?,
-                    int_bound(c.exclusive_max, "exclusive_max")?,
-                    ("max", "exclusive_max"),
-                )?;
+            if let Some(k) = c.exclusive_max {
+                return Err(format!(
+                    "the bounds of an integer field are inclusive: write `max = {}` for `exclusive_max = {k}`",
+                    k - 1.0
+                ));
+            }
+            if c.min.is_some() {
+                i.min = int_bound(c.min, "min")?;
+            }
+            if c.max.is_some() {
+                i.max = int_bound(c.max, "max")?;
             }
         }
         FieldType::Character(ch) => {
@@ -849,7 +975,7 @@ pub fn register_def(set: &mut DocumentSet, name: &str, def: impl FnOnce() -> Typ
 
 /// The named field type of a derived type.
 #[doc(hidden)]
-pub fn named(name: &str) -> FieldType {
+pub fn named_type(name: &str) -> FieldType {
     FieldType::Named {
         name: QualifiedName::parse(name).expect("the derive checks the name"),
     }

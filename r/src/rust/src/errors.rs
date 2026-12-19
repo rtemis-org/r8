@@ -1,0 +1,1355 @@
+//! The records of the messages that R8's R functions raise: R names a message
+//! by its key and passes the facts it names (names, counts, the texts of R
+//! expressions), and [`r8_message`] returns its record. A key that
+//! begins with `warn_` names a warning, which R raises with `r8_warn()`, and
+//! every other key an error, which R raises with `r8_fail()`.
+//!
+//! The core words each message from its facts: a typed message
+//! (`rtemis_r8::diagnostic::messages`) reads them from R's list through
+//! [`Facts`], the binding's `FactSource`, and the other keys build their
+//! records here from the facts they name.
+//!
+//! spec: R8/class-system#declaring-types-in-r
+
+use extendr_api::SEXP;
+use extendr_api::prelude::*;
+use extendr_ffi::SEXPTYPE;
+
+use rtemis_r8::diagnostic::Severity;
+use rtemis_r8::diagnostic::messages::{
+    Fact, FactError, FactProblem, FactSource, GivenName, MessageRefusal, same_lengths, whole_number,
+};
+
+use crate::rview::{is_na_real, number_elt, sexptype, string_elt, xlen};
+
+/// The result of a reader of facts: a refusal of the message is a failure of
+/// R8's own code, whose record the core words ([`MessageRefusal::record`]).
+type Result<T> = std::result::Result<T, MessageRefusal>;
+
+/// A double as R's `as.character()` writes it: 15 significant digits, in fixed
+/// notation where it is no wider than the scientific one.
+fn r_double(x: f64) -> String {
+    r_number(x, 15)
+}
+
+/// A double with `digits` significant digits, in fixed notation where it is no
+/// wider than the scientific one: 15 as R's `as.character()` writes it, 7 as
+/// its `format()` does.
+fn r_number(x: f64, digits: usize) -> String {
+    if is_na_real(x) {
+        return "NA".to_string();
+    }
+    if x.is_nan() {
+        return "NaN".to_string();
+    }
+    if x.is_infinite() {
+        return if x > 0.0 { "Inf" } else { "-Inf" }.to_string();
+    }
+    if x == 0.0 {
+        return "0".to_string();
+    }
+    let sci = format!("{x:.prec$e}", prec = digits.saturating_sub(1));
+    let (mantissa, exponent) = sci.split_once('e').unwrap_or((&sci, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    let negative = mantissa.starts_with('-');
+    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let digits = digits.trim_end_matches('0');
+    let significant = digits.len().max(1) as i32;
+    let sign = i32::from(negative);
+    let exponent_width = if exponent.abs() >= 100 { 3 } else { 2 };
+    let sci_width = sign + if significant > 1 { significant + 1 } else { 1 } + 2 + exponent_width;
+    let decimals = (significant - exponent - 1).max(0);
+    let fixed_width = if exponent >= 0 {
+        sign + exponent + 1 + if decimals > 0 { decimals + 1 } else { 0 }
+    } else {
+        sign + 1 + 1 + decimals
+    };
+    if fixed_width <= sci_width {
+        return format!("{x:.*}", decimals as usize);
+    }
+    let mut m = String::new();
+    if negative {
+        m.push('-');
+    }
+    m.push_str(&digits[..1]);
+    if digits.len() > 1 {
+        m.push('.');
+        m.push_str(&digits[1..]);
+    }
+    format!(
+        "{m}e{}{:0width$}",
+        if exponent < 0 { '-' } else { '+' },
+        exponent.abs(),
+        width = exponent_width as usize
+    )
+}
+
+/// The text of a fact as R's `paste0()` writes it: a string, a number, or a
+/// logical value; nothing for `NULL` or a vector of length 0.
+fn fact_text(key: &str, name: &str, x: SEXP) -> std::result::Result<String, FactError> {
+    let n = xlen(x);
+    if n == 0 {
+        return Ok(String::new());
+    }
+    let refused = |problem| Err(FactError::new(key, name, problem));
+    if n > 1 {
+        return refused(FactProblem::Values(n as u64));
+    }
+    Ok(match sexptype(x) {
+        SEXPTYPE::STRSXP => string_elt(x, 0).map_or_else(|| "NA".to_string(), |s| s.into_owned()),
+        SEXPTYPE::INTSXP if crate::rview::inherits(x, "factor") => {
+            return refused(FactProblem::Factor);
+        }
+        SEXPTYPE::INTSXP => match crate::rview::int_elt(x, 0) {
+            i32::MIN => "NA".to_string(),
+            i => i.to_string(),
+        },
+        SEXPTYPE::REALSXP => r_double(crate::rview::real_elt(x, 0)),
+        SEXPTYPE::LGLSXP => match unsafe { *extendr_ffi::LOGICAL(x) } {
+            0 => "FALSE".to_string(),
+            i32::MIN => "NA".to_string(),
+            _ => "TRUE".to_string(),
+        },
+        _ => return refused(FactProblem::NotScalar),
+    })
+}
+
+/// The facts of a message, by name: R's list, which the core's messages read
+/// through [`FactSource`].
+pub(crate) struct Facts<'a> {
+    key: &'a str,
+    list: Robj,
+}
+
+impl<'a> Facts<'a> {
+    /// The facts `list` that the message or the function `key` reads; `key`
+    /// names the reader in a [`FactError`].
+    pub(crate) fn of(key: &'a str, list: Robj) -> Self {
+        Self { key, list }
+    }
+
+    /// The fact `name`; the core's error where R does not give it.
+    fn lookup(&self, name: &str) -> std::result::Result<SEXP, FactError> {
+        self.list
+            .as_list()
+            .and_then(|l| l.iter().find(|(n, _)| *n == name).map(|(_, v)| v))
+            .map(|v| unsafe { v.get() })
+            .ok_or_else(|| FactError::new(self.key, name, FactProblem::Missing))
+    }
+
+    pub(crate) fn get(&self, name: &str) -> Result<SEXP> {
+        self.lookup(name).map_err(MessageRefusal::from)
+    }
+
+    /// The text of the fact `name`.
+    fn text(&self, name: &str) -> Result<String> {
+        self.string(name).map_err(MessageRefusal::from)
+    }
+
+    /// The text of the fact `name`; `None` where R does not give it, or gives
+    /// `NULL`, `NA`, or `""`.
+    fn optional_text(&self, name: &str) -> Result<Option<String>> {
+        let given = self
+            .list
+            .as_list()
+            .is_some_and(|l| l.iter().any(|(n, _)| n == name));
+        if !given {
+            return Ok(None);
+        }
+        let x = self.get(name)?;
+        if xlen(x) == 0 || (sexptype(x) == SEXPTYPE::STRSXP && string_elt(x, 0).is_none()) {
+            return Ok(None);
+        }
+        Ok(Some(self.text(name)?).filter(|t| !t.is_empty()))
+    }
+
+    /// The numbers of the fact `name`, each with its text as R's `paste()`
+    /// writes it; empty where the fact is not numeric.
+    fn numbers(&self, name: &str) -> Result<Vec<(Option<f64>, String)>> {
+        let x = self.get(name)?;
+        let n = xlen(x);
+        Ok(match sexptype(x) {
+            SEXPTYPE::INTSXP if !crate::rview::inherits(x, "factor") => (0..n)
+                .map(|i| match crate::rview::int_elt(x, i) {
+                    i32::MIN => (None, "NA".to_string()),
+                    v => (Some(f64::from(v)), v.to_string()),
+                })
+                .collect(),
+            SEXPTYPE::REALSXP => (0..n)
+                .map(|i| {
+                    let v = crate::rview::real_elt(x, i);
+                    ((!is_na_real(v) && !v.is_nan()).then_some(v), r_double(v))
+                })
+                .collect(),
+            _ => Vec::new(),
+        })
+    }
+
+    /// Whether the fact `name` is `TRUE`, as R's `isTRUE()` tests it.
+    pub(crate) fn flag(&self, name: &str) -> Result<bool> {
+        FactSource::flag(self, name).map_err(MessageRefusal::from)
+    }
+
+    /// The strings of the fact `name`.
+    fn strings(&self, name: &str) -> Result<Vec<String>> {
+        FactSource::strings(self, name).map_err(MessageRefusal::from)
+    }
+
+    /// The strings of the fact `name`, `NA` as `None`.
+    fn strings_na(&self, name: &str) -> Result<Vec<Option<String>>> {
+        FactSource::optional_strings(self, name).map_err(MessageRefusal::from)
+    }
+
+    /// The fact `name` as a whole number.
+    fn count(&self, name: &str) -> Result<i64> {
+        FactSource::count(self, name).map_err(MessageRefusal::from)
+    }
+}
+
+/// R's list of facts as the core reads it: a string as R's `paste0()` writes
+/// one value, the strings of a vector with `"NA"` for a missing string,
+/// `isTRUE()` for a flag, and the first number for a count.
+impl FactSource for Facts<'_> {
+    fn key(&self) -> &str {
+        self.key
+    }
+    fn string(&self, name: &str) -> std::result::Result<String, FactError> {
+        fact_text(self.key, name, self.lookup(name)?)
+    }
+    fn strings(&self, name: &str) -> std::result::Result<Vec<String>, FactError> {
+        Ok(self
+            .optional_strings(name)?
+            .into_iter()
+            .map(|s| s.unwrap_or_else(|| "NA".to_string()))
+            .collect())
+    }
+    fn count(&self, name: &str) -> std::result::Result<i64, FactError> {
+        whole_number(self.key, name, number_elt(self.lookup(name)?, 0))
+    }
+    fn flag(&self, name: &str) -> std::result::Result<bool, FactError> {
+        let x = self.lookup(name)?;
+        Ok(sexptype(x) == SEXPTYPE::LGLSXP
+            && xlen(x) == 1
+            && unsafe { *extendr_ffi::LOGICAL(x) } == 1)
+    }
+    fn one_string(&self, name: &str) -> std::result::Result<Option<String>, FactError> {
+        let x = self.lookup(name)?;
+        Ok(crate::utf8::one(&unsafe { Robj::from_sexp(x) }))
+    }
+    fn optional_string(&self, name: &str) -> std::result::Result<Option<String>, FactError> {
+        // `fact_text()` writes R's `NA` of every type, and the string "NA",
+        // as "NA".
+        let x = self.lookup(name)?;
+        let text = fact_text(self.key, name, x)?;
+        let na = text == "NA" && (sexptype(x) != SEXPTYPE::STRSXP || string_elt(x, 0).is_none());
+        Ok((!na && !text.is_empty()).then_some(text))
+    }
+    fn optional_strings(&self, name: &str) -> std::result::Result<Vec<Option<String>>, FactError> {
+        let x = self.lookup(name)?;
+        let problem = match sexptype(x) {
+            SEXPTYPE::STRSXP | SEXPTYPE::NILSXP => None,
+            _ if crate::rview::inherits(x, "factor") => Some(FactProblem::Factor),
+            _ => Some(FactProblem::NotStrings),
+        };
+        if let Some(p) = problem {
+            return Err(FactError::new(self.key, name, p));
+        }
+        Ok(crate::rview::strings(x)
+            .into_iter()
+            .map(|s| s.map(|s| s.into_owned()))
+            .collect())
+    }
+    fn counts(&self, name: &str) -> std::result::Result<Vec<i64>, FactError> {
+        let x = self.lookup(name)?;
+        (0..xlen(x))
+            .map(|i| whole_number(self.key, name, number_elt(x, i)))
+            .collect()
+    }
+}
+
+/// The keys of a call of a generic that dispatch refuses, whose facts
+/// `trait_name` and `method` name the generic.
+const DISPATCH_FACTS: [&str; 2] = ["dispatch_ambiguous", "object_altered_dispatch"];
+
+/// The qualified name of the function of a call's key: a typed function's
+/// qualified name, or `ns::Trait|method` of a generic or a trait method, whose
+/// function is `ns::method`.
+fn key_function(key: &str) -> String {
+    match key.split_once('|') {
+        Some((trait_name, method)) => {
+            let ns = trait_name.rsplit_once("::").map_or("", |(ns, _)| ns);
+            format!("{ns}::{method}")
+        }
+        None => key.to_string(),
+    }
+}
+
+/// The qualified name of the function that refused, where the facts of the
+/// message `key` name it: the fact `function`, a qualified name or the key of
+/// a call ([`key_function()`]), or the generic of R8 whose method it is
+/// (`crate::exports::own_generic()`); or the trait and the method of a key of
+/// [`DISPATCH_FACTS`]. Elsewhere `r8_raise()` names the function of the
+/// user's call.
+fn function_of(key: &str, f: &Facts) -> Result<Option<String>> {
+    if let Some(q) = f.optional_text("function")? {
+        // A method of one of R8's generics names the generic, which the user
+        // calls.
+        let name = key_function(&q);
+        return Ok(Some(
+            crate::exports::own_generic(&name).map_or(name, str::to_string),
+        ));
+    }
+    if DISPATCH_FACTS.contains(&key)
+        && let (Some(t), Some(m)) = (f.optional_text("trait_name")?, f.optional_text("method")?)
+    {
+        return Ok(Some(key_function(&format!("{t}|{m}"))));
+    }
+    Ok(None)
+}
+
+/// The record of the message `key`, from its typed facts, with the function
+/// that refused where the facts name it ([`function_of()`]).
+fn record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
+    let d = record_without_function(key, f)?;
+    Ok(d.with_function(function_of(key, f)?))
+}
+
+/// The record of a value's problems (`rtemis_r8::diagnostic::problems`): the
+/// headline that counts them, a group for each subject and code with its lines
+/// `Expected:` and `Received:`, the line of the rules not evaluated, and the
+/// suggestions, each once: those of the groups, those that each problem's
+/// code or the object given decides
+/// (`rtemis_r8::diagnostic::given::suggestions_of_given()`), the closings
+/// that the problems decide ([`column_closing()`],
+/// `rtemis_r8::diagnostic::given::flags_closing()`, and
+/// [`declaration_hint()`]), and the suggestions of the site.
+fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
+    use rtemis_r8::diagnostic::problems::{
+        Item, arguments_headline, detail, group, headline, of_result, options_headline,
+        result_headline, suggestions,
+    };
+    use rtemis_r8::diagnostic::{Diagnostic, Suggestion, catalog};
+    let entry = catalog::record_entry(key).ok_or_else(|| MessageRefusal::Key(key.to_string()))?;
+    // The problems as the binding found them, which the pointer of the fact
+    // `errors` holds while this record is worded (`value_errors()`), or the
+    // core's record of the failure where the fact holds another object.
+    let held = unsafe { Robj::from_sexp(f.get("errors")?) };
+    let errors = match crate::value_errors::value_errors_of(&held) {
+        Ok(errors) => errors,
+        Err(d) => return Ok(*d),
+    };
+    let mut items: Vec<Item> = errors
+        .iter()
+        .map(|e| Item::of(e, &rtemis_r8::problem::RSyntax))
+        .collect();
+    // `options(r8.show_values = FALSE)` withholds the values that rules read.
+    if f.flag("hide_values")? {
+        for item in &mut items {
+            if matches!(item.code.as_str(), "rule_violation" | "rule_error") {
+                item.received = None;
+            }
+        }
+    }
+    let code: Vec<Option<String>> = errors.iter().map(|e| Some(e.code.to_string())).collect();
+    let paths: Vec<Option<String>> = errors.iter().map(|e| Some(e.path.clone())).collect();
+    let wheres: Vec<Option<String>> = errors
+        .iter()
+        .map(|e| Some(rtemis_r8::problem::r::r_path(&e.segments)))
+        .collect();
+    // A typed argument that is no R8 table, or no tabular value, refused at its
+    // root: the facts of a wrong kind of object word its record.
+    let wrong = wrong_kind(key, &items, errors, f)?;
+    if key == "value_problems_result" {
+        of_result(&mut items);
+    }
+    let groups = group(&items);
+    let what = f.text("what")?;
+    let from = match (f.optional_text("assign_op")?, f.optional_text("source")?) {
+        (Some(op), _) => Some(format!(
+            "`{}`",
+            assignment_text(&op, &f.strings("assign_names")?)
+        )),
+        (None, Some(s)) => Some(s),
+        (None, None) => None,
+    };
+    let head = if key == "value_problems_argument" {
+        arguments_headline(&items, &rtemis_r8::problem::RSyntax)
+    } else if key == "value_problems_option" {
+        options_headline(&items)
+    } else if key == "value_problems_result" {
+        result_headline(&format!("`{}`", f.text("label")?), from.as_deref())
+    } else {
+        headline(
+            (what != "Invalid").then_some(what.as_str()),
+            &format!("`{}`", f.text("label")?),
+            from.as_deref(),
+            &items,
+        )
+    };
+    let mut lines = detail(&groups);
+    let skipped = fields_blocking_rules(
+        f.optional_text("type_name")?.as_deref(),
+        f.optional_text("variant")?.as_deref().unwrap_or_default(),
+        &code,
+        &wheres,
+    );
+    if skipped > 0 {
+        lines.push_str(&format!(
+            "\n  The rules were not evaluated: {skipped} {} invalid",
+            if skipped == 1 {
+                "field is"
+            } else {
+                "fields are"
+            }
+        ));
+    }
+    let admits = match f.optional_text("flags")? {
+        Some(context) => rtemis_r8::diagnostic::given::flags_closing(
+            errors,
+            context == "calc",
+            &rtemis_r8::problem::RSyntax,
+        ),
+        None => None,
+    };
+    let column_lines = match (f.optional_text("column")?, f.optional_text("column_of")?) {
+        (Some(name), Some(of)) => {
+            column_closing(&of, &name, &code, f.optional_text("assign_op")?.as_deref())
+        }
+        _ => Vec::new(),
+    };
+    let mut texts = suggestions(&groups);
+    // The suggestions that each problem's code or the object given decides,
+    // in the context of the call (`given_suggestions()`).
+    let given = crate::value_errors::given_suggestions(errors, f);
+    // The call that admits non-finite values covers the suggestion of a
+    // double's NaN.
+    let admitted = admits.is_some();
+    let hints = errors.iter().zip(given).filter_map(|(e, h)| {
+        let covered =
+            admitted && e.code == "nan_value" && !rtemis_r8::diagnostic::given::is_time_nan(e);
+        h.filter(|_| !covered)
+    });
+    for t in hints
+        .chain(column_lines)
+        .chain(admits)
+        .chain(declaration_hint(&code, &paths))
+        .chain(f.strings_na("closing")?.into_iter().flatten())
+    {
+        if !t.is_empty() && !texts.contains(&t) {
+            texts.push(t);
+        }
+    }
+    let problems = errors
+        .iter()
+        .map(|e| rtemis_r8::diagnostic::ProblemRow {
+            code: e.code.to_string(),
+            path: e.path.clone(),
+            rule: e.rule.as_ref().map(|r| r.to_string()),
+            // The rule's position among its scope's rules, from 1, as
+            // `r8rules()` indexes it. spec: R8/class-system#positions
+            rule_index: e.rule_index.map(|i| i as u64 + 1),
+            message: crate::value_errors::sentence(e, &rtemis_r8::problem::Neutral),
+            suggestion: e.nearest.clone(),
+        })
+        .collect();
+    // A typed argument that is no R8 table, or no tabular value, is the
+    // record of the plain export's refusal, `not_r8_table` or `not_tabular`,
+    // which keeps the problem `not_implementor` among its problems, of the
+    // kind that `Takes::kind()` decides (`WrongKind::record()`).
+    // spec: R8/class-system#r8s-own-typed-functions
+    if let Some(w) = &wrong {
+        let mut d = w.record(&rtemis_r8::problem::RSyntax);
+        d.problems = problems;
+        return Ok(d);
+    }
+    Ok(Diagnostic {
+        code: entry.code(),
+        kind: entry.kind,
+        severity: entry.severity,
+        function: None,
+        headline: head,
+        detail: (!lines.is_empty()).then_some(lines),
+        expected: None,
+        received: None,
+        suggestions: texts
+            .into_iter()
+            .map(Suggestion::words)
+            // A write or a change of columns after which a rule fails its check.
+            .chain(
+                from.is_some()
+                    .then(|| rtemis_r8::diagnostic::problems::replace_rules_suggestion(&items))
+                    .flatten(),
+            )
+            .collect(),
+        problems,
+        cause: None,
+    })
+}
+
+/// The facts of a wrong kind of object of the one problem of a call's
+/// arguments, where it is `not_implementor` or `missing_value` of
+/// `R8::Table` or `R8::Tabular` at an argument's root and the fact `inputs`
+/// is the frame of the typed call, which holds the argument; `None`
+/// otherwise.
+fn wrong_kind(
+    key: &str,
+    items: &[rtemis_r8::diagnostic::problems::Item],
+    errors: &[rtemis_r8::validate::ValueError],
+    f: &Facts,
+) -> Result<Option<rtemis_r8::diagnostic::facts::WrongKind>> {
+    use rtemis_r8::diagnostic::facts::{Takes, WrongKind, implementor_expected};
+    use rtemis_r8::problem::Segment;
+    let ([item], [e]) = (items, errors) else {
+        return Ok(None);
+    };
+    let [Segment::Field(argument)] = e.segments.as_slice() else {
+        return Ok(None);
+    };
+    if key != "value_problems_argument"
+        || !matches!(item.code.as_str(), "not_implementor" | "missing_value")
+        || item.place.is_some()
+    {
+        return Ok(None);
+    }
+    let Some(takes) = [(Takes::Table, "R8::Table"), (Takes::Tabular, "R8::Tabular")]
+        .into_iter()
+        .find(|(_, t)| item.expected == implementor_expected(t))
+        .map(|(t, _)| t)
+    else {
+        return Ok(None);
+    };
+    let Ok(frame) = f.get("inputs") else {
+        return Ok(None);
+    };
+    let frame = unsafe { Robj::from_sexp(frame) };
+    if !frame.is_environment() {
+        return Ok(None);
+    }
+    let given = crate::value_errors::objects_given(errors, &frame);
+    let value = crate::rview::list_member(unsafe { given.get() }, argument)
+        .unwrap_or_else(crate::rview::nil);
+    Ok(Some(WrongKind {
+        argument: argument.clone(),
+        takes,
+        received: crate::diagnostic::received_of(value),
+    }))
+}
+
+/// The text of the assignment that caused a value's problems: `x$n <- value`
+/// for the operator `$`, `x[["n"]] <- value` for `[[`, `x[c("a", "b")] <- value`
+/// for `[`, `x[i, c("a", "b")] <- value` for `[,`, the write of cells, with the
+/// first three names of more than four, and `op()` for the function `op`.
+fn assignment_text(op: &str, names: &[String]) -> String {
+    use rtemis_r8::problem::r::{r_name, r_string};
+    let quoted = |n: &String| r_string(n);
+    let first = names.first().map_or("", String::as_str);
+    if op == "$" {
+        return format!("x${} <- value", r_name(first));
+    }
+    if op == "[[" {
+        return format!("x[[{}]] <- value", r_string(first));
+    }
+    if op != "[" && op != "[," {
+        return format!("{op}()");
+    }
+    let rows = if op == "[," { "i, " } else { "" };
+    let shown: Vec<String> = if names.len() > 4 {
+        names[..3]
+            .iter()
+            .map(quoted)
+            .chain(std::iter::once("...".to_string()))
+            .collect()
+    } else {
+        names.iter().map(quoted).collect()
+    };
+    let index = shown.join(", ");
+    if names.len() == 1 {
+        format!("x[{rows}{index}] <- value")
+    } else {
+        format!("x[{rows}c({index})] <- value")
+    }
+}
+
+/// The number of invalid top-level fields that kept the rules of the type
+/// `type_name`, or of its variant `variant`, from running: 0 where the type has
+/// no rules or a rule ran, a code of `codes` beginning with `rule_`.
+fn fields_blocking_rules(
+    type_name: Option<&str>,
+    variant: &str,
+    codes: &[Option<String>],
+    wheres: &[Option<String>],
+) -> usize {
+    use rtemis_r8::ir::{TypeDef, VariantKind};
+    use rtemis_r8::rules::TypeLookup;
+    let Some(q) = type_name.and_then(|t| rtemis_r8::name::QualifiedName::parse(t).ok()) else {
+        return 0;
+    };
+    if codes
+        .iter()
+        .any(|c| c.as_deref().is_some_and(|c| c.starts_with("rule_")))
+    {
+        return 0;
+    }
+    let docs = crate::declare::registry().snapshot();
+    let has_rules = match docs.find(&q) {
+        Some(TypeDef::Struct(t)) => !t.rules.is_empty(),
+        Some(TypeDef::Table(t)) => !t.rules.is_empty(),
+        Some(TypeDef::Enum(e)) => e.variants.iter().any(|v| {
+            v.name.as_str() == variant
+                && matches!(&v.kind, VariantKind::Struct { rules, .. } if !rules.is_empty())
+        }),
+        None => false,
+    };
+    if !has_rules {
+        return 0;
+    }
+    let mut fields: Vec<&str> = Vec::new();
+    for w in wheres.iter().flatten().filter(|w| !w.is_empty()) {
+        let top = w.split(['$', '[']).next().unwrap_or_default();
+        if !fields.contains(&top) {
+            fields.push(top);
+        }
+    }
+    fields.len()
+}
+
+/// What an assignment to the column `name` of a table of the type `of` by the
+/// operator or function `op` may be instead, where the problems, with the codes
+/// `codes`, are of its values: for a column that the type declares, a
+/// transformed column is another quantity, under another name, or a column of a
+/// raven, and a write of its cells (`[,`) has no closing; for another column,
+/// whose write keeps its type, `r8set()` with `types` replaces the column and
+/// its type, where the problems are of the type and not of values that no type
+/// admits, and not all violations of the table's rules, which `r8set()` checks
+/// as well.
+/// spec: R8/class-system#writes
+fn column_closing(of: &str, name: &str, codes: &[Option<String>], op: Option<&str>) -> Vec<String> {
+    use rtemis_r8::ir::TypeDef;
+    use rtemis_r8::rules::TypeLookup;
+    const OTHER: [&str; 5] = [
+        "column_length",
+        "column_name",
+        "column_type",
+        "declaration_changed",
+        "unknown_column",
+    ];
+    if codes
+        .iter()
+        .any(|c| c.as_deref().is_some_and(|c| OTHER.contains(&c)))
+    {
+        return Vec::new();
+    }
+    let docs = crate::declare::registry().snapshot();
+    let declared = rtemis_r8::name::QualifiedName::parse(of)
+        .ok()
+        .and_then(|q| match docs.find(&q) {
+            Some(TypeDef::Table(t)) => Some(t.columns.iter().any(|c| c.name.as_str() == name)),
+            _ => None,
+        })
+        .unwrap_or(false);
+    if !declared {
+        const ANY_TYPE: [&str; 3] = ["column_length", "not_microsecond", "unknown_attributes"];
+        let write = matches!(op, Some("$" | "[[" | "[" | "[," | "r8set"));
+        let of_rules = codes
+            .iter()
+            .all(|c| matches!(c.as_deref(), Some("rule_violation" | "rule_error")));
+        if !write
+            || of_rules
+            || codes.iter().any(|c| {
+                c.as_deref()
+                    .is_some_and(|c| ANY_TYPE.contains(&c) || c == "column_type_changed")
+            })
+        {
+            return Vec::new();
+        }
+        let k = rtemis_r8::problem::r::r_name(name);
+        return vec![format!(
+            "r8set(x, list({k} = value), types = list({k} = T)) replaces the column with one of the type T"
+        )];
+    }
+    if op == Some("[,") {
+        return Vec::new();
+    }
+    let k = rtemis_r8::problem::r::r_name(name);
+    vec![
+        format!("give a transformed column a name other than `{name}`, which `{of}` declares"),
+        format!(
+            "r8set(r8to_raven(x), list({k} = value), types = list({k} = T)) replaces the column, in a raven, with one of the type T"
+        ),
+    ]
+}
+
+/// The calls that write and read a document of another declaration, where a
+/// problem, with the codes `codes` and the paths `paths`, is a document that does
+/// not hold its declarations (`declaration_changed` at `/$declarations`).
+fn declaration_hint(codes: &[Option<String>], paths: &[Option<String>]) -> Vec<String> {
+    let held = codes.iter().zip(paths).any(|(c, p)| {
+        c.as_deref() == Some("declaration_changed") && p.as_deref() == Some("/$declarations")
+    });
+    if !held {
+        return Vec::new();
+    }
+    vec![
+        "r8to_json(x, declarations = TRUE) writes a document that holds its declarations"
+            .to_string(),
+        "r8from_json(type, json, declaration = \"any\") reads it as one of the registered"
+            .to_string(),
+    ]
+}
+
+/// The keys of the group of a table function's call that failed, as the core
+/// names a group (`` `k` = "a", `n` = 2 ``, [`crate::table::group_shown()`]),
+/// from the facts `table`, `by`, and the group's first row from 1, `row`;
+/// `None` without keys or row.
+/// spec: R8/raven#summaries
+fn group_text(f: &Facts) -> Result<Option<String>> {
+    let by = f.strings("by")?;
+    let row = crate::rview::number_elt(f.get("row")?, 0).filter(|r| r.is_finite() && *r >= 1.0);
+    let (false, Some(row)) = (by.is_empty(), row) else {
+        return Ok(None);
+    };
+    let by: Vec<&str> = by.iter().map(String::as_str).collect();
+    Ok(crate::table::group_shown(
+        f.get("table")?,
+        &by,
+        row as usize - 1,
+    ))
+}
+
+/// The record of a relation, an operation, or a called function
+/// (`rtemis_r8::diagnostic::relations`), where `key` names one.
+fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic::Diagnostic>> {
+    use rtemis_r8::diagnostic::relations::{
+        Called, CalledAt, ColumnOf, MapNeed, Operation, OperationRefused, Relation,
+    };
+    use rtemis_r8::diagnostic::{Cause, Diagnostic, Object, Received};
+    let s = rtemis_r8::problem::RSyntax;
+    let received =
+        || -> Result<Received> { Ok(crate::diagnostic::received_of(f.get("received")?)) };
+    let relation = match key {
+        "column_exists" => Relation::ColumnExists {
+            argument: f.text("argument")?,
+            name: f.text("name")?,
+            of: if f.text("of")? == "keys" {
+                ColumnOf::Keys
+            } else {
+                ColumnOf::Table
+            },
+            received: received()?,
+        },
+        "name_repeated" => Relation::NameRepeated {
+            argument: f.text("argument")?,
+            name: f.text("name")?,
+            received: received()?,
+        },
+        "column_null" => Relation::ColumnNull {
+            name: f.text("name")?,
+            received: received()?,
+        },
+        "by_without_aggregate" => Relation::ByWithoutAggregate {
+            received: received()?,
+        },
+        "by_of_items" => Relation::ByOfItems {
+            received: received()?,
+        },
+        "args_of_table" => Relation::ArgsOfTable {
+            received: received()?,
+        },
+        "unknown_parameter" => Relation::UnknownParameter {
+            function: f.text("typed")?,
+            name: f.text("name")?,
+            parameters: f.strings("parameters")?,
+            received: received()?,
+        },
+        "not_mappable_function" => Relation::NotMappable {
+            function: f.text("typed")?,
+            need: match f.text("need")?.as_str() {
+                "item_type" => MapNeed::ItemType,
+                "return_type" => MapNeed::ReturnType,
+                "scalar_return" => MapNeed::ScalarReturn,
+                _ => MapNeed::ItemNotInArgs,
+            },
+            item: f.optional_text("item")?,
+            returns: f.optional_text("returns")?,
+            received: received()?,
+        },
+        "type_and_rules_null" => Relation::TypeAndRulesNull {
+            function: rtemis_r8::problem::r::qualified_name("R8", &f.text("fun")?),
+            received: received()?,
+        },
+        "rule_id_repeated" => Relation::RuleIdRepeated {
+            id: f.text("id")?,
+            received: received()?,
+        },
+        "rule_name_invalid" => Relation::RuleNameInvalid {
+            argument: f.text("argument")?,
+            name: f.text("name")?,
+            why: GivenName::read(f, "name")?.why_not(),
+            received: received()?,
+        },
+        "rule_named_with_id" => Relation::RuleNamedWithId {
+            argument: f.text("argument")?,
+            name: f.text("name")?,
+            id: f.text("id")?,
+            received: received()?,
+        },
+        "rule_with_when" => Relation::RuleWithWhen {
+            operator: f.text("operator")?,
+            received: received()?,
+        },
+        "package_not_installed" => Relation::PackageNotInstalled {
+            package: f.text("package")?,
+            received: received()?,
+        },
+        "json_not_utf8" => Relation::JsonNotUtf8 {
+            received: received()?,
+        },
+        "not_ancestor" => Relation::NotAncestor {
+            target: f.text("target")?,
+            source: f.text("source")?,
+            ancestors: f.strings("ancestors")?,
+            received: received()?,
+        },
+        "type_stale" => {
+            let type_name = f.text("type_name")?;
+            Relation::TypeStale {
+                received: Received {
+                    class: Some(type_name.clone()),
+                    ..Received::of(Object::Type)
+                },
+                type_name,
+                parent: f.text("parent")?,
+            }
+        }
+        "type_object_not_loaded" => {
+            let type_name = f.text("type_name")?;
+            Relation::TypeObjectNotLoaded {
+                received: Received {
+                    class: Some(type_name.clone()),
+                    ..Received::of(Object::Value)
+                },
+                type_name,
+            }
+        }
+        "value_without_identity" => Relation::ValueWithoutIdentity {
+            received: received()?,
+        },
+        "explain_call" => Relation::ExplainCall {
+            received: received()?,
+        },
+        "function_not_documented" => Relation::FunctionNotDocumented {
+            function: f.text("typed")?,
+            parameters: f.strings("parameters")?,
+            received: received()?,
+        },
+        "call_arguments_unmatched" => {
+            // The arguments, each by its name (`""` without one) and the text of
+            // its value; none for a call document, whose `received` describes
+            // them.
+            let arguments: Vec<rtemis_r8::diagnostic::relations::Unmatched> = f
+                .strings("names")?
+                .into_iter()
+                .zip(f.strings("texts")?)
+                .map(|(n, text)| rtemis_r8::diagnostic::relations::Unmatched {
+                    name: Some(n).filter(|n| !n.is_empty()),
+                    text,
+                })
+                .collect();
+            Relation::CallArgumentsUnmatched {
+                function: f.text("typed")?,
+                parameters: f.strings("parameters")?,
+                keyword: f.strings("keyword")?,
+                given: f.strings("given")?,
+                received: if arguments.is_empty() {
+                    received()?
+                } else {
+                    rtemis_r8::diagnostic::relations::unmatched_received(&arguments)
+                },
+                arguments,
+            }
+        }
+        "rule_after_comma" => Relation::RuleAfterComma {
+            received: received()?,
+        },
+        "condition_missing" => Relation::ConditionMissing {
+            rows: f.count("rows")?.max(0) as u64,
+            condition: f.text("condition")?,
+            received: received()?,
+        },
+        "context_unknown" => Relation::ContextUnknown {
+            type_name: f.text("type_name")?,
+            name: f.text("name")?,
+            pending: f.strings("pending")?,
+            received: received()?,
+        },
+        "unknown_field" => Relation::UnknownField {
+            type_name: f.text("type_name")?,
+            name: f.text("name")?,
+            fields: f.strings("fields")?,
+            received: received()?,
+        },
+        "values_count" => Relation::ValuesCount {
+            fields: f.count("fields")?.max(0) as u64,
+            values: f.count("values")?.max(0) as u64,
+            received: received()?,
+        },
+        "values_names" => Relation::ValuesNames {
+            fields: f.strings("fields")?,
+            received: received()?,
+        },
+        "from_impl_result" => Relation::FromImplResult {
+            source: f.text("source")?,
+            target: f.text("target")?,
+            received: received()?,
+        },
+        "index_reads_column" => Relation::IndexReadsColumn {
+            name: f.text("name")?,
+            rule: f.optional_text("rule")?,
+            by_name: f.optional_text("by_name")?,
+            received: received()?,
+        },
+        "unknown_variant" => Relation::UnknownVariant {
+            type_name: f.text("type_name")?,
+            name: f.text("name")?,
+            variants: f.strings("variants")?,
+            received: received()?,
+        },
+        "rules_of_enum" => Relation::RulesOfEnum {
+            type_name: f.text("type_name")?,
+            variants: f.strings("variants")?,
+            received: received()?,
+        },
+        "pending_fields" => Relation::PendingFields {
+            type_name: f.text("type_name")?,
+            fields: f
+                .strings("fields")?
+                .into_iter()
+                .zip(f.strings("policies")?)
+                .collect(),
+            received: received()?,
+        },
+        "partial_cmp_result" => Relation::PartialCmpResult {
+            type_name: f.text("type_name")?,
+            received: received()?,
+        },
+        "replacement_type" => Relation::ReplacementType {
+            what: f.text("what")?,
+            type_name: f.text("type_name")?,
+            received: received()?,
+        },
+        "report_invalid" => {
+            let r = Relation::ReportInvalid {
+                name: f.text("name")?,
+                received: received()?,
+            };
+            let mut d = Diagnostic::refusal(&r, &s);
+            let lines = crate::report::report_lines(f.get("report")?, 20);
+            d.detail = (!lines.is_empty()).then(|| lines.join("\n"));
+            return Ok(Some(d));
+        }
+        "rownames_refused" => Relation::RownamesRefused {
+            received: received()?,
+        },
+        "column_without_name" => Relation::ColumnWithoutName {
+            constructor: f.text("constructor")?,
+            received: received()?,
+        },
+        "tabular_columns_result" => Relation::TabularColumnsResult {
+            classes: f.strings("classes")?,
+            received: received()?,
+        },
+        _ => {
+            if let Some(operation) = Operation::from_code(key) {
+                return Ok(Some(Diagnostic::condition(
+                    &OperationRefused {
+                        operation,
+                        what: f.optional_text("what")?,
+                        name: f.optional_text("name")?,
+                    },
+                    &s,
+                )));
+            }
+            let at = match key {
+                "calc_call_failed" => CalledAt::Column {
+                    column: f.text("column")?,
+                    function: f.text("called")?,
+                    group: group_text(f)?,
+                    no_rows: f.flag("no_rows")?,
+                },
+                "map_item_failed" => CalledAt::Item {
+                    function: f.text("called")?,
+                    item: f.count("item")?.max(0) as u64,
+                    name: f
+                        .optional_text("item_name")?
+                        .filter(|n| !n.is_empty() && n != "NA"),
+                },
+                "progress_hook_failed" => CalledAt::ProgressHook,
+                _ => return Ok(None),
+            };
+            let mut d = Diagnostic::condition(&Called { at }, &s);
+            d.cause = f.optional_text("cause")?.map(|text| Cause {
+                code: f.optional_text("cause_code").ok().flatten(),
+                headline: text.lines().next().unwrap_or_default().to_string(),
+            });
+            // The cause's first suggestion, such as the member of a
+            // parameter's type that admits a missing code, which its
+            // headline leaves out.
+            if let Some(hint) = f.optional_text("cause_hint").ok().flatten() {
+                d.suggestions
+                    .push(rtemis_r8::diagnostic::Suggestion::words(hint));
+            }
+            return Ok(Some(d));
+        }
+    };
+    Ok(Some(Diagnostic::refusal(&relation, &s)))
+}
+
+/// The record of the message `key`, without the function of [`record()`].
+fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
+    use rtemis_r8::diagnostic::Diagnostic;
+    use rtemis_r8::diagnostic::facts::{
+        DryRunCall, EmptyPath, LeavesStale, NotByName, OneArgument, RavenInput, UnknownColumn,
+    };
+    use rtemis_r8::diagnostic::tables::ExpressionNoValue;
+    let s = rtemis_r8::problem::RSyntax;
+    if let Some(d) = rtemis_r8::diagnostic::messages::from_facts(key, f, &s)
+        .or_else(|| rtemis_r8::diagnostic::tables::internal_from_facts(key, f, &s))
+        .or_else(|| rtemis_r8::diagnostic::tables::serialized_from_facts(key, f, &s))
+    {
+        return d.map_err(MessageRefusal::from);
+    }
+    match key {
+        "raven_input" => {
+            let argument = if f.flag("tabular")? {
+                OneArgument::Table
+            } else if f.flag("list")? {
+                OneArgument::List
+            } else if f.flag("matrix")? {
+                OneArgument::Matrix
+            } else {
+                OneArgument::Column
+            };
+            return Ok(Diagnostic::refusal(
+                &RavenInput {
+                    constructor: f.text("qname")?,
+                    argument,
+                    received: crate::diagnostic::received_of(f.get("x")?),
+                },
+                &s,
+            ));
+        }
+        "unknown_column" => {
+            return Ok(Diagnostic::refusal(
+                &UnknownColumn {
+                    name: f.text("name")?,
+                    columns: f.strings("fields")?,
+                    received: crate::diagnostic::received_of(f.get("name")?),
+                },
+                &s,
+            ));
+        }
+        "not_by_name" => {
+            // The index as the caller gave it; a vector of numbers without a
+            // class gives the positions.
+            let i = f.get("i")?;
+            let plain = crate::rview::is_null(crate::rview::attr(i, crate::rview::sym_class()));
+            return Ok(Diagnostic::refusal(
+                &NotByName {
+                    of: f.text("of")?,
+                    op: f.text("op")?,
+                    then: f.text("then")?,
+                    fields: f.strings("fields")?,
+                    positions: if plain { f.numbers("i")? } else { Vec::new() },
+                    table: f.flag("table")?,
+                    received: crate::diagnostic::received_of(i),
+                },
+                &s,
+            ));
+        }
+        "expression_no_value" => {
+            let cause = f.text("cause")?;
+            return Ok(Diagnostic::refusal(
+                &ExpressionNoValue {
+                    name: Some(f.text("column")?),
+                    groups: f.flag("groups")?,
+                    first: if f.flag("groups")? {
+                        group_text(f)?.unwrap_or_default()
+                    } else {
+                        f.text("row")?
+                    },
+                    count: f.count("count")?.max(0) as u64,
+                    cause: rtemis_r8::rules::Undefined::from_name(&cause)
+                        .ok_or_else(|| FactError::new(key, "cause", FactProblem::Unknown))?,
+                    no_rows: f.flag("no_rows")?,
+                },
+                &s,
+            ));
+        }
+        "path_empty" => {
+            return Ok(Diagnostic::refusal(
+                &EmptyPath {
+                    argument: "file".to_string(),
+                    received: crate::diagnostic::received_of(f.get("file")?),
+                },
+                &s,
+            ));
+        }
+        "value_problems" => return value_problems(key, f),
+        "value_problems_option" => return value_problems(key, f),
+        "value_problems_argument" => return value_problems(key, f),
+        "value_problems_result" => return value_problems(key, f),
+        "value_problems_file" => return value_problems(key, f),
+        "calc_host_function" => {
+            use rtemis_r8::diagnostic::typed_function::{
+                CalcHostFunction, Constant, Parameter, Takes,
+            };
+            let names = f.strings("params")?;
+            let takes = f.strings("takes")?;
+            let named = f.strings("names")?;
+            let defaults = f.strings_na("defaults")?;
+            let each = unsafe { Robj::from_sexp(f.get("each")?) };
+            let each: Vec<Robj> = each
+                .as_list()
+                .map(|l| l.values().collect())
+                .unwrap_or_default();
+            same_lengths(
+                key,
+                &[
+                    ("params", names.len()),
+                    ("takes", takes.len()),
+                    ("names", named.len()),
+                    ("defaults", defaults.len()),
+                    ("each", each.len()),
+                ],
+            )?;
+            let mut parameters = Vec::with_capacity(names.len());
+            for (i, name) in names.into_iter().enumerate() {
+                let t = match takes[i].as_str() {
+                    "name" => Takes::Name(named[i].clone()),
+                    "each" => Takes::Each(
+                        crate::irde::from_r::<rtemis_r8::ir::Logic>(unsafe { each[i].get() })
+                            .map_err(|_| FactError::new(key, "each", FactProblem::NotExpression))?,
+                    ),
+                    "logical" => Takes::Constant(Constant::Logical),
+                    "integer" => Takes::Constant(Constant::Integer),
+                    "double" => Takes::Constant(Constant::Double),
+                    "character" => Takes::Constant(Constant::Character),
+                    _ => Takes::Other,
+                };
+                parameters.push(Parameter {
+                    name,
+                    takes: t,
+                    default: defaults[i].clone(),
+                });
+            }
+            let table = f.get("table")?;
+            return Ok(Diagnostic::condition(
+                &CalcHostFunction {
+                    expr: f.text("expr")?,
+                    callee: f.text("callee")?,
+                    name: f.text("name")?,
+                    parameters,
+                    body: f.text("body")?,
+                    columns: if crate::rview::is_null(table) {
+                        None
+                    } else {
+                        crate::table::column_types(table)
+                    },
+                },
+                &s,
+            ));
+        }
+        "r8dry_run_call" => {
+            return Ok(Diagnostic::refusal(
+                &DryRunCall {
+                    received: crate::diagnostic::received_of(f.get("call")?),
+                },
+                &s,
+            ));
+        }
+        "warn_declaration_leaves_stale" => {
+            return Ok(Diagnostic::condition(
+                &LeavesStale {
+                    qname: f.text("qname")?,
+                    stale: f.strings("stale")?,
+                },
+                &s,
+            ));
+        }
+        _ => {}
+    }
+    if let Some(d) = relation_record(key, f)? {
+        return Ok(d);
+    }
+    Err(MessageRefusal::Key(key.to_string()))
+}
+
+/// The record of the message `key`, an error, a warning, or information, with
+/// the facts it names, as the list from which R raises its condition. A
+/// request that the core refuses, a key outside the catalog, a fact that
+/// differs from the message's declaration, or a severity other than the
+/// entry's, gives the record of the code `internal`, whose cause states the
+/// refusal, as the core words it (`MessageRefusal::record()`).
+///
+/// @param key Character: The message.
+/// @param facts List: The facts, by name.
+/// @param severity Character \{"error", "warning", "info"\}: The severity that R
+///   raises, which the catalog's must be.
+/// @return List: `class`, `severity`, `message`, `code`, `headline`,
+///   `expected`, `received`, and `suggestions`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_message(key: &str, facts: List, severity: &str) -> List {
+    let facts = Facts::of(key, facts.into());
+    let raised = Severity::from_name(severity).unwrap_or(Severity::Error);
+    let d = record(key, &facts).and_then(|d| MessageRefusal::check_severity(key, d, raised));
+    crate::diagnostic::record_r(&d.unwrap_or_else(|r| r.record(&rtemis_r8::problem::RSyntax)))
+}
+
+/// The refusal of the message `key`, an error, with the facts `facts` by
+/// name, as a body of R8 in Rust leaves it (`crate::exports::refuse()`): an
+/// object of class `r8_refused`, whose record R raises as `r8_fail()` raises
+/// the message; the record of the code `internal` where the core refuses the
+/// request, as in [`r8_message()`].
+pub(crate) fn refusal_of(key: &str, facts: List) -> Robj {
+    let facts = Facts::of(key, facts.into());
+    let d = record(key, &facts).unwrap_or_else(|r| r.record(&rtemis_r8::problem::RSyntax));
+    crate::table::refusal(&d)
+}
+
+extendr_module! {
+    mod errors;
+    fn r8_message;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::r_double;
+
+    use rtemis_r8::diagnostic::catalog;
+
+    /// The literal keys of the calls `call(` in `text`, after `skip` arguments.
+    fn keys_of<'a>(text: &'a str, call: &str, skip: usize) -> Vec<&'a str> {
+        let mut out = Vec::new();
+        for (at, _) in text.match_indices(call) {
+            let mut rest = &text[at + call.len()..];
+            for _ in 0..skip {
+                match rest.find(',') {
+                    Some(i) => rest = &rest[i + 1..],
+                    None => rest = "",
+                }
+            }
+            let rest = rest.trim_start();
+            if let Some(quoted) = rest.strip_prefix('"')
+                && let Some(end) = quoted.find('"')
+            {
+                out.push(&quoted[..end]);
+            }
+        }
+        out
+    }
+
+    /// Each key that R names is a message of the catalog, of the severity of
+    /// the function that raises it: `r8_warn()` a warning, whose key begins
+    /// with `warn_`, `r8_note()` information, whose key begins with `info_`,
+    /// and `r8_fail()` an error.
+    #[test]
+    fn each_key_has_one_severity() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../R");
+        let mut warnings = std::collections::HashSet::new();
+        let mut errors = std::collections::HashSet::new();
+        let mut notes = std::collections::HashSet::new();
+        for entry in std::fs::read_dir(&dir).expect("the R code of the package") {
+            let path = entry.expect("an entry").path();
+            if path.extension().and_then(|e| e.to_str()) != Some("R") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).expect("an R file");
+            let text: String = text
+                .lines()
+                .filter(|l| !l.trim_start().starts_with('#'))
+                .collect::<Vec<_>>()
+                .join("\n");
+            notes.extend(
+                keys_of(&text, "r8_note(", 0)
+                    .into_iter()
+                    .map(str::to_string),
+            );
+            warnings.extend(
+                keys_of(&text, "r8_warn(", 0)
+                    .into_iter()
+                    .map(str::to_string),
+            );
+            errors.extend(
+                keys_of(&text, "r8_fail(", 0)
+                    .into_iter()
+                    .map(str::to_string),
+            );
+            errors.extend(
+                keys_of(&text, "param_abort(", 1)
+                    .into_iter()
+                    .map(str::to_string),
+            );
+        }
+        assert!(warnings.len() >= 3, "{warnings:?}");
+        assert!(errors.len() > 100);
+        let record = |k: &str| {
+            catalog::RECORD_KEYS.iter().any(|(r, _)| *r == k)
+                || rtemis_r8::diagnostic::messages::is_key(k)
+        };
+        for k in &warnings {
+            assert!(
+                k.starts_with("warn_"),
+                "r8_warn() raises `{k}`, a key of an error"
+            );
+            assert!(!errors.contains(k), "`{k}` is a warning and an error");
+            assert!(
+                record(k),
+                "R names `{k}`, which is no message of the catalog"
+            );
+        }
+        assert!(!notes.is_empty());
+        for k in &notes {
+            assert!(
+                k.starts_with("info_"),
+                "r8_note() raises `{k}`, a key of no information"
+            );
+            assert!(
+                record(k),
+                "R names `{k}`, which is no message of the catalog"
+            );
+        }
+        for k in &errors {
+            assert!(
+                !k.starts_with("warn_") && !k.starts_with("info_"),
+                "r8_fail() raises `{k}`, a key of a warning"
+            );
+            assert!(
+                record(k),
+                "R names `{k}`, which is no message of the catalog"
+            );
+        }
+    }
+
+    #[test]
+    fn writes_doubles_as_r_does() {
+        let cases = [
+            (100000.0, "1e+05"),
+            (123456.0, "123456"),
+            (0.1 + 0.2, "0.3"),
+            (1e-20, "1e-20"),
+            (1e15, "1e+15"),
+            (1234567.5, "1234567.5"),
+            (-2.5, "-2.5"),
+            (0.001, "0.001"),
+            (1e-5, "1e-05"),
+            (1.5e300, "1.5e+300"),
+            (3.0, "3"),
+            (1000.0, "1000"),
+        ];
+        for (x, want) in cases {
+            assert_eq!(r_double(x), want, "{x}");
+        }
+    }
+}

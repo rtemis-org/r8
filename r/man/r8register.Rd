@@ -4,9 +4,13 @@
 \alias{r8register}
 \title{Register a package's R8 declarations}
 \usage{
-r8register(pkgname = NULL)
+r8register(..., pkgname = NULL)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{pkgname}{Optional Character: The package; by default, the package
 whose code calls \code{r8register()}.}
 }

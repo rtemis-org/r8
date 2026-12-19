@@ -6,13 +6,14 @@
 use std::any::TypeId;
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::ffi::{CStr, CString, c_void};
+use std::ffi::{CStr, c_void};
 use std::ops::Deref;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
 
 use rtemis_r8::abi::{self, ERROR, OK, Status, UNWIND};
 use rtemis_r8::derive::Encode;
+use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::rules::DocumentSet;
 
@@ -91,7 +92,9 @@ impl<T: FromR> FromR for Option<T> {
         T::register(set);
     }
     unsafe fn from_arg(x: SEXP, name: &str) -> Result<Self> {
-        if x == unsafe { sys::R_NilValue } {
+        // R's missing value of one value of a scalar type is `None`.
+        let scalar = matches!(T::param_type(), ParamType::Typed(t) if t.is_scalar());
+        if x == unsafe { sys::R_NilValue } || (scalar && unsafe { crate::field::missing_one(x) }) {
             return Ok(None);
         }
         unsafe { T::from_arg(x, name) }.map(Some)
@@ -630,7 +633,7 @@ fn value_of_fields<T: RustStored>(value: Box<T>) -> Result<SEXP> {
         .value_of_fields
         .ok_or_else(|| Error::new("no_api", "R8's API has no `value_of_fields`"))?;
     let variant = value.variant_name();
-    let hash = declaration_hash::<T>()?;
+    let hash = declaration_hash::<T>();
     let fields = field_list(value)?;
     let mut out: SEXP = unsafe { sys::R_NilValue };
     let mut err = api::blank();
@@ -638,7 +641,7 @@ fn value_of_fields<T: RustStored>(value: Box<T>) -> Result<SEXP> {
         f(
             T::TYPE_NAME.as_ptr(),
             variant.map_or(std::ptr::null(), CStr::as_ptr),
-            hash.as_ptr(),
+            hash.bytes().as_ptr(),
             fields.list.get(),
             &mut out,
             &mut err,
@@ -653,18 +656,15 @@ fn value_of_fields<T: RustStored>(value: Box<T>) -> Result<SEXP> {
 
 /// The declaration hash of `T`, as this package was compiled against it,
 /// computed once.
-fn declaration_hash<T: RustStored>() -> Result<&'static CStr> {
-    static HASHES: Mutex<Option<HashMap<TypeId, &'static CStr>>> = Mutex::new(None);
+fn declaration_hash<T: RustStored>() -> Digest {
+    static HASHES: Mutex<Option<HashMap<TypeId, Digest>>> = Mutex::new(None);
     let mut held = HASHES.lock().unwrap_or_else(|e| e.into_inner());
-    let hashes = held.get_or_insert_default();
-    if let Some(h) = hashes.get(&TypeId::of::<T>()) {
-        return Ok(h);
-    }
-    let text = rtemis_r8::canonical::declaration_hash(&T::qualified_name(), &T::declarations());
-    let text = CString::new(text).map_err(|e| Error::new("bad_name", e.to_string()))?;
-    let hash: &'static CStr = Box::leak(text.into_boxed_c_str());
-    hashes.insert(TypeId::of::<T>(), hash);
-    Ok(hash)
+    *held
+        .get_or_insert_default()
+        .entry(TypeId::of::<T>())
+        .or_insert_with(|| {
+            rtemis_r8::identity::declaration_hash(&T::qualified_name(), &T::declarations())
+        })
 }
 
 /// The fields of a Rust-stored value as an R list, kept.
@@ -675,7 +675,7 @@ pub(crate) struct FieldList {
 
 impl FieldList {
     /// The list with its names.
-    pub(crate) fn named(&self) -> Result<SEXP> {
+    pub(crate) fn to_named_list(&self) -> Result<SEXP> {
         let list = self.list.get();
         let names = &self.names;
         api::protect(&|| unsafe {
@@ -722,8 +722,10 @@ pub(crate) fn field_list<T: RustStored>(value: Box<T>) -> Result<FieldList> {
 }
 
 /// An R object passed through unchanged; the impl function keeps it
-/// protected or returns it at once.
+/// protected or returns it at once. It has the layout of its `SEXP`, so the
+/// pointer converts to and from the SEXP type of another crate.
 #[derive(Debug, Clone, Copy)]
+#[repr(transparent)]
 pub struct Sexp(pub SEXP);
 
 impl IntoR for Sexp {
@@ -757,7 +759,7 @@ pub unsafe fn method(
     err: *mut abi::Error,
     body: impl FnOnce(&[SEXP]) -> std::result::Result<SEXP, Jumped>,
 ) -> Status {
-    unsafe { called("method", args, nargs, n_params, result, err, body) }
+    unsafe { call("method", args, nargs, n_params, result, err, body) }
 }
 
 /// The call of a function's compiled body that `#[r8::function]` generates,
@@ -775,12 +777,12 @@ pub unsafe fn function(
     err: *mut abi::Error,
     body: impl FnOnce(&[SEXP]) -> std::result::Result<SEXP, Jumped>,
 ) -> Status {
-    unsafe { called("function", args, nargs, n_params, result, err, body) }
+    unsafe { call("function", args, nargs, n_params, result, err, body) }
 }
 
 /// The body of [`method()`] and [`function()`]; `what` names the callee in an
 /// error.
-unsafe fn called(
+unsafe fn call(
     what: &str,
     args: *const abi::Sexp,
     nargs: usize,

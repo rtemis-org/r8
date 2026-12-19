@@ -1,0 +1,490 @@
+{
+  "$corpus": 1,
+  "description": "The rules that a table keeps when its columns are renamed, selected, or dropped: a rename rewrites each rule that reads a renamed column, and a rule that reads a column the result lacks is left, with the columns it lacks.",
+  "cases": [
+    {
+      "id": "rename-rewrites",
+      "description": "A rename writes the renamed column's new name in each rule that reads it; a rule that reads no renamed column is unchanged.",
+      "op": "keep_rules",
+      "input": {
+        "rules": [
+          {
+            "id": "ORDER",
+            "invariant": {
+              "<": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                {
+                  "val": [
+                    "b"
+                  ]
+                }
+              ]
+            },
+            "description": "a is below b."
+          },
+          {
+            "invariant": {
+              ">=": [
+                {
+                  "val": [
+                    "c"
+                  ]
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "renames": {
+          "a": "x"
+        },
+        "columns": [
+          "x",
+          "b",
+          "c"
+        ]
+      },
+      "expect": {
+        "rules": [
+          {
+            "id": "ORDER",
+            "invariant": {
+              "<": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                },
+                {
+                  "val": [
+                    "b"
+                  ]
+                }
+              ]
+            },
+            "description": "a is below b."
+          },
+          {
+            "invariant": {
+              ">=": [
+                {
+                  "val": [
+                    "c"
+                  ]
+                },
+                0
+              ]
+            }
+          }
+        ],
+        "dropped": []
+      }
+    },
+    {
+      "id": "rename-path",
+      "description": "A name that is not an identifier, `Sepal.Length`, is one name of a path, which a rename rewrites to another name, `a.b` one name too.",
+      "op": "keep_rules",
+      "input": {
+        "rules": [
+          {
+            "id": "SEPAL",
+            "invariant": {
+              ">": [
+                {
+                  "val": [
+                    "Sepal.Length"
+                  ]
+                },
+                {
+                  "val": [
+                    "Sepal.Width"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "renames": {
+          "Sepal.Length": "sepal_length",
+          "Sepal.Width": "a.b"
+        },
+        "columns": [
+          "sepal_length",
+          "a.b"
+        ]
+      },
+      "expect": {
+        "rules": [
+          {
+            "id": "SEPAL",
+            "invariant": {
+              ">": [
+                {
+                  "val": [
+                    "sepal_length"
+                  ]
+                },
+                {
+                  "val": [
+                    "a.b"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "dropped": []
+      }
+    },
+    {
+      "id": "rename-when",
+      "description": "A rename rewrites the condition of a rule as it does its invariant.",
+      "op": "keep_rules",
+      "input": {
+        "rules": [
+          {
+            "when": {
+              "===": [
+                {
+                  "val": [
+                    "arm"
+                  ]
+                },
+                "a"
+              ]
+            },
+            "invariant": {
+              ">": [
+                {
+                  "val": [
+                    "dose"
+                  ]
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "renames": {
+          "arm": "group"
+        },
+        "columns": [
+          "group",
+          "dose"
+        ]
+      },
+      "expect": {
+        "rules": [
+          {
+            "when": {
+              "===": [
+                {
+                  "val": [
+                    "group"
+                  ]
+                },
+                "a"
+              ]
+            },
+            "invariant": {
+              ">": [
+                {
+                  "val": [
+                    "dose"
+                  ]
+                },
+                0
+              ]
+            }
+          }
+        ],
+        "dropped": []
+      }
+    },
+    {
+      "id": "select-leaves",
+      "description": "A rule that reads a column the result lacks is left, with that column; the others are kept.",
+      "op": "keep_rules",
+      "input": {
+        "rules": [
+          {
+            "id": "ORDER",
+            "invariant": {
+              "<": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                {
+                  "val": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "invariant": {
+              ">=": [
+                {
+                  "val": [
+                    "c"
+                  ]
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "columns": [
+          "a",
+          "c"
+        ]
+      },
+      "expect": {
+        "rules": [
+          {
+            "invariant": {
+              ">=": [
+                {
+                  "val": [
+                    "c"
+                  ]
+                },
+                0
+              ]
+            }
+          }
+        ],
+        "dropped": [
+          {
+            "rule_index": 0,
+            "columns": [
+              "b"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "rename-then-select",
+      "description": "The renames apply first: the columns a rule lacks are named after them.",
+      "op": "keep_rules",
+      "input": {
+        "rules": [
+          {
+            "id": "ORDER",
+            "invariant": {
+              "<": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                {
+                  "val": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "invariant": {
+              "and": [
+                {
+                  ">=": [
+                    {
+                      "val": [
+                        "c"
+                      ]
+                    },
+                    0
+                  ]
+                },
+                {
+                  "<": [
+                    {
+                      "val": [
+                        "b"
+                      ]
+                    },
+                    10
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "renames": {
+          "b": "y"
+        },
+        "columns": [
+          "a"
+        ]
+      },
+      "expect": {
+        "rules": [],
+        "dropped": [
+          {
+            "rule_index": 0,
+            "columns": [
+              "y"
+            ]
+          },
+          {
+            "rule_index": 1,
+            "columns": [
+              "c",
+              "y"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "rename-a-column-named-x",
+      "description": "Outside a quantifier, `.x` is the column of that name, which a rename rewrites.",
+      "op": "keep_rules",
+      "input": {
+        "rules": [
+          {
+            "invariant": {
+              ">": [
+                {
+                  "val": [
+                    ".x"
+                  ]
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "renames": {
+          ".x": "y"
+        },
+        "columns": [
+          "y"
+        ]
+      },
+      "expect": {
+        "rules": [
+          {
+            "invariant": {
+              ">": [
+                {
+                  "val": [
+                    "y"
+                  ]
+                },
+                0
+              ]
+            }
+          }
+        ],
+        "dropped": []
+      }
+    },
+    {
+      "id": "a-quantifier-shadows-a-column-named-x",
+      "description": "Inside all() or any(), `.x` is the element, which shadows a column named `.x`: a result without that column keeps the quantifier's rule, its array's column renamed, and leaves the rule that reads the column `.x`.",
+      "op": "keep_rules",
+      "input": {
+        "rules": [
+          {
+            "invariant": {
+              ">": [
+                {
+                  "val": [
+                    ".x"
+                  ]
+                },
+                0
+              ]
+            }
+          },
+          {
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "v"
+                  ]
+                },
+                {
+                  ">": [
+                    {
+                      "val": [
+                        ".x"
+                      ]
+                    },
+                    0
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "renames": {
+          "v": "w"
+        },
+        "columns": [
+          "w"
+        ]
+      },
+      "expect": {
+        "rules": [
+          {
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "w"
+                  ]
+                },
+                {
+                  ">": [
+                    {
+                      "val": [
+                        ".x"
+                      ]
+                    },
+                    0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "dropped": [
+          {
+            "rule_index": 0,
+            "columns": [
+              ".x"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

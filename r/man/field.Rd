@@ -6,6 +6,7 @@
 \usage{
 field(
   type,
+  ...,
   default = NULL,
   description = "",
   sensitive = FALSE,
@@ -18,6 +19,10 @@ field(
 \arguments{
 \item{type}{An \code{r8_field_type} or an R8 type: The field's type.}
 
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{default}{Optional: The default value, used when the field is absent.}
 
 \item{description}{Character: What the field holds.}
@@ -26,17 +31,21 @@ field(
 differences.}
 
 \item{unit}{Optional Character: A unit code, by convention UCUM, such as
-\code{"mg"}.}
+\code{"mg"}; \code{NULL} for no unit.}
 
-\item{compute}{Optional \code{r8_calc}: For a field of type \code{option()}, its
+\item{compute}{Optional \code{r8_calc}: For a field of type \code{type_option()}, its
 value as an expression over the other fields, a \code{\link[=calc]{calc()}}, which
 \code{r8resolve()} fills.}
 
-\item{context}{Logical: For a field of type \code{option()}, \code{r8resolve(x, context)} fills the value from \code{context}. At most one of \code{compute} and
+\item{context}{Logical: For a field of type \code{type_option()}, \code{r8resolve(x, context)} fills the value from \code{context}. At most one of \code{compute} and
 \code{context} is given.}
 
 \item{extensions}{Optional named list: Namespaced extensions, such as
-\code{list("rtemis:tunable" = TRUE)}, which R8 stores and does not interpret.}
+\code{list("rtemis:tunable" = TRUE)}, which R8 stores and does not interpret.
+Each value is a value of \code{\link[=type_semi_structured]{type_semi_structured()}}: \code{NULL}, a length-one
+logical, integer, double, or character vector without \code{NA}, or a list of
+such values with or without names; an integer stays an integer and a double
+a double.}
 }
 \value{
 An \code{r8_field}.
@@ -47,7 +56,7 @@ field type is the short form of \code{field(type)}.
 }
 \examples{
 field(type_double(exclusive_min = 0), default = 1, description = "Cost.")
-field(option(type_double()), compute = calc(dose_mg / 1000))
-field(option(type_integer(min = 1L)), context = TRUE)
+field(type_option(type_double()), compute = calc(dose_mg / 1000))
+field(type_option(type_integer(min = 1L)), context = TRUE)
 
 }

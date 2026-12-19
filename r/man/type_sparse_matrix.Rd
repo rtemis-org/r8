@@ -4,14 +4,18 @@
 \alias{type_sparse_matrix}
 \title{Sparse matrix field type}
 \usage{
-type_sparse_matrix(type = type_double(), nrow = NULL, ncol = NULL)
+type_sparse_matrix(..., type = type_double(), nrow = NULL, ncol = NULL)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{type}{An \code{r8_field_type}: \code{type_double()} or \code{type_logical()}.}
 
-\item{nrow}{Optional Integer: The number of rows.}
+\item{nrow}{Optional Integer: The number of rows; \code{NULL} for any number.}
 
-\item{ncol}{Optional Integer: The number of columns.}
+\item{ncol}{Optional Integer: The number of columns; \code{NULL} for any number.}
 }
 \value{
 An \code{r8_field_type}.

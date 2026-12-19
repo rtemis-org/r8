@@ -1,0 +1,863 @@
+//! What a rule's expression gets wrong ([`Fault`]), from which the sentence of
+//! a [`super::RuleError`] and the lines Expected and Received of its record
+//! are worded in a host's syntax.
+//!
+//! A fault holds typed parts ([`Part`]), each written by its own writer when a
+//! message is worded: an operator by the writer of rule text, an example as an
+//! expression of the dialect through [`super::text::text_in`], a name through
+//! [`Syntax::name`], a function of R8 or a typed function through
+//! [`Syntax::function`], and the document's own form ([`Doc`]) where a
+//! document of a rule is the subject ([`super::read()`]). No part holds free
+//! text: the core's words are static, and every other part is a typed fact.
+//!
+//! spec: R8/class-system#validation-messages
+
+use super::read::ReadFault;
+use super::ty::Ty;
+use crate::diagnostic::call::{CallExpr, call};
+use crate::diagnostic::messages::{named_argument, string_literal};
+use crate::ir::{Double, FieldPath, FieldType, Logic, Operator};
+use crate::problem::{Lit, Syntax};
+
+/// The most names that a fault keeps and that Expected lists.
+const LISTED: usize = 8;
+
+/// Where a name is looked up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Among {
+    /// The fields in scope of a rule of a value.
+    Fields,
+    /// The typed parameters of a function or a trait method, which its rules
+    /// read.
+    TypedParameters,
+    /// The columns of the table whose rows the expression reads.
+    Columns,
+    /// The columns of the table, which `each()` names by strings.
+    NamedColumns,
+    /// The columns of a table that a field holds.
+    FieldColumns,
+    /// The fields of a struct, by its qualified name.
+    StructFields(String),
+    /// The fields of the variants of an enum, by its qualified name.
+    VariantFields(String),
+    /// The variants of an enum, by its qualified name.
+    Variants(String),
+    /// The registered typed functions.
+    Functions,
+    /// The parameters of a typed function, by its qualified name.
+    Parameters(String),
+    /// The operators of rules.
+    Operators,
+    /// The levels of a factor column, by the column's name.
+    Levels(String),
+}
+
+/// The shape of a fault that is not an unknown name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    /// An operand of a type that its operator does not take.
+    Operand,
+    /// A number of operands that the operator does not take.
+    Arity,
+    /// A part of the expression in a form that rules do not read.
+    Form,
+    /// An operation that its place in the expression does not take.
+    Place,
+}
+
+/// An example of the dialect that a fault writes, built as an expression when
+/// it is worded and written by [`super::text::text_in`] in the host's syntax.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Example {
+    /// `mean(x)`.
+    Mean,
+    /// `mean(x, na.rm = TRUE)`.
+    MeanNaRm,
+    /// The entry `q90 = quantile(x, 0.9)`.
+    Quantile90,
+    /// `abs(a - b) <= 1e-9`.
+    Tolerance,
+    /// `calc(median(each()))`.
+    MedianEach,
+    /// The entry `ratio = calc(a / b)`.
+    Ratio,
+    /// `x %% y`.
+    FloorMod,
+    /// `a && b`.
+    And,
+    /// `in_bounds(p, n)`.
+    InBounds,
+    /// `is_variant(x, "Variant")`.
+    IsVariant,
+}
+
+/// The path of the one name `n`.
+fn var(n: &str) -> Logic {
+    FieldPath::new(&[n]).map_or(Logic::Null, Logic::Path)
+}
+
+/// The constant `x`.
+fn double(x: f64) -> Logic {
+    Double::constant(x).map_or(Logic::Null, Logic::Double)
+}
+
+/// The operation `op` of `args`.
+fn op(op: Operator, args: Vec<Logic>) -> Logic {
+    crate::ir::build::call(op, args)
+}
+
+impl Example {
+    /// The example's text in the syntax `s`.
+    fn text(self, s: &dyn Syntax) -> String {
+        let rule = |e: &Logic| super::text::text_in(e, s);
+        match self {
+            Example::Mean => rule(&op(Operator::Mean, vec![var("x")])),
+            Example::MeanNaRm => rule(&op(
+                Operator::Mean,
+                vec![op(Operator::NaRm, vec![var("x")])],
+            )),
+            Example::Quantile90 => named_argument(
+                s,
+                "q90",
+                &CallExpr::Expression(op(Operator::Quantile, vec![var("x"), double(0.9)])),
+            ),
+            Example::Tolerance => rule(&op(
+                Operator::Le,
+                vec![
+                    op(
+                        Operator::Abs,
+                        vec![op(Operator::Sub, vec![var("a"), var("b")])],
+                    ),
+                    double(1e-9),
+                ],
+            )),
+            Example::MedianEach => s.call(&call(
+                "R8::calc",
+                &[(
+                    "",
+                    CallExpr::Expression(op(Operator::Median, vec![op(Operator::Each, vec![])])),
+                )],
+            )),
+            Example::Ratio => named_argument(
+                s,
+                "ratio",
+                &call(
+                    "R8::calc",
+                    &[(
+                        "",
+                        CallExpr::Expression(op(Operator::Div, vec![var("a"), var("b")])),
+                    )],
+                ),
+            ),
+            Example::FloorMod => rule(&op(Operator::FloorMod, vec![var("x"), var("y")])),
+            Example::And => rule(&op(Operator::And, vec![var("a"), var("b")])),
+            Example::InBounds => rule(&op(Operator::InBounds, vec![var("p"), var("n")])),
+            Example::IsVariant => rule(&op(
+                Operator::IsVariant,
+                vec![var("x"), Logic::String("Variant".into())],
+            )),
+        }
+    }
+}
+
+/// An operand of an operation in a document's own form.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DocOperand {
+    /// A placeholder of an operand, such as `x`.
+    Placeholder(&'static str),
+    /// A string, written as JSON writes it.
+    Str(String),
+}
+
+/// A form of a document of a rule, written as the document writes it, the
+/// same in every syntax.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Doc {
+    /// An operator's key, as a document spells it: `%`, `var`.
+    Key(String),
+    /// An operation of its operands in an array: `{"floor_mod": [x, y]}`,
+    /// `{"val": ["visit", "sbp"]}`.
+    Operation {
+        /// The operator's key.
+        op: String,
+        /// The operands.
+        operands: Vec<DocOperand>,
+    },
+}
+
+impl Doc {
+    fn text(&self) -> String {
+        use crate::layout::quote;
+        match self {
+            Doc::Key(k) => k.clone(),
+            Doc::Operation { op, operands } => {
+                let operands: Vec<String> = operands
+                    .iter()
+                    .map(|o| match o {
+                        DocOperand::Placeholder(p) => (*p).to_string(),
+                        DocOperand::Str(t) => quote(t),
+                    })
+                    .collect();
+                format!("{{{}: [{}]}}", quote(op), operands.join(", "))
+            }
+        }
+    }
+}
+
+/// A typed part of a fault's subject, expected, found, or hint.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Part {
+    /// Words of the core, the same in every syntax, without code.
+    Words(&'static str),
+    /// An operator of the dialect, as rule text writes it: an infix operator
+    /// bare (`==`) and a function with `()` (`nchar()`).
+    Op(Operator),
+    /// An expression of the dialect, as rule text writes it.
+    Expr(Box<Logic>),
+    /// An example of the dialect.
+    Example(Example),
+    /// A token of the dialect with one spelling: `.x`, `na.rm = TRUE`, `NA`.
+    Token(&'static str),
+    /// A name of a field, a column, a parameter, or an entry.
+    Name(String),
+    /// A type's qualified name, written as it is.
+    TypeName(String),
+    /// A function of R8 named in prose, by its qualified name (`R8::set`).
+    Function(&'static str),
+    /// A typed function, by its qualified name.
+    TypedFunction(String),
+    /// A static type of the dialect.
+    Type(Ty),
+    /// A count and its noun in the singular and in the plural.
+    Count(usize, &'static str, &'static str),
+    /// A whole number.
+    Integer(i128),
+    /// A number.
+    Double(f64),
+    /// A string constant.
+    Str(String),
+    /// A unit's name.
+    Unit(String),
+    /// Parts in a series, the last after the conjunction.
+    Series(Vec<Part>, &'static str),
+    /// The host's language.
+    Host,
+    /// A form of a document of a rule.
+    Doc(Doc),
+    /// A field type, written as the host's call of R8's type constructors
+    /// where the type is a column's type or a vector or an option of one, and
+    /// in R8's notation otherwise.
+    FieldType(Box<FieldType>),
+    /// A refusal that another part of the core words, such as the reason that
+    /// the cells of a column do not read.
+    Cause(String),
+    /// An action whose code a host alone has, worded with the host's code
+    /// where it has some ([`crate::problem::action::HostAction::text`]).
+    Action(crate::problem::action::HostAction),
+    /// A named argument of a call, as the host writes it:
+    /// `type = type_posixct(zone = "UTC")`.
+    Argument(&'static str, Box<CallExpr>),
+    /// The number of the items that a series leaves out: `3 others`.
+    Others(usize),
+    /// Parts written one after another, one item of a series.
+    Group(Vec<Part>),
+}
+
+/// The part that names `n`.
+pub fn name(n: impl Into<String>) -> Part {
+    Part::Name(n.into())
+}
+
+/// The part of the typed function `q`.
+pub fn typed(q: impl ToString) -> Part {
+    Part::TypedFunction(q.to_string())
+}
+
+/// The part of `n` and its noun.
+pub fn count(n: usize, one: &'static str, many: &'static str) -> Part {
+    Part::Count(n, one, many)
+}
+
+/// The part of the expression `e`.
+pub fn expr(e: &Logic) -> Part {
+    Part::Expr(Box::new(e.clone()))
+}
+
+/// The series of `items`, each written by `part`, joined by `conj`: the first
+/// eight, then the number of the others.
+pub fn series<'a>(
+    items: impl IntoIterator<Item = &'a str>,
+    conj: &'static str,
+    part: fn(&str) -> Part,
+) -> Part {
+    let mut kept = Vec::new();
+    let mut total = 0;
+    for item in items {
+        if kept.len() < LISTED {
+            kept.push(part(item));
+        }
+        total += 1;
+    }
+    if total > kept.len() {
+        kept.push(Part::Others(total - kept.len()));
+    }
+    Part::Series(kept, conj)
+}
+
+/// The series of the names `items`, joined by `conj` ([`series`]).
+pub fn names<'a>(items: impl IntoIterator<Item = &'a str>, conj: &'static str) -> Part {
+    series(items, conj, |n| name(n))
+}
+
+/// The series of the strings `items`, joined by `conj` ([`series`]).
+pub fn strings<'a>(items: impl IntoIterator<Item = &'a str>, conj: &'static str) -> Part {
+    series(items, conj, |n| Part::Str(n.to_string()))
+}
+
+impl Part {
+    fn write(&self, s: &dyn Syntax, out: &mut String) {
+        let ticked = |out: &mut String, t: &str| {
+            out.push('`');
+            out.push_str(t);
+            out.push('`');
+        };
+        match self {
+            Part::Words(w) => {
+                debug_assert!(!w.contains('`'), "code in the words of a fault: {w}");
+                out.push_str(w);
+            }
+            Part::Op(op) => ticked(out, &super::text::operator_in(*op, s)),
+            Part::Expr(e) => ticked(out, &super::text::text_in(e, s)),
+            Part::Example(x) => ticked(out, &x.text(s)),
+            Part::Token(t) => ticked(out, t),
+            Part::Name(n) => out.push_str(&s.name(n)),
+            Part::TypeName(q) => ticked(out, q),
+            Part::Function(q) => ticked(out, &s.function(q)),
+            Part::TypedFunction(q) => ticked(out, &s.function(q)),
+            Part::Type(t) => out.push_str(&t.describe_in(s)),
+            Part::Count(n, one, many) => {
+                out.push_str(&n.to_string());
+                out.push(' ');
+                out.push_str(if *n == 1 { one } else { many });
+            }
+            Part::Integer(i) => out.push_str(&i.to_string()),
+            Part::Double(x) => out.push_str(&s.lit(&Lit::Num(*x))),
+            Part::Str(t) => out.push_str(&string_literal(s, t)),
+            Part::Unit(u) => ticked(out, u),
+            Part::Series(parts, conj) => {
+                let items: Vec<String> = parts
+                    .iter()
+                    .map(|p| {
+                        let mut t = String::new();
+                        p.write(s, &mut t);
+                        t
+                    })
+                    .collect();
+                out.push_str(&crate::problem::series(&items, conj));
+            }
+            Part::Host => out.push_str(s.host()),
+            Part::Doc(d) => ticked(out, &d.text()),
+            Part::FieldType(t) => ticked(
+                out,
+                &crate::diagnostic::call::field_type(t)
+                    .map_or_else(|| crate::ir::notation::notation(t), |c| s.call(&c)),
+            ),
+            Part::Cause(c) => out.push_str(c),
+            Part::Action(a) => out.push_str(&a.text(s)),
+            Part::Argument(n, value) => ticked(out, &named_argument(s, n, value)),
+            Part::Others(n) => out.push_str(&crate::problem::others(*n)),
+            Part::Group(parts) => {
+                for p in parts {
+                    p.write(s, out);
+                }
+            }
+        }
+    }
+}
+
+impl From<&'static str> for Part {
+    fn from(w: &'static str) -> Part {
+        Part::Words(w)
+    }
+}
+
+impl From<Operator> for Part {
+    fn from(op: Operator) -> Part {
+        Part::Op(op)
+    }
+}
+
+impl From<&Ty> for Part {
+    fn from(t: &Ty) -> Part {
+        Part::Type(t.clone())
+    }
+}
+
+impl From<&FieldType> for Part {
+    fn from(t: &FieldType) -> Part {
+        Part::FieldType(Box::new(t.clone()))
+    }
+}
+
+impl From<Example> for Part {
+    fn from(x: Example) -> Part {
+        Part::Example(x)
+    }
+}
+
+/// A subject, an expectation, a finding, or a hint: typed parts in order.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Phrase(pub Vec<Part>);
+
+/// The phrase of the parts given, each converted by `Part::from`.
+macro_rules! phrase {
+    ($($p:expr),* $(,)?) => {
+        $crate::rules::fault::Phrase(vec![$($crate::rules::fault::Part::from($p)),*])
+    };
+}
+pub(crate) use phrase;
+
+impl Phrase {
+    /// The phrase's text in the syntax `s`.
+    pub fn text(&self, s: &dyn Syntax) -> String {
+        let mut out = String::new();
+        for p in &self.0 {
+            p.write(s, &mut out);
+        }
+        out
+    }
+}
+
+impl<T: Into<Part>> From<T> for Phrase {
+    fn from(p: T) -> Phrase {
+        Phrase(vec![p.into()])
+    }
+}
+
+/// What a rule's expression gets wrong.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Fault {
+    /// A name that is none of the names where it is looked up.
+    Unknown {
+        /// The name, as the expression writes it.
+        name: String,
+        /// Where the name is looked up.
+        among: Among,
+        /// The first names there, at most eight, which Expected lists; empty
+        /// where none are listed.
+        known: Vec<String>,
+        /// The number of the names there.
+        total: usize,
+        /// The name there nearest to `name`.
+        nearest: Option<String>,
+    },
+    /// A part of the expression other than what its place takes. The sentence
+    /// is `subject verb expected, found found; hint`.
+    Wrong {
+        /// The fault's shape.
+        shape: Shape,
+        /// The operator, operand, or part that the sentence is about.
+        subject: Phrase,
+        /// The verb of the sentence, such as `takes` or `is`.
+        verb: &'static str,
+        /// What the place takes, such as `a string`.
+        expected: Phrase,
+        /// What the expression holds, such as `a number`.
+        found: Option<Phrase>,
+        /// How to write the expression instead.
+        hint: Option<Phrase>,
+    },
+    /// A form of a document of a rule that the reader refuses.
+    Read(ReadFault),
+}
+
+impl Fault {
+    /// An unknown name among `known`, with the nearest of them; the fault
+    /// keeps the first eight names and their number.
+    pub fn unknown<'a>(
+        name: &str,
+        among: Among,
+        known: impl IntoIterator<Item = &'a str>,
+    ) -> Fault {
+        let near = !matches!(
+            among,
+            Among::Levels(_) | Among::Operators | Among::Functions
+        );
+        let mut kept = Vec::new();
+        let mut total = 0;
+        let names = known.into_iter().inspect(|k| {
+            if kept.len() < LISTED {
+                kept.push(k.to_string());
+            }
+            total += 1;
+        });
+        let nearest = if near {
+            crate::name::nearest(name, names).map(str::to_string)
+        } else {
+            names.for_each(drop);
+            None
+        };
+        Fault::Unknown {
+            name: name.to_string(),
+            among,
+            known: kept,
+            total,
+            nearest,
+        }
+    }
+
+    /// A fault of the shape `shape`: `subject verb expected`.
+    pub fn wrong(
+        shape: Shape,
+        subject: impl Into<Phrase>,
+        verb: &'static str,
+        expected: impl Into<Phrase>,
+    ) -> Fault {
+        Fault::Wrong {
+            shape,
+            subject: subject.into(),
+            verb,
+            expected: expected.into(),
+            found: None,
+            hint: None,
+        }
+    }
+
+    /// The fault with what the expression holds.
+    pub fn found(mut self, what: impl Into<Phrase>) -> Fault {
+        if let Fault::Wrong { found, .. } = &mut self {
+            *found = Some(what.into());
+        }
+        self
+    }
+
+    /// The fault with how to write the expression instead.
+    pub fn hint(self, text: impl Into<Phrase>) -> Fault {
+        self.hint_of(Some(text.into()))
+    }
+
+    /// The fault with the hint `text`, where there is one.
+    pub fn hint_of(mut self, text: Option<Phrase>) -> Fault {
+        if let Fault::Wrong { hint, .. } = &mut self
+            && let Some(t) = text.filter(|t| !t.0.is_empty())
+        {
+            *hint = Some(t);
+        }
+        self
+    }
+
+    /// The sentence of the fault in the syntax `s`.
+    pub fn sentence(&self, s: &dyn Syntax) -> String {
+        match self {
+            Fault::Unknown {
+                name,
+                among,
+                known,
+                total,
+                nearest,
+            } => {
+                let near = |of: &str| {
+                    nearest
+                        .as_ref()
+                        .map(|n| format!("; the nearest {of} is {}", s.name(n)))
+                        .unwrap_or_default()
+                };
+                let n = s.name(name);
+                match among {
+                    Among::Fields => format!("{n} is not a field in scope{}", near("field")),
+                    Among::TypedParameters => {
+                        format!("{n} is not a typed parameter{}", near("typed parameter"))
+                    }
+                    Among::Columns | Among::NamedColumns => {
+                        format!("{n} is not a column of the table{}", near("column"))
+                    }
+                    Among::FieldColumns => {
+                        format!("{n} is not a column of this table{}", near("column"))
+                    }
+                    Among::StructFields(q) => {
+                        format!("{n} is not a field of `{q}`{}", near("field"))
+                    }
+                    Among::VariantFields(q) => format!("no variant of `{q}` has a field {n}"),
+                    Among::Variants(q) => {
+                        format!("{n} is not a variant of `{q}`{}", near("variant"))
+                    }
+                    Among::Functions => {
+                        format!("`{}` is not a registered typed function", s.function(name))
+                    }
+                    Among::Parameters(q) => format!(
+                        "`{}` has no parameter {n}{}",
+                        s.function(q),
+                        near("parameter")
+                    ),
+                    Among::Operators => {
+                        format!(
+                            "`{name}` is not an operator of R8 rules{}",
+                            near("operator")
+                        )
+                    }
+                    Among::Levels(c) => format!(
+                        "{} is not a level of {}, whose levels are {}",
+                        string_literal(s, name),
+                        s.name(c),
+                        listed(among, known, *total, s)
+                    ),
+                }
+            }
+            Fault::Wrong {
+                subject,
+                verb,
+                expected,
+                found,
+                hint,
+                ..
+            } => {
+                let mut out = subject.text(s);
+                out.push(' ');
+                out.push_str(verb);
+                out.push(' ');
+                out.push_str(&expected.text(s));
+                if let Some(f) = found {
+                    out.push_str(", found ");
+                    out.push_str(&f.text(s));
+                }
+                if let Some(h) = hint {
+                    out.push_str("; ");
+                    out.push_str(&h.text(s));
+                }
+                out
+            }
+            Fault::Read(r) => r.fault().sentence(s),
+        }
+    }
+
+    /// What the place takes, the line Expected of the fault's item.
+    pub fn expected(&self, s: &dyn Syntax) -> String {
+        match self {
+            Fault::Unknown {
+                among,
+                known,
+                total,
+                ..
+            } => {
+                let what = match among {
+                    Among::Fields => "a field in scope".to_string(),
+                    Among::TypedParameters => "a typed parameter".to_string(),
+                    Among::Columns | Among::NamedColumns | Among::FieldColumns => {
+                        "a column of the table".to_string()
+                    }
+                    Among::StructFields(q) => format!("a field of `{q}`"),
+                    Among::VariantFields(q) => format!("a field of a variant of `{q}`"),
+                    Among::Variants(q) => format!("a variant of `{q}`"),
+                    Among::Functions => "a registered typed function".to_string(),
+                    Among::Parameters(q) => format!("a parameter of `{}`", s.function(q)),
+                    Among::Operators => "an operator of R8 rules".to_string(),
+                    Among::Levels(c) => format!("a level of {}", s.name(c)),
+                };
+                if known.is_empty() {
+                    return what;
+                }
+                format!("{what}: {}", listed(among, known, *total, s))
+            }
+            Fault::Wrong { expected, .. } => expected.text(s),
+            Fault::Read(r) => r.fault().expected(s),
+        }
+    }
+
+    /// What the expression holds, the line Received of the fault's item.
+    pub fn received(&self, s: &dyn Syntax) -> String {
+        match self {
+            Fault::Unknown {
+                name,
+                among: Among::Levels(_),
+                ..
+            } => string_literal(s, name),
+            Fault::Unknown {
+                name,
+                among: Among::Operators,
+                ..
+            } => format!("`{name}`"),
+            Fault::Unknown { name, .. } => s.name(name),
+            Fault::Wrong { subject, found, .. } => found.as_ref().unwrap_or(subject).text(s),
+            Fault::Read(r) => r.fault().received(s),
+        }
+    }
+
+    /// The hint after the sentence, in the syntax `s`.
+    pub fn hint_text(&self, s: &dyn Syntax) -> Option<String> {
+        match self {
+            Fault::Wrong { hint, .. } => hint.as_ref().map(|h| h.text(s)),
+            Fault::Unknown { .. } => None,
+            Fault::Read(r) => r.fault().hint_text(s),
+        }
+    }
+
+    /// The name the expression writes and the nearest name, which a rename of
+    /// the expression's name gives.
+    pub fn nearest(&self) -> Option<(&str, &str)> {
+        match self {
+            Fault::Unknown { name, nearest, .. }
+            | Fault::Read(ReadFault::Operator {
+                operator: name,
+                nearest,
+            }) => nearest.as_deref().map(|n| (name.as_str(), n)),
+            Fault::Wrong { .. } | Fault::Read(_) => None,
+        }
+    }
+
+    /// Whether the fault is a name that is no column of the table, which the
+    /// host may hold as a variable of its own.
+    pub fn is_unknown_column(&self) -> Option<&str> {
+        match self {
+            Fault::Unknown {
+                name,
+                among: Among::Columns,
+                ..
+            } => Some(name),
+            _ => None,
+        }
+    }
+
+    /// The name that is no field in scope, no typed parameter, and no column
+    /// of the table, which may be a variable of the caller: a name that
+    /// begins with a letter and holds letters, digits, underscores, and dots.
+    pub fn variable(&self) -> Option<&str> {
+        match self {
+            Fault::Unknown {
+                name,
+                among: Among::Fields | Among::TypedParameters | Among::Columns,
+                ..
+            } => {
+                let mut chars = name.chars();
+                let valid = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+                    && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+                valid.then_some(name.as_str())
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The names `known` of `total` as Expected lists them: a level as a string,
+/// another name as the host writes it, and the number of the others.
+fn listed(among: &Among, known: &[String], total: usize, s: &dyn Syntax) -> String {
+    let mut items: Vec<String> = known
+        .iter()
+        .take(LISTED)
+        .map(|n| match among {
+            Among::Levels(_) => string_literal(s, n),
+            _ => s.name(n),
+        })
+        .collect();
+    if total > items.len() {
+        items.push(format!(
+            "and {}",
+            crate::problem::others(total - items.len())
+        ));
+    }
+    items.join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::problem::Neutral;
+
+    #[test]
+    fn an_unknown_column_names_the_nearest_and_lists_the_columns() {
+        let f = Fault::unknown("wieght", Among::Columns, ["weight", "height", "sex"]);
+        assert_eq!(
+            f.sentence(&Neutral),
+            "`wieght` is not a column of the table; the nearest column is `weight`"
+        );
+        assert_eq!(
+            f.expected(&Neutral),
+            "a column of the table: `weight`, `height`, `sex`"
+        );
+        assert_eq!(f.received(&Neutral), "`wieght`");
+    }
+
+    #[test]
+    fn a_wrong_operand_states_what_it_takes_and_found() {
+        let f =
+            Fault::wrong(Shape::Operand, Operator::Nchar, "takes", "a string").found(&Ty::Number {
+                unit: None,
+                exact: false,
+                int: false,
+            });
+        assert_eq!(
+            f.sentence(&Neutral),
+            "`nchar()` takes a string, found a number"
+        );
+        assert_eq!(f.expected(&Neutral), "a string");
+        assert_eq!(f.received(&Neutral), "a number");
+    }
+
+    /// An infix operator is written bare, and a function of the dialect with
+    /// `()`, in its spelling of rule text.
+    #[test]
+    fn an_operator_is_written_as_rule_text_writes_it() {
+        let f = Fault::wrong(
+            Shape::Operand,
+            Operator::StrictEq,
+            "compares",
+            "two numbers",
+        )
+        .hint(phrase![Operator::IsNa, " tests a missing cell"]);
+        assert_eq!(
+            f.sentence(&Neutral),
+            "`==` compares two numbers; `is.na()` tests a missing cell"
+        );
+    }
+
+    /// A fault of a name among many columns keeps eight of them and their
+    /// number, and the nearest among all of them.
+    #[test]
+    fn expected_lists_eight_names_and_counts_the_others() {
+        let names: Vec<String> = (1..=100_000).map(|i| format!("c{i}")).collect();
+        let f = Fault::unknown("c99999x", Among::Columns, names.iter().map(String::as_str));
+        let Fault::Unknown {
+            known,
+            total,
+            nearest,
+            ..
+        } = &f
+        else {
+            unreachable!()
+        };
+        assert_eq!((known.len(), *total), (8, 100_000));
+        assert_eq!(nearest.as_deref(), Some("c99999"));
+        assert!(
+            f.expected(&Neutral).ends_with("`c8`, and 99992 others"),
+            "{}",
+            f.expected(&Neutral)
+        );
+    }
+
+    /// The examples of the dialect are written by the writer of rule text,
+    /// and a function of R8 through the host's syntax.
+    #[test]
+    fn the_examples_are_rule_text() {
+        let r = crate::problem::r::RSyntax;
+        assert_eq!(Example::MeanNaRm.text(&r), "mean(x, na.rm = TRUE)");
+        assert_eq!(Example::Quantile90.text(&r), "q90 = quantile(x, 0.9)");
+        assert_eq!(Example::Tolerance.text(&r), "abs(a - b) <= 1e-9");
+        assert_eq!(Example::MedianEach.text(&r), "calc(median(each()))");
+        assert_eq!(Example::Ratio.text(&r), "ratio = calc(a / b)");
+        assert_eq!(Example::FloorMod.text(&r), "x %% y");
+        assert_eq!(Example::InBounds.text(&r), "in_bounds(p, n)");
+        assert_eq!(Example::IsVariant.text(&r), "is_variant(x, \"Variant\")");
+        assert_eq!(Example::MedianEach.text(&Neutral), "calc(median(each()))");
+    }
+
+    /// A name of another host's form is the variable of a suggestion; a name
+    /// of no such form is none.
+    #[test]
+    fn a_variable_is_an_unknown_field_or_column_of_a_name_s_form() {
+        let f = Fault::unknown("hi", Among::Fields, ["lo"]);
+        assert_eq!(f.variable(), Some("hi"));
+        let g = Fault::unknown("a b", Among::Columns, ["lo"]);
+        assert_eq!(g.variable(), None);
+        let h = Fault::unknown("lo2", Among::StructFields("ns::S".into()), ["lo"]);
+        assert_eq!(h.variable(), None);
+    }
+}

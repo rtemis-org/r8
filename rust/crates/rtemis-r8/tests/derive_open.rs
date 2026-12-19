@@ -4,6 +4,8 @@
 //! spec: R8/class-system#types-declared-in-rust
 #![cfg(feature = "macros")]
 
+mod common;
+
 use std::collections::BTreeMap;
 
 use rtemis_r8::R8;
@@ -17,7 +19,7 @@ use serde_json::{Value, json};
 #[r8(namespace = "demo", version = 1, extensible)]
 #[r8(rule(
     id = "ordered",
-    invariant = r#"{"<=": [{"var": "lo"}, {"var": "hi"}]}"#
+    invariant = r#"{"<=": [{"val": ["lo"]}, {"val": ["hi"]}]}"#
 ))]
 pub struct Range {
     pub lo: f64,
@@ -46,12 +48,12 @@ fn pane() -> StructDef {
     let TypeDef::Struct(parent) = Window::type_def() else {
         panic!("a struct")
     };
-    let mut child: StructDef = serde_json::from_value(json!({
+    let mut child: StructDef = common::from_value(json!({
         "name": "Pane",
         "version": 3,
         "fields": [{"name": "number", "type": {"kind": "integer"}}],
-        "rules": [{"id": "wide", "invariant": {">=": [{"-": [{"var": "hi"}, {"var": "lo"}]}, 1]}}],
-    }))
+        "rules": [{"id": "wide", "invariant": {">=": [{"-": [{"val": ["hi"]}, {"val": ["lo"]}]}, 1]}}],
+    }), &rtemis_r8::rules::NoLookup)
     .unwrap();
     rtemis_r8::ir::extend(&mut child, &Window::qualified_name(), &parent, &[]).unwrap();
     child
@@ -240,7 +242,7 @@ pub struct Drawing {
 fn drawing_types() -> DocumentSet {
     let mut set = types::<Drawing>();
     Color::register(&mut set);
-    let more: IrDocument = serde_json::from_value(json!({
+    let more: IrDocument = common::from_value(json!({
         "$ir": 1,
         "namespace": "demo",
         "traits": [
@@ -254,7 +256,7 @@ fn drawing_types() -> DocumentSet {
             {"trait": "demo::Model", "target": {"kind": "named", "name": "demo::Window"},
              "tag_value": "WIN", "methods": ["fit"]},
         ],
-    }))
+    }), &rtemis_r8::rules::NoLookup)
     .unwrap();
     let d = set.document_position(&more.namespace);
     set.traits_mut(d).extend(more.traits);
@@ -356,17 +358,21 @@ fn a_held_value_read_under_another_declaration_does_not_downcast() {
             .is_some()
     );
     let e = x.range.downcast::<Pane>().unwrap_err();
-    assert!(e.contains("[declaration_changed]"), "{e}");
+    assert_eq!(
+        e,
+        "The value is made under another declaration of `other::Pane` than the one this code is compiled with. [declaration_changed]"
+    );
 }
 
 #[test]
 fn declarations_checked_once_write_and_read_documents() {
     let types = types::<Axis>();
     let x = Axis::from_document_in(&axis_text(), &types).unwrap();
-    let checked = Axis::checked_in(&types).unwrap();
+    let snapshot = rtemis_r8::compiled::Snapshot::new(std::sync::Arc::new(types.clone()));
+    let checked = Axis::check_in(&snapshot).unwrap();
     let text = checked.to_document(&x).unwrap();
     assert_eq!(text, x.to_document_in(&types).unwrap());
     assert_eq!(checked.from_document(&text).unwrap(), x);
     // Declarations that do not hold the type's own are refused once.
-    assert!(Axis::checked_in(&DocumentSet::default()).is_err());
+    assert!(Axis::check_in(&rtemis_r8::compiled::Snapshot::default()).is_err());
 }

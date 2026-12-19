@@ -13,10 +13,10 @@
 use super::check::DeclError;
 use super::decl::{FieldDef, RuleDef, StructDef, VariantKind};
 use super::document::TypeDef;
+use super::literal::Literal;
 use super::types::FieldType;
 use crate::name::{Name, QualifiedName};
 use crate::rules::TypeLookup;
-use crate::tree::Tree;
 
 /// A child's change to a field it inherits.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,8 +24,9 @@ pub struct InheritedChange {
     /// The inherited field.
     pub name: Name,
     /// The child's default: `Some(Some(d))` replaces the inherited one, and
-    /// `Some(None)` removes it from an `option()` field.
-    pub default: Option<Option<Box<Tree>>>,
+    /// `Some(None)`, or the null of the option, removes it from an
+    /// `option()` field.
+    pub default: Option<Option<Box<Literal>>>,
     /// The child marks the field sensitive.
     pub sensitive: bool,
     /// The child's description, which replaces the inherited one.
@@ -50,6 +51,7 @@ pub fn extend(
             code,
             path,
             message,
+            fault: None,
         })
     };
     for (i, f) in child.fields.iter().enumerate() {
@@ -117,7 +119,7 @@ pub fn extend(
                 "default_removed",
                 format!("/defaults/{i}"),
                 format!(
-                    "`{}` is not an `option()` field; a child removes the default of an `option()` field only",
+                    "`{}` is not a `type_option()` field; a child removes the default of a `type_option()` field only",
                     c.name
                 ),
             ),
@@ -145,7 +147,7 @@ pub fn extend(
             .find(|f| f.name == c.name)
             .expect("checked above");
         if let Some(d) = &c.default {
-            f.default = d.clone();
+            f.default = super::decl::field_default(d.clone(), &f.ty);
         }
         f.sensitive |= c.sensitive;
         if let Some(d) = &c.description {
@@ -236,6 +238,7 @@ fn order_of(
                 } else {
                     format!("the inherited {what} of `{}` precede its own", s.name)
                 },
+                fault: None,
             });
         }
     }
@@ -264,6 +267,7 @@ pub fn check_extends(
             code,
             path: at,
             message,
+            fault: None,
         })
     };
     let at = format!("{path}/extends");
@@ -396,51 +400,44 @@ fn fields_of<'a>(
 }
 
 /// The fields that `t`, a value of `ft`, leaves to their defaults.
-fn applied(t: &Tree, ft: &FieldType, lookup: &dyn TypeLookup, out: &mut Vec<Applied>) {
-    if matches!(t, Tree::Null) {
+fn collect_defaults(l: &Literal, ft: &FieldType, lookup: &dyn TypeLookup, out: &mut Vec<Applied>) {
+    if matches!(l, Literal::Null) {
         return;
     }
-    let named = |q: &QualifiedName, out: &mut Vec<Applied>| {
-        let variant = match lookup.find(q) {
-            Some(TypeDef::Enum(e)) => match t.get(e.tag.as_str()) {
-                Some(Tree::Str(s)) => Name::new(&**s).ok(),
-                _ => return,
-            },
-            _ => None,
+    let named = |q: &QualifiedName, l: &Literal, out: &mut Vec<Applied>| {
+        let (variant, members) = match (lookup.find(q), l) {
+            (Some(TypeDef::Enum(_)), Literal::Variant { name, value }) => {
+                (Name::new(&**name).ok(), value.members())
+            }
+            (Some(TypeDef::Enum(_)), _) => return,
+            (_, Literal::Record(m)) => (None, &m[..]),
+            _ => return,
         };
         let fields = fields_of(q, variant.as_ref().map(Name::as_str), lookup);
         for (i, f) in fields.iter().enumerate() {
-            match t.get(f.name.as_str()) {
-                Some(x) if !matches!(x, Tree::Null) => applied(x, &f.ty, lookup, out),
+            match members.iter().find(|(k, _)| **k == *f.name.as_str()) {
+                Some((_, x)) if !matches!(x, Literal::Null) => {
+                    collect_defaults(x, &f.ty, lookup, out)
+                }
                 _ if f.default.is_some() => out.push((q.clone(), variant.clone(), i)),
                 _ => {}
             }
         }
     };
-    match ft {
-        FieldType::Option { inner, .. } => applied(t, inner, lookup, out),
-        FieldType::Vec { element, .. } => {
-            if let Tree::Array(items) = t {
-                items.iter().for_each(|x| applied(x, element, lookup, out));
-            }
-        }
-        FieldType::BtreeMap { value, .. } => {
-            if let Tree::Object(m) = t {
-                m.iter().for_each(|(_, x)| applied(x, value, lookup, out));
-            }
-        }
-        FieldType::IndexMap { value, .. } => {
-            if let Tree::Array(pairs) = t {
-                let of = pairs.iter().filter_map(|p| p.get("value"));
-                of.for_each(|x| applied(x, value, lookup, out));
-            }
-        }
-        FieldType::Named { name } => named(name, out),
-        FieldType::Dyn { .. } | FieldType::Subtype { .. } => {
-            let v = crate::access::JsonOf::of(crate::tree::TreeRef::new(t));
-            if let Some(Ok((q, _))) = crate::access::concrete(v, ft, lookup) {
-                named(&q, out);
-            }
+    match (ft, l) {
+        (FieldType::Option { inner, .. }, _) => collect_defaults(l, inner, lookup, out),
+        (FieldType::Vec { element, .. }, Literal::List(items)) => items
+            .iter()
+            .for_each(|x| collect_defaults(x, element, lookup, out)),
+        (
+            FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. },
+            Literal::Map(m),
+        ) => m
+            .iter()
+            .for_each(|(_, x)| collect_defaults(x, value, lookup, out)),
+        (FieldType::Named { name }, _) => named(name, l, out),
+        (FieldType::Dyn { .. } | FieldType::Subtype { .. }, Literal::Concrete { ty, value }) => {
+            named(ty, value, out)
         }
         _ => {}
     }
@@ -489,7 +486,7 @@ pub fn check_default_cycles(
                 continue;
             };
             let mut found = Vec::new();
-            applied(d, &f.ty, lookup, &mut found);
+            collect_defaults(d, &f.ty, lookup, &mut found);
             if found.contains(&start) {
                 out.push(DeclError {
                     code: "default_recursive",
@@ -499,6 +496,7 @@ pub fn check_default_cycles(
                         start_name(&start, lookup),
                         start_name(&start, lookup)
                     ),
+                    fault: None,
                 });
                 break;
             }
@@ -521,37 +519,134 @@ fn start_name(a: &Applied, lookup: &dyn TypeLookup) -> String {
         .unwrap_or_default()
 }
 
-/// The problems of the struct `s`, named `name` and declared at `path`,
-/// whose fields all have defaults or are `option()`: the value of its
-/// defaults, filled by `canonical::fill_defaults()`, satisfies its rules, so that
-/// `T()` constructs a value. A struct without rules or with a required field
-/// has none. A rule whose fields hold no value in the defaults, such as a
-/// computed field before resolution, holds.
+/// The problems of the struct `s`, named `name` and declared at `path`: each
+/// rule that reads no required field and that the record of the defaults
+/// of `s`'s fields, filled at every depth (`Literal::defaults_of()`),
+/// violates, so that every
+/// construction that leaves those fields to their defaults fails
+/// (`default_violates_rule`, at `{path}/rules/{i}`). A rule that reads a
+/// required field is checked at each construction alone. A rule whose
+/// fields hold no value in the defaults, such as a computed field before
+/// resolution, holds, as it holds at a construction.
+/// spec: R8/class-system#declaration-checks
 pub fn check_defaults(
     s: &StructDef,
     name: &QualifiedName,
     path: &str,
     lookup: &dyn TypeLookup,
 ) -> Vec<DeclError> {
-    if s.rules.is_empty() || s.fields.iter().any(FieldDef::is_required) {
+    if s.rules.is_empty() {
         return Vec::new();
     }
-    let mut defaults = Tree::from_value(&serde_json::json!({}));
-    let ty = super::types::FieldType::Named { name: name.clone() };
-    crate::canonical::fill_defaults(&mut defaults, &ty, lookup);
-    crate::validate::validate(&defaults.to_value(), name, lookup)
+    let defaults = Literal::defaults_of(&s.fields, lookup);
+    let required: Vec<&str> = s
+        .fields
+        .iter()
+        .filter(|f| f.is_required())
+        .map(|f| f.name.as_str())
+        .collect();
+    let view = super::LiteralRef::new(&defaults);
+    rules_over_defaults(&s.rules, &s.fields, view, &required, lookup)
         .into_iter()
-        // The struct's own rules report at its root.
-        .filter(|e| e.code == "rule_violation" && e.path.is_empty())
-        .map(|e| DeclError {
-            code: "default_violates_rule",
-            path: e
-                .rule_index
-                .map_or_else(|| format!("{path}/rules"), |i| format!("{path}/rules/{i}")),
-            message: format!(
-                "the value of the defaults of `{name}`, which `{}()` constructs, violates a rule: {}",
-                s.name, e.message
-            ),
+        .map(|v| {
+            let names: Vec<String> = v.read.iter().map(|n| format!("`{n}`")).collect();
+            let names = crate::problem::series(&names, "and");
+            let consequence = if v.read.is_empty() {
+                format!("so every value of `{name}` fails")
+            } else if required.is_empty() {
+                format!("so `{}()` fails", s.name)
+            } else {
+                format!("so a value that leaves {names} to the defaults fails")
+            };
+            let fix = match v.read.len() {
+                0 => String::new(),
+                1 => format!("; give {names} a default that satisfies the rule"),
+                _ => format!("; give {names} defaults that satisfy the rule"),
+            };
+            DeclError {
+                code: "default_violates_rule",
+                path: format!("{path}/rules/{}", v.index),
+                message: format!("{}, {consequence}{fix}", v.sentence),
+                fault: None,
+            }
         })
         .collect()
+}
+
+/// A rule that a declaration's defaults violate, found by
+/// [`rules_over_defaults`].
+pub(crate) struct DefaultViolation {
+    /// The rule's position among the declaration's rules.
+    pub index: usize,
+    /// The fields or parameters that the rule reads, in declared order.
+    pub read: Vec<String>,
+    /// The violation as the start of a sentence: "the defaults violate rule
+    /// 0 at n = 0", with the rule's ID for its position and its description in
+    /// parentheses, where it has them.
+    pub sentence: String,
+}
+
+/// The rules among `rules`, over the fields `scope`, that read none of the
+/// names `unset` and that the record `record` violates: the check of a
+/// declaration's defaults, for the fields of a struct and the parameters of
+/// a function or a method, read through `record`. The record holds the
+/// defaults, filled; a name in
+/// `unset` has no constant default, so a rule that reads it is checked at
+/// each use alone. A rule that does not compile, or whose evaluation fails,
+/// is left to the declaration's other checks and to each use.
+pub(crate) fn rules_over_defaults<'a, A: crate::access::Access<'a>>(
+    rules: &[RuleDef],
+    scope: &[FieldDef],
+    view: A,
+    unset: &[&str],
+    lookup: &dyn TypeLookup,
+) -> Vec<DefaultViolation> {
+    use crate::problem::Syntax;
+    use crate::rules::{CompiledRule, Outcome};
+    let mut out = Vec::new();
+    for (index, r) in rules.iter().enumerate() {
+        let Ok(rule) = CompiledRule::compile(r, scope, lookup) else {
+            continue;
+        };
+        if unset.iter().any(|n| rule.reads_field(n)) {
+            continue;
+        }
+        let Ok(Outcome::Violated { paths, .. }) = rule.check_access(view, scope, lookup) else {
+            continue;
+        };
+        let at = paths.first().map_or(&[][..], Vec::as_slice);
+        let values: Vec<String> = rule
+            .diagnose_access(view, scope, lookup, at)
+            .fields
+            .iter()
+            .map(|(segments, shown)| {
+                let p = crate::problem::pointer(segments);
+                format!(
+                    "{} = {}",
+                    p.trim_start_matches('/'),
+                    crate::problem::Neutral.shown(shown)
+                )
+            })
+            .collect();
+        let label =
+            r.id.as_ref()
+                .map_or_else(|| index.to_string(), |id| format!("`{id}`"));
+        let mut sentence = format!("the defaults violate rule {label}");
+        if let Some(d) = r.description.as_deref().filter(|d| !d.is_empty()) {
+            sentence.push_str(&format!(" ({d})"));
+        }
+        if !values.is_empty() {
+            sentence.push_str(&format!(" at {}", values.join(", ")));
+        }
+        out.push(DefaultViolation {
+            index,
+            read: scope
+                .iter()
+                .filter(|f| rule.reads_field(f.name.as_str()))
+                .map(|f| f.name.to_string())
+                .collect(),
+            sentence,
+        });
+    }
+    out
 }

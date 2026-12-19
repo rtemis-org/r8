@@ -1,9 +1,13 @@
 //! The user's interrupt and R's time limits during a long walk of a value.
 //!
 //! R raises both by a jump. [`interruptible`] runs a walk with the hook of
-//! `rtemis_r8::progress`, which asks R in a C frame that catches the jump
-//! (`r8_check_interrupt()` in `view.c`) and ends the walk by unwinding, so that no
-//! jump crosses a Rust frame.
+//! `rtemis_r8::progress`, which asks R in a C frame that holds the jump under
+//! the scope of the walk's frame (`r8_check_interrupt()` in `view.c`) and ends
+//! the walk by unwinding, so that no jump crosses a Rust frame; the frame then
+//! continues the jump, and the caller receives R's own interrupt or error. In
+//! a build whose panics abort, such as the build for WebAssembly, no hook is
+//! installed: a long walk runs to its end, and R's check after it receives the
+//! interrupt or the time limit's error.
 
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -14,23 +18,20 @@ use extendr_ffi::{SEXPTYPE, VECTOR_ELT};
 use crate::rview::{sexptype, xlen};
 
 static CHECK: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
-static CONTINUE: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 
-/// Receives `r8_check_interrupt()` and `r8_continue_unwind()` from `R_init_R8()`.
+/// Receives `r8_check_interrupt()` from `R_init_R8()`.
 ///
 /// # Safety
 ///
-/// The arguments are these functions.
+/// The argument is this function.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn r8_set_interrupt_functions(check: *mut (), resume: *mut ()) {
+pub unsafe extern "C" fn r8_set_interrupt_functions(check: *mut ()) {
     CHECK.store(check, Ordering::Release);
-    CONTINUE.store(resume, Ordering::Release);
 }
 
-/// The payload of the unwinding: the user's interrupt, or a time limit.
-struct Ended {
-    by_user: bool,
-}
+/// The payload of the unwinding that a held jump of R starts: the user's
+/// interrupt, or the error of a time limit of R.
+struct Ended;
 
 fn hook() {
     let f = CHECK.load(Ordering::Acquire);
@@ -38,10 +39,8 @@ fn hook() {
         return;
     }
     let f: unsafe extern "C" fn() -> i32 = unsafe { std::mem::transmute(f) };
-    match unsafe { f() } {
-        0 => {}
-        1 => resume_unwind(Box::new(Ended { by_user: false })),
-        _ => resume_unwind(Box::new(Ended { by_user: true })),
+    if unsafe { f() } != 0 {
+        resume_unwind(Box::new(Ended));
     }
 }
 
@@ -71,49 +70,104 @@ pub(crate) fn long(x: SEXP) -> bool {
 
 /// The outcome of `f`, a walk of `x`, which the user's interrupt and R's time
 /// limits end when it may take long. A jump of R out of the walk, such as that of
-/// another package's vector, ends at R's protection, where the hook is taken back,
-/// and goes on from here.
+/// another package's vector, is held, and continues from here once the walk has
+/// returned (`interruptible_if()`).
 pub(crate) fn interruptible<T>(x: SEXP, f: impl FnOnce() -> Result<T>) -> Result<T> {
     interruptible_if(long(x), f)
 }
 
-/// [`interruptible`] of a walk that may take long when `long` holds.
-pub(crate) fn interruptible_if<T>(long: bool, f: impl FnOnce() -> Result<T>) -> Result<T> {
-    if !long {
-        return f();
+/// The state that a call of R8 sets for its length, which a jump of R out of
+/// [`interruptible_if()`] would leave set: the mode of the call's messages and
+/// its permissions (`crate::conversion`), and its threads (`crate::table`).
+/// Each body enters it inside `interruptible_if()`, which takes the state at
+/// its entry and restores it before a held jump continues across the Rust
+/// frames, whose values are not dropped, and as a jump that no protection
+/// catches passes the outermost frame.
+struct CallState {
+    conversion: std::os::raw::c_int,
+    threads: usize,
+}
+
+impl CallState {
+    fn now() -> CallState {
+        CallState {
+            conversion: crate::conversion::conversion_state(),
+            threads: crate::table::call_threads_now(),
+        }
     }
-    let before = rtemis_r8::progress::set_hook(Some(hook));
+
+    fn restore(&self) {
+        crate::conversion::r8_conversion_leave(self.conversion);
+        crate::table::set_call_threads(self.threads);
+    }
+}
+
+/// [`interruptible`] of a walk that may take long when `long` holds. Both
+/// branches run in the scope of a held jump of R (`crate::rust_stored::in_scope()`):
+/// a jump that a protection inside the walk catches is held while the walk
+/// returns, and continues here, where no frame of the walk remains, after the
+/// call's state is restored. A jump of R that no protection catches, such as
+/// that of an allocation that fails, passes the frame and restores the call's
+/// state as it passes. The long walk runs inside R8's protection, which holds
+/// a jump out of the walk itself, and with the hook of the user's interrupt;
+/// a walk that the held jump ends returns [`walk_ended()`].
+/// spec: R8/class-system#c-interface
+pub(crate) fn interruptible_if<T>(long: bool, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    let state = CallState::now();
+    if !long {
+        let out =
+            crate::rust_stored::in_scope(|| catch_unwind(AssertUnwindSafe(f)), || state.restore());
+        if crate::rust_stored::is_jump_held() {
+            drop(out);
+            state.restore();
+            crate::rust_stored::resume_jump();
+        }
+        return out.unwrap_or_else(|p| resume_unwind(p));
+    }
+    // No hook where panics abort, since its unwinding would abort the process.
+    let before = rtemis_r8::progress::set_hook(cfg!(panic = "unwind").then_some(hook as fn()));
     let mut f = Some(f);
-    let out = catch_unwind(AssertUnwindSafe(|| {
-        crate::rust_stored::guarded(|| f.take().map(|f| f()))
-    }));
+    let out = crate::rust_stored::in_scope(
+        || {
+            catch_unwind(AssertUnwindSafe(|| {
+                crate::rust_stored::catch_jump(|| f.take().map(|f| f()))
+            }))
+        },
+        || {
+            rtemis_r8::progress::set_hook(before);
+            state.restore();
+        },
+    );
     rtemis_r8::progress::set_hook(before);
-    // A jump of R that a typed function's compiled body caught is held while the
-    // walk returns, and continues here, where no frame of the walk remains.
-    if crate::rust_stored::jump_held() {
+    if crate::rust_stored::is_jump_held() {
         drop(out);
-        crate::rust_stored::continue_held();
-        return Err(Error::Other("R8 stopped".to_string()));
+        state.restore();
+        crate::rust_stored::resume_jump();
     }
     match out {
         Ok(Some(Some(v))) => v,
-        // R jumped.
-        Ok(_) => {
-            let f: unsafe extern "C" fn() = unsafe {
-                std::mem::transmute::<*mut (), unsafe extern "C" fn()>(
-                    CONTINUE.load(Ordering::Acquire),
-                )
-            };
-            unsafe { f() };
-            Err(Error::Other("R8 stopped".to_string()))
-        }
-        Err(p) => match p.downcast::<Ended>() {
-            Ok(e) if e.by_user => Err(Error::Other("R8 stopped: interrupted".to_string())),
-            Ok(_) => Err(Error::Other(
-                "R8 stopped: reached a time limit of setTimeLimit() or setSessionTimeLimit()"
-                    .to_string(),
-            )),
-            Err(p) => resume_unwind(p),
-        },
+        Err(p) if !p.is::<Ended>() => resume_unwind(p),
+        // The protection ran nothing, or a jump ended the walk and is not held.
+        _ => Err(protection_failed()),
     }
+}
+
+/// The error that ends a walk of [`interruptible_if()`] that R left by a
+/// jump, which a protection inside the walk holds (`crate::value::looking()`):
+/// each frame returns it unchanged, and the frame of `interruptible_if()`
+/// drops it and continues the held jump. Where no jump is held, the caller
+/// receives it, the record of `Check::JumpProtection`.
+pub(crate) fn walk_ended() -> Error {
+    protection_failed()
+}
+
+/// The error of the protection of a long walk that ran nothing, or of a jump
+/// that ended the walk and is not held: the core's record of
+/// `Check::JumpProtection`, whose text R raises as its error.
+fn protection_failed() -> Error {
+    use rtemis_r8::diagnostic::tables::{Check, Internal};
+    Error::Other(Internal::text_of(
+        &Check::JumpProtection,
+        &rtemis_r8::problem::RSyntax,
+    ))
 }

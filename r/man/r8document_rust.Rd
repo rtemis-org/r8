@@ -4,9 +4,13 @@
 \alias{r8document_rust}
 \title{Generate the R declarations of types declared in Rust}
 \usage{
-r8document_rust(path = ".", check = FALSE)
+r8document_rust(..., path = ".", check = FALSE)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{path}{Character: The package's root directory.}
 
 \item{check}{Logical: Compare the rendered file with \code{R/r8-types.R} and
@@ -31,7 +35,7 @@ the shared object loads, and \code{r8register()} checks at load that each R
 declaration has the hash of its Rust declaration.
 }
 \details{
-A \code{dyn()} field names its trait's object. A trait that the package declares
+A \code{type_dyn()} field names its trait's object. A trait that the package declares
 in R is bound to its name there, in a file that precedes \code{R/r8-types.R} in
 the \code{Collate} field of \code{DESCRIPTION}. A trait of another package is its
 exported object.

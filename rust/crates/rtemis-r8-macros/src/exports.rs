@@ -36,7 +36,7 @@ impl Parse for Row {
     }
 }
 
-fn bracketed<T: Parse>(input: ParseStream) -> Result<Vec<T>> {
+fn parse_bracketed<T: Parse>(input: ParseStream) -> Result<Vec<T>> {
     let content;
     syn::bracketed!(content in input);
     Ok(content
@@ -59,10 +59,10 @@ impl Parse for Args {
             match key.to_string().as_str() {
                 "package" => package = Some(input.parse()?),
                 "namespace" => namespace = Some(input.parse()?),
-                "types" => types = bracketed(input)?,
-                "traits" => traits = bracketed(input)?,
-                "impls" => impls = bracketed(input)?,
-                "functions" => functions = bracketed(input)?,
+                "types" => types = parse_bracketed(input)?,
+                "traits" => traits = parse_bracketed(input)?,
+                "impls" => impls = parse_bracketed(input)?,
+                "functions" => functions = parse_bracketed(input)?,
                 _ => {
                     return Err(Error::new_spanned(
                         key,

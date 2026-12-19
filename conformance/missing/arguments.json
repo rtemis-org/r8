@@ -1,0 +1,124 @@
+{
+  "$corpus": 1,
+  "description": "The refusal of a call of a typed function or method that omits the argument of a required parameter: the parameter's type in notation and its description as declared.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "ns",
+    "functions": [
+      {
+        "name": "rows",
+        "description": "Takes rows.",
+        "params": [
+          {
+            "name": "n",
+            "type": { "kind": "integer", "min": 0 },
+            "description": "The count of rows."
+          },
+          {
+            "name": "side",
+            "type": { "kind": "character", "values": ["left", "right"] },
+            "description": "The side of the table"
+          },
+          {
+            "name": "keep",
+            "type": { "kind": "logical" }
+          },
+          {
+            "name": "k",
+            "type": { "kind": "integer" },
+            "default": 1,
+            "description": "The step."
+          }
+        ]
+      }
+    ],
+    "traits": [
+      {
+        "name": "Shape",
+        "description": "",
+        "methods": [
+          {
+            "name": "area",
+            "description": "",
+            "params": [
+              { "name": "s", "dispatch": true },
+              { "name": "unit", "dispatch": true, "description": "The unit of the result." }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "a-typed-parameter-with-a-description",
+      "description": "Expected states the parameter's type in notation, then its description.",
+      "op": "missing",
+      "type": "ns::rows",
+      "input": { "host": "R", "parameter": "n" },
+      "expect": {
+        "code": "call_argument_missing",
+        "headline": "`n` is not given, and `rows()` takes no default for it.",
+        "expected": "integer [0, Inf): The count of rows.",
+        "received": "none",
+        "suggestions": []
+      }
+    },
+    {
+      "id": "a-description-as-declared",
+      "description": "The description is written as declared, without punctuation of its own.",
+      "op": "missing",
+      "type": "ns::rows",
+      "input": { "host": "R", "parameter": "side" },
+      "expect": {
+        "code": "call_argument_missing",
+        "headline": "`side` is not given, and `rows()` takes no default for it.",
+        "expected": "character {\"left\", \"right\"}: The side of the table",
+        "received": "none",
+        "suggestions": []
+      }
+    },
+    {
+      "id": "a-type-without-a-description",
+      "description": "A parameter without a description is expected as its type.",
+      "op": "missing",
+      "type": "ns::rows",
+      "input": { "host": "neutral", "parameter": "keep" },
+      "expect": {
+        "code": "call_argument_missing",
+        "headline": "`keep` is not given, and `rows()` takes no default for it.",
+        "expected": "logical",
+        "received": "none",
+        "suggestions": []
+      }
+    },
+    {
+      "id": "a-dispatched-parameter-without-a-type",
+      "description": "A dispatched parameter without a type or a description is expected as any value; the function is the method's generic.",
+      "op": "missing",
+      "type": "ns::Shape",
+      "input": { "host": "R", "method": "area", "parameter": "s" },
+      "expect": {
+        "code": "call_argument_missing",
+        "headline": "`s` is not given, and `area()` takes no default for it.",
+        "expected": "any value",
+        "received": "none",
+        "suggestions": []
+      }
+    },
+    {
+      "id": "a-parameter-without-a-type-with-a-description",
+      "description": "A parameter without a type is expected as its description.",
+      "op": "missing",
+      "type": "ns::Shape",
+      "input": { "host": "R", "method": "area", "parameter": "unit" },
+      "expect": {
+        "code": "call_argument_missing",
+        "headline": "`unit` is not given, and `area()` takes no default for it.",
+        "expected": "The unit of the result.",
+        "received": "none",
+        "suggestions": []
+      }
+    }
+  ]
+}

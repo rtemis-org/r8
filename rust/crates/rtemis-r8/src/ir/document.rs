@@ -1,18 +1,18 @@
-//! The IR document: the versioned JSON encoding of a namespace's
-//! declarations, which crosses package and host boundaries.
+//! The IR document: a namespace's declarations under the IR's version. Its
+//! JSON form is the export of declarations (`r8_declaration()`, the corpus);
+//! packages and hosts carry declarations as typed values and the binary
+//! record of [`crate::record`].
 
-use serde::{Deserialize, Serialize};
-
+use super::check::DeclError;
 use super::decl::{EnumDef, FunctionDef, ImplDef, StructDef, TableDef, TraitDef};
 use crate::name::Name;
+use crate::rules::TypeLookup;
 
 /// The version of the IR document format that this crate reads and writes.
 pub const IR_VERSION: u32 = 1;
 
 /// A struct, an enum, or a table.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq)]
 pub enum TypeDef {
     /// A struct.
     Struct(StructDef),
@@ -43,26 +43,18 @@ impl TypeDef {
 }
 
 /// The declarations of one namespace.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct IrDocument {
     /// The IR format version.
-    #[serde(rename = "$ir")]
-    #[cfg_attr(feature = "schema", schemars(extend("const" = 1)))]
     pub ir_version: u32,
     /// The namespace the declarations belong to.
     pub namespace: Name,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The structs, the enums, and the tables.
     pub types: Vec<TypeDef>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The traits.
     pub traits: Vec<TraitDef>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The impls.
     pub impls: Vec<ImplDef>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The functions.
     pub functions: Vec<FunctionDef>,
 }
@@ -77,6 +69,18 @@ pub enum ReadError {
         /// The version the document states.
         found: u32,
     },
+    /// The document's defaults that are no values of their types, each
+    /// `default_invalid` at its JSON Pointer, the defaults of parameters
+    /// without a type, each `param_default`, and the forms of its rules
+    /// outside the dialect, each with the code of [`crate::rules::read()`].
+    Declaration(Vec<DeclError>),
+    /// The document at `index` of a set does not read.
+    Document {
+        /// The document's position in the set, from 0.
+        index: usize,
+        /// Why it does not read.
+        error: Box<ReadError>,
+    },
 }
 
 impl std::fmt::Display for ReadError {
@@ -87,26 +91,52 @@ impl std::fmt::Display for ReadError {
                 f,
                 "IR document version {found} is not supported; this rtemis-r8 reads version {IR_VERSION}"
             ),
+            ReadError::Declaration(problems) => {
+                f.write_str("invalid IR document:")?;
+                for e in problems {
+                    write!(f, "\n- {e}")?;
+                }
+                Ok(())
+            }
+            ReadError::Document { index, error } => write!(f, "document {index}: {error}"),
         }
     }
 }
 
 impl std::error::Error for ReadError {}
 
-impl IrDocument {
-    /// Reads an IR document from JSON text.
-    pub fn from_json(text: &str) -> Result<Self, ReadError> {
-        let doc: IrDocument = serde_json::from_str(text).map_err(ReadError::Json)?;
-        if doc.ir_version != IR_VERSION {
-            return Err(ReadError::Version {
-                found: doc.ir_version,
-            });
+impl ReadError {
+    /// The problems of the read, as a host reports them: those of a
+    /// declaration's defaults and rules, and `declaration_read` for a text or a
+    /// structure that is no IR document ([`DeclError::not_read`]).
+    /// spec: R8/class-system#ir-document
+    pub fn problems(self) -> Vec<DeclError> {
+        match self {
+            ReadError::Declaration(problems) => problems,
+            e => vec![DeclError::not_read(e)],
         }
-        Ok(doc)
+    }
+}
+
+impl IrDocument {
+    /// Reads an IR document from JSON text, its defaults by their types:
+    /// the types that the document declares, then those of `external`
+    /// ([`crate::rules::NoLookup`] where the document holds every type that
+    /// a default reaches). A default that is no value of its type, or of a
+    /// type that neither declares, is [`ReadError::Declaration`].
+    /// spec: R8/class-system#ir-document
+    pub fn from_json(text: &str, external: &dyn TypeLookup) -> Result<Self, ReadError> {
+        super::json::read_document(text, external)
     }
 
-    /// Writes the document as JSON text, with members in declaration order.
-    pub fn to_json(&self) -> String {
-        serde_json::to_string(self).expect("an IR document always serializes")
+    /// Writes the document as JSON text, with members in declaration order,
+    /// each default in the document form of its type against the types that
+    /// the document declares, then those of `external`. An error is a
+    /// default of a type that neither declares, where its form needs the
+    /// type ([`super::Mirrored::to_form`]).
+    /// spec: R8/class-system#ir-document
+    pub fn to_json(&self, external: &dyn TypeLookup) -> Result<String, super::LiteralError> {
+        let form = super::Mirrored::to_form(self, external)?;
+        Ok(serde_json::to_string(&form).expect("a form serializes"))
     }
 }

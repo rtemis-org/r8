@@ -9,7 +9,7 @@
 \arguments{
 \item{x}{An \code{r8_json_ir}.}
 
-\item{...}{Not used.}
+\item{...}{Passed to \code{print()} of the text: \code{output_type} and \code{theme}.}
 }
 \value{
 \code{x}, invisibly.

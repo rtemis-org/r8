@@ -38,7 +38,6 @@ fn documents_match_ecmascript() {
 mod documents {
     use rtemis_r8::canonical::{
         ReadOptions, document_with, normalize, read_document, read_tree_with, to_document,
-        value_declaration_hash,
     };
     use rtemis_r8::ir::{IrDocument, TypeDef};
     use rtemis_r8::name::QualifiedName;
@@ -46,7 +45,11 @@ mod documents {
 
     fn svm() -> (IrDocument, QualifiedName) {
         (
-            IrDocument::from_json(include_str!("fixtures/svm.ir.json")).unwrap(),
+            IrDocument::from_json(
+                include_str!("fixtures/svm.ir.json"),
+                &rtemis_r8::rules::NoLookup,
+            )
+            .unwrap(),
             QualifiedName::parse("rtemis::Svm").unwrap(),
         )
     }
@@ -71,7 +74,7 @@ mod documents {
         .unwrap();
         assert_eq!(
             text,
-            r#"{"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:31cff0cd1a6c6cec2a7bb77f44dbc646a33a2ce0758da968fa188620b86f8fd0","rtemis::Svm":"sha256:9757f0755f90569265241c37d7fa5ab2bedb7765aa8a8fa8de32f7ed0a299d59"},"cost":1,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":null,"mtry":3}"#
+            r#"{"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":1,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":null,"mtry":3}"#
         );
     }
 
@@ -101,6 +104,13 @@ mod documents {
             codes(read_document(&text, &ty, &doc)),
             vec![("version_older", "/$types/rtemis::Svm".to_string())]
         );
+        // The refusal names the two ways to read the document.
+        assert_eq!(
+            read_document(&text, &ty, &doc).unwrap_err()[0].message,
+            "`rtemis::Svm` is version 1 in the document, older than its declaration, 2; read \
+             the document with the version of the package that declares version 1, or write \
+             the document again from its source"
+        );
         set_svm_version(&mut doc, 1);
         let newer = text.replace(r#""rtemis::Kernel":1"#, r#""rtemis::Kernel":5"#);
         assert_eq!(
@@ -118,7 +128,7 @@ mod documents {
     fn written(doc: &IrDocument) -> (String, String) {
         let ty = QualifiedName::parse("rtemis::Svm").unwrap();
         let value = normalize(&json!({}), &ty, doc).unwrap();
-        let hash = |q: &QualifiedName| value_declaration_hash(q, doc).into();
+        let hash = |q: &QualifiedName| rtemis_r8::identity::value_declaration_hash(q, doc);
         let v = rtemis_r8::access::Json::new(&value);
         (
             document_with(v, &ty, doc, true, &hash),
@@ -135,7 +145,7 @@ mod documents {
     }
 
     fn read_any(text: &str, ty: &QualifiedName, doc: &IrDocument) -> bool {
-        let hash = |q: &QualifiedName| value_declaration_hash(q, doc).into();
+        let hash = |q: &QualifiedName| rtemis_r8::identity::value_declaration_hash(q, doc);
         let options = ReadOptions {
             any_declaration: true,
             hash: &hash,
@@ -222,16 +232,48 @@ mod documents {
                 "/$declarations/rtemis::Kernel".to_string()
             )]
         );
-        // Declarations that are not those of the hash.
-        for ir in [json!([]), json!({}), json!([{"$ir": 9}])] {
+        // Declarations that are not those of the hash, and a document of
+        // `$ir` that does not read, at its place.
+        let other = format!("sha256:{}", "0".repeat(64));
+        for (ir, at) in [
+            (json!([]), "/$ir"),
+            (json!({}), "/$ir"),
+            (json!([{"$ir": 9}]), "/$ir/0"),
+        ] {
             assert_eq!(
                 edited(&full, &|v| {
-                    v["$declarations"]["rtemis::Svm"] = json!("sha256:other");
+                    v["$declarations"]["rtemis::Svm"] = json!(other);
                     v["$ir"] = ir.clone();
                 }),
-                vec![("document_form", "/$ir".to_string())]
+                vec![("document_form", at.to_string())]
             );
         }
+        // A text that is no digest, at its type.
+        assert_eq!(
+            edited(&full, &|v| v["$declarations"]["rtemis::Svm"] =
+                json!("sha256:other")),
+            vec![("document_form", "/$declarations/rtemis::Svm".to_string())]
+        );
+        // Declarations whose digests are those of the registered types: the
+        // reader compares the typed digests and reads no `$ir`.
+        for ir in [json!([]), json!({}), json!([{"$ir": 9}])] {
+            let mut v: Value = serde_json::from_str(&full).unwrap();
+            v["$ir"] = ir;
+            assert!(read_document(&v.to_string(), &ty, &doc).is_ok());
+        }
+        // A digest written in uppercase is no digest of a declaration.
+        let mut v: Value = serde_json::from_str(&full).unwrap();
+        let upper = v["$declarations"]["rtemis::Svm"]
+            .as_str()
+            .unwrap()
+            .replace("sha256:", "")
+            .to_uppercase();
+        v["$declarations"]["rtemis::Svm"] = json!(format!("sha256:{upper}"));
+        v["$ir"] = json!({});
+        assert_eq!(
+            codes(read_document(&v.to_string(), &ty, &doc)),
+            vec![("document_form", "/$declarations/rtemis::Svm".to_string())]
+        );
     }
 
     #[test]

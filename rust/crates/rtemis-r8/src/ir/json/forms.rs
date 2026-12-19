@@ -1,0 +1,873 @@
+//! The forms of an IR document: one type for each type of the IR that holds
+//! a default or a field type, in the members of the document's JSON, with
+//! each default as the [`Tree`] that the document writes. A form is read
+//! and written by its derives, and [`super::Mirrored`] turns it into its IR
+//! type and back, each default by its type; a binding whose declarations
+//! cross through serde reads and writes the forms, as R's binding does with
+//! its lists. An extension's value takes the form of a literal in the kinds
+//! without a declared type ([`SelfDescribing`]). The other types of the IR
+//! (bounds, names, rules, positions of impls) are read and written by their
+//! own derives. Each form
+//! takes its IR type's name in the JSON Schema of the document
+//! (`crate::ir::schema()`, of the feature `schema`).
+//! spec: R8/class-system#ir-document
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+#[cfg(feature = "schema")]
+use serde_json::Value;
+
+pub use super::self_describing::SelfDescribing;
+pub use crate::ir::decl::ColumnName;
+use crate::ir::decl::{default_tag, is_false, is_true, is_zero, yes};
+use crate::ir::types::is_default_keys;
+use crate::ir::{
+    CharacterType, ClassSystem, DoubleType, HostDefault, IntegerType, Logic, Resolve, SelfMarker,
+    TypeRef, Typed,
+};
+use crate::name::{MethodName, Name, QualifiedName};
+use crate::tree::Tree;
+
+/// Namespaced extensions, each value in the form of a literal in the kinds
+/// without a declared type.
+pub type Extensions = BTreeMap<String, SelfDescribing>;
+
+/// A field's extensions, or `None` for an empty object.
+#[allow(clippy::box_collection)]
+fn extensions_or_none<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Box<Extensions>>, D::Error> {
+    let m = Extensions::deserialize(d)?;
+    Ok((!m.is_empty()).then(|| Box::new(m)))
+}
+
+/// The declarations of one namespace.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "IrDocument"))]
+#[serde(deny_unknown_fields)]
+pub struct DocumentForm {
+    /// The IR format version.
+    #[serde(rename = "$ir")]
+    #[cfg_attr(feature = "schema", schemars(extend("const" = 1)))]
+    pub ir_version: u32,
+    /// The namespace the declarations belong to.
+    pub namespace: Name,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// The structs, the enums, and the tables.
+    pub types: Vec<TypeForm>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// The traits.
+    pub traits: Vec<TraitForm>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// The impls.
+    pub impls: Vec<ImplForm>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// The functions.
+    pub functions: Vec<FunctionForm>,
+}
+
+/// A struct, an enum, or a table.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "TypeDef"))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TypeForm {
+    /// A struct.
+    Struct(StructForm),
+    /// An enum.
+    Enum(EnumForm),
+    /// A table.
+    Table(TableForm),
+}
+
+/// A field of a struct, a struct variant, or a trait's required fields, and
+/// the field of a table column.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "FieldDef"))]
+#[serde(deny_unknown_fields)]
+pub struct FieldForm {
+    /// The field's name.
+    pub name: Name,
+    #[serde(rename = "type")]
+    /// The field's type.
+    pub ty: FieldTypeForm,
+    /// The field's default in the document form of its type, its numbers
+    /// kept as written; `null` is a member present, the null of an option,
+    /// which the reader holds as no default.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::tree::exact_present"
+    )]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<Value>"))]
+    pub default: Option<Box<Tree>>,
+    #[serde(default)]
+    /// The field's description.
+    pub description: Box<str>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    /// The value is withheld in prints, problems, rule violations, and
+    /// messages; the declaration record keeps the flag.
+    pub sensitive: bool,
+    /// A unit code, by convention UCUM, such as `"mg"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<Box<str>>,
+    /// Who fills the absent value of a struct field of type `option()`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolve: Option<Resolve>,
+    /// The ancestor that declared the field, for a field that `extends`
+    /// flattened into a child.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inherited_from: Option<Box<QualifiedName>>,
+    /// Namespaced extensions, such as `"rtemis:tunable"`, which R8 stores and
+    /// exports and does not interpret.
+    #[allow(clippy::box_collection)]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "extensions_or_none"
+    )]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "BTreeMap<String, crate::semi_structured::SemiStructuredForm>")
+    )]
+    pub extensions: Option<Box<Extensions>>,
+}
+
+/// The form of a [`crate::ir::ColumnDef`]: the members of its field, with
+/// `unique` and `required`.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "ColumnDef"))]
+#[serde(deny_unknown_fields)]
+pub struct ColumnForm {
+    /// The column's name.
+    pub name: ColumnName,
+    /// The column's type.
+    #[serde(rename = "type")]
+    pub ty: FieldTypeForm,
+    /// The column's default, as a field's.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::tree::exact_present"
+    )]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<Value>"))]
+    pub default: Option<Box<Tree>>,
+    /// The column's description.
+    #[serde(default)]
+    pub description: Box<str>,
+    /// The column's cells are withheld in prints, problems, rule violations,
+    /// and messages; the declaration record keeps the flag.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub sensitive: bool,
+    /// A unit code, by convention UCUM, such as `"mg"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<Box<str>>,
+    /// The column's values are distinct.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unique: bool,
+    /// The column is present in every table.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub required: bool,
+    /// Namespaced extensions that R8 stores and exports and does not
+    /// interpret.
+    #[allow(clippy::box_collection)]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "extensions_or_none"
+    )]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "BTreeMap<String, crate::semi_structured::SemiStructuredForm>")
+    )]
+    pub extensions: Option<Box<Extensions>>,
+}
+
+/// A field that every implementor of a trait has: a struct field of this
+/// name whose type fits `ty` ([`crate::ir::fit::fits`]).
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "RequiredField"))]
+#[serde(deny_unknown_fields)]
+pub struct RequiredFieldForm {
+    /// The field's name.
+    pub name: Name,
+    /// The type the implementor's field fits.
+    #[serde(rename = "type")]
+    pub ty: FieldTypeForm,
+    /// What the field holds.
+    #[serde(default)]
+    pub description: Box<str>,
+}
+
+/// `new_struct()`: a product type.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "StructDef"))]
+#[serde(deny_unknown_fields)]
+pub struct StructForm {
+    /// The struct's name.
+    pub name: Name,
+    #[serde(default)]
+    /// The struct's description.
+    pub description: String,
+    /// The struct's version, which a document of a value records in `$types`.
+    pub version: u32,
+    /// The fields, in declaration order.
+    pub fields: Vec<FieldForm>,
+    /// The parent, whose fields are flattened into `fields`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extends: Option<QualifiedName>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// The rules every value satisfies.
+    pub rules: Vec<RuleForm>,
+    /// Namespaced extensions that R8 stores and exports and does not
+    /// interpret.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "BTreeMap<String, crate::semi_structured::SemiStructuredForm>")
+    )]
+    pub extensions: Extensions,
+}
+
+/// `new_table_type()`: a table type, whose values hold their columns, each a
+/// vector of the cells of one type, all of one length.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "TableDef"))]
+#[serde(deny_unknown_fields)]
+pub struct TableForm {
+    /// The table's name.
+    pub name: Name,
+    #[serde(default)]
+    /// The table's description.
+    pub description: String,
+    /// The table's version, which a document of a value records in `$types`.
+    pub version: u32,
+    /// The declared columns, in declaration order.
+    pub columns: Vec<ColumnForm>,
+    /// Columns other than the declared ones are admitted, after them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub open: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// The rules every row satisfies, which read the row's cells by name.
+    pub rules: Vec<RuleForm>,
+    /// Namespaced extensions that R8 stores and exports and does not
+    /// interpret.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "BTreeMap<String, crate::semi_structured::SemiStructuredForm>")
+    )]
+    pub extensions: Extensions,
+}
+
+/// The kind of an enum variant.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "VariantKind"))]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum VariantKindForm {
+    /// A unit variant, written as its name.
+    Unit,
+    /// A struct variant, written as an object with the enum's tag member.
+    Struct {
+        /// The variant's fields.
+        fields: Vec<FieldForm>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        /// The rules every value of the variant satisfies.
+        rules: Vec<RuleForm>,
+    },
+    /// A newtype variant, `variant(of = S)`: one value of the named struct
+    /// `of`, written as that struct's object with the enum's tag member added.
+    /// In R the value is the struct's value itself.
+    Newtype {
+        /// The wrapped struct.
+        of: QualifiedName,
+    },
+}
+
+/// A variant of an enum.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "VariantDef"))]
+pub struct VariantForm {
+    /// The variant's name.
+    pub name: Name,
+    #[serde(default)]
+    /// The variant's description.
+    pub description: String,
+    #[serde(flatten)]
+    /// The variant's kind and its members.
+    pub kind: VariantKindForm,
+}
+
+/// `new_enum()`: a sum type.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "EnumDef"))]
+#[serde(deny_unknown_fields)]
+pub struct EnumForm {
+    /// The enum's name.
+    pub name: Name,
+    #[serde(default)]
+    /// The enum's description.
+    pub description: String,
+    /// The member that holds the variant name of a struct variant.
+    #[serde(default = "default_tag")]
+    pub tag: Name,
+    /// The enum's version, which a document of a value records in `$types`.
+    pub version: u32,
+    /// The variants, in declaration order.
+    pub variants: Vec<VariantForm>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    /// Namespaced extensions that R8 stores and exports and does not interpret.
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "BTreeMap<String, crate::semi_structured::SemiStructuredForm>")
+    )]
+    pub extensions: Extensions,
+}
+
+/// A trait method's parameter: its name, or an object that also gives
+/// whether the method dispatches on it, its type, its default, or its
+/// description.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "ParamDef"))]
+#[serde(untagged)]
+pub enum ParamDefForm {
+    /// An untyped parameter that is not marked as dispatched.
+    Name(String),
+    /// A parameter with any of a dispatch mark, a type, a default, and a
+    /// description; the check refuses this form with the name alone.
+    Full(ParamForm),
+}
+
+/// The object form of a [`crate::ir::ParamDef`].
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "Param"))]
+#[serde(deny_unknown_fields)]
+pub struct ParamForm {
+    /// The parameter's name, a syntactic R name or `...`.
+    pub name: String,
+    /// The method dispatches on the type of the parameter's argument.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dispatch: bool,
+    /// The parameter's type, which every argument satisfies.
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub ty: Option<FieldTypeForm>,
+    /// The parameter's default in its JSON form, for a typed parameter: a
+    /// value of its type, or `null` at a parameter of type `option()`, which
+    /// is the missing value of an option of a scalar type and no value of an
+    /// option of another type, whose one default it is. A parameter with
+    /// none of `default`, `decided_default`, and `host_default` is
+    /// required.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::tree::exact_present"
+    )]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<Value>"))]
+    pub default: Option<Box<Tree>>,
+    /// The parameter's default as an expression of one host's language,
+    /// evaluated at each call that omits the argument, for a parameter
+    /// without a type. A call from that host may omit the argument; a call
+    /// from any other host supplies it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_default: Option<HostDefault>,
+    /// The function decides the value of the argument where a call omits
+    /// it: the body receives the host's null (R's `NULL`, Python's `None`)
+    /// and decides the value from the other arguments and the system it
+    /// runs on, by the rule that `description` states. A parameter so
+    /// marked has a type that is no option, a description, and no other
+    /// default; the IR holds no expression of the value.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub decided_default: bool,
+    /// The parameter's default as an expression of the rule dialect over the
+    /// typed parameters, which every host evaluates the same; reserved, and
+    /// refused by the check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compute: Option<Logic>,
+    /// The parameter's description.
+    #[serde(default, skip_serializing_if = "str::is_empty")]
+    pub description: Box<str>,
+    /// The earlier parameter, of a table type or of `dyn(R8::Table)`, whose
+    /// columns this parameter's strings name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns_of: Option<Box<str>>,
+}
+
+/// The value a method returns: a field type, or `Self`, the type of the
+/// method's first dispatched argument.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "ReturnType"))]
+#[serde(untagged)]
+pub enum ReturnTypeForm {
+    /// `"Self"`.
+    SelfType(SelfMarker),
+    /// A field type.
+    Type(Box<FieldTypeForm>),
+}
+
+/// A trait method's signature.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "MethodDef"))]
+#[serde(deny_unknown_fields)]
+pub struct MethodForm {
+    /// The method's name.
+    pub name: MethodName,
+    #[serde(default)]
+    /// The method's description.
+    pub description: String,
+    /// The parameters, in order; `...`, through which each method takes
+    /// named arguments of its own, is last. Without a dispatch mark on any
+    /// parameter, the method dispatches on its first.
+    pub params: Vec<ParamDefForm>,
+    /// The number of parameters, from the first, that an argument matches
+    /// by its position or by its name; each later parameter, other than
+    /// `...`, matches an argument by its full name alone, and a call refuses
+    /// an argument by position beyond them. Absent, every parameter is
+    /// positional. R writes the boundary as `...` in the generic's formals,
+    /// and Python as `*`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub positional: Option<usize>,
+    /// The type of the value the method returns, which every call
+    /// satisfies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub return_type: Option<ReturnTypeForm>,
+    /// The method draws random numbers.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub stochastic: bool,
+    /// The trait supplies a default implementation.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub has_default_impl: bool,
+    /// The rules over the typed parameters, which every call satisfies after
+    /// each argument satisfies its type.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<RuleForm>,
+}
+
+/// `new_trait()`: behavior that types implement.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "TraitDef"))]
+#[serde(deny_unknown_fields)]
+pub struct TraitForm {
+    /// The trait's name.
+    pub name: Name,
+    #[serde(default)]
+    /// The trait's description.
+    pub description: String,
+    /// The methods.
+    pub methods: Vec<MethodForm>,
+    /// Fields every implementing struct has, each of a type that the
+    /// struct's field fits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required_fields: Vec<RequiredFieldForm>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// The traits every implementor also implements.
+    pub supertraits: Vec<QualifiedName>,
+    /// The member that names an implementor in JSON; without it, `"$type"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<Name>,
+    /// The trait of a generic declared by `generic()`: one method, named as
+    /// the trait.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub generic: bool,
+    /// The number of type parameters the trait declares beside its
+    /// dispatched positions, which an impl gives after the dispatched types
+    /// in `type_args`: 1 for the standard trait `From(source)`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub extra_type_params: u8,
+}
+
+/// `new_function()`: a function with typed parameters, called by its name.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "FunctionDef"))]
+#[serde(deny_unknown_fields)]
+pub struct FunctionForm {
+    /// The function's name.
+    pub name: Name,
+    #[serde(default)]
+    /// The function's description.
+    pub description: String,
+    /// The parameters, in order; none dispatches, and `...`, through which
+    /// the body takes further arguments, is last.
+    pub params: Vec<ParamDefForm>,
+    /// The number of parameters, from the first, that an argument matches
+    /// by its position or by its name, as for a method
+    /// ([`crate::ir::MethodDef::positional`]). Absent, every parameter is positional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub positional: Option<usize>,
+    /// The type of the value the function returns, which every call
+    /// satisfies; a field type, never `Self`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub return_type: Option<ReturnTypeForm>,
+    /// The rules over the typed parameters, which every call satisfies after
+    /// each argument satisfies its type.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<RuleForm>,
+    /// What the function requires of its parameters' types.
+    #[serde(default, skip_serializing_if = "Typed::is_mixed")]
+    pub typed: Typed,
+    /// The function draws random numbers.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub stochastic: bool,
+    /// The type that the function belongs to, for a function on a type;
+    /// reserved, and refused by the check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<QualifiedName>,
+}
+
+/// `impl()`: a trait implemented for a type.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "ImplDef"))]
+#[serde(deny_unknown_fields)]
+pub struct ImplForm {
+    /// The implemented trait.
+    pub r#trait: QualifiedName,
+    /// The types of the trait's positions after the first: its dispatched
+    /// positions after the first, in order, then its type parameters, such
+    /// as the source of `From(source)`. Rust writes the impl
+    /// `impl Trait<B> for A`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub type_args: Vec<TypeRef>,
+    /// What the trait is implemented for: its first dispatched position.
+    pub target: TypeRef,
+    /// The value of the trait's tag member; defaults to the type's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag_value: Option<String>,
+    /// The methods this impl defines; the others take the trait's default
+    /// implementations.
+    pub methods: Vec<ImplMethodForm>,
+}
+
+/// A method an impl defines: its name, or an object that also gives the
+/// type of the value this impl's method returns, which fits the trait
+/// method's return type.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "ImplMethod"))]
+#[serde(untagged)]
+pub enum ImplMethodForm {
+    /// A method that returns the trait method's return type.
+    Name(MethodName),
+    /// A method with its own return type.
+    Typed(TypedImplMethodForm),
+}
+
+/// The object form of an [`crate::ir::ImplMethod`].
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "TypedImplMethod"))]
+#[serde(deny_unknown_fields)]
+pub struct TypedImplMethodForm {
+    /// The method's name.
+    pub name: MethodName,
+    /// The type of the value the method returns.
+    pub return_type: FieldTypeForm,
+}
+
+/// A field type.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "FieldType"))]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FieldTypeForm {
+    /// `type_logical()`: a boolean, not `NA`.
+    Logical,
+    /// `type_integer()`.
+    Integer(IntegerType),
+    /// `type_position()`: the position of an element in a sequence, a whole
+    /// number held from 0, which each host reads and writes in its own
+    /// convention, from 1 in R and from 0 in Python (`problem::Syntax::base`).
+    /// It takes no bounds: a rule bounds it (`in_bounds()`). spec:
+    /// R8/class-system#positions-held-as-data
+    Position,
+    /// `type_double()`.
+    Double(DoubleType),
+    /// `type_character()`: a string without U+0000, not `NA`.
+    Character(CharacterType),
+    /// `type_raw()`: bytes, written as padded base64 (RFC 4648 section 4).
+    Raw,
+    /// `type_date()`: a calendar date from 0000-01-01 to 9999-12-31.
+    Date,
+    /// `type_posixct(zone = )`: an instant, in whole microseconds since
+    /// 1970-01-01T00:00:00Z, from 1827-04-16T00:06:12.629505Z to
+    /// 2112-09-17T23:53:47.370495Z, at most 2^52 - 1 microseconds from 1970
+    /// (`access::POSIXCT_MICROS`), the range in which a double of seconds
+    /// holds each microsecond. Its zone is a member of the type: a name of
+    /// the IANA database bundled in the crate (`zone::is_known()`), or unset
+    /// (`None`), which R holds as `tzone = ""` or no `tzone`. A value of a
+    /// stated zone fits only that zone, and an unset value only the unset
+    /// type; the instant is the same in every zone, and the zone decides how
+    /// it reads as a date and a time of day. spec:
+    /// R8/class-system#ir-document
+    Posixct {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// The zone's name, or `None` for an unset zone.
+        zone: Option<Box<str>>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// A date-time below the microsecond is a form of the value, read as
+        /// its nearest whole count of microseconds without a change to
+        /// report: the declaration states the rounding, which is lossy.
+        round_to_microsecond: bool,
+    },
+    /// `type_posixct_open()`: an instant of a stated or an unset zone, which
+    /// keeps its zone; the declaration states that the zone is not part of
+    /// the type, so equality and the hash compare the instants.
+    /// spec: R8/class-system#ir-document
+    PosixctOpen {
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// A date-time below the microsecond is a form of the value, read as
+        /// its nearest whole count of microseconds without a change to
+        /// report: the declaration states the rounding, which is lossy.
+        round_to_microsecond: bool,
+    },
+    /// `type_civil_datetime()`: a civil date-time, a calendar date and a time
+    /// of day without a zone, the same reading in every zone, in whole
+    /// microseconds from the civil reading 1970-01-01T00:00:00. Its range is
+    /// that of `type_posixct()` read as a civil reading, from
+    /// 1827-04-16T00:06:12.629505 to 2112-09-17T23:53:47.370495, at most
+    /// 2^52 - 1 microseconds from 1970 (`access::POSIXCT_MICROS`), so that
+    /// each reading converts to an instant in UTC within that range. R holds
+    /// it as R8's class `r8_civil_datetime`, a double of whole microseconds.
+    /// spec: R8/class-system#ir-document
+    CivilDatetime,
+    /// `type_factor(levels, ordered = )`: a vector of categorical values whose
+    /// levels, in order, unused ones included, and ordered flag are part of
+    /// the type. A factor has at least one level (`factor_no_levels`), each
+    /// distinct (`duplicate_level`). spec: R8/class-system#ir-document
+    Factor {
+        /// The levels, in order.
+        levels: Box<[Box<str>]>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// An ordered factor.
+        ordered: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// The codes may be missing, R's `NA` in a factor, as
+        /// `type_factor(levels, missing = TRUE)` declares; a type of struct
+        /// fields, typed arguments, and items of `type_vec()`. A factor
+        /// column with missing cells is `option()` of a factor type, and a
+        /// column type refuses this member (`column_factor_missing`).
+        missing: bool,
+    },
+    /// `type_factor_open(ordered = )`: a factor whose levels each value carries,
+    /// at least one, with the declared ordered flag; a type of struct fields,
+    /// typed arguments, items of `type_vec()`, and table columns. In a table,
+    /// each value's column has its own levels, and a bind combines them in
+    /// the order of R's `c()`: the first value's levels, then each new level
+    /// of a later value in its order. spec: R8/class-system#ir-document
+    FactorOpen {
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// An ordered factor.
+        ordered: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// The codes may be missing, as for `type_factor()`:
+        /// `type_factor_open(missing = TRUE)`.
+        missing: bool,
+    },
+    /// `type_matrix(type = T, nrow = , ncol = )`: a dense matrix of a scalar type.
+    Matrix {
+        /// The element type.
+        element: Box<FieldTypeForm>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// The number of rows, when declared.
+        nrow: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// The number of columns, when declared.
+        ncol: Option<u32>,
+    },
+    /// `type_array(type = T, dim = )`: a dense array of a scalar type.
+    Array {
+        /// The element type.
+        element: Box<FieldTypeForm>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// The extent of each dimension, when declared.
+        dim: Option<Box<[u32]>>,
+    },
+    /// `type_sparse_matrix(type = T)`: a matrix in compressed sparse column form,
+    /// `dgCMatrix` in R and `{"shape", "indptr", "indices", "data"}` in JSON.
+    SparseMatrix {
+        /// The element type.
+        element: Box<FieldTypeForm>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// The number of rows, when declared.
+        nrow: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// The number of columns, when declared.
+        ncol: Option<u32>,
+    },
+    /// `type_matrix(of = S)`: a matrix whose columns are the fields of the struct
+    /// `of`, all of one scalar type.
+    MatrixOf {
+        /// The struct whose fields are the columns.
+        of: QualifiedName,
+    },
+    /// `type_table(columns = , open = , rules = )`: a data.frame of equal-length
+    /// columns. An open table also accepts columns the declaration does not
+    /// name, each of a column type, whose types its JSON records in
+    /// `"$columns"`. Each rule runs once per row and reads the row's columns
+    /// by name.
+    Table {
+        /// The declared columns.
+        columns: Box<[ColumnForm]>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// Columns the declaration does not list are admitted.
+        open: bool,
+        #[serde(default, skip_serializing_if = "<[_]>::is_empty")]
+        /// The rules every row satisfies.
+        rules: Box<[RuleForm]>,
+    },
+    /// `type_table(of = S)`: a data.frame whose columns are the fields of the
+    /// struct `of`.
+    TableOf {
+        /// The struct whose fields are the columns.
+        of: QualifiedName,
+    },
+    /// `type_semi_structured()`: a value of R8's seven kinds without a
+    /// declared type: null, a logical, an integer, a double, a string, a list,
+    /// or a map.
+    SemiStructured,
+    /// `option(host_class(class))`: a value of a class of another class
+    /// system of the host language, such as R's `lm`, held by the host and
+    /// absent from documents (host-only); the members of
+    /// [`crate::ir::TypeRef::HostClass`].
+    HostClass {
+        /// The host language, such as `"r"`.
+        host: Box<str>,
+        /// The package that defines the class, when the declaration names
+        /// one.
+        #[serde(default, skip_serializing_if = "str::is_empty")]
+        package: Box<str>,
+        /// The class name.
+        class: Box<str>,
+        /// The class system.
+        system: ClassSystem,
+    },
+    /// `vec(T, min_length, max_length, unique)`.
+    Vec {
+        /// The element type.
+        element: Box<FieldTypeForm>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// The fewest elements.
+        min_length: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// The most elements.
+        max_length: Option<u64>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// The elements are distinct.
+        unique: bool,
+    },
+    /// `option(T)`: the value may be absent, `Option<T>`.
+    Option {
+        /// The type of a present value.
+        inner: Box<FieldTypeForm>,
+    },
+    /// `btree_map(T, keys)`: `BTreeMap<String, T>`, string keys in code-point
+    /// order, equal by key.
+    BtreeMap {
+        /// The value type.
+        value: Box<FieldTypeForm>,
+        #[serde(default, skip_serializing_if = "is_default_keys")]
+        /// The constraints on keys.
+        keys: CharacterType,
+    },
+    /// `index_map(T, keys)`: unique string keys in insertion order; a named
+    /// list in R and an array of `{"name", "value"}` pairs in JSON. Order is
+    /// part of the value.
+    IndexMap {
+        /// The value type.
+        value: Box<FieldTypeForm>,
+        #[serde(default, skip_serializing_if = "is_default_keys")]
+        /// The constraints on keys.
+        keys: CharacterType,
+    },
+    /// A named struct or enum, by its qualified name.
+    Named {
+        /// The type's qualified name.
+        name: QualifiedName,
+    },
+    /// `dyn(Trait)`: any type that implements the trait.
+    Dyn {
+        /// The trait.
+        r#trait: QualifiedName,
+    },
+    /// `subtype(Parent)`: the struct `of` or any struct that extends a
+    /// subtype of it.
+    Subtype {
+        /// The struct.
+        of: QualifiedName,
+    },
+}
+
+// The form holds each expression as its document tree, which the lowering
+// reads with `crate::rules::read`, each form outside the dialect a problem at
+// its JSON Pointer (spec: R8/class-system#rules). A document writes and reads
+// the tree's numbers in R8's JSON form, an integer as `{"$integer": n}` and a
+// double plain, and a host's form keeps each number's kind
+// (`crate::semi_structured::untyped`). The doc comments are `RuleDef`'s, which
+// the published schema gives.
+/// `rule(invariant, when = , description = , id = )`: what must hold.
+///
+/// A rule holds when `when` is `false` or when a field that `invariant` or
+/// `when` reads is absent, and reports a violation when `invariant` is
+/// `false`. The IR stores both expressions as declared.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "RuleDef"))]
+#[serde(deny_unknown_fields)]
+pub struct RuleForm {
+    /// The rule's ID, unique within its scope: the stable handle by which
+    /// code refers to the rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Name>,
+    /// The condition that holds for a valid value.
+    #[serde(
+        deserialize_with = "crate::semi_structured::untyped",
+        serialize_with = "crate::semi_structured::serialize_untyped"
+    )]
+    #[cfg_attr(feature = "schema", schemars(with = "crate::ir::Logic"))]
+    pub invariant: Tree,
+    /// The condition under which the rule applies.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::semi_structured::untyped_option",
+        serialize_with = "crate::semi_structured::serialize_untyped_option"
+    )]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<crate::ir::Logic>"))]
+    pub when: Option<Tree>,
+    /// What holds, stated for the user; a violation of a rule without one
+    /// shows its invariant, rendered by the host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The ancestor that declared the rule, for a rule that `extends`
+    /// flattened into a child.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inherited_from: Option<Box<QualifiedName>>,
+}
+
+impl RuleForm {
+    /// The form of the rule `r`.
+    pub fn of(r: &crate::ir::RuleDef) -> RuleForm {
+        RuleForm {
+            id: r.id.clone(),
+            invariant: r.invariant.to_tree(),
+            when: r.when.as_ref().map(crate::ir::Logic::to_tree),
+            description: r.description.clone(),
+            inherited_from: r.inherited_from.clone(),
+        }
+    }
+}

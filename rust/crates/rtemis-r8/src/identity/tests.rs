@@ -1,0 +1,265 @@
+use serde_json::json;
+
+use super::*;
+use crate::ir::json::test_support::from_value;
+use crate::rules::{DocumentSet, NoLookup};
+
+fn type_def(v: serde_json::Value) -> TypeDef {
+    from_value(v, &NoLookup).unwrap()
+}
+
+fn function(v: serde_json::Value) -> FunctionDef {
+    from_value(v, &NoLookup).unwrap()
+}
+
+fn set(doc: serde_json::Value) -> DocumentSet {
+    DocumentSet::from_json(&[doc.to_string()], &NoLookup).unwrap()
+}
+
+fn q(s: &str) -> QualifiedName {
+    QualifiedName::parse(s).unwrap()
+}
+
+/// The bytes of the form's string: its length as a `u64`, then its bytes.
+fn s(text: &str) -> Vec<u8> {
+    let mut out = (text.len() as u64).to_le_bytes().to_vec();
+    out.extend_from_slice(text.as_bytes());
+    out
+}
+
+#[test]
+fn a_digest_writes_and_reads_as_sha256_and_its_hex() {
+    let d = Digest::of(b"abc");
+    let text = d.to_string();
+    assert_eq!(
+        text,
+        "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert_eq!(Digest::parse(&text), Some(d));
+    assert_eq!(
+        Digest::parse(&text.to_uppercase().replace("SHA256", "sha256")),
+        None
+    );
+    assert_eq!(Digest::parse(&text[..text.len() - 2]), None);
+    assert_eq!(Digest::parse(text.trim_start_matches("sha256:")), None);
+    // A pair that `u8::from_str_radix` reads, a sign and a digit, is no digit.
+    let signed = format!("sha256:+a{}", &text["sha256:".len() + 2..]);
+    assert_eq!(signed.len(), text.len());
+    assert_eq!(Digest::parse(&signed), None);
+    let spaced = format!("sha256: a{}", &text["sha256:".len() + 2..]);
+    assert_eq!(Digest::parse(&spaced), None);
+    assert_eq!(hex(&[0, 15, 255]), "000fff");
+}
+
+#[test]
+fn the_form_of_a_struct_is_its_tagged_bytes() {
+    let def = type_def(json!({
+        "kind": "struct", "name": "P", "version": 2, "description": "a point",
+        "fields": [{"name": "x", "type": {"kind": "integer", "min": 0}, "description": "x"}],
+        "rules": [{"invariant": {"<": [{"val": ["x"]}, {"$integer": 10}]}, "id": "X_MAX"}]
+    }));
+    let mut want = b"R8TD".to_vec();
+    want.push(1);
+    want.extend(s("P"));
+    want.extend(2u32.to_le_bytes());
+    want.extend(1u64.to_le_bytes());
+    // The field: its name, its type (an integer with `min`), no default, not
+    // sensitive, no unit, no policy of resolution.
+    want.extend(s("x"));
+    want.extend([2, 1]);
+    want.extend(0i32.to_le_bytes());
+    want.extend([0, 0, 0]);
+    want.extend([0, 0, 0, 0]);
+    // The rule: `x < 10`, an operation of a path and an integer, no `when`,
+    // its ID, no description.
+    want.extend(1u64.to_le_bytes());
+    want.push(7);
+    want.extend(s("<"));
+    want.extend(2u64.to_le_bytes());
+    want.push(6);
+    want.extend(1u64.to_le_bytes());
+    want.extend(s("x"));
+    want.push(2);
+    want.extend(10i32.to_le_bytes());
+    want.push(0);
+    want.push(1);
+    want.extend(s("X_MAX"));
+    want.push(0);
+    assert_eq!(own_preimage(&def, Strip::Declaration), want);
+}
+
+#[test]
+fn the_declaration_hash_is_of_the_reached_set() {
+    let docs = set(json!({
+        "$ir": 1, "namespace": "p",
+        "types": [
+            {"kind": "struct", "name": "A", "version": 1, "fields": [
+                {"name": "b", "type": {"kind": "named", "name": "p::B"}},
+                {"name": "c", "type": {"kind": "named", "name": "q::C"}}
+            ]},
+            {"kind": "struct", "name": "B", "version": 1, "fields": [{"name": "x", "type": {"kind": "logical"}}]}
+        ]
+    }));
+    let b = docs.find(&q("p::B")).unwrap();
+    let a = docs.find(&q("p::A")).unwrap();
+    let mut want = b"R8DH".to_vec();
+    want.extend(3u64.to_le_bytes());
+    for (name, def) in [("p::A", Some(a)), ("p::B", Some(b)), ("q::C", None)] {
+        want.extend(s(name));
+        match def {
+            Some(d) => {
+                want.push(1);
+                want.extend(own_digest(d, Strip::Declaration).bytes());
+            }
+            None => want.push(0),
+        }
+    }
+    assert_eq!(
+        declaration_preimage(&q("p::A"), &docs, Strip::Declaration),
+        want
+    );
+    assert_eq!(declaration_hash(&q("p::A"), &docs), Digest::of(&want));
+    // `B` reaches itself alone.
+    let mut alone = b"R8DH".to_vec();
+    alone.extend(1u64.to_le_bytes());
+    alone.extend(s("p::B"));
+    alone.push(1);
+    alone.extend(own_digest(b, Strip::Declaration).bytes());
+    assert_eq!(declaration_hash(&q("p::B"), &docs), Digest::of(&alone));
+}
+
+#[test]
+fn descriptions_extensions_and_extends_leave_the_hash_unchanged() {
+    let plain = type_def(json!({
+        "kind": "struct", "name": "P", "version": 1,
+        "fields": [{"name": "x", "type": {"kind": "double"}}]
+    }));
+    let described = type_def(json!({
+        "kind": "struct", "name": "P", "version": 1, "description": "a point",
+        "extensions": {"lab:unit": "cm"},
+        "fields": [{"name": "x", "type": {"kind": "double"}, "description": "x",
+                    "extensions": {"lab:shown": true}}]
+    }));
+    assert_ne!(plain, described);
+    assert!(same_declaration(&plain, &described));
+    assert_eq!(
+        own_digest(&plain, Strip::Declaration),
+        own_digest(&described, Strip::Declaration)
+    );
+}
+
+#[test]
+fn the_kind_of_a_constant_is_part_of_a_rules_identity() {
+    let rule = |c: serde_json::Value| -> RuleDef {
+        serde_json::from_value(json!({"invariant": {"<": [{"val": ["a"]}, c]}})).unwrap()
+    };
+    let (integer, double) = (rule(json!({"$integer": 10})), rule(json!(10)));
+    assert!(!integer.same_condition(&double));
+    assert!(!integer.same_rule(&double));
+    assert_ne!(rule_digest(&integer), rule_digest(&double));
+    assert_ne!(requirement_digest(&integer), requirement_digest(&double));
+    let with = |c: serde_json::Value| {
+        type_def(json!({
+            "kind": "struct", "name": "P", "version": 1,
+            "fields": [{"name": "a", "type": {"kind": "double"}}],
+            "rules": [{"invariant": {"<": [{"val": ["a"]}, c]}}]
+        }))
+    };
+    let integer = with(json!({"$integer": 10}));
+    assert!(!same_declaration(&integer, &with(json!(10))));
+    assert_ne!(
+        own_digest(&integer, Strip::Declaration),
+        own_digest(&with(json!(10)), Strip::Declaration)
+    );
+    // `10`, `10.0`, and `1e1` are one double, and `{"$integer": 10.0}` the
+    // integer.
+    assert!(same_declaration(&with(json!(10)), &with(json!(10.0))));
+    assert!(same_declaration(&with(json!(10)), &with(json!(1e1))));
+    assert!(same_declaration(&integer, &with(json!({"$integer": 10.0}))));
+}
+
+#[test]
+fn a_rules_requirement_excludes_its_id_and_description() {
+    let rule = |id: Option<&str>, d: Option<&str>| -> RuleDef {
+        let mut r = json!({"invariant": {"<": [{"val": ["a"]}, 1]}});
+        if let Some(id) = id {
+            r["id"] = json!(id);
+        }
+        if let Some(d) = d {
+            r["description"] = json!(d);
+        }
+        serde_json::from_value(r).unwrap()
+    };
+    let (a, b) = (rule(Some("A"), None), rule(None, Some("a is small")));
+    assert_eq!(requirement_digest(&a), requirement_digest(&b));
+    assert_ne!(rule_digest(&a), rule_digest(&b));
+    assert!(a.same_condition(&b) && !a.same_rule(&b));
+}
+
+#[test]
+fn the_value_declaration_hash_excludes_defaults_sensitive_and_rule_ids() {
+    let doc = |default: serde_json::Value, sensitive: bool, id: &str| {
+        set(json!({
+            "$ir": 1, "namespace": "p",
+            "types": [{"kind": "struct", "name": "P", "version": 1,
+                "fields": [{"name": "x", "type": {"kind": "double"}, "default": default,
+                            "sensitive": sensitive}],
+                "rules": [{"invariant": {">": [{"val": ["x"]}, 0.0]}, "id": id}]}]
+        }))
+    };
+    let (a, b) = (doc(json!(1.0), false, "A"), doc(json!(2.0), true, "B"));
+    let p = q("p::P");
+    assert_eq!(
+        value_declaration_hash(&p, &a),
+        value_declaration_hash(&p, &b)
+    );
+    assert_ne!(declaration_hash(&p, &a), declaration_hash(&p, &b));
+    assert_ne!(declaration_hash(&p, &a), value_declaration_hash(&p, &a));
+}
+
+#[test]
+fn a_negative_zero_bound_and_default_are_zero_in_the_identity() {
+    let bound = |min: f64| {
+        type_def(json!({"kind": "struct", "name": "P", "version": 1,
+            "fields": [{"name": "x", "type": {"kind": "double", "min": min}}]}))
+    };
+    assert_eq!(bound(-0.0), bound(0.0));
+    assert_eq!(
+        own_digest(&bound(-0.0), Strip::Declaration),
+        own_digest(&bound(0.0), Strip::Declaration)
+    );
+    // The literal keeps the sign, and the identity reads it as zero, at
+    // every depth of the default.
+    let default = |d: serde_json::Value| {
+        type_def(json!({"kind": "struct", "name": "P", "version": 1,
+            "fields": [{"name": "x", "type": {"kind": "vec", "element": {"kind": "double"}},
+                "default": d}]}))
+    };
+    let (negative, positive) = (default(json!([1.5, -0.0])), default(json!([1.5, 0.0])));
+    assert_ne!(negative, positive);
+    assert!(same_declaration(&negative, &positive));
+    for strip in [Strip::Declaration, Strip::Value] {
+        assert_eq!(own_digest(&negative, strip), own_digest(&positive, strip));
+    }
+    assert!(!same_declaration(&negative, &default(json!([1.5, 1.0]))));
+}
+
+#[test]
+fn a_function_hash_excludes_descriptions_and_reads_its_types() {
+    let f = |d: &str| {
+        function(json!({"name": "f", "description": d, "params": [
+            {"name": "x", "type": {"kind": "named", "name": "p::P"}, "description": d},
+            {"name": "y", "description": d}
+        ]}))
+    };
+    let docs = set(json!({"$ir": 1, "namespace": "p", "types": [
+        {"kind": "struct", "name": "P", "version": 1,
+         "fields": [{"name": "a", "type": {"kind": "logical"}}]}
+    ]}));
+    assert_eq!(function_hash(&f("a"), &docs), function_hash(&f("b"), &docs));
+    let bare = function(json!({"name": "f", "params": [
+        {"name": "x", "type": {"kind": "named", "name": "p::P"}}, "y"
+    ]}));
+    assert_eq!(function_hash(&f("a"), &docs), function_hash(&bare, &docs));
+    assert_ne!(function_hash(&bare, &docs), function_hash(&bare, &NoLookup));
+}

@@ -165,7 +165,7 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
   # roclet, one line per variant.
   expect_match(
     rd("Resampler.Rd"),
-    "Resampler(method, n_resamples, seed = NULL)",
+    "Resampler(method, n_resamples, seed = NA_integer_)",
     fixed = TRUE
   )
   expect_match(rd("Method.Rd"), "\\special{Method@KFold(k)}", fixed = TRUE)
@@ -213,7 +213,7 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
   )
   expect_match(
     rd("as_resampler.Rd"),
-    "## R8 method for class 'character'\n\\special{as_resampler(x)}",
+    "## R8 method for kind 'vector of character'\n\\special{as_resampler(x)}",
     fixed = TRUE
   )
   # The methods of a generic that dispatches on two arguments.
@@ -236,7 +236,7 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
   # the method's tuple.
   expect_match(
     rd("label_of.Rd"),
-    "label_of(x, sep = default_sep(), n = 2L, method = NULL, ...)",
+    "label_of(x, sep = NULL, n = 2L, method = NULL, ...)",
     fixed = TRUE
   )
   expect_match(
@@ -247,7 +247,7 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
   # The types of the parameters, a documented type as a link, and the return
   # types of the generic and of the method.
   for (text in c(
-    "\\item{sep}{Character: The separator.}",
+    "\\item{sep}{Character: The separator; a hyphen where omitted.}",
     "\\item{n}{Integer [1, Inf): The number of marks.}",
     "\\item{method}{Optional \\code{\\link{Method}}: The method.}",
     "\\value{\nCharacter.\n\nThe method for struct 'Resampler': Character.\n}"
@@ -310,8 +310,8 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
       "cat(r$seed, n_resamples(as_resampler('abc')), '\\n')",
       "cat(pair_with(r, Method@Bootstrap), '|', pair_with(1, r), '|', pair_with(data.frame(), r), '\\n')",
       "cat(label_of(r), label_of(r, n = 3L, sep = '+'), '\\n')",
-      "cat(class(tryCatch(label_of(r, n = 0), error = identity))[[1L]], label_of(r, n = 1), '\\n')",
-      "cat(clip_resamples(r), clip_resamples(r, most = 1), class(tryCatch(clip_resamples(1), error = identity))[[1L]], '\\n')"
+      "cat(class(tryCatch(label_of(r, n = 0L), error = identity))[[1L]], label_of(r, n = 1L), '\\n')",
+      "cat(clip_resamples(r), clip_resamples(r, most = 1L), class(tryCatch(clip_resamples(1), error = identity))[[1L]], '\\n')"
     )
   )
   expect_identical(
@@ -325,8 +325,8 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
       "9 3",
       "a resampler and a method | anything and a resampler | a data frame and a resampler",
       "r-r r+r+r",
-      "r8_argument_error r",
-      "2 1 r8_argument_error"
+      "r8_error_value_problems_argument r",
+      "2 1 r8_error_value_problems_argument"
     ),
     info = paste(used, collapse = "\n")
   )
@@ -375,8 +375,11 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
   expect_true(paste0("future|", expected) %in% workers, info = info)
   # Unserializing the generic loads its package.
   expect_true(
-    "sent|TRUE|r-r|2 resamples|r8_argument_error" %in% workers,
+    "sent|TRUE|r-r|2 resamples|r8_error_value_problems_argument" %in% workers,
     info = info
   )
-  expect_true("function|TRUE|1|r8_argument_error" %in% workers, info = info)
+  expect_true(
+    "function|TRUE|1|r8_error_value_problems_argument" %in% workers,
+    info = info
+  )
 })

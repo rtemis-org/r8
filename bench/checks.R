@@ -110,7 +110,8 @@ chk_factor <- function(x, name, levels) {
   if (!plain(x, c("class", "levels"))) return(problem(name, "carries attributes"))
   if (anyNA(x)) return(problem(name, "holds NA"))
   if (!all(levels(x) %in% levels)) return(problem(name, "holds a value outside its levels"))
-  if (identical(levels(x), levels)) x else factor(as.character(x), levels = levels)
+  if (!identical(levels(x), levels)) return(problem(name, "does not have the declared levels, in their order"))
+  x
 }
 
 chk_matrix <- function(x, name, ncol) {

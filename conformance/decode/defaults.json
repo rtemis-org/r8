@@ -1,0 +1,170 @@
+{
+  "$corpus": 1,
+  "description": "Absent members: an omitted member takes its field's default, and `null` is the missing value of an option and `missing_value` at a field of any other type, with or without a default.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "defaults",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Inner",
+        "description": "A struct within a struct.",
+        "version": 1,
+        "fields": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "default": 0.5,
+            "description": "An optional double with a default."
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Settings",
+        "description": "Optional fields with defaults.",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "default": 20,
+            "description": "An optional integer with a default."
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "double"
+            },
+            "default": 1.5,
+            "description": "A double with a default."
+          },
+          {
+            "name": "inner",
+            "type": {
+              "kind": "named",
+              "name": "defaults::Inner"
+            },
+            "default": {},
+            "description": "A struct with a default."
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Required",
+        "description": "A field without a default.",
+        "version": 1,
+        "fields": [
+          {
+            "name": "n",
+            "type": {
+              "kind": "double"
+            },
+            "description": "A double without a default."
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "an-omitted-member-takes-its-default",
+      "description": "Every member omitted: each field has a default.",
+      "op": "decode",
+      "type": "defaults::Settings",
+      "input": {},
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "null-at-an-option-with-a-default-is-valid",
+      "description": "`null` at an option with a default is the option's missing value.",
+      "op": "decode",
+      "type": "defaults::Settings",
+      "input": {
+        "a": null
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "null-at-a-field-with-a-default-is-a-missing-value",
+      "description": "`null` at a double with a default is no double; the member is omitted to take the default.",
+      "op": "decode",
+      "type": "defaults::Settings",
+      "input": {
+        "b": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "missing_value",
+            "path": "/b"
+          }
+        ]
+      }
+    },
+    {
+      "id": "null-at-a-struct-with-a-default-is-a-missing-value",
+      "description": "`null` at a field of a struct type with a default.",
+      "op": "decode",
+      "type": "defaults::Settings",
+      "input": {
+        "inner": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "missing_value",
+            "path": "/inner"
+          }
+        ]
+      }
+    },
+    {
+      "id": "null-at-a-field-without-a-default-is-a-missing-value",
+      "description": "`null` at a double without a default is a missing value, not a missing member.",
+      "op": "decode",
+      "type": "defaults::Required",
+      "input": {
+        "n": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "missing_value",
+            "path": "/n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-omitted-field-without-a-default-is-missing",
+      "description": "A member omitted at a field without a default.",
+      "op": "decode",
+      "type": "defaults::Required",
+      "input": {},
+      "expect": {
+        "errors": [
+          {
+            "code": "missing_field",
+            "path": "/n"
+          }
+        ]
+      }
+    }
+  ]
+}

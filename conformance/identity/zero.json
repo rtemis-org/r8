@@ -1,0 +1,40 @@
+{
+  "$corpus": 1,
+  "description": "The default 0 of golden::Zero, beside the default -0 of the case `zero` of identity.json: one declaration, with one preimage and one pair of hashes.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "golden",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Zero",
+        "description": "A default of -0.",
+        "version": 1,
+        "fields": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "double"
+            },
+            "default": 0.0,
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "zero-unsigned",
+      "description": "The default 0: the preimage and the hashes of the case `zero` of identity.json, whose default is -0.",
+      "op": "identity",
+      "type": "golden::Zero",
+      "input": null,
+      "expect": {
+        "preimage": "523854440104000000000000005a65726f01000000010000000000000001000000000000007804000000000000010300000000000000000000000000000000000000",
+        "hash": "sha256:3290e5299fa28a9a3759e136420911def4361379a98815319015d135bf63f27d",
+        "value_hash": "sha256:c89915c3cb32db7b6e1ebe74ea7564d47330471efd79481b8b63db1973328f75"
+      }
+    }
+  ]
+}

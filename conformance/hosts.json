@@ -1,0 +1,167 @@
+{
+  "$hosts": 1,
+  "description": "The operations of the corpus that each host runs, by its runners, and the cases that a runner skips. A runner fails where it skips a case of an operation that it runs, other than a case listed in its `skips` or one each of whose `requires` is a fact of the host's `may_skip`, and where the corpus holds an operation that no runner runs.",
+  "hosts": {
+    "rust": {
+      "description": "The crates of the workspace, which every host calls.",
+      "may_skip": [],
+      "runners": {
+        "rtemis-r8": {
+          "path": "rust/crates/rtemis-r8/tests/conformance.rs",
+          "runs": [
+            "declare",
+            "decode",
+            "document_read",
+            "conform",
+            "canonical",
+            "hash",
+            "identity",
+            "plan_hash",
+            "dispatch",
+            "refine",
+            "update",
+            "filter",
+            "join",
+            "unpivot",
+            "pivot",
+            "check",
+            "call",
+            "calc",
+            "summarize",
+            "map",
+            "message",
+            "unmatched",
+            "missing",
+            "plan",
+            "text",
+            "clean_names",
+            "set_rules",
+            "keep_rules",
+            "rules_of",
+            "r8d_write",
+            "r8d_read",
+            "descriptor_write",
+            "descriptor_read"
+          ],
+          "skips": {}
+        },
+        "rtemis-r8-io": {
+          "path": "rust/crates/rtemis-r8-io/tests/corpus.rs",
+          "runs": [
+            "read"
+          ],
+          "skips": {}
+        }
+      }
+    },
+    "R": {
+      "description": "The R packages R8 and R8.io.",
+      "may_skip": [],
+      "runners": {
+        "R8": {
+          "path": "r/tests/testthat",
+          "runs": [
+            "text",
+            "conform",
+            "document_read",
+            "r8d_read",
+            "descriptor_write",
+            "descriptor_read",
+            "join",
+            "unpivot",
+            "pivot",
+            "index",
+            "take",
+            "rename",
+            "bind",
+            "convert",
+            "summarize",
+            "map"
+          ],
+          "skips": {
+            "r8d/descriptor:describe-dates-of-integers": "R holds a date as a double, and the case's dates are stored as integers",
+            "r8d/descriptor:an-open-factor-of-no-levels": "R refuses an open factor of no levels when it builds a table (factor_no_levels), so R holds no value of the case"
+          }
+        },
+        "R8.io": {
+          "path": "r-io/tests/testthat",
+          "runs": [
+            "read"
+          ],
+          "skips": {}
+        }
+      }
+    },
+    "python": {
+      "description": "The Python binding, a probe without a public interface.",
+      "may_skip": [
+        "sub_microsecond",
+        "untyped_missing",
+        "factor_levels",
+        "name_order",
+        "attributes",
+        "table_form"
+      ],
+      "runners": {
+        "rtemis-r8": {
+          "path": "python/tests/test_corpus.py",
+          "runs": [
+            "declare",
+            "decode",
+            "canonical",
+            "hash",
+            "conform",
+            "r8d_write",
+            "r8d_read"
+          ],
+          "skips": {
+            "decode/tables:order-absent": "a dictionary states the order of its columns",
+            "conform/times:an-unset-zone-for-a-stated-zone-is-refused": "Python holds no such value: an aware `datetime` whose zone is unset",
+            "conform/times:an-unset-zone-and-a-stated-one-in-a-map-are-refused": "Python holds no such value: an aware `datetime` whose zone is unset",
+            "r8d/write:a-host-only-value": "Python holds no such value: an object of R",
+            "conform/factors:texts-that-name-levels-are-stored-as-a-factor": "Python holds texts as a list, the form of the factor's labels in its document, so the texts make no change of storage",
+            "conform/factors:a-text-that-names-no-level-is-refused": "Python holds texts as a list, the form of the factor's labels in its document, so the texts make no change of storage",
+            "conform/factors:texts-that-name-levels-of-an-ordered-factor-are-stored-as-it": "Python holds texts as a list, the form of the factor's labels in its document, so the texts make no change of storage",
+            "conform/maps:a-vector-of-two-integers-in-a-semi-structured-value": "Python holds a sequence of numbers as a `list`, which a value of `type_semi_structured()` holds as a list",
+            "conform/maps:names-in-another-order-are-sorted": "two dictionaries of one content are equal in any order, so the order of a map's names makes no change of storage",
+            "conform/maps:sorted-names": "two dictionaries of one content are equal in any order, so the order of a map's names makes no change of storage",
+            "conform/maps:a-list-for-a-map-sorted-by-name": "two dictionaries of one content are equal in any order, so the order of a map's names makes no change of storage",
+            "conform/maps:a-vector-for-a-map-in-the-order-given": "two dictionaries of one content are equal in any order, so the order of a map's names makes no change of storage",
+            "conform/maps:integers-of-a-map-of-doubles": "two dictionaries of one content are equal in any order, so the order of a map's names makes no change of storage",
+            "conform/maps:whole-doubles-of-a-map-of-integers": "two dictionaries of one content are equal in any order, so the order of a map's names makes no change of storage",
+            "conform/maps:names-of-a-semi-structured-map-are-sorted": "two dictionaries of one content are equal in any order, so the order of a map's names makes no change of storage",
+            "conform/maps:sorted-names-of-a-semi-structured-map": "two dictionaries of one content are equal in any order, so the order of a map's names makes no change of storage",
+            "conform/maps:a-semi-structured-map-whose-only-name-is-integer": "two dictionaries of one content are equal in any order, so the order of a map's names makes no change of storage",
+            "conform/maps:a-semi-structured-map-of-an-empty-name": "two dictionaries of one content are equal in any order, so the order of a map's names makes no change of storage",
+            "decode/types:posixct-round-flag-document": "Python holds a date-time as a `datetime`, and the case's text is no date-time of R8's form",
+            "decode/types:posixct-no-fraction": "Python holds a date-time as a `datetime`, and the case's text is no date-time of R8's form",
+            "decode/types:posixct-leap-second": "Python holds a date-time as a `datetime`, and the case's text is no date-time of R8's form",
+            "decode/types:civil-datetime-with-z": "Python holds a date-time as a `datetime`, and the case's text is no date-time of R8's form",
+            "decode/types:civil-datetime-no-fraction": "Python holds a date-time as a `datetime`, and the case's text is no date-time of R8's form",
+            "decode/types:date-form": "Python holds a date as a `date`, and the case's text is no date of R8's form",
+            "decode/types:date-invalid-day": "Python holds a date as a `date`, and the case's text is no date of R8's form",
+            "decode/types:raw-unpadded": "Python holds a raw vector as `bytes`, and the case's text is no base64 of R8's form",
+            "decode/types:raw-noncanonical": "Python holds a raw vector as `bytes`, and the case's text is no base64 of R8's form",
+            "decode/types:semi-structured-integer-with-a-fraction": "Python holds an integer of a semi-structured value as an `int`, and the case's JSON form of an integer holds none",
+            "decode/types:semi-structured-integer-out-of-range": "Python holds an integer of a semi-structured value as an `int`, and the case's JSON form of an integer holds none",
+            "decode/types:semi-structured-integer-of-a-text": "Python holds an integer of a semi-structured value as an `int`, and the case's JSON form of an integer holds none",
+            "decode/tables:listed-zone-unknown": "Python holds a zone as a `ZoneInfo`, which names a zone of the IANA database alone",
+            "conform/times:a-zone-outside-the-database-is-refused": "Python holds a zone as a `ZoneInfo`, which names a zone of the IANA database alone",
+            "conform/times:a-zone-outside-the-database-is-refused-before-another-zone": "Python holds a zone as a `ZoneInfo`, which names a zone of the IANA database alone",
+            "conform/times:an-abbreviation-is-refused": "Python holds a zone as a `ZoneInfo`, which names a zone of the IANA database alone",
+            "conform/times:a-zone-outside-the-database-in-a-map-is-refused": "Python holds a zone as a `ZoneInfo`, which names a zone of the IANA database alone",
+            "conform/times:below-the-microsecond-is-refused": "Python holds a date-time as a `datetime`, whose unit is the microsecond, so the case's fraction of a microsecond has no Python form",
+            "conform/times:below-the-microsecond-is-rounded": "Python holds a date-time as a `datetime`, whose unit is the microsecond, so the case's fraction of a microsecond has no Python form",
+            "r8d/write:a-civil-date-time-below-the-microsecond": "Python holds a date-time as a `datetime`, whose unit is the microsecond, so the case's fraction of a microsecond has no Python form",
+            "conform/storage:dates-held-as-integers-stored-as-doubles": "Python holds a date as a `date`, which states no storage, so the case's dates stored as integers have no Python form",
+            "r8d/write:dates-of-integers": "Python holds a date as a `date`, which states no storage, so the case's dates stored as integers have no Python form",
+            "r8d/write:vectors-of-every-kind": "Python holds a date as a `date`, which states no storage, so the case's dates stored as integers have no Python form",
+            "conform/storage:date-times-held-as-integers-stored-as-doubles": "Python holds a date-time as a `datetime`, which states no storage, so the case's date-times stored as integers have no Python form",
+            "conform/missing:na-for-a-type-of-no-option-is-refused": "Python holds no missing value of no type, as R's logical `NA` is, and the case also requires numbers of a stated storage, which Python holds",
+            "conform/missing:a-vector-of-na-for-items-of-no-option-is-refused": "Python holds no missing value of no type, as R's logical `NA` is, and the case also requires numbers of a stated storage, which Python holds"
+          }
+        }
+      }
+    }
+  }
+}

@@ -33,5 +33,5 @@ options(op)
 
 }
 \seealso{
-\code{\link[=r8variant]{r8variant()}}, the variant's name.
+\code{\link[=r8variant_name]{r8variant_name()}}, the variant's name.
 }

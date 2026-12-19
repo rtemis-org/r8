@@ -15,8 +15,10 @@ use std::ffi::c_void;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
+use rtemis_r8::diagnostic::records::RecordSource;
 use rtemis_r8::ir::TypeDef;
-use rtemis_r8::name::{Name, QualifiedName};
+use rtemis_r8::name::{Name, NameError, QualifiedName};
+use rtemis_r8::problem::RSyntax;
 use rtemis_r8::record::{self, Declaration};
 use rtemis_r8::refine::{Difference, differences};
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
@@ -62,10 +64,11 @@ pub(crate) fn put(package: &str, module: *const c_void, types: Vec<(Name, TypeDe
 }
 
 /// `R8Api.pin`: adds the types of a declaration record that `module` does not
-/// hold.
+/// hold. A record that does not read is the core's fault of
+/// [`RecordSource::fault`], of the code `record_format`, `record_writer_version`, or
+/// `record_damaged`. spec: R8/class-system#declaration-record
 pub(crate) fn add(module: *const c_void, bytes: &[u8]) -> Result<(), (&'static str, String)> {
-    let entries = record::decode(bytes)
-        .map_err(|e| ("bad_record", format!("the record does not read: {e}")))?;
+    let entries = record::decode(bytes).map_err(|e| RecordSource::Pin.fault(&e, &RSyntax))?;
     let mut held = modules();
     let Some(m) = held.get_mut(&(module as usize)) else {
         return Err((
@@ -143,7 +146,7 @@ pub(crate) fn check(module: *const c_void, type_name: &str) -> Result<(), (&'sta
     let verdict = match m.verdicts.get(type_name) {
         Some((g, v)) if *g == now => v.clone(),
         _ => {
-            let q = QualifiedName::parse(type_name).map_err(|e| ("unknown_type", e.to_string()))?;
+            let q = QualifiedName::parse(type_name).map_err(NameError::type_fault)?;
             if m.compiled.find(&q).is_none() {
                 return Err(not_pinned());
             }
@@ -177,13 +180,13 @@ pub(crate) fn is_current(module: *const c_void, name: &str) -> bool {
     registry()
         .snapshot()
         .find(&q)
-        .is_some_and(|r| rtemis_r8::canonical::same_declaration(compiled, r))
+        .is_some_and(|r| rtemis_r8::identity::same_declaration(compiled, r))
 }
 
 /// The types of other namespaces than `ns` that `module` was compiled against,
 /// that are registered, and whose registered declarations do not refine the
 /// compiled ones, with the differences of each.
-pub(crate) fn changed(module: *const c_void, ns: &Name) -> Vec<(String, Vec<Difference>)> {
+pub(crate) fn changed_types(module: *const c_void, ns: &Name) -> Vec<(String, Vec<Difference>)> {
     let held = modules();
     let Some(m) = held.get(&(module as usize)) else {
         return Vec::new();

@@ -1,0 +1,30 @@
+# The conditions that R8.io's functions signal without a code of the core's
+# catalog or of R8.io's records, which the check of `helper-conditions.R`
+# admits: one line for each, its function, class, and first line, separated
+# by tabs, as the check prints them. The list only shrinks
+# (`just check-host-wording` in r8), and it is empty at the release of 0.7.0.
+# spec: R8/cleanup#the-check-of-conditions-in-the-tests
+.message	simpleMessage	N-N-N N:N:N Read <tmp>/x as a raven by its descriptor file.csv.r8h: N rows x N columns. [r8read_table]
+.message	simpleMessage	N-N-N N:N:N Read <tmp>/x as a raven by its descriptor file.r8h: N rows x N columns. [r8read_table]
+.message	simpleMessage	N-N-N N:N:N Read <tmp>/x as a raven by its descriptor file.tsv.r8h: N rows x N columns. [r8read_table]
+.message	simpleMessage	N-N-N N:N:N Read <tmp>/x as a raven by the descriptor in its key `x`: N rows x N columns. [r8read_table]
+.message	simpleMessage	N-N-N N:N:N Read <tmp>/x as a raven by the descriptor in its key `x`: N,N rows x N columns. [r8read_table]
+.message	simpleMessage	N-N-N N:N:N Read <tmp>/x as a raven: N rows x N columns. [r8read_table]
+.message	simpleMessage	N-N-N N:N:N Read <tmp>/x as a raven: N rows x N columns.\n  text: `x` and `x`; integer: `x` and `x`; double: `x` and `x`.\n  Read `x` "x" (N cell) as missing; `x` "x" (N cell) as missing; `x` "x" (N cells) as N. [r8read_table]
+.message	simpleMessage	N-N-N N:N:N Read <tmp>/x as x::x by its descriptor file.csv.r8h: N rows x N columns. [r8read_table]
+.message	simpleMessage	N-N-N N:N:N Read <tmp>/x as x::x by its descriptor file.tsv.r8h: N rows x N columns. [r8read_table]
+.message	simpleMessage	N-N-N N:N:N Read <tmp>/x as x::x by the descriptor in its key `x`: N rows x N columns. [r8read_table]
+.message	simpleMessage	N-N-N N:N:N Read <tmp>/x as x::x: N rows x N columns. [r8read_table]
+.message	simpleMessage	N-N-N N:N:N Read a/x.csv as a raven: N rows x N columns. [r8read_table]
+.message	simpleMessage	N-N-N N:N:N Read a/x.parquet as a raven: N rows x N column. [r8read_table]
+.message	simpleMessage	N-N-N N:N:N Read b/x.csv as a raven: N rows x N columns. [r8read_table]
+.message	simpleMessage	N-N-N N:N:N Read b/x.parquet as a raven: N rows x N column. [r8read_table]
+.message	simpleMessage	N-N-N N:N:N Read x.csv as a raven: N rows x N columns. [r8read_table]
+.message	simpleMessage	N-N-N N:N:N Read x.parquet as a raven: N rows x N columns. [r8read_table]
+.message	simpleMessage	N-N-N N:N:N The descriptor <tmp>/x stays beside <tmp>/x a read of <tmp>/x takes it, and refuses cells other than those it describes. Remove it, or write <tmp>/x with `x`. [r8write_table]
+.message	simpleMessage	N-N-N N:N:N Wrote N rows x N columns to <tmp>/x (csv, N <unit>), and its descriptor to <tmp>/x (N <unit>). [r8write_table]
+.message	simpleMessage	N-N-N N:N:N Wrote N rows x N columns to <tmp>/x (csv, N <unit>). [r8write_table]
+.message	simpleMessage	N-N-N N:N:N Wrote N rows x N columns to <tmp>/x (parquet, N <unit>), with its descriptor in its key `x`. [r8write_table]
+.message	simpleMessage	N-N-N N:N:N Wrote N rows x N columns to <tmp>/x (parquet, N <unit>). [r8write_table]
+.message	simpleMessage	N-N-N N:N:N Wrote N,N rows x N columns to <tmp>/x (parquet, N <unit>), with its descriptor in its key `x`. [r8write_table]
+read_delimited	simpleError	R8.io stopped: interrupted, or at a time limit

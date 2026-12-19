@@ -4,15 +4,19 @@
 \alias{rule}
 \title{Declare a rule}
 \usage{
-rule(invariant, when = NULL, message = NULL, id = NULL)
+rule(invariant, ..., when = NULL, description = NULL, id = NULL)
 }
 \arguments{
 \item{invariant}{Expression: What must hold.}
 
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{when}{Optional expression: The condition under which the rule
 applies.}
 
-\item{message}{Optional character: What holds, stated for the user, such
+\item{description}{Optional character: What holds, stated for the user, such
 as \code{"lo is below hi."}; without it, a violation shows the invariant.}
 
 \item{id}{Optional character: The rule's ID, an R8 name such as
@@ -28,7 +32,7 @@ A rule states what must hold for a value of a struct, an enum variant, or
 a table row: an R expression over its fields, captured unevaluated,
 compiled when the type is declared, and evaluated in Rust each time a
 value is built or a field it reads is replaced. \code{rule(lo < hi)} is a
-complete rule; \code{message} states the requirement for the user, and \code{id}
+complete rule; \code{description} states the requirement for the user, and \code{id}
 gives the rule a stable name by which code and tests refer to it.
 }
 \section{One field}{
@@ -36,7 +40,7 @@ gives the rule a stable name by which code and tests refer to it.
 A bound, a set of allowed values, a pattern, or a length on one field is
 an argument of the field's type, checked before any rule:
 \code{type_double(min = 0)}, \code{type_integer(values = 1:3)},
-\code{type_character(pattern = "^[A-Z]")}, \code{vec(type_double(), min_length = 1)}.
+\code{type_character(pattern = "^[A-Z]")}, \code{type_vec(type_double(), min_length = 1)}.
 A rule on one field states what those arguments do not: \code{k \%\% 2 == 0},
 \code{abs(x) <= 1}, \code{nchar(name) <= 20}.
 }
@@ -52,7 +56,7 @@ A rule reads any fields by name, and nested fields with \code{$}:
 \section{Optional fields}{
 
 A rule holds when a field it reads is absent, so a rule over an
-\code{option()} field applies once the field is present. \code{is.null(x)} tests
+\code{type_option()} field applies once the field is present. \code{is.null(x)} tests
 presence and is not a read: \code{is.null(a) || !is.null(b)} requires \code{b}
 whenever \code{a} is present.
 }
@@ -61,16 +65,18 @@ whenever \code{a} is present.
 
 A rule of a \code{\link[=new_table_type]{new_table_type()}} or a \code{\link[=type_table]{type_table()}} reads the cells of one row by the
 names of the columns; the cell of a factor is its label. A rule also chooses the
-rows of a table (\code{\link[=r8filter]{r8filter()}}), and then \code{mean()}, \code{sum()}, \code{median()}, \code{min()},
-\code{max()}, \code{n()}, and \code{count()} read whole columns, as in \code{\link[=calc]{calc()}}. \code{pmin()} and
-\code{pmax()} are of the cells of a row.
+rows of a table (\code{\link[=r8filter]{r8filter()}}), and then the aggregates of \code{\link[=calc]{calc()}} read whole
+columns. \code{pmin()} and \code{pmax()} are of the cells of a row.
 }
 
 \section{Missing values}{
 
-A comparison with a missing cell or with \code{NaN} is missing, and so is an operation
-with one, except \code{is.na()}; \code{FALSE && NA} is false and \code{TRUE || NA} is true, as in
-R. \code{x \%in\% c(1, 2)} is missing where \code{x} is, where R gives \code{FALSE}. A check fails where the rule is false, and a filter keeps the rows where it is
+A comparison with a missing cell or with \code{NaN} is missing, and \code{is.na()} is \code{TRUE}
+for both, \code{is.nan()} for \code{NaN} alone. An operation on numbers is missing where an
+operand is missing, and \code{NaN} where an operand is \code{NaN} and none is missing, or
+where it has no real value, such as \code{Inf - Inf}; a column that \code{\link[=calc]{calc()}} computes
+keeps the \code{NaN} where its type admits it. \code{FALSE && NA} is false and \code{TRUE || NA}
+is true, as in R. \code{x \%in\% c(1, 2)} is missing where \code{x} is, where R gives \code{FALSE}. A check fails where the rule is false, and a filter keeps the rows where it is
 true.
 }
 
@@ -79,9 +85,10 @@ true.
 \verb{all(x, <condition>)} and \verb{any(x, <condition>)} test a condition on each
 element of the vector \code{x}, with \code{.x} the element: \code{all(values, .x > 0)}.
 A violation of an invariant that is an \code{all()} reports each failing
-element's path. \code{length()}, \code{sum()}, \code{mean()}, \code{min()}, \code{max()},
-\code{non_decreasing()}, and \code{non_increasing()} read a whole vector, without
-copying it. Paired elements of two vectors are columns of a
+element's path. \code{length()}, \code{sum()}, \code{mean()}, \code{median()}, \code{min()}, \code{max()},
+\code{sd()}, \code{var()}, \code{quantile(x, p)}, \code{non_decreasing()}, and \code{non_increasing()}
+read a whole vector, without copying it; \code{n_unique()}, \code{na_count()},
+\code{first()}, and \code{last()} read its elements. Paired elements of two vectors are columns of a
 \code{type_table()}, whose \code{rules} apply to each row.
 }
 
@@ -89,9 +96,7 @@ copying it. Paired elements of two vectors are columns of a
 
 A bare name in a rule is always a field. \code{val(expr)} is the value of the
 R expression \code{expr}, evaluated once when \code{rule()} runs: \code{cost <= val(max_cost)}.
-\code{col(expr)} is the field or column whose name the R expression \code{expr} gives:
-\code{col(m) > 0} with \code{m <- "auc"} is \code{auc > 0}. The arguments of \code{val()} and \code{col()}
-are R; every other bare name is a field or a column. \code{NA} is the missing
+The argument of \code{val()} is R; every other bare name is a field or a column. \code{NA} is the missing
 constant, as a value of \code{if}; a comparison with \code{NA} is an error that names
 \code{is.na()}.
 }
@@ -99,32 +104,50 @@ constant, as a value of \code{if}; a comparison with \code{NA} is an error that 
 \section{Operators and functions}{
 
 Comparisons (\code{==}, \code{!=}, \code{<}, \code{<=}, \code{>}, \code{>=}), arithmetic (\code{+}, \code{-},
-\code{*}, \code{/}, \code{\%\%}, \code{^}), logical operators (\code{&&}, \code{||}, \code{!}; \code{&} and \code{|} are the
+\code{*}, \code{/}, \code{\%/\%}, \code{\%\%}, \code{^}), logical operators (\code{&&}, \code{||}, \code{!}; \code{&} and \code{|} are the
 same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \code{is.null()}, \code{is_variant()},
-\code{length()}, \code{nchar()}, \code{nrow()}, \code{ncol()}, \code{dim()}, \code{levels()},
-\code{abs()}, \code{sqrt()}, \code{log()}, \code{exp()}, \code{floor()}, \code{ceiling()}, \code{round()}, \code{min()},
-\code{max()}, \code{pmin()}, \code{pmax()}, \code{sum()}, \code{mean()}, \code{median()}, \code{n()}, \code{count()},
-\code{all()}, \code{any()}, \code{subset()}, \code{non_decreasing()}, \code{non_increasing()},
-\code{paste0()}, \code{c()} of constants, \code{NA}, \code{val()}, and \code{col()}. \code{na.rm = TRUE} in
-\code{sum()}, \code{mean()}, \code{median()}, \code{min()}, \code{max()}, and \code{count()} leaves out the
-missing cells of a table's column.
+\code{is.finite()}, \code{coalesce()}, \code{length()}, \code{nchar()}, \code{nrow()}, \code{ncol()},
+\code{dim()}, \code{levels()}, \code{abs()}, \code{sign()}, \code{sqrt()}, \code{log()}, \code{log10()},
+\code{log2()}, \code{log1p()}, \code{exp()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()},
+\code{as_integer()}, \code{as_double()},
+\code{min()}, \code{max()}, \code{pmin()}, \code{pmax()}, \code{sum()}, \code{mean()}, \code{median()},
+\code{quantile()}, \code{sd()}, \code{var()}, \code{n()}, \code{count()}, \code{na_count()}, \code{n_unique()},
+\code{first()}, \code{last()}, \code{all()}, \code{any()}, \code{subset()}, \code{disjoint()},
+\code{in_bounds()}, \code{non_decreasing()}, \code{non_increasing()}, \code{paste0()}, \code{c()} of constants, \code{NA}, and \code{val()}; in an
+expression of \code{\link[=calc]{calc()}}, \code{\link[=each]{each()}}. \code{na.rm = TRUE} in an aggregate other than \code{n()} and \code{na_count()}
+leaves out the missing cells of a table's column.
 
 Rules follow the strict semantics of R8's rule language, which is the
 same in every host: \code{==} is strict equality, so an integer never equals a
 string; strings do not order; a string compared with a date or a date-time is
 one, \code{"2020-01-31"} or \code{"2020-01-31T12:00:00Z"}; a division by zero, \code{sqrt()} of
-a negative number, \code{log()} of a number that is not positive, and a negative
-number to a power that is not a whole number are errors; \code{sum()} is the exact
+a negative number, \code{log()}, \code{log10()}, and \code{log2()} of a number that is not
+positive, \code{log1p()} of a number at most -1, and a negative number to a power
+that is not a whole number are errors; numbers follow R's arithmetic: \code{\%/\%}
+is floored division and \code{\%\%} its remainder, of the sign of the divisor, so
+that \code{-1 \%/\% 7} is -1 and \code{-1 \%\% 7} is 6; a sum, difference, product,
+floored quotient, or remainder of integers is an integer, a result
+outside R's integers (-2147483647 to 2147483647) is an error, and
+\code{as_double()} of an operand computes in doubles; \code{1L} is an integer and
+\code{1} a double; \code{as_integer()} of a number that is not whole is an error;
+\code{sum()} is the exact
 sum, rounded once, and \code{mean()} that sum over the count; and
 \code{==} on a double computed by arithmetic, \code{sum()}, or \code{mean()} is a declaration
 error, since rounding makes it inexact: \code{abs(sum(p) - 1) <= 1e-9} states the
 tolerance.
+
+A power other than \code{x^2}, which is \code{x * x}, \code{exp()}, and \code{log()} take the
+platform's math library, as R does, so a result equals R's on the same
+machine and may differ in its last bit between platforms.
+\code{options(r8.math = "portable")} takes a library of Rust, the crate \code{libm},
+whose results are the same bits on every platform and in every host. R8 reads
+the option when it loads and when a function of tables or a check runs.
 }
 
 \section{Rules of rules}{
 
 A rule is a value. \code{!}, \code{&}, and \code{|} make a rule of others, \code{!adult & woman},
-without an ID and a message.
+without an ID and a description.
 }
 
 \section{Package code}{
@@ -142,25 +165,28 @@ the R functions of the same name, or exist in rules only:\tabular{ll}{
    \code{is_variant(x, "V")} \tab The variant of the enum field \code{x} is \code{V}; R tests a value with \code{r8is_variant()}. \cr
    \code{all(x, cond)}, \code{any(x, cond)} \tab \code{cond} holds for every or some element \code{.x} of \code{x}. \cr
    \code{subset(x, y)} \tab Every element of the vector \code{x} is an element of \code{y}. \cr
+   \code{disjoint(x, y)} \tab No element of the vector \code{x} is an element of \code{y}, a vector of the same element type. \cr
+   \code{in_bounds(p, n)} \tab Each position of \code{p}, a \code{\link[=type_position]{type_position()}} or a vector of them, names one of \code{n} elements: from 1 to \code{n} in R. \cr
    \code{non_decreasing(x)}, \code{non_increasing(x)} \tab The vector \code{x} is in order. \cr
    \code{&}, \verb{\|} \tab The same as \code{&&} and \verb{\|\|}. \cr
    \code{==} \tab Strict equality: values of different types are never equal. \cr
    \code{val(expr)} \tab The value of the R expression \code{expr}, a constant. \cr
-   \code{col(expr)} \tab The field or column whose name the R expression \code{expr} gives; \code{col()} is the column that \code{\link[=r8map]{r8map()}} maps. \cr
+   \code{each(...)} \tab The columns that a selection gives, in an expression of \code{\link[=calc]{calc()}}: one result column for each. \cr
    \code{n()}, \code{count(cond)} \tab The rows of a table or of a group, and those where \code{cond} is true. \cr
 }
 }
 
 \section{Violations}{
 
-A violation is an \code{r8_value_error} that shows the rule's ID and message,
+A violation is an \code{r8_value_error} that shows the rule's ID and description,
 when it has them, the path, the rule in R, and the values it read: the scalar fields, the
 length or dimensions of larger fields, computed operands such as
 \code{sum(p)}, and the failing elements \code{.x} of an \code{all()}. A field declared
 \code{field(..., sensitive = TRUE)} shows as \verb{<sensitive>}, and
 \code{options(r8.show_values = FALSE)} shows no values. The condition's field
 \code{problems} is a data frame of the problems: \code{code}, \code{path}, \code{rule},
-\code{message}, \code{rule_index} (the rule's position among its type's rules), and
+\code{message}, \code{rule_index} (the rule's position among its type's rules, from
+1, at which \code{r8rules()} gives it), and
 the list column \code{diagnosis}.
 }
 
@@ -181,13 +207,13 @@ Model <- new_struct(
     kernel = Kernel,
     lo = type_double(),
     hi = type_double(),
-    weights = vec(type_double(min = 0))
+    weights = type_vec(type_double(min = 0))
   ),
   rules = list(
     rule(lo < hi),
-    rule(cost <= val(max_cost), message = "cost is at most max_cost."),
-    rule(abs(sum(weights) - 1) <= 1e-9, message = "weights sum to 1.", id = "WEIGHTS"),
-    rule(kernel$gamma <= 10, when = is_variant(kernel, "Rbf"), message = "gamma is at most 10.")
+    rule(cost <= val(max_cost), description = "cost is at most max_cost."),
+    rule(abs(sum(weights) - 1) <= 1e-9, description = "weights sum to 1.", id = "WEIGHTS"),
+    rule(kernel$gamma <= 10, when = is_variant(kernel, "Rbf"), description = "gamma is at most 10.")
   )
 )
 Model(cost = 1, kernel = Kernel@Linear, lo = 0, hi = 1, weights = c(0.5, 0.5))

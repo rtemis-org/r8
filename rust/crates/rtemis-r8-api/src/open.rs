@@ -39,7 +39,7 @@ unsafe impl Send for Held {}
 unsafe impl Sync for Held {}
 
 /// An error of the argument `name`.
-fn named(name: &str, e: Error) -> Error {
+fn argument_error(name: &str, e: Error) -> Error {
     Error::new(e.code, format!("`{name}`: {}", e.message))
 }
 
@@ -263,7 +263,7 @@ impl<P: RustStored + Extensible> SubtypeValue<P> {
             return Err(no_r("a holder with another value of its struct"));
         }
         let fields = field_list(Box::new(r.base.clone()))?;
-        let names = fields.named()?;
+        let names = fields.to_named_list()?;
         let f = api::api()?
             .with_fields
             .ok_or_else(|| Error::new("no_api", "R8's API has no `with_fields`"))?;
@@ -347,7 +347,7 @@ impl<P: RustStored + Extensible> FromR for SubtypeValue<P> {
         P::register(set);
     }
     unsafe fn from_arg(x: SEXP, name: &str) -> Result<Self> {
-        unsafe { Self::of(x) }.map_err(|e| named(name, e))
+        unsafe { Self::of(x) }.map_err(|e| argument_error(name, e))
     }
 }
 
@@ -364,7 +364,7 @@ impl<P: RustStored + Extensible> IntoR for SubtypeValue<P> {
 }
 
 /// The reason that a kept R value has no JSON form in Rust.
-fn kept_in_r<T>(name: &str) -> std::result::Result<T, String> {
+fn kept_in_r_error<T>(name: &str) -> std::result::Result<T, String> {
     Err(format!(
         "the value of a `{name}` is an R value, whose document R reads and writes"
     ))
@@ -377,10 +377,10 @@ impl<P: RustStored + Extensible> Encode for SubtypeValue<P> {
         }
     }
     fn encode(&self) -> std::result::Result<Value, String> {
-        kept_in_r("SubtypeValue")
+        kept_in_r_error("SubtypeValue")
     }
     fn decode(_v: &Value) -> std::result::Result<Self, String> {
-        kept_in_r("SubtypeValue")
+        kept_in_r_error("SubtypeValue")
     }
     fn register(set: &mut DocumentSet) {
         P::register(set);
@@ -458,7 +458,7 @@ impl<D: TraitObject + ?Sized> FromR for ImplementorValue<D> {
         ParamType::Typed(implementor_type::<D>())
     }
     unsafe fn from_arg(x: SEXP, name: &str) -> Result<Self> {
-        unsafe { Self::of(x) }.map_err(|e| named(name, e))
+        unsafe { Self::of(x) }.map_err(|e| argument_error(name, e))
     }
 }
 
@@ -476,9 +476,9 @@ impl<D: TraitObject + ?Sized> Encode for ImplementorValue<D> {
         implementor_type::<D>()
     }
     fn encode(&self) -> std::result::Result<Value, String> {
-        kept_in_r("ImplementorValue")
+        kept_in_r_error("ImplementorValue")
     }
     fn decode(_v: &Value) -> std::result::Result<Self, String> {
-        kept_in_r("ImplementorValue")
+        kept_in_r_error("ImplementorValue")
     }
 }

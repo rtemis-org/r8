@@ -1,0 +1,466 @@
+{
+  "$corpus": 1,
+  "description": "The storage of numbers, dates, and date-times in a host's form: whole doubles stored as integers, integers stored as doubles, and the refusal of a fraction for an integer type.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "conform_storage",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Visit",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "n",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "ages",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "vec",
+                "element": {
+                  "kind": "integer"
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "w",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "ws",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "vec",
+                "element": {
+                  "kind": "double"
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "day",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "vec",
+                "element": {
+                  "kind": "posixct",
+                  "zone": "UTC"
+                }
+              }
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "whole-doubles-stored-as-integers",
+      "description": "Whole numbers held as doubles, given for integers, are stored as integers.",
+      "op": "conform",
+      "type": "conform_storage::Visit",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "ages": {
+          "$double": [
+            40,
+            52
+          ]
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_integer",
+            "path": "/ages",
+            "count": 2
+          }
+        ],
+        "value": {
+          "ages": [
+            40,
+            52
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-whole-double-stored-as-an-integer",
+      "description": "One whole double given for an integer is stored as an integer.",
+      "op": "conform",
+      "type": "conform_storage::Visit",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "n": {
+          "$double": 3
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_integer",
+            "path": "/n",
+            "count": 1
+          }
+        ],
+        "value": {
+          "n": 3
+        }
+      }
+    },
+    {
+      "id": "a-fraction-for-an-integer-is-refused",
+      "description": "A double with a fraction is no integer.",
+      "op": "conform",
+      "type": "conform_storage::Visit",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "n": {
+          "$double": 2.5
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "not_integer",
+            "path": "/n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-fraction-among-whole-doubles-is-refused",
+      "description": "The item with a fraction is refused at its place.",
+      "op": "conform",
+      "type": "conform_storage::Visit",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "ages": {
+          "$double": [
+            40,
+            52.5
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "not_integer",
+            "path": "/ages/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "integers-stored-as-doubles",
+      "description": "Integers given for doubles are stored as doubles.",
+      "op": "conform",
+      "type": "conform_storage::Visit",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "ws": {
+          "$integer": [
+            1,
+            2,
+            3
+          ]
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_double",
+            "path": "/ws",
+            "count": 3
+          }
+        ],
+        "value": {
+          "ws": [
+            1,
+            2,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "id": "an-integer-stored-as-a-double",
+      "description": "One integer given for a double is stored as a double.",
+      "op": "conform",
+      "type": "conform_storage::Visit",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "w": {
+          "$integer": 2
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_double",
+            "path": "/w",
+            "count": 1
+          }
+        ],
+        "value": {
+          "w": 2
+        }
+      }
+    },
+    {
+      "id": "integers-for-integers",
+      "description": "Integers given for integers are stored as given.",
+      "op": "conform",
+      "type": "conform_storage::Visit",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "ages": {
+          "$integer": [
+            40,
+            52
+          ]
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "ages": [
+            40,
+            52
+          ]
+        }
+      }
+    },
+    {
+      "id": "doubles-for-doubles",
+      "description": "Doubles given for doubles are stored as given.",
+      "op": "conform",
+      "type": "conform_storage::Visit",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "ws": {
+          "$double": [
+            1.5,
+            2
+          ]
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "ws": [
+            1.5,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "id": "dates-held-as-integers-stored-as-doubles",
+      "description": "A date held as an integer number of days is stored as a double.",
+      "op": "conform",
+      "type": "conform_storage::Visit",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "day": {
+          "$date": {
+            "days": 19000,
+            "storage": "integers"
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_double",
+            "path": "/day",
+            "count": 1
+          }
+        ],
+        "value": {
+          "day": "2022-01-08"
+        }
+      }
+    },
+    {
+      "id": "date-times-held-as-integers-stored-as-doubles",
+      "description": "Date-times held as integer seconds are stored as doubles.",
+      "op": "conform",
+      "type": "conform_storage::Visit",
+      "requires": [
+        "storage",
+        "zone"
+      ],
+      "input": {
+        "at": {
+          "$datetime": {
+            "seconds": [
+              0,
+              60
+            ],
+            "zone": "UTC",
+            "storage": "integers"
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_double",
+            "path": "/at",
+            "count": 2
+          }
+        ],
+        "value": {
+          "at": [
+            "1970-01-01T00:00:00.000000Z",
+            "1970-01-01T00:01:00.000000Z"
+          ]
+        }
+      }
+    },
+    {
+      "id": "two-changes-in-one-value",
+      "description": "Each field's change is listed.",
+      "op": "conform",
+      "type": "conform_storage::Visit",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "ages": {
+          "$double": [
+            40,
+            52
+          ]
+        },
+        "ws": {
+          "$integer": [
+            1
+          ]
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_integer",
+            "path": "/ages",
+            "count": 2
+          },
+          {
+            "code": "stored_as_double",
+            "path": "/ws",
+            "count": 1
+          }
+        ],
+        "value": {
+          "ages": [
+            40,
+            52
+          ],
+          "ws": [
+            1
+          ]
+        }
+      }
+    },
+    {
+      "id": "an-error-refuses-the-value-and-its-changes",
+      "description": "A value with an error is refused, and the changes of its other fields are not made.",
+      "op": "conform",
+      "type": "conform_storage::Visit",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "ages": {
+          "$double": [
+            40,
+            52
+          ]
+        },
+        "n": {
+          "$double": 2.5
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "not_integer",
+            "path": "/n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-empty-vector-converts-no-item",
+      "description": "An empty vector of doubles given for integers converts no item, and no change is listed.",
+      "op": "conform",
+      "type": "conform_storage::Visit",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "ages": {
+          "$double": []
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "ages": []
+        }
+      }
+    }
+  ]
+}

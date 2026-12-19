@@ -7,25 +7,26 @@
 Raven(...)
 }
 \arguments{
-\item{...}{One data frame or list, or the columns by name.}
+\item{...}{The columns, by name.}
 }
 \value{
-A value of \code{R8::Raven}: of a raven, the same value, and of a value of
-another table, its columns, with the units and the descriptions that its type
-declares.
+A value of \code{R8::Raven}.
 }
 \description{
-\code{Raven} is a table type (\code{\link[=new_table_type]{new_table_type()}}) that declares no column and takes any: a data
-frame without row names, a data.table, a tibble, a named list of vectors, or
-columns given by name.
+\code{Raven} is a table type (\code{\link[=new_table_type]{new_table_type()}}) that declares no column and takes any,
+by name: \code{Raven(age = c(40, 52), sex = c("f", "m"))}. \code{\link[=r8to_raven]{r8to_raven()}} converts a
+data frame, a data.table, a tibble, a value of another table (\link{Tabular}), or a
+named list of columns, as does \code{do.call(Raven, cols)}.
 }
 \details{
 A column is a logical, an integer, a double, a character vector, a factor, a
-\code{Date}, or a \code{POSIXct}. Cells may be missing, and a double column holds \code{NaN} and
-infinite values. The name of a column is any text that does not begin with \code{$}.
+\code{Date}, a \code{POSIXct}, or an \code{r8_civil_datetime} (\code{\link[=r8as_civil]{r8as_civil()}}). Cells may be missing, and a double column is finite
+unless \code{\link[=r8to_raven]{r8to_raven()}} admits more. The name of a column is any text that does
+not begin with \code{$}.
 }
 \examples{
-r <- Raven(iris)
+Raven(age = c(40, 52), sex = c("f", "m"))
+r <- r8to_raven(iris)
 dim(r)
 r[rule(Petal.Width > mean(Petal.Width)), c("Species", "Petal.Width")]
 coef(lm(Sepal.Length ~ Petal.Length, data = r))

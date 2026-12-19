@@ -1,6 +1,8 @@
 //! Named tables: the declaration, validation, documents, equality, and hashes of
 //! a type whose values hold columns.
 
+mod common;
+
 use rtemis_r8::access::Json;
 use rtemis_r8::canonical;
 use rtemis_r8::ir::{IrDocument, check_document};
@@ -9,7 +11,7 @@ use rtemis_r8::validate::validate;
 use serde_json::{Value, json};
 
 fn document() -> IrDocument {
-    let doc: IrDocument = serde_json::from_value(json!({
+    let doc: IrDocument = common::from_value(json!({
         "$ir": 1,
         "namespace": "ns",
         "types": [
@@ -20,7 +22,7 @@ fn document() -> IrDocument {
                     {"name": "sbp", "type": {"kind": "option", "inner": {"kind": "double"}}},
                     {"name": "id", "type": {"kind": "integer"}, "unique": true, "required": false}
                 ],
-                "rules": [{"id": "ADULT", "invariant": {"<": [{"var": "age"}, 130]}}]
+                "rules": [{"id": "ADULT", "invariant": {"<": [{"val": ["age"]}, 130]}}]
             },
             {
                 "kind": "table", "name": "Closed", "description": "", "version": 1,
@@ -35,7 +37,7 @@ fn document() -> IrDocument {
                 "fields": [{"name": "cases", "type": {"kind": "named", "name": "ns::Raven"}}]
             }
         ]
-    }))
+    }), &rtemis_r8::rules::NoLookup)
     .unwrap();
     assert_eq!(check_document(&doc), vec![]);
     doc
@@ -199,8 +201,11 @@ fn equality_and_the_hash_agree_on_order_and_units() {
 #[test]
 fn a_declaration_of_a_table_is_checked() {
     let check = |t: Value| -> Vec<&'static str> {
-        let doc: IrDocument =
-            serde_json::from_value(json!({"$ir": 1, "namespace": "ns", "types": [t]})).unwrap();
+        let doc: IrDocument = common::from_value(
+            json!({"$ir": 1, "namespace": "ns", "types": [t]}),
+            &rtemis_r8::rules::NoLookup,
+        )
+        .unwrap();
         check_document(&doc).into_iter().map(|e| e.code).collect()
     };
     let table =
@@ -224,4 +229,159 @@ fn a_declaration_of_a_table_is_checked() {
         ]))),
         vec!["duplicate_field"]
     );
+}
+
+/// A value of `ns::Vitals` with extra columns: `site` of the default type of a
+/// text, with a description and a source name; `arm`, a factor whose type the
+/// metadata stores; and `arm_text`, the original texts of `arm`.
+fn vitals_with_extras() -> Value {
+    json!({
+        "$length": 2,
+        "age": [1.0, 2.0],
+        "sbp": [null, 3.0],
+        "site": ["a", "b"],
+        "arm": ["x", "y"],
+        "arm_text": ["x0", "y0"],
+        "$columns": {
+            "site": {"kind": "option", "inner": {"kind": "character"}},
+            "arm": {"kind": "factor", "levels": ["x", "y"]},
+            "arm_text": {"kind": "option", "inner": {"kind": "character"}}
+        },
+        "$order": ["site", "arm", "arm_text"],
+        "$facts": {
+            "site": {"description": "Site", "source_name": "SITE"},
+            "arm_text": {"of": "arm"}
+        }
+    })
+}
+
+#[test]
+fn a_summary_describes_its_keys_and_its_computed_columns() {
+    use rtemis_r8::access::Access;
+    use rtemis_r8::ir::TypeDef;
+    use rtemis_r8::metadata::ColumnKind;
+    use rtemis_r8::table::summary::{Computed, Summary, TypeOrigin};
+    let doc = document();
+    let Some(TypeDef::Table(def)) = doc.types.first() else {
+        panic!("the document's first type is a table");
+    };
+    let v = vitals_with_extras();
+    assert_eq!(codes(&v, "ns::Vitals"), vec![]);
+    let table = Json::new(&v);
+    let t = table.table(&def.columns, def.open).unwrap();
+    let meta = table.table_metadata(&def.columns, &t).unwrap();
+    let names: Vec<&str> = t.columns.iter().map(|(n, _)| n.as_ref()).collect();
+    let text = ColumnKind::Character.default_type().unwrap();
+    let computed = [
+        Computed {
+            name: "n",
+            from: None,
+            ty: ColumnKind::Integer.default_type().unwrap(),
+            stated: false,
+            unit: None,
+        },
+        Computed {
+            name: "sbp_mean",
+            from: Some("sbp"),
+            ty: ColumnKind::Double.default_type().unwrap(),
+            stated: true,
+            unit: Some("mm[Hg]".into()),
+        },
+    ];
+    let keys = ["age", "site", "arm_text", "absent"];
+    let s = Summary::of(table, def, &meta, &names, &keys, computed.clone());
+    assert_eq!(s.keys, 4);
+    let k = s.key_columns();
+    // A declared key keeps its declaration's type, unit, and description.
+    assert_eq!(k[0].ty.as_ref(), Some(&def.columns[0].ty));
+    assert_eq!(k[0].origin, TypeOrigin::Kept);
+    assert_eq!(k[0].facts.unit.as_deref(), Some("a"));
+    assert_eq!(k[0].facts.description, None);
+    // An extra key of the default type of its kind takes it from its cells,
+    // with its facts.
+    assert_eq!(k[1].ty.as_ref(), Some(&text));
+    assert_eq!(k[1].origin, TypeOrigin::Cells);
+    assert_eq!(k[1].facts.description.as_deref(), Some("Site"));
+    assert_eq!(k[1].facts.source_name.as_deref(), Some("SITE"));
+    assert_eq!(k[1].from, Some("site"));
+    // `of` names a column that is no key, and is left out.
+    assert_eq!(k[2].facts.of, None);
+    // A key that names no column has no type.
+    assert_eq!((k[3].ty.as_ref(), k[3].origin), (None, TypeOrigin::Cells));
+    // A stored type is kept, and `of` names another key.
+    let s = Summary::of(table, def, &meta, &names, &["arm", "arm_text"], computed);
+    let k = s.key_columns();
+    let arm = names.iter().position(|n| *n == "arm").unwrap();
+    assert_eq!(k[0].ty.as_ref(), meta.stored_type(arm));
+    assert!(k[0].ty.is_some());
+    assert_eq!(k[0].origin, TypeOrigin::Kept);
+    assert_eq!(k[1].facts.of.as_deref(), Some("arm"));
+    // The computed columns follow the keys with their types and units.
+    let c = s.computed_columns();
+    assert_eq!(
+        c.iter()
+            .map(|c| (c.name, c.from, c.origin))
+            .collect::<Vec<_>>(),
+        vec![
+            ("n", None, TypeOrigin::Computed),
+            ("sbp_mean", Some("sbp"), TypeOrigin::Stated)
+        ]
+    );
+    assert_eq!(c[1].facts.unit.as_deref(), Some("mm[Hg]"));
+    assert_eq!(c[0].facts, Default::default());
+}
+
+/// A group is named by each key and its cell: a text and a factor's label
+/// quoted, a logical, a double in its shortest exact form, a date, a date-time
+/// in UTC, a civil date-time, and a missing cell.
+#[test]
+fn a_group_is_named_by_the_cells_of_its_keys() {
+    use rtemis_r8::ir::TypeDef;
+    use rtemis_r8::problem::RSyntax;
+    use rtemis_r8::rules::key_cells::group_shown;
+    let doc = document();
+    let Some(TypeDef::Table(def)) = doc.types.get(2) else {
+        panic!("the document's third type is the raven");
+    };
+    let v = json!({
+        "$length": 2,
+        "t": ["a\"b", null],
+        "f": ["y", null],
+        "l": [true, null],
+        "i": [2, null],
+        "d": [0.30000000000000004, null],
+        "day": ["2026-12-01", null],
+        "at": ["2026-12-01T10:20:30.000001Z", null],
+        "civil": ["2026-12-01T10:20:30.500000", null],
+        "$columns": {
+            "t": {"kind": "option", "inner": {"kind": "character"}},
+            "f": {"kind": "option", "inner": {"kind": "factor", "levels": ["x", "y"]}},
+            "l": {"kind": "option", "inner": {"kind": "logical"}},
+            "i": {"kind": "option", "inner": {"kind": "integer"}},
+            "d": {"kind": "option", "inner": {"kind": "double"}},
+            "day": {"kind": "option", "inner": {"kind": "date"}},
+            "at": {"kind": "option", "inner": {"kind": "posixct", "zone": "UTC"}},
+            "civil": {"kind": "option", "inner": {"kind": "civil_datetime"}}
+        },
+        "$order": ["t", "f", "l", "i", "d", "day", "at", "civil"]
+    });
+    assert_eq!(codes(&v, "ns::Raven"), vec![]);
+    let by = ["t", "f", "l", "i", "d", "day", "at", "civil"];
+    let table = Json::new(&v);
+    assert_eq!(
+        group_shown(table, def, &by, 0, &RSyntax).as_deref(),
+        Some(
+            "`t` = \"a\\\"b\", `f` = \"y\", `l` = TRUE, `i` = 2, `d` = 0.30000000000000004, \
+             `day` = 2026-12-01, `at` = 2026-12-01T10:20:30.000001Z, \
+             `civil` = 2026-12-01T10:20:30.500000"
+        )
+    );
+    assert_eq!(
+        group_shown(table, def, &by[..2], 1, &RSyntax).as_deref(),
+        Some("`t` = NA, `f` = NA")
+    );
+    // No keys, a row beyond the table, and a key that is no column.
+    assert_eq!(group_shown(table, def, &[], 0, &RSyntax), None);
+    assert_eq!(group_shown(table, def, &by, 2, &RSyntax), None);
+    assert_eq!(group_shown(table, def, &["absent"], 0, &RSyntax), None);
 }

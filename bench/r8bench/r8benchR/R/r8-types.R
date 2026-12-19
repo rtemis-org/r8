@@ -84,17 +84,17 @@ GBM <- R8::new_struct(
     n_trees = R8::type_integer(min = 1L),
     max_depth = R8::type_integer(min = 1L, max = 32L),
     objective = R8::type_character(pattern = "^(regression|binary|multiclass)$"),
-    num_class = R8::option(R8::type_integer(min = 2L)),
-    early_stopping_rounds = R8::option(R8::type_integer(min = 1L)),
-    seed = R8::option(R8::type_integer()),
+    num_class = R8::type_option(R8::type_integer(min = 2L)),
+    early_stopping_rounds = R8::type_option(R8::type_integer(min = 1L)),
+    seed = R8::type_option(R8::type_integer()),
     verbose = R8::type_logical(),
-    weights = R8::vec(R8::type_double(min = 0)),
-    feature_idx = R8::vec(R8::type_integer(min = 1L))
+    weights = R8::type_vec(R8::type_double(min = 0)),
+    feature_idx = R8::type_vec(R8::type_integer(min = 1L))
   ),
   version = 1L,
   rules = list(
-    R8::rule(early_stopping_rounds < n_trees, when = !is.null(early_stopping_rounds), message = "early_stopping_rounds is below n_trees.", id = "early_stop_below_trees"),
-    R8::rule((objective == "multiclass") == !is.null(num_class), message = "num_class is present exactly when the objective is multiclass.", id = "num_class_iff_multiclass")
+    R8::rule(early_stopping_rounds < n_trees, when = !is.null(early_stopping_rounds), description = "early_stopping_rounds is below n_trees.", id = "early_stop_below_trees"),
+    R8::rule((objective == "multiclass") == !is.null(num_class), description = "num_class is present exactly when the objective is multiclass.", id = "num_class_iff_multiclass")
   ),
   storage = "rust"
 )

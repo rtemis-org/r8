@@ -48,8 +48,8 @@
             "name": "n",
             "type": {
               "kind": "integer",
-              "max": 10,
-              "exclusive_min": 0
+              "min": 1,
+              "max": 10
             },
             "description": ""
           },
@@ -209,10 +209,14 @@
             "invariant": {
               "<=": [
                 {
-                  "var": "lo"
+                  "val": [
+                    "lo"
+                  ]
                 },
                 {
-                  "var": "hi"
+                  "val": [
+                    "hi"
+                  ]
                 }
               ]
             }
@@ -250,7 +254,9 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "x"
+                      "val": [
+                        "x"
+                      ]
                     },
                     0
                   ]
@@ -345,7 +351,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -506,10 +512,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -546,7 +556,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -776,7 +788,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -805,10 +817,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -845,7 +861,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -953,7 +971,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -1114,10 +1132,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -1154,7 +1176,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -1252,7 +1276,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -1420,10 +1444,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -1460,7 +1488,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -1558,7 +1588,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -1712,10 +1742,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -1752,7 +1786,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -1855,7 +1891,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -2006,10 +2042,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -2046,7 +2086,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -2149,7 +2191,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -2310,10 +2352,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -2350,7 +2396,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -2453,7 +2501,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -2614,10 +2662,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -2654,7 +2706,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -2916,10 +2970,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -2956,7 +3014,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -3059,7 +3119,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -3223,10 +3283,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -3263,7 +3327,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -3366,7 +3432,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -3530,10 +3596,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -3570,7 +3640,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -3673,7 +3745,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -3831,10 +3903,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -3871,7 +3947,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -3968,7 +4046,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -4129,10 +4207,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -4169,7 +4251,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -4272,7 +4356,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -4433,10 +4517,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -4473,7 +4561,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -4576,7 +4666,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -4737,10 +4827,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -4777,7 +4871,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -4875,7 +4971,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -5036,10 +5132,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -5076,7 +5176,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -5124,7 +5226,8 @@
       }
     },
     {
-      "id": "exclusive-bound-inclusive",
+      "id": "integer-lower-bound-lowered",
+      "description": "An integer bound of 0 admits 0, which the compiled bound of 1 excludes.",
       "op": "refine",
       "type": "pa::S",
       "input": {
@@ -5335,10 +5438,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -5375,7 +5482,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -5428,8 +5537,7 @@
       }
     },
     {
-      "id": "exclusive-bound-as-inclusive-above",
-      "description": "An inclusive bound of 1 admits fewer integers than an exclusive one of 0.",
+      "id": "upper-bound-raised",
       "op": "refine",
       "type": "pa::S",
       "input": {
@@ -5471,6 +5579,623 @@
                 "name": "hi",
                 "type": {
                   "kind": "double"
+                },
+                "description": "",
+                "unit": "cm"
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer",
+                  "min": 1,
+                  "max": 11
+                },
+                "description": ""
+              },
+              {
+                "name": "k",
+                "type": {
+                  "kind": "integer",
+                  "values": [
+                    1,
+                    2,
+                    3
+                  ]
+                },
+                "description": ""
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "character",
+                  "pattern": "^[a-z]+$"
+                },
+                "description": ""
+              },
+              {
+                "name": "label",
+                "type": {
+                  "kind": "character"
+                },
+                "description": ""
+              },
+              {
+                "name": "kind",
+                "type": {
+                  "kind": "character",
+                  "values": [
+                    "a",
+                    "b"
+                  ]
+                },
+                "description": ""
+              },
+              {
+                "name": "w",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "double"
+                  },
+                  "min_length": 1,
+                  "unique": true
+                },
+                "description": ""
+              },
+              {
+                "name": "note",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "character"
+                  }
+                },
+                "description": ""
+              },
+              {
+                "name": "inner",
+                "type": {
+                  "kind": "named",
+                  "name": "pa::Inner"
+                },
+                "description": ""
+              },
+              {
+                "name": "m",
+                "type": {
+                  "kind": "matrix",
+                  "element": {
+                    "kind": "double"
+                  },
+                  "ncol": 2
+                },
+                "description": ""
+              },
+              {
+                "name": "e",
+                "type": {
+                  "kind": "named",
+                  "name": "pa::E"
+                },
+                "description": ""
+              },
+              {
+                "name": "open",
+                "type": {
+                  "kind": "subtype",
+                  "of": "pa::Inner"
+                },
+                "description": ""
+              },
+              {
+                "name": "flag",
+                "type": {
+                  "kind": "logical"
+                },
+                "description": ""
+              },
+              {
+                "name": "map",
+                "type": {
+                  "kind": "btree_map",
+                  "value": {
+                    "kind": "double",
+                    "max": 1.0
+                  }
+                },
+                "description": ""
+              },
+              {
+                "name": "lev",
+                "type": {
+                  "kind": "factor",
+                  "levels": [
+                    "x",
+                    "y"
+                  ]
+                },
+                "description": ""
+              },
+              {
+                "name": "tab",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "c1",
+                      "type": {
+                        "kind": "double",
+                        "min": 0.0
+                      },
+                      "description": ""
+                    },
+                    {
+                      "name": "c2",
+                      "type": {
+                        "kind": "character"
+                      },
+                      "description": "",
+                      "required": false
+                    }
+                  ]
+                },
+                "description": ""
+              }
+            ],
+            "rules": [
+              {
+                "id": "ordered",
+                "invariant": {
+                  "<=": [
+                    {
+                      "val": [
+                        "lo"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "hi"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "kind": "enum",
+            "name": "E",
+            "description": "",
+            "version": 1,
+            "variants": [
+              {
+                "name": "U",
+                "description": "",
+                "kind": "unit"
+              },
+              {
+                "name": "F",
+                "description": "",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "x",
+                    "type": {
+                      "kind": "double",
+                      "min": 0.0
+                    },
+                    "description": ""
+                  }
+                ],
+                "rules": [
+                  {
+                    "invariant": {
+                      ">": [
+                        {
+                          "val": [
+                            "x"
+                          ]
+                        },
+                        0
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "W",
+                "description": "",
+                "kind": "newtype",
+                "of": "pa::Inner"
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "Child",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "double",
+                  "min": 0.0
+                },
+                "description": "",
+                "inherited_from": "pa::Inner"
+              },
+              {
+                "name": "z",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ],
+            "extends": "pa::Inner"
+          }
+        ]
+      },
+      "expect": {
+        "differences": [
+          {
+            "code": "bound_loosened",
+            "type": "pa::S"
+          }
+        ]
+      }
+    },
+    {
+      "id": "upper-bound-exclusive",
+      "op": "refine",
+      "type": "pa::S",
+      "input": {
+        "$ir": 1,
+        "namespace": "pa",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Inner",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "double",
+                  "min": 0.0
+                },
+                "description": ""
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "S",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "lo",
+                "type": {
+                  "kind": "double",
+                  "min": 0.0
+                },
+                "description": "",
+                "unit": "cm"
+              },
+              {
+                "name": "hi",
+                "type": {
+                  "kind": "double"
+                },
+                "description": "",
+                "unit": "cm"
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer",
+                  "min": 1,
+                  "max": 9
+                },
+                "description": ""
+              },
+              {
+                "name": "k",
+                "type": {
+                  "kind": "integer",
+                  "values": [
+                    1,
+                    2,
+                    3
+                  ]
+                },
+                "description": ""
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "character",
+                  "pattern": "^[a-z]+$"
+                },
+                "description": ""
+              },
+              {
+                "name": "label",
+                "type": {
+                  "kind": "character"
+                },
+                "description": ""
+              },
+              {
+                "name": "kind",
+                "type": {
+                  "kind": "character",
+                  "values": [
+                    "a",
+                    "b"
+                  ]
+                },
+                "description": ""
+              },
+              {
+                "name": "w",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "double"
+                  },
+                  "min_length": 1,
+                  "unique": true
+                },
+                "description": ""
+              },
+              {
+                "name": "note",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "character"
+                  }
+                },
+                "description": ""
+              },
+              {
+                "name": "inner",
+                "type": {
+                  "kind": "named",
+                  "name": "pa::Inner"
+                },
+                "description": ""
+              },
+              {
+                "name": "m",
+                "type": {
+                  "kind": "matrix",
+                  "element": {
+                    "kind": "double"
+                  },
+                  "ncol": 2
+                },
+                "description": ""
+              },
+              {
+                "name": "e",
+                "type": {
+                  "kind": "named",
+                  "name": "pa::E"
+                },
+                "description": ""
+              },
+              {
+                "name": "open",
+                "type": {
+                  "kind": "subtype",
+                  "of": "pa::Inner"
+                },
+                "description": ""
+              },
+              {
+                "name": "flag",
+                "type": {
+                  "kind": "logical"
+                },
+                "description": ""
+              },
+              {
+                "name": "map",
+                "type": {
+                  "kind": "btree_map",
+                  "value": {
+                    "kind": "double",
+                    "max": 1.0
+                  }
+                },
+                "description": ""
+              },
+              {
+                "name": "lev",
+                "type": {
+                  "kind": "factor",
+                  "levels": [
+                    "x",
+                    "y"
+                  ]
+                },
+                "description": ""
+              },
+              {
+                "name": "tab",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "c1",
+                      "type": {
+                        "kind": "double",
+                        "min": 0.0
+                      },
+                      "description": ""
+                    },
+                    {
+                      "name": "c2",
+                      "type": {
+                        "kind": "character"
+                      },
+                      "description": "",
+                      "required": false
+                    }
+                  ]
+                },
+                "description": ""
+              }
+            ],
+            "rules": [
+              {
+                "id": "ordered",
+                "invariant": {
+                  "<=": [
+                    {
+                      "val": [
+                        "lo"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "hi"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "kind": "enum",
+            "name": "E",
+            "description": "",
+            "version": 1,
+            "variants": [
+              {
+                "name": "U",
+                "description": "",
+                "kind": "unit"
+              },
+              {
+                "name": "F",
+                "description": "",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "x",
+                    "type": {
+                      "kind": "double",
+                      "min": 0.0
+                    },
+                    "description": ""
+                  }
+                ],
+                "rules": [
+                  {
+                    "invariant": {
+                      ">": [
+                        {
+                          "val": [
+                            "x"
+                          ]
+                        },
+                        0
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "W",
+                "description": "",
+                "kind": "newtype",
+                "of": "pa::Inner"
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "Child",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "double",
+                  "min": 0.0
+                },
+                "description": "",
+                "inherited_from": "pa::Inner"
+              },
+              {
+                "name": "z",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ],
+            "extends": "pa::Inner"
+          }
+        ]
+      },
+      "expect": {
+        "refines": true
+      }
+    },
+    {
+      "id": "bound-added",
+      "op": "refine",
+      "type": "pa::S",
+      "input": {
+        "$ir": 1,
+        "namespace": "pa",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Inner",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "double",
+                  "min": 0.0
+                },
+                "description": ""
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "S",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "lo",
+                "type": {
+                  "kind": "double",
+                  "min": 0.0
+                },
+                "description": "",
+                "unit": "cm"
+              },
+              {
+                "name": "hi",
+                "type": {
+                  "kind": "double",
+                  "min": 0.0,
+                  "max": 5.0
                 },
                 "description": "",
                 "unit": "cm"
@@ -5640,310 +6365,15 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
-                    }
-                  ]
-                }
-              }
-            ]
-          },
-          {
-            "kind": "enum",
-            "name": "E",
-            "description": "",
-            "version": 1,
-            "variants": [
-              {
-                "name": "U",
-                "description": "",
-                "kind": "unit"
-              },
-              {
-                "name": "F",
-                "description": "",
-                "kind": "struct",
-                "fields": [
-                  {
-                    "name": "x",
-                    "type": {
-                      "kind": "double",
-                      "min": 0.0
-                    },
-                    "description": ""
-                  }
-                ],
-                "rules": [
-                  {
-                    "invariant": {
-                      ">": [
-                        {
-                          "var": "x"
-                        },
-                        0
+                      "val": [
+                        "hi"
                       ]
                     }
-                  }
-                ]
-              },
-              {
-                "name": "W",
-                "description": "",
-                "kind": "newtype",
-                "of": "pa::Inner"
-              }
-            ]
-          },
-          {
-            "kind": "struct",
-            "name": "Child",
-            "description": "",
-            "version": 1,
-            "fields": [
-              {
-                "name": "a",
-                "type": {
-                  "kind": "double",
-                  "min": 0.0
-                },
-                "description": "",
-                "inherited_from": "pa::Inner"
-              },
-              {
-                "name": "z",
-                "type": {
-                  "kind": "double"
-                },
-                "description": ""
-              }
-            ],
-            "extends": "pa::Inner"
-          }
-        ]
-      },
-      "expect": {
-        "refines": true
-      }
-    },
-    {
-      "id": "upper-bound-raised",
-      "op": "refine",
-      "type": "pa::S",
-      "input": {
-        "$ir": 1,
-        "namespace": "pa",
-        "types": [
-          {
-            "kind": "struct",
-            "name": "Inner",
-            "description": "",
-            "version": 1,
-            "fields": [
-              {
-                "name": "a",
-                "type": {
-                  "kind": "double",
-                  "min": 0.0
-                },
-                "description": ""
-              }
-            ]
-          },
-          {
-            "kind": "struct",
-            "name": "S",
-            "description": "",
-            "version": 1,
-            "fields": [
-              {
-                "name": "lo",
-                "type": {
-                  "kind": "double",
-                  "min": 0.0
-                },
-                "description": "",
-                "unit": "cm"
-              },
-              {
-                "name": "hi",
-                "type": {
-                  "kind": "double"
-                },
-                "description": "",
-                "unit": "cm"
-              },
-              {
-                "name": "n",
-                "type": {
-                  "kind": "integer",
-                  "exclusive_min": 0,
-                  "max": 11
-                },
-                "description": ""
-              },
-              {
-                "name": "k",
-                "type": {
-                  "kind": "integer",
-                  "values": [
-                    1,
-                    2,
-                    3
-                  ]
-                },
-                "description": ""
-              },
-              {
-                "name": "name",
-                "type": {
-                  "kind": "character",
-                  "pattern": "^[a-z]+$"
-                },
-                "description": ""
-              },
-              {
-                "name": "label",
-                "type": {
-                  "kind": "character"
-                },
-                "description": ""
-              },
-              {
-                "name": "kind",
-                "type": {
-                  "kind": "character",
-                  "values": [
-                    "a",
-                    "b"
-                  ]
-                },
-                "description": ""
-              },
-              {
-                "name": "w",
-                "type": {
-                  "kind": "vec",
-                  "element": {
-                    "kind": "double"
-                  },
-                  "min_length": 1,
-                  "unique": true
-                },
-                "description": ""
-              },
-              {
-                "name": "note",
-                "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
-                },
-                "description": ""
-              },
-              {
-                "name": "inner",
-                "type": {
-                  "kind": "named",
-                  "name": "pa::Inner"
-                },
-                "description": ""
-              },
-              {
-                "name": "m",
-                "type": {
-                  "kind": "matrix",
-                  "element": {
-                    "kind": "double"
-                  },
-                  "ncol": 2
-                },
-                "description": ""
-              },
-              {
-                "name": "e",
-                "type": {
-                  "kind": "named",
-                  "name": "pa::E"
-                },
-                "description": ""
-              },
-              {
-                "name": "open",
-                "type": {
-                  "kind": "subtype",
-                  "of": "pa::Inner"
-                },
-                "description": ""
-              },
-              {
-                "name": "flag",
-                "type": {
-                  "kind": "logical"
-                },
-                "description": ""
-              },
-              {
-                "name": "map",
-                "type": {
-                  "kind": "btree_map",
-                  "value": {
-                    "kind": "double",
-                    "max": 1.0
-                  }
-                },
-                "description": ""
-              },
-              {
-                "name": "lev",
-                "type": {
-                  "kind": "factor",
-                  "levels": [
-                    "x",
-                    "y"
-                  ]
-                },
-                "description": ""
-              },
-              {
-                "name": "tab",
-                "type": {
-                  "kind": "table",
-                  "columns": [
-                    {
-                      "name": "c1",
-                      "type": {
-                        "kind": "double",
-                        "min": 0.0
-                      },
-                      "description": ""
-                    },
-                    {
-                      "name": "c2",
-                      "type": {
-                        "kind": "character"
-                      },
-                      "description": "",
-                      "required": false
-                    }
-                  ]
-                },
-                "description": ""
-              }
-            ],
-            "rules": [
-              {
-                "id": "ordered",
-                "invariant": {
-                  "<=": [
-                    {
-                      "var": "lo"
-                    },
-                    {
-                      "var": "hi"
-                    }
                   ]
                 }
               }
@@ -5979,612 +6409,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
-                        },
-                        0
-                      ]
-                    }
-                  }
-                ]
-              },
-              {
-                "name": "W",
-                "description": "",
-                "kind": "newtype",
-                "of": "pa::Inner"
-              }
-            ]
-          },
-          {
-            "kind": "struct",
-            "name": "Child",
-            "description": "",
-            "version": 1,
-            "fields": [
-              {
-                "name": "a",
-                "type": {
-                  "kind": "double",
-                  "min": 0.0
-                },
-                "description": "",
-                "inherited_from": "pa::Inner"
-              },
-              {
-                "name": "z",
-                "type": {
-                  "kind": "double"
-                },
-                "description": ""
-              }
-            ],
-            "extends": "pa::Inner"
-          }
-        ]
-      },
-      "expect": {
-        "differences": [
-          {
-            "code": "bound_loosened",
-            "type": "pa::S"
-          }
-        ]
-      }
-    },
-    {
-      "id": "upper-bound-exclusive",
-      "op": "refine",
-      "type": "pa::S",
-      "input": {
-        "$ir": 1,
-        "namespace": "pa",
-        "types": [
-          {
-            "kind": "struct",
-            "name": "Inner",
-            "description": "",
-            "version": 1,
-            "fields": [
-              {
-                "name": "a",
-                "type": {
-                  "kind": "double",
-                  "min": 0.0
-                },
-                "description": ""
-              }
-            ]
-          },
-          {
-            "kind": "struct",
-            "name": "S",
-            "description": "",
-            "version": 1,
-            "fields": [
-              {
-                "name": "lo",
-                "type": {
-                  "kind": "double",
-                  "min": 0.0
-                },
-                "description": "",
-                "unit": "cm"
-              },
-              {
-                "name": "hi",
-                "type": {
-                  "kind": "double"
-                },
-                "description": "",
-                "unit": "cm"
-              },
-              {
-                "name": "n",
-                "type": {
-                  "kind": "integer",
-                  "exclusive_min": 0,
-                  "exclusive_max": 10
-                },
-                "description": ""
-              },
-              {
-                "name": "k",
-                "type": {
-                  "kind": "integer",
-                  "values": [
-                    1,
-                    2,
-                    3
-                  ]
-                },
-                "description": ""
-              },
-              {
-                "name": "name",
-                "type": {
-                  "kind": "character",
-                  "pattern": "^[a-z]+$"
-                },
-                "description": ""
-              },
-              {
-                "name": "label",
-                "type": {
-                  "kind": "character"
-                },
-                "description": ""
-              },
-              {
-                "name": "kind",
-                "type": {
-                  "kind": "character",
-                  "values": [
-                    "a",
-                    "b"
-                  ]
-                },
-                "description": ""
-              },
-              {
-                "name": "w",
-                "type": {
-                  "kind": "vec",
-                  "element": {
-                    "kind": "double"
-                  },
-                  "min_length": 1,
-                  "unique": true
-                },
-                "description": ""
-              },
-              {
-                "name": "note",
-                "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
-                },
-                "description": ""
-              },
-              {
-                "name": "inner",
-                "type": {
-                  "kind": "named",
-                  "name": "pa::Inner"
-                },
-                "description": ""
-              },
-              {
-                "name": "m",
-                "type": {
-                  "kind": "matrix",
-                  "element": {
-                    "kind": "double"
-                  },
-                  "ncol": 2
-                },
-                "description": ""
-              },
-              {
-                "name": "e",
-                "type": {
-                  "kind": "named",
-                  "name": "pa::E"
-                },
-                "description": ""
-              },
-              {
-                "name": "open",
-                "type": {
-                  "kind": "subtype",
-                  "of": "pa::Inner"
-                },
-                "description": ""
-              },
-              {
-                "name": "flag",
-                "type": {
-                  "kind": "logical"
-                },
-                "description": ""
-              },
-              {
-                "name": "map",
-                "type": {
-                  "kind": "btree_map",
-                  "value": {
-                    "kind": "double",
-                    "max": 1.0
-                  }
-                },
-                "description": ""
-              },
-              {
-                "name": "lev",
-                "type": {
-                  "kind": "factor",
-                  "levels": [
-                    "x",
-                    "y"
-                  ]
-                },
-                "description": ""
-              },
-              {
-                "name": "tab",
-                "type": {
-                  "kind": "table",
-                  "columns": [
-                    {
-                      "name": "c1",
-                      "type": {
-                        "kind": "double",
-                        "min": 0.0
-                      },
-                      "description": ""
-                    },
-                    {
-                      "name": "c2",
-                      "type": {
-                        "kind": "character"
-                      },
-                      "description": "",
-                      "required": false
-                    }
-                  ]
-                },
-                "description": ""
-              }
-            ],
-            "rules": [
-              {
-                "id": "ordered",
-                "invariant": {
-                  "<=": [
-                    {
-                      "var": "lo"
-                    },
-                    {
-                      "var": "hi"
-                    }
-                  ]
-                }
-              }
-            ]
-          },
-          {
-            "kind": "enum",
-            "name": "E",
-            "description": "",
-            "version": 1,
-            "variants": [
-              {
-                "name": "U",
-                "description": "",
-                "kind": "unit"
-              },
-              {
-                "name": "F",
-                "description": "",
-                "kind": "struct",
-                "fields": [
-                  {
-                    "name": "x",
-                    "type": {
-                      "kind": "double",
-                      "min": 0.0
-                    },
-                    "description": ""
-                  }
-                ],
-                "rules": [
-                  {
-                    "invariant": {
-                      ">": [
-                        {
-                          "var": "x"
-                        },
-                        0
-                      ]
-                    }
-                  }
-                ]
-              },
-              {
-                "name": "W",
-                "description": "",
-                "kind": "newtype",
-                "of": "pa::Inner"
-              }
-            ]
-          },
-          {
-            "kind": "struct",
-            "name": "Child",
-            "description": "",
-            "version": 1,
-            "fields": [
-              {
-                "name": "a",
-                "type": {
-                  "kind": "double",
-                  "min": 0.0
-                },
-                "description": "",
-                "inherited_from": "pa::Inner"
-              },
-              {
-                "name": "z",
-                "type": {
-                  "kind": "double"
-                },
-                "description": ""
-              }
-            ],
-            "extends": "pa::Inner"
-          }
-        ]
-      },
-      "expect": {
-        "refines": true
-      }
-    },
-    {
-      "id": "bound-added",
-      "op": "refine",
-      "type": "pa::S",
-      "input": {
-        "$ir": 1,
-        "namespace": "pa",
-        "types": [
-          {
-            "kind": "struct",
-            "name": "Inner",
-            "description": "",
-            "version": 1,
-            "fields": [
-              {
-                "name": "a",
-                "type": {
-                  "kind": "double",
-                  "min": 0.0
-                },
-                "description": ""
-              }
-            ]
-          },
-          {
-            "kind": "struct",
-            "name": "S",
-            "description": "",
-            "version": 1,
-            "fields": [
-              {
-                "name": "lo",
-                "type": {
-                  "kind": "double",
-                  "min": 0.0
-                },
-                "description": "",
-                "unit": "cm"
-              },
-              {
-                "name": "hi",
-                "type": {
-                  "kind": "double",
-                  "min": 0.0,
-                  "max": 5.0
-                },
-                "description": "",
-                "unit": "cm"
-              },
-              {
-                "name": "n",
-                "type": {
-                  "kind": "integer",
-                  "exclusive_min": 0,
-                  "max": 10
-                },
-                "description": ""
-              },
-              {
-                "name": "k",
-                "type": {
-                  "kind": "integer",
-                  "values": [
-                    1,
-                    2,
-                    3
-                  ]
-                },
-                "description": ""
-              },
-              {
-                "name": "name",
-                "type": {
-                  "kind": "character",
-                  "pattern": "^[a-z]+$"
-                },
-                "description": ""
-              },
-              {
-                "name": "label",
-                "type": {
-                  "kind": "character"
-                },
-                "description": ""
-              },
-              {
-                "name": "kind",
-                "type": {
-                  "kind": "character",
-                  "values": [
-                    "a",
-                    "b"
-                  ]
-                },
-                "description": ""
-              },
-              {
-                "name": "w",
-                "type": {
-                  "kind": "vec",
-                  "element": {
-                    "kind": "double"
-                  },
-                  "min_length": 1,
-                  "unique": true
-                },
-                "description": ""
-              },
-              {
-                "name": "note",
-                "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
-                },
-                "description": ""
-              },
-              {
-                "name": "inner",
-                "type": {
-                  "kind": "named",
-                  "name": "pa::Inner"
-                },
-                "description": ""
-              },
-              {
-                "name": "m",
-                "type": {
-                  "kind": "matrix",
-                  "element": {
-                    "kind": "double"
-                  },
-                  "ncol": 2
-                },
-                "description": ""
-              },
-              {
-                "name": "e",
-                "type": {
-                  "kind": "named",
-                  "name": "pa::E"
-                },
-                "description": ""
-              },
-              {
-                "name": "open",
-                "type": {
-                  "kind": "subtype",
-                  "of": "pa::Inner"
-                },
-                "description": ""
-              },
-              {
-                "name": "flag",
-                "type": {
-                  "kind": "logical"
-                },
-                "description": ""
-              },
-              {
-                "name": "map",
-                "type": {
-                  "kind": "btree_map",
-                  "value": {
-                    "kind": "double",
-                    "max": 1.0
-                  }
-                },
-                "description": ""
-              },
-              {
-                "name": "lev",
-                "type": {
-                  "kind": "factor",
-                  "levels": [
-                    "x",
-                    "y"
-                  ]
-                },
-                "description": ""
-              },
-              {
-                "name": "tab",
-                "type": {
-                  "kind": "table",
-                  "columns": [
-                    {
-                      "name": "c1",
-                      "type": {
-                        "kind": "double",
-                        "min": 0.0
-                      },
-                      "description": ""
-                    },
-                    {
-                      "name": "c2",
-                      "type": {
-                        "kind": "character"
-                      },
-                      "description": "",
-                      "required": false
-                    }
-                  ]
-                },
-                "description": ""
-              }
-            ],
-            "rules": [
-              {
-                "id": "ordered",
-                "invariant": {
-                  "<=": [
-                    {
-                      "var": "lo"
-                    },
-                    {
-                      "var": "hi"
-                    }
-                  ]
-                }
-              }
-            ]
-          },
-          {
-            "kind": "enum",
-            "name": "E",
-            "description": "",
-            "version": 1,
-            "variants": [
-              {
-                "name": "U",
-                "description": "",
-                "kind": "unit"
-              },
-              {
-                "name": "F",
-                "description": "",
-                "kind": "struct",
-                "fields": [
-                  {
-                    "name": "x",
-                    "type": {
-                      "kind": "double",
-                      "min": 0.0
-                    },
-                    "description": ""
-                  }
-                ],
-                "rules": [
-                  {
-                    "invariant": {
-                      ">": [
-                        {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -6684,7 +6511,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -6845,10 +6672,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -6885,7 +6716,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -6989,7 +6822,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -7150,10 +6983,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -7190,7 +7027,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -7294,7 +7133,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -7455,10 +7294,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -7495,7 +7338,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -7598,7 +7443,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -7760,10 +7605,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -7800,7 +7649,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -7903,7 +7754,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -8062,10 +7913,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -8102,7 +7957,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -8201,7 +8058,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -8364,10 +8221,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -8404,7 +8265,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -8502,7 +8365,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -8658,10 +8521,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -8698,7 +8565,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -8964,10 +8833,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -9004,7 +8877,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -9265,10 +9140,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -9305,7 +9184,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -9408,7 +9289,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -9568,10 +9449,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -9608,7 +9493,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -9711,7 +9598,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -9872,10 +9759,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -9912,7 +9803,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -10015,7 +9908,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -10177,10 +10070,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -10217,7 +10114,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -10315,7 +10214,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -10477,10 +10376,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -10517,7 +10420,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -10620,7 +10525,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -10780,10 +10685,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -10820,7 +10729,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -10918,7 +10829,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -11082,10 +10993,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -11122,7 +11037,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -11220,7 +11137,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -11380,10 +11297,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -11420,7 +11341,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -11523,7 +11446,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -11685,10 +11608,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -11725,7 +11652,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -11823,7 +11752,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -11983,10 +11912,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -12023,7 +11956,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -12126,7 +12061,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -12288,10 +12223,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -12328,7 +12267,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -12426,7 +12367,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -12590,10 +12531,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -12630,7 +12575,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -12733,7 +12680,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -12894,10 +12841,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -12934,7 +12885,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -13037,7 +12990,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -13193,10 +13146,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -13233,7 +13190,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -13336,7 +13295,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -13497,10 +13456,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -13537,7 +13500,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -13635,7 +13600,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -13795,10 +13760,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -13835,7 +13804,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -13938,7 +13909,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -14102,10 +14073,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -14142,7 +14117,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -14240,7 +14217,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -14401,10 +14378,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -14441,7 +14422,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -14544,7 +14527,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -14704,10 +14687,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -14744,7 +14731,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -14847,7 +14836,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -15009,10 +14998,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -15049,7 +15042,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -15147,7 +15142,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -15308,10 +15303,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -15348,7 +15347,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -15451,7 +15452,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -15612,10 +15613,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -15652,7 +15657,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -15755,7 +15762,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -15923,10 +15930,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -15963,7 +15974,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -16061,7 +16074,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -16214,10 +16227,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -16254,7 +16271,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -16357,7 +16376,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -16519,10 +16538,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -16559,7 +16582,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -16662,7 +16687,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -16822,10 +16847,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -16862,7 +16891,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -16960,7 +16991,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -17120,10 +17151,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -17160,7 +17195,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -17263,7 +17300,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -17425,10 +17462,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -17465,7 +17506,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -17568,7 +17611,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -17729,10 +17772,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -17769,7 +17816,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -17870,7 +17919,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -18031,10 +18080,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -18071,7 +18124,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -18178,7 +18233,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": "",
@@ -18340,10 +18395,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -18380,7 +18439,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -18483,7 +18544,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -18646,10 +18707,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -18686,7 +18751,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -18784,7 +18851,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -18945,10 +19012,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -18958,7 +19029,9 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     },
                     0
                   ]
@@ -18996,7 +19069,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -19094,7 +19169,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -19280,7 +19355,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -19383,7 +19460,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -19544,14 +19621,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "The ends are in order."
+                "description": "The ends are in order."
               }
             ]
           },
@@ -19585,7 +19666,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -19683,7 +19766,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -19844,17 +19927,23 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
                 "when": {
                   ">": [
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     },
                     0
                   ]
@@ -19892,7 +19981,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -19995,7 +20086,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -20156,10 +20247,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -20196,7 +20291,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -20299,7 +20396,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -20460,10 +20557,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -20500,7 +20601,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -20602,7 +20705,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -20763,10 +20866,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -20803,7 +20910,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -20906,7 +21015,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -21067,10 +21176,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -21107,7 +21220,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -21210,7 +21325,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -21371,10 +21486,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -21411,7 +21530,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -21514,7 +21635,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -21675,10 +21796,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -21715,7 +21840,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -21813,7 +21940,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -21974,10 +22101,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -22014,7 +22145,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -22112,7 +22245,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -22273,10 +22406,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -22313,7 +22450,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -22416,7 +22555,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -22577,10 +22716,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -22617,7 +22760,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -22720,7 +22865,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -22881,10 +23026,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -22992,7 +23141,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -23153,10 +23302,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -23287,7 +23440,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -23448,10 +23601,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -23487,7 +23644,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -23590,7 +23749,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -23751,10 +23910,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -23800,7 +23963,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -23898,7 +24063,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -24059,10 +24224,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -24180,7 +24349,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -24341,10 +24510,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -24381,7 +24554,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -24468,7 +24643,7 @@
                 "name": "n",
                 "type": {
                   "kind": "integer",
-                  "exclusive_min": 0,
+                  "min": 1,
                   "max": 10
                 },
                 "description": ""
@@ -24629,10 +24804,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }
@@ -24669,7 +24848,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -24788,7 +24969,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]

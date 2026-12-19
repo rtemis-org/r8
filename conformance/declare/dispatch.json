@@ -662,7 +662,7 @@
     },
     {
       "id": "impl-all-any",
-      "description": "An impl with any in every position, which the trait's default implementation serves.",
+      "description": "An impl with any in every position.",
       "op": "declare",
       "input": {
         "$ir": 1,
@@ -1062,6 +1062,124 @@
         "errors": [
           {
             "code": "impl_orphan",
+            "path": "/impls/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "impl-sealed",
+      "description": "An impl of R8::Table outside R8's namespace, for a struct of the declaring namespace: impl_sealed alone.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "other",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "X",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ]
+          }
+        ],
+        "impls": [
+          {
+            "trait": "R8::Table",
+            "target": {
+              "kind": "named",
+              "name": "other::X"
+            },
+            "methods": []
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "impl_sealed",
+            "path": "/impls/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "impl-sealed-host-class",
+      "description": "An impl of R8::Table for a host class outside R8's namespace: impl_sealed alone, not also impl_orphan.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "other",
+        "types": [],
+        "impls": [
+          {
+            "trait": "R8::Table",
+            "target": {
+              "kind": "host_class",
+              "host": "r",
+              "class": "data.frame",
+              "system": "s3"
+            },
+            "methods": []
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "impl_sealed",
+            "path": "/impls/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "impl-sealed-in-r8",
+      "description": "An impl of R8::Table declared in R8's namespace for a type other than R8::Raven.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "R8",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "X",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ]
+          }
+        ],
+        "impls": [
+          {
+            "trait": "R8::Table",
+            "target": {
+              "kind": "named",
+              "name": "R8::X"
+            },
+            "methods": []
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "impl_sealed",
             "path": "/impls/0"
           }
         ]

@@ -4,10 +4,10 @@
 use std::cell::RefCell;
 
 use rtemis_r8::access::Json;
-use rtemis_r8::ir::{IrDocument, Logic, TypeDef};
+use rtemis_r8::ir::{IrDocument, Literal, Logic, TypeDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::calc::{
-    Argument, Call, CallFailed, CallValue, Data, Functions, NotComputed, computed,
+    Argument, Call, CallFailed, CallValue, Data, Functions, NotComputed, compute,
 };
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use serde_json::{Value, json};
@@ -48,7 +48,9 @@ fn docs() -> DocumentSet {
             }
         ]
     });
-    DocumentSet::from(vec![IrDocument::from_json(&ir.to_string()).unwrap()])
+    DocumentSet::from(vec![
+        IrDocument::from_json(&ir.to_string(), &rtemis_r8::rules::NoLookup).unwrap(),
+    ])
 }
 
 fn input() -> Value {
@@ -124,8 +126,9 @@ impl Host {
                 let x = self.numbers(&args[0].1);
                 let w = self.numbers(&args[1].1);
                 let shift = match args[2].1 {
-                    Argument::Constant(Logic::Number(n)) => n.as_f64(),
-                    Argument::Default(d) => d.to_value().as_f64().unwrap(),
+                    Argument::Constant(Logic::Integer(i)) => f64::from(*i),
+                    Argument::Constant(Logic::Double(d)) => d.get(),
+                    Argument::Default(Literal::Double(d)) => d.get(),
                     ref other => panic!("not a constant: {other:?}"),
                 };
                 if x.iter().any(Option::is_none) {
@@ -170,9 +173,22 @@ fn run(
         input: input.clone(),
         seen: RefCell::new(Vec::new()),
     };
-    let logic: Vec<Logic> = exprs.iter().map(Logic::from_value).collect();
+    let logic: Vec<Logic> = exprs
+        .iter()
+        .map(|e| Logic::from_value(e).unwrap())
+        .collect();
     let refs: Vec<&Logic> = logic.iter().collect();
-    let out = computed(Json::new(&input), &def, by, &refs, &docs, &host, summary, 1);
+    let out = compute(
+        Json::new(&input),
+        &def,
+        by,
+        &refs,
+        &[],
+        &docs,
+        &host,
+        summary,
+        1,
+    );
     (out, host.seen.into_inner())
 }
 
@@ -187,8 +203,8 @@ fn doubles(out: &rtemis_r8::rules::calc::Outcome, i: usize) -> Vec<Option<f64>> 
 fn a_summary_calls_the_function_once_for_each_group() {
     let (out, seen) = run(
         &[
-            json!({"call": ["ns::wmean", "x", {"var": "x"}, "w", {"var": "k"}]}),
-            json!({"call": ["ns::label", "x", {"var": "g"}]}),
+            json!({"call": ["ns::wmean", "x", {"val": ["x"]}, "w", {"val": ["k"]}]}),
+            json!({"call": ["ns::label", "x", {"val": ["g"]}]}),
         ],
         &["g"],
         true,
@@ -225,8 +241,8 @@ fn a_call_is_a_term_of_an_expression() {
     // expression argument and a constant give.
     let (out, _) = run(
         &[json!({"-": [
-            {"var": "k"},
-            {"call": ["ns::wmean", "x", {"var": "k"}, "w", {"*": [{"var": "k"}, 2]}, "shift", 1]}
+            {"val": ["k"]},
+            {"call": ["ns::wmean", "x", {"val": ["k"]}, "w", {"*": [{"val": ["k"]}, 2]}, "shift", 1]}
         ]})],
         &[],
         false,
@@ -242,7 +258,7 @@ fn a_call_is_a_term_of_an_expression() {
 #[test]
 fn a_column_of_every_row_takes_the_value_of_its_group() {
     let (out, _) = run(
-        &[json!({"call": ["ns::wmean", "x", {"var": "k"}, "w", {"var": "k"}]})],
+        &[json!({"call": ["ns::wmean", "x", {"val": ["k"]}, "w", {"val": ["k"]}]})],
         &["g"],
         false,
     );
@@ -259,7 +275,7 @@ fn a_column_of_every_row_takes_the_value_of_its_group() {
 fn an_error_of_a_call_names_the_function_and_the_group() {
     let (out, seen) = run(
         &[
-            json!({"call": ["ns::wmean", "x", {"var": "x"}, "w", {"-": [{"var": "k"}, {"var": "k"}]}]}),
+            json!({"call": ["ns::wmean", "x", {"val": ["x"]}, "w", {"-": [{"val": ["k"]}, {"val": ["k"]}]}]}),
         ],
         &["g"],
         true,
@@ -291,8 +307,9 @@ fn rules_call_no_function() {
     };
     let input = input();
     let condition = Logic::from_value(
-        &json!({">": [{"call": ["ns::wmean", "x", {"var": "x"}, "w", {"var": "k"}]}, 0]}),
-    );
+        &json!({">": [{"call": ["ns::wmean", "x", {"val": ["x"]}, "w", {"val": ["k"]}]}, 0]}),
+    )
+    .unwrap();
     let err = rtemis_r8::rules::choose_rows(Json::new(&input), &def, &condition, &docs)
         .expect_err("a rule refuses a call");
     assert!(format!("{err:?}").contains("rule_call"), "{err:?}");
