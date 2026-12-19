@@ -566,6 +566,7 @@ pub fn unread_record(text: &str, received: Received, report: &str) -> Diagnostic
         problems: Vec::new(),
         cause: None,
     }
+    .checked()
 }
 
 /// A column of a Parquet file that R8 does not read.
@@ -659,6 +660,7 @@ pub fn columns_unread_record(
         problems: Vec::new(),
         cause: None,
     }
+    .checked()
 }
 
 /// A file that does not read. A file that a write does not write is a record

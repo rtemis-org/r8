@@ -58,7 +58,7 @@ impl DeclError {
         }
     }
 
-    /// `declaration_read`: a declaration whose structure is no form of the IR,
+    /// `declaration_not_read`: a declaration whose structure is no form of the IR,
     /// at the declaration as a whole, as the reader states it in `why`, such
     /// as serde_json's error with its line and column in the text. A host's
     /// reader of its own objects gives the same code at the member that does
@@ -66,14 +66,14 @@ impl DeclError {
     /// spec: R8/class-system#ir-document
     pub fn not_read(why: impl std::fmt::Display) -> DeclError {
         DeclError {
-            code: "declaration_read",
+            code: "declaration_not_read",
             path: String::new(),
             message: format!("the declaration does not read: {why}"),
             fault: None,
         }
     }
 
-    /// `declaration_read` at `path`: a JSON text of the IR, such as R's
+    /// `declaration_not_read` at `path`: a JSON text of the IR, such as R's
     /// `json_ir()`, at a place of a declaration read from a host's objects
     /// where no declared type decides a number's kind (a rule, a computed
     /// field, or an extension). The host's reader buffers a type's form before
@@ -81,7 +81,7 @@ impl DeclError {
     /// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
     pub fn json_text_untyped(path: String) -> DeclError {
         DeclError {
-            code: "declaration_read",
+            code: "declaration_not_read",
             path,
             message: "a JSON text of the IR reads in a declaration only where a declared type \
                       decides each number's kind, as in a default"

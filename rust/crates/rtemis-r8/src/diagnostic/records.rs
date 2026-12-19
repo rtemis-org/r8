@@ -82,10 +82,10 @@ impl RecordSource<'_> {
 }
 
 /// The refusal of the record of `source` for the fault `error`: the headline
-/// names the holder and states the fault, and, for a fault of decoding
-/// ([`RecordError::is_decoding_fault`]), that the record may be of another
-/// build of this release; the suggestion is the action that writes the record
-/// again.
+/// names the holder and states the fault; the detail, for a fault of decoding
+/// ([`RecordError::is_decoding_fault`]), states that the record may be of
+/// another build of this release; the suggestion is the action that writes
+/// the record again.
 pub struct RecordRefused<'a> {
     /// The fault.
     pub error: &'a RecordError,
@@ -110,13 +110,17 @@ impl RecordSource<'_> {
     /// sentence, for a C service of R8's interface, which returns them as its
     /// error.
     pub fn fault(self, error: &RecordError, s: &dyn Syntax) -> (&'static str, String) {
-        let head = RecordRefused {
+        let refused = RecordRefused {
             error,
             source: self,
-        }
-        .headline(s);
+        };
+        let head = refused.headline(s);
         let head = head.trim_end_matches('.');
-        (error.code(), format!("{head}; {}", self.action()))
+        let build = refused
+            .build()
+            .map(|b| format!("; the {b}"))
+            .unwrap_or_default();
+        (error.code(), format!("{head}{build}; {}", self.action()))
     }
 
     /// The message of [`RecordSource::fault`] followed by its code in
@@ -124,6 +128,19 @@ impl RecordSource<'_> {
     pub fn text(self, error: &RecordError, s: &dyn Syntax) -> String {
         let (code, message) = self.fault(error, s);
         format!("{message} [{code}]")
+    }
+}
+
+impl RecordRefused<'_> {
+    /// The possible cause of a fault of decoding, without its article: the
+    /// record may be of another build of this release of rtemis-r8.
+    fn build(&self) -> Option<String> {
+        self.error.is_decoding_fault().then(|| {
+            format!(
+                "record may be of another build of rtemis-r8 {}",
+                env!("CARGO_PKG_VERSION")
+            )
+        })
     }
 }
 
@@ -139,15 +156,10 @@ impl Condition for RecordRefused<'_> {
     }
     fn headline(&self, _s: &dyn Syntax) -> String {
         let (subject, verb) = self.source.subject();
-        let build = if self.error.is_decoding_fault() {
-            format!(
-                "; the record may be of another build of rtemis-r8 {}",
-                env!("CARGO_PKG_VERSION")
-            )
-        } else {
-            String::new()
-        };
-        format!("{subject} {verb}: {}{build}.", self.error)
+        format!("{subject} {verb}: {}.", self.error)
+    }
+    fn detail(&self, _s: &dyn Syntax) -> Option<String> {
+        self.build().map(|b| format!("The {b}."))
     }
     fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
         vec![Suggestion::words(self.source.action())]
@@ -190,6 +202,15 @@ mod tests {
             RecordSource::FunctionEntry("area").text(&RecordError::Trailing, &RSyntax),
             format!(
                 "The declaration of the function entry `area` does not read: bytes follow the record's last entry; the record may be of another build of rtemis-r8 {v}; reinstall the package against the installed R8 [record_damaged]"
+            )
+        );
+        // A fault of decoding states its possible cause in the detail, after
+        // the headline that states the fault.
+        let d = RecordSource::Package("somepkg").record(&RecordError::Trailing, &RSyntax);
+        assert_eq!(
+            d.render(&RSyntax),
+            format!(
+                "The declarations of package 'somepkg' do not read: bytes follow the record's last entry. [record_damaged]\nThe record may be of another build of rtemis-r8 {v}.\n  Suggestion: reinstall 'somepkg'"
             )
         );
         let d = RecordSource::TypeObject.record(&RecordError::Magic, &RSyntax);

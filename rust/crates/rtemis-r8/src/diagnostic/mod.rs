@@ -838,6 +838,11 @@ pub trait Condition {
     fn severity(&self) -> Severity;
     /// The sentence that names the failure and its subject.
     fn headline(&self, s: &dyn Syntax) -> String;
+    /// The lines after the headline that state a possible cause, where the
+    /// facts give one.
+    fn detail(&self, _s: &dyn Syntax) -> Option<String> {
+        None
+    }
     /// The actions that the runtime computes.
     fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
         Vec::new()
@@ -891,7 +896,7 @@ impl Diagnostic {
             severity: f.severity(),
             function: f.function(),
             headline: f.headline(s),
-            detail: None,
+            detail: f.detail(s),
             expected: None,
             received: None,
             suggestions: f.suggestions(s),
@@ -906,9 +911,10 @@ impl Diagnostic {
     /// (`catalog::kind_of()`), and the crate's tests check its suggestions,
     /// each of which begins in lowercase, with its imperative verb or its
     /// gloss's verb, and ends without a period. A release build compiles
-    /// neither check, so the record passes through unchanged.
+    /// neither check, so the record passes through unchanged. Every record
+    /// built as a literal, in this crate or another, passes through it.
     /// spec: R8/cleanup#typed-messages
-    pub(crate) fn checked(self) -> Diagnostic {
+    pub fn checked(self) -> Diagnostic {
         #[cfg(debug_assertions)]
         {
             let kind = catalog::kind_of(&self.code, self.severity);

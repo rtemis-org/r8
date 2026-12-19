@@ -442,18 +442,21 @@ fn an_extension_of_a_hosts_form_is_refused_at_its_place() {
     );
 }
 
-/// A structure that is no IR document is one problem, `declaration_read`, at the
+/// A structure that is no IR document is one problem, `declaration_not_read`, at the
 /// document, whose message holds serde_json's line and column; a default
 /// that is no value of its type keeps its own code.
 #[test]
-fn a_structure_of_no_ir_form_is_declaration_read_with_its_line_and_column() {
+fn a_structure_of_no_ir_form_is_declaration_not_read_with_its_line_and_column() {
     let field = json!({"name": "a", "type": {"kind": "quaternion"}});
     let text = doc("ns", json!([st("T", json!([field]))]), json!([]));
     let ps = IrDocument::from_json(&text, &NoLookup)
         .unwrap_err()
         .problems();
     assert_eq!(ps.len(), 1);
-    assert_eq!((ps[0].code, ps[0].path.as_str()), ("declaration_read", ""));
+    assert_eq!(
+        (ps[0].code, ps[0].path.as_str()),
+        ("declaration_not_read", "")
+    );
     assert!(ps[0].message.contains("quaternion"), "{}", ps[0].message);
     assert!(ps[0].message.contains("line 1 column"), "{}", ps[0].message);
 }

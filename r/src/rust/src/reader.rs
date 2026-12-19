@@ -71,7 +71,7 @@ fn name(s: &str, path: &str) -> Read<Name> {
 }
 
 fn read<T: serde::de::DeserializeOwned>(x: SEXP, path: &str) -> Read<T> {
-    crate::irde::from_r(x).map_err(|e| problem("declaration_read", path, e.to_string()))
+    crate::irde::from_r(x).map_err(|e| problem("declaration_not_read", path, e.to_string()))
 }
 
 /// The member `key` of a named list, or `NULL`.

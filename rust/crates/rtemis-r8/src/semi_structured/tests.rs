@@ -210,7 +210,7 @@ fn extensions_are_a_map_of_free_form_values() {
 
 /// A host's extensions refuse a value at its place within the extension,
 /// `extension_value_invalid`, and a form other than a named list at the
-/// extensions, `declaration_read`.
+/// extensions, `declaration_not_read`.
 /// spec: R8/class-system#free-form-values
 #[test]
 fn a_hosts_extensions_are_refused_at_their_place() {
@@ -233,7 +233,7 @@ fn a_hosts_extensions_are_refused_at_their_place() {
     let e = read(&Literal::Logical(true)).unwrap_err();
     assert_eq!(
         (e.code, e.path.as_str()),
-        ("declaration_read", "/fields/0/extensions")
+        ("declaration_not_read", "/fields/0/extensions")
     );
 }
 

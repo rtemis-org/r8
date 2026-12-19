@@ -476,15 +476,17 @@ pub(crate) fn is_jump_held() -> bool {
 }
 
 /// Continues the held jump of R, once the Rust frames that called the body
-/// have returned; R's jump leaves the frame, so the function does not return.
-/// Its callers call it where [`is_jump_held()`] holds, and `R_init_R8()`
-/// registers the C function before any call of R8.
-pub(crate) fn resume_jump() -> ! {
+/// have returned; R's jump leaves the frame, so the function returns only
+/// where the C function is not registered, with the error of the protection
+/// ([`crate::interrupt::walk_ended()`]). Its callers call it where
+/// [`is_jump_held()`] holds, and `R_init_R8()` registers the C function before
+/// any call of R8.
+pub(crate) fn resume_jump() -> extendr_api::Error {
     if let Some(f) = compiled_fn(4) {
         let f: unsafe extern "C" fn() = unsafe { std::mem::transmute::<*mut (), _>(f) };
         unsafe { f() };
     }
-    unreachable!()
+    crate::interrupt::walk_ended()
 }
 
 /// The outcome of an R call that R8's Rust makes with R's handlers visible

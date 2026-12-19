@@ -107,7 +107,7 @@ impl std::error::Error for ReadError {}
 
 impl ReadError {
     /// The problems of the read, as a host reports them: those of a
-    /// declaration's defaults and rules, and `declaration_read` for a text or a
+    /// declaration's defaults and rules, and `declaration_not_read` for a text or a
     /// structure that is no IR document ([`DeclError::not_read`]).
     /// spec: R8/class-system#ir-document
     pub fn problems(self) -> Vec<DeclError> {

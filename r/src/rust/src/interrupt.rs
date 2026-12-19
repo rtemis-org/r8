@@ -120,7 +120,7 @@ pub(crate) fn interruptible_if<T>(long: bool, f: impl FnOnce() -> Result<T>) -> 
         if crate::rust_stored::is_jump_held() {
             drop(out);
             state.restore();
-            crate::rust_stored::resume_jump();
+            return Err(crate::rust_stored::resume_jump());
         }
         return out.unwrap_or_else(|p| resume_unwind(p));
     }
@@ -142,7 +142,7 @@ pub(crate) fn interruptible_if<T>(long: bool, f: impl FnOnce() -> Result<T>) -> 
     if crate::rust_stored::is_jump_held() {
         drop(out);
         state.restore();
-        crate::rust_stored::resume_jump();
+        return Err(crate::rust_stored::resume_jump());
     }
     match out {
         Ok(Some(Some(v))) => v,

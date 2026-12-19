@@ -159,7 +159,7 @@ pub fn extensions<'a, A: Access<'a>>(
 /// factor, is refused as a field of that type refuses it. The refusal of one
 /// extension's value is `extension_value_invalid` at `{path}/{key}` and the
 /// pointer within the value, its sentence in the syntax `s`; the refusal of
-/// the extensions themselves, such as an unnamed list, is `declaration_read`
+/// the extensions themselves, such as an unnamed list, is `declaration_not_read`
 /// at `path`.
 /// spec: R8/class-system#free-form-values
 pub fn host_extensions<'a, A: Access<'a>>(
@@ -173,7 +173,7 @@ pub fn host_extensions<'a, A: Access<'a>>(
         match key {
             Some(key) => crate::ir::extension_value_invalid_error(&at, key, &why),
             None => crate::ir::DeclError {
-                code: "declaration_read",
+                code: "declaration_not_read",
                 path: at,
                 message: why,
                 fault: None,

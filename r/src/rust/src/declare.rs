@@ -268,7 +268,7 @@ fn r8_declare_type(ir: Robj, namespace: crate::utf8::Utf8) -> Result<List> {
 
 /// Declares by `declare` the declaration that the R object `ir` holds, read
 /// against the registry's snapshot; a declaration that does not read, its
-/// structure (`declaration_read`), its defaults, or its rules, gives the list of
+/// structure (`declaration_not_read`), its defaults, or its rules, gives the list of
 /// its problems, as a declaration's check reports its own.
 /// spec: R8/class-system#rules
 fn with_declaration<T: rtemis_r8::ir::Mirrored>(

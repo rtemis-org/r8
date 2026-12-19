@@ -118,7 +118,7 @@ pub(crate) fn declaration_from_r<T: Mirrored>(
 /// [`declaration_from_r`], with the problems of the read, each a
 /// `rtemis_r8::ir::DeclError` with its code at its JSON Pointer, which the
 /// declaration's check reports with its own: those of its defaults and its
-/// rules, `declaration_read` for a structure that is no form of the IR, and
+/// rules, `declaration_not_read` for a structure that is no form of the IR, and
 /// the problem the read states, such as a text of `json_ir()` where no
 /// declared type decides each number's kind ([`Path::untyped`]).
 /// spec: R8/class-system#rules
