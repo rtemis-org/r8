@@ -73,6 +73,37 @@ pub struct ColumnDef {
     pub required: bool,
 }
 
+impl FieldDef {
+    /// The field `name` of the type `ty`, with the defaults of a field that
+    /// states nothing else: no default value, the description `""`, not
+    /// sensitive, and no unit, `resolve`, ancestor, or extensions.
+    pub fn new(name: Name, ty: FieldType) -> FieldDef {
+        FieldDef {
+            name,
+            ty,
+            default: None,
+            description: "".into(),
+            sensitive: false,
+            unit: None,
+            resolve: None,
+            inherited_from: None,
+            extensions: None,
+        }
+    }
+}
+
+impl ColumnDef {
+    /// The column of the field `field`, with the defaults of a column that
+    /// states nothing else: not unique, and required.
+    pub fn new(field: FieldDef) -> ColumnDef {
+        ColumnDef {
+            field,
+            unique: false,
+            required: true,
+        }
+    }
+}
+
 /// A table's column as the code that reads tables sees it: a declared
 /// column of `type_table(columns = )`, or a struct's field in
 /// `type_table(of = S)`, which is required and not unique.

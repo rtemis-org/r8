@@ -200,17 +200,7 @@ fn full_field(n: &str, ty: FieldType) -> FieldDef {
 }
 
 fn bare_field(n: &str, ty: FieldType) -> FieldDef {
-    FieldDef {
-        name: name(n),
-        ty,
-        default: None,
-        description: Box::default(),
-        sensitive: false,
-        unit: None,
-        resolve: None,
-        inherited_from: None,
-        extensions: None,
-    }
+    FieldDef::new(name(n), ty)
 }
 
 /// One sample of every field type. The `match` below lists every variant, so

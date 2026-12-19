@@ -252,20 +252,13 @@ mod tests {
 
     /// A column of doubles, required where `required`.
     fn column(name: &str, required: bool) -> ColumnDef {
+        let field = FieldDef::new(
+            Name::new(name).expect("a name"),
+            FieldType::Double(DoubleType::default()),
+        );
         ColumnDef {
-            field: FieldDef {
-                name: Name::new(name).expect("a name"),
-                ty: FieldType::Double(DoubleType::default()),
-                default: None,
-                description: "".into(),
-                sensitive: false,
-                unit: None,
-                resolve: None,
-                inherited_from: None,
-                extensions: None,
-            },
-            unique: false,
             required,
+            ..ColumnDef::new(field)
         }
     }
 

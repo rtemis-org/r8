@@ -4,8 +4,10 @@
 //! ([`StoredAs::of()`]) from the host's description of the column and of the
 //! value; this module describes them, splices the cells into a copy of the
 //! column in that storage, and passes the new columns to the write of whole
-//! columns ([`super::write_columns()`]), which checks them against their types
-//! and the rules that read them once.
+//! columns ([`super::written()`] of [`AssignCall::WriteCells`]), which checks
+//! the written rows against the columns' types and the rules that read them,
+//! or every row where the core's description of the part names none
+//! ([`rtemis_r8::table::assign::Part::rows`]).
 //!
 //! spec: R8/class-system#writes
 
@@ -23,13 +25,15 @@ use rtemis_r8::diagnostic::relations::{Operation, OperationRefused};
 use rtemis_r8::diagnostic::tables::{Check, Internal};
 use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType};
 use rtemis_r8::problem::RSyntax;
+use rtemis_r8::table::assign::AssignCall;
 use rtemis_r8::table::assign::cells::{ColumnCells, GivenCells, StoredAs, whole_integers};
 use rtemis_r8::table::part::number_rows;
+use rtemis_r8::tree::first_repeated;
 use rtemis_r8::validate::{Change, ValueError};
 
 use super::{
-    Held, IndexPart, choose, column_positions, held_column_type, named_list, not_asked_refusal,
-    not_held_refusal, positions, refusal, rows_refusal, write_columns,
+    Held, IndexPart, NotHeld, choose, column_positions, held_column_type, named_list,
+    not_asked_refusal, not_held_refusal, positions, refusal, rows_refusal,
 };
 use crate::construct::{problems, with_cache};
 use crate::rview::{
@@ -61,34 +65,45 @@ fn r8_set_cells(x: Robj, i: Robj, j: Robj, value: Robj, written: Robj) -> Result
 
 /// [`r8_set_cells()`].
 fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<Robj> {
+    // A value made under another declaration of its type is refused with the
+    // problem `declaration_changed`, as a write of whole columns refuses it.
     let h = match Held::from_value(x) {
         Ok(h) => h,
+        Err(NotHeld::Other(m)) => return problems(&[super::declaration_changed(&m)]),
         Err(e) => return Ok(not_held_refusal(e, x)),
     };
-    // A name that the table lacks is a column that `r8set()` adds.
-    if sexptype(js) == SEXPTYPE::STRSXP {
-        for k in crate::rview::strings(js).into_iter().flatten() {
-            if !h.names.contains(&k) {
-                return Ok(operation_refusal(
-                    Operation::ColumnAddedByWrite,
-                    Some(k.to_string()),
+    // A name that the table lacks is a column that `r8set()` adds. Each name
+    // is found by the address of its string, so that a write of a wide table
+    // reads no other name; a missing name, a name given twice, and positions
+    // take the reader of positions, and its refusal.
+    let asked = crate::rview::strings(js);
+    let mut cols: Vec<usize> = Vec::with_capacity(asked.len());
+    for k in asked.iter().flatten() {
+        let Some(p) = h.position(k) else {
+            return Ok(operation_refusal(
+                Operation::ColumnAddedByWrite,
+                Some(k.to_string()),
+            ));
+        };
+        cols.push(p);
+    }
+    let texts = asked.iter().map(|a| a.as_deref().unwrap_or_default());
+    if cols.is_empty() || cols.len() != asked.len() || first_repeated(texts).is_some() {
+        cols = match column_positions(js, &h.names) {
+            Ok(at) => at.into_iter().map(|p| p as usize).collect(),
+            Err(e) => {
+                let width = h.names.len();
+                return Ok(not_asked_refusal(
+                    e,
+                    "j",
+                    IndexPart::Column,
+                    &h.names,
+                    width,
+                    js,
                 ));
             }
-        }
+        };
     }
-    let cols: Vec<usize> = match column_positions(js, &h.names) {
-        Ok(at) => at.into_iter().map(|p| p as usize).collect(),
-        Err(e) => {
-            return Ok(not_asked_refusal(
-                e,
-                "j",
-                IndexPart::Column,
-                &h.names,
-                h.names.len(),
-                js,
-            ));
-        }
-    };
     let n = h.rows as usize;
     let at: Vec<u32> = if is_null(is) {
         (0..n as u32).collect()
@@ -117,8 +132,9 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
     let mut made: Vec<Change> = Vec::new();
     let mut new: Vec<Robj> = Vec::with_capacity(cols.len());
     let given = given_cells(value);
-    for &c in &cols {
-        let k = &*h.names[c];
+    let names: Vec<Cow<'static, str>> = cols.iter().map(|&c| h.name(c)).collect();
+    for (&c, k) in cols.iter().zip(&names) {
+        let k = &**k;
         let col = h.column(c);
         let same = same_storage(col, value);
         let zone = inherits(col, "POSIXct").then(|| crate::rview::host_zone(col));
@@ -183,12 +199,12 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
         };
         new.push(spliced);
     }
-    let changes: Vec<(&str, SEXP)> = cols
+    let changes: Vec<(&str, SEXP)> = names
         .iter()
         .zip(&new)
-        .map(|(&c, v)| (&*h.names[c], unsafe { v.get() }))
+        .map(|(k, v)| (&**k, unsafe { v.get() }))
         .collect();
-    match write_columns(x, &changes)? {
+    match super::written(&h, &changes, AssignCall::WriteCells { rows: &at })? {
         Ok((v, more)) => {
             made.extend(more);
             if !made.is_empty() {
@@ -228,26 +244,17 @@ fn alone(
 ) -> Result<(Vec<ValueError>, Vec<Change>)> {
     let draft = named_list(&[value], &[k]);
     set_rows(unsafe { draft.get() }, xlen(value) as u64);
-    let columns = [ColumnDef {
-        field: FieldDef {
-            name: rtemis_r8::name::Name::column(k)
-                .map_err(|e| extendr_api::Error::Other(e.to_string()))?,
-            ty: ty.clone(),
-            default: None,
-            description: "".into(),
-            sensitive: h
-                .def()
-                .columns
-                .iter()
-                .any(|c| c.name.as_str() == k && c.sensitive),
-            unit: None,
-            resolve: None,
-            inherited_from: None,
-            extensions: None,
-        },
-        unique: false,
-        required: true,
-    }];
+    let name =
+        rtemis_r8::name::Name::column(k).map_err(|e| extendr_api::Error::Other(e.to_string()))?;
+    let sensitive = h
+        .def()
+        .columns
+        .iter()
+        .any(|c| c.name.as_str() == k && c.sensitive);
+    let columns = [ColumnDef::new(FieldDef {
+        sensitive,
+        ..FieldDef::new(name, ty.clone())
+    })];
     let checked = with_cache(|cache| {
         crate::checks::check_table_access(
             RView::Draft(unsafe { draft.get() }, "", None),

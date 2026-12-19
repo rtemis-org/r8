@@ -891,6 +891,78 @@ test_that("x[i, j] <- value checks a declared column's type and the table's rule
   refuses_write(v, v[1, "k"] <- NA, "value_problems")
 })
 
+test_that("x[i, j] <- value checks the written rows of a current value, each problem at its row of the table", {
+  Tallies <- declare_in("wr5", {
+    new_table_type(
+      "Tallies",
+      columns = list(k = type_integer(), n = type_double()),
+      rules = list(rule(k < 100L, id = "SMALL"))
+    )
+  })
+  v <- Tallies(k = 1:10, n = as.double(1:10))
+  v[c(5, 8), "k"] <- c(50L, 80L)
+  expect_identical(v$k, c(1:4, 50L, 6:7, 80L, 9:10))
+  e <- refuses_write(v, v[c(5, 8), "k"] <- c(50L, 200L), "value_problems")
+  expect_identical(codes(e), "rule_violation")
+  expect_match(conditionMessage(e), "row 8", fixed = TRUE)
+  # A row asked for twice is checked once.
+  e <- refuses_write(v, v[c(8, 8), "k"] <- 200L, "value_problems")
+  expect_identical(codes(e), "rule_violation")
+  # The raven's own rules are checked at the written rows.
+  r <- r8to_raven(
+    data.frame(d1 = as.double(1:10), d2 = 0),
+    rules = list(rule(d1 < 100))
+  )
+  r[3, "d1"] <- 30
+  expect_identical(r$d1[[3L]], 30)
+  e <- refuses_write(r, r[c(2, 6), "d1"] <- c(20, 600), "value_problems")
+  expect_identical(codes(e), "rule_violation")
+  expect_match(conditionMessage(e), "row 6", fixed = TRUE)
+})
+
+test_that("x[i, j] <- value checks every row of a unique column, which the written value may repeat", {
+  Ids <- declare_in("wr6", {
+    new_table_type(
+      "Ids",
+      columns = list(
+        id = column(type_integer(), unique = TRUE),
+        n = type_double()
+      )
+    )
+  })
+  v <- Ids(id = 1:5, n = as.double(1:5))
+  v[2, "id"] <- 20L
+  expect_identical(v$id, c(1L, 20L, 3:5))
+  e <- refuses_write(v, v[4, "id"] <- 1L, "value_problems")
+  expect_identical(codes(e), "not_unique")
+  # A unique column that the write leaves keeps the written rows alone.
+  v[4, "n"] <- 40
+  expect_identical(v$n, c(1, 2, 3, 40, 5))
+})
+
+test_that("every write refuses a table made under another declaration of its type, naming declaration_changed", {
+  Doses <- declare_in("wr7", {
+    new_table_type("Doses", columns = list(k = type_integer()))
+  })
+  v <- Doses(k = 1:3)
+  declare_in("wr7", {
+    new_table_type(
+      "Doses",
+      columns = list(k = type_integer()),
+      rules = list(rule(k < 2L))
+    )
+  })
+  # The value hashes no more, so the refusal leaves it identical, unhashed.
+  before <- v
+  e <- refuses(v[1, "k"] <- 0L, "value_problems")
+  expect_identical(codes(e), "declaration_changed")
+  e <- refuses(v$k <- 0:2, "value_problems")
+  expect_identical(codes(e), "declaration_changed")
+  e <- refuses(r8set(v, list(k = 0:2)), "value_problems_argument")
+  expect_identical(codes(e), "declaration_changed")
+  expect_identical(v, before)
+})
+
 scenario(
   "F62",
   "x[i, j] <- value writes the cells of named columns and keeps each column's type",

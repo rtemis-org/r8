@@ -192,17 +192,8 @@ fn field_def(
     };
     let type_path = format!("{path}/type");
     if !inherits(x, "r8_field") {
-        return Ok(FieldDef {
-            name: n,
-            ty: field_type(x).map_err(|e| build_problem(&type_path, e))?,
-            default: None,
-            description: "".into(),
-            sensitive: false,
-            unit: None,
-            resolve: None,
-            inherited_from: None,
-            extensions: None,
-        });
+        let ty = field_type(x).map_err(|e| build_problem(&type_path, e))?;
+        return Ok(FieldDef::new(n, ty));
     }
     let ty = field_type(member(x, "type")).map_err(|e| build_problem(&type_path, e))?;
     let d = member(x, "default");

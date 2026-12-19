@@ -1445,8 +1445,9 @@ fn run_rules_of(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
 }
 
-/// Runs one `assign` case: the description of the result of a write or of
-/// `r8set()` of the columns `input.given` into a value of the table `type`,
+/// Runs one `assign` case: the description of the result of a write of columns
+/// or of cells, or of `r8set()`, of the columns `input.given` into a value of
+/// the table `type`,
 /// whose columns, in order, are `input.columns`, each with the type that it
 /// holds and its unit, and whose own rules are `input.rules`.
 fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
@@ -1522,12 +1523,16 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                 .map(|r| r.id.as_ref().map_or(Value::Null, |i| i.as_str().into()))
                 .collect()
         };
-        serde_json::json!({
+        let mut part = serde_json::json!({
             "columns": p.columns,
             "declared": p.declared.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
             "rules": ids(&p.rules),
             "own_rules": p.meta.as_ref().map_or_else(Vec::new, |m| ids(m.rules())),
-        })
+        });
+        if let Some(rows) = &p.rows {
+            part["rows"] = serde_json::json!(rows);
+        }
+        part
     };
     let errors = |e: Vec<rtemis_r8::validate::ValueError>| {
         let got = sorted_errors(e.into_iter().map(|e| (e.path, e.code.to_string(), None)));
@@ -1541,8 +1546,17 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let stated: Option<Vec<ColumnFacts>> = options["facts"]
         .as_array()
         .map(|a| a.iter().map(facts_of).collect());
+    let rows: Vec<u32> = options["rows"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|r| r.as_u64().map(|r| r as u32))
+                .collect()
+        })
+        .unwrap_or_default();
     let call = match options["call"].as_str() {
         Some("write") => AssignCall::Write,
+        Some("write_cells") => AssignCall::WriteCells { rows: &rows },
         Some("set") => AssignCall::Set {
             facts: stated.as_deref(),
         },

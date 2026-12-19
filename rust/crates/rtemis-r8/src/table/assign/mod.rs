@@ -2,9 +2,10 @@
 //! or cells of a table value and returns a new value.
 //!
 //! - [`assign()`]: the description of the result of a call that writes whole
-//!   columns ([`Assigned`]), a write ([`AssignCall::Write`]) or `r8set()`
-//!   ([`AssignCall::Set`]), and [`dry_run()`], the part of it that the dry run
-//!   of `r8set()` checks.
+//!   columns ([`Assigned`]), a write ([`AssignCall::Write`]), a write of cells
+//!   ([`AssignCall::WriteCells`]), whose check reads the written rows where it
+//!   can ([`Part::rows`]), or `r8set()` ([`AssignCall::Set`]), and
+//!   [`dry_run()`], the part of it that the dry run of `r8set()` checks.
 //! - [`cells`]: the storage in which the cells that `x[i, j] <- value` writes
 //!   enter each column.
 //! - [`SetCall`]: the reader of a call of `r8set()`, which reads the kind of
@@ -46,6 +47,13 @@ pub enum AssignCall<'a> {
     /// replaces a column that the table has, is checked against that column's
     /// type, which it keeps, and has no facts.
     Write,
+    /// `x[i, j] <- value`: a write ([`AssignCall::Write`]) of the cells of the
+    /// rows `rows` of each given column, positions from 0, which may repeat a
+    /// row. The check reads those rows alone where it can ([`Part::rows`]).
+    WriteCells {
+        /// The rows whose cells the call writes.
+        rows: &'a [u32],
+    },
     /// `r8set()`: each given column replaces a column or adds one. A column
     /// takes the type that the call states for it; a column that it replaces
     /// keeps its type otherwise, and a computed column of another kind is a
@@ -107,6 +115,16 @@ pub struct Part {
     /// A column that `declared` declares stores no type, a column of the table
     /// keeps its type, and a given column takes the type of its vector.
     pub meta: Option<TableMetadata>,
+    /// The rows that the check reads, from 0, in increasing order and each
+    /// once; `None` for every row. A write of cells
+    /// ([`AssignCall::WriteCells`]) gives the rows that it writes where the
+    /// value's identity is current and no column of `declared` is `unique`:
+    /// the other rows satisfied the same declarations and rules, and every
+    /// rule of a table reads one row (`rule_aggregate`, `rule_call`), so a
+    /// unique column's distinct cells are the one constraint of the part that
+    /// reads another row.
+    /// spec: R8/class-system#writes
+    pub rows: Option<Vec<u32>>,
 }
 
 /// The description of the result of a call that writes whole columns of a
@@ -198,10 +216,19 @@ pub fn assign<'m, 'n>(
         held_type,
     };
     let mode = match call {
-        AssignCall::Write => Mode::Write,
+        AssignCall::Write | AssignCall::WriteCells { .. } => Mode::Write,
         AssignCall::Set { facts } => Mode::Set(facts),
     };
-    let d = described(&t, given, mode)?;
+    let mut d = described(&t, given, mode)?;
+    if let AssignCall::WriteCells { rows } = call
+        && current
+        && !d.part.declared.iter().any(|c| c.unique)
+    {
+        let mut rows = rows.to_vec();
+        rows.sort_unstable();
+        rows.dedup();
+        d.part.rows = Some(rows);
+    }
     let width = meta.len();
     let index = NameIndex::new(def.columns.len());
     let declared = |k: &str| {
@@ -523,6 +550,7 @@ fn part_of(
         declared,
         rules,
         meta: part_meta,
+        rows: None,
     })
 }
 
@@ -537,21 +565,7 @@ fn column_def(name: &str, ty: &FieldType) -> Result<ColumnDef, Vec<ValueError>> 
             ..Default::default()
         }]
     })?;
-    Ok(ColumnDef {
-        field: FieldDef {
-            name,
-            ty: ty.clone(),
-            default: None,
-            description: "".into(),
-            sensitive: false,
-            unit: None,
-            resolve: None,
-            inherited_from: None,
-            extensions: None,
-        },
-        unique: false,
-        required: true,
-    })
+    Ok(ColumnDef::new(FieldDef::new(name, ty.clone())))
 }
 
 /// The problem of a given column `name` that the closed table's type `def`
@@ -861,6 +875,49 @@ mod tests {
         .expect("a part");
         assert!(part.rules.is_empty() && part.meta.is_none());
         assert_eq!(part.columns, vec![0]);
+    }
+
+    #[test]
+    fn a_write_of_cells_checks_its_rows_alone_where_the_value_is_current() {
+        let def = table(&["a", "b"], false, vec![less("R", "a", "b")]);
+        let meta = TableMetadata::empty(2);
+        let cells = AssignCall::WriteCells { rows: &[7, 2, 7] };
+        let a =
+            assigned(&def, &meta, &["a", "b"], &[given("a")], true, cells).expect("a description");
+        assert_eq!(a.part.rows, Some(vec![2, 7]));
+        assert_eq!(a.part.columns, vec![0, 1]);
+        assert_eq!(a.columns, vec![Source::Given(0), Source::X(1)]);
+        assert!(a.keeps_identity);
+        // A value whose identity is not current is checked at every row.
+        let a =
+            assigned(&def, &meta, &["a", "b"], &[given("a")], false, cells).expect("a description");
+        assert_eq!(a.part.rows, None);
+        // A write of whole columns is checked at every row.
+        let a = assigned(
+            &def,
+            &meta,
+            &["a", "b"],
+            &[given("a")],
+            true,
+            AssignCall::Write,
+        )
+        .expect("a description");
+        assert_eq!(a.part.rows, None);
+    }
+
+    #[test]
+    fn a_write_of_cells_of_a_unique_column_is_checked_at_every_row() {
+        let mut def = table(&["a", "b"], false, vec![]);
+        def.columns[0].unique = true;
+        let meta = TableMetadata::empty(2);
+        let cells = AssignCall::WriteCells { rows: &[0] };
+        let a =
+            assigned(&def, &meta, &["a", "b"], &[given("a")], true, cells).expect("a description");
+        assert_eq!(a.part.rows, None);
+        // A unique column outside the part leaves the written rows alone.
+        let a =
+            assigned(&def, &meta, &["a", "b"], &[given("b")], true, cells).expect("a description");
+        assert_eq!(a.part.rows, Some(vec![0]));
     }
 
     #[test]

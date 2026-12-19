@@ -3826,12 +3826,21 @@
               "additionalProperties": false,
               "properties": {
                 "call": {
-                  "description": "`write`, a write of columns that the table has; `set`, `r8set()`; or `dry_run`, the dry run of `r8set()`.",
+                  "description": "`write`, a write of columns that the table has; `write_cells`, a write of the cells of the rows `rows` of such columns; `set`, `r8set()`; or `dry_run`, the dry run of `r8set()`.",
                   "enum": [
                     "write",
+                    "write_cells",
                     "set",
                     "dry_run"
                   ]
+                },
+                "rows": {
+                  "description": "For `write_cells`, the rows that the call writes, from 0, which may repeat a row.",
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
                 },
                 "current": {
                   "description": "Whether the value's identity is current; `true` where absent.",
@@ -3964,6 +3973,14 @@
                         "own_rules": {
                           "description": "The IDs of the table's own rules that read a given column.",
                           "type": "array"
+                        },
+                        "rows": {
+                          "description": "The rows that the check reads, from 0, in increasing order and each once, where it reads the written rows alone; absent for every row.",
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
                         }
                       }
                     }

@@ -2179,20 +2179,25 @@ fn table_drop(x: &Robj, j: &Robj, call: ExtractCall) -> Result<Robj> {
 /// it has ([`assigned()`], [`AssignCall::Write`]), or the problems of it.
 pub(crate) fn write_columns(x: SEXP, changes: &[(&str, SEXP)]) -> Result<Outcome> {
     match Held::of(x) {
-        Ok(h) => {
-            let given: Vec<GivenColumn<'_>> = changes
-                .iter()
-                .map(|&(name, v)| GivenColumn {
-                    name,
-                    inferred_type: crate::rview::vector_type(v),
-                    ..Default::default()
-                })
-                .collect();
-            let values: Vec<SEXP> = changes.iter().map(|&(_, v)| v).collect();
-            assigned(&h, &given, &values, &[], AssignCall::Write)
-        }
+        Ok(h) => written(&h, changes, AssignCall::Write),
         Err(m) => Ok(Err(vec![declaration_changed(&m)])),
     }
+}
+
+/// The table value `h` with the columns of `changes` written, each a column
+/// that it has, as `call` states: a write of whole columns or of cells
+/// ([`AssignCall::WriteCells`]), or the problems of it.
+fn written(h: &Held, changes: &[(&str, SEXP)], call: AssignCall<'_>) -> Result<Outcome> {
+    let given: Vec<GivenColumn<'_>> = changes
+        .iter()
+        .map(|&(name, v)| GivenColumn {
+            name,
+            inferred_type: crate::rview::vector_type(v),
+            ..Default::default()
+        })
+        .collect();
+    let values: Vec<SEXP> = changes.iter().map(|&(_, v)| v).collect();
+    assigned(h, &given, &values, &[], call)
 }
 
 /// The problem of a table value whose declaration does not read, as `m` states.
@@ -2306,7 +2311,10 @@ fn assigned(
 /// columns and the table's length; the changes of storage that the check
 /// makes, or the problems that refuse it, each rule's at its place among the
 /// table's rules. A column of `known_finite`, which `calc()` computed and found
-/// finite, is not scanned against a double type without bounds.
+/// finite, is not scanned against a double type without bounds. Where the part
+/// names its rows ([`AssignPart::rows`]), the draft holds the part's columns at
+/// those rows alone, and each problem is placed at its row of the table.
+/// spec: R8/class-system#writes
 fn checked_part(
     h: &Held,
     columns: &[Source],
@@ -2328,10 +2336,24 @@ fn checked_part(
     // The draft's compact row names hold the table's row count, against which
     // each of its columns is checked. A table whose columns all change takes
     // the length of its new columns; a table of no columns gives its rows to
-    // each column it takes.
+    // each column it takes. A draft of the written rows holds their count.
+    let gathered = part
+        .rows
+        .as_ref()
+        .map(|r| gather_rows(&cols, r, StringWrites::Api));
+    let cols: Vec<SEXP> = match &gathered {
+        Some(g) => (0..cols.len())
+            .map(|i| unsafe { VECTOR_ELT(g.get(), i as R_xlen_t) })
+            .collect(),
+        None => cols,
+    };
     let draft = named_list(&cols, &names);
-    if columns.iter().any(|s| matches!(s, Source::X(_))) || (h.meta.is_empty() && h.rows > 0) {
-        set_rows(unsafe { draft.get() }, h.rows);
+    if part.rows.is_some()
+        || columns.iter().any(|s| matches!(s, Source::X(_)))
+        || (h.meta.is_empty() && h.rows > 0)
+    {
+        let rows = part.rows.as_ref().map_or(h.rows, |r| r.len() as u64);
+        set_rows(unsafe { draft.get() }, rows);
     }
     let mut checked = crate::rview::with_known_finite(known_finite, || {
         with_cache(|cache| {
@@ -2348,6 +2370,9 @@ fn checked_part(
     });
     if checked.errors.is_empty() {
         return Ok(checked.changes);
+    }
+    if let Some(rows) = &part.rows {
+        rtemis_r8::table::part::number_rows(&mut checked.errors, rows, rows.len());
     }
     let own_rules = part.meta.as_ref().map_or(&[][..], |m| m.rules());
     number_rules(&mut checked.errors, &def.rules, h.meta.rules(), &|r| {
@@ -3423,21 +3448,12 @@ fn r8_table_schema(x: Robj) -> Result<Robj> {
             .map_err(|_| fail(format!("column `{k}` has no type of a column")))?
             .into_owned();
         let f = h.meta.facts(i).cloned().unwrap_or_default();
-        columns.push(rtemis_r8::ir::ColumnDef {
-            field: rtemis_r8::ir::FieldDef {
-                name: rtemis_r8::name::Name::column(&**k).map_err(|e| fail(e.to_string()))?,
-                ty,
-                default: None,
-                description: f.description.unwrap_or_default().into(),
-                sensitive: false,
-                unit: f.unit.map(String::into_boxed_str),
-                resolve: None,
-                inherited_from: None,
-                extensions: None,
-            },
-            unique: false,
-            required: true,
-        });
+        let name = rtemis_r8::name::Name::column(&**k).map_err(|e| fail(e.to_string()))?;
+        columns.push(rtemis_r8::ir::ColumnDef::new(rtemis_r8::ir::FieldDef {
+            description: f.description.unwrap_or_default().into(),
+            unit: f.unit.map(String::into_boxed_str),
+            ..rtemis_r8::ir::FieldDef::new(name, ty)
+        }));
     }
     let t = FieldType::Table {
         columns: columns.into_boxed_slice(),
