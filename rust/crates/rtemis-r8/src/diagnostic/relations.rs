@@ -11,7 +11,7 @@
 //! spec: R8/class-system#declaring-types-in-r
 
 use super::call::{CallExpr, call, hole, reference};
-use super::{Condition, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
+use super::{Condition, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
 use crate::problem::{Lit, Syntax, and_list, or_list};
 
 /// The names `names`, each written by the syntax `s`.
@@ -430,6 +430,14 @@ pub enum Relation {
         /// The type or the value, as the host describes it.
         received: Received,
     },
+    /// A type object whose type the registry does not hold.
+    UnknownType {
+        /// The type, by its qualified name, or an enum's variant as
+        /// `ns::Enum@Variant`.
+        type_name: String,
+        /// The type object, as the host describes it.
+        received: Received,
+    },
     /// A value whose type object is in no loaded namespace.
     TypeObjectNotLoaded {
         /// The type, by its qualified name.
@@ -717,6 +725,34 @@ fn more_refused_sentence(count: usize, nouns: &str, s: &dyn Syntax) -> String {
     }
 }
 
+impl Relation {
+    /// The refusal `unknown_type` of the type object of `type_name`, a
+    /// qualified name or `ns::Enum@Variant`, whose type the registry does not
+    /// hold. spec: R8/class-system#registry
+    pub fn unknown_type(type_name: &str) -> Relation {
+        Relation::UnknownType {
+            type_name: type_name.to_string(),
+            received: Received {
+                class: Some(type_name.to_string()),
+                ..Received::of(Object::Type)
+            },
+        }
+    }
+
+    /// The code `unknown_type` and the message of [`Relation::unknown_type`]
+    /// in the syntax `s`, its headline and its suggestion as one clause, for
+    /// a fault that the binding reports as a code and a message: a C service
+    /// of a Rust-stored type, or the build of a value that a stream gave.
+    /// spec: R8/class-system#registry
+    pub fn unknown_type_fault(type_name: &str, s: &dyn Syntax) -> (&'static str, String) {
+        let r = Relation::unknown_type(type_name);
+        let fix: Vec<String> = r.suggestions(s).iter().map(|x| x.text(s)).collect();
+        let head = r.headline(s);
+        let head = head.trim_end_matches('.');
+        ("unknown_type", format!("{head}; {}", fix.join("; ")))
+    }
+}
+
 impl Refusal for Relation {
     fn code(&self) -> String {
         match self {
@@ -742,6 +778,7 @@ impl Refusal for Relation {
             Relation::JsonNotUtf8 { .. } => "json_not_utf8",
             Relation::NotAncestor { .. } => "not_ancestor",
             Relation::TypeStale { .. } => "type_stale",
+            Relation::UnknownType { .. } => "unknown_type",
             Relation::TypeObjectNotLoaded { .. } => "type_object_not_loaded",
             Relation::ValueWithoutIdentity { .. } => "value_without_identity",
             Relation::ExplainCall { .. } => "explain_call",
@@ -782,6 +819,7 @@ impl Refusal for Relation {
         match self {
             Relation::NotAncestor { .. }
             | Relation::TypeStale { .. }
+            | Relation::UnknownType { .. }
             | Relation::TypeObjectNotLoaded { .. }
             | Relation::ValueWithoutIdentity { .. }
             | Relation::RuleWithWhen { .. }
@@ -915,6 +953,7 @@ impl Refusal for Relation {
             } => format!(
                 "`{type_name}` is declared against another declaration of `{parent}` than the registered one."
             ),
+            Relation::UnknownType { type_name, .. } => format!("`{type_name}` is not registered."),
             Relation::TypeObjectNotLoaded { type_name, .. } => {
                 format!("The type object of `{type_name}` is in no loaded namespace.")
             }
@@ -1203,6 +1242,7 @@ impl Refusal for Relation {
             Relation::TypeStale { parent, .. } => {
                 format!("a type declared against the registered declaration of `{parent}`")
             }
+            Relation::UnknownType { .. } => "a type that the registry holds".to_string(),
             Relation::TypeObjectNotLoaded { .. } => {
                 "a value whose type object is in a loaded namespace".to_string()
             }
@@ -1398,6 +1438,7 @@ impl Refusal for Relation {
             | Relation::JsonNotUtf8 { received }
             | Relation::NotAncestor { received, .. }
             | Relation::TypeStale { received, .. }
+            | Relation::UnknownType { received, .. }
             | Relation::TypeObjectNotLoaded { received, .. }
             | Relation::ValueWithoutIdentity { received }
             | Relation::ExplainCall { received }
@@ -1635,6 +1676,9 @@ impl Refusal for Relation {
                 type_name, parent, ..
             } => vec![Suggestion::words(format!(
                 "declare `{type_name}` again after `{parent}`, or reload the package that declares it"
+            ))],
+            Relation::UnknownType { type_name, .. } => vec![Suggestion::words(format!(
+                "load the package that declares `{type_name}`, or declare it"
             ))],
             Relation::TypeObjectNotLoaded { type_name, .. } => vec![Suggestion::words(format!(
                 "load the package that declares `{type_name}`"
@@ -2228,6 +2272,23 @@ mod tests {
         );
         assert_eq!(Operation::from_code("cells_value_length"), None);
         assert_eq!(Operation::from_code("object_altered"), None);
+    }
+
+    /// A type object whose type the registry does not hold is the refusal
+    /// `unknown_type`, of kind `type`. spec: R8/class-system#registry
+    #[test]
+    fn an_unknown_type_names_the_type_object() {
+        let r = Relation::unknown_type("geo::Point");
+        assert_eq!(r.code(), "unknown_type");
+        assert_eq!(r.kind(), PairKind::Type);
+        let s = crate::problem::RSyntax;
+        assert_eq!(
+            Diagnostic::refusal(&r, &s).render(&s),
+            "`geo::Point` is not registered. [unknown_type]\n    \
+             Expected: a type that the registry holds\n    \
+             Received: the R8 type `geo::Point`\n  \
+             Suggestion: load the package that declares `geo::Point`, or declare it"
+        );
     }
 
     #[test]

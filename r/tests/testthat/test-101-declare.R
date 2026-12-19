@@ -300,7 +300,13 @@ test_that("a restored registry takes back the declarations made after its save",
   # A token other than the most recent save's is an error.
   outer <- R8:::r8_registry_save()
   inner <- R8:::r8_registry_save()
-  expect_error(R8:::r8_registry_release(outer), "reverse order")
+  res <- R8:::r8_registry_release(outer)
+  expect_s3_class(res, "r8_refused")
+  expect_error(
+    R8:::r8_raise(res[["record"]]),
+    "reverse order of their saves",
+    class = "r8_error_internal"
+  )
   R8:::r8_registry_release(inner)
   R8:::r8_registry_release(outer)
   # The namespace claims made after a save are taken back too.
@@ -474,7 +480,14 @@ test_that("a failed declaration leaves the registry unchanged", {
     ),
     class = "r8_error_declaration_failed"
   )
-  expect_error(R8:::r8_type_document("regfail::Line"), "not registered")
+  res <- R8:::r8_type_document("regfail::Line")
+  expect_s3_class(res, "r8_refused")
+  expect_error(
+    R8:::r8_raise(res[["record"]]),
+    "`regfail::Line` is not registered.",
+    fixed = TRUE,
+    class = "r8_error_unknown_type"
+  )
   # A failed first declaration in a namespace leaves no document for it.
   expect_error(
     declare_in(
@@ -486,7 +499,7 @@ test_that("a failed declaration leaves the registry unchanged", {
     ),
     class = "r8_error_declaration_failed"
   )
-  expect_error(R8:::r8_type_document("regfresh::Bad"), "not registered")
+  expect_s3_class(R8:::r8_type_document("regfresh::Bad"), "r8_refused")
   expect_length(R8:::r8_check_namespaces("regfresh")[["code"]], 0L)
   # An identical declaration is accepted again.
   expect_no_error(declare_in(

@@ -164,7 +164,7 @@ fn default_value(
             let errors = crate::construct::with_cache(|cache| {
                 crate::checks::validate_field_access(view, ty, lookup, cache)
             });
-            match errors.iter().find(|e| e.code != "unknown_type") {
+            match errors.iter().find(|e| !e.is_unknown_type()) {
                 Some(e) => Err(invalid(&format!("{path}{}", e.path), &e.message)),
                 None => literal(Literal::of(view, ty, lookup)),
             }

@@ -80,6 +80,29 @@ impl std::fmt::Display for RegistryError {
     }
 }
 
+impl RegistryError {
+    /// The record of R8's failure `internal` that the error is, in the syntax
+    /// `s`: [`Check::RegistryOrder`] or [`Check::DeclarationCheck`].
+    /// spec: R8/class-system#registry
+    ///
+    /// [`Check::RegistryOrder`]: crate::diagnostic::tables::Check::RegistryOrder
+    /// [`Check::DeclarationCheck`]: crate::diagnostic::tables::Check::DeclarationCheck
+    pub fn record(&self, s: &dyn crate::problem::Syntax) -> crate::diagnostic::Diagnostic {
+        use crate::diagnostic::tables::{Check, Internal};
+        let check = match self {
+            RegistryError::CheckPanicked => Check::DeclarationCheck,
+            RegistryError::Unbalanced => Check::RegistryOrder,
+        };
+        Internal::record_of(&check, s)
+    }
+
+    /// The text of [`RegistryError::record`], for a host whose path carries
+    /// only text.
+    pub fn text(&self, s: &dyn crate::problem::Syntax) -> String {
+        self.record(s).render(s)
+    }
+}
+
 /// A saved state, which `restore()` brings back and `release()` discards;
 /// a host passes its number across its own interface.
 #[derive(Debug, PartialEq, Eq)]

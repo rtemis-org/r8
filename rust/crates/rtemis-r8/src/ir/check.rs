@@ -402,7 +402,7 @@ impl Checker<'_> {
                     &mut crate::validate::RuleCache::new(),
                 )
                 .into_iter()
-                .filter(|e| e.code != "unknown_type")
+                .filter(|e| !e.is_unknown_type())
                 {
                     self.errors.push(default_invalid_error(
                         &format!("{fpath}/default{}", e.path),
@@ -1084,7 +1084,7 @@ impl Checker<'_> {
                     &mut crate::validate::RuleCache::new(),
                 )
                 .into_iter()
-                .filter(|e| e.code != "unknown_type")
+                .filter(|e| !e.is_unknown_type())
                 {
                     self.errors.push(default_invalid_error(
                         &format!("{path}/default{}", e.path),

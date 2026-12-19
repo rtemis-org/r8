@@ -387,6 +387,7 @@ pub static ENTRIES: &[Entry] = &[
     record("json_not_utf8", Type, Severity::Error),
     record("type_stale", Type, Severity::Error),
     record("type_object_not_loaded", Type, Severity::Error),
+    record("unknown_type", Type, Severity::Error),
     record("value_without_identity", Type, Severity::Error),
     record("explain_call", Argument, Severity::Error),
     record("function_not_documented", Type, Severity::Error),

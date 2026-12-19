@@ -1820,6 +1820,28 @@ pub enum Check {
     /// that holds none, such as R's object of another class than
     /// `r8_value_errors`.
     ValueErrors,
+    /// The order of the registry's saved states, which a host restores or
+    /// releases in the reverse order of their saves
+    /// ([`crate::registry::RegistryError::Unbalanced`]).
+    RegistryOrder,
+    /// The check of a declaration that the registry runs before it registers
+    /// the declaration, which panicked; the registry is unchanged
+    /// ([`crate::registry::RegistryError::CheckPanicked`]).
+    DeclarationCheck,
+    /// The named type `type_name` of a document or a literal whose types the
+    /// same call has checked against the registry, which a decoder finds the
+    /// registry lacks.
+    DocumentType {
+        /// The type's qualified name.
+        type_name: String,
+    },
+    /// The Parquet file that R8.io's `parquet_open()` opened for one read,
+    /// which the read takes: `taken` where a read or `parquet_close()` has
+    /// taken it, otherwise the object given holds no such file.
+    ParquetOpened {
+        /// Whether a read or `parquet_close()` has taken the file.
+        taken: bool,
+    },
 }
 
 impl Check {
@@ -1851,6 +1873,14 @@ impl Check {
                 s.function(function)
             ),
             Check::ValueErrors => "the problems of a value that its binding holds".to_string(),
+            Check::RegistryOrder => "the order of the registry's saved states".to_string(),
+            Check::DeclarationCheck => "a declaration before the registry holds it".to_string(),
+            Check::DocumentType { type_name } => {
+                format!("the type `{type_name}` of a value that the call decodes")
+            }
+            Check::ParquetOpened { .. } => {
+                "the Parquet file that `parquet_open()` opened for the read".to_string()
+            }
         }
     }
 
@@ -1866,6 +1896,19 @@ impl Check {
             ),
             Check::State { .. } => Some("the value holds no state".to_string()),
             Check::ValueErrors => Some("the object read holds no problems of a value".to_string()),
+            Check::RegistryOrder => Some(crate::registry::RegistryError::Unbalanced.to_string()),
+            Check::DeclarationCheck => {
+                Some(crate::registry::RegistryError::CheckPanicked.to_string())
+            }
+            Check::DocumentType { type_name } => Some(format!(
+                "the registry does not hold `{type_name}`, which the call checked before it decoded the value"
+            )),
+            Check::ParquetOpened { taken: true } => {
+                Some("a read or `parquet_close()` has taken the file".to_string())
+            }
+            Check::ParquetOpened { taken: false } => {
+                Some("the object given holds no file of `parquet_open()`".to_string())
+            }
             Check::Companion { function, plan } => Some(format!(
                 "`{}` has no body in Rust of its {}",
                 s.function(function),
@@ -1953,6 +1996,22 @@ impl Internal {
             Some(cause) => i.record(&cause, s),
             None => Diagnostic::condition(&i, s),
         }
+    }
+
+    /// The text of [`Internal::record_of()`], for a host whose path carries
+    /// only text.
+    pub fn text_of(check: &Check, s: &dyn Syntax) -> String {
+        Internal::record_of(check, s).render(s)
+    }
+
+    /// The text of [`Check::DocumentType`] for the named type `type_name`,
+    /// which a decoder finds missing from a document that the same call
+    /// checked.
+    pub fn document_type_text(type_name: &impl std::fmt::Display, s: &dyn Syntax) -> String {
+        let check = Check::DocumentType {
+            type_name: type_name.to_string(),
+        };
+        Internal::text_of(&check, s)
     }
 
     /// The record of the failure, with the inner text as its cause.
@@ -2419,6 +2478,51 @@ mod tests {
         assert_eq!(
             d.cause.map(|c| c.headline).as_deref(),
             Some("the object read holds no problems of a value")
+        );
+        let d = Internal::record_of(&Check::RegistryOrder, &RSyntax);
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking the order of the registry's saved states."
+        );
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some(
+                "the registry's saved states are restored or released in the reverse order of \
+                 their saves"
+            )
+        );
+        let d = Internal::record_of(&Check::DeclarationCheck, &RSyntax);
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking a declaration before the registry holds it."
+        );
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some("the declaration's check failed; the registry is unchanged")
+        );
+        let d = Internal::record_of(
+            &Check::DocumentType {
+                type_name: "geo::Point".into(),
+            },
+            &RSyntax,
+        );
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking the type `geo::Point` of a value that the call decodes."
+        );
+        let d = Internal::record_of(&Check::ParquetOpened { taken: true }, &RSyntax);
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking the Parquet file that `parquet_open()` opened for the read."
+        );
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some("a read or `parquet_close()` has taken the file")
+        );
+        let d = Internal::record_of(&Check::ParquetOpened { taken: false }, &RSyntax);
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some("the object given holds no file of `parquet_open()`")
         );
     }
 

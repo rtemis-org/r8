@@ -10,8 +10,11 @@ use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_ffi::{R_xlen_t, SEXPTYPE, VECTOR_ELT};
 use rtemis_r8::abi::{Codec, ERROR, Error, OK, Sexp, Status, UNWIND};
+use rtemis_r8::diagnostic::codecs::CodecVariant;
 use rtemis_r8::diagnostic::messages::Message;
-use rtemis_r8::name::QualifiedName;
+use rtemis_r8::diagnostic::messages::r_package::CodecMissing;
+use rtemis_r8::diagnostic::relations::Relation;
+use rtemis_r8::name::{NameError, QualifiedName};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 
@@ -232,14 +235,11 @@ pub(crate) fn build(x: SEXP) -> Result<(), (&'static str, String)> {
         return Ok(());
     };
     let name = crate::value::type_name(x).unwrap_or_default();
-    let q = QualifiedName::parse(&name).map_err(|e| ("unknown_type", e.to_string()))?;
+    let q = QualifiedName::parse(&name).map_err(NameError::type_fault)?;
     let docs = registry().snapshot();
     let lookup: &dyn TypeLookup = &*docs;
     if lookup.find(&q).is_none() {
-        return Err((
-            "unknown_type",
-            format!("`{q}` is not declared; load the package that declares it"),
-        ));
+        return Err(Relation::unknown_type_fault(&name, &RSyntax));
     }
     let Some(vt) = crate::exports::codec(&name).map_err(|e| (e.key(), e.text(&RSyntax)))? else {
         return Ok(());
@@ -672,10 +672,7 @@ pub(crate) fn check_variant(
     if let Some(d) = unsafe { (*vt).drop } {
         unsafe { d(state) };
     }
-    Err(format!(
-        "the codec built a state of the variant `{}` for the variant `{expected}` [codec_variant]",
-        found.unwrap_or_default()
-    ))
+    Err(CodecVariant::Built(found.as_deref(), expected).text())
 }
 
 /// `R8Api.new_value`: wraps a state of a registered Rust-stored struct or
@@ -737,10 +734,11 @@ fn new_value(
     }
     let name = c_text(type_name).unwrap_or_default();
     let Some(vt) = crate::exports::codec(&name).map_err(|e| (e.key(), e.text(&RSyntax)))? else {
-        return Err((
-            "unknown_type",
-            format!("`{name}` is not a registered Rust-stored type"),
-        ));
+        let m = CodecMissing {
+            qname: name,
+            package: None,
+        };
+        return Err((m.key(), m.text(&RSyntax)));
     };
     if unsafe { (*vt).module } != module {
         return Err((
@@ -750,25 +748,17 @@ fn new_value(
             ),
         ));
     }
-    let q = QualifiedName::parse(&name).map_err(|e| ("unknown_type", e.to_string()))?;
+    let q = QualifiedName::parse(&name).map_err(NameError::type_fault)?;
     let docs = registry().snapshot();
     let lookup: &dyn TypeLookup = &*docs;
     if lookup.find(&q).is_none() {
-        return Err(("unknown_type", format!("`{q}` is not a registered type")));
+        return Err(Relation::unknown_type_fault(&name, &RSyntax));
     }
     let variant = state_variant(vt, state);
     let jumped = || jumped("R could not allocate the value");
     let id = catch_jump(|| crate::value::identity(&q, variant.as_deref(), lookup))
         .ok_or_else(jumped)?
-        .map_err(|_| {
-            (
-                "codec_variant",
-                format!(
-                    "the state's variant `{}` is not a variant of `{q}`",
-                    variant.as_deref().unwrap_or_default()
-                ),
-            )
-        })?;
+        .map_err(|_| CodecVariant::Undeclared(&q, variant.as_deref()).fault())?;
     // The value takes the state only when the wrapper returns.
     let out = catch_jump(|| wrap(vt, state, id)).ok_or_else(jumped)?;
     // The caller drops the state of a value that fails, so the value gives
@@ -952,10 +942,10 @@ pub unsafe extern "C" fn r8_api_value_of_fields(
                 ));
             }
             let name = c_text(type_name).unwrap_or_default();
-            let q = QualifiedName::parse(&name).map_err(|e| ("unknown_type", e.to_string()))?;
+            let q = QualifiedName::parse(&name).map_err(NameError::type_fault)?;
             let docs = registry().snapshot();
             if docs.find(&q).is_none() {
-                return Err(("unknown_type", format!("`{q}` is not a registered type")));
+                return Err(Relation::unknown_type_fault(&name, &RSyntax));
             }
             let hash = rtemis_r8::identity::Digest(unsafe { *declaration_hash.cast() });
             if hash != crate::construct::registry_declaration_hash(&q, &*docs) {

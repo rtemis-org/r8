@@ -25,6 +25,7 @@ use rtemis_r8::canonical::{
     civil_datetime_micros, civil_datetime_text, date_days, date_text, datetime_micros,
     datetime_text,
 };
+use rtemis_r8::diagnostic::codecs::CodecVariant;
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
@@ -39,6 +40,15 @@ use crate::{declare::registry, rview::not_semi_structured};
 
 pub(crate) fn fail(message: impl Into<String>) -> Error {
     Error::Other(message.into())
+}
+
+/// R8's failure `internal` of a named type `name` that a decoder finds missing
+/// from a document the same call checked, as the core words it; it reaches R
+/// as an error of its text.
+pub(crate) fn document_type_missing(name: &QualifiedName) -> Error {
+    fail(rtemis_r8::diagnostic::tables::Internal::document_type_text(
+        name, &RSyntax,
+    ))
 }
 
 fn esc(s: &str) -> String {
@@ -845,7 +855,7 @@ impl Encoder<'_> {
         path: &str,
     ) -> Value {
         let Some(def) = self.lookup.find(name).cloned() else {
-            return self.err("unknown_type", path, format!("`{name}` is not registered"));
+            return self.refuse(ValueError::unknown_type(path.to_string(), name));
         };
         let list = x.as_list();
         let get = |n: &str| -> Robj {
@@ -1526,11 +1536,7 @@ impl Decoder<'_> {
         name: &QualifiedName,
         original: Option<&Robj>,
     ) -> Result<Robj> {
-        let def = self
-            .lookup
-            .find(name)
-            .cloned()
-            .ok_or_else(|| fail(format!("`{name}` is not registered")))?;
+        let def = (self.lookup.find(name).cloned()).ok_or_else(|| document_type_missing(name))?;
         let carry = |f: &FieldDef| -> Option<Robj> {
             if !matches!(unwrap_option(&f.ty).0, FieldType::HostClass { .. }) {
                 return None;
@@ -1893,7 +1899,9 @@ fn r8_value_to_document(x: Robj, declarations: bool) -> Result<List> {
 /// @param type_name Character: The qualified type name.
 /// @param any Logical: A document of other declarations than the registered ones
 ///   is read as one of these.
-/// @return List: `list(value = <R8 value>)` or `list(errors = <problems>)`.
+/// @return List: `list(value = <R8 value>)` or `list(errors = <problems>,
+///   unregistered = <TRUE where the document names a type that the registry
+///   does not hold>)`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1918,7 +1926,10 @@ fn r8_value_from_document(
             rtemis_r8::canonical::read_tree_with(text, &q, &*docs, cache, options)
         }) {
             Ok(t) => t,
-            Err(errors) => return Ok(list!(errors = value_errors(&errors))),
+            Err(e) => {
+                let unknown = e.iter().any(ValueError::is_unknown_type);
+                return Ok(list!(errors = value_errors(&e), unregistered = unknown));
+            }
         };
         let v = rtemis_r8::tree::TreeRef::new(&tree);
         let lookup: &dyn TypeLookup = &*docs;
@@ -1949,19 +1960,14 @@ fn r8_value_from_document(
                 };
                 if read != variant.as_deref() {
                     drop_state();
-                    return Err(fail(format!(
-                        "the codec of `{q}` read the variant `{}` from a document of the variant `{}` [codec_variant]",
-                        variant.unwrap_or_default(),
-                        read.unwrap_or_default()
-                    )));
+                    let fault = CodecVariant::Read(&q, variant.as_deref(), read);
+                    return Err(fail(fault.text()));
                 }
             }
             let Ok(id) = crate::value::identity(&q, variant.as_deref(), lookup) else {
                 drop_state();
-                return Err(fail(format!(
-                    "the codec of `{q}` built a state of the undeclared variant `{}` [codec_variant]",
-                    variant.unwrap_or_default()
-                )));
+                let fault = CodecVariant::Undeclared(&q, variant.as_deref());
+                return Err(fail(fault.text()));
             };
             let value = unsafe { Robj::from_sexp(crate::rust_stored::wrap(vt, state, id)) };
             return Ok(list!(value = value));

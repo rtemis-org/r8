@@ -1593,7 +1593,7 @@ r8to_json <- function(x, ..., declarations = FALSE) {
   }
   if (inherits(x, "r8_type")) {
     ensure_registered(x)
-    return(r8_type_document(attr(x, "r8_name", exact = TRUE)))
+    return(unwrap(r8_type_document(attr(x, "r8_name", exact = TRUE))))
   }
   if (inherits(x, "r8_field_type")) {
     return(r8_field_type_json(unclass(x)))
@@ -1674,7 +1674,7 @@ r8from_json <- function(
     identical(declaration, "any")
   )
   if (!is.null(res[["errors"]])) {
-    if ("unknown_type" %in% r8_value_error_codes(res[["errors"]])) {
+    if (isTRUE(res[["unregistered"]])) {
       unknown_type_abort(json)
     }
     value_abort(

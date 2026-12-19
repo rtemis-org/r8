@@ -286,10 +286,7 @@ pub fn write<'a, A: Access<'a>, S: Write>(
     lookup: &dyn TypeLookup,
 ) -> Result<S, R8dError> {
     if lookup.find(q).is_none() {
-        return Err(value_error(
-            "r8d_value",
-            format!("`{q}` is not among the declarations of the value"),
-        ));
+        return Err(super::undeclared(q));
     }
     let mut d = Describe {
         lookup,
@@ -607,10 +604,7 @@ impl<'l, S: Write> Describe<'l, S> {
     fn named_type<'a, A: Access<'a>>(&mut self, q: &QualifiedName, v: A) -> Result<(), R8dError> {
         let lookup = self.lookup;
         let Some(def) = lookup.find(q) else {
-            return Err(value_error(
-                "r8d_value",
-                format!("`{q}` is not among the declarations of the value"),
-            ));
+            return Err(super::undeclared(q));
         };
         match def {
             TypeDef::Table(t) => self.table(&t.columns, t.open, v),

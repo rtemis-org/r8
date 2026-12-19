@@ -79,6 +79,20 @@ mod read;
 mod walk;
 mod write;
 
+/// The code `r8d_value` and the message of a type `q` that the declarations
+/// of a value do not hold, for the binding that builds the identity of a
+/// value read from a file. spec: R8/r8d#files
+pub fn undeclared_fault(q: &QualifiedName) -> (&'static str, String) {
+    let why = format!("`{q}` is not among the declarations of the value");
+    ("r8d_value", why)
+}
+
+/// The refusal of a type `q` that the declarations of the value do not hold.
+fn undeclared(q: &QualifiedName) -> R8dError {
+    let (code, why) = undeclared_fault(q);
+    R8dError::Value(code, why)
+}
+
 /// A walk of a value whose nesting [`crate::validate::MAX_NESTING`] bounds: the
 /// reader of cells (`walk.rs`) and the writer of a value (`write.rs`), each
 /// with its own refusal of a value that nests deeper.

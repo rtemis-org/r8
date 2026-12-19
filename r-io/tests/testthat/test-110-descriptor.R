@@ -290,8 +290,9 @@ test_that("a read of a Parquet file opens it once, and closes it at a refusal", 
       limit = 1L,
       opened = opened[["file"]]
     ),
-    "the Parquet file of the read is closed",
-    fixed = TRUE
+    "Cause: a read or `parquet_close()` has taken the file",
+    fixed = TRUE,
+    class = "r8_error_internal"
   )
 })
 

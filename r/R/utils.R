@@ -151,6 +151,25 @@ r8_raise <- function(record, data = list(), frame = NULL) {
 } # /R8::r8_raise
 
 
+# %% unwrap ----
+#' The binding's value, or its refusal raised
+#'
+#' @param res The result of a function of the binding: its value, or in its
+#'   place the refusal of class `r8_refused` that it returned.
+#'
+#' @return `res`, where it is no refusal; a refusal's record is raised
+#'   through `r8_raise()`.
+#'
+#' @keywords internal
+#' @noRd
+unwrap <- function(res) {
+  if (inherits(res, "r8_refused")) {
+    r8_raise(res[["record"]])
+  }
+  res
+} # /R8::unwrap
+
+
 # %% frame_call ----
 #' The call of a frame as the user wrote it
 #'

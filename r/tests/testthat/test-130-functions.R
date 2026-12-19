@@ -755,6 +755,17 @@ test_that("r8rust_signature() writes the Rust function of a declaration", {
     r8rust_signature(sum),
     class = "r8_error_not_typed_function"
   )
+  ghost <- structure(
+    function() NULL,
+    r8_function = "nowhere::ghost",
+    class = c("r8_function", "function")
+  )
+  expect_error(
+    r8rust_signature(ghost),
+    "`nowhere::ghost()` is not registered",
+    fixed = TRUE,
+    class = "r8_error_function_unregistered"
+  )
 })
 
 test_that("a parameter names the columns of an earlier parameter of a table", {

@@ -84,10 +84,7 @@ r8write_rds <- function(
   overwrite <- check_flag(overwrite, "overwrite")
   verbosity <- verbosity_of(verbosity)
   path <- enc2utf8(path.expand(file))
-  new <- r8_file_new(path, enc2utf8(file), overwrite)
-  if (inherits(new, "r8_refused")) {
-    r8_raise(new[["record"]])
-  }
+  new <- unwrap(r8_file_new(path, enc2utf8(file), overwrite))
   # Removes the new file where the write ends before its place.
   on.exit(unlink(new), add = TRUE)
   bytes <- serialize(x, NULL)
@@ -96,10 +93,7 @@ r8write_rds <- function(
     new,
     list(bytes, RDS_MAGIC, r8_sha256(bytes, length(bytes)))
   )
-  res <- r8_file_place(x, new, path, enc2utf8(file), overwrite, "rds")
-  if (inherits(res, "r8_refused")) {
-    r8_raise(res[["record"]])
-  }
+  res <- unwrap(r8_file_place(x, new, path, enc2utf8(file), overwrite, "rds"))
   if (verbosity >= 1L) {
     .message(res[["message"]], "R8::write_rds")
   }

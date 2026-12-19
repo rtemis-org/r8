@@ -244,7 +244,8 @@ write_table_check <- function(path, label, beside, overwrite) .Call(wrap__write_
 #' @noRd
 parquet_open <- function(path) .Call(wrap__parquet_open, path)
 
-#' Closes a Parquet file of `parquet_open()` that a read has not taken.
+#' Closes a Parquet file of `parquet_open()` that a read has not taken; a file
+#' that a read has taken, which the read closed, leaves nothing to close.
 #'
 #' @param file External pointer: What `parquet_open()` gives as `file`.
 #' @return `NULL`, invisibly.

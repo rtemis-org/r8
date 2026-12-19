@@ -49,11 +49,7 @@ civil_result <- function(res, label) {
 #' @keywords internal
 #' @noRd
 civil_values <- function(value, argument) {
-  res <- r8_civil_values(value, argument)
-  if (inherits(res, "r8_refused")) {
-    r8_raise(res[["record"]])
-  }
-  res
+  unwrap(r8_civil_values(value, argument))
 } # /R8::civil_values
 
 

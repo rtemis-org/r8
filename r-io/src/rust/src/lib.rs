@@ -863,9 +863,7 @@ fn read_parquet(
                 Ok(f) => f,
                 Err(e) => return Ok(parquet_refusal(e)),
             },
-            None => take_opened(&file)?.ok_or_else(|| {
-                Error::Other("R8.io: the Parquet file of the read is closed".to_string())
-            })?,
+            None => or_refused!(take_opened(&file)),
         };
         let header = file.header();
         if let Some(r) = header_refusal(header, label) {
@@ -1003,11 +1001,14 @@ fn read_vectors(
 struct Opened(RefCell<Option<Parquet>>);
 
 /// Takes the file that an external pointer of `parquet_open()` holds, which leaves
-/// it empty; `None` where a read or `parquet_close()` has taken it.
-fn take_opened(file: &Robj) -> Result<Option<Parquet>> {
-    let held = ExternalPtr::<Opened>::try_from(file)
-        .map_err(|_| Error::Other("R8.io: no Parquet file of `parquet_open()`".to_string()))?;
-    Ok(held.0.borrow_mut().take())
+/// it empty; the record of R8's failure `internal` (`Check::ParquetOpened`)
+/// where a read or `parquet_close()` has taken it, or `file` holds none.
+fn take_opened(file: &Robj) -> std::result::Result<Parquet, Robj> {
+    use rtemis_r8::{diagnostic::tables::*, problem::RSyntax};
+    let held = ExternalPtr::<Opened>::try_from(file).ok();
+    let taken = held.is_some();
+    let d = || Internal::record_of(&Check::ParquetOpened { taken }, &RSyntax);
+    (held.and_then(|h| h.0.borrow_mut().take())).ok_or_else(|| record_refusal("internal", &d()))
 }
 
 /// Opens a Parquet file and parses its footer once for a read: the schema, and
@@ -1034,16 +1035,16 @@ fn parquet_open(path: &str) -> Result<Robj> {
     })
 }
 
-/// Closes a Parquet file of `parquet_open()` that a read has not taken.
+/// Closes a Parquet file of `parquet_open()` that a read has not taken; a file
+/// that a read has taken, which the read closed, leaves nothing to close.
 ///
 /// @param file External pointer: What `parquet_open()` gives as `file`.
 /// @return `NULL`, invisibly.
 /// @keywords internal
 /// @noRd
 #[extendr(invisible)]
-fn parquet_close(file: Robj) -> Result<()> {
-    drop(take_opened(&file)?);
-    Ok(())
+fn parquet_close(file: Robj) {
+    drop(take_opened(&file));
 }
 
 /// What a Parquet file that does not read gives R: a malformed file's

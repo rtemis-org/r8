@@ -430,18 +430,20 @@ fn column_lines(
 /// its rules.
 ///
 /// @param name Character: The qualified name.
-/// @return Character: The lines.
+/// @return Character: The lines; or for a type that the registry does not
+///   hold, the refusal `unknown_type` of class `r8_refused`, which
+///   `format.r8_type()` raises.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_type_lines(name: crate::utf8::Utf8) -> Result<Vec<String>> {
+fn r8_type_lines(name: crate::utf8::Utf8) -> Result<Robj> {
     let name: &str = &name;
     let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
     let reg = crate::declare::registry().snapshot();
     let lookup: &dyn TypeLookup = &*reg;
-    let def = lookup
-        .find(&q)
-        .ok_or_else(|| fail(format!("`{name}` is not registered")))?;
+    let Some(def) = lookup.find(&q) else {
+        return Ok(crate::declare::unknown_type(name));
+    };
     // "table" alone names a value of the type; its values print as
     // `<ns::Name table>`.
     let (kind, extends, description) = match def {
@@ -479,7 +481,7 @@ fn r8_type_lines(name: crate::utf8::Utf8) -> Result<Vec<String>> {
             }
         }
     }
-    Ok(split(lines))
+    Ok(split(lines).into())
 }
 
 /// The text of a variant that a call constructs: the header `<r8 variant
@@ -488,11 +490,14 @@ fn r8_type_lines(name: crate::utf8::Utf8) -> Result<Vec<String>> {
 ///
 /// @param name Character: The qualified name of the enum.
 /// @param variant Character: The variant.
-/// @return Character: The lines.
+/// @return Character: The lines; or for an enum, a variant, or the struct of a
+///   newtype variant that the registry does not hold, the refusal
+///   `unknown_type` of class `r8_refused`, which
+///   `format.r8_variant_constructor()` raises.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_variant_lines(name: crate::utf8::Utf8, variant: crate::utf8::Utf8) -> Result<Vec<String>> {
+fn r8_variant_lines(name: crate::utf8::Utf8, variant: crate::utf8::Utf8) -> Result<Robj> {
     let (name, variant): (&str, &str) = (&name, &variant);
     let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
     let reg = crate::declare::registry().snapshot();
@@ -501,13 +506,15 @@ fn r8_variant_lines(name: crate::utf8::Utf8, variant: crate::utf8::Utf8) -> Resu
         Some(TypeDef::Enum(e)) => e.variants.iter().find(|v| v.name.as_str() == variant),
         _ => None,
     };
-    let v = found.ok_or_else(|| fail(format!("`{name}@{variant}` is not registered")))?;
+    let Some(v) = found else {
+        return Ok(crate::declare::unknown_type(&format!("{name}@{variant}")));
+    };
     let (of, fields, rules) = match &v.kind {
         VariantKind::Unit => (None, &[][..], &[][..]),
         VariantKind::Struct { fields, rules } => (None, fields.as_slice(), rules.as_slice()),
         VariantKind::Newtype { of } => match lookup.find(of) {
             Some(TypeDef::Struct(s)) => (Some(of), s.fields.as_slice(), s.rules.as_slice()),
-            _ => return Err(fail(format!("`{of}` is not registered"))),
+            _ => return Ok(crate::declare::unknown_type(&of.to_string())),
         },
     };
     let mut lines = vec![format!(
@@ -517,7 +524,7 @@ fn r8_variant_lines(name: crate::utf8::Utf8, variant: crate::utf8::Utf8) -> Resu
     lines.extend(description_lines(Some(v.description.as_str())));
     field_lines(&mut lines, fields.iter(), "  ", lookup);
     rule_lines(&mut lines, rules, "  ");
-    Ok(split(lines))
+    Ok(split(lines).into())
 }
 
 /// The text of a field type: its notation, and for a table one line per column,

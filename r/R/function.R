@@ -917,7 +917,8 @@ rust_body <- function(fn) {
 #' @param f A typed function, of [new_function()].
 #'
 #' @return Character: The Rust text, of class `r8_rust_text`, which prints as
-#'   the text.
+#'   the text. A function that the registry does not hold, and whose record
+#'   does not register it, signals `function_unregistered`.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
@@ -947,6 +948,9 @@ r8rust_signature <- function(f) {
   qname <- attr(f, "r8_function")
   if (is.null(r8_function_ir(qname)) && !is.null(attr(f, "r8_record"))) {
     register_records(list(attr(f, "r8_record")))
+  }
+  if (is.null(r8_function_ir(qname))) {
+    unregistered_function_abort(qname)
   }
   structure(r8_rust_signature_text(qname), class = "r8_rust_text")
 } # /R8::r8rust_signature

@@ -28,9 +28,7 @@
 <anonymous>	r8_info_map_end_repeated	N-N-N N:N:N N more nested map of r8map() completed: N <time>, CPU N <time> [r8map]
 <anonymous>	r8_info_map_end_repeated	N-N-N N:N:N N more nested maps of r8map() completed: N <time>, CPU N <time> [r8map]
 <anonymous>	r8_info_map_end_repeated	N-N-N N:N:N N more outer map of r8map() completed: N <time>, CPU N <time> [r8map]
-<anonymous>	simpleError	`x` is not registered
 <anonymous>	simpleError	the declarations of package 'somepkg' do not read: the record's checksum does not match its content; reinstall 'somepkg'
-<anonymous>	simpleError	the registry's saved states are restored or released in the reverse order of their saves
 f	r8_info_map_end	N-N-N N:N:N r8map(): completed in N <time>, CPU N <time> of N thread, in Rust, with the body of `x` in R [r8map]
 f	r8_info_map_start	N-N-N N:N:N r8map(): x::x over N columns and N groups, N calls, in Rust, with the body of `x` in R [r8map]
 map_line	r8_info_map_end	N-N-N N:N:N r8map(): completed in N <time>, CPU N <time> of N thread, in R [r8map]

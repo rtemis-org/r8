@@ -76,6 +76,25 @@ pub struct ValueError {
 }
 
 impl ValueError {
+    /// `unknown_type`: the value at `path` names the type `q`, which the
+    /// registry does not hold ([`Problem::UnknownType`]).
+    /// spec: R8/class-system#registry
+    pub fn unknown_type(path: String, q: &QualifiedName) -> ValueError {
+        let mut e = ValueError {
+            code: "unknown_type",
+            path,
+            problem: Some(Problem::UnknownType(q.to_string())),
+            ..Default::default()
+        };
+        e.message = e.sentence(&crate::problem::Neutral).unwrap_or_default();
+        e
+    }
+
+    /// Whether the problem is a type that the registry does not hold.
+    pub fn is_unknown_type(&self) -> bool {
+        self.code == "unknown_type"
+    }
+
     /// The problem's suggestion in the syntax `s`, as a message of a value's
     /// problems states it ([`crate::diagnostic::problems::Item::of`]): `None`
     /// where the problem has none.

@@ -18,7 +18,8 @@ r8rust_signature(f)
 }
 \value{
 Character: The Rust text, of class \code{r8_rust_text}, which prints as
-the text.
+the text. A function that the registry does not hold, and whose record
+does not register it, signals \code{function_unregistered}.
 }
 \description{
 \code{r8rust_signature()} writes the Rust function that the body of a typed

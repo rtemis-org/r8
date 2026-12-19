@@ -285,9 +285,9 @@ pub(crate) fn identity(
             return Ok(id.0);
         }
     }
-    let def = lookup
-        .find(q)
-        .ok_or_else(|| ("unknown_type", format!("`{q}` is not a registered type")))?;
+    let def = lookup.find(q).ok_or_else(|| {
+        rtemis_r8::diagnostic::relations::Relation::unknown_type_fault(&q.to_string(), &RSyntax)
+    })?;
     let names = field_names(def, variant, lookup)
         .ok_or_else(|| ("unknown_variant", format!("`{q}` has no variant `{v}`")))?;
     let cls = class(q, variant, lookup);
@@ -577,12 +577,9 @@ pub(crate) fn identity_under(
     hash: Digest,
     lookup: &dyn TypeLookup,
 ) -> std::result::Result<SEXP, (&'static str, String)> {
-    let def = lookup.find(q).ok_or_else(|| {
-        (
-            "unknown_type",
-            format!("`{q}` is not among the declarations"),
-        )
-    })?;
+    let def = lookup
+        .find(q)
+        .ok_or_else(|| rtemis_r8::r8d::undeclared_fault(q))?;
     let fields = field_names(def, variant, lookup).ok_or_else(|| {
         (
             "unknown_variant",

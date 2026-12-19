@@ -77,7 +77,7 @@ print_lines <- function(x) {
 #' @name r8_format
 #' @export
 format.r8_type <- function(x, ...) {
-  r8_type_lines(attr(x, "r8_name", exact = TRUE))
+  unwrap(r8_type_lines(attr(x, "r8_name", exact = TRUE)))
 } # /R8::format.r8_type
 
 
@@ -91,7 +91,7 @@ print.r8_type <- function(x, ...) print_lines(x)
 #' @rdname r8_format
 #' @export
 format.r8_variant_constructor <- function(x, ...) {
-  r8_variant_lines(attr(x, "r8_enum"), attr(x, "r8_variant"))
+  unwrap(r8_variant_lines(attr(x, "r8_enum"), attr(x, "r8_variant")))
 } # /R8::format.r8_variant_constructor
 
 #' @rdname r8_format

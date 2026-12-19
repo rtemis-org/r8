@@ -90,10 +90,11 @@ r8register <- function(..., pkgname = NULL) {
   # A failed registration also leaves no function bodies of the package.
   on.exit(
     if (done) {
-      r8_registry_release(token)
+      unwrap(r8_registry_release(token))
     } else {
-      r8_registry_restore(token)
+      res <- r8_registry_restore(token)
       r8_clear_functions(pkg)
+      unwrap(res)
     }
   )
   for (ns_name in unique(vapply(entries, function(e) e[["namespace"]], ""))) {

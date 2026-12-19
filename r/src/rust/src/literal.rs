@@ -292,7 +292,7 @@ impl Literals<'_> {
     /// `null` of its type where the field has no default.
     fn named(&self, l: &Literal, name: &QualifiedName) -> Result<Robj> {
         let def =
-            (self.lookup.find(name)).ok_or_else(|| fail(format!("`{name}` is not registered")))?;
+            (self.lookup.find(name)).ok_or_else(|| crate::values::document_type_missing(name))?;
         let fields_of = |fields: &[FieldDef], members: &[(Box<str>, Literal)]| {
             (fields.iter())
                 .map(

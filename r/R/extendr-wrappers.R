@@ -479,7 +479,9 @@ r8_registry_save <- function() .Call(wrap__r8_registry_save)
 #' Restores the registry to the saved state `token`, the most recent.
 #'
 #' @param token Double: The token of `r8_registry_save()`.
-#' @return `NULL`.
+#' @return `NULL`, or for a token other than the most recent save's, the
+#'   record of R8's failure `internal` (`Check::RegistryOrder`), of class
+#'   `r8_refused`, which `r8register()` raises.
 #' @keywords internal
 #' @noRd
 r8_registry_restore <- function(token) .Call(wrap__r8_registry_restore, token)
@@ -487,7 +489,7 @@ r8_registry_restore <- function(token) .Call(wrap__r8_registry_restore, token)
 #' Discards the saved state `token`, the most recent.
 #'
 #' @param token Double: The token of `r8_registry_save()`.
-#' @return `NULL`.
+#' @return `NULL`, or the refusal of `r8_registry_restore()`.
 #' @keywords internal
 #' @noRd
 r8_registry_release <- function(token) .Call(wrap__r8_registry_release, token)
@@ -972,7 +974,9 @@ r8_type_schema <- function(name, closed) .Call(wrap__r8_type_schema, name, close
 #' declaration.
 #'
 #' @param name Character: The qualified name, `namespace::Type`.
-#' @return Character: The IR document as JSON text.
+#' @return Character: The IR document as JSON text; or for a type that the
+#'   registry does not hold, the refusal `unknown_type` of class `r8_refused`
+#'   (`unknown_type()`), which `r8to_json()` raises.
 #' @keywords internal
 #' @noRd
 r8_type_document <- function(name) .Call(wrap__r8_type_document, name)
@@ -1425,7 +1429,9 @@ r8_rule_line_text <- function(x) .Call(wrap__r8_rule_line_text, x)
 #' its rules.
 #'
 #' @param name Character: The qualified name.
-#' @return Character: The lines.
+#' @return Character: The lines; or for a type that the registry does not
+#'   hold, the refusal `unknown_type` of class `r8_refused`, which
+#'   `format.r8_type()` raises.
 #' @keywords internal
 #' @noRd
 r8_type_lines <- function(name) .Call(wrap__r8_type_lines, name)
@@ -1436,7 +1442,10 @@ r8_type_lines <- function(name) .Call(wrap__r8_type_lines, name)
 #'
 #' @param name Character: The qualified name of the enum.
 #' @param variant Character: The variant.
-#' @return Character: The lines.
+#' @return Character: The lines; or for an enum, a variant, or the struct of a
+#'   newtype variant that the registry does not hold, the refusal
+#'   `unknown_type` of class `r8_refused`, which
+#'   `format.r8_variant_constructor()` raises.
 #' @keywords internal
 #' @noRd
 r8_variant_lines <- function(name, variant) .Call(wrap__r8_variant_lines, name, variant)
@@ -2843,7 +2852,9 @@ r8_value_to_document <- function(x, declarations) .Call(wrap__r8_value_to_docume
 #' @param type_name Character: The qualified type name.
 #' @param any Logical: A document of other declarations than the registered ones
 #'   is read as one of these.
-#' @return List: `list(value = <R8 value>)` or `list(errors = <problems>)`.
+#' @return List: `list(value = <R8 value>)` or `list(errors = <problems>,
+#'   unregistered = <TRUE where the document names a type that the registry
+#'   does not hold>)`.
 #' @keywords internal
 #' @noRd
 r8_value_from_document <- function(text, type_name, any) .Call(wrap__r8_value_from_document, text, type_name, any)

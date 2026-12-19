@@ -16,7 +16,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use rtemis_r8::ir::TypeDef;
-use rtemis_r8::name::{Name, QualifiedName};
+use rtemis_r8::name::{Name, NameError, QualifiedName};
 use rtemis_r8::record::{self, Declaration};
 use rtemis_r8::refine::{Difference, differences};
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
@@ -143,7 +143,7 @@ pub(crate) fn check(module: *const c_void, type_name: &str) -> Result<(), (&'sta
     let verdict = match m.verdicts.get(type_name) {
         Some((g, v)) if *g == now => v.clone(),
         _ => {
-            let q = QualifiedName::parse(type_name).map_err(|e| ("unknown_type", e.to_string()))?;
+            let q = QualifiedName::parse(type_name).map_err(NameError::type_fault)?;
             if m.compiled.find(&q).is_none() {
                 return Err(not_pinned());
             }

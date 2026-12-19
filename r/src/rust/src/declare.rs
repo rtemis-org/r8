@@ -284,7 +284,7 @@ pub(crate) fn declare_type(def: TypeDef, namespace: &str) -> Result<(List, Vec<S
     let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
     let out = registry()
         .declare_type(&ns, def)
-        .map_err(|e| fail(e.to_string()))?;
+        .map_err(|e| fail(e.text(&RSyntax)))?;
     if out.changed {
         crate::construct::record_registry_change();
     }
@@ -339,17 +339,19 @@ fn r8_stale_types(namespaces: crate::utf8::Utf8s) -> Vec<String> {
 /// declaration.
 ///
 /// @param name Character: The qualified name, `namespace::Type`.
-/// @return Character: The IR document as JSON text.
+/// @return Character: The IR document as JSON text; or for a type that the
+///   registry does not hold, the refusal `unknown_type` of class `r8_refused`
+///   (`unknown_type()`), which `r8to_json()` raises.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_type_document(name: crate::utf8::Utf8) -> Result<String> {
+fn r8_type_document(name: crate::utf8::Utf8) -> Result<Robj> {
     let name: &str = &name;
     let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
     let reg = registry().snapshot();
-    let def = rtemis_r8::rules::TypeLookup::find(&*reg, &q)
-        .cloned()
-        .ok_or_else(|| fail(format!("`{name}` is not registered")))?;
+    let Some(def) = rtemis_r8::rules::TypeLookup::find(&*reg, &q).cloned() else {
+        return Ok(unknown_type(name));
+    };
     let doc = IrDocument {
         ir_version: IR_VERSION,
         namespace: q.namespace,
@@ -358,7 +360,7 @@ fn r8_type_document(name: crate::utf8::Utf8) -> Result<String> {
         impls: Vec::new(),
         functions: Vec::new(),
     };
-    doc.to_json(&*reg).map_err(|e| fail(e.to_string()))
+    Ok(doc.to_json(&*reg).map_err(|e| fail(e.to_string()))?.into())
 }
 
 /// A declaration's problems as character vectors, with paths relative to the
@@ -402,7 +404,7 @@ pub(crate) fn declare_trait(def: rtemis_r8::ir::TraitDef, namespace: &str) -> Re
     let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
     let out = registry()
         .declare_trait(&ns, def)
-        .map_err(|e| fail(e.to_string()))?;
+        .map_err(|e| fail(e.text(&RSyntax)))?;
     if out.changed {
         crate::construct::record_registry_change();
     }
@@ -423,7 +425,7 @@ fn r8_declare_function(ir: Robj, namespace: crate::utf8::Utf8) -> Result<List> {
         let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
         let out = registry()
             .declare_function(&ns, def)
-            .map_err(|e| fail(e.to_string()))?;
+            .map_err(|e| fail(e.text(&RSyntax)))?;
         if out.changed {
             crate::construct::record_registry_change();
         }
@@ -627,7 +629,7 @@ pub(crate) fn declare_impl(def: rtemis_r8::ir::ImplDef, namespace: &str) -> Resu
     let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
     let out = registry()
         .declare_impl(&ns, def)
-        .map_err(|e| fail(e.to_string()))?;
+        .map_err(|e| fail(e.text(&RSyntax)))?;
     if out.changed {
         crate::construct::record_registry_change();
     }
@@ -1319,7 +1321,7 @@ fn r8_declare_records(records: List, source: crate::utf8::Utf8, check: bool) -> 
     }
     let (c, problems) = registry()
         .declare_records(all, check)
-        .map_err(|e| fail(e.to_string()))?;
+        .map_err(|e| fail(e.text(&RSyntax)))?;
     if c {
         crate::construct::record_registry_change();
     }
@@ -1415,32 +1417,43 @@ fn r8_registry_save() -> f64 {
 /// Restores the registry to the saved state `token`, the most recent.
 ///
 /// @param token Double: The token of `r8_registry_save()`.
-/// @return `NULL`.
+/// @return `NULL`, or for a token other than the most recent save's, the
+///   record of R8's failure `internal` (`Check::RegistryOrder`), of class
+///   `r8_refused`, which `r8register()` raises.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_registry_restore(token: f64) -> Result<()> {
+fn r8_registry_restore(token: f64) -> Robj {
     let before = registry().generation();
-    registry()
-        .restore(SaveToken(token as u64))
-        .map_err(|e| fail(e.to_string()))?;
+    if let Err(e) = registry().restore(SaveToken(token as u64)) {
+        return crate::table::refusal(&e.record(&RSyntax));
+    }
     if registry().generation() != before {
         crate::construct::record_registry_change();
     }
-    Ok(())
+    ().into()
 }
 
 /// Discards the saved state `token`, the most recent.
 ///
 /// @param token Double: The token of `r8_registry_save()`.
-/// @return `NULL`.
+/// @return `NULL`, or the refusal of `r8_registry_restore()`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_registry_release(token: f64) -> Result<()> {
-    registry()
-        .release(SaveToken(token as u64))
-        .map_err(|e| fail(e.to_string()))
+fn r8_registry_release(token: f64) -> Robj {
+    match registry().release(SaveToken(token as u64)) {
+        Ok(()) => ().into(),
+        Err(e) => crate::table::refusal(&e.record(&RSyntax)),
+    }
+}
+
+/// The refusal `unknown_type` of the type object of `name`, a qualified name
+/// or `ns::Enum@Variant`, whose type the registry does not hold, as R raises
+/// it. spec: R8/class-system#registry
+pub(crate) fn unknown_type(name: &str) -> Robj {
+    let r = rtemis_r8::diagnostic::relations::Relation::unknown_type(name);
+    crate::table::refusal(&rtemis_r8::diagnostic::Diagnostic::refusal(&r, &RSyntax))
 }
 
 /// The refusal of a variant's parts, or `NULL`: a newtype variant takes

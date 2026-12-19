@@ -380,12 +380,7 @@ pub fn describe<'a, A: Access<'a>>(
                 format!("`{q}` is not a table type, and a descriptor describes a table"),
             ));
         }
-        None => {
-            return Err(R8dError::Value(
-                "r8d_value",
-                format!("`{q}` is not among the declarations of the value"),
-            ));
-        }
+        None => return Err(super::undeclared(q)),
     };
     let parts: TableParts<'a, A> = table_parts(&def.columns, def.open, v, &[])?;
     // Each column's cells, checked as a `.r8d` write checks them, and its
@@ -736,10 +731,7 @@ impl Descriptor {
     ) -> Result<(), R8dError> {
         let q = &self.contents.type_name;
         let Some(TypeDef::Table(def)) = lookup.find(q) else {
-            return Err(R8dError::Value(
-                "r8d_value",
-                format!("`{q}` is not among the declarations of the value"),
-            ));
+            return Err(super::undeclared(q));
         };
         let place = super::place_of(&[]);
         let t = v

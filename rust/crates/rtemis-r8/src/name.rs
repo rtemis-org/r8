@@ -163,6 +163,14 @@ impl fmt::Display for NameError {
 
 impl std::error::Error for NameError {}
 
+impl NameError {
+    /// The code `type_name_invalid` and the message, for a type's name that
+    /// the binding reports as a code and a message.
+    pub fn type_fault(self) -> (&'static str, String) {
+        ("type_name_invalid", self.to_string())
+    }
+}
+
 /// Whether `s` is the name of a declared or an extra column of a table: not
 /// empty, not beginning with `$`, which a document's members of its own take,
 /// and without a control character. A column is data addressed by its name, so
