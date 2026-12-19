@@ -526,6 +526,7 @@ fn conformance_corpus() {
                 "set_rules" => run_set_rules(ir.as_ref(), case),
                 "keep_rules" => run_keep_rules(case),
                 "rules_of" => run_rules_of(ir.as_ref(), case),
+                "assign" => run_assign(ir.as_ref(), case),
                 "call" => run_call(ir.as_ref(), case),
                 "message" => run_message(case),
                 "unmatched" => run_unmatched(case),
@@ -1307,6 +1308,141 @@ fn run_rules_of(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         .rules_with_type(def);
     let got = serde_json::json!({"rules": serde_json::to_value(rules).ok()?});
     (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
+}
+
+/// Runs one `assign` case: the description of the result of a write or of
+/// `r8set()` of the columns `input.given` into a value of the table `type`,
+/// whose columns, in order, are `input.columns`, each with the type that it
+/// holds and its unit, and whose own rules are `input.rules`.
+fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    use rtemis_r8::access::ColumnFacts;
+    use rtemis_r8::ir::notation::notation;
+    use rtemis_r8::ir::{FieldType, RuleDef, TypeDef};
+    use rtemis_r8::metadata::{TableMetadata, is_default};
+    use rtemis_r8::rules::TypeLookup;
+    use rtemis_r8::table::assign::{AssignCall, GivenColumn, Part, Source, assign, dry_run};
+    let Some(docs) = ir else {
+        return Some("an `assign` case needs the suite's `ir`".into());
+    };
+    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let Some(TypeDef::Table(def)) = docs.find(&ty) else {
+        return Some(format!("`{ty}` is not a table of the suite's `ir`"));
+    };
+    let input = &case["input"];
+    let options = &case["options"];
+    let type_of = |v: &Value| -> Option<FieldType> { serde_json::from_value(v.clone()).ok() };
+    let facts_of = |v: &Value| {
+        let mut f = ColumnFacts::default();
+        f.unit = v["unit"].as_str().map(str::to_string);
+        f.description = v["description"].as_str().map(str::to_string);
+        f
+    };
+    let columns = input["columns"].as_array()?;
+    let names: Vec<&str> = columns.iter().filter_map(|c| c["name"].as_str()).collect();
+    let held: Vec<FieldType> = columns.iter().filter_map(|c| type_of(&c["type"])).collect();
+    let mut b = TableMetadata::builder(columns.len());
+    // A column that the type declares stores no type, nor one of the default
+    // of its kind.
+    for ((c, t), n) in columns.iter().zip(&held).zip(&names) {
+        let declared = def.columns.iter().any(|d| d.name.as_str() == *n);
+        b.push(
+            Some(t.clone()).filter(|t| !is_default(t) && !declared),
+            facts_of(c),
+        );
+    }
+    let own: Vec<RuleDef> = input
+        .get("rules")
+        .map(|r| serde_json::from_value(r.clone()))
+        .transpose()
+        .ok()?
+        .unwrap_or_default();
+    let meta = b.finish().with_rules(own);
+    let given: Vec<GivenColumn<'_>> = input["given"]
+        .as_array()?
+        .iter()
+        .map(|g| GivenColumn {
+            name: g["name"].as_str().unwrap_or_default(),
+            stated_type: type_of(&g["stated_type"]),
+            computed_type: type_of(&g["computed_type"]),
+            unit: g["unit"].as_str(),
+            inferred_type: type_of(&g["inferred_type"]),
+        })
+        .collect();
+    let position = |k: &str| names.iter().position(|n| *n == k);
+    let name_at = |i: usize| std::borrow::Cow::Borrowed(names[i]);
+    let held_type = |i: usize| held.get(i).cloned();
+    let sources = |columns: &[Source]| -> Vec<Value> {
+        columns
+            .iter()
+            .map(|s| match *s {
+                Source::X(i) => serde_json::json!({"x": i}),
+                Source::Given(j) => serde_json::json!({"given": j}),
+            })
+            .collect()
+    };
+    let part_json = |p: &Part| {
+        let ids = |rules: &[RuleDef]| -> Vec<Value> {
+            rules
+                .iter()
+                .map(|r| r.id.as_ref().map_or(Value::Null, |i| i.as_str().into()))
+                .collect()
+        };
+        serde_json::json!({
+            "columns": p.columns,
+            "declared": p.declared.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            "rules": ids(&p.rules),
+            "own_rules": p.meta.as_ref().map_or_else(Vec::new, |m| ids(m.rules())),
+        })
+    };
+    let errors = |e: Vec<rtemis_r8::validate::ValueError>| {
+        let got = sorted_errors(e.into_iter().map(|e| (e.path, e.code.to_string(), None)));
+        let want = expected_errors(&case["expect"]);
+        (got != want).then(|| format!("errors {got:?}, expected {want:?}"))
+    };
+    let pending: Vec<&str> = options["pending"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let stated: Option<Vec<ColumnFacts>> = options["facts"]
+        .as_array()
+        .map(|a| a.iter().map(facts_of).collect());
+    let call = match options["call"].as_str() {
+        Some("write") => AssignCall::Write,
+        Some("set") => AssignCall::Set {
+            facts: stated.as_deref(),
+        },
+        Some("dry_run") => {
+            return match dry_run(def, &ty, &meta, &position, &held_type, &given, &pending) {
+                Err(e) => errors(e),
+                Ok((columns, part)) => {
+                    let got = serde_json::json!({
+                        "columns": sources(&columns),
+                        "part": part_json(&part),
+                    });
+                    (got != case["expect"])
+                        .then(|| format!("expected {}, got {got}", case["expect"]))
+                }
+            };
+        }
+        other => return Some(format!("an `assign` case's call {other:?}")),
+    };
+    let current = options["current"].as_bool().unwrap_or(true);
+    match assign(
+        def, &ty, &meta, &position, &name_at, &held_type, &given, current, call,
+    ) {
+        Err(e) => errors(e),
+        Ok(a) => {
+            let got = serde_json::json!({
+                "columns": sources(&a.columns),
+                "stored_types": a.stored_types.iter().map(|t| t.as_ref().map(notation)).collect::<Vec<_>>(),
+                "keeps_identity": a.keeps_identity,
+                "types": (0..a.meta.len()).map(|k| a.meta.stored_type(k).map(notation)).collect::<Vec<_>>(),
+                "units": (0..a.meta.len()).map(|k| a.meta.facts(k).and_then(|f| f.unit.clone())).collect::<Vec<_>>(),
+                "part": part_json(&a.part),
+            });
+            (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
+        }
+    }
 }
 
 /// Runs one `check` case.

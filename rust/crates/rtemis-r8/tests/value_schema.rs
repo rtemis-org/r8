@@ -44,6 +44,7 @@ const NOT_VALUES: &[&str] = &[
     "bind",
     "identity",
     "plan_hash",
+    "assign",
 ];
 
 /// Error codes whose every instance a JSON Schema rejects. The others (rules,

@@ -1,9 +1,884 @@
 //! Subset assignment of a table: the decisions of a call that writes columns
 //! or cells of a table value and returns a new value.
 //!
+//! - [`assign()`]: the description of the result of a call that writes whole
+//!   columns ([`Assigned`]), a write ([`AssignCall::Write`]) or `r8set()`
+//!   ([`AssignCall::Set`]), and [`dry_run()`], the part of it that the dry run
+//!   of `r8set()` checks.
 //! - [`cells`]: the storage in which the cells that `x[i, j] <- value` writes
 //!   enter each column.
+//!
+//! The host reads the table value and the vectors, checks the cells of the
+//! part that the description names against its declarations and rules, puts
+//! each given column in its stored form, and makes the value. The core reads
+//! the table's columns through the host: the position of a name, and the name
+//! at a position, so that a call that writes one column of a wide table reads
+//! no other name.
 //!
 //! spec: R8/class-system#writes
 
 pub mod cells;
+
+use std::borrow::Cow;
+use std::collections::HashSet;
+
+use crate::access::ColumnFacts;
+use crate::ir::{ColumnDef, FieldDef, FieldType, RuleDef, TableDef};
+use crate::metadata::{
+    Part as ColumnPart, TableMetadata, column_order, is_default, retarget_facts,
+};
+use crate::name::{Name, QualifiedName};
+use crate::name_index::NameIndex;
+use crate::rules::rule_reads;
+use crate::table::part::computed_type_problem;
+use crate::validate::ValueError;
+
+/// The call that writes columns of a table value.
+#[derive(Debug, Clone, Copy)]
+pub enum AssignCall<'a> {
+    /// A write: `x$a <- value`, `x[["a"]] <- value`, `x["a"] <- list(value)`,
+    /// `x[i, j] <- value`, and a host's write of fields. Each given column
+    /// replaces a column that the table has, is checked against that column's
+    /// type, which it keeps, and has no facts.
+    Write,
+    /// `r8set()`: each given column replaces a column or adds one. A column
+    /// takes the type that the call states for it; a column that it replaces
+    /// keeps its type otherwise, and a computed column of another kind is a
+    /// problem (`column_type_changed`); a column that it adds takes the type of
+    /// its vector. A column that the table's type does not declare has the
+    /// unit that the call gives it as its one fact. `facts`, where the call
+    /// states facts, gives those of every column of the result, in order.
+    /// spec: R8/raven#operations
+    Set {
+        /// The facts of every column of the result, in order, where the call
+        /// states them.
+        facts: Option<&'a [ColumnFacts]>,
+    },
+}
+
+/// A column that a call gives, by its name.
+#[derive(Debug, Clone, Default)]
+pub struct GivenColumn<'a> {
+    /// The name of the column.
+    pub name: &'a str,
+    /// The type that the call states for it (`r8set(types = )`,
+    /// `calc(type = )`).
+    pub stated_type: Option<FieldType>,
+    /// For a column that the call computes, the default type of its vector's
+    /// kind, which a column that it replaces keeps
+    /// ([`computed_type_problem()`]).
+    pub computed_type: Option<FieldType>,
+    /// The unit that the call gives it.
+    pub unit: Option<&'a str>,
+    /// The type that the host infers of its vector, `None` for the default of
+    /// the vector's kind.
+    pub inferred_type: Option<FieldType>,
+}
+
+/// Where a column of the result comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// The column of the table value at this position.
+    X(usize),
+    /// The given column at this position of the given columns.
+    Given(usize),
+}
+
+/// The part of the result that its check reads: the columns that the call
+/// gives, the columns that the rules that read them read, and those rules.
+/// The other columns are valid and are not read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Part {
+    /// The positions of the columns in the result, in order.
+    pub columns: Vec<usize>,
+    /// The declarations against which their cells are checked: those of the
+    /// table's type among them, and one for each given column of a type that
+    /// the table's type does not declare, in the order of the given columns.
+    pub declared: Vec<ColumnDef>,
+    /// The rules of the table's type that read a given column.
+    pub rules: Vec<RuleDef>,
+    /// The metadata of the part's columns, in their order, with the table's own
+    /// rules that read a given column as its own; `None` where no own rule does.
+    /// A column that `declared` declares stores no type, a column of the table
+    /// keeps its type, and a given column takes the type of its vector.
+    pub meta: Option<TableMetadata>,
+}
+
+/// The description of the result of a call that writes whole columns of a
+/// table value ([`assign()`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Assigned<'m> {
+    /// The source of each column of the result, in order: the table's columns
+    /// in their places, each given column in the place of the column that it
+    /// replaces, and the columns that the call adds after them.
+    pub columns: Vec<Source>,
+    /// What the check of the result reads.
+    pub part: Part,
+    /// The type in which each given column is stored, by its position among
+    /// the given columns: the type that it is checked against, for a column
+    /// that the table's type does not declare; `None` for a declared column,
+    /// and for a column without a type, which takes the type that `meta`
+    /// stores, or that of its vector.
+    pub stored_types: Vec<Option<FieldType>>,
+    /// Whether the result is a value of the identity of the table value, whose
+    /// metadata it shares: a call that keeps every column's name, stored type,
+    /// and facts, of a value whose identity is current.
+    pub keeps_identity: bool,
+    /// The metadata of the result, by the position of its columns; that of the
+    /// table value itself where the result keeps its identity.
+    pub meta: Cow<'m, TableMetadata>,
+}
+
+/// The kind of call, with what each kind reads beside the given columns.
+#[derive(Clone, Copy)]
+enum Mode<'a> {
+    Write,
+    Set(Option<&'a [ColumnFacts]>),
+    DryRun(&'a [&'a str]),
+}
+
+/// The columns of a table value as the core reads them, through its host.
+struct Table<'a> {
+    def: &'a TableDef,
+    type_name: &'a QualifiedName,
+    meta: &'a TableMetadata,
+    position: &'a dyn Fn(&str) -> Option<usize>,
+    held_type: &'a dyn Fn(usize) -> Option<FieldType>,
+}
+
+/// What [`described()`] decides of a call, before the result's metadata.
+struct Described {
+    columns: Vec<Source>,
+    /// The position of each given column in the result.
+    at: Vec<usize>,
+    part: Part,
+    stored_types: Vec<Option<FieldType>>,
+}
+
+/// The description of the result of the call `call` that writes the columns
+/// `given` of a table value of the type `type_name`, declared as `def`, whose
+/// metadata is `meta`, one entry for each of its columns, or the problems that
+/// refuse it.
+///
+/// The host reads the value's columns: `position` gives the position of a
+/// column by its name, and `name_at` the name of a column at a position; R's
+/// host finds a name by the pointer of its string, and Python's by its own
+/// lookup over its texts. `held_type` gives the type of the column at a
+/// position as the value holds it: the type that `meta` stores, or the default
+/// of its vector's kind. `current` is whether the value's identity is current
+/// and holds `meta`.
+///
+/// The problems: `unknown_column` for a column that a closed table's type
+/// does not declare; `column_type_changed` for a computed column of another
+/// kind than the column that it replaces; `calc_type_declared` for a type
+/// that `r8set()` states for a declared column other than its declaration.
+/// spec: R8/class-system#writes
+#[allow(clippy::too_many_arguments)]
+pub fn assign<'m, 'n>(
+    def: &TableDef,
+    type_name: &QualifiedName,
+    meta: &'m TableMetadata,
+    position: &dyn Fn(&str) -> Option<usize>,
+    name_at: &dyn Fn(usize) -> Cow<'n, str>,
+    held_type: &dyn Fn(usize) -> Option<FieldType>,
+    given: &[GivenColumn<'_>],
+    current: bool,
+    call: AssignCall<'_>,
+) -> Result<Assigned<'m>, Vec<ValueError>> {
+    let t = Table {
+        def,
+        type_name,
+        meta,
+        position,
+        held_type,
+    };
+    let mode = match call {
+        AssignCall::Write => Mode::Write,
+        AssignCall::Set { facts } => Mode::Set(facts),
+    };
+    let d = described(&t, given, mode)?;
+    let width = meta.len();
+    let index = NameIndex::new(def.columns.len());
+    let declared = |k: &str| {
+        index
+            .find(k, |j| def.columns[j].name.as_str())
+            .first()
+            .is_some()
+    };
+    let changed: HashSet<&str> = given.iter().map(|g| g.name).collect();
+    // The facts of the given column `j`: the unit that `r8set()` gives a
+    // column that the table's type does not declare.
+    let facts_of = |j: usize| -> ColumnFacts {
+        let mut facts = ColumnFacts::default();
+        if matches!(mode, Mode::Set(_)) && !declared(given[j].name) {
+            facts.unit = given[j].unit.map(str::to_string);
+        }
+        facts
+    };
+    // The type that the given column `j` stores at the position `k` of the
+    // result: none for a declared column; in a write, the type that the
+    // column it replaces stores; otherwise its given type, or that of its
+    // vector.
+    let type_of = |k: usize, j: usize| -> Option<FieldType> {
+        if declared(given[j].name) {
+            return None;
+        }
+        match mode {
+            Mode::Write if k < width => meta.stored_type(k).cloned(),
+            _ => d.stored_types[j]
+                .clone()
+                .or_else(|| given[j].inferred_type.clone()),
+        }
+    };
+    let stated = match mode {
+        Mode::Set(facts) => facts,
+        _ => None,
+    };
+    // A call that keeps the names, the stored types, and the facts of every
+    // column gives a value of the identity of `x`, whose metadata it shares.
+    let in_place = d.columns.len() == width;
+    let keeps_identity = width > 0
+        && in_place
+        && stated.is_none()
+        && current
+        && !meta.has_facts()
+        && d.at.iter().enumerate().all(|(j, &k)| {
+            facts_of(j).is_empty()
+                && type_of(k, j).filter(|t| !is_default(t)).as_ref() == meta.stored_type(k)
+        });
+    let mut columns = d.columns;
+    let out = if keeps_identity {
+        Cow::Borrowed(meta)
+    } else {
+        // A column of the table that its type declares stores nothing. The
+        // declared columns lead the table's columns, so each is looked for at
+        // its own position first, and by its name where it is not there.
+        let mut declared_at: Vec<usize> = def
+            .columns
+            .iter()
+            .enumerate()
+            .filter_map(|(k, c)| {
+                if k < width && *name_at(k) == *c.name.as_str() {
+                    Some(k)
+                } else {
+                    position(c.name.as_str())
+                }
+            })
+            .collect();
+        declared_at.sort_unstable();
+        let composed = meta.compose(
+            columns
+                .iter()
+                .enumerate()
+                .map(|(k, s)| match *s {
+                    Source::X(i) if declared_at.binary_search(&i).is_ok() => {
+                        ColumnPart::new(None, ColumnFacts::default())
+                    }
+                    Source::X(i) => ColumnPart::At(i),
+                    Source::Given(j) => ColumnPart::new(type_of(k, j), facts_of(j)),
+                })
+                .collect(),
+        );
+        let composed = match stated {
+            Some(facts) => composed.map_facts(|k, _| facts.get(k).cloned().unwrap_or_default()),
+            None => retarget_facts(composed, &|t| (!changed.contains(t)).then(|| t.to_string())),
+        };
+        // A column that the call adds goes after the table's columns, and the
+        // declared columns lead.
+        if in_place || def.columns.is_empty() {
+            Cow::Owned(composed)
+        } else {
+            let names: Vec<Cow<'_, str>> = columns
+                .iter()
+                .map(|s| match *s {
+                    Source::X(i) => name_at(i),
+                    Source::Given(j) => Cow::Borrowed(given[j].name),
+                })
+                .collect();
+            let names: Vec<&str> = names.iter().map(|n| &**n).collect();
+            let order = column_order(def, &names);
+            if order.iter().enumerate().all(|(k, &i)| k == i) {
+                Cow::Owned(composed)
+            } else {
+                columns = order.iter().map(|&i| columns[i]).collect();
+                Cow::Owned(composed.gather(&order))
+            }
+        }
+    };
+    Ok(Assigned {
+        columns,
+        part: d.part,
+        stored_types: d.stored_types,
+        keeps_identity,
+        meta: out,
+    })
+}
+
+/// The columns of the result and the part of it that the dry run of
+/// `r8set()` checks: as [`assign()`] of [`AssignCall::Set`] describes them, of
+/// the columns `given`,
+/// where the columns `pending`, whose cells the call computes, are checked
+/// against a closed table's columns and the rules that read one of them are
+/// left out; or the problems that refuse it. A type stated for a declared
+/// column is no problem of the dry run.
+/// spec: R8/raven#operations
+pub fn dry_run(
+    def: &TableDef,
+    type_name: &QualifiedName,
+    meta: &TableMetadata,
+    position: &dyn Fn(&str) -> Option<usize>,
+    held_type: &dyn Fn(usize) -> Option<FieldType>,
+    given: &[GivenColumn<'_>],
+    pending: &[&str],
+) -> Result<(Vec<Source>, Part), Vec<ValueError>> {
+    let t = Table {
+        def,
+        type_name,
+        meta,
+        position,
+        held_type,
+    };
+    described(&t, given, Mode::DryRun(pending)).map(|d| (d.columns, d.part))
+}
+
+/// The columns of the result, the types of the given columns, and the part
+/// that the check reads, or the problems that refuse the call.
+fn described(
+    t: &Table<'_>,
+    given: &[GivenColumn<'_>],
+    mode: Mode<'_>,
+) -> Result<Described, Vec<ValueError>> {
+    let (def, meta) = (t.def, t.meta);
+    let width = meta.len();
+    let index = NameIndex::new(def.columns.len());
+    let declared = |k: &str| {
+        index
+            .find(k, |j| def.columns[j].name.as_str())
+            .first()
+            .map(|j| &def.columns[j])
+    };
+    // Each given column takes the place of the column of its name, or the
+    // place of an earlier given column of its name, or a new place after the
+    // others.
+    let mut columns: Vec<Source> = (0..width).map(Source::X).collect();
+    let mut at: Vec<usize> = Vec::with_capacity(given.len());
+    for (j, g) in given.iter().enumerate() {
+        let k = match (t.position)(g.name) {
+            Some(i) => i,
+            None => match given[..j].iter().position(|e| e.name == g.name) {
+                Some(e) => at[e],
+                None => {
+                    columns.push(Source::Given(j));
+                    columns.len() - 1
+                }
+            },
+        };
+        columns[k] = Source::Given(j);
+        at.push(k);
+    }
+    let pending: &[&str] = match mode {
+        Mode::DryRun(pending) => pending,
+        _ => &[],
+    };
+    if !def.open
+        && let Some(k) = given
+            .iter()
+            .map(|g| g.name)
+            .chain(pending.iter().copied())
+            .find(|k| declared(k).is_none())
+    {
+        return Err(vec![unknown_column_problem(k, def)]);
+    }
+    // The type of each given column that the table's type does not declare:
+    // in a write, the type of the column in the value; in `r8set()`, the type
+    // that the call states, or else the type of the column that it replaces. A
+    // declared column takes its declaration, and a type stated for it is
+    // refused unless it is the declaration's.
+    let mut stored_types: Vec<Option<FieldType>> = vec![None; given.len()];
+    let mut kind_problems = Vec::new();
+    for (j, g) in given.iter().enumerate() {
+        let held_at = Some(at[j]).filter(|&k| k < width);
+        let ty = match mode {
+            Mode::Write => held_at.and_then(t.held_type),
+            Mode::Set(_) | Mode::DryRun(_) => match &g.stated_type {
+                Some(ty) => Some(ty.clone()),
+                None => {
+                    let held = declared(g.name)
+                        .map(|c| c.ty.clone())
+                        .or_else(|| held_at.and_then(t.held_type));
+                    if let (Mode::Set(_), Some(held), Some(computed)) =
+                        (mode, &held, &g.computed_type)
+                        && let Some(p) = computed_type_problem(g.name, held, computed)
+                    {
+                        kind_problems.push(p);
+                    }
+                    held.filter(|_| declared(g.name).is_none())
+                }
+            },
+        };
+        let Some(ty) = ty else { continue };
+        match declared(g.name) {
+            None => stored_types[j] = Some(ty),
+            Some(c) if matches!(mode, Mode::Set(_)) && c.ty != ty => {
+                return Err(vec![calc_type_declared_problem(g.name, &c.ty, t.type_name)]);
+            }
+            Some(_) => {}
+        }
+    }
+    if !kind_problems.is_empty() {
+        return Err(kind_problems);
+    }
+    let part = part_of(t, given, &columns, &at, &stored_types, pending)?;
+    Ok(Described {
+        columns,
+        at,
+        part,
+        stored_types,
+    })
+}
+
+/// The part of the result that its check reads: the given columns, at `at`
+/// in the result `columns`, with the rules that read them, the type's and the
+/// table's own, and the columns that those rules read. A rule that reads a
+/// column of `pending` is left out.
+/// spec: R8/class-system#a-tables-own-rules
+fn part_of(
+    t: &Table<'_>,
+    given: &[GivenColumn<'_>],
+    columns: &[Source],
+    at: &[usize],
+    stored_types: &[Option<FieldType>],
+    pending: &[&str],
+) -> Result<Part, Vec<ValueError>> {
+    let (def, meta) = (t.def, t.meta);
+    let changed: HashSet<&str> = given.iter().map(|g| g.name).collect();
+    let reads_changed = |of: &[String]| {
+        of.iter().any(|n| changed.contains(n.as_str()))
+            && !of.iter().any(|n| pending.contains(&n.as_str()))
+    };
+    let mut rules = Vec::new();
+    let mut own = Vec::new();
+    let mut read: Vec<String> = Vec::new();
+    for (set, to) in [(&def.rules[..], &mut rules), (meta.rules(), &mut own)] {
+        for r in set {
+            let of = rule_reads(r);
+            if reads_changed(&of) {
+                read.extend(of.into_iter().filter(|n| !changed.contains(n.as_str())));
+                to.push(r.clone());
+            }
+        }
+    }
+    read.sort_unstable();
+    read.dedup();
+    let in_part =
+        |n: &str| changed.contains(n) || read.binary_search_by(|r| r.as_str().cmp(n)).is_ok();
+    let mut declared: Vec<ColumnDef> = def
+        .columns
+        .iter()
+        .filter(|c| in_part(c.name.as_str()))
+        .cloned()
+        .collect();
+    // A given column of a type is checked as a declared column of its type is.
+    for (g, ty) in given.iter().zip(stored_types) {
+        if let Some(ty) = ty {
+            declared.push(column_def(g.name, ty)?);
+        }
+    }
+    // The part's columns, each with its name: the given columns, and the
+    // columns of the table that a rule reads, found by name.
+    let mut named: Vec<(usize, &str)> = at.iter().zip(given).map(|(&k, g)| (k, g.name)).collect();
+    named.extend(
+        read.iter()
+            .filter_map(|n| (t.position)(n).map(|k| (k, n.as_str()))),
+    );
+    named.sort_unstable_by_key(|&(k, _)| k);
+    named.dedup_by_key(|&mut (k, _)| k);
+    // The metadata of a part whose own rules read what changed: a column that
+    // the part declares stores no type, a column of the table keeps its type,
+    // and a given column takes that of its vector.
+    let part_meta = (!own.is_empty()).then(|| {
+        meta.compose(
+            named
+                .iter()
+                .map(|&(k, n)| match columns[k] {
+                    _ if declared.iter().any(|c| c.name.as_str() == n) => {
+                        ColumnPart::new(None, ColumnFacts::default())
+                    }
+                    Source::X(i) => ColumnPart::At(i),
+                    Source::Given(j) => {
+                        ColumnPart::new(given[j].inferred_type.clone(), ColumnFacts::default())
+                    }
+                })
+                .collect(),
+        )
+        .with_rules(own)
+    });
+    Ok(Part {
+        columns: named.into_iter().map(|(k, _)| k).collect(),
+        declared,
+        rules,
+        meta: part_meta,
+    })
+}
+
+/// The declaration against which a given column `name` of the type `ty` is
+/// checked: a required column of that type.
+fn column_def(name: &str, ty: &FieldType) -> Result<ColumnDef, Vec<ValueError>> {
+    let name = Name::column(name).map_err(|_| {
+        vec![ValueError {
+            code: "column_name",
+            path: format!("/{name}"),
+            message: crate::name::column_name_text(name),
+            ..Default::default()
+        }]
+    })?;
+    Ok(ColumnDef {
+        field: FieldDef {
+            name,
+            ty: ty.clone(),
+            default: None,
+            description: "".into(),
+            sensitive: false,
+            unit: None,
+            resolve: None,
+            inherited_from: None,
+            extensions: None,
+        },
+        unique: false,
+        required: true,
+    })
+}
+
+/// The problem of a given column `name` that the closed table's type `def`
+/// does not declare.
+fn unknown_column_problem(name: &str, def: &TableDef) -> ValueError {
+    let of: Vec<&str> = def.columns.iter().map(|c| c.name.as_str()).collect();
+    ValueError {
+        code: "unknown_column",
+        path: format!("/{name}"),
+        message: format!(
+            "`{name}` is not a column of the table, whose columns are `{}`",
+            of.join("`, `")
+        ),
+        ..Default::default()
+    }
+}
+
+/// The problem of a type that `r8set()` states for the column `name`, which
+/// the table's type `type_name` declares of the type `declared`.
+fn calc_type_declared_problem(
+    name: &str,
+    declared: &FieldType,
+    type_name: &QualifiedName,
+) -> ValueError {
+    ValueError {
+        code: "calc_type_declared",
+        path: format!("/{name}"),
+        message: format!(
+            "the column's declared type, {}, which `{type_name}` gives it",
+            crate::ir::notation::notation(declared)
+        ),
+        ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::{DoubleType, FieldPath, Logic, Operator};
+
+    /// A table type of the columns `columns`, each of doubles, open where
+    /// `open`, with the rules `rules`.
+    fn table(columns: &[&str], open: bool, rules: Vec<RuleDef>) -> TableDef {
+        TableDef {
+            name: Name::new("T").expect("a name"),
+            description: String::new(),
+            version: 1,
+            columns: columns
+                .iter()
+                .map(|c| column_def(c, &double()).expect("a column"))
+                .collect(),
+            open,
+            rules,
+            extensions: Default::default(),
+        }
+    }
+
+    fn double() -> FieldType {
+        FieldType::Double(DoubleType::default())
+    }
+
+    /// The rule `id`: the column `a` less than the column `b`.
+    fn less(id: &str, a: &str, b: &str) -> RuleDef {
+        let at = |c: &str| Logic::Path(FieldPath::new(&[c]).expect("a path"));
+        RuleDef {
+            id: Some(Name::new(id).expect("a name")),
+            invariant: Logic::Call {
+                op: Operator::Lt,
+                args: [at(a), at(b)].into(),
+            },
+            when: None,
+            description: None,
+            inherited_from: None,
+        }
+    }
+
+    /// A column given by its name, of a vector of the default type of its kind.
+    fn given(name: &str) -> GivenColumn<'_> {
+        GivenColumn {
+            name,
+            ..Default::default()
+        }
+    }
+
+    /// [`assign()`] over a value whose columns are `names`, each held as a
+    /// column of doubles.
+    fn assigned<'m>(
+        def: &TableDef,
+        meta: &'m TableMetadata,
+        names: &[&str],
+        g: &[GivenColumn<'_>],
+        current: bool,
+        call: AssignCall<'_>,
+    ) -> Result<Assigned<'m>, Vec<ValueError>> {
+        let q = QualifiedName::parse("pkg::T").expect("a name");
+        assign(
+            def,
+            &q,
+            meta,
+            &|k| names.iter().position(|n| *n == k),
+            &|i| Cow::Owned(names[i].to_string()),
+            &|_| Some(double()),
+            g,
+            current,
+            call,
+        )
+    }
+
+    #[test]
+    fn a_write_of_one_column_keeps_the_identity_and_checks_that_column_alone() {
+        let def = table(&[], true, vec![]);
+        let meta = TableMetadata::empty(3);
+        let a = assigned(
+            &def,
+            &meta,
+            &["a", "b", "c"],
+            &[given("b")],
+            true,
+            AssignCall::Write,
+        )
+        .expect("a description");
+        assert_eq!(
+            a.columns,
+            vec![Source::X(0), Source::Given(0), Source::X(2)]
+        );
+        assert!(a.keeps_identity);
+        assert!(matches!(a.meta, Cow::Borrowed(_)));
+        assert_eq!(a.stored_types, vec![Some(double())]);
+        assert_eq!(a.part.columns, vec![1]);
+        assert_eq!(a.part.declared.len(), 1);
+        assert_eq!(a.part.declared[0].name.as_str(), "b");
+        assert!(a.part.rules.is_empty() && a.part.meta.is_none());
+        // A value whose identity is not current gives a value of its own.
+        let a = assigned(
+            &def,
+            &meta,
+            &["a", "b", "c"],
+            &[given("b")],
+            false,
+            AssignCall::Write,
+        )
+        .expect("a description");
+        assert!(!a.keeps_identity);
+        assert_eq!(a.meta.len(), 3);
+    }
+
+    #[test]
+    fn a_set_adds_a_column_after_the_others_with_its_type_and_unit() {
+        let def = table(&[], true, vec![]);
+        let meta = TableMetadata::empty(2);
+        let z = GivenColumn {
+            unit: Some("mg"),
+            inferred_type: Some(FieldType::Date),
+            ..given("z")
+        };
+        let a = assigned(
+            &def,
+            &meta,
+            &["a", "b"],
+            &[z],
+            true,
+            AssignCall::Set { facts: None },
+        )
+        .expect("a description");
+        assert_eq!(
+            a.columns,
+            vec![Source::X(0), Source::X(1), Source::Given(0)]
+        );
+        assert!(!a.keeps_identity);
+        assert_eq!(a.meta.stored_type(2), Some(&FieldType::Date));
+        assert_eq!(a.meta.facts(2).and_then(|f| f.unit.as_deref()), Some("mg"));
+        assert_eq!(a.part.columns, vec![2]);
+        // A write gives no unit.
+        let a = assigned(
+            &def,
+            &meta,
+            &["a", "b"],
+            &[given("a")],
+            false,
+            AssignCall::Write,
+        )
+        .expect("a description");
+        assert!(a.meta.facts(0).is_none());
+    }
+
+    #[test]
+    fn a_closed_table_refuses_a_column_that_its_type_does_not_declare() {
+        let def = table(&["a", "b"], false, vec![]);
+        let meta = TableMetadata::empty(2);
+        let e = assigned(
+            &def,
+            &meta,
+            &["a", "b"],
+            &[given("z")],
+            true,
+            AssignCall::Set { facts: None },
+        )
+        .expect_err("a problem");
+        assert_eq!(e[0].code, "unknown_column");
+        assert_eq!(
+            e[0].message,
+            "`z` is not a column of the table, whose columns are `a`, `b`"
+        );
+    }
+
+    #[test]
+    fn a_type_stated_for_a_declared_column_is_its_declaration_or_a_problem() {
+        let def = table(&["a"], false, vec![]);
+        let meta = TableMetadata::empty(1);
+        let stated = |ty: FieldType| GivenColumn {
+            stated_type: Some(ty),
+            ..given("a")
+        };
+        let e = assigned(
+            &def,
+            &meta,
+            &["a"],
+            &[stated(FieldType::Date)],
+            true,
+            AssignCall::Set { facts: None },
+        )
+        .expect_err("a problem");
+        assert_eq!(e[0].code, "calc_type_declared");
+        assert_eq!(
+            e[0].message,
+            "the column's declared type, double, which `pkg::T` gives it"
+        );
+        let a = assigned(
+            &def,
+            &meta,
+            &["a"],
+            &[stated(double())],
+            true,
+            AssignCall::Set { facts: None },
+        )
+        .expect("a description");
+        // A declared column is checked against its declaration and stores no type.
+        assert_eq!(a.stored_types, vec![None]);
+        assert_eq!(a.part.declared[0].name.as_str(), "a");
+        // The dry run checks the cells and refuses no stated type.
+        let q = QualifiedName::parse("pkg::T").expect("a name");
+        let names = ["a"];
+        let (columns, part) = dry_run(
+            &def,
+            &q,
+            &meta,
+            &|k| names.iter().position(|n| *n == k),
+            &|_| Some(double()),
+            &[stated(FieldType::Date)],
+            &[],
+        )
+        .expect("a part");
+        assert_eq!(columns, vec![Source::Given(0)]);
+        assert_eq!(part.columns, vec![0]);
+    }
+
+    #[test]
+    fn a_computed_column_of_another_kind_than_the_column_it_replaces_is_a_problem() {
+        let def = table(&[], true, vec![]);
+        let meta = TableMetadata::empty(1);
+        let computed = GivenColumn {
+            computed_type: Some(FieldType::Date),
+            ..given("a")
+        };
+        let e = assigned(
+            &def,
+            &meta,
+            &["a"],
+            &[computed],
+            true,
+            AssignCall::Set { facts: None },
+        )
+        .expect_err("a problem");
+        assert_eq!(e[0].code, "column_type_changed");
+    }
+
+    #[test]
+    fn the_part_holds_the_rules_that_read_a_given_column_and_the_columns_they_read() {
+        let def = table(&[], true, vec![less("R", "a", "c"), less("S", "b", "c")]);
+        let meta = TableMetadata::empty(3).with_rules(vec![less("O", "c", "a")]);
+        let a = assigned(
+            &def,
+            &meta,
+            &["a", "b", "c"],
+            &[given("a")],
+            true,
+            AssignCall::Write,
+        )
+        .expect("a description");
+        assert_eq!(a.part.columns, vec![0, 2]);
+        assert_eq!(a.part.rules, vec![less("R", "a", "c")]);
+        let own = a.part.meta.as_ref().expect("the own rules");
+        assert_eq!(own.rules(), &[less("O", "c", "a")]);
+        assert_eq!(own.len(), 2);
+        // The dry run leaves out a rule that reads a column that the call computes.
+        let q = QualifiedName::parse("pkg::T").expect("a name");
+        let names = ["a", "b", "c"];
+        let (_, part) = dry_run(
+            &def,
+            &q,
+            &meta,
+            &|k| names.iter().position(|n| *n == k),
+            &|_| Some(double()),
+            &[given("a")],
+            &["c"],
+        )
+        .expect("a part");
+        assert!(part.rules.is_empty() && part.meta.is_none());
+        assert_eq!(part.columns, vec![0]);
+    }
+
+    #[test]
+    fn stated_facts_replace_those_of_every_column() {
+        let def = table(&[], true, vec![]);
+        let meta = TableMetadata::empty(2);
+        let f = ColumnFacts {
+            description: Some("dose".to_string()),
+            ..ColumnFacts::default()
+        };
+        let facts = [ColumnFacts::default(), f.clone()];
+        let a = assigned(
+            &def,
+            &meta,
+            &["a", "b"],
+            &[given("a")],
+            true,
+            AssignCall::Set {
+                facts: Some(&facts),
+            },
+        )
+        .expect("a description");
+        assert!(!a.keeps_identity);
+        assert_eq!(a.meta.facts(1), Some(&f));
+    }
+}

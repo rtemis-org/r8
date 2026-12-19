@@ -26,7 +26,7 @@ use rtemis_r8::diagnostic::tables::{
 };
 use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
 use rtemis_r8::index::IndexFault;
-use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType, RuleDef, TableDef, TypeDef};
+use rtemis_r8::ir::{ColumnDef, FieldType, RuleDef, TableDef, TypeDef};
 use rtemis_r8::metadata::{
     Part as ColumnPart, TableMetadata, column_order, declared_facts, retarget, retarget_facts,
     unit_problem,
@@ -37,6 +37,9 @@ use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::tick_block;
 use rtemis_r8::rules::{NotChosen, TypeLookup, choose_rows};
 use rtemis_r8::settings::StringWrites;
+use rtemis_r8::table::assign::{
+    AssignCall, GivenColumn, Part as AssignPart, Source, assign, dry_run,
+};
 use rtemis_r8::table::extract::{ExtractCall, Rows, extract};
 use rtemis_r8::table::facts::{Fact, Facts};
 use rtemis_r8::table::part::{number_rules, units_refusal};
@@ -745,7 +748,7 @@ struct Held {
     docs: std::sync::Arc<rtemis_r8::compiled::Snapshot>,
     /// The names of the columns, read from the strings of `x`, which the caller
     /// keeps protected for the call: a `Held` lives within one call.
-    names: Vec<Cow<'static, str>>,
+    names: Names,
     /// The character vector of the names.
     names_of: SEXP,
     /// The identity of the value.
@@ -756,6 +759,27 @@ struct Held {
     /// of its vectors for a value whose identity holds none for its columns.
     meta: Cow<'static, TableMetadata>,
     rows: u64,
+}
+
+/// The names of a table value's columns, read as text on their first read in
+/// the call ([`Held::name()`] reads one), so that a call that finds a column
+/// by its name ([`Held::position()`]) reads no other name. The text lives with
+/// the `Held`, within one call.
+struct Names {
+    of: SEXP,
+    text: std::cell::OnceCell<Vec<Cow<'static, str>>>,
+}
+
+impl std::ops::Deref for Names {
+    type Target = [Cow<'static, str>];
+
+    fn deref(&self) -> &Self::Target {
+        self.text.get_or_init(|| {
+            (0..xlen(self.of))
+                .map(|i| string_elt(self.of, i).unwrap_or_default())
+                .collect()
+        })
+    }
 }
 
 /// Why [`Held::of`] does not read an object as a table value.
@@ -797,15 +821,17 @@ impl Held {
             return Err(NotHeld::Other(format!("the value was {why}")));
         }
         let names_of = crate::value::names_of(id);
-        let names: Vec<Cow<'static, str>> = (0..xlen(names_of))
-            .map(|i| string_elt(names_of, i).unwrap_or_default())
-            .collect();
+        let names = Names {
+            of: names_of,
+            text: std::cell::OnceCell::new(),
+        };
+        let width = xlen(names_of);
         let columns = crate::value::fields(x);
         // A value's identity holds the metadata made with it, or none where no
         // column stores a type or a fact. spec: R8/class-system#table-metadata
         let meta = match crate::value::table_metadata_of(id) {
-            Some(m) if m.len() == names.len() => Cow::Borrowed(m),
-            None => Cow::Owned(TableMetadata::empty(names.len())),
+            Some(m) if m.len() == width => Cow::Borrowed(m),
+            None => Cow::Owned(TableMetadata::empty(width)),
             Some(_) => {
                 let Some(TypeDef::Table(def)) = docs.find(&q) else {
                     return Err(NotHeld::Kind);
@@ -841,6 +867,19 @@ impl Held {
 
     fn column(&self, i: usize) -> SEXP {
         unsafe { VECTOR_ELT(self.columns, i as R_xlen_t) }
+    }
+
+    /// The name of the column at `i`, read alone where the names are not read.
+    fn name(&self, i: usize) -> Cow<'static, str> {
+        match self.names.text.get() {
+            Some(text) => text[i].clone(),
+            None => string_elt(self.names_of, i).unwrap_or_default(),
+        }
+    }
+
+    /// The position of the column `name` ([`crate::rview::name_position()`]).
+    fn position(&self, name: &str) -> Option<usize> {
+        crate::rview::name_position(self.names_of, name)
     }
 }
 
@@ -2158,49 +2197,22 @@ fn table_drop(x: &Robj, j: &Robj, call: ExtractCall) -> Result<Robj> {
     extracted_value(&h, &kept, Rows::Every, call)
 }
 
-/// How [`replace_held`] treats the columns that its changes name.
-/// spec: R8/class-system#writes
-#[derive(Clone, Copy)]
-pub(crate) enum Replace<'a> {
-    /// A write (`$<-`, `[[<-`, `[<-`, and the C interface's `with_fields()`):
-    /// each change names a column that the table has and replaces its cells,
-    /// checked against the column's type, the type that its metadata stores or
-    /// the default of its vector's kind, which the column keeps; the column
-    /// has no facts.
-    Write,
-    /// `r8set()`: each change adds a column or replaces one. A column takes
-    /// the type that the change's entry of `types` gives it; a column that it
-    /// replaces keeps its type otherwise, against which a vector is checked as
-    /// a write checks it, and a computed column, whose entry of `computed` is
-    /// true, of another kind is a problem
-    /// (`rtemis_r8::table::part::computed_type_problem()`); a column that it
-    /// adds takes the type of its vector. A column that the table's type does
-    /// not declare has the unit that the change's entry of `units` gives it as
-    /// its one fact. Where the call states facts, `facts` holds those of every
-    /// column of the result, in order (`rtemis_r8::table::facts`).
-    /// spec: R8/raven#operations
-    Set {
-        types: &'a [Option<FieldType>],
-        computed: &'a [bool],
-        units: &'a [Option<String>],
-        facts: Option<&'a [ColumnFacts]>,
-    },
-    /// The checks of `Set`, for `r8dry_run()`, of the vectors of a call, with
-    /// the types that `types` states: the columns `pending`, whose cells the
-    /// call computes, are checked against a closed table's columns, the rules
-    /// that read one of them are left out, and the outcome holds `x` itself in
-    /// place of the new value.
-    Check {
-        pending: &'a [&'a str],
-        types: &'a [Option<FieldType>],
-    },
-}
-
 /// The table value `x` with the columns of `changes` written, each a column that
-/// it has ([`replace_held()`], [`Replace::Write`]), or the problems of it.
+/// it has ([`assigned()`], [`AssignCall::Write`]), or the problems of it.
 pub(crate) fn write_columns(x: SEXP, changes: &[(&str, SEXP)]) -> Result<Outcome> {
     match Held::of(x) {
-        Ok(h) => replace_held(&h, changes, &[], Replace::Write),
+        Ok(h) => {
+            let given: Vec<GivenColumn<'_>> = changes
+                .iter()
+                .map(|&(name, v)| GivenColumn {
+                    name,
+                    inferred_type: crate::rview::vector_type(v),
+                    ..Default::default()
+                })
+                .collect();
+            let values: Vec<SEXP> = changes.iter().map(|&(_, v)| v).collect();
+            assigned(&h, &given, &values, &[], AssignCall::Write)
+        }
         Err(m) => Ok(Err(vec![declaration_changed(&m)])),
     }
 }
@@ -2216,333 +2228,185 @@ fn declaration_changed(m: &str) -> ValueError {
     }
 }
 
-/// The table value `h` with the columns of `changes` replaced or added, as
-/// `mode` states, or the problems of it. The other columns are shared. The values
-/// of the new and replaced columns are checked, as values that enter the table,
-/// against their types, with the type's rules that read them and the table's
-/// length; the columns that did not change are valid and are not read, and a
-/// column that `calc()` computed and found finite (`known_finite`) is not scanned
-/// against a double type without bounds. A declared column is checked against
-/// its declaration and stores nothing.
-fn replace_held(
+/// The type of the column of `h` at `i` as the value holds it: the type that
+/// its metadata stores, or the default of its vector's kind.
+fn held_type_at(h: &Held, i: usize) -> Option<FieldType> {
+    let col = RView::Whole(h.column(i));
+    rtemis_r8::access::column_type(&h.meta, i, &h.name(i), None, RView::Whole(h.x), col)
+        .ok()
+        .map(Cow::into_owned)
+}
+
+/// The table value `h` with the columns `values`, which `given` describes,
+/// written as `call` states ([`rtemis_r8::table::assign::assign()`]), or the
+/// problems of it. The other columns are shared. The part of the result that
+/// the call changes is checked ([`checked_part()`]), and each given column is
+/// put in its stored form. A result that keeps the identity of `h` shares its
+/// metadata: a write of a wide table makes no metadata, names, or identity of
+/// its own.
+/// spec: R8/class-system#writes
+fn assigned(
     h: &Held,
-    changes: &[(&str, SEXP)],
+    given: &[GivenColumn<'_>],
+    values: &[SEXP],
     known_finite: &[SEXP],
-    mode: Replace<'_>,
+    call: AssignCall<'_>,
 ) -> Result<Outcome> {
-    let (x, q, def, lookup) = (h.x, &h.q, h.def(), &*h.docs);
-    let mut names: Vec<&str> = h.names.iter().map(|s| &**s).collect();
-    let mut cols: Vec<SEXP> = (0..names.len()).map(|i| h.column(i)).collect();
-    // The position in `h` of each column, `None` for a column that `r8set()`
-    // adds.
-    let mut from: Vec<Option<usize>> = (0..names.len()).map(Some).collect();
-    // Whether each column changes, by position: a test of each column by its
-    // position, where a set of names would hash every name of a wide table.
-    let mut changed_at = vec![false; names.len()];
-    let declared = |k: &str| def.columns.iter().find(|c| c.name.as_str() == k);
-    for (k, v) in changes {
-        match names.iter().position(|n| n == k) {
-            Some(i) => {
-                cols[i] = *v;
-                changed_at[i] = true;
-            }
-            None => {
-                names.push(k);
-                cols.push(*v);
-                from.push(None);
-                changed_at.push(true);
-            }
-        }
-    }
-    let pending: &[&str] = match mode {
-        Replace::Check { pending, .. } => pending,
-        _ => &[],
+    let (q, def) = (&h.q, h.def());
+    let current = crate::value::current(h.id)
+        && (matches!(h.meta, Cow::Borrowed(_)) || crate::value::table_metadata(h.x).is_none());
+    let a = match assign(
+        def,
+        q,
+        &h.meta,
+        &|k| h.position(k),
+        &|i| h.name(i),
+        &|i| held_type_at(h, i),
+        given,
+        current,
+        call,
+    ) {
+        Ok(a) => a,
+        Err(problems) => return Ok(Err(problems)),
     };
-    if !def.open
-        && let Some(k) = changes
-            .iter()
-            .map(|(k, _)| *k)
-            .chain(pending.iter().copied())
-            .find(|k| declared(k).is_none())
-    {
-        let of: Vec<String> = def.columns.iter().map(|c| c.name.to_string()).collect();
-        return Ok(Err(vec![ValueError {
-            code: "unknown_column",
-            path: format!("/{k}"),
-            message: format!(
-                "`{k}` is not a column of the table, whose columns are `{}`",
-                of.join("`, `")
-            ),
-            ..Default::default()
-        }]));
-    }
-    // The type of each column that a change names and the table's type does
-    // not declare: in a write, the column's type in `x`; in `r8set()`, the type
-    // of its entry of `types`, where one is given. A declared column takes its
-    // declaration, and a type given for it is refused unless it is the
-    // declaration's.
-    let mut given: Vec<(usize, FieldType)> = Vec::new();
-    // The column's effective type, by the core's one accessor.
-    let held_type = |k: &str| {
-        h.names.iter().position(|n| &**n == k).and_then(|i| {
-            let col = RView::Whole(h.column(i));
-            rtemis_r8::access::column_type(&h.meta, i, k, None, RView::Whole(x), col)
-                .ok()
-                .map(Cow::into_owned)
-        })
+    let changes = match checked_part(h, &a.columns, &a.part, given, values, known_finite) {
+        Ok(changes) => changes,
+        Err(problems) => return Ok(Err(problems)),
     };
-    let mut kind_problems = Vec::new();
-    for (j, (k, v)) in changes.iter().enumerate() {
-        let ty = match mode {
-            Replace::Write => held_type(k),
-            Replace::Set { types, .. } | Replace::Check { types, .. } => {
-                match types.get(j).cloned().flatten() {
-                    Some(t) => Some(t),
-                    None => {
-                        let held = declared(k).map(|c| c.ty.clone()).or_else(|| held_type(k));
-                        let computed = match mode {
-                            Replace::Set { computed, .. } => computed.get(j).copied(),
-                            _ => None,
-                        };
-                        if let Some(held) = &held
-                            && computed == Some(true)
-                            && let Some(made) = crate::rview::column_kind(*v)
-                                .and_then(rtemis_r8::metadata::ColumnKind::default_type)
-                            && let Some(p) =
-                                rtemis_r8::table::part::computed_type_problem(k, held, &made)
-                        {
-                            kind_problems.push(p);
-                        }
-                        held.filter(|_| declared(k).is_none())
-                    }
-                }
+    let (width, m) = (h.meta.len(), a.columns.len());
+    let index = NameIndex::new(def.columns.len());
+    // Each given column is put in its stored form, held as it is made until
+    // the list holds it. spec: R8/raven#tables-of-many-columns
+    let mut made = NewColumns::with_capacity(given.len());
+    let list = own(unsafe { Rf_allocVector(SEXPTYPE::VECSXP, m as R_xlen_t) });
+    for (k, s) in a.columns.iter().enumerate() {
+        let col = match *s {
+            Source::X(i) => h.column(i),
+            Source::Given(j) => {
+                let name = given[j].name;
+                let declared = index
+                    .find(name, |c| def.columns[c].name.as_str())
+                    .first()
+                    .map(|c| &def.columns[c]);
+                let stored = a.stored_types[j].as_ref().or(a.meta.stored_type(k));
+                stored_column(values[j], name, declared, stored, false, &mut made)?
             }
         };
-        let Some(ty) = ty else { continue };
-        match declared(k) {
-            None => given.push((j, ty)),
-            Some(c) if matches!(mode, Replace::Set { .. }) && c.ty != ty => {
-                return Ok(Err(vec![ValueError {
-                    code: "calc_type_declared",
-                    path: format!("/{k}"),
-                    message: format!(
-                        "the column's declared type, {}, which `{q}` gives it",
-                        rtemis_r8::ir::notation::notation(&c.ty)
-                    ),
-                    ..Default::default()
-                }]));
+        unsafe { SET_VECTOR_ELT(list.get(), k as R_xlen_t, col) };
+    }
+    if a.keeps_identity {
+        let v = own(crate::value::new(unsafe { list.get() }, h.id));
+        return Ok(Ok((v, changes)));
+    }
+    // The strings of the held names, and new ones for the names after them.
+    let rows = if width == 0 || m == 0 { h.rows } else { 0 };
+    unsafe {
+        let strings = Rf_protect(if m == width {
+            h.names_of
+        } else {
+            let v = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, m as R_xlen_t));
+            for (k, s) in a.columns.iter().enumerate() {
+                let c = match *s {
+                    Source::X(i) => STRING_ELT(h.names_of, i as R_xlen_t),
+                    Source::Given(j) => crate::construct::mkchar(given[j].name),
+                };
+                SET_STRING_ELT(v, k as R_xlen_t, c);
             }
-            Some(_) => {}
-        }
+            Rf_unprotect(1);
+            v
+        });
+        let value = value_of_list(q, list.get(), strings, a.meta.into_owned(), &*h.docs, rows);
+        Rf_unprotect(1);
+        value.map(|v| Ok((v, changes)))
     }
-    if !kind_problems.is_empty() {
-        return Ok(Err(kind_problems));
-    }
-    // What changed is checked with what its rules read, the type's and the
-    // table's own, and the length of the table; the other columns are valid.
-    // spec: R8/class-system#a-tables-own-rules
-    let changed: HashSet<&str> = changes.iter().map(|(k, _)| *k).collect();
-    let reads_changed = |of: &[String]| {
-        of.iter().any(|n| changed.contains(n.as_str()))
-            && !of.iter().any(|n| pending.contains(&n.as_str()))
-    };
-    let mut rules = Vec::new();
-    let mut own = Vec::new();
-    let mut read: HashSet<String> = HashSet::new();
-    for (set, to) in [(&def.rules[..], &mut rules), (h.meta.rules(), &mut own)] {
-        for r in set {
-            let of = rtemis_r8::rules::rule_reads(r);
-            if reads_changed(&of) {
-                read.extend(of);
-                to.push(r.clone());
-            }
-        }
-    }
-    let part = |n: &str| changed.contains(n) || read.contains(n);
-    let part_at = |i: usize| changed_at[i] || (!read.is_empty() && read.contains(names[i]));
-    let mut columns: Vec<_> = def
+}
+
+/// The check of the part `part` of a call's result, whose columns come from
+/// `columns`, of the table value `h` and of the given columns `values`, which
+/// `given` describes: the cells of each column of the part, as values that
+/// enter the table, against its type, with the rules that read the given
+/// columns and the table's length; the changes of storage that the check
+/// makes, or the problems that refuse it, each rule's at its place among the
+/// table's rules. A column of `known_finite`, which `calc()` computed and found
+/// finite, is not scanned against a double type without bounds.
+fn checked_part(
+    h: &Held,
+    columns: &[Source],
+    part: &AssignPart,
+    given: &[GivenColumn<'_>],
+    values: &[SEXP],
+    known_finite: &[SEXP],
+) -> std::result::Result<Vec<Change>, Vec<ValueError>> {
+    let def = h.def();
+    let (cols, names): (Vec<SEXP>, Vec<Cow<'_, str>>) = part
         .columns
         .iter()
-        .filter(|c| part(c.name.as_str()))
-        .cloned()
-        .collect();
-    // A column of `given` is checked as a declared column of its type is.
-    for (j, ty) in &given {
-        let k = changes[*j].0;
-        columns.push(rtemis_r8::ir::ColumnDef {
-            field: FieldDef {
-                name: rtemis_r8::name::Name::column(k).map_err(|e| fail(e.to_string()))?,
-                ty: ty.clone(),
-                default: None,
-                description: "".into(),
-                sensitive: false,
-                unit: None,
-                resolve: None,
-                inherited_from: None,
-                extensions: None,
-            },
-            unique: false,
-            required: true,
-        });
-    }
-    // The draft holds what changed and what its rules read. Its compact row
-    // names hold the table's row count, against which each of its columns is
-    // checked, so the columns that did not change, which are valid, are not
-    // read. A table whose columns all change takes the length of its new
-    // columns; a table of no columns gives its rows to each column it takes.
-    let pick: Vec<usize> = (0..names.len()).filter(|&i| part_at(i)).collect();
-    let draft = named_list(
-        &pick.iter().map(|&i| cols[i]).collect::<Vec<_>>(),
-        &pick.iter().map(|&i| names[i]).collect::<Vec<_>>(),
-    );
-    let keeps_one = changed_at.iter().any(|&c| !c);
-    if keeps_one || (h.names.is_empty() && h.rows > 0) {
+        .map(|&k| match columns[k] {
+            Source::X(i) => (h.column(i), h.name(i)),
+            Source::Given(j) => (values[j], Cow::Borrowed(given[j].name)),
+        })
+        .unzip();
+    let names: Vec<&str> = names.iter().map(|n| &**n).collect();
+    // The draft's compact row names hold the table's row count, against which
+    // each of its columns is checked. A table whose columns all change takes
+    // the length of its new columns; a table of no columns gives its rows to
+    // each column it takes.
+    let draft = named_list(&cols, &names);
+    if columns.iter().any(|s| matches!(s, Source::X(_))) || (h.meta.is_empty() && h.rows > 0) {
         set_rows(unsafe { draft.get() }, h.rows);
     }
-    // The draft of a table whose own rules read what changed holds those
-    // rules, and its columns their types: a column that the draft's type
-    // declares stores none, a column that did not change keeps its type, and
-    // a column that `r8set()` gives without a type takes that of its vector.
-    let draft_meta = (!own.is_empty()).then(|| {
-        h.meta
-            .compose(
-                pick.iter()
-                    .map(|&i| {
-                        let n = names[i];
-                        match from[i] {
-                            _ if columns.iter().any(|c| c.field.name.as_str() == n) => {
-                                ColumnPart::new(None, ColumnFacts::default())
-                            }
-                            Some(p) if !changed.contains(n) => ColumnPart::At(p),
-                            _ => ColumnPart::new(
-                                crate::rview::vector_type(cols[i]),
-                                ColumnFacts::default(),
-                            ),
-                        }
-                    })
-                    .collect(),
-            )
-            .with_rules(own)
-    });
     let mut checked = crate::rview::with_known_finite(known_finite, || {
         with_cache(|cache| {
             check_table_access(
-                RView::Draft(unsafe { draft.get() }, "", draft_meta.as_ref()),
-                &columns,
+                RView::Draft(unsafe { draft.get() }, "", part.meta.as_ref()),
+                &part.declared,
                 def.open,
-                &rules,
-                lookup,
+                &part.rules,
+                &*h.docs,
                 cache,
                 crate::conversion::options(),
             )
         })
     });
-    if !checked.errors.is_empty() {
-        number_rules(&mut checked.errors, &def.rules, h.meta.rules(), &|r| {
-            reads_changed(&rtemis_r8::rules::rule_reads(r))
-        });
-        return Ok(Err(checked.errors));
+    if checked.errors.is_empty() {
+        return Ok(checked.changes);
     }
-    if matches!(mode, Replace::Check { .. }) {
-        return Ok(Ok((unsafe { Robj::from_sexp(x) }, checked.changes)));
-    }
-    // A column that keeps its vector keeps its type and its facts. A written
-    // column keeps its type and has no facts: its cells are another quantity
-    // under the same type. A column that `r8set()` adds or replaces takes its
-    // given type, or else the type of its vector, and its given unit as its one
-    // fact. A declared column stores nothing. A companion column whose column
-    // changed loses `of`.
-    let held_def = h.def();
-    let given_type = |n: &str| {
-        given
-            .iter()
-            .find(|(j, _)| changes[*j].0 == n)
-            .map(|(_, t)| t.clone())
-    };
-    // The facts of a changed column at `k`: the unit that `r8set()` gives a
-    // column that the table's type does not declare.
-    let changed_facts = |k: usize| -> ColumnFacts {
-        let Replace::Set { units, .. } = mode else {
-            return ColumnFacts::default();
-        };
-        let n = names[k];
-        if declared(n).is_some() {
-            return ColumnFacts::default();
-        }
-        let mut facts = ColumnFacts::default();
-        facts.unit = changes
-            .iter()
-            .rposition(|(c, _)| *c == n)
-            .and_then(|j| units.get(j).cloned().flatten());
-        facts
-    };
-    // The type that a changed column at `k` stores.
-    let changed_type = |k: usize| -> Option<FieldType> {
-        let n = names[k];
-        match from[k] {
-            _ if declared(n).is_some() => None,
-            Some(i) if matches!(mode, Replace::Write) => h.meta.stored_type(i).cloned(),
-            _ => given_type(n).or_else(|| crate::rview::vector_type(cols[k])),
-        }
-    };
-    // A change that keeps the names, the stored types, and the facts of every
-    // column gives a value of the identity of `x`, whose metadata it shares:
-    // a write of a wide table makes no metadata, names, or identity of its own.
-    let stated = match mode {
-        Replace::Set { facts, .. } => facts,
-        _ => None,
-    };
-    let keeps_identity = !names.is_empty()
-        && stated.is_none()
-        && from.iter().all(Option::is_some)
-        && !h.meta.has_facts()
-        && (0..names.len()).all(|k| !changed_at[k] || changed_facts(k).is_empty())
-        && (matches!(h.meta, Cow::Borrowed(_)) || crate::value::table_metadata(x).is_none())
-        && crate::value::current(h.id)
-        && (0..names.len()).filter(|&k| changed_at[k]).all(|k| {
-            let ty = changed_type(k).filter(|t| !rtemis_r8::metadata::is_default(t));
-            ty.as_ref() == from[k].and_then(|i| h.meta.stored_type(i))
-        });
-    let meta = if keeps_identity {
-        h.meta.as_ref().clone()
-    } else {
-        let part = parts_of(h, held_def, def);
-        let meta = h.meta.compose(
-            (0..names.len())
-                .map(|k| match from[k] {
-                    Some(i) if !changed_at[k] => part(i, names[k]),
-                    _ => ColumnPart::new(changed_type(k), changed_facts(k)),
+    let own_rules = part.meta.as_ref().map_or(&[][..], |m| m.rules());
+    number_rules(&mut checked.errors, &def.rules, h.meta.rules(), &|r| {
+        part.rules.contains(r) || own_rules.contains(r)
+    });
+    Err(checked.errors)
+}
+
+/// The given columns of `r8set()`: the vectors `columns`, named `keys`, each
+/// of the type that `types` states, computed where `computed` is true, and of
+/// the unit that `units` gives.
+fn set_given<'a>(
+    keys: &[&'a str],
+    columns: &[SEXP],
+    types: &[Option<FieldType>],
+    computed: &[bool],
+    units: &'a [Option<String>],
+) -> Vec<GivenColumn<'a>> {
+    keys.iter()
+        .zip(columns)
+        .enumerate()
+        .map(|(j, (&name, &v))| GivenColumn {
+            name,
+            stated_type: types.get(j).cloned().flatten(),
+            computed_type: computed
+                .get(j)
+                .copied()
+                .unwrap_or(false)
+                .then(|| {
+                    crate::rview::column_kind(v)
+                        .and_then(rtemis_r8::metadata::ColumnKind::default_type)
                 })
-                .collect(),
-        );
-        match stated {
-            Some(facts) => meta.map_facts(|k, _| facts.get(k).cloned().unwrap_or_default()),
-            None => retarget_facts(meta, &|t| (!changed.contains(t)).then(|| t.to_string())),
-        }
-    };
-    // The columns kept are in their stored forms; a table that has or keeps no
-    // columns keeps its rows.
-    assemble_columns(
-        &cols,
-        &names,
-        &|k| changed_at[k],
-        &given_type,
-        q,
-        def,
-        meta,
-        false,
-        lookup,
-        if h.names.is_empty() || names.is_empty() {
-            h.rows
-        } else {
-            0
-        },
-        Some(FromHeld {
-            id: keeps_identity.then_some(h.id),
-            names: h.names_of,
-        }),
-    )
-    .map(|v| Ok((v, checked.changes)))
+                .flatten(),
+            unit: units.get(j).and_then(|u| u.as_deref()),
+            inferred_type: crate::rview::vector_type(v),
+        })
+        .collect()
 }
 
 /// The table value `h` with the columns `keys` set to `columns`, each new or
@@ -2568,31 +2432,21 @@ fn set_columns(
     units: &[Option<String>],
     facts: Option<&[ColumnFacts]>,
 ) -> Result<std::result::Result<Robj, Vec<ValueError>>> {
-    let changes: Vec<(&str, SEXP)> = keys.iter().copied().zip(columns.iter().copied()).collect();
+    let given = set_given(keys, columns, types, computed, units);
     let known: Vec<SEXP> = columns
         .iter()
         .zip(finite)
         .filter(|&(_, &f)| f)
         .map(|(&v, _)| v)
         .collect();
-    match replace_held(
-        h,
-        &changes,
-        &known,
-        Replace::Set {
-            types,
-            computed,
-            units,
-            facts,
-        },
-    )? {
+    match assigned(h, &given, columns, &known, AssignCall::Set { facts })? {
         Ok((v, mut made)) => {
             made.retain(|c| {
                 c.is_permitted()
                     || !matches!(
                         c.segments.first(),
                         Some(rtemis_r8::problem::Segment::Column(k))
-                            if changes.iter().zip(types).any(|((n, _), t)| n == k && t.is_some())
+                            if keys.iter().zip(types).any(|(n, t)| n == k && t.is_some())
                     )
             });
             crate::conversion::note(
@@ -2608,8 +2462,9 @@ fn set_columns(
 /// The checks of `r8set()` of the vectors `columns`, named `keys`, against the
 /// table value `h`, for `r8dry_run()`: as [`set_columns()`] checks them, where
 /// the columns `pending` are those that the call computes, checked against a
-/// closed table's columns, and the rules that read one of them are left out.
-/// The changes of storage that the call would make give no message.
+/// closed table's columns, and the rules that read one of them are left out
+/// ([`rtemis_r8::table::assign::dry_run()`]). The changes of storage that the
+/// call would make give no message.
 fn check_set_columns(
     h: &Held,
     keys: &[&str],
@@ -2617,8 +2472,20 @@ fn check_set_columns(
     types: &[Option<FieldType>],
     pending: &[&str],
 ) -> Result<std::result::Result<(), Vec<ValueError>>> {
-    let changes: Vec<(&str, SEXP)> = keys.iter().copied().zip(columns.iter().copied()).collect();
-    Ok(replace_held(h, &changes, &[], Replace::Check { pending, types })?.map(|_| ()))
+    let given = set_given(keys, columns, types, &[], &[]);
+    let (sources, part) = match dry_run(
+        h.def(),
+        &h.q,
+        &h.meta,
+        &|k| h.position(k),
+        &|i| held_type_at(h, i),
+        &given,
+        pending,
+    ) {
+        Ok(d) => d,
+        Err(problems) => return Ok(Err(problems)),
+    };
+    Ok(checked_part(h, &sources, &part, &given, columns, &[]).map(|_| ()))
 }
 
 /// The type of the column `k` of `h` that a call replaces: its declared type,
@@ -2629,11 +2496,7 @@ fn held_column_type(h: &Held, k: &str) -> Option<FieldType> {
     if let Some(c) = h.def().columns.iter().find(|c| c.name.as_str() == k) {
         return Some(c.ty.clone());
     }
-    let i = h.names.iter().position(|n| &**n == k)?;
-    let col = RView::Whole(h.column(i));
-    rtemis_r8::access::column_type(&h.meta, i, k, None, RView::Whole(h.x), col)
-        .ok()
-        .map(Cow::into_owned)
+    held_type_at(h, h.position(k)?)
 }
 
 /// The refusal of the first computed column of `columns`, each its name and the

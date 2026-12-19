@@ -134,6 +134,7 @@
             "clean_names",
             "set_rules",
             "keep_rules",
+            "assign",
             "rules_of",
             "r8d_write",
             "r8d_read",
@@ -3730,6 +3731,319 @@
                   "properties": {
                     "valid": {
                       "const": true
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "type",
+            "input",
+            "options",
+            "expect"
+          ],
+          "properties": {
+            "op": {
+              "const": "assign"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "columns",
+                "given"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "columns": {
+                  "description": "The value's columns, in order: each its `name`, the `type` that it holds, as the IR writes a type, and its `unit` and `description`.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "type"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "type": "object"
+                      },
+                      "unit": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "rules": {
+                  "description": "The table's own rules, as the IR holds them.",
+                  "type": "array"
+                },
+                "given": {
+                  "description": "The columns that the call gives: each its `name`, the `stated_type` that the call states, the `computed_type` of a computed column, the `unit` that the call gives, and the `inferred_type` of its vector, `null` or absent for the default of its kind.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "stated_type": {
+                        "type": "object"
+                      },
+                      "computed_type": {
+                        "type": "object"
+                      },
+                      "unit": {
+                        "type": "string"
+                      },
+                      "inferred_type": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "call"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "call": {
+                  "description": "`write`, a write of columns that the table has; `set`, `r8set()`; or `dry_run`, the dry run of `r8set()`.",
+                  "enum": [
+                    "write",
+                    "set",
+                    "dry_run"
+                  ]
+                },
+                "current": {
+                  "description": "Whether the value's identity is current; `true` where absent.",
+                  "type": "boolean"
+                },
+                "pending": {
+                  "description": "For `dry_run`, the columns that the call computes.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "facts": {
+                  "description": "For `set`, the facts that the call states for every column of the result, in order.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "unit": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "columns",
+                    "stored_types",
+                    "keeps_identity",
+                    "types",
+                    "units",
+                    "part"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "columns": {
+                      "description": "The source of each column of the result, in order.",
+                      "type": "array",
+                      "items": {
+                        "description": "The source of a column of the result: `x`, the position of a column of the value, or `given`, the position of a given column.",
+                        "type": "object",
+                        "minProperties": 1,
+                        "maxProperties": 1,
+                        "additionalProperties": false,
+                        "properties": {
+                          "x": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "given": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      }
+                    },
+                    "stored_types": {
+                      "description": "The type in which each given column is stored, as R8 writes it, or `null`.",
+                      "type": "array",
+                      "items": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "keeps_identity": {
+                      "description": "Whether the result keeps the identity of the value.",
+                      "type": "boolean"
+                    },
+                    "types": {
+                      "description": "The type that the result's metadata stores for each column, as R8 writes it, or `null` for the default of its kind.",
+                      "type": "array",
+                      "items": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "units": {
+                      "description": "The unit of each column of the result, or `null`.",
+                      "type": "array",
+                      "items": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "part": {
+                      "description": "The part of the result that its check reads.",
+                      "type": "object",
+                      "required": [
+                        "columns",
+                        "declared",
+                        "rules",
+                        "own_rules"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "columns": {
+                          "description": "The positions of its columns in the result, in order.",
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "declared": {
+                          "description": "The names of the declarations against which its cells are checked, in order.",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "rules": {
+                          "description": "The IDs of the type's rules that read a given column.",
+                          "type": "array"
+                        },
+                        "own_rules": {
+                          "description": "The IDs of the table's own rules that read a given column.",
+                          "type": "array"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "columns",
+                    "part"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "description": "The source of a column of the result: `x`, the position of a column of the value, or `given`, the position of a given column.",
+                        "type": "object",
+                        "minProperties": 1,
+                        "maxProperties": 1,
+                        "additionalProperties": false,
+                        "properties": {
+                          "x": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "given": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      }
+                    },
+                    "part": {
+                      "description": "The part of the result that its check reads.",
+                      "type": "object",
+                      "required": [
+                        "columns",
+                        "declared",
+                        "rules",
+                        "own_rules"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "columns": {
+                          "description": "The positions of its columns in the result, in order.",
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "declared": {
+                          "description": "The names of the declarations against which its cells are checked, in order.",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "rules": {
+                          "description": "The IDs of the type's rules that read a given column.",
+                          "type": "array"
+                        },
+                        "own_rules": {
+                          "description": "The IDs of the table's own rules that read a given column.",
+                          "type": "array"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "errors"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "errors": {
+                      "description": "The problems, each its `path` and `code`, compared as a multiset.",
+                      "type": "array"
                     }
                   }
                 }

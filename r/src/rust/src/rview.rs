@@ -2649,6 +2649,30 @@ pub(crate) fn name_is(names: SEXP, i: usize, name: &str) -> bool {
     }
 }
 
+/// The position of the first string of the character vector `names` whose
+/// text is `name`. An ASCII `name` is found by the pointer of its string:
+/// `Rf_mkCharLenCE()` gives an ASCII text the native mark, so R's global cache
+/// holds one `CHARSXP` for each ASCII text, and a string of `names` that is
+/// another `CHARSXP` holds another text. Any other `name` is compared as text
+/// with each string read as UTF-8 ([`string_elt()`]), so a name marked latin1
+/// equals its text marked UTF-8. `NA_STRING` is no name.
+/// spec: R8/class-system#writes
+pub(crate) fn name_position(names: SEXP, name: &str) -> Option<usize> {
+    if is_null(names) {
+        return None;
+    }
+    if name.is_ascii() {
+        let c = crate::strings::Str(crate::construct::mkchar(name));
+        // SAFETY: `names` lives for the call, and nothing allocates while the
+        // slice lives.
+        if let Some(held) = unsafe { crate::strings::held(names) } {
+            return held.iter().position(|&s| s == c);
+        }
+        return (0..xlen(names)).position(|i| unsafe { STRING_ELT(names, i as R_xlen_t) } == c.0);
+    }
+    (0..xlen(names)).position(|i| string_elt(names, i).as_deref() == Some(name))
+}
+
 /// The member `name` of a named list.
 pub(crate) fn list_member(x: SEXP, name: &str) -> Option<SEXP> {
     list_member_at(x, usize::MAX, name)

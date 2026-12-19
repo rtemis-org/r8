@@ -1793,8 +1793,7 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
             // refused for `r8set()`, and `NULL` for a column is refused for
             // `r8drop()`. spec: R8/class-system#writes
             let held = attr(xs, sym_names());
-            let n = if is_null(held) { 0 } else { xlen(held) };
-            let has = |k: &str| (0..n).any(|i| crate::rview::name_is(held, i, k));
+            let has = |k: &str| crate::rview::name_position(held, k).is_some();
             if changes.iter().any(|(k, v)| is_null(*v) && !has(k)) {
                 return Ok(Replaced::NotField);
             }

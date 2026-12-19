@@ -329,6 +329,41 @@ test_that("a write adds no column and removes none; r8set() and r8drop() do", {
   expect_identical(v$extra, c(2, 3))
 })
 
+test_that("r8set() refuses a column that a closed table's type does not declare", {
+  Closed <- declare_in("wr4", {
+    new_table_type("Closed", columns = list(a = type_double()), open = FALSE)
+  })
+  x <- Closed(a = c(1, 2))
+  e <- expect_error(
+    r8set(x, list(z = c(3, 4))),
+    class = "r8_error_value_problems"
+  )
+  expect_identical(codes(e), "unknown_column")
+  expect_identical(r8set(x, list(a = c(3, 4)))$a, c(3, 4))
+})
+
+test_that("a write finds its column by a name of any text and any mark of encoding", {
+  r <- r8to_raven(stats::setNames(
+    data.frame(c(1, 2), c(3, 4), c(5, 6)),
+    c("a", "NA", "dos\u00e9")
+  ))
+  r[["NA"]] <- c(7, 8)
+  expect_identical(r[["NA"]], c(7, 8))
+  r[["dos\u00e9"]] <- c(9, 10)
+  expect_identical(r[["dos\u00e9"]], c(9, 10))
+  # The same text marked latin1 names the same column.
+  latin1 <- iconv("dos\u00e9", "UTF-8", "latin1")
+  expect_identical(Encoding(latin1), "latin1")
+  r[[latin1]] <- c(11, 12)
+  expect_identical(r[["dos\u00e9"]], c(11, 12))
+  expect_identical(names(r), c("a", "NA", "dos\u00e9"))
+  # The last of many columns.
+  wide <- r8to_raven(as.data.frame(matrix(0, 2L, 1000L)))
+  wide$V1000 <- c(1, 2)
+  expect_identical(wide$V1000, c(1, 2))
+  expect_identical(wide$V999, c(0, 0))
+})
+
 test_that("a written column has no unit and no description but its declaration's", {
   r <- r8set(kinds(), unit = c(d = "kg"), description = c(d = "Mass"))
   r$d <- c(1, 2, 3)

@@ -37,6 +37,7 @@
             "clean_names",
             "set_rules",
             "keep_rules",
+            "assign",
             "rules_of",
             "r8d_write",
             "r8d_read",
