@@ -527,6 +527,7 @@ fn conformance_corpus() {
                 "keep_rules" => run_keep_rules(case),
                 "rules_of" => run_rules_of(ir.as_ref(), case),
                 "assign" => run_assign(ir.as_ref(), case),
+                "rename" => run_rename(ir.as_ref(), case),
                 "call" => run_call(ir.as_ref(), case),
                 "message" => run_message(case),
                 "unmatched" => run_unmatched(case),
@@ -1592,6 +1593,175 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
         }
     }
+}
+
+/// Runs one `rename` case: the rename of the columns that `options.from`
+/// names to the names `options.to`, in the table value `input` of the table
+/// `type`. A rename that holds compares the result's names, in order, the
+/// types of the columns that its type does not declare, its facts, and its own
+/// rules with the expected document, whose cells are those of `input`; a
+/// refusal compares its record in R's syntax exactly.
+fn run_rename(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    use rtemis_r8::access::{ColumnFacts, Json};
+    use rtemis_r8::diagnostic::tables::{IndexRefusal, Part as IndexPart};
+    use rtemis_r8::diagnostic::{Object, Received};
+    use rtemis_r8::ir::{FieldType, RuleDef, TypeDef};
+    use rtemis_r8::metadata::{TableMetadata, is_default};
+    use rtemis_r8::problem::{RSyntax, Syntax};
+    use rtemis_r8::rules::TypeLookup;
+    use rtemis_r8::table::rename::{RenameRefusal, rename};
+    use rtemis_r8::validate::{Options, RuleCache, check_field_access};
+    let Some(docs) = ir else {
+        return Some("a `rename` case needs the suite's `ir`".into());
+    };
+    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let Some(TypeDef::Table(def)) = docs.find(&ty) else {
+        return Some(format!("`{ty}` is not a table of the suite's `ir`"));
+    };
+    let input = &case["input"];
+    let doc = input.as_object()?;
+    let names: Vec<&str> = doc
+        .keys()
+        .map(String::as_str)
+        .filter(|k| !k.starts_with('$'))
+        .collect();
+    let declared = |n: &str| def.columns.iter().any(|c| c.name.as_str() == n);
+    let facts_of = |v: &Value| -> ColumnFacts {
+        let text = |k: &str| v[k].as_str().map(str::to_string);
+        let mut f = ColumnFacts::default();
+        f.unit = text("unit");
+        f.description = text("description");
+        f.of = text("of");
+        f.source_name = text("source_name");
+        f
+    };
+    let mut b = TableMetadata::builder(names.len());
+    for n in &names {
+        let held: Option<FieldType> = serde_json::from_value(input["$columns"][n].clone()).ok();
+        b.push(
+            held.filter(|t| !is_default(t) && !declared(n)),
+            facts_of(&input["$facts"][n]),
+        );
+    }
+    let own: Vec<RuleDef> = match input.get("$rules") {
+        Some(r) => serde_json::from_value(r.clone()).ok()?,
+        None => Vec::new(),
+    };
+    let meta = b.finish().with_rules(own);
+    let strings = |k: &str| -> Vec<Option<&str>> {
+        case["options"][k]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(Value::as_str)
+            .collect()
+    };
+    let (from, to) = (strings("from"), strings("to"));
+    let s: &dyn Syntax = &RSyntax;
+    let record = |d: rtemis_r8::diagnostic::Diagnostic| {
+        serde_json::json!({"refused": {
+            "code": d.code,
+            "headline": d.headline,
+            "expected": d.expected,
+            "received": d.received.as_ref().map(|r| r.words(s)),
+            "suggestions": d.suggestions.iter().map(|x| x.text(s)).collect::<Vec<_>>(),
+        }})
+    };
+    let compare = |got: Value| {
+        (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
+    };
+    let at = match rtemis_r8::index::by_name(&from, &names) {
+        Ok(at) => at,
+        Err(fault) => {
+            let r = RenameRefusal::From(Box::new(IndexRefusal {
+                argument: "from".to_string(),
+                part: IndexPart::Column,
+                count: names.len() as u64,
+                fault,
+                index: Received::of(Object::Text),
+                names: names.iter().map(|n| n.to_string()).collect(),
+                one: false,
+            }));
+            return compare(record(r.record(s)?));
+        }
+    };
+    // The table of the columns checked, each under its name in the result.
+    let check = |pick: &[(usize, &str)], ty: &FieldType| {
+        let mut draft = serde_json::Map::new();
+        draft.insert("$length".into(), input["$length"].clone());
+        for &(k, n) in pick {
+            draft.insert(n.to_string(), input[names[k]].clone());
+        }
+        let draft = Value::Object(draft);
+        check_field_access(
+            Json::new(&draft),
+            ty,
+            docs,
+            &mut RuleCache::new(),
+            Options::default(),
+        )
+        .errors
+    };
+    let renamed = rename(
+        def,
+        &ty,
+        &meta,
+        &|t| names.iter().position(|n| *n == t),
+        &|k| std::borrow::Cow::Borrowed(names[k]),
+        &at,
+        &to,
+        check,
+    );
+    let r = match renamed {
+        Ok(r) => r,
+        Err(RenameRefusal::Values(e)) => {
+            let got = sorted_errors(e.into_iter().map(|e| (e.path, e.code.to_string(), None)));
+            return Some(format!("refused by the values: {got:?}"));
+        }
+        Err(r) => return compare(record(r.record(s)?)),
+    };
+    let order: Vec<usize> = r
+        .columns
+        .clone()
+        .unwrap_or_else(|| (0..names.len()).collect());
+    let new_name = |k: usize| {
+        r.renamed
+            .iter()
+            .find(|(j, _)| *j == k)
+            .map_or(names[k], |(_, t)| t.as_str())
+    };
+    let result: Vec<&str> = order.iter().map(|&k| new_name(k)).collect();
+    let mut columns = serde_json::Map::new();
+    let mut facts = serde_json::Map::new();
+    for (i, &k) in order.iter().enumerate() {
+        if !declared(result[i]) {
+            columns.insert(result[i].to_string(), input["$columns"][names[k]].clone());
+        }
+        if let Some(m) = r.meta.facts(i).and_then(ColumnFacts::members) {
+            facts.insert(result[i].to_string(), Value::Object(m));
+        }
+    }
+    let rules: Vec<Value> = r
+        .meta
+        .rules()
+        .iter()
+        .map(|r| serde_json::to_value(r).ok())
+        .collect::<Option<_>>()?;
+    let got = serde_json::json!({
+        "names": result,
+        "$columns": columns,
+        "$facts": facts,
+        "$rules": rules,
+    });
+    let want = &case["expect"]["value"]["document"];
+    let member = |k: &str, empty: Value| want.get(k).cloned().unwrap_or(empty);
+    let want = serde_json::json!({
+        "names": want.as_object()?.keys().filter(|k| !k.starts_with('$')).collect::<Vec<_>>(),
+        "$columns": member("$columns", serde_json::json!({})),
+        "$facts": member("$facts", serde_json::json!({})),
+        "$rules": member("$rules", serde_json::json!([])),
+    });
+    (got != want).then(|| format!("expected {want}, got {got}"))
 }
 
 /// Runs one `check` case.

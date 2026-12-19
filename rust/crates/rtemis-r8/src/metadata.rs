@@ -369,6 +369,25 @@ pub fn renamed_declared<'a>(
         .find(|(from, to)| from != to && def.columns.iter().any(|c| c.name.as_str() == *from))
 }
 
+/// The unit of the column `name` at position `k` of a value of the table type
+/// `def` whose metadata is `meta`: that of its declaration in `def`, or the
+/// fact that the table holds. `declared` is the index of the names of
+/// `def`'s columns, which a caller of many columns passes to each call.
+/// spec: R8/raven#operations
+pub fn unit_at<'m>(
+    def: &'m TableDef,
+    declared: &crate::name_index::NameIndex,
+    meta: &'m TableMetadata,
+    name: &str,
+    k: usize,
+) -> Option<&'m str> {
+    let columns = &def.columns;
+    match declared.find(name, |j| columns[j].name.as_str()).first() {
+        Some(j) => columns[j].unit.as_deref(),
+        None => meta.facts(k).and_then(|f| f.unit.as_deref()),
+    }
+}
+
 /// The unit and the description that the declaration of the column `c` states,
 /// as the facts of a column that no type declares.
 pub fn declared_facts(c: &crate::ir::ColumnDef) -> ColumnFacts {

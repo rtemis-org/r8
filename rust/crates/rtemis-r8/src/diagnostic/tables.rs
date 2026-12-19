@@ -749,24 +749,6 @@ pub enum TableRefusal {
         /// The most rows of a table of the host.
         limit: u64,
     },
-    /// Names of `to` other in number than the columns of `from`.
-    RenameCount {
-        /// The columns of `from`.
-        from: u64,
-        /// The names of `to`.
-        to: u64,
-    },
-    /// A rename of a column that the value's named type declares: its name is
-    /// part of the type, so the rename is refused, and a raven renames it.
-    /// spec: R8/raven#operations
-    RenameDeclared {
-        /// The column.
-        column: String,
-        /// The name it would take.
-        to: String,
-        /// The type's qualified name.
-        type_name: String,
-    },
     /// A name of `to` that is no name of a column.
     ColumnNameInvalid {
         /// The argument that holds it.
@@ -1057,8 +1039,6 @@ impl Refusal for TableRefusal {
             TableRefusal::BindColumn { .. } | TableRefusal::BindFact { .. } => "bind_column",
             TableRefusal::BindRules { .. } => "bind_rules",
             TableRefusal::BindRows { .. } => "row_limit",
-            TableRefusal::RenameCount { .. } => "rename_count",
-            TableRefusal::RenameDeclared { .. } => "rename_declared",
             TableRefusal::ColumnNameInvalid { .. } => "column_name_invalid",
             TableRefusal::DescendingNotInBy { .. } => "descending_not_in_by",
             TableRefusal::FactsOfDeclared { .. } => "facts_of_declared",
@@ -1124,12 +1104,6 @@ impl Refusal for TableRefusal {
             TableRefusal::BindRows { rows, .. } => {
                 format!("The tables hold {} rows together.", big(*rows))
             }
-            TableRefusal::RenameCount { from, .. } => format!(
-                "{} holds another number of names than the {} of {}.",
-                s.name("to"),
-                pluralize(*from, "column", "columns"),
-                s.name("from")
-            ),
             TableRefusal::ColumnNameInvalid { argument, name, .. } => format!(
                 "{} holds {}, which is not a name of a column.",
                 s.name(argument),
@@ -1143,12 +1117,6 @@ impl Refusal for TableRefusal {
             ),
             TableRefusal::FactsOfDeclared { column, type_name } => format!(
                 "Column {} is declared by `{type_name}`, with its facts.",
-                s.name(column)
-            ),
-            TableRefusal::RenameDeclared {
-                column, type_name, ..
-            } => format!(
-                "Column {} is declared by `{type_name}`, so its name is part of the type.",
                 s.name(column)
             ),
             TableRefusal::Fact { column, fault } => format!(
@@ -1226,11 +1194,6 @@ impl Refusal for TableRefusal {
                 rules_text(first, s)
             ),
             TableRefusal::BindRows { limit, .. } => format!("at most {} rows", big(*limit)),
-            TableRefusal::RenameCount { from, .. } => format!(
-                "{}, one for each column of {}",
-                pluralize(*from, "name", "names"),
-                s.name("from")
-            ),
             TableRefusal::ColumnNameInvalid { .. } => {
                 "a name that is not empty, does not begin with `$`, and holds no control character"
                     .to_string()
@@ -1241,9 +1204,6 @@ impl Refusal for TableRefusal {
             }
             TableRefusal::FactsOfDeclared { .. } => {
                 "a column that the table's type does not declare".to_string()
-            }
-            TableRefusal::RenameDeclared { type_name, .. } => {
-                format!("a column that `{type_name}` does not declare")
             }
             TableRefusal::Fact { fault, .. } => fault.expected(),
             TableRefusal::KeyUnread { .. } => "a column whose cells group rows".to_string(),
@@ -1286,10 +1246,6 @@ impl Refusal for TableRefusal {
             TableRefusal::BindType { received, .. }
             | TableRefusal::BindColumns { received, .. }
             | TableRefusal::BindColumn { received, .. } => received.clone(),
-            TableRefusal::RenameCount { to, .. } => Received {
-                text: Some(pluralize(*to, "name", "names")),
-                ..Received::of(Object::Other)
-            },
             TableRefusal::BindFact { fact, found, .. } => Received {
                 text: Some(match found {
                     Some(f) => format!("the {} {}", fact_noun(fact), string_lit(f, s)),
@@ -1307,8 +1263,7 @@ impl Refusal for TableRefusal {
             TableRefusal::DescendingNotInBy { name, at, .. } => {
                 Received::element(Object::Text, name.clone(), *at)
             }
-            TableRefusal::FactsOfDeclared { column, .. }
-            | TableRefusal::RenameDeclared { column, .. } => Received {
+            TableRefusal::FactsOfDeclared { column, .. } => Received {
                 text: Some(column.clone()),
                 ..Received::of(Object::Text)
             },
@@ -1377,17 +1332,6 @@ impl Refusal for TableRefusal {
                 call("R8::to_raven", &[("x", reference("x"))]),
                 "gives a raven, which keeps the column types and the rules and takes the facts of its columns",
             )],
-            TableRefusal::RenameDeclared { to, .. } => vec![
-                Suggestion::call(
-                    call("R8::to_raven", &[("x", reference("x"))]),
-                    "gives a raven, whose columns rename with the rules that read them",
-                ),
-                Suggestion::words(format!(
-                    "declare a type with the column {} and convert to it with {}",
-                    s.name(to),
-                    s.call(&call("R8::convert", &[]))
-                )),
-            ],
             TableRefusal::BindRules { .. } => vec![Suggestion::call(
                 call(
                     "R8::to_raven",
@@ -2120,7 +2064,6 @@ mod tests {
                 received: r(),
             },
             TableRefusal::BindRows { rows: 9, limit: 3 },
-            TableRefusal::RenameCount { from: 2, to: 1 },
             TableRefusal::ColumnNameInvalid {
                 argument: "to".into(),
                 name: String::new(),
@@ -2133,11 +2076,6 @@ mod tests {
             },
             TableRefusal::FactsOfDeclared {
                 column: "a".into(),
-                type_name: "a::A".into(),
-            },
-            TableRefusal::RenameDeclared {
-                column: "a".into(),
-                to: "b".into(),
                 type_name: "a::A".into(),
             },
             TableRefusal::KeyUnread {

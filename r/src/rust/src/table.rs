@@ -4,7 +4,7 @@
 //! spec: R8/raven#values
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::checks::{check_access, check_table_access, validate_field_access};
 use extendr_api::SEXP;
@@ -17,18 +17,18 @@ use extendr_ffi::{
     SEXPTYPE, STRING_ELT, VECTOR_ELT,
 };
 use rtemis_r8::access::{Access, ColumnFacts};
+use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
-use rtemis_r8::diagnostic::relations::{ColumnOf, Relation};
+use rtemis_r8::diagnostic::relations::Relation;
 use rtemis_r8::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use rtemis_r8::diagnostic::tables::{
     Altered, ExpressionNoValue, IndexRefusal, Internal, ObjectAltered, Part as IndexPart,
     TableRefusal, Taking, expression_problems,
 };
-use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
 use rtemis_r8::index::IndexFault;
 use rtemis_r8::ir::{ColumnDef, FieldType, RuleDef, TableDef, TypeDef};
 use rtemis_r8::metadata::{
-    Part as ColumnPart, TableMetadata, column_order, declared_facts, retarget, retarget_facts,
+    Part as ColumnPart, TableMetadata, column_order, declared_facts, retarget, unit_at,
     unit_problem,
 };
 use rtemis_r8::name::QualifiedName;
@@ -43,6 +43,7 @@ use rtemis_r8::table::assign::{
 use rtemis_r8::table::extract::{ExtractCall, KeptColumn, Rows, extract, kept_columns};
 use rtemis_r8::table::facts::{Fact, Facts};
 use rtemis_r8::table::part::{number_rules, units_refusal};
+use rtemis_r8::table::rename::RenameRefusal;
 use rtemis_r8::table::sort;
 use rtemis_r8::table::summary::{Summary, TypeOrigin};
 use rtemis_r8::validate::{Change, Options, ValueError};
@@ -1026,7 +1027,7 @@ fn table_convert(h: &Held, q: &QualifiedName) -> Result<Robj> {
             .first()
             .map(|j| &from.columns[j])
     };
-    let units = (0..names.len()).map(|i| (names[i], unit_at(h, &index, i)));
+    let units = (0..names.len()).map(|i| (names[i], unit_at(from, &index, &h.meta, names[i], i)));
     if let Some(r) = units_refusal(units, &def.columns, q, |i| Taking::Converted {
         declared: declared(i).is_some(),
     }) {
@@ -1107,19 +1108,6 @@ fn table_convert(h: &Held, q: &QualifiedName) -> Result<Robj> {
     Ok(out)
 }
 
-/// The unit of the column of the table value `h` at position `k`: that of its
-/// declaration in the type of `h`, or the fact that the table holds.
-fn unit_at<'h>(h: &'h Held, declared: &NameIndex, k: usize) -> Option<&'h str> {
-    let columns = &h.def().columns;
-    match declared
-        .find(&h.names[k], |j| columns[j].name.as_str())
-        .first()
-    {
-        Some(j) => columns[j].unit.as_deref(),
-        None => h.meta.facts(k).and_then(|f| f.unit.as_deref()),
-    }
-}
-
 /// The units of the columns of the table value `x`, by name, where `x` is one;
 /// any other object states none.
 pub(crate) fn units_of(x: SEXP) -> HashMap<String, String> {
@@ -1131,7 +1119,7 @@ pub(crate) fn units_of(x: SEXP) -> HashMap<String, String> {
         .filter_map(|k| {
             Some((
                 h.names[k].to_string(),
-                unit_at(&h, &declared, k)?.to_string(),
+                unit_at(h.def(), &declared, &h.meta, &h.names[k], k)?.to_string(),
             ))
         })
         .collect()
@@ -2533,309 +2521,125 @@ fn computed_unit_refusal<'a>(
 }
 
 /// The table value `x` with the columns `from` named `to`, or the refusal of
-/// it, an object of class `r8_refused` or `r8_problems`. The value keeps its
-/// type and the order of its declared columns; a rename of a column that the
-/// type declares is refused (`rename_declared`), and a raven renames any
-/// column, its rules with it. The facts of a column go with it.
+/// it, an object of class `r8_refused` or `r8_problems`. The core decides the
+/// rename and its refusals (`rtemis_r8::table::rename::rename()`), reading the
+/// names of `x` by the pointers of their strings; the value holds the columns
+/// of `x` in the order that the core gives, under the strings of the names
+/// that it keeps and new strings for the new names. A column that takes a
+/// declared column's name is checked against that column, with the type's
+/// rules that read it; every other column keeps its values and its type and
+/// is not read.
 /// spec: R8/raven#operations
 fn renamed(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
-    if let Some(out) = rename_extra_columns(x, from, to) {
-        return out;
-    }
-    let (x, from, to) = unsafe {
-        (
-            Robj::from_sexp(x),
-            Robj::from_sexp(from),
-            Robj::from_sexp(to),
-        )
-    };
-    crate::interrupt::interruptible(unsafe { x.get() }, || rename(&x, &from, &to))
+    crate::interrupt::interruptible(x, || rename(x, from, to))
 }
 
-/// [`rename`] where no name of `from` or of `to` is a column that the type of `x`
-/// declares. The type, the order of the columns, and the values of every column
-/// hold, so the result holds the columns of `x` under the new names, with the facts
-/// of `x` by those names, and reads no column. `None` for any other call, which
-/// [`rename`] answers, its refusals included: a name that is missing, not a
-/// column, repeated, or not a column name, and a value of another declaration.
-fn rename_extra_columns(x: SEXP, from: SEXP, to: SEXP) -> Option<Result<Robj>> {
-    if sexptype(from) != SEXPTYPE::STRSXP
-        || sexptype(to) != SEXPTYPE::STRSXP
-        || xlen(from) != xlen(to)
-    {
-        return None;
-    }
-    let id = crate::value::id(x)?;
-    if !crate::value::current(id) {
-        return None;
-    }
-    let q = QualifiedName::parse(&crate::value::type_name_of(id)?).ok()?;
-    let docs = registry().snapshot();
-    let Some(TypeDef::Table(def)) = docs.find(&q) else {
-        return None;
-    };
-    let declared = |n: &str| def.columns.iter().any(|c| c.name.as_str() == n);
-    let old = crate::value::names_of(id);
-    let n = xlen(old);
-    let mut names: Vec<std::borrow::Cow<'_, str>> = (0..n)
-        .map(|j| string_elt(old, j).unwrap_or_default())
-        .collect();
-    let mut at: Vec<usize> = Vec::with_capacity(xlen(from));
-    for i in 0..xlen(from) {
-        let (f, t) = (string_elt(from, i)?, string_elt(to, i)?);
-        if declared(&f) || declared(&t) || !rtemis_r8::access::is_column_name(&t) {
-            return None;
-        }
-        // The positions are read from the names of `x`, so that a column named
-        // in `from` twice reaches `rename`, which refuses it.
-        let p = (0..n).find(|&j| string_elt(old, j).as_deref() == Some(&*f))?;
-        if at.contains(&p) {
-            return None;
-        }
-        at.push(p);
-        names[p] = std::borrow::Cow::Owned(t.into_owned());
-    }
-    if at
-        .iter()
-        .any(|&p| (0..n).any(|j| j != p && names[j] == names[p]))
-    {
-        return None;
-    }
-    let refs: Vec<&str> = names.iter().map(|s| s.as_ref()).collect();
-    let meta = match crate::value::table_metadata_of(id) {
-        Some(m) if m.len() == refs.len() => m.clone(),
-        None => TableMetadata::empty(refs.len()),
-        Some(_) => return None,
-    };
-    // The new name of the column of `x` named `t`.
-    let moved = |t: &str| {
-        Some(
-            at.iter()
-                .find(|&&p| string_elt(old, p).as_deref() == Some(t))
-                .map_or(t.to_string(), |&p| refs[p].to_string()),
-        )
-    };
-    let meta = retarget_facts(meta, &moved);
-    // The table's own rules read each renamed column by its new name.
-    // spec: R8/class-system#a-tables-own-rules
-    let meta = meta.rename_rules(&|t| {
-        at.iter()
-            .find(|&&p| string_elt(old, p).as_deref() == Some(t))
-            .map(|&p| refs[p].to_string())
-    });
-    let held = crate::value::fields(x);
-    let columns: Vec<SEXP> = (0..n)
-        .map(|j| unsafe { VECTOR_ELT(held, j as R_xlen_t) })
-        .collect();
-    unsafe {
-        // The strings of the names of `x`, and new ones for the new names.
-        let strings = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, n as R_xlen_t));
-        for (j, name) in refs.iter().enumerate() {
-            let s = if at.contains(&j) {
-                crate::construct::mkchar(name)
-            } else {
-                STRING_ELT(old, j as R_xlen_t)
-            };
-            SET_STRING_ELT(strings, j as R_xlen_t, s);
-        }
-        let out = value_of(&q, &columns, strings, meta, &*docs, list_rows(x));
-        Rf_unprotect(1);
-        Some(out)
+/// The refusal `r` of a rename: the problems of the values, an object of class
+/// `r8_problems`, or the record of any other refusal.
+fn rename_refusal(r: RenameRefusal) -> Result<Robj> {
+    match (r.record(&RSyntax), r) {
+        (Some(d), _) => Ok(refusal(&d)),
+        (None, RenameRefusal::Values(errors)) => problems(&errors),
+        (None, _) => unreachable!(),
     }
 }
 
-/// [`renamed`]. It checks the new names, each a column name and all
-/// distinct, and the values of a column that takes a declared column's name,
-/// which are new to that column's type; the other columns keep their values and
-/// types and are not read.
-fn rename(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
-    let s = RSyntax;
-    let h = match Held::from_value(unsafe { x.get() }) {
+/// [`renamed`].
+fn rename(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
+    let h = match Held::from_value(x) {
         Ok(h) => h,
-        Err(e) => return Ok(not_held_refusal(e, unsafe { x.get() })),
+        Err(e) => return Ok(not_held_refusal(e, x)),
     };
-    let at = match column_positions(unsafe { from.get() }, &h.names) {
+    let at = match column_positions(from, &h.names) {
         Ok(at) => at,
+        Err(NotAsked::Fault(fault)) => {
+            let r = RenameRefusal::From(Box::new(IndexRefusal {
+                argument: "from".to_string(),
+                part: IndexPart::Column,
+                count: h.names.len() as u64,
+                fault,
+                index: received_of(from),
+                names: h.names.iter().map(|n| n.to_string()).collect(),
+                one: false,
+            }));
+            return rename_refusal(r);
+        }
         Err(e) => {
+            let n = h.names.len();
             return Ok(not_asked_refusal(
                 e,
                 "from",
                 IndexPart::Column,
                 &h.names,
-                h.names.len(),
-                unsafe { from.get() },
+                n,
+                from,
             ));
         }
     };
-    let given = strings(unsafe { to.get() });
-    if given.len() != at.len() {
-        return Ok(refusal(&Diagnostic::refusal(
-            &TableRefusal::RenameCount {
-                from: at.len() as u64,
-                to: given.len() as u64,
-            },
-            &s,
-        )));
-    }
-    let mut names: Vec<String> = h.names.iter().map(|s| s.to_string()).collect();
-    for (i, (&k, name)) in at.iter().zip(&given).enumerate() {
-        let name = name.as_deref().unwrap_or_default();
-        if !rtemis_r8::access::is_column_name(name) {
-            return Ok(refusal(&Diagnostic::refusal(
-                &TableRefusal::ColumnNameInvalid {
-                    argument: "to".to_string(),
-                    name: name.to_string(),
-                    at: i as u64,
-                },
-                &s,
-            )));
-        }
-        names[k as usize] = name.to_string();
-    }
-    let mut seen = HashSet::new();
-    if let Some(k) = names.iter().find(|n| !seen.insert(n.as_str())) {
-        let twice = given
-            .iter()
-            .filter(|g| g.as_deref() == Some(k.as_str()))
-            .count()
-            > 1;
-        let received = Received {
-            text: Some(k.clone()),
-            ..Received::of(Object::Text)
-        };
-        let relation = if twice {
-            Relation::NameRepeated {
-                argument: "to".to_string(),
-                name: k.clone(),
-                received,
-            }
-        } else {
-            Relation::ColumnExists {
-                argument: "to".to_string(),
-                name: k.clone(),
-                of: ColumnOf::Table,
-                received,
-            }
-        };
-        return Ok(refusal(&Diagnostic::refusal(&relation, &s)));
-    }
-    let old: Vec<&str> = h.names.iter().map(|s| &**s).collect();
-    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    // A declared column keeps its name: a rename of it is refused, so the
-    // result keeps the type of `x`.
-    let renames = at
-        .iter()
-        .map(|&k| (old[k as usize], names[k as usize].as_str()));
-    if let Some((column, to)) = rtemis_r8::metadata::renamed_declared(h.def(), renames) {
-        return Ok(refusal(&Diagnostic::refusal(
-            &TableRefusal::RenameDeclared {
-                column: column.to_string(),
-                to: to.to_string(),
-                type_name: h.q.to_string(),
-            },
-            &s,
-        )));
-    }
-    let (q, def) = (h.q.clone(), h.def());
-    // A column renamed to a declared column's name is new to that column's type,
-    // so its values are checked as that column, with the type's rules that read
-    // it. Every other column keeps its values and its type under its new name and
-    // is not read.
-    let declared = NameIndex::new(def.columns.len());
-    let taken: HashSet<&str> = at
-        .iter()
-        .map(|&k| names[k as usize].as_str())
-        .filter(|n| {
-            let found = declared.find(n, |j| def.columns[j].name.as_str());
-            found.first().is_some()
-        })
-        .collect();
-    // Its unit, the fact that the table holds or the unit of its declaration in
-    // the type of `x`, is that of the column it takes, where both state one.
-    // spec: R8/raven#operations
-    let own = NameIndex::new(h.def().columns.len());
-    let renamed = at.iter().map(|&k| {
-        let k = k as usize;
-        (names[k].as_str(), unit_at(&h, &own, k))
-    });
-    let refused = units_refusal(renamed, &def.columns, &q, |i| {
-        let from = h.names[at[i] as usize].to_string();
-        Taking::Renamed {
-            declared: h.def().columns.iter().any(|c| *c.name.as_str() == *from),
-            from,
-        }
-    });
-    if let Some(r) = refused {
-        return Ok(refusal(&Diagnostic::refusal(&r, &s)));
-    }
-    if !taken.is_empty() {
-        let mut rules = Vec::new();
-        let mut read: HashSet<String> = HashSet::new();
-        let checked = |of: &[String]| of.iter().any(|n| taken.contains(n.as_str()));
-        for r in &def.rules {
-            let of = rtemis_r8::rules::rule_reads(r);
-            if checked(&of) {
-                read.extend(of);
-                rules.push(r.clone());
-            }
-        }
-        let part = |n: &str| taken.contains(n) || read.contains(n);
-        let pick: Vec<usize> = (0..names.len()).filter(|&i| part(&names[i])).collect();
-        let draft = named_list(
-            &pick.iter().map(|&i| h.column(i)).collect::<Vec<_>>(),
-            &pick.iter().map(|&i| names[i].as_str()).collect::<Vec<_>>(),
-        );
+    let given = strings(to);
+    let given: Vec<Option<&str>> = given.iter().map(|g| g.as_deref()).collect();
+    let check = |pick: &[(usize, &str)], ty: &FieldType| {
+        let columns: Vec<SEXP> = pick.iter().map(|&(k, _)| h.column(k)).collect();
+        let names: Vec<&str> = pick.iter().map(|&(_, n)| n).collect();
+        let draft = named_list(&columns, &names);
         set_rows(unsafe { draft.get() }, h.rows);
-        let ty = FieldType::Table {
-            columns: def
-                .columns
-                .iter()
-                .filter(|c| part(c.name.as_str()))
-                .cloned()
-                .collect(),
-            open: def.open,
-            rules: rules.into_boxed_slice(),
-        };
-        let mut errors = with_cache(|cache| {
+        with_cache(|cache| {
             validate_field_access(
                 RView::Draft(unsafe { draft.get() }, "", None),
-                &ty,
+                ty,
                 &*h.docs,
                 cache,
             )
-        });
-        if !errors.is_empty() {
-            number_rules(&mut errors, &def.rules, &[], &|r| {
-                checked(&rtemis_r8::rules::rule_reads(r))
-            });
-            return problems(&errors);
-        }
+        })
+    };
+    let r = rtemis_r8::table::rename::rename(
+        h.def(),
+        &h.q,
+        &h.meta,
+        &|t| h.position(t),
+        &|k| h.name(k),
+        &at,
+        &given,
+        check,
+    );
+    let r = match r {
+        Ok(r) => r,
+        Err(r) => return rename_refusal(r),
+    };
+    let n = h.meta.len();
+    unsafe {
+        let names = match &r.columns {
+            // The strings of the names of `x`, and new ones at the renamed
+            // columns.
+            None => {
+                let names = Rf_protect(crate::value::Rf_shallow_duplicate(h.names_of));
+                for (k, t) in &r.renamed {
+                    SET_STRING_ELT(names, *k as R_xlen_t, crate::construct::mkchar(t));
+                }
+                names
+            }
+            Some(order) => {
+                let new: HashMap<usize, &str> =
+                    r.renamed.iter().map(|(k, t)| (*k, t.as_str())).collect();
+                let names = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, n as R_xlen_t));
+                for (i, &k) in order.iter().enumerate() {
+                    let s = match new.get(&k) {
+                        Some(t) => crate::construct::mkchar(t),
+                        None => STRING_ELT(h.names_of, k as R_xlen_t),
+                    };
+                    SET_STRING_ELT(names, i as R_xlen_t, s);
+                }
+                names
+            }
+        };
+        let columns: Vec<SEXP> = match &r.columns {
+            None => (0..n).map(|k| h.column(k)).collect(),
+            Some(order) => order.iter().map(|&k| h.column(k)).collect(),
+        };
+        let out = value_of(&h.q, &columns, names, r.meta, &*h.docs, h.rows);
+        Rf_unprotect(1);
+        out
     }
-    let order = column_order(def, &refs);
-    let list: Vec<SEXP> = order.iter().map(|&k| h.column(k)).collect();
-    // The metadata of each column under its new name; the fact `of` names the
-    // renamed column.
-    let part = parts_of(&h, h.def(), def);
-    let meta = h
-        .meta
-        .compose(order.iter().map(|&k| part(k, refs[k])).collect());
-    let meta = retarget_facts(meta, &|t| {
-        Some(
-            old.iter()
-                .position(|o| *o == t)
-                .map_or(t.to_string(), |i| names[i].clone()),
-        )
-    });
-    // The table's own rules, a raven's, read each renamed column by its new
-    // name. spec: R8/class-system#a-tables-own-rules
-    let meta = meta.rename_rules(&|t| {
-        at.iter()
-            .find(|&&k| old[k as usize] == t)
-            .map(|&k| names[k as usize].clone())
-    });
-    let refs: Vec<&str> = order.iter().map(|&k| refs[k]).collect();
-    let list = named_list(&list, &refs);
-    unsafe { value(&q, list.get(), &refs, meta, &*h.docs, h.rows) }
 }
 
 /// The metadata `meta` of a raven made from the columns of `h`, with the rules

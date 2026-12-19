@@ -38,6 +38,7 @@
             "set_rules",
             "keep_rules",
             "assign",
+            "rename",
             "set_call",
             "rules_of",
             "r8d_write",

@@ -188,6 +188,41 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
   )
 })
 
+test_that("r8rename() of many columns refuses in the order of its checks", {
+  n <- 10000L
+  w <- do.call(
+    Raven,
+    stats::setNames(as.list(seq_len(n)), paste0("c", seq_len(n)))
+  )
+  from <- paste0("c", 1:9)
+  to <- paste0("d", 1:9)
+  # Every column keeps its place, and a renamed column its values.
+  r <- r8rename(w, from, to)
+  expect_identical(names(r), c(to, paste0("c", 10:n)))
+  expect_identical(r$d9, 9L)
+  expect_identical(r[[n]], n)
+  # The number of names comes first, then each name, then the names that
+  # two columns take: the first at its second place in the result.
+  refuses(r8rename(w, from, c(to[-9], "$x", "y")), "rename_count")
+  refuses(r8rename(w, from, c(to[1:6], "z", "z", "$x")), "column_name_invalid")
+  last <- paste0("c", n)
+  refuses(r8rename(w, from, c(last, to[2:7], "z", "z")), "name_repeated")
+  refuses(r8rename(w, from, c(last, to[-1])), "column_exists")
+  refuses(r8rename(w, c(from, "zz"), c(to, "y")), "unknown_column")
+  # A column that takes a declared name moves to its declared place, without
+  # the facts that it held.
+  P <- patients("col3b")
+  e <- r8set(
+    P(weight = 60, height = 1.6, a = "x", number = 7L),
+    unit = c(number = "n")
+  )
+  f <- r8rename(e, "number", "id")
+  expect_s3_class(f, "col3b::Patients")
+  expect_identical(names(f), c("weight", "height", "id", "a"))
+  expect_identical(f$id, 7L)
+  expect_identical(r8columns(f)$unit, c("kg", "m", NA, NA))
+})
+
 test_that("a table that becomes a raven keeps what its columns of doubles admit", {
   W <- declare_in("col5", {
     new_table_type(

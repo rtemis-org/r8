@@ -498,6 +498,112 @@
       }
     },
     {
+      "id": "names-exchanged-with-their-facts",
+      "description": "Two names of a raven exchanged at once: the unit goes with its column, and the fact `of` of the third column names the renamed column by its new name.",
+      "op": "rename",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 2,
+        "a": [
+          1,
+          2
+        ],
+        "b": [
+          3,
+          4
+        ],
+        "c": [
+          "x",
+          "y"
+        ],
+        "$columns": {
+          "a": {
+            "kind": "integer"
+          },
+          "b": {
+            "kind": "integer"
+          },
+          "c": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        },
+        "$order": [
+          "a",
+          "b",
+          "c"
+        ],
+        "$facts": {
+          "a": {
+            "unit": "kg"
+          },
+          "c": {
+            "of": "a"
+          }
+        }
+      },
+      "options": {
+        "from": [
+          "a",
+          "b"
+        ],
+        "to": [
+          "b",
+          "a"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "b": [
+              1,
+              2
+            ],
+            "a": [
+              3,
+              4
+            ],
+            "c": [
+              "x",
+              "y"
+            ],
+            "$columns": {
+              "b": {
+                "kind": "integer"
+              },
+              "a": {
+                "kind": "integer"
+              },
+              "c": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              }
+            },
+            "$order": [
+              "b",
+              "a",
+              "c"
+            ],
+            "$facts": {
+              "b": {
+                "unit": "kg"
+              },
+              "c": {
+                "of": "b"
+              }
+            }
+          },
+          "hash": "sha256:91f7952105797ceb591c3d02c906bedae25d76a7569b1cac8e5432ad7c464fb4"
+        }
+      }
+    },
+    {
       "id": "to-a-declared-name-of-the-same-unit",
       "description": "An extra column takes the name of the optional declared column `w`, in the same unit: the open type holds it as declared.",
       "op": "rename",
@@ -599,6 +705,82 @@
             ]
           },
           "hash": "sha256:ce27dcb20c7f3b180df38584feecff61ebf9bdc9f6744ed4fb257cf3e82ae547"
+        }
+      }
+    },
+    {
+      "id": "to-a-declared-name-at-its-declared-place",
+      "description": "The second of two extra columns takes the name of the optional declared column `w`: the result holds `w` at its declared place, after `id` and before the extra column `z`.",
+      "op": "rename",
+      "type": "tab::Open",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "z": [
+          "p",
+          "q"
+        ],
+        "m": [
+          1.5,
+          null
+        ],
+        "$columns": {
+          "z": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          },
+          "m": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          }
+        },
+        "$order": [
+          "z",
+          "m"
+        ]
+      },
+      "options": {
+        "from": [
+          "m"
+        ],
+        "to": [
+          "w"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Open",
+          "document": {
+            "$length": 2,
+            "id": [
+              1,
+              2
+            ],
+            "w": [
+              1.5,
+              null
+            ],
+            "z": [
+              "p",
+              "q"
+            ],
+            "$columns": {
+              "z": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              }
+            }
+          },
+          "hash": "sha256:e68715e436e8e655c54d9eeb95cfb2dcd4a67e8f43dcf5e3e64cbb50872930b3"
         }
       }
     },

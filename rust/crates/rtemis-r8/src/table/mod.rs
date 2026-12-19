@@ -24,6 +24,8 @@
 //!   table or are new;
 //! - [`convert`]: the conversion of a table value to a declared table type, the
 //!   conversion of `r8convert()`;
+//! - [`rename`]: new names for columns of a table value, the rename of
+//!   `r8rename()` and `r8clean_names()`;
 //! - [`part`]: what a call checks of the columns that it changes, beside their
 //!   cells: their units against their declarations, and the places of the rules
 //!   that read them;
@@ -57,6 +59,7 @@ pub mod join;
 pub mod keys;
 pub mod list;
 pub mod part;
+pub mod rename;
 pub mod reshape;
 pub mod sets;
 pub mod sort;
