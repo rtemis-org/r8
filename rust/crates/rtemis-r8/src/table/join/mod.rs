@@ -2428,6 +2428,7 @@ mod tests {
                     None => 0,
                     Some(Fill::Value(_)) => 1,
                     Some(Fill::Column { .. }) => 2,
+                    Some(Fill::NewLevel { .. }) => 3,
                 })
                 .collect();
             let cells: Vec<Vec<i64>> = gather(&columns, &mut Plain::default(), 4)

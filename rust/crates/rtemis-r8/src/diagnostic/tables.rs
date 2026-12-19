@@ -1758,16 +1758,6 @@ pub enum Check {
         /// The column's name.
         column: String,
     },
-    /// The element of `fill` for a column of a factor, which the check of
-    /// `fill` against the column's type gives as a code or a label of its
-    /// levels.
-    FillOfFactor,
-    /// The code `code` of a factor given as `fill`, which names one of its
-    /// levels.
-    FillCode {
-        /// The code, from 1.
-        code: i32,
-    },
     /// A host's request for the message `key` with its facts
     /// ([`super::messages::MessageRefusal`]).
     Message {
@@ -1852,10 +1842,6 @@ impl Check {
                 "the stored form of the cells written to the column {}",
                 s.name(column)
             ),
-            Check::FillOfFactor => "the element of `fill` for a column of a factor".to_string(),
-            Check::FillCode { code } => {
-                format!("the code {code} of `fill` against the levels of `fill`")
-            }
             Check::Message { key } => format!("the message `{key}`"),
             Check::Result { function } => format!("the result of `{}`", s.function(function)),
             Check::CArguments { function } => {
@@ -2189,13 +2175,8 @@ mod tests {
             s,
         ));
         records.push(Internal { check: "x".into() }.record("y", s));
-        for check in [
-            Check::CellsStored { column: "a".into() },
-            Check::FillOfFactor,
-            Check::FillCode { code: 3 },
-        ] {
-            records.push(Diagnostic::condition(&Internal::of(&check, s), s));
-        }
+        let check = Check::CellsStored { column: "a".into() };
+        records.push(Diagnostic::condition(&Internal::of(&check, s), s));
         for d in records {
             let e = super::super::catalog::record_entry(&d.code);
             assert!(
@@ -2469,11 +2450,6 @@ mod tests {
             "R8 failed while checking the stored form of the cells written to the column \
              ``a b``. [internal]\n  \
              Suggestion: report the error to R8's maintainers, with its code and its cause"
-        );
-        let fill = Internal::of(&Check::FillCode { code: 4 }, &RSyntax);
-        assert_eq!(
-            fill.check,
-            "the code 4 of `fill` against the levels of `fill`"
         );
         let d = Internal::record_of(&Check::ValueErrors, &RSyntax);
         assert_eq!(

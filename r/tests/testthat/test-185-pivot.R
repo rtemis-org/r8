@@ -432,6 +432,39 @@ test_that("fill gives the cells that no row gives its value, in each column's st
     r8pivot(open, "k", values_from = "r", by = "id", fill = factor("none"))$b,
     factor(c("hi", "none"), levels = c("lo", "hi", "none"))
   )
+  # An open factor's fill that names one of its levels takes its code, and an
+  # ordered factor's fill keeps the order of its levels.
+  expect_identical(
+    r8pivot(open, "k", values_from = "r", by = "id", fill = factor("lo"))$b,
+    factor(c("hi", "lo"), levels = c("lo", "hi"))
+  )
+  o <- Raven(
+    id = c(1L, 1L, 2L),
+    k = c("a", "b", "a"),
+    r = factor(c("lo", "hi", "lo"), levels = c("lo", "hi"), ordered = TRUE)
+  )
+  lo <- factor("lo", levels = c("lo", "hi"), ordered = TRUE)
+  expect_identical(
+    r8pivot(o, "k", values_from = "r", by = "id", fill = lo)$b,
+    factor(c("hi", "lo"), levels = c("lo", "hi"), ordered = TRUE)
+  )
+  open_o <- r8to_raven(
+    o,
+    types = list(r = type_factor_open(ordered = TRUE)),
+    verbosity = 0L
+  )
+  none <- factor("none", ordered = TRUE)
+  expect_identical(
+    r8pivot(open_o, "k", values_from = "r", by = "id", fill = none)$b,
+    factor(c("hi", "none"), levels = c("lo", "hi", "none"), ordered = TRUE)
+  )
+  # A column that R holds in no array, an ALTREP vector, takes `fill` in its
+  # storage.
+  s <- Raven(id = c(1L, 1L, 2L), k = c("a", "b", "a"), s = seq_len(3L))
+  expect_identical(
+    r8pivot(s, "k", values_from = "s", by = "id", fill = 0L)$b,
+    c(2L, 0L)
+  )
   # A fill that a column's type does not admit is refused, naming the column.
   e <- refuses(
     r8pivot(
@@ -485,6 +518,17 @@ test_that("aggregates reduce the rows of each cell, and a cell without rows take
   )
   expect_identical(names(w), c("patient_id", "hba1c", "ldl"))
   expect_identical(w$ldl, c(1L, -1L, 1L))
+  # `fill` takes the storage of each aggregate's column: a whole double the
+  # integers of n(), and the doubles of mean().
+  w <- converted(r8pivot(
+    x,
+    "test",
+    by = "patient_id",
+    aggregates = calcs(n = n(), m = mean(value)),
+    fill = 0
+  ))
+  expect_identical(w$n_ldl, c(1L, 0L, 1L))
+  expect_identical(w$m_hba1c, c(6.5, 7.4, 0))
   # An each() leaves out the names column and the id columns.
   y <- Raven(
     id = c(1L, 1L, 2L),

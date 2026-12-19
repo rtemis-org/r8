@@ -10,7 +10,8 @@ use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_ffi::{
     DATAPTR_OR_NULL, INTEGER, INTEGER_ELT, LOGICAL, LOGICAL_ELT, R_LevelsSymbol, R_xlen_t, REAL,
-    REAL_ELT, Rf_setAttrib, SET_STRING_ELT, SEXPTYPE, STRING_ELT,
+    REAL_ELT, Rf_allocVector, Rf_getAttrib, Rf_protect, Rf_setAttrib, Rf_unprotect, SET_STRING_ELT,
+    SEXPTYPE, STRING_ELT,
 };
 use rtemis_r8::progress::tick_block;
 use rtemis_r8::settings::StringWrites;
@@ -63,12 +64,32 @@ pub(super) fn gather_rows(columns: &[SEXP], at: &[u32], writes: StringWrites) ->
 /// that gives another panics, which R raises as `compiled_panic`. spec:
 /// R8/raven#operations, R8/joins#the-result, R8/reshape#the-wide-form
 pub(super) fn gather_columns(columns: &[GatherColumn<'_, RVectors>], writes: StringWrites) -> Robj {
-    let mut host = RVectors {
-        out: NewColumns::with_capacity(columns.len()),
-        writes,
-    };
-    drop(gather(columns, &mut host, threads()));
-    host.out.into_list()
+    RVectors::new(columns.len(), writes).gather(columns)
+}
+
+impl RVectors {
+    /// The host of a gather of at most `columns` new vectors, whose strings
+    /// are written in the form `writes`; before the gather, it reads the
+    /// vectors of the call, such as for the core's choice of the columns to
+    /// gather.
+    pub(super) fn new(columns: usize, writes: StringWrites) -> Self {
+        RVectors {
+            out: NewColumns::with_capacity(columns),
+            writes,
+        }
+    }
+
+    /// Sets the form of the writes of the strings to `writes`.
+    pub(super) fn set_writes(&mut self, writes: StringWrites) {
+        self.writes = writes;
+    }
+
+    /// A list of the cells of each of `columns`, as [`gather_columns()`]
+    /// gives it.
+    pub(super) fn gather(mut self, columns: &[GatherColumn<'_, RVectors>]) -> Robj {
+        drop(gather(columns, &mut self, threads()));
+        self.out.into_list()
+    }
 }
 
 /// A list of the columns of the unpivot `u` of the table whose columns are
@@ -150,26 +171,6 @@ pub(super) fn missing_fill() -> FillValue<Str> {
         integer: rtemis_r8::abi::NA_INTEGER,
         text: crate::strings::na(),
     }
-}
-
-/// The first element of `x`, a vector of numbers or of texts of one element
-/// at least, as the fill of its storage, and R's missing element as the fill
-/// of the others: the `fill` of a pivot.
-pub(super) fn fill_value(x: SEXP) -> FillValue<Str> {
-    let mut f = missing_fill();
-    if xlen(x) == 0 {
-        return f;
-    }
-    unsafe {
-        match sexptype(x) {
-            SEXPTYPE::REALSXP => f.double = REAL_ELT(x, 0),
-            SEXPTYPE::INTSXP => f.integer = INTEGER_ELT(x, 0),
-            SEXPTYPE::LGLSXP => f.integer = LOGICAL_ELT(x, 0),
-            SEXPTYPE::STRSXP => f.text = Str(STRING_ELT(x, 0)),
-            _ => {}
-        }
-    }
-    f
 }
 
 /// The elements of `x` as a slice, where R holds them as an array; `None`
@@ -324,6 +325,13 @@ impl HostColumns for RVectors {
         );
         let (value, column) = match fill {
             Some(Fill::Value(f)) => (f, None),
+            Some(Fill::NewLevel { code, .. }) => (
+                FillValue {
+                    integer: code,
+                    ..missing_fill()
+                },
+                None,
+            ),
             Some(Fill::Column { column, positions }) => (missing_fill(), Some((column, positions))),
             None => (missing_fill(), None),
         };
@@ -361,9 +369,27 @@ impl HostColumns for RVectors {
     }
 
     /// Copies the attributes of the column's vector, such as its class and
-    /// levels.
+    /// levels, and appends the level of a fill [`Fill::NewLevel`] after the
+    /// levels. spec: R8/reshape#the-wide-form
     fn finish(&mut self, new: &mut NewVector, column: &GatherColumn<'_, Self>) {
-        unsafe { SHALLOW_DUPLICATE_ATTRIB(new.0, column.from) };
+        let v = new.0;
+        // SAFETY: on R's thread; `v` is a new vector of this call, which
+        // `self.out` protects, and `Rf_setAttrib()` protects the new vector
+        // of levels, whose elements it holds.
+        unsafe {
+            SHALLOW_DUPLICATE_ATTRIB(v, column.from);
+            if let Some(Fill::NewLevel { level, .. }) = column.fill {
+                let levels = Rf_getAttrib(v, R_LevelsSymbol);
+                let n = xlen(levels);
+                let to = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, (n + 1) as R_xlen_t));
+                for i in 0..n as R_xlen_t {
+                    SET_STRING_ELT(to, i, STRING_ELT(levels, i));
+                }
+                SET_STRING_ELT(to, n as R_xlen_t, crate::construct::mkchar(level));
+                Rf_setAttrib(v, R_LevelsSymbol, to);
+                Rf_unprotect(1);
+            }
+        }
     }
 
     /// Copies the attributes of the column's first source, such as its class

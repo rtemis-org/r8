@@ -35,6 +35,7 @@
 //!
 //! spec: R8/reshape#the-wide-form
 
+mod columns;
 pub mod dry_run;
 pub mod plan;
 mod refusal;
@@ -188,6 +189,9 @@ pub struct Pivoted {
     /// The memory of a call that needs more than half its limit, for the
     /// message `memory_share`.
     pub memory: Option<MemoryShare>,
+    /// With `fill`, the cell that it gives each value column, by the column's
+    /// place among the columns of `x` ([`Pivoted::columns_to_gather()`]).
+    fills: Vec<(usize, columns::ValueFill)>,
 }
 
 /// The place of each row of `x` in its cell, in the form whose working
@@ -1534,6 +1538,19 @@ fn check<'a, A: Access<'a>>(
             source,
         });
     }
+    // The cell that `fill`, checked against every new column's type above,
+    // gives each value column: the code of its level for a factor's column.
+    let fills: Vec<(usize, columns::ValueFill)> = match fill {
+        Some(f) => (0..value_columns.len())
+            .map(|v| {
+                (
+                    cols.keys[1 + v].at,
+                    columns::value_fill(f, cols.levels(1 + v)),
+                )
+            })
+            .collect(),
+        None => Vec::new(),
+    };
     // The rules of `x` that read the id columns alone.
     let all = x_meta.rules_with_type(x_def);
     let (meta, dropped) = b.finish().with_rules(all.clone()).split_rules(is_by);
@@ -1572,6 +1589,7 @@ fn check<'a, A: Access<'a>>(
         },
         by_default,
         memory,
+        fills,
     };
     Ok(Checked {
         cols,

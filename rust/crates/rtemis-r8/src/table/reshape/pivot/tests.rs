@@ -10,7 +10,7 @@ use crate::table::gather::tests::{Col, FILL, Plain, expected, panic_of};
 use crate::table::gather::{Fill, GatherColumn, GatherPositions, gather_with};
 
 /// A lookup that holds no type.
-struct NoTypes;
+pub(super) struct NoTypes;
 
 impl TypeLookup for NoTypes {
     fn find(&self, _: &crate::name::QualifiedName) -> Option<&crate::ir::TypeDef> {
@@ -20,7 +20,7 @@ impl TypeLookup for NoTypes {
 
 /// A table of lab results in the long form: a patient, a test, a value of a
 /// unit, a required score, a test of a closed factor, a day, and two rules.
-fn labs() -> (TableDef, Value) {
+pub(super) fn labs() -> (TableDef, Value) {
     let def: TableDef = crate::ir::json::test_support::from_value(
         json!({
             "name": "Labs", "version": 1, "open": false,
@@ -54,7 +54,7 @@ fn labs() -> (TableDef, Value) {
 }
 
 /// A call of a pivot by `names_from` of the value columns `values`, by `id`.
-fn call<'c>(names_from: &'c str, values: &'c [&'c str]) -> Pivot<'c> {
+pub(super) fn call<'c>(names_from: &'c str, values: &'c [&'c str]) -> Pivot<'c> {
     Pivot {
         names_from,
         values_from: Some(values),

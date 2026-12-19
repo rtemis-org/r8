@@ -19,27 +19,23 @@
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
-use extendr_ffi::{
-    INTEGER_ELT, R_LevelsSymbol, R_xlen_t, Rf_allocVector, Rf_coerceVector, Rf_getAttrib,
-    Rf_protect, Rf_setAttrib, Rf_unprotect, SET_INTEGER_ELT, SET_STRING_ELT, SEXPTYPE, STRING_ELT,
-    VECTOR_ELT,
-};
+use extendr_ffi::{INTEGER_ELT, R_xlen_t, Rf_protect, Rf_unprotect, SEXPTYPE, VECTOR_ELT};
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::conversions::{Named, Subject};
-use rtemis_r8::diagnostic::tables::{Check, Internal};
 use rtemis_r8::ir::TypeDef;
 use rtemis_r8::plan::Status;
 use rtemis_r8::plan::trace::{finish, stamp, stamp_core};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::calc::Outcome;
-use rtemis_r8::table::gather::{Fill, GatherColumn, GatherPositions};
+use rtemis_r8::settings::StringWrites;
+use rtemis_r8::table::extract::RavenUnregistered;
 use rtemis_r8::table::reshape::pivot::plan::failed_plan;
 use rtemis_r8::table::reshape::pivot::{
-    Aggregate, Pivot, PivotChanges, PivotError, PivotRefusal, Pivoted, PlanCall, Source,
+    Aggregate, Pivot, PivotChanges, PivotError, PivotRefusal, Pivoted, PlanCall,
 };
 
-use super::gather::{RVectors, fill_value, gather_columns, missing_fill};
+use super::gather::RVectors;
 use super::{
     CalcEntries, CallColumns, Held, Mode, RColumns, calc_settled, call_threads, computed_vector,
     not_computed_refusal, not_held_refusal_of, raven, refusal, threads, typed_functions, value_of,
@@ -530,9 +526,10 @@ fn refused_headline(r: &Robj) -> (String, String) {
 /// at the rows of its name, with `fill`, or R's missing element, at a cell
 /// that no row gives; each new column of an entry of aggregates gathered from
 /// the entry's values over the cells at the cells of its name, with `fill`, or
-/// the entry's aggregate of no rows, at a cell that no row gives. A new column
-/// of a factor whose `fill` holds a level outside the column's levels takes
-/// the level after them. `aggregated` marks the end of the aggregates for a
+/// the entry's aggregate of no rows, at a cell that no row gives, as the core
+/// decides them ([`Pivoted::columns_to_gather()`]); a new column of a factor
+/// whose `fill` holds a level outside the column's levels takes the level
+/// after them ([`RVectors`]). `aggregated` marks the end of the aggregates for a
 /// traced run. The refusal of a failed computation of the aggregates holds
 /// `by`, the columns of a cell, for R8's `calc_refused()`; a jump of R, which
 /// continues once the frames return, gives `NULL`. spec: R8/reshape#the-wide-form,
@@ -544,90 +541,29 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
     // for each entry, and the element of each at a cell that no row gives,
     // where such a cell takes the aggregate of no rows.
     let mut over: Vec<Robj> = Vec::new();
-    let mut absent_of: Vec<Robj> = Vec::new();
+    let mut none: Vec<Robj> = Vec::new();
     if c.aggregates.is_some() {
         match aggregate(run, &p)? {
-            Ok((o, a)) => (over, absent_of) = (o, a),
+            Ok((o, a)) => (over, none) = (o, a),
             Err(refused) => return Ok(with_members(refused, &[("by", c.keys().into())])),
         }
     }
     if let Some(mark) = aggregated {
         mark();
     }
-    // The element of `fill` in the storage of each value column, and the
-    // level that a factor's column adds.
-    let mut fill_of: Vec<Option<(Robj, Option<String>)>> = vec![None; h.names.len()];
-    if let Some(fill) = c.fill {
-        for col in &p.columns {
-            if let Source::Value { column, .. } = col.source
-                && fill_of[column].is_none()
-            {
-                match fill_element(h.column(column), fill) {
-                    Ok(e) => fill_of[column] = Some(e),
-                    Err(check) => return Ok(internal_refusal(&check)),
-                }
-            }
-        }
-    }
-    let mut fill_aggregate: Vec<Robj> = Vec::new();
-    if let Some(fill) = c.fill {
-        for v in &over {
-            match fill_element(unsafe { v.get() }, fill) {
-                Ok((e, _)) => fill_aggregate.push(e),
-                Err(check) => return Ok(internal_refusal(&check)),
-            }
-        }
-    }
-    let columns: Vec<GatherColumn<'_, RVectors>> = p
-        .columns
-        .iter()
-        .map(|col| match col.source {
-            Source::By(i) => GatherColumn {
-                from: h.column(i),
-                positions: GatherPositions::Rows(&p.first),
-                fill: None,
-            },
-            Source::Value { column, name } => GatherColumn {
-                from: h.column(column),
-                positions: GatherPositions::PivotName(&p, name),
-                fill: p.absent[name].then(|| {
-                    Fill::Value(
-                        fill_of[column]
-                            .as_ref()
-                            .map_or_else(missing_fill, |(v, _)| fill_value(unsafe { v.get() })),
-                    )
-                }),
-            },
-            Source::Aggregate { entry, name } => GatherColumn {
-                from: unsafe { over[entry].get() },
-                positions: GatherPositions::PivotName(&p, name),
-                fill: p.absent[name].then(|| {
-                    Fill::Value(
-                        fill_aggregate
-                            .get(entry)
-                            .or(absent_of.get(entry))
-                            .map_or_else(missing_fill, |v| fill_value(unsafe { v.get() })),
-                    )
-                }),
-            },
-        })
-        .collect();
-    let writes = match crate::strings::writes_for(columns.iter().map(|c| c.from))? {
-        Ok(w) => w,
+    let x: Vec<SEXP> = (0..h.names.len()).map(|i| h.column(i)).collect();
+    let over: Vec<SEXP> = over.iter().map(|v| unsafe { v.get() }).collect();
+    let none: Vec<SEXP> = none.iter().map(|v| unsafe { v.get() }).collect();
+    let mut host = RVectors::new(p.columns.len(), StringWrites::Api);
+    let columns = p.columns_to_gather(&x, &over, &none, c.fill, &host);
+    match crate::strings::writes_for(columns.iter().map(|c| c.from))? {
+        Ok(w) => host.set_writes(w),
         Err(refused) => return Ok(refused),
-    };
-    let gathered = gather_columns(&columns, writes);
+    }
+    let gathered = host.gather(&columns);
     let out: Vec<SEXP> = (0..columns.len())
         .map(|k| unsafe { VECTOR_ELT(gathered.get(), k as R_xlen_t) })
         .collect();
-    // A factor's column whose `fill` adds a level.
-    for (k, col) in p.columns.iter().enumerate() {
-        if let Source::Value { column, .. } = col.source
-            && let Some((_, Some(level))) = &fill_of[column]
-        {
-            add_level(out[k], level);
-        }
-    }
     if let Some(m) = p.memory.clone() {
         crate::conversion::note_memory_share(m);
     }
@@ -644,7 +580,7 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
     }
     let q = raven();
     if !matches!(h.docs.find(&q), Some(TypeDef::Table(_))) {
-        return Err(Error::Other("`R8::Raven` is not registered".to_string()));
+        return Err(Error::Other(RavenUnregistered.to_string()));
     }
     let names: Vec<&str> = p.columns.iter().map(|c| c.name.as_str()).collect();
     unsafe {
@@ -658,8 +594,9 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
 /// The values of the aggregates of the pivot `p` of the run `run`
 /// (`rtemis_r8::table::reshape::pivot::aggregate()`): for each entry, its
 /// vector over the cells that rows give, and, where a cell that no row gives
-/// takes it, its vector of one element, the aggregate of no rows, in the
-/// storage of the first (`aggregate_of_no_rows()`). `Err` holds the refusal
+/// takes it, its vector of one element, the aggregate of no rows
+/// (`aggregate_of_no_rows()`), of the entry's type and so of the storage of
+/// the first. `Err` holds the refusal
 /// of a failed computation, as `calc_settled()` gives it.
 #[allow(clippy::type_complexity)]
 fn aggregate(
@@ -734,11 +671,7 @@ fn aggregate(
         return Ok(Err(().into()));
     }
     let none: Vec<Robj> = match calc_settled(&host, of_none, names, true, true) {
-        Ok(Some(of_none)) => over
-            .iter()
-            .zip(&of_none.columns)
-            .map(|(v, col)| in_storage(computed_vector(col), sexptype(unsafe { v.get() })))
-            .collect(),
+        Ok(Some(of_none)) => of_none.columns.iter().map(computed_vector).collect(),
         Ok(None) => Vec::new(),
         Err(refused) => return Ok(Err(refused)),
     };
@@ -749,99 +682,6 @@ fn aggregate(
         bodies: host.host_calls(),
     });
     Ok(Ok((over, none)))
-}
-
-/// `x` in the storage `t`: `x` where it holds it, and a copy otherwise.
-fn in_storage(x: Robj, t: SEXPTYPE) -> Robj {
-    let v = unsafe { x.get() };
-    if sexptype(v) == t {
-        return x;
-    }
-    unsafe {
-        let c = Rf_protect(Rf_coerceVector(v, t));
-        let r = Robj::from_sexp(c);
-        Rf_unprotect(1);
-        r
-    }
-}
-
-/// The element of `fill`, which the core checked against the type of the
-/// column `v`, in the storage of `v`; for a factor, the code of the level of
-/// `fill` among the levels of `v`, with the level where `v` lacks it, which
-/// the column then takes after its levels (`add_level()`). A text given for
-/// a factor's column is the label of its level, as a factor's label is.
-/// spec: R8/class-system#validation
-/// A failed check is the internal failure that it names ([`Check`]).
-fn fill_element(v: SEXP, fill: SEXP) -> std::result::Result<(Robj, Option<String>), Check> {
-    if !inherits(v, "factor") {
-        return Ok((
-            in_storage(unsafe { Robj::from_sexp(fill) }, sexptype(v)),
-            None,
-        ));
-    }
-    let code = |c: i32| -> Robj {
-        unsafe {
-            let x = Rf_protect(Rf_allocVector(SEXPTYPE::INTSXP, 1));
-            SET_INTEGER_ELT(x, 0, c);
-            let r = Robj::from_sexp(x);
-            Rf_unprotect(1);
-            r
-        }
-    };
-    let text = sexptype(fill) == SEXPTYPE::STRSXP;
-    if !(text || sexptype(fill) == SEXPTYPE::INTSXP) || xlen(fill) == 0 {
-        return Err(Check::FillOfFactor);
-    }
-    let label = if text {
-        match string_elt(fill, 0) {
-            Some(l) => l,
-            None => return Ok((code(i32::MIN), None)),
-        }
-    } else {
-        let k = unsafe { INTEGER_ELT(fill, 0) };
-        if k == i32::MIN {
-            return Ok((code(i32::MIN), None));
-        }
-        let fill_levels = unsafe { Rf_getAttrib(fill, R_LevelsSymbol) };
-        let Some(label) = usize::try_from(k - 1)
-            .ok()
-            .filter(|&i| i < xlen(fill_levels))
-            .and_then(|i| string_elt(fill_levels, i))
-        else {
-            return Err(Check::FillCode { code: k });
-        };
-        label
-    };
-    let levels = unsafe { Rf_getAttrib(v, R_LevelsSymbol) };
-    let n = xlen(levels);
-    match (0..n).find(|&i| string_elt(levels, i).as_deref() == Some(label.as_ref())) {
-        Some(i) => Ok((code(i as i32 + 1), None)),
-        None => Ok((code(n as i32 + 1), Some(label.into_owned()))),
-    }
-}
-
-/// The refusal of R8's own failure in the check `check`.
-fn internal_refusal(check: &Check) -> Robj {
-    refusal(&Diagnostic::condition(
-        &Internal::of(check, &RSyntax),
-        &RSyntax,
-    ))
-}
-
-/// Adds the level `level` after the levels of the factor `v`, a new vector
-/// of this call.
-fn add_level(v: SEXP, level: &str) {
-    unsafe {
-        let levels = Rf_getAttrib(v, R_LevelsSymbol);
-        let n = xlen(levels);
-        let to = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, (n + 1) as R_xlen_t));
-        for i in 0..n {
-            SET_STRING_ELT(to, i as R_xlen_t, STRING_ELT(levels, i as R_xlen_t));
-        }
-        SET_STRING_ELT(to, n as R_xlen_t, crate::construct::mkchar(level));
-        Rf_setAttrib(v, R_LevelsSymbol, to);
-        Rf_unprotect(1);
-    }
 }
 
 /// The description `d` of a pivot's result, for the dry run

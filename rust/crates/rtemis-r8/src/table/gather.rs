@@ -170,8 +170,9 @@ pub struct GatherColumn<'a, H: HostColumns + ?Sized> {
 }
 
 /// The cells that the positions [`NONE`] of a gathered column take: a value
-/// of the column's storage, or the cells of another column of the host.
-/// spec: R8/raven#operations, R8/joins#the-result
+/// of the column's storage, the cells of another column of the host, or a
+/// level that a factor's column lacks. spec: R8/raven#operations,
+/// R8/joins#the-result, R8/reshape#the-wide-form
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Fill<'a, C, T> {
     /// The value of the column's storage at every position `NONE`.
@@ -187,6 +188,18 @@ pub enum Fill<'a, C, T> {
         column: C,
         /// The position in `column` of each cell of the new column.
         positions: &'a [u32],
+    },
+    /// At every position `NONE` of a factor's column, the code of a level
+    /// that the column's levels lack, after the last, which the kernels
+    /// write as [`Fill::Value`]'s integer; the host appends `level` to the
+    /// new column's levels in [`HostColumns::finish()`]. A pivot's `fill`
+    /// outside an open factor's levels takes it
+    /// ([`crate::table::reshape::pivot::Pivoted::columns_to_gather()`]).
+    NewLevel {
+        /// The code, the number of the column's levels and 1.
+        code: i32,
+        /// The level's label.
+        level: &'a str,
     },
 }
 
@@ -292,20 +305,27 @@ enum CellFill<'a, T> {
 }
 
 /// The fill of the column `i` of the call in a kernel of one storage, whose
-/// arrays `slice` gives and whose value of a [`FillValue`] `value` gives,
-/// where the host holds the fill's column in an array. A fill's column of
-/// another storage panics: the key of `y` that fills a key of `x` is of its
-/// kind, and two columns of one kind have one storage.
+/// arrays `slice` gives, whose value of a [`FillValue`] `value` gives, and
+/// whose cell of a new level's code `code` gives, `None` outside the storage
+/// of a factor's codes, where the host holds the fill's column in an array. A
+/// fill's column of another storage panics: the key of `y` that fills a key
+/// of `x` is of its kind, and two columns of one kind have one storage. A new
+/// level in a column of numbers or texts panics: it fills a factor's codes.
 fn cell_fill<'a, H: HostColumns, T>(
     h: &'a H,
     fill: Option<Fill<'a, H::Column, H::Text>>,
     slice: impl Fn(&'a H, H::Column) -> Option<&'a [T]>,
     value: impl Fn(FillValue<H::Text>) -> T,
+    code: impl Fn(i32) -> Option<T>,
     i: usize,
 ) -> CellFill<'a, T> {
     match fill {
         None => CellFill::None,
         Some(Fill::Value(f)) => CellFill::Value(value(f)),
+        Some(Fill::NewLevel { code: c, .. }) => match code(c) {
+            Some(v) => CellFill::Value(v),
+            None => panic!("the column {i} of a gather takes a new level outside a factor's codes"),
+        },
         Some(Fill::Column { column, positions }) => match slice(h, column) {
             Some(cells) => CellFill::Column(cells, positions),
             None => {
@@ -386,7 +406,7 @@ pub(crate) fn gather_with<H: HostColumns>(
             c.positions
                 .with(&mut buf, |at| h.gather_unheld(c.from, new, at, c.fill));
         } else if let Some(from) = h.f64_slice(c.from) {
-            match cell_fill(h, c.fill, H::f64_slice, |f| f.double, i) {
+            match cell_fill(h, c.fill, H::f64_slice, |f| f.double, |_| None, i) {
                 CellFill::Value(f) if from.is_empty() => {
                     // A column of no cells, of a table that a join fills,
                     // takes the fill at every position, each of which is
@@ -403,7 +423,7 @@ pub(crate) fn gather_with<H: HostColumns>(
                 }
             }
         } else if let Some(from) = h.i32_slice(c.from) {
-            match cell_fill(h, c.fill, H::i32_slice, |f| f.integer, i) {
+            match cell_fill(h, c.fill, H::i32_slice, |f| f.integer, Some, i) {
                 CellFill::Value(f) if from.is_empty() => {
                     none_only(c.positions, &mut buf, i);
                     let to = h.i32_slice_mut(new).expect("a new column of integers");
@@ -418,7 +438,7 @@ pub(crate) fn gather_with<H: HostColumns>(
             }
         } else if let Some(from) = h.text_slice(c.from) {
             match (
-                cell_fill(h, c.fill, H::text_slice, |f| f.text, i),
+                cell_fill(h, c.fill, H::text_slice, |f| f.text, |_| None, i),
                 c.positions,
             ) {
                 (CellFill::Value(f), _) if from.is_empty() => {
@@ -1020,6 +1040,9 @@ pub(crate) mod tests {
         pub(crate) finished_unpivoted: Vec<(usize, bool)>,
         /// The number of calls of `scatter_texts()`.
         pub(crate) scattered: RefCell<usize>,
+        /// The level of each column finished with a fill of a new level, in
+        /// order.
+        pub(crate) levels_added: Vec<String>,
         cols: PhantomData<&'a Col>,
     }
 
@@ -1120,6 +1143,7 @@ pub(crate) mod tests {
                 *o = match (k == NONE, fill) {
                     (false, _) => from[k as usize],
                     (true, Some(Fill::Value(f))) => f.integer,
+                    (true, Some(Fill::NewLevel { code, .. })) => code,
                     (true, Some(Fill::Column { column, positions })) => {
                         cells(column)[positions[j] as usize]
                     }
@@ -1132,8 +1156,11 @@ pub(crate) mod tests {
             "NA"
         }
 
-        fn finish(&mut self, _: &mut Col, _: &GatherColumn<'_, Self>) {
+        fn finish(&mut self, _: &mut Col, column: &GatherColumn<'_, Self>) {
             self.finished += 1;
+            if let Some(Fill::NewLevel { level, .. }) = column.fill {
+                self.levels_added.push(level.to_string());
+            }
         }
 
         fn finish_unpivoted(
