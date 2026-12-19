@@ -22,9 +22,7 @@
 #' @keywords internal
 #' @noRd
 civil_result <- function(res, label) {
-  if (inherits(res, "r8_refused")) {
-    r8_raise(res[["record"]])
-  }
+  unwrap(res)
   if (inherits(res, "r8_problems")) {
     value_abort(
       "Invalid",

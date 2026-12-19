@@ -435,7 +435,7 @@ declare <- function(
   namespace <- declaring_namespace(env)
   package <- declaring_package(env)
   qname <- paste0(namespace, "::", name)
-  out <- r8_declare(
+  out <- unwrap(r8_declare(
     kind,
     name,
     description,
@@ -448,7 +448,7 @@ declare <- function(
     if (is.null(extends)) "" else attr(extends, "r8_name"),
     defaults,
     if (is.null(extends)) list() else as.list(formals(extends))
-  )
+  ))
   if (nzchar(out[["owner"]])) {
     namespace_abort(namespace, package, out[["owner"]])
   }

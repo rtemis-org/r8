@@ -153,7 +153,7 @@ new_function <- function(
   if (identical(typed, "strict")) {
     ir[["typed"]] <- "strict"
   }
-  problems <- r8_declare_function(ir, namespace)
+  problems <- unwrap(r8_declare_function(ir, namespace))
   if (length(problems[["code"]]) > 0L) {
     declaration_failed(qname, problems, list(rules = ir[["rules"]]))
   }

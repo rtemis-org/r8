@@ -541,7 +541,8 @@ r8_is_registered <- function(name) .Call(wrap__r8_is_registered, name)
 #' @return List: `name`, `code`, `path`, and `message` of each problem; for a
 #'   record that does not read, the refusal of the core's record
 #'   (`r8_refused`), whose code is `record_format`, `record_writer_version`, or
-#'   `record_damaged` (`RecordSource::record()`). spec: R8/class-system#declaration-record
+#'   `record_damaged` (`RecordSource::record()`); for the registry's refusal,
+#'   its `r8_refused` list. spec: R8/class-system#declaration-record
 #' @keywords internal
 #' @noRd
 r8_declare_records <- function(records, source, check) .Call(wrap__r8_declare_records, records, source, check)
@@ -802,7 +803,8 @@ r8_dispatch_ambiguities <- function(trait_name) .Call(wrap__r8_dispatch_ambiguit
 #'
 #' @param ir List: The trait's declaration, as `new_trait()` builds it.
 #' @param namespace Character: The namespace.
-#' @return List: The problems, as character vectors `code`, `path`, `message`.
+#' @return List: The problems, as character vectors `code`, `path`, `message`;
+#'   or the `r8_refused` list of the registry's refusal.
 #' @keywords internal
 #' @noRd
 r8_declare_trait <- function(ir, namespace) .Call(wrap__r8_declare_trait, ir, namespace)
@@ -811,7 +813,8 @@ r8_declare_trait <- function(ir, namespace) .Call(wrap__r8_declare_trait, ir, na
 #'
 #' @param ir List: The function's declaration, as `new_function()` builds it.
 #' @param namespace Character: The namespace of the declaring code.
-#' @return List: `code`, `path`, and `message` of each problem.
+#' @return List: `code`, `path`, and `message` of each problem; or the
+#'   `r8_refused` list of the registry's refusal.
 #' @keywords internal
 #' @noRd
 r8_declare_function <- function(ir, namespace) .Call(wrap__r8_declare_function, ir, namespace)
@@ -860,7 +863,7 @@ r8_field_type_rules <- function(type) .Call(wrap__r8_field_type_rules, type)
 #'
 #' @param ir List: The impl's declaration, as `impl()` builds it.
 #' @param namespace Character: The namespace of the declaring code.
-#' @return NULL.
+#' @return NULL; or the `r8_refused` list of the registry's refusal.
 #' @keywords internal
 #' @noRd
 r8_declare_impl <- function(ir, namespace) .Call(wrap__r8_declare_impl, ir, namespace)
@@ -946,7 +949,8 @@ r8_logic_json <- function(x) .Call(wrap__r8_logic_json, x)
 #' @param ir List: The type's declaration, as the declaration functions build
 #'   it, read by the IR types' derives (`irde`).
 #' @param namespace Character: The namespace.
-#' @return List: The problems, as character vectors `code`, `path`, `message`.
+#' @return List: The problems, as character vectors `code`, `path`, `message`;
+#'   or the `r8_refused` list of the registry's refusal.
 #' @keywords internal
 #' @noRd
 r8_declare_type <- function(ir, namespace) .Call(wrap__r8_declare_type, ir, namespace)
@@ -1206,7 +1210,8 @@ r8_exports_signatures <- function(ptr, package) .Call(wrap__r8_exports_signature
 #' @return List: of each impl function, `trait_name`; `tuple`, the key of its
 #'   positions; and `method`. `changed` holds the types of other packages whose
 #'   registered declarations do not refine those that the code was compiled
-#'   against: `type_name`, and `message`, of each difference.
+#'   against: `type_name`, and `message`, of each difference. Or the
+#'   `r8_refused` list of the registry's refusal of an impl.
 #' @keywords internal
 #' @noRd
 r8_register_exports <- function(ptr, package, ns) .Call(wrap__r8_register_exports, ptr, package, ns)
@@ -2249,7 +2254,7 @@ r8_required_fields <- function(required_fields) .Call(wrap__r8_required_fields, 
 #'   `package`, otherwise `""`; `problems`, as character vectors `code`,
 #'   `path`, and `message`; `record`, the record when the declaration
 #'   registers, otherwise `NULL`; and `required`, the names of a struct's
-#'   required fields.
+#'   required fields; or the `r8_refused` list of the registry's refusal.
 #' @keywords internal
 #' @noRd
 r8_declare <- function(kind, name, description, version, tag, members, rules, namespace, package, parent, defaults, parent_formals) .Call(wrap__r8_declare, kind, name, description, version, tag, members, rules, namespace, package, parent, defaults, parent_formals)

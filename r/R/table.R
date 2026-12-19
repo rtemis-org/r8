@@ -237,9 +237,7 @@ table_new <- function(qname, given, type, verbosity = 1L, from = NULL) {
   ) {
     res <- make()
   }
-  if (inherits(res, "r8_refused")) {
-    r8_raise(res[["record"]])
-  }
+  unwrap(res)
   if (inherits(res, "r8_problems")) {
     construct_error(
       res,
@@ -744,10 +742,7 @@ raven_from <- function(
 #' @keywords internal
 #' @noRd
 raven_of_list <- function(x) {
-  shape <- .Call(wrap__r8_list_columns, x, "x")
-  if (inherits(shape, "r8_refused")) {
-    r8_raise(shape[["record"]])
-  }
+  shape <- unwrap(.Call(wrap__r8_list_columns, x, "x"))
   res <- r8_table_new(x, "R8::Raven", FALSE, NULL, NULL, NULL)
   if (inherits(res, "r8_problems")) {
     raven_error(res, x)
@@ -2024,9 +2019,7 @@ refuse_cells <- function(x, j, value, res) {
   if (!is_value(x)) {
     r8_fail("value_without_identity", received = x)
   }
-  if (inherits(res, "r8_refused")) {
-    r8_raise(res[["record"]])
-  }
+  unwrap(res)
   cols <- if (is.character(j)) j else names(x)[j]
   construct_error(
     res,

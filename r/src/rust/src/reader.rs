@@ -433,7 +433,7 @@ fn problems_of(p: Problem) -> List {
 ///   `package`, otherwise `""`; `problems`, as character vectors `code`,
 ///   `path`, and `message`; `record`, the record when the declaration
 ///   registers, otherwise `NULL`; and `required`, the names of a struct's
-///   required fields.
+///   required fields; or the `r8_refused` list of the registry's refusal.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -555,7 +555,8 @@ fn r8_declare(
         namespace: Name::new(namespace).map_err(|e| extendr_api::Error::Other(e.to_string()))?,
         name: def.name().clone(),
     };
-    let (problems, stale) = crate::declare::declare_type(def, namespace)?;
+    let declared = crate::declare::declare_type(def, namespace)?;
+    let (problems, stale) = crate::declare::ok_or_return!(declared, |r| r);
     let failed = problems.index("code").map(|c| c.len() > 0).unwrap_or(false);
     let record = if failed {
         Robj::from(())

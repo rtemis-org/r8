@@ -69,10 +69,12 @@ r8write <- function(x, file, ..., overwrite = FALSE, verbosity = 1L) {
   check_path(file)
   overwrite <- check_flag(overwrite, "overwrite")
   verbosity <- verbosity_of(verbosity)
-  res <- r8_write_r8d(x, enc2utf8(path.expand(file)), enc2utf8(file), overwrite)
-  if (inherits(res, "r8_refused")) {
-    r8_raise(res[["record"]])
-  }
+  res <- unwrap(r8_write_r8d(
+    x,
+    enc2utf8(path.expand(file)),
+    enc2utf8(file),
+    overwrite
+  ))
   if (verbosity >= 1L) {
     .message(res[["message"]], "R8::write")
   }
@@ -112,10 +114,11 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
     FALSE
   )
   on.exit(.Call(.r8_c_leave, mode), add = TRUE)
-  res <- r8_read_r8d(enc2utf8(path.expand(file)), enc2utf8(file), columns)
-  if (inherits(res, "r8_refused")) {
-    r8_raise(res[["record"]])
-  }
+  res <- unwrap(r8_read_r8d(
+    enc2utf8(path.expand(file)),
+    enc2utf8(file),
+    columns
+  ))
   if (inherits(res, "r8_problems")) {
     value_abort(
       "Cannot read",
@@ -180,10 +183,7 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  res <- r8_descriptor(x, file, isTRUE(key), caller, threads_of(NULL))
-  if (inherits(res, "r8_refused")) {
-    r8_raise(res[["record"]])
-  }
+  res <- unwrap(r8_descriptor(x, file, isTRUE(key), caller, threads_of(NULL)))
   res
 } # /R8::.descriptor
 
@@ -234,10 +234,7 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
     }
     type_name <- if (inherits(type, "r8_type")) attr(type, "r8_name") else ""
   }
-  res <- r8_descriptor_type(descriptor, file, found, type_name)
-  if (inherits(res, "r8_refused")) {
-    r8_raise(res[["record"]])
-  }
+  res <- unwrap(r8_descriptor_type(descriptor, file, found, type_name))
   n <- length(res[["name"]])
   columns <- data.frame(
     name = res[["name"]],
@@ -325,9 +322,7 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
     as.double(seconds),
     threads_of(NULL)
   )
-  if (inherits(res, "r8_refused")) {
-    r8_raise(res[["record"]])
-  }
+  unwrap(res)
   if (inherits(res, "r8_problems")) {
     value_abort(
       "Cannot read",

@@ -215,10 +215,7 @@ rule <- function(invariant, ..., when = NULL, description = NULL, id = NULL) {
   }
   inv <- rule_expr(inv, env)
   w <- rule_expr(w, env)
-  out <- r8_rule(inv, w, description, id)
-  if (inherits(out, "r8_refused")) {
-    r8_raise(out[["record"]])
-  }
+  out <- unwrap(r8_rule(inv, w, description, id))
   out
 } # /R8::rule
 
@@ -771,10 +768,7 @@ each <- function(
       out[arg] <- list(argument_value(v, arg, "strings"))
     }
   }
-  ir <- r8_rule(each_call(out), NULL, NULL, NULL)
-  if (inherits(ir, "r8_refused")) {
-    r8_raise(ir[["record"]])
-  }
+  ir <- unwrap(r8_rule(each_call(out), NULL, NULL, NULL))
   out[["expr"]] <- ir[["invariant"]]
   class(out) <- "r8_each"
   out
@@ -998,10 +992,7 @@ calc_value <- function(e, env, type = NULL, names = NULL) {
   }
   calls <- new.env(parent = emptyenv())
   e <- rule_expr(e, env, calls)
-  out <- r8_rule(e, NULL, NULL, NULL)
-  if (inherits(out, "r8_refused")) {
-    r8_raise(out[["record"]])
-  }
+  out <- unwrap(r8_rule(e, NULL, NULL, NULL))
   out <- list(
     expr = out[["invariant"]],
     call = e,

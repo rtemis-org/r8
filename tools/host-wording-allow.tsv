@@ -28,7 +28,7 @@
 28	host:r-io/src/rust/src:wording
 294	host:r/R:codes
 144	host:r/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
-13686	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
+13654	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
 17	host:r/R:raises
 636	host:r/R:wording
 122	host:r/src/rust/src:codes

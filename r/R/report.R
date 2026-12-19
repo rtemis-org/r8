@@ -98,9 +98,7 @@ r8check <- function(
     type,
     as.integer(limit)
   )
-  if (inherits(res, "r8_refused")) {
-    r8_raise(res[["record"]])
-  }
+  unwrap(res)
   table_report(res, against)
 } # /R8::r8check
 

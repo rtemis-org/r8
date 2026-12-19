@@ -35,9 +35,7 @@ type_result <- function(x, qname = "type_table()") {
       input_hints = FALSE
     )
   }
-  if (inherits(x, "r8_refused")) {
-    r8_raise(x[["record"]])
-  }
+  unwrap(x)
   if (inherits(x, "r8_declaration_problems")) {
     declaration_failed(qname, unclass(x))
   }

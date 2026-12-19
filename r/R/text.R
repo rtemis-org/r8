@@ -684,10 +684,7 @@ output_facts <- function() {
 #' th[["type_name"]]
 r8theme <- function(...) {
   overrides <- list(...)
-  res <- r8_theme_check(overrides)
-  if (inherits(res, "r8_refused")) {
-    r8_raise(res[["record"]])
-  }
+  res <- unwrap(r8_theme_check(overrides))
   if (inherits(res, "r8_problems")) {
     value_abort(
       "Invalid",

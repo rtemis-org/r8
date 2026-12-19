@@ -1185,6 +1185,8 @@ new_dgc <- function(i, p, x, dim) {
         inherits(x, "r8_table")
     ) {
       i <- .Call(wrap__r8_column_at, attr(x, "names", exact = TRUE), i)
+      # Inline in place of unwrap(), whose call adds 6 to 9% to `[[`.
+      # spec: R8/class-system#values-in-r
       if (inherits(i, "r8_refused")) {
         r8_raise(i[["record"]])
       }
@@ -1251,6 +1253,8 @@ as.list.r8_value <- function(x, ...) {
     r8_fail("value_without_identity", received = x)
   }
   res <- .Call(wrap__r8_set_fields, x, i, value)
+  # Inline in place of unwrap(), whose call adds 5 to 7% to a write of fields.
+  # spec: R8/class-system#values-in-r
   if (inherits(res, "r8_refused")) {
     r8_raise(res[["record"]])
   }
@@ -1372,9 +1376,7 @@ refuse_field <- function(x, name, value, op, res) {
   if (is.null(res)) {
     unknown_field_abort(x, name)
   }
-  if (inherits(res, "r8_refused")) {
-    r8_raise(res[["record"]])
-  }
+  unwrap(res)
   if (inherits(res, "r8_problems")) {
     variant <- value_variant(x)
     construct_error(

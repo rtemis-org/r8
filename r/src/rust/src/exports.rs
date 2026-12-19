@@ -611,7 +611,8 @@ fn r8_exports_compare(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
 /// @return List: of each impl function, `trait_name`; `tuple`, the key of its
 ///   positions; and `method`. `changed` holds the types of other packages whose
 ///   registered declarations do not refine those that the code was compiled
-///   against: `type_name`, and `message`, of each difference.
+///   against: `type_name`, and `message`, of each difference. Or the
+///   `r8_refused` list of the registry's refusal of an impl.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -679,7 +680,7 @@ fn r8_register_exports(
     // A narrower result type is checked against the impls declared before it.
     impls.sort_by_key(|i| i.methods.iter().any(|m| m.return_type().is_some()));
     for i in impls {
-        crate::declare::declare_impl(i, ns)?;
+        crate::declare::ok_or_return!(crate::declare::declare_impl(i, ns)?, |r| r);
     }
     let keys: Vec<ImplKey> = rows
         .iter()

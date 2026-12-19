@@ -1338,7 +1338,7 @@ register_trait <- function(trait, namespace) {
   if (!is.null(t[["record"]])) {
     register_records(list(t[["record"]]))
   } else {
-    problems <- r8_declare_trait(t[["ir"]], namespace)
+    problems <- unwrap(r8_declare_trait(t[["ir"]], namespace))
     if (length(problems[["code"]]) > 0L) {
       declaration_failed(t[["name"]], problems)
     }

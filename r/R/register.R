@@ -258,7 +258,7 @@ register_exports <- function(pkg, entries = list()) {
   }
   check_signatures(r8_exports_signatures(ptr, pkg), pkg)
   check_functions(pkg, r8_exports_functions(ptr, namespace), in_rust, in_r)
-  fns <- r8_register_exports(ptr, pkg, namespace)
+  fns <- unwrap(r8_register_exports(ptr, pkg, namespace))
   assign(
     pkg,
     data.frame(
