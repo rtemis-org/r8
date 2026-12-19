@@ -807,19 +807,16 @@ static SEXP native_symbol(DL_FUNC f) {
 }
 
 // The value of `sym` in the frame of `env`, its promise forced, or `absent`
-// for a symbol the frame does not bind. R 4.5.0 adds R_getVarEx() to the API;
-// on earlier R, and in webR builds, evaluating the symbol in `env` after a
-// test of the frame forces the promise the same way. webR builds take the
-// second path because extendr-ffi 0.9.0 declares R_getVarEx() and R_getVar()
-// with two arguments, and wasm-ld rejects a C object that declares either
-// with R's signature ("function signature mismatch").
+// for a symbol the frame does not bind (R_getVarEx()). In webR builds,
+// evaluating the symbol in `env` after a test of the frame forces the promise
+// the same way: extendr-ffi 0.9.0 declares R_getVarEx() and R_getVar() with
+// two arguments, and wasm-ld rejects a C object that declares either with R's
+// signature ("function signature mismatch").
 SEXP r8_get_var(SEXP sym, SEXP env, SEXP absent) {
-#if defined(__EMSCRIPTEN__) && R_VERSION >= R_Version(4, 5, 0)
+#ifdef __EMSCRIPTEN__
   return R_existsVarInFrame(env, sym) ? Rf_eval(sym, env) : absent;
-#elif R_VERSION >= R_Version(4, 5, 0)
-  return R_getVarEx(sym, env, FALSE, absent);
 #else
-  return Rf_findVarInFrame(env, sym) == R_UnboundValue ? absent : Rf_eval(sym, env);
+  return R_getVarEx(sym, env, FALSE, absent);
 #endif
 }
 
@@ -828,14 +825,7 @@ SEXP r8_get_var(SEXP sym, SEXP env, SEXP absent) {
 // NULL` (R8's `frame_closure()`), or `f` itself, an environment.
 // spec: R8/class-system#checks-at-a-call
 static SEXP frame_of(SEXP f) {
-  if (TYPEOF(f) != CLOSXP) {
-    return f;
-  }
-#if R_VERSION >= R_Version(4, 5, 0)
-  return R_ClosureEnv(f);
-#else
-  return CLOENV(f);
-#endif
+  return TYPEOF(f) == CLOSXP ? R_ClosureEnv(f) : f;
 }
 
 // The Rust routine behind `.Call(wrap__r8_new_value, ...)`.
@@ -870,24 +860,6 @@ void r8_conversion_leave(int state);
 SEXP wrap__r8_conversion_classes(void);
 
 static SEXP r8_namespace(SEXP dispatch);
-
-// The enclosure of the environment `env`.
-static SEXP parent_env(SEXP env) {
-#if R_VERSION >= R_Version(4, 5, 0)
-  return R_ParentEnv(env);
-#else
-  return ENCLOS(env);
-#endif
-}
-
-// The body of the closure `f`.
-static SEXP closure_body(SEXP f) {
-#if R_VERSION >= R_Version(4, 5, 0)
-  return R_ClosureBody(f);
-#else
-  return BODY(f);
-#endif
-}
 
 // The depth of frames beyond which a call signals its message without
 // looking for its handlers: the time of R's `sys.frames()` grows with the
@@ -935,18 +907,18 @@ static int heard(SEXP env) {
   for (SEXP p = frames; p != R_NilValue && !found; p = CDR(p)) {
     i++;
     SEXP frame = CAR(p);
-    if (parent_env(frame) != R_BaseNamespace) {
+    if (R_ParentEnv(frame) != R_BaseNamespace) {
       continue;
     }
     if (wch == R_NilValue) {
-      wch = closure_body(Rf_eval(sym_wch, R_BaseEnv));
-      tc = closure_body(Rf_eval(sym_try, R_BaseEnv));
+      wch = R_ClosureBody(Rf_eval(sym_wch, R_BaseEnv));
+      tc = R_ClosureBody(Rf_eval(sym_try, R_BaseEnv));
     }
     SEXP which = PROTECT(Rf_ScalarInteger(i));
     SEXP call = PROTECT(Rf_lang2(sym_function, which));
     SEXP f = Rf_eval(call, env);
     UNPROTECT(2);
-    if (TYPEOF(f) != CLOSXP || (closure_body(f) != wch && closure_body(f) != tc)) {
+    if (TYPEOF(f) != CLOSXP || (R_ClosureBody(f) != wch && R_ClosureBody(f) != tc)) {
       continue;
     }
     SEXP names = PROTECT(Rf_eval(names_call, frame));
@@ -1385,11 +1357,7 @@ static SEXP r8_namespace(SEXP dispatch) {
     UNPROTECT(1);
     return ns;
   }
-#if R_VERSION >= R_Version(4, 5, 0)
   return R_ParentEnv(dispatch);
-#else
-  return ENCLOS(dispatch);
-#endif
 }
 
 // The impl of the trait method `key`, a symbol "Trait|method", for the
