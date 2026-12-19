@@ -4,19 +4,28 @@
 //! order of the rows by them ([`order()`]). Numbers, dates, and date-times
 //! order by value, logicals from `FALSE`, factors by level, and texts by their
 //! code points in UTF-8; `NaN` and then a missing cell come last, also in a
-//! column that descends. A host reads its columns into the keys and gathers
-//! the rows of the result.
+//! column that descends. [`order_rows()`] orders a table's rows by its key
+//! columns ([`KeyColumns`]), each read by the kind of its type
+//! ([`column_keys()`]) in the direction that [`directions()`] gives it; the
+//! host gathers the rows of the result.
 //!
 //! spec: R8/raven#operations
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+
+use hashbrown::HashMap;
 
 use super::keys::{
     MISSING_KEY, NAN_KEY, double_key, integer_key, level_key, logical_key, text_ranks,
 };
+use crate::access::Access;
+use crate::diagnostic::tables::TableRefusal;
+use crate::ir::FieldType;
 use crate::memory::{MemoryRefusal, try_vec};
+use crate::metadata::ColumnKind;
+use crate::name_index::NameIndex;
 use crate::progress::{self, tick_block};
+use crate::rules::key_cells::{KeyCells, KeyColumns};
 use crate::rules::parallel::{over_parts, over_rows, threads_for};
 
 /// The positions of `rows` rows in the order of `by` key columns, the first
@@ -40,9 +49,9 @@ pub fn order(
     at
 }
 
-/// The keys of a column of doubles that descends: every key of a value
-/// reversed, and the keys of `NaN` and of a missing cell above them as in a
-/// column that ascends.
+/// The keys of a column of doubles, dates, date-times, or civil date-times
+/// that descends: every key of a value reversed, and the keys of `NaN` and of
+/// a missing cell above them as in a column that ascends.
 fn descend(keys: &mut [u64]) {
     for k in keys.iter_mut().filter(|k| **k < NAN_KEY) {
         *k = NAN_KEY - 1 - *k;
@@ -127,20 +136,21 @@ pub fn level_keys(
 /// writes the host's key of each cell of a block from `start`, as
 /// [`crate::access::Access::text_keys()`] does: one key, other than 0, for each
 /// object that holds a text, and 0 for a missing cell; it returns whether the
-/// host gives keys for the block. `text(i)` gives the text of cell `i`, `None`
-/// where it is missing: once for each key, and for every cell of a block whose
-/// keys the host does not give, whose texts are then found by their bytes.
+/// host gives keys for the block. `texts(lo, hi)` gives the texts of the cells
+/// `lo..hi`, `None` where one is missing: for the one cell of each key not
+/// seen before, and for each block whose keys the host does not give, whose
+/// texts are then found by their bytes, in a map of `hashbrown`'s hasher.
 pub fn text_keys<'t>(
     rows: usize,
     mut host_keys: impl FnMut(usize, &mut [usize]) -> bool,
-    mut text: impl FnMut(usize) -> Option<Cow<'t, str>>,
+    mut texts: impl FnMut(usize, usize) -> Vec<Option<Cow<'t, str>>>,
     descending: bool,
 ) -> Vec<u64> {
     // Each cell's place among the texts, from 1; 0 for a missing cell. A text
-    // found both by a key and by its bytes is in `texts` twice, and takes one
-    // rank.
+    // found both by a key and by its bytes is in `distinct` twice, and takes
+    // one rank.
     let mut of: Vec<u32> = Vec::with_capacity(rows);
-    let mut texts: Vec<Cow<'t, str>> = Vec::new();
+    let mut distinct: Vec<Cow<'t, str>> = Vec::new();
     let mut places = Places::new();
     let mut found: HashMap<Cow<'t, str>, u32> = HashMap::new();
     let mut block = vec![0usize; BLOCK.min(rows)];
@@ -149,34 +159,37 @@ pub fn text_keys<'t>(
         let hi = (lo + BLOCK).min(rows);
         let keys = &mut block[..hi - lo];
         if host_keys(lo, keys) {
+            // The first cell of each key not seen before is read alone.
             for (i, &key) in keys.iter().enumerate() {
                 if key == 0 {
                     of.push(0);
                     continue;
                 }
-                of.push(places.place(key, || match text(lo + i) {
-                    Some(t) => {
-                        texts.push(t);
-                        texts.len() as u32
-                    }
-                    None => 0,
-                }));
+                of.push(
+                    places.place(key, || match texts(lo + i, lo + i + 1).pop().flatten() {
+                        Some(t) => {
+                            distinct.push(t);
+                            distinct.len() as u32
+                        }
+                        None => 0,
+                    }),
+                );
             }
         } else {
-            for i in lo..hi {
-                of.push(match text(i) {
+            for t in texts(lo, hi) {
+                of.push(match t {
                     Some(t) => *found.entry(t).or_insert_with_key(|t| {
-                        texts.push(t.clone());
-                        texts.len() as u32
+                        distinct.push(t.clone());
+                        distinct.len() as u32
                     }),
                     None => 0,
                 });
             }
         }
     }
-    let (ranks, distinct) = text_ranks(&texts);
-    let last = (distinct as u64).saturating_sub(1);
-    let mut rank = Vec::with_capacity(texts.len() + 1);
+    let (ranks, count) = text_ranks(&distinct);
+    let last = (count as u64).saturating_sub(1);
+    let mut rank = Vec::with_capacity(distinct.len() + 1);
     rank.push(compact_key(MISSING_KEY, 0, last, descending));
     rank.extend(
         ranks
@@ -188,6 +201,203 @@ pub fn text_keys<'t>(
 
 /// The cells of a block of a column of texts, whose host keys are read at once.
 const BLOCK: usize = 1024;
+
+/// The rows of a block of the cells of a key column ([`KeyColumns::cells()`]).
+const CELLS: usize = 4096;
+
+/// The direction of each key column of `by`, `true` where it descends: where
+/// `descending`, which names columns of `by`, names it. A name of
+/// `descending` that `by` does not hold is [`TableRefusal::DescendingNotInBy`],
+/// with its place in `descending`, boxed, since the refusal is the larger of
+/// the two results. Each name is found once.
+/// spec: R8/raven#operations
+pub fn directions<S: AsRef<str>>(
+    by: &[S],
+    descending: &[S],
+) -> Result<Vec<bool>, Box<TableRefusal>> {
+    let index = NameIndex::new(by.len());
+    let mut down = vec![false; by.len()];
+    for (at, name) in descending.iter().enumerate() {
+        match index.find(name.as_ref(), |i| by[i].as_ref()).first() {
+            Some(k) => down[k] = true,
+            None => {
+                return Err(Box::new(TableRefusal::DescendingNotInBy {
+                    name: name.as_ref().to_string(),
+                    by: by.iter().map(|b| b.as_ref().to_string()).collect(),
+                    at: at as u64,
+                }));
+            }
+        }
+    }
+    Ok(down)
+}
+
+/// Calls `f` with each block of the cells of the key column `k` of `columns`
+/// and its rows, in the order of the rows.
+fn each_block<'a, A: Access<'a>>(
+    columns: &KeyColumns<'a, A>,
+    k: usize,
+    mut f: impl FnMut(KeyCells<'_, 'a>, usize),
+) {
+    for lo in (0..columns.rows).step_by(CELLS) {
+        tick_block();
+        let hi = (lo + CELLS).min(columns.rows);
+        f(columns.cells(k, lo, hi), hi - lo);
+    }
+}
+
+/// The positions of the rows of a table in the order of its key columns
+/// `columns`, the first foremost, each in its direction of `descending`
+/// ([`directions()`]); rows whose keys are equal in every column stay in the
+/// order they are in. Each column is read by the kind of its type
+/// ([`column_keys()`]), and the order uses up to `threads` threads, the same
+/// order for any number.
+/// spec: R8/raven#operations
+pub fn order_rows<'a, A: Access<'a>>(
+    columns: &KeyColumns<'a, A>,
+    descending: &[bool],
+    threads: usize,
+) -> Vec<u32> {
+    order(columns.rows, columns.keys.len(), threads, |k| {
+        column_keys(columns, k, descending[k])
+    })
+}
+
+/// The keys of the key column `k` of `columns` in the order of `r8sort()`, by
+/// the kind of its type ([`ColumnKind`]), the declared type of a declared
+/// column: the keys of integers ([`integer_keys()`]), of doubles
+/// ([`double_keys()`]), of logicals, of the codes of a factor by its levels,
+/// of texts by their code points ([`text_keys()`]), and of the days or the
+/// microseconds of dates, date-times, and civil date-times, reversed in a
+/// column that descends. A column of integers or doubles that the host holds
+/// as one array is read from it, and every other column by blocks of cells
+/// ([`KeyColumns::cells()`]), an ALTREP vector by regions.
+/// spec: R8/raven#operations
+pub fn column_keys<'a, A: Access<'a>>(
+    columns: &KeyColumns<'a, A>,
+    k: usize,
+    descending: bool,
+) -> Vec<u64> {
+    let rows = columns.rows;
+    let kind = ColumnKind::of(&columns.keys[k].ty).expect("a key column has a column type");
+    match kind {
+        ColumnKind::Integer => {
+            if let Some(x) = columns.integers(k) {
+                return integer_keys(x.iter().copied(), descending);
+            }
+            let mut ints: Vec<i32> = Vec::with_capacity(rows);
+            each_block(columns, k, |cells, n| match cells {
+                KeyCells::Integers(x) => ints.extend_from_slice(x),
+                // A double of an integer column is whole; a missing one is NaN.
+                KeyCells::Numbers(x) => ints.extend(
+                    x.iter()
+                        .map(|&v| if v.is_nan() { i32::MIN } else { v as i32 }),
+                ),
+                _ => ints.resize(ints.len() + n, i32::MIN),
+            });
+            integer_keys(ints, descending)
+        }
+        ColumnKind::Double => {
+            if let Some(x) = columns.doubles(k) {
+                return double_keys(x.iter().copied(), descending);
+            }
+            let mut out: Vec<u64> = Vec::with_capacity(rows);
+            each_block(columns, k, |cells, n| match cells {
+                KeyCells::Numbers(x) => out.extend(x.iter().map(|&v| double_key(v))),
+                _ => out.resize(out.len() + n, MISSING_KEY),
+            });
+            if descending {
+                descend(&mut out);
+            }
+            out
+        }
+        ColumnKind::Logical => {
+            let mut out: Vec<u64> = Vec::with_capacity(rows);
+            each_block(columns, k, |cells, n| match cells {
+                KeyCells::Logicals(x) => out.extend(logical_keys(
+                    x.iter().map(|&v| (v < 2).then_some(v == 1)),
+                    descending,
+                )),
+                _ => out.resize(out.len() + n, compact_key(MISSING_KEY, 0, 1, descending)),
+            });
+            out
+        }
+        ColumnKind::Factor { .. } => {
+            let held = columns.levels(k).unwrap_or_default();
+            let declared = match &columns.keys[k].ty {
+                FieldType::Option { inner } => inner.factor_parts(),
+                other => other.factor_parts(),
+            }
+            .and_then(|(levels, _)| levels);
+            // The code of each held level among the declared levels, where
+            // the host holds them in another order, as JSON holds the levels
+            // of its data; R holds a closed factor's declared levels.
+            let recode: Option<Vec<i32>> = declared
+                .filter(|d| !d.iter().map(|l| &**l).eq(held.iter().map(|l| l.as_ref())))
+                .map(|d| {
+                    let index = NameIndex::new(d.len());
+                    held.iter()
+                        .map(|l| {
+                            index
+                                .find(l, |i| &*d[i])
+                                .first()
+                                .map_or(i32::MIN, |p| p as i32 + 1)
+                        })
+                        .collect()
+                });
+            let levels = declared.map_or(held.len(), <[_]>::len);
+            let code = |c: i32| match &recode {
+                Some(r) if c >= 1 && c as usize <= r.len() => r[c as usize - 1],
+                Some(_) => i32::MIN,
+                None => c,
+            };
+            let mut out: Vec<u64> = Vec::with_capacity(rows);
+            each_block(columns, k, |cells, n| match cells {
+                KeyCells::Codes(x) => {
+                    out.extend(level_keys(x.iter().map(|&c| code(c)), levels, descending))
+                }
+                _ => out.extend(level_keys(
+                    std::iter::repeat_n(i32::MIN, n),
+                    levels,
+                    descending,
+                )),
+            });
+            out
+        }
+        ColumnKind::Character => text_keys(
+            rows,
+            |lo, out| columns.text_keys(k, lo, out),
+            |lo, hi| match columns.cells(k, lo, hi) {
+                KeyCells::Texts(x) => x,
+                _ => vec![None; hi - lo],
+            },
+            descending,
+        ),
+        ColumnKind::Date | ColumnKind::DateTime | ColumnKind::CivilDatetime => {
+            // A host's array of days or seconds orders as the instants do:
+            // the validation refuses a fraction of a day, a fraction of a
+            // microsecond, and `NaN`.
+            if let Some(x) = columns.instant_doubles(k) {
+                return double_keys(x.iter().copied(), descending);
+            }
+            let mut out: Vec<u64> = Vec::with_capacity(rows);
+            each_block(columns, k, |cells, n| match cells {
+                KeyCells::Instants(x) => out.extend(x.iter().map(|&t| {
+                    if t == i64::MIN {
+                        MISSING_KEY
+                    } else {
+                        integer_key(t)
+                    }
+                })),
+                _ => out.resize(out.len() + n, MISSING_KEY),
+            });
+            if descending {
+                descend(&mut out);
+            }
+            out
+        }
+    }
+}
 
 /// The places of the texts of a column by the host's keys of their objects, such as
 /// the addresses at which R keeps one object for each text of one encoding.
@@ -728,13 +938,101 @@ mod tests {
             }
             true
         };
-        let text = |i: usize| x[i].map(Cow::Borrowed);
+        let text = |lo: usize, hi: usize| x[lo..hi].iter().map(|t| t.map(Cow::Borrowed)).collect();
         let up = text_keys(x.len(), by_host, text, false);
         assert_eq!(order(x.len(), 1, 1, |_| up.clone()), [5, 2, 0, 3, 4, 1]);
         let bytes = text_keys(x.len(), |_, _| false, text, false);
         assert_eq!(bytes, up);
         let down = text_keys(x.len(), by_host, text, true);
         assert_eq!(order(x.len(), 1, 1, |_| down.clone()), [4, 0, 3, 2, 5, 1]);
+    }
+
+    /// The table `name` of the columns `columns`, each `(name, type)`, each
+    /// within `type_option()`.
+    fn def(name: &str, columns: &[(&str, serde_json::Value)]) -> crate::ir::TableDef {
+        let columns: Vec<serde_json::Value> = columns
+            .iter()
+            .map(|(n, t)| serde_json::json!({"name": n, "type": {"kind": "option", "inner": t}}))
+            .collect();
+        crate::ir::json::test_support::from_value(
+            serde_json::json!({"name": name, "version": 1, "columns": columns}),
+            &crate::rules::NoLookup,
+        )
+        .unwrap()
+    }
+
+    /// The order of the rows of `value`, a value of `def`, by `by`, the columns
+    /// of `down` descending.
+    fn rows_of(
+        def: &crate::ir::TableDef,
+        value: &serde_json::Value,
+        by: &[&str],
+        down: &[&str],
+    ) -> Vec<u32> {
+        let columns =
+            crate::rules::key_cells::key_columns(crate::access::Json::new(value), def, by).unwrap();
+        order_rows(&columns, &directions(by, down).unwrap(), 1)
+    }
+
+    #[test]
+    fn each_kind_of_key_column_orders_by_its_declared_type() {
+        use serde_json::json;
+        let t = def(
+            "Kinds",
+            &[
+                ("i", json!({"kind": "integer"})),
+                ("d", json!({"kind": "double", "nan": true})),
+                ("l", json!({"kind": "logical"})),
+                ("f", json!({"kind": "factor", "levels": ["z", "a"]})),
+                ("s", json!({"kind": "character"})),
+                ("day", json!({"kind": "date"})),
+                ("at", json!({"kind": "posixct", "zone": "UTC"})),
+            ],
+        );
+        let v = json!({
+            "$length": 6,
+            "i": [3, null, -1, 3, 0, -1],
+            "d": [0.5, "NaN", null, -0.0, 0.0, -2.0],
+            "l": [true, null, false, true, false, null],
+            "f": ["a", "z", null, "a", "z", "a"],
+            "s": ["b", null, "a", "\u{e9}", "B", "a"],
+            "day": ["2026-01-02", null, "1969-12-31", "2026-01-02", "2026-01-01", null],
+            "at": ["2026-01-02T00:00:00.000001Z", "2026-01-02T00:00:00.000000Z", null, "1969-12-31T23:59:59.999999Z", "2026-01-02T00:00:00.000001Z", null]
+        });
+        // Ties keep their order; a missing cell comes last, after `NaN`, in
+        // both directions; `-0` and `0` are one key; a factor orders by its
+        // levels; texts by their code points.
+        assert_eq!(rows_of(&t, &v, &["i"], &[]), [2, 5, 4, 0, 3, 1]);
+        assert_eq!(rows_of(&t, &v, &["i"], &["i"]), [0, 3, 4, 2, 5, 1]);
+        assert_eq!(rows_of(&t, &v, &["d"], &[]), [5, 3, 4, 0, 1, 2]);
+        assert_eq!(rows_of(&t, &v, &["d"], &["d"]), [0, 3, 4, 5, 1, 2]);
+        assert_eq!(rows_of(&t, &v, &["l"], &[]), [2, 4, 0, 3, 1, 5]);
+        assert_eq!(rows_of(&t, &v, &["l"], &["l"]), [0, 3, 2, 4, 1, 5]);
+        assert_eq!(rows_of(&t, &v, &["f"], &[]), [1, 4, 0, 3, 5, 2]);
+        assert_eq!(rows_of(&t, &v, &["f"], &["f"]), [0, 3, 5, 1, 4, 2]);
+        assert_eq!(rows_of(&t, &v, &["s"], &[]), [4, 2, 5, 0, 3, 1]);
+        assert_eq!(rows_of(&t, &v, &["s"], &["s"]), [3, 0, 2, 5, 4, 1]);
+        assert_eq!(rows_of(&t, &v, &["day"], &[]), [2, 4, 0, 3, 1, 5]);
+        assert_eq!(rows_of(&t, &v, &["day"], &["day"]), [0, 3, 4, 2, 1, 5]);
+        assert_eq!(rows_of(&t, &v, &["at"], &[]), [3, 1, 0, 4, 2, 5]);
+        assert_eq!(rows_of(&t, &v, &["at"], &["at"]), [0, 4, 1, 3, 2, 5]);
+        // Two keys, the first foremost, one descending; no key keeps the rows.
+        assert_eq!(rows_of(&t, &v, &["f", "i"], &["i"]), [4, 1, 0, 3, 5, 2]);
+        assert_eq!(rows_of(&t, &v, &[], &[]), [0, 1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn a_descending_column_outside_by_is_refused_with_its_place() {
+        assert_eq!(directions(&["a", "b"], &["b"]), Ok(vec![false, true]));
+        assert_eq!(directions::<&str>(&[], &[]), Ok(vec![]));
+        assert_eq!(
+            directions(&["a", "b"], &["a", "c"]),
+            Err(Box::new(TableRefusal::DescendingNotInBy {
+                name: "c".to_string(),
+                by: vec!["a".to_string(), "b".to_string()],
+                at: 1,
+            }))
+        );
     }
 
     #[test]
@@ -780,7 +1078,12 @@ mod tests {
                 .iter()
                 .map(|v| v.map(|v| format!("{:04}", v + 1000)))
                 .collect();
-            let text = |i: usize| texts[i].as_deref().map(Cow::Borrowed);
+            let text = |lo: usize, hi: usize| {
+                texts[lo..hi]
+                    .iter()
+                    .map(|t| t.as_deref().map(Cow::Borrowed))
+                    .collect()
+            };
             check(
                 text_keys(n, |_, _| false, text, descending),
                 descending,

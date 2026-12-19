@@ -770,7 +770,11 @@ pub unsafe extern "C" fn r8_metadata_of_record(
 /// (`rtemis_r8::metadata::saved_column_difference()`), which `value.c`
 /// raises; `R_NilValue` where every column agrees. Unprotected. A column that its type declares
 /// takes the declaration that the value was made under. The cells are not
-/// read: `r8validate()` checks them. spec: R8/class-system#table-metadata
+/// read: `r8validate()` checks them. A value whose names are not all UTF-8
+/// text, none missing, is refused (`SerializedPart::NameText`), so that its
+/// identity covers its names, as it does those of a value that R8 makes
+/// ([`names_held()`]). spec: R8/class-system#table-metadata,
+/// R8/class-system#values-in-r
 ///
 /// # Safety
 ///
@@ -778,6 +782,7 @@ pub unsafe extern "C" fn r8_metadata_of_record(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn r8_saved_table_check(x: SEXP) -> SEXP {
     let fault = match std::panic::catch_unwind(|| saved_difference(x)) {
+        _ if !names_held(x) => Part(SerializedPart::NameText),
         Ok(None) => return unsafe { R_NilValue },
         Ok(Some(difference)) => Column {
             difference,
@@ -786,6 +791,15 @@ pub unsafe extern "C" fn r8_saved_table_check(x: SEXP) -> SEXP {
         Err(_) => Part(SerializedPart::Table),
     };
     serialized_refused(type_name(x).as_deref(), fault)
+}
+
+/// Whether the names of the value `x`, as its identity holds them, are all
+/// UTF-8 text, none missing: the names that `Access::table()` reads, and
+/// that a value's identity covers for `Access::columns_by_name()`.
+/// spec: R8/class-system#values-in-r
+fn names_held(x: SEXP) -> bool {
+    let n = id(x).map_or(unsafe { R_NilValue }, names_of);
+    crate::rview::names_text(n).is_ok() && crate::rview::strings(n).iter().all(Option::is_some)
 }
 
 /// [`r8_saved_table_check`] in Rust.

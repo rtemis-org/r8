@@ -493,30 +493,52 @@ impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Held<'t, 'a, A, C> {
 
     /// The cell and the unit of the column `name` at position `i`: its
     /// declaration, or its effective type.
-    fn typed(&self, i: usize, name: &str) -> Result<(Cell, Option<String>), String> {
-        let at = match self.declared.get(i) {
-            Some(c) if c.field().name.as_str() == name => Some(i),
-            _ => self
-                .declared_index
-                .find(name, |j| self.declared[j].field().name.as_str())
-                .first(),
-        };
-        if let Some(at) = at {
-            return Ok(declared_cell(self.declared[at].field()));
+    pub(crate) fn typed(&self, i: usize, name: &str) -> Result<(Cell, Option<String>), String> {
+        typed_column(
+            self.declared,
+            &self.declared_index,
+            self.meta,
+            self.table,
+            i,
+            name,
+            self.t.columns[i].1,
+        )
+    }
+}
+
+/// The cell and the unit of the column `name` at position `i` of the table
+/// `table`, whose cells are `cells`: its declaration among `declared`, whose
+/// names `declared_index` finds, or its effective type by the metadata `meta`
+/// ([`crate::access::column_type`]).
+pub(crate) fn typed_column<'a, A: Access<'a>, C: crate::ir::Column>(
+    declared: &[C],
+    declared_index: &NameIndex,
+    meta: &crate::metadata::TableMetadata,
+    table: A,
+    i: usize,
+    name: &str,
+    cells: A,
+) -> Result<(Cell, Option<String>), String> {
+    let at = match declared.get(i) {
+        Some(c) if c.field().name.as_str() == name => Some(i),
+        _ => declared_index
+            .find(name, |j| declared[j].field().name.as_str())
+            .first(),
+    };
+    if let Some(at) = at {
+        return Ok(declared_cell(declared[at].field()));
+    }
+    match crate::access::column_type(meta, i, name, None, table, cells) {
+        Ok(ty) => {
+            let cell = Cell {
+                name: name.into(),
+                ty: ty.into_owned(),
+                sensitive: false,
+            };
+            let unit = meta.facts(i).and_then(|f| f.unit.clone());
+            Ok((cell, unit))
         }
-        match crate::access::column_type(self.meta, i, name, None, self.table, self.t.columns[i].1)
-        {
-            Ok(ty) => {
-                let cell = Cell {
-                    name: name.into(),
-                    ty: ty.into_owned(),
-                    sensitive: false,
-                };
-                let unit = self.meta.facts(i).and_then(|f| f.unit.clone());
-                Ok((cell, unit))
-            }
-            Err(f) => Err(f.into_message()),
-        }
+        Err(f) => Err(f.into_message()),
     }
 }
 
@@ -1636,6 +1658,15 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     pub(super) fn doubles(&self, k: usize) -> Option<&'a [f64]> {
         match &self.columns[k] {
             Column::Double(_, Some(x)) if x.len() >= self.rows => Some(x),
+            _ => None,
+        }
+    }
+
+    /// The days of the column `k` of dates, or the seconds of the column `k`
+    /// of date-times, where the host holds them as one array of doubles.
+    pub(super) fn instant_doubles(&self, k: usize) -> Option<&'a [f64]> {
+        match &self.columns[k] {
+            Column::Date(a) | Column::Datetime(a) => a.f64_slice().filter(|x| x.len() >= self.rows),
             _ => None,
         }
     }

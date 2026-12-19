@@ -12,11 +12,11 @@ use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use extendr_ffi::{
     DATAPTR_OR_NULL, INTEGER, INTEGER_ELT, INTEGER_GET_REGION, LOGICAL, LOGICAL_ELT,
-    LOGICAL_GET_REGION, R_LevelsSymbol, R_NilValue, R_xlen_t, REAL, REAL_ELT, REAL_GET_REGION,
-    Rf_allocVector, Rf_duplicate, Rf_protect, Rf_unprotect, SET_STRING_ELT, SET_VECTOR_ELT,
-    SEXPTYPE, STRING_ELT, VECTOR_ELT,
+    LOGICAL_GET_REGION, R_NilValue, R_xlen_t, REAL, REAL_ELT, REAL_GET_REGION, Rf_allocVector,
+    Rf_duplicate, Rf_protect, Rf_unprotect, SET_STRING_ELT, SET_VECTOR_ELT, SEXPTYPE, STRING_ELT,
+    VECTOR_ELT,
 };
-use rtemis_r8::access::{Access, ColumnFacts};
+use rtemis_r8::access::ColumnFacts;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::relations::Relation;
@@ -35,7 +35,7 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::name_index::NameIndex;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::tick_block;
-use rtemis_r8::rules::{NotChosen, TypeLookup, choose_rows};
+use rtemis_r8::rules::{NotChosen, TypeLookup, choose_rows, key_cells::key_columns};
 use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::assign::{
     AssignCall, GivenColumn, Part as AssignPart, Source, assign, dry_run,
@@ -2661,71 +2661,6 @@ fn raven_meta(
     (r.meta, left)
 }
 
-/// The keys of the column `x` in the order of `r8sort()` (`table::sort`), read from
-/// its array where R holds one and by element otherwise: doubles, which hold dates
-/// and date-times; integers; logicals; the codes of a factor; and texts, by the
-/// objects that R holds for them (`Access::text_keys()`).
-fn sort_keys(x: SEXP, descending: bool) -> Vec<u64> {
-    let n = xlen(x);
-    let p = unsafe { DATAPTR_OR_NULL(x) };
-    match sexptype(x) {
-        SEXPTYPE::REALSXP => {
-            if p.is_null() {
-                sort::double_keys(
-                    (0..n).map(|i| unsafe { REAL_ELT(x, i as R_xlen_t) }),
-                    descending,
-                )
-            } else {
-                let s = unsafe { crate::rview::slice(p.cast::<f64>(), n) };
-                sort::double_keys(s.iter().copied(), descending)
-            }
-        }
-        SEXPTYPE::STRSXP => sort::text_keys(
-            n,
-            |start, out| RView::Whole(x).text_keys(start, out),
-            |i| string_elt(x, i),
-            descending,
-        ),
-        SEXPTYPE::LGLSXP => {
-            let logical = |v: i32| (v != i32::MIN).then_some(v != 0);
-            if p.is_null() {
-                sort::logical_keys(
-                    (0..n).map(|i| logical(unsafe { LOGICAL_ELT(x, i as R_xlen_t) })),
-                    descending,
-                )
-            } else {
-                let s = unsafe { crate::rview::slice(p.cast::<i32>(), n) };
-                sort::logical_keys(s.iter().map(|&v| logical(v)), descending)
-            }
-        }
-        _ => {
-            let levels = inherits(x, "factor").then(|| xlen(attr(x, unsafe { R_LevelsSymbol })));
-            if p.is_null() {
-                integer_sort_keys(
-                    (0..n).map(|i| unsafe { INTEGER_ELT(x, i as R_xlen_t) }),
-                    levels,
-                    descending,
-                )
-            } else {
-                let s = unsafe { crate::rview::slice(p.cast::<i32>(), n) };
-                integer_sort_keys(s.iter().copied(), levels, descending)
-            }
-        }
-    }
-}
-
-/// The keys of integers, or of the codes of a factor of `levels` levels.
-fn integer_sort_keys(
-    x: impl Iterator<Item = i32>,
-    levels: Option<usize>,
-    descending: bool,
-) -> Vec<u64> {
-    match levels {
-        Some(levels) => sort::level_keys(x, levels, descending),
-        None => sort::integer_keys(x, descending),
-    }
-}
-
 /// The rows of the table value `x` in the order of the columns `by`, the first
 /// foremost; rows of one key stay in the order they are in.
 ///
@@ -2743,7 +2678,10 @@ fn r8_table_sort(x: Robj, by: Robj, descending: Robj, threads: i32) -> Result<Ro
 
 /// [`r8_table_sort`]. It checks its arguments, the columns of `by` and of
 /// `descending`, and no values: a sort permutes rows that are valid, and a table
-/// type's rules over each row hold in any order.
+/// type's rules over each row hold in any order. The core reads each key column
+/// by the kind of its type and orders the rows (`table::sort::order_rows()`),
+/// with the direction of each key from `descending`
+/// (`table::sort::directions()`). spec: R8/raven#operations
 fn table_sort(x: Robj, by: Robj, descending: Robj, n_threads: i32) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { x.get() }, || {
         with_threads(n_threads, || {
@@ -2752,37 +2690,36 @@ fn table_sort(x: Robj, by: Robj, descending: Robj, n_threads: i32) -> Result<Rob
                 Err(e) => return Ok(not_held_refusal(e, unsafe { x.get() })),
             };
             let of = |j: &Robj, arg: &str| {
-                column_positions(unsafe { j.get() }, &h.names).map_err(|e| {
-                    not_asked_refusal(e, arg, IndexPart::Column, &h.names, h.names.len(), unsafe {
-                        j.get()
+                column_positions(unsafe { j.get() }, &h.names)
+                    .map(|at| {
+                        at.iter()
+                            .map(|&k| &*h.names[k as usize])
+                            .collect::<Vec<&str>>()
                     })
-                })
+                    .map_err(|e| {
+                        not_asked_refusal(
+                            e,
+                            arg,
+                            IndexPart::Column,
+                            &h.names,
+                            h.names.len(),
+                            unsafe { j.get() },
+                        )
+                    })
             };
-            let by_at = match of(&by, "by") {
-                Ok(b) => b,
-                Err(r) => return Ok(r),
+            let (by, down) = match (of(&by, "by"), of(&descending, "descending")) {
+                (Ok(b), Ok(d)) => (b, d),
+                (Err(r), _) | (_, Err(r)) => return Ok(r),
             };
-            let down = match of(&descending, "descending") {
+            let directions = match sort::directions(&by, &down) {
                 Ok(d) => d,
-                Err(r) => return Ok(r),
+                Err(r) => return Ok(refusal(&Diagnostic::refusal(&*r, &RSyntax))),
             };
-            let by = by_at;
-            if let Some(i) = down.iter().position(|k| !by.contains(k)) {
-                return Ok(refusal(&Diagnostic::refusal(
-                    &TableRefusal::DescendingNotInBy {
-                        name: h.names[down[i] as usize].to_string(),
-                        by: by
-                            .iter()
-                            .map(|&k| h.names[k as usize].to_string())
-                            .collect(),
-                        at: i as u64,
-                    },
-                    &RSyntax,
-                )));
-            }
-            let at = sort::order(h.rows as usize, by.len(), threads(), |j| {
-                sort_keys(h.column(by[j] as usize), down.contains(&by[j]))
-            });
+            let keys = match key_columns(RView::Whole(h.x), h.def(), &by) {
+                Ok(k) => k,
+                Err(e) => return Ok(not_computed_refusal(e, &[], false, false)),
+            };
+            let at = sort::order_rows(&keys, &directions, threads());
             let cols: Vec<usize> = (0..h.names.len()).collect();
             // The sort's order holds each row once.
             extracted_value(&h, &cols, Rows::Once(&at), ExtractCall::Sort)

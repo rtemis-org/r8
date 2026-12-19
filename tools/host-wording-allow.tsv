@@ -33,7 +33,7 @@
 610	host:r/R:wording
 107	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
-33785	host:r/src/rust/src:lines  # raised 2026-12-19: `VariantMismatch::Read` names its two variants of one type where R's binding builds it
+33799	host:r/src/rust/src:lines  # raised 2026-12-19: 5.3's non-ASCII key found by the cached strings of its encodings
 89	host:r/src/rust/src:raises
 823	host:r/src/rust/src:wording
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes

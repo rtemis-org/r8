@@ -450,3 +450,64 @@ scenario(
     expect_identical(c(list(0), a), list(0, x = 1, y = 2))
   }
 )
+
+scenario(
+  "F69",
+  "a saved table whose column name is not UTF-8 text does not load",
+  situation = "A user saves a raven, and the file is later edited, or written by code that wrote a name of its columns as bytes of another encoding.",
+  risk = "The table loads with a name that no key of a call can match, and a later call reads its columns under names other than the ones its types state.",
+  result = "readRDS() refuses the value (object_altered) and states that a name of its columns is missing or is not UTF-8 text.",
+  code = {
+    x <- r8to_raven(data.frame(a = c(3L, 1L, 2L), bq = c(2, 9, 1)))
+    text <- rawToChar(serialize(x, NULL, ascii = TRUE))
+    # The flags 9 mark a string in the native encoding; its bytes 62 FF are no
+    # UTF-8 text.
+    edited <- sub("262153\n2\nbq\n", "9\n2\nb\\377\n", text, fixed = TRUE)
+    expect_false(identical(edited, text))
+    e <- expect_error(
+      unserialize(charToRaw(edited)),
+      "a name of its columns is missing or is not UTF-8 text",
+      fixed = TRUE
+    )
+    expect_identical(e$code, "object_altered")
+    expect_true(r8equal(unserialize(charToRaw(text)), x))
+  }
+)
+
+scenario(
+  "F70",
+  "the names of a table changed by data.table",
+  situation = "A user renames a column of a raven with data.table::setattr(), which sets a new vector of names, or with data.table's routine that writes one name into the vector the raven holds.",
+  risk = "A call finds its keys among names that differ from the ones the raven's types state, reads a column under a name other than the one the user sees, or fails inside R8 on a name that is not UTF-8 text.",
+  result = "A new vector of names loses the raven's identity, and a call refuses the value (not_r8_table). A name written into the raven's own vector is the name that a call finds: a key of that name is found, a name that is not UTF-8 text matches no key, and a name made a duplicate is refused as a key (key_unread).",
+  code = {
+    skip_if_not_installed("data.table")
+    setattr <- getExportedValue("data.table", "setattr")
+    write_name <- function(x, i, name) {
+      .Call(
+        getNativeSymbolInfo("Csetcharvec", "data_table"),
+        attr(x, "names", exact = TRUE),
+        i,
+        name
+      )
+      invisible(x)
+    }
+    make <- function() {
+      r8to_raven(data.frame(a = c(3L, 1L, 2L), bq = c(2, 9, 1)))
+    }
+    x <- make()
+    setattr(x, "names", c("a", "z"))
+    e <- expect_error(r8sort(x, "a"))
+    expect_identical(e$code, "not_r8_table")
+    x <- write_name(make(), 2L, "z")
+    expect_identical(names(x), c("a", "z"))
+    expect_identical(r8sort(x, "z")$a, c(2L, 3L, 1L))
+    x <- write_name(make(), 2L, rawToChar(as.raw(c(0x62, 0xff))))
+    expect_identical(r8sort(x, "a")$a, c(1L, 2L, 3L))
+    e <- expect_error(r8sort(x, "caf\u00e9"))
+    expect_identical(e$code, "unknown_column")
+    x <- write_name(make(), 2L, "a")
+    e <- expect_error(r8sort(x, "a"))
+    expect_identical(e$code, "key_unread")
+  }
+)

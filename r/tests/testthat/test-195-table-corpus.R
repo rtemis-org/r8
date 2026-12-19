@@ -2,10 +2,10 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# R's functions `x[i, j]`, `r8select()`, `r8drop()`, `r8rename()`, `rbind()`,
-# and `r8convert()` give the result tables, the refusals, and the messages of
-# the cases of `index`, `take`, `select`, `drop`, `rename`, `bind`, and
-# `convert` of the conformance corpus.
+# R's functions `x[i, j]`, `r8select()`, `r8drop()`, `r8sort()`, `r8rename()`,
+# `rbind()`, and `r8convert()` give the result tables, the refusals, and the
+# messages of the cases of `index`, `take`, `select`, `drop`, `sort`, `rename`,
+# `bind`, and `convert` of the conformance corpus.
 #
 # A result table is checked in four layers: its hash against the reference
 # hash, its document against the expected document with the members of each
@@ -180,7 +180,7 @@ test_that("R's functions give the tables and the refusals of the corpus", {
   skip_if(is.null(dir), "the conformance corpus is not in a source package")
   report <- corpus_report(
     "table",
-    c("index", "take", "select", "drop", "rename", "bind", "convert")
+    c("index", "take", "select", "drop", "sort", "rename", "bind", "convert")
   )
   out <- file.path(dirname(dirname(dir)), "target", "conformance", "R8")
   suites <- corpus_suites(dir)
@@ -192,6 +192,7 @@ test_that("R's functions give the tables and the refusals of the corpus", {
       "index.json",
       "rename.json",
       "select.json",
+      "sort.json",
       "take.json"
     )
   )
@@ -294,6 +295,14 @@ test_that("R's functions give the tables and the refusals of the corpus", {
           }
           f <- if (identical(op, "select")) r8select else r8drop
           function() f(x, j)
+        },
+        sort = {
+          x <- value_of(case[["type"]], case[["input"]], tagged)
+          by <- as.character(unlist(o[["by"]]))
+          down <- if (!is.null(o[["descending"]])) {
+            as.character(unlist(o[["descending"]]))
+          }
+          function() r8sort(x, by, descending = down)
         },
         rename = {
           x <- value_of(case[["type"]], case[["input"]], tagged)

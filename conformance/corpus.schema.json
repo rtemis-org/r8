@@ -147,7 +147,8 @@
             "bind",
             "convert",
             "select",
-            "drop"
+            "drop",
+            "sort"
           ]
         },
         "type": {
@@ -5043,6 +5044,70 @@
                       }
                     }
                   ]
+                },
+                "syntax": {
+                  "description": "The syntax in which the texts of the case are written: `R`, or `neutral`, which counts positions from 0.",
+                  "enum": [
+                    "R",
+                    "neutral"
+                  ]
+                },
+                "function": {
+                  "description": "The function, by its qualified name, whose call the texts name.",
+                  "type": "string"
+                },
+                "arguments": {
+                  "description": "The names that the texts write for the operation's parameters, by parameter.",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "expect": {
+              "$ref": "#/$defs/table_expect"
+            }
+          }
+        },
+        {
+          "required": [
+            "input",
+            "expect",
+            "type"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "sort"
+              ]
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "$length"
+              ]
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "by"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "by": {
+                  "description": "The key columns, in the order of precedence; an empty array keeps the rows in order.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "descending": {
+                  "description": "The key columns that sort from the largest key to the smallest; each is a column of `by`.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 },
                 "syntax": {
                   "description": "The syntax in which the texts of the case are written: `R`, or `neutral`, which counts positions from 0.",

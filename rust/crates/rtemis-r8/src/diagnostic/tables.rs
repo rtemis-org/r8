@@ -1444,6 +1444,8 @@ pub enum SerializedPart {
     Table,
     /// Its names, other than those of the fields of its type.
     Names,
+    /// A name of its columns that is missing or is no UTF-8 text.
+    NameText,
     /// Its fields, which are no list.
     Fields,
     /// The record of its declarations, which R8 failed to read.
@@ -1453,12 +1455,13 @@ pub enum SerializedPart {
 }
 
 impl SerializedPart {
-    const ALL: [SerializedPart; 8] = [
+    const ALL: [SerializedPart; 9] = [
         SerializedPart::Attributes,
         SerializedPart::State,
         SerializedPart::RowNames,
         SerializedPart::Table,
         SerializedPart::Names,
+        SerializedPart::NameText,
         SerializedPart::Fields,
         SerializedPart::Declarations,
         SerializedPart::Metadata,
@@ -1473,6 +1476,7 @@ impl SerializedPart {
             SerializedPart::RowNames => "row_names",
             SerializedPart::Table => "table",
             SerializedPart::Names => "names",
+            SerializedPart::NameText => "name_text",
             SerializedPart::Fields => "fields",
             SerializedPart::Declarations => "declarations",
             SerializedPart::Metadata => "metadata",
@@ -1494,6 +1498,7 @@ impl SerializedPart {
             }
             SerializedPart::Table => "the state of its table is not the one that R8 writes",
             SerializedPart::Names => "its names are not those of the fields of its type",
+            SerializedPart::NameText => "a name of its columns is missing or is not UTF-8 text",
             SerializedPart::Fields => "its fields are not a list",
             SerializedPart::Declarations => "the record of its declarations does not read",
             SerializedPart::Metadata => "the record of its table's metadata does not decode",

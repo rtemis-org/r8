@@ -646,3 +646,124 @@ test_that("long columns are in R's order, NaN before NA", {
     c(order(x[seq_len(n - 2L)]), as.integer(n), as.integer(n) - 1L)
   )
 })
+
+test_that("r8sort() reads ALTREP columns and date-times across blocks of cells", {
+  n <- 10000L
+  # A compact sequence and the texts that R writes of it as they are read.
+  x <- r8to_raven(data.frame(id = seq_len(n), label = as.character(seq_len(n))))
+  expect_identical(r8sort(x, "id", descending = "id")$id, rev(seq_len(n)))
+  texts <- sort(as.character(seq_len(n)), method = "radix")
+  expect_identical(r8sort(x, "label")$label, texts)
+  expect_identical(r8sort(x, "label", descending = "label")$label, rev(texts))
+  set.seed(3)
+  at <- as.POSIXct("2020-01-01", tz = "UTC") +
+    c(sample.int(1e6L, n - 1L, TRUE), NA)
+  d <- r8to_raven(data.frame(row = seq_len(n), at = at))
+  expect_identical(r8sort(d, "at")$row, order(at, method = "radix"))
+  expect_identical(
+    r8sort(d, "at", descending = "at")$row,
+    order(at, decreasing = TRUE, method = "radix")
+  )
+})
+
+test_that("r8sort() finds a key in the name of each mark of R's strings", {
+  # The second name of a saved raven written again as a string of another mark:
+  # the flags of a string are 9 and the mark's bit shifted by 12 (UTF-8 8,
+  # Latin-1 4, bytes 2, native none), and its bytes above 126 are octal.
+  x <- r8to_raven(data.frame(a = c(3L, 1L, 2L), bq = c(2, 9, 1)))
+  text <- rawToChar(serialize(x, NULL, ascii = TRUE))
+  saved <- function(mark, bytes) {
+    flags <- 9L +
+      c(utf8 = 8L, latin1 = 4L, bytes = 2L, native = 0L)[[mark]] * 4096L
+    octal <- vapply(
+      as.integer(bytes),
+      function(b) {
+        if (b > 126L) sprintf("\\%03o", b) else rawToChar(as.raw(b))
+      },
+      ""
+    )
+    string <- sprintf(
+      "%d\n%d\n%s\n",
+      flags,
+      length(bytes),
+      paste(octal, collapse = "")
+    )
+    edited <- sub("262153\n2\nbq\n", string, text, fixed = TRUE)
+    expect_false(identical(edited, text))
+    unserialize(charToRaw(edited))
+  }
+  utf8 <- function(s) charToRaw(enc2utf8(s))
+  # The text of each name, read as R reads it, is the key in every mark that
+  # holds the key's text, and a key above U+00FF has no Latin-1 form.
+  for (key in c("caf\u00e9", "\u0151z")) {
+    for (mark in c("utf8", "native", "bytes")) {
+      y <- saved(mark, utf8(key))
+      expect_identical(r8sort(y, key)$a, c(2L, 3L, 1L), info = paste(key, mark))
+      refuses(r8sort(y, "cafe"), "unknown_column")
+    }
+  }
+  y <- saved("latin1", charToRaw(iconv("caf\u00e9", "UTF-8", "latin1")))
+  expect_identical(Encoding(names(y)[[2L]]), "latin1")
+  expect_identical(r8sort(y, "caf\u00e9")$a, c(2L, 3L, 1L))
+  expect_identical(
+    r8sort(y, iconv("caf\u00e9", "UTF-8", "latin1"))$a,
+    c(2L, 3L, 1L)
+  )
+  # A name whose bytes are no UTF-8 text, written in place, matches no key in
+  # any mark: the text that R8 reads of such a name is refused.
+  skip_if_not_installed("data.table")
+  write_name <- function(x, name) {
+    .Call(
+      getNativeSymbolInfo("Csetcharvec", "data_table"),
+      attr(x, "names", exact = TRUE),
+      2L,
+      name
+    )
+    x
+  }
+  for (mark in c("bytes", "unknown")) {
+    name <- rawToChar(charToRaw(iconv("caf\u00e9", "UTF-8", "latin1")))
+    Encoding(name) <- mark
+    y <- write_name(
+      r8to_raven(data.frame(a = c(3L, 1L, 2L), bq = c(2, 9, 1))),
+      name
+    )
+    refuses(r8sort(y, "caf\u00e9"), "unknown_column")
+    expect_identical(r8sort(y, "a")$a, 1:3)
+  }
+})
+
+test_that("r8sort() finds its keys among all the columns of a table by name", {
+  # A key of another script, last among many columns, given in UTF-8 or in
+  # latin1.
+  wide <- as.data.frame(matrix(0L, 3L, 400L))
+  wide[[400L]] <- c(3L, 1L, 2L)
+  names(wide)[400L] <- "caf\u00e9"
+  w <- r8to_raven(wide)
+  expect_identical(r8sort(w, "caf\u00e9")[[400L]], 1:3)
+  latin1 <- iconv("caf\u00e9", "UTF-8", "latin1")
+  expect_identical(Encoding(latin1), "latin1")
+  expect_identical(r8sort(w, c("V1", latin1))[[400L]], 1:3)
+  refuses(r8sort(w, "cafe"), "unknown_column")
+  # An extra column of an open table, and a declared column that the value
+  # lacks.
+  P <- patients("col5")
+  p <- P(
+    weight = c(60, 61, 59),
+    height = c(1.6, 1.7, 1.5),
+    site = c("b", "c", "a")
+  )
+  expect_identical(r8sort(p, "site")$weight, c(59, 60, 61))
+  expect_identical(r8sort(p, c("height", "site"))$site, c("a", "b", "c"))
+  refuses(r8sort(p, "id"), "unknown_column")
+  # A file edited so that its second column bears the name of the first holds
+  # two columns of one name: the key is refused, as the key of a join is.
+  x <- r8to_raven(data.frame(a = c(3L, 1L, 2L), bq = c(2, 9, 1)))
+  text <- rawToChar(serialize(x, NULL, ascii = TRUE))
+  edited <- sub("262153\n2\nbq\n", "262153\n1\na\n", text, fixed = TRUE)
+  expect_false(identical(edited, text))
+  twice <- unserialize(charToRaw(edited))
+  expect_identical(names(twice), c("a", "a"))
+  refuses(r8sort(twice, "a"), "key_unread")
+  refuses(r8join(twice, x, by = "a"), "join_key_unread")
+})

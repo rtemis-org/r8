@@ -65,7 +65,7 @@ pub(crate) fn text<'a>(c: SEXP) -> std::result::Result<Cow<'a, str>, usize> {
 }
 
 /// Whether the native encoding of the session is UTF-8, asked once.
-fn native_is_utf8() -> bool {
+pub(crate) fn native_is_utf8() -> bool {
     static IS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *IS.get_or_init(|| {
         R!("base::l10n_info()[['UTF-8']]")

@@ -164,6 +164,27 @@ pub(crate) fn find_at<'n>(
     index.find(name, name_at).first()
 }
 
+/// Where a list of `len` names holds each of `keys` names, each looked for to
+/// the end of the list, so that a name that the list holds twice is
+/// [`Found::Repeated`]: `is(i, k)` is whether the list's name at `i` is the
+/// key `k`. One pass over the list, for a host that compares a name in
+/// constant time, such as by the pointer of an interned string.
+/// spec: R8/raven#operations
+pub fn found_each(len: usize, keys: usize, mut is: impl FnMut(usize, usize) -> bool) -> Vec<Found> {
+    let mut found = vec![Found::Absent; keys];
+    for i in 0..len {
+        for (k, f) in found.iter_mut().enumerate() {
+            if is(i, k) {
+                *f = match *f {
+                    Found::Absent => Found::One(i),
+                    Found::One(j) | Found::Repeated(j) => Found::Repeated(j),
+                };
+            }
+        }
+    }
+    found
+}
+
 /// For each of `len` names, the first earlier position of the same name;
 /// `None` for the first occurrence of a name.
 pub fn earlier<'n>(len: usize, name_at: impl Fn(usize) -> &'n str) -> Vec<Option<usize>> {
@@ -196,6 +217,27 @@ pub fn earlier<'n>(len: usize, name_at: impl Fn(usize) -> &'n str) -> Vec<Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn found_each_reads_every_name_to_the_end() {
+        let list = ["a", "b", "a", "c"];
+        let keys = ["c", "a", "z", "b"];
+        let found = found_each(list.len(), keys.len(), |i, k| list[i] == keys[k]);
+        assert_eq!(
+            found,
+            [
+                Found::One(3),
+                Found::Repeated(0),
+                Found::Absent,
+                Found::One(1)
+            ]
+        );
+        assert!(
+            found_each(0, 2, |_, _| true)
+                .iter()
+                .all(|f| *f == Found::Absent)
+        );
+    }
 
     /// Short and long lists of names, with repeated names and without.
     fn lists() -> Vec<Vec<String>> {

@@ -61,7 +61,9 @@ use crate::plan::Plan;
 use crate::plan::trace::{Clock, Stamps};
 use crate::progress::tick_block;
 use crate::rules::calc::{self, Functions, Grouping, KeyError, NotComputed, Outcome, Output};
-use crate::rules::key_cells::{KeyCells, KeyColumns, key_columns};
+use crate::rules::key_cells::{
+    KeyCells, KeyColumns, NamedKeyColumns, key_columns, key_columns_named,
+};
 use crate::rules::{Groups, Shown, TypeLookup};
 use crate::table::NONE;
 use crate::table::input::Input;
@@ -1137,7 +1139,10 @@ fn check<'a, A: Access<'a>>(
     let read: Vec<&str> = std::iter::once(call.names_from)
         .chain(value_columns.iter().copied())
         .collect();
-    let cols = key_columns(x, x_def, &read).map_err(|e| {
+    let NamedKeyColumns {
+        columns: cols,
+        names,
+    } = key_columns_named(x, x_def, &read).map_err(|e| {
         unread_refusal(e, |n| {
             if n == call.names_from {
                 "names_from"
@@ -1210,11 +1215,11 @@ fn check<'a, A: Access<'a>>(
     let by: Vec<String> = match call.by {
         Some(by) => {
             for b in by {
-                if !cols.names.iter().any(|n| n == b) {
+                if !names.iter().any(|n| n == b) {
                     return Err(PivotRefusal::ColumnUnknown {
                         argument: "by".to_string(),
                         name: b.to_string(),
-                        nearest: crate::name::nearest(b, cols.names.iter().map(String::as_str))
+                        nearest: crate::name::nearest(b, names.iter().map(|n| &**n))
                             .map(str::to_string),
                     }
                     .into());
@@ -1222,15 +1227,14 @@ fn check<'a, A: Access<'a>>(
             }
             by.iter().map(|b| b.to_string()).collect()
         }
-        None => cols
-            .names
+        None => names
             .iter()
             .filter(|n| {
-                n.as_str() != call.names_from
-                    && !value_columns.contains(&n.as_str())
-                    && !reads.contains(n)
+                **n != call.names_from
+                    && !value_columns.contains(&&***n)
+                    && !reads.iter().any(|r| r == *n)
             })
-            .cloned()
+            .map(|n| n.to_string())
             .collect(),
     };
     clock.lap("check");
@@ -1239,10 +1243,10 @@ fn check<'a, A: Access<'a>>(
     // column where it is no closed factor, whose names are the codes.
     let x_rows = cols.rows;
     let x_meta = &cols.meta;
-    let input = Input::new(x_def, x_meta, &cols.names);
+    let input = Input::new(x_def, x_meta, &names);
     let by_at: Vec<usize> = by
         .iter()
-        .map(|b| cols.names.iter().position(|n| n == b).unwrap_or(0))
+        .map(|b| names.iter().position(|n| n == b).unwrap_or(0))
         .collect();
     let kind_at = |i: usize| input.column(i).0.as_ref().and_then(ColumnKind::of);
     let n_x = x_rows as u64;

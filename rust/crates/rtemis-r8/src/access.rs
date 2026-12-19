@@ -527,6 +527,64 @@ impl<'a, A: Copy> Table<'a, A> {
     }
 }
 
+/// The columns of a table that a call names, read by
+/// [`Access::columns_by_name()`]: for each name, where the whole table holds
+/// it and the handle of its first column, beside the table's rows, its width,
+/// and the metadata of all its columns.
+/// spec: R8/raven#operations
+#[derive(Debug)]
+pub struct ColumnsByName<'a, A> {
+    /// The number of rows.
+    pub rows: u64,
+    /// The number of columns of the whole table.
+    pub width: usize,
+    /// Each name asked for, in order: where the table holds it, by its
+    /// position among all the table's columns, and the handle of the first
+    /// column of the name.
+    pub columns: Vec<(Found, Option<A>)>,
+    /// The metadata of all the table's columns, by position
+    /// ([`Access::table_metadata()`]).
+    pub meta: Cow<'a, TableMetadata>,
+}
+
+impl<'a, A: Copy> ColumnsByName<'a, A> {
+    /// The columns `names` of the table `t`, read whole, whose metadata is
+    /// `meta`.
+    pub fn of_table(t: &Table<'a, A>, meta: Cow<'a, TableMetadata>, names: &[&str]) -> Self {
+        let columns = names
+            .iter()
+            .map(|n| {
+                let found = t.find(n);
+                (found, found.first().map(|i| t.columns[i].1))
+            })
+            .collect();
+        ColumnsByName {
+            rows: t.rows,
+            width: t.columns.len(),
+            columns,
+            meta,
+        }
+    }
+
+    /// The columns `names` of `table`, read whole ([`Access::table()`] and
+    /// [`Access::table_metadata()`]): the default of
+    /// [`Access::columns_by_name()`], and the path of a host's override for a
+    /// table that it does not read by name.
+    pub fn read_whole<C: crate::ir::Column>(
+        table: A,
+        columns: &[C],
+        open: bool,
+        names: &[&str],
+    ) -> Read<Self>
+    where
+        A: Access<'a>,
+    {
+        let t = table.table(columns, open)?;
+        let meta = table.table_metadata(columns, &t)?;
+        Ok(Self::of_table(&t, meta, names))
+    }
+}
+
 /// What a value says of a column of a table beyond its type: the facts that
 /// the table's metadata holds for the column
 /// ([`crate::metadata::TableMetadata::facts`]).
@@ -1370,6 +1428,20 @@ pub trait Access<'a>: Copy + 'a {
         table: &Table<'a, Self>,
     ) -> Read<Cow<'a, TableMetadata>> {
         Ok(Cow::Owned(TableMetadata::empty(table.columns.len())))
+    }
+    /// The columns `names` of a table whose type declares `columns`, where
+    /// `open` admits other columns ([`ColumnsByName`]). The default reads
+    /// the whole table ([`Access::table()`] and [`Access::table_metadata()`]);
+    /// a host overrides it where it finds a column by name without reading
+    /// the others, and refuses exactly what `table()` refuses.
+    /// spec: R8/raven#operations
+    fn columns_by_name<C: crate::ir::Column>(
+        self,
+        columns: &[C],
+        open: bool,
+        names: &[&str],
+    ) -> Read<ColumnsByName<'a, Self>> {
+        ColumnsByName::read_whole(self, columns, open, names)
     }
     /// The problems with the order of the extra columns of a value of a named
     /// table, in a host form whose members have no order.

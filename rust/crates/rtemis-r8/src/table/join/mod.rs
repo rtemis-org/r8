@@ -62,7 +62,7 @@ use crate::name_index::{Found, NameIndex, earlier};
 use crate::plan::trace::{Clock, Stamps};
 use crate::rules::Shown;
 use crate::rules::calc::{KeyError, NotComputed};
-use crate::rules::key_cells::{KeyColumns, key_columns};
+use crate::rules::key_cells::{KeyColumns, NamedKeyColumns, key_columns, key_columns_named};
 use encode::{Family, Key};
 
 /// The kind of a join.
@@ -564,8 +564,13 @@ fn run<'a, A: Access<'a>, C: Clock, R>(
         return join_by(x, x_def, y, y_def, call, by, None, shape, clock, finish);
     }
     let names = |t: A, def: &TableDef, side: Side| {
-        key_columns(t, def, &[])
-            .map(|k| k.names)
+        key_columns_named(t, def, &[])
+            .map(|k| {
+                k.names
+                    .into_iter()
+                    .map(std::borrow::Cow::into_owned)
+                    .collect::<Vec<String>>()
+            })
             .map_err(|e| unread_keys_refusal(e, side, "by"))
     };
     let (xn, yn) = (names(x, x_def, Side::X)?, names(y, y_def, Side::Y)?);
@@ -620,9 +625,9 @@ fn run<'a, A: Access<'a>, C: Clock, R>(
 /// description of the result, and [`plan::Facts::of()`] the facts of its plan.
 pub(super) struct Matched<'m, 'a, A: Access<'a>> {
     /// The key columns of `x`.
-    pub xs: &'m KeyColumns<'a, A>,
+    pub xs: &'m NamedKeyColumns<'a, A>,
     /// The key columns of `y`.
-    pub ys: &'m KeyColumns<'a, A>,
+    pub ys: &'m NamedKeyColumns<'a, A>,
     /// What each row of `x` matches.
     pub m: &'m kernel::Matches,
     /// The counts of the matches of the rows of `x`.
@@ -690,9 +695,9 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
     ordered::given_of(call.ordered.as_ref(), &mut given);
     let by_y = call.by_y.unwrap_or(by);
     let y_argument = if call.by_y.is_some() { "by_y" } else { "by" };
-    let xs = key_columns(x, x_def, by).map_err(|e| unread_keys_refusal(e, Side::X, "by"))?;
-    let ys =
-        key_columns(y, y_def, by_y).map_err(|e| unread_keys_refusal(e, Side::Y, y_argument))?;
+    let xs = key_columns_named(x, x_def, by).map_err(|e| unread_keys_refusal(e, Side::X, "by"))?;
+    let ys = key_columns_named(y, y_def, by_y)
+        .map_err(|e| unread_keys_refusal(e, Side::Y, y_argument))?;
     for (side, rows) in [(Side::X, xs.rows), (Side::Y, ys.rows)] {
         if rows as u64 > MAX_ROWS {
             return Err(JoinRefusal::Rows {
@@ -901,10 +906,10 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
     };
     // The key columns that a refusal names for each table: those of `by`,
     // then the ordered columns.
-    let x_named: Vec<&KeyColumns<'a, A>> = std::iter::once(&xs)
+    let x_named: Vec<&KeyColumns<'a, A>> = std::iter::once(&xs.columns)
         .chain(ordered_columns.as_ref().map(|o| &o.0))
         .collect();
-    let y_named: Vec<&KeyColumns<'a, A>> = std::iter::once(&ys)
+    let y_named: Vec<&KeyColumns<'a, A>> = std::iter::once(&ys.columns)
         .chain(ordered_columns.as_ref().map(|o| &o.1))
         .collect();
     clock.lap("match");
@@ -1146,9 +1151,9 @@ fn endpoints<'a, A: Access<'a>>(
 fn need_of<'a, A: Access<'a>>(
     rows: u64,
     columns: &[JoinedColumn],
-    xs: &KeyColumns<'a, A>,
+    xs: &NamedKeyColumns<'a, A>,
     x_def: &TableDef,
-    ys: &KeyColumns<'a, A>,
+    ys: &NamedKeyColumns<'a, A>,
     y_def: &TableDef,
 ) -> crate::memory::Need {
     use crate::memory::{bytes, cell_bytes};
@@ -1527,8 +1532,8 @@ fn levels_of<'s, 'a, A: Access<'a>>(cols: &'s KeyColumns<'a, A>, k: usize) -> Ve
 /// The columns of the result, by name: those of `x`, then those of `y`
 /// outside its keys, with `suffix_y` where `x` holds their names.
 fn result_columns<'a, A: Access<'a>>(
-    xs: &KeyColumns<'a, A>,
-    ys: &KeyColumns<'a, A>,
+    xs: &NamedKeyColumns<'a, A>,
+    ys: &NamedKeyColumns<'a, A>,
     call: &Join<'_>,
     given: &Given,
 ) -> Result<Vec<JoinedColumn>, JoinRefusal> {
@@ -1538,7 +1543,7 @@ fn result_columns<'a, A: Access<'a>>(
         .iter()
         .enumerate()
         .map(|(i, name)| JoinedColumn {
-            name: name.clone(),
+            name: name.to_string(),
             source: match key_of(i) {
                 Some(k) if !call.how.filters() => Source::Key {
                     x: i,
@@ -1553,7 +1558,7 @@ fn result_columns<'a, A: Access<'a>>(
     }
     let x_names = NameIndex::new(xs.names.len());
     let held = |n: &str| x_names.find(n, |i| &xs.names[i]) != Found::Absent;
-    let rest: Vec<(usize, &String)> = ys
+    let rest: Vec<(usize, &std::borrow::Cow<'_, str>)> = ys
         .names
         .iter()
         .enumerate()
@@ -1573,7 +1578,7 @@ fn result_columns<'a, A: Access<'a>>(
     for (j, name) in rest {
         let name = match call.suffix_y {
             Some(s) if held(name) => format!("{name}{s}"),
-            _ => name.clone(),
+            _ => name.to_string(),
         };
         out.push(JoinedColumn {
             name,

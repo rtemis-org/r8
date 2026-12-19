@@ -53,7 +53,7 @@ use crate::plan::Plan;
 use crate::plan::trace::{Clock, Stamps};
 use crate::progress::tick_block;
 use crate::rules::calc::{KeyError, NotComputed};
-use crate::rules::key_cells::{KeyCells, KeyColumns, key_columns};
+use crate::rules::key_cells::{KeyCells, KeyColumns, NamedKeyColumns, key_columns_named};
 use crate::rules::parallel::over_rows;
 use crate::table::input::Input;
 use crate::table::join::{MAX_ROWS, union};
@@ -593,7 +593,10 @@ fn check<'a, A: Access<'a>>(
     let (groups, k) = arguments(call)?;
     clock.lap("check");
     let flat: Vec<&str> = groups.iter().flat_map(|(_, c)| c.iter().copied()).collect();
-    let cols = key_columns(x, x_def, &flat).map_err(unread_refusal)?;
+    let NamedKeyColumns {
+        columns: cols,
+        names: x_names,
+    } = key_columns_named(x, x_def, &flat).map_err(unread_refusal)?;
     let x_rows = cols.rows;
     let rows = x_rows as u64 * k as u64;
     if rows > MAX_ROWS {
@@ -601,18 +604,18 @@ fn check<'a, A: Access<'a>>(
     }
     // The names of the result: the repeated columns, the names column, and
     // the value columns.
-    let mut stacked = vec![false; cols.names.len()];
+    let mut stacked = vec![false; x_names.len()];
     for c in &cols.keys {
         stacked[c.at] = true;
     }
-    let repeated: Vec<usize> = (0..cols.names.len()).filter(|&i| !stacked[i]).collect();
+    let repeated: Vec<usize> = (0..x_names.len()).filter(|&i| !stacked[i]).collect();
     let value_names: Vec<&str> = match call.columns {
         Columns::One(_) => vec![call.values_to.unwrap_or(VALUE)],
         Columns::Groups(gs) => gs.iter().map(|g| g.name).collect(),
     };
     let names: Vec<&str> = repeated
         .iter()
-        .map(|&i| cols.names[i].as_str())
+        .map(|&i| &*x_names[i])
         .chain(std::iter::once(call.names_to))
         .chain(value_names.iter().copied())
         .collect();
@@ -633,10 +636,9 @@ fn check<'a, A: Access<'a>>(
         None => groups[0].1.iter().map(|n| n.to_string()).collect(),
     };
     let x_meta = &cols.meta;
-    let input = Input::new(x_def, x_meta, &cols.names);
+    let input = Input::new(x_def, x_meta, &x_names);
     let repeated_names = NameIndex::new(repeated.len());
-    let is_repeated =
-        |n: &str| repeated_names.find(n, |j| &cols.names[repeated[j]]) != Found::Absent;
+    let is_repeated = |n: &str| repeated_names.find(n, |j| &x_names[repeated[j]]) != Found::Absent;
     // The host's columns, read for the zones of date-times.
     let mut table: Option<crate::access::Table<'a, A>> = None;
     let one_required = call.drop_missing && groups.len() == 1;
@@ -647,7 +649,7 @@ fn check<'a, A: Access<'a>>(
         facts.of = facts.of.filter(|o| is_repeated(o));
         b.push(ty, facts);
         columns.push(UnpivotedColumn {
-            name: cols.names[i].clone(),
+            name: x_names[i].to_string(),
             source: Source::Repeated(i),
         });
     }

@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 96 files of 1089 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 96 files of 1092 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -43,7 +43,7 @@ What each feature does, in 96 files of 1089 tests. The runtime has its own tests
 | `test-136-sharing.R` | What a value shares with the code around it: a vector or a data frame given, and what a read gives, are not copied, and R's own functions and data.table's change no value. | 9 |
 | `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 51 |
 | `test-138-filter.R` | Rules that choose the rows of tables: what is kept, what is refused, and rules as values. The conformance corpus has the semantics of each operator. | 12 |
-| `test-139-columns.R` | The functions on tables that change columns and order rows: r8set(), r8drop(), r8rename(), and r8sort(). | 17 |
+| `test-139-columns.R` | The functions on tables that change columns and order rows: r8set(), r8drop(), r8rename(), and r8sort(). | 20 |
 | `test-140-check.R` | Checks: r8check() holds a table against a type, rules, or both and reports what it finds, and r8validate() requires. | 15 |
 | `test-141-generate.R` | The R declarations that R8 writes for types declared in Rust. | 13 |
 | `test-142-public.R` | The examples of the help pages and the test packages use R8's functions, and none of its internals. | 2 |
@@ -99,7 +99,7 @@ What each feature does, in 96 files of 1089 tests. The runtime has its own tests
 | `test-192-rules-of.R` | `r8rules()` gives the rules of a declaration or of a value as a list of `rule()` values named by their IDs, which another declaration takes as its own. The rules of an enum belong to its variants. | 8 |
 | `test-193-paths.R` | A problem's path is the R expression that reads the element at fault: `[` for an element of an atomic vector, `[[` for an element of a list and for the value at a key of a map, which reads the element of a named vector and of a named list alike. | 3 |
 | `test-194-positions.R` | A field of `type_position()` holds positions from 1 in R and from 0 in R8's records, so one value has one JSON form, one file, and one hash in every language. The rules `in_bounds()` and `disjoint()` bound positions; a rule that compares a position with a number is refused at declaration. | 15 |
-| `test-195-table-corpus.R` | R's functions `x[i, j]`, `r8select()`, `r8drop()`, `r8rename()`, `rbind()`, and `r8convert()` give the result tables, the refusals, and the messages of the cases of `index`, `take`, `select`, `drop`, `rename`, `bind`, and `convert` of the conformance corpus. | 1 |
+| `test-195-table-corpus.R` | R's functions `x[i, j]`, `r8select()`, `r8drop()`, `r8sort()`, `r8rename()`, `rbind()`, and `r8convert()` give the result tables, the refusals, and the messages of the cases of `index`, `take`, `select`, `drop`, `sort`, `rename`, `bind`, and `convert` of the conformance corpus. | 1 |
 | `test-196-progress-line.R` | The progress line that a long map draws in an interactive session: the stack of the open maps on one line, written over itself to standard error. Tests run in a session that is not interactive, so each test of the line sets the console of R8's tests (`r8_progress_force()`), in which the session draws in ASCII, and reads what the line writes to standard error. | 12 |
 | `test-197-grouping-memory.R` | The memory of a grouping of rows by key columns: r8summarize(), r8map(), and r8set() with `by`, and r8pivot(), admit the arrays that the rows bound before the grouping, then the index of the groups as the grouping allocates it, within the setting `memory_limit`. The index of one key of integers is a direct index of its range, admitted once the pass of its bounds gives the width; the keys of several columns refine a direct index of the groups so far times the places of each key; a key of texts is a hash, admitted before each growth. A need above the limit is the refusal of the call's function, and a need above half the limit runs with the message `memory_share`. | 5 |
 | `test-198-value-guards.R` | A value's attributes, and the base functions that take a value apart. | 10 |
@@ -107,7 +107,7 @@ What each feature does, in 96 files of 1089 tests. The runtime has its own tests
 
 ## Scenarios
 
-What happens to a user: 145 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
+What happens to a user: 147 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
 
 ### A. One session: a user declares a type again at the console
 
@@ -283,4 +283,6 @@ What happens to a user: 145 scenarios, of which 1 are open, since what R8 is to 
 | F66 | a pivot whose wide form needs more memory than the machine has available is refused before it allocates | A user pivots a long table of laboratory results, one row for each patient and test, by a column of test codes that holds thousands of distinct values, on a laptop whose memory holds a fraction of the wide form. | The pivot allocates the wide form, the machine swaps or the operating system ends R, and the work of the session is lost without a message. | r8pivot() computes the bytes of its result and of its working memory before it allocates them, and refuses a call that needs more than the setting `memory_limit`, by default the memory available at the call; the refusal states the need by part, the share of cells that the rows of `x` fill, the long form as the alternative, and the setting that admits the call. Its dry run and its plan give the same refusal. | one session |
 | F67 | a value that carries an attribute of another package is refused where R8 makes a new value from it | A user labels a value with attr(x, "label") <- "Visit", as a reporting package does, and then writes a field, validates the value, or converts it to an ancestor. | The write gives a new value without the label and says nothing, or the value carries state that its type does not declare. | Each of these calls is refused (unknown_attributes) and names the attribute; r8conform(x, T, remove_attributes = TRUE) gives the value without it, with a message. A read, the hash, and equality take the value as it is. | one session |
 | F68 | c() and unlist() of a value are refused | A user collects two values with c(a, b), or flattens one with unlist(a), as they would with S4 or S7 objects. | R takes each value apart into its fields: c() gives a plain list of the fields of both, and unlist() of a raven turns its dates and factors into numbers. | c(), append(), and unlist() of a value are errors that suggest list(a, b) and as.list(a). A value after the first argument of c(), and a value inside a list given to unlist(), reach no method of R8, and base R splices their fields. | one session |
+| F69 | a saved table whose column name is not UTF-8 text does not load | A user saves a raven, and the file is later edited, or written by code that wrote a name of its columns as bytes of another encoding. | The table loads with a name that no key of a call can match, and a later call reads its columns under names other than the ones its types state. | readRDS() refuses the value (object_altered) and states that a name of its columns is missing or is not UTF-8 text. | one session |
+| F70 | the names of a table changed by data.table | A user renames a column of a raven with data.table::setattr(), which sets a new vector of names, or with data.table's routine that writes one name into the vector the raven holds. | A call finds its keys among names that differ from the ones the raven's types state, reads a column under a name other than the one the user sees, or fails inside R8 on a name that is not UTF-8 text. | A new vector of names loses the raven's identity, and a call refuses the value (not_r8_table). A name written into the raven's own vector is the name that a call finds: a key of that name is found, a name that is not UTF-8 text matches no key, and a name made a duplicate is refused as a key (key_unread). | one session |
 

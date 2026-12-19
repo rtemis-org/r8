@@ -231,8 +231,8 @@ pub(super) fn describe<'a, A: Access<'a>>(
         ));
         out.push(ChangedColumn {
             table: Side::X,
-            column: name.clone(),
-            to: Some(name.clone()),
+            column: name.to_string(),
+            to: Some(name.to_string()),
             change,
             ty,
             ty_to,
@@ -244,7 +244,7 @@ pub(super) fn describe<'a, A: Access<'a>>(
         let changed = if call.how.filters() {
             ChangedColumn {
                 table: Side::Y,
-                column: name.clone(),
+                column: name.to_string(),
                 to: None,
                 change: Change::Dropped,
                 ty,
@@ -256,14 +256,14 @@ pub(super) fn describe<'a, A: Access<'a>>(
             let ty_to = type_after(&to, &type_in(x_types, &to));
             ChangedColumn {
                 table: Side::Y,
-                column: name.clone(),
+                column: name.to_string(),
                 to: Some(to),
                 change: Change::Merged,
                 ty,
                 ty_to,
             }
         } else {
-            let to = y_to[j].map_or_else(|| name.clone(), |k| columns[k].name.clone());
+            let to = y_to[j].map_or_else(|| name.to_string(), |k| columns[k].name.clone());
             let ty_to = type_after(&to, &ty);
             let change = if to != *name {
                 Change::Renamed
@@ -274,7 +274,7 @@ pub(super) fn describe<'a, A: Access<'a>>(
             };
             ChangedColumn {
                 table: Side::Y,
-                column: name.clone(),
+                column: name.to_string(),
                 to: Some(to),
                 change,
                 ty,

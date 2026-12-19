@@ -1,0 +1,2830 @@
+{
+  "$corpus": 1,
+  "description": "The order of the rows of a table that `sort` gives by its columns `by`, each ascending or in `descending`: numbers, dates, and date-times by value, logicals `false` first, factors by level, and texts by code point, `NaN` and then a missing cell last in both directions, ties in the order of the input; the whole result table, and the refusals.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "tab",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Visit",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "n",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "integer"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "sbp",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "nan": true
+                }
+              },
+              "description": "systolic pressure",
+              "unit": "mmHg"
+            },
+            {
+              "name": "ward",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "grade",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "factor",
+                  "levels": [
+                    "low",
+                    "mid",
+                    "high"
+                  ]
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "seen",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "logical"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "day",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "date"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "at",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "posixct",
+                  "zone": "UTC"
+                }
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "ID",
+              "invariant": {
+                ">": [
+                  {
+                    "val": [
+                      "id"
+                    ]
+                  },
+                  0
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "by-an-integer",
+      "description": "Integers ascend; ties keep their order; a missing cell comes last.",
+      "op": "sort",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 7,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          0,
+          -1,
+          2
+        ],
+        "sbp": [
+          120.5,
+          "NaN",
+          null,
+          0,
+          0,
+          118,
+          "NaN"
+        ],
+        "ward": [
+          "b",
+          null,
+          "a",
+          "é",
+          "B",
+          "a",
+          "ICU"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "low",
+          "high",
+          "mid",
+          "low"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          false,
+          null,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-01",
+          null,
+          "2025-12-31"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          "2026-01-02T00:00:00.000000Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "2026-01-01T12:00:00.000000Z"
+        ]
+      },
+      "options": {
+        "by": [
+          "n"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 7,
+            "id": [
+              3,
+              6,
+              5,
+              7,
+              1,
+              4,
+              2
+            ],
+            "n": [
+              -1,
+              -1,
+              0,
+              2,
+              3,
+              3,
+              null
+            ],
+            "sbp": [
+              null,
+              118,
+              0,
+              "NaN",
+              120.5,
+              0,
+              "NaN"
+            ],
+            "ward": [
+              "a",
+              "a",
+              "B",
+              "ICU",
+              "b",
+              "é",
+              null
+            ],
+            "grade": [
+              null,
+              "mid",
+              "high",
+              "low",
+              "mid",
+              "low",
+              "high"
+            ],
+            "seen": [
+              false,
+              null,
+              false,
+              true,
+              true,
+              true,
+              null
+            ],
+            "day": [
+              "1969-12-31",
+              null,
+              "2026-01-01",
+              "2025-12-31",
+              "2026-01-02",
+              "2026-01-02",
+              null
+            ],
+            "at": [
+              null,
+              null,
+              "2026-01-02T00:00:00.000001Z",
+              "2026-01-01T12:00:00.000000Z",
+              "2026-01-02T00:00:00.000001Z",
+              "1969-12-31T23:59:59.999999Z",
+              "2026-01-02T00:00:00.000000Z"
+            ]
+          },
+          "hash": "sha256:2479ddf423b78686c3814a922d79b4af72f069abdc2c6769ed022895c38d7df1"
+        }
+      }
+    },
+    {
+      "id": "by-an-integer-descending",
+      "description": "Integers descend; ties keep their order; a missing cell still comes last.",
+      "op": "sort",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 7,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          0,
+          -1,
+          2
+        ],
+        "sbp": [
+          120.5,
+          "NaN",
+          null,
+          0,
+          0,
+          118,
+          "NaN"
+        ],
+        "ward": [
+          "b",
+          null,
+          "a",
+          "é",
+          "B",
+          "a",
+          "ICU"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "low",
+          "high",
+          "mid",
+          "low"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          false,
+          null,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-01",
+          null,
+          "2025-12-31"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          "2026-01-02T00:00:00.000000Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "2026-01-01T12:00:00.000000Z"
+        ]
+      },
+      "options": {
+        "by": [
+          "n"
+        ],
+        "descending": [
+          "n"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 7,
+            "id": [
+              1,
+              4,
+              7,
+              5,
+              3,
+              6,
+              2
+            ],
+            "n": [
+              3,
+              3,
+              2,
+              0,
+              -1,
+              -1,
+              null
+            ],
+            "sbp": [
+              120.5,
+              0,
+              "NaN",
+              0,
+              null,
+              118,
+              "NaN"
+            ],
+            "ward": [
+              "b",
+              "é",
+              "ICU",
+              "B",
+              "a",
+              "a",
+              null
+            ],
+            "grade": [
+              "mid",
+              "low",
+              "low",
+              "high",
+              null,
+              "mid",
+              "high"
+            ],
+            "seen": [
+              true,
+              true,
+              true,
+              false,
+              false,
+              null,
+              null
+            ],
+            "day": [
+              "2026-01-02",
+              "2026-01-02",
+              "2025-12-31",
+              "2026-01-01",
+              "1969-12-31",
+              null,
+              null
+            ],
+            "at": [
+              "2026-01-02T00:00:00.000001Z",
+              "1969-12-31T23:59:59.999999Z",
+              "2026-01-01T12:00:00.000000Z",
+              "2026-01-02T00:00:00.000001Z",
+              null,
+              null,
+              "2026-01-02T00:00:00.000000Z"
+            ]
+          },
+          "hash": "sha256:a742a34294edba94ca1c47f9f29affc2d8cc1769a9e805064aeede0149fbbb28"
+        }
+      }
+    },
+    {
+      "id": "by-a-double",
+      "description": "Doubles ascend, `-0` and `0` one key; `NaN` follows every number and a missing cell follows `NaN`.",
+      "op": "sort",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 7,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          0,
+          -1,
+          2
+        ],
+        "sbp": [
+          120.5,
+          "NaN",
+          null,
+          0,
+          0,
+          118,
+          "NaN"
+        ],
+        "ward": [
+          "b",
+          null,
+          "a",
+          "é",
+          "B",
+          "a",
+          "ICU"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "low",
+          "high",
+          "mid",
+          "low"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          false,
+          null,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-01",
+          null,
+          "2025-12-31"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          "2026-01-02T00:00:00.000000Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "2026-01-01T12:00:00.000000Z"
+        ]
+      },
+      "options": {
+        "by": [
+          "sbp"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 7,
+            "id": [
+              4,
+              5,
+              6,
+              1,
+              2,
+              7,
+              3
+            ],
+            "n": [
+              3,
+              0,
+              -1,
+              3,
+              null,
+              2,
+              -1
+            ],
+            "sbp": [
+              0,
+              0,
+              118,
+              120.5,
+              "NaN",
+              "NaN",
+              null
+            ],
+            "ward": [
+              "é",
+              "B",
+              "a",
+              "b",
+              null,
+              "ICU",
+              "a"
+            ],
+            "grade": [
+              "low",
+              "high",
+              "mid",
+              "mid",
+              "high",
+              "low",
+              null
+            ],
+            "seen": [
+              true,
+              false,
+              null,
+              true,
+              null,
+              true,
+              false
+            ],
+            "day": [
+              "2026-01-02",
+              "2026-01-01",
+              null,
+              "2026-01-02",
+              null,
+              "2025-12-31",
+              "1969-12-31"
+            ],
+            "at": [
+              "1969-12-31T23:59:59.999999Z",
+              "2026-01-02T00:00:00.000001Z",
+              null,
+              "2026-01-02T00:00:00.000001Z",
+              "2026-01-02T00:00:00.000000Z",
+              "2026-01-01T12:00:00.000000Z",
+              null
+            ]
+          },
+          "hash": "sha256:f465e08f2cd8eaf0da66a0cfe54bab91643ade572c1f56a466b2e9774355e2a3"
+        }
+      }
+    },
+    {
+      "id": "by-a-double-descending",
+      "description": "Doubles descend; `NaN` and then a missing cell still come last.",
+      "op": "sort",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 7,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          0,
+          -1,
+          2
+        ],
+        "sbp": [
+          120.5,
+          "NaN",
+          null,
+          0,
+          0,
+          118,
+          "NaN"
+        ],
+        "ward": [
+          "b",
+          null,
+          "a",
+          "é",
+          "B",
+          "a",
+          "ICU"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "low",
+          "high",
+          "mid",
+          "low"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          false,
+          null,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-01",
+          null,
+          "2025-12-31"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          "2026-01-02T00:00:00.000000Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "2026-01-01T12:00:00.000000Z"
+        ]
+      },
+      "options": {
+        "by": [
+          "sbp"
+        ],
+        "descending": [
+          "sbp"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 7,
+            "id": [
+              1,
+              6,
+              4,
+              5,
+              2,
+              7,
+              3
+            ],
+            "n": [
+              3,
+              -1,
+              3,
+              0,
+              null,
+              2,
+              -1
+            ],
+            "sbp": [
+              120.5,
+              118,
+              0,
+              0,
+              "NaN",
+              "NaN",
+              null
+            ],
+            "ward": [
+              "b",
+              "a",
+              "é",
+              "B",
+              null,
+              "ICU",
+              "a"
+            ],
+            "grade": [
+              "mid",
+              "mid",
+              "low",
+              "high",
+              "high",
+              "low",
+              null
+            ],
+            "seen": [
+              true,
+              null,
+              true,
+              false,
+              null,
+              true,
+              false
+            ],
+            "day": [
+              "2026-01-02",
+              null,
+              "2026-01-02",
+              "2026-01-01",
+              null,
+              "2025-12-31",
+              "1969-12-31"
+            ],
+            "at": [
+              "2026-01-02T00:00:00.000001Z",
+              null,
+              "1969-12-31T23:59:59.999999Z",
+              "2026-01-02T00:00:00.000001Z",
+              "2026-01-02T00:00:00.000000Z",
+              "2026-01-01T12:00:00.000000Z",
+              null
+            ]
+          },
+          "hash": "sha256:31ccf8fe3e981c6f1be0eb95b7309692bce021a7c1b945d098e321f038a94c57"
+        }
+      }
+    },
+    {
+      "id": "by-a-text",
+      "description": "Texts ascend by the code points of their characters in UTF-8: `B` before `ICU` before `a` before `b` before `é`, in every host and locale.",
+      "op": "sort",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 7,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          0,
+          -1,
+          2
+        ],
+        "sbp": [
+          120.5,
+          "NaN",
+          null,
+          0,
+          0,
+          118,
+          "NaN"
+        ],
+        "ward": [
+          "b",
+          null,
+          "a",
+          "é",
+          "B",
+          "a",
+          "ICU"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "low",
+          "high",
+          "mid",
+          "low"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          false,
+          null,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-01",
+          null,
+          "2025-12-31"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          "2026-01-02T00:00:00.000000Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "2026-01-01T12:00:00.000000Z"
+        ]
+      },
+      "options": {
+        "by": [
+          "ward"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 7,
+            "id": [
+              5,
+              7,
+              3,
+              6,
+              1,
+              4,
+              2
+            ],
+            "n": [
+              0,
+              2,
+              -1,
+              -1,
+              3,
+              3,
+              null
+            ],
+            "sbp": [
+              0,
+              "NaN",
+              null,
+              118,
+              120.5,
+              0,
+              "NaN"
+            ],
+            "ward": [
+              "B",
+              "ICU",
+              "a",
+              "a",
+              "b",
+              "é",
+              null
+            ],
+            "grade": [
+              "high",
+              "low",
+              null,
+              "mid",
+              "mid",
+              "low",
+              "high"
+            ],
+            "seen": [
+              false,
+              true,
+              false,
+              null,
+              true,
+              true,
+              null
+            ],
+            "day": [
+              "2026-01-01",
+              "2025-12-31",
+              "1969-12-31",
+              null,
+              "2026-01-02",
+              "2026-01-02",
+              null
+            ],
+            "at": [
+              "2026-01-02T00:00:00.000001Z",
+              "2026-01-01T12:00:00.000000Z",
+              null,
+              null,
+              "2026-01-02T00:00:00.000001Z",
+              "1969-12-31T23:59:59.999999Z",
+              "2026-01-02T00:00:00.000000Z"
+            ]
+          },
+          "hash": "sha256:6d1ab22ab96ffc1e34d1e28f49022237df2b99c4df255d4974507ab20ee30945"
+        }
+      }
+    },
+    {
+      "id": "by-a-text-descending",
+      "description": "Texts descend by code point; a missing cell comes last.",
+      "op": "sort",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 7,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          0,
+          -1,
+          2
+        ],
+        "sbp": [
+          120.5,
+          "NaN",
+          null,
+          0,
+          0,
+          118,
+          "NaN"
+        ],
+        "ward": [
+          "b",
+          null,
+          "a",
+          "é",
+          "B",
+          "a",
+          "ICU"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "low",
+          "high",
+          "mid",
+          "low"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          false,
+          null,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-01",
+          null,
+          "2025-12-31"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          "2026-01-02T00:00:00.000000Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "2026-01-01T12:00:00.000000Z"
+        ]
+      },
+      "options": {
+        "by": [
+          "ward"
+        ],
+        "descending": [
+          "ward"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 7,
+            "id": [
+              4,
+              1,
+              3,
+              6,
+              7,
+              5,
+              2
+            ],
+            "n": [
+              3,
+              3,
+              -1,
+              -1,
+              2,
+              0,
+              null
+            ],
+            "sbp": [
+              0,
+              120.5,
+              null,
+              118,
+              "NaN",
+              0,
+              "NaN"
+            ],
+            "ward": [
+              "é",
+              "b",
+              "a",
+              "a",
+              "ICU",
+              "B",
+              null
+            ],
+            "grade": [
+              "low",
+              "mid",
+              null,
+              "mid",
+              "low",
+              "high",
+              "high"
+            ],
+            "seen": [
+              true,
+              true,
+              false,
+              null,
+              true,
+              false,
+              null
+            ],
+            "day": [
+              "2026-01-02",
+              "2026-01-02",
+              "1969-12-31",
+              null,
+              "2025-12-31",
+              "2026-01-01",
+              null
+            ],
+            "at": [
+              "1969-12-31T23:59:59.999999Z",
+              "2026-01-02T00:00:00.000001Z",
+              null,
+              null,
+              "2026-01-01T12:00:00.000000Z",
+              "2026-01-02T00:00:00.000001Z",
+              "2026-01-02T00:00:00.000000Z"
+            ]
+          },
+          "hash": "sha256:a15eabfbfdd521cc11c72d272cc138227ed742b296ce3a78cf1e54d1b3ebaba0"
+        }
+      }
+    },
+    {
+      "id": "by-a-factor",
+      "description": "A factor ascends by its levels, `low`, `mid`, `high`, not by the order of its labels as texts.",
+      "op": "sort",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 7,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          0,
+          -1,
+          2
+        ],
+        "sbp": [
+          120.5,
+          "NaN",
+          null,
+          0,
+          0,
+          118,
+          "NaN"
+        ],
+        "ward": [
+          "b",
+          null,
+          "a",
+          "é",
+          "B",
+          "a",
+          "ICU"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "low",
+          "high",
+          "mid",
+          "low"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          false,
+          null,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-01",
+          null,
+          "2025-12-31"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          "2026-01-02T00:00:00.000000Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "2026-01-01T12:00:00.000000Z"
+        ]
+      },
+      "options": {
+        "by": [
+          "grade"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 7,
+            "id": [
+              4,
+              7,
+              1,
+              6,
+              2,
+              5,
+              3
+            ],
+            "n": [
+              3,
+              2,
+              3,
+              -1,
+              null,
+              0,
+              -1
+            ],
+            "sbp": [
+              0,
+              "NaN",
+              120.5,
+              118,
+              "NaN",
+              0,
+              null
+            ],
+            "ward": [
+              "é",
+              "ICU",
+              "b",
+              "a",
+              null,
+              "B",
+              "a"
+            ],
+            "grade": [
+              "low",
+              "low",
+              "mid",
+              "mid",
+              "high",
+              "high",
+              null
+            ],
+            "seen": [
+              true,
+              true,
+              true,
+              null,
+              null,
+              false,
+              false
+            ],
+            "day": [
+              "2026-01-02",
+              "2025-12-31",
+              "2026-01-02",
+              null,
+              null,
+              "2026-01-01",
+              "1969-12-31"
+            ],
+            "at": [
+              "1969-12-31T23:59:59.999999Z",
+              "2026-01-01T12:00:00.000000Z",
+              "2026-01-02T00:00:00.000001Z",
+              null,
+              "2026-01-02T00:00:00.000000Z",
+              "2026-01-02T00:00:00.000001Z",
+              null
+            ]
+          },
+          "hash": "sha256:075e16b8d6211d6e28b52fcd296129056d2699a812d62b68a02da3b79fc2c1e6"
+        }
+      }
+    },
+    {
+      "id": "by-a-factor-descending",
+      "description": "A factor descends by its levels; a missing cell comes last.",
+      "op": "sort",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 7,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          0,
+          -1,
+          2
+        ],
+        "sbp": [
+          120.5,
+          "NaN",
+          null,
+          0,
+          0,
+          118,
+          "NaN"
+        ],
+        "ward": [
+          "b",
+          null,
+          "a",
+          "é",
+          "B",
+          "a",
+          "ICU"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "low",
+          "high",
+          "mid",
+          "low"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          false,
+          null,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-01",
+          null,
+          "2025-12-31"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          "2026-01-02T00:00:00.000000Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "2026-01-01T12:00:00.000000Z"
+        ]
+      },
+      "options": {
+        "by": [
+          "grade"
+        ],
+        "descending": [
+          "grade"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 7,
+            "id": [
+              2,
+              5,
+              1,
+              6,
+              4,
+              7,
+              3
+            ],
+            "n": [
+              null,
+              0,
+              3,
+              -1,
+              3,
+              2,
+              -1
+            ],
+            "sbp": [
+              "NaN",
+              0,
+              120.5,
+              118,
+              0,
+              "NaN",
+              null
+            ],
+            "ward": [
+              null,
+              "B",
+              "b",
+              "a",
+              "é",
+              "ICU",
+              "a"
+            ],
+            "grade": [
+              "high",
+              "high",
+              "mid",
+              "mid",
+              "low",
+              "low",
+              null
+            ],
+            "seen": [
+              null,
+              false,
+              true,
+              null,
+              true,
+              true,
+              false
+            ],
+            "day": [
+              null,
+              "2026-01-01",
+              "2026-01-02",
+              null,
+              "2026-01-02",
+              "2025-12-31",
+              "1969-12-31"
+            ],
+            "at": [
+              "2026-01-02T00:00:00.000000Z",
+              "2026-01-02T00:00:00.000001Z",
+              "2026-01-02T00:00:00.000001Z",
+              null,
+              "1969-12-31T23:59:59.999999Z",
+              "2026-01-01T12:00:00.000000Z",
+              null
+            ]
+          },
+          "hash": "sha256:71ee8d5410cb01215b651c664d5fadab021416c0d2e9ade1f461dcc2b088d64a"
+        }
+      }
+    },
+    {
+      "id": "by-a-logical",
+      "description": "Logicals ascend, `false` first; a missing cell comes last.",
+      "op": "sort",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 7,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          0,
+          -1,
+          2
+        ],
+        "sbp": [
+          120.5,
+          "NaN",
+          null,
+          0,
+          0,
+          118,
+          "NaN"
+        ],
+        "ward": [
+          "b",
+          null,
+          "a",
+          "é",
+          "B",
+          "a",
+          "ICU"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "low",
+          "high",
+          "mid",
+          "low"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          false,
+          null,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-01",
+          null,
+          "2025-12-31"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          "2026-01-02T00:00:00.000000Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "2026-01-01T12:00:00.000000Z"
+        ]
+      },
+      "options": {
+        "by": [
+          "seen"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 7,
+            "id": [
+              3,
+              5,
+              1,
+              4,
+              7,
+              2,
+              6
+            ],
+            "n": [
+              -1,
+              0,
+              3,
+              3,
+              2,
+              null,
+              -1
+            ],
+            "sbp": [
+              null,
+              0,
+              120.5,
+              0,
+              "NaN",
+              "NaN",
+              118
+            ],
+            "ward": [
+              "a",
+              "B",
+              "b",
+              "é",
+              "ICU",
+              null,
+              "a"
+            ],
+            "grade": [
+              null,
+              "high",
+              "mid",
+              "low",
+              "low",
+              "high",
+              "mid"
+            ],
+            "seen": [
+              false,
+              false,
+              true,
+              true,
+              true,
+              null,
+              null
+            ],
+            "day": [
+              "1969-12-31",
+              "2026-01-01",
+              "2026-01-02",
+              "2026-01-02",
+              "2025-12-31",
+              null,
+              null
+            ],
+            "at": [
+              null,
+              "2026-01-02T00:00:00.000001Z",
+              "2026-01-02T00:00:00.000001Z",
+              "1969-12-31T23:59:59.999999Z",
+              "2026-01-01T12:00:00.000000Z",
+              "2026-01-02T00:00:00.000000Z",
+              null
+            ]
+          },
+          "hash": "sha256:249da797dcc5fe75b2de6b42e6cb28739642db3602a22dcc0f7886afd57b0fdb"
+        }
+      }
+    },
+    {
+      "id": "by-a-logical-descending",
+      "description": "Logicals descend, `true` first; a missing cell comes last.",
+      "op": "sort",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 7,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          0,
+          -1,
+          2
+        ],
+        "sbp": [
+          120.5,
+          "NaN",
+          null,
+          0,
+          0,
+          118,
+          "NaN"
+        ],
+        "ward": [
+          "b",
+          null,
+          "a",
+          "é",
+          "B",
+          "a",
+          "ICU"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "low",
+          "high",
+          "mid",
+          "low"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          false,
+          null,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-01",
+          null,
+          "2025-12-31"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          "2026-01-02T00:00:00.000000Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "2026-01-01T12:00:00.000000Z"
+        ]
+      },
+      "options": {
+        "by": [
+          "seen"
+        ],
+        "descending": [
+          "seen"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 7,
+            "id": [
+              1,
+              4,
+              7,
+              3,
+              5,
+              2,
+              6
+            ],
+            "n": [
+              3,
+              3,
+              2,
+              -1,
+              0,
+              null,
+              -1
+            ],
+            "sbp": [
+              120.5,
+              0,
+              "NaN",
+              null,
+              0,
+              "NaN",
+              118
+            ],
+            "ward": [
+              "b",
+              "é",
+              "ICU",
+              "a",
+              "B",
+              null,
+              "a"
+            ],
+            "grade": [
+              "mid",
+              "low",
+              "low",
+              null,
+              "high",
+              "high",
+              "mid"
+            ],
+            "seen": [
+              true,
+              true,
+              true,
+              false,
+              false,
+              null,
+              null
+            ],
+            "day": [
+              "2026-01-02",
+              "2026-01-02",
+              "2025-12-31",
+              "1969-12-31",
+              "2026-01-01",
+              null,
+              null
+            ],
+            "at": [
+              "2026-01-02T00:00:00.000001Z",
+              "1969-12-31T23:59:59.999999Z",
+              "2026-01-01T12:00:00.000000Z",
+              null,
+              "2026-01-02T00:00:00.000001Z",
+              "2026-01-02T00:00:00.000000Z",
+              null
+            ]
+          },
+          "hash": "sha256:8ffd1bd88690c494e91ced524a105d6c5d77ced76820173f04f6f6d6f4d5ee25"
+        }
+      }
+    },
+    {
+      "id": "by-a-date",
+      "description": "Dates ascend by day, before 1970 included.",
+      "op": "sort",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 7,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          0,
+          -1,
+          2
+        ],
+        "sbp": [
+          120.5,
+          "NaN",
+          null,
+          0,
+          0,
+          118,
+          "NaN"
+        ],
+        "ward": [
+          "b",
+          null,
+          "a",
+          "é",
+          "B",
+          "a",
+          "ICU"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "low",
+          "high",
+          "mid",
+          "low"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          false,
+          null,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-01",
+          null,
+          "2025-12-31"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          "2026-01-02T00:00:00.000000Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "2026-01-01T12:00:00.000000Z"
+        ]
+      },
+      "options": {
+        "by": [
+          "day"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 7,
+            "id": [
+              3,
+              7,
+              5,
+              1,
+              4,
+              2,
+              6
+            ],
+            "n": [
+              -1,
+              2,
+              0,
+              3,
+              3,
+              null,
+              -1
+            ],
+            "sbp": [
+              null,
+              "NaN",
+              0,
+              120.5,
+              0,
+              "NaN",
+              118
+            ],
+            "ward": [
+              "a",
+              "ICU",
+              "B",
+              "b",
+              "é",
+              null,
+              "a"
+            ],
+            "grade": [
+              null,
+              "low",
+              "high",
+              "mid",
+              "low",
+              "high",
+              "mid"
+            ],
+            "seen": [
+              false,
+              true,
+              false,
+              true,
+              true,
+              null,
+              null
+            ],
+            "day": [
+              "1969-12-31",
+              "2025-12-31",
+              "2026-01-01",
+              "2026-01-02",
+              "2026-01-02",
+              null,
+              null
+            ],
+            "at": [
+              null,
+              "2026-01-01T12:00:00.000000Z",
+              "2026-01-02T00:00:00.000001Z",
+              "2026-01-02T00:00:00.000001Z",
+              "1969-12-31T23:59:59.999999Z",
+              "2026-01-02T00:00:00.000000Z",
+              null
+            ]
+          },
+          "hash": "sha256:69d884c61e569eba075c3ec3eacc36a67a000c1d15b03cd23d2acd644758fbb2"
+        }
+      }
+    },
+    {
+      "id": "by-a-date-time-descending",
+      "description": "Date-times descend by instant, to the microsecond.",
+      "op": "sort",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 7,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          0,
+          -1,
+          2
+        ],
+        "sbp": [
+          120.5,
+          "NaN",
+          null,
+          0,
+          0,
+          118,
+          "NaN"
+        ],
+        "ward": [
+          "b",
+          null,
+          "a",
+          "é",
+          "B",
+          "a",
+          "ICU"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "low",
+          "high",
+          "mid",
+          "low"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          false,
+          null,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-01",
+          null,
+          "2025-12-31"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          "2026-01-02T00:00:00.000000Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "2026-01-01T12:00:00.000000Z"
+        ]
+      },
+      "options": {
+        "by": [
+          "at"
+        ],
+        "descending": [
+          "at"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 7,
+            "id": [
+              1,
+              5,
+              2,
+              7,
+              4,
+              3,
+              6
+            ],
+            "n": [
+              3,
+              0,
+              null,
+              2,
+              3,
+              -1,
+              -1
+            ],
+            "sbp": [
+              120.5,
+              0,
+              "NaN",
+              "NaN",
+              0,
+              null,
+              118
+            ],
+            "ward": [
+              "b",
+              "B",
+              null,
+              "ICU",
+              "é",
+              "a",
+              "a"
+            ],
+            "grade": [
+              "mid",
+              "high",
+              "high",
+              "low",
+              "low",
+              null,
+              "mid"
+            ],
+            "seen": [
+              true,
+              false,
+              null,
+              true,
+              true,
+              false,
+              null
+            ],
+            "day": [
+              "2026-01-02",
+              "2026-01-01",
+              null,
+              "2025-12-31",
+              "2026-01-02",
+              "1969-12-31",
+              null
+            ],
+            "at": [
+              "2026-01-02T00:00:00.000001Z",
+              "2026-01-02T00:00:00.000001Z",
+              "2026-01-02T00:00:00.000000Z",
+              "2026-01-01T12:00:00.000000Z",
+              "1969-12-31T23:59:59.999999Z",
+              null,
+              null
+            ]
+          },
+          "hash": "sha256:b8f1819a0bf0a2e3053ed37f5d95a9fd601604682ffcd995f74e1ac515a9c216"
+        }
+      }
+    },
+    {
+      "id": "by-two-columns-one-descending",
+      "description": "The first column foremost: `grade` ascends, and within a grade `n` descends.",
+      "op": "sort",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 7,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          0,
+          -1,
+          2
+        ],
+        "sbp": [
+          120.5,
+          "NaN",
+          null,
+          0,
+          0,
+          118,
+          "NaN"
+        ],
+        "ward": [
+          "b",
+          null,
+          "a",
+          "é",
+          "B",
+          "a",
+          "ICU"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "low",
+          "high",
+          "mid",
+          "low"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          false,
+          null,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-01",
+          null,
+          "2025-12-31"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          "2026-01-02T00:00:00.000000Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "2026-01-01T12:00:00.000000Z"
+        ]
+      },
+      "options": {
+        "by": [
+          "grade",
+          "n"
+        ],
+        "descending": [
+          "n"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 7,
+            "id": [
+              4,
+              7,
+              1,
+              6,
+              5,
+              2,
+              3
+            ],
+            "n": [
+              3,
+              2,
+              3,
+              -1,
+              0,
+              null,
+              -1
+            ],
+            "sbp": [
+              0,
+              "NaN",
+              120.5,
+              118,
+              0,
+              "NaN",
+              null
+            ],
+            "ward": [
+              "é",
+              "ICU",
+              "b",
+              "a",
+              "B",
+              null,
+              "a"
+            ],
+            "grade": [
+              "low",
+              "low",
+              "mid",
+              "mid",
+              "high",
+              "high",
+              null
+            ],
+            "seen": [
+              true,
+              true,
+              true,
+              null,
+              false,
+              null,
+              false
+            ],
+            "day": [
+              "2026-01-02",
+              "2025-12-31",
+              "2026-01-02",
+              null,
+              "2026-01-01",
+              null,
+              "1969-12-31"
+            ],
+            "at": [
+              "1969-12-31T23:59:59.999999Z",
+              "2026-01-01T12:00:00.000000Z",
+              "2026-01-02T00:00:00.000001Z",
+              null,
+              "2026-01-02T00:00:00.000001Z",
+              "2026-01-02T00:00:00.000000Z",
+              null
+            ]
+          },
+          "hash": "sha256:256ae778decaa0b2bf06f137680b3284936cbdb434f88057fd4a5cbc6c356180"
+        }
+      }
+    },
+    {
+      "id": "by-no-columns",
+      "description": "An empty `by` keeps the rows in the order of the input.",
+      "op": "sort",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 7,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          0,
+          -1,
+          2
+        ],
+        "sbp": [
+          120.5,
+          "NaN",
+          null,
+          0,
+          0,
+          118,
+          "NaN"
+        ],
+        "ward": [
+          "b",
+          null,
+          "a",
+          "é",
+          "B",
+          "a",
+          "ICU"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "low",
+          "high",
+          "mid",
+          "low"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          false,
+          null,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-01",
+          null,
+          "2025-12-31"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          "2026-01-02T00:00:00.000000Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "2026-01-01T12:00:00.000000Z"
+        ]
+      },
+      "options": {
+        "by": []
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 7,
+            "id": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ],
+            "n": [
+              3,
+              null,
+              -1,
+              3,
+              0,
+              -1,
+              2
+            ],
+            "sbp": [
+              120.5,
+              "NaN",
+              null,
+              0,
+              0,
+              118,
+              "NaN"
+            ],
+            "ward": [
+              "b",
+              null,
+              "a",
+              "é",
+              "B",
+              "a",
+              "ICU"
+            ],
+            "grade": [
+              "mid",
+              "high",
+              null,
+              "low",
+              "high",
+              "mid",
+              "low"
+            ],
+            "seen": [
+              true,
+              null,
+              false,
+              true,
+              false,
+              null,
+              true
+            ],
+            "day": [
+              "2026-01-02",
+              null,
+              "1969-12-31",
+              "2026-01-02",
+              "2026-01-01",
+              null,
+              "2025-12-31"
+            ],
+            "at": [
+              "2026-01-02T00:00:00.000001Z",
+              "2026-01-02T00:00:00.000000Z",
+              null,
+              "1969-12-31T23:59:59.999999Z",
+              "2026-01-02T00:00:00.000001Z",
+              null,
+              "2026-01-01T12:00:00.000000Z"
+            ]
+          },
+          "hash": "sha256:634138e5c3af61a625ca6d7469e20c6174b24b9d53416850ff34130c341c88c8"
+        }
+      }
+    },
+    {
+      "id": "of-no-rows",
+      "description": "A table of no rows sorts to a table of no rows of its type.",
+      "op": "sort",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 0,
+        "id": [],
+        "n": [],
+        "sbp": [],
+        "ward": [],
+        "grade": [],
+        "seen": [],
+        "day": [],
+        "at": []
+      },
+      "options": {
+        "by": [
+          "n"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 0,
+            "id": [],
+            "n": [],
+            "sbp": [],
+            "ward": [],
+            "grade": [],
+            "seen": [],
+            "day": [],
+            "at": []
+          },
+          "hash": "sha256:76f3d279f1cd3ba2a06f22e13b4af54afe7bb8f30a02b3d6bb18f138527c19f1"
+        }
+      }
+    },
+    {
+      "id": "a-name-that-is-no-column",
+      "description": "A name of `by` that is no column is refused.",
+      "op": "sort",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 7,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          0,
+          -1,
+          2
+        ],
+        "sbp": [
+          120.5,
+          "NaN",
+          null,
+          0,
+          0,
+          118,
+          "NaN"
+        ],
+        "ward": [
+          "b",
+          null,
+          "a",
+          "é",
+          "B",
+          "a",
+          "ICU"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "low",
+          "high",
+          "mid",
+          "low"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          false,
+          null,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-01",
+          null,
+          "2025-12-31"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          "2026-01-02T00:00:00.000000Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "2026-01-01T12:00:00.000000Z"
+        ]
+      },
+      "options": {
+        "by": [
+          "n",
+          "zz"
+        ],
+        "syntax": "R",
+        "function": "R8::sort",
+        "arguments": {
+          "by": "by",
+          "descending": "descending"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "unknown_column",
+          "headline": "`zz` is not a column of the table.",
+          "expected": "one of the columns `id`, `n`, `sbp`, `ward`, `grade`, or 3 others",
+          "received": "the text \"zz\", at element 2",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "a-name-twice",
+      "description": "A column given twice in `by` is refused.",
+      "op": "sort",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 7,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          0,
+          -1,
+          2
+        ],
+        "sbp": [
+          120.5,
+          "NaN",
+          null,
+          0,
+          0,
+          118,
+          "NaN"
+        ],
+        "ward": [
+          "b",
+          null,
+          "a",
+          "é",
+          "B",
+          "a",
+          "ICU"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "low",
+          "high",
+          "mid",
+          "low"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          false,
+          null,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-01",
+          null,
+          "2025-12-31"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          "2026-01-02T00:00:00.000000Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "2026-01-01T12:00:00.000000Z"
+        ]
+      },
+      "options": {
+        "by": [
+          "n",
+          "ward",
+          "n"
+        ],
+        "syntax": "R",
+        "function": "R8::sort",
+        "arguments": {
+          "by": "by",
+          "descending": "descending"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "index_repeated",
+          "headline": "`by` asks for column `n` twice.",
+          "expected": "each column once",
+          "received": "the text \"n\", at element 3",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "descending-outside-by",
+      "description": "A column of `descending` that `by` does not hold is refused, with its place in `descending`.",
+      "op": "sort",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 7,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          0,
+          -1,
+          2
+        ],
+        "sbp": [
+          120.5,
+          "NaN",
+          null,
+          0,
+          0,
+          118,
+          "NaN"
+        ],
+        "ward": [
+          "b",
+          null,
+          "a",
+          "é",
+          "B",
+          "a",
+          "ICU"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "low",
+          "high",
+          "mid",
+          "low"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          false,
+          null,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-01",
+          null,
+          "2025-12-31"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          "2026-01-02T00:00:00.000000Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "2026-01-01T12:00:00.000000Z"
+        ]
+      },
+      "options": {
+        "by": [
+          "n",
+          "ward"
+        ],
+        "descending": [
+          "ward",
+          "sbp"
+        ],
+        "syntax": "R",
+        "function": "R8::sort",
+        "arguments": {
+          "by": "by",
+          "descending": "descending"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "descending_not_in_by",
+          "headline": "`descending` names `sbp`, which `by` does not.",
+          "expected": "columns of `by`: `n`, `ward`",
+          "received": "the text \"sbp\", at element 2",
+          "suggestions": []
+        }
+      }
+    }
+  ]
+}

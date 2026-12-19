@@ -10,12 +10,13 @@ use std::borrow::Cow;
 
 use super::Shown;
 use super::calc::{KeyError, NotComputed};
-use super::compile::{Expr, RowScope, Rows};
+use super::compile::{Expr, Rows};
 use super::eval::Scalar;
-use super::rows::{Block, Eval, Held, NA_NUMBER, Numbers};
+use super::rows::{Block, Eval, NA_NUMBER, Numbers, typed_column};
 use crate::access::Access;
 use crate::ir::{FieldType, TableDef};
 use crate::metadata::TableMetadata;
+use crate::name_index::{Found, NameIndex};
 
 /// A key column of a table: its name, its place among the table's columns,
 /// its type, and its unit.
@@ -59,65 +60,132 @@ pub struct KeyColumns<'a, A> {
     eval: Eval<'a, A>,
     /// The rows of the table.
     pub rows: usize,
-    /// The names of every column of the table, in order.
-    pub names: Vec<String>,
     /// The key columns, in the order of the keys.
     pub keys: Vec<KeyColumn>,
     /// The metadata of the table's columns, in order (`Access::table_metadata()`).
     pub meta: Cow<'a, TableMetadata>,
 }
 
+/// The key columns of a table beside the names of every column of the table,
+/// for a call that reads columns other than its keys: a join, a pivot, and an
+/// unpivot ([`key_columns_named`]). Its key columns are those of [`Deref`].
+///
+/// [`Deref`]: std::ops::Deref
+pub(crate) struct NamedKeyColumns<'a, A> {
+    /// The key columns.
+    pub(crate) columns: KeyColumns<'a, A>,
+    /// The names of every column of the table, in order, as the host holds
+    /// them.
+    pub(crate) names: Vec<Cow<'a, str>>,
+}
+
+impl<'a, A> std::ops::Deref for NamedKeyColumns<'a, A> {
+    type Target = KeyColumns<'a, A>;
+    fn deref(&self) -> &KeyColumns<'a, A> {
+        &self.columns
+    }
+}
+
 /// The key columns `by` of a valid value of the table `def`, in the order of
 /// `by`: a name that `by` holds twice, that is no column of the table, or
 /// whose cells do not read is [`NotComputed::Key`], and a table that does not
-/// read [`NotComputed::Table`].
+/// read [`NotComputed::Table`]. The table's columns are found by name
+/// ([`Access::columns_by_name()`]), so that a host reads the columns of `by`
+/// alone; the names of every column are read only for the refusal of a name
+/// that is no column ([`KeyError::Unknown`]).
+/// spec: R8/raven#operations
 pub fn key_columns<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
     by: &[&str],
 ) -> Result<KeyColumns<'a, A>, NotComputed> {
+    let c = table
+        .columns_by_name(&def.columns, def.open, by)
+        .map_err(|f| NotComputed::Table(f.into_message()))?;
+    let every_name = || {
+        table
+            .table(&def.columns, def.open)
+            .map(|t| t.columns.iter().map(|(n, _)| n.to_string()).collect())
+            .map_err(|f| NotComputed::Table(f.into_message()))
+    };
+    read_keys(table, def, by, c, every_name)
+}
+
+/// The key columns `by` of a valid value of the table `def`, as
+/// [`key_columns`] gives them, beside the names of every column of the table,
+/// read whole ([`Access::table()`]).
+pub(crate) fn key_columns_named<'a, A: Access<'a>>(
+    table: A,
+    def: &TableDef,
+    by: &[&str],
+) -> Result<NamedKeyColumns<'a, A>, NotComputed> {
     let t = table
         .table(&def.columns, def.open)
         .map_err(|f| NotComputed::Table(f.into_message()))?;
-    let rows = t.rows as usize;
     let meta = table
         .table_metadata(&def.columns, &t)
         .map_err(|f| NotComputed::Table(f.into_message()))?;
-    let held = Held::new(&def.columns, table, &t, &meta);
-    let names: Vec<String> = held.names().map(str::to_string).collect();
-    let mut cells = Vec::with_capacity(by.len());
-    let mut keys = Vec::with_capacity(by.len());
+    let c = crate::access::ColumnsByName::of_table(&t, meta, by);
+    let every_name = || Ok(t.columns.iter().map(|(n, _)| n.to_string()).collect());
+    let columns = read_keys(table, def, by, c, every_name)?;
+    Ok(NamedKeyColumns {
+        columns,
+        names: t.columns.into_iter().map(|(n, _)| n).collect(),
+    })
+}
+
+/// The key columns `by` of the columns `c` that a table holds by name, whose
+/// every name `every_name` reads for the refusal of a name that is no column.
+fn read_keys<'a, A: Access<'a>>(
+    table: A,
+    def: &TableDef,
+    by: &[&str],
+    c: crate::access::ColumnsByName<'a, A>,
+    every_name: impl FnOnce() -> Result<Vec<String>, NotComputed>,
+) -> Result<KeyColumns<'a, A>, NotComputed> {
+    let rows = c.rows as usize;
+    let meta = c.meta;
+    let declared_index = NameIndex::new(def.columns.len());
     let earlier = crate::name_index::earlier(by.len(), |i| by[i]);
-    for (i, name) in by.iter().enumerate() {
+    let mut cells = Vec::with_capacity(by.len());
+    let mut found = Vec::with_capacity(by.len());
+    for (i, (&name, &(place, handle))) in by.iter().zip(&c.columns).enumerate() {
         if earlier[i].is_some() {
             return Err(NotComputed::Key(KeyError::Repeated {
                 name: name.to_string(),
                 at: i,
             }));
         }
-        match held.column(name) {
-            Some(Ok((cell, unit))) => {
-                keys.push(KeyColumn {
-                    name: name.to_string(),
-                    at: t.find(name).first().unwrap_or(0),
-                    ty: cell.ty.clone(),
-                    unit,
-                });
-                cells.push(cell);
+        let unread = |why: String| {
+            NotComputed::Key(KeyError::Unread {
+                name: name.to_string(),
+                why,
+            })
+        };
+        let (at, handle) = match (place, handle) {
+            (Found::One(at), Some(h)) => (at, h),
+            (Found::Repeated(_), _) => {
+                return Err(unread(format!("two columns are named `{name}`")));
             }
-            Some(Err(why)) => {
-                return Err(NotComputed::Key(KeyError::Unread {
-                    name: name.to_string(),
-                    why,
-                }));
-            }
-            None => {
+            _ => {
                 return Err(NotComputed::Key(KeyError::Unknown {
                     name: name.to_string(),
-                    columns: names,
+                    columns: every_name()?,
                 }));
             }
-        }
+        };
+        let (cell, unit) = typed_column(
+            &def.columns,
+            &declared_index,
+            &meta,
+            table,
+            at,
+            name,
+            handle,
+        )
+        .map_err(unread)?;
+        cells.push(cell);
+        found.push((at, handle, unit));
     }
     let of = Rows {
         invariant: Expr::Lit(Scalar::Null),
@@ -125,11 +193,26 @@ pub fn key_columns<'a, A: Access<'a>>(
         cells,
         aggregates: 0,
     };
-    let eval = Eval::new(&of, &|n| held.cells(n), rows, None, 1).map_err(NotComputed::unread)?;
+    let handle = |n: &str| match by.iter().position(|&b| b == n) {
+        Some(k) => found[k].1,
+        None => table.member(n),
+    };
+    let eval = Eval::new(&of, &handle, rows, None, 1).map_err(NotComputed::unread)?;
+    // Each key column takes the name and the type of its cell, moved.
+    let keys = of
+        .cells
+        .into_iter()
+        .zip(found)
+        .map(|(cell, (at, _, unit))| KeyColumn {
+            name: cell.name.into_string(),
+            at,
+            ty: cell.ty,
+            unit,
+        })
+        .collect();
     Ok(KeyColumns {
         eval,
         rows,
-        names,
         keys,
         meta,
     })
@@ -188,6 +271,13 @@ impl<'a, A: Access<'a>> KeyColumns<'a, A> {
     /// them as one array of the table's rows, R's missing double missing.
     pub fn doubles(&self, k: usize) -> Option<&'a [f64]> {
         self.eval.doubles(k).map(|x| &x[..self.rows])
+    }
+
+    /// The days of the key `k`, a column of dates, or the seconds of the key
+    /// `k`, a column of date-times, where the host holds them as one array of
+    /// the table's doubles, R's missing double missing.
+    pub(crate) fn instant_doubles(&self, k: usize) -> Option<&'a [f64]> {
+        self.eval.instant_doubles(k).map(|x| &x[..self.rows])
     }
 
     /// The levels of the key `k`, a column of a factor, in order.
@@ -252,4 +342,94 @@ pub fn group_shown<'a, A: Access<'a>>(
         .map(|(k, name)| format!("{} = {}", s.name(name), s.shown(&keys.shown_cell(k, row))))
         .collect();
     Some(shown.join(", "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::access::Json;
+    use serde_json::{Value, json};
+
+    /// The table `T` of the columns `a`, an integer, `b`, a character, and
+    /// `c`, a double.
+    fn def() -> TableDef {
+        let column = |n: &str, kind: &str| json!({"name": n, "type": {"kind": kind}});
+        crate::ir::json::test_support::from_value(
+            json!({"name": "T", "version": 1, "columns": [
+                column("a", "integer"), column("b", "character"), column("c", "double")
+            ]}),
+            &crate::rules::NoLookup,
+        )
+        .unwrap()
+    }
+
+    fn value() -> Value {
+        json!({"$length": 2, "a": [2, 1], "b": ["x", "y"], "c": [0.5, 1.5]})
+    }
+
+    #[test]
+    fn columns_by_name_places_each_name_among_all_the_columns() {
+        let (t, v) = (def(), value());
+        let x = Json::new(&v);
+        let c = x
+            .columns_by_name(&t.columns, t.open, &["c", "a", "z"])
+            .unwrap();
+        let whole = x.table(&t.columns, t.open).unwrap();
+        let meta = x.table_metadata(&t.columns, &whole).unwrap();
+        assert_eq!((c.rows, c.width), (2, 3));
+        let found: Vec<Found> = c.columns.iter().map(|(f, _)| *f).collect();
+        assert_eq!(found, [Found::One(2), Found::One(0), Found::Absent]);
+        assert!(c.columns[2].1.is_none());
+        assert_eq!(*c.meta, *meta);
+    }
+
+    #[test]
+    fn key_columns_read_alone_and_with_every_name_agree() {
+        let (t, v) = (def(), value());
+        let x = Json::new(&v);
+        let keys = key_columns(x, &t, &["c", "a"]).ok().unwrap();
+        let named = key_columns_named(x, &t, &["c", "a"]).ok().unwrap();
+        assert_eq!(keys.keys, named.keys);
+        let at: Vec<usize> = keys.keys.iter().map(|k| k.at).collect();
+        assert_eq!(at, [2, 0]);
+        assert_eq!((keys.rows, keys.meta.len()), (2, 3));
+        assert_eq!(named.names, ["a", "b", "c"]);
+        let numbers = |x: &[f64]| KeyCells::Numbers(Cow::Owned(x.to_vec()));
+        assert_eq!(keys.cells(0, 0, 2), numbers(&[0.5, 1.5]));
+        assert_eq!(keys.cells(1, 0, 2), numbers(&[2.0, 1.0]));
+        assert_eq!(named.cells(1, 0, 2), keys.cells(1, 0, 2));
+    }
+
+    #[test]
+    fn a_key_that_is_no_column_is_refused_with_every_name() {
+        let (t, v) = (def(), value());
+        let x = Json::new(&v);
+        let unknown = NotComputed::Key(KeyError::Unknown {
+            name: "z".into(),
+            columns: vec!["a".into(), "b".into(), "c".into()],
+        });
+        assert_eq!(key_columns(x, &t, &["a", "z"]).err(), Some(unknown.clone()));
+        assert_eq!(key_columns_named(x, &t, &["a", "z"]).err(), Some(unknown));
+        let twice = NotComputed::Key(KeyError::Repeated {
+            name: "a".into(),
+            at: 1,
+        });
+        assert_eq!(key_columns(x, &t, &["a", "a"]).err(), Some(twice));
+    }
+
+    #[test]
+    fn a_value_that_is_no_table_is_refused_as_table_refuses_it() {
+        let t = def();
+        let v = json!(3);
+        let x = Json::new(&v);
+        let refused = x.table(&t.columns, t.open).err().unwrap().into_message();
+        assert_eq!(
+            key_columns(x, &t, &["a"]).err(),
+            Some(NotComputed::Table(refused.clone()))
+        );
+        assert_eq!(
+            key_columns_named(x, &t, &["a"]).err(),
+            Some(NotComputed::Table(refused))
+        );
+    }
 }

@@ -2,6 +2,8 @@
 //! its type, its metadata, and the names of its columns. A join reads two
 //! ([`super::join`]), and a reshape one ([`super::reshape`]).
 
+use std::borrow::Cow;
+
 use crate::access::ColumnFacts;
 use crate::ir::{ColumnDef, FieldType, TableDef};
 use crate::metadata::{TableMetadata, declared_facts};
@@ -14,7 +16,7 @@ pub(crate) struct Input<'t> {
     /// The table's metadata.
     pub meta: &'t TableMetadata,
     /// The names of its columns, in order.
-    pub names: &'t [String],
+    pub names: &'t [Cow<'t, str>],
     /// The positions of the names of the declared columns.
     declared: NameIndex,
 }
@@ -22,7 +24,7 @@ pub(crate) struct Input<'t> {
 impl<'t> Input<'t> {
     /// The table of the type `def`, the metadata `meta`, and the columns
     /// `names`.
-    pub fn new(def: &'t TableDef, meta: &'t TableMetadata, names: &'t [String]) -> Self {
+    pub fn new(def: &'t TableDef, meta: &'t TableMetadata, names: &'t [Cow<'t, str>]) -> Self {
         Input {
             def,
             meta,
@@ -45,7 +47,7 @@ impl<'t> Input<'t> {
     /// description of a declared column, and the stored type and the facts of
     /// another.
     pub fn column(&self, i: usize) -> (Option<FieldType>, ColumnFacts) {
-        let name = self.names[i].as_str();
+        let name: &str = &self.names[i];
         // The declared columns lead the columns of a value of their type.
         let declared = match self.def.columns.get(i) {
             Some(c) if c.name.as_str() == name => Some(c),

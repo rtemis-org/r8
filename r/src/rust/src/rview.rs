@@ -16,20 +16,22 @@ use std::borrow::Cow;
 use std::ffi::CStr;
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 
+use crate::construct::mkchar;
 use extendr_api::SEXP;
 use extendr_ffi::{
     DATAPTR_OR_NULL, INTEGER, INTEGER_ELT, INTEGER_GET_REGION, LENGTH, LOGICAL_ELT,
     LOGICAL_GET_REGION, R_CHAR, R_NaString, R_NilValue, R_compute_identical, R_xlen_t,
-    RAW_GET_REGION, REAL_ELT, REAL_GET_REGION, Rf_getAttrib, Rf_install, SEXPTYPE, STRING_ELT,
-    TYPEOF, VECTOR_ELT, XLENGTH,
+    RAW_GET_REGION, REAL_ELT, REAL_GET_REGION, Rf_getAttrib, Rf_install, Rf_mkCharLenCE,
+    Rf_protect, Rf_unprotect, SEXPTYPE, STRING_ELT, TYPEOF, VECTOR_ELT, XLENGTH, cetype_t,
 };
 use rtemis_r8::access::{
-    Access, Codes, Dense, Dimnames, Factor, Form, Indices, Names, Read, SemiNode, Sparse, Table,
-    Unnamed,
+    Access, Codes, ColumnsByName, Dense, Dimnames, Factor, Form, Indices, Names, Read, SemiNode,
+    Sparse, Table, Unnamed,
 };
 use rtemis_r8::ir::{EnumDef, FieldDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::name_index::found_each;
 use rtemis_r8::problem::{Problem, ValueForm, ValueKind, ValueRelation};
 use rtemis_r8::rules::{Shown, TypeLookup};
 
@@ -244,7 +246,7 @@ pub(crate) fn not_text(at: usize) -> Form {
 }
 
 /// The problem of the names, the levels, or the keys `x`, when one is no text.
-fn names_text(x: SEXP) -> Read<()> {
+pub(crate) fn names_text(x: SEXP) -> Read<()> {
     match crate::utf8::invalid(x) {
         None => Ok(()),
         Some((_, at)) => Err(not_text(at)),
@@ -2455,6 +2457,31 @@ impl<'a> Access<'a> for RView<'a> {
         )))
     }
 
+    /// The columns `names` of a table. A table value read as the type that
+    /// its identity declares, whose identity holds the metadata of all its
+    /// columns, is read by name: each name of `names` is looked for among the
+    /// table's names to their end, an ASCII name by the pointer of its string
+    /// and any other name as text ([`name_position()`]), and only the columns
+    /// found are read, without a check of the names as text, which the value's
+    /// identity covers ([`value_columns_by_name()`]). Any other view, and a
+    /// value whose names R holds in no array or whose rows exceed
+    /// [`MAX_ROWS`], is read whole ([`Access::table()`]), so that it is
+    /// refused as `table()` refuses it.
+    /// spec: R8/raven#operations
+    fn columns_by_name<C: rtemis_r8::ir::Column>(
+        self,
+        columns: &[C],
+        open: bool,
+        names: &[&str],
+    ) -> Read<ColumnsByName<'a, Self>> {
+        if let RView::Whole(x) = self
+            && let Some(c) = value_columns_by_name(x, columns, names)
+        {
+            return Ok(c);
+        }
+        ColumnsByName::read_whole(self, columns, open, names)
+    }
+
     fn none_absent(self, n: usize) -> Option<bool> {
         let RView::Whole(x) = self else {
             return None;
@@ -2662,7 +2689,7 @@ pub(crate) fn name_position(names: SEXP, name: &str) -> Option<usize> {
         return None;
     }
     if name.is_ascii() {
-        let c = crate::strings::Str(crate::construct::mkchar(name));
+        let c = crate::strings::Str(mkchar(name));
         // SAFETY: `names` lives for the call, and nothing allocates while the
         // slice lives.
         if let Some(held) = unsafe { crate::strings::held(names) } {
@@ -2671,6 +2698,93 @@ pub(crate) fn name_position(names: SEXP, name: &str) -> Option<usize> {
         return (0..xlen(names)).position(|i| unsafe { STRING_ELT(names, i as R_xlen_t) } == c.0);
     }
     (0..xlen(names)).position(|i| string_elt(names, i).as_deref() == Some(name))
+}
+
+/// The columns `names` of the table value `x`, found by name
+/// ([`Access::columns_by_name()`]), where `x` is a value of a named table read
+/// as the type whose columns its identity declares, `columns`, whose identity
+/// holds no metadata or the metadata of all its columns, whose names are held
+/// in an array of R, and whose rows are at most [`MAX_ROWS`]; `None`
+/// otherwise. The names are not checked as text: a value's identity covers its
+/// names, which R8 checked when it made the value or read it from a stream
+/// (`r8_saved_table_check()`), under R's value semantics, which mark the names
+/// not mutable; a write into the names vector in place, from C, is outside the
+/// guarantee, as a write into a column is. Each name is looked for to the end
+/// of the names ([`rtemis_r8::name_index::found_each()`]) by the pointers of
+/// its strings in R's cache ([`cached_forms()`]), or as text where
+/// `cached_forms()` gives none, a string that is no UTF-8 matching no name.
+/// The strings are protected while the names are read, so that the string of
+/// a name that `x` lacks keeps its address while the strings of the next
+/// names are made.
+/// spec: R8/raven#operations, R8/class-system#values-in-r
+fn value_columns_by_name<'a, C: rtemis_r8::ir::Column>(
+    x: SEXP,
+    columns: &[C],
+    names: &[&str],
+) -> Option<ColumnsByName<'a, RView<'a>>> {
+    if sexptype(x) != SEXPTYPE::VECSXP || !is_table_value(x) || !crate::value::declares(x, columns)
+    {
+        return None;
+    }
+    let (width, rows, held) = (xlen(x), list_rows(x), attr(x, sym_names()));
+    let meta = match crate::value::table_metadata(x) {
+        Some(m) if m.len() == width => Cow::Borrowed(m),
+        None => Cow::Owned(TableMetadata::empty(width)),
+        Some(_) => return None,
+    };
+    if rows > MAX_ROWS || sexptype(held) != SEXPTYPE::STRSXP || xlen(held) != width {
+        return None;
+    }
+    let keys: Vec<Option<Vec<SEXP>>> = names.iter().map(|n| cached_forms(n)).collect();
+    // SAFETY: `held` lives for the call, and nothing allocates while the
+    // slice lives.
+    let found = unsafe { crate::strings::held(held) }.map(|s| {
+        found_each(width, names.len(), |i, k| match &keys[k] {
+            Some(c) => c.contains(&s[i].0),
+            None => crate::utf8::text(s[i].0).is_ok_and(|t| t == names[k]),
+        })
+    });
+    unsafe { Rf_unprotect(keys.iter().flatten().flatten().count() as i32) };
+    let cells = |i| RView::Whole(unsafe { VECTOR_ELT(x, i as R_xlen_t) });
+    Some(ColumnsByName {
+        rows,
+        width,
+        columns: found?
+            .into_iter()
+            .map(|f| (f, f.first().map(cells)))
+            .collect(),
+        meta,
+    })
+}
+
+/// The strings of R's cache that `utf8::text()` reads as the text `n`, each
+/// protected, or `None` where `n` is compared as text.
+///
+/// R's cache holds one string of each pair of bytes and mark, so that a name
+/// whose text is `n` is one of these strings, and the scan of names compares
+/// pointers: for an ASCII text, its one string, which every mark shares; for
+/// another text, where the native encoding is UTF-8, its UTF-8 bytes marked
+/// UTF-8, native, and bytes, and its Latin-1 bytes marked Latin-1 where each
+/// character is at most U+00FF. A text that holds a character of U+0080 to
+/// U+009F, which Windows reads from Latin-1 as CP1252, and every other text
+/// where the native encoding is no UTF-8, whose native strings
+/// `Rf_translateCharUTF8()` translates, are compared as text.
+/// spec: R8/raven#operations
+fn cached_forms(n: &str) -> Option<Vec<SEXP>> {
+    use cetype_t::{CE_BYTES, CE_LATIN1, CE_NATIVE, CE_UTF8};
+    let make =
+        |b: &[u8], ce| unsafe { Rf_protect(Rf_mkCharLenCE(b.as_ptr().cast(), b.len() as i32, ce)) };
+    let b = n.as_bytes();
+    if n.is_ascii() {
+        return Some(vec![make(b, CE_UTF8)]);
+    }
+    if !crate::utf8::native_is_utf8() || n.chars().any(|c| ('\u{80}'..='\u{9f}').contains(&c)) {
+        return None;
+    }
+    let latin1: Option<Vec<u8>> = n.chars().map(|c| u8::try_from(c).ok()).collect();
+    let mut forms = vec![make(b, CE_UTF8), make(b, CE_NATIVE), make(b, CE_BYTES)];
+    forms.extend(latin1.map(|l| make(&l, CE_LATIN1)));
+    Some(forms)
 }
 
 /// The member `name` of a named list.

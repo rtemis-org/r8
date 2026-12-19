@@ -213,10 +213,10 @@ pub(super) fn joined_table(
     // its columns in the result, each with whether its table has every column
     // that it reads. A rule over an optional column that the table lacks holds
     // by the table's type alone.
-    let reads_held = |r: &RuleDef, names: &[String]| {
+    let reads_held = |r: &RuleDef, names: &[std::borrow::Cow<'_, str>]| {
         crate::rules::rule_reads(r)
             .iter()
-            .all(|n| names.contains(n))
+            .all(|n| names.iter().any(|m| m == n))
     };
     let x_rules: Vec<(RuleDef, bool)> = x
         .meta
