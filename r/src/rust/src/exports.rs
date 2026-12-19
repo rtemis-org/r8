@@ -31,7 +31,7 @@ use rtemis_r8::abi::{
 };
 use rtemis_r8::diagnostic::abi::{AbiRefused, AbiTable};
 pub(crate) use rtemis_r8::diagnostic::messages::dispatch::CodecStale;
-use rtemis_r8::diagnostic::records::RecordSource;
+use rtemis_r8::diagnostic::records::RecordHolder;
 use rtemis_r8::exports::ImplRow;
 use rtemis_r8::ir::{IrDocument, TraitDef, TypeDef, TypeRef};
 use rtemis_r8::name::{Name, QualifiedName};
@@ -289,7 +289,7 @@ fn record_declarations(e: &Exports, ns: &str) -> Result<Declarations> {
     }
     let bytes = unsafe { std::slice::from_raw_parts(e.ir_record, e.ir_record_len) };
     let entries =
-        record::decode(bytes).map_err(|e| fail(RecordSource::Exports.text(&e, &RSyntax)))?;
+        record::decode(bytes).map_err(|e| fail(RecordHolder::Exports.text(&e, &RSyntax)))?;
     let mut out = Declarations::default();
     for entry in entries {
         let own = entry.namespace.as_str() == ns;
@@ -339,7 +339,7 @@ fn signature(
         None => {
             let bytes = unsafe { std::slice::from_raw_parts(entry.signature, entry.signature_len) };
             let t = record::decode(bytes)
-                .map_err(|e| fail(RecordSource::ImplSignature.text(&e, &RSyntax)))?
+                .map_err(|e| fail(RecordHolder::ImplSignature.text(&e, &RSyntax)))?
                 .into_iter()
                 .find_map(|e| match e.declaration {
                     Declaration::Trait(t) => Some(std::rc::Rc::new(t)),
@@ -860,7 +860,7 @@ fn entry_function(entry: &FunctionEntry, ns: &str) -> Result<(String, rtemis_r8:
     }
     let bytes = unsafe { std::slice::from_raw_parts(entry.declaration, entry.declaration_len) };
     let f = record::decode(bytes)
-        .map_err(|e| fail(RecordSource::FunctionEntry(&name).text(&e, &RSyntax)))?
+        .map_err(|e| fail(RecordHolder::FunctionEntry(&name).text(&e, &RSyntax)))?
         .into_iter()
         .find_map(|e| match e.declaration {
             Declaration::Function(f) if e.namespace.as_str() == ns => Some(f),

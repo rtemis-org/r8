@@ -15,7 +15,7 @@
 mod record;
 
 pub use record::{
-    ColumnWritten, Context, Flags, Objects, Site, Source, assignment_text, given_context,
+    ColumnWritten, Context, Objects, Site, Source, TypesArgument, assignment_text, given_context,
     given_suggestions, record,
 };
 

@@ -12,7 +12,7 @@ use crate::record::RecordError;
 
 /// The holder of a record that does not read, as its message names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RecordSource<'a> {
+pub enum RecordHolder<'a> {
     /// The declarations of the installed package of this name.
     Package(&'a str),
     /// The declarations that a type object declared outside a package carries.
@@ -31,34 +31,34 @@ pub enum RecordSource<'a> {
     Pin,
 }
 
-impl RecordSource<'_> {
+impl RecordHolder<'_> {
     /// The subject of the headline, capitalized, and its verb's form of "does
     /// not read".
     fn subject(&self) -> (String, &'static str) {
         match self {
-            RecordSource::Package(p) => {
+            RecordHolder::Package(p) => {
                 (format!("The declarations of package '{p}'"), "do not read")
             }
-            RecordSource::TypeObject => (
+            RecordHolder::TypeObject => (
                 "The declarations that the type object carries".to_string(),
                 "do not read",
             ),
-            RecordSource::ColumnTypes => {
+            RecordHolder::ColumnTypes => {
                 ("The record of column types".to_string(), "does not read")
             }
-            RecordSource::Exports => (
+            RecordHolder::Exports => (
                 "The record of the exports table".to_string(),
                 "does not read",
             ),
-            RecordSource::ImplSignature => (
+            RecordHolder::ImplSignature => (
                 "The signature of an impl entry".to_string(),
                 "does not read",
             ),
-            RecordSource::FunctionEntry(name) => (
+            RecordHolder::FunctionEntry(name) => (
                 format!("The declaration of the function entry `{name}`"),
                 "does not read",
             ),
-            RecordSource::Pin => ("The record to pin".to_string(), "does not read"),
+            RecordHolder::Pin => ("The record to pin".to_string(), "does not read"),
         }
     }
 
@@ -66,34 +66,34 @@ impl RecordSource<'_> {
     /// period.
     fn action(&self) -> String {
         match self {
-            RecordSource::Package(p) => format!("reinstall '{p}'"),
-            RecordSource::TypeObject => "declare the type again in this session".to_string(),
-            RecordSource::ColumnTypes => {
+            RecordHolder::Package(p) => format!("reinstall '{p}'"),
+            RecordHolder::TypeObject => "declare the type again in this session".to_string(),
+            RecordHolder::ColumnTypes => {
                 "reinstall the package that gave the column types".to_string()
             }
-            RecordSource::Exports
-            | RecordSource::ImplSignature
-            | RecordSource::FunctionEntry(_) => {
+            RecordHolder::Exports
+            | RecordHolder::ImplSignature
+            | RecordHolder::FunctionEntry(_) => {
                 "reinstall the package against the installed R8".to_string()
             }
-            RecordSource::Pin => "reinstall the caller's package".to_string(),
+            RecordHolder::Pin => "reinstall the caller's package".to_string(),
         }
     }
 }
 
 /// The refusal of the record of `source` for the fault `error`: the headline
 /// names the holder and states the fault; the detail, for a fault of decoding
-/// ([`RecordError::is_decoding_fault`]), states that the record may be of
+/// ([`RecordError::is_decoding_failure`]), states that the record may be of
 /// another build of this release; the suggestion is the action that writes
 /// the record again.
 pub struct RecordRefused<'a> {
     /// The fault.
     pub error: &'a RecordError,
     /// The holder of the record.
-    pub source: RecordSource<'a>,
+    pub source: RecordHolder<'a>,
 }
 
-impl RecordSource<'_> {
+impl RecordHolder<'_> {
     /// The record of the refusal of this holder's record for the fault
     /// `error` ([`RecordRefused`]).
     pub fn record(self, error: &RecordError, s: &dyn Syntax) -> Diagnostic {
@@ -123,7 +123,7 @@ impl RecordSource<'_> {
         (error.code(), format!("{head}{build}; {}", self.action()))
     }
 
-    /// The message of [`RecordSource::fault`] followed by its code in
+    /// The message of [`RecordHolder::fault`] followed by its code in
     /// brackets, for a path that carries text alone.
     pub fn text(self, error: &RecordError, s: &dyn Syntax) -> String {
         let (code, message) = self.fault(error, s);
@@ -135,7 +135,7 @@ impl RecordRefused<'_> {
     /// The possible cause of a fault of decoding, without its article: the
     /// record may be of another build of this release of rtemis-r8.
     fn build(&self) -> Option<String> {
-        self.error.is_decoding_fault().then(|| {
+        self.error.is_decoding_failure().then(|| {
             format!(
                 "record may be of another build of rtemis-r8 {}",
                 env!("CARGO_PKG_VERSION")
@@ -176,7 +176,7 @@ mod tests {
     #[test]
     fn a_record_that_does_not_read_names_its_holder_and_its_code() {
         let v = env!("CARGO_PKG_VERSION");
-        let d = RecordSource::Package("somepkg").record(&RecordError::Checksum, &RSyntax);
+        let d = RecordHolder::Package("somepkg").record(&RecordError::Checksum, &RSyntax);
         assert_eq!(d.code, "record_damaged");
         assert_eq!(d.kind, crate::diagnostic::Kind::File);
         assert_eq!(
@@ -184,7 +184,7 @@ mod tests {
             "The declarations of package 'somepkg' do not read: the record's checksum does not match its content. [record_damaged]\n  Suggestion: reinstall 'somepkg'"
         );
         assert_eq!(
-            RecordSource::ColumnTypes.fault(&RecordError::ColumnTypesFormat(2), &RSyntax),
+            RecordHolder::ColumnTypes.fault(&RecordError::ColumnTypesFormat(2), &RSyntax),
             (
                 "record_format",
                 format!(
@@ -195,25 +195,25 @@ mod tests {
         );
         let writer = RecordError::Writer("9.0.0".to_string());
         assert_eq!(
-            RecordSource::Pin.fault(&writer, &RSyntax).0,
+            RecordHolder::Pin.fault(&writer, &RSyntax).0,
             "record_writer_version"
         );
         assert_eq!(
-            RecordSource::FunctionEntry("area").text(&RecordError::Trailing, &RSyntax),
+            RecordHolder::FunctionEntry("area").text(&RecordError::Trailing, &RSyntax),
             format!(
                 "The declaration of the function entry `area` does not read: bytes follow the record's last entry; the record may be of another build of rtemis-r8 {v}; reinstall the package against the installed R8 [record_damaged]"
             )
         );
         // A fault of decoding states its possible cause in the detail, after
         // the headline that states the fault.
-        let d = RecordSource::Package("somepkg").record(&RecordError::Trailing, &RSyntax);
+        let d = RecordHolder::Package("somepkg").record(&RecordError::Trailing, &RSyntax);
         assert_eq!(
             d.render(&RSyntax),
             format!(
                 "The declarations of package 'somepkg' do not read: bytes follow the record's last entry. [record_damaged]\nThe record may be of another build of rtemis-r8 {v}.\n  Suggestion: reinstall 'somepkg'"
             )
         );
-        let d = RecordSource::TypeObject.record(&RecordError::Magic, &RSyntax);
+        let d = RecordHolder::TypeObject.record(&RecordError::Magic, &RSyntax);
         assert_eq!(
             d.suggestions[0].text(&RSyntax),
             "declare the type again in this session"

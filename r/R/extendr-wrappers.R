@@ -542,7 +542,7 @@ r8_is_registered <- function(name) .Call(wrap__r8_is_registered, name)
 #' @return List: `name`, `code`, `path`, and `message` of each problem; for a
 #'   record that does not read, the refusal of the core's record
 #'   (`r8_refused`), whose code is `record_format`, `record_writer_version`, or
-#'   `record_damaged` (`RecordSource::record()`); for the registry's refusal,
+#'   `record_damaged` (`RecordHolder::record()`); for the registry's refusal,
 #'   its `r8_refused` list. spec: R8/class-system#declaration-record
 #' @keywords internal
 #' @noRd
@@ -1258,7 +1258,7 @@ r8_nearest_name <- function(name, candidates) .Call(wrap__r8_nearest_name, name,
 #' @param record Raw: The record.
 #' @return Named list; for a record that does not read, such as one of another
 #'   build's format, the refusal of the core's record (`r8_refused`,
-#'   `RecordSource::record()`). spec: R8/class-system#declaration-record
+#'   `RecordHolder::record()`). spec: R8/class-system#declaration-record
 #' @keywords internal
 #' @noRd
 r8_column_types_of_record <- function(record) .Call(wrap__r8_column_types_of_record, record)

@@ -1767,7 +1767,7 @@ pub enum Check {
     /// The Parquet file that R8.io's `parquet_open()` opened for one read,
     /// which the read takes: `taken` where a read or `parquet_close()` has
     /// taken it, otherwise the object given holds no such file.
-    ParquetOpened {
+    ParquetFile {
         /// Whether a read or `parquet_close()` has taken the file.
         taken: bool,
     },
@@ -1821,7 +1821,7 @@ impl Check {
             Check::DocumentType { type_name } => {
                 format!("the type `{type_name}` of a value that the call decodes")
             }
-            Check::ParquetOpened { .. } => {
+            Check::ParquetFile { .. } => {
                 "the Parquet file that `parquet_open()` opened for the read".to_string()
             }
             Check::JumpProtection => "the protection of a long walk against R's jumps".to_string(),
@@ -1852,10 +1852,10 @@ impl Check {
             Check::DocumentType { type_name } => Some(format!(
                 "the registry does not hold `{type_name}`, which the call checked before it decoded the value"
             )),
-            Check::ParquetOpened { taken: true } => {
+            Check::ParquetFile { taken: true } => {
                 Some("a read or `parquet_close()` has taken the file".to_string())
             }
-            Check::ParquetOpened { taken: false } => {
+            Check::ParquetFile { taken: false } => {
                 Some("the object given holds no file of `parquet_open()`".to_string())
             }
             Check::JumpProtection => Some(
@@ -2454,7 +2454,7 @@ mod tests {
             d.headline,
             "R8 failed while checking the type `geo::Point` of a value that the call decodes."
         );
-        let d = Internal::record_of(&Check::ParquetOpened { taken: true }, &RSyntax);
+        let d = Internal::record_of(&Check::ParquetFile { taken: true }, &RSyntax);
         assert_eq!(
             d.headline,
             "R8 failed while checking the Parquet file that `parquet_open()` opened for the read."
@@ -2463,7 +2463,7 @@ mod tests {
             d.cause.map(|c| c.headline).as_deref(),
             Some("a read or `parquet_close()` has taken the file")
         );
-        let d = Internal::record_of(&Check::ParquetOpened { taken: false }, &RSyntax);
+        let d = Internal::record_of(&Check::ParquetFile { taken: false }, &RSyntax);
         assert_eq!(
             d.cause.map(|c| c.headline).as_deref(),
             Some("the object given holds no file of `parquet_open()`")

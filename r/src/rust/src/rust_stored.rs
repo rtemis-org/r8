@@ -10,7 +10,7 @@ use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_ffi::{R_xlen_t, SEXPTYPE, VECTOR_ELT};
 use rtemis_r8::abi::{Codec, ERROR, Error, OK, Sexp, Status, UNWIND};
-use rtemis_r8::diagnostic::codecs::CodecVariant;
+use rtemis_r8::diagnostic::codecs::VariantMismatch;
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::messages::r_package::CodecMissing;
 use rtemis_r8::diagnostic::relations::Relation;
@@ -677,7 +677,7 @@ pub(crate) fn check_variant(
     if let Some(d) = unsafe { (*vt).drop } {
         unsafe { d(state) };
     }
-    Err(CodecVariant::Built(found.as_deref(), expected).text())
+    Err(VariantMismatch::Built(found.as_deref(), expected).text())
 }
 
 /// `R8Api.new_value`: wraps a state of a registered Rust-stored struct or
@@ -763,7 +763,7 @@ fn new_value(
     let jumped = || jumped("R could not allocate the value");
     let id = catch_jump(|| crate::value::identity(&q, variant.as_deref(), lookup))
         .ok_or_else(jumped)?
-        .map_err(|_| CodecVariant::Undeclared(&q, variant.as_deref()).fault())?;
+        .map_err(|_| VariantMismatch::Undeclared(&q, variant.as_deref()).fault())?;
     // The value takes the state only when the wrapper returns.
     let out = catch_jump(|| wrap(vt, state, id)).ok_or_else(jumped)?;
     // The caller drops the state of a value that fails, so the value gives

@@ -25,7 +25,7 @@ use rtemis_r8::canonical::{
     civil_datetime_micros, civil_datetime_text, date_days, date_text, datetime_micros,
     datetime_text,
 };
-use rtemis_r8::diagnostic::codecs::CodecVariant;
+use rtemis_r8::diagnostic::codecs::VariantMismatch;
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
@@ -1951,13 +1951,17 @@ fn r8_value_from_document(
                 };
                 if read != variant.as_deref() {
                     drop_state();
-                    let fault = CodecVariant::Read(&q, variant.as_deref(), read);
+                    let fault = VariantMismatch::Read {
+                        type_name: &q,
+                        state: variant.as_deref(),
+                        document: read,
+                    };
                     return Err(fail(fault.text()));
                 }
             }
             let Ok(id) = crate::value::identity(&q, variant.as_deref(), lookup) else {
                 drop_state();
-                let fault = CodecVariant::Undeclared(&q, variant.as_deref());
+                let fault = VariantMismatch::Undeclared(&q, variant.as_deref());
                 return Err(fail(fault.text()));
             };
             let value = unsafe { Robj::from_sexp(crate::rust_stored::wrap(vt, state, id)) };

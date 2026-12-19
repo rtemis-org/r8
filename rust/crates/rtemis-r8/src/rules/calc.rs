@@ -29,7 +29,9 @@ pub use super::each::{
 use super::eval::Scalar;
 use super::extremes::ExtremeBatch;
 use super::kernel::Kernel;
-use super::rows::{Block, Eval, Groups, Held, MISSING, NA_NUMBER, NotEvaluated, Placed, RowError};
+use super::rows::{
+    Block, Eval, Groups, Held, MISSING, NA_NUMBER, Placed, RowError, RowsNotEvaluated,
+};
 use super::sums::SumBatch;
 use super::{Ty, TypeLookup};
 use crate::access::{Access, is_na_real};
@@ -329,7 +331,7 @@ pub enum NotComputed {
 impl NotComputed {
     /// The refusal of an evaluation that gives no result: [`NotComputed::Table`]
     /// with the evaluator's text.
-    pub(super) fn unread(e: NotEvaluated) -> NotComputed {
+    pub(super) fn unread(e: RowsNotEvaluated) -> NotComputed {
         NotComputed::Table(e.to_string())
     }
 }
@@ -1717,7 +1719,7 @@ fn doubles_in<'a, A: Access<'a>>(
     lo: usize,
     buf: &mut [f64],
     cancel: Option<&std::sync::atomic::AtomicBool>,
-) -> Result<(NonFinite, Option<RowError>), NotEvaluated> {
+) -> Result<(NonFinite, Option<RowError>), RowsNotEvaluated> {
     let mut seen = NonFinite::default();
     let mut error = None;
     let end = lo + buf.len();
@@ -1763,7 +1765,7 @@ fn doubles_on_threads<'a, A: Access<'a>>(
     n: usize,
     threads: usize,
     buf: &mut [f64],
-) -> Result<(NonFinite, Option<RowError>), NotEvaluated> {
+) -> Result<(NonFinite, Option<RowError>), RowsNotEvaluated> {
     debug_assert_eq!(buf.len(), n);
     let parts = super::parallel::over_parts(buf, threads, |lo, cells, cancel| {
         doubles_in(shared.eval(), e, kernel, lo, cells, Some(cancel))
@@ -2403,7 +2405,7 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                     )
                 };
                 let eval = evaluated.map_err(|f| match f {
-                    NotEvaluated::Row(error) => {
+                    RowsNotEvaluated::Row(error) => {
                         if let Some(tm) = timer.as_mut() {
                             let i = tm.pending_call(at, None);
                             tm.fail_row(i, &error);
@@ -2419,7 +2421,7 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                             first_row,
                         }
                     }
-                    NotEvaluated::Call {
+                    RowsNotEvaluated::Call {
                         function,
                         group,
                         cause,

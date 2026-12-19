@@ -58,7 +58,8 @@ pub use fault::{Among, Fault, Shape};
 pub use read::{INTEGER_MIN, READ_CODES, ReadFault, read};
 pub(crate) use rows::Held;
 pub use rows::{
-    CallCause, Groups, NotChosen, NotEvaluated, RowError, RowRule, Tally, choose_rows, when_refusal,
+    CallCause, Groups, NotChosen, RowError, RowRule, RowsNotEvaluated, Tally, choose_rows,
+    when_refusal,
 };
 pub(crate) use ty::dollar_type;
 pub use ty::implementors;

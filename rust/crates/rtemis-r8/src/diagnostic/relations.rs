@@ -247,9 +247,9 @@ pub enum IndexForm {
     /// columns.
     Names,
     /// The names of columns in `x[i]`, list-style indexing.
-    ListStyle,
+    OneIndex,
     /// The names of columns in `x[, j]`, matrix-style indexing.
-    MatrixStyle,
+    ColumnIndex,
 }
 
 impl IndexForm {
@@ -261,8 +261,8 @@ impl IndexForm {
                 code: f.string("code")?,
             }),
             "names" => Ok(IndexForm::Names),
-            "list" => Ok(IndexForm::ListStyle),
-            "matrix" => Ok(IndexForm::MatrixStyle),
+            "list" => Ok(IndexForm::OneIndex),
+            "matrix" => Ok(IndexForm::ColumnIndex),
             _ => Err(FactError {
                 key: f.key().to_string(),
                 fact: "form".to_string(),
@@ -284,8 +284,8 @@ impl IndexForm {
                 return format!("a rule for a condition on columns, {}", s.call(&rule));
             }
             IndexForm::Names => None,
-            IndexForm::ListStyle => Some(false),
-            IndexForm::MatrixStyle => Some(true),
+            IndexForm::OneIndex => Some(false),
+            IndexForm::ColumnIndex => Some(true),
         };
         let indexed = matrix.and_then(|matrix| {
             s.action(&HostAction::IndexByNames {
@@ -2380,18 +2380,18 @@ mod tests {
         let names = "the names of columns, c(\"Species\", \"Petal.Width\")";
         assert_eq!(expected(IndexForm::Names, r), names);
         assert_eq!(
-            expected(IndexForm::ListStyle, r),
+            expected(IndexForm::OneIndex, r),
             "the names of columns, x[c(\"Species\", \"Petal.Width\")]"
         );
         assert_eq!(
-            expected(IndexForm::MatrixStyle, r),
+            expected(IndexForm::ColumnIndex, r),
             "the names of columns, x[, c(\"Species\", \"Petal.Width\")]"
         );
         let neutral = "the names of columns, [\"Species\", \"Petal.Width\"]";
         for form in [
             IndexForm::Names,
-            IndexForm::ListStyle,
-            IndexForm::MatrixStyle,
+            IndexForm::OneIndex,
+            IndexForm::ColumnIndex,
         ] {
             assert_eq!(expected(form, &Neutral), neutral);
         }

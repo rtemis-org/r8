@@ -15,7 +15,7 @@ use std::ffi::c_void;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-use rtemis_r8::diagnostic::records::RecordSource;
+use rtemis_r8::diagnostic::records::RecordHolder;
 use rtemis_r8::ir::TypeDef;
 use rtemis_r8::name::{Name, NameError, QualifiedName};
 use rtemis_r8::problem::RSyntax;
@@ -65,10 +65,10 @@ pub(crate) fn put(package: &str, module: *const c_void, types: Vec<(Name, TypeDe
 
 /// `R8Api.pin`: adds the types of a declaration record that `module` does not
 /// hold. A record that does not read is the core's fault of
-/// [`RecordSource::fault`], of the code `record_format`, `record_writer_version`, or
+/// [`RecordHolder::fault`], of the code `record_format`, `record_writer_version`, or
 /// `record_damaged`. spec: R8/class-system#declaration-record
 pub(crate) fn add(module: *const c_void, bytes: &[u8]) -> Result<(), (&'static str, String)> {
-    let entries = record::decode(bytes).map_err(|e| RecordSource::Pin.fault(&e, &RSyntax))?;
+    let entries = record::decode(bytes).map_err(|e| RecordHolder::Pin.fault(&e, &RSyntax))?;
     let mut held = modules();
     let Some(m) = held.get_mut(&(module as usize)) else {
         return Err((

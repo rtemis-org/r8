@@ -9,7 +9,7 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::calc::{
     Argument, Call, CallFailed, CallValue, Data, Functions, NotComputed, compute,
 };
-use rtemis_r8::rules::{CallCause, DocumentSet, NotEvaluated, TypeLookup, Undefined};
+use rtemis_r8::rules::{CallCause, DocumentSet, RowsNotEvaluated, TypeLookup, Undefined};
 use serde_json::{Value, json};
 
 fn docs() -> DocumentSet {
@@ -374,7 +374,7 @@ fn an_argument_without_a_value_is_refused_by_its_row() {
 /// subject.
 #[test]
 fn the_evaluators_refusals_write_their_texts() {
-    let call = |cause| NotEvaluated::Call {
+    let call = |cause| RowsNotEvaluated::Call {
         function: "ns::wmean".to_string(),
         group: 1,
         cause,
@@ -389,7 +389,7 @@ fn the_evaluators_refusals_write_their_texts() {
             "the host gives 1 values for 2 calls",
         ),
         (
-            NotEvaluated::Row(rtemis_r8::rules::RowError {
+            RowsNotEvaluated::Row(rtemis_r8::rules::RowError {
                 row: 3,
                 count: 1,
                 cause: Undefined::DivisionByZero,
@@ -397,7 +397,7 @@ fn the_evaluators_refusals_write_their_texts() {
             Undefined::DivisionByZero.text(),
         ),
         (
-            NotEvaluated::Internal("the operands are of one kind"),
+            RowsNotEvaluated::Internal("the operands are of one kind"),
             "the operands are of one kind",
         ),
     ];
@@ -411,7 +411,7 @@ fn the_evaluators_refusals_write_their_texts() {
 #[test]
 fn the_refusal_of_too_many_rows_states_the_limit() {
     assert_eq!(
-        NotEvaluated::TooManyRows(5_000_000_000).to_string(),
+        RowsNotEvaluated::TooManyRows(5_000_000_000).to_string(),
         "rows are chosen in a table of at most 4,294,967,295; this one has 5000000000"
     );
 }

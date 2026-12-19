@@ -89,7 +89,7 @@ pub enum Source {
 /// The flags that a closing names, where a table's extra columns of doubles
 /// took a type that refuses non-finite values ([`flags_closing()`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Flags {
+pub enum TypesArgument {
     /// The types of a raven's columns, `to_raven(x, types = )`.
     Raven,
     /// The type of a computed column, `calc(type = )`.
@@ -124,7 +124,7 @@ pub struct Context {
     /// The type's variant, or empty.
     pub variant: String,
     /// The flags that a closing names.
-    pub flags: Option<Flags>,
+    pub flags: Option<TypesArgument>,
     /// The column that an assignment replaces.
     pub column: Option<ColumnWritten>,
     /// The suggestions of the site, each beginning with its action, after
@@ -218,9 +218,9 @@ impl Context {
             variant: text(src, "variant")?.unwrap_or_default(),
             flags: text(src, "flags")?.map(|f| {
                 if f == "calc" {
-                    Flags::Calc
+                    TypesArgument::Calc
                 } else {
-                    Flags::Raven
+                    TypesArgument::Raven
                 }
             }),
             column,
@@ -318,7 +318,7 @@ pub fn record(
     }
     let admits = context
         .flags
-        .and_then(|f| flags_closing(errors, f == Flags::Calc, s));
+        .and_then(|f| flags_closing(errors, f == TypesArgument::Calc, s));
     let column_lines = context.column.as_ref().map_or_else(Vec::new, |c| {
         let op = match &context.source {
             Some(Source::Assignment { op, .. }) => Some(op.as_str()),

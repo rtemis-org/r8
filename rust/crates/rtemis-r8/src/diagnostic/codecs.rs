@@ -11,34 +11,45 @@ use crate::name::QualifiedName;
 /// A state of the codec of a Rust-stored enum whose variant differs from the
 /// one that the call expects. A variant that the codec names none of is
 /// `None`, and the message writes it as the empty name.
-pub enum CodecVariant<'a> {
+pub enum VariantMismatch<'a> {
     /// `Built(found, expected)`: the codec built a state of the variant
     /// `found` for the variant `expected`.
     Built(Option<&'a str>, &'a str),
-    /// `Read(type_name, state, document)`: the codec of the enum `type_name`
-    /// read the variant `state` from a document of the variant `document`.
-    Read(&'a QualifiedName, Option<&'a str>, Option<&'a str>),
+    /// The codec of an enum read a state of one variant from a document of
+    /// another.
+    Read {
+        /// The enum's qualified name.
+        type_name: &'a QualifiedName,
+        /// The variant of the state.
+        state: Option<&'a str>,
+        /// The variant of the document.
+        document: Option<&'a str>,
+    },
     /// `Undeclared(type_name, variant)`: the codec of the enum `type_name`
     /// built a state of the variant `variant`, which the declaration of
     /// `type_name` does not hold.
     Undeclared(&'a QualifiedName, Option<&'a str>),
 }
 
-impl CodecVariant<'_> {
+impl VariantMismatch<'_> {
     /// The code `codec_variant` and the message.
     pub fn fault(&self) -> (&'static str, String) {
         let or = |v: &Option<&str>| v.unwrap_or_default().to_string();
         let message = match self {
-            CodecVariant::Built(found, expected) => format!(
+            VariantMismatch::Built(found, expected) => format!(
                 "the codec built a state of the variant `{}` for the variant `{expected}`",
                 or(found)
             ),
-            CodecVariant::Read(q, state, document) => format!(
+            VariantMismatch::Read {
+                type_name: q,
+                state,
+                document,
+            } => format!(
                 "the codec of `{q}` read the variant `{}` from a document of the variant `{}`",
                 or(state),
                 or(document)
             ),
-            CodecVariant::Undeclared(q, variant) => format!(
+            VariantMismatch::Undeclared(q, variant) => format!(
                 "the codec of `{q}` built a state of the variant `{}`, which `{q}` does not declare",
                 or(variant)
             ),
@@ -62,12 +73,16 @@ mod tests {
     #[test]
     fn a_codec_variant_fault_names_the_variants() {
         let q = QualifiedName::parse("geo::Shape").unwrap();
-        let built = CodecVariant::Built(Some("Circle"), "Square");
+        let built = VariantMismatch::Built(Some("Circle"), "Square");
         assert_eq!(
             built.text(),
             "the codec built a state of the variant `Circle` for the variant `Square` [codec_variant]"
         );
-        let read = CodecVariant::Read(&q, Some("Circle"), None);
+        let read = VariantMismatch::Read {
+            type_name: &q,
+            state: Some("Circle"),
+            document: None,
+        };
         assert_eq!(
             read.fault(),
             (
@@ -75,7 +90,7 @@ mod tests {
                 "the codec of `geo::Shape` read the variant `Circle` from a document of the variant ``".to_string()
             )
         );
-        let undeclared = CodecVariant::Undeclared(&q, Some("Hexagon"));
+        let undeclared = VariantMismatch::Undeclared(&q, Some("Hexagon"));
         assert_eq!(
             undeclared.fault().1,
             "the codec of `geo::Shape` built a state of the variant `Hexagon`, which `geo::Shape` does not declare"

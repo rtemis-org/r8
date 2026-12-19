@@ -1001,13 +1001,13 @@ fn read_vectors(
 struct Opened(RefCell<Option<Parquet>>);
 
 /// Takes the file that an external pointer of `parquet_open()` holds, which leaves
-/// it empty; the record of R8's failure `internal` (`Check::ParquetOpened`)
+/// it empty; the record of R8's failure `internal` (`Check::ParquetFile`)
 /// where a read or `parquet_close()` has taken it, or `file` holds none.
 fn take_opened(file: &Robj) -> std::result::Result<Parquet, Robj> {
     use rtemis_r8::{diagnostic::tables::*, problem::RSyntax};
     let held = ExternalPtr::<Opened>::try_from(file).ok();
     let taken = held.is_some();
-    let d = || Internal::record_of(&Check::ParquetOpened { taken }, &RSyntax);
+    let d = || Internal::record_of(&Check::ParquetFile { taken }, &RSyntax);
     (held.and_then(|h| h.0.borrow_mut().take())).ok_or_else(|| record_refusal("internal", &d()))
 }
 

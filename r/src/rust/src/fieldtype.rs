@@ -145,12 +145,12 @@ fn field_type_list(t: &FieldType) -> Robj {
 /// @param record Raw: The record.
 /// @return Named list; for a record that does not read, such as one of another
 ///   build's format, the refusal of the core's record (`r8_refused`,
-///   `RecordSource::record()`). spec: R8/class-system#declaration-record
+///   `RecordHolder::record()`). spec: R8/class-system#declaration-record
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_column_types_of_record(record: Raw) -> extendr_api::Result<Robj> {
-    use rtemis_r8::{diagnostic::records::RecordSource::ColumnTypes, problem::RSyntax};
+    use rtemis_r8::{diagnostic::records::RecordHolder::ColumnTypes, problem::RSyntax};
     let columns = match rtemis_r8::record::decode_column_types(record.as_slice()) {
         Ok(columns) => columns,
         Err(e) => return Ok(crate::table::refusal(&ColumnTypes.record(&e, &RSyntax))),

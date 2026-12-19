@@ -12,7 +12,7 @@ use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use rtemis_r8::canonical::canonical_text;
 use rtemis_r8::compiled::Snapshot;
-use rtemis_r8::diagnostic::records::RecordSource;
+use rtemis_r8::diagnostic::records::RecordHolder;
 use rtemis_r8::ir::json::forms::DocumentForm;
 use rtemis_r8::ir::{IR_VERSION, IrDocument, Logic, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
@@ -1296,7 +1296,7 @@ fn r8_is_registered(name: crate::utf8::Utf8) -> bool {
 /// @return List: `name`, `code`, `path`, and `message` of each problem; for a
 ///   record that does not read, the refusal of the core's record
 ///   (`r8_refused`), whose code is `record_format`, `record_writer_version`, or
-///   `record_damaged` (`RecordSource::record()`); for the registry's refusal,
+///   `record_damaged` (`RecordHolder::record()`); for the registry's refusal,
 ///   its `r8_refused` list. spec: R8/class-system#declaration-record
 /// @keywords internal
 /// @noRd
@@ -1310,9 +1310,9 @@ fn r8_declare_records(records: List, source: crate::utf8::Utf8, check: bool) -> 
         format!("package '{source}'")
     };
     let holder = if source.is_empty() {
-        RecordSource::TypeObject
+        RecordHolder::TypeObject
     } else {
-        RecordSource::Package(source)
+        RecordHolder::Package(source)
     };
     let mut all = Vec::new();
     for r in records.values() {

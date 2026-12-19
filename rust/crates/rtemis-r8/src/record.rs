@@ -241,7 +241,7 @@ impl RecordError {
     /// Whether the fault is one of the decoding of entries after a header
     /// that this crate reads: a record that another build of this release
     /// wrote, of another layout, gives one.
-    pub fn is_decoding_fault(&self) -> bool {
+    pub fn is_decoding_failure(&self) -> bool {
         matches!(
             self,
             RecordError::Truncated

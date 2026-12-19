@@ -981,8 +981,8 @@ fn a_record_of_declarations_is_refused_with_its_reason() {
     trailing.push(0);
     let e = read_declaration_record(&reseal(trailing), &outer, hash).unwrap_err();
     assert_eq!(e, DeclarationRecordError::Record(RecordError::Trailing));
-    assert!(RecordError::Trailing.is_decoding_fault());
-    assert!(!RecordError::Checksum.is_decoding_fault());
+    assert!(RecordError::Trailing.is_decoding_failure());
+    assert!(!RecordError::Checksum.is_decoding_failure());
     // Another hash.
     let e = read_declaration_record(&bytes, &outer, Digest([0; 32]))
         .unwrap_err()

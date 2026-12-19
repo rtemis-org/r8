@@ -197,7 +197,7 @@ impl RowRule {
         &self,
         table: A,
         rows: usize,
-    ) -> Result<Failing, NotEvaluated> {
+    ) -> Result<Failing, RowsNotEvaluated> {
         let mut out = Failing::default();
         if rows == 0 {
             return Ok(out);
@@ -232,13 +232,13 @@ impl RowRule {
         &self,
         table: A,
         rows: usize,
-    ) -> Result<Result<Vec<u32>, RowError>, NotEvaluated> {
+    ) -> Result<Result<Vec<u32>, RowError>, RowsNotEvaluated> {
         let mut out: Vec<u32> = Vec::new();
         if rows == 0 {
             return Ok(Ok(out));
         }
         if u32::try_from(rows).is_err() {
-            return Err(NotEvaluated::TooManyRows(rows));
+            return Err(RowsNotEvaluated::TooManyRows(rows));
         }
         let mut error: Option<RowError> = None;
         let eval = Eval::new(&self.rows, &|n| table.member(n), rows, None, 1)?;
@@ -304,7 +304,7 @@ impl RowRule {
         table: A,
         rows: usize,
         limit: usize,
-    ) -> Result<Tally, NotEvaluated> {
+    ) -> Result<Tally, RowsNotEvaluated> {
         let mut out = Tally::default();
         if rows == 0 {
             return Ok(out);
@@ -655,22 +655,22 @@ impl<'e, 'a> Block<'e, 'a> {
     }
 
     /// The logicals of a condition.
-    pub(super) fn logicals(self, n: usize) -> Result<Vec<u8>, NotEvaluated> {
+    pub(super) fn logicals(self, n: usize) -> Result<Vec<u8>, RowsNotEvaluated> {
         match self {
             Block::Bool(x) => Ok(x),
             Block::One(Scalar::Bool(b)) => Ok(vec![u8::from(b); n]),
             Block::Nothing(s) => Ok(vec![logical_of_state(s); n]),
-            _ => Err(NotEvaluated::Internal("a condition is a logical")),
+            _ => Err(RowsNotEvaluated::Internal("a condition is a logical")),
         }
     }
 
     /// The numbers, or the one of every row, and the states.
-    fn numbers(&self, n: usize) -> Result<(Operand<'_>, States), NotEvaluated> {
+    fn numbers(&self, n: usize) -> Result<(Operand<'_>, States), RowsNotEvaluated> {
         match self {
             Block::Number(x, s) => Ok((Operand::Many(x.all()), s.clone())),
             Block::One(Scalar::Num(x)) => Ok((Operand::One(*x), None)),
             Block::Nothing(s) => Ok((Operand::One(NA_NUMBER), (*s > MISSING).then(|| vec![*s; n]))),
-            _ => Err(NotEvaluated::Internal("the operand is a number")),
+            _ => Err(RowsNotEvaluated::Internal("the operand is a number")),
         }
     }
 
@@ -1156,7 +1156,7 @@ pub(super) enum Values {
 /// `Display` writes the text that a message states after its subject.
 /// spec: R8/cleanup#typed-messages
 #[derive(Debug, Clone, PartialEq)]
-pub enum NotEvaluated {
+pub enum RowsNotEvaluated {
     /// A choice of rows indexes at most `u32::MAX` rows; the table has this
     /// many.
     TooManyRows(usize),
@@ -1201,16 +1201,16 @@ pub enum CallCause {
     },
 }
 
-impl std::fmt::Display for NotEvaluated {
+impl std::fmt::Display for RowsNotEvaluated {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            NotEvaluated::TooManyRows(rows) => write!(
+            RowsNotEvaluated::TooManyRows(rows) => write!(
                 f,
                 "rows are chosen in a table of at most 4,294,967,295; this one has {rows}"
             ),
-            NotEvaluated::Row(e) => f.write_str(e.cause.text()),
-            NotEvaluated::Call { cause, .. } => write!(f, "{cause}"),
-            NotEvaluated::Internal(requirement) => f.write_str(requirement),
+            RowsNotEvaluated::Row(e) => f.write_str(e.cause.text()),
+            RowsNotEvaluated::Call { cause, .. } => write!(f, "{cause}"),
+            RowsNotEvaluated::Internal(requirement) => f.write_str(requirement),
         }
     }
 }
@@ -1345,7 +1345,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         rows: usize,
         groups: Option<Arc<Groups>>,
         threads: usize,
-    ) -> Result<Self, NotEvaluated> {
+    ) -> Result<Self, RowsNotEvaluated> {
         Self::with_functions(
             of,
             cells,
@@ -1376,7 +1376,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         batch: Option<&SumBatch<'a>>,
         extremes: Option<&ExtremeBatch<'a>>,
         done: &mut dyn FnMut(usize, std::time::Instant, bool),
-    ) -> Result<Self, NotEvaluated> {
+    ) -> Result<Self, RowsNotEvaluated> {
         let columns = of
             .cells
             .iter()
@@ -1437,7 +1437,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         kind: Kind,
         cells: &[Cell],
         functions: &dyn Functions,
-    ) -> Result<Aggregated, NotEvaluated> {
+    ) -> Result<Aggregated, RowsNotEvaluated> {
         // The cells of each argument that is not one column, of every row,
         // with the zone of its date-times.
         let mut data: Vec<Option<(Data, Option<&str>)>> = Vec::with_capacity(args.len());
@@ -1456,7 +1456,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         calc::append(&mut out, &b, lo, hi - lo, &mut error);
                     }
                     if let Some(e) = error {
-                        return Err(NotEvaluated::Row(e));
+                        return Err(RowsNotEvaluated::Row(e));
                     }
                     Some((out, zone.as_deref()))
                 }
@@ -1513,13 +1513,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
         let got = functions
             .call(function, &calls)
-            .map_err(|f| NotEvaluated::Call {
+            .map_err(|f| RowsNotEvaluated::Call {
                 function: function.to_string(),
                 group: f.at,
                 cause: CallCause::Host(f.message),
             })?;
         if got.len() != g {
-            return Err(NotEvaluated::Call {
+            return Err(RowsNotEvaluated::Call {
                 function: function.to_string(),
                 group: 0,
                 cause: CallCause::Count {
@@ -1530,7 +1530,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
         let mut values = CallValues::new(kind, g);
         for (k, v) in got.into_iter().enumerate() {
-            values.set(k, v).map_err(|cause| NotEvaluated::Call {
+            values.set(k, v).map_err(|cause| RowsNotEvaluated::Call {
                 function: function.to_string(),
                 group: k,
                 cause,
@@ -1669,7 +1669,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
 
     /// What the rule is in each row of `lo..hi`: true where its `when` is
     /// false or missing.
-    fn holds(&self, of: &Rows, lo: usize, hi: usize) -> Result<Vec<u8>, NotEvaluated> {
+    fn holds(&self, of: &Rows, lo: usize, hi: usize) -> Result<Vec<u8>, RowsNotEvaluated> {
         let mut out = self.results(of, lo, hi)?;
         if of.when.is_some() {
             out.iter_mut().filter(|x| **x == NA).for_each(|x| *x = 1);
@@ -1679,7 +1679,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
 
     /// What the rule is in each row of `lo..hi`: true where its `when` is
     /// false, and missing where that is.
-    fn results(&self, of: &Rows, lo: usize, hi: usize) -> Result<Vec<u8>, NotEvaluated> {
+    fn results(&self, of: &Rows, lo: usize, hi: usize) -> Result<Vec<u8>, RowsNotEvaluated> {
         crate::progress::tick_block();
         let mut out = self.block(&of.invariant, lo, hi)?.logicals(hi - lo)?;
         if let Some(w) = &of.when {
@@ -1802,7 +1802,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// The value of an aggregate for each group, or for the table, and its
     /// state. An operand that reads no cell outside an aggregate has one
     /// value for each group, which counts once.
-    fn aggregate(&self, op: Op, operands: &[Expr], skip: bool) -> Result<Aggregated, NotEvaluated> {
+    fn aggregate(
+        &self,
+        op: Op,
+        operands: &[Expr],
+        skip: bool,
+    ) -> Result<Aggregated, RowsNotEvaluated> {
         let g = self.group_count();
         let groups = self.groups.clone();
         let group = |r: usize| groups.as_ref().map_or(0, |x| x.ids[r] as usize);
@@ -2094,7 +2099,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// value and `NaN` as another; with it, the cells that `is.na()` finds,
     /// `NaN` included, are left out. A cell that is an
     /// error makes its group's value that error. spec: R8/raven#summaries
-    fn cell_aggregate(&self, op: Op, e: &Expr, skip: bool) -> Result<Aggregated, NotEvaluated> {
+    fn cell_aggregate(&self, op: Op, e: &Expr, skip: bool) -> Result<Aggregated, RowsNotEvaluated> {
         let g = self.group_count();
         let groups = self.groups.clone();
         let group = |r: usize| groups.as_ref().map_or(0, |x| x.ids[r] as usize);
@@ -2157,7 +2162,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                             let v = match &mut values {
                                 Some(v) => v,
                                 None => values.insert(values_like(&b, g).ok_or(
-                                    NotEvaluated::Internal(
+                                    RowsNotEvaluated::Internal(
                                         "the operand of `first()` or `last()` has no kind",
                                     ),
                                 )?),
@@ -2193,7 +2198,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         e: &'e Expr,
         lo: usize,
         hi: usize,
-    ) -> Result<Block<'e, 'a>, NotEvaluated> {
+    ) -> Result<Block<'e, 'a>, RowsNotEvaluated> {
         let n = hi - lo;
         match e {
             Expr::Lit(Scalar::Null) => Ok(Block::Nothing(MISSING)),
@@ -2254,7 +2259,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             })),
             Expr::If(parts) => self.choice(parts, lo, hi),
             Expr::Op(op, args) => self.operation(e, *op, args, lo, hi),
-            _ => Err(NotEvaluated::Internal("the expression reads a whole field")),
+            _ => Err(RowsNotEvaluated::Internal(
+                "the expression reads a whole field",
+            )),
         }
     }
 
@@ -2268,7 +2275,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         lo: usize,
         hi: usize,
         out: &mut [f64],
-    ) -> Result<Placed<'e, 'a>, NotEvaluated> {
+    ) -> Result<Placed<'e, 'a>, RowsNotEvaluated> {
         let n = hi - lo;
         let (op, [x, y]) = match e {
             Expr::Op(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div), args) => match &args[..] {
@@ -2565,7 +2572,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
 
     /// Calls `f` with the group and the number of each row of `e` that has
     /// one.
-    fn each_number(&self, e: &Expr, mut f: impl FnMut(usize, f64)) -> Result<(), NotEvaluated> {
+    fn each_number(&self, e: &Expr, mut f: impl FnMut(usize, f64)) -> Result<(), RowsNotEvaluated> {
         for lo in (0..self.rows).step_by(BLOCK) {
             crate::progress::tick_block();
             let hi = (lo + BLOCK).min(self.rows);
@@ -2623,7 +2630,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         parts: &'e [Expr],
         lo: usize,
         hi: usize,
-    ) -> Result<Block<'e, 'a>, NotEvaluated> {
+    ) -> Result<Block<'e, 'a>, RowsNotEvaluated> {
         let n = hi - lo;
         // The branch of each row, or the state of the condition that has none.
         let last = parts.len() / 2;
@@ -2704,7 +2711,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     .collect(),
             ));
         }
-        Err(NotEvaluated::Internal(
+        Err(RowsNotEvaluated::Internal(
             "the values of an `if` are of one kind",
         ))
     }
@@ -2716,7 +2723,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         args: &'e [Expr],
         lo: usize,
         hi: usize,
-    ) -> Result<Block<'e, 'a>, NotEvaluated> {
+    ) -> Result<Block<'e, 'a>, RowsNotEvaluated> {
         let n = hi - lo;
         let one = |k: usize| self.block(&args[k], lo, hi);
         match op {
@@ -2924,7 +2931,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 };
                 Ok(Block::Number(Numbers::Own(out), states))
             }
-            _ => Err(NotEvaluated::Internal("the operator reads a whole field")),
+            _ => Err(RowsNotEvaluated::Internal(
+                "the operator reads a whole field",
+            )),
         }
     }
 
@@ -3001,7 +3010,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         a: &Block<'e, 'a>,
         b: &Block<'e, 'a>,
         n: usize,
-    ) -> Result<Block<'e, 'a>, NotEvaluated> {
+    ) -> Result<Block<'e, 'a>, RowsNotEvaluated> {
         use std::cmp::Ordering;
         let ordered = |o: Ordering| match op {
             Op::Eq => o == Ordering::Equal,
@@ -3078,7 +3087,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Block::Bool(x) => Ok(x.clone()),
             Block::One(s) => Block::One(s.clone()).logicals(n),
             Block::Nothing(s) => Block::Nothing(*s).logicals(n),
-            _ => Err(NotEvaluated::Internal("the operands are of one kind")),
+            _ => Err(RowsNotEvaluated::Internal("the operands are of one kind")),
         };
         let (x, y) = (logicals(a)?, logicals(b)?);
         Ok(Block::Bool(
@@ -3103,7 +3112,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         needle: &Block<'e, 'a>,
         xs: &'e [Scalar],
         n: usize,
-    ) -> Result<Block<'e, 'a>, NotEvaluated> {
+    ) -> Result<Block<'e, 'a>, RowsNotEvaluated> {
         let set = Set::of(xs);
         if let Block::Label(codes, levels) = needle {
             return Ok(Block::Bool(self.by_level(
@@ -3156,7 +3165,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     })
                     .collect(),
             )),
-            _ => Err(NotEvaluated::Internal("`in` takes a value")),
+            _ => Err(RowsNotEvaluated::Internal("`in` takes a value")),
         }
     }
 }
@@ -3218,8 +3227,8 @@ fn values_like(b: &Block<'_, '_>, g: usize) -> Option<Values> {
 }
 
 /// Sets place `k` of `v` to cell `i` of `b`, a cell with a value.
-fn put_cell(v: &mut Values, k: usize, b: &Block<'_, '_>, i: usize) -> Result<(), NotEvaluated> {
-    let other = || NotEvaluated::Internal("the cells of the operand are of more than one kind");
+fn put_cell(v: &mut Values, k: usize, b: &Block<'_, '_>, i: usize) -> Result<(), RowsNotEvaluated> {
+    let other = || RowsNotEvaluated::Internal("the cells of the operand are of more than one kind");
     match v {
         Values::Numbers(x) if b.is_number() => x[k] = calc::number(b, i),
         Values::Times(x, _) => x[k] = b.time(i).map_err(|_| other())?,
