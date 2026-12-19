@@ -456,11 +456,18 @@ fn read_columns(
 ) -> Result<std::result::Result<Stacked, Robj>> {
     let mut each =
         |s: SEXP, entry: Option<usize>| -> Result<std::result::Result<Vec<String>, Robj>> {
-            let expr = crate::rview::list_member(s, "expr")
-                .ok_or_else(|| Error::Other("an `each()` value without its call".to_string()))?;
+            let Some(expr) = crate::rview::list_member(s, "expr") else {
+                let check = rtemis_r8::diagnostic::tables::Check::EachCall;
+                return Ok(Err(refusal(
+                    &rtemis_r8::diagnostic::tables::Internal::record_of(
+                        &check,
+                        &rtemis_r8::problem::RSyntax,
+                    ),
+                )));
+            };
             Ok(match each_columns(h, x, expr)? {
                 Ok(e) => {
-                    let selected = e.selected.clone();
+                    let selected = e.selected.iter().map(|&k| h.names[k].to_string()).collect();
                     considering.push(Considering { entry, each: e });
                     Ok(selected)
                 }

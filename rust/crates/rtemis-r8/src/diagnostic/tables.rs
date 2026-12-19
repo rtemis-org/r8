@@ -1832,6 +1832,19 @@ pub enum Check {
     /// walk's frame; it ran nothing, or a jump ended the walk where none is
     /// held. spec: R8/class-system#c-interface
     JumpProtection,
+    /// The arguments that R8's routine gives the body in Rust of the function
+    /// `function`, which takes `expected` of them.
+    BodyArguments {
+        /// The function's qualified name.
+        function: String,
+        /// The arguments that the body takes.
+        expected: usize,
+        /// The arguments that it received.
+        received: usize,
+    },
+    /// The call that an `each()` value holds in its member `expr`, which the
+    /// value lacks.
+    EachCall,
 }
 
 impl Check {
@@ -1868,6 +1881,11 @@ impl Check {
                 "the Parquet file that `parquet_open()` opened for the read".to_string()
             }
             Check::JumpProtection => "the protection of a long walk against R's jumps".to_string(),
+            Check::BodyArguments { function, .. } => format!(
+                "the arguments of the body in Rust of `{}`",
+                s.function(function)
+            ),
+            Check::EachCall => "the call that an `each()` value holds".to_string(),
         }
     }
 
@@ -1900,6 +1918,13 @@ impl Check {
                 "the protection ran nothing, or a jump of R ended the walk and is not held"
                     .to_string(),
             ),
+            Check::BodyArguments {
+                expected, received, ..
+            } => Some(format!(
+                "the body takes {}, and received {received}",
+                pluralize(*expected as u64, "argument", "arguments")
+            )),
+            Check::EachCall => Some("the value holds no member `expr`".to_string()),
             Check::Companion { function, plan } => Some(format!(
                 "`{}` has no body in Rust of its {}",
                 s.function(function),
@@ -2508,6 +2533,31 @@ mod tests {
         assert_eq!(
             Internal::text_of(&Check::JumpProtection, &RSyntax),
             "R8 failed while checking the protection of a long walk against R's jumps. [internal]\n       Cause: the protection ran nothing, or a jump of R ended the walk and is not held\n  Suggestion: report the error to R8's maintainers, with its code and its cause"
+        );
+        let d = Internal::record_of(
+            &Check::BodyArguments {
+                function: "R8::select".into(),
+                expected: 3,
+                received: 2,
+            },
+            &RSyntax,
+        );
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking the arguments of the body in Rust of `r8select()`."
+        );
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some("the body takes 3 arguments, and received 2")
+        );
+        let d = Internal::record_of(&Check::EachCall, &RSyntax);
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking the call that an `each()` value holds."
+        );
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some("the value holds no member `expr`")
         );
     }
 

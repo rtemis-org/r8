@@ -40,7 +40,7 @@ use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::assign::{
     AssignCall, GivenColumn, Part as AssignPart, Source, assign, dry_run,
 };
-use rtemis_r8::table::extract::{ExtractCall, Rows, extract};
+use rtemis_r8::table::extract::{ExtractCall, KeptColumn, Rows, extract, kept_columns};
 use rtemis_r8::table::facts::{Fact, Facts};
 use rtemis_r8::table::part::{number_rules, units_refusal};
 use rtemis_r8::table::sort;
@@ -1922,7 +1922,8 @@ fn table_get(
     call: ExtractCall,
     threads: i32,
 ) -> Result<Robj> {
-    crate::interrupt::interruptible(x, || {
+    // Without rows asked, the walk reads no row, as in `by_names_status()`.
+    crate::interrupt::interruptible_if(!is_null(is) && crate::interrupt::long(x), || {
         with_threads(threads, || {
             let h = match Held::from_value(x) {
                 Ok(h) => h,
@@ -1982,31 +1983,97 @@ pub(crate) const SELECT: crate::exports::Own = crate::exports::Own {
     generic: Some("R8::select"),
 };
 
-/// The columns `columns` of the table `x`, the arguments of
-/// `select_names()`, which the routine `native` checked: `x` a value of a
-/// table and `columns` distinct strings; the routine raises the message of
-/// the rules that the result leaves at the call's `verbosity`. A refusal, such
-/// as a name that is no column, is the slot's (`crate::exports::refuse()`).
-fn select_names(argv: *const rtemis_r8::abi::Sexp, n: usize) -> Option<Result<Robj>> {
-    if n != 3 {
-        return None;
-    }
-    let (x, j) = unsafe { (*argv as SEXP, *argv.add(1) as SEXP) };
-    Some(table_get(
-        x,
-        unsafe { R_NilValue },
-        j,
-        ("i", "columns"),
-        unsafe { R_NilValue },
-        ExtractCall::Select,
-        1,
-    ))
+/// The row of `drop_names()`, the method of `r8drop()` for names, among R8's
+/// functions whose bodies are in Rust (`crate::exports::r8_register_own()`).
+pub(crate) const DROP: crate::exports::Own = crate::exports::Own {
+    name: "R8::drop_names",
+    params: &["x", "columns", "verbosity"],
+    body: drop_body,
+    dry_run: Some(drop_dry_run),
+    explain: None,
+    generic: Some("R8::drop"),
+};
+
+/// What a body of a call that keeps some columns of a table gives: the value,
+/// or, for `r8dry_run()`, its description.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Give {
+    /// The value.
+    Value,
+    /// The description of the value ([`kept_description()`]).
+    DryRun,
 }
 
-/// Whether `v` is a refusal of `table_get()`.
+/// Whether `v` is a refusal of a body.
 fn is_refusal(v: &Robj) -> bool {
     let x = unsafe { v.get() };
     inherits(x, "r8_refused") || inherits(x, "r8_problems")
+}
+
+/// The refusal of a body of the function `own` that received `n` arguments
+/// where its row's `params` name the count it takes: R8's own check
+/// (`Check::BodyArguments`), named after the generic that the user calls.
+fn body_arguments_refusal(own: &crate::exports::Own, n: usize) -> Robj {
+    let check = rtemis_r8::diagnostic::tables::Check::BodyArguments {
+        function: own.generic.unwrap_or(own.name).to_string(),
+        expected: own.params.len(),
+        received: n,
+    };
+    refusal(&Internal::record_of(&check, &RSyntax))
+}
+
+/// The status of the body of `select_names()` or `drop_names()`, the method
+/// `own` for names, which gives `give` of the checked arguments `argv`: `x`, a
+/// value of a table, and `columns`, distinct strings. A refusal, such as a
+/// name that is no column, is the slot's (`crate::exports::refuse()`); the
+/// routine `native` raises the message of the rules that the result leaves
+/// at the call's `verbosity`. The walk reads the names, the vectors, and the
+/// metadata of `x`, and no row (`Rows::Every`), so it runs without the hook
+/// of the user's interrupt and without the look at each column of
+/// `crate::interrupt::long()`. spec: R8/raven#operations
+fn by_names_status(
+    own: &crate::exports::Own,
+    call: ExtractCall,
+    give: Give,
+    argv: *const rtemis_r8::abi::Sexp,
+    n: usize,
+    result: *mut rtemis_r8::abi::Sexp,
+    err: *mut rtemis_r8::abi::Error,
+) -> rtemis_r8::abi::Status {
+    crate::exports::own_status(result, err, || {
+        if n != own.params.len() {
+            return Ok(Err(body_arguments_refusal(own, n)));
+        }
+        let (x, j) = unsafe { (*argv as SEXP, *argv.add(1) as SEXP) };
+        let v = crate::interrupt::interruptible_if(false, || {
+            let h = match Held::from_value(x) {
+                Ok(h) => h,
+                Err(e) => return Ok(not_held_refusal(e, x)),
+            };
+            match named_columns(j, &h.names) {
+                Ok(asked) => kept(&h, asked, call, give),
+                Err(refused) => Ok(refused),
+            }
+        })?;
+        Ok(if is_refusal(&v) { Err(v) } else { Ok(v) })
+    })
+}
+
+/// The value of the columns of the table `h` that the call `call` keeps of
+/// the columns `asked`, each by its position from 0: those asked, for
+/// `r8select()`, and the others in table order, for `r8drop()`
+/// (`rtemis_r8::table::extract::kept_columns()`); or, as `give` states, its
+/// description. The result keeps the type where it holds every required
+/// column, and is a raven otherwise. spec: R8/raven#operations
+fn kept(h: &Held, asked: Vec<usize>, call: ExtractCall, give: Give) -> Result<Robj> {
+    let columns = match call {
+        ExtractCall::Drop => kept_columns(&asked, h.names.len()),
+        _ => asked,
+    };
+    match give {
+        Give::Value => extracted_value(h, &columns, Rows::Every, call),
+        Give::DryRun => kept_description(h, &columns, call),
+    }
 }
 
 /// The body of `select_names()`.
@@ -2021,18 +2088,19 @@ unsafe extern "C" fn select_body(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    match select_names(argv, n) {
-        Some(Ok(v)) if is_refusal(&v) => crate::exports::refuse(v, err),
-        Some(Ok(v)) => {
-            unsafe { *result = v.get() as rtemis_r8::abi::Sexp };
-            rtemis_r8::abi::OK
-        }
-        _ => rtemis_r8::abi::ERROR,
-    }
+    by_names_status(
+        &SELECT,
+        ExtractCall::Select,
+        Give::Value,
+        argv,
+        n,
+        result,
+        err,
+    )
 }
 
 /// The dry-run body of `select_names()`: what the call would change, for
-/// `r8dry_run()`, as [`kept_columns_dry_run`] gives it.
+/// `r8dry_run()`, as [`kept_description()`] gives it.
 ///
 /// # Safety
 ///
@@ -2044,71 +2112,15 @@ unsafe extern "C" fn select_dry_run(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    kept_columns_dry_run(argv, select_names(argv, n), result, err)
-}
-
-/// The description of a call that keeps some columns of `x`, the first
-/// argument, for `r8dry_run()`, as [`kept_description()`] gives it; a refusal
-/// in `v` is the slot's.
-fn kept_columns_dry_run(
-    argv: *const rtemis_r8::abi::Sexp,
-    v: Option<Result<Robj>>,
-    result: *mut rtemis_r8::abi::Sexp,
-    err: *mut rtemis_r8::abi::Error,
-) -> rtemis_r8::abi::Status {
-    crate::exports::own_status(result, err, || {
-        let v = v.ok_or_else(|| Error::Other("the body takes three arguments".to_string()))??;
-        if is_refusal(&v) {
-            return Ok(Err(v));
-        }
-        kept_description(unsafe { *argv as SEXP }, &v).map(Ok)
-    })
-}
-
-/// The description of a call of the table value `x` whose result `v` keeps
-/// some of its columns, for `r8dry_run()`: a list of `result`, the columns of
-/// the table that `v` holds, with `name`, `from`, the column of `x` each comes
-/// from, `type`, and `replaced`, and `rows_after`, the rows of `x`. The
-/// columns are those of `x`, shared.
-fn kept_description(x: SEXP, v: &Robj) -> Result<Robj> {
-    let rows = Held::of(x).map(|h| h.rows as f64).ok();
-    let columns = r8_table_columns(v.clone())?;
-    let name = columns.dollar("name").unwrap_or_default();
-    let ty = columns.dollar("type").unwrap_or_default();
-    let k = name.len();
-    let changes = List::from_names_and_values(
-        ["name", "from", "type", "replaced"],
-        [name.clone(), name, ty, Robj::from(vec![false; k])],
-    )?;
-    Ok(list!(
-        result = changes,
-        rows_after = rows.map_or(Robj::from(()), Robj::from)
+    by_names_status(
+        &SELECT,
+        ExtractCall::Select,
+        Give::DryRun,
+        argv,
+        n,
+        result,
+        err,
     )
-    .into())
-}
-
-/// The row of `drop_names()`, the method of `r8drop()` for names, among R8's
-/// functions whose bodies are in Rust (`crate::exports::r8_register_own()`).
-pub(crate) const DROP: crate::exports::Own = crate::exports::Own {
-    name: "R8::drop_names",
-    params: &["x", "columns", "verbosity"],
-    body: drop_body,
-    dry_run: Some(drop_dry_run),
-    explain: None,
-    generic: Some("R8::drop"),
-};
-
-/// The table `x` without the columns `columns`, the arguments of `drop_names()`,
-/// which the routine `native` checked; the routine raises the message of the
-/// rules that the result leaves at the call's `verbosity`. A refusal, such as
-/// a name that is no column, is the slot's.
-fn drop_names(argv: *const rtemis_r8::abi::Sexp, n: usize) -> Option<Result<Robj>> {
-    if n != 3 {
-        return None;
-    }
-    let (x, j) = unsafe { (*argv as SEXP, *argv.add(1) as SEXP) };
-    let (x, j) = unsafe { (Robj::from_sexp(x), Robj::from_sexp(j)) };
-    Some(table_drop(&x, &j, ExtractCall::Drop))
 }
 
 /// The body of `drop_names()`.
@@ -2123,17 +2135,10 @@ unsafe extern "C" fn drop_body(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    match drop_names(argv, n) {
-        Some(Ok(v)) if is_refusal(&v) => crate::exports::refuse(v, err),
-        Some(Ok(v)) => {
-            unsafe { *result = v.get() as rtemis_r8::abi::Sexp };
-            rtemis_r8::abi::OK
-        }
-        _ => rtemis_r8::abi::ERROR,
-    }
+    by_names_status(&DROP, ExtractCall::Drop, Give::Value, argv, n, result, err)
 }
 
-/// The dry-run body of `drop_names()`, as [`kept_columns_dry_run`] gives it.
+/// The dry-run body of `drop_names()`, as [`kept_description()`] gives it.
 ///
 /// # Safety
 ///
@@ -2145,34 +2150,48 @@ unsafe extern "C" fn drop_dry_run(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    kept_columns_dry_run(argv, drop_names(argv, n), result, err)
+    by_names_status(&DROP, ExtractCall::Drop, Give::DryRun, argv, n, result, err)
 }
 
-/// The table value `x` without the columns `j`, made by the call `call`. It
-/// checks that the names in `j` are columns, each once, and no values: the
-/// columns left are valid. The result keeps the type where it holds every
-/// required column (`satisfies()`), and is a raven otherwise.
-fn table_drop(x: &Robj, j: &Robj, call: ExtractCall) -> Result<Robj> {
-    let h = match Held::from_value(unsafe { x.get() }) {
-        Ok(h) => h,
-        Err(e) => return Ok(not_held_refusal(e, unsafe { x.get() })),
+/// The description of the value of the columns `columns` of the table `h`,
+/// each by its position from 0, that the call `call` keeps, for
+/// `r8dry_run()`, which the core gives without the value
+/// (`rtemis_r8::table::extract::dry_run()`): a list of `result`, the columns
+/// of the value, with `name`, `from`, the column of `x` each comes from,
+/// `type`, and `replaced`, `FALSE` for each, and `rows_after`, the rows of
+/// `x`. spec: R8/raven#operations
+fn kept_description(h: &Held, columns: &[usize], call: ExtractCall) -> Result<Robj> {
+    let e = extract(
+        h.def(),
+        &h.q,
+        &*h.docs,
+        &h.names,
+        &h.meta,
+        columns,
+        Rows::Every,
+        call,
+    )
+    .map_err(|e| fail(e.to_string()))?;
+    let d =
+        rtemis_r8::table::extract::dry_run(&e, h.def(), &h.names, h.rows, RView::Whole(h.x), |k| {
+            RView::Whole(h.column(k))
+        })
+        .map_err(|f| fail(f.into_message()))?;
+    // Each column keeps the name of the column of `x` that it comes from.
+    let text = |f: fn(&KeptColumn) -> &str| -> Robj {
+        d.columns.iter().map(f).collect::<Strings>().into()
     };
-    let mut dropped = vec![false; h.names.len()];
-    match column_positions(unsafe { j.get() }, &h.names) {
-        Ok(at) => at.into_iter().for_each(|k| dropped[k as usize] = true),
-        Err(e) => {
-            return Ok(not_asked_refusal(
-                e,
-                "columns",
-                IndexPart::Column,
-                &h.names,
-                h.names.len(),
-                unsafe { j.get() },
-            ));
-        }
-    }
-    let kept: Vec<usize> = (0..h.names.len()).filter(|&k| !dropped[k]).collect();
-    extracted_value(&h, &kept, Rows::Every, call)
+    let name = text(|c| &c.name);
+    let changes = List::from_names_and_values(
+        ["name", "from", "type", "replaced"],
+        [
+            name.clone(),
+            name,
+            text(|c| &c.ty),
+            Robj::from(vec![false; d.columns.len()]),
+        ],
+    )?;
+    Ok(list!(result = changes, rows_after = d.rows_after as f64).into())
 }
 
 /// The table value `x` with the columns of `changes` written, each a column that
@@ -5292,11 +5311,11 @@ pub(crate) fn column_types(x: SEXP) -> Option<Vec<(String, FieldType)>> {
     )
 }
 
-/// What an `each()` selects among the columns of a table: the columns, in
-/// selection order; the `each()` as R code; and each column that it
-/// considers, with whether it selects the column and why.
+/// What an `each()` selects among the columns of a table: the columns, each
+/// by its position from 0, in selection order; the `each()` as R code; and
+/// each column that it considers, with whether it selects the column and why.
 struct EachColumns {
-    selected: Vec<String>,
+    selected: Vec<usize>,
     text: String,
     considered: Vec<rtemis_r8::rules::each::Considered>,
 }

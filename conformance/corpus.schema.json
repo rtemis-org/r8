@@ -145,7 +145,9 @@
             "take",
             "rename",
             "bind",
-            "convert"
+            "convert",
+            "select",
+            "drop"
           ]
         },
         "type": {
@@ -4913,6 +4915,129 @@
                           "items": {
                             "type": "integer",
                             "minimum": 0
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "syntax": {
+                  "description": "The syntax in which the texts of the case are written: `R`, or `neutral`, which counts positions from 0.",
+                  "enum": [
+                    "R",
+                    "neutral"
+                  ]
+                },
+                "function": {
+                  "description": "The function, by its qualified name, whose call the texts name.",
+                  "type": "string"
+                },
+                "arguments": {
+                  "description": "The names that the texts write for the operation's parameters, by parameter.",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "expect": {
+              "$ref": "#/$defs/table_expect"
+            }
+          }
+        },
+        {
+          "required": [
+            "input",
+            "expect",
+            "type"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "select",
+                "drop"
+              ]
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "$length"
+              ]
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "columns"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "columns": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "names"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "names": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "description": "The arguments of an `each()` that selects the columns, by the name of each argument: `names`, `base_type`, `starts_with`, `ends_with`, `matches`, and `exclude`.",
+                      "type": "object",
+                      "required": [
+                        "each"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "each": {
+                          "type": "object",
+                          "minProperties": 1,
+                          "additionalProperties": false,
+                          "properties": {
+                            "names": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "base_type": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "starts_with": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "ends_with": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "matches": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "exclude": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
                           }
                         }
                       }

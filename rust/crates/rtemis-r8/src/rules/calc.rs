@@ -42,6 +42,7 @@ use crate::memory::{
 use crate::message::pluralize;
 use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
+use crate::name_index::NameIndex;
 use crate::problem::Syntax;
 use crate::table::keys::{self, KeyMap, MISSING_KEY, NAN_KEY, double_key, integer_key};
 
@@ -1884,17 +1885,31 @@ pub fn expand<'a, A: Access<'a>>(
 }
 
 /// The columns that the `each()` call `each` selects in a valid value of the
-/// table `def`, in selection order, and each column that it considers, for
-/// `r8select()` and `r8drop()` ([`super::each::select`]); a refused selection
-/// is `NotComputed::Entry` at 0. A selection outside a grouped call leaves no
-/// key out. spec: R8/raven#selections
+/// table `def`, each by its position from 0 in the value, in selection order,
+/// and each column that it considers, for `r8select()`, `r8drop()`, and
+/// `r8unpivot()` ([`super::each::select`]); a refused selection is
+/// `NotComputed::Entry` at 0. A selection outside a grouped call leaves no key
+/// out. spec: R8/raven#selections
 pub fn selection<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
     each: &Logic,
-) -> Result<(Vec<String>, Vec<Considered>), NotComputed> {
+) -> Result<(Vec<usize>, Vec<Considered>), NotComputed> {
     let columns = selectable(table, def)?;
-    super::each::select(each, &columns, &[]).map_err(|errors| NotComputed::Entry { at: 0, errors })
+    let (selected, considered) = super::each::select(each, &columns, &[])
+        .map_err(|errors| NotComputed::Entry { at: 0, errors })?;
+    // The selection holds names of `columns`, which a valid value holds once
+    // each.
+    let at = NameIndex::new(columns.len());
+    let positions = selected
+        .iter()
+        .map(|name| {
+            at.find(name, |i| columns[i].name.as_str())
+                .first()
+                .expect("a selected name is a column")
+        })
+        .collect();
+    Ok((positions, considered))
 }
 
 /// The columns of a valid value of the table `def`, each with its base type,

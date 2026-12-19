@@ -355,3 +355,11 @@ test_that("r8select() and r8drop() take the columns that an each() selects", {
   refuses(r8select(x, 1), "method_missing")
   refuses(r8drop(list(a = 1), each()), "not_r8_table")
 })
+
+test_that("an each() value without its call is refused as R8's own failure", {
+  x <- Raven(alpha = 1, beta = 2)
+  broken <- structure(list(), class = "r8_each")
+  refuses(r8select(x, broken), "internal")
+  refuses(r8drop(x, broken), "internal")
+  refuses(r8dry_run(r8select(x, broken)), "internal")
+})

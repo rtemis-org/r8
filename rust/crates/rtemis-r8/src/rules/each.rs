@@ -38,6 +38,7 @@ use super::{Among, Fault, RuleError, Shape};
 use crate::diagnostic::relations::MapNeed;
 use crate::ir::{FieldPath, FieldType, FunctionDef, Logic, Operator, ReturnType};
 use crate::metadata::ColumnKind;
+use crate::name_index::NameIndex;
 
 /// The arguments of `each()`, in the order that its text writes them.
 const ARGUMENTS: [&str; 6] = [
@@ -791,11 +792,20 @@ fn resolve(
 ) -> Result<(Vec<String>, Vec<Considered>), Vec<RuleError>> {
     let s = selector(call, path)?;
     let all = || columns.iter().map(|c| c.name.as_str());
+    // A name is found by one lookup, so that `k` names among `n` columns take
+    // time in `n + k`.
+    let index = NameIndex::new(columns.len());
+    let column = |name: &str| {
+        index
+            .find(name, |i| columns[i].name.as_str())
+            .first()
+            .map(|i| &columns[i])
+    };
     let mut errors = Vec::new();
     // An excluded name is a column of the table.
     if let Some((excluded, at)) = &s.exclude {
         for (j, name) in excluded.iter().enumerate() {
-            if !columns.iter().any(|c| &c.name == name) {
+            if column(name).is_none() {
                 errors.push(RuleError::new(
                     "each_column",
                     format!("{at}/{j}"),
@@ -840,7 +850,7 @@ fn resolve(
     match &s.names {
         Some((names, at)) => {
             for (j, name) in names.iter().enumerate() {
-                let Some(c) = columns.iter().find(|c| &c.name == name) else {
+                let Some(c) = column(name) else {
                     errors.push(RuleError::new(
                         "each_column",
                         format!("{at}/{j}"),

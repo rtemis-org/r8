@@ -4,16 +4,20 @@
 //! or a raven, its metadata, whether its rows are checked against the unique
 //! columns, and the messages of the rules that it leaves and of its change of
 //! type ([`Extracted`], [`extract()`]). A host gathers the rows ([`Rows`]) and
-//! makes the value from it.
+//! makes the value from it. The columns that a drop keeps
+//! ([`kept_columns()`]) and the description of a result without its cells,
+//! for a dry run ([`dry_run()`]), are the core's too.
 //!
 //! spec: R8/raven#operations
 
 use std::borrow::Cow;
 
+use crate::access::{Access, Read, column_type};
 use crate::diagnostic::rules_dropped::RulesDropped;
 use crate::diagnostic::types::TypeChanged;
 use crate::ir::dispatch::RAVEN;
-use crate::ir::{TableDef, TypeDef};
+use crate::ir::notation::notation;
+use crate::ir::{FieldType, TableDef, TypeDef};
 use crate::metadata::{TableMetadata, select};
 use crate::name::QualifiedName;
 use crate::name_index::{NameIndex, find_at};
@@ -218,6 +222,94 @@ fn checks_unique<S: AsRef<str>>(
     let mut seen = vec![false; at.iter().max().map_or(0, |&r| r as usize + 1)];
     at.iter()
         .any(|&r| std::mem::replace(&mut seen[r as usize], true))
+}
+
+/// The columns of a table of `n` columns that a drop of the columns `dropped`
+/// keeps, each by its position from 0, in the order of the table: the
+/// columns that `r8drop()` passes to [`extract()`]. Each position of
+/// `dropped` is below `n`, and a position given twice drops its column once.
+/// spec: R8/raven#operations
+pub fn kept_columns(dropped: &[usize], n: usize) -> Vec<usize> {
+    let mut left = vec![false; n];
+    for &k in dropped {
+        left[k] = true;
+    }
+    (0..n).filter(|&k| !left[k]).collect()
+}
+
+/// A column of an extract's result, as [`dry_run()`] describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptColumn {
+    /// The column's name, that of its column in `x`.
+    pub name: String,
+    /// The position from 0 of its column in `x`.
+    pub from: usize,
+    /// Its type in the result, as [`notation()`](crate::ir::notation::notation)
+    /// writes it.
+    pub ty: String,
+}
+
+/// The description of an extract's result, which [`dry_run()`] gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtractChanges {
+    /// Each column of the result, in its order.
+    pub columns: Vec<KeptColumn>,
+    /// The rows of the result.
+    pub rows_after: u64,
+}
+
+/// The description of the result of the extract `e` of a value `x` of the
+/// table `def`, whose columns are named `names` and whose column at position
+/// `k` holds the cells `cells(k)`, with `rows_after` rows: `r8dry_run()` of
+/// `r8select()` and `r8drop()`. Each column's type is its type in the result:
+/// the declared type where the result keeps the type of `x` and `def`
+/// declares the column, and otherwise the type that the result's metadata
+/// stores for it, or the default of the kind of its cells
+/// ([`column_type()`](crate::access::column_type)). It reads the extract and
+/// the kinds of the cells of the result's extra columns, and makes no result.
+///
+/// An error is the type of a column that does not read: a factor column
+/// whose metadata states no levels. spec: R8/raven#operations
+pub fn dry_run<'a, A: Access<'a>, S: AsRef<str>>(
+    e: &Extracted<'_>,
+    def: &TableDef,
+    names: &[S],
+    rows_after: u64,
+    x: A,
+    cells: impl Fn(usize) -> A,
+) -> Read<ExtractChanges> {
+    // The declared column of each column of `x` that the result's type
+    // declares, by its position in `x`.
+    let mut declared: Vec<Option<&FieldType>> = vec![None; names.len()];
+    if e.keeps_type {
+        let at = NameIndex::new(names.len());
+        for (j, c) in def.columns.iter().enumerate() {
+            if let Some(k) = find_at(&at, j, c.name.as_str(), |i| names[i].as_ref()) {
+                declared[k] = Some(&c.ty);
+            }
+        }
+    }
+    let columns = e
+        .columns
+        .iter()
+        .enumerate()
+        .map(|(p, &k)| {
+            let name = names[k].as_ref();
+            let ty = match declared[k] {
+                Some(t) => notation(t),
+                None => notation(&*column_type(&e.meta, p, name, None, x, cells(k))?),
+            };
+            Ok(KeptColumn {
+                name: name.to_string(),
+                from: k,
+                ty,
+            })
+        })
+        .collect::<Read<Vec<KeptColumn>>>()?;
+    Ok(ExtractChanges {
+        columns,
+        rows_after,
+    })
 }
 
 #[cfg(test)]
@@ -593,6 +685,140 @@ mod tests {
         assert!(!checks(&[0, 1], Rows::Every));
         // No row: nothing repeats.
         assert!(!checks(&[0, 1], Rows::At(&[])));
+    }
+
+    #[test]
+    fn a_drop_keeps_the_other_columns_in_table_order() {
+        assert_eq!(kept_columns(&[2, 0, 2], 4), [1, 3]);
+        assert_eq!(kept_columns(&[], 2), [0, 1]);
+        assert!(kept_columns(&[1, 0], 2).is_empty());
+        assert!(kept_columns(&[], 0).is_empty());
+    }
+
+    /// A value of `pkg::Visits` of two rows with the columns of [`NAMES`],
+    /// whose extra column `note` is of `type_character()` where `listed`.
+    fn visits_value(listed: bool) -> serde_json::Value {
+        let mut v = serde_json::json!({
+            "$length": 2,
+            "sbp": [120.0, 130.0],
+            "dbp": [80.0, 85.0],
+            "note": ["a", "b"],
+        });
+        if listed {
+            v["$columns"] = serde_json::json!({"note": {"kind": "character"}});
+        }
+        v
+    }
+
+    /// The name, the position in `x`, and the type of each column of `d`.
+    fn described(d: &ExtractChanges) -> Vec<(&str, usize, &str)> {
+        d.columns
+            .iter()
+            .map(|c| (c.name.as_str(), c.from, c.ty.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn a_dry_run_describes_each_column_by_its_place_in_x_and_its_type() {
+        let (q, def) = visits();
+        let meta = TableMetadata::empty(3);
+        let v = visits_value(true);
+        let x = crate::access::Json::new(&v);
+        // An extra column's type is the default of its kind, an option.
+        let (double, text) = ("double", "optional character");
+        let describe = |columns: &[usize], call| {
+            let e = extract(
+                &def,
+                &q,
+                &ravens(),
+                &NAMES,
+                &meta,
+                columns,
+                Rows::Every,
+                call,
+            )
+            .unwrap();
+            dry_run(&e, &def, &NAMES, 2, x, |_| x).unwrap()
+        };
+        // The type kept: the declared columns in declared order, then `note`.
+        let d = describe(&[2, 1, 0], ExtractCall::Select);
+        assert_eq!(d.rows_after, 2);
+        let kept = [("sbp", 0, double), ("dbp", 1, double), ("note", 2, text)];
+        assert_eq!(described(&d), kept);
+        // A raven, in the order asked: `sbp` of the type that it stores.
+        let d = describe(&kept_columns(&[1], 3), ExtractCall::Drop);
+        let raven = [("sbp", 0, double), ("note", 2, text)];
+        assert_eq!(described(&d), raven);
+        let d = describe(&[2, 0], ExtractCall::Select);
+        let raven = [("note", 2, text), ("sbp", 0, double)];
+        assert_eq!(described(&d), raven);
+        // No column.
+        assert!(describe(&[], ExtractCall::Select).columns.is_empty());
+    }
+
+    #[test]
+    fn a_dry_run_refuses_a_column_whose_type_does_not_read() {
+        let (q, def) = visits();
+        let meta = TableMetadata::empty(3);
+        let v = visits_value(false);
+        let x = crate::access::Json::new(&v);
+        let e = extract(
+            &def,
+            &q,
+            &ravens(),
+            &NAMES,
+            &meta,
+            &[0, 2],
+            Rows::Every,
+            ExtractCall::Select,
+        )
+        .unwrap();
+        let d = dry_run(&e, &def, &NAMES, 2, x, |_| x);
+        assert!(d.is_err_and(|f| f.message().contains("`note`")));
+        // A declared column reads no cells.
+        let e = extract(
+            &def,
+            &q,
+            &ravens(),
+            &NAMES,
+            &meta,
+            &[1, 0],
+            Rows::Every,
+            ExtractCall::Select,
+        )
+        .unwrap();
+        assert!(dry_run(&e, &def, &NAMES, 2, x, |_| x).is_ok());
+    }
+
+    #[test]
+    fn a_dry_run_of_a_wide_type_finds_each_declared_column_away_from_its_place() {
+        // 20 declared columns, which the value holds in reverse order.
+        let names: Vec<String> = (0..20).map(|i| format!("c{i}")).collect();
+        let columns = names.iter().map(|n| column(n, true)).collect();
+        let def = table("Wide", columns, false, Vec::new());
+        let q = QualifiedName::parse("pkg::Wide").expect("a name");
+        let reversed: Vec<String> = names.iter().rev().cloned().collect();
+        let meta = TableMetadata::empty(20);
+        let v = serde_json::json!({"$length": 0});
+        let x = crate::access::Json::new(&v);
+        let all: Vec<usize> = (0..20).collect();
+        let e = extract(
+            &def,
+            &q,
+            &ravens(),
+            &reversed,
+            &meta,
+            &all,
+            Rows::Every,
+            ExtractCall::Select,
+        )
+        .unwrap();
+        let d = dry_run(&e, &def, &reversed, 0, x, |_| x).unwrap();
+        let from: Vec<usize> = d.columns.iter().map(|c| c.from).collect();
+        assert_eq!(from, (0..20).collect::<Vec<_>>());
+        let double = notation(&FieldType::Double(DoubleType::default()));
+        assert!(d.columns.iter().all(|c| c.ty == double));
+        assert_eq!(d.columns[0].name, "c19");
     }
 
     #[test]

@@ -3,21 +3,23 @@
 //! and `R8::drop` for a table and an `each()`, functions of R8 whose bodies are
 //! in Rust ([`SELECT_EACH`], [`DROP_EACH`]). The core resolves the selection
 //! against the table's columns and base types without reading a cell
-//! (`super::each_columns()`), and the body keeps or leaves out the columns
-//! selected as the methods for names do (`super::table_get()`,
-//! `super::table_drop()`). The dry-run body of each describes the result and
-//! the columns that the `each()` considers.
+//! (`super::each_columns()`), each by its position, and the body keeps or
+//! leaves out the columns selected as the methods for names do
+//! (`super::kept()`), over the table that it reads once. The dry-run body of
+//! each describes the result and the columns that the `each()` considers.
 //!
 //! spec: R8/raven#selections
 
+use extendr_api::Result;
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
-use extendr_api::{Error, Result};
+use rtemis_r8::diagnostic::tables::{Check, Internal};
+use rtemis_r8::problem::RSyntax;
 use rtemis_r8::table::extract::ExtractCall;
 
 use super::{
-    Held, each_columns, each_selections, is_refusal, kept_description, not_held_refusal_of,
-    table_drop, table_get, with_members,
+    Give, Held, body_arguments_refusal, each_columns, each_selections, is_refusal, kept,
+    not_held_refusal_of, refusal, with_members,
 };
 
 /// The row of `select_each()`, the method of `r8select()` for an `each()`,
@@ -43,101 +45,71 @@ pub(crate) const DROP_EACH: crate::exports::Own = crate::exports::Own {
     generic: Some("R8::drop"),
 };
 
-/// The operation of a method: keep the columns selected, or leave them out.
-#[derive(Clone, Copy)]
-enum Keep {
-    Selected,
-    Others,
-}
-
-/// The result of the method `keep` of the table value `x` and the `each()`
-/// value `each`, with the columns that the `each()` considers, as
-/// [`each_selections()`](super::each_selections) gives them; or the refusal:
-/// of `x` that R8 does not hold as a table, and of a selection that does not
-/// fit the table (`selection_problems`). The message of the rules that the
-/// result leaves names the generic, `r8select()` or `r8drop()`.
-fn kept(keep: Keep, x: SEXP, each: SEXP) -> Result<std::result::Result<(Robj, Robj), Robj>> {
+/// What the method `own` gives, as `give` states, of the checked arguments
+/// `argv`, `n` of them in the order of its row's `params`: the table value `x`
+/// and the `each()` value `columns`, with the columns that the `each()`
+/// considers, as [`each_selections()`](super::each_selections) gives them; or
+/// the refusal: of arguments of another count, of `x` that R8 does not hold
+/// as a table, of an `each()` without its call, and of a selection that does
+/// not fit the table (`selection_problems`). The table is read once
+/// ([`Held`]). The message of the rules that the result leaves names the
+/// generic, `r8select()` or `r8drop()`.
+fn kept_of(
+    own: &crate::exports::Own,
+    give: Give,
+    argv: *const rtemis_r8::abi::Sexp,
+    n: usize,
+) -> Result<std::result::Result<(Robj, Robj), Robj>> {
+    if n != own.params.len() {
+        return Ok(Err(body_arguments_refusal(own, n)));
+    }
+    let (x, each) = unsafe { (*argv as SEXP, *argv.add(1) as SEXP) };
     let h = match Held::from_value(x) {
         Ok(h) => h,
         Err(e) => return Ok(Err(not_held_refusal_of(e, "x", x))),
     };
-    let expr = crate::rview::list_member(each, "expr")
-        .ok_or_else(|| Error::Other("an `each()` value without its call".to_string()))?;
+    let Some(expr) = crate::rview::list_member(each, "expr") else {
+        return Ok(Err(refusal(&Internal::record_of(
+            &Check::EachCall,
+            &RSyntax,
+        ))));
+    };
     let e = match each_columns(&h, x, expr)? {
         Ok(e) => e,
         Err(refused) => return Ok(Err(refused)),
     };
     let selections = each_selections(&e.text, &e.considered);
-    let j: Robj = Strings::from_values(e.selected.iter().map(String::as_str)).into();
-    let v = match keep {
-        Keep::Selected => table_get(
-            x,
-            unsafe { extendr_ffi::R_NilValue },
-            unsafe { j.get() },
-            ("i", "columns"),
-            unsafe { extendr_ffi::R_NilValue },
-            ExtractCall::Select,
-            1,
-        )?,
-        Keep::Others => table_drop(&unsafe { Robj::from_sexp(x) }, &j, ExtractCall::Drop)?,
+    // `select_each()` keeps the columns selected, and `drop_each()` the others.
+    let call = match own.generic {
+        g if g == SELECT_EACH.generic => ExtractCall::Select,
+        _ => ExtractCall::Drop,
     };
+    let v = kept(&h, e.selected, call, give)?;
     if is_refusal(&v) {
         return Ok(Err(v));
     }
     Ok(Ok((v, selections)))
 }
 
-/// The table value and the `each()` value of the checked arguments `argv`,
-/// `n` of them in the order of the rows' `params`.
-fn arguments(argv: *const rtemis_r8::abi::Sexp, n: usize) -> Result<(SEXP, SEXP)> {
-    if n != SELECT_EACH.params.len() {
-        return Err(Error::Other(format!(
-            "the body of a method for an `each()` takes {} arguments, and received {n}",
-            SELECT_EACH.params.len()
-        )));
-    }
-    Ok(unsafe { (*argv as SEXP, *argv.add(1) as SEXP) })
-}
-
-/// The body of the method `keep`: the result of [`kept()`]. A refusal is the
-/// slot's (`crate::exports::refuse()`), and the routine `native` raises the
-/// message of the rules that the result leaves at the call's `verbosity`.
+/// The body of the method `own` that gives `give`: the
+/// value of [`kept_of()`], or for `r8dry_run()` a list of `result` and
+/// `rows_after` (`super::kept_description()`) and `selections`, the columns
+/// that the `each()` considers. A refusal is the slot's
+/// (`crate::exports::refuse()`), and the routine `native` raises the message
+/// of the rules that the result leaves at the call's `verbosity`.
 fn body(
-    keep: Keep,
+    own: &crate::exports::Own,
+    give: Give,
     argv: *const rtemis_r8::abi::Sexp,
     n: usize,
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
     crate::exports::own_status(result, err, || {
-        let (x, each) = arguments(argv, n)?;
-        Ok(kept(keep, x, each)?.map(|(v, _)| v))
-    })
-}
-
-/// The dry-run body of the method `keep`, for `r8dry_run()`: a list of
-/// `result` and `rows_after` (`super::kept_description()`), and
-/// `selections`, the columns that the `each()` considers.
-fn dry_run(
-    keep: Keep,
-    argv: *const rtemis_r8::abi::Sexp,
-    n: usize,
-    result: *mut rtemis_r8::abi::Sexp,
-    err: *mut rtemis_r8::abi::Error,
-) -> rtemis_r8::abi::Status {
-    crate::exports::own_status(result, err, || {
-        let (x, each) = arguments(argv, n)?;
-        let (v, selections) = match kept(keep, x, each)? {
-            Ok(k) => k,
-            Err(refused) => return Ok(Err(refused)),
-        };
-        // A dry run writes no message: the notes of the rules that the
-        // result leaves go.
-        crate::conversion::r8_conversion_clear();
-        Ok(Ok(with_members(
-            kept_description(x, &v)?,
-            &[("selections", selections)],
-        )))
+        Ok(kept_of(own, give, argv, n)?.map(|(v, s)| match give {
+            Give::Value => v,
+            Give::DryRun => with_members(v, &[("selections", s)]),
+        }))
     })
 }
 
@@ -154,7 +126,7 @@ unsafe extern "C" fn select_each_body(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    body(Keep::Selected, argv, n, result, err)
+    body(&SELECT_EACH, Give::Value, argv, n, result, err)
 }
 
 /// The dry-run body of `select_each()`.
@@ -169,7 +141,7 @@ unsafe extern "C" fn select_each_dry_run(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    dry_run(Keep::Selected, argv, n, result, err)
+    body(&SELECT_EACH, Give::DryRun, argv, n, result, err)
 }
 
 /// The body of `drop_each()`: the table value `x` without the columns that
@@ -185,7 +157,7 @@ unsafe extern "C" fn drop_each_body(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    body(Keep::Others, argv, n, result, err)
+    body(&DROP_EACH, Give::Value, argv, n, result, err)
 }
 
 /// The dry-run body of `drop_each()`.
@@ -200,5 +172,5 @@ unsafe extern "C" fn drop_each_dry_run(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    dry_run(Keep::Others, argv, n, result, err)
+    body(&DROP_EACH, Give::DryRun, argv, n, result, err)
 }

@@ -43,6 +43,45 @@ test_that("r8dry_run() gives the changes of a rename, a cleaning, a selection, a
   expect_identical(names(r), c("Age (years)", "sex", "sbp"))
 })
 
+test_that("the dry runs of r8select() and r8drop() give each column's type in the result, as r8columns() of the result does", {
+  Lab <- declare_in("dryrun158", {
+    new_table_type(
+      "Lab",
+      columns = list(
+        id = type_integer(),
+        w = column(type_double(min = 0), unit = "kg"),
+        g = type_character()
+      ),
+      open = TRUE
+    )
+  })
+  x <- r8set(
+    Lab(id = 1:2, w = c(1.5, 2.5), g = c("a", "b")),
+    list(note = c("x", "y")),
+    verbosity = 0L
+  )
+  # The type kept, a raven in the order asked, a drop in the order of `x`,
+  # and an each().
+  calls <- list(
+    quote(r8select(x, c("note", "g", "id", "w"), verbosity = 0L)),
+    quote(r8select(x, c("note", "w"), verbosity = 0L)),
+    quote(r8drop(x, c("note", "id"), verbosity = 0L)),
+    quote(r8select(x, each(base_type = "character"), verbosity = 0L))
+  )
+  for (call in calls) {
+    p <- eval(bquote(r8dry_run(.(call))))
+    v <- eval(call)
+    d <- changed(p)
+    kept <- d[d$change == "kept", ]
+    expect_identical(
+      kept$type_to[match(names(v), kept$to)],
+      r8columns(v)$type,
+      info = deparse(call)
+    )
+    expect_identical(p$rows_after, 2L)
+  }
+})
+
 test_that("the dry runs of r8rename() and r8clean_names() refuse as their calls do, and name the column each comes from", {
   expect_identical(attr(r8rename, "r8_body"), "rust")
   expect_identical(attr(r8clean_names, "r8_body"), "rust")

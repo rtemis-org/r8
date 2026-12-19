@@ -2,9 +2,10 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# R's functions `x[i, j]`, `r8rename()`, `rbind()`, and `r8convert()` give the
-# result tables, the refusals, and the messages of the cases of `index`,
-# `take`, `rename`, `bind`, and `convert` of the conformance corpus.
+# R's functions `x[i, j]`, `r8select()`, `r8drop()`, `r8rename()`, `rbind()`,
+# and `r8convert()` give the result tables, the refusals, and the messages of
+# the cases of `index`, `take`, `select`, `drop`, `rename`, `bind`, and
+# `convert` of the conformance corpus.
 #
 # A result table is checked in four layers: its hash against the reference
 # hash, its document against the expected document with the members of each
@@ -179,13 +180,20 @@ test_that("R's functions give the tables and the refusals of the corpus", {
   skip_if(is.null(dir), "the conformance corpus is not in a source package")
   report <- corpus_report(
     "table",
-    c("index", "take", "rename", "bind", "convert")
+    c("index", "take", "select", "drop", "rename", "bind", "convert")
   )
   out <- file.path(dirname(dirname(dir)), "target", "conformance", "R8")
   suites <- corpus_suites(dir)
   expect_setequal(
     names(suites),
-    c("bind.json", "convert.json", "index.json", "rename.json", "take.json")
+    c(
+      "bind.json",
+      "convert.json",
+      "index.json",
+      "rename.json",
+      "select.json",
+      "take.json"
+    )
   )
   ran <- 0L
   for (file in names(suites)) {
@@ -270,6 +278,22 @@ test_that("R's functions give the tables and the refusals of the corpus", {
             as.integer(unlist(columns[["positions"]])) + 1L
           }
           function() x[rows, j]
+        },
+        select = ,
+        drop = {
+          x <- value_of(case[["type"]], case[["input"]], tagged)
+          columns <- o[["columns"]]
+          j <- if (!is.null(columns[["each"]])) {
+            # The names that `each()` takes unnamed, then its arguments.
+            a <- lapply(columns[["each"]], function(v) as.character(unlist(v)))
+            given <- a[["names"]]
+            a[["names"]] <- NULL
+            do.call(each, c(as.list(given), a))
+          } else {
+            as.character(unlist(columns[["names"]]))
+          }
+          f <- if (identical(op, "select")) r8select else r8drop
+          function() f(x, j)
         },
         rename = {
           x <- value_of(case[["type"]], case[["input"]], tagged)

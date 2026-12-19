@@ -74,6 +74,8 @@
             "pivot",
             "index",
             "take",
+            "select",
+            "drop",
             "rename",
             "bind",
             "convert",

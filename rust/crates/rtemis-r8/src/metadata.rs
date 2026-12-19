@@ -467,7 +467,8 @@ pub fn select(
     at: &[usize],
 ) -> Selected {
     let kept: Vec<&str> = at.iter().map(|&i| names[i]).collect();
-    let set: std::collections::HashSet<&str> = kept.iter().copied().collect();
+    // Each kept name is hashed once, by the hasher of `crate::name_index`.
+    let set: hashbrown::HashSet<&str> = kept.iter().copied().collect();
     let keeps_type = satisfies(def, &|n| set.contains(n));
     let to = if keeps_type { def } else { raven };
     let order = column_order(to, &kept);

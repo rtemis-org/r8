@@ -600,3 +600,28 @@ fn aggregates_are_refused_at_their_first_fault() {
         None
     );
 }
+
+/// `selection()` gives each selected column by its position in the value, in
+/// selection order. spec: R8/raven#selections
+#[test]
+fn a_selection_gives_each_column_by_its_position_in_selection_order() {
+    let (def, v) = labs();
+    let each = |e: Value| {
+        let call = Logic::from_value(&e).unwrap();
+        selection(Json::new(&v), &def, &call).map(|(at, _)| at)
+    };
+    assert_eq!(
+        each(json!({"each": ["names", ["value", "id"]]})).unwrap(),
+        [2, 0]
+    );
+    assert_eq!(
+        each(json!({"each": ["base_type", ["character", "double"]]})).unwrap(),
+        [1, 2]
+    );
+    assert_eq!(each(json!({"each": []})).unwrap(), [0, 1, 2]);
+    // A selection of no column is refused.
+    assert!(matches!(
+        each(json!({"each": ["starts_with", ["z"]]})),
+        Err(NotComputed::Entry { at: 0, .. })
+    ));
+}
