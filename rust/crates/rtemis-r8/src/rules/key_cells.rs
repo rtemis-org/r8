@@ -125,7 +125,7 @@ pub fn key_columns<'a, A: Access<'a>>(
         cells,
         aggregates: 0,
     };
-    let eval = Eval::new(&of, &|n| held.cells(n), rows, None, 1).map_err(NotComputed::Table)?;
+    let eval = Eval::new(&of, &|n| held.cells(n), rows, None, 1).map_err(NotComputed::unread)?;
     Ok(KeyColumns {
         eval,
         rows,

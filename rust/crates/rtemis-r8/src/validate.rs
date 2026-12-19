@@ -3403,7 +3403,7 @@ impl<'l> Validator<'l, '_> {
                 path: path.render(),
                 rule: rule.id.clone(),
                 rule_index: Some(ri),
-                message: e,
+                message: e.to_string(),
                 ..Default::default()
             }),
         }

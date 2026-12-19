@@ -57,7 +57,9 @@ pub use eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 pub use fault::{Among, Fault, Shape};
 pub use read::{INTEGER_MIN, READ_CODES, ReadFault, read};
 pub(crate) use rows::Held;
-pub use rows::{Groups, NotChosen, RowError, RowRule, Tally, choose_rows, when_refusal};
+pub use rows::{
+    CallCause, Groups, NotChosen, NotEvaluated, RowError, RowRule, Tally, choose_rows, when_refusal,
+};
 pub(crate) use ty::dollar_type;
 pub use ty::implementors;
 pub use ty::{DocumentSet, ImplementorError, Ty, TypeLookup};

@@ -29,7 +29,7 @@ pub use super::each::{
 use super::eval::Scalar;
 use super::extremes::ExtremeBatch;
 use super::kernel::Kernel;
-use super::rows::{Block, Eval, Failed, Groups, Held, MISSING, NA_NUMBER, Placed, RowError};
+use super::rows::{Block, Eval, Groups, Held, MISSING, NA_NUMBER, NotEvaluated, Placed, RowError};
 use super::sums::SumBatch;
 use super::{Ty, TypeLookup};
 use crate::access::{Access, is_na_real};
@@ -324,6 +324,14 @@ pub enum NotComputed {
     Memory(Box<GroupingMemory>),
     /// The table does not read.
     Table(String),
+}
+
+impl NotComputed {
+    /// The refusal of an evaluation that gives no result: [`NotComputed::Table`]
+    /// with the evaluator's text.
+    pub(super) fn unread(e: NotEvaluated) -> NotComputed {
+        NotComputed::Table(e.to_string())
+    }
 }
 
 /// A computation over the groups of a table's rows whose grouping the memory
@@ -1709,7 +1717,7 @@ fn doubles_in<'a, A: Access<'a>>(
     lo: usize,
     buf: &mut [f64],
     cancel: Option<&std::sync::atomic::AtomicBool>,
-) -> Result<(NonFinite, Option<RowError>), String> {
+) -> Result<(NonFinite, Option<RowError>), NotEvaluated> {
     let mut seen = NonFinite::default();
     let mut error = None;
     let end = lo + buf.len();
@@ -1755,7 +1763,7 @@ fn doubles_on_threads<'a, A: Access<'a>>(
     n: usize,
     threads: usize,
     buf: &mut [f64],
-) -> Result<(NonFinite, Option<RowError>), String> {
+) -> Result<(NonFinite, Option<RowError>), NotEvaluated> {
     debug_assert_eq!(buf.len(), n);
     let parts = super::parallel::over_parts(buf, threads, |lo, cells, cancel| {
         doubles_in(shared.eval(), e, kernel, lo, cells, Some(cancel))
@@ -2058,7 +2066,7 @@ fn with_row_scope<'a, A: Access<'a>, R>(
             aggregates: 0,
         };
         let eval =
-            Eval::new(&keys_of, &|n| held.cells(n), rows, None, 1).map_err(NotComputed::Table)?;
+            Eval::new(&keys_of, &|n| held.cells(n), rows, None, 1).map_err(NotComputed::unread)?;
         Some(Arc::new(
             group_rows(&eval, by.len(), rows, threads, budget).map_err(refused)?,
         ))
@@ -2395,8 +2403,7 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                     )
                 };
                 let eval = evaluated.map_err(|f| match f {
-                    Failed::Table(m) => NotComputed::Table(m),
-                    Failed::Row(error) => {
+                    NotEvaluated::Row(error) => {
                         if let Some(tm) = timer.as_mut() {
                             let i = tm.pending_call(at, None);
                             tm.fail_row(i, &error);
@@ -2412,11 +2419,12 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                             first_row,
                         }
                     }
-                    Failed::Call {
+                    NotEvaluated::Call {
                         function,
                         group,
-                        message,
+                        cause,
                     } => {
+                        let message = cause.to_string();
                         let first_row = groups.as_ref().map(|g| g.first[group] as usize);
                         if let Some(tm) = timer.as_mut() {
                             let i = tm.pending_call(at, Some(&function));
@@ -2430,6 +2438,7 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                             message,
                         }
                     }
+                    e => NotComputed::unread(e),
                 })?;
                 let n = if summary { eval.group_count() } else { rows };
                 // A summary of a table of no rows, without keys, is one row.
@@ -2465,7 +2474,7 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                             Some(shared) => doubles_on_threads(&shared, e, kernel, n, threads, buf),
                             None => doubles_in(&eval, e, kernel, 0, buf, None),
                         }
-                        .map_err(NotComputed::Table)?;
+                        .map_err(NotComputed::unread)?;
                         error = found;
                         non_finite = Some(seen);
                         None
@@ -2477,7 +2486,7 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                             let hi = (lo + BLOCK).min(n);
                             let b = eval
                                 .block(&calc.rows.invariant, lo, hi)
-                                .map_err(NotComputed::Table)?;
+                                .map_err(NotComputed::unread)?;
                             append(&mut data, &b, lo, hi - lo, &mut error);
                         }
                         Some(data)

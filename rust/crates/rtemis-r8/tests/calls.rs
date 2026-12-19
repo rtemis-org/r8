@@ -9,7 +9,7 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::calc::{
     Argument, Call, CallFailed, CallValue, Data, Functions, NotComputed, compute,
 };
-use rtemis_r8::rules::{DocumentSet, TypeLookup};
+use rtemis_r8::rules::{CallCause, DocumentSet, NotEvaluated, TypeLookup, Undefined};
 use serde_json::{Value, json};
 
 fn docs() -> DocumentSet {
@@ -45,6 +45,18 @@ fn docs() -> DocumentSet {
                     {"name": "x", "type": {"kind": "vec", "element": {"kind": "character"}}}
                 ],
                 "return_type": {"kind": "character"}
+            },
+            {
+                "name": "short",
+                "description": "",
+                "params": [{"name": "x", "type": {"kind": "vec", "element": {"kind": "integer"}}}],
+                "return_type": {"kind": "double"}
+            },
+            {
+                "name": "wrong",
+                "description": "",
+                "params": [{"name": "x", "type": {"kind": "vec", "element": {"kind": "integer"}}}],
+                "return_type": {"kind": "double"}
             }
         ]
     });
@@ -100,6 +112,12 @@ impl Functions for Host {
         function: &QualifiedName,
         calls: &[Call<'_>],
     ) -> Result<Vec<CallValue>, CallFailed> {
+        // `short` gives no value; `wrong` gives a text for its number.
+        match function.to_string().as_str() {
+            "ns::short" => return Ok(Vec::new()),
+            "ns::wrong" => return Ok(vec![CallValue::Text("a".to_string()); calls.len()]),
+            _ => {}
+        }
         calls
             .iter()
             .enumerate()
@@ -313,4 +331,81 @@ fn rules_call_no_function() {
     let err = rtemis_r8::rules::choose_rows(Json::new(&input), &def, &condition, &docs)
         .expect_err("a rule refuses a call");
     assert!(format!("{err:?}").contains("rule_call"), "{err:?}");
+}
+
+/// The message of a call whose host gives another count of values, or a value
+/// of another kind than the function's declared return type.
+#[test]
+fn a_call_with_values_of_another_count_or_kind_is_refused() {
+    let message = |f: &str| match run(&[json!({"call": [f, "x", {"val": ["k"]}]})], &["g"], true).0
+    {
+        Err(NotComputed::Call { message, .. }) => message,
+        other => panic!("not a call error: {other:?}"),
+    };
+    assert_eq!(message("ns::short"), "the host gives 0 values for 2 calls");
+    assert_eq!(
+        message("ns::wrong"),
+        "the function gives a text, and its declared return type is a double"
+    );
+}
+
+/// A cell of a call's argument without a value refuses the computation by its
+/// row and cause.
+#[test]
+fn an_argument_without_a_value_is_refused_by_its_row() {
+    let (out, seen) = run(
+        &[json!({"call": ["ns::wmean", "x", {"/": [{"val": ["k"]}, 0]}, "w", {"val": ["k"]}]})],
+        &[],
+        false,
+    );
+    match out {
+        Err(NotComputed::Row { at, error, .. }) => {
+            assert_eq!(
+                (at, error.row, error.cause),
+                (0, 0, Undefined::DivisionByZero)
+            );
+        }
+        other => panic!("not a row error: {other:?}"),
+    }
+    assert!(seen.is_empty(), "{seen:?}");
+}
+
+/// The evaluator's refusals write the texts that a message states after its
+/// subject.
+#[test]
+fn the_evaluators_refusals_write_their_texts() {
+    let call = |cause| NotEvaluated::Call {
+        function: "ns::wmean".to_string(),
+        group: 1,
+        cause,
+    };
+    let texts = [
+        (
+            NotEvaluated::TooManyRows(5_000_000_000),
+            "rows are chosen in a table of at most 4,294,967,295; this one has 5000000000",
+        ),
+        (
+            call(CallCause::Host("the weights sum to 0".to_string())),
+            "the weights sum to 0",
+        ),
+        (
+            call(CallCause::Count { given: 1, calls: 2 }),
+            "the host gives 1 values for 2 calls",
+        ),
+        (
+            NotEvaluated::Row(rtemis_r8::rules::RowError {
+                row: 3,
+                count: 1,
+                cause: Undefined::DivisionByZero,
+            }),
+            Undefined::DivisionByZero.text(),
+        ),
+        (
+            NotEvaluated::Internal("the operands are of one kind"),
+            "the operands are of one kind",
+        ),
+    ];
+    for (e, text) in texts {
+        assert_eq!(e.to_string(), text, "{e:?}");
+    }
 }

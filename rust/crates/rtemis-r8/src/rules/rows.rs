@@ -193,7 +193,11 @@ impl RowRule {
     /// first [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT) that fail are kept
     /// with the error of a row that has one, and the others are counted. A
     /// row where the rule is `NA` holds it. spec: R8/cleanup#typed-messages
-    pub fn failing<'a, A: Access<'a>>(&self, table: A, rows: usize) -> Result<Failing, String> {
+    pub fn failing<'a, A: Access<'a>>(
+        &self,
+        table: A,
+        rows: usize,
+    ) -> Result<Failing, NotEvaluated> {
         let mut out = Failing::default();
         if rows == 0 {
             return Ok(out);
@@ -228,15 +232,13 @@ impl RowRule {
         &self,
         table: A,
         rows: usize,
-    ) -> Result<Result<Vec<u32>, RowError>, String> {
+    ) -> Result<Result<Vec<u32>, RowError>, NotEvaluated> {
         let mut out: Vec<u32> = Vec::new();
         if rows == 0 {
             return Ok(Ok(out));
         }
         if u32::try_from(rows).is_err() {
-            return Err(format!(
-                "rows are chosen in a table of at most 4,294,967,295; this one has {rows}"
-            ));
+            return Err(NotEvaluated::TooManyRows(rows));
         }
         let mut error: Option<RowError> = None;
         let eval = Eval::new(&self.rows, &|n| table.member(n), rows, None, 1)?;
@@ -302,7 +304,7 @@ impl RowRule {
         table: A,
         rows: usize,
         limit: usize,
-    ) -> Result<Tally, String> {
+    ) -> Result<Tally, NotEvaluated> {
         let mut out = Tally::default();
         if rows == 0 {
             return Ok(out);
@@ -573,7 +575,7 @@ pub fn choose_rows<'a, A: Access<'a>>(
     RowRule::filter(condition, &held, lookup)
         .map_err(NotChosen::Rule)?
         .choose(table, rows)
-        .map_err(NotChosen::Table)?
+        .map_err(|e| NotChosen::Table(e.to_string()))?
         .map_err(NotChosen::Row)
 }
 
@@ -653,22 +655,22 @@ impl<'e, 'a> Block<'e, 'a> {
     }
 
     /// The logicals of a condition.
-    pub(super) fn logicals(self, n: usize) -> Result<Vec<u8>, String> {
+    pub(super) fn logicals(self, n: usize) -> Result<Vec<u8>, NotEvaluated> {
         match self {
             Block::Bool(x) => Ok(x),
             Block::One(Scalar::Bool(b)) => Ok(vec![u8::from(b); n]),
             Block::Nothing(s) => Ok(vec![logical_of_state(s); n]),
-            _ => Err("a condition is a logical".to_string()),
+            _ => Err(NotEvaluated::Internal("a condition is a logical")),
         }
     }
 
     /// The numbers, or the one of every row, and the states.
-    fn numbers(&self, n: usize) -> Result<(Operand<'_>, States), String> {
+    fn numbers(&self, n: usize) -> Result<(Operand<'_>, States), NotEvaluated> {
         match self {
             Block::Number(x, s) => Ok((Operand::Many(x.all()), s.clone())),
             Block::One(Scalar::Num(x)) => Ok((Operand::One(*x), None)),
             Block::Nothing(s) => Ok((Operand::One(NA_NUMBER), (*s > MISSING).then(|| vec![*s; n]))),
-            _ => Err("the operand is a number".to_string()),
+            _ => Err(NotEvaluated::Internal("the operand is a number")),
         }
     }
 
@@ -1150,21 +1152,82 @@ pub(super) enum Values {
     Texts(Vec<String>),
 }
 
-/// Why the aggregates and calls of an expression have no values.
-pub(super) enum Failed {
-    /// The table does not read.
-    Table(String),
-    /// A cell of an argument of a call is an error.
+/// Why the evaluator of a rule's or an expression's rows gives no result. Its
+/// `Display` writes the text that a message states after its subject.
+/// spec: R8/cleanup#typed-messages
+#[derive(Debug, Clone, PartialEq)]
+pub enum NotEvaluated {
+    /// A choice of rows indexes at most `u32::MAX` rows; the table has this
+    /// many.
+    TooManyRows(usize),
+    /// A cell of an argument of a call of a typed function is an error.
     Row(RowError),
-    /// A call is an error.
+    /// A call of a typed function gives no values.
     Call {
         /// The function's qualified name.
         function: String,
-        /// The group, from 0.
+        /// The group, from 0, or 0 for every call.
         group: usize,
-        /// The call's message.
-        message: String,
+        /// Why the call gives no values.
+        cause: CallCause,
     },
+    /// An operand is of another kind or shape than its operator reads, which
+    /// the compilation of the rule rules out: the requirement it states.
+    Internal(&'static str),
+}
+
+/// Why a call of a typed function gives no values.
+/// spec: R8/cleanup#typed-messages
+#[derive(Debug, Clone, PartialEq)]
+pub enum CallCause {
+    /// The function's error as the host states it: the text of a user's
+    /// function, which the host converts and the core carries as given.
+    /// spec: R8/rules#core-decides-host-converts
+    Host(String),
+    /// The host gives `given` values for `calls` calls.
+    Count {
+        /// The values the host gives.
+        given: usize,
+        /// The calls.
+        calls: usize,
+    },
+    /// The function gives a value of another kind than its declared return
+    /// type: the two kinds with their articles.
+    Kind {
+        /// The kind of the value given.
+        gives: &'static str,
+        /// The declared return type's kind.
+        declared: &'static str,
+    },
+}
+
+impl std::fmt::Display for NotEvaluated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NotEvaluated::TooManyRows(rows) => write!(
+                f,
+                "rows are chosen in a table of at most 4,294,967,295; this one has {rows}"
+            ),
+            NotEvaluated::Row(e) => f.write_str(e.cause.text()),
+            NotEvaluated::Call { cause, .. } => write!(f, "{cause}"),
+            NotEvaluated::Internal(requirement) => f.write_str(requirement),
+        }
+    }
+}
+
+impl std::fmt::Display for CallCause {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CallCause::Host(message) => f.write_str(message),
+            CallCause::Count { given, calls } => {
+                write!(f, "the host gives {given} values for {calls} calls")
+            }
+            CallCause::Kind { gives, declared } => write!(
+                f,
+                "the function gives {gives}, and its declared return type is {declared}"
+            ),
+        }
+    }
 }
 
 /// An aggregate or a call of an expression, at its place.
@@ -1282,7 +1345,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         rows: usize,
         groups: Option<Arc<Groups>>,
         threads: usize,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, NotEvaluated> {
         Self::with_functions(
             of,
             cells,
@@ -1294,11 +1357,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             None,
             &mut |_, _, _| {},
         )
-        .map_err(|f| match f {
-            Failed::Table(m) => m,
-            Failed::Row(e) => e.cause.text().to_string(),
-            Failed::Call { message, .. } => message,
-        })
     }
 
     /// [`Eval::new`], whose expressions call typed functions through
@@ -1318,7 +1376,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         batch: Option<&SumBatch<'a>>,
         extremes: Option<&ExtremeBatch<'a>>,
         done: &mut dyn FnMut(usize, std::time::Instant, bool),
-    ) -> Result<Self, Failed> {
+    ) -> Result<Self, NotEvaluated> {
         let columns = of
             .cells
             .iter()
@@ -1356,7 +1414,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     };
                     match batched {
                         Some((part, x)) => Ok(eval.finish_column(op, &part, x)),
-                        None => eval.aggregate(op, operands, skip).map_err(Failed::Table),
+                        None => eval.aggregate(op, operands, skip),
                     }
                 }
                 Found::Call(function, args, kind) => {
@@ -1379,7 +1437,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         kind: Kind,
         cells: &[Cell],
         functions: &dyn Functions,
-    ) -> Result<Aggregated, Failed> {
+    ) -> Result<Aggregated, NotEvaluated> {
         // The cells of each argument that is not one column, of every row,
         // with the zone of its date-times.
         let mut data: Vec<Option<(Data, Option<&str>)>> = Vec::with_capacity(args.len());
@@ -1394,11 +1452,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     let mut error = None;
                     for lo in (0..self.rows).step_by(BLOCK) {
                         let hi = (lo + BLOCK).min(self.rows);
-                        let b = self.block(expr, lo, hi).map_err(Failed::Table)?;
+                        let b = self.block(expr, lo, hi)?;
                         calc::append(&mut out, &b, lo, hi - lo, &mut error);
                     }
                     if let Some(e) = error {
-                        return Err(Failed::Row(e));
+                        return Err(NotEvaluated::Row(e));
                     }
                     Some((out, zone.as_deref()))
                 }
@@ -1453,24 +1511,29 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 .collect();
             calls.push(given);
         }
-        let got = functions.call(function, &calls).map_err(|f| Failed::Call {
-            function: function.to_string(),
-            group: f.at,
-            message: f.message,
-        })?;
+        let got = functions
+            .call(function, &calls)
+            .map_err(|f| NotEvaluated::Call {
+                function: function.to_string(),
+                group: f.at,
+                cause: CallCause::Host(f.message),
+            })?;
         if got.len() != g {
-            return Err(Failed::Call {
+            return Err(NotEvaluated::Call {
                 function: function.to_string(),
                 group: 0,
-                message: format!("the host gives {} values for {g} calls", got.len()),
+                cause: CallCause::Count {
+                    given: got.len(),
+                    calls: g,
+                },
             });
         }
         let mut values = CallValues::new(kind, g);
         for (k, v) in got.into_iter().enumerate() {
-            values.set(k, v).map_err(|message| Failed::Call {
+            values.set(k, v).map_err(|cause| NotEvaluated::Call {
                 function: function.to_string(),
                 group: k,
-                message,
+                cause,
             })?;
         }
         Ok(values.into_aggregated())
@@ -1606,7 +1669,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
 
     /// What the rule is in each row of `lo..hi`: true where its `when` is
     /// false or missing.
-    fn holds(&self, of: &Rows, lo: usize, hi: usize) -> Result<Vec<u8>, String> {
+    fn holds(&self, of: &Rows, lo: usize, hi: usize) -> Result<Vec<u8>, NotEvaluated> {
         let mut out = self.results(of, lo, hi)?;
         if of.when.is_some() {
             out.iter_mut().filter(|x| **x == NA).for_each(|x| *x = 1);
@@ -1616,7 +1679,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
 
     /// What the rule is in each row of `lo..hi`: true where its `when` is
     /// false, and missing where that is.
-    fn results(&self, of: &Rows, lo: usize, hi: usize) -> Result<Vec<u8>, String> {
+    fn results(&self, of: &Rows, lo: usize, hi: usize) -> Result<Vec<u8>, NotEvaluated> {
         crate::progress::tick_block();
         let mut out = self.block(&of.invariant, lo, hi)?.logicals(hi - lo)?;
         if let Some(w) = &of.when {
@@ -1739,7 +1802,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// The value of an aggregate for each group, or for the table, and its
     /// state. An operand that reads no cell outside an aggregate has one
     /// value for each group, which counts once.
-    fn aggregate(&self, op: Op, operands: &[Expr], skip: bool) -> Result<Aggregated, String> {
+    fn aggregate(&self, op: Op, operands: &[Expr], skip: bool) -> Result<Aggregated, NotEvaluated> {
         let g = self.group_count();
         let groups = self.groups.clone();
         let group = |r: usize| groups.as_ref().map_or(0, |x| x.ids[r] as usize);
@@ -2031,7 +2094,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// value and `NaN` as another; with it, the cells that `is.na()` finds,
     /// `NaN` included, are left out. A cell that is an
     /// error makes its group's value that error. spec: R8/raven#summaries
-    fn cell_aggregate(&self, op: Op, e: &Expr, skip: bool) -> Result<Aggregated, String> {
+    fn cell_aggregate(&self, op: Op, e: &Expr, skip: bool) -> Result<Aggregated, NotEvaluated> {
         let g = self.group_count();
         let groups = self.groups.clone();
         let group = |r: usize| groups.as_ref().map_or(0, |x| x.ids[r] as usize);
@@ -2093,9 +2156,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         if s == 0 {
                             let v = match &mut values {
                                 Some(v) => v,
-                                None => values.insert(values_like(&b, g).ok_or_else(|| {
-                                    "the operand of `first()` or `last()` has no kind".to_string()
-                                })?),
+                                None => values.insert(values_like(&b, g).ok_or(
+                                    NotEvaluated::Internal(
+                                        "the operand of `first()` or `last()` has no kind",
+                                    ),
+                                )?),
                             };
                             put_cell(v, k, &b, i)?;
                         }
@@ -2128,7 +2193,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         e: &'e Expr,
         lo: usize,
         hi: usize,
-    ) -> Result<Block<'e, 'a>, String> {
+    ) -> Result<Block<'e, 'a>, NotEvaluated> {
         let n = hi - lo;
         match e {
             Expr::Lit(Scalar::Null) => Ok(Block::Nothing(MISSING)),
@@ -2189,7 +2254,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             })),
             Expr::If(parts) => self.choice(parts, lo, hi),
             Expr::Op(op, args) => self.operation(e, *op, args, lo, hi),
-            _ => Err("the expression reads a whole field".to_string()),
+            _ => Err(NotEvaluated::Internal("the expression reads a whole field")),
         }
     }
 
@@ -2203,7 +2268,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         lo: usize,
         hi: usize,
         out: &mut [f64],
-    ) -> Result<Placed<'e, 'a>, String> {
+    ) -> Result<Placed<'e, 'a>, NotEvaluated> {
         let n = hi - lo;
         let (op, [x, y]) = match e {
             Expr::Op(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div), args) => match &args[..] {
@@ -2500,7 +2565,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
 
     /// Calls `f` with the group and the number of each row of `e` that has
     /// one.
-    fn each_number(&self, e: &Expr, mut f: impl FnMut(usize, f64)) -> Result<(), String> {
+    fn each_number(&self, e: &Expr, mut f: impl FnMut(usize, f64)) -> Result<(), NotEvaluated> {
         for lo in (0..self.rows).step_by(BLOCK) {
             crate::progress::tick_block();
             let hi = (lo + BLOCK).min(self.rows);
@@ -2558,7 +2623,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         parts: &'e [Expr],
         lo: usize,
         hi: usize,
-    ) -> Result<Block<'e, 'a>, String> {
+    ) -> Result<Block<'e, 'a>, NotEvaluated> {
         let n = hi - lo;
         // The branch of each row, or the state of the condition that has none.
         let last = parts.len() / 2;
@@ -2639,7 +2704,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     .collect(),
             ));
         }
-        Err("the values of an `if` are of one kind".to_string())
+        Err(NotEvaluated::Internal(
+            "the values of an `if` are of one kind",
+        ))
     }
 
     fn operation<'e>(
@@ -2649,7 +2716,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         args: &'e [Expr],
         lo: usize,
         hi: usize,
-    ) -> Result<Block<'e, 'a>, String> {
+    ) -> Result<Block<'e, 'a>, NotEvaluated> {
         let n = hi - lo;
         let one = |k: usize| self.block(&args[k], lo, hi);
         match op {
@@ -2857,7 +2924,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 };
                 Ok(Block::Number(Numbers::Own(out), states))
             }
-            _ => Err("the operator reads a whole field".to_string()),
+            _ => Err(NotEvaluated::Internal("the operator reads a whole field")),
         }
     }
 
@@ -2934,7 +3001,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         a: &Block<'e, 'a>,
         b: &Block<'e, 'a>,
         n: usize,
-    ) -> Result<Block<'e, 'a>, String> {
+    ) -> Result<Block<'e, 'a>, NotEvaluated> {
         use std::cmp::Ordering;
         let ordered = |o: Ordering| match op {
             Op::Eq => o == Ordering::Equal,
@@ -3011,7 +3078,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Block::Bool(x) => Ok(x.clone()),
             Block::One(s) => Block::One(s.clone()).logicals(n),
             Block::Nothing(s) => Block::Nothing(*s).logicals(n),
-            _ => Err("the operands are of one kind".to_string()),
+            _ => Err(NotEvaluated::Internal("the operands are of one kind")),
         };
         let (x, y) = (logicals(a)?, logicals(b)?);
         Ok(Block::Bool(
@@ -3036,7 +3103,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         needle: &Block<'e, 'a>,
         xs: &'e [Scalar],
         n: usize,
-    ) -> Result<Block<'e, 'a>, String> {
+    ) -> Result<Block<'e, 'a>, NotEvaluated> {
         let set = Set::of(xs);
         if let Block::Label(codes, levels) = needle {
             return Ok(Block::Bool(self.by_level(
@@ -3089,7 +3156,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     })
                     .collect(),
             )),
-            _ => Err("`in` takes a value".to_string()),
+            _ => Err(NotEvaluated::Internal("`in` takes a value")),
         }
     }
 }
@@ -3151,8 +3218,8 @@ fn values_like(b: &Block<'_, '_>, g: usize) -> Option<Values> {
 }
 
 /// Sets place `k` of `v` to cell `i` of `b`, a cell with a value.
-fn put_cell(v: &mut Values, k: usize, b: &Block<'_, '_>, i: usize) -> Result<(), String> {
-    let other = || "the cells of the operand are of more than one kind".to_string();
+fn put_cell(v: &mut Values, k: usize, b: &Block<'_, '_>, i: usize) -> Result<(), NotEvaluated> {
+    let other = || NotEvaluated::Internal("the cells of the operand are of more than one kind");
     match v {
         Values::Numbers(x) if b.is_number() => x[k] = calc::number(b, i),
         Values::Times(x, _) => x[k] = b.time(i).map_err(|_| other())?,
@@ -3226,7 +3293,7 @@ impl CallValues {
     }
 
     /// The value of group `k`; the error of a value of another kind.
-    fn set(&mut self, k: usize, v: CallValue) -> Result<(), String> {
+    fn set(&mut self, k: usize, v: CallValue) -> Result<(), CallCause> {
         match (&mut self.values, v) {
             (_, CallValue::Missing) => return Ok(()),
             (Values::Numbers(_), CallValue::Number(n)) if is_na_real(n) => return Ok(()),
@@ -3237,11 +3304,10 @@ impl CallValues {
             (Values::Times(x, Instant::DateTime), CallValue::DateTime(t)) => x[k] = t,
             (Values::Times(x, Instant::Civil), CallValue::Civil(t)) => x[k] = t,
             (_, v) => {
-                return Err(format!(
-                    "the function gives {}, and its declared return type is {}",
-                    v.noun(),
-                    self.kind.noun()
-                ));
+                return Err(CallCause::Kind {
+                    gives: v.noun(),
+                    declared: self.kind.noun(),
+                });
             }
         }
         self.states[k] = 0;

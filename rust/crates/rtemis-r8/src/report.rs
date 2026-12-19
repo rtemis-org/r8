@@ -74,8 +74,8 @@ pub enum Kind {
     Value(Box<ValueError>),
     /// A rule that is false, with the values that it reads.
     Violation(Diagnosis),
-    /// A rule that is an error, with the values that it reads.
-    Error(&'static str, Diagnosis),
+    /// A rule that is an error, by its cause, with the values that it reads.
+    Error(crate::rules::Undefined, Diagnosis),
     /// A rule that does not fit the columns.
     Unread(Vec<RuleError>),
 }
@@ -202,9 +202,9 @@ impl Problem {
             Kind::Error(m, d) => {
                 let found = read(d, s);
                 let message = if found.is_empty() {
-                    m.to_string()
+                    m.text().to_string()
                 } else {
-                    format!("{}: {m}", whole())
+                    format!("{}: {}", whole(), m.text())
                 };
                 (found, "rule_error", message)
             }
@@ -498,13 +498,13 @@ fn rule_line<'a, A: Access<'a>>(
                     row: row.map(|r| r as u64),
                     columns: rule.columns().map(str::to_string).collect(),
                     kind: match error {
-                        Some(e) => Kind::Error(e.text(), d),
+                        Some(e) => Kind::Error(e, d),
                         None => Kind::Violation(d),
                     },
                 })
                 .collect();
         }
-        Err(message) => line.problems.push(unread(vec![RuleError::new(
+        Err(e) => line.problems.push(unread(vec![RuleError::new(
             "rule_error",
             "",
             Fault::wrong(
@@ -513,7 +513,7 @@ fn rule_line<'a, A: Access<'a>>(
                 "is",
                 "a table whose cells the rule reads",
             )
-            .found(Part::Cause(message)),
+            .found(Part::Cause(e.to_string())),
         )])),
     }
     line
