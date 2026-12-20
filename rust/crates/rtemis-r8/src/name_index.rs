@@ -306,7 +306,9 @@ pub const BLOCK: usize = 16;
 /// Where the names `names`, the addresses of interned strings, hold each key
 /// of `keys`, as [`found_each()`] gives it: each key by its addresses, or, for
 /// `None`, by `text(i, k)`, whether the name at `i` is the key `k` as text.
-/// Keys that all have addresses are found by [`found_forms()`].
+/// Keys that all have addresses are found by [`found_forms()`] up to
+/// [`SCAN_LEN`] addresses, and by a map of their addresses above it, as
+/// [`found_interned()`] finds them.
 /// spec: R8/raven#operations
 pub fn found_cached(
     names: &[usize],
@@ -314,10 +316,28 @@ pub fn found_cached(
     mut text: impl FnMut(usize, usize) -> bool,
 ) -> Vec<Found> {
     if keys.iter().all(Option::is_some) {
-        let forms: Vec<(usize, usize)> = (keys.iter().enumerate())
+        let mut forms: Vec<(usize, usize)> = (keys.iter().enumerate())
             .flat_map(|(k, a)| a.iter().flatten().map(move |&a| (a, k)))
             .collect();
-        return found_forms(names, &forms, keys.len());
+        if forms.len() <= SCAN_LEN {
+            return found_forms(names, &forms, keys.len());
+        }
+        // Each address's keys, a run of `forms` sorted by address.
+        forms.sort_unstable();
+        let mut runs: hashbrown::HashMap<usize, (usize, usize)> = hashbrown::HashMap::new();
+        for (j, &(a, _)) in forms.iter().enumerate() {
+            runs.entry(a).or_insert((j, j)).1 = j + 1;
+        }
+        let mut found = vec![Found::Absent; keys.len()];
+        for (i, a) in names.iter().enumerate() {
+            for &(_, k) in runs.get(a).map_or(&[][..], |&(from, to)| &forms[from..to]) {
+                found[k] = match found[k] {
+                    Found::Absent => Found::One(i),
+                    Found::One(j) | Found::Repeated(j) => Found::Repeated(j),
+                };
+            }
+        }
+        return found;
     }
     found_each(names.len(), keys.len(), |i, k| match &keys[k] {
         Some(a) => a.contains(&names[i]),
@@ -476,6 +496,23 @@ mod tests {
         let keys = [Some(vec![7]), None];
         let found = found_cached(&names, &keys, |i, _| names[i] == 1);
         assert_eq!(found, [Found::Repeated(0), Found::One(1)]);
+    }
+
+    #[test]
+    fn found_cached_maps_more_addresses_than_scan_len_alike() {
+        // Key 0 has two addresses, keys 1 and 2 share one, and the name 5 is
+        // held twice.
+        let mut keys: Vec<Option<Vec<usize>>> =
+            vec![Some(vec![5, 6]), Some(vec![7]), Some(vec![7])];
+        keys.extend((0..2 * SCAN_LEN).map(|k| Some(vec![100 + 3 * k])));
+        let names: Vec<usize> = (0..120).map(|i| if i == 90 { 5 } else { i }).collect();
+        let is = |i: usize, k: usize| keys[k].as_ref().is_some_and(|a| a.contains(&names[i]));
+        let found = found_cached(&names, &keys, |_, _| false);
+        assert_eq!(found, found_each(names.len(), keys.len(), is));
+        assert_eq!(found[0], Found::Repeated(5));
+        assert_eq!((found[1], found[2]), (Found::One(7), Found::One(7)));
+        assert_eq!(found[3], Found::One(100));
+        assert_eq!(found[10], Found::Absent);
     }
 
     #[test]

@@ -580,6 +580,7 @@ pub(crate) struct Named<'t, 'a, A, C> {
     by_name: crate::access::ColumnsByName<'a, A>,
     whole: std::cell::OnceCell<Result<Table<'a, A>, TableNotRead>>,
     declared_index: NameIndex,
+    names_index: NameIndex,
 }
 
 impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Named<'t, 'a, A, C> {
@@ -594,6 +595,7 @@ impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Named<'t, 'a, A, C> {
             by_name: table.columns_by_name(declared, open, names)?,
             whole: std::cell::OnceCell::new(),
             declared_index: NameIndex::new(declared.len()),
+            names_index: NameIndex::new(names.len()),
         })
     }
 
@@ -614,9 +616,11 @@ impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Named<'t, 'a, A, C> {
     }
 
     /// Where the table holds the column `name`, and the handle of its first
-    /// column.
+    /// column. The name is found among `names` by their index, which hashes
+    /// them above [`name_index::SCAN_LEN`], so that a scope of many keys finds
+    /// each in constant time.
     fn found(&self, name: &str) -> Result<(name_index::Found, Option<A>), &TableNotRead> {
-        match self.names.iter().position(|n| *n == name) {
+        match self.names_index.find(name, |k| self.names[k]).first() {
             Some(k) => Ok(self.by_name.columns[k]),
             None => {
                 let t = self.whole()?;
@@ -3796,5 +3800,29 @@ mod tests {
         assert_eq!(named.column("z"), None);
         assert!(named.whole.get().is_some());
         assert_eq!(named.names().collect::<Vec<_>>(), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn a_scope_by_name_finds_each_of_many_names_by_its_index() {
+        let (t, v) = (
+            def(),
+            json!({"$length": 2, "a": [2, 1], "b": ["x", "y"], "c": [0.5, 1.5]}),
+        );
+        let x = Json::new(&v);
+        let whole = x.table(&t.columns, t.open).unwrap();
+        let meta = x.table_metadata(&t.columns, &whole).unwrap();
+        let held = Held::new(&t.columns, x, &whole, &meta);
+        // More names than `SCAN_LEN`, which the index hashes.
+        let more: Vec<String> = (0..crate::name_index::SCAN_LEN)
+            .map(|i| format!("z{i}"))
+            .collect();
+        let mut names: Vec<&str> = more.iter().map(String::as_str).collect();
+        names.extend(["c", "a"]);
+        let named = Named::new(&t.columns, t.open, x, &names).unwrap();
+        for n in ["a", "c", "a", "c"] {
+            assert_eq!(named.column(n), held.column(n));
+        }
+        assert_eq!(named.column("z3"), None);
+        assert!(named.whole.get().is_none());
     }
 }

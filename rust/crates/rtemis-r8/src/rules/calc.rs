@@ -2028,8 +2028,9 @@ fn with_row_scope<'a, A: Access<'a>, R, E: From<NotGrouped>>(
     let scope: &dyn RowScope = &held;
     // The keys.
     let mut cells = Vec::with_capacity(by.len());
+    let earlier = crate::name_index::earlier(by.len(), |i| by[i]);
     for (i, name) in by.iter().enumerate() {
-        if by[..i].contains(name) {
+        if earlier[i].is_some() {
             return Err(E::from(NotGrouped::Key(KeyError::Repeated {
                 name: name.to_string(),
                 at: i,
