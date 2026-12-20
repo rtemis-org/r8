@@ -1050,7 +1050,9 @@ pub(crate) fn check_value(x: SEXP, ty: &FieldType, docs: &Snapshot, name: Option
     check_value_with(x, ty, docs, name, Default::default())
 }
 
-/// [`check_value()`] under the options of validation `options`.
+/// [`check_value()`] under the options of validation `options`: the core
+/// checks a parameter's value at `/name` ([`check_field_access()`]).
+/// spec: R8/class-system#checks-at-a-call
 pub(crate) fn check_value_with(
     x: SEXP,
     ty: &FieldType,
@@ -1058,32 +1060,20 @@ pub(crate) fn check_value_with(
     name: Option<&str>,
     options: rtemis_r8::validate::Options,
 ) -> Checked {
-    let Checked {
-        mut errors,
-        mut changes,
-    } = with_cache(|cache| check_field_access(RView::Whole(x), ty, docs, cache, options));
+    let mut c =
+        with_cache(|cache| check_field_access(RView::Whole(x), name, ty, docs, cache, options));
     if is_null(x) {
         // An absent value, which the message names.
-        for e in &mut errors {
+        for e in &mut c.errors {
             e.found = Some(rtemis_r8::rules::Shown::Absent);
         }
     }
-    if let Some(name) = name {
-        for e in &mut errors {
-            e.path = format!("/{name}{}", e.path);
-            e.segments.insert(0, Segment::Field(name.to_string()));
-        }
-        for c in &mut changes {
-            c.path = format!("/{name}{}", c.path);
-            c.segments.insert(0, Segment::Field(name.to_string()));
-        }
-    }
-    for e in &mut errors {
+    for e in &mut c.errors {
         if let Some(text) = e.sentence(&rtemis_r8::problem::Neutral) {
             e.message = text;
         }
     }
-    Checked { errors, changes }
+    c
 }
 
 /// Whether `x`, an object of no R8 type, is of a host class with an impl of the

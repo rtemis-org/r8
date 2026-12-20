@@ -85,19 +85,23 @@ pub(crate) fn check_change<'a, A: Access<'a>>(
     rtemis_r8::validate::check_change(value, ty, changed, lookup, cache, options)
 }
 
-/// [`rtemis_r8::validate::check_field_access`], or no problem and no change
-/// in a build without checks.
+/// [`rtemis_r8::validate::check_field_access`], or, for the argument `name`,
+/// [`rtemis_r8::validate::check_argument_access`], whose paths start at
+/// `/name`; no problem and no change in a build without checks.
 pub(crate) fn check_field_access<'a, A: Access<'a>>(
     value: A,
+    name: Option<&str>,
     ty: &FieldType,
     lookup: &dyn TypeLookup,
     cache: &mut RuleCache,
     options: Options,
 ) -> Checked {
-    if cfg!(feature = "unchecked") {
-        return Checked::default();
+    use rtemis_r8::validate::{check_argument_access, check_field_access};
+    match name {
+        _ if cfg!(feature = "unchecked") => Checked::default(),
+        Some(name) => check_argument_access(value, name, ty, lookup, cache, options),
+        None => check_field_access(value, ty, lookup, cache, options),
     }
-    rtemis_r8::validate::check_field_access(value, ty, lookup, cache, options)
 }
 
 /// [`rtemis_r8::validate::check_table_access`], or no problem and no change
