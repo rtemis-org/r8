@@ -109,6 +109,26 @@ fn document_of(ns: &Name, entries: &[Entry]) -> IrDocument {
     doc
 }
 
+/// A record's types are read whole: each entry of types, or none where one
+/// entry declares another kind.
+#[test]
+fn a_record_s_types_are_all_of_it_or_none() {
+    let docs = documents();
+    let doc = docs
+        .iter()
+        .find(|d| !d.types.is_empty() && !d.traits.is_empty())
+        .expect("a document of types and traits");
+    let entries = record::decode(&record::encode(entries_of(doc))).unwrap();
+    let types: Vec<Entry> = entries
+        .iter()
+        .filter(|e| matches!(e.declaration, Declaration::Type(_)))
+        .cloned()
+        .collect();
+    let n = types.len();
+    assert_eq!(record::types(types).map(|t| t.len()), Some(n));
+    assert_eq!(record::types(entries), None);
+}
+
 #[test]
 fn every_declaration_of_the_suites_round_trips() {
     let docs = documents();

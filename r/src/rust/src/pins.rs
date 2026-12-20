@@ -19,7 +19,7 @@ use rtemis_r8::diagnostic::records::RecordHolder;
 use rtemis_r8::ir::TypeDef;
 use rtemis_r8::name::{Name, NameError, QualifiedName};
 use rtemis_r8::problem::RSyntax;
-use rtemis_r8::record::{self, Declaration};
+use rtemis_r8::record;
 use rtemis_r8::refine::{Difference, differences};
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 
@@ -69,6 +69,11 @@ pub(crate) fn put(package: &str, module: *const c_void, types: Vec<(Name, TypeDe
 /// `record_damaged`. spec: R8/class-system#declaration-record
 pub(crate) fn add(module: *const c_void, bytes: &[u8]) -> Result<(), (&'static str, String)> {
     let entries = record::decode(bytes).map_err(|e| RecordHolder::Pin.fault(&e, &RSyntax))?;
+    // The whole record is read before any type is pinned, so that a refused
+    // record pins none.
+    let Some(types) = record::types(entries) else {
+        return Err(("bad_record", "the record declares no type".to_string()));
+    };
     let mut held = modules();
     let Some(m) = held.get_mut(&(module as usize)) else {
         return Err((
@@ -77,16 +82,13 @@ pub(crate) fn add(module: *const c_void, bytes: &[u8]) -> Result<(), (&'static s
         ));
     };
     let mut added = false;
-    for e in entries {
-        let Declaration::Type(t) = e.declaration else {
-            return Err(("bad_record", "the record declares no type".to_string()));
-        };
+    for (namespace, t) in types {
         let q = QualifiedName {
-            namespace: e.namespace.clone(),
+            namespace: namespace.clone(),
             name: t.name().clone(),
         };
         if m.compiled.find(&q).is_none() {
-            m.compiled.put_type(&e.namespace, t);
+            m.compiled.put_type(&namespace, t);
             added = true;
         }
     }

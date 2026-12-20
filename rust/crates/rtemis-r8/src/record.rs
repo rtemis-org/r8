@@ -84,6 +84,19 @@ pub struct Entry {
     pub declaration: Declaration,
 }
 
+/// The namespace and the type of each of `entries`, where each declares a
+/// struct or an enum; `None` where one declares another, so that a reader
+/// takes all of a record or none of it.
+pub fn types(entries: Vec<Entry>) -> Option<Vec<(Name, TypeDef)>> {
+    entries
+        .into_iter()
+        .map(|e| match e.declaration {
+            Declaration::Type(t) => Some((e.namespace, t)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// A borrowed declaration, for encoding without a copy.
 #[derive(Debug, Clone, Copy)]
 pub enum DeclarationRef<'a> {

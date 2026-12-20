@@ -232,6 +232,9 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
       "say('upcast', lend(s, 'pkgr::Band', TRUE), lend(s, 'pkgr::Interval', TRUE), lend(s, 'pkgr::Signal', TRUE))",
       "say('r_stored', lend(r_stored(c1), 'pkgr::Signal'))",
       "say('pin', r8pkgAbi:::pin(raw(4)))",
+      "# A record of a function, after the types that it names, is refused whole.",
+      "rec <- attr(new_function('pinned', function() NULL, return_type = Strip), 'r8_record')",
+      "say('mixed', r8pkgAbi:::pin(rec))",
       "say('wrap', wrap('pkgr::Signal'), wrap('pkgr::None'))"
     )
   )
@@ -247,6 +250,7 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
   expect_true("r_stored not_pinned " %in% out, info = info)
   expect_true("wrap other_module codec_missing " %in% out, info = info)
   expect_true("pin record_format " %in% out, info = info)
+  expect_true("mixed bad_record " %in% out, info = info)
   # A child whose R declaration declares the same fields without `extends`
   # has the same declaration hash, and is reported.
   pkg <- test_path("packages", "r8pkgR")
