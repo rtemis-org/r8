@@ -227,6 +227,66 @@ test_that("r8rename() of many columns refuses in the order of its checks", {
   expect_identical(r8columns(f)$unit, c("kg", "m", NA, NA))
 })
 
+test_that("r8rename() finds each name in any mark of R's strings, by few names and by many", {
+  r <- Raven(a = 1:2, "\u00e9" = 3:4, c = 5:6)
+  latin1 <- iconv("\u00e9", "UTF-8", "latin1")
+  expect_identical(Encoding(latin1), "latin1")
+  expect_identical(names(r8rename(r, latin1, "e")), c("a", "e", "c"))
+  n <- 10000L
+  w <- do.call(
+    Raven,
+    stats::setNames(as.list(seq_len(n)), c("\u00e9", paste0("c", 2:n)))
+  )
+  # More names than a scan reads are found through a map of their strings.
+  from <- c(latin1, paste0("c", 2:17))
+  r <- r8rename(w, from, paste0("d", 1:17))
+  expect_identical(names(r)[1:18], c(paste0("d", 1:17), "c18"))
+  expect_identical(r$d1, 1L)
+  # Each fault is the same by few names and by many, at its place.
+  at_of <- function(expr, code) {
+    e <- tryCatch(expr, error = identity)
+    expect_s3_class(e, paste0("r8_error_", code))
+    e$received$at
+  }
+  for (k in c(2L, 17L)) {
+    head <- paste0("c", 2:k)
+    expect_identical(
+      at_of(r8rename(w, c(head, "zz"), paste0("x", 1:k)), "unknown_column"),
+      k
+    )
+    expect_identical(
+      at_of(r8rename(w, c(head, "c2"), paste0("x", 1:k)), "index_repeated"),
+      k
+    )
+    expect_identical(
+      at_of(
+        r8rename(w, c(head, latin1, "\u00e9"), paste0("x", 0:k)),
+        "index_repeated"
+      ),
+      k + 1L
+    )
+  }
+})
+
+test_that("a rename that moves no column shares the list of columns, and a write gives each its own", {
+  r <- Raven(a = 1:2, b = 3:4)
+  s <- r8rename(r, "a", "x")
+  s[["b"]] <- 7:8
+  expect_identical(r$b, 3:4)
+  r[["a"]] <- 9:10
+  expect_identical(s$x, 1:2)
+  expect_identical(s$b, 7:8)
+  # A renamed column's facts go with it, and no column moves.
+  u <- r8set(Raven(a = 1:2, b = 3:4), unit = c(b = "m"))
+  v <- r8rename(u, "b", "length")
+  v[["a"]] <- 5:6
+  expect_identical(u$a, 1:2)
+  expect_identical(r8columns(u)$unit, c(NA, "m"))
+  expect_identical(r8columns(v)$unit, c(NA, "m"))
+  u[["b"]] <- 0:1
+  expect_identical(v$length, 3:4)
+})
+
 test_that("a table that becomes a raven keeps what its columns of doubles admit", {
   W <- declare_in("col5", {
     new_table_type(

@@ -9,6 +9,8 @@
 //!
 //! spec: R8/class-system#validation-messages
 
+use crate::name_index::Found;
+
 /// The elements of an index of positions, as a host holds them.
 #[derive(Debug, Clone, Copy)]
 pub enum Positions<'a> {
@@ -253,49 +255,70 @@ pub fn positions_once<S: AsRef<str>>(
 }
 
 /// The 0-based positions of the parts named by `asked` among `names`, each
-/// asked for once; `None` is a missing name.
+/// asked for once, the first part of a name that two parts hold; `None` is a
+/// missing name ([`positions_found()`]).
 pub fn by_name<S: AsRef<str>>(asked: &[Option<&str>], names: &[S]) -> Result<Vec<u32>, IndexFault> {
     // A few names are found by a scan of the parts; many, through a map of them.
-    let index: Option<hashbrown::HashMap<&str, u32>> = (asked.len() > 8).then(|| {
+    let index: Option<hashbrown::HashMap<&str, usize>> = (asked.len() > 8).then(|| {
         let mut m = hashbrown::HashMap::with_capacity(names.len());
-        m.extend(
-            names
-                .iter()
-                .enumerate()
-                .map(|(i, n)| (n.as_ref(), i as u32)),
-        );
+        for (i, n) in names.iter().enumerate() {
+            m.entry(n.as_ref()).or_insert(i);
+        }
         m
     });
-    let mut out: Vec<u32> = Vec::with_capacity(asked.len());
-    // Whether each part is asked for, by position.
-    let mut seen = vec![false; names.len()];
-    for (k, a) in asked.iter().enumerate() {
-        let at = k as u64;
-        let Some(name) = a else {
-            return Err(IndexFault::Na { at });
-        };
-        let found = match &index {
-            Some(index) => index.get(name).copied(),
-            None => names
-                .iter()
-                .position(|n| n.as_ref() == *name)
-                .map(|p| p as u32),
-        };
-        let Some(p) = found else {
-            return Err(IndexFault::Unknown {
-                name: name.to_string(),
-                at,
-            });
-        };
-        if std::mem::replace(&mut seen[p as usize], true) {
-            return Err(IndexFault::Repeated {
-                name: name.to_string(),
-                at,
-            });
-        }
-        out.push(p);
-    }
-    Ok(out)
+    let found: Vec<Option<Found>> = asked
+        .iter()
+        .map(|a| {
+            a.map(|name| {
+                let at = match &index {
+                    Some(index) => index.get(name).copied(),
+                    None => names.iter().position(|n| n.as_ref() == name),
+                };
+                at.map_or(Found::Absent, Found::One)
+            })
+        })
+        .collect();
+    positions_found(&found, names.len(), |k| {
+        asked[k].unwrap_or_default().to_string()
+    })
+}
+
+/// The 0-based positions of `parts` parts that names asked for take, in the
+/// order asked, from where the host found each: `found[k]` is `None` for a
+/// missing name and otherwise where the parts hold the name, the first part
+/// of a name that two parts hold. The first fault in that order is the
+/// refusal: [`IndexFault::Na`], [`IndexFault::Unknown`] for a name of no
+/// part, named by `name_of(k)`, and [`IndexFault::Repeated`] for a part
+/// asked for twice. [`by_name()`] finds the names by their text, and R's
+/// binding by the addresses of their strings; both decide here.
+/// spec: R8/raven#operations
+pub fn positions_found(
+    found: &[Option<Found>],
+    parts: usize,
+    name_of: impl Fn(usize) -> String,
+) -> Result<Vec<u32>, IndexFault> {
+    let mut seen = vec![false; parts];
+    found
+        .iter()
+        .enumerate()
+        .map(|(k, f)| {
+            let at = k as u64;
+            let p = f
+                .ok_or(IndexFault::Na { at })?
+                .first()
+                .ok_or_else(|| IndexFault::Unknown {
+                    name: name_of(k),
+                    at,
+                })?;
+            if std::mem::replace(&mut seen[p], true) {
+                return Err(IndexFault::Repeated {
+                    name: name_of(k),
+                    at,
+                });
+            }
+            Ok(p as u32)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -440,5 +463,23 @@ mod tests {
                 at: 0
             })
         );
+    }
+
+    /// A list of parts that holds a name twice, which a host of the core can
+    /// pass and R8's tables refuse, gives the first part of the name, by the
+    /// scan of a few names and by the map of many.
+    #[test]
+    fn a_name_of_two_parts_is_the_first() {
+        let parts: Vec<String> = ["a", "b", "a"]
+            .into_iter()
+            .map(String::from)
+            .chain((0..9).map(|i| format!("c{i}")))
+            .collect();
+        assert_eq!(by_name(&[Some("a")], &parts), Ok(vec![0]));
+        let many: Vec<Option<&str>> = std::iter::once(Some("a"))
+            .chain(parts[3..].iter().map(|p| Some(p.as_str())))
+            .collect();
+        assert!(many.len() > 8);
+        assert_eq!(by_name(&many, &parts).unwrap()[0], 0);
     }
 }

@@ -1755,10 +1755,10 @@ fn run_rename(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         .clone()
         .unwrap_or_else(|| (0..names.len()).collect());
     let new_name = |k: usize| {
-        r.renamed
-            .iter()
-            .find(|(j, _)| *j == k)
-            .map_or(names[k], |(_, t)| t.as_str())
+        at.iter()
+            .position(|&j| j as usize == k)
+            .and_then(|i| to[i])
+            .unwrap_or(names[k])
     };
     let result: Vec<&str> = order.iter().map(|&k| new_name(k)).collect();
     let mut columns = serde_json::Map::new();

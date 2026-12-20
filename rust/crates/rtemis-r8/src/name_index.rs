@@ -185,6 +185,46 @@ pub fn found_each(len: usize, keys: usize, mut is: impl FnMut(usize, usize) -> b
     found
 }
 
+/// Where the names `names` hold each of `keys`, each looked for to the end of
+/// the names; `None` for a missing key. A host holds the names and the keys as
+/// interned strings, one object for each distinct text, and passes their
+/// addresses, so that a name is a key where their addresses are equal. R's
+/// cache of strings holds one `CHARSXP` for each ASCII text, whatever its mark,
+/// and R's binding passes the addresses of ASCII names and keys. Python interns
+/// a `str` on `sys.intern()`, after which `id()` gives its address. Up to
+/// [`SCAN_LEN`] keys, the names are scanned against each key
+/// ([`found_each()`]); more keys are mapped by their addresses, and a key
+/// given twice takes what its first finds.
+/// spec: R8/raven#operations
+pub fn found_interned(names: &[usize], keys: &[Option<usize>]) -> Vec<Option<Found>> {
+    let found = if keys.len() <= SCAN_LEN {
+        found_each(names.len(), keys.len(), |i, k| keys[k] == Some(names[i]))
+    } else {
+        let mut key_of: hashbrown::HashMap<usize, usize> = hashbrown::HashMap::new();
+        for (k, a) in keys.iter().enumerate() {
+            if let Some(a) = a {
+                key_of.entry(*a).or_insert(k);
+            }
+        }
+        let mut found = vec![Found::Absent; keys.len()];
+        for (i, a) in names.iter().enumerate() {
+            if let Some(&k) = key_of.get(a) {
+                found[k] = match found[k] {
+                    Found::Absent => Found::One(i),
+                    Found::One(j) | Found::Repeated(j) => Found::Repeated(j),
+                };
+            }
+        }
+        for (k, a) in keys.iter().enumerate() {
+            if let Some(&j) = a.as_ref().and_then(|a| key_of.get(a)) {
+                found[k] = found[j];
+            }
+        }
+        found
+    };
+    keys.iter().zip(found).map(|(k, f)| k.map(|_| f)).collect()
+}
+
 /// For each of `len` names, the first earlier position of the same name;
 /// `None` for the first occurrence of a name.
 pub fn earlier<'n>(len: usize, name_at: impl Fn(usize) -> &'n str) -> Vec<Option<usize>> {
@@ -237,6 +277,30 @@ mod tests {
                 .iter()
                 .all(|f| *f == Found::Absent)
         );
+    }
+
+    #[test]
+    fn found_interned_scans_few_keys_and_maps_many_alike() {
+        // Names as addresses, the name 7 twice; a missing key, an absent key,
+        // and a key given twice.
+        let names = [3, 7, 5, 7, 9];
+        for pad in [0, SCAN_LEN] {
+            let mut keys = vec![Some(7), None, Some(4), Some(9), Some(7), Some(5)];
+            keys.extend((100..100 + pad).map(Some));
+            let found = found_interned(&names, &keys);
+            assert_eq!(
+                found[..6],
+                [
+                    Some(Found::Repeated(1)),
+                    None,
+                    Some(Found::Absent),
+                    Some(Found::One(4)),
+                    Some(Found::Repeated(1)),
+                    Some(Found::One(2)),
+                ]
+            );
+            assert!(found[6..].iter().all(|f| *f == Some(Found::Absent)));
+        }
     }
 
     /// Short and long lists of names, with repeated names and without.

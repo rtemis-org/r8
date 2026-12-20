@@ -2801,6 +2801,30 @@ fn cached_forms(n: &str) -> Option<Vec<SEXP>> {
     Some(forms)
 }
 
+/// Where the names `names`, a character vector that R holds as an array, hold
+/// each element of `from`, a character vector, by the address of each string
+/// in R's cache ([`rtemis_r8::name_index::found_interned()`]), which holds one
+/// string for each ASCII text, whatever its mark; `None` for a missing
+/// element. `None` in place of all where an element is a string that is not
+/// ASCII, which is found by its text, or where R holds `names` as ALTREP.
+/// spec: R8/raven#operations
+pub(crate) fn found_ascii(
+    names: SEXP,
+    from: SEXP,
+) -> Option<Vec<Option<rtemis_r8::name_index::Found>>> {
+    // SAFETY: the caller keeps `names` and `from` protected for the call.
+    let held = unsafe { crate::strings::held(names) }?;
+    let na = unsafe { R_NaString };
+    let keys: Option<Vec<Option<usize>>> = (0..xlen(from))
+        .map(|k| match unsafe { STRING_ELT(from, k as R_xlen_t) } {
+            c if c == na => Some(None),
+            c => char_is_ascii(c).then_some(Some(c as usize)),
+        })
+        .collect();
+    let names = unsafe { std::slice::from_raw_parts(held.as_ptr().cast::<usize>(), held.len()) };
+    Some(rtemis_r8::name_index::found_interned(names, &keys?))
+}
+
 /// The member `name` of a named list.
 pub(crate) fn list_member(x: SEXP, name: &str) -> Option<SEXP> {
     list_member_at(x, usize::MAX, name)

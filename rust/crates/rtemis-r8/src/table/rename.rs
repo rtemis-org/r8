@@ -10,8 +10,8 @@
 //! names, each a column name, no name taken twice, no declared column renamed,
 //! the unit of each column that takes a declared name, and the values of
 //! those columns against the declarations and the type's rules that read
-//! them. The result, [`Renamed`], states the renamed columns, the order of
-//! the result's columns where it moves one, and the result's metadata.
+//! them. The result, [`Renamed`], states the order of the result's columns
+//! where it moves one and the result's metadata.
 //!
 //! spec: R8/raven#operations
 
@@ -40,16 +40,14 @@ use crate::validate::ValueError;
 /// that a call of many names is linear in the columns.
 const LOOKUPS: usize = 8;
 
-/// The result of a rename that [`rename()`] admits.
+/// The result of a rename that [`rename()`] admits. The new name of the
+/// column at `from[i]` is `to[i]`, which the host holds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Renamed {
     /// The position in `x` of each column of the result, in the result's
     /// order; `None` where every column keeps its place, which a rename does
     /// unless a column takes the name of a declared column that `x` lacks.
     pub columns: Option<Vec<usize>>,
-    /// Each renamed column: its position in `x` and its new name, in the order
-    /// of `from`.
-    pub renamed: Vec<(usize, String)>,
     /// The metadata of the result's columns, in the result's order: each
     /// column's stored type and facts, the facts `of` and `source_name` that
     /// name a renamed column under its new name, and the table's own rules
@@ -365,14 +363,7 @@ pub fn rename<'n>(
     } else {
         meta
     };
-    Ok(Renamed {
-        columns,
-        renamed: renamed
-            .into_iter()
-            .map(|(k, t)| (k, t.to_string()))
-            .collect(),
-        meta,
-    })
+    Ok(Renamed { columns, meta })
 }
 
 /// The names of `x` and the new name of each renamed column, by position.
@@ -646,10 +637,6 @@ mod tests {
         )
         .expect("a rename");
         assert_eq!(out.columns, None);
-        assert_eq!(
-            out.renamed,
-            vec![(0, "b".to_string()), (1, "a".to_string())]
-        );
         assert_eq!(out.meta.facts(0), Some(&unit));
         assert_eq!(out.meta.facts(2).and_then(|f| f.of.as_deref()), Some("b"));
         assert_eq!(rule_reads(&out.meta.rules()[0]), vec!["b", "c"]);
@@ -701,7 +688,7 @@ mod tests {
         let from: Vec<u32> = (0..9).collect();
         let meta = TableMetadata::empty(12);
         let out = renamed(&def, &meta, &refs, &from, &to, unchecked).expect("a rename");
-        assert_eq!(out.renamed[8], (8, "d8".to_string()));
+        assert_eq!(out.columns, None);
         to[8] = Some("c10");
         let r = renamed(&def, &meta, &refs, &from, &to, unchecked);
         assert!(matches!(

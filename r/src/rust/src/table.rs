@@ -2560,7 +2560,17 @@ fn rename(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
         Ok(h) => h,
         Err(e) => return Ok(not_held_refusal(e, x)),
     };
-    let at = match column_positions(from, &h.names) {
+    let found = (sexptype(from) == SEXPTYPE::STRSXP)
+        .then(|| crate::rview::found_ascii(h.names_of, from))
+        .flatten();
+    let at = match found {
+        Some(found) => rtemis_r8::index::positions_found(&found, h.meta.len(), |k| {
+            string_elt(from, k).unwrap_or_default().into_owned()
+        })
+        .map_err(NotAsked::Fault),
+        None => column_positions(from, &h.names),
+    };
+    let at = match at {
         Ok(at) => at,
         Err(NotAsked::Fault(fault)) => {
             let r = RenameRefusal::From(Box::new(IndexRefusal {
@@ -2616,25 +2626,35 @@ fn rename(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
         Err(r) => return rename_refusal(r),
     };
     let n = h.meta.len();
-    // The string of the new name of the renamed column `i`: the caller's own
-    // where it holds the UTF-8 text that R8 would write, and a new one
-    // otherwise. `to` is a character vector wherever a column is renamed, as
-    // the declaration of `r8rename()` and the core's count of the names hold.
+    // The string of the new name of the column at `at[i]`, `to[i]`: the
+    // caller's own where it holds the UTF-8 text that R8 would write, and a
+    // new one otherwise. `to` is a character vector wherever a column is
+    // renamed, as the declaration of `r8rename()` and the core's count of the
+    // names hold.
     let new_name = |i: usize| match unsafe { STRING_ELT(to, i as R_xlen_t) } {
         c if crate::utf8::is_utf8_text(c) => c,
-        _ => crate::construct::mkchar(&r.renamed[i].1),
+        _ => crate::construct::mkchar(given[i].unwrap_or_default()),
     };
     // The columns of `x` in the order of the result, under the strings of
     // their names, and the new names at the places of the renamed columns.
+    // Where no column moves, the result shares the list of the columns of
+    // `x`, which `r8_value_new()` marks not mutable, by the mechanism of a
+    // copy of a value (`value_Duplicate()` in `value.c`): a write into either
+    // table copies the list first (`value_Set_elt()`), so the other keeps it.
+    // spec: R8/raven#operations
     let moved = r.columns.as_ref();
+    let shared = moved.is_none() && h.columns != h.x;
     let mut place = vec![0; moved.map_or(0, |_| n)];
     unsafe {
         let names = Rf_protect(match moved {
             None => crate::value::Rf_shallow_duplicate(h.names_of),
             Some(_) => Rf_allocVector(SEXPTYPE::STRSXP, n as R_xlen_t),
         });
-        let columns = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t));
-        for j in 0..n {
+        let columns = Rf_protect(match shared {
+            true => h.columns,
+            false => Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t),
+        });
+        for j in (0..n).filter(|_| !shared) {
             let k = moved.map_or(j, |order| order[j]);
             if moved.is_some() {
                 SET_STRING_ELT(names, j as R_xlen_t, STRING_ELT(h.names_of, k as R_xlen_t));
@@ -2643,8 +2663,8 @@ fn rename(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
             SET_VECTOR_ELT(columns, j as R_xlen_t, h.column(k));
         }
         let place_of = |k: usize| moved.map_or(k, |_| place[k]) as R_xlen_t;
-        for (i, &(k, _)) in r.renamed.iter().enumerate() {
-            SET_STRING_ELT(names, place_of(k), new_name(i));
+        for (i, &k) in at.iter().enumerate() {
+            SET_STRING_ELT(names, place_of(k as usize), new_name(i));
         }
         let out = value_of_list(&h.q, columns, names, r.meta, &*h.docs, h.rows);
         Rf_unprotect(2);
