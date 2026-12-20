@@ -1560,7 +1560,7 @@ pub fn column_type<'m, 'a, A: Access<'a>>(
     }
     let default = match declared {
         Some(d) => Some(Cow::Borrowed(d)),
-        None => v.column_kind(name, cells)?.default_type().map(Cow::Owned),
+        None => v.column_kind(name, cells)?.default_of().map(Cow::Borrowed),
     };
     default.ok_or_else(|| {
         Form::new(

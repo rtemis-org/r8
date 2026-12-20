@@ -3123,7 +3123,8 @@ impl<'l> Validator<'l, '_> {
         let declared = NameIndex::new(columns.len());
         // Each column's name, its type, whether its values are distinct,
         // whether they are withheld from messages, and its cells.
-        let mut cells: Vec<(&str, std::borrow::Cow<'_, FieldType>, bool, bool, A)> = Vec::new();
+        let mut cells: Vec<(&str, std::borrow::Cow<'_, FieldType>, bool, bool, A)> =
+            Vec::with_capacity(t.columns.len());
         for c in columns {
             let f = c.field();
             match t.find(f.name.as_str()).first().map(|i| (i, t.columns[i].1)) {
@@ -3159,7 +3160,7 @@ impl<'l> Validator<'l, '_> {
                 ),
             }
         }
-        let mut extra = Vec::new();
+        let mut extra = Vec::with_capacity(if open { t.columns.len() } else { 0 });
         for (i, (k, x)) in t.columns.iter().enumerate() {
             let at_place = columns
                 .get(i)
@@ -3201,15 +3202,19 @@ impl<'l> Validator<'l, '_> {
                     // storage of its numbers, which the check of the cells
                     // converts.
                     let given = self.options.types_given;
-                    // A column of missing values of no type of their own is a
-                    // column of missing cells of a scalar type, which a type
-                    // of no option refuses cell by cell.
-                    let missing = unwrap_option(&ft).0.is_scalar() && x.all_missing();
+                    // Only a stored type can differ from the kind of the
+                    // cells: a column that stores none takes the default of
+                    // its cells' kind, so the cells' kind is read, and their
+                    // missing values counted, for a stored type alone, once
+                    // for each such column. A column of missing values of no
+                    // type of their own is a column of missing cells of a
+                    // scalar type, which a type of no option refuses cell by
+                    // cell.
                     let held = meta
                         .stored_type(i)
                         .and_then(crate::metadata::ColumnKind::of)
-                        .zip(v.column_kind(k, *x).ok())
-                        .filter(|_| !missing)
+                        .filter(|_| !(unwrap_option(&ft).0.is_scalar() && x.all_missing()))
+                        .and_then(|a| Some((a, v.column_kind(k, *x).ok()?)))
                         .filter(|(a, b)| {
                             if given {
                                 !a.admits(*b)
