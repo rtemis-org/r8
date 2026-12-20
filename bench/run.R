@@ -62,7 +62,11 @@ run_row <- function(row, system, mode = "", repeat_n = 1L, first_lib = NULL) {
     lines <- readLines(so, warn = FALSE)
     err <- readLines(se, warn = FALSE)
     if (!identical(status, 0L)) {
-      stop(sprintf("row %s, %s %s failed:\n%s", row, system, mode, paste(c(lines, err), collapse = "\n")))
+      # The child's output and its errors go to stderr whole, before the
+      # condition: R truncates a condition's message at `warning.length`
+      # bytes, 1,000 by default.
+      writeLines(c(lines, err), stderr())
+      stop(sprintf("row %s, %s %s failed; its output and errors precede this message", row, system, mode))
     }
     json <- grep("^\\{", lines, value = TRUE)
     rss <- jsonlite::toJSON(
