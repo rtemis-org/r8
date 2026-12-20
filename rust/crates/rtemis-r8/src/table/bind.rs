@@ -27,8 +27,10 @@ const LISTED_LEVELS: usize = 8;
 
 /// The positions of the columns whose levels a bind of `values` combines, in
 /// the order of their first difference, or the refusal of the first value that
-/// differs from the first value; each value is its type's qualified name and
-/// its metadata, all of the type `def`, whose columns are `names`.
+/// differs from the first value, boxed so that the `Result` stays small (a
+/// [`TableRefusal`] exceeds the 128 bytes of clippy's `result_large_err`);
+/// each value is its type's qualified name and its metadata, all of the type
+/// `def`, whose columns are `names`.
 ///
 /// For each value after the first, in order: its type (`BindType`); its
 /// columns (`BindColumns`), which `same(k, None)` compares with the first
@@ -63,7 +65,7 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
     received: impl Fn(usize) -> Received,
     mut seam: impl FnMut(usize) -> Option<TableRefusal>,
     syntax: &dyn Syntax,
-) -> Result<Vec<usize>, TableRefusal> {
+) -> Result<Vec<usize>, Box<TableRefusal>> {
     let Some(&(first, first_meta)) = values.first() else {
         return Ok(Vec::new());
     };
@@ -86,14 +88,14 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
             .map_or_else(|| "another type".to_string(), |d| syntax.call(&d))
     };
     let differing = |k: usize, i: usize, differs: &str, first: String, found: String| {
-        TableRefusal::BindColumn {
+        Box::new(TableRefusal::BindColumn {
             k: k as u64 + 1,
             column: names[i].as_ref().to_string(),
             differs: differs.to_string(),
             first: Some(first),
             found: Some(found),
             received: received(k),
-        }
+        })
     };
     let differing_type =
         |k: usize, i: usize| differing(k, i, "type", type_text(0, i), type_text(k, i));
@@ -138,22 +140,22 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
     let mut combined = Vec::new();
     for (k, &(q, meta)) in values.iter().enumerate().skip(1) {
         if q != first {
-            return Err(TableRefusal::BindType {
+            return Err(Box::new(TableRefusal::BindType {
                 k: k as u64 + 1,
                 type_name: q.to_string(),
                 first: first.to_string(),
                 received: received(k),
-            });
+            }));
         }
         if !same(k, None) {
-            return Err(TableRefusal::BindColumns {
+            return Err(Box::new(TableRefusal::BindColumns {
                 k: k as u64 + 1,
                 first: names.iter().map(|n| n.as_ref().to_string()).collect(),
                 received: received(k),
-            });
+            }));
         }
         if let Some(r) = seam(k) {
-            return Err(r);
+            return Err(Box::new(r));
         }
         for i in 0..names.len() {
             if !same(k, Some(i)) {
@@ -271,6 +273,7 @@ mod tests {
             &RSyntax,
         )
         .err()
+        .map(|r| *r)
     }
 
     /// The result of `values` with columns `a` and `b`, where value `k` holds
@@ -279,7 +282,7 @@ mod tests {
         values: &[(&QualifiedName, &TableMetadata)],
         levels: &[Vec<Option<String>>],
         zones: &[HostZone<'static>],
-    ) -> Result<Vec<usize>, TableRefusal> {
+    ) -> Result<Vec<usize>, Box<TableRefusal>> {
         bind_refusal(
             &raven(),
             values,
@@ -397,7 +400,7 @@ mod tests {
             first,
             found,
             ..
-        }) = by_levels(&[(&r, &m), (&r, &m)], &[two, texts(1_200)], &[])
+        }) = by_levels(&[(&r, &m), (&r, &m)], &[two, texts(1_200)], &[]).map_err(|r| *r)
         else {
             panic!("a refusal of the levels");
         };
@@ -438,7 +441,7 @@ mod tests {
             &[],
         );
         assert!(matches!(
-            refused,
+            refused.map_err(|r| *r),
             Err(TableRefusal::BindColumn { ref differs, .. }) if differs == "levels"
         ));
     }
@@ -453,7 +456,7 @@ mod tests {
             first,
             found,
             ..
-        }) = by_levels(&[(&r, &m), (&r, &m)], &one, &zones)
+        }) = by_levels(&[(&r, &m), (&r, &m)], &one, &zones).map_err(|r| *r)
         else {
             panic!("a refusal of the zone");
         };
@@ -493,7 +496,10 @@ mod tests {
         );
         // The seam of the third value refuses before the check of its stored
         // type.
-        assert!(matches!(refused, Err(TableRefusal::BindRows { .. })));
+        assert!(matches!(
+            refused.map_err(|r| *r),
+            Err(TableRefusal::BindRows { .. })
+        ));
         assert_eq!(*at.borrow(), [1, 2]);
     }
 }

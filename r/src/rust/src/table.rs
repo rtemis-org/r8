@@ -3513,7 +3513,7 @@ fn bind_rows(xs: &List) -> Result<Robj> {
         &s,
     ) {
         Ok(combine) => combine,
-        Err(r) => return Ok(refusal(&Diagnostic::refusal(&r, &s))),
+        Err(r) => return Ok(refusal(&Diagnostic::refusal(&*r, &s))),
     };
     let rows: usize = held.iter().map(|h| h.rows as usize).sum();
     if rows as u64 > MAX_ROWS {
