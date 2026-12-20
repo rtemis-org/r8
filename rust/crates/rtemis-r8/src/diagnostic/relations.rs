@@ -501,11 +501,14 @@ pub enum Relation {
         /// The type or the value, as the host describes it.
         received: Received,
     },
-    /// A type object whose type the registry does not hold.
+    /// A type that the lookup consulted does not hold.
     UnknownType {
         /// The type, by its qualified name, or an enum's variant as
         /// `ns::Enum@Variant`.
         type_name: String,
+        /// The kind of the lookup consulted, which the headline, Expected,
+        /// and the suggestion state.
+        lookup: LookupKind,
         /// The type object, as the host describes it.
         received: Received,
     },
@@ -793,13 +796,33 @@ fn more_refused_sentence(count: usize, nouns: &str, s: &dyn Syntax) -> String {
     }
 }
 
+/// The kind of a [`crate::rules::TypeLookup`] that a refusal of an unknown
+/// type consulted, as the message states it. spec: R8/cleanup#pythons-refusals
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LookupKind {
+    /// The registry of a host's session, which its packages fill.
+    Registry,
+    /// The declarations of IR documents that the call gives.
+    Documents,
+    /// The declarations that a `.r8d` file holds.
+    File,
+}
+
 impl Relation {
     /// The refusal `unknown_type` of the type object of `type_name`, a
     /// qualified name or `ns::Enum@Variant`, whose type the registry does not
     /// hold. spec: R8/class-system#registry
     pub fn unknown_type(type_name: &str) -> Relation {
+        Relation::unknown_type_in(type_name, LookupKind::Registry)
+    }
+
+    /// `(type_name, lookup) -> Relation`: the refusal `unknown_type` of the
+    /// type `type_name`, which the lookup of the kind `lookup` does not hold.
+    /// spec: R8/cleanup#pythons-refusals
+    pub fn unknown_type_in(type_name: &str, lookup: LookupKind) -> Relation {
         Relation::UnknownType {
             type_name: type_name.to_string(),
+            lookup,
             received: Received {
                 class: Some(type_name.to_string()),
                 ..Received::of(Object::Type)
@@ -1021,7 +1044,15 @@ impl Refusal for Relation {
             } => format!(
                 "`{type_name}` is declared against another declaration of `{parent}` than the registered one."
             ),
-            Relation::UnknownType { type_name, .. } => format!("`{type_name}` is not registered."),
+            Relation::UnknownType {
+                type_name, lookup, ..
+            } => match lookup {
+                LookupKind::Registry => format!("`{type_name}` is not registered."),
+                LookupKind::Documents => {
+                    format!("`{type_name}` is not declared in the IR documents given.")
+                }
+                LookupKind::File => format!("`{type_name}` is not declared in the file."),
+            },
             Relation::TypeObjectNotLoaded { type_name, .. } => {
                 format!("The type object of `{type_name}` is in no loaded namespace.")
             }
@@ -1310,7 +1341,12 @@ impl Refusal for Relation {
             Relation::TypeStale { parent, .. } => {
                 format!("a type declared against the registered declaration of `{parent}`")
             }
-            Relation::UnknownType { .. } => "a type that the registry holds".to_string(),
+            Relation::UnknownType { lookup, .. } => match lookup {
+                LookupKind::Registry => "a type that the registry holds",
+                LookupKind::Documents => "a type of the IR documents given",
+                LookupKind::File => "a type of the file's declarations",
+            }
+            .to_string(),
             Relation::TypeObjectNotLoaded { .. } => {
                 "a value whose type object is in a loaded namespace".to_string()
             }
@@ -1741,9 +1777,18 @@ impl Refusal for Relation {
             } => vec![Suggestion::words(format!(
                 "declare `{type_name}` again after `{parent}`, or reload the package that declares it"
             ))],
-            Relation::UnknownType { type_name, .. } => vec![Suggestion::words(format!(
-                "load the package that declares `{type_name}`, or declare it"
-            ))],
+            Relation::UnknownType {
+                type_name, lookup, ..
+            } => match lookup {
+                LookupKind::Registry => vec![Suggestion::words(format!(
+                    "load the package that declares `{type_name}`, or declare it"
+                ))],
+                LookupKind::Documents => vec![Suggestion::words(format!(
+                    "give the IR document that declares `{type_name}`"
+                ))],
+                // A file's declarations are those it was written with.
+                LookupKind::File => Vec::new(),
+            },
             Relation::TypeObjectNotLoaded { type_name, .. } => vec![Suggestion::words(format!(
                 "load the package that declares `{type_name}`"
             ))],
@@ -2336,6 +2381,28 @@ mod tests {
         );
         assert_eq!(Operation::from_code("cells_value_length"), None);
         assert_eq!(Operation::from_code("object_altered"), None);
+    }
+
+    /// A type that IR documents or a file do not declare is refused with
+    /// the lookup's own headline and Expected, and the suggestion of the
+    /// documents alone. spec: R8/cleanup#pythons-refusals
+    #[test]
+    fn an_unknown_type_states_the_lookup_consulted() {
+        let s = &crate::problem::Neutral;
+        let render = |l| Diagnostic::refusal(&Relation::unknown_type_in("p::T", l), s).render(s);
+        assert_eq!(
+            render(LookupKind::Documents),
+            "`p::T` is not declared in the IR documents given. [unknown_type]\n    \
+             Expected: a type of the IR documents given\n    \
+             Received: the R8 type `p::T`\n  \
+             Suggestion: give the IR document that declares `p::T`"
+        );
+        assert_eq!(
+            render(LookupKind::File),
+            "`p::T` is not declared in the file. [unknown_type]\n    \
+             Expected: a type of the file's declarations\n    \
+             Received: the R8 type `p::T`"
+        );
     }
 
     /// A type object whose type the registry does not hold is the refusal

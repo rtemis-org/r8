@@ -379,7 +379,18 @@ pub struct FileRefused<'a> {
     pub descriptor: bool,
 }
 
-impl FileRefused<'_> {
+impl<'a> FileRefused<'a> {
+    /// `error -> FileRefused`: the refusal by `error` of a file that the call
+    /// gives as its bytes, without a name, whose subject is "the file".
+    /// spec: R8/cleanup#pythons-refusals
+    pub fn of_bytes(error: &'a R8dError) -> FileRefused<'a> {
+        FileRefused {
+            error,
+            file: "the file".to_string(),
+            descriptor: false,
+        }
+    }
+
     /// The record of the refusal, of the kind of its code's entry of the
     /// catalog: `file` for a code of the file, such as `r8d_magic`, and the
     /// entry's own kind for a code that the error carries from the value's

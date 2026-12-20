@@ -1352,18 +1352,14 @@ messages! {
             .zip(&m.wheres)
             .zip(&m.variables)
             .map(|((((message, code), path), w), name)| {
-                let mut line = format!("- {message}");
+                let mut text = message.clone();
                 if !name.is_empty() {
-                    line.push_str(&format!(
+                    text.push_str(&format!(
                         "; if `{name}` is an R variable, write `{}`",
                         s.call(&call("R8::val", &[("", variable(name))]))
                     ));
                 }
-                line.push_str(&format!(" [{code}"));
-                if !path.is_empty() {
-                    line.push_str(&format!(" at {path}"));
-                }
-                line.push(']');
+                let mut line = format!("- {}", crate::ir::problem_line(&text, code, path));
                 if !w.is_empty() {
                     line.push_str(&format!("\n  in `{w}`"));
                 }

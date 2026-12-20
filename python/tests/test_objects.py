@@ -254,3 +254,55 @@ def test_the_math_library_is_the_platforms_until_set() -> None:
     with pytest.raises(R8Error) as e:
         math_library("fast")  # ty: ignore[invalid-argument-type]
     assert e.value.code == "math_library"
+
+
+def test_a_type_name_that_does_not_parse_is_refused_by_the_cores_words() -> None:
+    d = struct(x={"kind": "integer"})
+    with pytest.raises(R8Error) as e:
+        d.hash("a::b::c", {"x": 1})
+    assert e.value.code == "type_name_invalid"
+    assert (
+        str(e.value)
+        == "`a::b::c` is not a qualified name of the form `namespace::Name`"
+    )
+
+
+def test_a_type_that_the_declarations_lack_is_unknown() -> None:
+    d = struct(x={"kind": "integer"})
+    with pytest.raises(R8Error) as e:
+        d.hash("p::T", {"x": 1})
+    assert e.value.code == "unknown_type"
+    assert str(e.value).splitlines() == [
+        "`p::T` is not declared in the IR documents given. [unknown_type]",
+        "    Expected: a type of the IR documents given",
+        "    Received: the R8 type `p::T`",
+        "  Suggestion: give the IR document that declares `p::T`",
+    ]
+    _, _, read = read_r8d(d.write_r8d("p::S", {"x": 1}))
+    with pytest.raises(R8Error) as e:
+        read.hash("p::T", {"x": 1})
+    assert (
+        str(e.value).splitlines()[0]
+        == "`p::T` is not declared in the file. [unknown_type]"
+    )
+
+
+def test_a_document_is_refused_with_each_of_its_problems() -> None:
+    field = {"type": {"kind": "integer"}, "description": ""}
+    fields = [field | {"name": n} for n in ("x", "x", "y", "y")]
+    s = {"kind": "struct", "name": "S", "description": "", "version": 1}
+    ir = {"$ir": 1, "namespace": "p", "types": [s | {"fields": fields}]}
+    with pytest.raises(R8Error) as e:
+        Declarations([json.dumps(ir)])
+    assert e.value.code == "duplicate_field"
+    assert str(e.value).splitlines() == [
+        "duplicate field `x` [duplicate_field at /types/0/fields/1/name]",
+        "duplicate field `y` [duplicate_field at /types/0/fields/3/name]",
+    ]
+
+
+def test_bytes_that_are_no_file_are_refused_as_the_file() -> None:
+    with pytest.raises(R8Error) as e:
+        read_r8d(b"xx")
+    assert e.value.code == "r8d_magic"
+    assert str(e.value).startswith("the file is not an R8 data file:")

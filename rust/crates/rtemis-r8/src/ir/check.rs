@@ -102,25 +102,36 @@ impl DeclError {
 
 impl std::fmt::Display for DeclError {
     /// The problem as one line of a host-neutral report: the message, the
-    /// code, and the path.
+    /// code, and the path ([`problem_line`]).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.path.is_empty() {
-            write!(f, "{} [{}]", self.message, self.code)
-        } else {
-            write!(f, "{} [{} at {}]", self.message, self.code, self.path)
-        }
+        f.write_str(&problem_line(&self.message, self.code, &self.path))
     }
 }
 
-/// The report of a declaration's problems, one line each, as a host
-/// without its own rendering writes it: "Declaration of `ns::T` failed:".
-pub fn report(qname: &str, errors: &[DeclError]) -> String {
-    let mut out = format!("Declaration of `{qname}` failed:");
-    for e in errors {
-        out.push_str("\n- ");
-        out.push_str(&e.to_string());
+/// `(message, code, path) -> line`: one problem of a declaration as a line of
+/// a message, `message [code at path]`, or `message [code]` for an empty
+/// path. The one writer of such a line: [`problem_lines`], the message of
+/// `declaration_failed`, and [`DeclError`]'s `Display` write each problem
+/// through it. spec: R8/cleanup#typed-messages
+pub fn problem_line(message: &str, code: &str, path: &str) -> String {
+    if path.is_empty() {
+        format!("{message} [{code}]")
+    } else {
+        format!("{message} [{code} at {path}]")
     }
-    out
+}
+
+/// `errors -> text`: the problems `errors` of a declaration, one
+/// [`problem_line`] each, every message in the syntax `s`
+/// ([`DeclError::message_in`]). A host that raises the first problem's code
+/// states every problem in its message through it, such as Python's refusal
+/// of IR documents. spec: R8/cleanup#pythons-refusals
+pub fn problem_lines(errors: &[DeclError], s: &dyn crate::problem::Syntax) -> String {
+    errors
+        .iter()
+        .map(|e| problem_line(&e.message_in(s), e.code, &e.path))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The problems of the rules `rules` as a set, each with the position of its
@@ -2149,4 +2160,33 @@ pub fn check_trait(doc: &IrDocument, index: usize) -> Vec<DeclError> {
     c.errors
         .retain(|e| e.path == path || e.path.starts_with(&prefix));
     c.errors
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each problem is one line: its message, then its code and its path in
+    /// brackets, the path left out where empty; the lines follow the
+    /// problems' order.
+    #[test]
+    fn each_problem_is_one_line_of_its_message_code_and_path() {
+        let problem = |code, path: &str, message: &str| DeclError {
+            code,
+            path: path.to_string(),
+            message: message.to_string(),
+            fault: None,
+        };
+        let errors = [
+            problem("duplicate_field", "/fields/1/name", "duplicate field `x`"),
+            problem("declaration_not_read", "", "the declaration does not read"),
+        ];
+        let s = &crate::problem::Neutral;
+        assert_eq!(
+            problem_lines(&errors, s),
+            "duplicate field `x` [duplicate_field at /fields/1/name]\n\
+             the declaration does not read [declaration_not_read]"
+        );
+        assert_eq!(errors[0].to_string(), problem_lines(&errors[..1], s));
+    }
 }

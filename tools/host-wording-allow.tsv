@@ -11,11 +11,11 @@
 1	host:python/rtemis:lines
 0	host:python/rtemis:raises
 0	host:python/rtemis:wording
-1	host:python/src:codes
+0	host:python/src:codes
 0	host:python/src:descriptions
-1642	host:python/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
+1646	host:python/src:lines  # raised 2026-12-20: The raise of 5g-1, Python raises the core's records
 4	host:python/src:raises
-36	host:python/src:wording
+32	host:python/src:wording
 24	host:r-io/R:codes  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
 8	host:r-io/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
 1463	host:r-io/R:lines
@@ -45,7 +45,7 @@
 16	list:r-io/tests/testthat/conditions-without-code.tsv
 0	list:r/tests/testthat/conditions-without-code.tsv
 7	python/src/capture.rs
-7	python/src/lib.rs
+3	python/src/lib.rs
 2	python/src/objects.rs
 20	python/src/view.rs
 9	r-io/R/infer.R  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances

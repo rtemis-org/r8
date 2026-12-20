@@ -18,11 +18,14 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList};
 use rtemis_r8::canonical::{canonical_access, document_access};
 use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::relations::{LookupKind, Relation};
 use rtemis_r8::hash::{HashOptions, content_hash};
-use rtemis_r8::ir::{IrDocument, check_document};
+use rtemis_r8::ir::{DeclError, IrDocument, check_document, problem_lines};
 use rtemis_r8::math::{MathLibrary, library, set_library};
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::r8d::{Contents, FileLookup, R8dError, Reader, write};
+use rtemis_r8::problem::Neutral;
+use rtemis_r8::r8d::{Contents, FileLookup, FileRefused, R8dError, Reader, write};
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::validate::{Checked, Options, RuleCache, ValueError, check_access};
 
@@ -40,7 +43,8 @@ create_exception!(
     "A refusal of R8's core, with its stable code in `code`."
 );
 
-/// The refusal `code`, whose message is `message`.
+/// `(code, message) -> R8Error`: the refusal `code` with the message
+/// `message`, which the core words. spec: R8/cleanup#pythons-refusals
 fn refusal(py: Python<'_>, code: &str, message: String) -> PyErr {
     let e = R8Error::new_err(message);
     match e.value(py).setattr("code", code) {
@@ -49,12 +53,23 @@ fn refusal(py: Python<'_>, code: &str, message: String) -> PyErr {
     }
 }
 
+/// `record -> R8Error`: the refusal of the core's record `d`, its code and its
+/// rendering in the neutral syntax. spec: R8/cleanup#pythons-refusals
+fn recorded(py: Python<'_>, d: &Diagnostic) -> PyErr {
+    refusal(py, &d.code, d.render(&Neutral))
+}
+
+/// `R8dError -> R8Error`: the refusal of a `.r8d` file, the core's record of
+/// a file that the call names as its bytes ([`FileRefused::of_bytes`]).
 fn file_refusal(py: Python<'_>, e: &R8dError) -> PyErr {
-    refusal(
-        py,
-        e.code(),
-        e.text("the file", &rtemis_r8::problem::Neutral),
-    )
+    recorded(py, &FileRefused::of_bytes(e).record(&Neutral))
+}
+
+/// `problems -> R8Error`: the refusal of a declaration's problems, the code of
+/// the first and the core's line of each ([`problem_lines`]).
+fn declaration_refusal(py: Python<'_>, problems: &[DeclError]) -> PyErr {
+    let code = problems.first().map_or("declaration_not_read", |e| e.code);
+    refusal(py, code, problem_lines(problems, &Neutral))
 }
 
 /// A problem as a dictionary: its code, its JSON Pointer, the rule by its ID
@@ -82,10 +97,7 @@ fn check_declarations<'py>(py: Python<'py>, json: &str) -> PyResult<Bound<'py, P
     let problems = match IrDocument::from_json(json, &rtemis_r8::rules::NoLookup) {
         Ok(doc) => check_document(&doc),
         Err(rtemis_r8::ir::ReadError::Declaration(problems)) => problems,
-        Err(e) => {
-            let e = rtemis_r8::ir::DeclError::not_read(e);
-            return Err(refusal(py, e.code, e.message));
-        }
+        Err(e) => return Err(declaration_refusal(py, &[DeclError::not_read(e)])),
     };
     let out = PyList::empty(py);
     for e in problems {
@@ -159,17 +171,26 @@ impl Declarations {
         }
     }
 
+    /// `ty -> QualifiedName`: the type that `ty` names, a type of the
+    /// declarations; a name that does not parse is refused as
+    /// `type_name_invalid`, and a type that the declarations lack as
+    /// `unknown_type`, which states the kind of the declarations' lookup
+    /// ([`Relation::unknown_type_in`]).
+    /// spec: R8/cleanup#pythons-refusals
     fn named(&self, py: Python<'_>, ty: &str) -> PyResult<QualifiedName> {
-        let q = QualifiedName::parse(ty)
-            .map_err(|e| refusal(py, "type_name_invalid", format!("`{ty}`: {e}")))?;
+        let q = QualifiedName::parse(ty).map_err(|e| {
+            let (code, message) = e.type_fault();
+            refusal(py, code, message)
+        })?;
         if self.with(|l| l.find(&q).is_some()) {
             return Ok(q);
         }
-        Err(refusal(
-            py,
-            "type_unknown",
-            format!("`{ty}` is not a type of the declarations"),
-        ))
+        let lookup = match self.source {
+            Source::Documents(_) => LookupKind::Documents,
+            Source::File(_) => LookupKind::File,
+        };
+        let r = Relation::unknown_type_in(ty, lookup);
+        Err(recorded(py, &Diagnostic::refusal(&r, &Neutral)))
     }
 
     fn validated(&self, q: &QualifiedName, n: &Node, options: Options) -> Checked {
@@ -202,14 +223,14 @@ impl Declarations {
     /// `R8Error` for a document that does not read or fails its checks.
     #[new]
     fn new(py: Python<'_>, documents: Vec<String>) -> PyResult<Self> {
-        let docs =
-            DocumentSet::from_json(&documents, &rtemis_r8::rules::NoLookup).map_err(|e| {
-                let e = rtemis_r8::ir::DeclError::not_read(e);
-                refusal(py, e.code, e.message)
-            })?;
+        let docs = DocumentSet::from_json(&documents, &rtemis_r8::rules::NoLookup)
+            .map_err(|e| declaration_refusal(py, &[DeclError::not_read(e)]))?;
+        // The first document with problems refuses the set, with each of its
+        // problems.
         for doc in docs.documents() {
-            if let Some(e) = check_document(doc).first() {
-                return Err(refusal(py, e.code, format!("`{}`: {}", e.path, e.message)));
+            let problems = check_document(doc);
+            if !problems.is_empty() {
+                return Err(declaration_refusal(py, &problems));
             }
         }
         let docs = Arc::new(docs);
