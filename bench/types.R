@@ -217,6 +217,8 @@ RC_GBM_FIELDS <- list(
 )
 
 declare_rc <- function(where = globalenv()) {
+  # Inside an RC method, `field(name)` and `field(name, value)` are the
+  # object's own accessor, `envRefClass$field()`, and not `R8::field()`.
   rc_class <- function(name, fields, check, names, convert = NULL, extra = list()) {
     conv <- if (is.null(convert)) quote(f) else bquote(.(convert)(f))
     methods::setRefClass(
@@ -232,7 +234,7 @@ declare_rc <- function(where = globalenv()) {
             }
             f <- fields_of(.(names), list(...))
             f <- signal(.(check)(.(conv)))
-            for (n in names(f)) field(n, default = f[[n]])
+            for (n in names(f)) field(n, f[[n]])
             invisible(.self)
           })),
           values = eval(bquote(function() {
@@ -250,7 +252,7 @@ declare_rc <- function(where = globalenv()) {
     stats::setNames(as.list(rep("numeric", 20L)), WIDE_FIELDS),
     quote(check_wide), quote(WIDE_FIELDS), quote(convert_wide),
     list(set_fr = function(name, value) {
-      field(name, default = signal(WIDE_CHECKS[[name]](value)))
+      field(name, signal(WIDE_CHECKS[[name]](value)))
       invisible(.self)
     })
   )
@@ -263,7 +265,7 @@ declare_rc <- function(where = globalenv()) {
         f <- values()
         f[name] <- list(value)
         f <- signal(check_gbm(convert_gbm(f)))
-        field(name, default = f[[name]])
+        field(name, f[[name]])
         invisible(.self)
       },
       set_fr = function(name, value) {
@@ -271,7 +273,7 @@ declare_rc <- function(where = globalenv()) {
         r <- list(early_stopping_rounds = early_stopping_rounds, n_trees = n_trees, objective = objective, num_class = num_class)
         if (name %in% names(r)) r[name] <- list(v)
         signal(rules_gbm(r))
-        field(name, default = v)
+        field(name, v)
         invisible(.self)
       },
       complexity = function() 1L
@@ -672,7 +674,7 @@ gbm_type <- function(system, name, where = globalenv()) {
             return(invisible(.self))
           }
           f <- signal(check_gbm(convert_gbm(fields_of(GBM_FIELDS, list(...)))))
-          for (n in names(f)) field(n, default = f[[n]])
+          for (n in names(f)) field(n, f[[n]])
           invisible(.self)
         },
         values = function() stats::setNames(lapply(GBM_FIELDS, function(n) field(n)), GBM_FIELDS),
