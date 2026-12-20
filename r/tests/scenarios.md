@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 96 files of 1113 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 96 files of 1114 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -79,7 +79,7 @@ What each feature does, in 96 files of 1113 tests. The runtime has its own tests
 | `test-172-r8d-corpus.R` | The cases of the operation `r8d_read` of the conformance corpus (`conformance/r8d/read.json`), which the crate's tests run too: the bytes of a file, read by `r8read()`, refused with the case's code, or read as a value of the case's type, which writes again and reads back identical, and of a table, of the case's rows and cells. The types of the corpus are not registered, so each value has the declarations that its file holds. A source package has no corpus, so the test skips outside the repository. | 1 |
 | `test-173-r8d-values.R` | The R8 data file, `.r8d`, of a value of a struct or an enum: `r8write()` and `r8read()` of every field type. | 7 |
 | `test-174-descriptor.R` | A table's descriptor, for a package that writes and reads the cells of a table in a file of another form: `.descriptor()`, `.descriptor_type()`, and `.descriptor_value()`, and the record of a large key, which the writer raises by `.raise_record()`. Then the cases of the operations `descriptor_write` and `descriptor_read` of the conformance corpus (`conformance/r8d/descriptor.json`), which the crate's tests run too. A source package has no corpus, so those tests skip outside the repository. | 9 |
-| `test-175-each.R` | Columns selected by `each()`, the names of the columns that an entry computes, `calcs()`, and the refusals of `r8summarize()`, `r8set()`, and `r8map()` over entries. The core resolves each selection; the conformance corpus (`conformance/summarize/summarize.json`) has the cases of every host. | 15 |
+| `test-175-each.R` | Columns selected by `each()`, the names of the columns that an entry computes, `calcs()`, and the refusals of `r8summarize()`, `r8set()`, and `r8map()` over entries. The core resolves each selection; the conformance corpus (`conformance/summarize/summarize.json`) has the cases of every host. | 16 |
 | `test-176-shared-names.R` | The names that R8 shares with other packages: none of base R or of a recommended package, read from each package's NAMESPACE file without loading it, and each name of R8's help page "Names shared with other packages" an export of R8. | 2 |
 | `test-177-missing-values.R` | The missing value of `type_option()` of a scalar type: R's typed `NA`, which R's logical `NA` gives for every atomic type, at one value, in a vector, and in a column, on every path that a value enters and leaves by. | 13 |
 | `test-178-settings.R` | R8's settings: the value that a function of R8 takes where an argument such as `n_threads` is `NULL`, read from its sources in order, and r8setting(), which returns it and says where it comes from. | 11 |

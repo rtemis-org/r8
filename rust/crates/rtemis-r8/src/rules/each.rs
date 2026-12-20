@@ -172,6 +172,29 @@ pub fn holds_each(e: &Logic) -> bool {
     }
 }
 
+/// The columns that the `each()` calls of `entries` name, by `names` and by
+/// `exclude`, each once, where every call selects by `names`; `None` where a
+/// call selects otherwise or does not read. Such a selection considers its
+/// named columns alone, so that [`expand`] over these columns gives what it
+/// gives over every column of the table, or refuses where that does.
+pub fn named_columns(entries: &[Entry<'_>]) -> Option<Vec<String>> {
+    let mut calls = Vec::new();
+    for e in entries {
+        each_calls(e.expr, String::new(), &mut calls);
+    }
+    let mut out: Vec<String> = Vec::new();
+    for (call, path) in calls {
+        let s = selector(call, &path).ok()?;
+        let (names, _) = s.names?;
+        out.extend(names);
+        out.extend(s.exclude.into_iter().flat_map(|(x, _)| x));
+    }
+    let earlier = crate::name_index::earlier(out.len(), |i| out[i].as_str());
+    let mut once = earlier.iter().map(Option::is_none);
+    out.retain(|_| once.next().unwrap_or(false));
+    Some(out)
+}
+
 /// What a map over a table's columns needs of a typed function that it cannot
 /// call ([`map_entry`]), which the refusal `not_mappable_function` states.
 #[derive(Debug, Clone, PartialEq, Eq)]

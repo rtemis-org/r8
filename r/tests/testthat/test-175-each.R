@@ -111,6 +111,32 @@ test_that("a selection that does not fit the table is refused", {
   )
 })
 
+test_that("a map by named columns of a wide table types them alone and refuses as over every column", {
+  d <- as.data.frame(stats::setNames(
+    lapply(1:40, function(i) c(i, i, i + 1, i + 2)),
+    paste0("c", 1:40)
+  ))
+  d$g <- c(1L, 1L, 2L, 2L)
+  r <- r8set(
+    r8to_raven(d, types = list(c40 = type_double(min = 0))),
+    unit = c(c3 = "kg")
+  )
+  m <- r8map(r, calc(mean(each("c40", "c3"))), by = "g")
+  expect_identical(names(m), c("g", "c40", "c3"))
+  expect_identical(m$c3, c(3, 4.5))
+  cols <- r8columns(m)
+  expect_identical(cols$unit[cols$name == "c3"], "kg")
+  expect_identical(
+    entry_code(r8map(r, calc(mean(each("c3", "c99"))), by = "g")),
+    "each_column"
+  )
+  expect_error(
+    r8map(r, calc(mean(each("c3", "c99"))), by = "g"),
+    "c9",
+    class = "r8_error_entry_problems"
+  )
+})
+
 test_that("an entry is named after its column and its outer function, or by its name", {
   x <- wards()
   xs <- c("alpha", "beta")

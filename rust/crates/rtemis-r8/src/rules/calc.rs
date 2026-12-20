@@ -31,6 +31,7 @@ use super::extremes::ExtremeBatch;
 use super::kernel::Kernel;
 use super::rows::{
     Block, Eval, Groups, Held, MISSING, NA_NUMBER, Named, Placed, RowError, RowsNotEvaluated,
+    typed_column,
 };
 use super::sums::SumBatch;
 use super::{Ty, TypeLookup};
@@ -1911,12 +1912,19 @@ pub fn expand<'a, A: Access<'a>>(
     entries: &[Entry<'_>],
     naming: Naming,
 ) -> Result<Expansion, NotComputed> {
-    let columns = if entries.iter().any(|e| holds_each(e.expr)) {
-        selectable(table, def)?
-    } else {
-        Vec::new()
-    };
-    super::each::expand(entries, &columns, by, naming)
+    if !entries.iter().any(|e| holds_each(e.expr)) {
+        return super::each::expand(entries, &[], by, naming)
+            .map_err(|(at, errors)| NotComputed::Entry { at, errors });
+    }
+    // A selection by names reads its named columns alone; a refusal is made
+    // again over every column, for its suggestions.
+    if let Some(named) = super::each::named_columns(entries)
+        && let Some(columns) = named_selectable(table, def, &named)?
+        && let Ok(expansion) = super::each::expand(entries, &columns, by, naming)
+    {
+        return Ok(expansion);
+    }
+    super::each::expand(entries, &selectable(table, def)?, by, naming)
         .map_err(|(at, errors)| NotComputed::Entry { at, errors })
 }
 
@@ -1946,6 +1954,35 @@ pub fn selection<'a, A: Access<'a>>(
         })
         .collect();
     Ok((positions, considered))
+}
+
+/// The columns `names` of a valid value of the table `def`, each with its base
+/// type, found by name ([`Access::columns_by_name()`]) and typed at its
+/// position ([`typed_column()`]); `None` where `names` holds a name that is no
+/// column. No other column is read.
+fn named_selectable<'a, A: Access<'a>>(
+    table: A,
+    def: &TableDef,
+    names: &[String],
+) -> Result<Option<Vec<Column>>, NotComputed> {
+    let asked: Vec<&str> = names.iter().map(String::as_str).collect();
+    let found = table
+        .columns_by_name(&def.columns, def.open, &asked)
+        .map_err(|f| NotComputed::Table(f.into()))?;
+    let declared = NameIndex::new(def.columns.len());
+    let mut out = Vec::with_capacity(names.len());
+    for (&name, &(at, cells)) in asked.iter().zip(&found.columns) {
+        let (Some(i), Some(cells)) = (at.first(), cells) else {
+            return Ok(None);
+        };
+        let (cell, _) = typed_column(&def.columns, &declared, &found.meta, table, i, name, cells)
+            .map_err(NotComputed::Table)?;
+        out.push(Column {
+            base_type: ColumnKind::of(&cell.ty).map(ColumnKind::base_type),
+            name: name.to_string(),
+        });
+    }
+    Ok(Some(out))
 }
 
 /// The columns of a valid value of the table `def`, each with its base type,

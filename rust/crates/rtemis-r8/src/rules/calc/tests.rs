@@ -625,3 +625,72 @@ fn a_selection_gives_each_column_by_its_position_in_selection_order() {
         Err(NotComputed::Entry { at: 0, .. })
     ));
 }
+
+/// An expansion whose `each()` calls select by `names` reads its named columns
+/// alone ([`crate::rules::each::named_columns()`]), and gives what the expansion over
+/// every column of the table gives, its refusals included, for declared
+/// columns and for a column outside the type. spec: R8/raven#selections
+#[test]
+fn an_expansion_by_names_gives_what_an_expansion_over_every_column_gives() {
+    let (mut def, mut v) = labs();
+    def.open = true;
+    v["ratio"] = json!([0.5, 0.1, 0.2, 0.3, 0.4]);
+    v["$columns"] = json!({"ratio": {"kind": "double"}});
+    let cases = [
+        (
+            json!({"mean": [{"each": ["names", ["value", "ratio"]]}]}),
+            true,
+        ),
+        (
+            json!({"mean": [{"each": ["names", ["value", "ratio"], "exclude", ["ratio"]]}]}),
+            true,
+        ),
+        (
+            json!({"mean": [{"each": ["names", ["value", "ratio"], "base_type", ["double"]]}]}),
+            true,
+        ),
+        // Refused: a key, an unknown name, a base type, and no column.
+        (json!({"mean": [{"each": ["names", ["id"]]}]}), true),
+        (json!({"mean": [{"each": ["names", ["valeu"]]}]}), true),
+        (
+            json!({"mean": [{"each": ["names", ["test"], "base_type", ["double"]]}]}),
+            true,
+        ),
+        (json!({"mean": [{"each": ["names", []]}]}), true),
+        (
+            json!({"mean": [{"each": ["base_type", ["double"]]}]}),
+            false,
+        ),
+    ];
+    let named = |n: &[&str]| {
+        let n: Vec<String> = n.iter().map(|s| s.to_string()).collect();
+        named_selectable(Json::new(&v), &def, &n).unwrap()
+    };
+    assert_eq!(named(&["ratio", "value"]).map(|c| c.len()), Some(2));
+    assert!(named(&["ratio", "valeu"]).is_none());
+    for (e, named) in cases {
+        let e = Logic::from_value(&e).unwrap();
+        let entries = [Entry {
+            name: None,
+            expr: &e,
+            names: None,
+        }];
+        assert_eq!(
+            crate::rules::each::named_columns(&entries).is_some(),
+            named,
+            "{e:?}"
+        );
+        let every = selectable(Json::new(&v), &def).unwrap();
+        for naming in [Naming::Entries, Naming::Columns] {
+            let got = expand(Json::new(&v), &def, &["id"], &entries, naming);
+            let want = crate::rules::each::expand(&entries, &every, &["id"], naming);
+            match (got, want) {
+                (Ok(g), Ok(w)) => assert_eq!(g, w, "{e:?}"),
+                (Err(NotComputed::Entry { at, errors }), Err((w_at, w_errors))) => {
+                    assert_eq!((at, errors), (w_at, w_errors), "{e:?}")
+                }
+                (g, w) => panic!("{e:?}: {g:?} against {w:?}"),
+            }
+        }
+    }
+}
