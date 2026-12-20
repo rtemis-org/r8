@@ -306,9 +306,11 @@ pub fn rename<'n>(
             .first()
             .is_some()
     };
+    // A declaration without columns has no units to compute.
     let units = renamed
         .iter()
         .zip(&olds)
+        .take_while(|_| !def.columns.is_empty())
         .map(|(&(k, t), o)| (t, unit_at(def, &declared, meta, o, k)));
     let refused = units_refusal(units, &def.columns, type_name, |i| Taking::Renamed {
         declared: is_declared(&olds[i]),

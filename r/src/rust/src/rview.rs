@@ -31,7 +31,7 @@ use rtemis_r8::access::{
 use rtemis_r8::ir::{EnumDef, FieldDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::name_index::found_each;
+use rtemis_r8::name_index::{found_each, found_in_order, found_interned};
 use rtemis_r8::problem::{Problem, ValueForm, ValueKind, ValueRelation};
 use rtemis_r8::rules::{Shown, TypeLookup};
 
@@ -2803,10 +2803,12 @@ fn cached_forms(n: &str) -> Option<Vec<SEXP>> {
 
 /// Where the names `names`, a character vector that R holds as an array, hold
 /// each element of `from`, a character vector, by the address of each string
-/// in R's cache ([`rtemis_r8::name_index::found_interned()`]), which holds one
-/// string for each ASCII text, whatever its mark; `None` for a missing
-/// element. `None` in place of all where an element is a string that is not
-/// ASCII, which is found by its text, or where R holds `names` as ALTREP.
+/// in R's cache ([`found_in_order()`] where `from` is `names` in order, as a
+/// rename of every column in order gives, else [`found_interned()`]), which
+/// holds one string for each ASCII text, whatever its mark; `None` for a
+/// missing element. `None` in place of all where an element is a string that
+/// is not ASCII, which is found by its text, or where R holds `names` as
+/// ALTREP.
 /// spec: R8/raven#operations
 pub(crate) fn found_ascii(
     names: SEXP,
@@ -2815,14 +2817,14 @@ pub(crate) fn found_ascii(
     // SAFETY: the caller keeps `names` and `from` protected for the call.
     let held = unsafe { crate::strings::held(names) }?;
     let na = unsafe { R_NaString };
-    let keys: Option<Vec<Option<usize>>> = (0..xlen(from))
+    let keys = (0..xlen(from))
         .map(|k| match unsafe { STRING_ELT(from, k as R_xlen_t) } {
             c if c == na => Some(None),
             c => char_is_ascii(c).then_some(Some(c as usize)),
         })
-        .collect();
+        .collect::<Option<Vec<Option<usize>>>>()?;
     let names = unsafe { std::slice::from_raw_parts(held.as_ptr().cast::<usize>(), held.len()) };
-    Some(rtemis_r8::name_index::found_interned(names, &keys?))
+    found_in_order(names, &keys).or_else(|| Some(found_interned(names, &keys)))
 }
 
 /// The member `name` of a named list.

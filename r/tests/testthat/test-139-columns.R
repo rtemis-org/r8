@@ -242,6 +242,16 @@ test_that("r8rename() finds each name in any mark of R's strings, by few names a
   r <- r8rename(w, from, paste0("d", 1:17))
   expect_identical(names(r)[1:18], c(paste0("d", 1:17), "c18"))
   expect_identical(r$d1, 1L)
+  # Every name in order is found at its own position, in reverse by the map.
+  v <- do.call(Raven, stats::setNames(as.list(1:20), paste0("v", 1:20)))
+  expect_identical(
+    names(r8rename(v, names(v), toupper(names(v)))),
+    paste0("V", 1:20)
+  )
+  expect_identical(
+    names(r8rename(v, rev(names(v)), paste0("w", 20:1))),
+    paste0("w", 1:20)
+  )
   # Each fault is the same by few names and by many, at its place.
   at_of <- function(expr, code) {
     e <- tryCatch(expr, error = identity)

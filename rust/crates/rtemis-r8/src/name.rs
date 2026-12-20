@@ -176,7 +176,20 @@ impl NameError {
 /// and without a control character. A column is data addressed by its name, so
 /// the identifier rule of fields, variants, and types does not apply.
 pub fn is_column_name(s: &str) -> bool {
-    !s.is_empty() && !s.starts_with('$') && !s.chars().any(char::is_control)
+    !s.is_empty() && !s.starts_with('$') && !has_control(s.as_bytes())
+}
+
+/// Whether the UTF-8 text `b` holds a control character, Unicode's category
+/// Cc as [`char::is_control`] gives it: a byte below 0x20, the byte 0x7F, or a
+/// character of U+0080 to U+009F, which UTF-8 encodes as 0xC2 and then a byte
+/// of 0x80 to 0x9F. In valid UTF-8, 0xC2 is a lead byte and never a
+/// continuation byte, so each such pair is one of these characters; a
+/// continuation byte of 0x80 to 0x9F after another lead byte, as in U+0880
+/// (0xE0 0xA2 0x80), is part of no control character.
+fn has_control(b: &[u8]) -> bool {
+    b.iter().enumerate().any(|(i, &c)| {
+        c < 0x20 || c == 0x7F || (c == 0xC2 && matches!(b.get(i + 1), Some(0x80..=0x9F)))
+    })
 }
 
 /// The message of a name `s` that is not a column name.
@@ -461,6 +474,31 @@ pub fn is_syntactic_r_name(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The scan of bytes refuses the control characters that
+    /// `char::is_control` gives and accepts every other text: 0xC2 then 0x80
+    /// to 0x9F is a control character, the same continuation bytes after
+    /// another lead byte are not.
+    #[test]
+    fn a_column_name_holds_no_control_character_by_its_bytes() {
+        for c in ['\u{0}', '\u{1f}', '\u{7f}', '\u{80}', '\u{85}', '\u{9f}'] {
+            assert!(!is_column_name(&format!("a{c}b")), "{c:?}");
+        }
+        // U+00A0 (C2 A0), U+00C0 (C3 80), U+0100 (C4 80), U+0880 (E0 A2 80),
+        // U+1080 (E1 82 80), and U+10080 (F0 90 82 80).
+        for s in [
+            "\u{a0}",
+            "\u{c0}",
+            "\u{100}",
+            "\u{880}",
+            "\u{1080}",
+            "\u{10080}",
+            "\u{3b1}\u{3b2}",
+        ] {
+            assert!(is_column_name(s), "{s:?}");
+            assert!(!s.chars().any(char::is_control), "{s:?}");
+        }
+    }
 
     #[test]
     fn host_identifiers_map_periods_and_replacement_methods() {

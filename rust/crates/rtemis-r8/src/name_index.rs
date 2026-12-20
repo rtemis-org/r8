@@ -200,10 +200,15 @@ pub fn found_interned(names: &[usize], keys: &[Option<usize>]) -> Vec<Option<Fou
     let found = if keys.len() <= SCAN_LEN {
         found_each(names.len(), keys.len(), |i, k| keys[k] == Some(names[i]))
     } else {
-        let mut key_of: hashbrown::HashMap<usize, usize> = hashbrown::HashMap::new();
+        let mut key_of: hashbrown::HashMap<usize, usize> =
+            hashbrown::HashMap::with_capacity(keys.len());
+        let mut twins = Vec::new();
         for (k, a) in keys.iter().enumerate() {
             if let Some(a) = a {
-                key_of.entry(*a).or_insert(k);
+                let j = *key_of.entry(*a).or_insert(k);
+                if j != k {
+                    twins.push((k, j));
+                }
             }
         }
         let mut found = vec![Found::Absent; keys.len()];
@@ -215,14 +220,29 @@ pub fn found_interned(names: &[usize], keys: &[Option<usize>]) -> Vec<Option<Fou
                 };
             }
         }
-        for (k, a) in keys.iter().enumerate() {
-            if let Some(&j) = a.as_ref().and_then(|a| key_of.get(a)) {
-                found[k] = found[j];
-            }
+        for (k, j) in twins {
+            found[k] = found[j];
         }
         found
     };
     keys.iter().zip(found).map(|(k, f)| k.map(|_| f)).collect()
+}
+
+/// Where the names `names` hold each of `keys` when `keys` is `names` in
+/// order, each key the address of the name at its own position, as a rename
+/// of every column in order gives, such as `clean_names()` or a rename of
+/// `names(x)`: each key is [`Found::One`] at its position, in one pass and
+/// without a map. `None` where the lengths differ or a key is missing or
+/// differs from the name at its position, for the caller to call
+/// [`found_interned()`]. `names` are the names of a table as R8 made them,
+/// which are distinct; a name written in place by a host's C code, such as
+/// data.table's, lies outside that guarantee, and a name held twice then takes
+/// each of its positions as its own, where [`found_interned()`] gives
+/// [`Found::Repeated`].
+/// spec: R8/raven#operations, R8/class-system#values-in-r
+pub fn found_in_order(names: &[usize], keys: &[Option<usize>]) -> Option<Vec<Option<Found>>> {
+    let in_order = names.len() == keys.len() && names.iter().zip(keys).all(|(n, k)| *k == Some(*n));
+    in_order.then(|| (0..names.len()).map(|i| Some(Found::One(i))).collect())
 }
 
 /// For each of `len` names, the first earlier position of the same name;
@@ -277,6 +297,23 @@ mod tests {
                 .iter()
                 .all(|f| *f == Found::Absent)
         );
+    }
+
+    #[test]
+    fn found_in_order_takes_keys_that_are_the_names_in_order() {
+        let names: Vec<usize> = (0..40).map(|i| 1000 + i).collect();
+        let keys: Vec<Option<usize>> = names.iter().copied().map(Some).collect();
+        let found = found_in_order(&names, &keys).unwrap();
+        assert_eq!(found, found_interned(&names, &keys));
+        assert_eq!(found[39], Some(Found::One(39)));
+        let mut reversed = keys.clone();
+        reversed.reverse();
+        assert_eq!(found_in_order(&names, &reversed), None);
+        let mut missing = keys.clone();
+        missing[20] = None;
+        assert_eq!(found_in_order(&names, &missing), None);
+        assert_eq!(found_in_order(&names, &keys[..39]), None);
+        assert_eq!(found_in_order(&[], &[]), Some(vec![]));
     }
 
     #[test]
