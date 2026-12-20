@@ -31,6 +31,9 @@ pub(super) struct Letter {
 /// The Greek letter `c` (the micro sign and the ohm sign among them), or
 /// `None`.
 pub(super) fn letter(c: char) -> Option<Letter> {
+    if c.is_ascii() {
+        return None;
+    }
     let i = GREEK.binary_search_by(|(k, _, _)| k.cmp(&c)).ok()?;
     let (_, base, flags) = GREEK[i];
     Some(Letter {

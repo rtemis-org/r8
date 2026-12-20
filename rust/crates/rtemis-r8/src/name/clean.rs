@@ -38,12 +38,12 @@
 //!
 //! spec: R8/io#cleaning-names
 
-use std::collections::HashSet;
+use std::borrow::Cow;
 
+use hashbrown::{HashMap, HashSet};
 use unicode_normalization::UnicodeNormalization;
 
 use super::transliteration::{SYMBOLS, TABLE, UNITS};
-use super::{ECMASCRIPT_RESERVED, PYTHON_KEYWORDS, R_RESERVED, RUST_KEYWORDS, RUST_UNESCAPABLE};
 use super::{greek, hangul};
 use crate::diagnostic::call::call;
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
@@ -125,50 +125,61 @@ impl Style {
     /// number.
     fn holds(self, s: &str) -> bool {
         let b = s.as_bytes();
-        let words: Vec<&[u8]> = s.split('_').map(str::as_bytes).collect();
+        let mut words = s.split('_').map(str::as_bytes);
         let all = |w: &[u8], f: fn(&u8) -> bool| w.iter().all(f);
         let lower_or_digit = |c: &u8| c.is_ascii_lowercase() || c.is_ascii_digit();
         let upper_or_digit = |c: &u8| c.is_ascii_uppercase() || c.is_ascii_digit();
-        if b.is_empty() || words.iter().any(|w| w.is_empty()) {
+        if b.is_empty() || words.clone().any(<[u8]>::is_empty) {
             return false;
         }
         match self {
-            Style::Snake => {
-                b[0].is_ascii_lowercase() && words.iter().all(|w| all(w, lower_or_digit))
-            }
-            Style::UpperSnake => {
-                b[0].is_ascii_uppercase() && words.iter().all(|w| all(w, upper_or_digit))
-            }
+            Style::Snake => b[0].is_ascii_lowercase() && words.all(|w| all(w, lower_or_digit)),
+            Style::UpperSnake => b[0].is_ascii_uppercase() && words.all(|w| all(w, upper_or_digit)),
             Style::Camel | Style::Pascal => {
                 let first = if self == Style::Camel {
                     b[0].is_ascii_lowercase()
                 } else {
                     b[0].is_ascii_uppercase()
                 };
-                first && words.len() == 1 && all(b, u8::is_ascii_alphanumeric)
+                first && !s.contains('_') && all(b, u8::is_ascii_alphanumeric)
             }
             Style::Sentence => {
                 b[0].is_ascii_uppercase()
-                    && all(&words[0][1..], lower_or_digit)
-                    && words[1..].iter().all(|w| all(w, lower_or_digit))
+                    && words.next().is_some_and(|w| all(&w[1..], lower_or_digit))
+                    && words.all(|w| all(w, lower_or_digit))
             }
             Style::Title => {
                 b[0].is_ascii_uppercase()
-                    && words
-                        .iter()
-                        .all(|w| upper_or_digit(&w[0]) && all(&w[1..], lower_or_digit))
+                    && words.all(|w| upper_or_digit(&w[0]) && all(&w[1..], lower_or_digit))
             }
         }
     }
 }
 
-/// Whether `s` is a reserved word of R, Rust, Python, or ECMAScript.
+/// The reserved words of R, Rust, Python, and ECMAScript, in the order of their
+/// bytes, each once: the union of [`super::R_RESERVED`],
+/// [`super::RUST_UNESCAPABLE`], [`super::RUST_KEYWORDS`],
+/// [`super::PYTHON_KEYWORDS`], and [`super::ECMASCRIPT_RESERVED`], which a test
+/// checks.
+#[rustfmt::skip]
+const RESERVED: &[&str] = &[
+    "FALSE", "False", "Inf", "NA", "NA_character_", "NA_complex_", "NA_integer_", "NA_real_",
+    "NULL", "NaN", "None", "Self", "TRUE", "True", "abstract", "and", "as", "assert", "async",
+    "await", "become", "box", "break", "case", "catch", "class", "const", "continue", "crate",
+    "debugger", "def", "default", "del", "delete", "do", "dyn", "elif", "else", "enum",
+    "except", "export", "extends", "extern", "false", "final", "finally", "fn", "for", "from",
+    "function", "gen", "global", "if", "impl", "implements", "import", "in", "instanceof",
+    "interface", "is", "lambda", "let", "loop", "macro", "match", "mod", "move", "mut", "new",
+    "next", "nonlocal", "not", "null", "or", "override", "package", "pass", "priv", "private",
+    "protected", "pub", "public", "raise", "ref", "repeat", "return", "self", "static",
+    "struct", "super", "switch", "this", "throw", "trait", "true", "try", "type", "typeof",
+    "unsafe", "unsized", "use", "var", "virtual", "void", "where", "while", "with", "yield",
+];
+
+/// Whether `s` is a reserved word of R, Rust, Python, or ECMAScript
+/// ([`RESERVED`]).
 fn is_reserved(s: &str) -> bool {
-    R_RESERVED.contains(&s)
-        || RUST_UNESCAPABLE.contains(&s)
-        || RUST_KEYWORDS.contains(&s)
-        || PYTHON_KEYWORDS.contains(&s)
-        || ECMASCRIPT_RESERVED.contains(&s)
+    RESERVED.binary_search(&s).is_ok()
 }
 
 /// The base of a name before a number `_2`, `_3`, and the number's text.
@@ -630,21 +641,32 @@ pub struct Cleaning {
     pub ascii: bool,
 }
 
-/// Whether `name` is `clean` numbered, `clean` followed by `_2`, `_3`, or,
-/// after a name ending in `_`, by the number alone.
-fn numbered_from(name: &str, clean: &str) -> bool {
-    let Some(rest) = name.strip_prefix(clean) else {
-        return false;
-    };
-    let digits = if clean.ends_with('_') {
-        rest
+/// The bases that the name `name` is numbered from, so that `name` is a base
+/// followed by `_2`, `_3`, or, after a base ending in `_`, by the number alone:
+/// where `name` ends in a number without a leading zero after `_`, the part
+/// before the number, and that part without its `_` where it then ends in no
+/// `_`.
+fn numbered_bases(name: &str) -> impl Iterator<Item = &str> {
+    let head = name.trim_end_matches(|c: char| c.is_ascii_digit());
+    let number = &name[head.len()..];
+    let is = !number.is_empty() && !number.starts_with('0');
+    let head = head
+        .strip_suffix('_')
+        .filter(|_| is)
+        .map(|bare| (head, bare));
+    head.into_iter().flat_map(|(head, bare)| {
+        std::iter::once(head).chain((!bare.ends_with('_')).then_some(bare))
+    })
+}
+
+/// The name `base` numbered `k`: `base_k`, or `basek` after a `base` that ends
+/// in `_`.
+fn numbered(base: &str, k: usize) -> String {
+    if base.ends_with('_') {
+        format!("{base}{k}")
     } else {
-        match rest.strip_prefix('_') {
-            Some(d) => d,
-            None => return false,
-        }
-    };
-    !digits.is_empty() && !digits.starts_with('0') && digits.bytes().all(|c| c.is_ascii_digit())
+        format!("{base}_{k}")
+    }
 }
 
 /// The clean names of the columns `names`, in their order, distinct, with the
@@ -666,68 +688,89 @@ fn numbered_from(name: &str, clean: &str) -> bool {
 /// `ascii`, the names are ASCII; without it, they keep the letters of every
 /// script.
 ///
+/// Each step reads `like` through maps of its names, its source names, and
+/// the bases of its numbered names, and the third step takes a clean name
+/// when the last name of `like` numbered from it is taken, so that the
+/// cleaning is linear in the columns and the names of `like`. A name already
+/// clean is borrowed until the result.
+///
 /// spec: R8/io#cleaning-names
-pub fn cleaning(names: &[&str], style: Style, ascii: bool, like: &[Like<'_>]) -> Cleaning {
+pub fn cleaning<'a>(names: &[&'a str], style: Style, ascii: bool, like: &[Like<'a>]) -> Cleaning {
     let n = names.len();
-    let mut out: Vec<Option<String>> = vec![None; n];
-    let mut given: HashSet<&str> = HashSet::new();
-    for (i, name) in names.iter().enumerate() {
-        if let Some(l) = like.iter().find(|l| l.name == *name)
-            && given.insert(l.name)
-        {
-            out[i] = Some(l.name.to_string());
+    // The first column of `like` of each name, and of each source name.
+    let mut like_of: HashMap<&'a str, usize> = HashMap::with_capacity(like.len());
+    let mut source_of: HashMap<&'a str, usize> = HashMap::new();
+    for (j, l) in like.iter().enumerate() {
+        like_of.entry(l.name).or_insert(j);
+        if let Some(s) = l.source_name {
+            source_of.entry(s).or_insert(j);
         }
     }
-    for (i, name) in names.iter().enumerate() {
+    let mut out: Vec<Option<Cow<'a, str>>> = vec![None; n];
+    let mut given: HashSet<&'a str> = HashSet::new();
+    for (i, &name) in names.iter().enumerate() {
+        if like_of.contains_key(name) && given.insert(name) {
+            out[i] = Some(Cow::Borrowed(name));
+        }
+    }
+    for (i, &name) in names.iter().enumerate() {
         if out[i].is_none()
-            && let Some(l) = like.iter().find(|l| l.source_name == Some(*name))
-            && given.insert(l.name)
+            && let Some(&j) = source_of.get(name)
+            && given.insert(like[j].name)
         {
-            out[i] = Some(l.name.to_string());
+            out[i] = Some(Cow::Borrowed(like[j].name));
         }
     }
     // The name of each column that a cleaning without `like` gives before its
     // number, and what the cleaning loses.
-    let own: Vec<(String, Loss)> = names
+    let clean: Vec<bool> = names.iter().map(|s| is_clean(s, style, ascii)).collect();
+    let own: Vec<(Cow<'a, str>, Loss)> = names
         .iter()
         .enumerate()
-        .map(|(i, name)| {
-            if is_clean(name, style, ascii) {
-                (name.to_string(), Loss::default())
+        .map(|(i, &name)| {
+            if clean[i] {
+                (Cow::Borrowed(name), Loss::default())
             } else {
-                cleaned(name, style, ascii, i + 1)
+                let (c, loss) = cleaned(name, style, ascii, i + 1);
+                (Cow::Owned(c), loss)
             }
         })
+        .collect();
+    // The third step. The remaining columns of each clean name, and, of each
+    // base, the names of `like` numbered from it that no column took.
+    let mut left: HashMap<&str, Vec<usize>> = HashMap::new();
+    for i in (0..n).filter(|&i| out[i].is_none()) {
+        left.entry(&*own[i].0).or_default().push(i);
+    }
+    let mut blocking: HashMap<&str, usize> = HashMap::new();
+    for &t in like_of.keys().filter(|t| !given.contains(*t)) {
+        for b in numbered_bases(t) {
+            *blocking.entry(b).or_default() += 1;
+        }
+    }
+    let takes = |c: &str, given: &HashSet<&str>, blocking: &HashMap<&str, usize>| {
+        like_of.contains_key(c)
+            && !given.contains(c)
+            && left.get(c).is_some_and(|v| v.len() == 1)
+            && blocking.get(c).is_none_or(|&k| k == 0)
+    };
+    let mut ready: Vec<&str> = left
+        .keys()
+        .copied()
+        .filter(|c| takes(c, &given, &blocking))
         .collect();
     let mut matched = Vec::new();
     // Whether each column's name derives from its own name: kept, cleaned, or
     // numbered.
     let mut from_own = vec![false; n];
-    loop {
-        let remaining = |c: &str, out: &[Option<String>]| {
-            (0..n)
-                .filter(|&k| out[k].is_none() && own[k].0 == c)
-                .count()
-        };
-        let mut found = None;
-        for i in (0..n).filter(|&i| out[i].is_none()) {
-            let c = own[i].0.as_str();
-            let Some(l) = like.iter().find(|l| l.name == c) else {
-                continue;
-            };
-            let blocked = like
-                .iter()
-                .any(|o| !given.contains(o.name) && numbered_from(o.name, c));
-            if !given.contains(l.name) && !blocked && remaining(c, &out) == 1 {
-                found = Some((i, l));
-                break;
-            }
+    while let Some(c) = ready.pop() {
+        if !takes(c, &given, &blocking) {
+            continue;
         }
-        let Some((i, l)) = found else {
-            break;
-        };
+        let i = left[c][0];
+        let l = &like[like_of[c]];
         given.insert(l.name);
-        out[i] = Some(l.name.to_string());
+        out[i] = Some(Cow::Borrowed(l.name));
         from_own[i] = true;
         if let Some(h) = l.source_name {
             matched.push((
@@ -739,44 +782,58 @@ pub fn cleaning(names: &[&str], style: Style, ascii: bool, like: &[Like<'_>]) ->
                 },
             ));
         }
+        for b in numbered_bases(l.name) {
+            if let Some(k) = blocking.get_mut(b) {
+                *k -= 1;
+                if *k == 0 {
+                    ready.push(b);
+                }
+            }
+        }
     }
     matched.sort_by_key(|(i, _)| *i);
     // A column of `like` that no column took, whose clean name a remaining
     // column has: the columns of that name are numbered.
     let held: Vec<usize> = (0..n)
         .filter(|&i| {
-            out[i].is_none()
-                && !given.contains(own[i].0.as_str())
-                && like.iter().any(|l| l.name == own[i].0)
+            let c = &*own[i].0;
+            out[i].is_none() && !given.contains(c) && like_of.contains_key(c)
         })
         .collect();
-    let mut taken: HashSet<String> = like.iter().map(|l| l.name.to_string()).collect();
-    for (i, name) in names.iter().enumerate() {
-        if out[i].is_none() && is_clean(name, style, ascii) && !taken.contains(*name) {
-            taken.insert(name.to_string());
-            out[i] = Some(name.to_string());
+    let mut taken: HashSet<Cow<'a, str>> = like.iter().map(|l| Cow::Borrowed(l.name)).collect();
+    for (i, &name) in names.iter().enumerate() {
+        if out[i].is_none() && clean[i] && !taken.contains(name) {
+            taken.insert(Cow::Borrowed(name));
+            out[i] = Some(Cow::Borrowed(name));
         }
     }
+    // The next number to try after each base, every number below it taken.
+    let mut next: HashMap<&str, usize> = HashMap::new();
     for i in 0..n {
         if out[i].is_some() {
             continue;
         }
         from_own[i] = true;
-        let base = &own[i].0;
-        let mut name = base.clone();
-        let mut k = 2;
-        while taken.contains(&name) {
-            name = if base.ends_with('_') {
-                format!("{base}{k}")
-            } else {
-                format!("{base}_{k}")
-            };
-            k += 1;
-        }
+        let base = &*own[i].0;
+        let name = if taken.contains(base) {
+            let k = next.entry(base).or_insert(2);
+            let mut name = numbered(base, *k);
+            while taken.contains(name.as_str()) {
+                *k += 1;
+                name = numbered(base, *k);
+            }
+            *k += 1;
+            Cow::Owned(name)
+        } else {
+            own[i].0.clone()
+        };
         taken.insert(name.clone());
         out[i] = Some(name);
     }
-    let names_out: Vec<String> = out.into_iter().map(Option::unwrap_or_default).collect();
+    let names_out: Vec<String> = out
+        .into_iter()
+        .map(|o| o.map(Cow::into_owned).unwrap_or_default())
+        .collect();
     let lost: Vec<Lost> = (0..n)
         .filter(|&i| from_own[i] && own[i].1.any())
         .map(|i| Lost {
@@ -785,30 +842,47 @@ pub fn cleaning(names: &[&str], style: Style, ascii: bool, like: &[Like<'_>]) ->
             letters: own[i].1.letters,
         })
         .collect();
+    // The columns of `like` of each name and numbered from each base, in the
+    // order of `like`.
+    let mut of_name: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut of_base: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (j, l) in like.iter().enumerate() {
+        if held.is_empty() {
+            break;
+        }
+        of_name.entry(l.name).or_default().push(j);
+        for b in numbered_bases(l.name) {
+            of_base.entry(b).or_default().push(j);
+        }
+    }
+    let mut group: HashMap<&str, usize> = HashMap::new();
     let mut numbered: Vec<Numbered> = Vec::new();
     for i in held {
-        let clean = &own[i].0;
+        let clean = &*own[i].0;
         let column = (names[i].to_string(), names_out[i].clone());
-        if let Some(g) = numbered.iter_mut().find(|g| g.clean == *clean) {
-            g.columns.push(column);
+        if let Some(&g) = group.get(clean) {
+            numbered[g].columns.push(column);
             continue;
         }
-        let of: Vec<&Like<'_>> = like
-            .iter()
-            .filter(|l| {
-                l.name == clean.as_str()
-                    || (!given.contains(l.name) && numbered_from(l.name, clean))
-            })
+        let mut of: Vec<usize> = of_base
+            .get(clean)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|&j| !given.contains(like[j].name))
+            .chain(of_name.get(clean).into_iter().flatten().copied())
             .collect();
+        of.sort_unstable();
+        group.insert(clean, numbered.len());
         numbered.push(Numbered {
-            clean: clean.clone(),
+            clean: clean.to_string(),
             columns: vec![column],
             numbered: of
                 .iter()
-                .filter(|l| l.name != clean.as_str())
-                .map(|l| l.name.to_string())
+                .filter(|&&j| like[j].name != clean)
+                .map(|&j| like[j].name.to_string())
                 .collect(),
-            headers: of.iter().any(|l| l.source_name.is_some()),
+            headers: of.iter().any(|&j| like[j].source_name.is_some()),
         });
     }
     Cleaning {
@@ -1016,8 +1090,342 @@ mod tests {
     use super::*;
     use crate::problem::RSyntax;
 
+    /// Whether `name` is `clean` numbered, `clean` followed by `_2`, `_3`, or,
+    /// after a name ending in `_`, by the number alone.
+    fn numbered_from(name: &str, clean: &str) -> bool {
+        let Some(rest) = name.strip_prefix(clean) else {
+            return false;
+        };
+        let digits = if clean.ends_with('_') {
+            rest
+        } else {
+            match rest.strip_prefix('_') {
+                Some(d) => d,
+                None => return false,
+            }
+        };
+        !digits.is_empty() && !digits.starts_with('0') && digits.bytes().all(|c| c.is_ascii_digit())
+    }
+
+    /// A direct implementation of the rules of cleaning, each step a scan of
+    /// the columns and of `like`, the reference the seeded test compares with
+    /// [`cleaning()`].
+    fn cleaning_by_rules(names: &[&str], style: Style, ascii: bool, like: &[Like<'_>]) -> Cleaning {
+        let n = names.len();
+        let mut out: Vec<Option<String>> = vec![None; n];
+        let mut given: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        for (i, name) in names.iter().enumerate() {
+            if let Some(l) = like.iter().find(|l| l.name == *name)
+                && given.insert(l.name)
+            {
+                out[i] = Some(l.name.to_string());
+            }
+        }
+        for (i, name) in names.iter().enumerate() {
+            if out[i].is_none()
+                && let Some(l) = like.iter().find(|l| l.source_name == Some(*name))
+                && given.insert(l.name)
+            {
+                out[i] = Some(l.name.to_string());
+            }
+        }
+        // The name of each column that a cleaning without `like` gives before its
+        // number, and what the cleaning loses.
+        let own: Vec<(String, Loss)> = names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                if is_clean(name, style, ascii) {
+                    (name.to_string(), Loss::default())
+                } else {
+                    cleaned(name, style, ascii, i + 1)
+                }
+            })
+            .collect();
+        let mut matched = Vec::new();
+        // Whether each column's name derives from its own name: kept, cleaned, or
+        // numbered.
+        let mut from_own = vec![false; n];
+        loop {
+            let remaining = |c: &str, out: &[Option<String>]| {
+                (0..n)
+                    .filter(|&k| out[k].is_none() && own[k].0 == c)
+                    .count()
+            };
+            let mut found = None;
+            for i in (0..n).filter(|&i| out[i].is_none()) {
+                let c = own[i].0.as_str();
+                let Some(l) = like.iter().find(|l| l.name == c) else {
+                    continue;
+                };
+                let blocked = like
+                    .iter()
+                    .any(|o| !given.contains(o.name) && numbered_from(o.name, c));
+                if !given.contains(l.name) && !blocked && remaining(c, &out) == 1 {
+                    found = Some((i, l));
+                    break;
+                }
+            }
+            let Some((i, l)) = found else {
+                break;
+            };
+            given.insert(l.name);
+            out[i] = Some(l.name.to_string());
+            from_own[i] = true;
+            if let Some(h) = l.source_name {
+                matched.push((
+                    i,
+                    Matched {
+                        given: names[i].to_string(),
+                        name: l.name.to_string(),
+                        header: h.to_string(),
+                    },
+                ));
+            }
+        }
+        matched.sort_by_key(|(i, _)| *i);
+        // A column of `like` that no column took, whose clean name a remaining
+        // column has: the columns of that name are numbered.
+        let held: Vec<usize> = (0..n)
+            .filter(|&i| {
+                out[i].is_none()
+                    && !given.contains(own[i].0.as_str())
+                    && like.iter().any(|l| l.name == own[i].0)
+            })
+            .collect();
+        let mut taken: std::collections::HashSet<String> =
+            like.iter().map(|l| l.name.to_string()).collect();
+        for (i, name) in names.iter().enumerate() {
+            if out[i].is_none() && is_clean(name, style, ascii) && !taken.contains(*name) {
+                taken.insert(name.to_string());
+                out[i] = Some(name.to_string());
+            }
+        }
+        for i in 0..n {
+            if out[i].is_some() {
+                continue;
+            }
+            from_own[i] = true;
+            let base = &own[i].0;
+            let mut name = base.clone();
+            let mut k = 2;
+            while taken.contains(&name) {
+                name = if base.ends_with('_') {
+                    format!("{base}{k}")
+                } else {
+                    format!("{base}_{k}")
+                };
+                k += 1;
+            }
+            taken.insert(name.clone());
+            out[i] = Some(name);
+        }
+        let names_out: Vec<String> = out.into_iter().map(Option::unwrap_or_default).collect();
+        let lost: Vec<Lost> = (0..n)
+            .filter(|&i| from_own[i] && own[i].1.any())
+            .map(|i| Lost {
+                given: names[i].to_string(),
+                name: names_out[i].clone(),
+                letters: own[i].1.letters,
+            })
+            .collect();
+        let mut numbered: Vec<Numbered> = Vec::new();
+        for i in held {
+            let clean = &own[i].0;
+            let column = (names[i].to_string(), names_out[i].clone());
+            if let Some(g) = numbered.iter_mut().find(|g| g.clean == *clean) {
+                g.columns.push(column);
+                continue;
+            }
+            let of: Vec<&Like<'_>> = like
+                .iter()
+                .filter(|l| {
+                    l.name == clean.as_str()
+                        || (!given.contains(l.name) && numbered_from(l.name, clean))
+                })
+                .collect();
+            numbered.push(Numbered {
+                clean: clean.clone(),
+                columns: vec![column],
+                numbered: of
+                    .iter()
+                    .filter(|l| l.name != clean.as_str())
+                    .map(|l| l.name.to_string())
+                    .collect(),
+                headers: of.iter().any(|l| l.source_name.is_some()),
+            });
+        }
+        Cleaning {
+            names: names_out,
+            lost,
+            matched: matched.into_iter().map(|(_, m)| m).collect(),
+            numbered,
+            ascii,
+        }
+    }
+
     fn snake(s: &str) -> String {
         clean_name(s, Style::Snake, true, 1)
+    }
+
+    #[test]
+    fn the_reserved_words_are_sorted_once_and_are_the_five_lists() {
+        assert!(RESERVED.windows(2).all(|w| w[0] < w[1]));
+        let lists = [
+            super::super::R_RESERVED,
+            super::super::RUST_UNESCAPABLE,
+            super::super::RUST_KEYWORDS,
+            super::super::PYTHON_KEYWORDS,
+            super::super::ECMASCRIPT_RESERVED,
+        ];
+        let union: std::collections::BTreeSet<&str> =
+            lists.into_iter().flatten().copied().collect();
+        assert_eq!(RESERVED.to_vec(), union.into_iter().collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn numbered_bases_are_the_bases_a_name_is_numbered_from() {
+        let parts = ["", "a", "a_", "a__", "_", "sex", "x1", "x_0", "1", "if_"];
+        let numbers = ["", "2", "_2", "_02", "02", "_10", "__3", "_"];
+        for p in parts {
+            for k in numbers {
+                let name = format!("{p}{k}");
+                for base in parts.iter().chain(&["a_1", "a__", "sex_", "x"]) {
+                    let found = numbered_bases(&name).any(|b| b == *base);
+                    assert_eq!(found, numbered_from(&name, base), "{name:?} from {base:?}");
+                }
+            }
+        }
+    }
+
+    /// The cleaning of seeded random tables against [`cleaning_by_rules()`],
+    /// every field of [`Cleaning`]: names that repeat, that are numbered, that
+    /// are reserved words in each case form, and that equal the names and the
+    /// source names of `like`, whose source names repeat, in every style.
+    #[test]
+    fn cleaning_matches_the_rules_on_seeded_tables() {
+        let given = [
+            "sex",
+            "Sex",
+            "SEX",
+            "age",
+            "Age (years)",
+            "x",
+            "x_2",
+            "x2",
+            "sex_2",
+            "sex_3",
+            "sex_02",
+            "age_",
+            "age__2",
+            "age_2_",
+            "if",
+            "If",
+            "IF",
+            "true",
+            "True",
+            "TRUE",
+            "self",
+            "Self",
+            "SELF",
+            "none",
+            "None",
+            "NONE",
+            "null",
+            "Null",
+            "NULL",
+            "na",
+            "NA",
+            "Na",
+            "in",
+            "\u{3b1} \u{3b2} \u{3b3}",
+            "\u{3bc}g",
+            "Gr\u{f6}\u{df}e",
+            "???",
+            "",
+            " ",
+            "x_1",
+            "value",
+            "value_10",
+            "Value 10",
+            "a_",
+            "a_1",
+            "a__1",
+            "_5",
+            "5",
+            "%fat",
+            "iPhone",
+            "if_",
+            "true_",
+            "If_2",
+        ];
+        let suffixes = ["", "", "", "_2", "_3", "2", " 2", "_10", "_02", "_"];
+        let named = [
+            "sex", "sex_2", "sex_3", "age", "age_2", "x", "x_2", "x_3", "if_", "true_", "True_",
+            "self_", "none", "none_", "na", "value", "value_10", "a_", "a_1", "a_2", "age_",
+            "age__2", "Sex", "SEX", "If_", "x_1",
+        ];
+        let mut state: u64 = 0x5eed_2026_1219;
+        let mut next = |m: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % m as u64) as usize
+        };
+        let mut covered = [0; 3];
+        for case in 0..3000 {
+            let n = if case % 60 == 0 { 300 } else { 1 + next(40) };
+            let names: Vec<String> = (0..n)
+                .map(|_| {
+                    format!(
+                        "{}{}",
+                        given[next(given.len())],
+                        suffixes[next(suffixes.len())]
+                    )
+                })
+                .collect();
+            let like_names: Vec<String> = (0..next(n.min(24) + 1))
+                .map(|_| match next(3) {
+                    0 => names[next(n)].clone(),
+                    _ => named[next(named.len())].to_string(),
+                })
+                .collect();
+            let sources: Vec<Option<String>> = like_names
+                .iter()
+                .map(|_| match next(4) {
+                    0 | 1 => None,
+                    2 => Some(names[next(n)].clone()),
+                    _ => Some(given[next(given.len())].to_string()),
+                })
+                .collect();
+            let like: Vec<Like<'_>> = like_names
+                .iter()
+                .zip(&sources)
+                .map(|(name, s)| Like {
+                    name,
+                    source_name: s.as_deref(),
+                })
+                .collect();
+            let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+            let style = Style::ALL[next(6)].1;
+            let ascii = next(3) > 0;
+            let got = cleaning(&refs, style, ascii, &like);
+            assert_eq!(
+                got,
+                cleaning_by_rules(&refs, style, ascii, &like),
+                "case {case}: {refs:?}, like {like:?}, {style:?}, ascii {ascii}"
+            );
+            let held = [
+                !got.lost.is_empty(),
+                !got.matched.is_empty(),
+                !got.numbered.is_empty(),
+            ];
+            for (c, h) in covered.iter_mut().zip(held) {
+                *c += usize::from(h);
+            }
+        }
+        // Each fact of a cleaning holds in many of the cases.
+        assert!(covered.iter().all(|&c| c >= 50), "{covered:?}");
     }
 
     #[test]
