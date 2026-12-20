@@ -2224,16 +2224,30 @@ impl<'a> Access<'a> for RView<'a> {
                 Some(Shown::Kind(kind(!ordered).noun(R).into_owned())),
             ));
         }
-        names_text(attr(x, sym_levels()))?;
-        let lv = strings(attr(x, sym_levels()));
-        if lv.iter().any(Option::is_none) {
+        // Each level read once: the first level that is no text refuses the
+        // factor (`not_utf8`), and else an `NA` level does (`missing_level`).
+        let l = attr(x, sym_levels());
+        let mut levels = Vec::new();
+        let mut missing = false;
+        if sexptype(l) == SEXPTYPE::STRSXP {
+            levels.reserve_exact(xlen(l));
+            for i in 0..xlen(l) {
+                let c = unsafe { STRING_ELT(l, i as R_xlen_t) };
+                if c == unsafe { R_NaString } {
+                    missing = true;
+                } else {
+                    levels.push(crate::utf8::text(c).map_err(not_text)?);
+                }
+            }
+        }
+        if missing {
             return Err(missing_level());
         }
         // The codes stay in place, read by the consumer; the validator
         // checks that each indexes the levels. R's factor states its levels,
         // which a fixed type's levels must equal.
         Ok(Factor {
-            levels: lv.into_iter().map(Option::unwrap_or_default).collect(),
+            levels,
             codes: Codes::Host(RView::Whole(x), xlen(x)),
             problems: Vec::new(),
             stated: true,
@@ -3144,42 +3158,16 @@ pub(crate) fn vector_type(col: SEXP) -> Option<FieldType> {
     }
 }
 
-/// The type that the vector `col` gives a raven's column: the default of its
-/// kind ([`ColumnKind::default_type`]), R's own type, for a logical, an
-/// integer, a double, a text, and a date; for a factor, the factor of exactly
-/// its levels, in order, unused ones included, with its ordered flag; for a
-/// date-time, its zone ([`posixct_type`]); each within `type_option()`, since
-/// cells may be missing. A factor whose levels make no type, none, `NA`, or
-/// one repeated, gives the open factor of its ordered flag, whose check of the
-/// cells refuses those levels. `None` for a vector that is no column.
-/// spec: R8/class-system#table-metadata
+/// The type that the vector `col` gives a raven's column, as the core infers
+/// it from the vector ([`rtemis_r8::access::infer_column_type`]): R's own type
+/// for a logical, an integer, a double, a text, and a date; a factor of
+/// exactly its levels, unused ones included, or the open factor where its
+/// levels make no type, whose check of the cells refuses those levels; a
+/// date-time of its zone; each within `type_option()`. `None` for a vector
+/// that is no column. spec: R8/class-system#table-metadata
 pub(crate) fn infer_column(col: SEXP) -> Option<FieldType> {
-    let base = match column_kind(col)? {
-        ColumnKind::Factor { ordered } => {
-            // Each level read once into its own box, `None` at an `NA`.
-            let l = attr(col, sym_levels());
-            let levels: Option<Box<[Box<str>]>> = (sexptype(l) == SEXPTYPE::STRSXP)
-                .then(|| {
-                    let mut v = Vec::with_capacity(xlen(l));
-                    for i in 0..xlen(l) {
-                        v.push(Box::from(string_elt(l, i)?));
-                    }
-                    Some(v.into_boxed_slice())
-                })
-                .flatten();
-            levels
-                .and_then(|l| rtemis_r8::ir::build::factor_of(l, ordered, false).ok())
-                .unwrap_or(FieldType::FactorOpen {
-                    ordered,
-                    missing: false,
-                })
-        }
-        ColumnKind::DateTime => posixct_type(col),
-        k => return k.default_type(),
-    };
-    Some(FieldType::Option {
-        inner: Box::new(base),
-    })
+    let v = RView::Whole(col);
+    rtemis_r8::access::infer_column_type(v, "", v)
 }
 
 /// The name `i` of `names`, a character vector, if it has one that is not

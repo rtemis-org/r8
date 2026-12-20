@@ -3417,13 +3417,14 @@ fn rule_texts(rules: &[rtemis_r8::ir::RuleDef]) -> Vec<(Option<String>, String)>
         .collect()
 }
 
-/// The rows of the table values `xs`. It checks, per table and per column, that
-/// the tables have one type, the same columns in one order, the same facts, and
-/// the same column types, stored types, levels, and zones, since each column of
-/// the result is one column of one type; these cost per column, not per cell. A
-/// column of `type_factor_open()`, declared or stored, of levels that differ
-/// takes the combined levels ([`combined_levels()`]), and each table's codes
-/// are mapped to them; an ordered one is refused. It checks no values but those of a
+/// The rows of the table values `xs`. The core checks
+/// ([`rtemis_r8::table::bind::bind_refusal`]), per table and per column, that
+/// the tables have one type, the same columns in one order, the same own rules
+/// and facts, and the same storage, stored types, levels, and zones, since each
+/// column of the result is one column of one type; these cost per column, not
+/// per cell. It gives the columns of an unordered `type_factor_open()` whose
+/// levels differ, which take the combined levels ([`combined_levels()`]), and
+/// each table's codes are mapped to them. It checks no values but those of a
 /// unique column, the one constraint that values valid in each table can break
 /// together. spec: R8/raven#operations
 fn bind_rows(xs: &List) -> Result<Robj> {
@@ -3440,38 +3441,9 @@ fn bind_rows(xs: &List) -> Result<Robj> {
         return Ok(internal("the tables to bind", "there is no table to bind"));
     };
     let def = first.def();
-    // The declared column of a name, found through the index of the declared
-    // names. spec: R8/raven#tables-of-many-columns
-    let declared_at = NameIndex::new(def.columns.len());
-    let declared = |name: &str| -> Option<&ColumnDef> {
-        declared_at
-            .find(name, |j| def.columns[j].name.as_str())
-            .first()
-            .map(|j| &def.columns[j])
-    };
-    // The unordered columns of `type_factor_open()` that the type declares or
-    // that the first value stores, whose levels a bind combines.
-    let open_factor = |i: usize, name: &str| -> Option<bool> {
-        let ty = declared(name)
-            .map(|c| &c.ty)
-            .or_else(|| first.meta.stored_type(i))?;
-        match ty {
-            FieldType::FactorOpen { ordered, .. } => Some(*ordered),
-            FieldType::Option { inner } => match inner.as_ref() {
-                FieldType::FactorOpen { ordered, .. } => Some(*ordered),
-                _ => None,
-            },
-            _ => None,
-        }
-    };
-    // The positions of the columns whose levels a bind combines, in order of
-    // their first difference, each once by its mark in `combined`.
-    let mut combine: Vec<usize> = Vec::new();
-    let mut combined: Vec<bool> = Vec::new();
     let (class, levels) = (crate::rview::sym_class(), crate::rview::sym_levels());
-    // The names of each value, and the storage and class of each column,
-    // compare in place; the own rules, the facts, the levels, and the zones
-    // are checked at the core's seam.
+    // The names of each value, and the storage, the class, and the levels of
+    // each column, compare in place.
     let same = |k: usize, i: Option<usize>| match i {
         None => same_strings(held[k].names_of, first.names_of),
         Some(i) => {
@@ -3479,89 +3451,70 @@ fn bind_rows(xs: &List) -> Result<Robj> {
             sexptype(a) == sexptype(b) && same_strings(attr(a, class), attr(b, class))
         }
     };
-    let seam = |k: usize, i: Option<usize>| -> Option<TableRefusal> {
+    let same_levels = |k: usize, i: usize| {
+        same_strings(
+            attr(first.column(i), levels),
+            attr(held[k].column(i), levels),
+        )
+    };
+    // A date-time's zone: `""` and no `tzone` are one unset zone.
+    let zone = |k: usize, i: usize| {
+        let x = held[k].column(i);
+        inherits(x, "POSIXct").then(|| crate::rview::host_zone(x))
+    };
+    // The own rules and the facts of each value, checked at the core's seam.
+    let seam = |k: usize| -> Option<TableRefusal> {
         let h = &held[k];
-        let Some(i) = i else {
-            // One list of the tables' own rules, which each table's rows
-            // satisfy, each rule compared by `==` over its typed IR.
-            // spec: R8/class-system#a-tables-own-rules
-            if !rtemis_r8::ir::same_rules(h.meta.rules(), first.meta.rules()) {
-                return Some(TableRefusal::BindRules {
-                    k: k as u64 + 1,
-                    first: rule_texts(first.meta.rules()),
-                    found: rule_texts(h.meta.rules()),
-                });
-            }
-            // The facts of each column.
-            return first.names.iter().enumerate().find_map(|(i, n)| {
-                let (a, b) = (first.meta.facts(i), h.meta.facts(i));
-                let (fact, a, b) = (a != b)
-                    .then(|| {
-                        Fact::ALL.into_iter().find_map(|fact| {
-                            let (a, b) = (a.and_then(|f| fact.of(f)), b.and_then(|f| fact.of(f)));
-                            (a != b).then_some((fact, a, b))
-                        })
-                    })
-                    .flatten()?;
-                Some(TableRefusal::BindFact {
-                    k: k as u64 + 1,
-                    column: n.to_string(),
-                    fact: fact.name().to_string(),
-                    first: a.map(str::to_string),
-                    found: b.map(str::to_string),
-                })
+        // One list of the tables' own rules, which each table's rows
+        // satisfy, each rule compared by `==` over its typed IR.
+        // spec: R8/class-system#a-tables-own-rules
+        if !rtemis_r8::ir::same_rules(h.meta.rules(), first.meta.rules()) {
+            return Some(TableRefusal::BindRules {
+                k: k as u64 + 1,
+                first: rule_texts(first.meta.rules()),
+                found: rule_texts(h.meta.rules()),
             });
-        };
-        let (n, a, b) = (&*first.names[i], first.column(i), h.column(i));
-        let differing_in = |differs: &str, first: String, found: String| TableRefusal::BindColumn {
-            k: k as u64 + 1,
-            column: n.to_string(),
-            differs: differs.to_string(),
-            first: Some(first),
-            found: Some(found),
-            received: received_of(unsafe { objects[k].get() }),
-        };
-        // Levels that differ in an unordered open factor are combined, the
-        // column marked once, in order of its first difference.
-        if !same_strings(attr(a, levels), attr(b, levels)) {
-            if open_factor(i, n) != Some(false) {
-                let (la, lb) = (attr_text(a, levels), attr_text(b, levels));
-                return Some(differing_in("levels", levels_text(&la), levels_text(&lb)));
-            }
-            if combined.is_empty() {
-                combined = vec![false; first.names.len()];
-            }
-            if !std::mem::replace(&mut combined[i], true) {
-                combine.push(i);
-            }
         }
-        // A date-time's zone is part of its type: `""` and no `tzone` are
-        // one unset zone. spec: R8/raven#operations
-        if inherits(a, "POSIXct") {
-            let (za, zb) = (crate::rview::host_zone(a), crate::rview::host_zone(b));
-            if za.name() != zb.name() {
-                let text = |z: Option<&str>| {
-                    z.map_or("unset".to_string(), rtemis_r8::problem::r::r_string)
-                };
-                return Some(differing_in("zone", text(za.name()), text(zb.name())));
-            }
-        }
-        None
+        // The facts of each column.
+        first.names.iter().enumerate().find_map(|(i, n)| {
+            let (a, b) = (first.meta.facts(i), h.meta.facts(i));
+            let (fact, a, b) = (a != b)
+                .then(|| {
+                    Fact::ALL.into_iter().find_map(|fact| {
+                        let (a, b) = (a.and_then(|f| fact.of(f)), b.and_then(|f| fact.of(f)));
+                        (a != b).then_some((fact, a, b))
+                    })
+                })
+                .flatten()?;
+            Some(TableRefusal::BindFact {
+                k: k as u64 + 1,
+                column: n.to_string(),
+                fact: fact.name().to_string(),
+                first: a.map(str::to_string),
+                found: b.map(str::to_string),
+            })
+        })
     };
     let values: Vec<(&QualifiedName, &TableMetadata)> =
         held.iter().map(|h| (&h.q, &*h.meta)).collect();
-    if let Some(r) = rtemis_r8::table::bind::bind_refusal(
+    // The positions of the columns whose levels a bind combines, in order of
+    // their first difference.
+    let combine = match rtemis_r8::table::bind::bind_refusal(
         def,
         &values,
         &first.names[..],
         same,
+        same_levels,
+        |k, i| attr_text(held[k].column(i), levels),
+        zone,
         |k, i| crate::rview::infer_column(held[k].column(i)),
         |k| received_of(unsafe { objects[k].get() }),
         seam,
         &s,
     ) {
-        return Ok(refusal(&Diagnostic::refusal(&r, &s)));
-    }
+        Ok(combine) => combine,
+        Err(r) => return Ok(refusal(&Diagnostic::refusal(&r, &s))),
+    };
     let rows: usize = held.iter().map(|h| h.rows as usize).sum();
     if rows as u64 > MAX_ROWS {
         return Ok(refusal(&Diagnostic::refusal(
@@ -3634,23 +3587,6 @@ fn same_strings(a: SEXP, b: SEXP) -> bool {
             let (x, y) = unsafe { (STRING_ELT(a, i as R_xlen_t), STRING_ELT(b, i as R_xlen_t)) };
             x == y || string_elt(a, i) == string_elt(b, i)
         })
-}
-
-/// The levels of a factor as a message writes them: each in double quotes, the
-/// first eight, and the count where there are more.
-fn levels_text(levels: &[Option<String>]) -> String {
-    let shown: Vec<String> = levels
-        .iter()
-        .take(8)
-        .map(|l| {
-            l.as_deref()
-                .map_or("NA".to_string(), rtemis_r8::problem::r::r_string)
-        })
-        .collect();
-    match levels.len() {
-        n if n > 8 => format!("{}, ... ({n} levels)", shown.join(", ")),
-        _ => shown.join(", "),
-    }
 }
 
 /// The levels that a bind gives a factor column of tables whose levels are

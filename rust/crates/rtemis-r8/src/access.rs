@@ -1581,6 +1581,41 @@ pub fn column_type<'m, 'a, A: Access<'a>>(
     })
 }
 
+/// The type that the column `cells` of the table `v`, named `name`, holds in
+/// its host form: a factor's type of its levels, in their order, with its
+/// ordered flag, or the open factor of that flag where the levels make no type
+/// (none, a missing level, or one repeated); a date-time of the zone that its
+/// host form states ([`Access::datetime_zone`]); and the default type of any
+/// other kind ([`ColumnKind::default_type`]); each within `type_option()`,
+/// since cells may be missing. `None` for a column that no kind holds.
+/// [`column_type`] reads the stored type, then the declared type, then the
+/// kind's default, and so reads neither the levels nor the zone of the host
+/// form. spec: R8/class-system#table-metadata
+pub fn infer_column_type<'a, A: Access<'a>>(v: A, name: &str, cells: A) -> Option<FieldType> {
+    let base = match v.column_kind(name, cells).ok()? {
+        ColumnKind::Factor { ordered } => cells
+            .factor(None, ordered)
+            .ok()
+            .filter(|f| f.problems.is_empty())
+            .and_then(|f| {
+                let levels = f.levels.iter().map(|l| Box::from(&**l)).collect();
+                crate::ir::build::factor_of(levels, ordered, false).ok()
+            })
+            .unwrap_or(FieldType::FactorOpen {
+                ordered,
+                missing: false,
+            }),
+        ColumnKind::DateTime => FieldType::Posixct {
+            zone: cells.datetime_zone().and_then(|z| z.name().map(Box::from)),
+            round_to_microsecond: false,
+        },
+        kind => return kind.default_type(),
+    };
+    Some(FieldType::Option {
+        inner: Box::new(base),
+    })
+}
+
 /// A column of a table as [`typed_columns`] gives it: its name, its cells,
 /// whether the table's type declares it, its effective type, and its facts.
 #[derive(Debug, Clone)]
