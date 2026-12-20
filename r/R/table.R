@@ -1220,45 +1220,45 @@ check_table <- function(x, arg = "x") {
 # %% [.r8_table ----
 #' @export
 `[.r8_table` <- function(x, i, j, ..., drop = FALSE) {
+  # R8's C routine reads `i` and `j` from this frame, and checks `x`, then
+  # `drop` and `...`, then the indexes (`refuse_read()`).
+  .Call(
+    .r8_c_get_cells,
+    x,
+    !isFALSE(drop) || ...length() > 0L,
+    nargs() - !missing(drop),
+    if (!missing(i)) substitute(i),
+    if (!missing(j)) substitute(j),
+    environment()
+  )
+} # /R8::[.r8_table
+
+
+# %% refuse_read ----
+#' Signal why a read of a table is refused
+#'
+#' Evaluated by R8's C routine `get_cells` in the frame of `[.r8_table`, in the
+#' order of its checks: an `x` that is no R8 value, then `drop` or `...`, then
+#' a `rule()` as the one index of `x[i]`.
+#'
+#' @param dropped Logical: Whether the read gives `drop` other than `FALSE` or
+#'   an argument of `...`.
+#' @param x The object read.
+#' @param cols The index of `x[i]`, a `rule()`; `NULL` for the other refusals.
+#'
+#' @return Does not return; signals the refusal.
+#'
+#' @keywords internal
+#' @noRd
+refuse_read <- function(dropped, x, cols = NULL) {
+  if (!is.null(cols)) {
+    r8_fail("rule_after_comma", received = cols)
+  }
   if (!is_value(x)) {
     r8_fail("value_without_identity", received = x)
   }
-  if (!isFALSE(drop) || ...length() > 0L) {
-    r8_fail("drop_of_table")
-  }
-  env <- parent.frame()
-  n <- nargs() - !missing(drop)
-  if (n <= 2L) {
-    if (missing(i)) {
-      return(x)
-    }
-    cols <- index_value(i, x, substitute(i), env, "list")
-    if (inherits(cols, "r8_rule")) {
-      r8_fail(
-        "rule_after_comma",
-        received = cols
-      )
-    }
-    # A selection of columns gathers no rows; the message names the rules that
-    # the result leaves.
-    out <- table_result(r8_table_get(x, NULL, cols, 1L, c(NA, "i"), NULL), x)
-    .Call(.r8_c_inform, 1L)
-    return(out)
-  }
-  written <- if (!missing(i)) substitute(i)
-  rows <- if (!missing(i)) {
-    row_index(index_value(i, x, written, env, "rule"))
-  }
-  cols <- if (!missing(j)) {
-    index_value(j, x, substitute(j), env, "matrix")
-  }
-  out <- table_result(
-    r8_table_get(x, rows, cols, threads_of(NULL), c("i", "j"), written),
-    x
-  )
-  .Call(.r8_c_inform, 1L)
-  out
-} # /R8::[.r8_table
+  r8_fail("drop_of_table")
+} # /R8::refuse_read
 
 
 # %% index_value ----
@@ -1322,24 +1322,29 @@ index_value <- function(value, x, e, env, form) {
 #' that names columns
 #'
 #' Called by R8's C routines from a calling handler of an error raised while they
-#' force the argument of a parameter declared with `columns_of`, whose expression
-#' holds a name that is a column of the table (`naming_value()` in
-#' `r/src/view.c`): where that name is no variable where the argument is
-#' evaluated, raises `index_reads_column`, whose form is the names alone, or,
-#' for the parameter `rule`, which takes a `rule()` in every function of R8, a
-#' rule of the argument's code; otherwise returns, and R raises its own error.
+#' force the argument of a parameter declared with `columns_of`, or an index of
+#' a table's read or write, whose expression holds a name that is a column of
+#' the table (`naming_value()` and `index_forced()` in `r/src/view.c`): where
+#' that name is no variable where the argument is evaluated, raises
+#' `index_reads_column`, whose form is the names alone, or, for the parameter
+#' `rule`, which takes a `rule()` in every function of R8, and for the rows of
+#' an index, a rule of the argument's code, or, for the columns of a read's
+#' index, `index`; otherwise returns, and R raises its own error.
 #'
 #' @param cond The condition raised.
 #' @param e Language object: The argument as written.
 #' @param x The table whose columns the argument names.
 #' @param env Environment: Where the argument is evaluated.
-#' @param arg Character: The parameter.
+#' @param arg Character: The parameter, or "rule" for the rows of an index.
+#' @param index Character or `NULL`: The form of the columns of a read's index,
+#'   "list" for `x[i]` and "matrix" for `x[, j]`, which the core writes
+#'   (`IndexForm`).
 #'
 #' @return `NULL`, invisibly, where the error is R's; otherwise does not return.
 #'
 #' @keywords internal
 #' @noRd
-columns_hint <- function(cond, e, x, env, arg) {
+columns_hint <- function(cond, e, x, env, arg, index = NULL) {
   if (inherits(cond, "r8_error")) {
     return(invisible(NULL))
   }
@@ -1353,7 +1358,7 @@ columns_hint <- function(cond, e, x, env, arg) {
   r8_fail(
     "index_reads_column",
     names = lost,
-    form = if (rule) "rule" else "names",
+    form = index %||% if (rule) "rule" else "names",
     code = if (rule) paste(deparse(e, width.cutoff = 60L), collapse = " "),
     received = e
   )
@@ -1378,23 +1383,6 @@ index_names <- function(e) {
   }
   unique(unlist(lapply(as.list(e), index_names)))
 } # /R8::index_names
-
-
-# %% row_index ----
-#' The rows that an index asks for
-#'
-#' The binding reads the index and refuses a logical index with missing
-#' elements (`condition_missing`), naming the index as the call writes it.
-#'
-#' @param i The index's value.
-#'
-#' @return Positions, a logical vector, or a list of one rule.
-#'
-#' @keywords internal
-#' @noRd
-row_index <- function(i) {
-  if (inherits(i, "r8_rule")) list(i) else i
-} # /R8::row_index
 
 
 # %% r8filter ----

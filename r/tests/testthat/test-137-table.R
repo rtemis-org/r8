@@ -1515,6 +1515,23 @@ test_that("a slip in an index is an error that gives the form", {
   expect_error(r[nothing_here > 1, ], "nothing_here")
 })
 
+test_that("an error inside the index of a read names the method's call", {
+  r <- r8to_raven(iris)
+  call_of <- function(expr) deparse(conditionCall(tryCatch(expr, error = identity)))
+  expect_identical(call_of(r[stop("p")]), '`[.r8_table`(r, stop("p"))')
+  expect_identical(call_of(r[stop("p"), ]), '`[.r8_table`(r, stop("p"), )')
+  expect_identical(call_of(r[, stop("p")]), '`[.r8_table`(r, , stop("p"))')
+  expect_identical(call_of(r[stop("p"), "Species"]), '`[.r8_table`(r, stop("p"), "Species")')
+  f <- function() stop("inner")
+  expect_identical(call_of(r[f()]), "f()")
+  expect_identical(call_of(r[1 + "a"]), '1 + "a"')
+  refuses(r[1, , drop = TRUE], "drop_of_table")
+  fake <- structure(list(a = 1), class = c("a::B", "r8_table", "r8_value"))
+  refuses(fake[1], "value_without_identity")
+  refuses(fake[1, drop = TRUE], "value_without_identity")
+  refuses(r[rule(Petal.Width > 2)], "rule_after_comma")
+})
+
 test_that("the refusal of a column read as a variable receives the expression", {
   r <- r8to_raven(iris)
   received <- function(expr) {

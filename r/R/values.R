@@ -22,11 +22,13 @@
 .r8_c_require <- NULL
 
 # The native symbols of the C routines `get` and `fields`, which read fields,
-# `set`, which replaces one, and `set_cells`, which writes cells of a table.
+# `set`, which replaces one, `set_cells`, which writes cells of a table, and
+# `get_cells`, which reads a table's rows and columns.
 .r8_c_get <- NULL
 .r8_c_fields <- NULL
 .r8_c_set <- NULL
 .r8_c_set_cells <- NULL
+.r8_c_get_cells <- NULL
 
 
 # %% is_value ----

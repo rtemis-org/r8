@@ -877,6 +877,7 @@ declare_tabular_trait <- function(ns) {
   assign(".r8_c_companion", .r8_native[["companion"]], envir = ns)
   assign(".r8_c_set", .r8_native[["set"]], envir = ns)
   assign(".r8_c_set_cells", .r8_native[["set_cells"]], envir = ns)
+  assign(".r8_c_get_cells", .r8_native[["get_cells"]], envir = ns)
   claim_namespace("R8", "R8")
   declare_tabular_trait(ns)
   for (t in list(Display, Debug, Shape, PartialOrd, Print, Tabular, Table)) {
