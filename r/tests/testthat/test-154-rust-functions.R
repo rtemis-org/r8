@@ -48,9 +48,10 @@ test_that("a function whose body is in Rust computes, checks, and errs as its de
       "say('panic', class(e)[1], e$code)",
       "e <- tryCatch(fraction(3, 2), error = identity)",
       "say('result', class(e)[1], e$problems$code)",
-      # The code of a jump without a jump is an error, and R8 continues no jump.
+      # A package's error whose code is that of a jump is the package's
+      # error, and R8 continues no jump.
       "e <- tryCatch(unwound(), error = identity)",
-      "say('unwound', class(e)[1], e$code, grepl('R8_UNWIND, and R8Api.protect caught no jump of R', conditionMessage(e), fixed = TRUE))",
+      "say('unwound', class(e)[1], e$code, grepl('no jump of R was caught [unwind]', conditionMessage(e), fixed = TRUE))",
       "say('after', fraction(1, 4))",
       "say('print', any(grepl(\"body in Rust, package 'r8pkgR'\", utils::capture.output(print(clip)), fixed = TRUE)))",
       # Calls from documents reach the body.
@@ -75,7 +76,7 @@ test_that("a function whose body is in Rust computes, checks, and errs as its de
     "error r8_error_zero_whole,r8_compiled_error,r8_error,error,condition zero_whole fraction(1, 0) `whole` is not 0 [zero_whole] ",
     "panic r8_error_panic panic ",
     "result r8_error_value_problems_result above_max ",
-    "unwound r8_error_internal internal TRUE ",
+    "unwound r8_error_unwind unwind TRUE ",
     "after 0.25 ",
     "print TRUE ",
     "document TRUE ",
@@ -294,7 +295,7 @@ test_that("an expression of calc() calls a body in Rust through its entry, as a 
       "e <- tryCatch(suppressWarnings(r8summarize(x2, list(f = calc(fraction(-1, 2))), by = 'g')), error = identity)",
       "say('panic', class(e$parent)[1])",
       "e <- tryCatch(r8summarize(x2, list(u = calc(unwound())), by = 'g'), error = identity)",
-      "say('unwound', class(e)[1], e$parent$code, grepl('R8_UNWIND, and R8Api.protect caught no jump of R', conditionMessage(e$parent), fixed = TRUE))",
+      "say('unwound', class(e)[1], e$parent$code, grepl('no jump of R was caught [unwind]', conditionMessage(e$parent), fixed = TRUE))",
       # An R error inside the body's R8Api.protect continues as itself, inside
       # the error that names the column and the group.
       "heap <- gc()[2L, 4L]",
@@ -344,7 +345,7 @@ test_that("an expression of calc() calls a body in Rust through its entry, as a 
     "once 2 r8_error_calc_call_failed r8_error_negative negative TRUE ",
     "direct TRUE TRUE ",
     "panic r8_error_panic ",
-    "unwound r8_error_calc_call_failed internal TRUE ",
+    "unwound r8_error_calc_call_failed unwind TRUE ",
     "jump r8_error_calc_call_failed simpleError TRUE ",
     "jump-set r8_error_calc_call_failed simpleError TRUE ",
     "jump-pivot r8_error_calc_call_failed simpleError TRUE ",

@@ -102,7 +102,7 @@ impl<'a> Reader<'a> {
         let (mut out, mut e) = (0, blank());
         match unsafe { f(self.raw.context, n.raw, &mut out, &mut e) } {
             abi::OK => Ok(out),
-            _ => Err(Error::from_abi(&e)),
+            status => Err(Error::from_abi(status, &e)),
         }
     }
 
@@ -112,7 +112,7 @@ impl<'a> Reader<'a> {
         let (mut out, mut e) = (0.0, blank());
         match unsafe { f(self.raw.context, n.raw, &mut out, &mut e) } {
             abi::OK => Ok(out),
-            _ => Err(Error::from_abi(&e)),
+            status => Err(Error::from_abi(status, &e)),
         }
     }
 
@@ -125,7 +125,7 @@ impl<'a> Reader<'a> {
                 let bytes = unsafe { std::slice::from_raw_parts(p.cast::<u8>(), len) };
                 std::str::from_utf8(bytes).map_err(|e| Error::new("not_utf8", e.to_string()))
             }
-            _ => Err(Error::from_abi(&e)),
+            status => Err(Error::from_abi(status, &e)),
         }
     }
 
@@ -146,7 +146,7 @@ impl<'a> Reader<'a> {
             )
         } {
             abi::OK => Ok(out),
-            _ => Err(Error::from_abi(&e)),
+            status => Err(Error::from_abi(status, &e)),
         }
     }
 
@@ -165,7 +165,7 @@ impl<'a> Reader<'a> {
             )
         } {
             abi::OK => Ok(()),
-            _ => Err(Error::from_abi(&e)),
+            status => Err(Error::from_abi(status, &e)),
         }
     }
 
@@ -184,7 +184,7 @@ impl<'a> Reader<'a> {
             )
         } {
             abi::OK => Ok(()),
-            _ => Err(Error::from_abi(&e)),
+            status => Err(Error::from_abi(status, &e)),
         }
     }
 
@@ -203,7 +203,7 @@ impl<'a> Reader<'a> {
             )
         } {
             abi::OK => Ok(()),
-            _ => Err(Error::from_abi(&e)),
+            status => Err(Error::from_abi(status, &e)),
         }
     }
 }

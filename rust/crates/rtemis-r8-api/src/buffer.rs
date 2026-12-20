@@ -309,10 +309,10 @@ impl<T: Element> Buffer<T> {
                 let api = api::api()?;
                 let mut value: SEXP = unsafe { sys::R_NilValue };
                 let mut err = api::blank();
-                if unsafe { T::view(api, owner, a.as_ptr(), a.len(), &mut value, &mut err) }
-                    != abi::OK
-                {
-                    return Err(Error::from_abi(&err));
+                let status =
+                    unsafe { T::view(api, owner, a.as_ptr(), a.len(), &mut value, &mut err) };
+                if status != abi::OK {
+                    return Err(Error::from_abi(status, &err));
                 }
                 Ok(value)
             }

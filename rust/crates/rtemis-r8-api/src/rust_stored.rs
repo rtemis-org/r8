@@ -261,15 +261,12 @@ pub(crate) fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
 /// `R8_ERROR` with the code `panic`.
 pub(crate) fn guard(err: *mut abi::Error, f: impl FnOnce() -> Result<()>) -> Status {
     keep::drain();
-    match catch_unwind(AssertUnwindSafe(f)) {
+    let (out, unwound) = crate::api::unwound_in(|| catch_unwind(AssertUnwindSafe(f)));
+    match out {
         Ok(Ok(())) => OK,
         Ok(Err(e)) => {
             e.fill(err);
-            if e.code == crate::api::UNWIND_CODE {
-                UNWIND
-            } else {
-                ERROR
-            }
+            if unwound { UNWIND } else { ERROR }
         }
         Err(p) => {
             Error::new("panic", panic_text(&*p)).fill(err);

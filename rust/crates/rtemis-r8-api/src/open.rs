@@ -67,8 +67,9 @@ impl Held {
             .ok_or_else(|| Error::new("no_api", "R8's API has no `value_state`"))?;
         let mut state: *const c_void = std::ptr::null();
         let mut err = api::blank();
-        if unsafe { lend(x, name.as_ptr(), module(), &mut state, &mut err) } != OK {
-            let e = Error::from_abi(&err);
+        let status = unsafe { lend(x, name.as_ptr(), module(), &mut state, &mut err) };
+        if status != OK {
+            let e = Error::from_abi(status, &err);
             // A state that is not lent: the value's fields are read, or
             // refused, when the code reads the value as a type that it names.
             if !matches!(
@@ -269,8 +270,9 @@ impl<P: RustStored + Extensible> SubtypeValue<P> {
             .ok_or_else(|| Error::new("no_api", "R8's API has no `with_fields`"))?;
         let mut value: SEXP = unsafe { sys::R_NilValue };
         let mut err = api::blank();
-        if unsafe { f(self.held.token.get(), names, &mut value, &mut err) } != OK {
-            return Err(Error::from_abi(&err));
+        let status = unsafe { f(self.held.token.get(), names, &mut value, &mut err) };
+        if status != OK {
+            return Err(Error::from_abi(status, &err));
         }
         let held = unsafe { Held::new(value) }?;
         Ok(r.held.get_or_init(|| held))

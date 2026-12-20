@@ -221,12 +221,12 @@ impl<T> Receiver<'_, T> {
         if status == OK {
             return Ok(Receiver::Borrowed(unsafe { &*state.cast::<T>() }));
         }
-        let mut e = Error::from_abi(&err);
+        let mut e = Error::from_abi(status, &err);
         if e.code == "not_pinned" {
             pin::<T>()?;
             err = api::blank();
-            unsafe { f(x, T::TYPE_NAME.as_ptr(), module(), &mut state, &mut err) };
-            e = Error::from_abi(&err);
+            let status = unsafe { f(x, T::TYPE_NAME.as_ptr(), module(), &mut state, &mut err) };
+            e = Error::from_abi(status, &err);
         }
         match e.code.as_str() {
             "not_lent" => {}
@@ -259,10 +259,9 @@ fn pin<T: RustStored>() -> Result<()> {
             .map(|t| (&d.namespace, DeclarationRef::Type(t)))
     }));
     let mut err = api::blank();
-    if unsafe { f(module(), bytes.as_ptr(), bytes.len(), &mut err) } == OK {
-        Ok(())
-    } else {
-        Err(Error::from_abi(&err))
+    match unsafe { f(module(), bytes.as_ptr(), bytes.len(), &mut err) } {
+        OK => Ok(()),
+        status => Err(Error::from_abi(status, &err)),
     }
 }
 
@@ -620,7 +619,7 @@ pub(crate) fn rust_value<T: RustStored>(value: T) -> std::result::Result<SEXP, J
     }
     // R8 owns the state only once it has wrapped it.
     let state = unsafe { Box::from_raw(state) };
-    let e = Error::from_abi(&err);
+    let e = Error::from_abi(status, &err);
     if e.code != "other_module" {
         return Err(Jumped::Error(e));
     }
@@ -650,7 +649,7 @@ fn value_of_fields<T: RustStored>(value: Box<T>) -> Result<SEXP> {
     if status == OK {
         Ok(out)
     } else {
-        Err(Error::from_abi(&err))
+        Err(Error::from_abi(status, &err))
     }
 }
 
@@ -805,18 +804,15 @@ unsafe fn call(
     } else {
         unsafe { std::slice::from_raw_parts(args, nargs) }
     };
-    match catch_unwind(AssertUnwindSafe(|| body(a))) {
+    let (out, unwound) = crate::api::unwound_in(|| catch_unwind(AssertUnwindSafe(|| body(a))));
+    match out {
         Ok(Ok(v)) => {
             unsafe { *result = v };
             OK
         }
         Ok(Err(Jumped::Error(e))) => {
             e.fill(err);
-            if e.code == crate::api::UNWIND_CODE {
-                UNWIND
-            } else {
-                ERROR
-            }
+            if unwound { UNWIND } else { ERROR }
         }
         Ok(Err(Jumped::Unwind(e))) => {
             e.fill(err);

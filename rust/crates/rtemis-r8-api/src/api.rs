@@ -1,5 +1,6 @@
 //! R8's API table (`R8Api`), errors, and calls of R functions that can jump.
 
+use std::cell::Cell;
 use std::ffi::{c_char, c_void};
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -39,7 +40,10 @@ impl Error {
     }
 
     /// The error R8 filled into `err`.
-    pub(crate) fn from_abi(err: &abi::Error) -> Self {
+    pub(crate) fn from_abi(status: Status, err: &abi::Error) -> Self {
+        if status == UNWIND {
+            UNWOUND.with(|u| u.set(true));
+        }
         Error::new(text(&err.code), text(&err.message))
     }
 }
@@ -137,6 +141,26 @@ pub enum Jumped {
 /// continues the jump once the function has returned.
 pub(crate) const UNWIND_CODE: &str = "unwind";
 
+thread_local! {
+    /// Whether a call through `R8Api` in the running call of a package's
+    /// function returned `R8_UNWIND`: R8 holds a jump of R, which it
+    /// continues once the function returns `R8_UNWIND`. The mark is kept
+    /// apart from the [`Error`], since `Receiver::lent()`, `argument_error()`
+    /// in `open.rs`, and a package's own code build a new error from R8's,
+    /// and the function still returns `R8_UNWIND`.
+    static UNWOUND: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs `f`, a call of a package's function by R8, and gives whether R8
+/// reported a jump of R during it, so that the function returns
+/// `R8_UNWIND` by R8's status alone and never by the code of an error the
+/// package wrote. The mark of an enclosing call is restored.
+pub(crate) fn unwound_in<T>(f: impl FnOnce() -> T) -> (T, bool) {
+    let outer = UNWOUND.with(|u| u.replace(false));
+    let out = f();
+    (out, UNWOUND.with(|u| u.replace(outer)))
+}
+
 impl Jumped {
     /// The error, for code that carries a [`crate::Result`]: a jump keeps the
     /// code [`UNWIND_CODE`], which the function R8 called reports as
@@ -178,7 +202,7 @@ pub(crate) fn protect<F: Fn() -> SEXP>(f: &F) -> std::result::Result<SEXP, Jumpe
     };
     match status {
         OK => Ok(value),
-        UNWIND => Err(Jumped::Unwind(Error::from_abi(&err))),
-        _ => Err(Jumped::Error(Error::from_abi(&err))),
+        UNWIND => Err(Jumped::Unwind(Error::from_abi(status, &err))),
+        _ => Err(Jumped::Error(Error::from_abi(status, &err))),
     }
 }
