@@ -104,6 +104,7 @@ test_that("a table of many columns refuses repeated names as a scan does", {
 
 test_that("rbind() of a declared type of 500,000 columns takes time that grows with its columns", {
   skip_on_cran()
+  skip_unless_installed_build()
   # A type without a unique column checks the values of no column in a bind,
   # so its time grows with the columns: about 8 times for 8 times the
   # columns, and about 64 times where it grows with their square. The value

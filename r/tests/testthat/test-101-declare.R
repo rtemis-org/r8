@@ -568,6 +568,7 @@ test_that("the check of a whole namespace finds a type a replacement invalidates
 })
 
 test_that("declaring a type takes time independent of the namespace's size", {
+  skip_unless_installed_build()
   declare <- function(i) {
     declare_in(
       "scaling",

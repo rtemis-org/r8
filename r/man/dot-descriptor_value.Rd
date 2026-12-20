@@ -61,7 +61,8 @@ otherwise, as \code{\link[=r8read]{r8read()}} gives the value of a file.
 x <- R8::Raven(id = 1:3, site = factor(c("a", "b", "a")))
 d <- .descriptor(x, "x.csv")
 columns <- list(id = 1:3, site = factor(c("a", "b", "a")))
-.descriptor_value(d[["bytes"]], columns, 3L, "x.csv", found = "x.csv.r8h")[["message"]][["headline"]]
+read <- .descriptor_value(d[["bytes"]], columns, 3L, "x.csv", found = "x.csv.r8h")
+read[["message"]][["headline"]]
 
 }
 \keyword{internal}
