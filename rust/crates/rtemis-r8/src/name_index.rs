@@ -265,6 +265,66 @@ pub fn found_each(len: usize, keys: usize, mut is: impl FnMut(usize, usize) -> b
     found
 }
 
+/// Where the names `names`, the addresses of interned strings, hold each of
+/// `keys` keys, as [`found_each()`] gives it: `forms` pairs an address with
+/// the key whose name it holds, and a key may have several addresses, such as
+/// one for each encoding of a text in R's cache. The names are compared in
+/// blocks of [`BLOCK`] against every address, a comparison without a branch
+/// that the compiler vectorizes, and a block that holds an address is read
+/// name by name.
+/// spec: R8/raven#operations
+pub fn found_forms(names: &[usize], forms: &[(usize, usize)], keys: usize) -> Vec<Found> {
+    let mut found = vec![Found::Absent; keys];
+    let mut read = |at: usize, block: &[usize]| {
+        for (j, &a) in block.iter().enumerate() {
+            for &(f, k) in forms {
+                if f == a {
+                    found[k] = match found[k] {
+                        Found::Absent => Found::One(at + j),
+                        Found::One(i) | Found::Repeated(i) => Found::Repeated(i),
+                    };
+                }
+            }
+        }
+    };
+    let (blocks, rest) = names.as_chunks::<BLOCK>();
+    for (b, block) in blocks.iter().enumerate() {
+        let held = forms
+            .iter()
+            .any(|&(f, _)| block.iter().fold(false, |h, &a| h | (a == f)));
+        if held {
+            read(b * BLOCK, block);
+        }
+    }
+    read(blocks.len() * BLOCK, rest);
+    found
+}
+
+/// The names that [`found_forms()`] compares at once against an address.
+pub const BLOCK: usize = 16;
+
+/// Where the names `names`, the addresses of interned strings, hold each key
+/// of `keys`, as [`found_each()`] gives it: each key by its addresses, or, for
+/// `None`, by `text(i, k)`, whether the name at `i` is the key `k` as text.
+/// Keys that all have addresses are found by [`found_forms()`].
+/// spec: R8/raven#operations
+pub fn found_cached(
+    names: &[usize],
+    keys: &[Option<Vec<usize>>],
+    mut text: impl FnMut(usize, usize) -> bool,
+) -> Vec<Found> {
+    if keys.iter().all(Option::is_some) {
+        let forms: Vec<(usize, usize)> = (keys.iter().enumerate())
+            .flat_map(|(k, a)| a.iter().flatten().map(move |&a| (a, k)))
+            .collect();
+        return found_forms(names, &forms, keys.len());
+    }
+    found_each(names.len(), keys.len(), |i, k| match &keys[k] {
+        Some(a) => a.contains(&names[i]),
+        None => text(i, k),
+    })
+}
+
 /// Where the names `names` hold each of `keys`, each looked for to the end of
 /// the names; `None` for a missing key. A host holds the names and the keys as
 /// interned strings, one object for each distinct text, and passes their
@@ -273,12 +333,17 @@ pub fn found_each(len: usize, keys: usize, mut is: impl FnMut(usize, usize) -> b
 /// and R's binding passes the addresses of ASCII names and keys. Python interns
 /// a `str` on `sys.intern()`, after which `id()` gives its address. Up to
 /// [`SCAN_LEN`] keys, the names are scanned against each key
-/// ([`found_each()`]); more keys are mapped by their addresses, and a key
+/// ([`found_forms()`]); more keys are mapped by their addresses, and a key
 /// given twice takes what its first finds.
 /// spec: R8/raven#operations
 pub fn found_interned(names: &[usize], keys: &[Option<usize>]) -> Vec<Option<Found>> {
     let found = if keys.len() <= SCAN_LEN {
-        found_each(names.len(), keys.len(), |i, k| keys[k] == Some(names[i]))
+        let forms: Vec<(usize, usize)> = keys
+            .iter()
+            .enumerate()
+            .filter_map(|(k, a)| a.map(|a| (a, k)))
+            .collect();
+        found_forms(names, &forms, keys.len())
     } else {
         let mut key_of: hashbrown::HashMap<usize, usize> =
             hashbrown::HashMap::with_capacity(keys.len());
@@ -377,6 +442,40 @@ mod tests {
                 .iter()
                 .all(|f| *f == Found::Absent)
         );
+    }
+
+    #[test]
+    fn found_forms_gives_what_found_each_gives_across_blocks() {
+        // Keys 0 and 3 read the address 7, and key 1 has two addresses.
+        let forms = [(7, 0), (9, 1), (11, 1), (7, 3)];
+        let is = |a: usize, k: usize| forms.contains(&(a, k));
+        for len in [0, 1, BLOCK - 1, BLOCK, BLOCK + 1, 3 * BLOCK + 5] {
+            for (i, j) in [(0, len / 2), (len.saturating_sub(1), 0), (BLOCK, BLOCK + 1)] {
+                let mut names: Vec<usize> = (100..100 + len).collect();
+                for (at, a) in [(i, 7), (j, 9), (len / 3, 11), (len.saturating_sub(2), 7)] {
+                    if at < len {
+                        names[at] = a;
+                    }
+                }
+                let each = found_each(len, 4, |p, k| is(names[p], k));
+                assert_eq!(found_forms(&names, &forms, 4), each);
+                let keys = [
+                    Some(vec![7]),
+                    Some(vec![9, 11]),
+                    Some(vec![]),
+                    Some(vec![7]),
+                ];
+                assert_eq!(found_cached(&names, &keys, |_, _| true), each);
+            }
+        }
+        let names = [7, 1, 7, 9];
+        let repeated = found_forms(&names, &forms, 4);
+        assert_eq!(repeated[0], Found::Repeated(0));
+        assert_eq!(repeated[1], Found::One(3));
+        // A key without addresses is compared as text, here the name 1.
+        let keys = [Some(vec![7]), None];
+        let found = found_cached(&names, &keys, |i, _| names[i] == 1);
+        assert_eq!(found, [Found::Repeated(0), Found::One(1)]);
     }
 
     #[test]

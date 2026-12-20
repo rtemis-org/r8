@@ -31,7 +31,7 @@ use rtemis_r8::access::{
 use rtemis_r8::ir::{EnumDef, FieldDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::name_index::{found_each, found_in_order, found_interned};
+use rtemis_r8::name_index::{found_cached, found_in_order, found_interned};
 use rtemis_r8::problem::{Problem, ValueForm, ValueKind, ValueRelation};
 use rtemis_r8::rules::{Shown, TypeLookup};
 
@@ -2724,7 +2724,7 @@ pub(crate) fn name_position(names: SEXP, name: &str) -> Option<usize> {
 /// (`r8_saved_table_check()`), under R's value semantics, which mark the names
 /// not mutable; a write into the names vector in place, from C, is outside the
 /// guarantee, as a write into a column is. Each name is looked for to the end
-/// of the names ([`rtemis_r8::name_index::found_each()`]) by the pointers of
+/// of the names ([`rtemis_r8::name_index::found_cached()`]) by the pointers of
 /// its strings in R's cache ([`cached_forms()`]), or as text where
 /// `cached_forms()` gives none, a string that is no UTF-8 matching no name.
 /// The strings are protected while the names are read, so that the string of
@@ -2749,13 +2749,13 @@ fn value_columns_by_name<'a, C: rtemis_r8::ir::Column>(
     if rows > MAX_ROWS || sexptype(held) != SEXPTYPE::STRSXP || xlen(held) != width {
         return None;
     }
-    let keys: Vec<Option<Vec<SEXP>>> = names.iter().map(|n| cached_forms(n)).collect();
+    let keys: Vec<Option<Vec<usize>>> = names.iter().map(|n| cached_forms(n)).collect();
     // SAFETY: `held` lives for the call, and nothing allocates while the
-    // slice lives.
+    // slice lives; a `Str` is a pointer, which a `usize` holds.
     let found = unsafe { crate::strings::held(held) }.map(|s| {
-        found_each(width, names.len(), |i, k| match &keys[k] {
-            Some(c) => c.contains(&s[i].0),
-            None => crate::utf8::text(s[i].0).is_ok_and(|t| t == names[k]),
+        let at = unsafe { std::slice::from_raw_parts(s.as_ptr().cast::<usize>(), s.len()) };
+        found_cached(at, &keys, |i, k| {
+            crate::utf8::text(s[i].0).is_ok_and(|t| t == names[k])
         })
     });
     unsafe { Rf_unprotect(keys.iter().flatten().flatten().count() as i32) };
@@ -2771,8 +2771,8 @@ fn value_columns_by_name<'a, C: rtemis_r8::ir::Column>(
     })
 }
 
-/// The strings of R's cache that `utf8::text()` reads as the text `n`, each
-/// protected, or `None` where `n` is compared as text.
+/// The addresses of the strings of R's cache that `utf8::text()` reads as the
+/// text `n`, each protected, or `None` where `n` is compared as text.
 ///
 /// R's cache holds one string of each pair of bytes and mark, so that a name
 /// whose text is `n` is one of these strings, and the scan of names compares
@@ -2784,10 +2784,11 @@ fn value_columns_by_name<'a, C: rtemis_r8::ir::Column>(
 /// where the native encoding is no UTF-8, whose native strings
 /// `Rf_translateCharUTF8()` translates, are compared as text.
 /// spec: R8/raven#operations
-fn cached_forms(n: &str) -> Option<Vec<SEXP>> {
+fn cached_forms(n: &str) -> Option<Vec<usize>> {
     use cetype_t::{CE_BYTES, CE_LATIN1, CE_NATIVE, CE_UTF8};
-    let make =
-        |b: &[u8], ce| unsafe { Rf_protect(Rf_mkCharLenCE(b.as_ptr().cast(), b.len() as i32, ce)) };
+    let make = |b: &[u8], ce| unsafe {
+        Rf_protect(Rf_mkCharLenCE(b.as_ptr().cast(), b.len() as i32, ce)) as usize
+    };
     let b = n.as_bytes();
     if n.is_ascii() {
         return Some(vec![make(b, CE_UTF8)]);
