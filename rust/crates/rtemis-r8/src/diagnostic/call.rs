@@ -761,10 +761,13 @@ pub trait Writer {
     }
     /// A duration of `value` units of `unit`, the number as the call gives it.
     fn duration(&self, value: f64, unit: DurationUnit) -> String;
-    /// A vector or a list of `items`.
-    fn array(&self, items: &[CallExpr]) -> String;
-    /// A record of `members`; `more` stands for the members not written.
-    fn record(&self, members: &[(String, CallExpr)], more: bool) -> String;
+    /// A vector or a list of `items`, each written by
+    /// [`Writer::written`] with `line`; in the one-line text, the first
+    /// [`crate::problem::LISTED`] of more items, then [`crate::problem::more`].
+    fn array(&self, items: &[CallExpr], line: bool) -> String;
+    /// A record of `members`, each written by [`Writer::written`] with
+    /// `line`; `more` stands for the members not written.
+    fn record(&self, members: &[(String, CallExpr)], more: bool, line: bool) -> String;
     /// A call of `function`, already written, with the elements of the list
     /// `list`, already written, as its arguments.
     fn splice(&self, function: &str, list: &str) -> String;
@@ -780,8 +783,24 @@ pub trait Writer {
         return_type: &str,
     ) -> String;
 
-    /// The text of `e`: a call, or a value of one.
+    /// `e` -> its code: the text of a call, or of a value of one, that the
+    /// host runs. spec: R8/cleanup#typed-messages
     fn write(&self, e: &CallExpr) -> String {
+        self.written(e, false)
+    }
+
+    /// `e` -> its one-line text: the text that a message writes in its
+    /// prose, as [`Writer::write`] writes it, except a vector of more than
+    /// [`crate::problem::LISTED`] items, of which it writes the first [`crate::problem::LISTED`] and `and n
+    /// more` ([`crate::problem::more`]). The text is no code to run; the
+    /// call stays whole. spec: R8/class-system#validation-messages
+    fn write_line(&self, e: &CallExpr) -> String {
+        self.written(e, true)
+    }
+
+    /// The text of `e`, its code ([`Writer::write`]) or, where `line`, its
+    /// one-line text ([`Writer::write_line`]).
+    fn written(&self, e: &CallExpr, line: bool) -> String {
         match e {
             CallExpr::Null => self.null(),
             CallExpr::Logical(b) => self.boolean(*b),
@@ -789,10 +808,10 @@ pub trait Writer {
             CallExpr::Double(x) => self.number(*x),
             CallExpr::Duration { value, unit } => self.duration(*value, *unit),
             CallExpr::Text(s) => self.string(s),
-            CallExpr::Vector(items) => self.array(items),
-            CallExpr::Record { members, more } => self.record(members, *more),
+            CallExpr::Vector(items) => self.array(items, line),
+            CallExpr::Record { members, more } => self.record(members, *more, line),
             CallExpr::Splice { function, list } => {
-                self.splice(&self.function(function), &self.write(list))
+                self.splice(&self.function(function), &self.written(list, line))
             }
             CallExpr::Call {
                 function,
@@ -804,13 +823,13 @@ pub trait Writer {
                     .find(|s| arguments.iter().any(|(k, _)| k == s));
                 let mut written: Vec<String> = Vec::new();
                 if let Some((_, v)) = arguments.iter().find(|(k, _)| Some(k.as_str()) == subject) {
-                    written.push(self.write(v));
+                    written.push(self.written(v, line));
                 }
                 for (k, v) in arguments {
                     if k.is_empty() {
-                        written.push(self.write(v));
+                        written.push(self.written(v, line));
                     } else if Some(k.as_str()) != subject {
-                        written.push(format!("{} = {}", self.symbol(k), self.write(v)));
+                        written.push(format!("{} = {}", self.symbol(k), self.written(v, line)));
                     }
                 }
                 format!("{}({})", self.function(function), written.join(", "))
@@ -824,9 +843,9 @@ pub trait Writer {
             } => {
                 let parameters: Vec<(String, String, Option<String>)> = parameters
                     .iter()
-                    .map(|p| (p.name.clone(), self.write(&p.ty), p.default.clone()))
+                    .map(|p| (p.name.clone(), self.written(&p.ty, line), p.default.clone()))
                     .collect();
-                self.typed_function(name, &parameters, body, &self.write(return_type))
+                self.typed_function(name, &parameters, body, &self.written(return_type, line))
             }
             CallExpr::Expression(x) => self.expression(x),
             CallExpr::Hole(h) => self.hole(h),
@@ -837,26 +856,96 @@ pub trait Writer {
             CallExpr::Function { parameters, body } => {
                 let parameters: Vec<(String, Option<String>)> = parameters
                     .iter()
-                    .map(|(n, d)| (n.clone(), d.as_ref().map(|d| self.write(d))))
+                    .map(|(n, d)| (n.clone(), d.as_ref().map(|d| self.written(d, line))))
                     .collect();
-                self.function_literal(&parameters, &self.write(body))
+                self.function_literal(&parameters, &self.written(body, line))
             }
             CallExpr::Method {
                 generic,
                 types,
                 function,
             } => {
-                let types: Vec<String> = types.iter().map(|t| self.write(t)).collect();
+                let types: Vec<String> = types.iter().map(|t| self.written(t, line)).collect();
                 let generic = if generic.contains("::") {
                     self.function(generic)
                 } else {
                     self.symbol(generic)
                 };
-                self.method(&generic, &types, &self.write(function))
+                self.method(&generic, &types, &self.written(function, line))
             }
-            CallExpr::Assign { name, value } => self.assign(name, &self.write(value)),
+            CallExpr::Assign { name, value } => self.assign(name, &self.written(value, line)),
         }
     }
+}
+
+/// `e` -> the number of its values: each null, logical, number, duration, and
+/// string that the call holds at any depth, the measure of a call's size that
+/// [`suggested`] reads. spec: R8/class-system#validation-messages
+pub fn leaves(e: &CallExpr) -> usize {
+    match e {
+        CallExpr::Null
+        | CallExpr::Logical(_)
+        | CallExpr::Integer(_)
+        | CallExpr::Double(_)
+        | CallExpr::Duration { .. }
+        | CallExpr::Text(_) => 1,
+        CallExpr::Vector(items) => items.iter().map(leaves).sum(),
+        CallExpr::Method {
+            types, function, ..
+        } => types.iter().map(leaves).sum::<usize>() + leaves(function),
+        CallExpr::Record { members, .. }
+        | CallExpr::Call {
+            arguments: members, ..
+        } => members.iter().map(|(_, v)| leaves(v)).sum(),
+        CallExpr::Splice { list, .. } => leaves(list),
+        CallExpr::TypedFunction {
+            parameters,
+            return_type,
+            ..
+        } => parameters.iter().map(|p| leaves(&p.ty)).sum::<usize>() + leaves(return_type),
+        CallExpr::Function { parameters, body } => {
+            parameters
+                .iter()
+                .flat_map(|(_, d)| d)
+                .map(leaves)
+                .sum::<usize>()
+                + leaves(body)
+        }
+        CallExpr::Assign { value, .. } => leaves(value),
+        CallExpr::Reference(_)
+        | CallExpr::Hole(_)
+        | CallExpr::Expression(_)
+        | CallExpr::Type(_)
+        | CallExpr::Variable(_)
+        | CallExpr::Elided
+        | CallExpr::Source(_) => 0,
+    }
+}
+
+/// `e` -> the call that a suggestion writes in full, or `None`: a suggestion
+/// is code to run and is never shortened, so a call of more than
+/// [`crate::problem::SUGGESTED`] values ([`leaves`]) is no suggestion, and
+/// the message keeps its other suggestions.
+/// spec: R8/class-system#validation-messages
+pub fn suggested(e: CallExpr) -> Option<CallExpr> {
+    (leaves(&e) <= crate::problem::SUGGESTED).then_some(e)
+}
+
+/// The items of a vector that a writer writes, each by `write`: every item of
+/// its code, and in its one-line text (`line`) the first
+/// [`crate::problem::LISTED`] of more items, then `and n more`
+/// ([`crate::problem::more`]). spec: R8/class-system#validation-messages
+pub fn listed(items: &[CallExpr], line: bool, write: impl Fn(&CallExpr) -> String) -> Vec<String> {
+    let shown = if line {
+        crate::problem::LISTED.min(items.len())
+    } else {
+        items.len()
+    };
+    let mut written: Vec<String> = items[..shown].iter().map(write).collect();
+    if shown < items.len() {
+        written.push(crate::problem::more(items.len() - shown));
+    }
+    written
 }
 
 /// Whether `n` is an identifier of the neutral syntax: a letter or an
@@ -902,18 +991,20 @@ impl Writer for crate::problem::Neutral {
             self.string(unit.name())
         )
     }
-    fn array(&self, items: &[CallExpr]) -> String {
-        let items: Vec<String> = items.iter().map(|v| self.write(v)).collect();
-        format!("[{}]", items.join(", "))
+    fn array(&self, items: &[CallExpr], line: bool) -> String {
+        format!(
+            "[{}]",
+            listed(items, line, |v| self.written(v, line)).join(", ")
+        )
     }
-    fn record(&self, members: &[(String, CallExpr)], more: bool) -> String {
+    fn record(&self, members: &[(String, CallExpr)], more: bool, line: bool) -> String {
         let mut items: Vec<String> = members
             .iter()
             .map(|(k, v)| {
                 if identifier(k) {
-                    format!("{k}: {}", self.write(v))
+                    format!("{k}: {}", self.written(v, line))
                 } else {
-                    format!("{}: {}", self.string(k), self.write(v))
+                    format!("{}: {}", self.string(k), self.written(v, line))
                 }
             })
             .collect();
@@ -973,6 +1064,50 @@ impl Writer for crate::problem::Neutral {
 mod tests {
     use super::*;
     use crate::problem::{Neutral, Syntax};
+
+    /// The one-line text writes a vector of more than `LISTED` items as its
+    /// first `LISTED` and the count of the rest, in each syntax; the code
+    /// writes it whole, and R's range `a:b` stays whole in both.
+    #[test]
+    fn the_one_line_text_lists_the_first_items_of_a_long_vector() {
+        use crate::problem::RSyntax;
+        let factor = |n: usize| {
+            call(
+                "R8::factor",
+                &[(
+                    "levels",
+                    CallExpr::Vector((1..=n).map(|i| CallExpr::from(format!("L{i}"))).collect()),
+                )],
+            )
+        };
+        assert_eq!(
+            RSyntax.write_line(&factor(5)),
+            r#"type_factor(levels = c("L1", "L2", "L3", "L4", "L5"))"#
+        );
+        assert_eq!(
+            RSyntax.write_line(&factor(6)),
+            r#"type_factor(levels = c("L1", "L2", "L3", "L4", "L5", and 1 more))"#
+        );
+        assert_eq!(
+            Neutral.write_line(&factor(6)),
+            r#"factor(levels = ["L1", "L2", "L3", "L4", "L5", and 1 more])"#
+        );
+        assert_eq!(RSyntax.write(&factor(6)), RSyntax.call(&factor(6)));
+        assert!(RSyntax.write(&factor(6)).ends_with(r#""L5", "L6"))"#));
+        let range = CallExpr::Vector((1..=10_000).map(CallExpr::Integer).collect());
+        assert_eq!(RSyntax.write_line(&range), "1:10000");
+        let six = CallExpr::Vector([3, 1, 4, 1, 5, 9].map(CallExpr::Integer).to_vec());
+        assert_eq!(
+            RSyntax.write_line(&six),
+            "c(3L, 1L, 4L, 1L, 5L, and 1 more)"
+        );
+        assert_eq!(leaves(&factor(6)), 6);
+        assert_eq!(
+            suggested(factor(crate::problem::SUGGESTED)),
+            Some(factor(50))
+        );
+        assert_eq!(suggested(factor(crate::problem::SUGGESTED + 1)), None);
+    }
 
     #[test]
     fn writes_the_shells_typed_calls() {

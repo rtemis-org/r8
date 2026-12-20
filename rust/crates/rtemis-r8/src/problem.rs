@@ -34,6 +34,11 @@ pub use r::RSyntax;
 /// The number of allowed values a message lists before it counts the rest.
 pub const LISTED: usize = 5;
 
+/// The most values that a suggested call holds ([`crate::diagnostic::call::suggested`]):
+/// a call of more is no suggestion, since a suggestion is code to run, written
+/// in full. spec: R8/class-system#validation-messages
+pub const SUGGESTED: usize = 50;
+
 /// The most names that a message lists in one list: an unknown name's
 /// message lists every name where there are at most this many, and
 /// [`listed_names`] lists the first ones and the number of the others.
@@ -230,8 +235,10 @@ pub enum Problem {
     Cells(u64),
     /// A code from 1 to the number of levels.
     Code(u64),
-    /// A value, not a missing one.
-    Present,
+    /// A value, not a missing one, as the type `.0` requires: a field, an
+    /// argument, a result, a cell, or an element of a type other than
+    /// `type_option()`, worded by [`present_text`]. spec: R8/class-system#validation
+    Present(Box<crate::ir::FieldType>),
     /// A code of one of the levels of a factor, not the missing code, which
     /// the factor type admits with `missing = TRUE` ([`missing_code_remedy`]).
     /// spec: R8/class-system#factors
@@ -401,6 +408,58 @@ pub enum Problem {
 // The numbers of a declaration's types are finite, so equality is reflexive.
 impl Eq for Problem {}
 
+/// What a missing value of the type `ty` is expected to be: the kind's noun
+/// ([`scalar_noun`], or `noun` where the reader names it), `in every <every>`
+/// for the cells of a column (`row`) or the elements of a vector (`element`),
+/// and the type that requires it in the syntax `s`: "a number in every row, as
+/// type_double() requires".
+pub fn present_text(
+    ty: &crate::ir::FieldType,
+    noun: Option<&str>,
+    every: Option<&str>,
+    s: &dyn Syntax,
+) -> String {
+    let mut out = noun.unwrap_or_else(|| scalar_noun(ty)).to_string();
+    if let Some(e) = every {
+        out.push_str(" in every ");
+        out.push_str(e);
+    }
+    if let Some(t) = required_type(ty, s) {
+        out.push_str(", as ");
+        out.push_str(&t);
+        out.push_str(" requires");
+    }
+    out
+}
+
+/// The type `ty` as [`present_text`] names it: the one-line text of its call
+/// in the syntax `s`, such as `type_double()`, a factor of more than
+/// [`LISTED`] levels with its first [`LISTED`] and `and n more`.
+/// spec: R8/class-system#validation-messages
+fn required_type(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<String> {
+    crate::diagnostic::call::field_type(ty).map(|c| s.call_line(&c))
+}
+
+/// The noun of one value of the type `ty`, with its article: "a number" of a
+/// double, "TRUE or FALSE" of a logical, "a level" of a factor, and "a value"
+/// of a type of several values.
+pub fn scalar_noun(ty: &crate::ir::FieldType) -> &'static str {
+    use crate::ir::FieldType as T;
+    match ty {
+        T::Logical => "TRUE or FALSE",
+        T::Integer(_) => "an integer",
+        T::Position => "a position",
+        T::Double(_) => "a number",
+        T::Character(_) => "a string",
+        T::Date => "a date",
+        T::Posixct { .. } | T::PosixctOpen { .. } => "a date-time",
+        T::CivilDatetime => "a civil date-time",
+        T::Factor { .. } | T::FactorOpen { .. } => "a level",
+        T::Option { inner, .. } => scalar_noun(inner),
+        _ => "a value",
+    }
+}
+
 /// The remedy of [`Problem::PresentCode`] in the syntax `s`: the factor
 /// type's argument that admits the missing code.
 pub fn missing_code_remedy(s: &dyn Syntax) -> String {
@@ -487,7 +546,7 @@ pub fn levels_text(
     let items: Vec<String> = levels.iter().map(lit).collect();
     let joined = items.join(if ordered { " < " } else { ", " });
     if total > items.len() {
-        format!("{joined}, and {} more", total - items.len())
+        format!("{joined}, {}", more(total - items.len()))
     } else {
         joined
     }
@@ -628,6 +687,12 @@ pub fn listed_names(names: &[String], s: &dyn Syntax) -> Vec<String> {
     items
 }
 
+/// The count `n` of the items a list leaves out after the ones it writes:
+/// `and 195 more`. spec: R8/class-system#validation-messages
+pub fn more(n: usize) -> String {
+    format!("and {n} more")
+}
+
 /// The count of the items a list leaves out: `1 other`, `2 others`.
 pub fn others(n: usize) -> String {
     if n == 1 {
@@ -642,7 +707,7 @@ pub fn others(n: usize) -> String {
 fn one_of(values: &[Lit], total: usize, lit: &dyn Fn(&Lit) -> String) -> String {
     let items: Vec<String> = values.iter().map(lit).collect();
     if total > items.len() {
-        format!("{}, and {} more", items.join(", "), total - items.len())
+        format!("{}, {}", items.join(", "), more(total - items.len()))
     } else {
         series(&items, "or")
     }
@@ -664,6 +729,11 @@ pub trait Syntax: std::fmt::Debug {
     /// A call, or a value of one, as the host writes it in code
     /// ([`crate::diagnostic::call`]).
     fn call(&self, e: &crate::diagnostic::call::CallExpr) -> String;
+    /// `e` -> its one-line text in the host's syntax, which a message writes
+    /// in its prose: a vector of more than [`LISTED`] items as its first
+    /// [`LISTED`] and `and n more` ([`crate::diagnostic::call::Writer::write_line`]).
+    /// spec: R8/class-system#validation-messages
+    fn call_line(&self, e: &crate::diagnostic::call::CallExpr) -> String;
     /// The function of the qualified name `qualified`, named in a sentence, as
     /// the host's code calls it, followed by `()`: in R, R8's and R8.io's
     /// functions by their names in R (`params()`, `type_dyn()`,
@@ -846,7 +916,7 @@ impl Problem {
             ),
             Problem::Microsecond => "be a whole number of microseconds".to_string(),
             Problem::ReservedName { name } => format!("be {}", reserved_map(name)),
-            Problem::Present | Problem::PresentCode => "be a value".to_string(),
+            Problem::Present(_) | Problem::PresentCode => "be a value".to_string(),
             Problem::Kind { .. }
             | Problem::ValueOf { .. }
             | Problem::VariantName(_)
@@ -961,7 +1031,8 @@ impl Problem {
             ),
             Problem::Microsecond => "a date-time of a whole number of microseconds".to_string(),
             Problem::ReservedName { name } => reserved_map(name),
-            Problem::Present | Problem::PresentCode => noun.unwrap_or("a value").to_string(),
+            Problem::Present(ty) => present_text(ty, noun, None, s),
+            Problem::PresentCode => noun.unwrap_or("a value").to_string(),
             Problem::Kind { .. }
             | Problem::ValueOf { .. }
             | Problem::VariantName(_)
@@ -1156,6 +1227,9 @@ impl Syntax for Neutral {
     fn call(&self, e: &crate::diagnostic::call::CallExpr) -> String {
         crate::diagnostic::call::Writer::write(self, e)
     }
+    fn call_line(&self, e: &crate::diagnostic::call::CallExpr) -> String {
+        crate::diagnostic::call::Writer::write_line(self, e)
+    }
     fn function(&self, qualified: &str) -> String {
         format!("{qualified}()")
     }
@@ -1292,7 +1366,13 @@ mod tests {
         assert!(text.ends_with("; the nearest value is \"lo\"."), "{text}");
         let omit = crate::diagnostic::Suggestion::words("omit `f` to take its default");
         assert_eq!(
-            Problem::Present.sentence(&at, None, None, Some(&omit), &Neutral),
+            Problem::Present(Box::new(crate::ir::FieldType::Logical)).sentence(
+                &at,
+                None,
+                None,
+                Some(&omit),
+                &Neutral
+            ),
             "`/f` must be a value; omit `f` to take its default."
         );
     }

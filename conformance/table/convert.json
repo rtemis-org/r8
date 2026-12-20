@@ -148,6 +148,36 @@
               "description": ""
             }
           ]
+        },
+        {
+          "kind": "table",
+          "name": "Sites",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "site",
+              "type": {
+                "kind": "factor",
+                "levels": [
+                  "s1",
+                  "s2",
+                  "s3",
+                  "s4",
+                  "s5",
+                  "s6"
+                ]
+              },
+              "description": ""
+            }
+          ]
         }
       ]
     },
@@ -639,6 +669,59 @@
             "suggestions": []
           }
         ]
+      }
+    },
+    {
+      "id": "a-missing-level-of-a-long-factor",
+      "description": "A missing cell of a factor column of 6 levels, which its type admits none of: Expected names the type by its one-line text, the first 5 levels and the count of the rest.",
+      "op": "convert",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "site": [
+          "s1",
+          null,
+          "s6"
+        ],
+        "$columns": {
+          "id": {
+            "kind": "integer"
+          },
+          "site": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        },
+        "$order": [
+          "id",
+          "site"
+        ]
+      },
+      "options": {
+        "to": "tab::Sites",
+        "syntax": "R",
+        "function": "R8::convert",
+        "arguments": {
+          "x": "x",
+          "to": "to"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "value_problems",
+          "headline": "`tab::Sites` has 1 invalid value in 1 column.",
+          "detail": "  `site`: 1 value at row 2 [missing_value]\n    Expected: a level in every row, as type_factor(levels = c(\"s1\", \"s2\", \"s3\", \"s4\", \"s5\", and 1 more)) requires\n    Received: NA",
+          "suggestions": [
+            "admit a missing value with `type_option()` in the type"
+          ]
+        }
       }
     }
   ]

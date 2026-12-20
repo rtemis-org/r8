@@ -133,7 +133,7 @@ fn set(items: impl ExactSizeIterator<Item = String>) -> String {
     let total = items.len();
     let mut shown: Vec<String> = items.take(LISTED).collect();
     if total > shown.len() {
-        shown.push(format!("and {} more", total - shown.len()));
+        shown.push(crate::problem::more(total - shown.len()));
     }
     format!(" {{{}}}", shown.join(", "))
 }

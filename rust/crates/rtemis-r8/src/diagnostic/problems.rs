@@ -102,8 +102,13 @@ fn fix_of(
     segments: &[Segment],
     s: &dyn Syntax,
 ) -> Option<String> {
-    let call =
-        |t: &crate::ir::FieldType| crate::diagnostic::call::field_type(t).map(|d| s.call(&d));
+    // A type's call, written in full where it holds at most `SUGGESTED`
+    // values, and no fix otherwise (`call::suggested()`).
+    let call = |t: &crate::ir::FieldType| {
+        crate::diagnostic::call::field_type(t)
+            .and_then(crate::diagnostic::call::suggested)
+            .map(|d| s.call(&d))
+    };
     match p? {
         // spec: R8/class-system#free-form-values
         Problem::ReservedName { name } => Some(crate::problem::reserved_name_remedy(name)),
@@ -305,7 +310,18 @@ impl Item {
         let Some(problem) = &e.problem else {
             return item;
         };
-        if let Some(x) = problem.expected(e.noun, s) {
+        // A missing cell states its form: in every row of a column, in every
+        // element of a vector.
+        let every = if item.row {
+            Some("row")
+        } else {
+            matches!(seg.last(), Some(Segment::Element(..))).then_some("element")
+        };
+        let expected = match problem {
+            Problem::Present(ty) => Some(crate::problem::present_text(ty, e.noun, every, s)),
+            _ => problem.expected(e.noun, s),
+        };
+        if let Some(x) = expected {
             item.expected = x;
             item.nearest = e
                 .nearest
@@ -581,12 +597,16 @@ impl Group {
         )
     }
 
-    /// The values received, each with its count where one repeats.
+    /// The values received, each with its count where one repeats. A
+    /// missing value (`missing_value`, `na_value`) is written once, without a
+    /// count, which the group's line states; every other value keeps its
+    /// count. spec: R8/class-system#validation-messages
     fn received(&self) -> Option<String> {
         if self.values.is_empty() {
             return None;
         }
-        let counted = self.values.iter().any(|(_, n)| *n > 1);
+        let missing = matches!(self.code.as_str(), "missing_value" | "na_value");
+        let counted = !missing && self.values.iter().any(|(_, n)| *n > 1);
         let items: Vec<String> = self
             .values
             .iter()
@@ -1089,6 +1109,59 @@ mod tests {
             suggestions(&g),
             ["replace \"x\" with \"f\", the nearest allowed value of `sex`"]
         );
+    }
+
+    #[test]
+    fn a_missing_value_states_its_kind_its_form_and_its_type() {
+        let double = || {
+            Some(Problem::Present(Box::new(crate::ir::FieldType::Double(
+                crate::ir::DoubleType::default(),
+            ))))
+        };
+        let missing = |code: &'static str, segments: Vec<Segment>| ValueError {
+            code,
+            segments,
+            problem: double(),
+            found: Some(Shown::Missing),
+            ..Default::default()
+        };
+        let cell = |i| {
+            missing(
+                "missing_value",
+                vec![
+                    Segment::Column("flipper_len".into()),
+                    Segment::Element(i, crate::problem::Held::Boxed),
+                ],
+            )
+        };
+        let element = missing(
+            "missing_value",
+            vec![
+                Segment::Field("v".into()),
+                Segment::Element(1, crate::problem::Held::Unboxed),
+            ],
+        );
+        let one = missing("na_value", vec![Segment::Field("x".into())]);
+        let s = &crate::problem::RSyntax;
+        let items: Vec<Item> = [cell(3), cell(271), element, one]
+            .iter()
+            .map(|e| Item::of(e, s))
+            .collect();
+        assert_eq!(
+            detail(&group(&items)),
+            "  `flipper_len`: 2 values at rows 4, 272 [missing_value]\n    \
+             Expected: a number in every row, as type_double() requires\n    \
+             Received: NA\n  \
+             `v`: 1 value at `v[2]` [missing_value]\n    \
+             Expected: a number in every element, as type_double() requires\n    \
+             Received: NA\n  \
+             `x` [na_value]\n    \
+             Expected: a number, as type_double() requires\n    \
+             Received: NA"
+        );
+        // The neutral syntax writes the missing value in its own words.
+        let neutral = Item::of(&cell(3), &crate::problem::Neutral);
+        assert_eq!(neutral.received.as_deref(), Some("a missing value"));
     }
 
     #[test]

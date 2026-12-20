@@ -20,7 +20,7 @@
 
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
-use rtemis_r8::access::Node;
+use rtemis_r8::access::{Form, Node};
 use rtemis_r8::canonical::{
     civil_datetime_micros, civil_datetime_text, date_days, date_text, datetime_micros,
     datetime_text,
@@ -105,7 +105,7 @@ impl Encoder<'_> {
     /// keeps them, what the value fails and the value found, which the
     /// condition's `expected` and `received` give; a problem stated as text
     /// is its message. spec: R8/cleanup#typed-messages
-    fn form(&mut self, f: rtemis_r8::access::Form, path: &str) -> Value {
+    fn form(&mut self, f: Form, path: &str) -> Value {
         let message = f.message().into_owned();
         let (problem, found) = *f.parts;
         self.refuse(ValueError {
@@ -411,12 +411,9 @@ impl Encoder<'_> {
             Some(mut v) => {
                 let v = v.remove(0);
                 if v.is_null() && self.errors.len() == before {
-                    return self.err(
-                        "na_value",
-                        path,
-                        "NA is not a value of this field; type_option() admits a missing value"
-                            .to_string(),
-                    );
+                    let missing = Problem::Present(Box::new(ft.clone()));
+                    let f = Form::problem("na_value", missing, Some(Shown::Missing));
+                    return self.form(f, path);
                 }
                 v
             }
@@ -964,16 +961,14 @@ impl Encoder<'_> {
                 crate::rview::RView::Whole(unsafe { x.get() }).description(),
             ));
             let f = match ft {
-                FieldType::Dyn { r#trait } => rtemis_r8::access::Form::problem(
+                FieldType::Dyn { r#trait } => Form::problem(
                     "not_implementor",
                     Problem::Implementor(r#trait.clone()),
                     found,
                 ),
-                FieldType::Subtype { of } => rtemis_r8::access::Form::problem(
-                    "not_subtype",
-                    Problem::SubtypeOf(of.clone()),
-                    found,
-                ),
+                FieldType::Subtype { of } => {
+                    Form::problem("not_subtype", Problem::SubtypeOf(of.clone()), found)
+                }
                 _ => crate::rview::mismatch(ValueKind::Value),
             };
             return self.form(f, path);

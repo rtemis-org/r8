@@ -1222,14 +1222,19 @@ impl Refusal for JoinRefusal {
                 s.name(table.name()),
                 crate::name::nearest_clause(name, n)
             ))],
+            // The conversion where its call holds at most `SUGGESTED` values
+            // (`call::suggested()`), and no suggestion otherwise.
             JoinRefusal::OuterKinds { y, x_type, .. }
             | JoinRefusal::OuterLevels { y, x_type, .. } => field_type(x_type)
-                .map(|t| {
+                .and_then(|t| {
+                    crate::diagnostic::call::suggested(call(
+                        "R8::to_raven",
+                        &[("x", reference("y")), ("types", CallExpr::record([(y.as_str(), t)]))],
+                    ))
+                })
+                .map(|c| {
                     vec![Suggestion::call(
-                        call(
-                            "R8::to_raven",
-                            &[("x", reference("y")), ("types", CallExpr::record([(y.as_str(), t)]))],
-                        ),
+                        c,
                         format!(
                             "converts the key of {} to the type of the key of {}, refusing a value that the conversion would change",
                             s.name("y"),
@@ -1630,6 +1635,50 @@ mod tests {
             d.received.and_then(|r| r.text).as_deref(),
             Some(
                 "`id` = 1, first in row 1 of `y`, matches rows 1, 2, 3, 4, 5, and 2 others of `x`"
+            )
+        );
+    }
+
+    /// A conversion whose call holds more than `SUGGESTED` values is no
+    /// suggestion, and the refusal keeps its every other part.
+    #[test]
+    fn a_conversion_of_more_than_suggested_values_is_left_out() {
+        let refusal = |n: usize| {
+            let levels = (1..=n).map(|i| format!("L{i:02}").into()).collect();
+            let r = JoinRefusal::OuterLevels {
+                how: How::Full,
+                x: "f".into(),
+                y: "f".into(),
+                y_levels: vec!["a".into()],
+                y_ordered: false,
+                x_type: Box::new(FieldType::Factor {
+                    levels,
+                    ordered: false,
+                    missing: false,
+                }),
+            };
+            Diagnostic::refusal(&r, &crate::problem::RSyntax)
+        };
+        let (fits, past) = (
+            refusal(crate::problem::SUGGESTED),
+            refusal(crate::problem::SUGGESTED + 1),
+        );
+        assert_eq!(fits.suggestions.len(), 1);
+        assert!(past.suggestions.is_empty());
+        assert_eq!(
+            (
+                &past.code,
+                &past.headline,
+                &past.detail,
+                &past.expected,
+                &past.received
+            ),
+            (
+                &fits.code,
+                &fits.headline,
+                &fits.detail,
+                &fits.expected,
+                &fits.received
             )
         );
     }

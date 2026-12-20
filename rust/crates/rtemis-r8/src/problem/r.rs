@@ -393,6 +393,9 @@ impl Syntax for RSyntax {
     fn call(&self, e: &CallExpr) -> String {
         Writer::write(self, e)
     }
+    fn call_line(&self, e: &CallExpr) -> String {
+        Writer::write_line(self, e)
+    }
     fn function(&self, qualified: &str) -> String {
         match qualified.rsplit_once("::") {
             Some(("base", name)) => format!("{name}()"),
@@ -625,7 +628,9 @@ impl Writer for RSyntax {
             self.string(units)
         )
     }
-    fn array(&self, items: &[CallExpr]) -> String {
+    fn array(&self, items: &[CallExpr], line: bool) -> String {
+        // The range `a:b` is checked over every item, so that a long range
+        // stays whole in the one-line text.
         let whole: Option<Vec<i64>> = items
             .iter()
             .map(|v| match v {
@@ -637,22 +642,22 @@ impl Writer for RSyntax {
         if let Some(w) = whole.filter(|w| w.len() >= 2 && w.windows(2).all(|p| p[1] == p[0] + 1)) {
             return format!("{}:{}", w[0], w[w.len() - 1]);
         }
-        let written: Vec<String> = items.iter().map(|v| self.write(v)).collect();
+        let written = crate::diagnostic::call::listed(items, line, |v| self.written(v, line));
         if items.iter().all(is_scalar) {
             format!("c({})", written.join(", "))
         } else {
             format!("list({})", written.join(", "))
         }
     }
-    fn record(&self, members: &[(String, CallExpr)], more: bool) -> String {
+    fn record(&self, members: &[(String, CallExpr)], more: bool, line: bool) -> String {
         let scalars = members.iter().all(|(_, v)| is_scalar(v));
         let mut written: Vec<String> = members
             .iter()
             .map(|(k, v)| {
                 if scalars {
-                    format!("{} = {}", self.string(k), self.write(v))
+                    format!("{} = {}", self.string(k), self.written(v, line))
                 } else {
-                    format!("{} = {}", r_name(k), self.write(v))
+                    format!("{} = {}", r_name(k), self.written(v, line))
                 }
             })
             .collect();

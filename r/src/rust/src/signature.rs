@@ -1891,7 +1891,7 @@ pub(crate) fn positions_suggestion(name: &str, x: SEXP, table: SEXP) -> Option<S
     Some(format!(
         "{} = {} names the columns at these positions",
         s.symbol(name),
-        s.array(&columns)
+        s.array(&columns, false)
     ))
 }
 

@@ -572,13 +572,13 @@ impl<'a> HostJson<'a> {
         self.node().is_some_and(Value::is_null) && self.facts().is_some_and(|f| f.untyped_missing)
     }
 
-    /// The refusal of R's logical `NA` at one value of a type of no option, as
-    /// R's view refuses it.
-    fn present_missing(self) -> Read<()> {
+    /// The refusal of R's logical `NA` at one value of the type `ty`, of no
+    /// option, as R's view refuses it.
+    fn present_missing(self, ty: impl FnOnce() -> FieldType) -> Read<()> {
         if self.untyped_na() {
             return Err(Form::problem(
                 "na_value",
-                Problem::Present,
+                Problem::Present(Box::new(ty())),
                 Some(Shown::Missing),
             ));
         }
@@ -628,12 +628,12 @@ impl<'a> Access<'a> for HostJson<'a> {
     }
 
     fn logical(self) -> Read<bool> {
-        self.present_missing()?;
+        self.present_missing(|| FieldType::Logical)?;
         self.j.logical()
     }
 
     fn integer(self) -> Read<i64> {
-        self.present_missing()?;
+        self.present_missing(|| FieldType::Integer(Default::default()))?;
         if self.untagged_number() {
             return Err(untagged("a number for an integer type", "$integer"));
         }
@@ -641,17 +641,17 @@ impl<'a> Access<'a> for HostJson<'a> {
     }
 
     fn double(self) -> Read<f64> {
-        self.present_missing()?;
+        self.present_missing(|| FieldType::Double(Default::default()))?;
         self.j.double()
     }
 
     fn character(self) -> Read<Cow<'a, str>> {
-        self.present_missing()?;
+        self.present_missing(|| FieldType::Character(Default::default()))?;
         self.j.character()
     }
 
     fn date(self) -> Read<i64> {
-        self.present_missing()?;
+        self.present_missing(|| FieldType::Date)?;
         match self.facts().and_then(|f| f.day) {
             Some(d) => Ok(d),
             None => Err(untagged("a date", "$date")),
@@ -659,7 +659,9 @@ impl<'a> Access<'a> for HostJson<'a> {
     }
 
     fn datetime(self) -> Read<i64> {
-        self.present_missing()?;
+        self.present_missing(|| FieldType::PosixctOpen {
+            round_to_microsecond: false,
+        })?;
         match self.facts().and_then(|f| f.instant) {
             Some(s) => Ok(micros_nearest(s)),
             None => Err(untagged("a date-time", "$datetime")),
@@ -667,7 +669,7 @@ impl<'a> Access<'a> for HostJson<'a> {
     }
 
     fn civil_datetime(self) -> Read<i64> {
-        self.present_missing()?;
+        self.present_missing(|| FieldType::CivilDatetime)?;
         match self.facts().and_then(|f| f.civil) {
             Some(m) if m.fract() == 0.0 && m.abs() < 9.0e15 => Ok(m as i64),
             Some(m) => Err(Form::new(

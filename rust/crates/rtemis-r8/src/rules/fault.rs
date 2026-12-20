@@ -360,7 +360,7 @@ impl Part {
             Part::FieldType(t) => ticked(
                 out,
                 &crate::diagnostic::call::field_type(t)
-                    .map_or_else(|| crate::ir::notation::notation(t), |c| s.call(&c)),
+                    .map_or_else(|| crate::ir::notation::notation(t), |c| s.call_line(&c)),
             ),
             Part::Cause(c) => out.push_str(c),
             Part::Action(a) => out.push_str(&a.text(s)),

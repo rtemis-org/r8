@@ -1354,7 +1354,7 @@ pub fn column_type_suggestion(ty: &crate::ir::FieldType) -> Option<Suggestion> {
         inner: Box::new(inner),
     };
     Some(Suggestion::call(
-        super::call::field_type(&column)?,
+        super::call::suggested(super::call::field_type(&column)?)?,
         "declares a factor column whose cells may be missing",
     ))
 }

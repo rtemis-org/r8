@@ -95,7 +95,7 @@ impl OtherDeclaration {
             })
             .collect();
         if found.len() > Self::SHOWN {
-            lines.push(format!("and {} more", found.len() - Self::SHOWN));
+            lines.push(crate::problem::more(found.len() - Self::SHOWN));
         }
         format!(
             "made under another declaration of `{q}` than the registered one: {}",

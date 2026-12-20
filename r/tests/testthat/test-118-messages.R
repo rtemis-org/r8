@@ -218,7 +218,12 @@ test_that("an R object gets a hint for a lossless conversion", {
     e <- tryCatch(P(n = NA_integer_, s = "a"), error = identity)
     expect_match(
       conditionMessage(e),
-      "`n` [na_value]\n    Expected: an integer\n    Received: NA\n  Suggestion: admit a missing value with `type_option()` in the type",
+      paste0(
+        "`n` [na_value]\n",
+        "    Expected: an integer, as type_integer() requires\n",
+        "    Received: NA\n",
+        "  Suggestion: admit a missing value with `type_option()` in the type"
+      ),
       fixed = TRUE
     )
     expect_identical(
@@ -278,6 +283,47 @@ test_that("an R object gets a hint for a lossless conversion", {
       fixed = TRUE
     )
   })
+})
+
+test_that("a long type is its one-line text in Expected and whole or in words in the suggestion", {
+  # A missing cell of a factor column whose stated type admits none: Expected
+  # lists the first 5 levels; the suggestion writes the call whole up to 50
+  # values and states the action in words past them.
+  refusal <- function(n) {
+    lv <- sprintf("L%03d", seq_len(n))
+    x <- r8to_raven(data.frame(id = 1:3))
+    site <- factor(c("L001", NA, "L002"), levels = lv)
+    tryCatch(
+      r8set(
+        x,
+        list(site = site),
+        types = list(site = type_factor(levels = lv))
+      ),
+      error = identity
+    )
+  }
+  e <- refusal(200L)
+  expect_match(
+    conditionMessage(e),
+    paste0(
+      "    Expected: a level in every row, as type_factor(levels = ",
+      "c(\"L001\", \"L002\", \"L003\", \"L004\", \"L005\", and 195 more)) requires\n",
+      "    Received: NA\n",
+      "  Suggestion: wrap the type of `site` in `type_option()`, which admits the missing values"
+    ),
+    fixed = TRUE
+  )
+  e <- refusal(50L)
+  expect_match(
+    conditionMessage(e),
+    "and 45 more)) requires\n    Received: NA\n  Suggestion: r8set(x, types = list(site = type_option(type_factor(levels = c(\"L001\", ",
+    fixed = TRUE
+  )
+  expect_match(
+    conditionMessage(e),
+    "\"L050\"))))) admits the missing values",
+    fixed = TRUE
+  )
 })
 
 test_that("a closing line says when rules were not evaluated, and $<- names its assignment", {

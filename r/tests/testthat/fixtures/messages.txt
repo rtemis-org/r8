@@ -3453,7 +3453,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `min` fails its declared type. [value_problems_argument]
   `min` [na_value]
-    Expected: an integer
+    Expected: an integer, as type_integer() requires
     Received: NA
 
 ## value_problems_argument (error)
@@ -3461,7 +3461,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `max` fails its declared type. [value_problems_argument]
   `max` [na_value]
-    Expected: a number
+    Expected: a number, as type_double() requires
     Received: NA
 
 ## value_problems_argument (error)
@@ -3477,7 +3477,8 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `values` fails its declared type. [value_problems_argument]
   `values`: 1 value at `values[2]` [missing_value]
-    Expected: a value
+    Expected: an integer in every element, as type_integer(whole_doubles = TRUE) requires
+    Received: NA
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
@@ -3510,7 +3511,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `infinite` fails its declared type. [value_problems_argument]
   `infinite` [na_value]
-    Expected: TRUE or FALSE
+    Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
 
 ## value_problems_argument (error)
@@ -3518,7 +3519,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `nan` fails its declared type. [value_problems_argument]
   `nan` [na_value]
-    Expected: TRUE or FALSE
+    Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
 
 ## value_problems_argument (error)
@@ -3526,7 +3527,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `ordered` fails its declared type. [value_problems_argument]
   `ordered` [na_value]
-    Expected: TRUE or FALSE
+    Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
 
 ## value_problems_argument (error)
@@ -3534,7 +3535,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `unique` fails its declared type. [value_problems_argument]
   `unique` [na_value]
-    Expected: TRUE or FALSE
+    Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
 
 ## value_problems_argument (error)
@@ -3542,7 +3543,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `sensitive` fails its declared type. [value_problems_argument]
   `sensitive` [na_value]
-    Expected: TRUE or FALSE
+    Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
 
 ## value_problems_argument (error)
@@ -3550,7 +3551,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `context` fails its declared type. [value_problems_argument]
   `context` [na_value]
-    Expected: TRUE or FALSE
+    Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
 
 ## value_problems_argument (error)
@@ -3558,7 +3559,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `required` fails its declared type. [value_problems_argument]
   `required` [na_value]
-    Expected: TRUE or FALSE
+    Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
 
 ## value_problems_argument (error)
@@ -3566,7 +3567,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `open` fails its declared type. [value_problems_argument]
   `open` [na_value]
-    Expected: TRUE or FALSE
+    Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
 
 ## value_problems_argument (error)
@@ -3574,7 +3575,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `stochastic` fails its declared type. [value_problems_argument]
   `stochastic` [na_value]
-    Expected: TRUE or FALSE
+    Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
 
 ## value_problems_argument (error)

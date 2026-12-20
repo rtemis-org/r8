@@ -330,15 +330,20 @@ mod computed_type_tests {
 }
 
 /// The problems `errors` of the columns that `r8set()` sets, each missing
-/// value of a column whose type `types` states with the suggestion of the
-/// call that admits it, the type in `type_option()`:
-/// `r8set(x, types = list(k = type_option(type_double())))` in R.
-/// spec: R8/class-system#writes
+/// value of a column whose type `types` states with the suggestion that
+/// admits it, the type in `type_option()`: the call
+/// `r8set(x, types = list(k = type_option(type_double())))` in R where it
+/// holds at most [`crate::problem::SUGGESTED`] values
+/// ([`crate::diagnostic::call::suggested`]), and otherwise the action in the
+/// words of the syntax `s`, "wrap the type of `k` in `type_option()`, which
+/// admits the missing values". spec: R8/class-system#writes
 pub fn with_stated_types(
     errors: &[ValueError],
     types: &std::collections::HashMap<String, crate::ir::FieldType>,
+    s: &dyn crate::problem::Syntax,
 ) -> Vec<ValueError> {
-    use crate::diagnostic::call::{call, field_type, variable};
+    use crate::diagnostic::Suggestion;
+    use crate::diagnostic::call::{call, field_type, reference, suggested};
     use crate::ir::FieldType;
     let admitting = |name: &str| {
         let ty = match types.get(name)? {
@@ -348,11 +353,15 @@ pub fn with_stated_types(
             },
         };
         let list = call("base::list", &[(name, field_type(&ty)?)]);
-        let set = call("R8::set", &[("", variable("x")), ("types", list)]);
-        Some(crate::diagnostic::Suggestion::call(
-            set,
-            "admits the missing values",
-        ))
+        let set = call("R8::set", &[("", reference("x")), ("types", list)]);
+        Some(match suggested(set) {
+            Some(set) => Suggestion::call(set, "admits the missing values"),
+            None => Suggestion::words(format!(
+                "wrap the type of {} in `{}`, which admits the missing values",
+                s.name(name),
+                s.function("R8::option")
+            )),
+        })
     };
     errors
         .iter()
@@ -385,7 +394,7 @@ mod set_types_tests {
             segments: vec![Segment::Column("n".to_string())],
             ..Default::default()
         };
-        let out = with_stated_types(&[e], &types);
+        let out = with_stated_types(&[e], &types, &RSyntax);
         assert_eq!(
             out[0]
                 .suggestion
@@ -395,6 +404,43 @@ mod set_types_tests {
             Some(
                 "r8set(x, types = list(n = type_option(type_double()))) admits the missing values"
             )
+        );
+    }
+
+    /// A suggestion holds the whole call of a factor of 50 levels, and a
+    /// factor of 51 takes the action in words, so that no suggestion grows
+    /// with the levels.
+    #[test]
+    fn a_type_of_more_than_suggested_values_is_wrapped_in_words() {
+        let suggestion = |n: usize| {
+            let levels = (1..=n).map(|i| format!("L{i:02}").into()).collect();
+            let types = std::collections::HashMap::from([(
+                "site".to_string(),
+                FieldType::Factor {
+                    levels,
+                    missing: false,
+                    ordered: false,
+                },
+            )]);
+            let e = ValueError {
+                code: "missing_value",
+                segments: vec![Segment::Column("site".to_string())],
+                ..Default::default()
+            };
+            let out = with_stated_types(&[e], &types, &RSyntax);
+            out[0].suggestion.as_ref().unwrap().text(&RSyntax)
+        };
+        let full = suggestion(crate::problem::SUGGESTED);
+        assert!(full.starts_with(
+            "r8set(x, types = list(site = type_option(type_factor(levels = c(\"L01\", "
+        ));
+        assert!(
+            full.ends_with("\"L50\"))))) admits the missing values"),
+            "{full}"
+        );
+        assert_eq!(
+            suggestion(crate::problem::SUGGESTED + 1),
+            "wrap the type of `site` in `type_option()`, which admits the missing values"
         );
     }
 

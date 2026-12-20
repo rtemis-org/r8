@@ -1243,7 +1243,7 @@ impl<'a> RView<'a> {
                 if RView::Elem(x, 0).is_absent() {
                     return Err(Form::problem(
                         "na_value",
-                        rtemis_r8::problem::Problem::Present,
+                        rtemis_r8::problem::Problem::Present(Box::new(ft.clone())),
                         Some(Shown::Missing),
                     ));
                 }

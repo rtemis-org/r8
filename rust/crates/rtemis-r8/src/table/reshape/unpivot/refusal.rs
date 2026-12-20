@@ -586,14 +586,16 @@ impl Refusal for UnpivotRefusal {
     }
 
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
-        // A conversion of the columns `columns` of `x` to the type `t`.
+        // A conversion of the columns `columns` of `x` to the type `t`, where
+        // its call holds at most `SUGGESTED` values (`call::suggested()`).
         let convert = |columns: &[String], t: &FieldType, gloss: String| {
-            field_type(t).map(|t| {
+            field_type(t).and_then(|t| {
                 let types = CallExpr::record(columns.iter().map(|c| (c.clone(), t.clone())));
-                Suggestion::call(
-                    call("R8::to_raven", &[("x", reference("x")), ("types", types)]),
-                    gloss,
-                )
+                crate::diagnostic::call::suggested(call(
+                    "R8::to_raven",
+                    &[("x", reference("x")), ("types", types)],
+                ))
+                .map(|c| Suggestion::call(c, gloss))
             })
         };
         match self {

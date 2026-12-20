@@ -1297,8 +1297,21 @@ impl<'l> Validator<'l, '_> {
         self.form(f, path)
     }
 
-    fn missing(&mut self, path: &P) {
-        self.report("missing_value", path, Problem::Present, None, None);
+    /// `missing_value` of a missing cell or element of the type `ty`, which
+    /// admits none. Past the limit the problem is counted alone, so that the
+    /// type is cloned only for a problem that the report lists.
+    fn missing(&mut self, ty: &FieldType, path: &P) {
+        if self.errors.len() >= self.limit {
+            self.tally(path.element());
+            return;
+        }
+        self.report(
+            "missing_value",
+            path,
+            Problem::Present(Box::new(ty.clone())),
+            Some(Shown::Missing),
+            None,
+        );
     }
 
     /// Checks a value of a field type. An absent value is reported as a
@@ -1601,8 +1614,7 @@ impl<'l> Validator<'l, '_> {
                 Err(f) => self.scalar_form(f, ft, path),
             },
             FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
-                let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
-                if let Some(n) = self.factor(levels, ordered, ft.factor_missing(), false, v, path) {
+                if let Some(n) = self.factor(ft, ft.factor_missing(), false, v, path) {
                     self.storage(ft, v, n, path);
                 }
             }
@@ -1787,7 +1799,7 @@ impl<'l> Validator<'l, '_> {
                     }
                 }
                 Ok(None) if optional => {}
-                Ok(None) => self.missing(&P::Arr(path, i)),
+                Ok(None) => self.missing(inner, &P::Arr(path, i)),
                 Err(f) => self.form(f, &P::Arr(path, i)),
             }),
             FieldType::Integer(c) => v.each_integer(n, |i, r| match r {
@@ -1800,7 +1812,7 @@ impl<'l> Validator<'l, '_> {
                     }
                 }
                 Ok(None) if optional => {}
-                Ok(None) => self.missing(&P::Arr(path, i)),
+                Ok(None) => self.missing(inner, &P::Arr(path, i)),
                 Err(f) => self.form(f, &P::Arr(path, i)),
             }),
             FieldType::Position => v.each_position(n, |i, r| match r {
@@ -1813,7 +1825,7 @@ impl<'l> Validator<'l, '_> {
                     }
                 }
                 Ok(None) if optional => {}
-                Ok(None) => self.missing(&P::Arr(path, i)),
+                Ok(None) => self.missing(inner, &P::Arr(path, i)),
                 Err(f) => self.as_noun("a position", |s| s.form(f, &P::Arr(path, i))),
             }),
             FieldType::Logical => v.each_logical(n, |i, r| match r {
@@ -1823,7 +1835,7 @@ impl<'l> Validator<'l, '_> {
                     }
                 }
                 Ok(None) if optional => {}
-                Ok(None) => self.missing(&P::Arr(path, i)),
+                Ok(None) => self.missing(inner, &P::Arr(path, i)),
                 Err(f) => self.form(f, &P::Arr(path, i)),
             }),
             FieldType::Character(c) => v.each_character(n, |i, r| match r {
@@ -1835,7 +1847,7 @@ impl<'l> Validator<'l, '_> {
                     }
                 }
                 Ok(None) if optional => {}
-                Ok(None) => self.missing(&P::Arr(path, i)),
+                Ok(None) => self.missing(inner, &P::Arr(path, i)),
                 Err(f) => self.form(f, &P::Arr(path, i)),
             }),
             FieldType::Date => v.each_date(n, |i, r| match r {
@@ -1850,7 +1862,7 @@ impl<'l> Validator<'l, '_> {
                     }
                 }
                 Ok(None) if optional => {}
-                Ok(None) => self.missing(&P::Arr(path, i)),
+                Ok(None) => self.missing(inner, &P::Arr(path, i)),
                 Err(f) => self.form(f, &P::Arr(path, i)),
             }),
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
@@ -1866,7 +1878,7 @@ impl<'l> Validator<'l, '_> {
                         }
                     }
                     Ok(None) if optional => {}
-                    Ok(None) => self.missing(&P::Arr(path, i)),
+                    Ok(None) => self.missing(inner, &P::Arr(path, i)),
                     Err(f) => self.form(f, &P::Arr(path, i)),
                 })
             }
@@ -1882,7 +1894,7 @@ impl<'l> Validator<'l, '_> {
                     }
                 }
                 Ok(None) if optional => {}
-                Ok(None) => self.missing(&P::Arr(path, i)),
+                Ok(None) => self.missing(inner, &P::Arr(path, i)),
                 Err(f) => self.form(f, &P::Arr(path, i)),
             }),
             _ => unreachable!("is_scalar"),
@@ -2614,7 +2626,7 @@ impl<'l> Validator<'l, '_> {
         }
     }
 
-    /// A factor. With declared levels, a cell's path is its index; with
+    /// A factor of the type `ty`. With declared levels, a cell's path is its index; with
     /// levels from the data, its index under `codes`. `cells_optional` admits
     /// a missing code, as an `option()` table column and a factor type of
     /// `missing = TRUE` do. `column` marks the cells of a table column, whose
@@ -2622,13 +2634,13 @@ impl<'l> Validator<'l, '_> {
     /// factor value carries the suggestion of `missing = TRUE`.
     fn factor<'a, A: Access<'a>>(
         &mut self,
-        declared: Option<&[Box<str>]>,
-        ordered: bool,
+        ty: &FieldType,
         cells_optional: bool,
         column: bool,
         v: A,
         path: &P,
     ) -> Option<usize> {
+        let (declared, ordered) = ty.factor_parts().unwrap_or((None, false));
         let f = match v.factor(declared, ordered) {
             Ok(f) => f,
             Err(e) => {
@@ -2741,7 +2753,7 @@ impl<'l> Validator<'l, '_> {
                         // is a missing value, as of every kind, at the cell:
                         // its index, or its code's index under `codes`, which
                         // a host's message names as its row.
-                        MISSING_CODE if column => self.missing(&P::Arr(cell_base, i)),
+                        MISSING_CODE if column => self.missing(ty, &P::Arr(cell_base, i)),
                         MISSING_CODE => self.report(
                             "missing_value",
                             &P::Arr(cell_base, i),
@@ -3450,8 +3462,8 @@ impl<'l> Validator<'l, '_> {
         if !self.bare(inner, cells, p) {
             return false;
         }
-        let len = if let Some((levels, ordered)) = inner.factor_parts() {
-            match self.factor(levels, ordered, optional, true, cells, p) {
+        let len = if inner.factor_parts().is_some() {
+            match self.factor(inner, optional, true, cells, p) {
                 Some(len) if len as u64 == n => {
                     self.storage(inner, cells, len, p);
                     return true;

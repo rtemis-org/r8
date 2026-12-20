@@ -235,7 +235,12 @@ impl Condition for CalcHostFunction {
                 and_list(&unknown)
             )
         };
-        vec![Suggestion::call(declaration, gloss)]
+        // The declaration in full where it holds at most `SUGGESTED` values
+        // (`call::suggested()`), and no suggestion otherwise.
+        crate::diagnostic::call::suggested(declaration)
+            .map(|d| Suggestion::call(d, gloss))
+            .into_iter()
+            .collect()
     }
 }
 
