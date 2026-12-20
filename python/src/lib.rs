@@ -16,9 +16,11 @@ use pyo3::create_exception;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList};
+use rtemis_r8::arguments;
 use rtemis_r8::canonical::{canonical_access, document_access};
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
 use rtemis_r8::diagnostic::relations::{LookupKind, Relation};
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::ir::{DeclError, IrDocument, check_document, problem_lines};
@@ -26,7 +28,7 @@ use rtemis_r8::math::{MathLibrary, library, set_library};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::Neutral;
 use rtemis_r8::r8d::{Contents, FileLookup, FileRefused, R8dError, Reader, write};
-use rtemis_r8::rules::{DocumentSet, TypeLookup};
+use rtemis_r8::rules::{DocumentSet, NoLookup, TypeLookup};
 use rtemis_r8::validate::{Checked, Options, RuleCache, ValueError, check_access};
 
 mod capture;
@@ -84,6 +86,9 @@ fn problem<'py>(py: Python<'py>, e: &ValueError) -> PyResult<Bound<'py, PyDict>>
         d.set_item("rule_index", i)?;
     }
     d.set_item("message", &e.message)?;
+    if let Some(fix) = e.fix(&Neutral) {
+        d.set_item("suggestion", fix)?;
+    }
     Ok(d)
 }
 
@@ -124,12 +129,21 @@ fn ir_same(original: Vec<String>, written: Vec<String>) -> Option<bool> {
 /// on every platform and in every host. With `name`, sets it for the process.
 #[pyfunction]
 #[pyo3(signature = (name = None))]
-fn math_library(py: Python<'_>, name: Option<&str>) -> PyResult<&'static str> {
+fn math_library(py: Python<'_>, name: Option<&Bound<'_, PyAny>>) -> PyResult<&'static str> {
     if let Some(name) = name {
-        set_library(MathLibrary::parse(name).ok_or_else(|| {
-            let message = format!("the math library is \"platform\" or \"portable\", not {name:?}");
-            refusal(py, "math_library", message)
-        })?);
+        // The core's declared argument `"math"` decides the names it takes.
+        let n = capture(name)?;
+        let errors = arguments::check("math", "name", PyView::new(&n), &NoLookup)
+            .map(|c| c.errors)
+            .unwrap_or_default();
+        if !errors.is_empty() {
+            let context = Context::of(Site::Argument, "name");
+            let (code, text) = value_refusal(&errors, &context, &NoObjects, &NoLookup, &Neutral);
+            return Err(refusal(py, &code, text));
+        }
+        if let Some(l) = name.extract::<&str>().ok().and_then(MathLibrary::parse) {
+            set_library(l);
+        }
     }
     Ok(library().name())
 }
@@ -205,15 +219,13 @@ impl Declarations {
         let py = value.py();
         let q = self.named(py, ty)?;
         let n = capture(value)?;
-        let checked = self.validated(&q, &n, Options::default());
-        match checked.errors.first() {
-            None => Ok((q, n)),
-            Some(e) => Err(refusal(
-                py,
-                e.code,
-                format!("invalid `{q}` at `{}`: {}", e.path, e.message),
-            )),
+        let errors = self.validated(&q, &n, Options::default()).errors;
+        if errors.is_empty() {
+            return Ok((q, n));
         }
+        let context = Context::of(Site::Value, &q.to_string());
+        let (code, text) = self.with(|l| value_refusal(&errors, &context, &NoObjects, l, &Neutral));
+        Err(refusal(py, &code, text))
     }
 }
 

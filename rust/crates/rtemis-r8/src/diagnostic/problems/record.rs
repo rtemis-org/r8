@@ -138,6 +138,29 @@ pub struct Context {
     pub given: Option<GivenContext>,
 }
 
+impl Context {
+    /// `(site, label) -> Context`: the context of the problems at `site` of
+    /// the value or the argument `label`, a type's qualified name or an
+    /// argument's name, with no source, flags, column, closing, or objects
+    /// given, as a host without the facts of R's calls states them, such as
+    /// Python's binding. spec: R8/cleanup#pythons-refusals
+    pub fn of(site: Site, label: &str) -> Context {
+        Context {
+            site,
+            what: "Invalid".to_string(),
+            label: label.to_string(),
+            source: None,
+            type_name: None,
+            variant: String::new(),
+            flags: None,
+            column: None,
+            closing: Vec::new(),
+            hide_values: false,
+            given: None,
+        }
+    }
+}
+
 /// The objects that a call gave, as the host describes them.
 pub trait Objects {
     /// The facts of the object given for the place of each of `errors`,
@@ -146,6 +169,20 @@ pub trait Objects {
     /// The description of the call's argument `name`, which holds the
     /// problems `errors`; `None` where the host holds no frame of the call.
     fn argument(&self, errors: &[ValueError], name: &str) -> Option<Received>;
+}
+
+/// The objects of a host that describes none of the objects a call gave,
+/// such as Python's binding, whose view holds no facts of R's objects: no
+/// given facts and no argument's description. spec: R8/cleanup#pythons-refusals
+pub struct NoObjects;
+
+impl Objects for NoObjects {
+    fn given(&self, errors: &[ValueError]) -> Vec<Option<GivenFacts>> {
+        vec![None; errors.len()]
+    }
+    fn argument(&self, _: &[ValueError], _: &str) -> Option<Received> {
+        None
+    }
 }
 
 /// The value of a fact that the host may leave out: `None` where it gives no
@@ -420,6 +457,24 @@ fn wrong_kind(
     })
 }
 
+/// `errors -> (code, message)`: the refusal of a value whose problems are
+/// `errors`, for a host that raises one code: the first problem's code, or
+/// the record's code where `errors` is empty, and the [`record`] of every
+/// problem rendered in the syntax `s`. spec: R8/cleanup#pythons-refusals
+pub fn value_refusal(
+    errors: &[ValueError],
+    context: &Context,
+    objects: &dyn Objects,
+    lookup: &dyn TypeLookup,
+    s: &dyn Syntax,
+) -> (String, String) {
+    let d = record(errors, context, objects, lookup, s);
+    let code = errors
+        .first()
+        .map_or(d.code.clone(), |e| e.code.to_string());
+    (code, d.render(s))
+}
+
 /// The text of the assignment by the operator or the function `op` of the
 /// names `names`, in the syntax `s`: `x$n <- value` for `$`, `x[["n"]] <- value`
 /// for `[[`, `x[c("a", "b")] <- value` for `[`, `x[i, c("a", "b")] <- value`
@@ -622,19 +677,7 @@ mod tests {
 
     /// The context of the site `site` of the type `demo::T`.
     fn context(site: Site) -> Context {
-        Context {
-            site,
-            what: "Invalid".into(),
-            label: "demo::T".into(),
-            source: None,
-            type_name: None,
-            variant: String::new(),
-            flags: None,
-            column: None,
-            closing: Vec::new(),
-            hide_values: false,
-            given: None,
-        }
+        Context::of(site, "demo::T")
     }
 
     /// A lookup that holds `demo::T`, a table of the columns `a` and `b` with
@@ -684,6 +727,25 @@ mod tests {
             assert_eq!(Site::of_code(site.code()), Some(site));
         }
         assert_eq!(Site::of_code("value_problems_other"), None);
+    }
+
+    /// A value's refusal carries the first problem's code and the record of
+    /// every problem; without problems, the record's code.
+    #[test]
+    fn a_value_refusal_carries_the_first_code_and_every_problem() {
+        let e = [
+            problem("a", "type_mismatch", "a number"),
+            problem("b", "missing_value", "a string"),
+        ];
+        let (code, text) = value_refusal(&e, &context(Site::Value), &NONE, &NoLookup, &RSyntax);
+        assert_eq!(code, "type_mismatch");
+        assert_eq!(
+            text,
+            record(&e, &context(Site::Value), &NONE, &NoLookup, &RSyntax).render(&RSyntax)
+        );
+        assert!(text.contains("`a` [type_mismatch]") && text.contains("`b` [missing_value]"));
+        let (code, _) = value_refusal(&[], &context(Site::Value), &NONE, &NoLookup, &RSyntax);
+        assert_eq!(code, "value_problems");
     }
 
     /// A write of a declared column names the write, the rules that invalid

@@ -253,7 +253,17 @@ def test_the_math_library_is_the_platforms_until_set() -> None:
         math_library("platform")
     with pytest.raises(R8Error) as e:
         math_library("fast")  # ty: ignore[invalid-argument-type]
-    assert e.value.code == "math_library"
+    assert e.value.code == "not_in_values"
+    assert str(e.value).splitlines() == [
+        "`/name` fails its declared type. [value_problems_argument]",
+        "  `/name` [not_in_values]",
+        '    Expected: one of "platform" or "portable"',
+        '    Received: "fast"',
+    ]
+    with pytest.raises(R8Error) as e:
+        math_library(3)  # ty: ignore[invalid-argument-type]
+    assert e.value.code == "type_mismatch"
+    assert math_library() == "platform"
 
 
 def test_a_type_name_that_does_not_parse_is_refused_by_the_cores_words() -> None:
@@ -306,3 +316,27 @@ def test_bytes_that_are_no_file_are_refused_as_the_file() -> None:
         read_r8d(b"xx")
     assert e.value.code == "r8d_magic"
     assert str(e.value).startswith("the file is not an R8 data file:")
+
+
+def test_an_invalid_value_is_refused_with_each_of_its_problems() -> None:
+    d = struct(x={"kind": "integer"}, y={"kind": "character"})
+    with pytest.raises(R8Error) as e:
+        d.hash("p::S", {"x": "a", "y": 2})
+    assert e.value.code == "type_mismatch"
+    assert str(e.value).splitlines() == [
+        "`p::S` has 2 invalid fields. [value_problems]",
+        "  `/x` [type_mismatch]",
+        "    Expected: an integer",
+        "    Received: a `str`",
+        "  `/y` [type_mismatch]",
+        "    Expected: a string",
+        "    Received: an `int`",
+    ]
+
+
+def test_a_problem_carries_the_cores_suggestion_where_it_has_one() -> None:
+    d = struct(x={"kind": "semi_structured"}, i={"kind": "integer"})
+    errors = d.check("p::S", {"x": 2**40, "i": 2**40})[0]
+    assert [e["code"] for e in errors] == ["out_of_range", "out_of_range"]
+    assert errors[0]["suggestion"] == "give `/x` as a double"
+    assert "suggestion" not in errors[1]

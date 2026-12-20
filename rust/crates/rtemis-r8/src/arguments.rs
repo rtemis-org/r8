@@ -190,6 +190,24 @@ pub fn field_type(key: &str) -> Option<FieldType> {
     })
 }
 
+/// `(key, name, value) -> Checked`: the check of `value`, the argument `name`
+/// of a call, against the declared type of the key `key` ([`field_type`]),
+/// its problems at the paths below `/name`; `None` for a key that declares no
+/// type. spec: R8/cleanup#pythons-refusals
+pub fn check<'a, A: crate::access::Access<'a>>(
+    key: &str,
+    name: &str,
+    value: A,
+    lookup: &dyn crate::rules::TypeLookup,
+) -> Option<crate::validate::Checked> {
+    let ty = field_type(key)?;
+    let mut cache = crate::validate::RuleCache::default();
+    let options = crate::validate::Options::default();
+    Some(crate::validate::check_argument_access(
+        value, name, &ty, lookup, &mut cache, options,
+    ))
+}
+
 /// The rules over a function's arguments, and the arguments that they read,
 /// as the fields of their scope.
 #[derive(Debug)]

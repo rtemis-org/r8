@@ -4101,6 +4101,22 @@ pub fn check_field_access<'a, A: Access<'a>>(
     v.into_checked()
 }
 
+/// `(value, name, ty) -> Checked`: [`check_field_access`] of the value of the
+/// argument `name` of a call, whose problems and changes are at the paths
+/// below `/name`, under `options`. spec: R8/cleanup#pythons-refusals
+pub fn check_argument_access<'a, A: Access<'a>>(
+    value: A,
+    name: &str,
+    ty: &FieldType,
+    lookup: &dyn TypeLookup,
+    cache: &mut RuleCache,
+    options: Options,
+) -> Checked {
+    let mut v = Validator::new(lookup, cache, options);
+    v.value(ty, value, &P::Key(&P::Root(""), name));
+    v.into_checked()
+}
+
 /// A value of a table type whose columns, closedness, and rules the host
 /// gives, such as the draft of a write to a value of a named table type,
 /// under `options`: its columns and rows as [`check_field_access`] checks a

@@ -2075,7 +2075,9 @@ r8_threads <- function(n) .Call(wrap__r8_threads, n)
 #' expressions for the session (`rtemis_r8::math`).
 #'
 #' @param library Character: `"platform"` or `"portable"`.
-#' @return `NULL`; an error for another library.
+#' @return `NULL`; for another library, R8's internal error of the check
+#'   `Check::MathLibrary`, since `sync_math()` refuses another value of the
+#'   option `r8.math` before it calls this function.
 #' @keywords internal
 #' @noRd
 r8_set_math <- function(library) .Call(wrap__r8_set_math, library)

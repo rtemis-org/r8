@@ -1811,6 +1811,13 @@ pub enum Check {
         /// The type's qualified name.
         type_name: String,
     },
+    /// The library of R8's expressions that a host sets, `given`, which the
+    /// host's check of its option or argument takes ([`crate::arguments`],
+    /// the key `"math"`). spec: R8/cleanup#pythons-refusals
+    MathLibrary {
+        /// The name given.
+        given: String,
+    },
 }
 
 impl Check {
@@ -1856,6 +1863,7 @@ impl Check {
             Check::Rows(_) => "the rows of the table".to_string(),
             Check::PivotCells => "the groups of the cells of the pivot".to_string(),
             Check::OwnType { type_name } => format!("R8's own type `{type_name}`"),
+            Check::MathLibrary { .. } => "the math library that the session sets".to_string(),
         }
     }
 
@@ -1899,6 +1907,10 @@ impl Check {
             Check::Rows(fault) => Some(fault.text().to_string()),
             Check::PivotCells => Some("the pivot holds no aggregates".to_string()),
             Check::OwnType { .. } => Some("the registry does not hold it".to_string()),
+            Check::MathLibrary { given } => Some(format!(
+                "the name given, {}, is neither \"platform\" nor \"portable\"",
+                s.lit(&crate::problem::Lit::Str(given.clone()))
+            )),
             Check::Companion { function, plan } => Some(format!(
                 "`{}` has no body in Rust of its {}",
                 s.function(function),
@@ -2589,6 +2601,16 @@ mod tests {
         assert_eq!(
             d.cause.map(|c| c.headline).as_deref(),
             Some("the pivot holds no aggregates")
+        );
+        let given = "fast".to_string();
+        let d = Internal::record_of(&Check::MathLibrary { given }, &RSyntax);
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking the math library that the session sets."
+        );
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some("the name given, \"fast\", is neither \"platform\" nor \"portable\"")
         );
     }
 
