@@ -8,68 +8,76 @@
 //! spec: R8/io#a-dry-run-of-a-call
 
 use extendr_api::Result;
+use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use rtemis_r8::layout::{LayoutOptions, TableStyle};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::table::changes::text::text_of;
-use rtemis_r8::table::changes::{ResultColumn, changes};
+use rtemis_r8::table::changes::{Change, ChangedColumn, ResultColumn, changes};
+
+use super::{Held, fail, type_notations};
+use crate::rview::strings;
+use extendr_ffi::{LOGICAL_ELT, R_NaString, R_xlen_t, SET_STRING_ELT, STRING_ELT};
 
 /// What a call does to the columns of its table
 ///
-/// The columns of the table, those of the call's result, and what the call does
-/// to each column of the table and to each column that the result adds, as the
-/// core decides it (`rtemis_r8::table::changes::changes()`).
+/// The columns of the table `x`, those of the call's result, and what the call
+/// does to each column of the table and to each column that the result adds,
+/// as the core decides it (`rtemis_r8::table::changes::changes()`), by
+/// position: each name and type is the string of R that holds it, the type of
+/// a column of `x` in the core's notation (`type_notations()`), and each change
+/// the core's label (`Change::name()`), one string for each label.
 ///
-/// @param names Character: The names of the columns of the table, in order.
-/// @param types Character: Their types, as `r8columns()` writes them.
-/// @param to Character: The names of the columns of the result, in order.
-/// @param from Character: The column of the table that each comes from, `NA` for
-///   a new one.
-/// @param types_to Character: Their types, `NA` where unknown.
-/// @param replaced Logical: Whether the values of each are new.
+/// @param x An R8 table.
+/// @param result List: The columns of the result, in order: their names
+///   (character); the column of the table that each comes from (character,
+///   `NA` for a new one); their types (character, `NA` where unknown); and
+///   whether the values of each are new (logical).
 /// @return List: `table`, `column`, `to`, `change`, `type`, and `type_to`, each
 ///   with an element for each column of the table, in order, then for each
 ///   column that the result adds, as `R8::ChangedColumns` holds them.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_table_changes(
-    names: Strings,
-    types: Strings,
-    to: Strings,
-    from: Strings,
-    types_to: Strings,
-    replaced: Logicals,
-) -> Result<Robj> {
-    let names: Vec<&str> = names.iter().map(|s| s.as_ref()).collect();
-    let types: Vec<Option<&str>> = types.iter().map(text).collect();
-    let result: Vec<ResultColumn<'_>> = to
-        .iter()
-        .zip(from.iter())
-        .zip(types_to.iter())
-        .zip(replaced.iter())
-        .map(|(((name, from), ty), replaced)| ResultColumn {
-            name: name.as_ref(),
-            from: text(from),
-            ty: text(ty),
-            replaced: replaced.is_true(),
+fn r8_table_changes(x: Robj, result: List) -> Result<Robj> {
+    let h = Held::of(unsafe { x.get() }).map_err(fail)?;
+    let [to, from, types_to, replaced] = [0, 1, 2, 3].map(|k| result.elt(k).unwrap_or_default());
+    let types = type_notations(&h)?;
+    let names: Vec<&str> = h.names.iter().map(|s| &**s).collect();
+    let [ty, to_t, from_t, ty_to] =
+        [&types, &to, &from, &types_to].map(|v| strings(unsafe { v.get() }));
+    let result: Vec<ResultColumn<'_>> = (0..to_t.len())
+        .map(|j| ResultColumn {
+            name: to_t[j].as_deref().unwrap_or_default(),
+            from: from_t[j].as_deref(),
+            ty: ty_to[j].as_deref(),
+            replaced: unsafe { LOGICAL_ELT(replaced.get(), j as R_xlen_t) } == 1,
         })
         .collect();
-    let out = changes(&names, &types, &result);
-    let strings = |x: Vec<Option<&str>>| -> Robj {
-        x.into_iter()
-            .map(|s| s.map_or_else(Rstr::na, Rstr::from))
-            .collect::<Strings>()
-            .into()
-    };
-    let mut list = List::from_values([
-        strings(out.iter().map(|c| c.column.as_ref().map(|_| "x")).collect()),
-        strings(out.iter().map(|c| c.column.as_deref()).collect()),
-        strings(out.iter().map(|c| c.to.as_deref()).collect()),
-        strings(out.iter().map(|c| Some(c.change.name())).collect()),
-        strings(out.iter().map(|c| c.ty.as_deref()).collect()),
-        strings(out.iter().map(|c| c.ty_to.as_deref()).collect()),
-    ]);
+    let ty: Vec<Option<&str>> = ty.iter().map(Option::as_deref).collect();
+    let out = changes(&names, &ty, &result);
+    let na = unsafe { R_NaString };
+    let at = |v: &Robj, k: Option<usize>| k.map_or(na, |k| unsafe { STRING_ELT(v.get(), k as _) });
+    let names_of = unsafe { Robj::from_sexp(h.names_of) };
+    let (table, labels) = (Rstr::from("x"), Change::ALL.map(|c| Rstr::from(c.name())));
+    let x = unsafe { table.get() };
+    let label = labels.each_ref().map(|l| unsafe { l.get() });
+    let pick: [&dyn Fn(&ChangedColumn) -> SEXP; 6] = [
+        &|c| c.column.map_or(na, |_| x),
+        &|c| at(&names_of, c.column),
+        &|c| at(&to, c.to),
+        &|c| label[c.change as usize],
+        &|c| at(&types, c.column),
+        &|c| at(&types_to, c.to),
+    ];
+    let cols = pick.map(|f| {
+        let v = Strings::new(out.len());
+        for (i, c) in out.iter().enumerate() {
+            unsafe { SET_STRING_ELT(v.get(), i as R_xlen_t, f(c)) };
+        }
+        v
+    });
+    let mut list = List::from_values(cols);
     list.set_names(["table", "column", "to", "change", "type", "type_to"])?;
     Ok(list.into())
 }
@@ -111,17 +119,8 @@ fn r8_changes_text(x: Robj, width: i32, unicode: bool, style: &str) -> Result<Ro
         syntax: &rtemis_r8::problem::r::RSyntax,
         ..LayoutOptions::default()
     };
-    Ok(
-        match text_of(crate::rview::RView::Whole(xs), &ty, &*docs, &options) {
-            Some(t) => crate::text::text_to_r(&t).into(),
-            None => Robj::from(()),
-        },
-    )
-}
-
-/// The string `s`, `None` where it is missing.
-fn text(s: &Rstr) -> Option<&str> {
-    (!s.is_na()).then(|| s.as_ref())
+    let text = text_of(crate::rview::RView::Whole(xs), &ty, &*docs, &options);
+    Ok(text.map_or_else(|| Robj::from(()), |t| crate::text::text_to_r(&t).into()))
 }
 
 extendr_module! {

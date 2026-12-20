@@ -2157,23 +2157,24 @@ r8_column_at <- function(names, i) .Call(wrap__r8_column_at, names, i)
 
 #' What a call does to the columns of its table
 #'
-#' The columns of the table, those of the call's result, and what the call does
-#' to each column of the table and to each column that the result adds, as the
-#' core decides it (`rtemis_r8::table::changes::changes()`).
+#' The columns of the table `x`, those of the call's result, and what the call
+#' does to each column of the table and to each column that the result adds,
+#' as the core decides it (`rtemis_r8::table::changes::changes()`), by
+#' position: each name and type is the string of R that holds it, the type of
+#' a column of `x` in the core's notation (`type_notations()`), and each change
+#' the core's label (`Change::name()`), one string for each label.
 #'
-#' @param names Character: The names of the columns of the table, in order.
-#' @param types Character: Their types, as `r8columns()` writes them.
-#' @param to Character: The names of the columns of the result, in order.
-#' @param from Character: The column of the table that each comes from, `NA` for
-#'   a new one.
-#' @param types_to Character: Their types, `NA` where unknown.
-#' @param replaced Logical: Whether the values of each are new.
+#' @param x An R8 table.
+#' @param result List: The columns of the result, in order: their names
+#'   (character); the column of the table that each comes from (character,
+#'   `NA` for a new one); their types (character, `NA` where unknown); and
+#'   whether the values of each are new (logical).
 #' @return List: `table`, `column`, `to`, `change`, `type`, and `type_to`, each
 #'   with an element for each column of the table, in order, then for each
 #'   column that the result adds, as `R8::ChangedColumns` holds them.
 #' @keywords internal
 #' @noRd
-r8_table_changes <- function(names, types, to, from, types_to, replaced) .Call(wrap__r8_table_changes, names, types, to, from, types_to, replaced)
+r8_table_changes <- function(x, result) .Call(wrap__r8_table_changes, x, result)
 
 #' The text of a value of `R8::Changes`
 #'

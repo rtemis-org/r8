@@ -503,14 +503,14 @@ r8dry_run <- function(call) {
 #' @keywords internal
 #' @noRd
 changes_of <- function(x, result, rows_after, selections, facts, text) {
-  about <- r8_table_columns(x)
   cols <- r8_table_changes(
-    as.character(about[["name"]]),
-    as.character(about[["type"]]),
-    as.character(result[["name"]]),
-    as.character(result[["from"]]),
-    as.character(result[["type"]]),
-    as.logical(result[["replaced"]])
+    x,
+    list(
+      as.character(result[["name"]]),
+      as.character(result[["from"]]),
+      as.character(result[["type"]]),
+      as.logical(result[["replaced"]])
+    )
   )
   type_changes(
     call = text,

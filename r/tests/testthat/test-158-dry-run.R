@@ -43,6 +43,86 @@ test_that("r8dry_run() gives the changes of a rename, a cleaning, a selection, a
   expect_identical(names(r), c("Age (years)", "sex", "sbp"))
 })
 
+test_that("the dry runs of a selection, a drop, a set, a rename, a cleaning, and a filter state each column of a table with declared columns", {
+  Lab <- declare_in("dryrun158c", {
+    new_table_type(
+      "Lab",
+      columns = list(
+        id = type_integer(),
+        w = column(type_double(min = 0), unit = "kg")
+      ),
+      open = TRUE
+    )
+  })
+  x <- r8set(
+    Lab(id = 1:2, w = c(1.5, 2.5)),
+    list(`Extra A` = c(3, 4), note = c("x", "y")),
+    verbosity = 0L
+  )
+  rows <- function(p) {
+    ch <- changed(p)
+    expect_true(all(vapply(ch, is.character, TRUE)))
+    c(
+      paste(
+        ch$table,
+        ch$column,
+        ch$to,
+        ch$change,
+        ch$type,
+        ch$type_to,
+        sep = "|"
+      ),
+      paste(p$rows, p$rows_after)
+    )
+  }
+  id <- "x|id|id|kept|integer|integer"
+  w <- "x|w|w|kept|double [0, Inf)|double [0, Inf)"
+  a <- "optional double [-Inf, Inf] or NaN"
+  extra <- paste0("x|Extra A|Extra A|kept|", a, "|", a)
+  note <- "x|note|note|kept|optional character|optional character"
+  renamed <- paste0("x|Extra A|extra_a|renamed|", a, "|", a)
+  expect_identical(
+    rows(r8dry_run(r8select(x, c("w", "Extra A")))),
+    c(
+      "x|id|NA|dropped|integer|NA",
+      w,
+      extra,
+      "x|note|NA|dropped|optional character|NA",
+      "2 2"
+    )
+  )
+  expect_identical(
+    rows(r8dry_run(r8drop(x, "note"))),
+    c(id, w, extra, "x|note|NA|dropped|optional character|NA", "2 2")
+  )
+  expect_identical(
+    rows(r8dry_run(r8set(
+      x,
+      list(z = calc(w * 2), `Extra A` = calc(id, type = type_integer()))
+    ))),
+    c(
+      id,
+      w,
+      paste0("x|Extra A|Extra A|retyped|", a, "|integer"),
+      note,
+      paste0("NA|NA|z|added|NA|", a),
+      "2 2"
+    )
+  )
+  expect_identical(
+    rows(r8dry_run(r8rename(x, "Extra A", "extra_a"))),
+    c(id, w, renamed, note, "2 2")
+  )
+  expect_identical(
+    rows(r8dry_run(r8clean_names(x, verbosity = 0L))),
+    c(id, w, renamed, note, "2 2")
+  )
+  expect_identical(
+    rows(r8dry_run(r8filter(x, rule(w > 2)))),
+    c(id, w, extra, note, "2 1")
+  )
+})
+
 test_that("the dry runs of r8select() and r8drop() give each column's type in the result, as r8columns() of the result does", {
   Lab <- declare_in("dryrun158", {
     new_table_type(

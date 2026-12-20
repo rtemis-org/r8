@@ -30,6 +30,17 @@ pub enum Change {
 }
 
 impl Change {
+    /// Every change, in the order of their declaration, so that the position of
+    /// a change in `ALL` is `change as usize`.
+    pub const ALL: [Change; 6] = [
+        Change::Kept,
+        Change::Renamed,
+        Change::Retyped,
+        Change::Replaced,
+        Change::Dropped,
+        Change::Added,
+    ];
+
     /// The change's name, as `R8::ChangedColumns` writes it: `"kept"`,
     /// `"renamed"`, `"retyped"`, `"replaced"`, `"dropped"`, or `"added"`.
     pub fn name(self) -> &'static str {
@@ -58,19 +69,18 @@ pub struct ResultColumn<'r> {
 }
 
 /// A column of the table, or a column that the result adds, and what the call
-/// does to it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// does to it, by position: the host writes its names and types from its own
+/// strings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChangedColumn {
-    /// Its name in the table, `None` for a column added.
-    pub column: Option<String>,
-    /// Its name in the result, `None` for a column dropped.
-    pub to: Option<String>,
+    /// Its position in the table, `None` for a column added; its type in the
+    /// table is the type at that position.
+    pub column: Option<usize>,
+    /// Its position in the result, `None` for a column dropped; its name and
+    /// its type in the result are those at that position.
+    pub to: Option<usize>,
     /// What the call does to it.
     pub change: Change,
-    /// Its type in the table, `None` for a column added.
-    pub ty: Option<String>,
-    /// Its type in the result, `None` for a column dropped.
-    pub ty_to: Option<String>,
 }
 
 /// What a call does to each column of its table, whose names are `names` and
@@ -98,44 +108,35 @@ pub fn changes(
     let mut out: Vec<ChangedColumn> = names
         .iter()
         .zip(types)
-        .map(|(&name, &ty)| {
-            let Some(j) = from_of(name) else {
-                return ChangedColumn {
-                    column: Some(name.to_string()),
-                    to: None,
-                    change: Change::Dropped,
-                    ty: ty.map(str::to_string),
-                    ty_to: None,
-                };
-            };
-            let r = &result[j];
-            let same_type = r.ty == ty;
-            let change = match (r.replaced, same_type) {
-                (true, true) => Change::Replaced,
-                (true, false) => Change::Retyped,
-                (false, _) if r.name != name => Change::Renamed,
-                (false, false) => Change::Retyped,
-                (false, true) => Change::Kept,
+        .enumerate()
+        .map(|(i, (&name, &ty))| {
+            let to = from_of(name);
+            let change = match to.map(|j| &result[j]) {
+                None => Change::Dropped,
+                Some(r) => match (r.replaced, r.ty == ty) {
+                    (true, true) => Change::Replaced,
+                    (true, false) => Change::Retyped,
+                    (false, _) if r.name != name => Change::Renamed,
+                    (false, false) => Change::Retyped,
+                    (false, true) => Change::Kept,
+                },
             };
             ChangedColumn {
-                column: Some(name.to_string()),
-                to: Some(r.name.to_string()),
+                column: Some(i),
+                to,
                 change,
-                ty: ty.map(str::to_string),
-                ty_to: r.ty.map(str::to_string),
             }
         })
         .collect();
     out.extend(
         result
             .iter()
-            .filter(|c| c.from.is_none())
-            .map(|c| ChangedColumn {
+            .enumerate()
+            .filter(|(_, c)| c.from.is_none())
+            .map(|(j, _)| ChangedColumn {
                 column: None,
-                to: Some(c.name.to_string()),
+                to: Some(j),
                 change: Change::Added,
-                ty: None,
-                ty_to: c.ty.map(str::to_string),
             }),
     );
     out
@@ -173,15 +174,33 @@ mod tests {
         ];
         let all = changes(&names, &types, &result);
         let got: Vec<&str> = all.iter().map(|c| c.change.name()).collect();
+        assert!(
+            Change::ALL
+                .iter()
+                .enumerate()
+                .all(|(i, &c)| c as usize == i)
+        );
         let want = [
             "kept", "renamed", "retyped", "replaced", "retyped", "dropped", "added",
         ];
         assert_eq!(got, want);
-        let all = changes(&names, &types, &result);
-        assert_eq!(all[1].to.as_deref(), Some("b2"));
-        assert_eq!(all[5].to, None);
-        assert_eq!(all[6].column, None);
-        assert_eq!(all[6].ty_to.as_deref(), Some("logical"));
+        assert_eq!(all[1].to, Some(1));
+        assert_eq!(
+            all[5],
+            ChangedColumn {
+                column: Some(5),
+                to: None,
+                change: Change::Dropped
+            }
+        );
+        assert_eq!(
+            all[6],
+            ChangedColumn {
+                column: None,
+                to: Some(5),
+                change: Change::Added
+            }
+        );
     }
 
     #[test]
@@ -192,7 +211,7 @@ mod tests {
         ];
         let out = changes(&["a"], &[Some("double")], &result);
         assert_eq!(out[0].change, Change::Renamed);
-        assert_eq!(out[0].to.as_deref(), Some("x"));
+        assert_eq!(out[0].to, Some(0));
     }
 
     #[test]
