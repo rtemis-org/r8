@@ -738,14 +738,91 @@ fn is_scalar(ft: &FieldType) -> bool {
     )
 }
 
-/// A scalar's identity for uniqueness: numbers by value, `NaN` equal to
-/// itself, as the dialect's strict equality decides; a text borrowed from the
-/// value where the value holds it in UTF-8.
-#[derive(PartialEq, Eq, Hash)]
+/// A scalar's identity for uniqueness, as the dialect's strict equality
+/// decides: a whole number (an integer, a position, a date, or a date-time) by
+/// its value, a double by its bits with `0` and `-0` one number and `NaN` equal
+/// to itself, and a text borrowed from the value where the value holds it in
+/// UTF-8.
 enum Key<'a> {
     B(bool),
+    W(i64),
     N(u64),
     S(Cow<'a, str>),
+}
+
+/// The widest range of whole numbers, in values a row, that [`Seen`] holds as
+/// a bitset: at most one byte a row.
+const DENSE_SPAN: i128 = 8;
+
+/// The keys that a unique column has held, each kind in its own store: whole
+/// numbers in a bitset of their range where it spans at most [`DENSE_SPAN`]
+/// values a row, so that the check hashes none, and every other key in a set
+/// sized to the column's items, hashed by the standard library's SipHash
+/// under random keys, since the items are the caller's data.
+/// spec: R8/raven#operations
+struct Seen<'a> {
+    dense: Option<(i64, Vec<u64>)>,
+    wholes: HashSet<i64>,
+    numbers: HashSet<u64>,
+    texts: HashSet<Cow<'a, str>>,
+    logicals: [bool; 2],
+}
+
+impl<'a> Seen<'a> {
+    /// The store of `n` items of the scalar type `inner`, whose whole numbers,
+    /// where it has them, lie in `range` ([`whole_range()`]); `n` is 0 for a
+    /// column that is not unique, which allocates nothing.
+    fn new(inner: &FieldType, n: usize, range: Option<(i64, i64)>) -> Self {
+        // The span of any two `i64` values is exact in `i128`.
+        let dense = range.and_then(|(min, max)| {
+            let span = max as i128 - min as i128 + 1;
+            (span <= DENSE_SPAN * n as i128).then(|| (min, vec![0; (span as usize).div_ceil(64)]))
+        });
+        let sized = |kind: bool| if kind { n } else { 0 };
+        Seen {
+            wholes: HashSet::with_capacity(sized(range.is_some() && dense.is_none())),
+            numbers: HashSet::with_capacity(sized(matches!(inner, FieldType::Double(_)))),
+            texts: HashSet::with_capacity(sized(matches!(inner, FieldType::Character(_)))),
+            dense,
+            logicals: [false; 2],
+        }
+    }
+
+    /// Whether `k` is the first key of its value, which it marks as seen.
+    fn insert(&mut self, k: Key<'a>) -> bool {
+        match k {
+            // The offset from the range's least value, in `i128`, which no
+            // `i64` overflows; a value outside the range goes to the set.
+            Key::W(x) => match self.dense.as_mut().and_then(|(min, bits)| {
+                let at = usize::try_from(x as i128 - *min as i128).ok()?;
+                bits.get_mut(at / 64).map(|word| (word, 1u64 << (at % 64)))
+            }) {
+                Some((word, bit)) => {
+                    let first = *word & bit == 0;
+                    *word |= bit;
+                    first
+                }
+                None => self.wholes.insert(x),
+            },
+            Key::N(x) => self.numbers.insert(x),
+            Key::S(s) => self.texts.insert(s),
+            Key::B(b) => !std::mem::replace(&mut self.logicals[usize::from(b)], true),
+        }
+    }
+}
+
+/// The least and the greatest of the whole numbers that `each` reads, `None`
+/// where it reads none.
+fn whole_range(
+    each: impl FnOnce(&mut dyn FnMut(usize, crate::access::Read<Option<i64>>)),
+) -> Option<(i64, i64)> {
+    let mut range: Option<(i64, i64)> = None;
+    each(&mut |_, r| {
+        if let Ok(Some(x)) = r {
+            range = Some(range.map_or((x, x), |(min, max)| (min.min(x), max.max(x))));
+        }
+    });
+    range
 }
 
 fn number_key(x: f64) -> Key<'static> {
@@ -1771,10 +1848,23 @@ impl<'l> Validator<'l, '_> {
         {
             return;
         }
-        // The keys of a unique column, in a set sized to its items, so that it
-        // grows by no rehash, and hashed by the standard library's SipHash
-        // under random keys, since the items are the caller's data.
-        let mut seen: HashSet<Key<'a>> = HashSet::with_capacity(if unique { n } else { 0 });
+        // The keys of a unique column; a column of whole numbers is read once
+        // first for its range.
+        let range = if !unique {
+            None
+        } else {
+            match inner {
+                FieldType::Integer(_) => whole_range(|f| v.each_integer(n, f)),
+                FieldType::Position => whole_range(|f| v.each_position(n, f)),
+                FieldType::Date => whole_range(|f| v.each_date(n, f)),
+                FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+                    whole_range(|f| v.each_datetime(n, f))
+                }
+                FieldType::CivilDatetime => whole_range(|f| v.each_civil_datetime(n, f)),
+                _ => None,
+            }
+        };
+        let mut seen = Seen::new(inner, if unique { n } else { 0 }, range);
         let mut dup = |this: &mut Self, i: usize, k: Key<'a>, shown: &dyn Fn() -> Shown| {
             if !seen.insert(k) {
                 let found = shown();
@@ -1812,7 +1902,7 @@ impl<'l> Validator<'l, '_> {
                         self.integer(c, x, &P::Arr(path, i));
                     }
                     if unique {
-                        dup(self, i, number_key(x as f64), &|| Shown::number(x as f64));
+                        dup(self, i, Key::W(x), &|| Shown::number(x as f64));
                     }
                 }
                 Ok(None) if optional => {}
@@ -1825,7 +1915,7 @@ impl<'l> Validator<'l, '_> {
                         self.position(p, &P::Arr(path, i));
                     }
                     if unique {
-                        dup(self, i, number_key(p as f64), &|| Shown::Position(p));
+                        dup(self, i, Key::W(p), &|| Shown::Position(p));
                     }
                 }
                 Ok(None) if optional => {}
@@ -1859,7 +1949,7 @@ impl<'l> Validator<'l, '_> {
                         self.date(d, &P::Arr(path, i));
                     }
                     if unique {
-                        dup(self, i, Key::N(d as u64), &|| {
+                        dup(self, i, Key::W(d), &|| {
                             Shown::Date(crate::canonical::date_text(d))
                         });
                     }
@@ -1875,7 +1965,7 @@ impl<'l> Validator<'l, '_> {
                             self.datetime(m, &P::Arr(path, i));
                         }
                         if unique {
-                            dup(self, i, Key::N(m as u64), &|| {
+                            dup(self, i, Key::W(m), &|| {
                                 Shown::DateTime(crate::canonical::datetime_text(m))
                             });
                         }
@@ -1891,7 +1981,7 @@ impl<'l> Validator<'l, '_> {
                         self.civil_datetime(m, &P::Arr(path, i));
                     }
                     if unique {
-                        dup(self, i, Key::N(m as u64), &|| {
+                        dup(self, i, Key::W(m), &|| {
                             Shown::DateTime(crate::canonical::civil_datetime_text(m))
                         });
                     }

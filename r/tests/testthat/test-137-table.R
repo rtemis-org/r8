@@ -756,6 +756,11 @@ test_that("rbind() binds values of one table", {
   })
   refuses(rbind(U(id = 1:2), U(id = 2:3)), "value_problems")
   expect_identical(rbind(U(id = 1:2), U(id = 3L))$id, 1:3)
+  # The bounds of R's integers, in one wide range and in a narrow one.
+  m <- .Machine$integer.max
+  refuses(rbind(U(id = c(-m, m)), U(id = m)), "value_problems")
+  refuses(rbind(U(id = c(m - 1L, m)), U(id = m)), "value_problems")
+  expect_identical(rbind(U(id = -m), U(id = m))$id, c(-m, m))
   refuses(U(id = 1:2)[c(1, 1), ], "value_problems")
   expect_identical(r8to_raven(U(id = 1:2))[c(1, 1), ]$id, c(1L, 1L))
 })

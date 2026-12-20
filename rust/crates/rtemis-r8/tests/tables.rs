@@ -446,3 +446,50 @@ fn a_unique_column_of_each_kind_refuses_each_repeat_at_its_row() {
         .2;
     assert!(text.contains("\"é\" appears more than once"), "{text}");
 }
+
+#[test]
+fn whole_numbers_repeat_alike_in_a_narrow_range_a_wide_one_and_at_the_extremes() {
+    let doc: IrDocument = common::from_value(
+        json!({
+            "$ir": 1,
+            "namespace": "ns",
+            "types": [{
+                "kind": "table", "name": "Ids", "description": "", "version": 1,
+                "columns": [
+                    {"name": "n", "type": {"kind": "option", "inner": {"kind": "integer"}}, "unique": true}
+                ]
+            }]
+        }),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap();
+    let repeats = |n: Value| -> Vec<String> {
+        let rows = n.as_array().unwrap().len();
+        validate(&json!({"$length": rows, "n": n}), &q("ns::Ids"), &doc)
+            .into_iter()
+            .filter(|e| e.code == "not_unique")
+            .map(|e| e.path)
+            .collect()
+    };
+    let at = |rows: &[usize]| -> Vec<String> { rows.iter().map(|i| format!("/n/{i}")).collect() };
+    // A range of at most eight values a row, read as a bitset, with missing
+    // items among the values.
+    assert_eq!(repeats(json!([null, 3, null, 3, 4, 2, 4])), at(&[3, 6]));
+    // A range wider than eight values a row, read through the set.
+    assert_eq!(repeats(json!([1, 1_000_000, 1, 1_000_000])), at(&[2, 3]));
+    // The bounds of `type_integer()`, in one range and in two narrow ones.
+    let (lo, hi) = (-(i32::MAX as i64), i32::MAX as i64);
+    assert_eq!(repeats(json!([lo, hi, lo, hi])), at(&[2, 3]));
+    assert_eq!(repeats(json!([hi - 1, hi, hi])), at(&[2]));
+    assert_eq!(repeats(json!([lo, lo + 1, lo])), at(&[2]));
+    // The extremes of `i64`, outside the type's bounds: a range that spans
+    // every `i64` overflows nothing, and two integers beyond 2^53 that one
+    // double holds are two values.
+    assert_eq!(
+        repeats(json!([i64::MIN, i64::MAX, i64::MIN, i64::MAX - 1])),
+        at(&[2])
+    );
+    assert_eq!(repeats(json!([i64::MAX - 1, i64::MAX])), at(&[]));
+    assert_eq!(repeats(json!([])), at(&[]));
+    assert_eq!(repeats(json!([null, null])), at(&[]));
+}
