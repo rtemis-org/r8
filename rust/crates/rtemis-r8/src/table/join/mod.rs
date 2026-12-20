@@ -61,8 +61,10 @@ use crate::metadata::ColumnKind;
 use crate::name_index::{Found, NameIndex, earlier};
 use crate::plan::trace::{Clock, Stamps};
 use crate::rules::Shown;
-use crate::rules::calc::{KeyError, NotComputed};
-use crate::rules::key_cells::{KeyColumns, NamedKeyColumns, key_columns, key_columns_named};
+use crate::rules::calc::KeyError;
+use crate::rules::key_cells::{
+    KeyColumns, KeysNotRead, NamedKeyColumns, key_columns, key_columns_named,
+};
 use encode::{Family, Key};
 
 /// The kind of a join.
@@ -1419,28 +1421,24 @@ fn arguments<'c>(call: &Join<'c>) -> Result<Option<ordered::Shape<'c>>, JoinRefu
 }
 
 /// The refusal of key columns that do not read.
-fn unread_keys_refusal(e: NotComputed, table: Side, argument: &str) -> JoinRefusal {
+fn unread_keys_refusal(e: KeysNotRead, table: Side, argument: &str) -> JoinRefusal {
     match e {
-        NotComputed::Key(KeyError::Repeated { name, at }) => JoinRefusal::KeyRepeated {
+        KeysNotRead::Key(KeyError::Repeated { name, at }) => JoinRefusal::KeyRepeated {
             argument: argument.to_string(),
             name,
             at: at as u64,
         },
-        NotComputed::Key(KeyError::Unknown { name, columns }) => JoinRefusal::KeyUnknown {
+        KeysNotRead::Key(KeyError::Unknown { name, columns }) => JoinRefusal::KeyUnknown {
             table,
             argument: argument.to_string(),
             nearest: crate::name::nearest(&name, columns.iter().map(String::as_str))
                 .map(str::to_string),
             name,
         },
-        NotComputed::Key(KeyError::Unread { name, why }) => {
+        KeysNotRead::Key(KeyError::Unread { name, why }) => {
             JoinRefusal::KeyUnread { table, name, why }
         }
-        NotComputed::Table(why) => JoinRefusal::TableUnread { table, why },
-        other => JoinRefusal::TableUnread {
-            table,
-            why: format!("{other:?}"),
-        },
+        KeysNotRead::Table(why) => JoinRefusal::TableUnread { table, why },
     }
 }
 

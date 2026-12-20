@@ -421,6 +421,6 @@ fn the_evaluators_refusals_write_their_texts() {
 fn the_refusal_of_too_many_rows_states_the_limit() {
     assert_eq!(
         RowsNotEvaluated::TooManyRows(5_000_000_000).to_string(),
-        "rows are chosen in a table of at most 4,294,967,295; this one has 5000000000"
+        "rows are chosen in a table of at most 4,294,967,295; this one has 5,000,000,000"
     );
 }

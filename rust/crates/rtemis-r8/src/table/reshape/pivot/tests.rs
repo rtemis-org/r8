@@ -707,10 +707,10 @@ fn each_refusal_has_a_code_of_the_catalog_and_suggestions_in_their_form() {
         },
         PivotRefusal::ColumnUnread {
             name: "id".into(),
-            why: "a list".into(),
+            why: crate::rules::TableNotRead::RepeatedName("id".into()),
         },
         PivotRefusal::TableUnread {
-            why: "a list".into(),
+            why: crate::rules::TableNotRead::RepeatedName("id".into()),
         },
         PivotRefusal::NamesType {
             name: "value".into(),

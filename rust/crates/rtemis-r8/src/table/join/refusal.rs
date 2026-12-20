@@ -17,7 +17,7 @@ use crate::memory::MemoryRefusal;
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
 use crate::problem::{Lit, Position, Syntax, and_list, others, series};
-use crate::rules::Shown;
+use crate::rules::{Shown, TableNotRead};
 
 /// The rows that a record lists at most.
 pub const LISTED: usize = 5;
@@ -171,14 +171,14 @@ pub enum JoinRefusal {
         /// The column.
         name: String,
         /// Why its cells do not read.
-        why: String,
+        why: TableNotRead,
     },
     /// A table that does not read.
     TableUnread {
         /// The table.
         table: Side,
         /// Why it does not read.
-        why: String,
+        why: TableNotRead,
     },
     /// A key column of a type that no join compares.
     KeyType {
@@ -1039,7 +1039,7 @@ impl Refusal for JoinRefusal {
             }
             JoinRefusal::KeyUnknown { name, .. } => text(name.clone()),
             JoinRefusal::KeyUnread { why, .. } | JoinRefusal::TableUnread { why, .. } => {
-                text(why.clone())
+                text(why.text(s))
             }
             JoinRefusal::KeyType { ty, .. } => text(ty.clone()),
             JoinRefusal::KeyKinds { y_kind, .. } | JoinRefusal::OuterKinds { y_kind, .. } => {
@@ -1374,11 +1374,11 @@ mod tests {
             JoinRefusal::KeyUnread {
                 table: Side::X,
                 name: "id".into(),
-                why: "a list".into(),
+                why: TableNotRead::RepeatedName("id".into()),
             },
             JoinRefusal::TableUnread {
                 table: Side::X,
-                why: "a list".into(),
+                why: TableNotRead::RepeatedName("id".into()),
             },
             JoinRefusal::KeyType {
                 table: Side::X,

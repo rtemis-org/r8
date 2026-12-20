@@ -50,6 +50,7 @@ use std::sync::Arc;
 
 use crate::access::{Access, ColumnFacts};
 use crate::diagnostic::rules_dropped::{Lacking, RulesDropped};
+use crate::diagnostic::tables::Check;
 use crate::ir::notation::notation;
 use crate::ir::{FieldType, Logic, TableDef};
 use crate::memory::{
@@ -60,7 +61,9 @@ use crate::name_index::earlier;
 use crate::plan::Plan;
 use crate::plan::trace::{Clock, Stamps};
 use crate::progress::tick_block;
-use crate::rules::calc::{self, Functions, Grouping, KeyError, NotComputed, Outcome, Output};
+use crate::rules::calc::{
+    self, Functions, Grouping, KeyError, NotComputed, NotGrouped, Outcome, Output,
+};
 use crate::rules::key_cells::{KeyCells, KeyColumns, key_columns, key_columns_named};
 use crate::rules::{Groups, Shown, TypeLookup};
 use crate::table::NONE;
@@ -410,7 +413,7 @@ pub fn aggregate<'a, A: Access<'a>>(
     let cells = p
         .cells
         .clone()
-        .ok_or_else(|| NotComputed::Table("the pivot has no aggregates".to_string()))?;
+        .ok_or(NotComputed::Internal(Check::PivotCells))?;
     calc::compute_grouped_into(
         x,
         x_def,
@@ -566,30 +569,26 @@ fn arguments<'c>(call: &Pivot<'c>) -> Result<Values<'c>, PivotRefusal> {
 }
 
 /// The refusal of a column of the call that does not read, named by the
-/// argument `argument`.
-fn unread_refusal(e: NotComputed, argument: impl Fn(&str) -> &'static str) -> PivotRefusal {
+/// argument `argument`: `e`, a key, the table, or the memory of the grouping
+/// that refuses the call -> the pivot's refusal. spec: R8/cleanup#typed-messages
+fn unread_refusal(e: NotGrouped, argument: impl Fn(&str) -> &'static str) -> PivotRefusal {
     match e {
-        NotComputed::Key(KeyError::Unknown { name, columns }) => PivotRefusal::ColumnUnknown {
+        NotGrouped::Key(KeyError::Unknown { name, columns }) => PivotRefusal::ColumnUnknown {
             argument: argument(&name).to_string(),
             nearest: crate::name::nearest(&name, columns.iter().map(String::as_str))
                 .map(str::to_string),
             name,
         },
-        NotComputed::Key(KeyError::Unread { name, why }) => {
-            PivotRefusal::ColumnUnread { name, why }
-        }
-        NotComputed::Key(KeyError::Repeated { name, .. }) => PivotRefusal::ColumnRepeated {
+        NotGrouped::Key(KeyError::Unread { name, why }) => PivotRefusal::ColumnUnread { name, why },
+        NotGrouped::Key(KeyError::Repeated { name, .. }) => PivotRefusal::ColumnRepeated {
             arguments: (argument(&name).to_string(), argument(&name).to_string()),
             name,
         },
-        NotComputed::Memory(m) => PivotRefusal::GroupingMemory {
+        NotGrouped::Memory(m) => PivotRefusal::GroupingMemory {
             memory: Box::new(m.memory),
             x_rows: m.rows,
         },
-        NotComputed::Table(why) => PivotRefusal::TableUnread { why },
-        other => PivotRefusal::TableUnread {
-            why: format!("{other:?}"),
-        },
+        NotGrouped::Table(why) => PivotRefusal::TableUnread { why },
     }
 }
 
@@ -1144,7 +1143,7 @@ fn check<'a, A: Access<'a>>(
         Some(_) => key_columns(x, x_def, &read).map(|c| (c, None)),
     };
     let (cols, names) = found.map_err(|e| {
-        unread_refusal(e, |n| {
+        unread_refusal(e.into(), |n| {
             if n == call.names_from {
                 "names_from"
             } else {
@@ -1213,8 +1212,7 @@ fn check<'a, A: Access<'a>>(
     };
     // The id columns.
     let by_default = call.by.is_none();
-    let unread =
-        |f: crate::access::Form| unread_refusal(NotComputed::Table(f.into_message()), |_| "by");
+    let unread = |f: crate::access::Form| PivotRefusal::TableUnread { why: f.into() };
     let (by, by_at): (Vec<String>, Vec<usize>) = match (call.by, names.as_deref()) {
         (Some(by), _) => {
             let found = x

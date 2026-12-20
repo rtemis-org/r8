@@ -442,7 +442,7 @@ pub enum NotChosen {
     /// The condition is an error in a row.
     Row(RowError),
     /// The table does not read.
-    Table(String),
+    Table(TableNotRead),
 }
 
 /// The columns that a table has: those that a type declares with its types, and
@@ -481,17 +481,21 @@ impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Held<'t, 'a, A, C> {
 
     /// The column at position `i`, or an error where its cells do not read
     /// or where another column has its name.
-    pub(crate) fn column_at(&self, i: usize) -> Result<(Cell, Option<String>), String> {
+    pub(crate) fn column_at(&self, i: usize) -> Result<(Cell, Option<String>), TableNotRead> {
         let name: &str = &self.t.columns[i].0;
         match self.t.find(name) {
-            name_index::Found::Repeated(_) => Err(format!("two columns are named `{name}`")),
+            name_index::Found::Repeated(_) => Err(TableNotRead::RepeatedName(name.to_string())),
             _ => self.typed(i, name),
         }
     }
 
     /// The cell and the unit of the column `name` at position `i`: its
     /// declaration, or its effective type.
-    pub(crate) fn typed(&self, i: usize, name: &str) -> Result<(Cell, Option<String>), String> {
+    pub(crate) fn typed(
+        &self,
+        i: usize,
+        name: &str,
+    ) -> Result<(Cell, Option<String>), TableNotRead> {
         typed_column(
             self.declared,
             &self.declared_index,
@@ -516,7 +520,7 @@ pub(crate) fn typed_column<'a, A: Access<'a>, C: crate::ir::Column>(
     i: usize,
     name: &str,
     cells: A,
-) -> Result<(Cell, Option<String>), String> {
+) -> Result<(Cell, Option<String>), TableNotRead> {
     let at = match declared.get(i) {
         Some(c) if c.field().name.as_str() == name => Some(i),
         _ => declared_index
@@ -536,15 +540,17 @@ pub(crate) fn typed_column<'a, A: Access<'a>, C: crate::ir::Column>(
             let unit = meta.facts(i).and_then(|f| f.unit.clone());
             Ok((cell, unit))
         }
-        Err(f) => Err(f.into_message()),
+        Err(f) => Err(TableNotRead::Form(f)),
     }
 }
 
 impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Held<'_, 'a, A, C> {
-    fn column(&self, name: &str) -> Option<Result<(Cell, Option<String>), String>> {
+    fn column(&self, name: &str) -> Option<Result<(Cell, Option<String>), TableNotRead>> {
         match self.t.find(name) {
             name_index::Found::Absent => None,
-            name_index::Found::Repeated(_) => Some(Err(format!("two columns are named `{name}`"))),
+            name_index::Found::Repeated(_) => {
+                Some(Err(TableNotRead::RepeatedName(name.to_string())))
+            }
             name_index::Found::One(i) => Some(self.typed(i, name)),
         }
     }
@@ -572,7 +578,7 @@ pub(crate) struct Named<'t, 'a, A, C> {
     table: A,
     names: &'t [&'t str],
     by_name: crate::access::ColumnsByName<'a, A>,
-    whole: std::cell::OnceCell<Result<Table<'a, A>, String>>,
+    whole: std::cell::OnceCell<Result<Table<'a, A>, TableNotRead>>,
     declared_index: NameIndex,
 }
 
@@ -597,20 +603,19 @@ impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Named<'t, 'a, A, C> {
     }
 
     /// The whole table, read on the first call.
-    fn whole(&self) -> Result<&Table<'a, A>, &str> {
+    fn whole(&self) -> Result<&Table<'a, A>, &TableNotRead> {
         self.whole
             .get_or_init(|| {
                 self.table
                     .table(self.declared, self.open)
-                    .map_err(|f| f.into_message())
+                    .map_err(TableNotRead::Form)
             })
             .as_ref()
-            .map_err(String::as_str)
     }
 
     /// Where the table holds the column `name`, and the handle of its first
     /// column.
-    fn found(&self, name: &str) -> Result<(name_index::Found, Option<A>), &str> {
+    fn found(&self, name: &str) -> Result<(name_index::Found, Option<A>), &TableNotRead> {
         match self.names.iter().position(|n| *n == name) {
             Some(k) => Ok(self.by_name.columns[k]),
             None => {
@@ -631,10 +636,10 @@ impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Named<'t, 'a, A, C> {
 }
 
 impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Named<'_, 'a, A, C> {
-    fn column(&self, name: &str) -> Option<Result<(Cell, Option<String>), String>> {
+    fn column(&self, name: &str) -> Option<Result<(Cell, Option<String>), TableNotRead>> {
         let (found, cells) = match self.found(name) {
             Ok(f) => f,
-            Err(why) => return Some(Err(why.to_string())),
+            Err(why) => return Some(Err(why.clone())),
         };
         match (found, cells) {
             (name_index::Found::One(i), Some(cells)) => Some(typed_column(
@@ -647,7 +652,7 @@ impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Named<'_, 'a, A, C> {
                 cells,
             )),
             (name_index::Found::Repeated(_), _) => {
-                Some(Err(format!("two columns are named `{name}`")))
+                Some(Err(TableNotRead::RepeatedName(name.to_string())))
             }
             _ => None,
         }
@@ -693,18 +698,15 @@ pub fn choose_rows<'a, A: Access<'a>>(
     condition: &Logic,
     lookup: &dyn TypeLookup,
 ) -> Result<Chosen, NotChosen> {
-    let t = table
-        .table(&def.columns, def.open)
-        .map_err(|f| NotChosen::Table(f.into_message()))?;
-    let meta = table
-        .table_metadata(&def.columns, &t)
-        .map_err(|f| NotChosen::Table(f.into_message()))?;
+    let unread = |f: crate::access::Form| NotChosen::Table(f.into());
+    let t = table.table(&def.columns, def.open).map_err(unread)?;
+    let meta = table.table_metadata(&def.columns, &t).map_err(unread)?;
     let rows = t.rows as usize;
     let held = Held::new(&def.columns, table, &t, &meta);
     RowRule::filter(condition, &held, lookup)
         .map_err(NotChosen::Rule)?
         .choose(table, rows)
-        .map_err(|e| NotChosen::Table(e.to_string()))?
+        .map_err(|e| NotChosen::Table(TableNotRead::Rows(e)))?
         .map_err(NotChosen::Row)
 }
 
@@ -1378,12 +1380,58 @@ impl std::fmt::Display for RowsNotEvaluated {
         match self {
             RowsNotEvaluated::TooManyRows(rows) => write!(
                 f,
-                "rows are chosen in a table of at most 4,294,967,295; this one has {rows}"
+                "rows are chosen in a table of at most 4,294,967,295; this one has {}",
+                crate::message::group_digits(*rows as u64)
             ),
             RowsNotEvaluated::Row(e) => f.write_str(e.cause.text()),
             RowsNotEvaluated::Call { cause, .. } => write!(f, "{cause}"),
             RowsNotEvaluated::Internal(fault) => f.write_str(fault.text()),
         }
+    }
+}
+
+/// Why the table of a computation or of a choice of rows does not read: the
+/// cause of the record `internal` of [`crate::diagnostic::tables::Check::TableRead`],
+/// and of the refusals `join_table_unread`, `pivot_table_unread`, and
+/// `unpivot_table_unread`, worded in the syntax of the record
+/// ([`TableNotRead::text()`]). spec: R8/cleanup#typed-messages
+#[derive(Debug, Clone, PartialEq)]
+pub enum TableNotRead {
+    /// The value does not read as the table, its metadata, or a column's
+    /// type: the problem of the access.
+    Form(crate::access::Form),
+    /// Two columns of the table have the name.
+    RepeatedName(String),
+    /// A grouping of rows indexes at most `u32::MAX` rows; the table has this
+    /// many.
+    TooManyRowsToGroup(usize),
+    /// The evaluator of the rows gives no result.
+    Rows(RowsNotEvaluated),
+}
+
+impl TableNotRead {
+    /// `self` and the syntax `s` -> the cause, as a message states it after
+    /// its subject: the access's problem in `s`, "two columns are named `a`",
+    /// the limit of a grouping's rows, or the evaluator's text.
+    /// spec: R8/cleanup#typed-messages
+    pub fn text(&self, s: &dyn crate::problem::Syntax) -> String {
+        match self {
+            TableNotRead::Form(f) => f.sentence(s),
+            TableNotRead::RepeatedName(name) => format!("two columns are named {}", s.name(name)),
+            TableNotRead::TooManyRowsToGroup(rows) => {
+                format!(
+                    "rows are grouped in a table of at most 4,294,967,295; this one has {}",
+                    crate::message::group_digits(*rows as u64)
+                )
+            }
+            TableNotRead::Rows(e) => e.to_string(),
+        }
+    }
+}
+
+impl From<crate::access::Form> for TableNotRead {
+    fn from(f: crate::access::Form) -> Self {
+        TableNotRead::Form(f)
     }
 }
 

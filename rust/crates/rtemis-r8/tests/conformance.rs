@@ -1896,7 +1896,7 @@ fn run_filter(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             let want = expected_errors(&case["expect"]);
             return (got != want).then(|| format!("errors {got:?}, expected {want:?}"));
         }
-        Err(NotChosen::Table(m)) => return Some(m),
+        Err(NotChosen::Table(m)) => return Some(m.text(&rtemis_r8::problem::Neutral)),
     };
     (got != case["expect"]).then(|| format!("{got}, expected {}", case["expect"]))
 }
@@ -2971,7 +2971,12 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
         }
         Err(NotComputed::Key(m)) => serde_json::json!({"key_error": m.text()}),
         Err(NotComputed::Call { function, .. }) => serde_json::json!({"call_error": function}),
-        Err(e @ (NotComputed::Table(_) | NotComputed::Entry { .. } | NotComputed::Memory(_))) => {
+        Err(
+            e @ (NotComputed::Table(_)
+            | NotComputed::Entry { .. }
+            | NotComputed::Memory(_)
+            | NotComputed::Internal(_)),
+        ) => {
             return Some(format!("{e:?}"));
         }
     };

@@ -270,7 +270,10 @@ pub struct Cell {
 pub trait RowScope {
     /// The column `name` and its unit, `None` where there is none of the name,
     /// and an error where its cells do not read.
-    fn column(&self, name: &str) -> Option<Result<(Cell, Option<String>), String>>;
+    fn column(
+        &self,
+        name: &str,
+    ) -> Option<Result<(Cell, Option<String>), super::rows::TableNotRead>>;
     /// The names of the columns, in order.
     fn names(&self) -> Box<dyn Iterator<Item = &str> + '_>;
     /// The zone of the date-times that the column `name` holds, for a column
@@ -294,7 +297,10 @@ pub(crate) fn declared_cell(f: &crate::ir::FieldDef) -> (Cell, Option<String>) {
 }
 
 impl<C: crate::ir::Column> RowScope for &[C] {
-    fn column(&self, name: &str) -> Option<Result<(Cell, Option<String>), String>> {
+    fn column(
+        &self,
+        name: &str,
+    ) -> Option<Result<(Cell, Option<String>), super::rows::TableNotRead>> {
         let f = self
             .iter()
             .map(|c| c.field())
@@ -957,7 +963,7 @@ impl Compiler<'_> {
                     }
                 },
                 Names::Columns { columns, .. } => match columns.column(first) {
-                    Some(Err(message)) => {
+                    Some(Err(unread)) => {
                         return self.error(
                             "column_type",
                             path,
@@ -971,7 +977,7 @@ impl Compiler<'_> {
                                 "column ",
                                 name(first),
                                 ": ",
-                                Part::Cause(message)
+                                Part::Cause(unread.text(&crate::problem::Neutral))
                             ]),
                         );
                     }

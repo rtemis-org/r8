@@ -12,7 +12,7 @@ use super::Shown;
 use super::calc::{KeyError, NotComputed};
 use super::compile::{Expr, Rows};
 use super::eval::Scalar;
-use super::rows::{Block, Eval, NA_NUMBER, Numbers, typed_column};
+use super::rows::{Block, Eval, NA_NUMBER, Numbers, TableNotRead, typed_column};
 use crate::access::Access;
 use crate::ir::{FieldType, TableDef};
 use crate::metadata::TableMetadata;
@@ -86,10 +86,39 @@ impl<'a, A> std::ops::Deref for NamedKeyColumns<'a, A> {
     }
 }
 
+/// Why the key columns of a table do not read ([`key_columns()`]): a key, or
+/// the table. A computation states it as [`NotComputed`].
+/// spec: R8/cleanup#typed-messages
+#[derive(Debug, Clone, PartialEq)]
+pub enum KeysNotRead {
+    /// A key named twice, that is no column, or whose cells do not read.
+    Key(KeyError),
+    /// The table does not read.
+    Table(TableNotRead),
+}
+
+impl From<KeysNotRead> for NotComputed {
+    fn from(e: KeysNotRead) -> NotComputed {
+        match e {
+            KeysNotRead::Key(k) => NotComputed::Key(k),
+            KeysNotRead::Table(t) => NotComputed::Table(t),
+        }
+    }
+}
+
+impl From<KeysNotRead> for super::calc::NotGrouped {
+    fn from(e: KeysNotRead) -> super::calc::NotGrouped {
+        match e {
+            KeysNotRead::Key(k) => super::calc::NotGrouped::Key(k),
+            KeysNotRead::Table(t) => super::calc::NotGrouped::Table(t),
+        }
+    }
+}
+
 /// The key columns `by` of a valid value of the table `def`, in the order of
 /// `by`: a name that `by` holds twice, that is no column of the table, or
-/// whose cells do not read is [`NotComputed::Key`], and a table that does not
-/// read [`NotComputed::Table`]. The table's columns are found by name
+/// whose cells do not read is [`KeysNotRead::Key`], and a table that does not
+/// read [`KeysNotRead::Table`]. The table's columns are found by name
 /// ([`Access::columns_by_name()`]), so that a host reads the columns of `by`
 /// alone; the names of every column are read only for the refusal of a name
 /// that is no column ([`KeyError::Unknown`]).
@@ -98,15 +127,15 @@ pub fn key_columns<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
     by: &[&str],
-) -> Result<KeyColumns<'a, A>, NotComputed> {
+) -> Result<KeyColumns<'a, A>, KeysNotRead> {
     let c = table
         .columns_by_name(&def.columns, def.open, by)
-        .map_err(|f| NotComputed::Table(f.into_message()))?;
+        .map_err(|f| KeysNotRead::Table(f.into()))?;
     let every_name = || {
         table
             .table(&def.columns, def.open)
             .map(|t| t.columns.iter().map(|(n, _)| n.to_string()).collect())
-            .map_err(|f| NotComputed::Table(f.into_message()))
+            .map_err(|f| KeysNotRead::Table(f.into()))
     };
     read_keys(table, def, by, c, every_name)
 }
@@ -118,13 +147,10 @@ pub(crate) fn key_columns_named<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
     by: &[&str],
-) -> Result<NamedKeyColumns<'a, A>, NotComputed> {
-    let t = table
-        .table(&def.columns, def.open)
-        .map_err(|f| NotComputed::Table(f.into_message()))?;
-    let meta = table
-        .table_metadata(&def.columns, &t)
-        .map_err(|f| NotComputed::Table(f.into_message()))?;
+) -> Result<NamedKeyColumns<'a, A>, KeysNotRead> {
+    let unread = |f: crate::access::Form| KeysNotRead::Table(f.into());
+    let t = table.table(&def.columns, def.open).map_err(unread)?;
+    let meta = table.table_metadata(&def.columns, &t).map_err(unread)?;
     let c = crate::access::ColumnsByName::of_table(&t, meta, by);
     let every_name = || Ok(t.columns.iter().map(|(n, _)| n.to_string()).collect());
     let columns = read_keys(table, def, by, c, every_name)?;
@@ -141,8 +167,8 @@ fn read_keys<'a, A: Access<'a>>(
     def: &TableDef,
     by: &[&str],
     c: crate::access::ColumnsByName<'a, A>,
-    every_name: impl FnOnce() -> Result<Vec<String>, NotComputed>,
-) -> Result<KeyColumns<'a, A>, NotComputed> {
+    every_name: impl FnOnce() -> Result<Vec<String>, KeysNotRead>,
+) -> Result<KeyColumns<'a, A>, KeysNotRead> {
     let rows = c.rows as usize;
     let meta = c.meta;
     let declared_index = NameIndex::new(def.columns.len());
@@ -151,13 +177,13 @@ fn read_keys<'a, A: Access<'a>>(
     let mut found = Vec::with_capacity(by.len());
     for (i, (&name, &(place, handle))) in by.iter().zip(&c.columns).enumerate() {
         if earlier[i].is_some() {
-            return Err(NotComputed::Key(KeyError::Repeated {
+            return Err(KeysNotRead::Key(KeyError::Repeated {
                 name: name.to_string(),
                 at: i,
             }));
         }
-        let unread = |why: String| {
-            NotComputed::Key(KeyError::Unread {
+        let unread = |why: TableNotRead| {
+            KeysNotRead::Key(KeyError::Unread {
                 name: name.to_string(),
                 why,
             })
@@ -165,10 +191,10 @@ fn read_keys<'a, A: Access<'a>>(
         let (at, handle) = match (place, handle) {
             (Found::One(at), Some(h)) => (at, h),
             (Found::Repeated(_), _) => {
-                return Err(unread(format!("two columns are named `{name}`")));
+                return Err(unread(TableNotRead::RepeatedName(name.to_string())));
             }
             _ => {
-                return Err(NotComputed::Key(KeyError::Unknown {
+                return Err(KeysNotRead::Key(KeyError::Unknown {
                     name: name.to_string(),
                     columns: every_name()?,
                 }));
@@ -198,7 +224,8 @@ fn read_keys<'a, A: Access<'a>>(
         Some(k) => found[k].1,
         None => table.member(n),
     };
-    let eval = Eval::new(&of, &handle, rows, None, 1).map_err(NotComputed::unread)?;
+    let eval = Eval::new(&of, &handle, rows, None, 1)
+        .map_err(|e| KeysNotRead::Table(TableNotRead::Rows(e)))?;
     // Each key column takes the name and the type of its cell, moved.
     let keys = of
         .cells
@@ -405,13 +432,13 @@ mod tests {
     fn a_key_that_is_no_column_is_refused_with_every_name() {
         let (t, v) = (def(), value());
         let x = Json::new(&v);
-        let unknown = NotComputed::Key(KeyError::Unknown {
+        let unknown = KeysNotRead::Key(KeyError::Unknown {
             name: "z".into(),
             columns: vec!["a".into(), "b".into(), "c".into()],
         });
         assert_eq!(key_columns(x, &t, &["a", "z"]).err(), Some(unknown.clone()));
         assert_eq!(key_columns_named(x, &t, &["a", "z"]).err(), Some(unknown));
-        let twice = NotComputed::Key(KeyError::Repeated {
+        let twice = KeysNotRead::Key(KeyError::Repeated {
             name: "a".into(),
             at: 1,
         });
@@ -423,14 +450,14 @@ mod tests {
         let t = def();
         let v = json!(3);
         let x = Json::new(&v);
-        let refused = x.table(&t.columns, t.open).err().unwrap().into_message();
+        let refused = TableNotRead::Form(x.table(&t.columns, t.open).err().unwrap());
         assert_eq!(
             key_columns(x, &t, &["a"]).err(),
-            Some(NotComputed::Table(refused.clone()))
+            Some(KeysNotRead::Table(refused.clone()))
         );
         assert_eq!(
             key_columns_named(x, &t, &["a"]).err(),
-            Some(NotComputed::Table(refused))
+            Some(KeysNotRead::Table(refused))
         );
     }
 }

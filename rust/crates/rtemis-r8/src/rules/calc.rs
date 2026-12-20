@@ -325,14 +325,40 @@ pub enum NotComputed {
     /// boxed, as the need and the reading are larger than the other errors.
     Memory(Box<GroupingMemory>),
     /// The table does not read.
-    Table(String),
+    Table(super::rows::TableNotRead),
+    /// One of R8's own checks failed, such as the groups of a pivot's cells
+    /// that its host gives ([`crate::diagnostic::tables::Check`]).
+    Internal(crate::diagnostic::tables::Check),
 }
 
 impl NotComputed {
     /// The refusal of an evaluation that gives no result: [`NotComputed::Table`]
-    /// with the evaluator's text.
+    /// of the evaluator's refusal.
     pub(super) fn unread(e: RowsNotEvaluated) -> NotComputed {
-        NotComputed::Table(e.to_string())
+        NotComputed::Table(super::rows::TableNotRead::Rows(e))
+    }
+}
+
+/// Why the rows of a table are not grouped by its keys ([`groups_of()`]): a
+/// key, the table, or the memory of the grouping. A computation states it as
+/// [`NotComputed`]. spec: R8/cleanup#typed-messages
+#[derive(Debug, Clone, PartialEq)]
+pub enum NotGrouped {
+    /// A key named twice, that is no column, or whose cells do not read.
+    Key(KeyError),
+    /// The table does not read.
+    Table(super::rows::TableNotRead),
+    /// The memory of the grouping is refused.
+    Memory(Box<GroupingMemory>),
+}
+
+impl From<NotGrouped> for NotComputed {
+    fn from(e: NotGrouped) -> NotComputed {
+        match e {
+            NotGrouped::Key(k) => NotComputed::Key(k),
+            NotGrouped::Table(t) => NotComputed::Table(t),
+            NotGrouped::Memory(m) => NotComputed::Memory(m),
+        }
     }
 }
 
@@ -422,7 +448,7 @@ impl Refusal for GroupingMemory {
 }
 
 /// Why a key column does not group rows.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum KeyError {
     /// A name that the keys hold twice; `at` is its second place, from 0.
     Repeated {
@@ -443,7 +469,7 @@ pub enum KeyError {
         /// The column.
         name: String,
         /// Why its cells do not read.
-        why: String,
+        why: super::rows::TableNotRead,
     },
 }
 
@@ -458,7 +484,7 @@ impl KeyError {
                     .unwrap_or_default();
                 format!("`{name}` is not a column of the table{near}")
             }
-            KeyError::Unread { why, .. } => why.clone(),
+            KeyError::Unread { why, .. } => why.text(&crate::problem::Neutral),
         }
     }
 }
@@ -1945,12 +1971,9 @@ pub fn column_types<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
 ) -> Result<Vec<(String, Option<FieldType>)>, NotComputed> {
-    let t = table
-        .table(&def.columns, def.open)
-        .map_err(|f| NotComputed::Table(f.into_message()))?;
-    let meta = table
-        .table_metadata(&def.columns, &t)
-        .map_err(|f| NotComputed::Table(f.into_message()))?;
+    let unread = |f: crate::access::Form| NotComputed::Table(f.into());
+    let t = table.table(&def.columns, def.open).map_err(unread)?;
+    let meta = table.table_metadata(&def.columns, &t).map_err(unread)?;
     let held = Held::new(&def.columns, table, &t, &meta);
     let mut columns = Vec::with_capacity(t.columns.len());
     for (i, (name, _)) in t.columns.iter().enumerate() {
@@ -1973,20 +1996,15 @@ pub fn column_types<'a, A: Access<'a>>(
 /// `arrays`, the arrays that the rows bound before it ([`grouping_bytes()`]),
 /// which a caller that holds them in its need leaves out.
 #[allow(clippy::too_many_arguments)]
-fn with_row_scope<'a, A: Access<'a>, R>(
+fn with_row_scope<'a, A: Access<'a>, R, E: From<NotGrouped>>(
     table: A,
     def: &TableDef,
     grouping: Grouping<'_>,
     exprs: &[&Logic],
     threads: usize,
     arrays: bool,
-    then: impl FnOnce(
-        &Named<'_, 'a, A, ColumnDef>,
-        usize,
-        Option<Arc<Groups>>,
-        Instant,
-    ) -> Result<R, NotComputed>,
-) -> Result<R, NotComputed> {
+    then: impl FnOnce(&Named<'_, 'a, A, ColumnDef>, usize, Option<Arc<Groups>>, Instant) -> Result<R, E>,
+) -> Result<R, E> {
     let begun = Instant::now();
     let read: Vec<String> = exprs.iter().flat_map(|e| super::reads(e)).collect();
     let mut names: Vec<&str> = match &grouping {
@@ -1995,11 +2013,11 @@ fn with_row_scope<'a, A: Access<'a>, R>(
     };
     names.extend(read.iter().map(String::as_str));
     let held = Named::new(&def.columns, def.open, table, &names)
-        .map_err(|f| NotComputed::Table(f.into_message()))?;
+        .map_err(|f| E::from(NotGrouped::Table(f.into())))?;
     let rows = held.rows() as usize;
     if u32::try_from(rows).is_err() {
-        return Err(NotComputed::Table(format!(
-            "rows are grouped in a table of at most 4,294,967,295; this one has {rows}"
+        return Err(E::from(NotGrouped::Table(
+            super::rows::TableNotRead::TooManyRowsToGroup(rows),
         )));
     }
     let (by, budget) = match grouping {
@@ -2012,24 +2030,24 @@ fn with_row_scope<'a, A: Access<'a>, R>(
     let mut cells = Vec::with_capacity(by.len());
     for (i, name) in by.iter().enumerate() {
         if by[..i].contains(name) {
-            return Err(NotComputed::Key(KeyError::Repeated {
+            return Err(E::from(NotGrouped::Key(KeyError::Repeated {
                 name: name.to_string(),
                 at: i,
-            }));
+            })));
         }
         match scope.column(name) {
             Some(Ok((c, _))) => cells.push(c),
             Some(Err(why)) => {
-                return Err(NotComputed::Key(KeyError::Unread {
+                return Err(E::from(NotGrouped::Key(KeyError::Unread {
                     name: name.to_string(),
                     why,
-                }));
+                })));
             }
             None => {
-                return Err(NotComputed::Key(KeyError::Unknown {
+                return Err(E::from(NotGrouped::Key(KeyError::Unknown {
                     name: name.to_string(),
                     columns: scope.names().map(str::to_string).collect(),
-                }));
+                })));
             }
         }
     }
@@ -2048,12 +2066,12 @@ fn with_row_scope<'a, A: Access<'a>, R>(
             }
         };
         let refused = |memory| {
-            NotComputed::Memory(Box::new(GroupingMemory {
+            E::from(NotGrouped::Memory(Box::new(GroupingMemory {
                 function: budget.function().to_string(),
                 memory,
                 rows: rows as u64,
                 keys: by.iter().map(|k| k.to_string()).collect(),
-            }))
+            })))
         };
         let holding;
         let budget = if arrays {
@@ -2073,8 +2091,8 @@ fn with_row_scope<'a, A: Access<'a>, R>(
             aggregates: 0,
             kept_missing: Vec::new(),
         };
-        let eval =
-            Eval::new(&keys_of, &|n| held.cells(n), rows, None, 1).map_err(NotComputed::unread)?;
+        let eval = Eval::new(&keys_of, &|n| held.cells(n), rows, None, 1)
+            .map_err(|e| E::from(NotGrouped::Table(super::rows::TableNotRead::Rows(e))))?;
         Some(Arc::new(
             group_rows(&eval, by.len(), rows, threads, budget).map_err(refused)?,
         ))
@@ -2587,7 +2605,8 @@ fn not_computed_text(e: &NotComputed) -> String {
         NotComputed::Call { message, .. } => message.clone(),
         NotComputed::Key(k) => k.text(),
         NotComputed::Memory(m) => m.memory.headline(m.subject(), &crate::problem::Neutral),
-        NotComputed::Table(m) => m.clone(),
+        NotComputed::Table(t) => t.text(&crate::problem::Neutral),
+        NotComputed::Internal(check) => check.text(&crate::problem::Neutral),
     }
 }
 
@@ -2711,7 +2730,8 @@ pub fn kinds<'a, A: Access<'a>>(
 /// The groups of the rows of a valid value of the table `def` by the key
 /// columns `by`, numbered in the order of `r8sort()`'s keys, as [`compute`]
 /// groups them; `None` for no keys. A key that `by` names twice, that is no
-/// column, or whose cells do not read is [`NotComputed::Key`].
+/// column, or whose cells do not read is [`NotGrouped::Key`], and a table
+/// that does not read is [`NotGrouped::Table`].
 ///
 /// The grouping checks the memory of the index of the groups within
 /// `budget`, whose need holds what the caller allocates beside the grouping,
@@ -2722,7 +2742,7 @@ pub fn kinds<'a, A: Access<'a>>(
 /// of the distinct keys before each growth of its table. Every allocation of
 /// the grouping that the data sizes is reserved by `try_reserve()`. A need
 /// above the budget's limit, or an allocation that the allocator refuses, is
-/// [`NotComputed::Memory`], naming the part [`GROUP_INDEX`] or
+/// [`NotGrouped::Memory`], naming the part [`GROUP_INDEX`] or
 /// [`GROUPING`]; without a budget, the address space alone bounds the index.
 /// spec: R8/reshape#memory
 pub fn groups_of<'a, A: Access<'a>>(
@@ -2731,7 +2751,7 @@ pub fn groups_of<'a, A: Access<'a>>(
     by: &[&str],
     threads: usize,
     budget: Option<&Budget<'_>>,
-) -> Result<Option<Groups>, NotComputed> {
+) -> Result<Option<Groups>, NotGrouped> {
     with_row_scope(
         table,
         def,

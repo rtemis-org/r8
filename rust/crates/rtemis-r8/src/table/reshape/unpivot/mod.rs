@@ -52,8 +52,10 @@ use crate::name_index::{Found, NameIndex, earlier};
 use crate::plan::Plan;
 use crate::plan::trace::{Clock, Stamps};
 use crate::progress::tick_block;
-use crate::rules::calc::{KeyError, NotComputed};
-use crate::rules::key_cells::{KeyCells, KeyColumns, NamedKeyColumns, key_columns_named};
+use crate::rules::calc::KeyError;
+use crate::rules::key_cells::{
+    KeyCells, KeyColumns, KeysNotRead, NamedKeyColumns, key_columns_named,
+};
 use crate::rules::parallel::over_rows;
 use crate::table::input::Input;
 use crate::table::join::{MAX_ROWS, union};
@@ -526,24 +528,21 @@ fn arguments<'c>(call: &Unpivot<'c>) -> Result<(Vec<CallGroup<'c>>, usize), Unpi
 }
 
 /// The refusal of stacked columns that do not read.
-fn unread_refusal(e: NotComputed) -> UnpivotRefusal {
+fn unread_refusal(e: KeysNotRead) -> UnpivotRefusal {
     match e {
-        NotComputed::Key(KeyError::Unknown { name, columns }) => UnpivotRefusal::ColumnUnknown {
+        KeysNotRead::Key(KeyError::Unknown { name, columns }) => UnpivotRefusal::ColumnUnknown {
             nearest: crate::name::nearest(&name, columns.iter().map(String::as_str))
                 .map(str::to_string),
             name,
         },
-        NotComputed::Key(KeyError::Unread { name, why }) => {
+        KeysNotRead::Key(KeyError::Unread { name, why }) => {
             UnpivotRefusal::ColumnUnread { name, why }
         }
-        NotComputed::Key(KeyError::Repeated { name, .. }) => UnpivotRefusal::ColumnRepeated {
+        KeysNotRead::Key(KeyError::Repeated { name, .. }) => UnpivotRefusal::ColumnRepeated {
             name,
             entries: None,
         },
-        NotComputed::Table(why) => UnpivotRefusal::TableUnread { why },
-        other => UnpivotRefusal::TableUnread {
-            why: format!("{other:?}"),
-        },
+        KeysNotRead::Table(why) => UnpivotRefusal::TableUnread { why },
     }
 }
 
@@ -708,11 +707,10 @@ fn check<'a, A: Access<'a>>(
         // One zone.
         if kind == ColumnKind::DateTime {
             if table.is_none() {
-                table = Some(x.table(&x_def.columns, x_def.open).map_err(|f| {
-                    UnpivotRefusal::TableUnread {
-                        why: f.into_message(),
-                    }
-                })?);
+                table = Some(
+                    x.table(&x_def.columns, x_def.open)
+                        .map_err(|f| UnpivotRefusal::TableUnread { why: f.into() })?,
+                );
             }
             let t = table.as_ref().expect("the table, read above");
             let zones: Vec<(Option<String>, &str)> = keys

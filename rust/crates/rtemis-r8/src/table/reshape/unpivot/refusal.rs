@@ -16,6 +16,7 @@ use crate::memory::MemoryRefusal;
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
 use crate::problem::{Lit, Syntax, and_list, others};
+use crate::rules::TableNotRead;
 use crate::table::join::MAX_ROWS;
 
 /// An unpivot that the call's arguments or the table refuse.
@@ -46,12 +47,12 @@ pub enum UnpivotRefusal {
         /// The column.
         name: String,
         /// Why its cells do not read.
-        why: String,
+        why: TableNotRead,
     },
     /// A table that does not read.
     TableUnread {
         /// Why it does not read.
-        why: String,
+        why: TableNotRead,
     },
     /// A stacked column of a type that no unpivot stacks.
     ColumnType {
@@ -514,7 +515,7 @@ impl Refusal for UnpivotRefusal {
             UnpivotRefusal::ColumnUnknown { name, .. }
             | UnpivotRefusal::ColumnRepeated { name, .. } => text(name.clone()),
             UnpivotRefusal::ColumnUnread { why, .. } | UnpivotRefusal::TableUnread { why } => {
-                text(why.clone())
+                text(why.text(s))
             }
             UnpivotRefusal::ColumnType { ty, .. } => text(ty.clone()),
             UnpivotRefusal::EntryLengths { entries } => text(
@@ -805,10 +806,10 @@ mod tests {
             },
             UnpivotRefusal::ColumnUnread {
                 name: "a".into(),
-                why: "a list".into(),
+                why: TableNotRead::RepeatedName("id".into()),
             },
             UnpivotRefusal::TableUnread {
-                why: "a list".into(),
+                why: TableNotRead::RepeatedName("id".into()),
             },
             UnpivotRefusal::ColumnType {
                 name: "a".into(),

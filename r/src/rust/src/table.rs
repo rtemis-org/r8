@@ -1788,10 +1788,9 @@ fn choose(h: &Held, x: SEXP, rule: SEXP, function: &str) -> Asked {
                 },
                 &s,
             ),
-            NotChosen::Table(m) => Internal {
-                check: "the rows of the table".to_string(),
+            NotChosen::Table(t) => {
+                Internal::record_of(&rtemis_r8::diagnostic::tables::Check::from(t), &s)
             }
-            .record(&m, &s),
         }))
     })
 }
@@ -2766,7 +2765,7 @@ fn table_sort(x: Robj, by: Robj, descending: Robj, n_threads: i32) -> Result<Rob
             };
             let keys = match key_columns(RView::Whole(h.x), h.def(), &by) {
                 Ok(k) => k,
-                Err(e) => return Ok(not_computed_refusal(e, &[], false, false)),
+                Err(e) => return Ok(not_computed_refusal(e.into(), &[], false, false)),
             };
             let at = sort::order_rows(&keys, &directions, threads());
             let cols: Vec<usize> = (0..h.names.len()).collect();

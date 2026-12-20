@@ -17,7 +17,7 @@ use crate::memory::MemoryRefusal;
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
 use crate::problem::{Lit, Position, Syntax};
-use crate::rules::Shown;
+use crate::rules::{Shown, TableNotRead};
 use crate::table::join::MAX_ROWS;
 
 /// Why a new column's name is refused.
@@ -62,12 +62,12 @@ pub enum PivotRefusal {
         /// The column.
         name: String,
         /// Why its cells do not read.
-        why: String,
+        why: TableNotRead,
     },
     /// A table that does not read.
     TableUnread {
         /// Why it does not read.
-        why: String,
+        why: TableNotRead,
     },
     /// A names column of a type whose values name no column.
     NamesType {
@@ -399,7 +399,7 @@ impl Refusal for PivotRefusal {
             PivotRefusal::ColumnUnknown { name, .. }
             | PivotRefusal::ColumnRepeated { name, .. } => text(name.clone()),
             PivotRefusal::ColumnUnread { why, .. } | PivotRefusal::TableUnread { why } => {
-                text(why.clone())
+                text(why.text(s))
             }
             PivotRefusal::NamesType { ty, .. } | PivotRefusal::ValueType { ty, .. } => {
                 text(ty.clone())

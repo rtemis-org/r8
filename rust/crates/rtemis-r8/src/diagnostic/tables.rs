@@ -21,7 +21,7 @@ use super::{
 use crate::index::IndexFault;
 use crate::message::{group_digits as big, pluralize};
 use crate::problem::Syntax;
-use crate::rules::{RuleError, Undefined};
+use crate::rules::{OperandFault, RowsNotEvaluated, RuleError, TableNotRead, Undefined};
 
 /// The parts of a table that an index asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -411,10 +411,8 @@ pub fn calc_refusal(
             check: format!("the call of `{function}()` that computes `{}`", names[at]),
         }
         .record(&message, s),
-        N::Table(m) => Internal {
-            check: "the columns of the table".to_string(),
-        }
-        .record(&m, s),
+        N::Table(t) => Internal::record_of(&Check::from(t), s),
+        N::Internal(check) => Internal::record_of(&check, s),
     };
     CalcRefusal::Record(Box::new(record))
 }
@@ -680,7 +678,7 @@ impl FactFault {
 
 /// Tables that do not bind, a rename, a sort, the facts of a column, or a key
 /// of a summary that the table refuses.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum TableRefusal {
     /// A value to bind of another type than the first.
     BindType {
@@ -787,7 +785,7 @@ pub enum TableRefusal {
         /// The column.
         name: String,
         /// Why its cells do not read.
-        why: String,
+        why: TableNotRead,
     },
     /// A column that takes a column that a table type declares in another unit.
     UnitDiffers {
@@ -1272,7 +1270,7 @@ impl Refusal for TableRefusal {
                 ..Received::of(Object::Other)
             },
             TableRefusal::KeyUnread { why, .. } => Received {
-                text: Some(why.clone()),
+                text: Some(why.text(s)),
                 ..Received::of(Object::Other)
             },
             TableRefusal::UnitDiffers { taking, unit, .. } => Received {
@@ -1699,7 +1697,7 @@ impl Condition for Internal {
 
 /// What R8 checked when one of its own checks failed, which the core words
 /// ([`Internal::of`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Check {
     /// The stored form of the cells written to the column `column`, which
     /// construction gives in the column's storage.
@@ -1794,6 +1792,17 @@ pub enum Check {
     /// The call that an `each()` value holds in its member `expr`, which the
     /// value lacks.
     EachCall,
+    /// The reading of the table of a computation or of a choice of rows,
+    /// whose value R8 has checked as a table ([`TableNotRead`]).
+    TableRead(TableNotRead),
+    /// The operands of the evaluator of a table's rows, of the kinds and
+    /// shapes that the compilation of the rule or the expression gives
+    /// ([`OperandFault`]).
+    Rows(OperandFault),
+    /// The groups of the cells of a pivot whose aggregates a host computes,
+    /// which a pivot of `aggregates` holds and a pivot of `values_from` does
+    /// not.
+    PivotCells,
 }
 
 impl Check {
@@ -1835,6 +1844,9 @@ impl Check {
                 s.function(function)
             ),
             Check::EachCall => "the call that an `each()` value holds".to_string(),
+            Check::TableRead(_) => "the columns of the table".to_string(),
+            Check::Rows(_) => "the rows of the table".to_string(),
+            Check::PivotCells => "the groups of the cells of the pivot".to_string(),
         }
     }
 
@@ -1874,12 +1886,27 @@ impl Check {
                 pluralize(*expected as u64, "argument", "arguments")
             )),
             Check::EachCall => Some("the value holds no member `expr`".to_string()),
+            Check::TableRead(why) => Some(why.text(s)),
+            Check::Rows(fault) => Some(fault.text().to_string()),
+            Check::PivotCells => Some("the pivot holds no aggregates".to_string()),
             Check::Companion { function, plan } => Some(format!(
                 "`{}` has no body in Rust of its {}",
                 s.function(function),
                 companion_name(*plan)
             )),
             _ => None,
+        }
+    }
+}
+
+impl From<TableNotRead> for Check {
+    /// `why`, a table that does not read -> the check that failed: the
+    /// operands of the evaluator of rows for [`RowsNotEvaluated::Internal`],
+    /// the reading of the table otherwise. spec: R8/cleanup#typed-messages
+    fn from(why: TableNotRead) -> Check {
+        match why {
+            TableNotRead::Rows(RowsNotEvaluated::Internal(fault)) => Check::Rows(fault),
+            why => Check::TableRead(why),
         }
     }
 }
@@ -2085,7 +2112,7 @@ mod tests {
             },
             TableRefusal::KeyUnread {
                 name: "a".into(),
-                why: "a list".into(),
+                why: crate::rules::TableNotRead::RepeatedName("a".into()),
             },
             TableRefusal::UnitDiffers {
                 column: "dose".into(),
@@ -2363,7 +2390,7 @@ mod tests {
         assert_eq!(code(unknown), "unknown_column");
         let unread = N::Key(KeyError::Unread {
             name: "g".into(),
-            why: "a list".into(),
+            why: crate::rules::TableNotRead::RepeatedName("g".into()),
         });
         assert_eq!(code(unread), "key_unread");
         let call = N::Call {
@@ -2381,7 +2408,10 @@ mod tests {
             d.headline
                 .contains("the call of `demo::f()` that computes `m`")
         );
-        assert_eq!(code(N::Table("no table".into())), "internal");
+        assert_eq!(
+            code(N::Table(TableNotRead::RepeatedName("id".into()))),
+            "internal"
+        );
         let row = N::Row {
             at: 1,
             error: RowError {
@@ -2501,6 +2531,54 @@ mod tests {
         assert_eq!(
             d.cause.map(|c| c.headline).as_deref(),
             Some("the value holds no member `expr`")
+        );
+    }
+
+    /// A table that does not read is the record `internal` of the check that
+    /// failed, whose cause is the reason in the host's syntax: the reading of
+    /// the table, or the operands of the evaluator of rows.
+    /// spec: R8/cleanup#typed-messages
+    #[test]
+    fn a_table_that_does_not_read_is_the_record_of_its_check() {
+        use crate::problem::Neutral;
+        let repeated = TableNotRead::RepeatedName("id".into());
+        assert_eq!(repeated.text(&RSyntax), "two columns are named `id`");
+        assert_eq!(repeated.text(&Neutral), "two columns are named `id`");
+        // A count above `u32::MAX`, which a `usize` of 64 bits holds.
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(
+            TableNotRead::TooManyRowsToGroup(5_000_000_000).text(&Neutral),
+            "rows are grouped in a table of at most 4,294,967,295; this one has 5,000,000,000"
+        );
+        let d = Internal::record_of(&Check::from(repeated), &RSyntax);
+        assert_eq!(d.code, "internal");
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking the columns of the table."
+        );
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some("two columns are named `id`")
+        );
+        let fault = TableNotRead::Rows(RowsNotEvaluated::Internal(OperandFault::LogicalKind));
+        assert_eq!(Check::from(fault), Check::Rows(OperandFault::LogicalKind));
+        let d = Internal::record_of(&Check::Rows(OperandFault::LogicalKind), &RSyntax);
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking the rows of the table."
+        );
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some(OperandFault::LogicalKind.text())
+        );
+        let d = Internal::record_of(&Check::PivotCells, &RSyntax);
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking the groups of the cells of the pivot."
+        );
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some("the pivot holds no aggregates")
         );
     }
 

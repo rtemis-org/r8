@@ -362,7 +362,7 @@ fn a_grouping_of_texts_admits_their_hash_and_ranks_and_its_refusal_names_the_cal
         1,
         Some(&stated(function, limit)),
     ) {
-        Err(NotComputed::Memory(m)) => *m,
+        Err(NotGrouped::Memory(m)) => *m,
         other => panic!("{:?}", other.map(|g| g.map(|g| g.count))),
     };
     let m = refusal("R8::summarize", 1);
@@ -399,7 +399,7 @@ fn a_grouping_of_texts_admits_their_hash_and_ranks_and_its_refusal_names_the_cal
     // The hash grows, and the ranks of the two texts follow it.
     let (needs, groups, _) = needs_until_it_runs(|b| {
         groups_of(Json::new(&v), &def, &by, 1, Some(b)).map_err(|e| match e {
-            NotComputed::Memory(m) => m.memory,
+            NotGrouped::Memory(m) => m.memory,
             other => panic!("{other:?}"),
         })
     });
