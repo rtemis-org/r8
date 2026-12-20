@@ -3252,9 +3252,10 @@ fn duplicate(x: SEXP) -> SEXP {
 }
 
 /// The type object of the columns of the table value `x`, as `r8schema()` gives
-/// it: `type_table()` of each column with its exact type, unit, and description,
-/// closed, with the rules of the value's type. An extra column has the type
-/// that its vector holds as a column of a raven.
+/// it (`rtemis_r8::table::columns::schema()`): `type_table()` of each column with
+/// its exact type, unit, and description, closed, with the rules of the value's
+/// type. An extra column has the type that its vector holds as a column of a
+/// raven.
 ///
 /// @param x An R8 table.
 /// @return An `r8_field_type`.
@@ -3263,33 +3264,10 @@ fn duplicate(x: SEXP) -> SEXP {
 #[extendr]
 fn r8_table_schema(x: Robj) -> Result<Robj> {
     let h = Held::of(unsafe { x.get() }).map_err(fail)?;
-    let def = h.def();
-    let v = RView::Whole(unsafe { x.get() });
-    let mut columns = Vec::with_capacity(h.names.len());
-    for (i, k) in h.names.iter().enumerate() {
-        if let Some(c) = def.columns.iter().find(|c| c.name.as_str() == k) {
-            columns.push(c.clone());
-            continue;
-        }
-        // An extra column's effective type and facts, by its position in the
-        // value's metadata. spec: R8/class-system#table-metadata
-        let cells = RView::Whole(h.column(i));
-        let ty = rtemis_r8::access::column_type(&h.meta, i, k, None, v, cells)
-            .map_err(|_| fail(format!("column `{k}` has no type of a column")))?
-            .into_owned();
-        let f = h.meta.facts(i).cloned().unwrap_or_default();
-        let name = rtemis_r8::name::Name::column(&**k).map_err(|e| fail(e.to_string()))?;
-        columns.push(rtemis_r8::ir::ColumnDef::new(rtemis_r8::ir::FieldDef {
-            description: f.description.unwrap_or_default().into(),
-            unit: f.unit.map(String::into_boxed_str),
-            ..rtemis_r8::ir::FieldDef::new(name, ty)
-        }));
-    }
-    let t = FieldType::Table {
-        columns: columns.into_boxed_slice(),
-        open: false,
-        rules: def.rules.clone().into(),
-    };
+    let names = h.names.iter().map(|s| &**s);
+    let cells = |i| RView::Whole(h.column(i));
+    let t = rtemis_r8::table::columns::schema(h.def(), names, &h.meta, RView::Whole(h.x), cells)
+        .map_err(columns_failure)?;
     let mut out = crate::irser::to_r(&t).map_err(|e| fail(e.to_string()))?;
     out.set_class(["r8_field_type"])?;
     Ok(out)

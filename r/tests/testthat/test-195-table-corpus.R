@@ -203,6 +203,7 @@ test_that("R's functions give the tables and the refusals of the corpus", {
       "convert.json",
       "index.json",
       "rename.json",
+      "schema.json",
       "select.json",
       "sort.json",
       "take.json"
@@ -210,7 +211,7 @@ test_that("R's functions give the tables and the refusals of the corpus", {
   )
   ran <- 0L
   # The rows of `R8::Columns` are the next test's.
-  for (file in setdiff(names(suites), "columns.json")) {
+  for (file in setdiff(names(suites), c("columns.json", "schema.json"))) {
     suite <- suites[[file]]
     versions <- list()
     integers <- list()
@@ -512,6 +513,40 @@ test_that("r8columns() gives the rows of R8::Columns of the corpus", {
       }
       want <- vapply(rows, function(r) r[["declared"]], NA)
       expect_identical(as.logical(got[["declared"]]), want, info = case[["id"]])
+    })
+  }
+  report$close()
+})
+
+test_that("r8schema() gives the type of the corpus's tables", {
+  dir <- corpus_dir("table")
+  skip_if(is.null(dir), "the conformance corpus is not in a source package")
+  report <- corpus_report("schema", "schema")
+  suite <- corpus_suites(dir)[["schema.json"]]
+  versions <- list()
+  for (doc in suite[["ir"]]) {
+    for (t in doc[["types"]]) {
+      versions[[paste0(doc[["namespace"]], "::", t[["name"]])]] <- t[[
+        "version"
+      ]]
+      expect_length(r8_declare_type(t, doc[["namespace"]])[["code"]], 0L)
+    }
+  }
+  for (case in suite[["cases"]]) {
+    report$start("table/schema.json", case)
+    type <- case[["type"]]
+    doc <- c(
+      list(
+        `$type` = type,
+        `$types` = stats::setNames(list(versions[[type]]), type)
+      ),
+      case[["input"]]
+    )
+    res <- r8_value_from_document(corpus_json(doc), type, FALSE)
+    report$run({
+      expect_null(res[["errors"]], info = case[["id"]])
+      got <- r8_json_parse(r8to_json(r8schema(res[["value"]])))
+      expect_identical(got, case[["expect"]][["type"]], info = case[["id"]])
     })
   }
   report$close()

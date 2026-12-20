@@ -138,6 +138,7 @@
             "set_call",
             "rules_of",
             "columns",
+            "schema",
             "r8d_write",
             "r8d_read",
             "descriptor_write",
@@ -4626,6 +4627,40 @@
                       }
                     }
                   }
+                }
+              }
+            }
+          },
+          "not": {
+            "required": [
+              "options"
+            ]
+          }
+        },
+        {
+          "required": [
+            "type",
+            "input",
+            "expect"
+          ],
+          "properties": {
+            "op": {
+              "const": "schema"
+            },
+            "input": {
+              "description": "A table value's JSON document.",
+              "type": "object"
+            },
+            "expect": {
+              "type": "object",
+              "required": [
+                "type"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "description": "The IR of the closed table type that `r8schema()` gives of the value: each column's declaration, or its effective type with the unit and the description of `$facts`, and the rules of the value's type.",
+                  "type": "object"
                 }
               }
             }

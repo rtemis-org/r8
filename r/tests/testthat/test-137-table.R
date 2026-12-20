@@ -2029,6 +2029,9 @@ test_that("r8schema() of a table gives its columns, which declare a table type",
     expect_identical(format(L4)[-1L], c("  a: double", "  b: integer"))
     expect_identical(names(L4(a = 1, b = 2L)), c("a", "b"))
     O <- new_table_type("O", columns = list(a = type_double()), open = TRUE)
+    # A document of `O` with two extra columns reads back to the same value.
+    o <- O(a = 1, y = "u", z = 2L)
+    expect_identical(r8from_json(O, r8to_json(o)), o)
     expect_error(
       new_table_type("O2", like = O),
       class = "r8_error_copy_omits_open"

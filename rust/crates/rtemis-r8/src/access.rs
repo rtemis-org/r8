@@ -2806,12 +2806,14 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
                 .map(|i| order.item(i).and_then(Node::as_str).unwrap_or_default())
                 .collect();
             let index = NameIndex::new(listed.len());
+            // A column that `$order` lists takes its place there after every
+            // other column, which keeps its place in the document.
             let place = |k: &str| {
                 index
                     .find(k, |i| listed[i])
                     .first()
                     .filter(|&i| order.item(i).and_then(Node::as_str).is_some())
-                    .unwrap_or(usize::MAX)
+                    .map_or(0, |i| i + 1)
             };
             columns.sort_by_cached_key(|(k, _)| place(k));
         }

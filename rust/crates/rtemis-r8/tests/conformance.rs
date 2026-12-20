@@ -577,6 +577,7 @@ fn conformance_corpus() {
                 "keep_rules" => run_keep_rules(case),
                 "rules_of" => run_rules_of(ir.as_ref(), case),
                 "columns" => run_columns(ir.as_ref(), case),
+                "schema" => run_schema(ir.as_ref(), case),
                 "assign" => run_assign(ir.as_ref(), case),
                 "rename" => run_rename(ir.as_ref(), case),
                 "call" => run_call(ir.as_ref(), case),
@@ -1601,6 +1602,45 @@ fn run_columns(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         out.push(Value::Object(m));
     }
     let got = serde_json::json!({ "columns": out });
+    (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
+}
+
+/// Runs one `schema` case: the IR of the type that `r8schema()` gives of a
+/// value of the table type `type`, `input`
+/// (`rtemis_r8::table::columns::schema()`).
+fn run_schema(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    use rtemis_r8::access::{Access, Json};
+    use rtemis_r8::ir::TypeDef;
+    use rtemis_r8::rules::TypeLookup;
+    use rtemis_r8::table::columns::schema;
+    let Some(docs) = ir else {
+        return Some("a `schema` case needs the suite's `ir`".into());
+    };
+    let ty = need!(type_name(&case["type"]), "`type`");
+    let Some(TypeDef::Table(def)) = docs.find(&ty) else {
+        return Some(format!("`{ty}` is not a table of the suite's `ir`"));
+    };
+    let problems = validate(&case["input"], &ty, docs);
+    if !problems.is_empty() {
+        return Some(format!("the input is invalid: {problems:?}"));
+    }
+    let doc = Json::new(&case["input"]);
+    let table = need!(
+        doc.table(&def.columns, def.open)
+            .map_err(|e| format!("{e:?}")),
+        "the input's table"
+    );
+    let meta = need!(
+        doc.table_metadata(&def.columns, &table)
+            .map_err(|e| format!("{e:?}")),
+        "the input's metadata"
+    );
+    let names = table.columns.iter().map(|(n, _)| n.as_ref());
+    let got = need!(
+        schema(def, names, &meta, doc, |i| table.columns[i].1).map_err(|e| format!("{e:?}")),
+        "the schema"
+    );
+    let got = serde_json::json!({ "type": need!(serde_json::to_value(&got), "the schema's JSON") });
     (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
 }
 

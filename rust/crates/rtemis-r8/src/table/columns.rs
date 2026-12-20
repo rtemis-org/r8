@@ -202,6 +202,46 @@ pub fn column_types<'m, 'n, 'a, A: Access<'a> + Copy>(
     })
 }
 
+/// The schema of a table of the type `def`, whose metadata is `meta`, of the
+/// columns `names` in their order, as `r8schema()` gives it: a closed table
+/// type with the rules of `def`, of each column's declaration where `def`
+/// declares it, and else of its effective type ([`column_types()`]) with the
+/// unit and the description of the metadata's facts. An error is a column
+/// whose type does not read, or whose name is no name of a column, which a
+/// table that R8 has checked never holds.
+/// spec: R8/raven#values
+pub fn schema<'n, 'a, A: Access<'a> + Copy>(
+    def: &TableDef,
+    names: impl IntoIterator<Item = &'n str>,
+    meta: &TableMetadata,
+    v: A,
+    cells: impl Fn(usize) -> A,
+) -> Result<FieldType, TableNotRead> {
+    let columns = column_types(def, names, meta, v, cells)
+        .enumerate()
+        .map(|(i, t)| {
+            let (name, declared, ty) = t?;
+            if let Some(c) = declared {
+                return Ok(c.clone());
+            }
+            let column = Name::column(name)
+                .map_err(|_| Form::new("column_name", crate::name::column_name_text(name)))?;
+            let facts = meta.facts(i);
+            let text = |f: fn(&ColumnFacts) -> &Option<String>| facts.and_then(|x| f(x).clone());
+            Ok(ColumnDef::new(FieldDef {
+                description: text(|f| &f.description).unwrap_or_default().into(),
+                unit: text(|f| &f.unit).map(String::into_boxed_str),
+                ..FieldDef::new(column, ty.into_owned())
+            }))
+        })
+        .collect::<Result<Box<[ColumnDef]>, Form>>()?;
+    Ok(FieldType::Table {
+        columns,
+        open: false,
+        rules: def.rules.clone().into(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,5 +321,28 @@ mod tests {
         // cells, which a literal does not hold.
         let unread: Result<Vec<_>, _> = columns(&def, ["id", "w", "x"], &meta, v, cells).collect();
         assert!(matches!(unread, Err(TableNotRead::Form(_))));
+        // The schema: the declaration of `id`, and `w` of its stored type with
+        // its unit, closed, with the rules of the type.
+        let FieldType::Table {
+            columns: got,
+            open,
+            rules,
+        } = schema(&def, ["id", "w"], &meta, v, cells).expect("a schema")
+        else {
+            panic!("a table type");
+        };
+        assert!(!open && rules.is_empty());
+        assert_eq!(got[0], def.columns[0]);
+        let w = ColumnDef::new(FieldDef {
+            unit: Some("kg".into()),
+            ..FieldDef::new(Name::column("w").expect("a name"), FieldType::Logical)
+        });
+        assert_eq!(got[1], w);
+        let unread = schema(&def, ["id", "w", "x"], &meta, v, cells);
+        assert!(matches!(unread, Err(TableNotRead::Form(_))));
+        let mut b = TableMetadata::builder(1);
+        b.push(Some(FieldType::Logical), ColumnFacts::default());
+        let named = schema(&def, ["$w"], &b.finish(), v, cells);
+        assert!(matches!(named, Err(TableNotRead::Form(f)) if f.code == "column_name"));
     }
 }

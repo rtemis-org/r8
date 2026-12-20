@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 96 files of 1117 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 96 files of 1118 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -99,7 +99,7 @@ What each feature does, in 96 files of 1117 tests. The runtime has its own tests
 | `test-192-rules-of.R` | `r8rules()` gives the rules of a declaration or of a value as a list of `rule()` values named by their IDs, which another declaration takes as its own. The rules of an enum belong to its variants. | 8 |
 | `test-193-paths.R` | A problem's path is the R expression that reads the element at fault: `[` for an element of an atomic vector, `[[` for an element of a list and for the value at a key of a map, which reads the element of a named vector and of a named list alike. | 3 |
 | `test-194-positions.R` | A field of `type_position()` holds positions from 1 in R and from 0 in R8's records, so one value has one JSON form, one file, and one hash in every language. The rules `in_bounds()` and `disjoint()` bound positions; a rule that compares a position with a number is refused at declaration. | 15 |
-| `test-195-table-corpus.R` | R's functions `x[i, j]`, `r8select()`, `r8drop()`, `r8sort()`, `r8rename()`, `rbind()`, and `r8convert()` give the result tables, the refusals, and the messages of the cases of `index`, `take`, `select`, `drop`, `sort`, `rename`, `bind`, and `convert` of the conformance corpus. | 2 |
+| `test-195-table-corpus.R` | R's functions `x[i, j]`, `r8select()`, `r8drop()`, `r8sort()`, `r8rename()`, `rbind()`, and `r8convert()` give the result tables, the refusals, and the messages of the cases of `index`, `take`, `select`, `drop`, `sort`, `rename`, `bind`, and `convert` of the conformance corpus. | 3 |
 | `test-196-progress-line.R` | The progress line that a long map draws in an interactive session: the stack of the open maps on one line, written over itself to standard error. Tests run in a session that is not interactive, so each test of the line sets the console of R8's tests (`r8_progress_force()`), in which the session draws in ASCII, and reads what the line writes to standard error. | 12 |
 | `test-197-grouping-memory.R` | The memory of a grouping of rows by key columns: r8summarize(), r8map(), and r8set() with `by`, and r8pivot(), admit the arrays that the rows bound before the grouping, then the index of the groups as the grouping allocates it, within the setting `memory_limit`. The index of one key of integers is a direct index of its range, admitted once the pass of its bounds gives the width; the keys of several columns refine a direct index of the groups so far times the places of each key; a key of texts is a hash, admitted before each growth. A need above the limit is the refusal of the call's function, and a need above half the limit runs with the message `memory_share`. | 5 |
 | `test-198-value-guards.R` | A value's attributes, and the base functions that take a value apart. | 10 |
