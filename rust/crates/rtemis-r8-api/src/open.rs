@@ -74,7 +74,7 @@ impl Held {
             // refused, when the code reads the value as a type that it names.
             if !matches!(
                 e.code.as_str(),
-                "not_lent" | "not_pinned" | "declaration_changed"
+                abi::CODE_STATE_NOT_LENT | abi::CODE_DECLARATION_NOT_PINNED | "declaration_changed"
             ) {
                 return Err(e);
             }

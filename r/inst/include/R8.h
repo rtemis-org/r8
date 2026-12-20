@@ -79,6 +79,19 @@ typedef int32_t R8Status;
  * once the function has returned. */
 #define R8_UNWIND 2
 
+/* The protocol signals of R8's C interface: codes of an error report that
+ * direct the caller's next operation. `R8_CODE_STATE_NOT_LENT`: the value's
+ * state is not the module's, whose fields the caller reads by name.
+ * `R8_CODE_DECLARATION_NOT_PINNED`: R8 holds no declaration that the module
+ * was compiled against, which the caller gives (`pin`) before it calls again.
+ * `R8_CODE_CODEC_OTHER_MODULE`: the type's codec has another module, and the
+ * caller builds the value from its fields (`value_of_fields`).
+ * `R8_CODE_UNWIND`: the code of a report whose status is R8_UNWIND. */
+#define R8_CODE_STATE_NOT_LENT "state_not_lent"
+#define R8_CODE_DECLARATION_NOT_PINNED "declaration_not_pinned"
+#define R8_CODE_CODEC_OTHER_MODULE "codec_other_module"
+#define R8_CODE_UNWIND "unwind"
+
 /* An error report, filled by the callee that returns R8_ERROR. `code` is a
  * stable code, such as "decode_failed"; `message` says what went wrong and
  * how to fix it. Both are truncated to fit and always NUL-terminated. */
@@ -151,7 +164,7 @@ typedef struct R8Reader {
    * struct, or of an implementor of the trait that `name` names, by `kind`, an
    * R8_VALUE_* constant. A value of a Rust-stored type is built by its codec.
    * Where R jumps while it builds the value, it returns R8_UNWIND with the
-   * code `unwind`, as the `R8Api` functions do. */
+   * code R8_CODE_UNWIND, as the `R8Api` functions do. */
   R8Status (*value)(void *context, R8Node node, uint32_t kind, const char *name, SEXP *out,
                     R8Error *err);
 } R8Reader;
@@ -324,18 +337,18 @@ typedef struct R8Api {
   uint32_t size;
   /* Wraps a state of a registered Rust-stored type, which the caller's
    * module built, as an R8 value. R8 owns the state once it returns R8_OK;
-   * on an error the state stays the caller's. The code `other_module`
+   * on an error the state stays the caller's. R8_CODE_CODEC_OTHER_MODULE
    * reports a type whose codec has another module, whose value
    * `value_of_fields` builds. */
   R8Status (*new_value)(const char *type_name, const void *module, void *state, SEXP *value,
                         R8Error *err);
   /* Lends the state of a value of the named type to the caller's module; the
-   * state stays valid while `value` is protected. The code `not_lent` reports
+   * state stays valid while `value` is protected. R8_CODE_STATE_NOT_LENT reports
    * a value of the type whose state the module does not read: an R-stored
    * value, or one whose codec has another module, whose fields the caller
    * reads by name as R values instead; `type_mismatch` reports any other
-   * object. Of a value whose state the module does not read, `not_pinned`
-   * reports that R8 does not hold the declaration of the named type that the
+   * object. Of a value whose state the module does not read,
+   * R8_CODE_DECLARATION_NOT_PINNED reports that R8 does not hold the declaration of the named type that the
    * module was compiled against, which the caller gives it (`pin`), and
    * `declaration_changed` that the registered declaration does not refine it,
    * so the module does not read the value's fields. */

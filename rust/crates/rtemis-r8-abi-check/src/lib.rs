@@ -11,6 +11,7 @@ unsafe extern "C" {
     fn r8_abi_positions() -> u32;
     fn r8_abi_values() -> u32;
     fn r8_abi_declared_in_r() -> u32;
+    fn r8_abi_protocol_code(i: u32) -> *const std::ffi::c_char;
 }
 
 /// The sizes and offsets of `R8.h`, in the order of `rtemis_r8::abi::struct_offsets()`.
@@ -46,4 +47,18 @@ pub fn c_constants() -> (u32, u32, u32, u32, u32) {
 pub fn c_declared_in_r() -> u32 {
     // SAFETY: the function takes no arguments and returns a constant.
     unsafe { r8_abi_declared_in_r() }
+}
+
+/// The protocol signals `R8_CODE_*` as the header defines them, in its
+/// order, which `rtemis_r8::abi::PROTOCOL_CODES` follows.
+pub fn c_protocol_codes() -> Vec<String> {
+    (0..)
+        // SAFETY: the function returns a static NUL-terminated string, or
+        // NULL past the last code.
+        .map_while(|i| {
+            let p = unsafe { r8_abi_protocol_code(i) };
+            (!p.is_null()).then(|| unsafe { std::ffi::CStr::from_ptr(p) })
+        })
+        .map(|c| c.to_string_lossy().into_owned())
+        .collect()
 }

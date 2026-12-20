@@ -52,6 +52,36 @@ pub const ERROR: Status = 1;
 /// `R8_UNWIND`: R jumped (an error or an interrupt) inside `R8Api.protect`.
 pub const UNWIND: Status = 2;
 
+/// `R8_CODE_STATE_NOT_LENT`: `value_state` and `upcast_state` lend no
+/// state, since the value's state is not the calling module's (an R-stored
+/// value, or one whose codec has another module); the caller reads the
+/// value's fields by name. A protocol signal of R8's C interface, which
+/// directs the caller's next operation and is no entry of the catalog.
+/// spec: R8/cleanup#the-catalog
+pub const CODE_STATE_NOT_LENT: &str = "state_not_lent";
+/// `R8_CODE_DECLARATION_NOT_PINNED`: R8 holds no declaration of the named
+/// type that the calling module was compiled against; the caller gives it
+/// (`R8Api.pin`) and calls again. A protocol signal, as
+/// [`CODE_STATE_NOT_LENT`] is.
+pub const CODE_DECLARATION_NOT_PINNED: &str = "declaration_not_pinned";
+/// `R8_CODE_CODEC_OTHER_MODULE`: `new_value` wraps no state, since the
+/// type's codec has another module; the caller builds the value from its
+/// fields (`R8Api.value_of_fields`). A protocol signal, as
+/// [`CODE_STATE_NOT_LENT`] is.
+pub const CODE_CODEC_OTHER_MODULE: &str = "codec_other_module";
+/// `R8_CODE_UNWIND`: the code of an error report whose status is
+/// [`UNWIND`], a jump of R that R8 holds and continues once the compiled code
+/// has returned. A protocol signal, as [`CODE_STATE_NOT_LENT`] is.
+pub const CODE_UNWIND: &str = "unwind";
+/// The protocol signals of R8's C interface, in the order of `R8.h`, which
+/// the abi-check compares with the header's `R8_CODE_*`.
+pub const PROTOCOL_CODES: [&str; 4] = [
+    CODE_STATE_NOT_LENT,
+    CODE_DECLARATION_NOT_PINNED,
+    CODE_CODEC_OTHER_MODULE,
+    CODE_UNWIND,
+];
+
 /// `R8_CALL_HAS_SEED`: [`CallInputs::seed`] holds a seed.
 pub const CALL_HAS_SEED: u32 = 1;
 

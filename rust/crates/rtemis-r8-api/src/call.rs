@@ -222,14 +222,14 @@ impl<T> Receiver<'_, T> {
             return Ok(Receiver::Borrowed(unsafe { &*state.cast::<T>() }));
         }
         let mut e = Error::from_abi(status, &err);
-        if e.code == "not_pinned" {
+        if e.code == abi::CODE_DECLARATION_NOT_PINNED {
             pin::<T>()?;
             err = api::blank();
             let status = unsafe { f(x, T::TYPE_NAME.as_ptr(), module(), &mut state, &mut err) };
             e = Error::from_abi(status, &err);
         }
         match e.code.as_str() {
-            "not_lent" => {}
+            abi::CODE_STATE_NOT_LENT => {}
             "type_mismatch" => {
                 return Err(Error::new(
                     "type_mismatch",
@@ -620,7 +620,7 @@ pub(crate) fn rust_value<T: RustStored>(value: T) -> std::result::Result<SEXP, J
     // R8 owns the state only once it has wrapped it.
     let state = unsafe { Box::from_raw(state) };
     let e = Error::from_abi(status, &err);
-    if e.code != "other_module" {
+    if e.code != abi::CODE_CODEC_OTHER_MODULE {
         return Err(Jumped::Error(e));
     }
     value_of_fields(state).map_err(Jumped::Error)

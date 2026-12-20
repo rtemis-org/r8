@@ -42,3 +42,11 @@ fn constants_match() {
 fn declared_in_r_matches() {
     assert_eq!(rtemis_r8_abi_check::c_declared_in_r(), abi::DECLARED_IN_R);
 }
+
+#[test]
+fn protocol_codes_match() {
+    assert_eq!(
+        rtemis_r8_abi_check::c_protocol_codes(),
+        abi::PROTOCOL_CODES.map(String::from)
+    );
+}

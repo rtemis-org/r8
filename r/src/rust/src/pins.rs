@@ -130,14 +130,14 @@ fn report(package: &str, q: &QualifiedName, found: &[Difference]) -> String {
 }
 
 /// Whether `module` may read the fields of a value of the type `type_name`:
-/// `not_pinned` when R8 does not hold the declaration that it was compiled
-/// against, and `declaration_changed` when the registered one does not refine
-/// it.
+/// `declaration_not_pinned` when R8 does not hold the declaration that it was
+/// compiled against, and `declaration_changed` when the registered one does
+/// not refine it.
 pub(crate) fn check(module: *const c_void, type_name: &str) -> Result<(), (&'static str, String)> {
     let mut held = modules();
     let not_pinned = || {
         (
-            "not_pinned",
+            rtemis_r8::abi::CODE_DECLARATION_NOT_PINNED,
             format!("R8 does not hold the compiled declaration of `{type_name}`"),
         )
     };

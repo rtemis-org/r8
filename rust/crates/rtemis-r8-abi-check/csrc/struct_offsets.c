@@ -72,3 +72,12 @@ unsigned r8_abi_statuses(void) { return R8_OK | R8_ERROR << 4 | R8_UNWIND << 8; 
 
 /* R8_DECLARED_IN_R. */
 unsigned r8_abi_declared_in_r(void) { return R8_DECLARED_IN_R; }
+
+/* The protocol signal `i` of R8_CODE_STATE_NOT_LENT,
+ * R8_CODE_DECLARATION_NOT_PINNED, R8_CODE_CODEC_OTHER_MODULE, and
+ * R8_CODE_UNWIND, in that order; NULL past the last. */
+const char *r8_abi_protocol_code(unsigned i) {
+  static const char *const codes[] = {R8_CODE_STATE_NOT_LENT, R8_CODE_DECLARATION_NOT_PINNED,
+                                      R8_CODE_CODEC_OTHER_MODULE, R8_CODE_UNWIND};
+  return i < sizeof(codes) / sizeof(codes[0]) ? codes[i] : 0;
+}

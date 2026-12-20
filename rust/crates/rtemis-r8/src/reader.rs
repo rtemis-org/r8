@@ -436,7 +436,7 @@ mod tests {
                 }
                 FieldType::Named { name } if name.to_string() == "demo::Jump" => Err(HostFailure {
                     status: abi::UNWIND,
-                    code: "unwind",
+                    code: abi::CODE_UNWIND,
                     message: "R jumped".to_string(),
                 }),
                 other => Err(HostFailure {
@@ -483,7 +483,7 @@ mod tests {
             // A jump that the host holds is R8_UNWIND, as the R8Api functions
             // report it.
             let (status, _, code) = read(a, abi::VALUE_TYPE, c"demo::Jump");
-            assert_eq!((status, code.as_str()), (abi::UNWIND, "unwind"));
+            assert_eq!((status, code.as_str()), (abi::UNWIND, abi::CODE_UNWIND));
         }
     }
 

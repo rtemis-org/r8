@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_ffi::{R_xlen_t, SEXPTYPE, VECTOR_ELT};
-use rtemis_r8::abi::{Codec, ERROR, Error, OK, Sexp, Status, UNWIND};
+use rtemis_r8::abi::{self, Codec, ERROR, Error, OK, Sexp, Status, UNWIND};
 use rtemis_r8::diagnostic::codecs::VariantMismatch;
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::messages::r_package::CodecMissing;
@@ -425,7 +425,7 @@ pub(crate) fn unscoped<T>(f: impl FnOnce() -> T) -> T {
 pub(crate) fn jumped(text: &str) -> (&'static str, String) {
     if is_jump_held() {
         (
-            "unwind",
+            abi::CODE_UNWIND,
             "R jumped; R8 continues the jump once the compiled code returns".to_string(),
         )
     } else {
@@ -721,7 +721,7 @@ fn report<C: AsRef<str>>(
         Ok(Ok(())) => OK,
         Ok(Err((code, message))) => {
             set_error(err, code.as_ref(), &message);
-            if code.as_ref() == "unwind" {
+            if code.as_ref() == abi::CODE_UNWIND {
                 UNWIND
             } else {
                 ERROR
@@ -753,7 +753,7 @@ fn new_value(
     };
     if unsafe { (*vt).module } != module {
         return Err((
-            "other_module",
+            abi::CODE_CODEC_OTHER_MODULE,
             format!(
                 "the codec of `{name}` is in the compiled code of another package, which builds its states"
             ),
@@ -1116,7 +1116,7 @@ pub unsafe extern "C" fn r8_api_upcast_state(
 /// Lends the state of `value`, a value of the type `type_name` or, with
 /// `upcast`, of a struct that extends it, to `module`: the codec of the
 /// value has the same module and, for another type, embeds the state of
-/// `type_name`. `not_lent` reports any other value of the type, or of a
+/// `type_name`. `state_not_lent` reports any other value of the type, or of a
 /// registered subtype with `upcast`, whose fields the module may read, and
 /// `pins::check()`'s codes one whose fields it may not; `type_mismatch` any
 /// other object. The state of a value read
@@ -1183,7 +1183,7 @@ fn lend(
     Err(if is_one {
         match crate::pins::check(module, &name) {
             Ok(()) => (
-                "not_lent".into(),
+                abi::CODE_STATE_NOT_LENT.into(),
                 format!("the state of the `{held}` is not this module's to read"),
             ),
             Err((code, message)) => (code.into(), message),

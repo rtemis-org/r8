@@ -337,7 +337,7 @@ static R8Status protect_on(ProtectMode mode, SEXP (*fn)(void *data), void *data,
     return R8_ERROR;
   }
   if (held) {
-    set_error(err, "unwind", "a jump of R is held; the code returns before it calls R");
+    set_error(err, R8_CODE_UNWIND, "a jump of R is held; the code returns before it calls R");
     return R8_UNWIND;
   }
   Protected p;
@@ -353,7 +353,7 @@ static R8Status protect_on(ProtectMode mode, SEXP (*fn)(void *data), void *data,
       SETCAR(held_value, CAR(continuation));
     }
     SETCAR(continuation, R_NilValue);
-    set_error(err, "unwind", "R raised a condition inside R8Api.protect");
+    set_error(err, R8_CODE_UNWIND, "R raised a condition inside R8Api.protect");
     return R8_UNWIND;
   }
   scope = 0;

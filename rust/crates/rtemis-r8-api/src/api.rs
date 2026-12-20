@@ -135,12 +135,6 @@ pub enum Jumped {
     Error(Error),
 }
 
-/// The code of an [`Error`] that stands for a jump of R that `R8Api.protect`
-/// caught, or that an `R8Api` function reports while R8 holds a jump: a
-/// codec function or an impl that returns it reports `R8_UNWIND`, and R8
-/// continues the jump once the function has returned.
-pub(crate) const UNWIND_CODE: &str = "unwind";
-
 thread_local! {
     /// Whether a call through `R8Api` in the running call of a package's
     /// function returned `R8_UNWIND`: R8 holds a jump of R, which it
@@ -163,13 +157,14 @@ pub(crate) fn unwound_in<T>(f: impl FnOnce() -> T) -> (T, bool) {
 
 impl Jumped {
     /// The error, for code that carries a [`crate::Result`]: a jump keeps the
-    /// code [`UNWIND_CODE`], which the function R8 called reports as
+    /// code [`abi::CODE_UNWIND`], which the function R8 called reports as
     /// `R8_UNWIND`.
     pub(crate) fn into_error(self) -> Error {
         match self {
-            Jumped::Unwind(_) => {
-                Error::new(UNWIND_CODE, "R raised a condition inside R8Api.protect")
-            }
+            Jumped::Unwind(_) => Error::new(
+                abi::CODE_UNWIND,
+                "R raised a condition inside R8Api.protect",
+            ),
             Jumped::Error(e) => e,
         }
     }

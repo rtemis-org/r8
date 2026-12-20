@@ -240,15 +240,15 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
   )
   info <- paste(out, collapse = "\n")
   expect_true(
-    "exact not_pinned type_mismatch type_mismatch type_mismatch " %in% out,
+    "exact declaration_not_pinned type_mismatch type_mismatch type_mismatch " %in% out,
     info = info
   )
   expect_true(
-    "upcast not_pinned not_pinned type_mismatch " %in% out,
+    "upcast declaration_not_pinned declaration_not_pinned type_mismatch " %in% out,
     info = info
   )
-  expect_true("r_stored not_pinned " %in% out, info = info)
-  expect_true("wrap other_module codec_missing " %in% out, info = info)
+  expect_true("r_stored declaration_not_pinned " %in% out, info = info)
+  expect_true("wrap codec_other_module codec_missing " %in% out, info = info)
   expect_true("pin record_format " %in% out, info = info)
   expect_true("mixed bad_record " %in% out, info = info)
   # A child whose R declaration declares the same fields without `extends`
