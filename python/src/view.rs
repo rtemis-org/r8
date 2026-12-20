@@ -233,7 +233,7 @@ impl<'a> PyView<'a> {
     /// row.
     fn at(self) -> Option<Ref<'a>> {
         match self.0 {
-            JsonOf::V(n) => Some(n),
+            JsonOf::V(n) | JsonOf::Column(n, _) => Some(n),
             JsonOf::Cell(c, i) => c.item(i),
             JsonOf::Missing | JsonOf::Row(..) => None,
         }

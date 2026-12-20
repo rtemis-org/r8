@@ -802,6 +802,68 @@
       }
     },
     {
+      "id": "columns-lists-declared",
+      "description": "`$columns` lists a declared column.",
+      "op": "decode",
+      "type": "ns::Vitals",
+      "input": {
+        "$length": 1,
+        "age": [
+          1.0
+        ],
+        "sbp": [
+          null
+        ],
+        "x": [
+          1.0
+        ],
+        "$columns": {
+          "age": {
+            "kind": "double"
+          },
+          "x": {
+            "kind": "double"
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "column_type",
+            "path": "/$columns/age"
+          }
+        ]
+      }
+    },
+    {
+      "id": "columns-lists-absent",
+      "description": "`$columns` lists a name that is no column of the document.",
+      "op": "decode",
+      "type": "ns::Vitals",
+      "input": {
+        "$length": 1,
+        "age": [
+          1.0
+        ],
+        "sbp": [
+          null
+        ],
+        "$columns": {
+          "zz": {
+            "kind": "double"
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "column_type",
+            "path": "/$columns/zz"
+          }
+        ]
+      }
+    },
+    {
       "id": "fact-of",
       "description": "`of` names the column whose original texts an extra column holds.",
       "op": "decode",

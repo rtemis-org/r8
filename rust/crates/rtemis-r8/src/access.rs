@@ -2173,6 +2173,10 @@ pub enum JsonOf<N> {
     /// Cell `i` of a table column: an array, or a factor's
     /// `{"levels", "codes"}`.
     Cell(N, usize),
+    /// The cells of an extra column of a table document, with the column's
+    /// type in `"$columns"`, which the column's kind reads without a lookup
+    /// ([`Access::column_kind()`]).
+    Column(N, N),
 }
 
 /// A handle into a `serde_json::Value`.
@@ -2194,7 +2198,7 @@ impl<'a, N: Node<'a>> JsonOf<N> {
     /// The node the handle names, if it names one.
     fn val(self) -> Option<N> {
         match self {
-            JsonOf::V(v) => Some(v),
+            JsonOf::V(v) | JsonOf::Column(v, _) => Some(v),
             JsonOf::Cell(c, i) if c.is_array() => c.item(i),
             _ => None,
         }
@@ -2239,42 +2243,6 @@ impl<'a, N: Node<'a>> JsonOf<N> {
             .ok_or_else(|| self.mismatch(want))
     }
 
-    /// The type that a table document lists for its column `name` in
-    /// `"$columns"`, `None` where it lists none. An error, at the listed
-    /// type, is a type that does not read or is no column type, and a column
-    /// type that fails the checks of a declared one
-    /// ([`crate::ir::check_column_type`]), such as a factor of no levels or
-    /// a zone that the zone database does not name.
-    fn listed_type(self, name: &str) -> Read<Option<FieldType>> {
-        let at = || format!("/$columns/{}", esc(name));
-        let Some(listed) = self
-            .val()
-            .and_then(|v| v.get("$columns"))
-            .and_then(|c| c.get(name))
-        else {
-            return Ok(None);
-        };
-        let ty = listed
-            .with_value(|v| <FieldType as serde::Deserialize>::deserialize(v))
-            .ok()
-            .filter(crate::ir::is_column_type)
-            .ok_or_else(|| {
-                Form::new(
-                    "column_type",
-                    format!("column `{name}` of an open table needs its type in `$columns`: a scalar, a factor, or type_option() of one"),
-                )
-                .at(at())
-            })?;
-        match crate::ir::check_column_type(&ty).into_iter().next() {
-            None => Ok(Some(ty)),
-            Some(e) => Err(Form::new(
-                e.code,
-                format!("the type of column `{name}` in `$columns`: {}", e.message),
-            )
-            .at(format!("{}{}", at(), e.path))),
-        }
-    }
-
     /// The own rules that a table document holds in `"$rules"`, each in the
     /// form of the IR, `None` where it holds none. An error, at the rule, is a
     /// member that is no array or a rule that does not read.
@@ -2307,44 +2275,184 @@ impl<'a, N: Node<'a>> JsonOf<N> {
         }
         Ok(Some(rules))
     }
+}
 
-    /// The facts that a table document holds for its column `name` in
-    /// `"$facts"`.
-    fn column_facts(self, name: &str) -> Read<ColumnFacts> {
-        let Some(of) = self
-            .val()
-            .and_then(|v| v.get("$facts"))
-            .and_then(|f| f.get(name))
-        else {
-            return Ok(ColumnFacts::default());
-        };
-        let mut facts = ColumnFacts::default();
-        for (k, v) in of.entries().unwrap_or_default() {
-            let fact = match k {
-                "unit" => &mut facts.unit,
-                "description" => &mut facts.description,
-                "of" => &mut facts.of,
-                "source_name" => &mut facts.source_name,
-                _ => {
-                    return Err(Form::new(
-                        "column_facts",
-                        format!(
-                            "`{k}` is not a fact of a column: `unit`, `description`, `of`, or `source_name`"
-                        ),
-                    )
-                    .at(format!("/$facts/{}", esc(name))));
-                }
-            };
-            *fact = match v.as_str() {
-                Some(s) => Some(s.to_string()),
-                None => {
-                    return Err(Form::new("column_facts", format!("`{k}` is a string"))
-                        .at(format!("/$facts/{}/{k}", esc(name))));
-                }
-            };
-        }
-        Ok(facts)
+/// A column of a table document, as [`document_columns()`] reads it: its name,
+/// its cells, and what the document's type and its members `"$columns"`,
+/// `"$facts"`, and `"$order"` state of it.
+/// spec: R8/raven#values
+#[derive(Debug, Clone, Copy)]
+pub struct DocumentColumn<'a, N> {
+    /// The column's name.
+    pub name: &'a str,
+    /// The column's cells.
+    pub cells: N,
+    /// The position of the column's declaration among the columns that the
+    /// document's type declares.
+    pub declared: Option<usize>,
+    /// The column's type in `"$columns"`.
+    pub listed: Option<N>,
+    /// The column's facts in `"$facts"`.
+    pub facts: Option<N>,
+    /// The column's position in `"$order"`, among its items.
+    pub order: Option<usize>,
+}
+
+impl<'a, N: Node<'a>> DocumentColumn<'a, N> {
+    /// The column's place in a value of a named table type that declares
+    /// `declared` columns: a declared column at its declaration, and an extra
+    /// column after every declared one, in the order of `"$order"`. A sort of
+    /// the columns by their places, which keeps the document's order of equal
+    /// places, gives the value's order of its columns.
+    /// spec: R8/raven#values
+    pub fn place(&self, declared: usize) -> usize {
+        self.declared
+            .unwrap_or_else(|| declared + self.order.unwrap_or(0))
     }
+
+    /// The column's type in `"$columns"`, `None` where it lists none. An
+    /// error, at the listed type, is a type that does not read or is no
+    /// column type, and a column type that fails the checks of a declared one
+    /// ([`crate::ir::check_column_type`]).
+    pub fn listed_type(&self) -> Read<Option<FieldType>> {
+        listed_type(self.name, self.listed)
+    }
+
+    /// The type of an extra column: its type in `"$columns"`; an error is a
+    /// type that does not read, or none listed.
+    pub fn extra_type(&self) -> Read<FieldType> {
+        self.listed_type()?.ok_or_else(|| needs_type(self.name))
+    }
+
+    /// The column's facts in `"$facts"`. An error, at the facts, is a member
+    /// that names no fact or holds no string.
+    pub fn column_facts(&self) -> Read<ColumnFacts> {
+        column_facts(self.name, self.facts)
+    }
+}
+
+/// The columns of the table document `v`, whose type declares `columns`, in
+/// the order of the document: each member whose name starts with no `$`, with
+/// the position of its declaration, and its type, its facts, and its position
+/// in `"$order"` where the document lists them. The document's members, its
+/// `"$columns"`, its `"$facts"`, and its `"$order"` are each read once, and a
+/// name is found among them through a [`NameIndex`], so that the time is
+/// linear in the number of columns. A name that a member of `"$columns"` or
+/// of `"$facts"` lists twice finds its first entry, as [`Node::get()`] does.
+/// spec: R8/raven#values
+pub fn document_columns<'a, N: Node<'a>, C: crate::ir::Column>(
+    v: N,
+    columns: &[C],
+) -> Vec<DocumentColumn<'a, N>> {
+    let members = v.entries().unwrap_or_default();
+    let member = |key: &str| members.iter().find(|(k, _)| *k == key).map(|(_, x)| *x);
+    let types = member("$columns")
+        .and_then(Node::entries)
+        .unwrap_or_default();
+    let facts = member("$facts").and_then(Node::entries).unwrap_or_default();
+    let order: Vec<Option<&'a str>> = member("$order")
+        .map(|o| {
+            (0..o.array_len().unwrap_or(0))
+                .map(|i| o.item(i).and_then(Node::as_str))
+                .collect()
+        })
+        .unwrap_or_default();
+    let (declared, typed, faceted, ordered) = (
+        NameIndex::new(columns.len()),
+        NameIndex::new(types.len()),
+        NameIndex::new(facts.len()),
+        NameIndex::new(order.len()),
+    );
+    members
+        .iter()
+        .filter(|(k, _)| !k.starts_with('$'))
+        .enumerate()
+        .map(|(i, &(name, cells))| DocumentColumn {
+            name,
+            cells,
+            declared: crate::name_index::find_at(&declared, i, name, |j| {
+                columns[j].field().name.as_str()
+            }),
+            listed: typed.find(name, |j| types[j].0).first().map(|j| types[j].1),
+            facts: faceted
+                .find(name, |j| facts[j].0)
+                .first()
+                .map(|j| facts[j].1),
+            order: ordered
+                .find(name, |j| order[j].unwrap_or_default())
+                .first()
+                .filter(|&j| order[j].is_some()),
+        })
+        .collect()
+}
+
+/// `column_type`: a column of an open table whose type `"$columns"` does not
+/// list.
+fn needs_type(name: &str) -> Form {
+    Form::new(
+        "column_type",
+        format!("column `{name}` of an open table needs its type in `$columns`: a scalar, a factor, or type_option() of one"),
+    )
+    .at(format!("/$columns/{}", esc(name)))
+}
+
+/// The type `listed` that a table document lists for its column `name` in
+/// `"$columns"`, `None` where it lists none. An error, at the listed type, is
+/// a type that does not read or is no column type, and a column type that
+/// fails the checks of a declared one ([`crate::ir::check_column_type`]), such
+/// as a factor of no levels or a zone that the zone database does not name.
+fn listed_type<'a, N: Node<'a>>(name: &str, listed: Option<N>) -> Read<Option<FieldType>> {
+    let Some(listed) = listed else {
+        return Ok(None);
+    };
+    let ty = listed
+        .with_value(|v| <FieldType as serde::Deserialize>::deserialize(v))
+        .ok()
+        .filter(crate::ir::is_column_type)
+        .ok_or_else(|| needs_type(name))?;
+    match crate::ir::check_column_type(&ty).into_iter().next() {
+        None => Ok(Some(ty)),
+        Some(e) => Err(Form::new(
+            e.code,
+            format!("the type of column `{name}` in `$columns`: {}", e.message),
+        )
+        .at(format!("/$columns/{}{}", esc(name), e.path))),
+    }
+}
+
+/// The facts `of` that a table document holds for its column `name` in
+/// `"$facts"`. An error, at the facts, is a member that names no fact or
+/// holds no string.
+fn column_facts<'a, N: Node<'a>>(name: &str, of: Option<N>) -> Read<ColumnFacts> {
+    let Some(of) = of else {
+        return Ok(ColumnFacts::default());
+    };
+    let mut facts = ColumnFacts::default();
+    for (k, v) in of.entries().unwrap_or_default() {
+        let fact = match k {
+            "unit" => &mut facts.unit,
+            "description" => &mut facts.description,
+            "of" => &mut facts.of,
+            "source_name" => &mut facts.source_name,
+            _ => {
+                return Err(Form::new(
+                    "column_facts",
+                    format!(
+                        "`{k}` is not a fact of a column: `unit`, `description`, `of`, or `source_name`"
+                    ),
+                )
+                .at(format!("/$facts/{}", esc(name))));
+            }
+        };
+        *fact = match v.as_str() {
+            Some(s) => Some(s.to_string()),
+            None => {
+                return Err(Form::new("column_facts", format!("`{k}` is a string"))
+                    .at(format!("/$facts/{}/{k}", esc(name))));
+            }
+        };
+    }
+    Ok(facts)
 }
 
 impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
@@ -2812,9 +2920,12 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
                     let declared = |k: &str| {
                         index.find(k, |j| columns[j].field().name.as_str()) != Found::Absent
                     };
+                    let members = m.entries().unwrap_or_default();
+                    let at = NameIndex::new(members.len());
+                    let member = |k: &str| at.find(k, |i| members[i].0) != Found::Absent;
                     for (k, _) in listed
                         .into_iter()
-                        .filter(|(k, _)| m.get(k).is_none() || declared(k))
+                        .filter(|(k, _)| !member(k) || declared(k))
                     {
                         problems.push(
                             Form::new(
@@ -2827,45 +2938,42 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
                 }
             }
         }
-        let mut columns: Vec<(Cow<'a, str>, Self)> = m
-            .entries()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|(k, _)| !k.starts_with('$'))
-            .map(|(k, v)| (Cow::Borrowed(k), JsonOf::V(v)))
-            .collect();
+        let mut read = document_columns(m, columns);
         // A document of a named table holds the order of its extra columns,
-        // which follow the declared ones.
-        if let Some(order) = m.get("$order").filter(|_| open) {
-            let listed: Vec<&str> = (0..order.array_len().unwrap_or(0))
-                .map(|i| order.item(i).and_then(Node::as_str).unwrap_or_default())
-                .collect();
-            let index = NameIndex::new(listed.len());
-            // A column that `$order` lists takes its place there after every
-            // other column, which keeps its place in the document.
-            let place = |k: &str| {
-                index
-                    .find(k, |i| listed[i])
-                    .first()
-                    .filter(|&i| order.item(i).and_then(Node::as_str).is_some())
-                    .map_or(0, |i| i + 1)
-            };
-            columns.sort_by_cached_key(|(k, _)| place(k));
+        // which follow the declared ones: a column that `$order` lists takes
+        // its place there after every other column, which keeps its place in
+        // the document.
+        if open {
+            read.sort_by_key(|c| c.order.map_or(0, |i| i + 1));
         }
+        let columns = read
+            .into_iter()
+            .map(|c| {
+                let cells = match (c.declared, c.listed) {
+                    (None, Some(t)) => JsonOf::Column(c.cells, t),
+                    _ => JsonOf::V(c.cells),
+                };
+                (Cow::Borrowed(c.name), cells)
+            })
+            .collect();
         Ok(Table::new(rows, columns, problems))
     }
 
-    fn column_kind(self, name: &str, _cells: Self) -> Read<ColumnKind> {
-        self.listed_type(name)?
+    /// The kind that `"$columns"` lists for the column `name`: the type that
+    /// the handle `cells` holds where [`Access::table()`] made it, and
+    /// otherwise a lookup of `name`.
+    fn column_kind(self, name: &str, cells: Self) -> Read<ColumnKind> {
+        let listed = match cells {
+            JsonOf::Column(_, t) => Some(t),
+            _ => self
+                .val()
+                .and_then(|v| v.get("$columns"))
+                .and_then(|c| c.get(name)),
+        };
+        listed_type(name, listed)?
             .as_ref()
             .and_then(ColumnKind::of)
-            .ok_or_else(|| {
-                Form::new(
-                    "column_type",
-                    format!("column `{name}` of an open table needs its type in `$columns`: a scalar, a factor, or type_option() of one"),
-                )
-                .at(format!("/$columns/{}", esc(name)))
-            })
+            .ok_or_else(|| needs_type(name))
     }
 
     /// The metadata of a document's table: each extra column's type from
@@ -2879,17 +2987,20 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         columns: &[C],
         table: &Table<'a, Self>,
     ) -> Read<Cow<'a, TableMetadata>> {
+        let read = self
+            .val()
+            .map(|v| document_columns(v, columns))
+            .unwrap_or_default();
+        let index = NameIndex::new(read.len());
         let mut b = TableMetadata::builder(table.columns.len());
-        for (name, _) in &table.columns {
-            let declared = columns
-                .iter()
-                .any(|c| c.field().name.as_str() == name.as_ref());
-            let facts = self.column_facts(name)?;
+        for (i, (name, _)) in table.columns.iter().enumerate() {
+            let c = crate::name_index::find_at(&index, i, name, |j| read[j].name).map(|j| &read[j]);
+            let facts = column_facts(name, c.and_then(|c| c.facts))?;
             // A listed type that fails its checks stores nothing, and the
             // column's kind (`column_kind()`) reports it.
-            let ty = (!declared)
-                .then(|| self.listed_type(name).ok().flatten())
-                .flatten();
+            let ty = c
+                .filter(|c| c.declared.is_none())
+                .and_then(|c| c.listed_type().ok().flatten());
             b.push(ty, facts);
         }
         let meta = b.finish();
@@ -2905,8 +3016,9 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         };
         let mut out = Vec::new();
         if let Some(listed) = m.get("$facts").and_then(Node::entries) {
+            let index = NameIndex::new(extra.len());
             for (k, _) in listed {
-                if !extra.iter().any(|e| e == k) {
+                if index.find(k, |i| &extra[i]) == Found::Absent {
                     out.push(
                         Form::new(
                             "column_facts",
@@ -3028,7 +3140,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
 
     fn same(self, other: Self) -> bool {
         match (self, other) {
-            (JsonOf::V(a), JsonOf::V(b)) => a.same(b),
+            (JsonOf::V(a) | JsonOf::Column(a, _), JsonOf::V(b) | JsonOf::Column(b, _)) => a.same(b),
             _ => false,
         }
     }
@@ -3083,5 +3195,82 @@ mod tests {
         }
         assert_eq!(micros_of_seconds(f64::NAN), None);
         assert_eq!(micros_of_seconds(f64::INFINITY), None);
+    }
+
+    /// `document_columns()` reads each column of a table document with its
+    /// declaration, its type, its facts, and its place in `$order`, through
+    /// the name index past `SCAN_LEN` names, and `place()` orders a value's
+    /// columns: the declared ones in the order of their declarations, then
+    /// the extra ones in the order of `$order`.
+    #[test]
+    fn document_columns_read_each_column_once() {
+        use crate::ir::{ColumnDef, FieldDef};
+        use crate::name::Name;
+        let declared: Vec<ColumnDef> = ["a", "b"]
+            .iter()
+            .map(|k| {
+                ColumnDef::new(FieldDef::new(
+                    Name::column(*k).expect("a name"),
+                    FieldType::Double(Default::default()),
+                ))
+            })
+            .collect();
+        let extra: Vec<String> = (0..20).map(|i| format!("x{i}")).collect();
+        let mut doc = Map::new();
+        doc.insert("$length".into(), 1.into());
+        // The document holds the extra columns first, in reverse, and the
+        // declared ones out of the order of their declarations.
+        for k in extra.iter().rev() {
+            doc.insert(k.clone(), serde_json::json!([1.0]));
+        }
+        doc.insert("b".into(), serde_json::json!([1.0]));
+        doc.insert("a".into(), serde_json::json!([1.0]));
+        let types: Map<String, Value> = extra
+            .iter()
+            .map(|k| (k.clone(), serde_json::json!({"kind": "double"})))
+            .collect();
+        doc.insert("$columns".into(), Value::Object(types));
+        doc.insert("$facts".into(), serde_json::json!({"x3": {"unit": "mg"}}));
+        let mut order = vec![Value::Null];
+        order.extend(extra.iter().map(|k| Value::from(k.as_str())));
+        doc.insert("$order".into(), Value::Array(order));
+        let doc = Value::Object(doc);
+        let tree = crate::tree::Tree::from_value(&doc);
+        let of_json: Vec<_> = document_columns(&doc, &declared)
+            .iter()
+            .map(|c| (c.name, c.declared, c.listed.is_some(), c.order))
+            .collect();
+        let of_tree: Vec<_> = document_columns(crate::tree::TreeRef::new(&tree), &declared)
+            .iter()
+            .map(|c| (c.name, c.declared, c.listed.is_some(), c.order))
+            .collect();
+        assert_eq!(of_json, of_tree);
+        assert_eq!(of_json.len(), 22);
+        assert_eq!(of_json[0], ("x19", None, true, Some(20)));
+        assert_eq!(of_json[20], ("b", Some(1), false, None));
+        assert_eq!(of_json[21], ("a", Some(0), false, None));
+        let read = document_columns(&doc, &declared);
+        let x3 = read.iter().find(|c| c.name == "x3").expect("x3");
+        assert_eq!(
+            x3.column_facts().expect("facts").unit.as_deref(),
+            Some("mg")
+        );
+        assert_eq!(
+            x3.extra_type().expect("a type"),
+            FieldType::Double(Default::default())
+        );
+        let mut at: Vec<usize> = (0..read.len()).collect();
+        at.sort_by_key(|&i| read[i].place(declared.len()));
+        let ordered: Vec<&str> = at.iter().map(|&i| read[i].name).collect();
+        let mut want = vec!["a", "b"];
+        want.extend(extra.iter().map(String::as_str));
+        assert_eq!(ordered, want);
+        // An extra column that `$columns` does not list has no type.
+        let bare = serde_json::json!({"$length": 1, "y": [1.0]});
+        let read = document_columns(&bare, &declared);
+        assert_eq!(
+            read[0].extra_type().expect_err("no type").code,
+            "column_type"
+        );
     }
 }

@@ -145,6 +145,43 @@ fn extra_columns_state_their_order_and_facts() {
     );
 }
 
+/// A document of more extra columns than a lookup scans, which `$order` lists
+/// in reverse after the declared columns out of the order of their
+/// declarations, finds each column's type and facts through the name index:
+/// the column whose type in `$columns` is an integer holds a number that is not
+/// whole, and, with a whole number there, `$facts` names a column that the
+/// document does not hold. The facts are checked only of a table whose
+/// columns read.
+#[test]
+fn a_wide_document_finds_each_column_type_and_fact() {
+    let xs: Vec<String> = (0..17).map(|i| format!("x{i}")).collect();
+    let mut v = json!({"$length": 1, "sbp": [null], "age": [1.0]});
+    let m = v.as_object_mut().unwrap();
+    for x in &xs {
+        m.insert(x.clone(), json!([if x == "x7" { 1.5 } else { 1.0 }]));
+    }
+    let kind = |x: &str| if x == "x7" { "integer" } else { "double" };
+    let types: serde_json::Map<String, Value> = xs
+        .iter()
+        .map(|x| (x.clone(), json!({"kind": kind(x)})))
+        .collect();
+    m.insert("$columns".into(), Value::Object(types));
+    m.insert("$order".into(), json!(xs.iter().rev().collect::<Vec<_>>()));
+    m.insert(
+        "$facts".into(),
+        json!({"x5": {"unit": "mg"}, "x17": {"unit": "mg"}}),
+    );
+    assert_eq!(
+        codes(&v, "ns::Vitals"),
+        vec![("not_integer", "/x7/0".to_string())]
+    );
+    v["x7"] = json!([2.0]);
+    assert_eq!(
+        codes(&v, "ns::Vitals"),
+        vec![("column_facts", "/$facts/x17".to_string())]
+    );
+}
+
 #[test]
 fn a_document_reads_back_with_its_order_and_facts() {
     let doc = document();

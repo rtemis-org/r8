@@ -557,7 +557,7 @@ impl<'a> HostJson<'a> {
     /// The node that the handle names, if it names one.
     fn node(self) -> Option<&'a Value> {
         match self.j {
-            JsonOf::V(v) => Some(v),
+            JsonOf::V(v) | JsonOf::Column(v, _) => Some(v),
             JsonOf::Cell(c, i) => c.as_array().and_then(|a| a.get(i)),
             _ => None,
         }
