@@ -2346,10 +2346,20 @@ impl<'a> Access<'a> for RView<'a> {
         })
     }
 
+    /// A table in R. A table value read whole holds the names that R8 checked
+    /// as text when it made the value or read it from a stream, which its
+    /// identity covers under R's value semantics: its names are read without a
+    /// check of their text, and its columns from its list of fields, the
+    /// storage that R's dispatch of the list reads. A name written into the
+    /// names in place, from C, is outside that guarantee: a name that is no
+    /// UTF-8 text reads with U+FFFD in place of each byte that is no text
+    /// ([`string_elt()`]), where the check of any other table refuses it.
+    /// spec: R8/class-system#values-in-r
     fn table<C: rtemis_r8::ir::Column>(self, _columns: &[C], _open: bool) -> Read<Table<'a, Self>> {
         let Some(x) = self.sexp() else {
             return Err(mismatch(ValueKind::Table));
         };
+        let value = matches!(self, RView::Whole(_)) && is_table_value(x);
         // A value of a named table, and the columns that one is made from, are
         // lists of columns; a table field is a data frame.
         let named = matches!(
@@ -2365,10 +2375,14 @@ impl<'a> Access<'a> for RView<'a> {
             data_frame_rows(x)
         };
         let names = attr(x, sym_names());
-        names_text(names)?;
+        if !value {
+            names_text(names)?;
+        }
         if rows > MAX_ROWS {
             return Err(too_many_rows(rows));
         }
+        // A value's columns, read from its list of fields.
+        let x = if value { crate::value::fields(x) } else { x };
         let mut columns = Vec::with_capacity(xlen(x));
         for i in 0..xlen(x) {
             let Some(name) = string_elt(names, i) else {

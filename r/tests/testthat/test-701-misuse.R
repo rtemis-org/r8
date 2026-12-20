@@ -479,7 +479,7 @@ scenario(
   "the names of a table changed by data.table",
   situation = "A user renames a column of a raven with data.table::setattr(), which sets a new vector of names, or with data.table's routine that writes one name into the vector the raven holds.",
   risk = "A call finds its keys among names that differ from the ones the raven's types state, reads a column under a name other than the one the user sees, or fails inside R8 on a name that is not UTF-8 text.",
-  result = "A new vector of names loses the raven's identity, and a call refuses the value (not_r8_table). A name written into the raven's own vector is the name that a call finds: a key of that name is found, a name that is not UTF-8 text matches no key, and a name made a duplicate is refused as a key (key_unread).",
+  result = "A new vector of names loses the raven's identity, and a call refuses the value (not_r8_table). A name written into the raven's own vector is the name that a call finds: a key of that name is found, and a rule reads the column by it; a name that is not UTF-8 text matches no key, and a call that reads the whole table reads it with U+FFFD in place of its bytes that are no text; a name made a duplicate is refused as a key (key_unread).",
   code = {
     skip_if_not_installed("data.table")
     setattr <- getExportedValue("data.table", "setattr")
@@ -502,8 +502,12 @@ scenario(
     x <- write_name(make(), 2L, "z")
     expect_identical(names(x), c("a", "z"))
     expect_identical(r8sort(x, "z")$a, c(2L, 3L, 1L))
+    expect_identical(r8filter(x, rule(z > 1))$a, c(3L, 1L))
     x <- write_name(make(), 2L, rawToChar(as.raw(c(0x62, 0xff))))
     expect_identical(r8sort(x, "a")$a, c(1L, 2L, 3L))
+    kept <- r8filter(x, rule(a > 1))
+    expect_identical(kept$a, c(3L, 2L))
+    expect_identical(r8summarize(x, calcs(n = n()))$n, 3L)
     e <- expect_error(r8sort(x, "caf\u00e9"))
     expect_identical(e$code, "unknown_column")
     x <- write_name(make(), 2L, "a")
