@@ -289,7 +289,10 @@ fn a_summary_describes_its_keys_and_its_computed_columns() {
         },
     ];
     let keys = ["age", "site", "arm_text", "absent"];
-    let s = Summary::of(table, def, &meta, &names, &keys, computed.clone());
+    let position = |n: &str| names.iter().position(|m| *m == n);
+    let name_at = |i: usize| std::borrow::Cow::Borrowed(names[i]);
+    let of = |k, c| Summary::of(table, def, &meta, &position, &name_at, k, c);
+    let s = of(&keys, computed.clone());
     assert_eq!(s.keys, 4);
     let k = s.key_columns();
     // A declared key keeps its declaration's type, unit, and description.
@@ -309,7 +312,7 @@ fn a_summary_describes_its_keys_and_its_computed_columns() {
     // A key that names no column has no type.
     assert_eq!((k[3].ty.as_ref(), k[3].origin), (None, TypeOrigin::Cells));
     // A stored type is kept, and `of` names another key.
-    let s = Summary::of(table, def, &meta, &names, &["arm", "arm_text"], computed);
+    let s = of(&["arm", "arm_text"], computed);
     let k = s.key_columns();
     let arm = names.iter().position(|n| *n == "arm").unwrap();
     assert_eq!(k[0].ty.as_ref(), meta.stored_type(arm));

@@ -162,6 +162,25 @@ test_that("the keys of a summary keep their units, descriptions, and flags", {
   s <- r8summarize(r, list(m = calc(mean(v))), by = "g")
   expect_identical(r8columns(s)$unit, c("kg", NA))
   expect_identical(r8columns(s)$description, c("Group", NA))
+  # A key of a non-ASCII name keeps its facts, found by its name alone.
+  e <- "\u00e9"
+  d <- data.frame(v = c(1, 2, 3), g = c(1, 1, 2))
+  names(d)[2L] <- e
+  r_e <- r8set(
+    r8to_raven(d),
+    unit = stats::setNames("kg", e),
+    description = stats::setNames("Group", e)
+  )
+  s_e <- r8summarize(r_e, list(m = calc(mean(v))), by = e)
+  expect_identical(r8columns(s_e)$name, c(e, "m"))
+  expect_identical(r8columns(s_e)$unit, c("kg", NA))
+  expect_identical(r8columns(s_e)$description, c("Group", NA))
+  # A key that is no column of the table is refused.
+  expect_error(
+    r8summarize(r, list(m = calc(mean(v))), by = "zz"),
+    "`zz` is not a column of the table",
+    class = "r8_error_unknown_column"
+  )
   # A key that holds an infinite value keeps the flag that admits it.
   w <- r8set(
     Raven(v = c(1, 10, 10)),
@@ -944,7 +963,10 @@ test_that("a typed function in calc() reads each column that it names, by any na
   on.exit(options(op))
   gap <- new_function(
     "gap",
-    function(a = arg(type_vec(type_double())), b = arg(type_vec(type_double()))) {
+    function(
+      a = arg(type_vec(type_double())),
+      b = arg(type_vec(type_double()))
+    ) {
       mean(a) - mean(b)
     },
     return_type = type_double()
@@ -954,7 +976,11 @@ test_that("a typed function in calc() reads each column that it names, by any na
     c("a", "\u00e9", "g")
   ))
   e <- as.name("\u00e9")
-  s <- ran_in_r(r8summarize(x, list(d = eval(bquote(calc(gap(a, .(e)))))), by = "g"))
+  s <- ran_in_r(r8summarize(
+    x,
+    list(d = eval(bquote(calc(gap(a, .(e)))))),
+    by = "g"
+  ))
   expect_identical(s$d, c(1.5 - 3.5, 3.5 - 1))
   y <- ran_in_r(r8set(x, list(d = eval(bquote(calc(gap(.(e), a)))))))
   expect_identical(y$d, rep(2.25 - 2.5, 4L))

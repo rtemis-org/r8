@@ -175,8 +175,9 @@ pub(crate) const LOOKUPS: usize = 8;
 /// position`: the names of a host's table of `len` columns, read through the
 /// host's own lookups, so that a call of a few lookups reads no other name.
 /// It is the one form in which the core takes a host's names, in
-/// [`crate::table::rename::rename()`] and
-/// [`crate::table::extract::extract()`]: `position` gives the position of a
+/// [`crate::table::rename::rename()`],
+/// [`crate::table::extract::extract()`], and
+/// [`crate::table::summary::Summary::of()`]: `position` gives the position of a
 /// column by its name, and `name_at` the name at a position. The first
 /// [`LOOKUPS`] lookups ask `position`; past them, or from
 /// [`HostNames::texts()`], the names are read once and found through a

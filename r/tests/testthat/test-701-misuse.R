@@ -549,6 +549,10 @@ scenario(
     h <- function(x, cols = cols) r8select(x, cols)
     e <- tryCatch(h(x), error = identity)
     expect_false(inherits(e, "r8_error"))
-    expect_match(conditionMessage(e), "promise already under evaluation", fixed = TRUE)
+    expect_match(
+      conditionMessage(e),
+      "promise already under evaluation",
+      fixed = TRUE
+    )
   }
 )

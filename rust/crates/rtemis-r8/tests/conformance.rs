@@ -3013,7 +3013,11 @@ fn summary_of<'a>(
             stated: stated.is_some(),
             unit: c.unit.clone(),
         });
-    Some(Summary::of(table, def, &meta, &held, by, computed))
+    let position = |n: &str| held.iter().position(|m| *m == n);
+    let name_at = |i: usize| std::borrow::Cow::Borrowed(held[i]);
+    Some(Summary::of(
+        table, def, &meta, &position, &name_at, by, computed,
+    ))
 }
 
 fn run_refine(

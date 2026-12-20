@@ -6,9 +6,12 @@
 //!
 //! spec: R8/raven#summaries
 
+use std::borrow::Cow;
+
 use crate::access::{Access, ColumnFacts, column_type};
 use crate::ir::{FieldType, TableDef};
 use crate::metadata::TableMetadata;
+use crate::name_index::HostNames;
 
 /// The origin of the type of a column of a summary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,8 +76,12 @@ pub struct Summary<'a> {
 
 impl<'a> Summary<'a> {
     /// The result of a summary of the valid value `table` of the table `def`,
-    /// whose metadata is `meta` and whose columns are named `names`, in order,
-    /// by the key columns `keys`, of the columns `computed`.
+    /// whose metadata is `meta`, by the key columns `keys`, of the columns
+    /// `computed`. The host gives the table's names as
+    /// [`crate::table::extract::extract()`] takes them: `position`, the
+    /// position of a column by its name, and `name_at`, the name at a
+    /// position; a key is found by its name, so that a summary reads no other
+    /// name (`name_index::HostNames`).
     ///
     /// A key that `def` declares has its declared type, unit, and description.
     /// Another key has the type that `meta` stores for it and its facts there,
@@ -82,18 +89,20 @@ impl<'a> Summary<'a> {
     /// no type, the default type of its kind ([`column_type`]). A fact whose
     /// text is empty is left out. A computed column has its type and its
     /// unit.
-    pub fn of<'t, A: Access<'t>, N: AsRef<str>>(
+    pub fn of<'t, 'n, A: Access<'t>>(
         table: A,
         def: &TableDef,
         meta: &TableMetadata,
-        names: &[N],
+        position: &dyn Fn(&str) -> Option<usize>,
+        name_at: &dyn Fn(usize) -> Cow<'n, str>,
         keys: &[&'a str],
         computed: impl IntoIterator<Item = Computed<'a>>,
     ) -> Summary<'a> {
+        let names = HostNames::new(meta.len(), position, name_at);
         let computed = computed.into_iter();
         let mut columns = Vec::with_capacity(keys.len() + computed.size_hint().0);
         for &k in keys {
-            columns.push(key_column(table, def, meta, names, keys, k));
+            columns.push(key_column(table, def, meta, &names, keys, k));
         }
         columns.extend(computed.map(|c| SummaryColumn {
             name: c.name,
@@ -128,11 +137,11 @@ impl<'a> Summary<'a> {
 
 /// The key column `k` of a summary by `keys` of the table `table`, as
 /// [`Summary::of`] describes it.
-fn key_column<'t, 'a, A: Access<'t>, N: AsRef<str>>(
+fn key_column<'t, 'a, A: Access<'t>>(
     table: A,
     def: &TableDef,
     meta: &TableMetadata,
-    names: &[N],
+    names: &HostNames<'_, '_>,
     keys: &[&str],
     k: &'a str,
 ) -> SummaryColumn<'a> {
@@ -150,7 +159,7 @@ fn key_column<'t, 'a, A: Access<'t>, N: AsRef<str>>(
             },
         };
     }
-    let at = names.iter().position(|n| n.as_ref() == k);
+    let at = names.find(k);
     let stored = at.and_then(|i| meta.stored_type(i));
     let (ty, origin) = match (at, stored) {
         (_, Some(t)) => (Some(t.clone()), TypeOrigin::Kept),

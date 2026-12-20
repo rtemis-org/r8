@@ -4175,7 +4175,8 @@ fn summary_of<'a>(
         RView::Whole(x),
         h.def(),
         &h.meta,
-        &h.names,
+        &|t| h.position(t),
+        &|k| h.name(k),
         keys,
         computed
             .names
@@ -4217,9 +4218,7 @@ fn summary_table(
     let from = keys
         .iter()
         .map(|k| {
-            h.names
-                .iter()
-                .position(|n| n.as_ref() == k.name)
+            h.position(k.name)
                 .map(|i| h.column(i))
                 .ok_or_else(|| fail(format!("the key `{}` is no column of the table", k.name)))
         })
