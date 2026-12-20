@@ -423,6 +423,9 @@ struct Compiler<'a> {
     cell_index: Option<hashbrown::HashMap<Box<str>, usize>>,
     /// The number of aggregates and calls.
     aggregates: usize,
+    /// Each aggregate that keeps its missing cells, by its place among the
+    /// aggregates and calls, as the condition writes it.
+    kept_missing: Vec<(usize, Logic)>,
     /// The expression may call typed functions.
     calls: bool,
 }
@@ -1182,6 +1185,7 @@ impl Compiler<'_> {
                     .hint(hint),
             );
         }
+        let written = args;
         // `na.rm = TRUE`: the operands within `na_rm`.
         let (args, skip): (Vec<&Logic>, bool) = match args {
             [
@@ -1395,6 +1399,15 @@ impl Compiler<'_> {
         };
         let at = self.aggregates;
         self.aggregates += 1;
+        if !skip {
+            self.kept_missing.push((
+                at,
+                Logic::Call {
+                    op,
+                    args: written.iter().map(|a| (*a).clone()).collect(),
+                },
+            ));
+        }
         let e = Expr::Aggregate {
             op: code,
             operands: parts.into_iter().map(|(e, _)| e).collect(),
@@ -2875,6 +2888,7 @@ fn compiler<'a>(names: Names<'a>, lookup: &'a dyn TypeLookup) -> Compiler<'a> {
         cells: Vec::new(),
         cell_index: None,
         aggregates: 0,
+        kept_missing: Vec::new(),
         calls: false,
     }
 }
@@ -2941,6 +2955,10 @@ pub struct Rows {
     pub cells: Vec<Cell>,
     /// The number of aggregates and calls in them.
     pub aggregates: usize,
+    /// Each aggregate that keeps its missing cells (no `na.rm`), by its
+    /// place `at`, as the conditions write it, for the message
+    /// `rule_aggregate_na` ([`super::AggregateNa`]).
+    pub kept_missing: Vec<(usize, Logic)>,
 }
 
 /// Compiles the conditions of a rule over the rows of a table. Error paths are
@@ -2972,6 +2990,7 @@ pub fn compile_rows(
             when,
             cells: c.cells,
             aggregates: c.aggregates,
+            kept_missing: c.kept_missing,
         })
     } else {
         Err(c.errors)
@@ -3068,6 +3087,7 @@ pub fn compile_calc(
                 when: None,
                 cells: c.cells,
                 aggregates: c.aggregates,
+                kept_missing: c.kept_missing,
             },
             ty,
             zone,

@@ -98,8 +98,9 @@ pub fn argument_missing(
 /// The summaries of the calls that a command counted, in the order in which a
 /// host raises the messages of a call: of the cleanings of names
 /// (`names_cleaned_repeated`), of the columns that joins and pivots take by
-/// default (`by_default_repeated`), of the intervals of a missing endpoint
-/// (`join_endpoints_missing_repeated`), of the ordered joins that met a sort
+/// default (`by_default_repeated`), of the rules whose aggregates are
+/// missing (`rule_aggregate_na_repeated`), of the intervals of a missing
+/// endpoint (`join_endpoints_missing_repeated`), of the ordered joins that met a sort
 /// that memory refused (`join_sort_memory_repeated`), of
 /// the rules that results leave (`rules_dropped_repeated`), of the rules of
 /// joins (`join_rules_repeated`), of the column types of results
@@ -130,6 +131,7 @@ pub fn summaries(
     [
         crate::name::clean::repeated(&of(Kind::Conversion.name(), None), s),
         join::default_keys::repeated(&of(Kind::Default.name(), None), s),
+        crate::rules::aggregate_na_repeated(&of(crate::rules::AggregatesNa::CODE, None), s),
         join::ordered::repeated(&of(join::MissingEndpoints::CODE, None), s),
         join::ordered::sort_repeated(&of(join::SortMemory::CODE, None), s),
         rules_dropped::repeated(&of(Kind::Rules.name(), Some(false)), s),

@@ -598,6 +598,8 @@ pub static ENTRIES: &[Entry] = &[
     record("memory_share_repeated", Cost, Severity::Info),
     record("join_endpoints_missing", Cost, Severity::Info),
     record("join_endpoints_missing_repeated", Cost, Severity::Info),
+    record("rule_aggregate_na", Cost, Severity::Info),
+    record("rule_aggregate_na_repeated", Cost, Severity::Info),
     record("descriptor_large", Cost, Severity::Info),
     record("descriptor_large_repeated", Cost, Severity::Info),
     record("join_sort_memory", Cost, Severity::Info),

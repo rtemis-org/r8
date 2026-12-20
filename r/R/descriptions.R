@@ -14,6 +14,7 @@ TABLE_DESCRIPTIONS <- list(
     "built-in count."
   ),
   verbosity_rules = "0 writes no message; 1 the rules that the result leaves.",
+  verbosity_filter = "0 writes no message; 1 the aggregates of the rule whose value is missing.",
   verbosity_join = "0 writes no message; 1 the keys taken by default, the rules that the result keeps and leaves, and the column types that it changes.",
   by_y = "The key columns of `y`, by name, in the order of `by`; `NULL` takes the names of `by`.",
   how = "The kind of join.",

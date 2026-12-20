@@ -192,6 +192,7 @@ fn read_keys<'a, A: Access<'a>>(
         when: None,
         cells,
         aggregates: 0,
+        kept_missing: Vec::new(),
     };
     let handle = |n: &str| match by.iter().position(|&b| b == n) {
         Some(k) => found[k].1,

@@ -19,6 +19,7 @@ use std::cell::{Cell as Flag, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use super::aggregate_na::{AggregateNa, Chosen};
 use super::calc::{self, Argument, CallValue, Data, Functions, Kind};
 use super::compile::{
     ArgValue, CallArg, Cell, Expr, Op, RowScope, Rows, RuleError, compile_rows, declared_cell,
@@ -227,15 +228,17 @@ impl RowRule {
         Ok(out)
     }
 
-    /// The rows of `0..rows` where the rule is true, in order.
+    /// The rows of `0..rows` where the rule is true, in order, and the
+    /// aggregates of the rule whose value is missing
+    /// ([`super::AggregateNa`]).
     pub fn choose<'a, A: Access<'a>>(
         &self,
         table: A,
         rows: usize,
-    ) -> Result<Result<Vec<u32>, RowError>, RowsNotEvaluated> {
+    ) -> Result<Result<Chosen, RowError>, RowsNotEvaluated> {
         let mut out: Vec<u32> = Vec::new();
         if rows == 0 {
-            return Ok(Ok(out));
+            return Ok(Ok(Chosen::default()));
         }
         if u32::try_from(rows).is_err() {
             return Err(RowsNotEvaluated::TooManyRows(rows));
@@ -273,7 +276,10 @@ impl RowRule {
         }
         Ok(match error {
             Some(e) => Err(e),
-            None => Ok(out),
+            None => Ok(Chosen {
+                rows: out,
+                na_aggregates: eval.na_aggregates(&self.rows),
+            }),
         })
     }
 
@@ -579,13 +585,15 @@ pub fn when_refusal() -> RuleError {
 }
 
 /// The rows of a valid value of the table `def` where `condition` is true, from
-/// 0 and in order. A name in the condition is a column that the value has.
+/// 0 and in order, and the aggregates of the condition whose value is missing
+/// ([`super::AggregateNa`]). A name in the condition is a column that the value
+/// has.
 pub fn choose_rows<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
     condition: &Logic,
     lookup: &dyn TypeLookup,
-) -> Result<Vec<u32>, NotChosen> {
+) -> Result<Chosen, NotChosen> {
     let t = table
         .table(&def.columns, def.open)
         .map_err(|f| NotChosen::Table(f.into_message()))?;
@@ -1492,6 +1500,39 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             eval.aggregates.push(v?);
         }
         Ok(eval)
+    }
+
+    /// The aggregates of `of` outside `is.na()` that keep their missing cells
+    /// and whose value is missing over the table, each with the columns that
+    /// it reads: the facts of the message `rule_aggregate_na`. An aggregate
+    /// inside `is.na()` is one whose missing value the rule tests.
+    /// spec: R8/raven#summaries
+    pub(super) fn na_aggregates(&self, of: &Rows) -> Vec<AggregateNa> {
+        let mut found: Vec<(usize, &[Expr])> = Vec::new();
+        kept_missing(&of.invariant, &mut found);
+        if let Some(w) = &of.when {
+            kept_missing(w, &mut found);
+        }
+        found
+            .into_iter()
+            .filter(|(at, _)| {
+                self.aggregates
+                    .get(*at)
+                    .is_some_and(|a| a.states.contains(&MISSING))
+            })
+            .filter_map(|(at, operands)| {
+                let (_, expr) = of.kept_missing.iter().find(|(k, _)| *k == at)?;
+                let mut cells = Vec::new();
+                operands.iter().for_each(|e| cells_of(e, &mut cells));
+                Some(AggregateNa {
+                    expr: expr.clone(),
+                    columns: cells
+                        .into_iter()
+                        .map(|k| of.cells[k].name.to_string())
+                        .collect(),
+                })
+            })
+            .collect()
     }
 
     /// The value of a call of `function` over all rows, or for each group:
@@ -3464,6 +3505,52 @@ pub(super) fn column_aggregates(of: &Rows) -> Vec<(Op, usize, bool)> {
             _ => None,
         })
         .collect()
+}
+
+/// The aggregates of `e` outside `is.na()` that keep their missing cells,
+/// each with its place and its operands, in the order of their places.
+fn kept_missing<'e>(e: &'e Expr, out: &mut Vec<(usize, &'e [Expr])>) {
+    match e {
+        Expr::Aggregate {
+            operands, at, skip, ..
+        } => {
+            operands.iter().for_each(|x| kept_missing(x, out));
+            if !skip {
+                out.push((*at, operands));
+            }
+        }
+        Expr::Call { args, .. } => {
+            for a in args {
+                if let ArgValue::Cells { expr, .. } = &a.value {
+                    kept_missing(expr, out);
+                }
+            }
+        }
+        Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => {
+            xs.iter().for_each(|x| kept_missing(x, out));
+        }
+        Expr::IsNull(x) => kept_missing(x, out),
+        _ => {}
+    }
+}
+
+/// The columns that `e` reads, each once, by its place among the rule's
+/// columns, in the order it reads them.
+fn cells_of(e: &Expr, out: &mut Vec<usize>) {
+    match e {
+        Expr::Cell(k) => {
+            if !out.contains(k) {
+                out.push(*k);
+            }
+        }
+        Expr::Aggregate { operands: xs, .. }
+        | Expr::If(xs)
+        | Expr::And(xs)
+        | Expr::Or(xs)
+        | Expr::Op(_, xs) => xs.iter().for_each(|x| cells_of(x, out)),
+        Expr::IsNa(x) | Expr::IsNull(x) => cells_of(x, out),
+        _ => {}
+    }
 }
 
 /// The aggregates and calls of `e`, with their places.

@@ -27,6 +27,7 @@
 //! which `each` is a column of a selection that a call expands
 //! ([`each`]).
 
+mod aggregate_na;
 pub mod calc;
 mod compile;
 mod declared;
@@ -48,6 +49,8 @@ mod ty;
 mod zones;
 
 use crate::access::Access;
+
+pub use aggregate_na::{AggregateNa, AggregatesNa, Chosen, repeated as aggregate_na_repeated};
 
 pub use compile::{Cell, RowScope, RuleError};
 pub(crate) use declared::without_origin;

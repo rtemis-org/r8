@@ -27,13 +27,13 @@
 5	host:r-io/src/rust/src:raises
 29	host:r-io/src/rust/src:wording  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
 294	host:r/R:codes  # raised 2026-12-19: r8from_json()'s refusal of unregistered types names its code in R
-144	host:r/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
-13519	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
+145	host:r/R:descriptions  # raised 2026-12-19: The raises of the message `rule_aggregate_na`
+13525	host:r/R:lines  # raised 2026-12-19: The raises of the message `rule_aggregate_na`
 15	host:r/R:raises
 614	host:r/R:wording  # raised 2026-12-19: The closings that R passes to a record count against R's wording until step 7
 107	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
-33812	host:r/src/rust/src:lines  # raised 2026-12-19: A table value read whole and current skips the check of its names' text
+33829	host:r/src/rust/src:lines  # raised 2026-12-19: The raises of the message `rule_aggregate_na`
 89	host:r/src/rust/src:raises
 823	host:r/src/rust/src:wording
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
@@ -60,7 +60,7 @@
 16	r/R/check.R  # raised 2026-12-19: The closings that R passes to a record count against R's wording until step 7
 8	r/R/civil.R
 14	r/R/declare.R
-11	r/R/descriptions.R:descriptions  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
+12	r/R/descriptions.R:descriptions  # raised 2026-12-19: The raises of the message `rule_aggregate_na`
 37	r/R/dispatch.R
 2	r/R/dots.R
 3	r/R/dry_run.R

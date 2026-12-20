@@ -5,7 +5,7 @@
 \alias{r8select}
 \title{Choose rows and columns of a table}
 \usage{
-r8filter(x, rule, ..., n_threads = NULL)
+r8filter(x, rule, ..., n_threads = NULL, verbosity = 1L)
 
 r8select(x, columns, ..., verbosity = 1L)
 }
@@ -23,11 +23,13 @@ use; \code{NULL} takes the setting \code{n_threads} (\code{\link[=r8setting]{r8s
 \code{r8.n_threads} or the built-in count. A result is the same for any number
 of threads.}
 
+\item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, and 1
+the message of the rules of \code{x} that the result leaves (\code{rules_dropped})
+and, for \code{r8filter()}, of the aggregates of \code{rule} whose value is missing
+(\code{rule_aggregate_na}).}
+
 \item{columns}{Character, or an \code{\link[=each]{each()}}: The columns, by name, each once,
 or the columns that an \code{each()} selects; \code{x[, j]} takes positions.}
-
-\item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, and 1
-the message of the rules of \code{x} that the result leaves (\code{rules_dropped}).}
 }
 \value{
 A value of the type of \code{x}. \code{r8select()} without a column that the type
@@ -84,6 +86,16 @@ column that the result lacks is dropped, and one message names each such rule
 and the columns it reads (\code{rules_dropped}, of the condition class \code{r8_rules});
 \code{x[, j]} and \code{x[j]} write the same message. A filter and a sort keep every
 rule, since each row they keep satisfies it.
+}
+
+\section{Missing aggregates}{
+
+An aggregate of \code{rule} without \code{na.rm = TRUE}, such as \code{mean(age)}, is
+missing where its column holds a missing cell, and a comparison with it is
+missing in every row. \code{r8filter()} and \code{x[rule, ]} then state each such
+aggregate outside \code{is.na()}, its columns, and the rows that the rule keeps
+in one message (\code{rule_aggregate_na}, of the condition class \code{r8_cost}),
+with the aggregate with \code{na.rm = TRUE} as the suggestion.
 }
 
 \examples{

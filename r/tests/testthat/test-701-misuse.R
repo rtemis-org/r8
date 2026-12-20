@@ -67,6 +67,10 @@ scenario(
     expect_error(r8validate(forged), class = "r8_error_value_without_identity")
     expect_error(r8to_json(forged), class = "r8_error_value_without_identity")
     expect_error(r8hash(forged), class = "r8_error_value_without_identity")
+    expect_error(
+      r8write(forged, tempfile(fileext = ".r8d")),
+      class = "r8_error_not_value"
+    )
     expect_error(forged$x <- 1, class = "r8_error_value_without_identity")
     expect_match(format(forged)[[1L]], "is not one")
     renamed <- p

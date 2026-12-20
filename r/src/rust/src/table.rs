@@ -1716,8 +1716,10 @@ fn altered_refusal(column: Option<&str>, why: &str, x: SEXP) -> Robj {
 }
 
 /// The 0-based positions of the rows of the table value `x` where the rule
-/// `rule`, a list of one `rule()`, is true.
-fn choose(h: &Held, x: SEXP, rule: SEXP) -> Asked {
+/// `rule`, a list of one `rule()`, is true. The rule's aggregates whose value
+/// is missing go to the message `rule_aggregate_na` of the call of
+/// `function`, by its qualified name (`crate::conversion::note_aggregates_na()`).
+fn choose(h: &Held, x: SEXP, rule: SEXP, function: &str) -> Asked {
     let s = RSyntax;
     let one = xlen(rule) == 1 && inherits(unsafe { VECTOR_ELT(rule, 0) }, "r8_rule");
     if !one {
@@ -1743,6 +1745,13 @@ fn choose(h: &Held, x: SEXP, rule: SEXP) -> Asked {
         ))));
     }
     let found = choose_rows(RView::Whole(x), h.def(), &rule.invariant, &*h.docs);
+    let found = found.map(|c| {
+        let (rows, message) = c.into_parts(function, h.rows);
+        if let Some(m) = message {
+            crate::conversion::note_aggregates_na(m);
+        }
+        rows
+    });
     found.map_err(|e| {
         NotAsked::Record(Box::new(match e {
             NotChosen::Rule(errors) => expression_problems(&[(None, errors)], &s),
@@ -1940,7 +1949,7 @@ fn table_get(
             }
             let by_rule = sexptype(is) == SEXPTYPE::VECSXP;
             let asked = if by_rule {
-                choose(&h, x, is)
+                choose(&h, x, is, call.function())
             } else {
                 positions(is, n)
             };

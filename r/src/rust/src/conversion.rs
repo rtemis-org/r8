@@ -52,6 +52,7 @@ use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
 use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity, summary_key};
 use rtemis_r8::memory::MemoryShare;
 use rtemis_r8::problem::RSyntax;
+use rtemis_r8::rules::AggregatesNa;
 use rtemis_r8::table::convert::Replaced;
 use rtemis_r8::table::join::types::JoinTypes;
 use rtemis_r8::table::join::{DefaultKeys, JoinMessages, MissingEndpoints, SortMemory};
@@ -211,8 +212,9 @@ impl DefaultNote {
 /// names of a cleaning that lose characters or differ from `like`
 /// (`names_cleaned`, of the kind `conversion`), the
 /// columns that a join or a pivot takes by default (`join_by_default`,
-/// `pivot_by_default`, of the kind `default`), the intervals of an overlap
-/// join of a missing endpoint (`join_endpoints_missing`, of the kind `cost`),
+/// `pivot_by_default`, of the kind `default`), the aggregates of a rule that
+/// chooses rows whose value is missing (`rule_aggregate_na`, of the kind
+/// `cost`), the intervals of an overlap join of a missing endpoint (`join_endpoints_missing`, of the kind `cost`),
 /// the sorts of an as-of or an overlap join that memory refused, with the
 /// search or the sort in place taken in their place (`join_sort_memory`, of
 /// the kind `cost`), the rules of its result (of the kind `rules`), the
@@ -227,6 +229,9 @@ struct Notes {
     /// The columns that the call takes by default (`note_join()`,
     /// `note_pivot_by_default()`).
     default_keys: Option<DefaultNote>,
+    /// The aggregates of a rule whose value is missing
+    /// (`note_aggregates_na()`).
+    aggregates_na: Option<AggregatesNa>,
     /// The intervals of a missing endpoint (`note_join()`).
     endpoints: Option<MissingEndpoints>,
     /// The sort of `x` that did not fit in memory (`note_join()`).
@@ -250,6 +255,7 @@ impl Notes {
     fn is_empty(&self) -> bool {
         self.names.is_none()
             && self.default_keys.is_none()
+            && self.aggregates_na.is_none()
             && self.endpoints.is_none()
             && self.sort_memory.is_none()
             && self.rules.is_none()
@@ -267,6 +273,7 @@ impl Notes {
                 .take()
                 .and_then(|c| c.record("R8::clean_names", &RSyntax)),
             self.default_keys.take().map(|d| d.record()),
+            self.aggregates_na.take().map(|a| a.record(&RSyntax)),
             self.endpoints.take().map(|m| m.record(&RSyntax)),
             self.sort_memory.take().map(|m| m.record(&RSyntax)),
             self.rules.take().and_then(|r| r.record()),
@@ -426,6 +433,17 @@ pub(crate) fn note_join(m: JoinMessages<'_>) {
         n.types = m.types.cloned().map(TypesNote::Join).or(n.types.take());
         n.memory = m.memory.cloned().or(n.memory.take());
     });
+}
+
+/// Notes the aggregates of the call's rule whose value is missing, for the
+/// call's message of the kind `cost` (`rule_aggregate_na`), which the C
+/// routine that ends the call raises as it raises the changes; `verbosity =
+/// 0` adds none. spec: R8/raven#summaries
+pub(crate) fn note_aggregates_na(a: AggregatesNa) {
+    if MODE.with(Cell::get) == SILENT {
+        return;
+    }
+    NOTES.with(|n| n.borrow_mut().aggregates_na = Some(a));
 }
 
 /// Notes the id columns that a pivot takes where the call gives no `by`, for

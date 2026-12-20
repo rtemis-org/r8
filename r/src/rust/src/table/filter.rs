@@ -26,7 +26,7 @@ use crate::rview::inherits;
 /// companion calls through the routine `companion`.
 pub(crate) const FILTER: crate::exports::Own = crate::exports::Own {
     name: "R8::filter",
-    params: &["x", "rule", "n_threads"],
+    params: &["x", "rule", "n_threads", "verbosity"],
     body: filter_body,
     dry_run: Some(filter_dry_run),
     explain: None,
@@ -35,7 +35,9 @@ pub(crate) const FILTER: crate::exports::Own = crate::exports::Own {
 
 /// The body of `r8filter()`: the rows of the table value `x` where `rule` is
 /// true, in their order, with every column, of the type of `x`. A refusal is
-/// the slot's (`crate::exports::refuse()`).
+/// the slot's (`crate::exports::refuse()`); the routine `native` raises the
+/// message of the rule's aggregates whose value is missing
+/// (`rule_aggregate_na`) at the call's `verbosity`.
 ///
 /// # Safety
 ///
@@ -107,7 +109,7 @@ impl Call {
     /// of a row where it has no value.
     fn rows(&self) -> std::result::Result<Vec<u32>, Robj> {
         let rule = unsafe { self.rule.get() };
-        choose(&self.h, self.x, rule).map_err(|e| {
+        choose(&self.h, self.x, rule, ExtractCall::Filter.function()).map_err(|e| {
             let none: [&str; 0] = [];
             not_asked_refusal(e, "rule", IndexPart::Row, &none, self.h.rows as usize, rule)
         })

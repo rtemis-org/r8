@@ -104,9 +104,9 @@ test_that("dates and date-times are compared with text and with R's values", {
   since <- as.Date("2020-01-04")
   expect_identical(kept(x, rule(day >= val(since))), 4:6)
   expect_identical(kept(x, rule(day %in% val(since + 0:1))), 4:5)
-  expect_identical(
-    kept(x, rule(day == max(day))),
-    integer()
+  expect_message(
+    expect_identical(kept(x, rule(day == max(day))), integer()),
+    class = "r8_info_rule_aggregate_na"
   )
   expect_identical(kept(x[-3, ], rule(day == max(day))), 6L)
   at <- as.POSIXct("2020-01-01 00:00:04.25", tz = "UTC")
@@ -357,4 +357,56 @@ test_that("r8select() gives columns by name, and x[, j] by position", {
     class = "r8_info_type_changed"
   )
   expect_s3_class(r, "R8::Raven")
+})
+
+test_that("an aggregate that keeps a missing cell is stated with the rows kept", {
+  x <- visits()
+  m <- expect_message(
+    out <- r8filter(x, rule(n > mean(n))),
+    class = "r8_info_rule_aggregate_na"
+  )
+  expect_identical(nrow(out), 0L)
+  expect_s3_class(m, "r8_cost")
+  expect_identical(m[["function_name"]], "R8::filter")
+  expect_identical(
+    conditionMessage(m),
+    paste0(
+      "`mean(n)` is missing, since `n` holds missing cells; the rule keeps 0 of 6 rows. [rule_aggregate_na]\n",
+      "  Suggestion: leave out the missing cells with `mean(n, na.rm = TRUE)`\n"
+    )
+  )
+  # A rule whose missing aggregate changes the rows it keeps without emptying
+  # them, and `x[rule, ]`.
+  m <- expect_message(
+    out <- x[rule(n > mean(n) || sex == "m"), ],
+    class = "r8_info_rule_aggregate_na"
+  )
+  expect_identical(out$row, c(2L, 5L))
+  expect_identical(m[["function_name"]], "base::[")
+  # `x[rule, j] <- value` writes the rows that the rule keeps.
+  m <- expect_message(
+    x[rule(n > mean(n) || sex == "m"), "smoker"] <- TRUE,
+    class = "r8_info_rule_aggregate_na"
+  )
+  expect_identical(x$smoker, c(TRUE, TRUE, NA, TRUE, TRUE, TRUE))
+  expect_identical(m[["function_name"]], "base::[<-")
+  # `na.rm = TRUE`, `is.na()`, a column without a missing cell, and
+  # `verbosity = 0` raise none.
+  expect_no_message(r8filter(x, rule(n > mean(n, na.rm = TRUE))))
+  expect_no_message(r8filter(x, rule(is.na(mean(n)))))
+  expect_no_message(r8filter(x, rule(row > mean(row))))
+  expect_no_condition(r8filter(x, rule(n > mean(n)), verbosity = 0L))
+  # A command prints the first message of each function and counts its
+  # further calls.
+  command_end()
+  out <- printed(
+    for (i in 1:3) {
+      r8filter(x, rule(n > mean(n)))
+    }
+  )
+  expect_length(out, 2L)
+  expect_identical(
+    command_end(),
+    "`r8filter()` met a rule whose aggregate is missing in 2 further calls. [rule_aggregate_na_repeated]\n"
+  )
 })

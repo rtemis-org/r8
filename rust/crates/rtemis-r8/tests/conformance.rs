@@ -1880,7 +1880,7 @@ fn run_filter(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let rule = Logic::from_value(&case["options"]["rule"]).unwrap();
     let table = rtemis_r8::access::Json::new(&case["input"]);
     let got = match choose_rows(table, def, &rule, docs) {
-        Ok(rows) => serde_json::json!({ "rows": rows }),
+        Ok(chosen) => serde_json::json!({ "rows": chosen.rows }),
         Err(NotChosen::Row(e)) => {
             serde_json::json!({ "row_error": { "row": e.row, "count": e.count } })
         }

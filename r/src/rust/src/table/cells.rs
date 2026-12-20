@@ -109,7 +109,7 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
         (0..n as u32).collect()
     } else {
         let asked = if sexptype(is) == SEXPTYPE::VECSXP {
-            choose(&h, x, is)
+            choose(&h, x, is, "base::[<-")
         } else {
             positions(is, n)
         };

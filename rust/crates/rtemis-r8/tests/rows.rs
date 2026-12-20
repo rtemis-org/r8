@@ -5,7 +5,7 @@ mod common;
 
 use rtemis_r8::access::Json;
 use rtemis_r8::ir::{FieldDef, Logic, RuleDef};
-use rtemis_r8::rules::{CompiledRule, DocumentSet, Outcome, RowRule};
+use rtemis_r8::rules::{Chosen, CompiledRule, DocumentSet, Outcome, RowRule};
 use serde_json::{Value, json};
 
 const ROWS: usize = 1500;
@@ -228,7 +228,7 @@ fn a_rule_over_rows_is_the_rule_over_each_row() {
         let filter =
             RowRule::filter(&Logic::from_value(&condition).unwrap(), &columns, &docs).unwrap();
         match filter.choose(Json::new(&table), ROWS).unwrap() {
-            Ok(got) => {
+            Ok(Chosen { rows: got, .. }) => {
                 let expected: Vec<u32> = (0..ROWS as u32)
                     .filter(|&i| want[i as usize] == Ok(Some(true)))
                     .collect();
@@ -297,6 +297,7 @@ fn an_aggregate_reads_every_row_once() {
             .choose(Json::new(&table), ROWS)
             .unwrap()
             .unwrap()
+            .rows
             .len()
     };
     let mean = {
@@ -324,5 +325,61 @@ fn an_aggregate_reads_every_row_once() {
         &docs,
     )
     .unwrap();
-    assert_eq!(none.choose(Json::new(&empty), 0).unwrap(), Ok(vec![]));
+    assert_eq!(
+        none.choose(Json::new(&empty), 0).unwrap(),
+        Ok(Chosen::default())
+    );
+}
+
+/// An aggregate that keeps the missing cells of its column is missing, and the
+/// rows that a rule chooses give it with the columns that it reads: whether
+/// the rule keeps no row or some; `na.rm`, `is.na()`, and a column without a
+/// missing cell give none. spec: R8/raven#summaries
+#[test]
+fn a_missing_aggregate_is_given_with_the_rows_chosen() {
+    let docs = DocumentSet::from(Vec::new());
+    let fields = fields();
+    let columns = fields.as_slice();
+    let table = json!({
+        "$length": 4,
+        "a": [1.0, null, 3.0, 4.0],
+        "b": [1.0, 2.0, 3.0, 4.0],
+        "s": ["x", "y", "x", "y"],
+    });
+    let chosen = |c: Value| {
+        RowRule::filter(&Logic::from_value(&c).unwrap(), &columns, &docs)
+            .unwrap()
+            .choose(Json::new(&table), 4)
+            .unwrap()
+            .unwrap()
+    };
+    let mean = |c: &str| json!({"mean": [{"val": [c]}]});
+    let above = json!({">": [{"val": ["a"]}, mean("a")]});
+    let missing = |c: &Chosen| -> Vec<(String, Vec<String>)> {
+        c.na_aggregates
+            .iter()
+            .map(|a| (rtemis_r8::rules::text::text(&a.expr), a.columns.clone()))
+            .collect()
+    };
+    let none = chosen(above.clone());
+    assert!(none.rows.is_empty());
+    assert_eq!(
+        missing(&none),
+        [(
+            rtemis_r8::rules::text::text(&Logic::from_value(&mean("a")).unwrap()),
+            vec!["a".to_string()]
+        )]
+    );
+    let some = chosen(json!({"or": [above, {"===": [{"val": ["s"]}, "x"]}]}));
+    assert_eq!(some.rows, [0, 2]);
+    assert_eq!(missing(&some).len(), 1);
+    let skipped = chosen(json!({">": [{"val": ["a"]}, {"mean": [{"na_rm": [{"val": ["a"]}]}]}]}));
+    assert_eq!(skipped.rows, vec![2, 3]);
+    assert!(skipped.na_aggregates.is_empty());
+    let tested = chosen(json!({"is_na": [mean("a")]}));
+    assert_eq!(tested.rows, vec![0, 1, 2, 3]);
+    assert!(tested.na_aggregates.is_empty());
+    let whole = chosen(json!({">": [{"val": ["b"]}, mean("b")]}));
+    assert_eq!(whole.rows, vec![2, 3]);
+    assert!(whole.na_aggregates.is_empty());
 }

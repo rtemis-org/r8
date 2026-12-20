@@ -1447,7 +1447,9 @@ row_index <- function(i) {
 #' @param columns Character, or an [each()]: The columns, by name, each once,
 #'   or the columns that an `each()` selects; `x[, j]` takes positions.
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none, and 1
-#'   the message of the rules of `x` that the result leaves (`rules_dropped`).
+#'   the message of the rules of `x` that the result leaves (`rules_dropped`)
+#'   and, for `r8filter()`, of the aggregates of `rule` whose value is missing
+#'   (`rule_aggregate_na`).
 #'
 #' @return A value of the type of `x`. `r8select()` without a column that the type
 #'   requires gives a [Raven], which keeps the declared types of the columns it
@@ -1459,6 +1461,14 @@ row_index <- function(i) {
 #' and the columns it reads (`rules_dropped`, of the condition class `r8_rules`);
 #' `x[, j]` and `x[j]` write the same message. A filter and a sort keep every
 #' rule, since each row they keep satisfies it.
+#'
+#' @section Missing aggregates:
+#' An aggregate of `rule` without `na.rm = TRUE`, such as `mean(age)`, is
+#' missing where its column holds a missing cell, and a comparison with it is
+#' missing in every row. `r8filter()` and `x[rule, ]` then state each such
+#' aggregate outside `is.na()`, its columns, and the rows that the rule keeps
+#' in one message (`rule_aggregate_na`, of the condition class `r8_cost`),
+#' with the aggregate with `na.rm = TRUE` as the suggestion.
 #'
 #' @examples
 #' r <- r8to_raven(iris)
@@ -1481,6 +1491,11 @@ r8filter <- function(
     type_integer(min = 1L),
     NULL,
     description = TABLE_DESCRIPTIONS[["n_threads"]]
+  ),
+  verbosity = arg(
+    type_integer(min = 0L, whole_doubles = TRUE),
+    1L,
+    description = TABLE_DESCRIPTIONS[["verbosity_filter"]]
   )
 ) {
   if (...length() > 0L) {

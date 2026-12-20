@@ -2066,6 +2066,7 @@ fn with_row_scope<'a, A: Access<'a>, R>(
             when: None,
             cells,
             aggregates: 0,
+            kept_missing: Vec::new(),
         };
         let eval =
             Eval::new(&keys_of, &|n| held.cells(n), rows, None, 1).map_err(NotComputed::unread)?;

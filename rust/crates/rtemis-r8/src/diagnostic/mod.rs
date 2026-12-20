@@ -139,8 +139,10 @@ pub enum Kind {
     /// A cost or a risk that a call meets and survives, such as the calls of
     /// a body in the host's language, a share of the memory available, the
     /// rows of an interval of a missing endpoint, which match none
-    /// (`join_endpoints_missing`), or the search or the sort in place that an
-    /// ordered join takes for a sort that memory refuses (`join_sort_memory`).
+    /// (`join_endpoints_missing`), an aggregate of a rule that chooses rows
+    /// whose value is missing (`rule_aggregate_na`), or the search or the sort
+    /// in place that an ordered join takes for a sort that memory refuses
+    /// (`join_sort_memory`).
     Cost,
     /// The column types of an operation's result that differ from the types
     /// of the same columns in its tables.
