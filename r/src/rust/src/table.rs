@@ -3461,22 +3461,6 @@ fn bind_rows(xs: &List) -> Result<Robj> {
     let Some(first) = held.first() else {
         return Ok(internal("the tables to bind", "there is no table to bind"));
     };
-    let differing_in = |k: usize, column: &str, differs: &str, texts: Option<(String, String)>| {
-        let (first, found) = texts.unzip();
-        refusal(&Diagnostic::refusal(
-            &TableRefusal::BindColumn {
-                k: k as u64 + 1,
-                column: column.to_string(),
-                differs: differs.to_string(),
-                first,
-                found,
-                received: received_of(unsafe { objects[k].get() }),
-            },
-            &s,
-        ))
-    };
-    // A column whose type differs, with each value's type as the host writes
-    // it: the declared type, the stored type, or that of its vector.
     let def = first.def();
     // The declared column of a name, found through the index of the declared
     // names. spec: R8/raven#tables-of-many-columns
@@ -3486,26 +3470,6 @@ fn bind_rows(xs: &List) -> Result<Robj> {
             .find(name, |j| def.columns[j].name.as_str())
             .first()
             .map(|j| &def.columns[j])
-    };
-    let type_text = |h: &Held, i: usize| -> String {
-        let ty = declared(&h.names[i])
-            .map(|c| c.ty.clone())
-            .or_else(|| h.meta.stored_type(i).cloned())
-            .or_else(|| crate::rview::infer_column(h.column(i)));
-        ty.as_ref()
-            .and_then(rtemis_r8::diagnostic::call::field_type)
-            .map_or_else(
-                || "another type".to_string(),
-                |d| rtemis_r8::problem::Syntax::call(&s, &d),
-            )
-    };
-    let differing_type = |k: usize, column: &str, i: usize| {
-        differing_in(
-            k,
-            column,
-            "type",
-            Some((type_text(first, i), type_text(&held[k], i))),
-        )
     };
     // The unordered columns of `type_factor_open()` that the type declares or
     // that the first value stores, whose levels a bind combines.
@@ -3526,103 +3490,99 @@ fn bind_rows(xs: &List) -> Result<Robj> {
     // their first difference, each once by its mark in `combined`.
     let mut combine: Vec<usize> = Vec::new();
     let mut combined: Vec<bool> = Vec::new();
-    for (k, h) in held.iter().enumerate().skip(1) {
-        if h.q != first.q {
-            return Ok(refusal(&Diagnostic::refusal(
-                &TableRefusal::BindType {
-                    k: k as u64 + 1,
-                    type_name: h.q.to_string(),
-                    first: first.q.to_string(),
-                    received: received_of(unsafe { objects[k].get() }),
-                },
-                &s,
-            )));
+    let (class, levels) = (crate::rview::sym_class(), crate::rview::sym_levels());
+    // The names of each value, and the storage and class of each column,
+    // compare in place; the own rules, the facts, the levels, and the zones
+    // are checked at the core's seam.
+    let same = |k: usize, i: Option<usize>| match i {
+        None => same_strings(held[k].names_of, first.names_of),
+        Some(i) => {
+            let (a, b) = (first.column(i), held[k].column(i));
+            sexptype(a) == sexptype(b) && same_strings(attr(a, class), attr(b, class))
         }
-        if !same_strings(h.names_of, first.names_of) {
-            return Ok(refusal(&Diagnostic::refusal(
-                &TableRefusal::BindColumns {
-                    k: k as u64 + 1,
-                    first: first.names.iter().map(|n| n.to_string()).collect(),
-                    received: received_of(unsafe { objects[k].get() }),
-                },
-                &s,
-            )));
-        }
-        // One list of the tables' own rules, which each table's rows satisfy,
-        // each rule compared by `==` over its typed IR.
-        // spec: R8/class-system#a-tables-own-rules
-        if !rtemis_r8::ir::same_rules(h.meta.rules(), first.meta.rules()) {
-            return Ok(refusal(&Diagnostic::refusal(
-                &TableRefusal::BindRules {
+    };
+    let seam = |k: usize, i: Option<usize>| -> Option<TableRefusal> {
+        let h = &held[k];
+        let Some(i) = i else {
+            // One list of the tables' own rules, which each table's rows
+            // satisfy, each rule compared by `==` over its typed IR.
+            // spec: R8/class-system#a-tables-own-rules
+            if !rtemis_r8::ir::same_rules(h.meta.rules(), first.meta.rules()) {
+                return Some(TableRefusal::BindRules {
                     k: k as u64 + 1,
                     first: rule_texts(first.meta.rules()),
                     found: rule_texts(h.meta.rules()),
-                },
-                &s,
-            )));
-        }
-        // The facts of each column, and the type it stores.
-        for (i, n) in first.names.iter().enumerate() {
-            let (a, b) = (first.meta.facts(i), h.meta.facts(i));
-            let differing = (a != b)
-                .then(|| {
-                    Fact::ALL.into_iter().find_map(|fact| {
-                        let (a, b) = (a.and_then(|f| fact.of(f)), b.and_then(|f| fact.of(f)));
-                        (a != b).then_some((fact, a, b))
+                });
+            }
+            // The facts of each column.
+            return first.names.iter().enumerate().find_map(|(i, n)| {
+                let (a, b) = (first.meta.facts(i), h.meta.facts(i));
+                let (fact, a, b) = (a != b)
+                    .then(|| {
+                        Fact::ALL.into_iter().find_map(|fact| {
+                            let (a, b) = (a.and_then(|f| fact.of(f)), b.and_then(|f| fact.of(f)));
+                            (a != b).then_some((fact, a, b))
+                        })
                     })
+                    .flatten()?;
+                Some(TableRefusal::BindFact {
+                    k: k as u64 + 1,
+                    column: n.to_string(),
+                    fact: fact.name().to_string(),
+                    first: a.map(str::to_string),
+                    found: b.map(str::to_string),
                 })
-                .flatten();
-            if let Some((fact, a, b)) = differing {
-                return Ok(refusal(&Diagnostic::refusal(
-                    &TableRefusal::BindFact {
-                        k: k as u64 + 1,
-                        column: n.to_string(),
-                        fact: fact.name().to_string(),
-                        first: a.map(str::to_string),
-                        found: b.map(str::to_string),
-                    },
-                    &s,
-                )));
+            });
+        };
+        let (n, a, b) = (&*first.names[i], first.column(i), h.column(i));
+        let differing_in = |differs: &str, first: String, found: String| TableRefusal::BindColumn {
+            k: k as u64 + 1,
+            column: n.to_string(),
+            differs: differs.to_string(),
+            first: Some(first),
+            found: Some(found),
+            received: received_of(unsafe { objects[k].get() }),
+        };
+        // Levels that differ in an unordered open factor are combined, the
+        // column marked once, in order of its first difference.
+        if !same_strings(attr(a, levels), attr(b, levels)) {
+            if open_factor(i, n) != Some(false) {
+                let (la, lb) = (attr_text(a, levels), attr_text(b, levels));
+                return Some(differing_in("levels", levels_text(&la), levels_text(&lb)));
+            }
+            if combined.is_empty() {
+                combined = vec![false; first.names.len()];
+            }
+            if !std::mem::replace(&mut combined[i], true) {
+                combine.push(i);
             }
         }
-        let (class, levels) = (crate::rview::sym_class(), crate::rview::sym_levels());
-        for (i, n) in first.names.iter().enumerate() {
-            let (a, b) = (first.column(i), h.column(i));
-            if sexptype(a) != sexptype(b) || !same_strings(attr(a, class), attr(b, class)) {
-                return Ok(differing_type(k, n, i));
-            }
-            if !same_strings(attr(a, levels), attr(b, levels)) {
-                if open_factor(i, n) == Some(false) {
-                    if combined.is_empty() {
-                        combined = vec![false; first.names.len()];
-                    }
-                    if !std::mem::replace(&mut combined[i], true) {
-                        combine.push(i);
-                    }
-                } else {
-                    let (la, lb) = (attr_text(a, levels), attr_text(b, levels));
-                    let texts = Some((levels_text(&la), levels_text(&lb)));
-                    return Ok(differing_in(k, n, "levels", texts));
-                }
-            }
-            // A date-time's zone is part of its type: `""` and no `tzone` are
-            // one unset zone. spec: R8/raven#operations
-            if inherits(a, "POSIXct") {
-                let (za, zb) = (crate::rview::host_zone(a), crate::rview::host_zone(b));
-                if za.name() != zb.name() {
-                    let text = |z: Option<&str>| {
-                        z.map_or("unset".to_string(), rtemis_r8::problem::r::r_string)
-                    };
-                    let texts = Some((text(za.name()), text(zb.name())));
-                    return Ok(differing_in(k, n, "zone", texts));
-                }
-            }
-            // A column of one type: the type that the metadata of each stores,
-            // such as one that `r8to_raven(types = )` gives.
-            if first.meta.stored_type(i) != h.meta.stored_type(i) {
-                return Ok(differing_type(k, n, i));
+        // A date-time's zone is part of its type: `""` and no `tzone` are
+        // one unset zone. spec: R8/raven#operations
+        if inherits(a, "POSIXct") {
+            let (za, zb) = (crate::rview::host_zone(a), crate::rview::host_zone(b));
+            if za.name() != zb.name() {
+                let text = |z: Option<&str>| {
+                    z.map_or("unset".to_string(), rtemis_r8::problem::r::r_string)
+                };
+                return Some(differing_in("zone", text(za.name()), text(zb.name())));
             }
         }
+        None
+    };
+    let values: Vec<(&QualifiedName, &TableMetadata)> =
+        held.iter().map(|h| (&h.q, &*h.meta)).collect();
+    if let Some(r) = rtemis_r8::table::bind::bind_refusal(
+        def,
+        &values,
+        &first.names[..],
+        same,
+        |k, i| crate::rview::infer_column(held[k].column(i)),
+        |k| received_of(unsafe { objects[k].get() }),
+        seam,
+        &s,
+    ) {
+        return Ok(refusal(&Diagnostic::refusal(&r, &s)));
     }
     let rows: usize = held.iter().map(|h| h.rows as usize).sum();
     if rows as u64 > MAX_ROWS {

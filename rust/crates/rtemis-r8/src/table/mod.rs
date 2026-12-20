@@ -49,6 +49,7 @@
 //! spec: R8/raven#operations
 
 pub mod assign;
+pub mod bind;
 pub mod changes;
 pub mod columns;
 pub mod convert;
