@@ -110,8 +110,8 @@ fn is_na(x: f64) -> bool {
     x.to_bits() == abi::NA_DOUBLE_BITS
 }
 
-/// Fills `err`, when it is writable, with `code` and `message`, truncated
-/// to fit, and returns [`abi::ERROR`].
+/// Fills `err`, when it is writable, with `code` and `message` through
+/// [`Error::fill()`], and returns [`abi::ERROR`].
 fn fail(err: *mut Error, code: &str, message: &str) -> Status {
     fail_with(err, abi::ERROR, code, message)
 }
@@ -119,16 +119,7 @@ fn fail(err: *mut Error, code: &str, message: &str) -> Status {
 /// Fills `err` as [`fail()`] does, and returns `status`.
 fn fail_with(err: *mut Error, status: Status, code: &str, message: &str) -> Status {
     if let Some(e) = unsafe { err.as_mut() } {
-        let put = |dst: &mut [c_char], s: &str| {
-            let b = s.as_bytes();
-            let n = b.len().min(dst.len() - 1);
-            for (d, &c) in dst.iter_mut().zip(&b[..n]) {
-                *d = c as c_char;
-            }
-            dst[n] = 0;
-        };
-        put(&mut e.code, code);
-        put(&mut e.message, message);
+        e.fill(code, message);
     }
     status
 }

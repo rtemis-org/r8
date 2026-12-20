@@ -32,14 +32,13 @@ impl Error {
         }
     }
 
-    /// Writes the error into R8's fixed buffers, truncated to fit.
+    /// Writes the error into R8's fixed buffers through R8's own fill
+    /// ([`abi::Error::fill()`]), so that a code and a message of R8 that
+    /// this error carries are the bytes R8 wrote.
     pub(crate) fn fill(&self, err: *mut abi::Error) {
-        if err.is_null() {
-            return;
+        if let Some(e) = unsafe { err.as_mut() } {
+            e.fill(&self.code, &self.message);
         }
-        let e = unsafe { &mut *err };
-        fill(&mut e.code, &self.code);
-        fill(&mut e.message, &self.message);
     }
 
     /// The error R8 filled into `err`.
@@ -61,18 +60,6 @@ impl std::error::Error for Error {}
 
 /// The result of an impl function or a conversion.
 pub type Result<T> = std::result::Result<T, Error>;
-
-fn fill(to: &mut [c_char], s: &str) {
-    // Truncation keeps whole UTF-8 characters.
-    let mut n = s.len().min(to.len() - 1);
-    while !s.is_char_boundary(n) {
-        n -= 1;
-    }
-    for (d, b) in to.iter_mut().zip(&s.as_bytes()[..n]) {
-        *d = *b as c_char;
-    }
-    to[n] = 0;
-}
 
 fn text(b: &[c_char]) -> String {
     let bytes: Vec<u8> = b

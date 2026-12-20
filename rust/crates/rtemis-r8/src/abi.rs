@@ -95,6 +95,33 @@ pub struct Error {
     pub message: [c_char; 1024],
 }
 
+impl Error {
+    /// `(code, message) -> ()`: writes `code` and `message` into the report,
+    /// each cut at the last whole UTF-8 character that fits and
+    /// NUL-terminated. Every Rust fill of an `R8Error` (R8's services, the
+    /// reader, and `rtemis-r8-api`) writes through it, so one text gives the
+    /// same bytes whichever side fills it.
+    ///
+    /// spec: R8/class-system#c-interface
+    pub fn fill(&mut self, code: &str, message: &str) {
+        fill_text(&mut self.code, code);
+        fill_text(&mut self.message, message);
+    }
+}
+
+/// `(buffer, s) -> ()`: the longest prefix of `s` of whole UTF-8 characters
+/// that leaves room for the NUL, then the NUL.
+fn fill_text(to: &mut [c_char], s: &str) {
+    let mut n = s.len().min(to.len() - 1);
+    while !s.is_char_boundary(n) {
+        n -= 1;
+    }
+    for (d, &b) in to.iter_mut().zip(&s.as_bytes()[..n]) {
+        *d = b as c_char;
+    }
+    to[n] = 0;
+}
+
 /// `R8Node`: a part of a value that R8 has read and validated, lent to a
 /// codec for the length of one call and read only through [`Reader`].
 pub type Node = *const c_void;
@@ -676,4 +703,34 @@ pub fn signatures() -> Vec<(&'static str, String)> {
     members!(Api, "R8Api": new_value, value_state, upcast_state, view_doubles, view_integers,
         view_logicals, view_bytes, protect, value_of_fields, with_fields, pin, value_type);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Error;
+    use std::ffi::CStr;
+
+    fn text(b: &[std::ffi::c_char]) -> &str {
+        unsafe { CStr::from_ptr(b.as_ptr()) }
+            .to_str()
+            .expect("whole UTF-8 characters")
+    }
+
+    #[test]
+    fn a_fill_cuts_at_a_whole_character() {
+        let mut e = Error {
+            code: [1; 64],
+            message: [1; 1024],
+        };
+        // "é" is two bytes; at 62 + 2 and 1022 + 2 it crosses the last byte
+        // that fits before the NUL.
+        let code = format!("{}é", "c".repeat(62));
+        let message = format!("{}é", "m".repeat(1022));
+        e.fill(&code, &message);
+        assert_eq!(text(&e.code), "c".repeat(62));
+        assert_eq!(text(&e.message), "m".repeat(1022));
+        e.fill("value_problems", "a ✓ b");
+        assert_eq!(text(&e.code), "value_problems");
+        assert_eq!(text(&e.message), "a ✓ b");
+    }
 }

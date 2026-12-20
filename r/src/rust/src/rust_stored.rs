@@ -577,21 +577,12 @@ pub(crate) fn from_fields(vt: *const Codec, fields: SEXP) -> Result<*mut c_void,
     Ok(state)
 }
 
-/// Fills `err` with `code` and `message`, truncated to fit.
-pub(crate) fn set_error(err: *mut Error, code: &str, message: &str) {
-    if err.is_null() {
-        return;
+/// Fills `err`, when it is writable, with `code` and `message` through
+/// [`Error::fill()`].
+fn set_error(err: *mut Error, code: &str, message: &str) {
+    if let Some(e) = unsafe { err.as_mut() } {
+        e.fill(code, message);
     }
-    let fill = |to: &mut [c_char], s: &str| {
-        let n = s.len().min(to.len() - 1);
-        for (d, b) in to.iter_mut().zip(&s.as_bytes()[..n]) {
-            *d = *b as c_char;
-        }
-        to[n] = 0;
-    };
-    let e = unsafe { &mut *err };
-    fill(&mut e.code, code);
-    fill(&mut e.message, message);
 }
 
 /// The text of a NUL-terminated string from C.
