@@ -21,8 +21,9 @@ use extendr_api::SEXP;
 use extendr_ffi::{
     DATAPTR_OR_NULL, INTEGER, INTEGER_ELT, INTEGER_GET_REGION, LENGTH, LOGICAL_ELT,
     LOGICAL_GET_REGION, R_CHAR, R_NaString, R_NilValue, R_compute_identical, R_xlen_t,
-    RAW_GET_REGION, REAL_ELT, REAL_GET_REGION, Rf_getAttrib, Rf_install, Rf_mkCharLenCE,
-    Rf_protect, Rf_unprotect, SEXPTYPE, STRING_ELT, TYPEOF, VECTOR_ELT, XLENGTH, cetype_t,
+    RAW_GET_REGION, REAL_ELT, REAL_GET_REGION, Rf_allocVector, Rf_getAttrib, Rf_install,
+    Rf_mkCharLenCE, Rf_protect, Rf_unprotect, SET_STRING_ELT, SEXPTYPE, STRING_ELT, TYPEOF,
+    VECTOR_ELT, XLENGTH, cetype_t,
 };
 use rtemis_r8::access::{
     Access, Codes, ColumnsByName, Dense, Dimnames, Factor, Form, Indices, Names, Read, SemiNode,
@@ -2727,9 +2728,9 @@ pub(crate) fn name_position(names: SEXP, name: &str) -> Option<usize> {
 /// of the names ([`rtemis_r8::name_index::found_cached()`]) by the pointers of
 /// its strings in R's cache ([`cached_forms()`]), or as text where
 /// `cached_forms()` gives none, a string that is no UTF-8 matching no name.
-/// The strings are protected while the names are read, so that the string of
-/// a name that `x` lacks keeps its address while the strings of the next
-/// names are made.
+/// The strings are held in one protected vector while the names are read
+/// ([`names_found()`]), so that the string of a name that `x` lacks keeps its
+/// address while the strings of the next names are made.
 /// spec: R8/raven#operations, R8/class-system#values-in-r
 fn value_columns_by_name<'a, C: rtemis_r8::ir::Column>(
     x: SEXP,
@@ -2765,10 +2766,25 @@ fn value_columns_by_name<'a, C: rtemis_r8::ir::Column>(
 /// Where the character vector `held` holds each of `names`, each looked for to
 /// the end of `held` ([`rtemis_r8::name_index::found_cached()`]) by the
 /// pointers of its strings in R's cache ([`cached_forms()`]), or as text where
-/// `cached_forms()` gives none; `None` where R holds `held` as ALTREP.
+/// `cached_forms()` gives none; `None` where R holds `held` as ALTREP. The
+/// strings are held in one character vector, protected once, so that the
+/// protection stack holds one entry whatever the number of names.
 /// spec: R8/raven#operations
 pub(crate) fn names_found(held: SEXP, names: &[&str]) -> Option<Vec<rtemis_r8::name_index::Found>> {
-    let keys: Vec<Option<Vec<usize>>> = names.iter().map(|n| cached_forms(n)).collect();
+    let forms: Vec<_> = names.iter().map(|n| cached_forms(n)).collect();
+    let count = forms.iter().flatten().map(Vec::len).sum::<usize>();
+    let keep = unsafe { Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, count as R_xlen_t)) };
+    let mut at = 0;
+    let mut make = |(b, ce): &(Cow<[u8]>, cetype_t)| unsafe {
+        let c = Rf_mkCharLenCE(b.as_ptr().cast(), b.len() as i32, *ce);
+        SET_STRING_ELT(keep, at, c);
+        at += 1;
+        c as usize
+    };
+    let keys: Vec<Option<Vec<usize>>> = forms
+        .iter()
+        .map(|f| Some(f.as_ref()?.iter().map(&mut make).collect()))
+        .collect();
     // SAFETY: `held` lives for the call, and nothing allocates while the
     // slice lives; a `Str` is a pointer, which a `usize` holds.
     let found = unsafe { crate::strings::held(held) }.map(|s| {
@@ -2777,12 +2793,12 @@ pub(crate) fn names_found(held: SEXP, names: &[&str]) -> Option<Vec<rtemis_r8::n
             crate::utf8::text(s[i].0).is_ok_and(|t| t == names[k])
         })
     });
-    unsafe { Rf_unprotect(keys.iter().flatten().flatten().count() as i32) };
+    unsafe { Rf_unprotect(1) };
     found
 }
 
-/// The addresses of the strings of R's cache that `utf8::text()` reads as the
-/// text `n`, each protected, or `None` where `n` is compared as text.
+/// The bytes and marks of the strings of R's cache that `utf8::text()` reads as
+/// the text `n`, or `None` where `n` is compared as text.
 ///
 /// R's cache holds one string of each pair of bytes and mark, so that a name
 /// whose text is `n` is one of these strings, and the scan of names compares
@@ -2794,21 +2810,19 @@ pub(crate) fn names_found(held: SEXP, names: &[&str]) -> Option<Vec<rtemis_r8::n
 /// where the native encoding is no UTF-8, whose native strings
 /// `Rf_translateCharUTF8()` translates, are compared as text.
 /// spec: R8/raven#operations
-fn cached_forms(n: &str) -> Option<Vec<usize>> {
+fn cached_forms(n: &str) -> Option<Vec<(Cow<'_, [u8]>, cetype_t)>> {
     use cetype_t::{CE_BYTES, CE_LATIN1, CE_NATIVE, CE_UTF8};
-    let make = |b: &[u8], ce| unsafe {
-        Rf_protect(Rf_mkCharLenCE(b.as_ptr().cast(), b.len() as i32, ce)) as usize
-    };
     let b = n.as_bytes();
+    let make = |ce| (Cow::Borrowed(b), ce);
     if n.is_ascii() {
-        return Some(vec![make(b, CE_UTF8)]);
+        return Some(vec![make(CE_UTF8)]);
     }
     if !crate::utf8::native_is_utf8() || n.chars().any(|c| ('\u{80}'..='\u{9f}').contains(&c)) {
         return None;
     }
     let latin1: Option<Vec<u8>> = n.chars().map(|c| u8::try_from(c).ok()).collect();
-    let mut forms = vec![make(b, CE_UTF8), make(b, CE_NATIVE), make(b, CE_BYTES)];
-    forms.extend(latin1.map(|l| make(&l, CE_LATIN1)));
+    let mut forms = vec![make(CE_UTF8), make(CE_NATIVE), make(CE_BYTES)];
+    forms.extend(latin1.map(|l| (Cow::Owned(l), CE_LATIN1)));
     Some(forms)
 }
 
