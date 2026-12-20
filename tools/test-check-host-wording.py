@@ -125,6 +125,20 @@ def main() -> int:
                 f"test-check-host-wording: the copy {copy!r} differs at {got}, not {want}"
             )
             failed += 1
+    # The closings that R passes to a record count; the default and the
+    # argument passed on do not.
+    closings = [
+        ("    closing = res[[\"suggestions\"]],", True),
+        ("    closing = c(res[[\"suggestions\"]], hints),", True),
+        ("  closing = NULL,", False),
+        ("    closing = closing,", False),
+        ("    closings = x,", False),
+    ]
+    for line, want in closings:
+        got = bool(guard.CLOSING.search(line))
+        if got != want:
+            print(f"test-check-host-wording: the line {line!r} gives {got}, not {want}")
+            failed += 1
     return 1 if failed else 0
 
 

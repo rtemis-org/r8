@@ -4,8 +4,11 @@
 # ends `# raised YYYY-MM-DD: <decision title>`. A file absent here uses no JSON.
 11	python/src/objects.rs
 9	python/src/view.rs
-1	r-io/R/infer.R
-1	r-io/R/utils.R
+2	r-io/R/infer.R  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
+4	r-io/R/read.R  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
+2	r-io/R/utils.R  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
+2	r-io/R/write.R  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
+7	r-io/src/rust/src/lib.rs  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
 7	r/R/declare.R
 8	r/R/extendr-wrappers.R  # raised 2026-12-13: Step 2's slice S2 raises three allowances for a rule's JSON in generated source and the corpus's IR in R
 1	r/R/format.R

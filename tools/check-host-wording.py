@@ -11,7 +11,9 @@ source file of a host, the lines of host code that hold wording:
 - a raise outside the host's one bridge file, such as `Error::Other(`,
   `Rf_error`, `stop(`, or `raise`;
 - a code or a key of the core's catalog of messages, as a string literal or
-  in brackets inside one.
+  in brackets inside one;
+- in R, the argument `closing =` of a record, the closings that R's callers
+  give, other than `closing = NULL` and `closing = closing`.
 
 A line of R code that holds the text of a declaration of R8's own, and no
 wording, counts as a description instead: a string literal that stands as the
@@ -112,6 +114,9 @@ RAISE = {
     "python": re.compile(r"\braise\b"),
     "c": re.compile(r"\bRf_(?:error|errorcall|warning|warningcall)\s*\("),
 }
+# The argument `closing =` of a record in R, other than the default and the
+# argument passed on (spec: R8/cleanup#the-guard-of-the-hosts).
+CLOSING = re.compile(r"\bclosing\s*=\s*(?!NULL\b|closing\b)\S")
 # Two or more words of letters, the second in lowercase.
 WORDED = re.compile(r"[A-Za-z]+\s+[a-z]+")
 BRACKETED = re.compile(r"\[([a-z][a-z0-9_]*)\]")
@@ -566,7 +571,10 @@ def count_text(
             for x in ln.strings
         )
         is_read = at in found.reads
-        is_wording = is_raise or is_format or is_worded or is_code or is_read
+        is_closing = host.lang == "r" and bool(CLOSING.search(ln.code))
+        is_wording = (
+            is_raise or is_format or is_worded or is_code or is_read or is_closing
+        )
         is_description = not is_wording and any(x.strip() for x in told)
         c.raises += is_raise
         c.codes += is_code
@@ -581,6 +589,7 @@ def count_text(
                     ("worded", is_worded),
                     ("code", is_code),
                     ("read of descriptions", is_read),
+                    ("closing", is_closing),
                     ("description", is_description),
                 ]
                 if on

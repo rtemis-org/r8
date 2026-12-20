@@ -30,7 +30,7 @@
 144	host:r/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
 13519	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
 15	host:r/R:raises
-610	host:r/R:wording
+614	host:r/R:wording  # raised 2026-12-19: The closings that R passes to a record count against R's wording until step 7
 107	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
 33808	host:r/src/rust/src:lines  # raised 2026-12-19: The double free of `new_value` is fixed with a test hook read once at load
@@ -57,7 +57,7 @@
 29	r-io/src/rust/src/lib.rs  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
 3	r/R/bench.R
 10	r/R/call.R
-15	r/R/check.R
+16	r/R/check.R  # raised 2026-12-19: The closings that R passes to a record count against R's wording until step 7
 8	r/R/civil.R
 14	r/R/declare.R
 11	r/R/descriptions.R:descriptions  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
@@ -96,7 +96,7 @@
 59	r/R/traits.R
 13	r/R/types.R
 5	r/R/utils.R
-37	r/R/values.R
+40	r/R/values.R  # raised 2026-12-19: The closings that R passes to a record count against R's wording until step 7
 5	r/R/values.R:descriptions
 1	r/R/variant.R
 16	r/R/zzz.R

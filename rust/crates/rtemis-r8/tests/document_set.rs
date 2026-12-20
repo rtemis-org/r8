@@ -184,7 +184,7 @@ fn a_lookup_that_holds_a_tagged_trait_dispatches_by_its_tag_member() {
     );
     assert_eq!(
         untagged.to_string(),
-        "a `type_dyn(k::Kernel)` value names its type in `kind`"
+        "a value of an implementor of `k::Kernel` names its type in `kind`"
     );
     let unknown = found(json!({"kind": "rbf"})).unwrap_err();
     assert_eq!(

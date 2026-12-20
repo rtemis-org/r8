@@ -99,8 +99,27 @@ def main() -> int:
                 f" and writes {written!r}, not {want_allow!r}:\n{out}"
             )
             failed += 1
-    failed += raises() + committed() + rust_lines()
+    failed += raises() + committed() + rust_lines() + r_lines()
     return 1 if failed else 0
+
+
+def r_lines() -> int:
+    """The cases of `R_JSON` for R8.io's crossings: a call of `R8::.raise()`,
+    which passes a record's JSON text, and R8's own `.raise()`."""
+    cases = [
+        ("    R8::.raise(res[[\"record\"]])", True),
+        ("  R8::.raise(io_record(.key, facts), data = data)", True),
+        ("    facts[[\"received\"]] <- R8::.received_json(facts[[\"received\"]])", True),
+        ("  .raise(record)", False),
+        ("  R8::.raise_record(x)", False),
+    ]
+    failed = 0
+    for line, want in cases:
+        got = bool(guard.R_JSON.search(line))
+        if got != want:
+            print(f"test-check-json: the R line {line!r} gives {got}, not {want}")
+            failed += 1
+    return failed
 
 
 def rust_lines() -> int:
@@ -121,6 +140,9 @@ def rust_lines() -> int:
         ("unsafe fn from_value(x: SEXP) -> Result<Self>;", False),
         ("unsafe fn from_value(x: #api::sys::SEXP) -> #api::Result<Self> {", False),
         ("let mut columns = List::from_values([", False),
+        ("Ok(record_json(&record))", True),
+        ("fn record_json(d: &rtemis_r8::diagnostic::Diagnostic) -> String {", True),
+        ("let record = d.record(&s);", False),
     ]
     failed = 0
     for line, want in cases:

@@ -189,16 +189,21 @@ pub enum ImplementorError {
 }
 
 /// The text of the error, one sentence without its final period, which a
-/// problem writes after its subject. It names R's `type_dyn()` in every syntax.
+/// problem writes after its subject. It names the members of the document,
+/// `$type` and the trait's tag, and no host's function, so that it reads the
+/// same in every syntax.
 impl std::fmt::Display for ImplementorError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ImplementorError::TypeMissing => {
-                f.write_str("a `type_dyn()` value names its type in `$type`")
+                f.write_str("a value of an implementor of a trait names its type in `$type`")
             }
             ImplementorError::TypeInvalid(e) => write!(f, "{e}"),
             ImplementorError::TagMissing { r#trait, tag } => {
-                write!(f, "a `type_dyn({trait})` value names its type in `{tag}`")
+                write!(
+                    f,
+                    "a value of an implementor of `{trait}` names its type in `{tag}`"
+                )
             }
             ImplementorError::TagUnknown {
                 r#trait,
@@ -1204,7 +1209,7 @@ mod tests {
         assert_eq!(err, ImplementorError::TypeMissing);
         assert_eq!(
             err.to_string(),
-            "a `type_dyn()` value names its type in `$type`"
+            "a value of an implementor of a trait names its type in `$type`"
         );
         let bare: &dyn Fn(&str) -> Option<&'static str> = &|_| Some("Point");
         let err = dollar_type(bare).unwrap_err();

@@ -845,10 +845,15 @@ impl<'l, S: Write> Describe<'l, S> {
         if let Some(e) = failed {
             return Err(self.host(e));
         }
-        // The order of UTF-8 bytes is the order of code points. The entries of
-        // a `type_btree_map()` are sorted where the host gives them in another
-        // order, whether its names have an order of their own, as R's, or
-        // none, as a dictionary of Python's.
+        // The order of UTF-8 bytes is the order of code points. A value that
+        // R8 built or validated holds the names of a `type_btree_map()` in
+        // that order, which construction and each write give it with the
+        // change `names_sorted`. The write sorts the entries of a host form
+        // that R8 did not build, such as a dictionary of Python's, whose names
+        // have no order, or a host's form that the corpus gives directly; the
+        // file holds the entries in the order of code points, and the value
+        // written stays as it is.
+        // spec: R8/r8d#layout
         let host_order = ordered
             || entries
                 .windows(2)

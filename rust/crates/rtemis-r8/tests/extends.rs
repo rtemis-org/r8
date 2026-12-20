@@ -415,7 +415,7 @@ fn a_subtype_field_admits_the_struct_and_its_descendants() {
     );
     assert_eq!(
         e.message,
-        "`/x`: a `type_dyn()` value names its type in `$type`."
+        "`/x`: a value of an implementor of a trait names its type in `$type`."
     );
     // The child's rules apply through the field.
     assert_eq!(
