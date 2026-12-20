@@ -14,9 +14,8 @@ use rtemis_r8::problem::RSyntax;
 use rtemis_r8::table::extract::{ExtractCall, Rows};
 
 use super::{
-    Held, IndexPart, about_columns, call_threads, choose, dry_run_list, extracted_value,
-    is_refusal, not_asked_refusal, not_held_refusal_of, refusal, result_columns, texts_of,
-    with_threads,
+    Held, IndexPart, call_threads, choose, extracted_value, is_refusal, not_asked_refusal,
+    not_held_refusal_of, refusal, with_threads,
 };
 use crate::rview::inherits;
 
@@ -134,16 +133,7 @@ impl Call {
             Ok(at) => at,
             Err(refused) => return Ok(Err(refused)),
         };
-        let (about, _) = about_columns(self.x)?;
-        let names = texts_of(unsafe { about[0].get() });
-        let types = texts_of(unsafe { about[2].get() });
-        let k = names.len();
-        let from = names.iter().cloned().map(Some).collect();
-        Ok(Ok(dry_run_list(
-            result_columns(names, from, types, vec![false; k]),
-            Robj::from(at.len() as f64),
-            ().into(),
-        )))
+        super::dry_run_of(self.x, |_, _| None, at.len() as u64)
     }
 }
 

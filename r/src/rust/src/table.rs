@@ -2593,20 +2593,6 @@ fn rename(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
     };
     let given = strings(to);
     let given: Vec<Option<&str>> = given.iter().map(|g| g.as_deref()).collect();
-    let check = |pick: &[(usize, &str)], ty: &FieldType| {
-        let columns: Vec<SEXP> = pick.iter().map(|&(k, _)| h.column(k)).collect();
-        let names: Vec<&str> = pick.iter().map(|&(_, n)| n).collect();
-        let draft = named_list(&columns, &names);
-        set_rows(unsafe { draft.get() }, h.rows);
-        with_cache(|cache| {
-            validate_field_access(
-                RView::Draft(unsafe { draft.get() }, "", None),
-                ty,
-                &*h.docs,
-                cache,
-            )
-        })
-    };
     let r = match rtemis_r8::table::rename::rename(
         h.def(),
         &h.q,
@@ -2615,7 +2601,7 @@ fn rename(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
         &|k| h.name(k),
         &at,
         &given,
-        check,
+        values_check(&h),
     ) {
         Ok(r) => r,
         Err(r) => return rename_refusal(r),
@@ -2630,6 +2616,51 @@ fn rename(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
         c if crate::utf8::is_utf8_text(c) => c,
         _ => crate::construct::mkchar(given[i].unwrap_or_default()),
     };
+    // Where every column is renamed in order and `to` is a character vector
+    // without attributes, stored by R, whose every string holds UTF-8 text, the
+    // result's names are `to` itself: `r8_table_identity()` in `value.c` marks
+    // it not mutable, so a write into `to` or into the result's names copies it.
+    let whole = r.columns.is_none()
+        && at.len() == n
+        && at.iter().enumerate().all(|(i, &k)| k as usize == i)
+        && unsafe { extendr_ffi::ALTREP(to) } == 0
+        && crate::rview::attrib_count(to) == 0
+        && (0..n).all(|i| crate::utf8::is_utf8_text(unsafe { STRING_ELT(to, i as R_xlen_t) }));
+    renamed_value(&h, &at, r, whole.then_some(to), new_name)
+}
+
+/// The check of the values of the columns of `h` that a rename gives a
+/// declared name, as `rtemis_r8::table::rename::rename()` takes it: the
+/// problems of a table of those columns alone against the type.
+fn values_check(h: &Held) -> impl FnOnce(&[(usize, &str)], &FieldType) -> Vec<ValueError> + '_ {
+    |pick: &[(usize, &str)], ty: &FieldType| {
+        let columns: Vec<SEXP> = pick.iter().map(|&(k, _)| h.column(k)).collect();
+        let names: Vec<&str> = pick.iter().map(|&(_, n)| n).collect();
+        let draft = named_list(&columns, &names);
+        set_rows(unsafe { draft.get() }, h.rows);
+        with_cache(|cache| {
+            validate_field_access(
+                RView::Draft(unsafe { draft.get() }, "", None),
+                ty,
+                &*h.docs,
+                cache,
+            )
+        })
+    }
+}
+
+/// The value of the rename `r` of the columns of `h` at the positions `at`:
+/// the columns in the order of `r`, under the strings of the names of `h` and,
+/// at each renamed column `at[i]`, the string `new_name(i)`; or under the
+/// names `whole`, which hold every new name in order.
+fn renamed_value(
+    h: &Held,
+    at: &[u32],
+    r: rtemis_r8::table::rename::Renamed,
+    whole: Option<SEXP>,
+    new_name: impl Fn(usize) -> SEXP,
+) -> Result<Robj> {
+    let n = h.meta.len();
     // The columns of `x` in the order of the result, under the strings of
     // their names, and the new names at the places of the renamed columns.
     // Where no column moves, the result shares the list of the columns of
@@ -2640,21 +2671,11 @@ fn rename(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
     let moved = r.columns.as_ref();
     let shared = moved.is_none() && h.columns != h.x;
     let mut place = vec![0; moved.map_or(0, |_| n)];
-    // Where every column is renamed in order and `to` is a character vector
-    // without attributes, stored by R, whose every string holds UTF-8 text, the
-    // result's names are `to` itself: `r8_table_identity()` in `value.c` marks
-    // it not mutable, so a write into `to` or into the result's names copies it.
-    let whole = moved.is_none()
-        && at.len() == n
-        && at.iter().enumerate().all(|(i, &k)| k as usize == i)
-        && unsafe { extendr_ffi::ALTREP(to) } == 0
-        && crate::rview::attrib_count(to) == 0
-        && (0..n).all(|i| crate::utf8::is_utf8_text(unsafe { STRING_ELT(to, i as R_xlen_t) }));
     unsafe {
-        let names = Rf_protect(match moved {
-            None if whole => to,
-            None => crate::value::Rf_shallow_duplicate(h.names_of),
-            Some(_) => Rf_allocVector(SEXPTYPE::STRSXP, n as R_xlen_t),
+        let names = Rf_protect(match (moved, whole) {
+            (None, Some(to)) => to,
+            (None, None) => crate::value::Rf_shallow_duplicate(h.names_of),
+            (Some(_), _) => Rf_allocVector(SEXPTYPE::STRSXP, n as R_xlen_t),
         });
         let columns = Rf_protect(match shared {
             true => h.columns,
@@ -2669,7 +2690,7 @@ fn rename(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
             SET_VECTOR_ELT(columns, j as R_xlen_t, h.column(k));
         }
         let place_of = |k: usize| moved.map_or(k, |_| place[k]) as R_xlen_t;
-        for (i, &k) in at.iter().enumerate().filter(|_| !whole) {
+        for (i, &k) in at.iter().enumerate().filter(|_| whole.is_none()) {
             SET_STRING_ELT(names, place_of(k as usize), new_name(i));
         }
         let out = value_of_list(&h.q, columns, names, r.meta, &*h.docs, h.rows);
@@ -2776,7 +2797,7 @@ const ABOUT_COLUMNS: [&str; 8] = [
 fn about_columns(x: SEXP) -> Result<(Vec<Robj>, usize)> {
     let h = Held::of(x).map_err(fail)?;
     let def = h.def();
-    let v = RView::Whole(x);
+    let index = NameIndex::new(def.columns.len());
     let n = h.names.len();
     let mut base_type = Vec::with_capacity(n);
     let mut ty = Vec::with_capacity(n);
@@ -2786,7 +2807,8 @@ fn about_columns(x: SEXP) -> Result<(Vec<Robj>, usize)> {
     let mut source_name: Vec<Option<String>> = Vec::with_capacity(n);
     let mut declared = Vec::with_capacity(n);
     for (i, k) in h.names.iter().enumerate() {
-        let found = def.columns.iter().find(|c| c.name.as_str() == k);
+        let found = index.find(k, |j| def.columns[j].name.as_str()).first();
+        let found = found.map(|j| &def.columns[j]);
         declared.push(found.is_some());
         match found {
             Some(c) => {
@@ -2798,16 +2820,7 @@ fn about_columns(x: SEXP) -> Result<(Vec<Robj>, usize)> {
                 source_name.push(None);
             }
             None => {
-                // An extra column's effective type and facts, by its position
-                // in the value's metadata. spec: R8/class-system#table-metadata
-                let cells = RView::Whole(h.column(i));
-                let t =
-                    rtemis_r8::access::column_type(&h.meta, i, k, None, v, cells).map_err(|e| {
-                        fail(format!(
-                            "the type of column `{k}` does not read: {}",
-                            e.message()
-                        ))
-                    })?;
+                let t = extra_column_type(&h, i, k)?;
                 base_type.push(base_type_of(&t, k)?);
                 ty.push(rtemis_r8::ir::notation::notation(&t));
                 let f = h.meta.facts(i).cloned().unwrap_or_default();
@@ -2835,6 +2848,42 @@ fn about_columns(x: SEXP) -> Result<(Vec<Robj>, usize)> {
         Robj::from(declared),
     ];
     Ok((columns, n))
+}
+
+/// The effective type of the extra column `i`, named `name`, of the table `h`,
+/// by its position in the value's metadata.
+/// spec: R8/class-system#table-metadata
+fn extra_column_type<'h>(h: &'h Held, i: usize, name: &str) -> Result<Cow<'h, FieldType>> {
+    let (v, cells) = (RView::Whole(h.x), RView::Whole(h.column(i)));
+    rtemis_r8::access::column_type(&h.meta, i, name, None, v, cells).map_err(|e| {
+        fail(format!(
+            "the type of column `{name}` does not read: {}",
+            e.message()
+        ))
+    })
+}
+
+/// The type of each column of the table `h`, as [`about_columns`] gives it, in
+/// the core's notation (`rtemis_r8::ir::notation::notation()`), as a character
+/// vector. A column of the type of the column before it takes that column's
+/// string, so a run of columns of one type writes its notation once.
+fn type_notations(h: &Held) -> Result<Robj> {
+    let (def, out) = (h.def(), Strings::new(h.names.len()));
+    let index = NameIndex::new(def.columns.len());
+    let mut last: Option<Cow<FieldType>> = None;
+    for (i, k) in h.names.iter().enumerate() {
+        let t = match index.find(k, |j| def.columns[j].name.as_str()).first() {
+            Some(j) => Cow::Borrowed(&def.columns[j].ty),
+            None => extra_column_type(h, i, k)?,
+        };
+        let s = match last.as_ref().filter(|p| **p == t) {
+            Some(_) => unsafe { STRING_ELT(out.get(), i as R_xlen_t - 1) },
+            None => crate::construct::mkchar(&rtemis_r8::ir::notation::notation(&t)),
+        };
+        unsafe { SET_STRING_ELT(out.get(), i as R_xlen_t, s) };
+        last = Some(t);
+    }
+    Ok(out.into())
 }
 
 /// The base type of the column `name` of the column type `ty`.
@@ -4834,6 +4883,37 @@ fn dry_run_list(result: Robj, rows_after: Robj, selections: Robj) -> Robj {
         selections = selections
     )
     .into()
+}
+
+/// The dry run of a call that gives the table `out` of `rows` rows from `x`
+/// and computes no column: each column of `out` with its type and the name of
+/// the column of `x` it comes from, which `source` gives from its position and
+/// its name in `out`, `None` for a column that keeps its name. The columns `name` and `from` hold the
+/// strings of R's names, and `type` the core's notation ([`type_notations`]).
+fn dry_run_of(
+    out: SEXP,
+    source: impl Fn(usize, &str) -> Option<SEXP>,
+    rows: u64,
+) -> Result<std::result::Result<Robj, Robj>> {
+    let h = Held::of(out).map_err(fail)?;
+    let (from, at) = (Strings::new(h.names.len()), |j| unsafe {
+        STRING_ELT(h.names_of, j)
+    });
+    for (j, name) in h.names.iter().enumerate() {
+        let s = source(j, name).unwrap_or_else(|| at(j as R_xlen_t));
+        unsafe { SET_STRING_ELT(from.get(), j as R_xlen_t, s) };
+    }
+    let result = List::from_pairs([
+        ("name", unsafe { Robj::from_sexp(Rf_duplicate(h.names_of)) }),
+        ("from", from.into()),
+        ("type", type_notations(&h)?),
+        ("replaced", vec![false; h.names.len()].into()),
+    ]);
+    Ok(Ok(dry_run_list(
+        result.into(),
+        (rows as f64).into(),
+        ().into(),
+    )))
 }
 
 /// The columns of the result of a dry run, as R8's `dry_run_columns()` gives

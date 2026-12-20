@@ -591,6 +591,37 @@ test_that("r8clean_names() states each name that loses characters, and verbosity
   expect_no_message(r8clean_names(do.call(Raven, plain)))
 })
 
+test_that("r8clean_names() keeps the names and runs dry at 10^4 columns, each column by its position", {
+  n <- 10000L
+  given <- paste0("Value c", seq_len(n), " (mg)")
+  given[2L] <- "value_c2_mg"
+  d <- as.data.frame(matrix(0, 2L, n))
+  names(d) <- given
+  x <- r8to_raven(d, verbosity = 0L)
+  clean <- paste0("value_c", seq_len(n), "_mg")
+  y <- r8clean_names(x, keep_names = TRUE, verbosity = 0L)
+  expect_identical(names(y), clean)
+  expect_identical(r8columns(y)$source_name, replace(given, 2L, NA))
+  changes <- r8dry_run(r8clean_names(x, verbosity = 0L))$columns
+  expect_identical(changes$column, given)
+  expect_identical(changes$to, clean)
+  expect_identical(changes$change, replace(rep("renamed", n), 2L, "kept"))
+  renames <- r8dry_run(r8rename(x, rev(given), rev(clean)))$columns
+  expect_identical(renames$column, given)
+  expect_identical(renames$to, clean)
+})
+
+test_that("the dry runs of r8rename(), r8clean_names(), and r8filter() state each column's type, a run of one type included", {
+  x <- Raven(A = 1L, B = 2, C = 3, D = "x", E = 4, F = TRUE)
+  types <- r8columns(x)$type
+  expect_identical(r8dry_run(r8rename(x, "A", "a"))$columns$type, types)
+  expect_identical(
+    r8dry_run(r8clean_names(x, verbosity = 0L))$columns$type,
+    types
+  )
+  expect_identical(r8dry_run(r8filter(x, rule(B > 0)))$columns$type, types)
+})
+
 test_that("r8clean_names() writes Greek, Cyrillic, and Hangul names in ASCII, and ascii = FALSE keeps their letters", {
   cols <- list(1, 2, 3, 4, 5, 6)
   names(cols) <- c(

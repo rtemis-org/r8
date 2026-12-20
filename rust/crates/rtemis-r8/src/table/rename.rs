@@ -13,6 +13,11 @@
 //! them. The result, [`Renamed`], states the order of the result's columns
 //! where it moves one and the result's metadata.
 //!
+//! [`clean_names()`] cleans the names of a table's columns
+//! ([`crate::name::clean::cleaning()`]) and renames each column whose name
+//! changes by one [`rename()`], by position, so that it is linear in the
+//! columns.
+//!
 //! spec: R8/raven#operations
 
 use hashbrown::{HashMap, HashSet};
@@ -30,6 +35,7 @@ use crate::metadata::{
     Part, TableMetadata, column_order, renamed_declared, retarget_facts, unit_at,
 };
 use crate::name::QualifiedName;
+use crate::name::clean::{Cleaning, Like, Style, cleaning};
 use crate::name_index::{HostNames, LOOKUPS, NameIndex};
 use crate::problem::Syntax;
 use crate::table::part::{number_rules, units_refusal};
@@ -376,6 +382,103 @@ pub fn rename<'n>(
     Ok(Renamed { columns, meta })
 }
 
+/// The clean names of the columns of a table value, as [`clean_names()`]
+/// gives them: the columns whose names change and their rename.
+#[derive(Debug, Clone)]
+pub struct NamesCleaned {
+    /// The position of each column whose name the cleaning changes, in the
+    /// order of the columns.
+    pub from: Vec<u32>,
+    /// The rename of the columns of `from` to their clean names; `None` where
+    /// every name is clean.
+    pub renamed: Option<Renamed>,
+    /// The cleaning: the clean name of every column, in the order of `x`, and
+    /// the facts that a host states.
+    pub cleaning: Cleaning,
+}
+
+/// The clean names of the columns of a value of the table type `type_name`,
+/// declared as `def`, whose metadata is `meta` and whose columns are named
+/// `names`, in the style `style`, in ASCII where `ascii` holds, after the
+/// names of `like`, a table's declaration, metadata, and names; or the
+/// refusal of the rename that they make.
+///
+/// The names of `like` are its columns' names, with the fact `source_name`
+/// of each column that its type does not declare. The cleaning
+/// ([`cleaning()`]) gives each column its clean name, and the columns whose
+/// names change are renamed in one [`rename()`], with `position`, the
+/// host's lookup of a name, and `check`, as [`rename()`] takes them. With
+/// `keep_names`, each renamed column that the type does not declare and that
+/// holds no fact `source_name` takes its name in `x` as that fact. Each
+/// column is found by its position, and the declared names by an index, so
+/// that the call is linear in the columns of `x` and `like`.
+/// spec: R8/io#cleaning-names
+#[allow(clippy::too_many_arguments)]
+pub fn clean_names<'n>(
+    def: &TableDef,
+    type_name: &QualifiedName,
+    meta: &TableMetadata,
+    names: &[&'n str],
+    position: &dyn Fn(&str) -> Option<usize>,
+    (style, ascii, keep_names): (Style, bool, bool),
+    like: Option<(&TableDef, &'n TableMetadata, &[&'n str])>,
+    check: impl FnOnce(&[(usize, &str)], &FieldType) -> Vec<ValueError>,
+) -> Result<NamesCleaned, RenameRefusal> {
+    let like: Vec<Like<'n>> = like.map_or_else(Vec::new, |(def, meta, names)| {
+        let declared = NameIndex::new(def.columns.len());
+        let is_declared = |n: &str| {
+            let found = declared.find(n, |j| def.columns[j].name.as_str());
+            found.first().is_some()
+        };
+        let source = |i: usize| meta.facts(i).and_then(|f| f.source_name.as_deref());
+        let like = names.iter().enumerate().map(|(i, &name)| Like {
+            name,
+            source_name: (!is_declared(name)).then(|| source(i)).flatten(),
+        });
+        like.collect()
+    });
+    let cleaning = cleaning(names, style, ascii, &like);
+    let from: Vec<u32> = (0..names.len())
+        .filter(|&k| cleaning.names[k] != names[k])
+        .map(|k| k as u32)
+        .collect();
+    if from.is_empty() {
+        return Ok(NamesCleaned {
+            from,
+            renamed: None,
+            cleaning,
+        });
+    }
+    let to: Vec<Option<&str>> = from
+        .iter()
+        .map(|&k| Some(cleaning.names[k as usize].as_str()))
+        .collect();
+    let name_at = |k: usize| Cow::Borrowed(names[k]);
+    let mut r = rename(def, type_name, meta, position, &name_at, &from, &to, check)?;
+    if keep_names {
+        let declared = NameIndex::new(def.columns.len());
+        let at = |j: usize| r.columns.as_ref().map_or(j, |order| order[j]);
+        r.meta = r.meta.map_facts(|j, f| {
+            let mut f = f.cloned().unwrap_or_default();
+            let k = at(j);
+            let new = cleaning.names[k].as_str();
+            let undeclared = || {
+                let found = declared.find(new, |i| def.columns[i].name.as_str());
+                found.first().is_none()
+            };
+            if f.source_name.is_none() && new != names[k] && undeclared() {
+                f.source_name = Some(names[k].to_string());
+            }
+            f
+        });
+    }
+    Ok(NamesCleaned {
+        from,
+        renamed: Some(r),
+        cleaning,
+    })
+}
+
 /// The names of `x` and the new name of each renamed column, by position.
 type Scan<'t, 'a> = (&'t [Cow<'t, str>], &'a [Option<&'t str>]);
 
@@ -638,6 +741,96 @@ mod tests {
             r,
             Err(RenameRefusal::Relation(r)) if matches!(&*r, Relation::NameRepeated { name, .. } if name == "x")
         ));
+    }
+
+    /// A cleaning renames the columns whose names change, by position, and
+    /// with `keep_names` gives each renamed column that the type does not
+    /// declare its name as the fact `source_name`, in the result's order.
+    #[test]
+    fn a_cleaning_renames_the_changed_columns_and_keeps_their_names() {
+        let q = QualifiedName::parse("pkg::T").expect("a name");
+        let def = table(
+            vec![column("a", true, None), column("b_c", false, None)],
+            Vec::new(),
+        );
+        let names = ["z Z", "a", "B C"];
+        let at = |t: &str| names.iter().position(|n| *n == t);
+        let checked = |pick: &[(usize, &str)], _: &FieldType| {
+            assert_eq!(pick, &[(2, "b_c")]);
+            Vec::new()
+        };
+        let options = (Style::Snake, true, true);
+        let meta = TableMetadata::empty(3);
+        let c =
+            clean_names(&def, &q, &meta, &names, &at, options, None, checked).expect("a cleaning");
+        assert_eq!(c.from, vec![0, 2]);
+        assert_eq!(c.cleaning.names, vec!["z_z", "a", "b_c"]);
+        let r = c.renamed.expect("a rename");
+        assert_eq!(r.columns, Some(vec![1, 2, 0]));
+        let source = |j: usize| r.meta.facts(j).and_then(|f| f.source_name.clone());
+        assert_eq!(
+            (0..3).map(source).collect::<Vec<_>>(),
+            vec![None, None, Some("z Z".into())]
+        );
+        // A fact `source_name` that a column holds stays; clean names rename nothing.
+        let raven = table(Vec::new(), Vec::new());
+        let held = ColumnFacts {
+            source_name: Some("first".into()),
+            ..Default::default()
+        };
+        let meta = TableMetadata::empty(2).compose(vec![Part::new(None, held), Part::At(1)]);
+        let names = ["X 1", "Y 2"];
+        let c = clean_names(
+            &raven,
+            &q,
+            &meta,
+            &names,
+            &|_| None,
+            options,
+            None,
+            unchecked,
+        )
+        .expect("a cleaning");
+        let r = c.renamed.expect("a rename");
+        let source = |j: usize| r.meta.facts(j).and_then(|f| f.source_name.clone());
+        assert_eq!(source(0).as_deref(), Some("first"));
+        assert_eq!(source(1).as_deref(), Some("Y 2"));
+        let clean = ["x_1", "y_2"];
+        let c = clean_names(
+            &raven,
+            &q,
+            &meta,
+            &clean,
+            &|_| None,
+            options,
+            None,
+            unchecked,
+        )
+        .expect("a cleaning");
+        assert!(c.from.is_empty() && c.renamed.is_none());
+        // `like` gives a column its name by the fact `source_name` of an
+        // undeclared column, and a declared column's facts are its type's.
+        let like_def = table(vec![column("sex", false, None)], Vec::new());
+        let held = ColumnFacts {
+            source_name: Some("AGE (y)".into()),
+            ..Default::default()
+        };
+        let like_meta = TableMetadata::empty(2).compose(vec![Part::At(0), Part::new(None, held)]);
+        let like_names = ["sex", "age"];
+        let like = Some((&like_def, &like_meta, &like_names[..]));
+        let names = ["AGE (y)", "Sex"];
+        let options = (Style::Snake, true, false);
+        let c = clean_names(
+            &raven,
+            &q,
+            &TableMetadata::empty(2),
+            &names,
+            &|_| None,
+            options,
+            like,
+            unchecked,
+        );
+        assert_eq!(c.expect("a cleaning").cleaning.names, vec!["age", "sex"]);
     }
 
     /// A rename of every column of a table without declared columns, facts,

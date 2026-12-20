@@ -10,13 +10,13 @@
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
-use rtemis_r8::name::clean::{Cleaning, Like, Style, cleaning};
+use rtemis_r8::name::clean::{Cleaning, Style};
+use rtemis_r8::table::rename::clean_names;
+use std::collections::HashMap;
 
-use super::{
-    Held, about_columns, dry_run_list, is_refusal, list_rows, not_held_refusal_of, renamed,
-    result_columns, texts_of, value,
-};
-use crate::rview::{string_elt, xlen};
+use super::{Held, dry_run_of, is_refusal, list_rows, not_held_refusal_of, renamed};
+use crate::rview::{string_elt, strings, xlen};
+use extendr_ffi::{R_xlen_t, STRING_ELT};
 
 /// The row of `r8rename()` among R8's functions whose bodies are in Rust
 /// (`crate::exports::r8_register_own()`): its body, which the routine `native`
@@ -108,18 +108,16 @@ unsafe extern "C" fn rename_dry_run(
             Ok(v) => v,
             Err(refused) => return Ok(Err(refused)),
         };
-        let (from, to) = (texts_of(from), texts_of(to));
-        let source = |name: &str| {
-            to.iter()
-                .position(|t| t == name)
-                .map_or_else(|| name.to_string(), |i| from[i].clone())
-        };
-        dry_run_of(&out, source, list_rows(x))
+        // The new names are distinct, as the rename requires.
+        let to = strings(to);
+        let of: HashMap<&str, R_xlen_t> = to.iter().flatten().map(|s| &**s).zip(0..).collect();
+        let source = |_, name: &str| of.get(name).map(|&i| unsafe { STRING_ELT(from, i) });
+        dry_run_of(unsafe { out.get() }, source, list_rows(x))
     })
 }
 
 /// The body of `r8clean_names()`: the table value `x` with the names of its
-/// columns cleaned (`Call::clean()`). The facts of the cleaning that its
+/// columns cleaned (`CleanCall::clean()`). The facts of the cleaning that its
 /// message states, the names that lose characters and the columns that take
 /// or miss a name of `like` by their clean name (`Cleaning::record()`), are
 /// noted for the call's message (`names_cleaned`), which the routine `native`
@@ -143,24 +141,22 @@ unsafe extern "C" fn clean_names_body(
             Err(refused) => return Ok(Err(refused)),
         };
         let _mode = super::Mode::of_call(call.verbosity, false, false);
-        let out = match call.clean()? {
-            Ok(Some(out)) => out,
-            Ok(None) => return Ok(Ok(unsafe { Robj::from_sexp(call.x) })),
+        let (cleaning, out) = match call.clean(call.keep_names)? {
+            Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),
         };
-        let out = if call.keep_names {
-            call.with_source_names(&out)?
-        } else {
-            out
-        };
-        crate::conversion::note_names_cleaned(call.cleaning);
-        Ok(Ok(out))
+        crate::conversion::note_names_cleaned(cleaning);
+        Ok(Ok(out.map_or_else(
+            || unsafe { Robj::from_sexp(call.x) },
+            |(v, _)| v,
+        )))
     })
 }
 
 /// The dry-run body of `r8clean_names()`, for `r8dry_run(r8clean_names(...))`:
 /// the call's checks and its rename, without the facts that `keep_names`
-/// adds. The result is that of [`rename_dry_run`].
+/// adds. The result is that of [`rename_dry_run`], each column of the result
+/// from the column of `x` at its position in the rename.
 ///
 /// # Safety
 ///
@@ -177,18 +173,14 @@ unsafe extern "C" fn clean_names_dry_run(
             Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),
         };
-        let out = match call.clean()? {
-            Ok(Some(out)) => out,
-            Ok(None) => unsafe { Robj::from_sexp(call.x) },
+        let (out, order) = match call.clean(false)? {
+            Ok((_, Some(out))) => out,
+            Ok((_, None)) => (unsafe { Robj::from_sexp(call.x) }, None),
             Err(refused) => return Ok(Err(refused)),
         };
-        let source = |name: &str| {
-            call.to
-                .iter()
-                .position(|t| t == name)
-                .map_or_else(|| name.to_string(), |i| call.h.names[i].to_string())
-        };
-        dry_run_of(&out, source, call.h.rows)
+        let at = |j: usize| order.as_ref().map_or(j, |o| o[j]) as R_xlen_t;
+        let source = |j, _: &str| Some(unsafe { STRING_ELT(call.h.names_of, at(j)) });
+        dry_run_of(unsafe { out.get() }, source, call.h.rows)
     })
 }
 
@@ -197,74 +189,57 @@ fn settled(v: Robj) -> std::result::Result<Robj, Robj> {
     if is_refusal(&v) { Err(v) } else { Ok(v) }
 }
 
-/// The dry run of a rename that gives `out` of a table of `rows` rows: each
-/// column of `out`, from the column of `x` that `source` names, with its type.
-fn dry_run_of(
-    out: &Robj,
-    source: impl Fn(&str) -> String,
-    rows: u64,
-) -> Result<std::result::Result<Robj, Robj>> {
-    let (about, _) = about_columns(unsafe { out.get() })?;
-    let names = texts_of(unsafe { about[0].get() });
-    let types = texts_of(unsafe { about[2].get() });
-    let k = names.len();
-    let from = names.iter().map(|n| Some(source(n))).collect();
-    Ok(Ok(dry_run_list(
-        result_columns(names, from, types, vec![false; k]),
-        Robj::from(rows as f64),
-        ().into(),
-    )))
-}
-
 /// A call of `r8clean_names()`, read from its checked arguments: the table
-/// value `x` and its table `h`, the clean names `to` of its columns, in their
-/// order, with the facts of the cleaning, `keep_names`, and `verbosity`.
+/// value `x` and its table `h`, the table `like`, the style, `ascii`,
+/// `keep_names`, and `verbosity`.
 struct CleanCall {
     x: SEXP,
     h: Held,
-    to: Vec<String>,
-    cleaning: Cleaning,
+    like: Option<Held>,
+    style: Style,
+    ascii: bool,
     keep_names: bool,
     verbosity: i32,
 }
 
-impl CleanCall {
-    /// The value of the columns of `x` under their clean names, `None` where
-    /// every name is clean, or the refusal of a clean name that a declared
-    /// column's values do not satisfy, or of the rename of a declared column.
-    fn clean(&self) -> Result<std::result::Result<Option<Robj>, Robj>> {
-        let changed: Vec<usize> = (0..self.to.len())
-            .filter(|&i| self.to[i] != *self.h.names[i])
-            .collect();
-        if changed.is_empty() {
-            return Ok(Ok(None));
-        }
-        let from: Robj =
-            Strings::from_values(changed.iter().map(|&i| self.h.names[i].as_ref())).into();
-        let to: Robj = Strings::from_values(changed.iter().map(|&i| self.to[i].as_str())).into();
-        let out = renamed(self.x, unsafe { from.get() }, unsafe { to.get() })?;
-        Ok(settled(out).map(Some))
-    }
+/// The value of a cleaning, with the position in `x` of each of its columns
+/// where the rename moves one.
+type CleanedValue = (Robj, Option<Vec<usize>>);
 
-    /// The value `out` of the clean names, where each renamed column that the
-    /// type of `out` does not declare and that holds no fact `source_name`
-    /// takes its name in `x` as that fact.
-    fn with_source_names(&self, out: &Robj) -> Result<Robj> {
-        let h = Held::of(unsafe { out.get() }).map_err(Error::Other)?;
-        let def = h.def();
-        let names: Vec<&str> = h.names.iter().map(|s| &**s).collect();
-        let source = |name: &str| {
-            let i = self.to.iter().position(|t| t == name)?;
-            (*self.h.names[i] != *name).then(|| self.h.names[i].to_string())
-        };
-        let meta = h.meta.map_facts(|i, f| {
-            let mut f = f.cloned().unwrap_or_default();
-            if f.source_name.is_none() && !def.columns.iter().any(|c| c.name.as_str() == names[i]) {
-                f.source_name = source(names[i]);
-            }
-            f
-        });
-        unsafe { value(&h.q, h.columns, &names, meta, &*h.docs, h.rows) }
+/// The cleaning of a call and the value of its rename, or the refusal.
+type Cleaned = std::result::Result<(Cleaning, Option<CleanedValue>), Robj>;
+
+impl CleanCall {
+    /// The core's cleaning of the names of `x` (`clean_names()`), with
+    /// `keep_names` as given, and the value of its rename, `None` where every
+    /// name is clean; or the refusal of a clean name that a declared column's
+    /// values do not satisfy, or of the rename of a declared column.
+    fn clean(&self, keep_names: bool) -> Result<Cleaned> {
+        crate::interrupt::interruptible(self.x, || {
+            let h = &self.h;
+            let names: Vec<&str> = h.names.iter().map(|s| &**s).collect();
+            let like = self.like.as_ref();
+            let given: Vec<&str> = like
+                .iter()
+                .flat_map(|l| l.names.iter().map(|s| &**s))
+                .collect();
+            let like = like.map(|l| (l.def(), &*l.meta, &given[..]));
+            let at = |t: &str| h.position(t);
+            let options = (self.style, self.ascii, keep_names);
+            let check = super::values_check(h);
+            let c = match clean_names(h.def(), &h.q, &h.meta, &names, &at, options, like, check) {
+                Ok(c) => c,
+                Err(r) => return super::rename_refusal(r).map(Err),
+            };
+            let Some(r) = c.renamed else {
+                return Ok(Ok((c.cleaning, None)));
+            };
+            let order = r.columns.clone();
+            let new_name =
+                |i: usize| crate::construct::mkchar(&c.cleaning.names[c.from[i] as usize]);
+            let out = super::renamed_value(h, &c.from, r, None, new_name)?;
+            Ok(Ok((c.cleaning, Some((out, order)))))
+        })
     }
 }
 
@@ -277,28 +252,18 @@ fn read_clean_call(
     n: usize,
 ) -> Result<std::result::Result<CleanCall, Robj>> {
     arity(&CLEAN_NAMES, n)?;
-    let (x, style, ascii, keep, like, verbosity) = unsafe {
-        (
-            arg(argv, 0),
-            arg(argv, 1),
-            arg(argv, 2),
-            arg(argv, 3),
-            arg(argv, 4),
-            arg(argv, 5),
-        )
-    };
+    let a = |k| unsafe { arg(argv, k) };
+    let (x, style, ascii, keep, like, verbosity) = (a(0), a(1), a(2), a(3), a(4), a(5));
     let verbosity = crate::rview::int_elt(verbosity, 0);
     let style = string_elt(style, 0)
         .and_then(|s| Style::parse(&s))
         .ok_or_else(|| Error::Other("`style` is not one of the six styles".to_string()))?;
     let flag = |v: SEXP| xlen(v) == 1 && unsafe { extendr_ffi::LOGICAL_ELT(v, 0) } == 1;
-    let ascii = flag(ascii);
-    let keep_names = flag(keep);
     let h = match Held::from_value(x) {
         Ok(h) => h,
         Err(e) => return Ok(Err(not_held_refusal_of(e, "x", x))),
     };
-    let other = if unsafe { like == extendr_ffi::R_NilValue } {
+    let like = if unsafe { like == extendr_ffi::R_NilValue } {
         None
     } else {
         match Held::from_value(like) {
@@ -306,30 +271,13 @@ fn read_clean_call(
             Err(e) => return Ok(Err(not_held_refusal_of(e, "like", like))),
         }
     };
-    // The fact `source_name` of each column that the type of `like` does not
-    // declare; a declared column's facts are its type's.
-    let like: Vec<Like<'_>> = other.as_ref().map_or_else(Vec::new, |l| {
-        let def = l.def();
-        l.names
-            .iter()
-            .enumerate()
-            .map(|(i, name)| Like {
-                name,
-                source_name: (!def.columns.iter().any(|c| c.name.as_str() == &**name))
-                    .then(|| l.meta.facts(i).and_then(|f| f.source_name.as_deref()))
-                    .flatten(),
-            })
-            .collect()
-    });
-    let given: Vec<&str> = h.names.iter().map(|s| &**s).collect();
-    let mut cleaning = cleaning(&given, style, ascii, &like);
-    let to = std::mem::take(&mut cleaning.names);
     Ok(Ok(CleanCall {
         x,
         h,
-        to,
-        cleaning,
-        keep_names,
+        like,
+        style,
+        ascii: flag(ascii),
+        keep_names: flag(keep),
         verbosity,
     }))
 }
