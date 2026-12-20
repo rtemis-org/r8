@@ -606,12 +606,11 @@ fn aggregate(
     let c = run.c;
     let h = &c.h;
     let names = c.aggregate_names();
-    let owned_names: Vec<String> = h.names.iter().map(|s| s.to_string()).collect();
     // The id columns that the call names and the names column name the cell
     // of the wide form of a failed aggregate.
     let keys = c.keys();
     let host = crate::typed_calls::RFunctions::new(
-        &owned_names,
+        h.names.of,
         h.columns,
         &h.docs,
         &c.functions,

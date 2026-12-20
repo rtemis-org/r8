@@ -939,6 +939,27 @@ test_that("calc() refuses a call that the declaration of its function does not a
   )
 })
 
+test_that("a typed function in calc() reads each column that it names, by any name", {
+  op <- options(r8.namespace = "calls")
+  on.exit(options(op))
+  gap <- new_function(
+    "gap",
+    function(a = arg(type_vec(type_double())), b = arg(type_vec(type_double()))) {
+      mean(a) - mean(b)
+    },
+    return_type = type_double()
+  )
+  x <- r8to_raven(stats::setNames(
+    list(c(1, 2, 3, 4), c(4, 3, 2, 0), c(1L, 1L, 2L, 2L)),
+    c("a", "\u00e9", "g")
+  ))
+  e <- as.name("\u00e9")
+  s <- ran_in_r(r8summarize(x, list(d = eval(bquote(calc(gap(a, .(e)))))), by = "g"))
+  expect_identical(s$d, c(1.5 - 3.5, 3.5 - 1))
+  y <- ran_in_r(r8set(x, list(d = eval(bquote(calc(gap(.(e), a)))))))
+  expect_identical(y$d, rep(2.25 - 2.5, 4L))
+})
+
 test_that("the refusal of an R function in calc() declares a typed function to paste", {
   x <- Raven(
     ward = c("a", "a", "b"),

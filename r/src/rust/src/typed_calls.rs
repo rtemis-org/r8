@@ -91,7 +91,9 @@ pub(crate) trait Report {
 /// each function's closure by its qualified name, which R8's
 /// `call_typed_function()` calls, giving the values or the condition of an error.
 pub(crate) struct RFunctions<'h> {
-    names: &'h [String],
+    names: SEXP,
+    /// Each column found by its name in the call, for its later calls.
+    found: RefCell<Vec<(Box<str>, SEXP)>>,
     columns: SEXP,
     docs: &'h Snapshot,
     closures: HashMap<String, Robj>,
@@ -269,7 +271,7 @@ extendr_module! {
 
 impl<'h> RFunctions<'h> {
     /// The closures of `functions`, a list named by qualified names, over the
-    /// columns `columns`, a list named `names`, of a table that `docs` declares;
+    /// columns `columns`, a list whose names are `names`, of a table that `docs` declares;
     /// `callers` holds R8's `call_typed_function()` and `call_failure()`, as
     /// `call` and `settle`, which only a call through a closure looks up
     /// ([`RFunctions::through_closure()`], [`RFunctions::settle_failure()`]);
@@ -280,7 +282,7 @@ impl<'h> RFunctions<'h> {
     /// take no closure.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
-        names: &'h [String],
+        names: SEXP,
         columns: SEXP,
         docs: &'h Snapshot,
         functions: &Robj,
@@ -298,6 +300,7 @@ impl<'h> RFunctions<'h> {
         }
         RFunctions {
             names,
+            found: RefCell::new(Vec::new()),
             columns,
             docs,
             closures,
@@ -412,13 +415,19 @@ impl<'h> RFunctions<'h> {
         self.no_rows.set(true);
     }
 
-    /// The column `name` of the table.
+    /// The column `name` of the table, found among the names once in the
+    /// call, an ASCII name by the address of its string
+    /// ([`crate::rview::name_position()`]), so that a call that reads no
+    /// column reads no name.
     fn column(&self, name: &str) -> std::result::Result<SEXP, String> {
-        self.names
-            .iter()
-            .position(|n| n == name)
-            .map(|k| unsafe { VECTOR_ELT(self.columns, k as R_xlen_t) })
-            .ok_or_else(|| format!("`{name}` is not a column of the table"))
+        if let Some((_, x)) = self.found.borrow().iter().find(|(n, _)| &**n == name) {
+            return Ok(*x);
+        }
+        let k = crate::rview::name_position(self.names, name)
+            .ok_or_else(|| format!("`{name}` is not a column of the table"))?;
+        let x = unsafe { VECTOR_ELT(self.columns, k as R_xlen_t) };
+        self.found.borrow_mut().push((name.into(), x));
+        Ok(x)
     }
 }
 

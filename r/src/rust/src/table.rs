@@ -4312,10 +4312,9 @@ fn calc_run(
     let h = c.h;
     let names = &c.computed.names;
     let refs: Vec<&rtemis_r8::ir::Logic> = c.computed.logic.iter().collect();
-    let owned_names: Vec<String> = h.names.iter().map(|s| s.to_string()).collect();
     let key_names: Vec<String> = c.keys.iter().map(|k| k.to_string()).collect();
     let host = crate::typed_calls::RFunctions::new(
-        &owned_names,
+        h.names.of,
         h.columns,
         &h.docs,
         c.functions,
