@@ -1610,12 +1610,21 @@ static SEXP naming_hint(SEXP cond, void *data) {
 }
 
 // Whether the expression `e` holds, outside the heads of its calls, a name
-// among the strings `names`.
+// among the strings `names`. R's cache holds one string for each ASCII text,
+// since a string of ASCII text carries no mark of its encoding, so an ASCII
+// symbol names a column exactly where its print name is that column's string,
+// compared by address; another symbol is compared by its bytes.
+// spec: R8/class-system#parameters
 static int names_a_column(SEXP e, SEXP names) {
   if (TYPEOF(e) == SYMSXP) {
-    const char *s = CHAR(PRINTNAME(e));
-    for (R_xlen_t k = 0; k < XLENGTH(names); k++) {
-      if (strcmp(s, CHAR(STRING_ELT(names, k))) == 0) {
+    SEXP p = PRINTNAME(e);
+    int ascii = Rf_charIsASCII(p);
+    // The array of names in memory, read in place; an ALTREP vector, whose
+    // array `STRING_PTR_RO()` would materialize, is read string by string.
+    const SEXP *strings = ALTREP(names) ? NULL : STRING_PTR_RO(names);
+    for (R_xlen_t k = 0, n = XLENGTH(names); k < n; k++) {
+      SEXP m = strings ? strings[k] : STRING_ELT(names, k);
+      if (m == p || (!ascii && strcmp(CHAR(p), CHAR(m)) == 0)) {
         return 1;
       }
     }

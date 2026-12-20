@@ -861,6 +861,10 @@ test_that("a bare name of a column in a columns_of argument raises R8's hint", {
   expect_false(inherits(e, "r8_error"))
   cols <- "Species"
   expect_identical(f(r, cols), "Species")
+  # A bare name that is not ASCII is found among the names by its bytes.
+  u <- do.call(Raven, stats::setNames(list(1, 2), c("a", "caf\u00e9")))
+  call <- bquote(f(u, c(.(as.name("caf\u00e9")))))
+  expect_error(eval(call), class = "r8_error_index_reads_column")
 })
 
 test_that("the reader of parameters reads every form of a parameter", {
