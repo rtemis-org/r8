@@ -3,11 +3,13 @@
 //! that r8pkgR's crate writes for every struct that extends `Interval`,
 //! registered for `Tile`; and impls of a trait of r8pkgR's crate and of this
 //! one; and `pkgs::Grid`, whose fields hold values of r8pkgR's types. Each
-//! shared object has its own compilation of `Interval`.
+//! shared object has its own compilation of `Interval`. `pair_count()` returns a
+//! `pkgr::Count`, which R8 builds through r8pkgR's codec.
 
-use r8pkgr::{Resampler, Signal};
+use r8pkgr::even::{Count, Even};
 use r8pkgr::interval::{Band, Interval, IntervalLike, Meets, Shifted, Total};
 use r8pkgr::open::{Figure, Square};
+use r8pkgr::{Resampler, Signal};
 use rtemis_r8::R8;
 use rtemis_r8_api as r8;
 
@@ -122,6 +124,22 @@ impl Lower for Tile {
     }
 }
 
+/// The Rust side of the generic `pkgs::pair_count`, whose result is a value of
+/// r8pkgR's type whose codec refuses an odd number, which R8 builds through
+/// r8pkgR's codec.
+#[r8::methods(trait = "pkgs::pair_count")]
+pub trait PairCount {
+    fn pair_count(&self) -> Count;
+}
+
+impl PairCount for Tile {
+    fn pair_count(&self) -> Count {
+        Count {
+            n: Even(self.number),
+        }
+    }
+}
+
 /// The Rust side of the generic `pkgs::gap`, whose `y` is a value of
 /// r8pkgR's type.
 #[r8::methods(trait = "pkgs::gap")]
@@ -166,6 +184,7 @@ r8::exports! {
         Tile: Shifted,
         Tile: Total,
         Tile: Lower,
+        Tile: PairCount,
         Tile: Noted,
         Grid: Cells,
         Grid: Peak,

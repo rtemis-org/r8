@@ -107,6 +107,31 @@ impl Error {
         fill_text(&mut self.code, code);
         fill_text(&mut self.message, message);
     }
+
+    /// `R8Error -> Diagnostic`: the refusal that a package's codec filled
+    /// into the report, as the record of `compiled_error` of its code (or
+    /// `compiled_panic` of the code `panic`), which construction, a write, a
+    /// read, and `r8upcast()` raise. Each part is read up to its NUL, and a
+    /// byte that is not UTF-8 reads as U+FFFD.
+    ///
+    /// spec: R8/cleanup#the-catalog
+    pub fn refusal(&self, s: &dyn crate::problem::Syntax) -> crate::diagnostic::Diagnostic {
+        crate::diagnostic::messages::dispatch::compiled_refusal(
+            &read_text(&self.code),
+            &read_text(&self.message),
+            s,
+        )
+    }
+}
+
+/// `buffer -> String`: the text before the first NUL, read lossily.
+fn read_text(b: &[c_char]) -> String {
+    let bytes: Vec<u8> = b
+        .iter()
+        .take_while(|&&c| c != 0)
+        .map(|&c| c as u8)
+        .collect();
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// `(buffer, s) -> ()`: the longest prefix of `s` of whole UTF-8 characters
@@ -732,5 +757,22 @@ mod tests {
         e.fill("value_problems", "a ✓ b");
         assert_eq!(text(&e.code), "value_problems");
         assert_eq!(text(&e.message), "a ✓ b");
+    }
+
+    #[test]
+    fn a_refusal_reads_the_report_the_codec_filled() {
+        use crate::diagnostic::messages::dispatch::compiled_refusal;
+        use crate::problem::Neutral;
+        let mut e = Error {
+            code: [0; 64],
+            message: [0; 1024],
+        };
+        e.fill("pkgr_odd", "`n` is even, and 3 is odd");
+        assert_eq!(
+            e.refusal(&Neutral),
+            compiled_refusal("pkgr_odd", "`n` is even, and 3 is odd", &Neutral)
+        );
+        e.fill("", "");
+        assert_eq!(e.refusal(&Neutral), compiled_refusal("", "", &Neutral));
     }
 }

@@ -464,6 +464,43 @@ pub(super) fn compiled_code(key: &str, src: &dyn FactSource) -> Result<String, F
     Ok(<Option<String> as Fact>::read(src, "code")?.unwrap_or_else(|| key.to_string()))
 }
 
+/// `(code, message) -> Diagnostic`: the record of an error that a package's
+/// compiled code returned with `code` and `message`, as R's
+/// `compiled_abort()` raises it: `compiled_panic` of the code `panic` for
+/// `panic`, and otherwise `compiled_error` of the code `code`, or of the code
+/// `compiled_error` where `code` is empty.
+///
+/// spec: R8/cleanup#the-catalog
+pub fn compiled_refusal(
+    code: &str,
+    message: &str,
+    s: &dyn Syntax,
+) -> crate::diagnostic::Diagnostic {
+    let message = (!message.is_empty()).then(|| message.to_string());
+    let code = (!code.is_empty()).then(|| code.to_string());
+    let mut d = if code.as_deref() == Some("panic") {
+        crate::diagnostic::Diagnostic::message(
+            &CompiledPanic {
+                message,
+                code: code.clone(),
+            },
+            s,
+        )
+    } else {
+        crate::diagnostic::Diagnostic::message(
+            &CompiledError {
+                message,
+                code: code.clone(),
+            },
+            s,
+        )
+    };
+    if let Some(c) = code {
+        d.code = c;
+    }
+    d
+}
+
 /// The sentence of `subject`, an object that has the class of an R8 value and
 /// is not one, and how it arises.
 pub fn not_a_value(subject: &str, s: &dyn Syntax) -> String {

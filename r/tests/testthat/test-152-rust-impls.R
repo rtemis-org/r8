@@ -481,3 +481,47 @@ test_that("the signatures of compiled impls are those of their traits", {
   expect_true("default 1 2 " %in% out, info = info)
   expect_true("pattern r8_error_value_problems_argument " %in% out, info = info)
 })
+
+test_that("a codec's refusal reaches the user as compiled_error of the codec's code", {
+  skip_if(
+    !nzchar(Sys.getenv("R8_PACKAGE_TESTS")),
+    "set R8_PACKAGE_TESTS to install the test packages"
+  )
+  lib <- install_test_packages()
+  out <- run_r(
+    lib,
+    c(
+      "suppressPackageStartupMessages({ library(R8); library(r8pkgR); library(r8pkgS) })",
+      "say <- function(...) cat(..., '\\n')",
+      "code <- function(x) tryCatch({ x; 'none' }, error = function(e) paste(inherits(e, 'r8_compiled_error'), e$code, grepl('3 is odd', conditionMessage(e), fixed = TRUE)))",
+      "c2 <- Count(n = 2L)",
+      "say('built', c2$n)",
+      "say('construct', code(Count(n = 3L)))",
+      "say('write', code(c2$n <- 3L), c2$n)",
+      "say('several', code(c2['n'] <- list(3L)), c2$n)",
+      "j <- sub(':2}', ':3}', gsub(' ', '', r8to_json(c2)), fixed = TRUE)",
+      "say('read', code(r8from_json(Count, j)))",
+      "b <- r_stored(Batch(n = 2L, label = 'b'), fields = list(n = 3L, label = 'b'))",
+      "say('upcast', code(r8upcast(b, Count)))",
+      "say('service_even', pair_count(Tile(lo = 0, number = 2L))$n)",
+      "e <- tryCatch(pair_count(Tile(lo = 0, number = 3L)), error = identity)",
+      "say('service', inherits(e, 'r8_compiled_error'), e$code, grepl('3 is odd [pkgr_odd]', conditionMessage(e), fixed = TRUE))"
+    )
+  )
+  info <- paste(out, collapse = "\n")
+  expect_true("built 2 " %in% out, info = info)
+  # Construction, a write by `$<-` and by `[<-`, a read, and an upcast raise
+  # the codec's code, and a refused write leaves the value as it is.
+  expect_true("construct TRUE pkgr_odd TRUE " %in% out, info = info)
+  expect_true("write TRUE pkgr_odd TRUE 2 " %in% out, info = info)
+  expect_true("several TRUE pkgr_odd TRUE 2 " %in% out, info = info)
+  expect_true("read TRUE pkgr_odd TRUE " %in% out, info = info)
+  # The upcast of an R-stored `pkgr::Batch` builds its `pkgr::Count` through
+  # the codec of `Count`.
+  expect_true("upcast TRUE pkgr_odd TRUE " %in% out, info = info)
+  # A value that another package's code returns is built by R8's service
+  # `value_of_fields`, which fills `codec` with the codec's text and code
+  # (cleanup 14b-3 gives it the entry `codec_state_build_failed`).
+  expect_true("service_even 2 " %in% out, info = info)
+  expect_true("service TRUE codec TRUE " %in% out, info = info)
+})

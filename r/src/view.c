@@ -1257,6 +1257,12 @@ static SEXP r8_construct_frame(SEXP env, SEXP names, SEXP required, SEXP type_na
   }
   Rf_setAttrib(fields, R_NamesSymbol, names);
   SEXP out = PROTECT(wrap__r8_construct_fields(fields, env, type_name, variant));
+  // The refusal of a Rust-stored type's codec, which R's `unwrap()` raises; a
+  // value, read first, has an identity.
+  if (r8_value_id(out) == R_NilValue && Rf_inherits(out, "r8_refused")) {
+    SEXP call = PROTECT(Rf_lang2(Rf_install("unwrap"), out));
+    Rf_eval(call, r8_namespace(R_NilValue));
+  }
   R8_INFORM(r8_namespace(R_NilValue), 1);
   UNPROTECT(2);
   return out;

@@ -3,15 +3,18 @@
 //! Rust-stored enum, `pkgr::Resampler`, of every variant shape, with an impl
 //! of `R8::Display`; `pkgr::Probe`, a field of every Rust field type,
 //! against which the conformance tests of `tests/testthat/conformance` run;
-//! structs that extend one another (`interval`); open fields (`open`); and
-//! the bodies of typed functions declared in R (`functions`), over a module
+//! structs that extend one another (`interval`); open fields (`open`); a
+//! struct whose codec refuses a value that R8 accepts (`even`); and the
+//! bodies of typed functions declared in R (`functions`), over a module
 //! without R8 (`levels`).
 
+pub mod even;
 pub mod functions;
 pub mod interval;
 pub mod levels;
 pub mod open;
 
+use even::{Batch, Count};
 use interval::*;
 use open::*;
 use rtemis_r8::R8;
@@ -182,7 +185,7 @@ impl r8::Display for Resampler {
 r8::exports! {
     package = "r8pkgR",
     namespace = "pkgr",
-    types = [Signal, Resampler, Probe, Interval, Band, Strip, Square, Panel],
+    types = [Signal, Resampler, Probe, Interval, Band, Strip, Square, Panel, Count, Batch],
     traits = [
         Shifted, Meets, WithLabel, Figure, Contents, Moved, Banded, HeldRange, Refit,
     ],

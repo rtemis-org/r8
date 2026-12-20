@@ -867,12 +867,13 @@ value_abort <- function(
 #' @param fields Named list: The fields.
 #' @param variant Character: The enum variant, or `""` for a struct.
 #'
-#' @return An R8 value.
+#' @return An R8 value; the refusal of a Rust-stored type's codec is raised
+#'   as `compiled_error` of the codec's code.
 #'
 #' @keywords internal
 #' @noRd
 r8_construct <- function(type_name, fields, variant = "", verbosity = 1L) {
-  res <- r8_new_value(fields, type_name, variant)
+  res <- unwrap(r8_new_value(fields, type_name, variant))
   if (inherits(res, "r8_problems")) {
     construct_error(res, type_name, variant)
   }
@@ -1677,6 +1678,7 @@ r8from_json <- function(
     attr(type, "r8_name"),
     identical(declaration, "any")
   )
+  unwrap(res[["refused"]])
   if (!is.null(res[["errors"]])) {
     if (length(res[["unregistered"]]) > 0L) {
       unknown_types_fail(res[["unregistered"]])

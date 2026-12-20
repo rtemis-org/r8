@@ -262,8 +262,9 @@ r8_civil_values <- function(value, argument) .Call(wrap__r8_civil_values, value,
 #' where they are in their stored forms; the changes that their stored forms
 #' make are the call's message, which the caller raises (`crate::conversion`).
 #'
-#' Returns the value, or `list(errors = <problems>)` with the class
-#' `r8_problems`.
+#' Returns the value, `list(errors = <problems>)` with the class
+#' `r8_problems`, or the refusal of a Rust-stored type's codec, of the class
+#' `r8_refused`, which the caller raises (`unwrap()`).
 #'
 #' @param fields List: The fields, by name.
 #' @param type_name Character: The qualified type name.
@@ -286,7 +287,8 @@ r8_new_value <- function(fields, type_name, variant) .Call(wrap__r8_new_value, f
 #' @param frame Environment: The constructor's frame.
 #' @param type_name Character: The qualified type name.
 #' @param variant Character: The enum variant, or `""` for a struct.
-#' @return The value or the problems.
+#' @return The value, the problems, or the refusal of a Rust-stored type's
+#'   codec (`r8_refused`), which the constructor raises.
 #' @keywords internal
 #' @noRd
 r8_construct_fields <- function(fields, frame, type_name, variant) .Call(wrap__r8_construct_fields, fields, frame, type_name, variant)
@@ -2861,9 +2863,10 @@ r8_value_to_document <- function(x, declarations) .Call(wrap__r8_value_to_docume
 #' @param type_name Character: The qualified type name.
 #' @param any Logical: A document of other declarations than the registered ones
 #'   is read as one of these.
-#' @return List: `list(value = <R8 value>)` or `list(errors = <problems>,
+#' @return List: `list(value = <R8 value>)`; `list(errors = <problems>,
 #'   unregistered = <the qualified names of the types that the document names
-#'   and the registry does not hold, each once, in the problems' order>)`.
+#'   and the registry does not hold, each once, in the problems' order>)`; or
+#'   `list(refused = <r8_refused>)`, the refusal of a Rust-stored type's codec.
 #' @keywords internal
 #' @noRd
 r8_value_from_document <- function(text, type_name, any) .Call(wrap__r8_value_from_document, text, type_name, any)

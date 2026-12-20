@@ -1622,25 +1622,15 @@ pub fn serialized_from_facts(
 }
 
 /// The record of R8's failure to build the value of a supertype from the
-/// fields of a value (`r8upcast()`): the error of the type's codec, whose
-/// message is `codec`, is `compiled_error`; any other failure is R8's own,
-/// `internal` of the arguments of its C function `r8_upcast()`.
-pub fn upcast_refusal(codec: Option<String>, s: &dyn Syntax) -> Diagnostic {
-    match codec {
-        Some(message) => Diagnostic::message(
-            &super::messages::dispatch::CompiledError {
-                message: Some(message),
-                code: None,
-            },
-            s,
-        ),
-        None => Internal::record_of(
-            &Check::CArguments {
-                function: "r8_upcast".to_string(),
-            },
-            s,
-        ),
-    }
+/// fields of a value (`r8upcast()`) other than the refusal of the type's
+/// codec: `internal` of the arguments of its C function `r8_upcast()`.
+pub fn upcast_refusal(s: &dyn Syntax) -> Diagnostic {
+    Internal::record_of(
+        &Check::CArguments {
+            function: "r8_upcast".to_string(),
+        },
+        s,
+    )
 }
 
 /// A list that nests deeper than R8 reads.

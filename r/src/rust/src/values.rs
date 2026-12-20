@@ -1616,7 +1616,7 @@ impl Decoder<'_> {
             None => crate::rust_stored::from_fields(vt, fields),
             Some(v) => crate::rust_stored::from_variant(vt, v, fields),
         }
-        .map_err(fail)?;
+        .map_err(|d| fail(d.render(&RSyntax)))?;
         Ok(unsafe { Robj::from_sexp(crate::rust_stored::wrap(vt, state, id)) })
     }
 }
@@ -1885,9 +1885,10 @@ fn r8_value_to_document(x: Robj, declarations: bool) -> Result<List> {
 /// @param type_name Character: The qualified type name.
 /// @param any Logical: A document of other declarations than the registered ones
 ///   is read as one of these.
-/// @return List: `list(value = <R8 value>)` or `list(errors = <problems>,
+/// @return List: `list(value = <R8 value>)`; `list(errors = <problems>,
 ///   unregistered = <the qualified names of the types that the document names
-///   and the registry does not hold, each once, in the problems' order>)`.
+///   and the registry does not hold, each once, in the problems' order>)`; or
+///   `list(refused = <r8_refused>)`, the refusal of a Rust-stored type's codec.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1927,9 +1928,15 @@ fn r8_value_from_document(
             let values = Values { lookup };
             let lent = rtemis_r8::reader::TreeReader::new(&values);
             let reader = lent.table();
-            let state =
-                crate::rust_stored::from_reader(vt, &reader, rtemis_r8::reader::node(&tree))
-                    .map_err(fail)?;
+            let state = match crate::rust_stored::from_reader(
+                vt,
+                &reader,
+                rtemis_r8::reader::node(&tree),
+            ) {
+                Ok(state) => state,
+                // The codec's refusal, which R raises.
+                Err(d) => return Ok(list!(refused = crate::table::refusal(&d))),
+            };
             let variant = crate::rust_stored::state_variant(vt, state);
             let drop_state = || {
                 if let Some(d) = unsafe { (*vt).drop } {

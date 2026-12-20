@@ -1199,14 +1199,18 @@ fn build(
             def,
             crate::exports::codec(name).map_err(|e| fail(e.render(&RSyntax)))?,
         ) {
-            (TypeDef::Struct(_), Some(vt)) => {
-                let state = crate::rust_stored::from_fields(vt, out).map_err(fail)?;
-                own(crate::rust_stored::wrap(vt, state, id))
-            }
-            (TypeDef::Enum(_), Some(vt)) => {
-                let name = variant.unwrap_or_default();
-                let state = crate::rust_stored::from_variant(vt, name, out).map_err(fail)?;
-                own(crate::rust_stored::wrap(vt, state, id))
+            (TypeDef::Struct(_) | TypeDef::Enum(_), Some(vt)) => {
+                let built = match def {
+                    TypeDef::Enum(_) => {
+                        crate::rust_stored::from_variant(vt, variant.unwrap_or_default(), out)
+                    }
+                    _ => crate::rust_stored::from_fields(vt, out),
+                };
+                match built {
+                    Ok(state) => own(crate::rust_stored::wrap(vt, state, id)),
+                    // The codec's refusal, which R raises (`unwrap()`).
+                    Err(d) => crate::table::refusal(&d),
+                }
             }
             _ => own(crate::value::new(out, id)),
         };
@@ -1222,8 +1226,9 @@ fn build(
 /// where they are in their stored forms; the changes that their stored forms
 /// make are the call's message, which the caller raises (`crate::conversion`).
 ///
-/// Returns the value, or `list(errors = <problems>)` with the class
-/// `r8_problems`.
+/// Returns the value, `list(errors = <problems>)` with the class
+/// `r8_problems`, or the refusal of a Rust-stored type's codec, of the class
+/// `r8_refused`, which the caller raises (`unwrap()`).
 ///
 /// @param fields List: The fields, by name.
 /// @param type_name Character: The qualified type name.
@@ -1492,7 +1497,8 @@ fn handle(type_name: &str, variant: &str, frame: SEXP, names: SEXP) -> Option<st
 /// @param frame Environment: The constructor's frame.
 /// @param type_name Character: The qualified type name.
 /// @param variant Character: The enum variant, or `""` for a struct.
-/// @return The value or the problems.
+/// @return The value, the problems, or the refusal of a Rust-stored type's
+///   codec (`r8_refused`), which the constructor raises.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1709,7 +1715,7 @@ enum Replaced {
     /// A name is not a field.
     NotField,
     /// A write that a table refuses: of a column that it lacks, or of `NULL`
-    /// for one that it has.
+    /// for one that it has; or the refusal of a Rust-stored type's codec.
     Refused(Box<rtemis_r8::diagnostic::Diagnostic>),
 }
 
@@ -1937,7 +1943,11 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
             let from = unsafe { value.get() };
             let (state, vt) = crate::rust_stored::state_of(from)
                 .ok_or_else(|| fail("a Rust-stored value has a state"))?;
-            let new_state = crate::rust_stored::with_field(vt, state, name, *s).map_err(fail)?;
+            let new_state = match crate::rust_stored::with_field(vt, state, name, *s) {
+                Ok(n) => n,
+                // The codec's refusal, which R raises (`refuse_field()`, `[<-`).
+                Err(d) => return Ok(Replaced::Refused(d)),
+            };
             value = own(crate::rust_stored::wrap_from(
                 vt,
                 new_state,
@@ -2025,7 +2035,7 @@ pub unsafe extern "C" fn r8_inherited_field_count(
 /// The value of the struct `type_name` over `fields`, a list of its fields
 /// (`rust_stored::value_of_fields()`), for `r8_upcast()` in `view.c`. NULL,
 /// with `refusal` set to the core's record, when there is none: the codec's
-/// error as `compiled_error`, a codec of an earlier declaration as
+/// refusal as `compiled_error` of its code, a codec of an earlier declaration as
 /// `codec_stale`, and a list of another length or depth, which `r8_upcast()`
 /// builds, as `internal` (`internal_c_arguments`). Unprotected.
 ///
@@ -2039,6 +2049,7 @@ pub unsafe extern "C" fn r8_value_of_fields(
     fields: SEXP,
     refusal: *mut SEXP,
 ) -> SEXP {
+    use crate::rust_stored::ValueRefused;
     use rtemis_r8::diagnostic::{Diagnostic, tables::upcast_refusal};
     let built = catch_unwind(AssertUnwindSafe(|| {
         let name = unsafe { CStr::from_ptr(type_name) }.to_str().ok()?;
@@ -2047,15 +2058,19 @@ pub unsafe extern "C" fn r8_value_of_fields(
             Err(e) => Err(Diagnostic::message(&e, &RSyntax)),
             Ok(_) => {
                 let docs = registry().snapshot();
-                crate::rust_stored::value_of_fields(&q, None, fields, &*docs, false)
-                    .map_err(|(code, m)| upcast_refusal((code == "codec").then_some(m), &RSyntax))
+                crate::rust_stored::value_of_fields(&q, None, fields, &*docs, false).map_err(|r| {
+                    match r {
+                        ValueRefused::Codec(d) => *d,
+                        ValueRefused::R8(..) => upcast_refusal(&RSyntax),
+                    }
+                })
             }
         })
     }));
     let d = match built {
         Ok(Some(Ok(v))) => return v,
         Ok(Some(Err(d))) => d,
-        _ => upcast_refusal(None, &RSyntax),
+        _ => upcast_refusal(&RSyntax),
     };
     unsafe { *refusal = crate::diagnostic::record_r(&d).get() };
     std::ptr::null_mut()

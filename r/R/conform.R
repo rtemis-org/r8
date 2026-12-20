@@ -104,7 +104,7 @@ conform_struct <- function(x, qname) {
       x[name] <- list(conform_value(x[[name]], ir[["fields"]][[k]][["type"]]))
     }
   }
-  res <- r8_new_value(x, qname, "")
+  res <- unwrap(r8_new_value(x, qname, ""))
   if (inherits(res, "r8_problems")) {
     construct_error(res, qname, "", inputs = x, conform = TRUE)
   }

@@ -1591,6 +1591,26 @@ mod tests {
         );
     }
 
+    /// The typed record of a compiled error equals the record that R's
+    /// `compiled_abort()` raises from the same code and message.
+    #[test]
+    fn a_compiled_refusal_is_the_record_of_its_facts() {
+        for (code, message) in [("pkgr_odd", "n is odd"), ("panic", "boom"), ("", "")] {
+            let src = Given {
+                key: "compiled_error",
+                facts: HashMap::from([("message", vec![message]), ("code", vec![code])]),
+            };
+            let of_facts = from_facts("compiled_error", &src, &RSyntax)
+                .expect("a message of the core")
+                .expect("its facts");
+            let typed = dispatch::compiled_refusal(code, message, &RSyntax);
+            assert_eq!(
+                (typed.code, typed.kind, typed.headline),
+                (of_facts.code, of_facts.kind, of_facts.headline)
+            );
+        }
+    }
+
     /// A count is a whole number.
     #[test]
     fn a_count_is_a_whole_number() {

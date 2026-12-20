@@ -370,6 +370,46 @@ Panel <- R8::new_struct(
   storage = "rust"
 )
 
+#' Count
+#'
+#' A count of pairs.
+#'
+#' The struct `pkgr::Count`, declared in Rust.
+#'
+#' @param n The count, even.
+#' @return A `pkgr::Count` value.
+#' @export
+Count <- R8::new_struct(
+  "Count",
+  fields = list(
+    n = R8::field(R8::type_integer(), description = "The count, even.")
+  ),
+  description = "A count of pairs.",
+  version = 1L,
+  storage = "rust"
+)
+
+#' Batch
+#'
+#' A labeled count, whose upcast to `Count` calls the codec of `Count`.
+#'
+#' The struct `pkgr::Batch`, declared in Rust.
+#'
+#' @param n The count, even.
+#' @param label The label.
+#' @return A `pkgr::Batch` value.
+#' @export
+Batch <- R8::new_struct(
+  "Batch",
+  fields = list(
+    label = R8::field(R8::type_character(), description = "The label.")
+  ),
+  description = "A labeled count, whose upcast to `Count` calls the codec of `Count`.",
+  version = 1L,
+  extends = Count,
+  storage = "rust"
+)
+
 #' shifted
 #'
 #' Moves a value.

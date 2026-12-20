@@ -10,8 +10,10 @@ use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_ffi::{R_xlen_t, SEXPTYPE, VECTOR_ELT};
 use rtemis_r8::abi::{self, Codec, ERROR, Error, OK, Sexp, Status, UNWIND};
+use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::codecs::VariantMismatch;
 use rtemis_r8::diagnostic::messages::Message;
+use rtemis_r8::diagnostic::messages::dispatch::compiled_refusal;
 use rtemis_r8::diagnostic::messages::r_package::CodecMissing;
 use rtemis_r8::diagnostic::relations::Relation;
 use rtemis_r8::name::{NameError, QualifiedName};
@@ -184,12 +186,12 @@ pub(crate) fn with_field(
     state: *const c_void,
     name: &str,
     value: SEXP,
-) -> Result<*mut c_void, String> {
+) -> Result<*mut c_void, Box<Diagnostic>> {
     let codec = unsafe { &*vt };
     let f = codec
         .with_field
-        .ok_or_else(|| "the codec has no `with_field`".to_string())?;
-    let field = std::ffi::CString::new(name).map_err(|e| e.to_string())?;
+        .ok_or_else(|| call_failed("the codec has no `with_field`".to_string()))?;
+    let field = std::ffi::CString::new(name).map_err(|e| call_failed(e.to_string()))?;
     let mut new_state: *mut c_void = std::ptr::null_mut();
     let mut err = blank();
     let status = unsafe {
@@ -202,7 +204,7 @@ pub(crate) fn with_field(
         )
     };
     if status != OK || new_state.is_null() {
-        return Err(error_text(&err));
+        return Err(Box::new(err.refusal(&RSyntax)));
     }
     // A replacement keeps the variant of an enum's state.
     if let Some(v) = state_variant(vt, state) {
@@ -265,17 +267,17 @@ pub(crate) fn build(x: SEXP) -> Result<(), (&'static str, String)> {
         let v = crate::rview::RView::Whole(x);
         crate::checks::validate_access(v, &q, lookup, cache)
     });
-    if let Some(e) = errors.first() {
+    if !errors.is_empty() {
         return Err((
             "invalid_value",
-            format!("the saved `{q}` is invalid: {}", e.message),
+            format!("the saved `{q}` is invalid: {}", problems_text(errors)),
         ));
     }
     let state = match variant.as_deref() {
         None => from_fields(vt, fields),
         Some(v) => from_variant(vt, v, fields),
     }
-    .map_err(|m| ("codec", m))?;
+    .map_err(|d| ("codec", d.render(&RSyntax)))?;
     let f = GIVE.load(Ordering::Acquire);
     assert!(!f.is_null(), "R8 is loaded through R_init_R8()");
     let f: unsafe extern "C" fn(SEXP, *const Codec, *mut c_void) =
@@ -305,6 +307,12 @@ fn report_text(b: &[c_char]) -> String {
 /// The codec's error as text: its message followed by its code in brackets.
 fn error_text(err: &Error) -> String {
     format!("{} [{}]", report_text(&err.message), report_text(&err.code))
+}
+
+/// R8's failure to call a package's codec, as stated by `text`: a codec table
+/// without the function, or a name with a NUL.
+fn call_failed(text: String) -> Box<Diagnostic> {
+    Box::new(compiled_refusal("", &text, &RSyntax))
 }
 
 /// The functions of `view.c` around compiled code of a package that R8 calls
@@ -560,11 +568,11 @@ pub(crate) fn eval_holding_jump(call: SEXP, env: SEXP) -> Called {
 
 /// A state built by the codec from the fields of `fields`, a list in
 /// declaration order whose fields are validated and in their stored forms.
-pub(crate) fn from_fields(vt: *const Codec, fields: SEXP) -> Result<*mut c_void, String> {
+pub(crate) fn from_fields(vt: *const Codec, fields: SEXP) -> Result<*mut c_void, Box<Diagnostic>> {
     let codec = unsafe { &*vt };
     let f = codec
         .from_fields
-        .ok_or_else(|| "the codec has no `from_fields`".to_string())?;
+        .ok_or_else(|| call_failed("the codec has no `from_fields`".to_string()))?;
     let items: Vec<Sexp> = (0..xlen(fields))
         .map(|i| unsafe { VECTOR_ELT(fields, i as R_xlen_t) }.cast())
         .collect();
@@ -572,7 +580,7 @@ pub(crate) fn from_fields(vt: *const Codec, fields: SEXP) -> Result<*mut c_void,
     let mut err = blank();
     let status = unsafe { f(items.as_ptr(), items.len(), &mut state, &mut err) };
     if status != OK || state.is_null() {
-        return Err(error_text(&err));
+        return Err(Box::new(err.refusal(&RSyntax)));
     }
     Ok(state)
 }
@@ -602,15 +610,15 @@ pub(crate) fn from_reader(
     vt: *const Codec,
     reader: &rtemis_r8::abi::Reader,
     root: rtemis_r8::abi::Node,
-) -> Result<*mut c_void, String> {
+) -> Result<*mut c_void, Box<Diagnostic>> {
     let f = unsafe { &*vt }
         .from_reader
-        .ok_or_else(|| "the codec has no `from_reader`".to_string())?;
+        .ok_or_else(|| call_failed("the codec has no `from_reader`".to_string()))?;
     let mut state: *mut c_void = std::ptr::null_mut();
     let mut err = blank();
     let status = unsafe { f(reader, root, &mut state, &mut err) };
     if status != OK || state.is_null() {
-        return Err(error_text(&err));
+        return Err(Box::new(err.refusal(&RSyntax)));
     }
     Ok(state)
 }
@@ -631,14 +639,16 @@ pub(crate) fn from_variant(
     vt: *const Codec,
     variant: &str,
     fields: SEXP,
-) -> Result<*mut c_void, String> {
+) -> Result<*mut c_void, Box<Diagnostic>> {
     if !is_enum_codec(vt) {
-        return Err("the codec has no `variant` and `from_variant`".to_string());
+        return Err(call_failed(
+            "the codec has no `variant` and `from_variant`".to_string(),
+        ));
     }
     let f = unsafe { &*vt }
         .from_variant
         .expect("checked by is_enum_codec");
-    let name = std::ffi::CString::new(variant).map_err(|e| e.to_string())?;
+    let name = std::ffi::CString::new(variant).map_err(|e| call_failed(e.to_string()))?;
     let items: Vec<Sexp> = (0..xlen(fields))
         .map(|i| unsafe { VECTOR_ELT(fields, i as R_xlen_t) }.cast())
         .collect();
@@ -654,7 +664,7 @@ pub(crate) fn from_variant(
         )
     };
     if status != OK || state.is_null() {
-        return Err(error_text(&err));
+        return Err(Box::new(err.refusal(&RSyntax)));
     }
     check_variant(vt, state, variant)?;
     Ok(state)
@@ -666,7 +676,7 @@ pub(crate) fn check_variant(
     vt: *const Codec,
     state: *mut c_void,
     expected: &str,
-) -> Result<(), String> {
+) -> Result<(), Box<Diagnostic>> {
     let found = state_variant(vt, state);
     if found.as_deref() == Some(expected) {
         return Ok(());
@@ -674,7 +684,8 @@ pub(crate) fn check_variant(
     if let Some(d) = unsafe { (*vt).drop } {
         unsafe { d(state) };
     }
-    Err(VariantMismatch::Built(found.as_deref(), expected).text())
+    let (code, message) = VariantMismatch::Built(found.as_deref(), expected).fault();
+    Err(Box::new(compiled_refusal(code, &message, &RSyntax)))
 }
 
 /// `R8Api.new_value`: wraps a state of a registered Rust-stored struct or
@@ -906,19 +917,22 @@ fn validate(
     if errors.is_empty() {
         return Ok(());
     }
-    let mut errors = errors;
+    Err((
+        "invalid_value",
+        format!("the value of `{q}` is invalid: {}", problems_text(errors)),
+    ))
+}
+
+/// `problems -> text`: each problem of a value in its sentence of the neutral
+/// syntax, joined as `problems_text()` joins them, so that a refusal states
+/// every problem.
+fn problems_text(mut errors: Vec<rtemis_r8::validate::ValueError>) -> String {
     for e in &mut errors {
         if let Some(text) = e.sentence(&rtemis_r8::problem::Neutral) {
             e.message = text;
         }
     }
-    Err((
-        "invalid_value",
-        format!(
-            "the value of `{q}` is invalid: {}",
-            crate::construct::problems_text(&errors)
-        ),
-    ))
+    crate::construct::problems_text(&errors)
 }
 
 /// `R8Api.value_of_fields`: builds a value of a registered struct, or of a
@@ -965,12 +979,30 @@ pub unsafe extern "C" fn r8_api_value_of_fields(
                     ),
                 ));
             }
-            let x = value_of_fields(&q, c_text(variant).as_deref(), fields.cast(), &*docs, true)?;
+            let x = value_of_fields(&q, c_text(variant).as_deref(), fields.cast(), &*docs, true)
+                .map_err(|r| match r {
+                    ValueRefused::R8(code, text) => (code, text),
+                    ValueRefused::Codec(d) => ("codec", d.render(&RSyntax)),
+                })?;
             validate(x, &q, &*docs)?;
             unsafe { *value = x.cast() };
             Ok(())
         }),
     )
+}
+
+/// A refusal of [`value_of_fields()`]: R8's code and text, or the record of
+/// the codec's refusal, which `r8upcast()` raises and R8's service fills as
+/// `codec`.
+pub(crate) enum ValueRefused {
+    R8(&'static str, String),
+    Codec(Box<Diagnostic>),
+}
+
+impl From<(&'static str, String)> for ValueRefused {
+    fn from((code, text): (&'static str, String)) -> Self {
+        ValueRefused::R8(code, text)
+    }
 }
 
 /// The value of the type `q`, of the variant `variant` for an enum, over
@@ -985,7 +1017,7 @@ pub(crate) fn value_of_fields(
     fields: SEXP,
     lookup: &dyn TypeLookup,
     guard: bool,
-) -> Result<SEXP, (&'static str, String)> {
+) -> Result<SEXP, ValueRefused> {
     let jumped = || jumped("R could not allocate the value");
     let identity = || crate::value::identity(q, variant, lookup);
     let id = if guard {
@@ -998,19 +1030,22 @@ pub(crate) fn value_of_fields(
         && unsafe { extendr_ffi::ALTREP(fields) } == 0
         && crate::rview::attrib_count(fields) == 0;
     if !is_list || xlen(fields) != n {
-        return Err((
+        return Err(ValueRefused::R8(
             "invalid_argument",
             format!("`fields` is the list of the {n} fields of `{q}`, without attributes"),
         ));
     }
     if !crate::value::fit(fields) {
-        return Err(("too_deep", rtemis_r8::access::too_deep().into_message()));
+        return Err(ValueRefused::R8(
+            "too_deep",
+            rtemis_r8::access::too_deep().into_message(),
+        ));
     }
     let Some(vt) =
         crate::exports::codec(&q.to_string()).map_err(|e| (e.key(), e.text(&RSyntax)))?
     else {
         return if guard {
-            catch_jump(|| crate::value::new(fields, id)).ok_or_else(jumped)
+            catch_jump(|| crate::value::new(fields, id)).ok_or_else(|| jumped().into())
         } else {
             Ok(crate::value::new(fields, id))
         };
@@ -1019,7 +1054,7 @@ pub(crate) fn value_of_fields(
         None => from_fields(vt, fields),
         Some(v) => from_variant(vt, v, fields),
     }
-    .map_err(|m| ("codec", m))?;
+    .map_err(ValueRefused::Codec)?;
     if !guard {
         return Ok(wrap(vt, state, id));
     }
@@ -1027,7 +1062,7 @@ pub(crate) fn value_of_fields(
         if let Some(d) = unsafe { (*vt).drop } {
             unsafe { d(state) };
         }
-        jumped()
+        jumped().into()
     })
 }
 
