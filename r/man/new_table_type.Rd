@@ -79,10 +79,11 @@ one on the rows makes new columns. \code{r8validate()} checks a value again.
 \code{x[i, j]} gives the rows \code{i} and the columns \code{j}, always as a table, and \code{x[j]}
 gives columns. \code{i} is a \code{\link[=rule]{rule()}}, whose names are columns, \code{x[rule(age > 40), ]}, or
 holds positions, all positive or all negative, or is a logical vector with one value
-per row; \code{j} holds names or positions. \code{\link[=r8filter]{r8filter()}} and \code{\link[=r8select]{r8select()}} are functions
-for the two; \code{\link[=r8sort]{r8sort()}} orders rows, \code{\link[=r8join]{r8join()}} pairs the rows of two tables by
-the values of key columns, and \code{\link[=r8set]{r8set()}} and the functions with it change
-columns. \code{x$a <- value}
+per row; \code{j} holds names or positions. \code{NULL} is the empty index, as \code{integer(0)}
+is: \code{x[NULL]} has no columns and \code{x[NULL, ]} no rows. \code{\link[=r8filter]{r8filter()}} and
+\code{\link[=r8select]{r8select()}} are functions for the two; \code{\link[=r8sort]{r8sort()}} orders rows, \code{\link[=r8join]{r8join()}} pairs
+the rows of two tables by the values of key columns, and \code{\link[=r8set]{r8set()}} and the
+functions with it change columns. \code{x$a <- value}
 replaces a column, adds one to an open table, and, with \code{NULL}, removes one;
 the new column is checked, with the rules that read it. A result without a column
 that its type requires is a \link{Raven}. \code{rbind()} binds the rows of values of one

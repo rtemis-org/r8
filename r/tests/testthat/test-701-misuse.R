@@ -520,3 +520,20 @@ scenario(
     expect_identical(names(r8rename(x, names(x), c("p", "q"))), c("p", "q"))
   }
 )
+
+scenario(
+  "F71",
+  "a write through an index of rows that is NULL",
+  situation = "A user writes cells through an index of rows that code computed and that found no row, so that it is NULL: `k <- NULL; x[k, \"dose\"] <- 0`.",
+  risk = "The write takes the NULL index for a missing one and overwrites the column in every row.",
+  result = "NULL is the empty index, as `integer(0)` is and as in a data frame: the write changes no cell and gives the table as it was, and `x[NULL, ]` reads no row.",
+  code = {
+    x <- r8to_raven(data.frame(id = 1:3, dose = c(10, 20, 30)))
+    k <- NULL
+    x[k, "dose"] <- 0
+    expect_identical(x$dose, c(10, 20, 30))
+    x[NULL, "dose"] <- 0
+    expect_identical(x$dose, c(10, 20, 30))
+    expect_identical(nrow(x[k, ]), 0L)
+  }
+)

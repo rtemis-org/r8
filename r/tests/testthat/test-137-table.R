@@ -1491,6 +1491,38 @@ test_that("an index that asks for no row says so", {
 })
 
 
+test_that("NULL is the empty index, as integer(0) is, as in a data frame", {
+  d <- data.frame(a = 1:3, b = c(1.5, 2.5, 3.5))
+  x <- r8to_raven(d)
+  k <- NULL
+  shape <- function(y) list(dim(y), names(y))
+  # Reads: no column or no row, as base R gives them.
+  expect_identical(shape(x[NULL]), shape(d[NULL]))
+  expect_identical(shape(x[k]), shape(d[k]))
+  expect_identical(shape(x[NULL, ]), shape(d[NULL, ]))
+  expect_identical(shape(x[, NULL]), shape(d[, NULL]))
+  expect_identical(shape(x[NULL, NULL]), shape(d[NULL, NULL]))
+  expect_identical(shape(x[1, NULL]), shape(d[1, NULL]))
+  expect_identical(shape(x[k, "a"]), list(c(0L, 1L), "a"))
+  expect_identical(shape(x[integer(0)]), shape(d[integer(0)]))
+  expect_identical(shape(x[integer(0), ]), shape(d[integer(0), ]))
+  # Writes: no cell, as base R writes none.
+  writes <- function(y) {
+    p <- y
+    p[NULL, "a"] <- 9L
+    q <- y
+    q[k, "a"] <- 9L
+    r <- y
+    r[1, NULL] <- 9L
+    s <- y
+    s[integer(0), "a"] <- 9L
+    list(p$a, q$a, r$a, s$a)
+  }
+  expect_identical(writes(x), writes(d))
+  expect_identical(writes(x), rep(list(1:3), 4L))
+})
+
+
 test_that("a slip in an index is an error that gives the form", {
   r <- r8to_raven(iris)
   refuses(

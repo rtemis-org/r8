@@ -43,7 +43,9 @@ use crate::rview::{
 /// The table value `x` with the cells of the rows `i` of the columns `j` set to
 /// `value`, for `x[i, j] <- value`: `i` is `NULL` for every row, row positions,
 /// a logical vector of the rows, or a list of one `rule()`; `j` names columns
-/// that the table has, or gives their positions.
+/// that the table has, or gives their positions. R8's C routine `set_cells`
+/// passes an index that the call gives as `NULL` as `integer(0)`, no row or no
+/// column. spec: R8/raven#operations
 ///
 /// @param x An R8 table.
 /// @param i The rows, or `NULL`.

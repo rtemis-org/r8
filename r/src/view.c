@@ -1713,14 +1713,22 @@ static SEXP index_forced(SEXP x, SEXP sym, SEXP written, SEXP env, const char *i
   return i;
 }
 
+// An index that a call of `[` or `[<-` gives, as the binding takes it: `NULL`,
+// R's empty vector, is the empty index `integer(0)`, which asks for no row and
+// no column, as base R reads it; another index is itself. The result of an
+// allocation is unprotected. spec: R8/raven#operations
+static SEXP given_index(SEXP index) {
+  return index == R_NilValue ? Rf_allocVector(INTSXP, 0) : index;
+}
+
 // The rows of `x[i, j] <- value` and of `x[i, j]` as the binding takes them:
 // the parameter `i` of the method's frame `env`, whose expression is `written`,
-// forced ([`index_forced()`]), and a `rule()` as the list of its rule.
-// spec: R8/class-system#writes
+// forced ([`index_forced()`]), `NULL` as no row ([`given_index()`]), and a
+// `rule()` as the list of its rule. spec: R8/class-system#writes
 static SEXP cells_rows(SEXP x, SEXP written, SEXP env) {
   SEXP i = index_forced(x, Rf_install("i"), written, env, NULL);
   if (!Rf_inherits(i, "r8_rule")) {
-    return i;
+    return given_index(i);
   }
   // The frame `env` binds `i`, which keeps it.
   SEXP out = Rf_allocVector(VECSXP, 1);
@@ -1730,7 +1738,8 @@ static SEXP cells_rows(SEXP x, SEXP written, SEXP env) {
 
 // Writes `value` to the cells of the rows `i` of the columns `j` of the R8
 // table `x`, as the method of `x[i, j] <- value` whose frame is `env`, with
-// `written` the expression of `i`, `NULL` without one: returns the new value,
+// `written` the expression of `i`, R's missing argument without one, and `NULL`
+// in `i` or `j` an index of nothing, which writes no cell: returns the new value,
 // after the message of the changes of its stored form. It reads `x`, then `i`,
 // then `j` and `value`, as the method's body in R read them. A refusal, and an
 // `x` that is not an R8 value, are signaled by R8's `refuse_cells()`, evaluated
@@ -1739,16 +1748,20 @@ static SEXP r8_c_set_cells(SEXP written, SEXP env) {
   SEXP x = r8_get_var(Rf_install("x"), env, R_NilValue);
   SEXP res = R_NilValue;
   if (r8_value_id(x) != R_NilValue) {
-    SEXP rows = PROTECT(written == R_NilValue ? R_NilValue : cells_rows(x, written, env));
-    SEXP j = r8_get_var(Rf_install("j"), env, R_NilValue);
+    int i_given = written != R_MissingArg;
+    if (!i_given) {
+      written = R_NilValue;
+    }
+    SEXP rows = PROTECT(i_given ? cells_rows(x, written, env) : R_NilValue);
+    SEXP j = PROTECT(given_index(r8_get_var(Rf_install("j"), env, R_NilValue)));
     SEXP value = r8_get_var(Rf_install("value"), env, R_NilValue);
     res = PROTECT(wrap__r8_set_cells(x, rows, j, value, written));
     if (r8_value_id(res) != R_NilValue) {
       R8_INFORM(r8_namespace(R_NilValue), 1);
-      UNPROTECT(2);
+      UNPROTECT(3);
       return res;
     }
-    UNPROTECT(2);
+    UNPROTECT(3);
   }
   PROTECT(res);
   SEXP call = PROTECT(Rf_lang5(Rf_install("refuse_cells"), Rf_install("x"), Rf_install("j"),
@@ -1778,7 +1791,8 @@ static SEXP eval_in_method(const char *f, SEXP arg, const char *tag, SEXP res, S
 // `x[i]`, `x[i, ]`, `x[, j]`, or `x[i, j]`, where `n` counts the method's
 // arguments without `drop`, `dropped` is TRUE for a `drop` other than FALSE or
 // an argument of `...`, and `wi` and `wj` are the expressions of `i` and `j`,
-// `NULL` where one is missing. The checks run in the order of the R body that
+// R's missing argument where one is missing. An index that is `NULL` asks for
+// nothing ([`given_index()`]). The checks run in the order of the R body that
 // the routine replaces, each refusal raised in the
 // method's frame by R's `refuse_read()`: an `x` that is no R8 value, then
 // `dropped`, then a `rule()` as the one index of `x[i]`. The indexes are forced in the method's frame
@@ -1792,15 +1806,19 @@ static SEXP r8_c_get_cells(SEXP x, SEXP dropped, SEXP n, SEXP wi, SEXP wj, SEXP 
     return eval_in_method("refuse_read", dropped, NULL, x, env);
   }
   int columns_only = Rf_asInteger(n) <= 2;
-  if (columns_only && wi == R_NilValue) {
+  int i_given = wi != R_MissingArg, j_given = wj != R_MissingArg;
+  if (columns_only && !i_given) {
     return x;
+  }
+  if (!i_given) {
+    wi = R_NilValue;
   }
   SEXP args = PROTECT(Rf_allocVector(STRSXP, 2));
   SEXP rows = R_NilValue, cols, threads;
   if (columns_only) {
     // A selection of columns gathers no rows; the message names the rules that
     // the result leaves.
-    cols = PROTECT(index_forced(x, Rf_install("i"), wi, env, "list"));
+    cols = PROTECT(given_index(index_forced(x, Rf_install("i"), wi, env, "list")));
     if (Rf_inherits(cols, "r8_rule")) {
       eval_in_method("refuse_read", Rf_ScalarLogical(0), "cols", cols, env);
     }
@@ -1810,9 +1828,9 @@ static SEXP r8_c_get_cells(SEXP x, SEXP dropped, SEXP n, SEXP wi, SEXP wj, SEXP 
     SET_STRING_ELT(args, 1, Rf_mkChar("i"));
     wi = R_NilValue;
   } else {
-    rows = PROTECT(wi == R_NilValue ? R_NilValue : cells_rows(x, wi, env));
-    cols = PROTECT(wj == R_NilValue ? R_NilValue
-                                    : index_forced(x, Rf_install("j"), wj, env, "matrix"));
+    rows = PROTECT(i_given ? cells_rows(x, wi, env) : R_NilValue);
+    cols = PROTECT(j_given ? given_index(index_forced(x, Rf_install("j"), wj, env, "matrix"))
+                           : R_NilValue);
     threads = PROTECT(wrap__r8_threads(R_NilValue));
     if (Rf_isObject(threads)) {
       eval_in_method("threads_of", R_NilValue, NULL, NULL, env);

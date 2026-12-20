@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 96 files of 1100 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 96 files of 1101 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -41,7 +41,7 @@ What each feature does, in 96 files of 1100 tests. The runtime has its own tests
 | `test-134-conformance.R` | The same behavior of a type with fields of every kind, stored by R and by Rust. | 1 |
 | `test-135-rds.R` | Files with a checksum: `r8write_rds()` and `r8read_rds()`. | 7 |
 | `test-136-sharing.R` | What a value shares with the code around it: a vector or a data frame given, and what a read gives, are not copied, and R's own functions and data.table's change no value. | 9 |
-| `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 53 |
+| `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 54 |
 | `test-138-filter.R` | Rules that choose the rows of tables: what is kept, what is refused, and rules as values. The conformance corpus has the semantics of each operator. | 13 |
 | `test-139-columns.R` | The functions on tables that change columns and order rows: r8set(), r8drop(), r8rename(), and r8sort(). | 23 |
 | `test-140-check.R` | Checks: r8check() holds a table against a type, rules, or both and reports what it finds, and r8validate() requires. | 15 |
@@ -107,7 +107,7 @@ What each feature does, in 96 files of 1100 tests. The runtime has its own tests
 
 ## Scenarios
 
-What happens to a user: 147 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
+What happens to a user: 148 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
 
 ### A. One session: a user declares a type again at the console
 
@@ -285,4 +285,5 @@ What happens to a user: 147 scenarios, of which 1 are open, since what R8 is to 
 | F68 | c() and unlist() of a value are refused | A user collects two values with c(a, b), or flattens one with unlist(a), as they would with S4 or S7 objects. | R takes each value apart into its fields: c() gives a plain list of the fields of both, and unlist() of a raven turns its dates and factors into numbers. | c(), append(), and unlist() of a value are errors that suggest list(a, b) and as.list(a). A value after the first argument of c(), and a value inside a list given to unlist(), reach no method of R8, and base R splices their fields. | one session |
 | F69 | a saved table whose column name is not UTF-8 text does not load | A user saves a raven, and the file is later edited, or written by code that wrote a name of its columns as bytes of another encoding. | The table loads with a name that no key of a call can match, and a later call reads its columns under names other than the ones its types state. | readRDS() refuses the value (object_altered) and states that a name of its columns is missing or is not UTF-8 text. | one session |
 | F70 | the names of a table changed by data.table | A user renames a column of a raven with data.table::setattr(), which sets a new vector of names, or with data.table's routine that writes one name into the vector the raven holds. | A call finds its keys among names that differ from the ones the raven's types state, reads a column under a name other than the one the user sees, or fails inside R8 on a name that is not UTF-8 text. | A new vector of names loses the raven's identity, and a call refuses the value (not_r8_table). A name written into the raven's own vector is the name that a call finds: a key of that name is found, and a rule reads the column by it; a name that is not UTF-8 text matches no key, and a call that reads the whole table reads it with U+FFFD in place of its bytes that are no text; a name made a duplicate is refused as a key (key_unread), and a rename of every name in order renames each column. | one session |
+| F71 | a write through an index of rows that is NULL | A user writes cells through an index of rows that code computed and that found no row, so that it is NULL: `k <- NULL; x[k, "dose"] <- 0`. | The write takes the NULL index for a missing one and overwrites the column in every row. | NULL is the empty index, as `integer(0)` is and as in a data frame: the write changes no cell and gives the table as it was, and `x[NULL, ]` reads no row. | one session |
 

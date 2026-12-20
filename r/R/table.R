@@ -60,10 +60,11 @@
 #' `x[i, j]` gives the rows `i` and the columns `j`, always as a table, and `x[j]`
 #' gives columns. `i` is a [rule()], whose names are columns, `x[rule(age > 40), ]`, or
 #' holds positions, all positive or all negative, or is a logical vector with one value
-#' per row; `j` holds names or positions. [r8filter()] and [r8select()] are functions
-#' for the two; [r8sort()] orders rows, [r8join()] pairs the rows of two tables by
-#' the values of key columns, and [r8set()] and the functions with it change
-#' columns. `x$a <- value`
+#' per row; `j` holds names or positions. `NULL` is the empty index, as `integer(0)`
+#' is: `x[NULL]` has no columns and `x[NULL, ]` no rows. [r8filter()] and
+#' [r8select()] are functions for the two; [r8sort()] orders rows, [r8join()] pairs
+#' the rows of two tables by the values of key columns, and [r8set()] and the
+#' functions with it change columns. `x$a <- value`
 #' replaces a column, adds one to an open table, and, with `NULL`, removes one;
 #' the new column is checked, with the rules that read it. A result without a column
 #' that its type requires is a [Raven]. `rbind()` binds the rows of values of one
@@ -1221,14 +1222,15 @@ check_table <- function(x, arg = "x") {
 #' @export
 `[.r8_table` <- function(x, i, j, ..., drop = FALSE) {
   # R8's C routine reads `i` and `j` from this frame, and checks `x`, then
-  # `drop` and `...`, then the indexes (`refuse_read()`).
+  # `drop` and `...`, then the indexes (`refuse_read()`). A missing index
+  # passes R's missing argument, so that `NULL` is the empty index.
   .Call(
     .r8_c_get_cells,
     x,
     !isFALSE(drop) || ...length() > 0L,
     nargs() - !missing(drop),
-    if (!missing(i)) substitute(i),
-    if (!missing(j)) substitute(j),
+    if (missing(i)) quote(expr = ) else substitute(i),
+    if (missing(j)) quote(expr = ) else substitute(j),
     environment()
   )
 } # /R8::[.r8_table
@@ -1953,7 +1955,9 @@ generic_companion <- function(g, which) {
 #' double column as doubles, and texts that name levels of a factor column as
 #' those levels, each with a message; a text that names no level is refused
 #' with the levels and the nearest one. A logical `NA` is a missing cell of any
-#' column. `x[names] <- list(...)` replaces whole columns.
+#' column. `NULL` in `i` or `j` is the empty index, as `integer(0)` is:
+#' `x[NULL, j] <- value` and `x[i, NULL] <- value` write no cell and give `x`.
+#' `x[names] <- list(...)` replaces whole columns.
 #'
 #' `x$a[i] <- value` first runs R's replacement of the column's class, such as
 #' `[<-.factor`, and then writes the whole column: `z$ward[1] <- "Nowhere"`
@@ -1985,7 +1989,7 @@ generic_companion <- function(g, which) {
     # R8's C routine reads `x`, `i`, `j`, and `value` from this frame.
     return(.Call(
       .r8_c_set_cells,
-      if (!missing(i)) substitute(i),
+      if (missing(i)) quote(expr = ) else substitute(i),
       environment()
     ))
   }
