@@ -253,6 +253,19 @@ pub fn rename<'n>(
         }
         renamed.push((k as usize, t));
     }
+    // A rename of every column of a table without declared columns, facts,
+    // and rules of its own reads no name of `x`: the result's names are `to`,
+    // and its metadata that of `x`.
+    let plain = def.columns.is_empty() && !meta.has_facts() && meta.rules().is_empty();
+    if plain && from.len() == meta.len() {
+        return match first_repeated(&renamed, meta.len()) {
+            Some(name) => Err(RenameRefusal::Relation(Box::new(relation(name, to)))),
+            None => Ok(Renamed {
+                columns: None,
+                meta: meta.clone(),
+            }),
+        };
+    }
     // A call of many names reads the names of `x` once, into an index.
     let names = HostNames::new(meta.len(), position, name_at);
     let texts = (from.len() > LOOKUPS).then(|| names.texts());
@@ -275,7 +288,12 @@ pub fn rename<'n>(
     if let Some(r) = repeated(&renamed, &find, to, scan) {
         return Err(RenameRefusal::Relation(Box::new(r)));
     }
-    let olds: Vec<Cow<'n, str>> = renamed.iter().map(|&(k, _)| old(k)).collect();
+    // The old names are read where a declared column, a fact, or a rule of
+    // the table can name a renamed column.
+    let olds: Vec<Cow<'n, str>> = match plain {
+        true => Vec::new(),
+        false => renamed.iter().map(|&(k, _)| old(k)).collect(),
+    };
     let renames = olds.iter().zip(&renamed).map(|(o, &(_, t))| (&**o, t));
     if let Some((column, to)) = renamed_declared(def, renames) {
         return Err(RenameRefusal::Declared {
@@ -307,8 +325,10 @@ pub fn rename<'n>(
     if let Some(r) = refused {
         return Err(RenameRefusal::Unit(Box::new(r)));
     }
+    // A declaration without columns has no declared name to take.
     let taken: HashSet<&str> = renamed
         .iter()
+        .take_while(|_| !def.columns.is_empty())
         .map(|&(_, t)| t)
         .filter(|t| is_declared(t))
         .collect();
@@ -403,12 +423,34 @@ fn repeated<'t>(
                 .0
         }
     };
+    Some(relation(name, to))
+}
+
+/// The first name that two columns of the result of a rename of every column
+/// take, in the order of the columns at its second place: the new names
+/// `renamed`, by the position of each of the `n` columns.
+fn first_repeated<'t>(renamed: &[(usize, &'t str)], n: usize) -> Option<&'t str> {
+    let mut placed: Vec<&str> = Vec::new();
+    if renamed.iter().enumerate().any(|(i, &(k, _))| k != i) {
+        placed = vec![""; n];
+        renamed.iter().for_each(|&(k, t)| placed[k] = t);
+    }
+    let mut seen: HashSet<&str> = HashSet::with_capacity(n);
+    match placed.is_empty() {
+        true => renamed.iter().map(|&(_, t)| t).find(|&t| !seen.insert(t)),
+        false => placed.into_iter().find(|&t| !seen.insert(t)),
+    }
+}
+
+/// The refusal of the name `name` that two columns of the result take:
+/// `name_repeated` where `to` holds it twice, and otherwise `column_exists`.
+fn relation(name: &str, to: &[Option<&str>]) -> Relation {
     let received = Received {
         text: Some(name.to_string()),
         ..Received::of(Object::Text)
     };
     let twice = to.iter().filter(|t| **t == Some(name)).count() > 1;
-    Some(if twice {
+    if twice {
         Relation::NameRepeated {
             argument: "to".to_string(),
             name: name.to_string(),
@@ -421,7 +463,7 @@ fn repeated<'t>(
             of: ColumnOf::Table,
             received,
         }
-    })
+    }
 }
 
 /// The check of the values of the columns whose new names `taken` are
@@ -596,6 +638,39 @@ mod tests {
             r,
             Err(RenameRefusal::Relation(r)) if matches!(&*r, Relation::NameRepeated { name, .. } if name == "x")
         ));
+    }
+
+    /// A rename of every column of a table without declared columns, facts,
+    /// and rules reads no name of `x`, and gives the result and the refusal
+    /// that the rename of a table with a fact, which reads them, gives.
+    #[test]
+    fn a_rename_of_every_column_of_a_plain_table_reads_no_name() {
+        let def = table(Vec::new(), Vec::new());
+        let q = QualifiedName::parse("pkg::T").expect("a name");
+        let plain = TableMetadata::empty(3);
+        let unit = ColumnFacts {
+            unit: Some("kg".into()),
+            ..Default::default()
+        };
+        let held = plain.compose(vec![Part::At(0), Part::At(1), Part::new(None, unit)]);
+        let read = |_: usize| -> Cow<'static, str> { panic!("a name of `x` is read") };
+        let names = ["a", "b", "c"];
+        let to = [
+            [Some("x"), Some("y"), Some("z")],
+            [Some("x"), Some("y"), Some("x")],
+            [Some("y"), Some("x"), Some("x")],
+        ];
+        for from in [[0, 1, 2], [2, 0, 1], [1, 2, 0]] {
+            for to in &to {
+                let fast = rename(&def, &q, &plain, &|_| None, &read, &from, to, unchecked);
+                let full = renamed(&def, &held, &names, &from, to, unchecked);
+                match (fast, full) {
+                    (Ok(a), Ok(b)) => assert_eq!((a.columns, &a.meta), (b.columns, &plain)),
+                    (Err(a), Err(b)) => assert_eq!(format!("{a:?}"), format!("{b:?}")),
+                    (a, b) => panic!("{from:?} {to:?}: {a:?} against {b:?}"),
+                }
+            }
+        }
     }
 
     #[test]

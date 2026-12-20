@@ -2549,7 +2549,8 @@ fn computed_unit_refusal<'a>(
 /// names of `x` by the pointers of their strings; the value holds the columns
 /// of `x` in the order that the core gives, under the strings of the names
 /// that it keeps and, for each new name, the string of `to` where it holds
-/// UTF-8 text, or a new string. A column that takes a
+/// UTF-8 text, or a new string; where every column is renamed in order, the
+/// names are the vector `to` where it can be shared. A column that takes a
 /// declared column's name is checked against that column, with the type's
 /// rules that read it; every other column keeps its values and its type and
 /// is not read.
@@ -2639,8 +2640,19 @@ fn rename(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
     let moved = r.columns.as_ref();
     let shared = moved.is_none() && h.columns != h.x;
     let mut place = vec![0; moved.map_or(0, |_| n)];
+    // Where every column is renamed in order and `to` is a character vector
+    // without attributes, stored by R, whose every string holds UTF-8 text, the
+    // result's names are `to` itself: `r8_table_identity()` in `value.c` marks
+    // it not mutable, so a write into `to` or into the result's names copies it.
+    let whole = moved.is_none()
+        && at.len() == n
+        && at.iter().enumerate().all(|(i, &k)| k as usize == i)
+        && unsafe { extendr_ffi::ALTREP(to) } == 0
+        && crate::rview::attrib_count(to) == 0
+        && (0..n).all(|i| crate::utf8::is_utf8_text(unsafe { STRING_ELT(to, i as R_xlen_t) }));
     unsafe {
         let names = Rf_protect(match moved {
+            None if whole => to,
             None => crate::value::Rf_shallow_duplicate(h.names_of),
             Some(_) => Rf_allocVector(SEXPTYPE::STRSXP, n as R_xlen_t),
         });
@@ -2657,7 +2669,7 @@ fn rename(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
             SET_VECTOR_ELT(columns, j as R_xlen_t, h.column(k));
         }
         let place_of = |k: usize| moved.map_or(k, |_| place[k]) as R_xlen_t;
-        for (i, &k) in at.iter().enumerate() {
+        for (i, &k) in at.iter().enumerate().filter(|_| !whole) {
             SET_STRING_ELT(names, place_of(k as usize), new_name(i));
         }
         let out = value_of_list(&h.q, columns, names, r.meta, &*h.docs, h.rows);

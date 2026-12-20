@@ -341,6 +341,50 @@ test_that("a rename that moves no column shares the list of columns, and a write
   expect_identical(v$length, 3:4)
 })
 
+test_that("a rename of every column moves each fact, unit, and rule, and shares `to` where it can", {
+  r <- Raven(a = 1:2, b = 3:4, c = 5:6)
+  to <- c("x", "y", "z")
+  s <- r8rename(r, names(r), to)
+  expect_identical(names(s), to)
+  expect_identical(s$y, 3:4)
+  expect_identical(names(r8rename(r, c("c", "a", "b"), to)), c("y", "z", "x"))
+  refuses(r8rename(r, c("c", "a", "b"), c("x", "y", "x")), "name_repeated")
+  # A write into `to` copies it, and the result keeps its names.
+  to[1] <- "w"
+  expect_identical(names(s), c("x", "y", "z"))
+  expect_identical(names(r8rename(s, "y", "v")), c("x", "v", "z"))
+  expect_identical(to, c("w", "y", "z"))
+  # A `to` stored by ALTREP gives the same names; one with names is refused.
+  refuses(
+    r8rename(r, names(r), c(p = "x", q = "y", s = "z")),
+    "value_problems_argument"
+  )
+  expect_identical(
+    names(r8rename(r, names(r), as.character(1:3))),
+    c("1", "2", "3")
+  )
+  # Units, facts, rules, and declared columns are read as in a rename of some.
+  u <- r8set(Raven(a = 1:2, b = 3:4), unit = c(b = "m"))
+  expect_identical(
+    r8columns(r8rename(u, c("a", "b"), c("p", "q")))$unit,
+    c(NA, "m")
+  )
+  P <- patients("col3w")
+  p <- P(weight = 60, height = 1.6, number = 7L)
+  refuses(r8rename(p, names(p), c("w", "h", "n")), "rename_declared")
+  raven <- r8to_raven(p, verbosity = 0L)
+  q <- r8rename(raven, names(p), c("w", "h", "n"))
+  expect_identical(r8columns(q)$unit, c("kg", "m", NA))
+  expect_identical(r8columns(q)$description, c("W", NA, NA))
+  some <- r8rename(raven, c("weight", "height"), c("w", "h"))
+  expect_identical(q, r8rename(some, "number", "n"))
+  # A rule of the table reads each column by its new name.
+  ruled <- r8to_raven(Raven(height = c(1, 2), k = 1:2), rules = r8rules(raven))
+  moved <- r8rename(ruled, c("height", "k"), c("h", "j"))
+  expect_output(print(r8rules(moved)), "h < 3", fixed = TRUE)
+  expect_identical(moved, r8rename(r8rename(ruled, "height", "h"), "k", "j"))
+})
+
 test_that("a table that becomes a raven keeps what its columns of doubles admit", {
   W <- declare_in("col5", {
     new_table_type(

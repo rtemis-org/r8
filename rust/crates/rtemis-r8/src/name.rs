@@ -176,7 +176,10 @@ impl NameError {
 /// and without a control character. A column is data addressed by its name, so
 /// the identifier rule of fields, variants, and types does not apply.
 pub fn is_column_name(s: &str) -> bool {
-    !s.is_empty() && !s.starts_with('$') && !has_control(s.as_bytes())
+    let b = s.as_bytes();
+    // A name of printable ASCII, the common case, is read in one pass.
+    let printable = b.iter().all(|c| (0x20..0x7F).contains(c));
+    !b.is_empty() && b[0] != b'$' && (printable || !has_control(b))
 }
 
 /// Whether the UTF-8 text `b` holds a control character, Unicode's category
@@ -497,6 +500,26 @@ mod tests {
         ] {
             assert!(is_column_name(s), "{s:?}");
             assert!(!s.chars().any(char::is_control), "{s:?}");
+        }
+    }
+
+    /// Each ASCII character, alone, first, inside, and last in a name and
+    /// beside a letter of two bytes, is a column name exactly where the rule
+    /// stated by characters accepts it.
+    #[test]
+    fn each_ascii_character_is_read_as_the_rule_states() {
+        let rule =
+            |s: &str| !s.is_empty() && !s.starts_with('$') && !s.chars().any(char::is_control);
+        for c in (0u8..0x80).map(char::from) {
+            for s in [
+                c.to_string(),
+                format!("{c}ab"),
+                format!("a{c}b"),
+                format!("ab{c}"),
+                format!("\u{3b1}{c}"),
+            ] {
+                assert_eq!(is_column_name(&s), rule(&s), "{s:?}");
+            }
         }
     }
 
