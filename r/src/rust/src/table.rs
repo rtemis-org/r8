@@ -1257,8 +1257,9 @@ fn extracted_value(h: &Held, columns: &[usize], rows: Rows<'_>, call: ExtractCal
         h.def(),
         &h.q,
         &*h.docs,
-        &h.names,
         &h.meta,
+        &|t| h.position(t),
+        &|k| h.name(k),
         columns,
         rows,
         call,
@@ -1527,10 +1528,18 @@ fn positions(i: SEXP, n: usize) -> Asked {
     }
 }
 
-/// The 0-based positions of the columns that `j` asks for, each once: names
+/// The 0-based positions of the columns of `h` that `j` asks for, each once:
+/// names, each found by the address of its string where every name is ASCII
+/// ([`crate::rview::found_ascii()`]) and otherwise by its text
 /// (`rtemis_r8::index::by_name()`), or positions as [`positions`] reads them.
-fn column_positions<S: AsRef<str>>(j: SEXP, names: &[S]) -> Asked {
+/// Positions and ASCII names read the text of a column's name only for a
+/// fault, and both paths of names decide the faults in the core
+/// (`rtemis_r8::index::positions_found()`), so a refusal reads the same on
+/// each. spec: R8/raven#operations
+fn column_positions(j: SEXP, h: &Held) -> Asked {
     use rtemis_r8::index::Positions;
+    let width = h.meta.len();
+    let name_of = |p: usize| h.name(p).into_owned();
     if sexptype(j) != SEXPTYPE::STRSXP {
         let at = match sexptype(j) {
             SEXPTYPE::LGLSXP => {
@@ -1540,7 +1549,8 @@ fn column_positions<S: AsRef<str>>(j: SEXP, names: &[S]) -> Asked {
                         values: &v,
                         missing: i32::MIN,
                     },
-                    names,
+                    width,
+                    name_of,
                 )
             }
             SEXPTYPE::INTSXP if !inherits(j, "factor") => {
@@ -1550,20 +1560,32 @@ fn column_positions<S: AsRef<str>>(j: SEXP, names: &[S]) -> Asked {
                         values: &v,
                         missing: i32::MIN,
                     },
-                    names,
+                    width,
+                    name_of,
                 )
             }
             SEXPTYPE::REALSXP => {
                 let v = doubles(j);
-                rtemis_r8::index::positions_once(Positions::Doubles(&v), names)
+                rtemis_r8::index::positions_once(Positions::Doubles(&v), width, name_of)
             }
             _ => return Err(NotAsked::Kind),
         };
         return Ok(at?);
     }
+    if let Some(found) = crate::rview::found_ascii(h.names_of, j) {
+        return Ok(rtemis_r8::index::positions_found(&found, width, |k| {
+            string_elt(j, k).unwrap_or_default().into_owned()
+        })?);
+    }
     let asked: Vec<Option<Cow<'_, str>>> = (0..xlen(j)).map(|i| string_elt(j, i)).collect();
     let refs: Vec<Option<&str>> = asked.iter().map(|a| a.as_deref()).collect();
-    Ok(rtemis_r8::index::by_name(&refs, names)?)
+    Ok(rtemis_r8::index::by_name(&refs, &h.names)?)
+}
+
+/// The refusal of the index `j` of the columns of `h`, the argument `arg`,
+/// which [`column_positions()`] refuses.
+fn columns_refusal(e: NotAsked, arg: &str, h: &Held, j: SEXP) -> Robj {
+    not_asked_refusal(e, arg, IndexPart::Column, &h.names, h.meta.len(), j)
 }
 
 /// The 0-based positions of the columns that `columns`, a character vector,
@@ -1927,20 +1949,11 @@ fn table_get(
                 Err(e) => return Ok(not_held_refusal(e, x)),
             };
             let cols: Vec<usize> = if is_null(js) {
-                (0..h.names.len()).collect()
+                (0..h.meta.len()).collect()
             } else {
-                match column_positions(js, &h.names) {
+                match column_positions(js, &h) {
                     Ok(at) => at.into_iter().map(|p| p as usize).collect(),
-                    Err(e) => {
-                        return Ok(not_asked_refusal(
-                            e,
-                            columns_arg,
-                            IndexPart::Column,
-                            &h.names,
-                            h.names.len(),
-                            js,
-                        ));
-                    }
+                    Err(e) => return Ok(columns_refusal(e, columns_arg, &h, js)),
                 }
             };
             let n = h.rows as usize;
@@ -2047,9 +2060,9 @@ fn by_names_status(
                 Ok(h) => h,
                 Err(e) => return Ok(not_held_refusal(e, x)),
             };
-            match named_columns(j, &h.names) {
-                Ok(asked) => kept(&h, asked, call, give),
-                Err(refused) => Ok(refused),
+            match column_positions(j, &h) {
+                Ok(at) => kept(&h, at.into_iter().map(|k| k as usize).collect(), call, give),
+                Err(e) => Ok(columns_refusal(e, "columns", &h, j)),
             }
         })?;
         Ok(if is_refusal(&v) { Err(v) } else { Ok(v) })
@@ -2064,7 +2077,7 @@ fn by_names_status(
 /// column, and is a raven otherwise. spec: R8/raven#operations
 fn kept(h: &Held, asked: Vec<usize>, call: ExtractCall, give: Give) -> Result<Robj> {
     let columns = match call {
-        ExtractCall::Drop => kept_columns(&asked, h.names.len()),
+        ExtractCall::Drop => kept_columns(&asked, h.meta.len()),
         _ => asked,
     };
     match give {
@@ -2162,8 +2175,9 @@ fn kept_description(h: &Held, columns: &[usize], call: ExtractCall) -> Result<Ro
         h.def(),
         &h.q,
         &*h.docs,
-        &h.names,
         &h.meta,
+        &|t| h.position(t),
+        &|k| h.name(k),
         columns,
         Rows::Every,
         call,
@@ -2560,17 +2574,7 @@ fn rename(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
         Ok(h) => h,
         Err(e) => return Ok(not_held_refusal(e, x)),
     };
-    let found = (sexptype(from) == SEXPTYPE::STRSXP)
-        .then(|| crate::rview::found_ascii(h.names_of, from))
-        .flatten();
-    let at = match found {
-        Some(found) => rtemis_r8::index::positions_found(&found, h.meta.len(), |k| {
-            string_elt(from, k).unwrap_or_default().into_owned()
-        })
-        .map_err(NotAsked::Fault),
-        None => column_positions(from, &h.names),
-    };
-    let at = match at {
+    let at = match column_positions(from, &h) {
         Ok(at) => at,
         Err(NotAsked::Fault(fault)) => {
             let r = RenameRefusal::From(Box::new(IndexRefusal {
@@ -2584,17 +2588,7 @@ fn rename(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
             }));
             return rename_refusal(r);
         }
-        Err(e) => {
-            let n = h.names.len();
-            return Ok(not_asked_refusal(
-                e,
-                "from",
-                IndexPart::Column,
-                &h.names,
-                n,
-                from,
-            ));
-        }
+        Err(e) => return Ok(columns_refusal(e, "from", &h, from)),
     };
     let given = strings(to);
     let given: Vec<Option<&str>> = given.iter().map(|g| g.as_deref()).collect();
@@ -2720,22 +2714,14 @@ fn table_sort(x: Robj, by: Robj, descending: Robj, n_threads: i32) -> Result<Rob
                 Err(e) => return Ok(not_held_refusal(e, unsafe { x.get() })),
             };
             let of = |j: &Robj, arg: &str| {
-                column_positions(unsafe { j.get() }, &h.names)
+                let j = unsafe { j.get() };
+                column_positions(j, &h)
                     .map(|at| {
                         at.iter()
                             .map(|&k| &*h.names[k as usize])
                             .collect::<Vec<&str>>()
                     })
-                    .map_err(|e| {
-                        not_asked_refusal(
-                            e,
-                            arg,
-                            IndexPart::Column,
-                            &h.names,
-                            h.names.len(),
-                            unsafe { j.get() },
-                        )
-                    })
+                    .map_err(|e| columns_refusal(e, arg, &h, j))
             };
             let (by, down) = match (of(&by, "by"), of(&descending, "descending")) {
                 (Ok(b), Ok(d)) => (b, d),

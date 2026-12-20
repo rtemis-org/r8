@@ -226,28 +226,30 @@ pub fn position(value: f64, n: usize, base: u64) -> Result<u32, IndexFault> {
     Ok((value - first) as u32)
 }
 
-/// The positions of `index`, as [`positions`] gives them, each asked for once:
-/// a part asked for twice is named by `names`. A logical index with a missing
-/// element holds NA at the first ([`IndexFault::Na`]), as an index of columns
-/// is no condition.
-pub fn positions_once<S: AsRef<str>>(
+/// The positions of `index` among `parts` parts, as [`positions`] gives them,
+/// each asked for once: a part asked for twice is named by `name_of(p)` of its
+/// position, the only name read. A logical index with a missing element holds
+/// NA at the first ([`IndexFault::Na`]), as an index of columns is no
+/// condition.
+pub fn positions_once(
     index: Positions<'_>,
-    names: &[S],
+    parts: usize,
+    name_of: impl Fn(usize) -> String,
 ) -> Result<Vec<u32>, IndexFault> {
-    let at = positions(index, names.len()).map_err(|e| match (e, index) {
+    let at = positions(index, parts).map_err(|e| match (e, index) {
         (IndexFault::ConditionMissing { .. }, Positions::Logical { values, missing }) => {
             let at = values.iter().position(|&v| v == missing).unwrap_or(0);
             IndexFault::Na { at: at as u64 }
         }
         (e, _) => e,
     })?;
-    let mut seen = vec![false; names.len()];
+    let mut seen = vec![false; parts];
     if let Some(k) = at
         .iter()
         .position(|&p| std::mem::replace(&mut seen[p as usize], true))
     {
         return Err(IndexFault::Repeated {
-            name: names[at[k] as usize].as_ref().to_string(),
+            name: name_of(at[k] as usize),
             at: k as u64,
         });
     }
@@ -435,7 +437,7 @@ mod tests {
         assert_eq!(positions(logical(&[1, 0, 1]), 3), Ok(vec![0, 2]));
         // An index of columns holds NA at its first missing element.
         assert_eq!(
-            positions_once(logical(&[1, NA, NA]), &["a", "b", "c"]),
+            positions_once(logical(&[1, NA, NA]), 3, |p| ["a", "b", "c"][p].to_string()),
             Err(IndexFault::Na { at: 1 })
         );
     }
@@ -450,7 +452,7 @@ mod tests {
             })
         );
         assert_eq!(
-            positions_once(ints(&[2, 2]), &["a", "b"]),
+            positions_once(ints(&[2, 2]), 2, |p| ["a", "b"][p].to_string()),
             Err(IndexFault::Repeated {
                 name: "b".into(),
                 at: 1

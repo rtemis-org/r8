@@ -32,8 +32,8 @@ use rtemis_r8::tree::first_repeated;
 use rtemis_r8::validate::{Change, ValueError};
 
 use super::{
-    Held, IndexPart, NotHeld, choose, column_positions, held_column_type, named_list,
-    not_asked_refusal, not_held_refusal, positions, refusal, rows_refusal,
+    Held, NotHeld, choose, column_positions, columns_refusal, held_column_type, named_list,
+    not_held_refusal, positions, refusal, rows_refusal,
 };
 use crate::construct::{problems, with_cache};
 use crate::rview::{
@@ -89,19 +89,9 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
     }
     let texts = asked.iter().map(|a| a.as_deref().unwrap_or_default());
     if cols.is_empty() || cols.len() != asked.len() || first_repeated(texts).is_some() {
-        cols = match column_positions(js, &h.names) {
+        cols = match column_positions(js, &h) {
             Ok(at) => at.into_iter().map(|p| p as usize).collect(),
-            Err(e) => {
-                let width = h.names.len();
-                return Ok(not_asked_refusal(
-                    e,
-                    "j",
-                    IndexPart::Column,
-                    &h.names,
-                    width,
-                    js,
-                ));
-            }
+            Err(e) => return Ok(columns_refusal(e, "j", &h, js)),
         };
     }
     let n = h.rows as usize;

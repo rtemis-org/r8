@@ -278,6 +278,50 @@ test_that("r8rename() finds each name in any mark of R's strings, by few names a
   }
 })
 
+test_that("r8select(), r8drop(), and x[j] find each name in any mark of R's strings, and refuse alike by address and by text", {
+  n <- 10000L
+  w <- do.call(
+    Raven,
+    stats::setNames(as.list(seq_len(n)), c("\u00e9", paste0("c", 2:n)))
+  )
+  latin1 <- iconv("\u00e9", "UTF-8", "latin1")
+  # ASCII names are found by the addresses of their strings, and a name of
+  # another script by its text, in any mark.
+  expect_identical(names(r8select(w, c("c3", "c2"))), c("c3", "c2"))
+  s <- r8select(w, c("c3", latin1))
+  expect_identical(names(s), c("c3", "\u00e9"))
+  expect_identical(s[["\u00e9"]], 1L)
+  expect_identical(names(r8drop(w, c(paste0("c", 3:n), latin1))), "c2")
+  expect_identical(names(w[c("c9", "c2")]), c("c9", "c2"))
+  expect_identical(names(w[, c(latin1, "c2")]), c("\u00e9", "c2"))
+  # A name that the table lacks is refused in the same words on each path,
+  # by few names and by many.
+  words <- function(expr) tryCatch(expr, error = conditionMessage)
+  calls <- list(
+    function(j) r8select(w, j),
+    function(j) r8drop(w, j),
+    function(j) w[j],
+    function(j) w[, j]
+  )
+  for (k in c(3L, 18L)) {
+    by_address <- c(paste0("c", 2:k), "zz")
+    by_text <- c(paste0("c", 3:k), "\u00e9", "zz")
+    for (f in calls) {
+      expect_identical(words(f(by_text)), words(f(by_address)))
+    }
+  }
+  # A column asked for twice, at its second place.
+  at_of <- function(expr) {
+    e <- tryCatch(expr, error = identity)
+    expect_s3_class(e, "r8_error_index_repeated")
+    e$received$at
+  }
+  expect_identical(
+    at_of(w[c("c2", "c3", "c2")]),
+    at_of(w[c(latin1, "c3", "\u00e9")])
+  )
+})
+
 test_that("a rename that moves no column shares the list of columns, and a write gives each its own", {
   r <- Raven(a = 1:2, b = 3:4)
   s <- r8rename(r, "a", "x")

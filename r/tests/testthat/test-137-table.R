@@ -1517,11 +1517,16 @@ test_that("a slip in an index is an error that gives the form", {
 
 test_that("an error inside the index of a read names the method's call", {
   r <- r8to_raven(iris)
-  call_of <- function(expr) deparse(conditionCall(tryCatch(expr, error = identity)))
+  call_of <- function(expr) {
+    deparse(conditionCall(tryCatch(expr, error = identity)))
+  }
   expect_identical(call_of(r[stop("p")]), '`[.r8_table`(r, stop("p"))')
   expect_identical(call_of(r[stop("p"), ]), '`[.r8_table`(r, stop("p"), )')
   expect_identical(call_of(r[, stop("p")]), '`[.r8_table`(r, , stop("p"))')
-  expect_identical(call_of(r[stop("p"), "Species"]), '`[.r8_table`(r, stop("p"), "Species")')
+  expect_identical(
+    call_of(r[stop("p"), "Species"]),
+    '`[.r8_table`(r, stop("p"), "Species")'
+  )
   f <- function() stop("inner")
   expect_identical(call_of(r[f()]), "f()")
   expect_identical(call_of(r[1 + "a"]), '1 + "a"')

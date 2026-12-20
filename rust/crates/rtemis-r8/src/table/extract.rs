@@ -20,7 +20,7 @@ use crate::ir::notation::notation;
 use crate::ir::{FieldType, TableDef, TypeDef};
 use crate::metadata::{TableMetadata, select};
 use crate::name::QualifiedName;
-use crate::name_index::{NameIndex, find_at};
+use crate::name_index::{HostNames, NameIndex, find_at};
 use crate::rules::TypeLookup;
 
 /// The kind of call that makes an extract, by the function that its messages
@@ -118,9 +118,16 @@ pub struct Extracted<'m> {
 
 /// The extract of the columns `columns`, each by its position from 0, and of
 /// the rows `rows` of a value `x` of the table type `ty`, declared `def`,
-/// whose columns are named `names` and whose metadata is `meta`, made by the
-/// call `call`. A result that lacks a required column of `def` is a raven, of
-/// the declaration of `R8::Raven` that `lookup` holds ([`select`]).
+/// whose metadata is `meta`, made by the call `call`. A result that lacks a
+/// required column of `def` is a raven, of the declaration of `R8::Raven`
+/// that `lookup` holds ([`select`]).
+///
+/// The host reads the names of the columns of `x`, of the width of `meta`, as
+/// [`super::rename::rename()`] takes them: `position` gives the position of a
+/// column by its name, and `name_at` the name of a column at a position. Up
+/// to `name_index::LOOKUPS` lookups are answered by `position`, and past them
+/// the names are read once into an index ([`NameIndex`]), so that an extract
+/// that tests no declared column, no fact, and no rule reads no name.
 ///
 /// A result that holds every column of `x` in its place keeps the type and
 /// the metadata of `x`, leaves no rule, and reads neither `ty` nor `lookup`.
@@ -128,25 +135,29 @@ pub struct Extracted<'m> {
 /// result where `x` holds the column, and of the table where `x`, of a type
 /// with an optional column, lacks it. Each test of a column reads a flag of
 /// the column, found at its declared position by one comparison of its name,
-/// or else by one lookup of its name ([`NameIndex`]), so that an extract of
-/// `k` of the `n` columns of a type takes time in `n + k`. A repeated row is
-/// found by one flag a row, where the rows may repeat one and the result keeps
-/// a unique column ([`Extracted::checks_unique`]).
+/// or else by one lookup of its name, so that an extract of `k` of the `n`
+/// columns of a type takes time in `n + k`. A repeated row is found by one
+/// flag a row, where the rows may repeat one and the result keeps a unique
+/// column ([`Extracted::checks_unique`]).
 ///
 /// Refuses a result that lacks a required column of `def` where `lookup`
 /// holds no table type `R8::Raven` ([`RavenUnregistered`]).
+/// spec: R8/raven#operations
 #[allow(clippy::too_many_arguments)]
-pub fn extract<'m, S: AsRef<str>>(
+pub fn extract<'m, 'n>(
     def: &TableDef,
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
-    names: &[S],
     meta: &'m TableMetadata,
+    position: &dyn Fn(&str) -> Option<usize>,
+    name_at: &dyn Fn(usize) -> Cow<'n, str>,
     columns: &[usize],
     rows: Rows<'_>,
     call: ExtractCall,
 ) -> Result<Extracted<'m>, RavenUnregistered> {
-    if columns.len() == names.len() && columns.iter().enumerate().all(|(i, &k)| i == k) {
+    let width = meta.len();
+    let names = HostNames::new(width, position, name_at);
+    if columns.len() == width && columns.iter().enumerate().all(|(i, &k)| i == k) {
         return Ok(Extracted {
             columns: columns.to_vec(),
             keeps_columns: true,
@@ -154,7 +165,7 @@ pub fn extract<'m, S: AsRef<str>>(
             meta: Cow::Borrowed(meta),
             rules_dropped: None,
             type_changed: None,
-            checks_unique: checks_unique(def, names, |_| true, rows),
+            checks_unique: checks_unique(def, &names, |_| true, rows),
         });
     }
     let raven = QualifiedName::parse(RAVEN).expect("a qualified name");
@@ -162,20 +173,17 @@ pub fn extract<'m, S: AsRef<str>>(
         Some(TypeDef::Table(t)) => Some(t),
         _ => None,
     };
-    let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
-    let s = select(def, raven.unwrap_or(def), &names, meta, columns);
+    let s = select(def, raven.unwrap_or(def), &|i| names.name(i), meta, columns);
     if !s.keeps_type && raven.is_none() {
         return Err(RavenUnregistered);
     }
-    let at = NameIndex::new(names.len());
-    let mut kept = vec![false; names.len()];
+    let mut kept = vec![false; width];
     for &k in columns {
         kept[k] = true;
     }
-    let position = |c: &str| at.find(c, |i| names[i]).first();
     let rules_dropped = (!s.dropped.is_empty()).then(|| {
         RulesDropped::of_selection(call.function(), &s.rules, s.dropped, &|c| {
-            position(c).is_some()
+            names.find(c).is_some()
         })
     });
     let type_changed = if s.keeps_type {
@@ -184,7 +192,7 @@ pub fn extract<'m, S: AsRef<str>>(
         // A declared column of `x` is at its declared position.
         TypeChanged::of_selection(call.function(), def, &ty.to_string(), &|j| {
             let c = def.columns[j].name.as_str();
-            find_at(&at, j, c, |i| names[i]).is_some_and(|p| kept[p])
+            names.find_at(j, c).is_some_and(|p| kept[p])
         })
     };
     Ok(Extracted {
@@ -202,19 +210,20 @@ pub fn extract<'m, S: AsRef<str>>(
 /// `names`, that `kept` admits by position hold a column that `def` declares
 /// unique ([`Extracted::checks_unique`]). Only rows that may repeat one are
 /// read, and only where such a column is kept.
-fn checks_unique<S: AsRef<str>>(
+fn checks_unique(
     def: &TableDef,
-    names: &[S],
+    names: &HostNames<'_, '_>,
     kept: impl Fn(usize) -> bool,
     rows: Rows<'_>,
 ) -> bool {
     let Rows::At(at) = rows else {
         return false;
     };
-    let index = NameIndex::new(names.len());
-    let unique = def.columns.iter().enumerate().any(|(j, c)| {
-        c.unique && find_at(&index, j, c.name.as_str(), |i| names[i].as_ref()).is_some_and(&kept)
-    });
+    let unique = def
+        .columns
+        .iter()
+        .enumerate()
+        .any(|(j, c)| c.unique && names.find_at(j, c.name.as_str()).is_some_and(&kept));
     if !unique {
         return false;
     }
@@ -321,6 +330,32 @@ mod tests {
     };
     use crate::name::Name;
 
+    /// [`extract()`] of a value whose columns are named `names`, each found
+    /// by a scan of them.
+    #[allow(clippy::too_many_arguments)]
+    fn extract_of<'m, S: AsRef<str>>(
+        def: &TableDef,
+        ty: &QualifiedName,
+        lookup: &dyn TypeLookup,
+        names: &[S],
+        meta: &'m TableMetadata,
+        columns: &[usize],
+        rows: Rows<'_>,
+        call: ExtractCall,
+    ) -> Result<Extracted<'m>, RavenUnregistered> {
+        extract(
+            def,
+            ty,
+            lookup,
+            meta,
+            &|c| names.iter().position(|n| n.as_ref() == c),
+            &|i| Cow::Borrowed(names[i].as_ref()),
+            columns,
+            rows,
+            call,
+        )
+    }
+
     /// A lookup of the types it holds.
     struct Types(Vec<(QualifiedName, TypeDef)>);
 
@@ -415,7 +450,7 @@ mod tests {
             ExtractCall::Join,
         ];
         for call in calls {
-            let e = extract(
+            let e = extract_of(
                 &def,
                 &q,
                 &ravens(),
@@ -433,7 +468,7 @@ mod tests {
         }
         // The lookup is not read: a lookup without the raven gives the same.
         let none = Types(Vec::new());
-        let e = extract(
+        let e = extract_of(
             &def,
             &q,
             &none,
@@ -450,7 +485,7 @@ mod tests {
     fn another_order_keeps_the_type_in_the_declared_order() {
         let (q, def) = visits();
         let meta = TableMetadata::empty(3);
-        let e = extract(
+        let e = extract_of(
             &def,
             &q,
             &ravens(),
@@ -472,7 +507,7 @@ mod tests {
         let (q, def) = visits();
         let own = vec![less("NOTE", "note", column_of("sbp"))];
         let meta = TableMetadata::empty(3).with_rules(own);
-        let e = extract(
+        let e = extract_of(
             &def,
             &q,
             &ravens(),
@@ -502,7 +537,7 @@ mod tests {
     fn a_required_column_left_makes_a_raven_that_leaves_the_rules_it_cannot_read() {
         let (q, def) = visits();
         let meta = TableMetadata::empty(3);
-        let e = extract(
+        let e = extract_of(
             &def,
             &q,
             &ravens(),
@@ -536,7 +571,7 @@ mod tests {
     fn no_columns_make_a_raven_that_lacks_each_required_column() {
         let (q, def) = visits();
         let meta = TableMetadata::empty(3);
-        let e = extract(
+        let e = extract_of(
             &def,
             &q,
             &ravens(),
@@ -558,7 +593,7 @@ mod tests {
         let (q, def) = visits();
         let meta = TableMetadata::empty(3);
         let none = Types(Vec::new());
-        let e = extract(
+        let e = extract_of(
             &def,
             &q,
             &none,
@@ -574,7 +609,7 @@ mod tests {
             "`R8::Raven` is not registered"
         );
         // A result that keeps the type reads no raven.
-        let e = extract(
+        let e = extract_of(
             &def,
             &q,
             &none,
@@ -593,7 +628,7 @@ mod tests {
         let (q, def) = visits();
         let names = ["dbp", "sbp", "note"];
         let meta = TableMetadata::empty(3);
-        let e = extract(
+        let e = extract_of(
             &def,
             &q,
             &ravens(),
@@ -622,7 +657,7 @@ mod tests {
         let q = QualifiedName::parse("pkg::Wide").expect("a name");
         let meta = TableMetadata::empty(names.len());
         let at: Vec<usize> = (0..names.len()).rev().step_by(2).collect();
-        let e = extract(
+        let e = extract_of(
             &def,
             &q,
             &ravens(),
@@ -662,7 +697,7 @@ mod tests {
         let names = ["id", "sbp"];
         let meta = TableMetadata::empty(2);
         let checks = |columns: &[usize], rows: Rows<'_>| {
-            let e = extract(
+            let e = extract_of(
                 &def,
                 &q,
                 &ravens(),
@@ -727,7 +762,7 @@ mod tests {
         // An extra column's type is the default of its kind, an option.
         let (double, text) = ("double", "optional character");
         let describe = |columns: &[usize], call| {
-            let e = extract(
+            let e = extract_of(
                 &def,
                 &q,
                 &ravens(),
@@ -762,7 +797,7 @@ mod tests {
         let meta = TableMetadata::empty(3);
         let v = visits_value(false);
         let x = crate::access::Json::new(&v);
-        let e = extract(
+        let e = extract_of(
             &def,
             &q,
             &ravens(),
@@ -776,7 +811,7 @@ mod tests {
         let d = dry_run(&e, &def, &NAMES, 2, x, |_| x);
         assert!(d.is_err_and(|f| f.message().contains("`note`")));
         // A declared column reads no cells.
-        let e = extract(
+        let e = extract_of(
             &def,
             &q,
             &ravens(),
@@ -802,7 +837,7 @@ mod tests {
         let v = serde_json::json!({"$length": 0});
         let x = crate::access::Json::new(&v);
         let all: Vec<usize> = (0..20).collect();
-        let e = extract(
+        let e = extract_of(
             &def,
             &q,
             &ravens(),

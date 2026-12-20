@@ -14,6 +14,8 @@
 //!
 //! spec: R8/raven#tables-of-many-columns
 
+use std::borrow::Cow;
+use std::cell::{Cell, OnceCell};
 use std::hash::BuildHasher;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -162,6 +164,83 @@ pub(crate) fn find_at<'n>(
         return Some(at);
     }
     index.find(name, name_at).first()
+}
+
+/// The lookups of a host's names that the host's own lookup answers
+/// ([`HostNames`]); past them, the names are read once into an index, so that
+/// a call of many lookups is linear in the names.
+pub(crate) const LOOKUPS: usize = 8;
+
+/// `(len, position, name_at) -> the position of a name, and the name at a
+/// position`: the names of a host's table of `len` columns, read through the
+/// host's own lookups, so that a call of a few lookups reads no other name.
+/// It is the one form in which the core takes a host's names, in
+/// [`crate::table::rename::rename()`] and
+/// [`crate::table::extract::extract()`]: `position` gives the position of a
+/// column by its name, and `name_at` the name at a position. The first
+/// [`LOOKUPS`] lookups ask `position`; past them, or from
+/// [`HostNames::texts()`], the names are read once and found through a
+/// [`NameIndex`]. R's host reads the 500,000 names of a table once in about
+/// 3 ms (`r8select()` of 2 names at 10 rows: 4.07 ms reading every name,
+/// 0.70 ms finding both by the addresses of their strings; release builds,
+/// 2026-12-19).
+/// spec: R8/raven#operations
+pub(crate) struct HostNames<'a, 'n> {
+    position: &'a dyn Fn(&str) -> Option<usize>,
+    name_at: &'a dyn Fn(usize) -> Cow<'n, str>,
+    lookups: Cell<usize>,
+    texts: OnceCell<Vec<Cow<'n, str>>>,
+    index: NameIndex,
+}
+
+impl<'a, 'n> HostNames<'a, 'n> {
+    /// The names of `len` columns, of which none is read.
+    pub(crate) fn new(
+        len: usize,
+        position: &'a dyn Fn(&str) -> Option<usize>,
+        name_at: &'a dyn Fn(usize) -> Cow<'n, str>,
+    ) -> Self {
+        HostNames {
+            position,
+            name_at,
+            lookups: Cell::new(0),
+            texts: OnceCell::new(),
+            index: NameIndex::new(len),
+        }
+    }
+
+    /// The names, each read once.
+    pub(crate) fn texts(&self) -> &[Cow<'n, str>] {
+        self.texts
+            .get_or_init(|| (0..self.index.len()).map(|i| (self.name_at)(i)).collect())
+    }
+
+    /// The name at position `i`.
+    pub(crate) fn name(&self, i: usize) -> Cow<'n, str> {
+        match self.texts.get() {
+            Some(t) => t[i].clone(),
+            None => (self.name_at)(i),
+        }
+    }
+
+    /// The first position of `name`.
+    pub(crate) fn find(&self, name: &str) -> Option<usize> {
+        if self.texts.get().is_none() && self.lookups.get() < LOOKUPS {
+            self.lookups.set(self.lookups.get() + 1);
+            return (self.position)(name);
+        }
+        let t = self.texts();
+        self.index.find(name, |i| &t[i]).first()
+    }
+
+    /// The first position of `name`, tried first at `at` by one comparison,
+    /// as [`find_at()`] tries it.
+    pub(crate) fn find_at(&self, at: usize, name: &str) -> Option<usize> {
+        if at < self.index.len() && self.name(at) == name {
+            return Some(at);
+        }
+        self.find(name)
+    }
 }
 
 /// Where a list of `len` names holds each of `keys` names, each looked for to
@@ -338,6 +417,34 @@ mod tests {
             );
             assert!(found[6..].iter().all(|f| *f == Some(Found::Absent)));
         }
+    }
+
+    #[test]
+    fn host_names_ask_the_host_up_to_lookups_and_then_read_each_name_once() {
+        let names: Vec<String> = (0..40).map(|i| format!("c{i}")).collect();
+        let (asked, read) = (Cell::new(0), Cell::new(0));
+        let position = |n: &str| {
+            asked.set(asked.get() + 1);
+            names.iter().position(|m| m == n)
+        };
+        let name_at = |i: usize| {
+            read.set(read.get() + 1);
+            Cow::Borrowed(names[i].as_str())
+        };
+        let h = HostNames::new(names.len(), &position, &name_at);
+        for k in 0..LOOKUPS {
+            assert_eq!(h.find(&names[k * 3]), Some(k * 3));
+        }
+        assert_eq!((asked.get(), read.get()), (LOOKUPS, 0));
+        // At its declared place, a name is one comparison.
+        assert_eq!(h.find_at(5, "c5"), Some(5));
+        assert_eq!((asked.get(), read.get()), (LOOKUPS, 1));
+        for n in ["c39", "x", "c0"] {
+            assert_eq!(h.find(n), names.iter().position(|m| m == n));
+        }
+        assert_eq!((asked.get(), read.get()), (LOOKUPS, 1 + names.len()));
+        assert_eq!(h.find_at(2, "c7"), Some(7));
+        assert_eq!(read.get(), 1 + names.len());
     }
 
     /// Short and long lists of names, with repeated names and without.

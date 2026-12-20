@@ -30,15 +30,10 @@ use crate::metadata::{
     Part, TableMetadata, column_order, renamed_declared, retarget_facts, unit_at,
 };
 use crate::name::QualifiedName;
-use crate::name_index::NameIndex;
+use crate::name_index::{HostNames, LOOKUPS, NameIndex};
 use crate::problem::Syntax;
 use crate::table::part::{number_rules, units_refusal};
 use crate::validate::ValueError;
-
-/// The number of names renamed up to which a name of `x` is found by the
-/// host's lookup; past it, the names of `x` are read once into an index, so
-/// that a call of many names is linear in the columns.
-const LOOKUPS: usize = 8;
 
 /// The result of a rename that [`rename()`] admits. The new name of the
 /// column at `from[i]` is `to[i]`, which the host holds.
@@ -259,20 +254,13 @@ pub fn rename<'n>(
         renamed.push((k as usize, t));
     }
     // A call of many names reads the names of `x` once, into an index.
-    let texts: Option<Vec<Cow<'n, str>>> =
-        (from.len() > LOOKUPS).then(|| (0..meta.len()).map(name_at).collect());
-    let index = NameIndex::new(meta.len());
-    let find = |t: &str| match &texts {
-        Some(v) => index.find(t, |j| &v[j]).first(),
-        None => position(t),
-    };
-    let old = |k: usize| match &texts {
-        Some(v) => v[k].clone(),
-        None => name_at(k),
-    };
+    let names = HostNames::new(meta.len(), position, name_at);
+    let texts = (from.len() > LOOKUPS).then(|| names.texts());
+    let find = |t: &str| names.find(t);
+    let old = |k: usize| names.name(k);
     // The new name of each column of `x`: by position where many are renamed,
     // and by a scan of the few otherwise.
-    let new_at: Option<Vec<Option<&str>>> = texts.as_ref().map(|_| {
+    let new_at: Option<Vec<Option<&str>>> = texts.map(|_| {
         let mut v = vec![None; meta.len()];
         for &(k, t) in &renamed {
             v[k] = Some(t);
@@ -283,7 +271,7 @@ pub fn rename<'n>(
         Some(v) => v[k],
         None => renamed.iter().find(|&&(j, _)| j == k).map(|&(_, t)| t),
     };
-    let scan = texts.as_deref().zip(new_at.as_deref());
+    let scan = texts.zip(new_at.as_deref());
     if let Some(r) = repeated(&renamed, &find, to, scan) {
         return Err(RenameRefusal::Relation(Box::new(r)));
     }

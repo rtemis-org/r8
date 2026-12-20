@@ -464,6 +464,27 @@ test_that("a select, a drop, and an index of columns name the rules that the res
   )
 })
 
+test_that("a select names each rule over a column that it leaves, by few rules and by many", {
+  d <- as.data.frame(stats::setNames(as.list(seq_len(40)), paste0("c", 1:40)))
+  rule_on <- function(k) eval(bquote(rule(.(as.name(paste0("c", k))) > 0)))
+  for (k in c(2L, 12L)) {
+    w <- r8to_raven(d, rules = lapply(seq_len(k), rule_on))
+    command_end()
+    m <- expect_message(s <- r8select(w, c("c40", "c2")), class = "r8_rules")
+    kept <- setdiff(seq_len(k), 2L)
+    expected <- if (k == 2L) {
+      "Rule 1 dropped: it reads column `c1`, which the result lacks. [rules_dropped]\n"
+    } else {
+      paste0(
+        "11 rules dropped: each reads a column that the result lacks. [rules_dropped]\n",
+        paste0("  rule ", kept, ": `c", kept, "`\n", collapse = "")
+      )
+    }
+    expect_identical(conditionMessage(m), expected)
+    expect_length(r8rules(s), 1L)
+  }
+})
+
 test_that("a command prints the first message of each function and counts its further calls", {
   bp <- pressures()
   command_end()

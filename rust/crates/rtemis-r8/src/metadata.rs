@@ -25,6 +25,7 @@
 //!
 //! spec: R8/class-system#table-metadata
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -471,21 +472,50 @@ pub struct Selected {
 }
 
 /// The value of the columns at `at`, 0-based, of a value of the table `def`
-/// whose columns are `names` and whose metadata is `meta`: of the type `def`
-/// where the columns kept satisfy it ([`satisfies`]), and otherwise a raven,
-/// of the declaration `raven`, which keeps the declared types of the columns
-/// of `def` as stored types, with the unit and the description of their
-/// declarations, and the rules of `def` as its own. A fact `of` that names a
-/// column not kept is dropped, and so is a rule that reads one.
+/// whose column at position `i` is named `name_at(i)` and whose metadata is
+/// `meta`: of the type `def` where the columns kept satisfy it
+/// ([`satisfies`]), and otherwise a raven, of the declaration `raven`, which
+/// keeps the declared types of the columns of `def` as stored types, with the
+/// unit and the description of their declarations, and the rules of `def` as
+/// its own. A fact `of` that names a column not kept is dropped, and so is a
+/// rule that reads one.
+///
+/// The names of the columns kept are read where `def` declares a column or
+/// `meta` holds a fact or a rule. Otherwise the value keeps `def`, which every
+/// set of columns satisfies, and each column kept with its stored type, in
+/// the order of `at`, and no name is read. The rules of `def` and `raven` are
+/// read only where the value leaves `def` ([`raven_rules`]), which requires a
+/// declared column; a value that keeps `def` keeps its rules through its type.
 /// spec: R8/class-system#a-tables-own-rules
-pub fn select(
+pub fn select<'n>(
     def: &TableDef,
     raven: &TableDef,
-    names: &[&str],
+    name_at: &dyn Fn(usize) -> Cow<'n, str>,
     meta: &TableMetadata,
     at: &[usize],
 ) -> Selected {
-    let kept: Vec<&str> = at.iter().map(|&i| names[i]).collect();
+    if def.columns.is_empty() && !meta.has_facts() && meta.rules().is_empty() {
+        return Selected {
+            keeps_type: true,
+            order: (0..at.len()).collect(),
+            meta: meta.compose(at.iter().map(|&i| Part::At(i)).collect()),
+            rules: Vec::new(),
+            dropped: Vec::new(),
+        };
+    }
+    let names: Vec<Cow<'n, str>> = at.iter().map(|&i| name_at(i)).collect();
+    selected(def, raven, &names, meta, at)
+}
+
+/// [`select`] of the columns at `at`, named `kept`, which reads each name.
+fn selected(
+    def: &TableDef,
+    raven: &TableDef,
+    kept: &[Cow<'_, str>],
+    meta: &TableMetadata,
+    at: &[usize],
+) -> Selected {
+    let kept: Vec<&str> = kept.iter().map(|n| &**n).collect();
     // Each kept name is hashed once, by the hasher of `crate::name_index`.
     let set: hashbrown::HashSet<&str> = kept.iter().copied().collect();
     let keeps_type = satisfies(def, &|n| set.contains(n));
@@ -1633,6 +1663,88 @@ mod tests {
         let r = raven_rules(value.clone(), &value, &def, |_| true);
         assert_eq!(r.meta.rules(), [lean, light]);
         assert!(r.dropped.is_empty());
+    }
+
+    #[test]
+    fn a_select_reads_the_names_kept_where_a_declaration_a_fact_or_a_rule_reads_them() {
+        let names = ["a", "b", "c", "d"];
+        let reads = std::cell::Cell::new(0);
+        let name_at = |i: usize| {
+            reads.set(reads.get() + 1);
+            Cow::Borrowed(names[i])
+        };
+        let table = |columns: Vec<crate::ir::ColumnDef>, rules: Vec<RuleDef>| TableDef {
+            name: Name::new("T").expect("a name"),
+            description: String::new(),
+            version: 1,
+            columns,
+            open: true,
+            rules,
+            extensions: Default::default(),
+        };
+        let column = |n: &str| crate::ir::ColumnDef {
+            required: true,
+            ..crate::ir::ColumnDef::new(crate::ir::FieldDef::new(
+                Name::new(n).expect("a name"),
+                double(0.0),
+            ))
+        };
+        let rule: RuleDef =
+            serde_json::from_value(serde_json::json!({"invariant": {"<": [{"val": ["a"]}, 9]}}))
+                .expect("a rule");
+        let plain = table(Vec::new(), Vec::new());
+        let mut b = TableMetadata::builder(4);
+        for t in [None, Some(double(1.0)), None, Some(double(2.0))] {
+            b.push(t, ColumnFacts::default());
+        }
+        let stored = b.finish();
+        let mut b = TableMetadata::builder(4);
+        for k in 0..4 {
+            b.push(
+                None,
+                if k == 3 {
+                    unit("kg")
+                } else {
+                    ColumnFacts::default()
+                },
+            );
+        }
+        let facts = b.finish();
+        let ruled = TableMetadata::empty(4).with_rules(vec![rule.clone()]);
+        let at = [3, 1];
+        let kept: Vec<Cow<'_, str>> = at.iter().map(|&i| Cow::Borrowed(names[i])).collect();
+        // A table that declares no column, with stored types and without facts
+        // or rules of its own, reads no name, whatever the raven declares, and
+        // gives what the reading path gives: the same metadata, rules, and
+        // rules dropped where the type holds a rule and no column, whose rules
+        // neither path reads.
+        let unread = [
+            (plain.clone(), plain.clone()),
+            (plain.clone(), table(vec![column("b")], Vec::new())),
+            (table(Vec::new(), vec![rule]), plain.clone()),
+        ];
+        for (def, raven) in unread {
+            reads.set(0);
+            let s = select(&def, &raven, &name_at, &stored, &at);
+            let r = selected(&def, &raven, &kept, &stored, &at);
+            assert_eq!(reads.get(), 0);
+            assert_eq!(
+                (s.keeps_type, s.order, s.meta, s.rules, s.dropped),
+                (r.keeps_type, r.order, r.meta, r.rules, r.dropped)
+            );
+        }
+        // A declared column, a fact, or a rule reads each name kept once.
+        let cases = [
+            (table(vec![column("d")], Vec::new()), &stored),
+            (table(vec![column("a")], Vec::new()), &stored),
+            (plain.clone(), &facts),
+            (plain.clone(), &ruled),
+        ];
+        for (def, meta) in cases {
+            reads.set(0);
+            select(&def, &plain, &name_at, meta, &at);
+            assert_eq!(reads.get(), at.len());
+        }
     }
 
     #[test]
