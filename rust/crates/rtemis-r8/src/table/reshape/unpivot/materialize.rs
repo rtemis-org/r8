@@ -1,8 +1,9 @@
 //! The columns of an unpivot's result, written through a host
 //! ([`Unpivoted::materialize()`]): the host allocates each column and
 //! completes it, the reshape kernels ([`super::super::kernel`]) write the
-//! columns of numbers, and the host writes the columns of texts on the
-//! calling thread, in blocks that the core orders.
+//! columns of numbers and each column of texts whose array the host gives,
+//! and the host writes every other column of texts on the calling thread, in
+//! blocks that the core orders.
 //!
 //! spec: R8/reshape#the-long-form
 
@@ -29,40 +30,43 @@ enum Storage {
     Texts,
 }
 
-/// The cells of a column of numbers of the result: the arrays of its sources,
-/// one for a repeated column and one for each stacked column of a value
-/// column, and the new column's array.
-enum Cells<'a> {
+/// The cells of a column of the result that a kernel writes: the arrays of
+/// its sources, one for a repeated column and one for each stacked column of
+/// a value column, and the new column's array; texts of the host's type `T`.
+enum Cells<'a, T> {
     Doubles(Vec<&'a [f64]>, &'a mut [f64]),
     Integers(Vec<&'a [i32]>, &'a mut [i32]),
+    Texts(Vec<&'a [T]>, &'a mut [T]),
 }
 
-/// A column of numbers of the result, which a reshape kernel writes.
-enum Job<'a> {
+/// A column of the result that a reshape kernel writes.
+enum Job<'a, T> {
     /// A repeated column: each row of its source once for each stacked
     /// column ([`kernel::repeat()`]).
-    Repeat(Cells<'a>),
+    Repeat(Cells<'a, T>),
     /// The names column: the code of each row's stacked column
     /// ([`kernel::names()`]).
     Names(&'a mut [i32]),
     /// A value column: the cells of its stacked columns
     /// ([`kernel::values()`]).
-    Values(Cells<'a>),
+    Values(Cells<'a, T>),
     /// A value column of factors whose levels it combines: the codes of its
     /// stacked columns, each mapped by its column's map to the value column's
     /// levels ([`kernel::values_codes()`]).
     Recode(Vec<&'a [i32]>, Vec<&'a [i32]>, &'a mut [i32]),
 }
 
-impl Job<'_> {
+impl<T: Copy + Send + Sync> Job<'_, T> {
     /// Writes the column, the rows of `layout`, on `threads` threads.
     fn run(&mut self, layout: Layout<'_>, threads: usize) {
         match self {
             Job::Repeat(Cells::Doubles(s, out)) => kernel::repeat(s[0], layout, out, threads),
             Job::Repeat(Cells::Integers(s, out)) => kernel::repeat(s[0], layout, out, threads),
+            Job::Repeat(Cells::Texts(s, out)) => kernel::repeat(s[0], layout, out, threads),
             Job::Names(out) => kernel::names(layout, out, threads),
             Job::Values(Cells::Doubles(s, out)) => kernel::values(s, layout, out, threads),
             Job::Values(Cells::Integers(s, out)) => kernel::values(s, layout, out, threads),
+            Job::Values(Cells::Texts(s, out)) => kernel::values(s, layout, out, threads),
             Job::Recode(s, maps, out) => kernel::values_codes(s, maps, layout, out, threads),
         }
     }
@@ -83,9 +87,11 @@ impl Unpivoted {
     /// [`Source`] numbers. The host allocates each column: the names column
     /// by [`HostColumns::allocate_codes()`], and every other column by
     /// [`HostColumns::allocate()`] like its first source. The reshape kernels
-    /// write the columns of numbers, and the host writes the columns of texts
-    /// on the calling thread ([`HostColumns::write_texts()`],
-    /// [`HostColumns::scatter_texts()`]). Where the call has more than one
+    /// write the columns of numbers and each column of texts whose array the
+    /// host gives ([`HostColumns::text_slice_mut()`]), and the host writes
+    /// every other column of texts on the calling thread
+    /// ([`HostColumns::write_texts()`], [`HostColumns::scatter_texts()`]).
+    /// Where the call has more than one
     /// thread, the result has a column of texts, and its columns of numbers
     /// hold at least 2^20 cells, the kernels run on the other threads while
     /// the calling thread writes the texts. The host completes each column
@@ -127,7 +133,7 @@ impl Unpivoted {
             })
             .collect();
         let h: &H = host;
-        let mut jobs: Vec<Job<'_>> = Vec::new();
+        let mut jobs: Vec<Job<'_, H::Text>> = Vec::new();
         let mut texts: Vec<TextColumn<'_, H>> = Vec::new();
         for ((c, new), storage) in self.columns.iter().zip(news.iter_mut()).zip(&storages) {
             let sources: Vec<H::Column> = sources(&c.source).iter().map(|&i| x[i]).collect();
@@ -143,13 +149,27 @@ impl Unpivoted {
                 (Source::Names, _) => {
                     jobs.push(Job::Names(cells_of(h.i32_slice_mut(new), self.rows)))
                 }
-                (Source::Repeated(_) | Source::Values(_), Some(Storage::Texts)) => {
+                (source, Some(Storage::Texts)) => {
                     let f = |&s| h.text_slice(s).expect("a column of texts");
-                    texts.push(TextColumn {
-                        sources: sources.iter().map(f).collect(),
-                        repeated: matches!(c.source, Source::Repeated(_)),
-                        new,
-                    });
+                    let sources = sources.iter().map(f).collect();
+                    let repeated = matches!(source, Source::Repeated(_));
+                    // Asked twice, since the borrow of `new` in an answer of
+                    // `None` would last as long as one of `Some`.
+                    if h.text_slice_mut(new).is_some() {
+                        let cells =
+                            Cells::Texts(sources, cells_of(h.text_slice_mut(new), self.rows));
+                        jobs.push(if repeated {
+                            Job::Repeat(cells)
+                        } else {
+                            Job::Values(cells)
+                        });
+                    } else {
+                        texts.push(TextColumn {
+                            sources,
+                            repeated,
+                            new,
+                        });
+                    }
                 }
                 (Source::Values(v), storage) if v.recode.is_some() => {
                     let recode = v.recode.as_ref().expect("a recode");
@@ -549,15 +569,23 @@ mod tests {
     }
 
     /// The columns of each order and layout, of `n` rows, on `threads`
-    /// threads, against the definition; each column finished once, with its
-    /// first source, and each block of texts at most 16,384 texts.
+    /// threads, against the definition, the texts written by the host and
+    /// through their arrays; each column finished once, with its first
+    /// source, each block of texts at most 16,384 texts, and none where the
+    /// host gives the arrays.
     fn check(n: usize, threads: usize) {
+        check_texts(n, threads, false);
+        check_texts(n, threads, true);
+    }
+
+    fn check_texts(n: usize, threads: usize, held: bool) {
         let x = table(n);
         let refs: Vec<&Col> = x.iter().collect();
         for order in [RowOrder::RowMajor, RowOrder::ColumnMajor] {
             for kept in [None, Some(some_rows(n))] {
                 let u = unpivoted(n, order, kept.clone());
                 let mut host = Plain::default();
+                host.texts_held = held;
                 let got = u.materialize(&refs, &mut host, threads);
                 assert_eq!(got, expected(&x, &u), "{order:?}, kept {}", kept.is_some());
                 assert_eq!(
@@ -577,9 +605,10 @@ mod tests {
                         .iter()
                         .all(|&(_, len)| len <= FILL_BLOCK)
                 );
+                assert!(!held || host.blocks.borrow().is_empty());
                 let scatters = *host.scattered.borrow();
                 let expected = match (order, &kept) {
-                    (RowOrder::RowMajor, None) => n.div_ceil(TEXT_BLOCK) * 2,
+                    (RowOrder::RowMajor, None) if !held => n.div_ceil(TEXT_BLOCK) * 2,
                     _ => 0,
                 };
                 assert_eq!(scatters, expected);

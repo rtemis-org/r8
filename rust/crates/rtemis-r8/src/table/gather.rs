@@ -95,6 +95,15 @@ pub trait HostColumns {
     /// ([`HostColumns::i32_slice()`]) allocates.
     fn i32_slice_mut<'n>(&self, new: &'n mut Self::NewColumn) -> Option<&'n mut [i32]>;
 
+    /// The texts of `new`, a new column of texts, where the host lets the
+    /// core write them as an array, such as R's strings under
+    /// `string_writes = "direct"`; `None` where the host writes each text
+    /// ([`HostColumns::write_texts()`], [`HostColumns::scatter_texts()`]).
+    /// [`Unpivoted::materialize()`] writes a column of texts through its
+    /// array, on the call's threads, where the host gives one. Each call on
+    /// one column gives the same answer.
+    fn text_slice_mut<'n>(&self, new: &'n mut Self::NewColumn) -> Option<&'n mut [Self::Text]>;
+
     /// A new column of the codes of a factor, of `len` cells, which
     /// [`HostColumns::i32_slice_mut()`] gives as integers: the names column of
     /// an unpivot ([`Unpivoted::materialize()`]), whose levels
@@ -1040,6 +1049,9 @@ pub(crate) mod tests {
         pub(crate) finished_unpivoted: Vec<(usize, bool)>,
         /// The number of calls of `scatter_texts()`.
         pub(crate) scattered: RefCell<usize>,
+        /// Whether `text_slice_mut()` gives the array of a new column of
+        /// texts.
+        pub(crate) texts_held: bool,
         /// The level of each column finished with a fill of a new level, in
         /// order.
         pub(crate) levels_added: Vec<String>,
@@ -1095,6 +1107,13 @@ pub(crate) mod tests {
         fn i32_slice_mut<'n>(&self, new: &'n mut Col) -> Option<&'n mut [i32]> {
             match new {
                 Col::Integers(v) => Some(v),
+                _ => None,
+            }
+        }
+
+        fn text_slice_mut<'n>(&self, new: &'n mut Col) -> Option<&'n mut [&'static str]> {
+            match new {
+                Col::Texts(v) if self.texts_held => Some(v),
                 _ => None,
             }
         }

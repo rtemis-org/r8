@@ -253,6 +253,16 @@ impl HostColumns for RVectors {
         }
     }
 
+    /// The array of `new`, a new character vector, under `"direct"`; `None`
+    /// under `"api"`. The call counts the column once its cells are written
+    /// ([`HostColumns::finish_unpivoted()`]).
+    fn text_slice_mut<'n>(&self, new: &'n mut NewVector) -> Option<&'n mut [Str]> {
+        // SAFETY: as for `write_texts()`; the core's threads write the
+        // array while R's thread waits in the call, and call no function of
+        // R.
+        (!new.1.is_null()).then(|| unsafe { crate::rview::slice_mut(new.1, new.2) })
+    }
+
     /// Writes `texts` in the form of the call, and counts the column at its
     /// first block.
     fn write_texts(&self, new: &mut NewVector, start: usize, texts: &[Str]) {
@@ -403,6 +413,10 @@ impl HostColumns for RVectors {
         column: usize,
     ) {
         let v = new.0;
+        if new.2 > 0 {
+            // A column of texts that the core wrote through its array.
+            crate::strings::count(StringWrites::Direct);
+        }
         if let Some(from) = from {
             unsafe { SHALLOW_DUPLICATE_ATTRIB(v, from) };
         }
