@@ -18,9 +18,8 @@ use extendr_api::{Error, Result};
 use extendr_ffi::{R_xlen_t, SEXPTYPE, VECTOR_ELT};
 use rtemis_r8::ir::build::host_class;
 use rtemis_r8::ir::{CharacterType, ClassSystem, DoubleType, FieldType, IntegerType};
-use rtemis_r8::layout::{
-    Entry, EntryName, LayoutOptions, Record, count, layout_record, layout_with,
-};
+use rtemis_r8::layout::{Entry, EntryName, LayoutOptions, Record, layout_record, layout_with};
+use rtemis_r8::message::group_digits;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::text::{
@@ -473,7 +472,7 @@ impl<'a> Record<'a, RView<'a>> for ListRecord {
             return Entry::Record {
                 name,
                 label: "list".to_string(),
-                shape: format!("[{}]", count(xlen(elt) as u64)),
+                shape: format!("[{}]", group_digits(xlen(elt) as u64)),
                 record: Box::new(ListRecord {
                     x: elt,
                     columns: false,
@@ -566,7 +565,7 @@ fn r8_layout_object(
     } else {
         format!(
             "{} element{}",
-            count(n as u64),
+            group_digits(n as u64),
             if n == 1 { "" } else { "s" }
         )
     };

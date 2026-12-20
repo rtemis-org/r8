@@ -1040,7 +1040,11 @@ pub fn format_size_with_bytes(bytes: u64) -> String {
     if bytes < 1024 {
         return format_size(bytes);
     }
-    format!("{} ({} B)", format_size(bytes), crate::layout::count(bytes))
+    format!(
+        "{} ({} B)",
+        format_size(bytes),
+        crate::message::group_digits(bytes)
+    )
 }
 
 #[cfg(test)]

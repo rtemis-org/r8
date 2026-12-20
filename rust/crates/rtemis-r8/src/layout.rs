@@ -11,6 +11,7 @@ use std::borrow::Cow;
 
 use crate::access::Access;
 use crate::ir::{FieldDef, FieldType, TypeDef, VariantKind};
+use crate::message::group_digits;
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 use crate::text::{Line, Role, Span, Text};
@@ -277,7 +278,7 @@ fn table_grid<'a, A: Access<'a>>(
     let of = |n: usize, what: &str| {
         format!(
             "{} {what}{}",
-            count(n as u64),
+            group_digits(n as u64),
             if n == 1 { "" } else { "s" }
         )
     };
@@ -295,7 +296,7 @@ fn table_grid<'a, A: Access<'a>>(
     let numbers = if n == 0 {
         0
     } else {
-        display_width(&count(n as u64))
+        display_width(&group_digits(n as u64))
     };
     let boxed = options.unicode && options.table_style == TableStyle::Box;
     // A grid takes two spaces before each column; a box, a line and a space
@@ -377,7 +378,7 @@ fn table_grid<'a, A: Access<'a>>(
                     .iter()
                     .map(|c| {
                         let missing = if c.missing > 0 {
-                            format!("{} NA", count(c.missing))
+                            format!("{} NA", group_digits(c.missing))
                         } else {
                             String::new()
                         };
@@ -442,7 +443,7 @@ fn table_grid<'a, A: Access<'a>>(
     if !counted {
         let line = format!(
             "missing cells are not counted in {} cells",
-            count(t.rows.saturating_mul(k as u64))
+            group_digits(t.rows.saturating_mul(k as u64))
         );
         lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
     }
@@ -455,7 +456,13 @@ fn table_grid<'a, A: Access<'a>>(
 /// header, of an R8 table and of a host's table alike.
 pub fn shape_text(rows: u64, columns: u64, unicode: bool) -> String {
     let times = if unicode { "\u{d7}" } else { "x" };
-    let of = |n: u64, what: &str| format!("{} {what}{}", count(n), if n == 1 { "" } else { "s" });
+    let of = |n: u64, what: &str| {
+        format!(
+            "{} {what}{}",
+            group_digits(n),
+            if n == 1 { "" } else { "s" }
+        )
+    };
     format!("{} {times} {}", of(rows, "row"), of(columns, "column"))
 }
 
@@ -533,7 +540,7 @@ fn rule_lines(
         let line = format!(
             "{} {} more rule{}",
             if options.unicode { "\u{2026}" } else { "..." },
-            count(more as u64),
+            group_digits(more as u64),
             if more == 1 { "" } else { "s" }
         );
         lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
@@ -617,7 +624,7 @@ pub(crate) fn box_lines(
             lines.push(row("\u{2026}", &dots));
         }
         let cells: Vec<(String, Role)> = columns.iter().map(|c| cell_of(c, i)).collect();
-        lines.push(row(&count(r as u64 + base), &cells));
+        lines.push(row(&group_digits(r as u64 + base), &cells));
     }
     lines.push(rule('\u{2514}', '\u{2534}', '\u{2518}'));
 }
@@ -672,7 +679,7 @@ pub(crate) fn plain_lines(
         }
         let mut line = Vec::new();
         if numbers > 0 {
-            let number = count(r as u64 + base);
+            let number = group_digits(r as u64 + base);
             let pad = " ".repeat(numbers.saturating_sub(display_width(&number)));
             line.push(Span::new(format!("{pad}{number}"), Role::Muted));
         }
@@ -789,7 +796,7 @@ fn grid_column<'a, A: Access<'a>>(
         display_width(&label),
         qualifier.as_deref().map_or(0, display_width),
         if missing > 0 {
-            display_width(&count(missing)) + 3
+            display_width(&group_digits(missing)) + 3
         } else {
             0
         },
@@ -831,7 +838,7 @@ fn qualifier(unit: Option<&str>, ty: &FieldType) -> Option<String> {
         FieldType::PosixctOpen { .. } => Some("any zone".to_string()),
         FieldType::Factor { levels, .. } => Some(format!(
             "{} level{}",
-            count(levels.len() as u64),
+            group_digits(levels.len() as u64),
             if levels.len() == 1 { "" } else { "s" }
         )),
         FieldType::FactorOpen { .. } => Some("open".to_string()),
@@ -1097,7 +1104,7 @@ fn table_lines<'a, A: Access<'a>>(
         }
     }
     if total > listed {
-        let more = count((total - listed) as u64);
+        let more = group_digits((total - listed) as u64);
         let line = vec![Span::new(format!("{more} more columns"), Role::Muted)];
         lines.push(Line::new(depth, line));
     }
@@ -1158,7 +1165,7 @@ pub fn short_notation(notation: &str) -> String {
         } else {
             rest.strip_prefix(" {")
                 .and_then(levels_listed)
-                .map(|n| format!("{} level{}", count(n), if n == 1 { "" } else { "s" }))
+                .map(|n| format!("{} level{}", group_digits(n), if n == 1 { "" } else { "s" }))
         }
     } else {
         None
@@ -1494,7 +1501,7 @@ fn record_lines<'a, A: Access<'a>>(
         lines.push(Line::new(
             depth,
             vec![Span::new(
-                format!("... {} more", count((n - shown) as u64)),
+                format!("... {} more", group_digits((n - shown) as u64)),
                 Role::Muted,
             )],
         ));
@@ -1590,7 +1597,7 @@ fn value<'a, A: Access<'a>>(
                 line,
                 "raw",
                 Role::TypeOther,
-                format!("[{}]", count(n as u64)),
+                format!("[{}]", group_digits(n as u64)),
             );
         }
         FieldType::SemiStructured => line.push(Span::new("semi_structured", Role::TypeOther)),
@@ -1601,7 +1608,7 @@ fn value<'a, A: Access<'a>>(
                 line,
                 &element_label(element),
                 type_role(element),
-                format!("[{}]", count(n as u64)),
+                format!("[{}]", group_digits(n as u64)),
             );
             if is_scalar(element) && n > 0 {
                 line.push(Span::new(" ", Role::Plain));
@@ -1625,7 +1632,7 @@ fn value<'a, A: Access<'a>>(
                     line,
                     "factor",
                     Role::TypeCategorical,
-                    format!("[{}]", count(n as u64)),
+                    format!("[{}]", group_digits(n as u64)),
                 );
                 let k = n.min(options.head);
                 let mut shown = Vec::with_capacity(k);
@@ -1647,7 +1654,7 @@ fn value<'a, A: Access<'a>>(
                 line.push(Span::new(
                     format!(
                         " ({} level{})",
-                        count(n_levels as u64),
+                        group_digits(n_levels as u64),
                         if n_levels == 1 { "" } else { "s" }
                     ),
                     Role::Muted,
@@ -1658,7 +1665,7 @@ fn value<'a, A: Access<'a>>(
         FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
             match x.dense(element) {
                 Ok(d) => {
-                    let shape: Vec<String> = d.shape.iter().map(|s| count(*s)).collect();
+                    let shape: Vec<String> = d.shape.iter().map(|s| group_digits(*s)).collect();
                     label(
                         line,
                         &element_label(element),
@@ -1688,9 +1695,9 @@ fn value<'a, A: Access<'a>>(
                     type_role(element),
                     format!(
                         "[{} x {}], {} stored",
-                        count(sp.shape[0]),
-                        count(sp.shape[1]),
-                        count(sp.len as u64)
+                        group_digits(sp.shape[0]),
+                        group_digits(sp.shape[1]),
+                        group_digits(sp.len as u64)
                     ),
                 );
             }
@@ -1703,7 +1710,11 @@ fn value<'a, A: Access<'a>>(
                     line,
                     "table",
                     Role::TypeOther,
-                    format!("[{} x {}]", count(t.rows), count(t.columns.len() as u64)),
+                    format!(
+                        "[{} x {}]",
+                        group_digits(t.rows),
+                        group_digits(t.columns.len() as u64)
+                    ),
                 );
                 if !names.is_empty() {
                     line.push(Span::new(" ", Role::Plain));
@@ -1726,7 +1737,7 @@ fn value<'a, A: Access<'a>>(
                 line,
                 if ordered { "index_map" } else { "btree_map" },
                 Role::TypeOther,
-                format!("[{}]", count(n as u64)),
+                format!("[{}]", group_digits(n as u64)),
             );
             if is_scalar(vt) && n > 0 {
                 let mut shown = Vec::new();
@@ -1971,19 +1982,6 @@ pub(crate) fn quote(s: &str) -> String {
     }
     out.push('"');
     crate::text::escape_controls(&out).into_owned()
-}
-
-/// A count with commas between thousands: `1,000,000`.
-pub fn count(n: u64) -> String {
-    let s = n.to_string();
-    let mut out = String::with_capacity(s.len() + s.len() / 3);
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
 }
 
 /// The civil date of a number of days since 1970-01-01, `YYYY-MM-DD`.
@@ -2407,10 +2405,7 @@ mod tests {
     }
 
     #[test]
-    fn counts_dates_and_strings() {
-        assert_eq!(count(0), "0");
-        assert_eq!(count(1_000), "1,000");
-        assert_eq!(count(100_000_000), "100,000,000");
+    fn dates_and_strings() {
         assert_eq!(date_text(0), "1970-01-01");
         assert_eq!(date_text(19_723), "2024-01-01");
         assert_eq!(date_text(-1), "1969-12-31");

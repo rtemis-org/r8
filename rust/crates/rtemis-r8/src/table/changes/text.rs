@@ -19,9 +19,10 @@ use std::borrow::Cow;
 use crate::access::{Access, absent_at};
 use crate::ir::{FieldDef, FieldType, TypeDef};
 use crate::layout::{
-    ALL_ROWS, CUT_FLOOR, END_ROWS, GridColumn, LayoutOptions, TableStyle, box_lines, count, cut,
+    ALL_ROWS, CUT_FLOOR, END_ROWS, GridColumn, LayoutOptions, TableStyle, box_lines, cut,
     display_width, narrow_widths, number, plain_lines, quote, short_notation,
 };
+use crate::message::group_digits;
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 use crate::text::{Line, Role, Span, Text};
@@ -503,7 +504,7 @@ const CHANGE_ORDER: [&str; 11] = [
 fn of(n: usize, what: &str) -> String {
     format!(
         "{} {what}{}",
-        count(n as u64),
+        group_digits(n as u64),
         if n == 1 { "" } else { "s" }
     )
 }
@@ -513,15 +514,15 @@ fn whole(n: i64) -> String {
     if n < 0 {
         n.to_string()
     } else {
-        count(n as u64)
+        group_digits(n as u64)
     }
 }
 
-/// A count held as a double: [`count`] of a whole number, and the number
-/// otherwise.
+/// A count held as a double: [`group_digits()`] of a whole number, and the
+/// number otherwise.
 fn cells_count(x: f64) -> String {
     if x >= 0.0 && x.fract() == 0.0 && x < 9.0e15 {
-        count(x as u64)
+        group_digits(x as u64)
     } else {
         number(x)
     }
@@ -779,7 +780,7 @@ pub fn text(c: &Changes, ty: &QualifiedName, options: &LayoutOptions) -> Text {
         .iter()
         .filter_map(|&ch| {
             let n = c.columns.iter().filter(|col| col.change == ch).count();
-            (n > 0).then(|| format!("{} {ch}", count(n as u64)))
+            (n > 0).then(|| format!("{} {ch}", group_digits(n as u64)))
         })
         .collect();
     if !counted.is_empty() {

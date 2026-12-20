@@ -19,7 +19,7 @@ use super::{
     Suggestion,
 };
 use crate::index::IndexFault;
-use crate::message::{group_digits as big, pluralize};
+use crate::message::{group_digits, pluralize};
 use crate::problem::Syntax;
 use crate::rules::{OperandFault, RowsNotEvaluated, RuleError, TableNotRead, Undefined};
 
@@ -189,7 +189,7 @@ impl Refusal for IndexRefusal {
             ),
             (IndexFault::Length { .. }, _) => format!(
                 "a logical vector of {} values, one for each {}",
-                big(self.count),
+                group_digits(self.count),
                 self.part.one()
             ),
             (IndexFault::Repeated { .. }, _) => format!("each {} once", self.part.one()),
@@ -1100,7 +1100,7 @@ impl Refusal for TableRefusal {
                 format!("Value {k} has other rules than the first.")
             }
             TableRefusal::BindRows { rows, .. } => {
-                format!("The tables hold {} rows together.", big(*rows))
+                format!("The tables hold {} rows together.", group_digits(*rows))
             }
             TableRefusal::ColumnNameInvalid { argument, name, .. } => format!(
                 "{} holds {}, which is not a name of a column.",
@@ -1191,7 +1191,9 @@ impl Refusal for TableRefusal {
                 if first.len() == 1 { "rule" } else { "rules" },
                 rules_text(first, s)
             ),
-            TableRefusal::BindRows { limit, .. } => format!("at most {} rows", big(*limit)),
+            TableRefusal::BindRows { limit, .. } => {
+                format!("at most {} rows", group_digits(*limit))
+            }
             TableRefusal::ColumnNameInvalid { .. } => {
                 "a name that is not empty, does not begin with `$`, and holds no control character"
                     .to_string()
@@ -1252,7 +1254,7 @@ impl Refusal for TableRefusal {
                 ..Received::of(Object::Other)
             },
             TableRefusal::BindRows { rows, .. } => Received {
-                text: Some(format!("{} rows", big(*rows))),
+                text: Some(format!("{} rows", group_digits(*rows))),
                 ..Received::of(Object::Other)
             },
             TableRefusal::ColumnNameInvalid { name, at, .. } => {

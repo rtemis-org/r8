@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use crate::access::{Access, Form};
 use crate::ir::notation::notation;
 use crate::ir::{Column, ColumnDef, RuleDef};
+use crate::message::{group_digits, pluralize};
 use crate::problem::{Segment, Syntax};
 use crate::rules::Shown;
 use crate::rules::fault::{Part, name, phrase};
@@ -546,25 +547,6 @@ pub struct Listed {
     pub row: Option<u64>,
 }
 
-/// A whole number with a comma between each group of three digits:
-/// `1,234,567`.
-fn big(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
-/// `1 row` or `n rows`.
-fn rows_text(n: u64) -> String {
-    format!("{}{}", big(n), if n == 1 { " row" } else { " rows" })
-}
-
 /// The lines of a report of `rows` rows, the counts `rules`, and the problems
 /// `problems` that it lists: a headline of the rows checked and of the rules or
 /// checks that hold, of the type `of` where a type was checked, `8 rows
@@ -619,18 +601,21 @@ pub fn summary_lines(
             if n == 2 {
                 "both ".to_string()
             } else {
-                format!("all {} ", big(n as u64))
+                format!("all {} ", group_digits(n as u64))
             }
         )
     } else {
         format!(
             "{} of {} {many}{of_type}{}",
-            big(held as u64),
-            big(n as u64),
+            group_digits(held as u64),
+            group_digits(n as u64),
             if held == 1 { " holds" } else { " hold" }
         )
     };
-    let head = format!("{} checked: {status_of_all}", rows_text(rows));
+    let head = format!(
+        "{} checked: {status_of_all}",
+        pluralize(rows, "row", "rows")
+    );
     let shown: Vec<usize> = if n > most {
         (0..n).filter(|&k| !holds[k]).take(most).collect()
     } else {
@@ -650,12 +635,15 @@ pub fn summary_lines(
         if r.failed > 0 {
             parts.push(format!(
                 "{}{}",
-                rows_text(r.failed),
+                pluralize(r.failed, "row", "rows"),
                 if r.failed == 1 { " fails" } else { " fail" }
             ));
         }
         if r.errors > 0 {
-            parts.push(format!("{} with an error", rows_text(r.errors)));
+            parts.push(format!(
+                "{} with an error",
+                pluralize(r.errors, "row", "rows")
+            ));
         }
         if parts.is_empty() {
             parts.push("holds".to_string());
@@ -672,14 +660,17 @@ pub fn summary_lines(
                 found
                     .iter()
                     .take(3)
-                    .map(|v| big(*v))
+                    .map(|v| group_digits(*v))
                     .collect::<Vec<_>>()
                     .join(", "),
                 if failed > 3 { ", ..." } else { "" }
             ));
         }
         if r.missing > 0 {
-            out.push_str(&format!(", {} without an answer", rows_text(r.missing)));
+            out.push_str(&format!(
+                ", {} without an answer",
+                pluralize(r.missing, "row", "rows")
+            ));
         }
         out
     };
@@ -698,7 +689,7 @@ pub fn summary_lines(
     if not_held > shown.len() {
         lines.push(format!(
             "  and {} more that do not hold",
-            big((not_held - shown.len()) as u64)
+            group_digits((not_held - shown.len()) as u64)
         ));
     }
     let listed = problems.len() as u64;
@@ -707,9 +698,9 @@ pub fn summary_lines(
         lines.push(format!(
             "  $problems lists {}{}",
             if listed < total {
-                format!("{} of {}", big(listed), big(total))
+                format!("{} of {}", group_digits(listed), group_digits(total))
             } else {
-                big(listed)
+                group_digits(listed)
             },
             if listed == 1 && total <= 1 {
                 " problem"
