@@ -560,7 +560,7 @@
         "refused": {
           "code": "value_problems",
           "headline": "`tab::Keyed` has 1 invalid value in 1 column.",
-          "detail": "  `id`: 1 value at row 4 [not_unique]\n      Expected: a value that no other row holds\n      Received: 2",
+          "detail": "  `id`: 1 value at row 4 [not_unique]\n    Expected: a value that no other row holds\n    Received: 2",
           "suggestions": []
         }
       },

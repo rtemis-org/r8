@@ -2316,8 +2316,8 @@ mod tests {
         assert_eq!(
             d.render(&RSyntax),
             "`bmi` does not fit the table's columns. [expression_problems]\n  \
-             `bmi` [rule_field]\n      \
-             Expected: a column of the table: `weight`, `height`\n      \
+             `bmi` [rule_field]\n    \
+             Expected: a column of the table: `weight`, `height`\n    \
              Received: `wieght`\n  \
              Suggestion: use `weight`, whose name is nearest;\n  \
              \x20           val(wieght) reads a variable of the caller named `wieght`"

@@ -101,8 +101,8 @@ test_that("every problem of every argument is in one condition", {
     "The call has 2 type failures. [value_problems_argument]"
   )
   expect_identical(lines[[2L]], "  `n` [below_min]")
-  expect_identical(lines[[3L]], "      Expected: an integer at least 0")
-  expect_identical(lines[[4L]], "      Received: -1")
+  expect_identical(lines[[3L]], "    Expected: an integer at least 0")
+  expect_identical(lines[[4L]], "    Received: -1")
   expect_match(lines[[5L]], "^  `tol` ")
   expect_identical(e[["problems"]][["path"]], c("/n", "/tol"))
   expect_match(
@@ -647,8 +647,8 @@ test_that("a result is checked, converted, and keeps its visibility", {
     paste0(
       "The result of `f()` from its method for `ty11::A` fails its return type. [value_problems_result]\n",
       "  the result [below_min]\n",
-      "      Expected: an integer at least 0\n",
-      "      Received: -1"
+      "    Expected: an integer at least 0\n",
+      "    Received: -1"
     )
   )
   expect_error(f(a, NULL), class = "r8_error_value_problems_result")

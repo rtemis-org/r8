@@ -56,7 +56,9 @@ table_diff <- function(a, b, at = "") {
 
 # The parts of a condition of R8, as a case states them, read from its printed
 # text: the first line is the headline and ` [code]`; the lines before the
-# first label are the detail; a line `    Expected: `, `    Received: `,
+# first label are the detail; a line `Expected:` or `Received:` after a
+# group's line, which ends in the group's code, belongs to the group, in the
+# detail; another line `    Expected: `, `    Received: `,
 # `       Cause: `, or `  Suggestion: ` begins a part; after a suggestion, a
 # line of 14 spaces and text is the next suggestion, aligned with the first,
 # and a line of 16 spaces continues the suggestion; another line without a
@@ -69,16 +71,24 @@ table_condition <- function(cnd) {
     regexec("^(.*) \\[([a-z0-9_]+)\\]$", lines[[1L]])
   )[[1L]]
   out <- list(code = first[[3L]], headline = first[[2L]])
-  # The labels end at the 13th column; a problem's own labels end further in.
+  # Every label ends at the 13th column.
   label <- "^ *(Expected|Received|Cause|Suggestion): (.*)$"
   at_label <- function(line) {
     m <- regexpr(":", line, fixed = TRUE)
     m == 13L
   }
+  in_group <- FALSE
   key <- "detail"
   for (line in lines[-1L]) {
     m <- regmatches(line, regexec(label, line))[[1L]]
-    if (length(m) > 0L && at_label(line)) {
+    group_line <- grepl("^  [^ ].* \\[[a-z0-9_]+\\]$", line)
+    if (identical(key, "detail") && group_line) {
+      in_group <- TRUE
+    }
+    group_label <- in_group &&
+      length(m) > 0L &&
+      m[[2L]] %in% c("Expected", "Received")
+    if (length(m) > 0L && at_label(line) && !group_label) {
       key <- tolower(m[[2L]])
       text <- m[[3L]]
       if (identical(key, "suggestion")) {

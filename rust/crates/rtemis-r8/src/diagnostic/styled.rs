@@ -17,9 +17,9 @@ use crate::text::{Line, Role, Span, Text};
 /// The labels of a message's lines.
 const LABELS: [&str; 4] = ["Expected:", "Received:", "Cause:", "Suggestion:"];
 
-/// The columns at which a label ends: 13 for a message's own lines, 15 for
-/// the lines of a group of problems ([`super::problems::detail`]).
-const LABEL_ENDS: [usize; 2] = [13, 15];
+/// The column at which a label ends, in a message's own lines and in the
+/// lines of a group of problems ([`super::problems::detail`]).
+const LABEL_END: usize = 13;
 
 /// The role of a message's code for its severity.
 fn code_role(severity: Severity) -> Role {
@@ -32,7 +32,7 @@ fn code_role(severity: Severity) -> Role {
 
 /// The text of `message`, as [`super::Diagnostic::render`] writes it or as a
 /// host's text of a message reads, in roles: the first line is the headline,
-/// a line whose label ends at the 13th or the 15th column is a labeled line,
+/// a line whose label ends at the 13th column is a labeled line,
 /// and a line that ends in a code in brackets, such as a group of problems,
 /// has its code in the role of `severity`.
 pub fn message_text(message: &str, severity: Severity) -> Text {
@@ -65,7 +65,7 @@ pub fn message_text(message: &str, severity: Severity) -> Text {
 }
 
 /// The label of `line` and the byte where it begins, where the line is
-/// spaces, a label of [`LABELS`] that ends at a column of [`LABEL_ENDS`],
+/// spaces, a label of [`LABELS`] that ends at [`LABEL_END`],
 /// and a space.
 fn label_of(line: &str) -> Option<(&'static str, usize)> {
     let at = line.len() - line.trim_start_matches(' ').len();
@@ -73,8 +73,8 @@ fn label_of(line: &str) -> Option<(&'static str, usize)> {
     LABELS.into_iter().find_map(|label| {
         (rest.starts_with(label)
             && rest[label.len()..].starts_with(' ')
-            && LABEL_ENDS.contains(&(at + label.len())))
-        .then_some((label, at))
+            && at + label.len() == LABEL_END)
+            .then_some((label, at))
     })
 }
 
@@ -134,7 +134,7 @@ mod tests {
     const MESSAGE: &str = "`Species` is not a column of the table. [unknown_column]\n    \
         Expected: one of the columns `species`, `island`, or 3 others\n    \
         Received: the text \"Species\"\n  \
-        `id`: 1 value at row 4 [not_unique]\n      \
+        `id`: 1 value at row 4 [not_unique]\n    \
         Expected: a value that no other row holds\n  \
         Suggestion: use the column `species`, whose name is nearest;\n              \
         list the column names with names(dat)";

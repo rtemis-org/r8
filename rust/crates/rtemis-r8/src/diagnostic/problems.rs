@@ -5,8 +5,8 @@
 //! ```text
 //! `global::P` has 5 invalid values in 2 columns. [value_problems]
 //!   `age`: 2 values at rows 1, 4 [below_min]
-//!       Expected: a number at least 0
-//!       Received: -1, -3
+//!     Expected: a number at least 0
+//!     Received: -1, -3
 //!   Suggestion: replace "x" with "f", the nearest allowed value of `sex`
 //! ```
 //!
@@ -613,8 +613,8 @@ impl Group {
 }
 
 /// The lines of `groups`: each group's line, indented two spaces, and its
-/// lines `Expected:` and `Received:`, their labels ending two columns after
-/// a message's own labels, so that each text begins at the 17th column.
+/// lines `Expected:` and `Received:`, their labels ending at the 13th column,
+/// as a message's own labels do, so that each text begins at the 15th.
 pub fn detail(groups: &[Group]) -> String {
     let mut out = Vec::new();
     for g in groups {
@@ -623,10 +623,10 @@ pub fn detail(groups: &[Group]) -> String {
             out.push(format!("    {n}"));
         }
         if !g.expected.is_empty() {
-            out.push(format!("    {:>11} {}", "Expected:", g.expected));
+            out.push(format!("  {:>11} {}", "Expected:", g.expected));
         }
         if let Some(r) = g.received() {
-            out.push(format!("    {:>11} {}", "Received:", r));
+            out.push(format!("  {:>11} {}", "Received:", r));
         }
     }
     out.join("\n")
@@ -1075,14 +1075,14 @@ mod tests {
         );
         assert_eq!(
             detail(&g),
-            "  `age`: 2 values at rows 1, 4 [below_min]\n      \
-             Expected: a number at least 0\n      \
+            "  `age`: 2 values at rows 1, 4 [below_min]\n    \
+             Expected: a number at least 0\n    \
              Received: -1, -3\n  \
-             `age`: 1 value at row 2 [above_max]\n      \
-             Expected: a number at most 120\n      \
+             `age`: 1 value at row 2 [above_max]\n    \
+             Expected: a number at most 120\n    \
              Received: 130\n  \
-             `sex`: 2 values at rows 2, 4 [not_in_values]\n      \
-             Expected: one of \"f\" or \"m\"\n      \
+             `sex`: 2 values at rows 2, 4 [not_in_values]\n    \
+             Expected: one of \"f\" or \"m\"\n    \
              Received: \"x\", \"y\""
         );
         assert_eq!(
@@ -1151,8 +1151,8 @@ mod tests {
         let g = group(&items);
         assert_eq!(
             detail(&g),
-            "  `a`: 8 values at rows 1, 2, 3, 4, 5, … (8 in total) [not_finite]\n      \
-             Expected: a finite number\n      \
+            "  `a`: 8 values at rows 1, 2, 3, 4, 5, … (8 in total) [not_finite]\n    \
+             Expected: a finite number\n    \
              Received: Inf (6), -Inf (2)"
         );
     }
@@ -1183,8 +1183,8 @@ mod tests {
         ];
         assert_eq!(
             detail(&group(&items)),
-            "  `j`: 2 values at `j[[\"a\"]]`, `j[[\"b\"]]` [unknown_attributes]\n      \
-             Expected: a value without attributes beyond those of its type\n      \
+            "  `j`: 2 values at `j[[\"a\"]]`, `j[[\"b\"]]` [unknown_attributes]\n    \
+             Expected: a value without attributes beyond those of its type\n    \
              Received: the attribute \"names\"; the attributes \"levels\" and \"class\""
         );
     }
@@ -1224,11 +1224,11 @@ mod tests {
         );
         assert_eq!(
             detail(&group(&items)),
-            "  `n` [below_min]\n      \
-             Expected: an integer at least 1\n      \
+            "  `n` [below_min]\n    \
+             Expected: an integer at least 1\n    \
              Received: 0\n  \
-             `k` [type_mismatch]\n      \
-             Expected: a character vector\n      \
+             `k` [type_mismatch]\n    \
+             Expected: a character vector\n    \
              Received: a numeric vector"
         );
         assert_eq!(
@@ -1388,8 +1388,8 @@ mod tests {
         of_result(&mut items);
         assert_eq!(
             detail(&group(&items)),
-            "  the result: 2 values at elements 1, 3 [below_min]\n      \
-             Expected: a number at least 0\n      \
+            "  the result: 2 values at elements 1, 3 [below_min]\n    \
+             Expected: a number at least 0\n    \
              Received: -1, -2"
         );
         assert_eq!(

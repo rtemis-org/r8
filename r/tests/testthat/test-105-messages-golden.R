@@ -17,7 +17,9 @@
 
 # The lines of one sample: its key and severity, then the record's classes,
 # kind, and message, and the fields of each suggestion beside its text, or
-# the binding's refusal of the call.
+# the binding's refusal of the call. A fact that holds the text of another
+# condition, such as `condition` of `param_evaluation_failed`, is an input
+# recorded as text, its spaces included, and renders as recorded.
 message_golden <- function(sample) {
   head <- paste0("## ", sample[["key"]], " (", sample[["severity"]], ")")
   v <- tryCatch(

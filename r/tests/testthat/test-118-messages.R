@@ -43,12 +43,12 @@ test_that("a constraint names the field in R, the requirement, and the value fou
     )
     expect_match(
       m,
-      "`x` [above_max]\n      Expected: a number at most 0\n      Received: 4",
+      "`x` [above_max]\n    Expected: a number at most 0\n    Received: 4",
       fixed = TRUE
     )
     expect_match(
       m,
-      "`s` [not_in_values]\n      Expected: one of \"linear\" or \"rbf\"\n      Received: \"rbff\"",
+      "`s` [not_in_values]\n    Expected: one of \"linear\" or \"rbf\"\n    Received: \"rbff\"",
       fixed = TRUE
     )
     expect_match(
@@ -58,12 +58,12 @@ test_that("a constraint names the field in R, the requirement, and the value fou
     )
     expect_match(
       m,
-      "`w`: 1 value at `w[2]` [below_min]\n      Expected: a number at least 0\n      Received: -2",
+      "`w`: 1 value at `w[2]` [below_min]\n    Expected: a number at least 0\n    Received: -2",
       fixed = TRUE
     )
     expect_match(
       m,
-      "`m`: 1 value at `m[[\"b\"]]` [below_min]\n      Expected: an integer at least 0\n      Received: -1",
+      "`m`: 1 value at `m[[\"b\"]]` [below_min]\n    Expected: an integer at least 0\n    Received: -1",
       fixed = TRUE
     )
     p <- e$problems
@@ -81,7 +81,7 @@ test_that("a constraint names the field in R, the requirement, and the value fou
     e <- tryCatch(r8from_json(P, bad), error = identity)
     expect_match(
       conditionMessage(e),
-      "`k` [unknown_variant]\n      Expected: a variant of `msgform::K`: \"Linear\" or \"Rbf\"\n      Received: \"Rbff\"\n  Suggestion: replace \"Rbff\" with \"Rbf\", the nearest allowed value of `k`",
+      "`k` [unknown_variant]\n    Expected: a variant of `msgform::K`: \"Linear\" or \"Rbf\"\n    Received: \"Rbff\"\n  Suggestion: replace \"Rbff\" with \"Rbf\", the nearest allowed value of `k`",
       fixed = TRUE
     )
   })
@@ -100,7 +100,7 @@ test_that("an unknown field names the nearest field, or lists the fields", {
     )
     expect_match(
       conditionMessage(e),
-      "`valeus` [unknown_field]\n      Expected: a field of `msgunknown::P`: `values`, `lo`\n      Received: `valeus`",
+      "`valeus` [unknown_field]\n    Expected: a field of `msgunknown::P`: `values`, `lo`\n    Received: `valeus`",
       fixed = TRUE
     )
     expect_match(
@@ -114,7 +114,7 @@ test_that("an unknown field names the nearest field, or lists the fields", {
     )
     expect_match(
       conditionMessage(e),
-      "`zz` [unknown_field]\n      Expected: a field of `msgunknown::P`: `values`, `lo`\n      Received: `zz`",
+      "`zz` [unknown_field]\n    Expected: a field of `msgunknown::P`: `values`, `lo`\n    Received: `zz`",
       fixed = TRUE
     )
   })
@@ -135,12 +135,12 @@ test_that("a sensitive field's value is withheld from constraint messages", {
     expect_false(grepl("99", m, fixed = TRUE))
     expect_match(
       m,
-      "`token` [pattern_mismatch]\n      Expected: a string that matches \"^[a-z]+$\"\n      Received: <sensitive>",
+      "`token` [pattern_mismatch]\n    Expected: a string that matches \"^[a-z]+$\"\n    Received: <sensitive>",
       fixed = TRUE
     )
     expect_match(
       m,
-      "`dose` [above_max]\n      Expected: a number at most 10\n      Received: <sensitive>",
+      "`dose` [above_max]\n    Expected: a number at most 10\n    Received: <sensitive>",
       fixed = TRUE
     )
   })
@@ -218,7 +218,7 @@ test_that("an R object gets a hint for a lossless conversion", {
     e <- tryCatch(P(n = NA_integer_, s = "a"), error = identity)
     expect_match(
       conditionMessage(e),
-      "`n` [na_value]\n      Expected: an integer\n      Received: NA\n  Suggestion: admit a missing value with `type_option()` in the type",
+      "`n` [na_value]\n    Expected: an integer\n    Received: NA\n  Suggestion: admit a missing value with `type_option()` in the type",
       fixed = TRUE
     )
     expect_identical(
@@ -263,7 +263,7 @@ test_that("an R object gets a hint for a lossless conversion", {
     e <- tryCatch(P(n = 1:2, s = "a"), error = identity)
     expect_match(
       conditionMessage(e),
-      "`n` [scalar_length]\n      Expected: one value\n      Received: length 2",
+      "`n` [scalar_length]\n    Expected: one value\n    Received: length 2",
       fixed = TRUE
     )
     expect_match(
@@ -274,7 +274,7 @@ test_that("an R object gets a hint for a lossless conversion", {
     e <- tryCatch(P(n = 1L, s = 1), error = identity)
     expect_match(
       conditionMessage(e),
-      "`s` [type_mismatch]\n      Expected: a string\n      Received: a numeric vector",
+      "`s` [type_mismatch]\n    Expected: a string\n    Received: a numeric vector",
       fixed = TRUE
     )
   })
@@ -297,13 +297,13 @@ test_that("a closing line says when rules were not evaluated, and $<- names its 
     e <- tryCatch(p$lo <- 3, error = identity)
     expect_match(
       conditionMessage(e),
-      "`msgskipped::P` from `x$lo <- value` has 1 cross-field rule violation. [value_problems]\n  rule 1 [rule_violation]\n      Expected: lo < hi\n      Received: lo = 3, hi = 2",
+      "`msgskipped::P` from `x$lo <- value` has 1 cross-field rule violation. [value_problems]\n  rule 1 [rule_violation]\n    Expected: lo < hi\n    Received: lo = 3, hi = 2",
       fixed = TRUE
     )
     e <- tryCatch(p$lo <- 8, error = identity)
     expect_match(
       conditionMessage(e),
-      "`lo` [above_max]\n      Expected: a number at most 5\n      Received: 8",
+      "`lo` [above_max]\n    Expected: a number at most 5\n    Received: 8",
       fixed = TRUE
     )
   })
@@ -420,17 +420,17 @@ test_that("the problems of one kind in a vector are one group", {
   m <- msg(x = c(1, -1, -2, 3, -4, -5, -6), y = c(1, NaN, Inf, NaN), z = NaN)
   expect_match(
     m,
-    "`x`: 5 values at `x[2]`, `x[3]`, `x[5]`, `x[6]`, `x[7]` [below_min]\n      Expected: a number at least 0\n      Received: -1, -2, -4, -5, -6",
+    "`x`: 5 values at `x[2]`, `x[3]`, `x[5]`, `x[6]`, `x[7]` [below_min]\n    Expected: a number at least 0\n    Received: -1, -2, -4, -5, -6",
     fixed = TRUE
   )
   expect_match(
     m,
-    "`y`: 2 values at `y[2]`, `y[4]` [nan_value]\n      Expected: a number\n      Received: NaN (2)",
+    "`y`: 2 values at `y[2]`, `y[4]` [nan_value]\n    Expected: a number\n    Received: NaN (2)",
     fixed = TRUE
   )
   expect_match(
     m,
-    "`z` [nan_value]\n      Expected: a number\n      Received: NaN",
+    "`z` [nan_value]\n    Expected: a number\n    Received: NaN",
     fixed = TRUE
   )
   expect_match(
@@ -685,8 +685,8 @@ test_that("an index, an expression, and an altered object name what is at fault"
     paste0(
       "`bmi` does not fit the table's columns. [expression_problems]\n",
       "  `bmi` [rule_field]\n",
-      "      Expected: a column of the table: `weight`, `height`, `sex`\n",
-      "      Received: `wieght`\n",
+      "    Expected: a column of the table: `weight`, `height`, `sex`\n",
+      "    Received: `wieght`\n",
       "  Suggestion: use `weight`, whose name is nearest;\n",
       "              val(wieght) reads a variable of the caller named `wieght`"
     )

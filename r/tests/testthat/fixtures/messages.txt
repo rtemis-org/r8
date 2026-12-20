@@ -3252,24 +3252,24 @@ class: r8_error_value_problems r8_value_error r8_error error condition
 kind: value
 `bounds::Range` has 1 invalid field. [value_problems]
   `p` [below_min]
-      Expected: a number above 0
-      Received: 0
+    Expected: a number above 0
+    Received: 0
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
 kind: value
 `bounds::Range` has 1 invalid field. [value_problems]
   `n` [above_max]
-      Expected: an integer at most 9
-      Received: 10
+    Expected: an integer at most 9
+    Received: 10
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
 kind: value
 `col1::Runs` has 1 invalid value in 1 column. [value_problems]
   `t$id`: 1 value at row 2 [not_unique]
-      Expected: a value that no other row holds
-      Received: "a"
+    Expected: a value that no other row holds
+    Received: "a"
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
@@ -3277,8 +3277,8 @@ kind: value
 `rulesone::S` has 1 cross-field rule violation. [value_problems]
   rule `LO_HI` [rule_violation]
     lo is below hi.
-      Expected: lo < hi
-      Received: lo = 2, hi = 1
+    Expected: lo < hi
+    Received: lo = 2, hi = 1
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
@@ -3286,8 +3286,8 @@ kind: value
 `rulesfns::S` has 1 rule violation. [value_problems]
   rule `ABS` [rule_violation]
     x lies in [-1, 1].
-      Expected: abs(x) <= 1
-      Received: x = 1.5
+    Expected: abs(x) <= 1
+    Received: x = 1.5
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
@@ -3295,8 +3295,8 @@ kind: value
 `rulesfns::S` has 1 rule violation. [value_problems]
   rule `SUM` [rule_violation]
     p sums to 1.
-      Expected: abs(sum(p) - 1) <= 1e-9
-      Received: length(p) = 2
+    Expected: abs(sum(p) - 1) <= 1e-9
+    Received: length(p) = 2
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
@@ -3304,8 +3304,8 @@ kind: value
 `rulesfns::S` has 1 rule violation. [value_problems]
   rule `SUM` [rule_violation]
     p sums to 1.
-      Expected: abs(sum(p) - 1) <= 1e-9
-      Received: length(p) = 0
+    Expected: abs(sum(p) - 1) <= 1e-9
+    Received: length(p) = 0
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
@@ -3313,8 +3313,8 @@ kind: value
 `rulesfns::S` has 1 rule violation. [value_problems]
   rule `RANGE` [rule_violation]
     k lies in [0, 9].
-      Expected: min(k) >= 0 && max(k) <= 9
-      Received: length(k) = 2
+    Expected: min(k) >= 0 && max(k) <= 9
+    Received: length(k) = 2
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
@@ -3322,51 +3322,51 @@ kind: value
 `rulesfns::S` has 1 rule violation. [value_problems]
   rule `NCHAR` [rule_violation]
     name has at most 3 characters.
-      Expected: nchar(name) <= 3
-      Received: name = "abcd"
+    Expected: nchar(name) <= 3
+    Received: name = "abcd"
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
 kind: value
 `rulesspread::S` has 1 rule violation. [value_problems]
   rule `SD` [rule_violation]
-      Expected: sd(p) <= 2
-      Received: length(p) = 2
+    Expected: sd(p) <= 2
+    Received: length(p) = 2
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
 kind: value
 `rulesspread::S` has 2 rule violations. [value_problems]
   rule `SD` [rule_violation]
-      Expected: sd(p) <= 2
-      Received: length(p) = 4
+    Expected: sd(p) <= 2
+    Received: length(p) = 4
   rule `Q90` [rule_violation]
-      Expected: quantile(p, 0.9) <= 10
-      Received: length(p) = 4
+    Expected: quantile(p, 0.9) <= 10
+    Received: length(p) = 4
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
 kind: value
 `rulesspread::S` has 1 rule violation. [value_problems]
   rule `DISTINCT` [rule_violation]
-      Expected: n_unique(s) == length(s)
-      Received: length(s) = 3
+    Expected: n_unique(s) == length(s)
+    Received: length(s) = 3
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
 kind: value
 `rulesspread::S` has 1 rule violation. [value_problems]
   rule `COMPLETE` [rule_violation]
-      Expected: na_count(c) == 0
-      Received: length(c) = 3
+    Expected: na_count(c) == 0
+    Received: length(c) = 3
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
 kind: value
 `rulesspread::S` has 1 rule violation. [value_problems]
   rule `ORDER` [rule_violation]
-      Expected: first(c) <= last(c)
-      Received: length(c) = 2
+    Expected: first(c) <= last(c)
+    Received: length(c) = 2
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
@@ -3374,16 +3374,16 @@ kind: value
 `rulesshow::S` has 7 problems: 6 rule violations and 1 cross-field rule violation. [value_problems]
   rule `LO_HI` [rule_violation]
     lo is below hi.
-      Expected: lo < hi
-      Received: lo = 2, hi = 1
+    Expected: lo < hi
+    Received: lo = 2, hi = 1
   rule `POS`: 5 values at `values[2]`, `values[4]`, `values[5]`, `values[6]`, `values[7]` [rule_violation]
     values are positive.
-      Expected: all(values, .x > 0)
-      Received: -1, -2, -5, -6, -7
+    Expected: all(values, .x > 0)
+    Received: -1, -2, -5, -6, -7
   rule `SECRET` [rule_violation]
     secret is below 10.
-      Expected: secret < 10
-      Received: secret = <sensitive>
+    Expected: secret < 10
+    Received: secret = <sensitive>
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
@@ -3391,35 +3391,35 @@ kind: value
 `rulesshow::S` has 1 cross-field rule violation. [value_problems]
   rule `LO_HI` [rule_violation]
     lo is below hi.
-      Expected: lo < hi
+    Expected: lo < hi
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
 kind: value
 `rulesbare::U` has 2 problems: 1 rule violation and 1 cross-field rule violation. [value_problems]
   rule 1 [rule_violation]
-      Expected: lo < hi
-      Received: lo = -2, hi = -3
+    Expected: lo < hi
+    Received: lo = -2, hi = -3
   rule 2 [rule_violation]
     lo is positive.
-      Expected: lo > 0
-      Received: lo = -2
+    Expected: lo > 0
+    Received: lo = -2
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
 kind: value
 `rulesbare::U` has 1 rule violation. [value_problems]
   rule `HI_MAX` [rule_violation]
-      Expected: hi < 10
-      Received: hi = 20
+    Expected: hi < 10
+    Received: hi = 20
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
 kind: value
 `rn1::S` has 1 cross-field rule violation. [value_problems]
   rule `order` [rule_violation]
-      Expected: lo <= hi
-      Received: lo = 2, hi = 1
+    Expected: lo <= hi
+    Received: lo = 2, hi = 1
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
@@ -3427,8 +3427,8 @@ kind: value
 `ext1::C` has 1 rule violation. [value_problems]
   rule `A_POS` [rule_violation]
     a is positive.
-      Expected: a > 0
-      Received: a = -1
+    Expected: a > 0
+    Received: a = -1
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
@@ -3436,8 +3436,8 @@ kind: argument
 `min` and `exclusive_min` violate a cross-argument rule. [value_problems_argument]
   rule `min_side` [rule_violation]
     `min` and `exclusive_min` bound the same side; give one of them.
-      Expected: is.null(min) || is.null(exclusive_min)
-      Received: min = 0, exclusive_min = 0
+    Expected: is.null(min) || is.null(exclusive_min)
+    Received: min = 0, exclusive_min = 0
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
@@ -3445,47 +3445,47 @@ kind: argument
 `max` and `exclusive_max` violate a cross-argument rule. [value_problems_argument]
   rule `max_side` [rule_violation]
     `max` and `exclusive_max` bound the same side; give one of them.
-      Expected: is.null(max) || is.null(exclusive_max)
-      Received: max = 1, exclusive_max = 2
+    Expected: is.null(max) || is.null(exclusive_max)
+    Received: max = 1, exclusive_max = 2
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
 `min` fails its declared type. [value_problems_argument]
   `min` [na_value]
-      Expected: an integer
-      Received: NA
+    Expected: an integer
+    Received: NA
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
 `max` fails its declared type. [value_problems_argument]
   `max` [na_value]
-      Expected: a number
-      Received: NA
+    Expected: a number
+    Received: NA
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
 `min` fails its declared type. [value_problems_argument]
   `min` [not_integer]
-      Expected: an integer
-      Received: 1.5
+    Expected: an integer
+    Received: 1.5
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
 `values` fails its declared type. [value_problems_argument]
   `values`: 1 value at `values[2]` [missing_value]
-      Expected: a value
+    Expected: a value
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
 `min` fails its declared type. [value_problems_argument]
   `min` [not_finite]
-      Expected: a finite number
-      Received: Inf
+    Expected: a finite number
+    Received: Inf
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
@@ -3493,8 +3493,8 @@ kind: argument
 `min_length` and `max_length` violate a cross-argument rule. [value_problems_argument]
   rule `lengths_order` [rule_violation]
     `min_length` is at most `max_length`.
-      Expected: is.null(min_length) || is.null(max_length) || min_length <= max_length
-      Received: min_length = 3, max_length = 2
+    Expected: is.null(min_length) || is.null(max_length) || min_length <= max_length
+    Received: min_length = 3, max_length = 2
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
@@ -3502,120 +3502,120 @@ kind: argument
 `compute` and `context` violate a cross-argument rule. [value_problems_argument]
   rule `compute_or_context` [rule_violation]
     A field is filled by `compute` or from the `context` of r8resolve(), not both.
-      Expected: !(compute && context)
-      Received: compute = TRUE, context = TRUE
+    Expected: !(compute && context)
+    Received: compute = TRUE, context = TRUE
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
 `infinite` fails its declared type. [value_problems_argument]
   `infinite` [na_value]
-      Expected: TRUE or FALSE
-      Received: NA
+    Expected: TRUE or FALSE
+    Received: NA
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
 `nan` fails its declared type. [value_problems_argument]
   `nan` [na_value]
-      Expected: TRUE or FALSE
-      Received: NA
+    Expected: TRUE or FALSE
+    Received: NA
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
 `ordered` fails its declared type. [value_problems_argument]
   `ordered` [na_value]
-      Expected: TRUE or FALSE
-      Received: NA
+    Expected: TRUE or FALSE
+    Received: NA
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
 `unique` fails its declared type. [value_problems_argument]
   `unique` [na_value]
-      Expected: TRUE or FALSE
-      Received: NA
+    Expected: TRUE or FALSE
+    Received: NA
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
 `sensitive` fails its declared type. [value_problems_argument]
   `sensitive` [na_value]
-      Expected: TRUE or FALSE
-      Received: NA
+    Expected: TRUE or FALSE
+    Received: NA
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
 `context` fails its declared type. [value_problems_argument]
   `context` [na_value]
-      Expected: TRUE or FALSE
-      Received: NA
+    Expected: TRUE or FALSE
+    Received: NA
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
 `required` fails its declared type. [value_problems_argument]
   `required` [na_value]
-      Expected: TRUE or FALSE
-      Received: NA
+    Expected: TRUE or FALSE
+    Received: NA
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
 `open` fails its declared type. [value_problems_argument]
   `open` [na_value]
-      Expected: TRUE or FALSE
-      Received: NA
+    Expected: TRUE or FALSE
+    Received: NA
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
 `stochastic` fails its declared type. [value_problems_argument]
   `stochastic` [na_value]
-      Expected: TRUE or FALSE
-      Received: NA
+    Expected: TRUE or FALSE
+    Received: NA
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
 `infinite` fails its declared type. [value_problems_argument]
   `infinite` [type_mismatch]
-      Expected: TRUE or FALSE
-      Received: a character vector
+    Expected: TRUE or FALSE
+    Received: a character vector
 
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
 `nan` fails its declared type. [value_problems_argument]
   `nan` [type_mismatch]
-      Expected: TRUE or FALSE
-      Received: a character vector
+    Expected: TRUE or FALSE
+    Received: a character vector
 
 ## value_problems_file (error)
 class: r8_error_value_problems_file r8_file_error r8_error error condition
 kind: file
 Cannot read `counts.r8d`: 1 invalid value in 1 column. [value_problems_file]
   `a`: 1 value at row 1 [below_min]
-      Expected: an integer at least 1
-      Received: 0
+    Expected: an integer at least 1
+    Received: 0
 
 ## value_problems_file (error)
 class: r8_error_value_problems_file r8_file_error r8_error error condition
 kind: file
 Cannot read `dates.r8d`: 1 invalid value in 1 column. [value_problems_file]
   `d`: 1 value at row 2 [nan_value]
-      Expected: a date
-      Received: NaN
+    Expected: a date
+    Received: NaN
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
 `r8.n_threads` fails its declared type. [value_problems_option]
   `r8.n_threads` [below_min]
-      Expected: an integer at least 1
-      Received: -1
+    Expected: an integer at least 1
+    Received: -1
   Suggestion: options(r8.n_threads = NULL) uses the default
 
 ## value_problems_option (error)
@@ -3623,8 +3623,8 @@ class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
 `r8.math` fails its declared type. [value_problems_option]
   `r8.math` [type_mismatch]
-      Expected: a string
-      Received: a logical vector
+    Expected: a string
+    Received: a logical vector
   Suggestion: options(r8.math = "platform") sets the option
 
 ## value_problems_option (error)
@@ -3632,8 +3632,8 @@ class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
 `r8.math` fails its declared type. [value_problems_option]
   `r8.math` [not_in_values]
-      Expected: one of "platform" or "portable"
-      Received: "fast"
+    Expected: one of "platform" or "portable"
+    Received: "fast"
   Suggestion: options(r8.math = "platform") sets the option
 
 ## value_problems_option (error)
@@ -3641,8 +3641,8 @@ class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
 `r8.n_threads` fails its declared type. [value_problems_option]
   `r8.n_threads` [below_min]
-      Expected: an integer at least 1
-      Received: 0
+    Expected: an integer at least 1
+    Received: 0
   Suggestion: options(r8.n_threads = NULL) uses the default
 
 ## value_problems_option (error)
@@ -3650,8 +3650,8 @@ class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
 `r8.table_style` fails its declared type. [value_problems_option]
   `r8.table_style` [not_in_values]
-      Expected: one of "box" or "grid"
-      Received: "boxy"
+    Expected: one of "box" or "grid"
+    Received: "boxy"
   Suggestion: replace "boxy" with "box", the nearest allowed value of `r8.table_style`;
               options(r8.table_style = "box") sets the option
 
@@ -3660,8 +3660,8 @@ class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
 `r8.html_style` fails its declared type. [value_problems_option]
   `r8.html_style` [type_mismatch]
-      Expected: a string
-      Received: a numeric vector
+    Expected: a string
+    Received: a numeric vector
   Suggestion: options(r8.html_style = "inline") sets the option
 
 ## value_problems_option (error)
@@ -3669,16 +3669,16 @@ class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
 `R8_OUTPUT_TYPE` fails its declared type. [value_problems_option]
   `R8_OUTPUT_TYPE` [not_in_values]
-      Expected: one of "plain", "ansi", "html", or "markdown"
-      Received: "rtf"
+    Expected: one of "plain", "ansi", "html", or "markdown"
+    Received: "rtf"
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
 `r8.output_type` fails its declared type. [value_problems_option]
   `r8.output_type` [not_in_values]
-      Expected: one of "plain", "ansi", "html", or "markdown"
-      Received: "rtf"
+    Expected: one of "plain", "ansi", "html", or "markdown"
+    Received: "rtf"
   Suggestion: options(r8.output_type = "plain") sets the option
 
 ## value_problems_option (error)
@@ -3686,32 +3686,32 @@ class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
 `R8_MEMORY_LIMIT` fails its declared type. [value_problems_option]
   `R8_MEMORY_LIMIT` [type_mismatch]
-      Expected: a number
-      Received: a character vector
+    Expected: a number
+    Received: a character vector
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
 `r8.memory_limit` fails its declared type. [value_problems_option]
   `r8.memory_limit` [below_min]
-      Expected: a number at least 0
-      Received: -1
+    Expected: a number at least 0
+    Received: -1
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
 `r8.memory_limit` fails its declared type. [value_problems_option]
   `r8.memory_limit` [type_mismatch]
-      Expected: a number
-      Received: a character vector
+    Expected: a number
+    Received: a character vector
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
 `r8.n_threads` fails its declared type. [value_problems_option]
   `r8.n_threads` [type_mismatch]
-      Expected: an integer
-      Received: a character vector
+    Expected: an integer
+    Received: a character vector
   Suggestion: options(r8.n_threads = NULL) uses the default
 
 ## value_problems_option (error)
@@ -3719,8 +3719,8 @@ class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
 `r8.string_writes` fails its declared type. [value_problems_option]
   `r8.string_writes` [not_in_values]
-      Expected: one of "api" or "direct"
-      Received: "fast"
+    Expected: one of "api" or "direct"
+    Received: "fast"
   Suggestion: options(r8.string_writes = "api") sets the option
 
 ## value_problems_option (error)
@@ -3728,40 +3728,40 @@ class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
 `R8_STRING_WRITES` fails its declared type. [value_problems_option]
   `R8_STRING_WRITES` [not_in_values]
-      Expected: one of "api" or "direct"
-      Received: "barrier"
+    Expected: one of "api" or "direct"
+    Received: "barrier"
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
 `r8.pivot_max_columns` fails its declared type. [value_problems_option]
   `r8.pivot_max_columns` [type_mismatch]
-      Expected: an integer
-      Received: a character vector
+    Expected: an integer
+    Received: a character vector
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 The result of `f()` from its method for `ty10::A` fails its return type. [value_problems_result]
   the result [type_mismatch]
-      Expected: an integer
-      Received: a character vector
+    Expected: an integer
+    Received: a character vector
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 The result of `f()` from its method for `ty11::A` fails its return type. [value_problems_result]
   the result [below_min]
-      Expected: an integer at least 0
-      Received: -1
+    Expected: an integer at least 0
+    Received: -1
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 The result of `f()` from its method for `ty11::A` fails its return type. [value_problems_result]
   the result [missing_value]
-      Expected: a value of type integer [0, Inf)
-      Received: NULL
+    Expected: a value of type integer [0, Inf)
+    Received: NULL
   Suggestion: admit a missing value with `type_option()` in the type
 
 ## value_problems_result (error)
@@ -3769,88 +3769,88 @@ class: r8_error_value_problems_result r8_result_error r8_type_error r8_error err
 kind: result
 The result of `fit()` from its method for `ty12::A` fails its return type. [value_problems_result]
   the result [type_mismatch]
-      Expected: a value of `ty12::Linear`
-      Received: a value of `ty12::Tree`
+    Expected: a value of `ty12::Linear`
+    Received: a value of `ty12::Tree`
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 The result of `fit()` from its method for `ty12::B` fails its return type. [value_problems_result]
   the result [not_subtype]
-      Expected: a value of `ty12::Model` or of a struct that extends it
-      Received: a numeric vector
+    Expected: a value of `ty12::Model` or of a struct that extends it
+    Received: a numeric vector
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 The result of `fit()` from its method for `"data.frame"` fails its return type. [value_problems_result]
   the result [type_mismatch]
-      Expected: a value of `ty12::Tree`
-      Received: a value of `ty12::Linear`
+    Expected: a value of `ty12::Tree`
+    Received: a value of `ty12::Linear`
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 The result of `fit()` from the trait's default implementation fails its return type. [value_problems_result]
   the result [not_subtype]
-      Expected: a value of `ty12::Model` or of a struct that extends it
-      Received: a numeric vector
+    Expected: a value of `ty12::Model` or of a struct that extends it
+    Received: a numeric vector
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 The result of `same()` from its method for `ty13::A` fails its return type. [value_problems_result]
   the result [return_type]
-      Expected: a value of `ty13::B`, the type of the first dispatched argument
-      Received: a value of `ty13::A`
+    Expected: a value of `ty13::B`, the type of the first dispatched argument
+    Received: a value of `ty13::A`
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 The result of `same()` from its method for `vector of double` fails its return type. [value_problems_result]
   the result [return_type]
-      Expected: a value of `numeric`, the type of the first dispatched argument
-      Received: the text "a"
+    Expected: a value of `numeric`, the type of the first dispatched argument
+    Received: the text "a"
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 The result of `same()` from its method for `"name"` fails its return type. [value_problems_result]
   the result [return_type]
-      Expected: a value of `name`, the type of the first dispatched argument
-      Received: a number
+    Expected: a value of `name`, the type of the first dispatched argument
+    Received: a number
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 The result of `f()` fails its return type. [value_problems_result]
   the result [type_mismatch]
-      Expected: an object of class "R8::Classif"
-      Received: an object of class "R8::Metrics", "S7_object"
+    Expected: an object of class "R8::Classif"
+    Received: an object of class "R8::Metrics", "S7_object"
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 The result of `pick()` fails its return type. [value_problems_result]
   the result [type_mismatch]
-      Expected: a number
-      Received: a character vector
+    Expected: a number
+    Received: a character vector
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 The result of `several()` fails its return type. [value_problems_result]
   the result: 2 values at elements 1, 3 [below_min]
-      Expected: a number at least 0
-      Received: -1, -2
+    Expected: a number at least 0
+    Received: -1, -2
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 The result of `none()` fails its return type. [value_problems_result]
   the result [missing_value]
-      Expected: a value of type double
-      Received: NULL
+    Expected: a value of type double
+    Received: NULL
   Suggestion: admit a missing value with `type_option()` in the type
 
 ## value_problems_result (error)
@@ -3858,40 +3858,40 @@ class: r8_error_value_problems_result r8_result_error r8_type_error r8_error err
 kind: result
 The result of `branch()` fails its return type. [value_problems_result]
   the result [type_mismatch]
-      Expected: a number
-      Received: a character vector
+    Expected: a number
+    Received: a character vector
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 The result of `early()` fails its return type. [value_problems_result]
   the result [type_mismatch]
-      Expected: a number
-      Received: a character vector
+    Expected: a number
+    Received: a character vector
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 The result of `g()` fails its return type. [value_problems_result]
   the result [not_integer]
-      Expected: an integer
-      Received: 4.5
+    Expected: an integer
+    Received: 4.5
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 The result of `f()` fails its return type. [value_problems_result]
   the result [unknown_attributes]
-      Expected: a value without attributes beyond those of its type
-      Received: the attribute "names"
+    Expected: a value without attributes beyond those of its type
+    Received: the attribute "names"
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
 The result of `h()` fails its return type. [value_problems_result]
   the result [nan_value]
-      Expected: a date
-      Received: NaN
+    Expected: a date
+    Received: NaN
   Suggestion: give NA for NaN with `x[is.nan(x)] <- NA`, a missing value that `type_option()` in the type admits
 
 ## value_problems_result (error)
@@ -3899,8 +3899,8 @@ class: r8_error_value_problems_result r8_result_error r8_type_error r8_error err
 kind: result
 The result of `h()` fails its return type. [value_problems_result]
   the result [nan_value]
-      Expected: a date-time
-      Received: NaN
+    Expected: a date-time
+    Received: NaN
   Suggestion: give NA for NaN with `x[is.nan(x)] <- NA`, a missing value that `type_option()` in the type admits
 
 ## value_without_identity (error)
