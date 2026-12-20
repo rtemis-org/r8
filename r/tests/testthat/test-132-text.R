@@ -387,7 +387,7 @@ test_that("a list lays out its elements with types inferred from R objects", {
 test_that("a data frame lays out its columns as vectors, within the limits", {
   t <- r8inspect(iris)
   # The shape is written as a table's header writes it.
-  expect_identical(t[[1L]], "<data.frame> 150 rows \u2a09 5 columns")
+  expect_identical(t[[1L]], "<data.frame> 150 rows \u00d7 5 columns")
   expect_identical(
     t[[6L]],
     "  Species: factor[150] setosa setosa setosa setosa setosa setosa setosa setosa ... (3 levels)"
@@ -410,7 +410,7 @@ test_that("a data frame lays out its columns as vectors, within the limits", {
     class = c("tbl_df", "tbl", "data.frame"),
     row.names = c(NA, -3L)
   )
-  expect_identical(r8inspect(tb)[[1L]], "<tbl_df> 3 rows \u2a09 1 column")
+  expect_identical(r8inspect(tb)[[1L]], "<tbl_df> 3 rows \u00d7 1 column")
 })
 
 
@@ -426,7 +426,7 @@ ascii <- function(x) {
   gsub(
     "\u2026",
     "...",
-    gsub("\u2a09", "x", unclass(x), fixed = TRUE),
+    gsub("\u00d7", "x", unclass(x), fixed = TRUE),
     fixed = TRUE
   )
 }
@@ -516,7 +516,7 @@ test_that("r8inspect() of a declared table shows units, descriptions, and the ty
     format(r8inspect(ns$Fit(data = v, n = 3L))),
     c(
       "<inspect1::Fit>",
-      "  data: <inspect1::Visit> 3 rows \u2a09 2 columns",
+      "  data: <inspect1::Visit> 3 rows \u00d7 2 columns",
       "    id  integer      1 2 3",
       "      description: Visit number",
       "    w   double [kg]  70 80 90",

@@ -34,7 +34,8 @@ and their \code{theme} argument overrides it.
 }
 \details{
 R8's theme shows brackets, variants, and highlighted text in rtemis teal
-(\verb{#6CA3A0}). Type names and strong text are bold. Summaries and muted text
+(\verb{#6CA3A0}). Type names, column names in a table's print, and strong text
+are bold. Summaries and muted text
 are gray (\verb{#808080}). Emphasis is italic.
 The names of base types take rtemislive's colors of column types, at a
 lightness that reads on light and dark backgrounds: double \verb{#2E81CC},

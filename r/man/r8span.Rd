@@ -25,7 +25,8 @@ Text output names roles, never colors, so the theme restyles every
 encoding: ANSI, HTML, and markdown, which keeps \code{strong} and \code{emphasis}.
 }
 \details{
-The roles are \code{bracket}, \code{type_name}, \code{variant}, \code{field_name}, \code{scalar},
+The roles are \code{bracket}, \code{type_name}, \code{variant}, \code{field_name} (a struct's
+field and a parameter), \code{column_name} (a column in a table's print), \code{scalar},
 \code{summary}, \code{user_text}, \code{strong}, \code{emphasis}, \code{muted}, \code{highlight},
 \code{dispatch} (the parameters that a generic dispatches on), \code{plain}, the
 roles of R8's messages, \code{name} (a name in backticks), \code{suggestion} (the

@@ -185,7 +185,8 @@ stack_parts <- function(parts) {
 #' Text output names roles, never colors, so the theme restyles every
 #' encoding: ANSI, HTML, and markdown, which keeps `strong` and `emphasis`.
 #'
-#' The roles are `bracket`, `type_name`, `variant`, `field_name`, `scalar`,
+#' The roles are `bracket`, `type_name`, `variant`, `field_name` (a struct's
+#' field and a parameter), `column_name` (a column in a table's print), `scalar`,
 #' `summary`, `user_text`, `strong`, `emphasis`, `muted`, `highlight`,
 #' `dispatch` (the parameters that a generic dispatches on), `plain`, the
 #' roles of R8's messages, `name` (a name in backticks), `suggestion` (the
@@ -661,7 +662,8 @@ output_facts <- function() {
 #' and their `theme` argument overrides it.
 #'
 #' R8's theme shows brackets, variants, and highlighted text in rtemis teal
-#' (`#6CA3A0`). Type names and strong text are bold. Summaries and muted text
+#' (`#6CA3A0`). Type names, column names in a table's print, and strong text
+#' are bold. Summaries and muted text
 #' are gray (`#808080`). Emphasis is italic.
 #' The names of base types take rtemislive's colors of column types, at a
 #' lightness that reads on light and dark backgrounds: double `#2E81CC`,

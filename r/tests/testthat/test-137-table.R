@@ -1027,7 +1027,7 @@ test_that("a table is a field, an implementor, and an argument", {
   expect_match(r8hash(f), "^sha256:")
   expect_match(
     format(f),
-    "cases: <tb7::V> 2 rows \u2a09 1 column",
+    "cases: <tb7::V> 2 rows \u00d7 1 column",
     fixed = TRUE,
     all = FALSE
   )
@@ -1208,11 +1208,28 @@ test_that("no operation on a table copies a column that it does not change", {
   expect_lt(memory(r[1:10, ]), few)
 })
 
+test_that("a table's print writes its shape with U+00D7 and its column names in bold", {
+  r <- r8to_raven(data.frame(a = 1:2, b = c("x", "y")))
+  expect_identical(
+    unclass(format(r))[[1L]],
+    "<raven table> 2 rows \u00d7 2 columns"
+  )
+  ansi <- unclass(with_env(c(COLORTERM = ""), format(r, output_type = "ansi")))
+  expect_match(ansi[[3L]], "\033[1m      a\033[0m", fixed = TRUE)
+  expect_match(ansi[[3L]], "\033[1mb        \033[0m", fixed = TRUE)
+  # One column a line: the role of a column's name in `r8inspect()`.
+  spans <- attr(r8inspect(r), "r8_spans")
+  expect_identical(spans$role[spans$line == 2L][[1L]], "column_name")
+  # Output in ASCII alone writes `x`.
+  local_mocked_bindings(shows_unicode = function() FALSE)
+  expect_identical(unclass(format(r))[[1L]], "<raven table> 2 rows x 2 columns")
+})
+
 test_that("a table prints as a grid that says what it leaves out", {
   withr_width <- options(width = 80L, r8.table_style = "grid")
   on.exit(options(withr_width))
   # A session that does not write UTF-8 has an ASCII sign.
-  lines <- function(x) sub("\u2a09", "x", unclass(format(x)), fixed = TRUE)
+  lines <- function(x) sub("\u00d7", "x", unclass(format(x)), fixed = TRUE)
   out <- lines(r8to_raven(iris))
   # A factor's count of levels is on the line of units.
   expect_identical(
@@ -1553,7 +1570,7 @@ test_that("a table prints in a box, a missing text as <NA>, by display widths", 
 test_that("a header states each date-time's zone and each factor's levels", {
   op <- options(width = 120L, r8.table_style = "grid")
   on.exit(options(op))
-  lines <- function(x) sub("\u2a09", "x", unclass(format(x)), fixed = TRUE)
+  lines <- function(x) sub("\u00d7", "x", unclass(format(x)), fixed = TRUE)
   # A stated zone gives each cell its offset, across a change of daylight
   # saving time; an unset zone gives the UTC reading with Z.
   z <- Raven(
@@ -1620,7 +1637,7 @@ test_that("a raven's own rules print below it, three at most", {
     gsub(
       "\u2026",
       "...",
-      sub("\u2a09", "x", unclass(format(x)), fixed = TRUE),
+      sub("\u00d7", "x", unclass(format(x)), fixed = TRUE),
       fixed = TRUE
     )
   }

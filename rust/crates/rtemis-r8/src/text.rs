@@ -14,8 +14,10 @@ pub enum Role {
     TypeName,
     /// An enum value's variant.
     Variant,
-    /// A field's name.
+    /// A field's name, of a struct or a parameter.
     FieldName,
+    /// A column's name, in a table's print.
+    ColumnName,
     /// A field's value, or the head of a vector.
     Scalar,
     /// A measurement or count, such as a size or a length.
@@ -70,6 +72,7 @@ impl Role {
             Role::TypeName => "type_name",
             Role::Variant => "variant",
             Role::FieldName => "field_name",
+            Role::ColumnName => "column_name",
             Role::Scalar => "scalar",
             Role::Summary => "summary",
             Role::TypeNumber => "type_number",
@@ -102,6 +105,7 @@ impl Role {
             "type_name" => Role::TypeName,
             "variant" => Role::Variant,
             "field_name" => Role::FieldName,
+            "column_name" => Role::ColumnName,
             "scalar" => Role::Scalar,
             "summary" => Role::Summary,
             "type_number" => Role::TypeNumber,
@@ -574,6 +578,7 @@ impl Theme {
                 ),
                 (Role::TypeName, bold),
                 (Role::Strong, bold),
+                (Role::ColumnName, bold),
                 (Role::Summary, gray),
                 (Role::Muted, gray),
                 (Role::Name, teal),
@@ -880,11 +885,12 @@ pub fn theme_text(theme: &Theme) -> Text {
 }
 
 /// Every role, in declaration order.
-pub const ALL_ROLES: [Role; 26] = [
+pub const ALL_ROLES: [Role; 27] = [
     Role::Bracket,
     Role::TypeName,
     Role::Variant,
     Role::FieldName,
+    Role::ColumnName,
     Role::Scalar,
     Role::Summary,
     Role::TypeNumber,
@@ -933,6 +939,7 @@ fn has_layout(text: &Text) -> bool {
                 | Role::TypeName
                 | Role::Variant
                 | Role::FieldName
+                | Role::ColumnName
                 | Role::Scalar
                 | Role::Summary
                 | Role::TypeNumber
@@ -1083,6 +1090,7 @@ mod tests {
             Role::TypeName,
             Role::Variant,
             Role::FieldName,
+            Role::ColumnName,
             Role::Scalar,
             Role::Summary,
             Role::UserText,

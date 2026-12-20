@@ -143,7 +143,7 @@ pub fn layout_with<'a, A: Access<'a>>(
 
 /// `<ns::Type>` or `<ns::Type@Variant>`: brackets, the namespace muted, the
 /// type's name, and the variant; a table's shape follows, `<ns::Visits> 3 rows
-/// ⨉ 2 columns`.
+/// × 2 columns`.
 fn header_spans<'a, A: Access<'a>>(
     v: A,
     ty: &QualifiedName,
@@ -359,7 +359,7 @@ fn table_grid<'a, A: Access<'a>>(
         let mut rows = vec![
             columns
                 .iter()
-                .map(|c| (c.name.clone(), Role::FieldName))
+                .map(|c| (c.name.clone(), Role::ColumnName))
                 .collect(),
             columns.iter().map(|c| (c.ty.clone(), c.role)).collect(),
         ];
@@ -450,11 +450,11 @@ fn table_grid<'a, A: Access<'a>>(
     Some(lines)
 }
 
-/// The shape of a table, `5 rows ⨉ 2 columns`, with `x` in place of `⨉`
+/// The shape of a table, `5 rows × 2 columns` (U+00D7), with `x` in place of `×`
 /// where the output writes ASCII alone: the one notation of a shape in every
 /// header, of an R8 table and of a host's table alike.
 pub fn shape_text(rows: u64, columns: u64, unicode: bool) -> String {
-    let times = if unicode { "\u{2a09}" } else { "x" };
+    let times = if unicode { "\u{d7}" } else { "x" };
     let of = |n: u64, what: &str| format!("{} {what}{}", count(n), if n == 1 { "" } else { "s" });
     format!("{} {times} {}", of(rows, "row"), of(columns, "column"))
 }
@@ -1034,7 +1034,7 @@ fn table_lines<'a, A: Access<'a>>(
         };
         let pad = width.unwrap_or(0) - display_width(k);
         let mut line = vec![
-            Span::new(k.to_string(), Role::FieldName),
+            Span::new(k.to_string(), Role::ColumnName),
             Span::new(format!("{}  ", " ".repeat(pad)), Role::Plain),
         ];
         let inner = match &ty {
