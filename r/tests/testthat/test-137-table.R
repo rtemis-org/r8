@@ -772,6 +772,27 @@ test_that("rbind() compares levels by their texts, in any encoding", {
   refuses(rbind(a, r8to_raven(data.frame(f = factor("cafe")))), "bind_column")
 })
 
+test_that("rbind() refuses a unique text or number that two values hold", {
+  e <- "caf\u00e9"
+  K <- declare_in("tb5", {
+    new_table_type(
+      "K",
+      columns = list(
+        s = column(type_character(), unique = TRUE),
+        x = column(type_double(), unique = TRUE)
+      )
+    )
+  })
+  a <- K(s = c("a", e), x = c(1, 0))
+  # One text in two encodings is one value, and `-0` is the number `0`.
+  b <- K(s = iconv(e, "UTF-8", "latin1"), x = 2)
+  e1 <- refuses(rbind(a, b), "value_problems")
+  expect_match(conditionMessage(e1), "`s`: 1 value at row 3", fixed = TRUE)
+  e2 <- refuses(rbind(a, K(s = "b", x = -0)), "value_problems")
+  expect_match(conditionMessage(e2), "`x`: 1 value at row 3", fixed = TRUE)
+  expect_identical(rbind(a, K(s = "b", x = 2))$s, c("a", e, "b"))
+})
+
 test_that("r8columns() gives each column's base type, which each() selects", {
   r <- Raven(
     l = c(TRUE, NA),

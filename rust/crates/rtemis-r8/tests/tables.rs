@@ -391,3 +391,58 @@ fn a_group_is_named_by_the_cells_of_its_keys() {
     assert_eq!(group_shown(table, def, &by, 2, &RSyntax), None);
     assert_eq!(group_shown(table, def, &["absent"], 0, &RSyntax), None);
 }
+
+#[test]
+fn a_unique_column_of_each_kind_refuses_each_repeat_at_its_row() {
+    let doc: IrDocument = common::from_value(
+        json!({
+            "$ir": 1,
+            "namespace": "ns",
+            "types": [{
+                "kind": "table", "name": "Keys", "description": "", "version": 1,
+                "columns": [
+                    {"name": "n", "type": {"kind": "integer"}, "unique": true},
+                    {"name": "x", "type": {"kind": "double", "nan": true}, "unique": true},
+                    {"name": "s", "type": {"kind": "character"}, "unique": true},
+                    {"name": "b", "type": {"kind": "logical"}, "unique": true}
+                ]
+            }]
+        }),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap();
+    let found = |v: &Value| -> Vec<(&'static str, String, String)> {
+        validate(v, &q("ns::Keys"), &doc)
+            .into_iter()
+            .map(|e| (e.code, e.path, e.message))
+            .collect()
+    };
+    let distinct = json!({
+        "$length": 2, "n": [1, 2], "x": [0.0, "NaN"], "s": ["a", "é"], "b": [true, false]
+    });
+    assert_eq!(found(&distinct), vec![]);
+    // `0` and `-0` are one number, and `NaN` equals itself; each repeat is
+    // refused at its own row, after the first row that holds it.
+    let repeated = json!({
+        "$length": 4,
+        "n": [1, 2, 1, 1],
+        "x": [0.0, "NaN", -0.0, "NaN"],
+        "s": ["é", "a", "b", "é"],
+        "b": [true, false, null, true]
+    });
+    let paths: Vec<String> = found(&repeated)
+        .into_iter()
+        .filter(|(code, _, _)| *code == "not_unique")
+        .map(|(_, path, _)| path)
+        .collect();
+    assert_eq!(
+        paths,
+        ["/n/2", "/n/3", "/x/2", "/x/3", "/s/3", "/b/3"].map(String::from)
+    );
+    let text = found(&repeated)
+        .into_iter()
+        .find(|(_, path, _)| path == "/s/3")
+        .unwrap()
+        .2;
+    assert!(text.contains("\"é\" appears more than once"), "{text}");
+}

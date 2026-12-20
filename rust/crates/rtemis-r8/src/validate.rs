@@ -739,15 +739,16 @@ fn is_scalar(ft: &FieldType) -> bool {
 }
 
 /// A scalar's identity for uniqueness: numbers by value, `NaN` equal to
-/// itself, as the dialect's strict equality decides.
+/// itself, as the dialect's strict equality decides; a text borrowed from the
+/// value where the value holds it in UTF-8.
 #[derive(PartialEq, Eq, Hash)]
-enum Key {
+enum Key<'a> {
     B(bool),
     N(u64),
-    S(String),
+    S(Cow<'a, str>),
 }
 
-fn number_key(x: f64) -> Key {
+fn number_key(x: f64) -> Key<'static> {
     Key::N(if x.is_nan() {
         f64::NAN.to_bits()
     } else {
@@ -1770,8 +1771,11 @@ impl<'l> Validator<'l, '_> {
         {
             return;
         }
-        let mut seen: HashSet<Key> = HashSet::new();
-        let mut dup = |this: &mut Self, i: usize, k: Key, shown: &dyn Fn() -> Shown| {
+        // The keys of a unique column, in a set sized to its items, so that it
+        // grows by no rehash, and hashed by the standard library's SipHash
+        // under random keys, since the items are the caller's data.
+        let mut seen: HashSet<Key<'a>> = HashSet::with_capacity(if unique { n } else { 0 });
+        let mut dup = |this: &mut Self, i: usize, k: Key<'a>, shown: &dyn Fn() -> Shown| {
             if !seen.insert(k) {
                 let found = shown();
                 let text = if this.sensitive > 0 {
@@ -1842,8 +1846,7 @@ impl<'l> Validator<'l, '_> {
                 Ok(Some(s)) => {
                     self.character(c, &s, &P::Arr(path, i));
                     if unique {
-                        let shown = Shown::string(&s);
-                        dup(self, i, Key::S(s.into_owned()), &|| shown.clone());
+                        dup(self, i, Key::S(s.clone()), &|| Shown::string(&s));
                     }
                 }
                 Ok(None) if optional => {}
