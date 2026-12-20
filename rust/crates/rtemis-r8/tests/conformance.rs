@@ -16,6 +16,53 @@ use rtemis_r8::rules::DocumentSet;
 use rtemis_r8::validate::validate;
 use serde_json::Value;
 
+/// A member that a runner reads from its case: the value, or why it is absent
+/// or does not read.
+trait Needed<T> {
+    fn needed(self) -> Result<T, String>;
+}
+
+impl<T> Needed<T> for Option<T> {
+    fn needed(self) -> Result<T, String> {
+        self.ok_or_else(|| "is absent".to_string())
+    }
+}
+
+impl<T, E: std::fmt::Display> Needed<T> for Result<T, E> {
+    fn needed(self) -> Result<T, String> {
+        self.map_err(|e| format!("does not read: {e}"))
+    }
+}
+
+/// Why a member is absent or does not read, worded whole.
+struct Why(String);
+
+impl<T> Needed<T> for Result<T, Why> {
+    fn needed(self) -> Result<T, String> {
+        self.map_err(|w| w.0)
+    }
+}
+
+/// The value of `$e`, an `Option` or a `Result`; where it has none, the runner
+/// returns the case's failure, `<what> is absent` or `<what> does not read:
+/// <error>`, to which the dispatcher adds the case's file and id. A runner
+/// returns `None` for a pass, so a bare `?` would pass a case that lacks
+/// what it reads.
+macro_rules! need {
+    ($e:expr, $what:expr) => {
+        match Needed::needed($e) {
+            Ok(v) => v,
+            Err(why) => return Some(format!("{} {why}", $what)),
+        }
+    };
+}
+
+/// The qualified name that a case's `type` member holds.
+fn type_name(v: &Value) -> Result<QualifiedName, Why> {
+    let text = v.as_str().ok_or_else(|| Why("is absent".to_string()))?;
+    QualifiedName::parse(text).map_err(|e| Why(format!("does not read: {e}")))
+}
+
 #[path = "conformance/host.rs"]
 mod host;
 
@@ -171,31 +218,33 @@ fn run_dispatch(
     let Some(docs) = ir else {
         return Some("a `dispatch` case needs the suite's `ir`".into());
     };
-    let tr = QualifiedName::parse(trait_name.as_str()?).ok()?;
+    let tr = need!(type_name(trait_name), "`type`");
     let Some(t) = docs.trait_of(&tr) else {
         return Some(format!("`{tr}` is not declared in the suite's `ir`"));
     };
     let arity = t.dispatch_arity();
-    let args: Vec<Arg> = input
-        .as_array()?
-        .iter()
-        .map(|a| match a {
-            Value::String(s) => Arg::Type(QualifiedName::parse(s).unwrap()),
+    let arg = |a: &Value| -> Option<Arg> {
+        Some(match a {
+            Value::String(s) => Arg::Type(QualifiedName::parse(s).ok()?),
             Value::Object(o) if o.contains_key("base") => Arg::Base {
-                storage: o["base"]["storage"].as_str().unwrap().to_string(),
-                dims: o["base"]["dims"].as_u64().unwrap() as usize,
+                storage: o["base"]["storage"].as_str()?.to_string(),
+                dims: o["base"]["dims"].as_u64()? as usize,
             },
             Value::Object(o) => Arg::Classes(
                 o["classes"]
-                    .as_array()
-                    .unwrap()
+                    .as_array()?
                     .iter()
-                    .map(|c| c.as_str().unwrap().to_string())
-                    .collect(),
+                    .map(|c| c.as_str().map(str::to_string))
+                    .collect::<Option<_>>()?,
             ),
             _ => Arg::Other,
         })
-        .collect();
+    };
+    let args: Option<Vec<Arg>> = need!(input.as_array(), "`input`").iter().map(arg).collect();
+    let args = need!(
+        args.ok_or_else(|| Why("does not read".to_string())),
+        "an argument of `input`"
+    );
     let found = impls_by_namespace(docs, &tr);
     let impls: Vec<&rtemis_r8::ir::ImplDef> = found.iter().map(|(_, i)| *i).collect();
     let tuple = |k: usize| -> Value {
@@ -231,7 +280,7 @@ fn run_decode(
     let Some(doc) = ir else {
         return Some("a decode case needs the suite's `ir`".to_string());
     };
-    let ty = QualifiedName::parse(ty.as_str().unwrap()).unwrap();
+    let ty = need!(type_name(ty), "`type`");
     let got = sorted_errors(validate(input, &ty, doc).into_iter().map(|e| {
         let rule = match (&e.rule, e.rule_index) {
             (Some(r), _) => Some(r.to_string()),
@@ -256,8 +305,8 @@ fn run_document_read(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let Some(docs) = ir else {
         return Some("a `document_read` case needs the suite's `ir`".into());
     };
-    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
-    let text = case["input"]["text"].as_str()?;
+    let ty = need!(type_name(&case["type"]), "`type`");
+    let text = need!(case["input"]["text"].as_str(), "`input.text`");
     let expect = &case["expect"];
     match rtemis_r8::canonical::read_document(text, &ty, docs) {
         Ok(value) => {
@@ -294,7 +343,7 @@ fn run_conform(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let Some(docs) = ir else {
         return Some("a `conform` case needs the suite's `ir`".into());
     };
-    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let ty = need!(type_name(&case["type"]), "`type`");
     let host = match host::Host::read(&case["input"]) {
         Ok(h) => h,
         Err(e) => return Some(format!("the input does not read: {e}")),
@@ -341,17 +390,17 @@ fn run_conform(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         }
     }
     got.sort();
-    let mut want: Vec<(String, String, Option<u64>)> = expect["changes"]
-        .as_array()?
-        .iter()
-        .map(|c| {
-            (
-                c["path"].as_str().unwrap_or_default().to_string(),
-                c["code"].as_str().unwrap_or_default().to_string(),
-                c.get("count").and_then(Value::as_u64),
-            )
-        })
-        .collect();
+    let mut want: Vec<(String, String, Option<u64>)> =
+        need!(expect["changes"].as_array(), "`expect.changes`")
+            .iter()
+            .map(|c| {
+                (
+                    c["path"].as_str().unwrap_or_default().to_string(),
+                    c["code"].as_str().unwrap_or_default().to_string(),
+                    c.get("count").and_then(Value::as_u64),
+                )
+            })
+            .collect();
     want.sort();
     if got != want {
         return Some(format!("changes {got:?}, expected {want:?}"));
@@ -372,16 +421,16 @@ fn run_canonical(
     let Some(docs) = ir else {
         return Some(format!("a {op} case needs the suite's `ir`"));
     };
-    let ty = QualifiedName::parse(ty.as_str().unwrap()).unwrap();
+    let ty = need!(type_name(ty), "`type`");
     let (got, want) = if op == "canonical" {
         (
             canonical(input, &ty, docs),
-            expect["json"].as_str().unwrap(),
+            need!(expect["json"].as_str(), "`expect.json`"),
         )
     } else {
         (
             content_hash(input, &ty, docs),
-            expect["hash"].as_str().unwrap(),
+            need!(expect["hash"].as_str(), "`expect.hash`"),
         )
     };
     match got {
@@ -583,16 +632,18 @@ fn conformance_corpus() {
             ));
         }
     }
-    if std::env::var_os("R8_UPDATE_CORPUS").is_some() {
+    let update = std::env::var_os("R8_UPDATE_CORPUS").is_some();
+    if update {
         rewrite_canonical_ir(&dir, &not_canonical);
-    } else {
-        assert!(
-            not_canonical.is_empty(),
-            "`ir` is not in canonical form in {not_canonical:?}; R8_UPDATE_CORPUS=1 rewrites it"
-        );
     }
     println!("conformance: {passed} passed, {skipped} skipped");
+    // The failures of the cases print before the form of `ir`, whose
+    // assertion would otherwise hide them.
     assert!(failures.is_empty(), "{failures:#?}");
+    assert!(
+        update || not_canonical.is_empty(),
+        "`ir` is not in canonical form in {not_canonical:?}; R8_UPDATE_CORPUS=1 rewrites it"
+    );
     assert!(passed > 0, "no conformance case ran");
 }
 
@@ -719,9 +770,9 @@ fn check_table_case(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     if value.is_null() {
         return None;
     }
-    let docs = ir?;
+    let docs = need!(ir, "the suite's `ir`");
     let hash_of = |ty: &Value, doc: &Value| -> Result<String, String> {
-        let ty = QualifiedName::parse(ty.as_str().unwrap()).unwrap();
+        let ty = type_name(ty).map_err(|w| format!("`type` {}", w.0))?;
         content_hash(doc, &ty, docs).map_err(|e| format!("{e:?}"))
     };
     let inputs: Vec<(&Value, &Value)> = match case["input"].as_array() {
@@ -738,8 +789,9 @@ fn check_table_case(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             }
         }
     }
+    let want = need!(value["hash"].as_str(), "`expect.value.hash`");
     match hash_of(&value["type"], &value["document"]) {
-        Ok(h) if h == value["hash"].as_str().unwrap() => None,
+        Ok(h) if h == want => None,
         Ok(h) => Some(format!(
             "the expected table hashes to {h}, and the case states {}",
             value["hash"]
@@ -748,21 +800,20 @@ fn check_table_case(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     }
 }
 
-/// Runs one `call` case: the errors of the document of a call of the
-/// function `type`, and the rules left unchecked. The arguments of a valid
-/// call satisfy the function's JSON Schema of arguments, and those of a call
-/// whose problems are all structural do not.
+/// Runs one `message` case: the text of the progress message of a map's
+/// start (`input.phase` `start`) or end, at the place `input.place`, its line
+/// with `input.timestamp` and `input.caller`, and the name of its engine, for
+/// the host `input.host`, compared exactly.
 fn run_message(case: &Value) -> Option<String> {
     use rtemis_r8::message::{Body, Path, Place, Size, line, map_end_text, map_start_text};
     let input = &case["input"];
     let n = |v: &Value| v.as_u64();
     let place = Place {
-        path: match input["place"]["path"].as_str()? {
+        path: match need!(input["place"]["path"].as_str(), "`input.place.path`") {
             "rust" => Path::Rust,
             _ => Path::Host,
         },
-        bodies: input["place"]["bodies"]
-            .as_array()?
+        bodies: need!(input["place"]["bodies"].as_array(), "`input.place.bodies`")
             .iter()
             .map(|b| Body {
                 function: b["function"].as_str().unwrap_or_default().to_string(),
@@ -770,8 +821,8 @@ fn run_message(case: &Value) -> Option<String> {
             })
             .collect(),
     };
-    let host = input["host"].as_str()?;
-    let text = match input["phase"].as_str()? {
+    let host = need!(input["host"].as_str(), "`input.host`");
+    let text = match need!(input["phase"].as_str(), "`input.phase`") {
         "start" => {
             let size = Size {
                 columns: n(&input["size"]["columns"]),
@@ -779,19 +830,24 @@ fn run_message(case: &Value) -> Option<String> {
                 items: n(&input["size"]["items"]),
                 calls: n(&input["size"]["calls"]),
             };
-            map_start_text(input["label"].as_str()?, &size, &place, host)
+            map_start_text(
+                need!(input["label"].as_str(), "`input.label`"),
+                &size,
+                &place,
+                host,
+            )
         }
         _ => map_end_text(
-            input["wall"].as_f64()?,
-            input["cpu"].as_f64()?,
-            n(&input["threads"])?,
+            need!(input["wall"].as_f64(), "`input.wall`"),
+            need!(input["cpu"].as_f64(), "`input.cpu`"),
+            need!(n(&input["threads"]), "`input.threads`"),
             &place,
             host,
         ),
     };
     let got = serde_json::json!({
         "text": text,
-        "line": line(input["timestamp"].as_str()?, &text, input["caller"].as_str(), host),
+        "line": line(need!(input["timestamp"].as_str(), "`input.timestamp`"), &text, input["caller"].as_str(), host),
         "engine": place.engine().name(host),
     });
     (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
@@ -814,8 +870,7 @@ fn run_unmatched(case: &Value) -> Option<String> {
             .map(String::from)
             .collect()
     };
-    let arguments: Vec<Unmatched> = input["arguments"]
-        .as_array()?
+    let arguments: Vec<Unmatched> = need!(input["arguments"].as_array(), "`input.arguments`")
         .iter()
         .map(|a| Unmatched {
             name: a["name"].as_str().map(String::from),
@@ -823,14 +878,14 @@ fn run_unmatched(case: &Value) -> Option<String> {
         })
         .collect();
     let relation = Relation::CallArgumentsUnmatched {
-        function: input["function"].as_str()?.to_string(),
+        function: need!(input["function"].as_str(), "`input.function`").to_string(),
         parameters: strings("parameters"),
         keyword: strings("keyword"),
         given: strings("given"),
         received: unmatched_received(&arguments),
         arguments,
     };
-    let s: &dyn Syntax = match input["host"].as_str()? {
+    let s: &dyn Syntax = match need!(input["host"].as_str(), "`input.host`") {
         "R" => &RSyntax,
         _ => &Neutral,
     };
@@ -856,13 +911,19 @@ fn run_missing(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         return Some("a `missing` case needs the suite's `ir`".into());
     };
     let input = &case["input"];
-    let q = QualifiedName::parse(case["type"].as_str()?).ok()?;
-    let s: &dyn Syntax = match input["host"].as_str()? {
+    let q = need!(type_name(&case["type"]), "`type`");
+    let s: &dyn Syntax = match need!(input["host"].as_str(), "`input.host`") {
         "R" => &RSyntax,
         _ => &Neutral,
     };
     let method = input["method"].as_str();
-    let Some(d) = argument_missing(docs, &q, method, input["parameter"].as_str()?, s) else {
+    let Some(d) = argument_missing(
+        docs,
+        &q,
+        method,
+        need!(input["parameter"].as_str(), "`input.parameter`"),
+        s,
+    ) else {
         return Some("the suite declares no such parameter".into());
     };
     let got = serde_json::json!({
@@ -875,8 +936,6 @@ fn run_missing(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
 }
 
-/// Runs one `clean_names` case: the clean names of the input's names in the
-/// style of `options.style`, after the names of `like`, compared exactly.
 /// A case of `set_call`: the reader of a call of `r8set()` over the kinds of
 /// its arguments (`SetCall::of()`), then the columns of `x` that `types`
 /// converts (`SetCall::add_converted()`), over `options.held`, and the
@@ -1011,12 +1070,16 @@ fn run_set_call(case: &Value) -> Option<String> {
     (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
 }
 
+/// Runs one `clean_names` case: the clean names of the input's names in the
+/// style of `options.style`, after the names of `like`, compared exactly.
 fn run_clean_names(case: &Value) -> Option<String> {
     use rtemis_r8::name::clean::{Like, Style, clean_names};
-    let style = Style::parse(case["options"]["style"].as_str()?)?;
+    let style = need!(
+        Style::parse(need!(case["options"]["style"].as_str(), "`options.style`")),
+        "`options.style`"
+    );
     let ascii = case["options"]["ascii"].as_bool().unwrap_or(true);
-    let names: Vec<&str> = case["input"]["names"]
-        .as_array()?
+    let names: Vec<&str> = need!(case["input"]["names"].as_array(), "`input.names`")
         .iter()
         .filter_map(Value::as_str)
         .collect();
@@ -1034,8 +1097,7 @@ fn run_clean_names(case: &Value) -> Option<String> {
         })
         .unwrap_or_default();
     let got = clean_names(&names, style, ascii, &like);
-    let want: Vec<&str> = case["expect"]["names"]
-        .as_array()?
+    let want: Vec<&str> = need!(case["expect"]["names"].as_array(), "`expect.names`")
         .iter()
         .filter_map(Value::as_str)
         .collect();
@@ -1050,7 +1112,7 @@ fn run_text(case: &Value) -> Option<String> {
         Err(e) => return Some(format!("the expression does not read: {e}")),
     };
     let got = rtemis_r8::rules::text::text(&e);
-    let want = case["expect"]["text"].as_str()?;
+    let want = need!(case["expect"]["text"].as_str(), "`expect.text`");
     if got != want {
         return Some(format!("expected {want:?}, got {got:?}"));
     }
@@ -1165,8 +1227,8 @@ fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         .unwrap_or_default();
     let function = options["function"].as_str().unwrap_or("R8::map");
     let plan = if let Some(typed) = options["typed"].as_str() {
-        let typed = QualifiedName::parse(typed).ok()?;
-        let items = case["input"].as_array()?.len() as u64;
+        let typed = need!(QualifiedName::parse(typed), "`options.typed`");
+        let items = need!(case["input"].as_array(), "`input`").len() as u64;
         list_plan(
             &ListCall {
                 function,
@@ -1178,7 +1240,7 @@ fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             docs,
         )
     } else {
-        let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+        let ty = need!(type_name(&case["type"]), "`type`");
         let Some(TypeDef::Table(def)) = docs.find(&ty) else {
             return Some(format!("`{ty}` is not a table of the suite's `ir`"));
         };
@@ -1262,7 +1324,7 @@ fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             &mut rtemis_r8::rules::calc::OwnColumns,
             Some(&mut trace),
         );
-        let mut run = trace.plan?;
+        let mut run = need!(trace.plan, "the run's plan");
         for n in &mut run.nodes {
             n.status = rtemis_r8::plan::Status::Pending;
             n.t_start = None;
@@ -1281,19 +1343,23 @@ fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         plan
     };
     let got = serde_json::json!({
-        "plan": serde_json::to_value(&plan).ok()?,
+        "plan": need!(serde_json::to_value(&plan), "the plan's JSON"),
         "headline": headline(&plan, "R"),
         "mermaid": mermaid(&plan, "R"),
     });
     (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
 }
 
+/// Runs one `call` case: the errors of the document of a call of the
+/// function `type`, and the rules left unchecked. The arguments of a valid
+/// call satisfy the function's JSON Schema of arguments, and those of a call
+/// whose problems are all structural do not.
 fn run_call(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::call::{arguments_schema, read_call};
     let Some(docs) = ir else {
         return Some("a `call` case needs the suite's `ir`".into());
     };
-    let f = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let f = need!(type_name(&case["type"]), "`type`");
     let text = case["input"].to_string();
     let mut cache = rtemis_r8::validate::RuleCache::new();
     let rule_of = |e: &rtemis_r8::validate::ValueError| match (&e.rule, e.rule_index) {
@@ -1371,11 +1437,14 @@ fn run_set_rules(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let Some(docs) = ir else {
         return Some("a `set_rules` case needs the suite's `ir`".into());
     };
-    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let ty = need!(type_name(&case["type"]), "`type`");
     let Some(TypeDef::Table(def)) = docs.find(&ty) else {
         return Some(format!("`{ty}` is not a table of the suite's `ir`"));
     };
-    let own: Vec<RuleDef> = serde_json::from_value(case["options"]["rules"].clone()).ok()?;
+    let own: Vec<RuleDef> = need!(
+        serde_json::from_value(case["options"]["rules"].clone()),
+        "`options.rules`"
+    );
     let table = rtemis_r8::access::Json::new(&case["input"]);
     let found = check_own_rules(
         table,
@@ -1434,20 +1503,24 @@ fn run_set_rules(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
 fn run_keep_rules(case: &Value) -> Option<String> {
     use rtemis_r8::ir::RuleDef;
     use rtemis_r8::metadata::TableMetadata;
-    let rules: Vec<RuleDef> = serde_json::from_value(case["input"]["rules"].clone()).ok()?;
-    let renames: std::collections::BTreeMap<String, String> = case["options"]
-        .get("renames")
-        .map(|r| serde_json::from_value(r.clone()))
-        .transpose()
-        .ok()?
-        .unwrap_or_default();
-    let columns: Vec<String> = serde_json::from_value(case["options"]["columns"].clone()).ok()?;
+    let rules: Vec<RuleDef> = need!(
+        serde_json::from_value(case["input"]["rules"].clone()),
+        "`input.rules`"
+    );
+    let renames: std::collections::BTreeMap<String, String> = match case["options"].get("renames") {
+        Some(r) => need!(serde_json::from_value(r.clone()), "`options.renames`"),
+        None => Default::default(),
+    };
+    let columns: Vec<String> = need!(
+        serde_json::from_value(case["options"]["columns"].clone()),
+        "`options.columns`"
+    );
     let (kept, dropped) = TableMetadata::empty(columns.len())
         .with_rules(rules)
         .rename_rules(&|n| renames.get(n).cloned())
         .split_rules(|n| columns.iter().any(|c| c == n));
     let got = serde_json::json!({
-        "rules": serde_json::to_value(kept.rules()).ok()?,
+        "rules": need!(serde_json::to_value(kept.rules()), "the rules' JSON"),
         "dropped": dropped
             .into_iter()
             .map(|(at, columns)| serde_json::json!({"rule_index": at, "columns": columns}))
@@ -1465,15 +1538,18 @@ fn run_rules_of(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let Some(docs) = ir else {
         return Some("a `rules_of` case needs the suite's `ir`".into());
     };
-    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let ty = need!(type_name(&case["type"]), "`type`");
     let Some(TypeDef::Table(def)) = docs.find(&ty) else {
         return Some(format!("`{ty}` is not a table of the suite's `ir`"));
     };
-    let own: Vec<RuleDef> = serde_json::from_value(case["input"]["rules"].clone()).ok()?;
+    let own: Vec<RuleDef> = need!(
+        serde_json::from_value(case["input"]["rules"].clone()),
+        "`input.rules`"
+    );
     let rules = TableMetadata::empty(def.columns.len())
         .with_rules(own)
         .rules_with_type(def);
-    let got = serde_json::json!({"rules": serde_json::to_value(rules).ok()?});
+    let got = serde_json::json!({"rules": need!(serde_json::to_value(rules), "the rules' JSON")});
     (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
 }
 
@@ -1489,7 +1565,7 @@ fn run_columns(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let Some(docs) = ir else {
         return Some("a `columns` case needs the suite's `ir`".into());
     };
-    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let ty = need!(type_name(&case["type"]), "`type`");
     let Some(TypeDef::Table(def)) = docs.find(&ty) else {
         return Some(format!("`{ty}` is not a table of the suite's `ir`"));
     };
@@ -1543,7 +1619,7 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let Some(docs) = ir else {
         return Some("an `assign` case needs the suite's `ir`".into());
     };
-    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let ty = need!(type_name(&case["type"]), "`type`");
     let Some(TypeDef::Table(def)) = docs.find(&ty) else {
         return Some(format!("`{ty}` is not a table of the suite's `ir`"));
     };
@@ -1556,7 +1632,7 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         f.description = v["description"].as_str().map(str::to_string);
         f
     };
-    let columns = input["columns"].as_array()?;
+    let columns = need!(input["columns"].as_array(), "`input.columns`");
     let names: Vec<&str> = columns.iter().filter_map(|c| c["name"].as_str()).collect();
     let held: Vec<FieldType> = columns.iter().filter_map(|c| type_of(&c["type"])).collect();
     let mut b = TableMetadata::builder(columns.len());
@@ -1569,15 +1645,12 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             facts_of(c),
         );
     }
-    let own: Vec<RuleDef> = input
-        .get("rules")
-        .map(|r| serde_json::from_value(r.clone()))
-        .transpose()
-        .ok()?
-        .unwrap_or_default();
+    let own: Vec<RuleDef> = match input.get("rules") {
+        Some(r) => need!(serde_json::from_value(r.clone()), "`input.rules`"),
+        None => Vec::new(),
+    };
     let meta = b.finish().with_rules(own);
-    let given: Vec<GivenColumn<'_>> = input["given"]
-        .as_array()?
+    let given: Vec<GivenColumn<'_>> = need!(input["given"].as_array(), "`input.given`")
         .iter()
         .map(|g| GivenColumn {
             name: g["name"].as_str().unwrap_or_default(),
@@ -1696,12 +1769,12 @@ fn run_rename(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let Some(docs) = ir else {
         return Some("a `rename` case needs the suite's `ir`".into());
     };
-    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let ty = need!(type_name(&case["type"]), "`type`");
     let Some(TypeDef::Table(def)) = docs.find(&ty) else {
         return Some(format!("`{ty}` is not a table of the suite's `ir`"));
     };
     let input = &case["input"];
-    let doc = input.as_object()?;
+    let doc = need!(input.as_object(), "`input`");
     let names: Vec<&str> = doc
         .keys()
         .map(String::as_str)
@@ -1726,7 +1799,7 @@ fn run_rename(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         );
     }
     let own: Vec<RuleDef> = match input.get("$rules") {
-        Some(r) => serde_json::from_value(r.clone()).ok()?,
+        Some(r) => need!(serde_json::from_value(r.clone()), "`input.$rules`"),
         None => Vec::new(),
     };
     let meta = b.finish().with_rules(own);
@@ -1764,7 +1837,7 @@ fn run_rename(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                 names: names.iter().map(|n| n.to_string()).collect(),
                 one: false,
             }));
-            return compare(record(r.record(s)?));
+            return compare(record(need!(r.record(s), "the refusal's record")));
         }
     };
     // The table of the columns checked, each under its name in the result.
@@ -1800,7 +1873,7 @@ fn run_rename(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             let got = sorted_errors(e.into_iter().map(|e| (e.path, e.code.to_string(), None)));
             return Some(format!("refused by the values: {got:?}"));
         }
-        Err(r) => return compare(record(r.record(s)?)),
+        Err(r) => return compare(record(need!(r.record(s), "the refusal's record"))),
     };
     let order: Vec<usize> = r
         .columns
@@ -1823,12 +1896,13 @@ fn run_rename(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             facts.insert(result[i].to_string(), Value::Object(m));
         }
     }
-    let rules: Vec<Value> = r
+    let rules: Result<Vec<Value>, _> = r
         .meta
         .rules()
         .iter()
-        .map(|r| serde_json::to_value(r).ok())
-        .collect::<Option<_>>()?;
+        .map(serde_json::to_value)
+        .collect::<Result<_, _>>();
+    let rules: Vec<Value> = need!(rules, "the rules' JSON");
     let got = serde_json::json!({
         "names": result,
         "$columns": columns,
@@ -1838,7 +1912,7 @@ fn run_rename(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let want = &case["expect"]["value"]["document"];
     let member = |k: &str, empty: Value| want.get(k).cloned().unwrap_or(empty);
     let want = serde_json::json!({
-        "names": want.as_object()?.keys().filter(|k| !k.starts_with('$')).collect::<Vec<_>>(),
+        "names": need!(want.as_object(), "`expect.value.document`").keys().filter(|k| !k.starts_with('$')).collect::<Vec<_>>(),
         "$columns": member("$columns", serde_json::json!({})),
         "$facts": member("$facts", serde_json::json!({})),
         "$rules": member("$rules", serde_json::json!([])),
@@ -1854,14 +1928,15 @@ fn run_check(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let Some(docs) = ir else {
         return Some("a `check` case needs the suite's `ir`".into());
     };
-    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let ty = need!(type_name(&case["type"]), "`type`");
     let Some(TypeDef::Table(def)) = docs.find(&ty) else {
         return Some(format!("`{ty}` is not a table of the suite's `ir`"));
     };
     let table = rtemis_r8::access::Json::new(&case["input"]);
     let done = match case.get("options").and_then(|o| o.get("rules")) {
         Some(rules) => {
-            let rules: Vec<RuleDef> = serde_json::from_value(rules.clone()).unwrap();
+            let rules: Vec<RuleDef> =
+                need!(serde_json::from_value(rules.clone()), "`options.rules`");
             check_rules(table, &rules, docs, 10)
         }
         None => check_table(
@@ -1921,7 +1996,7 @@ fn run_filter(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let Some(docs) = ir else {
         return Some("a `filter` case needs the suite's `ir`".into());
     };
-    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let ty = need!(type_name(&case["type"]), "`type`");
     let Some(TypeDef::Table(def)) = docs.find(&ty) else {
         return Some(format!("`{ty}` is not a table of the suite's `ir`"));
     };
@@ -1929,7 +2004,10 @@ fn run_filter(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     if !problems.is_empty() {
         return Some(format!("the input is invalid: {problems:?}"));
     }
-    let rule = Logic::from_value(&case["options"]["rule"]).unwrap();
+    let rule = need!(
+        Logic::from_value(&case["options"]["rule"]).map_err(|e| format!("{e:?}")),
+        "`options.rule`"
+    );
     let table = rtemis_r8::access::Json::new(&case["input"]);
     let got = match choose_rows(table, def, &rule, docs) {
         Ok(chosen) => serde_json::json!({ "rows": chosen.rows }),
@@ -1984,8 +2062,8 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         }
     };
     let ((tx, x), (ty, y)) = match (
-        table(case["type"].as_str()?),
-        table(options["type_y"].as_str()?),
+        table(need!(case["type"].as_str(), "`type`")),
+        table(need!(options["type_y"].as_str(), "`options.type_y`")),
     ) {
         (Ok(a), Ok(b)) => (a, b),
         (Err(m), _) | (_, Err(m)) => return Some(m),
@@ -2254,7 +2332,7 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                 && let Ok(p) = &explained
             {
                 got["plan"] = serde_json::json!({
-                    "plan": serde_json::to_value(p).ok()?,
+                    "plan": need!(serde_json::to_value(p), "the plan's JSON"),
                     "headline": headline(p, "R"),
                     "mermaid": mermaid(p, "R"),
                 });
@@ -2285,7 +2363,7 @@ fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let Some(docs) = ir else {
         return Some("an `unpivot` case needs the suite's `ir`".into());
     };
-    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let ty = need!(type_name(&case["type"]), "`type`");
     let Some(TypeDef::Table(def)) = docs.find(&ty) else {
         return Some(format!("`{ty}` is not a table of the suite's `ir`"));
     };
@@ -2521,7 +2599,7 @@ fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                 && let Ok(p) = &explained
             {
                 got["plan"] = serde_json::json!({
-                    "plan": serde_json::to_value(p).ok()?,
+                    "plan": need!(serde_json::to_value(p), "the plan's JSON"),
                     "headline": headline(p, "R"),
                     "mermaid": mermaid(p, "R"),
                 });
@@ -2586,7 +2664,7 @@ fn run_pivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let Some(docs) = ir else {
         return Some("a `pivot` case needs the suite's `ir`".into());
     };
-    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let ty = need!(type_name(&case["type"]), "`type`");
     let Some(TypeDef::Table(def)) = docs.find(&ty) else {
         return Some(format!("`{ty}` is not a table of the suite's `ir`"));
     };
@@ -2847,7 +2925,7 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
     let Some(docs) = ir else {
         return Some(format!("a `{op}` case needs the suite's `ir`"));
     };
-    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let ty = need!(type_name(&case["type"]), "`type`");
     let Some(TypeDef::Table(def)) = docs.find(&ty) else {
         return Some(format!("`{ty}` is not a table of the suite's `ir`"));
     };
@@ -2909,7 +2987,8 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
                     Kind::Civil => "civil_datetime",
                 };
                 // `compute()` holds every column.
-                let cells: Vec<Value> = match c.data.as_ref()? {
+                let data = need!(c.data.as_ref(), format!("the data of `{name}`"));
+                let cells: Vec<Value> = match data {
                     Data::Logical(v) => v.iter().map(|x| serde_json::json!(x)).collect(),
                     Data::Integer(v) => v.iter().map(|x| serde_json::json!(x)).collect(),
                     // R's missing double is `null`, and a double that is not
@@ -3087,7 +3166,7 @@ fn run_refine(
     let Some(compiled) = ir else {
         return Some("a `refine` case needs the suite's `ir`".into());
     };
-    let ty = QualifiedName::parse(ty.as_str()?).ok()?;
+    let ty = need!(type_name(ty), "`type`");
     let registered = match IrDocument::from_json(&input.to_string(), &rtemis_r8::rules::NoLookup) {
         Ok(d) => DocumentSet::from(vec![d]),
         Err(e) => return Some(format!("the input does not read: {e}")),
@@ -3115,7 +3194,7 @@ fn run_update(
     let Some(made) = ir else {
         return Some("an `update` case needs the suite's `ir`".into());
     };
-    let ty = QualifiedName::parse(ty.as_str()?).ok()?;
+    let ty = need!(type_name(ty), "`type`");
     // The declarations are read back from their record, whose decoded
     // declarations hash to the declaration hash.
     let record = rtemis_r8::canonical::declaration_record(&ty, made);

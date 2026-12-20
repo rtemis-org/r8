@@ -22,6 +22,8 @@ use rtemis_r8::r8d::{
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use serde_json::{Map, Value, json};
 
+use super::{Needed, type_name};
+
 use super::host;
 
 /// A double as the corpus writes it: a number, `"NaN"`, `"Infinity"`,
@@ -639,7 +641,7 @@ pub fn run_write(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let Some(docs) = ir else {
         return Some("an `r8d_write` case needs the suite's `ir`".into());
     };
-    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let ty = need!(type_name(&case["type"]), "`type`");
     let host = match host::Host::read(&case["input"]) {
         Ok(h) => h,
         Err(e) => return Some(format!("the input does not read: {e}")),
@@ -694,7 +696,7 @@ pub fn run_write(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
 /// its rows and columns compared with `expect`, and written again to the same
 /// bytes; or `expect.refused`, the code of the refusal.
 pub fn run_read(case: &Value) -> Option<String> {
-    let bytes = base64_decode(case["input"]["bytes"].as_str()?);
+    let bytes = base64_decode(need!(case["input"]["bytes"].as_str(), "`input.bytes`"));
     let expect = &case["expect"];
     let read = read_value(&bytes, None).and_then(|mut r| {
         let table = match r.reader.contents().table {
@@ -739,7 +741,7 @@ pub fn run_descriptor_write(ir: Option<&DocumentSet>, case: &Value) -> Option<St
     let Some(docs) = ir else {
         return Some("a `descriptor_write` case needs the suite's `ir`".into());
     };
-    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let ty = need!(type_name(&case["type"]), "`type`");
     let host = match host::Host::read(&case["input"]) {
         Ok(h) => h,
         Err(e) => return Some(format!("the input does not read: {e}")),
@@ -798,7 +800,7 @@ pub fn run_descriptor_write(ir: Option<&DocumentSet>, case: &Value) -> Option<St
 /// the refusal, and for cells that differ, `expect.columns`, the columns that
 /// it names.
 pub fn run_descriptor_read(case: &Value) -> Option<String> {
-    let bytes = base64_decode(case["input"]["bytes"].as_str()?);
+    let bytes = base64_decode(need!(case["input"]["bytes"].as_str(), "`input.bytes`"));
     let expect = &case["expect"];
     let got = match read_by(&bytes, &case["input"]["cells"]) {
         Ok(d) => {
