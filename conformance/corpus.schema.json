@@ -137,6 +137,7 @@
             "assign",
             "set_call",
             "rules_of",
+            "columns",
             "r8d_write",
             "r8d_read",
             "descriptor_write",
@@ -4539,6 +4540,92 @@
                 "rules": {
                   "description": "The rules that the value's rows satisfy, in order, as the IR holds them.",
                   "type": "array"
+                }
+              }
+            }
+          },
+          "not": {
+            "required": [
+              "options"
+            ]
+          }
+        },
+        {
+          "required": [
+            "type",
+            "input",
+            "expect"
+          ],
+          "properties": {
+            "op": {
+              "const": "columns"
+            },
+            "input": {
+              "description": "A table value's JSON document.",
+              "type": "object"
+            },
+            "expect": {
+              "type": "object",
+              "required": [
+                "columns"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "columns": {
+                  "description": "The rows of `R8::Columns`, one for each column in order: `name`, `base_type`, `type` in R8's notation, `unit`, `description`, `of`, and `source_name`, each a string or null, and `declared`.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "base_type",
+                      "type",
+                      "unit",
+                      "description",
+                      "of",
+                      "source_name",
+                      "declared"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "base_type": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "type": "string"
+                      },
+                      "unit": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "description": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "of": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "source_name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "declared": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
                 }
               }
             }

@@ -1,0 +1,349 @@
+{
+  "$corpus": 1,
+  "description": "The rows of `R8::Columns` that `r8columns()` gives of a table, one for each column in order: its name, base type, type, unit, description, `of`, source name, and whether the table's type declares it.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "tab",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Open",
+          "description": "",
+          "version": 1,
+          "columns": [],
+          "open": true
+        },
+        {
+          "kind": "table",
+          "name": "Lab",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "w",
+              "type": {
+                "kind": "double",
+                "min": 0.0
+              },
+              "description": "Weight.",
+              "unit": "kg"
+            },
+            {
+              "name": "g",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "factor",
+                  "levels": [
+                    "a",
+                    "b"
+                  ]
+                }
+              },
+              "description": ""
+            }
+          ],
+          "open": true
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "extra-columns-with-facts",
+      "description": "Each column of an open table without declared columns has its stored type and the facts of the table's metadata: a unit and a description, a source name, and `of`, the column whose original texts it holds.",
+      "op": "columns",
+      "type": "tab::Open",
+      "input": {
+        "$length": 2,
+        "dose": [
+          1.5,
+          2.0
+        ],
+        "dose_text": [
+          "1.5",
+          "2"
+        ],
+        "Age (years)": [
+          40,
+          null
+        ],
+        "$columns": {
+          "dose": {
+            "kind": "double"
+          },
+          "dose_text": {
+            "kind": "character"
+          },
+          "Age (years)": {
+            "kind": "option",
+            "inner": {
+              "kind": "integer"
+            }
+          }
+        },
+        "$order": [
+          "dose",
+          "dose_text",
+          "Age (years)"
+        ],
+        "$facts": {
+          "dose": {
+            "unit": "mg",
+            "description": "The dose."
+          },
+          "dose_text": {
+            "of": "dose"
+          },
+          "Age (years)": {
+            "source_name": "Age, years"
+          }
+        }
+      },
+      "expect": {
+        "columns": [
+          {
+            "name": "dose",
+            "base_type": "double",
+            "type": "double",
+            "unit": "mg",
+            "description": "The dose.",
+            "of": null,
+            "source_name": null,
+            "declared": false
+          },
+          {
+            "name": "dose_text",
+            "base_type": "character",
+            "type": "character",
+            "unit": null,
+            "description": null,
+            "of": "dose",
+            "source_name": null,
+            "declared": false
+          },
+          {
+            "name": "Age (years)",
+            "base_type": "integer",
+            "type": "optional integer",
+            "unit": null,
+            "description": null,
+            "of": null,
+            "source_name": "Age, years",
+            "declared": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "declared-and-extra-columns",
+      "description": "A declared column has its declared type and the unit and the description of its declaration; an empty description is none. An extra column has its stored type and its own facts.",
+      "op": "columns",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "w": [
+          60.5,
+          72.0
+        ],
+        "g": [
+          "a",
+          null
+        ],
+        "flag": [
+          true,
+          false
+        ],
+        "$columns": {
+          "flag": {
+            "kind": "logical"
+          }
+        },
+        "$facts": {
+          "flag": {
+            "description": "Whether the visit was late."
+          }
+        }
+      },
+      "expect": {
+        "columns": [
+          {
+            "name": "id",
+            "base_type": "integer",
+            "type": "integer",
+            "unit": null,
+            "description": null,
+            "of": null,
+            "source_name": null,
+            "declared": true
+          },
+          {
+            "name": "w",
+            "base_type": "double",
+            "type": "double [0, Inf)",
+            "unit": "kg",
+            "description": "Weight.",
+            "of": null,
+            "source_name": null,
+            "declared": true
+          },
+          {
+            "name": "g",
+            "base_type": "factor",
+            "type": "optional factor {\"a\", \"b\"}",
+            "unit": null,
+            "description": null,
+            "of": null,
+            "source_name": null,
+            "declared": true
+          },
+          {
+            "name": "flag",
+            "base_type": "logical",
+            "type": "logical",
+            "unit": null,
+            "description": "Whether the visit was late.",
+            "of": null,
+            "source_name": null,
+            "declared": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "kinds-of-columns",
+      "description": "The base type of each column is its type without type_option() and without its constraints, and its type is written in R8's notation.",
+      "op": "columns",
+      "type": "tab::Open",
+      "input": {
+        "$length": 1,
+        "day": [
+          "2024-03-01"
+        ],
+        "at": [
+          "2024-03-01T10:00:00.000000Z"
+        ],
+        "grade": [
+          "low"
+        ],
+        "n": [
+          null
+        ],
+        "s": [
+          "x"
+        ],
+        "$columns": {
+          "day": {
+            "kind": "date"
+          },
+          "at": {
+            "kind": "posixct",
+            "zone": "UTC"
+          },
+          "grade": {
+            "kind": "factor",
+            "levels": [
+              "low",
+              "high"
+            ],
+            "ordered": true
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "integer"
+            }
+          },
+          "s": {
+            "kind": "character"
+          }
+        },
+        "$order": [
+          "day",
+          "at",
+          "grade",
+          "n",
+          "s"
+        ]
+      },
+      "expect": {
+        "columns": [
+          {
+            "name": "day",
+            "base_type": "date",
+            "type": "date",
+            "unit": null,
+            "description": null,
+            "of": null,
+            "source_name": null,
+            "declared": false
+          },
+          {
+            "name": "at",
+            "base_type": "posixct",
+            "type": "date-time in UTC",
+            "unit": null,
+            "description": null,
+            "of": null,
+            "source_name": null,
+            "declared": false
+          },
+          {
+            "name": "grade",
+            "base_type": "factor",
+            "type": "ordered factor {\"low\", \"high\"}",
+            "unit": null,
+            "description": null,
+            "of": null,
+            "source_name": null,
+            "declared": false
+          },
+          {
+            "name": "n",
+            "base_type": "integer",
+            "type": "optional integer",
+            "unit": null,
+            "description": null,
+            "of": null,
+            "source_name": null,
+            "declared": false
+          },
+          {
+            "name": "s",
+            "base_type": "character",
+            "type": "character",
+            "unit": null,
+            "description": null,
+            "of": null,
+            "source_name": null,
+            "declared": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-columns",
+      "description": "A table of no columns has no rows of `R8::Columns`.",
+      "op": "columns",
+      "type": "tab::Open",
+      "input": {
+        "$length": 3
+      },
+      "expect": {
+        "columns": []
+      }
+    }
+  ]
+}

@@ -41,6 +41,7 @@
             "rename",
             "set_call",
             "rules_of",
+            "columns",
             "r8d_write",
             "r8d_read",
             "descriptor_write",
@@ -83,7 +84,8 @@
             "convert",
             "summarize",
             "map",
-            "set_rules"
+            "set_rules",
+            "columns"
           ],
           "skips": {
             "r8d/descriptor:describe-dates-of-integers": "R holds a date as a double, and the case's dates are stored as integers",

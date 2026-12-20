@@ -193,11 +193,13 @@ test_that("R's functions give the tables and the refusals of the corpus", {
     c("index", "take", "select", "drop", "sort", "rename", "bind", "convert")
   )
   out <- file.path(dirname(dirname(dir)), "target", "conformance", "R8")
+  dir.create(out, recursive = TRUE, showWarnings = FALSE)
   suites <- corpus_suites(dir)
   expect_setequal(
     names(suites),
     c(
       "bind.json",
+      "columns.json",
       "convert.json",
       "index.json",
       "rename.json",
@@ -207,7 +209,8 @@ test_that("R's functions give the tables and the refusals of the corpus", {
     )
   )
   ran <- 0L
-  for (file in names(suites)) {
+  # The rows of `R8::Columns` are the next test's.
+  for (file in setdiff(names(suites), "columns.json")) {
     suite <- suites[[file]]
     versions <- list()
     integers <- list()
@@ -458,4 +461,58 @@ test_that("R's functions give the tables and the refusals of the corpus", {
   }
   report$close()
   expect_gte(ran, 50L)
+})
+
+
+test_that("r8columns() gives the rows of R8::Columns of the corpus", {
+  dir <- corpus_dir("table")
+  skip_if(is.null(dir), "the conformance corpus is not in a source package")
+  report <- corpus_report("columns", "columns")
+  suite <- corpus_suites(dir)[["columns.json"]]
+  versions <- list()
+  for (doc in suite[["ir"]]) {
+    for (t in doc[["types"]]) {
+      versions[[paste0(doc[["namespace"]], "::", t[["name"]])]] <- t[[
+        "version"
+      ]]
+      expect_length(r8_declare_type(t, doc[["namespace"]])[["code"]], 0L)
+    }
+  }
+  texts <- c(
+    "name",
+    "base_type",
+    "type",
+    "unit",
+    "description",
+    "of",
+    "source_name"
+  )
+  for (case in suite[["cases"]]) {
+    report$start("table/columns.json", case)
+    type <- case[["type"]]
+    doc <- c(
+      list(
+        `$type` = type,
+        `$types` = stats::setNames(list(versions[[type]]), type)
+      ),
+      case[["input"]]
+    )
+    res <- r8_value_from_document(corpus_json(doc), type, FALSE)
+    rows <- case[["expect"]][["columns"]]
+    report$run({
+      expect_null(res[["errors"]], info = case[["id"]])
+      got <- r8columns(res[["value"]])
+      for (k in texts) {
+        want <- vapply(rows, function(r) r[[k]] %||% NA_character_, "")
+        expect_identical(
+          as.character(got[[k]]),
+          want,
+          info = paste(case[["id"]], k)
+        )
+      }
+      want <- vapply(rows, function(r) r[["declared"]], NA)
+      expect_identical(as.logical(got[["declared"]]), want, info = case[["id"]])
+    })
+  }
+  report$close()
 })

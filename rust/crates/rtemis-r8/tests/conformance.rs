@@ -527,6 +527,7 @@ fn conformance_corpus() {
                 "set_rules" => run_set_rules(ir.as_ref(), case),
                 "keep_rules" => run_keep_rules(case),
                 "rules_of" => run_rules_of(ir.as_ref(), case),
+                "columns" => run_columns(ir.as_ref(), case),
                 "assign" => run_assign(ir.as_ref(), case),
                 "rename" => run_rename(ir.as_ref(), case),
                 "call" => run_call(ir.as_ref(), case),
@@ -1473,6 +1474,57 @@ fn run_rules_of(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         .with_rules(own)
         .rules_with_type(def);
     let got = serde_json::json!({"rules": serde_json::to_value(rules).ok()?});
+    (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
+}
+
+/// Runs one `columns` case: the rows of `R8::Columns` that `r8columns()` gives
+/// of a value of the table type `type`, `input`, one for each of its columns,
+/// in order (`rtemis_r8::table::columns::columns()`).
+fn run_columns(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    use rtemis_r8::access::{Access, Json};
+    use rtemis_r8::ir::TypeDef;
+    use rtemis_r8::ir::notation::notation;
+    use rtemis_r8::rules::TypeLookup;
+    use rtemis_r8::table::columns::{COLUMN_NAMES, columns};
+    let Some(docs) = ir else {
+        return Some("a `columns` case needs the suite's `ir`".into());
+    };
+    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let Some(TypeDef::Table(def)) = docs.find(&ty) else {
+        return Some(format!("`{ty}` is not a table of the suite's `ir`"));
+    };
+    let problems = validate(&case["input"], &ty, docs);
+    if !problems.is_empty() {
+        return Some(format!("the input is invalid: {problems:?}"));
+    }
+    let doc = Json::new(&case["input"]);
+    let table = match doc.table(&def.columns, def.open) {
+        Ok(t) => t,
+        Err(e) => return Some(format!("the input is no table: {e:?}")),
+    };
+    let meta = match doc.table_metadata(&def.columns, &table) {
+        Ok(m) => m,
+        Err(e) => return Some(format!("the input's metadata does not read: {e:?}")),
+    };
+    let names = table.columns.iter().map(|(n, _)| n.as_ref());
+    let rows = columns(def, names.clone(), &meta, doc, |i| table.columns[i].1);
+    let mut out = Vec::new();
+    for (name, row) in names.zip(rows) {
+        let row = match row {
+            Ok(r) => r,
+            Err(e) => return Some(format!("column `{name}` does not read: {e:?}")),
+        };
+        let mut m = serde_json::Map::new();
+        m.insert("name".into(), name.into());
+        m.insert("base_type".into(), row.base_type.into());
+        m.insert("type".into(), notation(&row.ty).into());
+        for (k, v) in COLUMN_NAMES[3..7].iter().zip(row.facts()) {
+            m.insert((*k).into(), v.map_or(Value::Null, Value::from));
+        }
+        m.insert("declared".into(), row.declared.is_some().into());
+        out.push(Value::Object(m));
+    }
+    let got = serde_json::json!({ "columns": out });
     (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
 }
 
