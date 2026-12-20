@@ -537,3 +537,18 @@ scenario(
     expect_identical(nrow(x[k, ]), 0L)
   }
 )
+
+scenario(
+  "F72",
+  "a typed parameter whose default names itself",
+  situation = "A user's function passes a parameter whose default is its own name, `cols = cols`, to a parameter that names columns: `h <- function(x, cols = cols) r8select(x, cols); h(x)`.",
+  risk = "The search for the hint of a column's name follows the parameter's promise to itself and never ends.",
+  result = "R raises its own error of a promise under evaluation, and the call ends.",
+  code = {
+    x <- r8to_raven(data.frame(id = 1:3, dose = c(10, 20, 30)))
+    h <- function(x, cols = cols) r8select(x, cols)
+    e <- tryCatch(h(x), error = identity)
+    expect_false(inherits(e, "r8_error"))
+    expect_match(conditionMessage(e), "promise already under evaluation", fixed = TRUE)
+  }
+)

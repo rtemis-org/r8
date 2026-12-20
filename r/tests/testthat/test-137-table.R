@@ -1589,6 +1589,56 @@ test_that("the refusal of a column read as a variable receives the expression", 
   expect_identical(r8diagnostic(e)$received$kind, "expression")
 })
 
+test_that("an index names a column as a variable at any width, and another error is R's", {
+  w <- r8to_raven(stats::setNames(rep(list(1:2), 300L), paste0("v", 1:300)))
+  # An unbound name that is a column is R8's refusal, in an index and in a
+  # typed parameter; an unbound name that is no column is R's error.
+  refuses(w[v300], "index_reads_column")
+  refuses(w[, c(v1, v300)], "index_reads_column")
+  if (getRversion() >= "4.6.0") {
+    refuses(r8select(w, v300), "index_reads_column")
+  }
+  not_r8 <- function(expr) {
+    e <- tryCatch(expr, error = identity)
+    inherits(e, "error") && !inherits(e, "r8_error")
+  }
+  expect_true(not_r8(w[nothing_here]))
+  expect_true(not_r8(r8select(w, nothing_here)))
+  # A name that is a column and a variable reads the variable.
+  v300 <- 2L
+  expect_identical(names(w[v300]), "v2")
+  v300 <- "v2"
+  expect_identical(names(r8select(w, v300)), "v2")
+  # An argument passed on reads its value, and an unbound one is R's error.
+  g <- function(k) w[k, ]
+  expect_identical(nrow(g(1L)), 1L)
+  expect_true(not_r8(g(nothing_here)))
+  # An index that is a parameter with no value but its default is missing, as
+  # in a data frame.
+  f <- function(x, i = i) x[i, ]
+  d <- data.frame(a = 1:2, b = 3:4)
+  expect_identical(dim(f(r8to_raven(d))), dim(f(d)))
+  # An error of another source, where every name of the index is bound, is R's.
+  f <- function(...) stop("elsewhere")
+  k <- 1L
+  v1 <- 2L
+  expect_true(not_r8(w[f(k, v1), ]))
+  expect_error(w[f(k, v1), ], "elsewhere")
+  # An index that fails elsewhere and holds an unbound name of a column names
+  # that column.
+  r <- r8to_raven(iris)
+  e <- tryCatch(r[c(stop("e"), Species), ], error = identity)
+  expect_s3_class(e, "r8_error_index_reads_column")
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "The index reads `Species`, a column of the table and no variable. [index_reads_column]\n",
+      "    Expected: a rule for a condition on columns, rule(c(stop(\"e\"), Species))\n",
+      "    Received: the expression c(stop(\"e\"), Species)"
+    )
+  )
+})
+
 test_that("a table prints in a box, a missing text as <NA>, by display widths", {
   op <- options(width = 80L, r8.table_style = NULL)
   on.exit(options(op))

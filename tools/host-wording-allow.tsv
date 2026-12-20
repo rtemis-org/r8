@@ -38,7 +38,7 @@
 822	host:r/src/rust/src:wording
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
 0	host:r/src:descriptions
-2847	host:r/src:lines  # raised 2026-12-19: The raise of RT41, NULL as the empty index
+2858	host:r/src:lines  # raised 2026-12-19: The handler of a column's name in an index is installed wherever the index holds a symbol
 0	host:r/src:raises
 20	host:r/src:wording
 0	list:python/tests/conditions-without-code.tsv
