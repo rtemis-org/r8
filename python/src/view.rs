@@ -90,8 +90,8 @@ fn value(n: &Node) -> Value {
 }
 
 /// What a node is, in Python's terms, for a message.
-fn kind(n: &Node) -> String {
-    match n {
+fn kind(n: &Node) -> Shown {
+    Shown::Kind(match n {
         Node::None => "`None`".into(),
         Node::Bool(_) => "a `bool`".into(),
         Node::Int(_) | Node::BigInt(..) => "an `int`".into(),
@@ -106,7 +106,7 @@ fn kind(n: &Node) -> String {
         Node::Array(a) => {
             let of = match a.cells {
                 Cells::Float64(_) | Cells::Doubles(_) => "floating-point numbers",
-                Cells::Int32(_) | Cells::Integers(_) => "integers",
+                Cells::Int32(_) | Cells::Integers(_) | Cells::Unsigned(_) => "integers",
                 Cells::Bools(_) => "booleans",
             };
             match a.shape.len() {
@@ -115,8 +115,8 @@ fn kind(n: &Node) -> String {
             }
         }
         Node::Surrogate => "a `str` that holds a lone surrogate".into(),
-        Node::Other(class) => class.clone(),
-    }
+        Node::Other(class) => return Shown::Class(class.clone()),
+    })
 }
 
 impl<'a> JsonNode<'a> for Ref<'a> {
@@ -249,7 +249,7 @@ impl<'a> PyView<'a> {
     /// `type_mismatch`: the object is not of the kind `want`, named in
     /// Python's words.
     fn mismatch(self, want: ValueKind) -> Form {
-        Form::mismatch(want, Some(ValueForm::Python), &self.read(kind))
+        Form::mismatch_shown(want, Some(ValueForm::Python), self.read(kind))
     }
 
     /// Refuses an array whose cells are of another kind than `element`, or
@@ -286,9 +286,8 @@ fn exact(i: i64) -> bool {
 /// The problem of an `int` that a double does not hold.
 fn not_exact(found: &Shown) -> Form {
     let number = match found {
-        Shown::Number(digits) => digits,
-        Shown::Kind(kind) => kind,
-        _ => "an `int`",
+        Shown::Number(digits) => digits.clone(),
+        _ => found.neutral_phrase().unwrap_or_default(),
     };
     Form::new(
         "not_exact",
@@ -312,7 +311,7 @@ fn not_semi_structured(n: &Node) -> Form {
             "a semi-structured value: `None`, a `bool`, an `int`, a finite `float`, a `str`, or a `list` or a `dict` of semi-structured values",
             false,
         ),
-        Some(Shown::Kind(kind(n))),
+        Some(kind(n)),
     )
 }
 
@@ -530,7 +529,9 @@ impl<'a> Access<'a> for PyView<'a> {
         match self.at()? {
             Ref::Node(Node::Array(a)) => match a.cells {
                 Cells::Float64(_) | Cells::Doubles(_) => Some(Storage::Doubles),
-                Cells::Int32(_) | Cells::Integers(_) => Some(Storage::Integers),
+                Cells::Int32(_) | Cells::Integers(_) | Cells::Unsigned(_) => {
+                    Some(Storage::Integers)
+                }
                 Cells::Bools(_) => None,
             },
             Ref::Node(Node::List(v)) => {

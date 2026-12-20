@@ -1214,6 +1214,7 @@ impl Syntax for Neutral {
             Shown::Missing => "a missing value".to_string(),
             Shown::Kind(k) => k.clone(),
             Shown::MissingName(p) => format!("a list whose name {p} is missing"),
+            Shown::BitLength(_) | Shown::Class(_) => x.neutral_phrase().unwrap_or_default(),
             Shown::Zone(_) | Shown::Zones(_) | Shown::Unit(_) => found_phrase(x, self),
             Shown::Other => "a value of another kind".to_string(),
         }

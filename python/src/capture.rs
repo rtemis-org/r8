@@ -17,7 +17,7 @@
 use std::ffi::CStr;
 
 use pyo3::buffer::{Element, ElementType, PyBuffer, PyUntypedBuffer};
-use pyo3::exceptions::{PyBufferError, PyRecursionError, PyTypeError, PyValueError};
+use pyo3::exceptions::{PyBufferError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::pybacked::{PyBackedBytes, PyBackedStr};
 use pyo3::types::{
@@ -25,8 +25,9 @@ use pyo3::types::{
     PyFloat, PyInt, PyList, PyMemoryView, PyString, PyTimeAccess, PyTuple, PyTzInfo,
     PyTzInfoAccess,
 };
-use rtemis_r8::access::is_na_real;
+use rtemis_r8::access::{Form, is_na_real, too_deep};
 use rtemis_r8::canonical::days_from_civil;
+use rtemis_r8::problem::{Held, Segment, ValueForm, ValueKind};
 use rtemis_r8::rules::Shown;
 use rtemis_r8::validate::MAX_NESTING;
 
@@ -116,7 +117,18 @@ impl BigInt {
     pub fn shown(&self) -> Shown {
         match &self.digits {
             Some(d) => Shown::Number(d.clone()),
-            None => Shown::Kind(format!("an `int` of {} bits", self.bits)),
+            None => Shown::BitLength(self.bits),
+        }
+    }
+
+    /// `u64 -> BigInt`: a cell of a `uint64` array beyond the range of `i64`,
+    /// read as Python reads it, an `int`.
+    fn of_u64(x: u64) -> BigInt {
+        BigInt {
+            digits: Some(x.to_string()),
+            bits: u64::from(u64::BITS - x.leading_zeros()),
+            // The nearest double, where it is the number: `u128` holds 2^64.
+            double: Some(x as f64).filter(|&d| d as u128 == u128::from(x)),
         }
     }
 
@@ -145,6 +157,9 @@ pub enum Cells {
     Integers(Vec<i64>),
     /// Boolean cells.
     Bools(Vec<bool>),
+    /// The cells of a `uint64` array that holds a number beyond the range of
+    /// `i64`, each such cell read as an `int` beyond it ([`Node::BigInt`]).
+    Unsigned(Vec<u64>),
 }
 
 /// An array: its cells and its extents.
@@ -196,6 +211,10 @@ impl Array {
             Cells::Float64(_) | Cells::Doubles(_) => self.f64s()?.get(i).copied().map(Node::Float),
             Cells::Int32(_) => self.i32s()?.get(i).map(|&x| Node::Int(i64::from(x))),
             Cells::Integers(v) => v.get(i).copied().map(Node::Int),
+            Cells::Unsigned(v) => v.get(i).map(|&x| match i64::try_from(x) {
+                Ok(x) => Node::Int(x),
+                Err(_) => Node::BigInt(BigInt::of_u64(x)),
+            }),
             Cells::Bools(v) => v.get(i).copied().map(Node::Bool),
         }
     }
@@ -205,17 +224,43 @@ impl Array {
 const DAY: i64 = 86_400_000_000;
 
 /// The tree of the value `x`.
-pub fn capture(x: &Bound<'_, PyAny>) -> PyResult<Node> {
+pub fn capture(x: &Bound<'_, PyAny>) -> Result<Node, Refused> {
     node(x, 0)
 }
 
-fn node(x: &Bound<'_, PyAny>, depth: u32) -> PyResult<Node> {
+/// Why a value is not captured: an exception that Python raised, or the
+/// refusal of an object, the problem of its form at the segments of its path,
+/// which R8 raises as a value's problem ([`ValueError::of_form`]).
+/// spec: R8/cleanup#pythons-refusals
+pub enum Refused {
+    /// An exception that Python raised.
+    Python(PyErr),
+    /// The problem of an object's form, and the segments of its path.
+    Form(Form, Vec<Segment>),
+}
+
+impl From<PyErr> for Refused {
+    fn from(e: PyErr) -> Self {
+        Refused::Python(e)
+    }
+}
+
+impl Refused {
+    /// The refusal of a child at the segment `s` of its parent's path, which
+    /// a refusal meets once, at a depth of at most `2 * MAX_NESTING`.
+    fn under(mut self, s: impl FnOnce() -> Segment) -> Self {
+        if let Refused::Form(_, path) = &mut self {
+            path.insert(0, s());
+        }
+        self
+    }
+}
+
+fn node(x: &Bound<'_, PyAny>, depth: u32) -> Result<Node, Refused> {
     // The validator refuses a value that nests deeper than `MAX_NESTING`
     // (`too_deep`); a container in itself, which has no depth, ends here.
     if depth > 2 * MAX_NESTING {
-        return Err(PyRecursionError::new_err(
-            "the value nests without end or deeper than an R8 value may",
-        ));
+        return Err(Refused::Form(too_deep(), Vec::new()));
     }
     if x.is_none() {
         return Ok(Node::None);
@@ -227,7 +272,7 @@ fn node(x: &Bound<'_, PyAny>, depth: u32) -> PyResult<Node> {
     if let Ok(i) = x.cast::<PyInt>() {
         return match i.extract::<i64>() {
             Ok(v) => Ok(Node::Int(v)),
-            Err(_) => BigInt::new(i).map(Node::BigInt),
+            Err(_) => Ok(Node::BigInt(BigInt::new(i)?)),
         };
     }
     if let Ok(f) = x.cast::<PyFloat>() {
@@ -240,7 +285,7 @@ fn node(x: &Bound<'_, PyAny>, depth: u32) -> PyResult<Node> {
         });
     }
     if let Ok(t) = x.cast::<PyDateTime>() {
-        return datetime(t);
+        return Ok(datetime(t)?);
     }
     if let Ok(d) = x.cast::<PyDate>() {
         return Ok(Node::Date(days(d)));
@@ -251,18 +296,23 @@ fn node(x: &Bound<'_, PyAny>, depth: u32) -> PyResult<Node> {
     if let Ok(b) = x.cast::<PyByteArray>() {
         return Ok(Node::Bytes(b.clone().into()));
     }
+    let item = |(i, x): (usize, Bound<'_, PyAny>)| {
+        node(&x, depth + 1).map_err(|r| r.under(|| Segment::Element(i as u64, Held::Boxed)))
+    };
     if let Ok(l) = x.cast::<PyList>() {
         return l
             .iter()
-            .map(|x| node(&x, depth + 1))
-            .collect::<PyResult<_>>()
+            .enumerate()
+            .map(item)
+            .collect::<Result<_, _>>()
             .map(Node::List);
     }
     if let Ok(t) = x.cast::<PyTuple>() {
         return t
             .iter()
-            .map(|x| node(&x, depth + 1))
-            .collect::<PyResult<_>>()
+            .enumerate()
+            .map(item)
+            .collect::<Result<_, _>>()
             .map(Node::List);
     }
     if let Ok(d) = x.cast::<PyDict>() {
@@ -271,18 +321,22 @@ fn node(x: &Bound<'_, PyAny>, depth: u32) -> PyResult<Node> {
             .copy()?
             .iter()
             .map(|(k, v)| {
-                let k = k.cast::<PyString>().map_err(|_| {
-                    PyTypeError::new_err("the keys of a dictionary given to R8 are strings")
-                })?;
-                Ok((PyBackedStr::try_from(k.clone())?, node(&v, depth + 1)?))
+                let Ok(k) = k.cast::<PyString>() else {
+                    let found = Shown::Class(k.get_type().name()?.to_string());
+                    let f = Form::mismatch_shown(ValueKind::MapKey, Some(ValueForm::Python), found);
+                    return Err(Refused::Form(f, Vec::new()));
+                };
+                let k = PyBackedStr::try_from(k.clone())?;
+                let v = node(&v, depth + 1).map_err(|r| r.under(|| Segment::Key(k.to_string())))?;
+                Ok((k, v))
             })
-            .collect::<PyResult<_>>()
+            .collect::<Result<_, _>>()
             .map(Node::Dict);
     }
     if let Some(n) = array(x, depth)? {
         return Ok(n);
     }
-    Ok(Node::Other(format!("a `{}`", x.get_type().name()?)))
+    Ok(Node::Other(x.get_type().name()?.to_string()))
 }
 
 /// The number `x`, whose `NaN` is the one `NaN` that is no missing value.
@@ -327,7 +381,7 @@ fn datetime(t: &Bound<'_, PyDateTime>) -> PyResult<Node> {
 /// scalar of a buffer without dimensions, such as `numpy.int64(1)`. `None`
 /// for an object that exports none, or one of other cells, such as an array
 /// of `datetime64`. The error of an export that fails otherwise is raised.
-fn array(x: &Bound<'_, PyAny>, depth: u32) -> PyResult<Option<Node>> {
+fn array(x: &Bound<'_, PyAny>, depth: u32) -> Result<Option<Node>, Refused> {
     let py = x.py();
     // SAFETY: `x` is a live object.
     if unsafe { pyo3::ffi::PyObject_CheckBuffer(x.as_ptr()) } == 0 {
@@ -343,7 +397,7 @@ fn array(x: &Bound<'_, PyAny>, depth: u32) -> PyResult<Option<Node>> {
         Err(e) if e.is_instance_of::<PyBufferError>(py) || e.is_instance_of::<PyValueError>(py) => {
             return Ok(None);
         }
-        Err(e) => return Err(e),
+        Err(e) => return Err(e.into()),
     };
     let b = PyUntypedBuffer::get(&view)?;
     let shape = b.shape().to_vec();
@@ -402,14 +456,11 @@ fn array(x: &Bound<'_, PyAny>, depth: u32) -> PyResult<Option<Node>> {
             Cells::Integers(copied(&view, b, |x: u32| x.into())?)
         }
         ElementType::UnsignedInteger { bytes: 8 } => {
-            let v: Result<Vec<i64>, _> = copied(&view, b, |x: u64| i64::try_from(x))?
-                .into_iter()
-                .collect();
-            Cells::Integers(v.map_err(|_| {
-                PyValueError::new_err(
-                    "an array of `uint64` holds a number beyond the range of `int64`",
-                )
-            })?)
+            let v = copied(&view, b, |x: u64| x)?;
+            match v.iter().map(|&x| i64::try_from(x)).collect() {
+                Ok(v) => Cells::Integers(v),
+                Err(_) => Cells::Unsigned(v),
+            }
         }
         ElementType::Bool => Cells::Bools(
             bytes_of(&view)?
@@ -429,7 +480,7 @@ fn array(x: &Bound<'_, PyAny>, depth: u32) -> PyResult<Option<Node>> {
 
 /// The tree of an array of `numpy.ma`, whose masked cells are missing items;
 /// `None` for another object. Its buffer holds a number in a masked cell.
-fn masked(x: &Bound<'_, PyAny>, depth: u32) -> PyResult<Option<Node>> {
+fn masked(x: &Bound<'_, PyAny>, depth: u32) -> Result<Option<Node>, Refused> {
     let modules = x.py().import("sys")?.getattr("modules")?;
     let Ok(ma) = modules.get_item("numpy.ma") else {
         return Ok(None);

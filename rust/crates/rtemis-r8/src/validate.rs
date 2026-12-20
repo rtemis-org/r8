@@ -90,6 +90,25 @@ impl ValueError {
         e
     }
 
+    /// `(form, segments) -> ValueError`: the problem `form` of a host form at
+    /// the typed path `segments`, for a host that refuses a value before the
+    /// validator reads it, as Python's capture of an object does.
+    /// spec: R8/cleanup#pythons-refusals
+    pub fn of_form(form: Form, segments: Vec<Segment>) -> ValueError {
+        let path = crate::problem::pointer(&segments) + &form.suffix;
+        let (problem, found) = *form.parts;
+        let mut e = ValueError {
+            code: form.code,
+            path,
+            segments,
+            problem: Some(problem),
+            found,
+            ..Default::default()
+        };
+        e.message = e.sentence(&crate::problem::Neutral).unwrap_or_default();
+        e
+    }
+
     /// Whether the problem is a type that the registry does not hold.
     pub fn is_unknown_type(&self) -> bool {
         self.code == "unknown_type"
@@ -4517,6 +4536,39 @@ pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
 mod tests {
     use super::{BLOCK, RuleCache, doubles_ok, integers_ok};
     use crate::ir::{Bound, DoubleType, IntegerType};
+
+    /// A host's refusal of a form before validation is a value's problem at
+    /// its typed path, and an integer shown by its bits is worded alike in
+    /// every syntax, its digits grouped.
+    /// spec: R8/cleanup#pythons-refusals
+    #[test]
+    fn a_form_refused_by_a_host_is_a_problem_at_its_path() {
+        use crate::problem::{Held, Neutral, Problem, RSyntax, Segment, Syntax};
+        use crate::rules::Shown;
+        let found = Shown::BitLength(16_610);
+        let f = super::Form::problem(
+            "out_of_range",
+            Problem::IntegerRange {
+                semi_structured: false,
+            },
+            Some(found.clone()),
+        );
+        let at = vec![Segment::Field("x".into()), Segment::Element(1, Held::Boxed)];
+        let e = super::ValueError::of_form(f, at.clone());
+        assert_eq!((e.code, e.path.as_str()), ("out_of_range", "/x/1"));
+        assert_eq!(e.segments, at);
+        assert!(
+            e.message.contains("an integer of 16,610 bits"),
+            "{}",
+            e.message
+        );
+        let r = e.sentence(&RSyntax).unwrap_or_default();
+        assert!(r.contains("an integer of 16,610 bits"), "{r}");
+        assert_eq!(
+            Neutral.shown(&found),
+            found.neutral_phrase().unwrap_or_default()
+        );
+    }
 
     /// The JSON form's tagged integer beyond R8's integers is refused below
     /// the value, at `/$integer`, without the suggestion of a double, which

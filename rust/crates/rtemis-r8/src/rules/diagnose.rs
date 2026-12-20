@@ -62,6 +62,14 @@ pub enum Shown {
     /// A list whose name at this position, from 0, is missing, such as R's
     /// `NA`, which no name of a map can be.
     MissingName(i64),
+    /// An integer too large for a message to write its digits, by the number
+    /// of bits of its magnitude, as Python's `int.bit_length()` gives it.
+    /// spec: R8/cleanup#pythons-refusals
+    BitLength(u64),
+    /// A host's object by the name of its class, such as Python's `int`,
+    /// which every syntax writes with its article: "an `int`".
+    /// spec: R8/cleanup#pythons-refusals
+    Class(String),
     /// A struct, an enum, a map, or another value a diagnosis does not show.
     Other,
 }
@@ -81,7 +89,9 @@ impl Shown {
             | Shown::Zone(_)
             | Shown::Zones(_)
             | Shown::Unit(_)
-            | Shown::MissingName(_) => true,
+            | Shown::MissingName(_)
+            | Shown::BitLength(_)
+            | Shown::Class(_) => true,
             Shown::Number(_)
             | Shown::Position(_)
             | Shown::Bool(_)
@@ -92,6 +102,25 @@ impl Shown {
             | Shown::Absent
             | Shown::Missing
             | Shown::Other => false,
+        }
+    }
+
+    /// `Shown -> text`: the phrase of a value that the neutral syntax and
+    /// every other syntax write alike: the integer of `bits` bits, "an
+    /// integer of 16,610 bits", its digits grouped, and a host's class with
+    /// its article, "an `int`"; `None` for another value.
+    /// spec: R8/cleanup#pythons-refusals
+    pub fn neutral_phrase(&self) -> Option<String> {
+        match self {
+            Shown::BitLength(bits) => Some(format!(
+                "an integer of {} bits",
+                crate::message::group_digits(*bits)
+            )),
+            Shown::Class(name) => Some(format!(
+                "{} `{name}`",
+                crate::diagnostic::conversions::indefinite_article(name)
+            )),
+            _ => None,
         }
     }
 

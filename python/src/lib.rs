@@ -35,7 +35,7 @@ mod capture;
 mod objects;
 mod view;
 
-use capture::{Node, capture};
+use capture::{Node, Refused, capture};
 use view::PyView;
 
 create_exception!(
@@ -53,6 +53,21 @@ fn refusal(py: Python<'_>, code: &str, message: String) -> PyErr {
         Ok(()) => e,
         Err(failed) => failed,
     }
+}
+
+/// `object -> Node`: the tree of `x`, or `R8Error` of the core's record of
+/// the refusal of one of its objects at the site `context`; an exception that
+/// Python raised while it read `x` is raised as it is.
+/// spec: R8/cleanup#pythons-refusals
+fn captured(x: &Bound<'_, PyAny>, context: &Context) -> PyResult<Node> {
+    capture(x).map_err(|r| match r {
+        Refused::Python(e) => e,
+        Refused::Form(f, path) => {
+            let errors = [ValueError::of_form(f, path)];
+            let (code, text) = value_refusal(&errors, context, &NoObjects, &NoLookup, &Neutral);
+            refusal(x.py(), &code, text)
+        }
+    })
 }
 
 /// `record -> R8Error`: the refusal of the core's record `d`, its code and its
@@ -132,12 +147,12 @@ fn ir_same(original: Vec<String>, written: Vec<String>) -> Option<bool> {
 fn math_library(py: Python<'_>, name: Option<&Bound<'_, PyAny>>) -> PyResult<&'static str> {
     if let Some(name) = name {
         // The core's declared argument `"math"` decides the names it takes.
-        let n = capture(name)?;
+        let context = Context::of(Site::Argument, "name");
+        let n = captured(name, &context)?;
         let errors = arguments::check("math", "name", PyView::new(&n), &NoLookup)
             .map(|c| c.errors)
             .unwrap_or_default();
         if !errors.is_empty() {
-            let context = Context::of(Site::Argument, "name");
             let (code, text) = value_refusal(&errors, &context, &NoObjects, &NoLookup, &Neutral);
             return Err(refusal(py, &code, text));
         }
@@ -218,12 +233,12 @@ impl Declarations {
     fn valid(&self, ty: &str, value: &Bound<'_, PyAny>) -> PyResult<(QualifiedName, Node)> {
         let py = value.py();
         let q = self.named(py, ty)?;
-        let n = capture(value)?;
+        let context = Context::of(Site::Value, &q.to_string());
+        let n = captured(value, &context)?;
         let errors = self.validated(&q, &n, Options::default()).errors;
         if errors.is_empty() {
             return Ok((q, n));
         }
-        let context = Context::of(Site::Value, &q.to_string());
         let (code, text) = self.with(|l| value_refusal(&errors, &context, &NoObjects, l, &Neutral));
         Err(refusal(py, &code, text))
     }
@@ -250,7 +265,10 @@ impl Declarations {
     }
 
     /// The problems of `value` as a value of the type `type`, and the changes
-    /// that its stored form makes, each a dictionary.
+    /// that its stored form makes, each a dictionary. Raises `R8Error` for an
+    /// object that R8 reads in no form, before any check: a key that is not a
+    /// `str` (`type_mismatch`) and a value that nests without end
+    /// (`too_deep`). spec: R8/cleanup#pythons-refusals
     #[pyo3(signature = (r#type, value, *, reorder_levels = false, round_to_microsecond = false, drop_members = false))]
     fn check<'py>(
         &self,
@@ -262,7 +280,7 @@ impl Declarations {
         drop_members: bool,
     ) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyList>)> {
         let q = self.named(py, r#type)?;
-        let n = capture(value)?;
+        let n = captured(value, &Context::of(Site::Value, &q.to_string()))?;
         let options = Options {
             reorder_levels,
             round_to_microsecond,

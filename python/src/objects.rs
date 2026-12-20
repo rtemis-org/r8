@@ -30,7 +30,7 @@ type Object<'py> = Bound<'py, PyAny>;
 /// The refusal of a value that Python's objects do not hold, or that Python
 /// refuses to build.
 fn refused(e: PyErr) -> R8dError {
-    R8dError::Build("python_value", e.to_string())
+    R8dError::build(e.to_string())
 }
 
 /// The Python object of a JSON value.
@@ -262,11 +262,11 @@ impl<'py> Build for Objects<'py, '_> {
                     return Ok(d.into_any());
                 }
                 cells.i32s(&mut codes)?;
+                // The read pairs a column of factor codes with `type_factor()`
+                // alone (`r8d::table_columns()`) and checks each code within
+                // its levels (`Cells::i32s()`).
                 let FieldType::Factor { levels, .. } = &ty else {
-                    return Err(R8dError::Build(
-                        "python_value",
-                        "a factor without levels".to_string(),
-                    ));
+                    unreachable!("a factor of codes has the levels of its type_factor()")
                 };
                 codes
                     .into_iter()

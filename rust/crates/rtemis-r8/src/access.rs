@@ -259,10 +259,21 @@ impl Form {
         form: Option<crate::problem::ValueForm>,
         found: &str,
     ) -> Self {
+        Form::mismatch_shown(want, form, crate::rules::Shown::Kind(found.to_string()))
+    }
+
+    /// [`Form::mismatch`] of the value found as a typed value, such as a
+    /// host's class ([`crate::rules::Shown::Class`]).
+    /// spec: R8/cleanup#pythons-refusals
+    pub fn mismatch_shown(
+        want: crate::problem::ValueKind,
+        form: Option<crate::problem::ValueForm>,
+        found: crate::rules::Shown,
+    ) -> Self {
         Form::problem(
             "type_mismatch",
             crate::problem::Problem::Kind { kind: want, form },
-            Some(crate::rules::Shown::Kind(found.to_string())),
+            Some(found),
         )
     }
 }

@@ -109,6 +109,11 @@ def test_an_int_that_no_double_holds_is_refused(x: int) -> None:
     assert codes(struct(x={"kind": "double"}), x=x) == ["not_exact"]
 
 
+def test_an_int_without_digits_is_named_by_its_bits() -> None:
+    found, _ = struct(x={"kind": "double"}).check("p::S", {"x": 10**5000})
+    assert "an integer of 16,610 bits is a whole number" in found[0]["message"]
+
+
 @pytest.mark.parametrize(
     ("x", "shown"),
     [
@@ -116,7 +121,7 @@ def test_an_int_that_no_double_holds_is_refused(x: int) -> None:
         (2**100, "1267650600228229401496703205376"),
         (-(2**63) - 1, "-9223372036854775809"),
         (-1e30, "-1e+30"),
-        (10**5000, "an `int` of 16610 bits"),
+        (10**5000, "an integer of 16,610 bits"),
     ],
     ids=["beyond-2**53", "beyond-i64", "below-i64", "float", "without-digits"],
 )
@@ -126,6 +131,35 @@ def test_an_integer_out_of_range_is_shown_as_given(x: float, shown: str) -> None
         found, _ = d.check("p::S", {"v": [1], **held})
         assert [(e["code"], e["path"]) for e in found] == [("out_of_range", path)]
         assert shown in found[0]["message"]
+
+
+def test_a_refused_object_raises_its_code_at_its_path() -> None:
+    d = struct(x=vec(kind="semi_structured"))
+    with pytest.raises(R8Error) as e:
+        d.check("p::S", {"x": [{"a": 1}, {1: 2}]})
+    assert e.value.code == "type_mismatch"
+    assert "`/x/1`" in str(e.value)
+    assert "an `int`" in str(e.value)
+    endless: list[Any] = []
+    endless.append(endless)
+    with pytest.raises(R8Error) as e:
+        d.hash("p::S", {"x": endless})
+    assert e.value.code == "too_deep"
+
+
+def test_a_uint64_beyond_int64_is_read_by_its_type() -> None:
+    d = struct(i=vec(kind="integer"), x=vec(kind="double"))
+    big = np.array([1, 2**63], dtype=np.uint64)
+    found, _ = d.check("p::S", {"i": big, "x": [1.0]})
+    assert [(e["code"], e["path"]) for e in found] == [("out_of_range", "/i/1")]
+    assert "9223372036854775808" in found[0]["message"]
+    found, changes = d.check("p::S", {"i": [1], "x": big})
+    assert (found, [c["code"] for c in changes]) == ([], ["stored_as_double"])
+    read = json.loads(d.canonical("p::S", {"i": [1], "x": big}))["x"]
+    assert [float(x) for x in read] == [1.0, 2.0**63]
+    top = np.array([2**64 - 1], dtype=np.uint64)
+    found, _ = d.check("p::S", {"i": [1], "x": top})
+    assert [(e["code"], e["path"]) for e in found] == [("not_exact", "/x/0")]
 
 
 @pytest.mark.parametrize(

@@ -13,9 +13,9 @@
 0	host:python/rtemis:wording
 0	host:python/src:codes
 0	host:python/src:descriptions
-1657	host:python/src:lines  # raised 2026-12-20: The raise of 5g-2, Python raises a value's record
-4	host:python/src:raises
-30	host:python/src:wording
+1699	host:python/src:lines  # raised 2026-12-20: The raise of 5g-3, the capture refuses an object at its typed path
+1	host:python/src:raises
+23	host:python/src:wording
 24	host:r-io/R:codes  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
 8	host:r-io/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
 1463	host:r-io/R:lines
@@ -44,7 +44,6 @@
 0	list:python/tests/conditions-without-code.tsv
 16	list:r-io/tests/testthat/conditions-without-code.tsv
 0	list:r/tests/testthat/conditions-without-code.tsv
-7	python/src/capture.rs
 1	python/src/lib.rs
 2	python/src/objects.rs
 20	python/src/view.rs

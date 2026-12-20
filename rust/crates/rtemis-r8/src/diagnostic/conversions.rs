@@ -177,11 +177,17 @@ fn classes(names: &[String], s: &dyn Syntax) -> String {
 
 /// A noun phrase with its indefinite article: "a tibble", "a data.table".
 fn article(noun: &str) -> String {
+    format!("{} {noun}", indefinite_article(noun))
+}
+
+/// `noun -> article`: "an" before a noun that begins with a vowel's letter,
+/// "a" before another, as a message writes a class: "an `int`".
+pub(crate) fn indefinite_article(noun: &str) -> &'static str {
     let vowel = noun
         .chars()
         .next()
         .is_some_and(|c| "aeiouAEIOU".contains(c));
-    format!("{} {noun}", if vowel { "an" } else { "a" })
+    if vowel { "an" } else { "a" }
 }
 
 /// A table's declaration over its columns, as the message of its drop names
