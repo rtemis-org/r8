@@ -1805,6 +1805,12 @@ pub enum Check {
     /// which a pivot of `aggregates` holds and a pivot of `values_from` does
     /// not.
     PivotCells,
+    /// The registration of R8's own type `type_name`, such as `R8::Columns`,
+    /// which R8 declares as it loads.
+    OwnType {
+        /// The type's qualified name.
+        type_name: String,
+    },
 }
 
 impl Check {
@@ -1849,6 +1855,7 @@ impl Check {
             Check::TableRead(_) => "the columns of the table".to_string(),
             Check::Rows(_) => "the rows of the table".to_string(),
             Check::PivotCells => "the groups of the cells of the pivot".to_string(),
+            Check::OwnType { type_name } => format!("R8's own type `{type_name}`"),
         }
     }
 
@@ -1891,6 +1898,7 @@ impl Check {
             Check::TableRead(why) => Some(why.text(s)),
             Check::Rows(fault) => Some(fault.text().to_string()),
             Check::PivotCells => Some("the pivot holds no aggregates".to_string()),
+            Check::OwnType { .. } => Some("the registry does not hold it".to_string()),
             Check::Companion { function, plan } => Some(format!(
                 "`{}` has no body in Rust of its {}",
                 s.function(function),

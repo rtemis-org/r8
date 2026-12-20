@@ -50,6 +50,7 @@
 
 pub mod assign;
 pub mod changes;
+pub mod columns;
 pub mod convert;
 pub mod extract;
 pub mod facts;

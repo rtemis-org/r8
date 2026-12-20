@@ -4195,45 +4195,19 @@ r8columns <- function(x) {
 #' Declare R8's table type of the columns of a table
 #'
 #' `R8::Columns`, the type of the value that [r8columns()] gives, which the
-#' binding builds (`r8_columns_value()`).
+#' binding builds (`r8_columns_value()`), of the columns and the description
+#' that the core states (`r8_columns_type()`).
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
 declare_columns <- function() {
-  text <- type_option(type_character())
+  type <- r8_columns_type()
   new_table_type(
     "Columns",
-    columns = result_columns(list(
-      name = column(type_character(), description = "The column's name."),
-      base_type = column(
-        type_character(values = r8_base_types()),
-        description = paste(
-          "The column's base type: its type without type_option() and without",
-          "its constraints."
-        )
-      ),
-      type = column(
-        type_character(),
-        description = "The text of the column's type."
-      ),
-      unit = column(text, description = "The column's unit."),
-      description = column(text, description = "The column's description."),
-      of = column(
-        text,
-        description = "The column whose original texts the column holds."
-      ),
-      source_name = column(
-        text,
-        description = "The column's name before a cleaning of names."
-      ),
-      declared = column(
-        type_logical(),
-        description = "Whether the table's type declares the column."
-      )
-    )),
-    description = "The columns of a table, one row for each."
+    like = type[["like"]],
+    description = type[["description"]]
   )
   invisible(NULL)
 } # /R8::declare_columns

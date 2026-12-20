@@ -1958,14 +1958,14 @@ r8_table_columns <- function(x) .Call(wrap__r8_table_columns, x)
 #' @noRd
 r8_columns_value <- function(x) .Call(wrap__r8_columns_value, x)
 
-#' The base types of R8's columns, in the order that R8's documentation lists
-#' them (`rtemis_r8::metadata::ColumnKind::BASE_TYPES`), for the declaration
-#' of `R8::Columns`.
+#' The columns of `R8::Columns` and its description, which R8 declares as it
+#' loads.
 #'
-#' @return Character: The base types.
+#' @return List: `like`, the table type object of the columns, and
+#'   `description`.
 #' @keywords internal
 #' @noRd
-r8_base_types <- function() .Call(wrap__r8_base_types)
+r8_columns_type <- function() .Call(wrap__r8_columns_type)
 
 #' The type object of the columns of the table value `x`, as `r8schema()` gives
 #' it: `type_table()` of each column with its exact type, unit, and description,

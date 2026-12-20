@@ -12,9 +12,9 @@ use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use extendr_ffi::{
     DATAPTR_OR_NULL, INTEGER, INTEGER_ELT, INTEGER_GET_REGION, LOGICAL, LOGICAL_ELT,
-    LOGICAL_GET_REGION, R_NilValue, R_xlen_t, REAL, REAL_ELT, REAL_GET_REGION, Rf_allocVector,
-    Rf_duplicate, Rf_protect, Rf_unprotect, SET_STRING_ELT, SET_VECTOR_ELT, SEXPTYPE, STRING_ELT,
-    VECTOR_ELT,
+    LOGICAL_GET_REGION, R_NaString, R_NilValue, R_xlen_t, REAL, REAL_ELT, REAL_GET_REGION,
+    Rf_allocVector, Rf_duplicate, Rf_protect, Rf_unprotect, SET_STRING_ELT, SET_VECTOR_ELT,
+    SEXPTYPE, STRING_ELT, VECTOR_ELT,
 };
 use rtemis_r8::access::ColumnFacts;
 use rtemis_r8::diagnostic::Diagnostic;
@@ -22,24 +22,25 @@ use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::relations::Relation;
 use rtemis_r8::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use rtemis_r8::diagnostic::tables::{
-    Altered, ExpressionNoValue, IndexRefusal, Internal, ObjectAltered, Part as IndexPart,
+    Altered, Check, ExpressionNoValue, IndexRefusal, Internal, ObjectAltered, Part as IndexPart,
     TableRefusal, Taking, expression_problems,
 };
 use rtemis_r8::index::IndexFault;
 use rtemis_r8::ir::{ColumnDef, FieldType, RuleDef, TableDef, TypeDef};
 use rtemis_r8::metadata::{
-    Part as ColumnPart, TableMetadata, column_order, declared_facts, retarget, unit_at,
+    ColumnKind, Part as ColumnPart, TableMetadata, column_order, declared_facts, retarget, unit_at,
     unit_problem,
 };
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::name_index::NameIndex;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::tick_block;
-use rtemis_r8::rules::{NotChosen, TypeLookup, choose_rows, key_cells::key_columns};
+use rtemis_r8::rules::{NotChosen, TableNotRead, TypeLookup, choose_rows, key_cells::key_columns};
 use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::assign::{
     AssignCall, GivenColumn, Part as AssignPart, Source, assign, dry_run,
 };
+use rtemis_r8::table::columns::{COLUMN_NAMES, ColumnRow, DESCRIPTION, columns, columns_type};
 use rtemis_r8::table::extract::{ExtractCall, KeptColumn, Rows, extract, kept_columns};
 use rtemis_r8::table::facts::{Fact, Facts};
 use rtemis_r8::table::part::{number_rules, units_refusal};
@@ -1798,9 +1799,7 @@ fn choose(h: &Held, x: SEXP, rule: SEXP, function: &str) -> Asked {
                 },
                 &s,
             ),
-            NotChosen::Table(t) => {
-                Internal::record_of(&rtemis_r8::diagnostic::tables::Check::from(t), &s)
-            }
+            NotChosen::Table(t) => Internal::record_of(&Check::from(t), &s),
         }))
     })
 }
@@ -2033,7 +2032,7 @@ fn is_refusal(v: &Robj) -> bool {
 /// where its row's `params` name the count it takes: R8's own check
 /// (`Check::BodyArguments`), named after the generic that the user calls.
 fn body_arguments_refusal(own: &crate::exports::Own, n: usize) -> Robj {
-    let check = rtemis_r8::diagnostic::tables::Check::BodyArguments {
+    let check = Check::BodyArguments {
         function: own.generic.unwrap_or(own.name).to_string(),
         expected: own.params.len(),
         received: n,
@@ -2783,106 +2782,86 @@ fn table_sort(x: Robj, by: Robj, descending: Robj, n_threads: i32) -> Result<Rob
     })
 }
 
-/// The names of the columns of `R8::Columns`, in order.
-const ABOUT_COLUMNS: [&str; 8] = [
-    "name",
-    "base_type",
-    "type",
-    "unit",
-    "description",
-    "of",
-    "source_name",
-    "declared",
-];
+/// The columns of the table `h` as the rows of `R8::Columns`, each made as it
+/// is read (`rtemis_r8::table::columns::columns()`).
+/// spec: R8/raven#values
+fn column_rows(h: &Held) -> impl Iterator<Item = Result<ColumnRow<'_>>> {
+    let names = h.names.iter().map(|s| &**s);
+    let cells = |i| RView::Whole(h.column(i));
+    columns(h.def(), names, &h.meta, RView::Whole(h.x), cells).map(|r| r.map_err(columns_failure))
+}
 
-/// The columns of the table value `x`, as the vectors of the columns of
-/// `R8::Columns`, in the order of [`ABOUT_COLUMNS`]: a column that the type
-/// declares has its declared type and the facts of its declaration, and any
-/// other column its effective type and its facts; each its base type
-/// ([`rtemis_r8::metadata::ColumnKind::base_type`]).
+/// The type of each column of the table `h`, after its name and its
+/// declaration where its type declares it, each read as it is needed
+/// (`rtemis_r8::table::columns::column_types()`).
+/// spec: R8/raven#values
+fn held_column_types(h: &Held) -> impl Iterator<Item = ColumnTypeRead<'_>> {
+    let names = h.names.iter().map(|s| &**s);
+    let cells = |i| RView::Whole(h.column(i));
+    rtemis_r8::table::columns::column_types(h.def(), names, &h.meta, RView::Whole(h.x), cells)
+}
+
+/// A column's type as `held_column_types()` reads it.
+type ColumnTypeRead<'h> = std::result::Result<
+    (&'h str, Option<&'h ColumnDef>, Cow<'h, FieldType>),
+    rtemis_r8::access::Form,
+>;
+
+/// R8's failure `internal` of the reading of the columns of a table, which
+/// does not read for the reason `why`.
+fn columns_failure(why: impl Into<TableNotRead>) -> Error {
+    fail(Internal::text_of(&Check::from(why.into()), &RSyntax))
+}
+
+/// The columns of the table `h` as the vectors of the columns of
+/// `R8::Columns`, in the order of `COLUMN_NAMES`.
 /// spec: R8/raven#selections
-fn about_columns(x: SEXP) -> Result<(Vec<Robj>, usize)> {
-    let h = Held::of(x).map_err(fail)?;
-    let def = h.def();
-    let index = NameIndex::new(def.columns.len());
-    let n = h.names.len();
-    let mut base_type = Vec::with_capacity(n);
-    let mut ty = Vec::with_capacity(n);
-    let mut unit: Vec<Option<String>> = Vec::with_capacity(n);
-    let mut description: Vec<Option<String>> = Vec::with_capacity(n);
-    let mut companion_of: Vec<Option<String>> = Vec::with_capacity(n);
-    let mut source_name: Vec<Option<String>> = Vec::with_capacity(n);
-    let mut declared = Vec::with_capacity(n);
-    for (i, k) in h.names.iter().enumerate() {
-        let found = index.find(k, |j| def.columns[j].name.as_str()).first();
-        let found = found.map(|j| &def.columns[j]);
-        declared.push(found.is_some());
-        match found {
-            Some(c) => {
-                base_type.push(base_type_of(&c.ty, k)?);
-                ty.push(rtemis_r8::ir::notation::notation(&c.ty));
-                unit.push(c.unit.as_deref().map(str::to_string));
-                description.push(Some(c.description.to_string()).filter(|d| !d.is_empty()));
-                companion_of.push(None);
-                source_name.push(None);
-            }
-            None => {
-                let t = extra_column_type(&h, i, k)?;
-                base_type.push(base_type_of(&t, k)?);
-                ty.push(rtemis_r8::ir::notation::notation(&t));
-                let f = h.meta.facts(i).cloned().unwrap_or_default();
-                unit.push(f.unit);
-                description.push(f.description);
-                companion_of.push(f.of);
-                source_name.push(f.source_name);
-            }
-        }
-    }
-    let text = |x: Vec<Option<String>>| -> Robj {
-        x.into_iter()
-            .map(|s| s.map_or_else(Rstr::na, Rstr::from))
-            .collect::<Strings>()
-            .into()
-    };
-    let columns = vec![
-        h.names.iter().map(|s| &**s).collect::<Vec<&str>>().into(),
-        base_type.into(),
-        ty.into(),
-        text(unit),
-        text(description),
-        text(companion_of),
-        text(source_name),
-        Robj::from(declared),
+fn about_columns(h: &Held) -> Result<Vec<Robj>> {
+    let rows: Vec<ColumnRow> = column_rows(h).collect::<Result<_>>()?;
+    let base = Strings::from_values(ColumnKind::BASE_TYPES);
+    let base_at = |t: &str| ColumnKind::BASE_TYPES.iter().position(|b| *b == t);
+    let fact: [for<'r> fn(&'r ColumnRow<'r>) -> Option<&'r str>; 4] = [
+        |r| r.unit(),
+        |r| r.description(),
+        |r| r.of(),
+        |r| r.source_name(),
     ];
-    Ok((columns, n))
+    let text = |at: &dyn Fn(usize) -> SEXP| -> Robj {
+        let v = Strings::new(rows.len());
+        for i in 0..rows.len() {
+            unsafe { SET_STRING_ELT(v.get(), i as R_xlen_t, at(i)) };
+        }
+        v.into()
+    };
+    let na = unsafe { R_NaString };
+    let types = rows
+        .iter()
+        .map(|r| Ok::<_, TableNotRead>(Cow::Borrowed(&*r.ty)));
+    let mut out = vec![
+        unsafe { Robj::from_sexp(Rf_duplicate(h.names_of)) },
+        text(&|i| {
+            base_at(rows[i].base_type).map_or(na, |k| unsafe { STRING_ELT(base.get(), k as _) })
+        }),
+        notations(rows.len(), types)?,
+    ];
+    out.extend(fact.map(|f| text(&|i| f(&rows[i]).map_or(na, crate::construct::mkchar))));
+    let declared: Vec<bool> = rows.iter().map(|r| r.declared.is_some()).collect();
+    out.push(declared.into());
+    Ok(out)
 }
 
-/// The effective type of the extra column `i`, named `name`, of the table `h`,
-/// by its position in the value's metadata.
-/// spec: R8/class-system#table-metadata
-fn extra_column_type<'h>(h: &'h Held, i: usize, name: &str) -> Result<Cow<'h, FieldType>> {
-    let (v, cells) = (RView::Whole(h.x), RView::Whole(h.column(i)));
-    rtemis_r8::access::column_type(&h.meta, i, name, None, v, cells).map_err(|e| {
-        fail(format!(
-            "the type of column `{name}` does not read: {}",
-            e.message()
-        ))
-    })
-}
-
-/// The type of each column of the table `h`, as [`about_columns`] gives it, in
-/// the core's notation (`rtemis_r8::ir::notation::notation()`), as a character
-/// vector. A column of the type of the column before it takes that column's
-/// string, so a run of columns of one type writes its notation once.
-fn type_notations(h: &Held) -> Result<Robj> {
-    let (def, out) = (h.def(), Strings::new(h.names.len()));
-    let index = NameIndex::new(def.columns.len());
+/// The `n` types `types` in the core's notation
+/// (`rtemis_r8::ir::notation::notation()`), as a character vector. A type equal
+/// to the type before it takes that type's string, so a run of columns of one
+/// type writes its notation once.
+fn notations<'t, E: Into<TableNotRead>>(
+    n: usize,
+    types: impl Iterator<Item = std::result::Result<Cow<'t, FieldType>, E>>,
+) -> Result<Robj> {
+    let out = Strings::new(n);
     let mut last: Option<Cow<FieldType>> = None;
-    for (i, k) in h.names.iter().enumerate() {
-        let t = match index.find(k, |j| def.columns[j].name.as_str()).first() {
-            Some(j) => Cow::Borrowed(&def.columns[j].ty),
-            None => extra_column_type(h, i, k)?,
-        };
+    for (i, t) in types.enumerate() {
+        let t = t.map_err(columns_failure)?;
         let s = match last.as_ref().filter(|p| **p == t) {
             Some(_) => unsafe { STRING_ELT(out.get(), i as R_xlen_t - 1) },
             None => crate::construct::mkchar(&rtemis_r8::ir::notation::notation(&t)),
@@ -2893,23 +2872,27 @@ fn type_notations(h: &Held) -> Result<Robj> {
     Ok(out.into())
 }
 
-/// The base type of the column `name` of the column type `ty`.
-fn base_type_of(ty: &FieldType, name: &str) -> Result<&'static str> {
-    rtemis_r8::metadata::ColumnKind::of(ty)
-        .map(rtemis_r8::metadata::ColumnKind::base_type)
-        .ok_or_else(|| fail(format!("column `{name}` is of no column type")))
+/// The type of each column of the table `h`, as `r8columns()` gives it, in the
+/// core's notation ([`notations`]).
+fn type_notations(h: &Held) -> Result<Robj> {
+    notations(
+        h.names.len(),
+        held_column_types(h).map(|t| t.map(|(_, _, ty)| ty)),
+    )
 }
 
-/// The base types of R8's columns, in the order that R8's documentation lists
-/// them (`rtemis_r8::metadata::ColumnKind::BASE_TYPES`), for the declaration
-/// of `R8::Columns`.
+/// The columns of `R8::Columns` and its description, which R8 declares as it
+/// loads.
 ///
-/// @return Character: The base types.
+/// @return List: `like`, the table type object of the columns, and
+///   `description`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_base_types() -> Vec<&'static str> {
-    rtemis_r8::metadata::ColumnKind::BASE_TYPES.to_vec()
+fn r8_columns_type() -> Result<List> {
+    let mut like = crate::irser::to_r(&columns_type()).map_err(|e| fail(e.to_string()))?;
+    like.set_class(["r8_field_type"])?;
+    Ok(list!(like = like, description = DESCRIPTION))
 }
 
 /// The columns of the table value `x`, for R8's own functions.
@@ -2921,10 +2904,18 @@ fn r8_base_types() -> Vec<&'static str> {
 /// @noRd
 #[extendr]
 fn r8_table_columns(x: Robj) -> Result<List> {
-    let (columns, _) = about_columns(unsafe { x.get() })?;
-    let mut out = List::from_values(columns);
-    out.set_names(ABOUT_COLUMNS)?;
+    let h = Held::of(unsafe { x.get() }).map_err(fail)?;
+    let mut out = List::from_values(about_columns(&h)?);
+    out.set_names(COLUMN_NAMES)?;
     Ok(out)
+}
+
+/// The failure of R8's check of its own type `q`, which the registry lacks.
+fn own_type_failure(q: &QualifiedName) -> Error {
+    let check = Check::OwnType {
+        type_name: q.to_string(),
+    };
+    fail(Internal::text_of(&check, &RSyntax))
 }
 
 /// `r8columns()`: the columns of the table value `x` as a value of
@@ -2938,23 +2929,17 @@ fn r8_table_columns(x: Robj) -> Result<List> {
 /// @noRd
 #[extendr]
 fn r8_columns_value(x: Robj) -> Result<Robj> {
-    let (columns, n) = about_columns(unsafe { x.get() })?;
+    let h = Held::of(unsafe { x.get() }).map_err(fail)?;
+    let columns = about_columns(&h)?;
     let q = QualifiedName::parse("R8::Columns").expect("a name");
-    let docs = registry().snapshot();
-    if !matches!(docs.find(&q), Some(TypeDef::Table(_))) {
-        return Err(fail("`R8::Columns` is not registered"));
+    if !matches!(h.docs.find(&q), Some(TypeDef::Table(_))) {
+        return Err(own_type_failure(&q));
     }
     let cols: Vec<SEXP> = columns.iter().map(|c| unsafe { c.get() }).collect();
     unsafe {
-        let names = Rf_protect(crate::value::strings(&ABOUT_COLUMNS));
-        let out = value_of(
-            &q,
-            &cols,
-            names,
-            TableMetadata::empty(ABOUT_COLUMNS.len()),
-            &*docs,
-            n as u64,
-        );
+        let names = Rf_protect(crate::value::strings(&COLUMN_NAMES));
+        let meta = TableMetadata::empty(COLUMN_NAMES.len());
+        let out = value_of(&q, &cols, names, meta, &*h.docs, h.names.len() as u64);
         Rf_unprotect(1);
         out
     }
@@ -3016,7 +3001,7 @@ fn r8_table_to_raven(x: Robj, types: Robj, rules: Robj) -> Result<Robj> {
         return Ok(x);
     }
     let Some(TypeDef::Table(def)) = h.docs.find(&q) else {
-        return Err(fail("`R8::Raven` is not registered"));
+        return Err(own_type_failure(&q));
     };
     let names: Vec<&str> = h.names.iter().map(|s| &**s).collect();
     let part = parts_of(&h, h.def(), def);
@@ -5266,7 +5251,7 @@ extendr_module! {
     fn r8_table_get;
     fn r8_table_columns;
     fn r8_columns_value;
-    fn r8_base_types;
+    fn r8_columns_type;
     fn r8_table_schema;
     fn r8_table_rules;
     fn r8_table_to_raven;

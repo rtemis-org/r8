@@ -1406,6 +1406,8 @@ pub enum TableNotRead {
     Form(crate::access::Form),
     /// Two columns of the table have the name.
     RepeatedName(String),
+    /// The column of the name has a type of no column kind.
+    NoColumnType(String),
     /// A grouping of rows indexes at most `u32::MAX` rows; the table has this
     /// many.
     TooManyRowsToGroup(usize),
@@ -1416,12 +1418,15 @@ pub enum TableNotRead {
 impl TableNotRead {
     /// `self` and the syntax `s` -> the cause, as a message states it after
     /// its subject: the access's problem in `s`, "two columns are named `a`",
-    /// the limit of a grouping's rows, or the evaluator's text.
+    /// a column of no column kind, the limit of a grouping's rows, or the evaluator's text.
     /// spec: R8/cleanup#typed-messages
     pub fn text(&self, s: &dyn crate::problem::Syntax) -> String {
         match self {
             TableNotRead::Form(f) => f.sentence(s),
             TableNotRead::RepeatedName(name) => format!("two columns are named {}", s.name(name)),
+            TableNotRead::NoColumnType(name) => {
+                format!("the column {} has a type of no column kind", s.name(name))
+            }
             TableNotRead::TooManyRowsToGroup(rows) => {
                 format!(
                     "rows are grouped in a table of at most 4,294,967,295; this one has {}",

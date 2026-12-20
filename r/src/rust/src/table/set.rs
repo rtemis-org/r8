@@ -34,10 +34,11 @@ use rtemis_r8::table::assign::{
 use rtemis_r8::table::facts::{ChangedFact, Facts, Statement, stated_unit_refusal};
 
 use super::{
-    CalcCall, CalcDone, CalcEntries, CallColumns, Held, Mode, about_columns, calc_kinds, calc_plan,
+    CalcCall, CalcDone, CalcEntries, CallColumns, Held, Mode, calc_kinds, calc_plan,
     calc_run_recorded, call_threads, check_set_columns, computed_unit_refusal, declaration_changed,
-    dry_run_list, extra_type, held_column_type, held_facts, names_of, not_held_refusal_of, refusal,
-    result_columns, set_columns, texts_of, typed_functions, with_facts, with_members, with_threads,
+    dry_run_list, extra_type, held_column_type, held_column_types, held_facts, names_of,
+    not_held_refusal_of, notations, refusal, result_columns, set_columns, texts_of,
+    typed_functions, with_facts, with_members, with_threads,
 };
 use crate::rview::{inherits, is_null, sexptype, strings, xlen};
 
@@ -496,15 +497,15 @@ impl Call {
     /// columns. The vectors and the facts stated are checked as the call checks
     /// them.
     fn dry_run(&self) -> Result<std::result::Result<Robj, Robj>> {
-        let (about, _) = about_columns(self.x)?;
-        let (held_names, held_types, declared) = (
-            strings_of(&about[0]),
-            strings_of(&about[2]),
-            about[7]
-                .as_logical_slice()
-                .map(|l| l.iter().map(|b| b.is_true()).collect::<Vec<_>>()),
-        );
-        let declared = declared.unwrap_or_default();
+        let held_names: Vec<String> = self.h.names.iter().map(|s| s.to_string()).collect();
+        let mut declared = Vec::with_capacity(held_names.len());
+        let rows = held_column_types(&self.h).map(|t| {
+            t.map(|(_, c, ty)| {
+                declared.push(c.is_some());
+                ty
+            })
+        });
+        let held_types = texts_of(unsafe { notations(held_names.len(), rows)?.get() });
         let rows = Robj::from(self.h.rows as f64);
         if self.values.is_empty() {
             let n = held_names.len();
@@ -737,11 +738,6 @@ impl Call {
             Err(refused) => Ok(Err(self.with_by(refused))),
         }
     }
-}
-
-/// The strings of the character vector `x`, `""` for a missing one.
-fn strings_of(x: &Robj) -> Vec<String> {
-    texts_of(unsafe { x.get() })
 }
 
 /// The facts `changes` that a call changes, as R8's `changes_of()` takes them:
