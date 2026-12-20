@@ -489,14 +489,6 @@ impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Held<'t, 'a, A, C> {
         }
     }
 
-    /// The handle of the cells of the column `name`: the table's, where it
-    /// holds the column, and the host's answer for an absent member otherwise.
-    pub(crate) fn cells(&self, name: &str) -> A {
-        self.t
-            .column(name)
-            .unwrap_or_else(|| self.table.member(name))
-    }
-
     /// The cell and the unit of the column `name` at position `i`: its
     /// declaration, or its effective type.
     pub(crate) fn typed(&self, i: usize, name: &str) -> Result<(Cell, Option<String>), String> {
@@ -563,6 +555,113 @@ impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Held<'_, 'a, A, C> {
 
     fn held_zone(&self, name: &str) -> super::zones::Zone {
         let cells = self.t.column(name)?;
+        cells.datetime_zone().and_then(|z| z.name().map(Into::into))
+    }
+}
+
+/// The columns of a table that a computation reads: those of the names
+/// `names`, read by [`Access::columns_by_name()`], and the whole table, read
+/// once by [`Access::table()`] on the first call for another name or for
+/// every name. A column's type is found as [`Held`] finds it. Where the host
+/// finds a column by its name, a computation over a wide table that reads a
+/// few columns reads no other name.
+/// spec: R8/raven#tables-of-many-columns
+pub(crate) struct Named<'t, 'a, A, C> {
+    declared: &'t [C],
+    open: bool,
+    table: A,
+    names: &'t [&'t str],
+    by_name: crate::access::ColumnsByName<'a, A>,
+    whole: std::cell::OnceCell<Result<Table<'a, A>, String>>,
+    declared_index: NameIndex,
+}
+
+impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Named<'t, 'a, A, C> {
+    /// The columns `names` of `table`, whose type declares `declared`, where
+    /// `open` admits other columns; an error where the table does not read.
+    pub(crate) fn new(declared: &'t [C], open: bool, table: A, names: &'t [&'t str]) -> Read<Self> {
+        Ok(Named {
+            declared,
+            open,
+            table,
+            names,
+            by_name: table.columns_by_name(declared, open, names)?,
+            whole: std::cell::OnceCell::new(),
+            declared_index: NameIndex::new(declared.len()),
+        })
+    }
+
+    /// The number of rows.
+    pub(crate) fn rows(&self) -> u64 {
+        self.by_name.rows
+    }
+
+    /// The whole table, read on the first call.
+    fn whole(&self) -> Result<&Table<'a, A>, &str> {
+        self.whole
+            .get_or_init(|| {
+                self.table
+                    .table(self.declared, self.open)
+                    .map_err(|f| f.into_message())
+            })
+            .as_ref()
+            .map_err(String::as_str)
+    }
+
+    /// Where the table holds the column `name`, and the handle of its first
+    /// column.
+    fn found(&self, name: &str) -> Result<(name_index::Found, Option<A>), &str> {
+        match self.names.iter().position(|n| *n == name) {
+            Some(k) => Ok(self.by_name.columns[k]),
+            None => {
+                let t = self.whole()?;
+                Ok((t.find(name), t.column(name)))
+            }
+        }
+    }
+
+    /// The handle of the cells of the column `name`: the table's, where it
+    /// holds the column, and the host's answer for an absent member otherwise.
+    pub(crate) fn cells(&self, name: &str) -> A {
+        match self.found(name) {
+            Ok((_, Some(c))) => c,
+            _ => self.table.member(name),
+        }
+    }
+}
+
+impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Named<'_, 'a, A, C> {
+    fn column(&self, name: &str) -> Option<Result<(Cell, Option<String>), String>> {
+        let (found, cells) = match self.found(name) {
+            Ok(f) => f,
+            Err(why) => return Some(Err(why.to_string())),
+        };
+        match (found, cells) {
+            (name_index::Found::One(i), Some(cells)) => Some(typed_column(
+                self.declared,
+                &self.declared_index,
+                &self.by_name.meta,
+                self.table,
+                i,
+                name,
+                cells,
+            )),
+            (name_index::Found::Repeated(_), _) => {
+                Some(Err(format!("two columns are named `{name}`")))
+            }
+            _ => None,
+        }
+    }
+
+    fn names(&self) -> Box<dyn Iterator<Item = &str> + '_> {
+        match self.whole() {
+            Ok(t) => Box::new(t.columns.iter().map(|(k, _)| &**k)),
+            Err(_) => Box::new(std::iter::empty()),
+        }
+    }
+
+    fn held_zone(&self, name: &str) -> super::zones::Zone {
+        let cells = self.found(name).ok()?.1?;
         cells.datetime_zone().and_then(|z| z.name().map(Into::into))
     }
 }
@@ -3605,4 +3704,49 @@ fn append(to: &mut String, b: &Block<'_, '_>, i: usize) -> Result<(), u8> {
     }
     to.push_str(&number_text(x));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::access::Json;
+    use serde_json::json;
+
+    /// The table `T` of the columns `a`, an integer, and `b`, a character, and
+    /// a value of it with the extra column `c` of doubles.
+    fn def() -> TableDef {
+        let column = |n: &str, kind: &str| json!({"name": n, "type": {"kind": kind}});
+        crate::ir::json::test_support::from_value(
+            json!({"name": "T", "version": 1, "open": true, "columns": [
+                column("a", "integer"), column("b", "character")
+            ]}),
+            &crate::rules::NoLookup,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_scope_by_name_reads_the_whole_table_only_for_another_name() {
+        let (t, v) = (
+            def(),
+            json!({"$length": 2, "a": [2, 1], "b": ["x", "y"], "c": [0.5, 1.5]}),
+        );
+        let x = Json::new(&v);
+        let whole = x.table(&t.columns, t.open).unwrap();
+        let meta = x.table_metadata(&t.columns, &whole).unwrap();
+        let held = Held::new(&t.columns, x, &whole, &meta);
+        let named = Named::new(&t.columns, t.open, x, &["c", "a"]).unwrap();
+        assert_eq!(named.rows(), 2);
+        // A listed name reads no other column, whether declared or extra.
+        for n in ["c", "a"] {
+            assert_eq!(named.column(n), held.column(n));
+        }
+        assert!(named.held_zone("c").is_none());
+        assert!(named.whole.get().is_none());
+        // Another name, and every name, read the whole table once.
+        assert_eq!(named.column("b"), held.column("b"));
+        assert_eq!(named.column("z"), None);
+        assert!(named.whole.get().is_some());
+        assert_eq!(named.names().collect::<Vec<_>>(), ["a", "b", "c"]);
+    }
 }

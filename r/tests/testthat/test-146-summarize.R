@@ -986,6 +986,25 @@ test_that("a typed function in calc() reads each column that it names, by any na
   expect_identical(y$d, rep(2.25 - 2.5, 4L))
 })
 
+test_that("a summary and a computed column read the columns that they name, by any name", {
+  e <- as.name("\u00e9")
+  d <- data.frame(g = c(1L, 1L, 2L), v = c(1, 2, 3), w = c(10, 20, 30))
+  names(d)[3L] <- as.character(e)
+  x <- r8to_raven(d)
+  s <- eval(bquote(
+    r8summarize(x, list(m = calc(mean(.(e))), n = calc(sum(v))), by = "g")
+  ))
+  expect_identical(s$m, c(15, 30))
+  expect_identical(s$n, c(3, 3))
+  y <- eval(bquote(r8set(x, list(z = calc(.(e) + v)))))
+  expect_identical(y$z, c(11, 22, 33))
+  # A name that is no column reads every name for its refusal.
+  refuses(
+    r8summarize(x, list(m = calc(mean(zz))), by = "g"),
+    "expression_problems"
+  )
+})
+
 test_that("the refusal of an R function in calc() declares a typed function to paste", {
   x <- Raven(
     ward = c("a", "a", "b"),

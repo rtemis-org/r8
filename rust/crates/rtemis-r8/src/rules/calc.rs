@@ -30,7 +30,7 @@ use super::eval::Scalar;
 use super::extremes::ExtremeBatch;
 use super::kernel::Kernel;
 use super::rows::{
-    Block, Eval, Groups, Held, MISSING, NA_NUMBER, Placed, RowError, RowsNotEvaluated,
+    Block, Eval, Groups, Held, MISSING, NA_NUMBER, Named, Placed, RowError, RowsNotEvaluated,
 };
 use super::sums::SumBatch;
 use super::{Ty, TypeLookup};
@@ -1966,37 +1966,42 @@ pub fn column_types<'a, A: Access<'a>>(
 /// Reads the table, checks the keys, and numbers the groups of the rows, then
 /// gives the columns that expressions read, the rows, and the groups to
 /// `then`: the groups by the keys of [`Grouping::By`], the groups of
-/// [`Grouping::Given`], or no row and no group for [`Grouping::NoRows`]. A
+/// [`Grouping::Given`], or no row and no group for [`Grouping::NoRows`]. The
+/// columns are read by name, those of the keys and of `exprs`
+/// ([`super::reads()`]), and another name reads the whole table ([`Named`]). A
 /// grouping by keys admits the index of the groups by its budget, and, where
 /// `arrays`, the arrays that the rows bound before it ([`grouping_bytes()`]),
 /// which a caller that holds them in its need leaves out.
+#[allow(clippy::too_many_arguments)]
 fn with_row_scope<'a, A: Access<'a>, R>(
     table: A,
     def: &TableDef,
     grouping: Grouping<'_>,
+    exprs: &[&Logic],
     threads: usize,
     arrays: bool,
     then: impl FnOnce(
-        &Held<'_, 'a, A, ColumnDef>,
+        &Named<'_, 'a, A, ColumnDef>,
         usize,
         Option<Arc<Groups>>,
         Instant,
     ) -> Result<R, NotComputed>,
 ) -> Result<R, NotComputed> {
     let begun = Instant::now();
-    let t = table
-        .table(&def.columns, def.open)
+    let read: Vec<String> = exprs.iter().flat_map(|e| super::reads(e)).collect();
+    let mut names: Vec<&str> = match &grouping {
+        Grouping::By(by, _) => by.to_vec(),
+        _ => Vec::new(),
+    };
+    names.extend(read.iter().map(String::as_str));
+    let held = Named::new(&def.columns, def.open, table, &names)
         .map_err(|f| NotComputed::Table(f.into_message()))?;
-    let rows = t.rows as usize;
+    let rows = held.rows() as usize;
     if u32::try_from(rows).is_err() {
         return Err(NotComputed::Table(format!(
             "rows are grouped in a table of at most 4,294,967,295; this one has {rows}"
         )));
     }
-    let meta = table
-        .table_metadata(&def.columns, &t)
-        .map_err(|f| NotComputed::Table(f.into_message()))?;
-    let held = Held::new(&def.columns, table, &t, &meta);
     let (by, budget) = match grouping {
         Grouping::By(by, budget) => (by, budget),
         Grouping::Given(groups) => return then(&held, rows, Some(groups), begun),
@@ -2313,6 +2318,7 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
         table,
         def,
         grouping,
+        exprs,
         threads,
         true,
         |held, rows, groups, begun| {
@@ -2642,6 +2648,7 @@ pub fn plan<'a, A: Access<'a>>(
         table,
         def,
         Grouping::By(by, budget),
+        exprs,
         threads,
         true,
         |held, rows, groups, _| {
@@ -2680,6 +2687,7 @@ pub fn kinds<'a, A: Access<'a>>(
         table,
         def,
         Grouping::By(&[], None),
+        exprs,
         1,
         false,
         |held, _, _, _| {
@@ -2728,6 +2736,7 @@ pub fn groups_of<'a, A: Access<'a>>(
         table,
         def,
         Grouping::By(by, budget),
+        &[],
         threads,
         false,
         |_, _, groups, _| Ok(groups.map(|g| Arc::try_unwrap(g).unwrap_or_else(|g| (*g).clone()))),
