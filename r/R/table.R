@@ -222,7 +222,6 @@ table_new <- function(qname, given, type, verbosity = 1L, from = NULL) {
       given[["columns"]],
       qname,
       given[["own"]],
-      given[["facts"]],
       NULL, # types
       NULL # rules
     )
@@ -384,7 +383,13 @@ tabular_impl <- function(x) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  tabular_value(x, arg)[["facts"]] %||% list()
+  if (is_value(x) && inherits(x, "r8_table")) {
+    require_current(x)
+    return(r8_table_facts(x))
+  }
+  # Any other value of `type_dyn(Tabular)` has no facts.
+  tabular_value(x, arg)
+  list()
 } # /R8::.tabular_facts
 
 
@@ -418,48 +423,32 @@ tabular_impl <- function(x) {
 # %% tabular_value ----
 #' The columns of a value that gives named columns
 #'
-#' An R8 table gives its columns with their facts: units, descriptions,
-#' `of`, and `source_name`. Any other value gives the
-#' columns of its impl of `Tabular`.
+#' An R8 table gives its columns; any other value gives the columns of its impl
+#' of `Tabular`.
 #'
 #' @param x Object: A value of `type_dyn(Tabular)`.
 #' @param arg Character: The argument, for messages.
 #'
-#' @return List with `columns`, a named list; `own`, whether a value made of
-#'   them copies them; and `facts`, those of a table's value, or `NULL`. An
-#'   object without an impl of `Tabular` raises `r8_argument_error`.
+#' @return List with `columns`, a named list, and `own`, whether a value made of
+#'   them copies them. An object without an impl of `Tabular` raises
+#'   `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
 tabular_value <- function(x, arg = "x") {
   if (is_value(x) && inherits(x, "r8_table")) {
     require_current(x)
-    about <- r8_table_columns(x)
-    facts <- lapply(seq_along(about[["name"]]), function(k) {
-      f <- list(
-        unit = about[["unit"]][[k]],
-        description = about[["description"]][[k]],
-        of = about[["of"]][[k]],
-        source_name = about[["source_name"]][[k]]
-      )
-      f[!vapply(f, is.na, NA)]
-    })
-    names(facts) <- about[["name"]]
     columns <- as.list(x)
     # A table of no columns gives its row count.
     if (length(columns) == 0L) {
       attr(columns, "row.names") <- .set_row_names(nrow(x))
     }
-    return(list(
-      columns = columns,
-      own = FALSE,
-      facts = facts[lengths(facts) > 0L]
-    ))
+    return(list(columns = columns, own = FALSE))
   }
   # A data frame of no other class takes R8's impl, the one impl of Tabular for
   # data.frame.
   if (identical(oldClass(x), "data.frame")) {
-    return(list(columns = data_frame_columns(x), own = FALSE, facts = NULL))
+    return(list(columns = data_frame_columns(x), own = FALSE))
   }
   impl <- tabular_impl(x)
   if (is.null(impl)) {
@@ -479,7 +468,7 @@ tabular_value <- function(x, arg = "x") {
     )
   }
   # data.table changes its columns in place.
-  list(columns = columns, own = inherits(x, "data.table"), facts = NULL)
+  list(columns = columns, own = inherits(x, "data.table"))
 } # /R8::tabular_value
 
 
@@ -713,7 +702,6 @@ raven_from <- function(
     given[["columns"]],
     "R8::Raven",
     given[["own"]],
-    given[["facts"]],
     types,
     rules
   )
@@ -744,7 +732,7 @@ raven_from <- function(
 #' @noRd
 raven_of_list <- function(x) {
   shape <- unwrap(.Call(wrap__r8_list_columns, x, "x"))
-  res <- r8_table_new(x, "R8::Raven", FALSE, NULL, NULL, NULL)
+  res <- r8_table_new(x, "R8::Raven", FALSE, NULL, NULL)
   if (inherits(res, "r8_problems")) {
     raven_error(res, x)
   }

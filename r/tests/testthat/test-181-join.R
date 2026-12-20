@@ -262,7 +262,7 @@ test_that("R joins the tables of the corpus as the crate joins them", {
             expect[["keeps_type"]],
             info = paste(id, "keeps_type")
           )
-          cols <- r8_table_columns(value)
+          cols <- r8columns(value)
           expect_identical(
             stats::setNames(cols[["type"]], cols[["name"]]),
             unlist(expect[["types"]]),

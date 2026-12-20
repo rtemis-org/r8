@@ -1884,15 +1884,13 @@ r8_column_types <- function(columns) .Call(wrap__r8_column_types, columns)
 #' @param columns List: The columns by name.
 #' @param type_name Character: The qualified type name.
 #' @param own Logical: Copy each vector, for columns that a data.table holds.
-#' @param facts List or `NULL`: The facts of the columns that the type does not
-#'   declare, by name: `unit`, `description`, `of`, and `source_name`.
 #' @param types List or `NULL`: The column types of extra columns, by name, each
 #'   a column type (`r8_is_column_type()`).
 #' @param rules List or `NULL`: The table's own rules, `rule()` values.
 #' @return The value, or the problems.
 #' @keywords internal
 #' @noRd
-r8_table_new <- function(columns, type_name, own, facts, types, rules) .Call(wrap__r8_table_new, columns, type_name, own, facts, types, rules)
+r8_table_new <- function(columns, type_name, own, types, rules) .Call(wrap__r8_table_new, columns, type_name, own, types, rules)
 
 #' The value of the table type `type_name` made from the table value `x`, or the
 #' problems of one, for `r8convert()` (`rtemis_r8::table::convert`): the type
@@ -1938,14 +1936,17 @@ r8_is_column_type <- function(type) .Call(wrap__r8_is_column_type, type)
 #' @noRd
 r8_table_get <- function(x, i, j, threads, args, written) .Call(wrap__r8_table_get, x, i, j, threads, args, written)
 
-#' The columns of the table value `x`, for R8's own functions.
+#' The facts of the columns of the table value `x`, for `.tabular_facts()`:
+#' for each column that has facts, by name, the list of its facts by name, in
+#' the order unit, description, `of`, and `source_name`, each one string
+#' (`rtemis_r8::table::columns::column_facts()`).
+#' spec: R8/raven#values
 #'
 #' @param x An R8 table.
-#' @return List: `name`, `base_type`, `type`, `unit`, `description`, `of`,
-#'   `source_name`, and `declared`.
+#' @return Named list.
 #' @keywords internal
 #' @noRd
-r8_table_columns <- function(x) .Call(wrap__r8_table_columns, x)
+r8_table_facts <- function(x) .Call(wrap__r8_table_facts, x)
 
 #' `r8columns()`: the columns of the table value `x` as a value of
 #' `R8::Columns`, one row for each column. The vectors are made here, of the

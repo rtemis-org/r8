@@ -93,34 +93,61 @@ pub struct ColumnRow<'a> {
 }
 
 impl ColumnRow<'_> {
-    /// The unit of the declaration, or of the facts of the metadata.
-    pub fn unit(&self) -> Option<&str> {
-        match self.declared {
-            Some(c) => c.unit.as_deref(),
-            None => self.facts.and_then(|f| f.unit.as_deref()),
+    /// The column's unit, description, `of`, and `source_name`, in the order
+    /// of `COLUMN_NAMES[3..7]`: the unit and the non-empty description of its
+    /// declaration, or else the facts of the table's metadata.
+    pub fn facts(&self) -> [Option<&str>; 4] {
+        facts_of(self.declared, self.facts)
+    }
+}
+
+/// The unit, description, `of`, and `source_name` of a column, in the order of
+/// `COLUMN_NAMES[3..7]`: the unit and the description, where it is not empty,
+/// of its declaration `declared`, which states no `of` and no `source_name`; or
+/// else the facts that the table's metadata holds of it.
+fn facts_of<'a>(
+    declared: Option<&'a ColumnDef>,
+    facts: Option<&'a ColumnFacts>,
+) -> [Option<&'a str>; 4] {
+    match (declared, facts) {
+        (Some(c), _) => {
+            let description = Some(&*c.description).filter(|d| !d.is_empty());
+            [c.unit.as_deref(), description, None, None]
         }
+        (None, Some(f)) => [&f.unit, &f.description, &f.of, &f.source_name].map(|s| s.as_deref()),
+        (None, None) => [None; 4],
     }
+}
 
-    /// The description of the declaration, where it is not empty, or of the
-    /// facts of the metadata.
-    pub fn description(&self) -> Option<&str> {
-        match self.declared {
-            Some(c) => Some(&*c.description).filter(|d| !d.is_empty()),
-            None => self.facts.and_then(|f| f.description.as_deref()),
-        }
-    }
-
-    /// The column whose original texts the column holds, which a declared
-    /// column does not state.
-    pub fn of(&self) -> Option<&str> {
-        self.facts.and_then(|f| f.of.as_deref())
-    }
-
-    /// The name before a cleaning of names, which a declared column does not
-    /// state.
-    pub fn source_name(&self) -> Option<&str> {
-        self.facts.and_then(|f| f.source_name.as_deref())
-    }
+/// Each column `names` of a table of the type `def`, whose metadata is `meta`,
+/// that has facts, in their order, after its position: each fact that the
+/// column has, after its name in `COLUMN_NAMES`, in the order of
+/// [`ColumnRow::facts()`], read without the column's type; a declared column is
+/// found by `NameIndex`.
+/// spec: R8/raven#values
+pub fn column_facts<'m, 'n>(
+    def: &'m TableDef,
+    names: impl IntoIterator<Item = &'n str>,
+    meta: &'m TableMetadata,
+) -> impl Iterator<Item = (usize, Vec<(&'static str, &'m str)>)> {
+    let index = NameIndex::new(def.columns.len());
+    let facts = names.into_iter().enumerate().map(move |(i, name)| {
+        let found = index.find(name, |j| def.columns[j].name.as_str()).first();
+        let declared = found.map(|j| &def.columns[j]);
+        let facts = facts_of(
+            declared,
+            declared.is_none().then(|| meta.facts(i)).flatten(),
+        );
+        let names = COLUMN_NAMES[3..7].iter();
+        (
+            i,
+            names
+                .zip(facts)
+                .filter_map(|(k, v)| Some((*k, v?)))
+                .collect(),
+        )
+    });
+    facts.filter(|(_, f): &(usize, Vec<_>)| !f.is_empty())
 }
 
 /// The columns `names` of a table of the type `def`, whose metadata is `meta`,
@@ -205,11 +232,6 @@ mod tests {
         assert_eq!(t.values.as_ref().map(|v| v.len()), Some(8));
     }
 
-    /// The facts of the row `r`: its unit, description, `of`, and `source_name`.
-    fn text<'r>(r: &'r ColumnRow) -> [Option<&'r str>; 4] {
-        [r.unit(), r.description(), r.of(), r.source_name()]
-    }
-
     #[test]
     fn a_declared_column_reads_its_declaration_and_an_extra_one_its_metadata() {
         use crate::ir::literal::LiteralRef;
@@ -245,12 +267,16 @@ mod tests {
             (rows[0].base_type, &*rows[0].ty, rows[0].declared.is_some()),
             ("double", &double(), true)
         );
-        assert_eq!(text(&rows[0]), [Some("1"), Some("The visit."), None, None]);
+        assert_eq!(rows[0].facts(), [Some("1"), Some("The visit."), None, None]);
         assert_eq!(
             (rows[1].base_type, &*rows[1].ty, rows[1].declared.is_some()),
             ("logical", &FieldType::Logical, false)
         );
-        assert_eq!(text(&rows[1]), [Some("kg"), None, None, None]);
+        assert_eq!(rows[1].facts(), [Some("kg"), None, None, None]);
+        // The facts alone read no cells, so the column `x` gives none.
+        let facts: Vec<_> = column_facts(&def, ["id", "w", "x"], &meta).collect();
+        let id = vec![("unit", "1"), ("description", "The visit.")];
+        assert_eq!(facts, [(0, id), (1, vec![("unit", "kg")])]);
         // An extra column whose type the metadata does not store reads its
         // cells, which a literal does not hold.
         let unread: Result<Vec<_>, _> = columns(&def, ["id", "w", "x"], &meta, v, cells).collect();

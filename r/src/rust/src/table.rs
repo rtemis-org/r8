@@ -912,8 +912,6 @@ impl Held {
 /// @param columns List: The columns by name.
 /// @param type_name Character: The qualified type name.
 /// @param own Logical: Copy each vector, for columns that a data.table holds.
-/// @param facts List or `NULL`: The facts of the columns that the type does not
-///   declare, by name: `unit`, `description`, `of`, and `source_name`.
 /// @param types List or `NULL`: The column types of extra columns, by name, each
 ///   a column type (`r8_is_column_type()`).
 /// @param rules List or `NULL`: The table's own rules, `rule()` values.
@@ -925,7 +923,6 @@ fn r8_table_new(
     columns: Robj,
     type_name: crate::utf8::Utf8,
     own: bool,
-    facts: Robj,
     types: Robj,
     rules: Robj,
 ) -> Result<Robj> {
@@ -936,7 +933,7 @@ fn r8_table_new(
             unsafe { columns.get() },
             &q,
             own,
-            crate::rview::facts_by_name(unsafe { facts.get() }),
+            HashMap::new(),
             given,
             unsafe { rules.get() },
         )
@@ -2825,12 +2822,6 @@ fn about_columns(h: &Held) -> Result<Vec<Robj>> {
     let rows: Vec<ColumnRow> = column_rows(h).collect::<Result<_>>()?;
     let base = Strings::from_values(ColumnKind::BASE_TYPES);
     let base_at = |t: &str| ColumnKind::BASE_TYPES.iter().position(|b| *b == t);
-    let fact: [for<'r> fn(&'r ColumnRow<'r>) -> Option<&'r str>; 4] = [
-        |r| r.unit(),
-        |r| r.description(),
-        |r| r.of(),
-        |r| r.source_name(),
-    ];
     let text = |at: &dyn Fn(usize) -> SEXP| -> Robj {
         let v = Strings::new(rows.len());
         for i in 0..rows.len() {
@@ -2849,7 +2840,7 @@ fn about_columns(h: &Held) -> Result<Vec<Robj>> {
         }),
         notations(rows.len(), types)?,
     ];
-    out.extend(fact.map(|f| text(&|i| f(&rows[i]).map_or(na, crate::construct::mkchar))));
+    out.extend((0..4).map(|k| text(&|i| rows[i].facts()[k].map_or(na, mkchar))));
     let declared: Vec<bool> = rows.iter().map(|r| r.declared.is_some()).collect();
     out.push(declared.into());
     Ok(out)
@@ -2900,19 +2891,26 @@ fn r8_columns_type() -> Result<List> {
     Ok(list!(like = like, description = DESCRIPTION))
 }
 
-/// The columns of the table value `x`, for R8's own functions.
+/// The facts of the columns of the table value `x`, for `.tabular_facts()`:
+/// for each column that has facts, by name, the list of its facts by name, in
+/// the order unit, description, `of`, and `source_name`, each one string
+/// (`rtemis_r8::table::columns::column_facts()`).
+/// spec: R8/raven#values
 ///
 /// @param x An R8 table.
-/// @return List: `name`, `base_type`, `type`, `unit`, `description`, `of`,
-///   `source_name`, and `declared`.
+/// @return Named list.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_table_columns(x: Robj) -> Result<List> {
+fn r8_table_facts(x: Robj) -> Result<List> {
     let h = Held::of(unsafe { x.get() }).map_err(fail)?;
-    let mut out = List::from_values(about_columns(&h)?);
-    out.set_names(COLUMN_NAMES)?;
-    Ok(out)
+    let names = h.names.iter().map(|s| &**s);
+    let all = rtemis_r8::table::columns::column_facts(h.def(), names, &h.meta);
+    let facts = all.map(|(i, f)| {
+        let f: Vec<_> = f.into_iter().map(|(k, v)| (k, Robj::from(v))).collect();
+        (&*h.names[i], List::from_pairs(f).into())
+    });
+    Ok(List::from_pairs(facts.collect::<Vec<_>>()))
 }
 
 /// The failure of R8's check of its own type `q`, which the registry lacks.
@@ -5275,7 +5273,7 @@ extendr_module! {
     fn r8_table_convert;
     fn r8_is_column_type;
     fn r8_table_get;
-    fn r8_table_columns;
+    fn r8_table_facts;
     fn r8_columns_value;
     fn r8_columns_type;
     fn r8_table_schema;

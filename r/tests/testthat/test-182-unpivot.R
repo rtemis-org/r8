@@ -281,7 +281,7 @@ test_that("R unpivots the tables of the corpus as the crate unpivots them", {
       }
       types <- expect[["types"]]
       if (!is.null(types)) {
-        cols <- r8_table_columns(run$value)
+        cols <- r8columns(run$value)
         expect_identical(
           stats::setNames(cols[["type"]], cols[["name"]])[names(types)],
           unlist(types),
@@ -699,7 +699,7 @@ test_that("the value column takes the facts that its stacked columns share", {
     sbp_v3 = c(NA, 140)
   )
   run <- said(r8unpivot(v, c("sbp_v1", "sbp_v2"), values_to = "sbp"))
-  facts <- r8_table_columns(run$value)
+  facts <- r8columns(run$value)
   expect_identical(facts$name, c("patient_id", "sbp_v3", "name", "sbp"))
   expect_identical(facts$unit, c(NA, "mm[Hg]", NA, "mm[Hg]"))
   expect_identical(
@@ -728,7 +728,7 @@ test_that("the value column takes the facts that its stacked columns share", {
   # A third column of other bounds and another description widens the type,
   # with a message, and the value column takes no description.
   run <- said(r8unpivot(v, c("sbp_v1", "sbp_v2", "sbp_v3")))
-  facts <- r8_table_columns(run$value)
+  facts <- r8columns(run$value)
   expect_identical(facts$description[[3L]], NA_character_)
   expect_identical(facts$type[[3L]], "optional double [0, 300]")
   expect_length(run$types, 1L)
@@ -740,7 +740,7 @@ test_that("the value column takes the facts that its stacked columns share", {
   # drop_missing stores the form of the type that admits no missing cell.
   run <- said(r8unpivot(v, c("sbp_v1", "sbp_v2"), drop_missing = TRUE))
   expect_identical(
-    r8_table_columns(run$value)$type[[4L]],
+    r8columns(run$value)$type[[4L]],
     "double [0, 300]"
   )
 })

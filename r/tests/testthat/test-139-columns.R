@@ -427,6 +427,20 @@ test_that("a table type states its columns' facts, which .set_facts() gives a ta
   )
   expect_identical(r8columns(u)$unit, c("mg", "count"))
   expect_identical(.tabular_facts(data.frame(a = 1)), list())
+  # A table without facts gives an empty named list, and each column's facts
+  # are in the order unit, description, `of`, and `source_name`.
+  none <- stats::setNames(list(), character())
+  expect_identical(.tabular_facts(Raven(a = 1)), none)
+  expect_identical(.tabular_facts(Raven()), none)
+  x <- r8set(
+    Raven(a = 1, b = 2),
+    unit = c(b = "m"),
+    description = c(b = "B.", a = "A.")
+  )
+  expect_identical(
+    .tabular_facts(x),
+    list(a = list(description = "A."), b = list(unit = "m", description = "B."))
+  )
   expect_error(
     .set_facts(Raven(a = 1), list(b = list(unit = "m"))),
     class = "r8_error"

@@ -86,7 +86,7 @@ test_that("R summarizes and maps the tables of the corpus as the crate does", {
         }
         # The result's columns in order, their cells, units, and types, and
         # the facts of its keys; a column's kind and zone are in its type.
-        cols <- r8_table_columns(got)
+        cols <- r8columns(got)
         doc <- r8_json_parse(r8to_json(got))
         expect_identical(cols[["name"]], names(want[["types"]]), info = id)
         expect_identical(
