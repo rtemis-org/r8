@@ -34,11 +34,11 @@ use rtemis_r8::table::assign::{
 use rtemis_r8::table::facts::{ChangedFact, Facts, Statement, stated_unit_refusal};
 
 use super::{
-    CalcCall, CalcDone, CalcEntries, CallColumns, Held, Mode, calc_kinds, calc_plan,
+    CalcCall, CalcDone, CalcEntries, CallColumns, DryRunColumn, Held, Mode, calc_kinds, calc_plan,
     calc_run_recorded, call_threads, check_set_columns, computed_unit_refusal, declaration_changed,
-    dry_run_list, extra_type, held_column_type, held_column_types, held_facts, names_of,
-    not_held_refusal_of, notations, refusal, result_columns, set_columns, texts_of,
-    typed_functions, with_facts, with_members, with_threads,
+    dry_run_list, extra_type, held_column_type, held_column_types, held_facts, held_result_columns,
+    names_of, not_held_refusal_of, notations, refusal, set_columns, texts_of, typed_functions,
+    with_facts, with_members, with_threads,
 };
 use crate::rview::{inherits, is_null, sexptype, strings, xlen};
 
@@ -497,19 +497,16 @@ impl Call {
     /// columns. The vectors and the facts stated are checked as the call checks
     /// them.
     fn dry_run(&self) -> Result<std::result::Result<Robj, Robj>> {
-        let held_names: Vec<String> = self.h.names.iter().map(|s| s.to_string()).collect();
-        let mut declared = Vec::with_capacity(held_names.len());
+        let mut declared = Vec::with_capacity(self.h.names.len());
         let rows = held_column_types(&self.h).map(|t| {
             t.map(|(_, c, ty)| {
                 declared.push(c.is_some());
                 ty
             })
         });
-        let held_types = texts_of(unsafe { notations(held_names.len(), rows)?.get() });
+        let held_types = notations(self.h.names.len(), rows)?;
         let rows = Robj::from(self.h.rows as f64);
         if self.values.is_empty() {
-            let n = held_names.len();
-            let from = held_names.iter().cloned().map(Some).collect();
             if let Some(refused) = self.stated_refusal(None) {
                 return Ok(Err(refused));
             }
@@ -519,7 +516,7 @@ impl Call {
             };
             return Ok(Ok(with_members(
                 dry_run_list(
-                    result_columns(held_names, from, held_types, vec![false; n]),
+                    held_result_columns(&self.h, unsafe { held_types.get() }, &[]),
                     rows,
                     ().into(),
                 ),
@@ -615,17 +612,19 @@ impl Call {
         )? {
             return Ok(Err(self.problems(&errors, &given_names, &given_vectors)?));
         }
-        let types: Vec<String> = columns
+        let at = self
+            .h
+            .positions(&columns.iter().map(|&(name, _)| name).collect::<Vec<_>>());
+        let changed: Vec<DryRunColumn> = columns
             .iter()
-            .map(|&(name, column)| {
+            .zip(at)
+            .map(|(&(name, column), at)| {
                 // A declared column keeps its type, against which its values
                 // are checked.
-                if let Some(i) = held_names.iter().position(|h| h == name)
-                    && declared.get(i).copied().unwrap_or(false)
-                {
-                    return held_types[i].clone();
+                if at.is_some_and(|i| declared.get(i).copied().unwrap_or(false)) {
+                    return (at, name, None);
                 }
-                match column {
+                let t = match column {
                     Err(k) => notation(&kinds[k].0),
                     // A replaced column keeps its type, unless `types` states
                     // one.
@@ -635,29 +634,16 @@ impl Call {
                             .or_else(|| extra_type(v, name).ok())
                             .map_or_else(String::new, |t| notation(&t)),
                     },
-                }
+                };
+                (at, name, Some(t))
             })
             .collect();
-        let mut names = held_names.clone();
-        let mut from: Vec<Option<String>> = held_names.iter().cloned().map(Some).collect();
-        let mut ty = held_types.clone();
-        let mut replaced = vec![false; held_names.len()];
-        for ((name, _), t) in columns.iter().zip(types) {
-            match held_names.iter().position(|h| h == name) {
-                Some(i) => {
-                    ty[i] = t;
-                    replaced[i] = true;
-                }
-                None => {
-                    names.push(name.to_string());
-                    from.push(None);
-                    ty.push(t);
-                    replaced.push(true);
-                }
-            }
-        }
         Ok(Ok(with_members(
-            dry_run_list(result_columns(names, from, ty, replaced), rows, selections),
+            dry_run_list(
+                held_result_columns(&self.h, unsafe { held_types.get() }, &changed),
+                rows,
+                selections,
+            ),
             &[("facts", facts)],
         )))
     }

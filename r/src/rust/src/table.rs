@@ -26,6 +26,7 @@ use rtemis_r8::diagnostic::tables::{
     TableRefusal, Taking, expression_problems,
 };
 use rtemis_r8::index::IndexFault;
+use rtemis_r8::ir::notation::notation;
 use rtemis_r8::ir::{ColumnDef, FieldType, RuleDef, TableDef, TypeDef};
 use rtemis_r8::metadata::{
     ColumnKind, Part as ColumnPart, TableMetadata, column_order, declared_facts, retarget, unit_at,
@@ -53,7 +54,7 @@ use crate::diagnostic::received_of;
 use crate::strings::Str;
 use gather::gather_rows;
 
-use crate::construct::{atomic, character, factor, problems, with_cache};
+use crate::construct::{atomic, character, factor, mkchar, problems, with_cache};
 use crate::declare::registry;
 use crate::rview::{
     MAX_ROWS, RView, attr, compact_rows, inherits, is_null, list_member, list_rows, set_rows,
@@ -2868,7 +2869,7 @@ fn notations<'t, E: Into<TableNotRead>>(
         let t = t.map_err(columns_failure)?;
         let s = match last.as_ref().filter(|p| **p == t) {
             Some(_) => unsafe { STRING_ELT(out.get(), i as R_xlen_t - 1) },
-            None => crate::construct::mkchar(&rtemis_r8::ir::notation::notation(&t)),
+            None => crate::construct::mkchar(&notation(&t)),
         };
         unsafe { SET_STRING_ELT(out.get(), i as R_xlen_t, s) };
         last = Some(t);
@@ -4328,23 +4329,20 @@ fn summary_table(
 /// the computed columns, new, each from the column that a map's `each()`
 /// stands for; with the type of each, `""` for a key whose type does not read.
 fn summary_dry_columns(summary: &Summary<'_>) -> Robj {
-    let names: Vec<String> = summary.columns.iter().map(|c| c.name.to_string()).collect();
-    let from: Vec<Option<String>> = summary
-        .columns
-        .iter()
-        .map(|c| c.from.map(str::to_string))
-        .collect();
-    let types: Vec<String> = summary
-        .columns
-        .iter()
-        .map(|c| {
-            c.ty.as_ref()
-                .map_or_else(String::new, rtemis_r8::ir::notation::notation)
-        })
-        .collect();
+    let n = summary.columns.len();
+    let (name, from, ty) = (Strings::new(n), Strings::new(n), Strings::new(n));
+    for (i, c) in summary.columns.iter().enumerate() {
+        // Each string is stored as it is made, before the next allocation.
+        let put = |v: &Strings, s: Option<&str>| unsafe {
+            SET_STRING_ELT(v.get(), i as R_xlen_t, s.map_or(R_NaString, mkchar))
+        };
+        put(&name, Some(c.name));
+        put(&from, c.from);
+        put(&ty, Some(&c.ty.as_ref().map(notation).unwrap_or_default()));
+    }
     let mut replaced = vec![false; summary.keys];
-    replaced.resize(names.len(), true);
-    result_columns(names, from, types, replaced)
+    replaced.resize(n, true);
+    result_columns(name.into(), from.into(), ty.into(), replaced)
 }
 
 /// The run of the computation `c`, with the plan of its stages where `trace`
@@ -4897,39 +4895,65 @@ fn dry_run_of(
         let s = source(j, name).unwrap_or_else(|| at(j as R_xlen_t));
         unsafe { SET_STRING_ELT(from.get(), j as R_xlen_t, s) };
     }
-    let result = List::from_pairs([
-        ("name", unsafe { Robj::from_sexp(Rf_duplicate(h.names_of)) }),
-        ("from", from.into()),
-        ("type", type_notations(&h)?),
-        ("replaced", vec![false; h.names.len()].into()),
-    ]);
-    Ok(Ok(dry_run_list(
-        result.into(),
-        (rows as f64).into(),
-        ().into(),
-    )))
+    let name = unsafe { Robj::from_sexp(Rf_duplicate(h.names_of)) };
+    let result = result_columns(
+        name,
+        from.into(),
+        type_notations(&h)?,
+        vec![false; h.names.len()],
+    );
+    Ok(Ok(dry_run_list(result, (rows as f64).into(), ().into())))
 }
 
 /// The columns of the result of a dry run, as R8's `dry_run_columns()` gives
 /// them: `name`; `from`, the column of `x` that each comes from, `NA` for a new
 /// one; `type`; and `replaced`, whether the values of each are new.
-fn result_columns(
-    names: Vec<String>,
-    from: Vec<Option<String>>,
-    types: Vec<String>,
-    replaced: Vec<bool>,
-) -> Robj {
-    let from: Strings = from
-        .into_iter()
-        .map(|f| f.map_or_else(Rstr::na, Rstr::from))
-        .collect();
-    List::from_pairs([
-        ("name", Robj::from(names)),
-        ("from", from.into()),
-        ("type", Robj::from(types)),
-        ("replaced", Robj::from(replaced)),
-    ])
-    .into()
+fn result_columns(name: Robj, from: Robj, ty: Robj, replaced: Vec<bool>) -> Robj {
+    let pairs = [
+        ("name", name),
+        ("from", from),
+        ("type", ty),
+        ("replaced", replaced.into()),
+    ];
+    List::from_pairs(pairs).into()
+}
+
+/// A column that a call sets, as its dry run describes it: its position in the
+/// table, `None` for a new column; its name; and its type in the core's
+/// notation, `None` where it keeps its type.
+type DryRunColumn<'a> = (Option<usize>, &'a str, Option<String>);
+
+/// The columns of the result of a dry run ([`result_columns()`]) of a call that
+/// keeps each column of `h` in its place, with `types` the notation of each
+/// ([`notations`]), and sets the columns `set`, a new column after them in the
+/// order of `set`. Each kept string is a CHARSXP of `h`'s names or of `types`.
+fn held_result_columns(h: &Held, types: SEXP, set: &[DryRunColumn]) -> Robj {
+    let n = h.names.len();
+    let m = n + set.iter().filter(|c| c.0.is_none()).count();
+    let (names, from, ty) = (Strings::new(m), Strings::new(m), Strings::new(m));
+    let mut replaced = vec![false; m];
+    let put = |v: &Strings, j: usize, s: SEXP| unsafe { SET_STRING_ELT(v.get(), j as R_xlen_t, s) };
+    for j in 0..n {
+        let s = unsafe { STRING_ELT(h.names_of, j as R_xlen_t) };
+        put(&names, j, s);
+        put(&from, j, s);
+        put(&ty, j, unsafe { STRING_ELT(types, j as R_xlen_t) });
+    }
+    let mut k = n;
+    for (at, name, t) in set {
+        let j = at.unwrap_or(k);
+        // Each CHARSXP is stored as it is made, before the next allocation.
+        if let Some(t) = t {
+            put(&ty, j, mkchar(t));
+        }
+        if at.is_none() {
+            put(&names, j, mkchar(name));
+            put(&from, j, unsafe { R_NaString });
+            k += 1;
+        }
+        replaced[j] = true;
+    }
+    result_columns(names.into(), from.into(), ty.into(), replaced)
 }
 
 /// The strings of the character vector `x`; the empty string stands for a
@@ -5230,10 +5254,8 @@ fn r8_column_types(columns: Robj) -> Robj {
     };
     (0..n)
         .map(|i| {
-            extra_type(unsafe { VECTOR_ELT(l, i as R_xlen_t) }, "").map_or_else(
-                |_| Rstr::na(),
-                |t| Rstr::from(rtemis_r8::ir::notation::notation(&t)),
-            )
+            extra_type(unsafe { VECTOR_ELT(l, i as R_xlen_t) }, "")
+                .map_or_else(|_| Rstr::na(), |t| Rstr::from(notation(&t)))
         })
         .collect::<Strings>()
         .into()
