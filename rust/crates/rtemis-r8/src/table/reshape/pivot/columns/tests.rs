@@ -53,7 +53,7 @@ fn gathered(
     let mut out = Vec::new();
     for threads in [1, 4] {
         let mut host = Plain::default();
-        let columns = p.columns_to_gather(&xs, &over, &none, fill, &host);
+        let columns = p.columns_to_gather(&|i| xs[i], &over, &none, fill, &host);
         let news = gather(&columns, &mut host, threads);
         out.push((news, host.levels_added));
     }

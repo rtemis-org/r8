@@ -47,7 +47,13 @@ impl<'t> Input<'t> {
     /// description of a declared column, and the stored type and the facts of
     /// another.
     pub fn column(&self, i: usize) -> (Option<FieldType>, ColumnFacts) {
-        let name: &str = &self.names[i];
+        self.column_named(i, &self.names[i])
+    }
+
+    /// The type and the facts of column `i`, as [`Input::column()`] gives
+    /// them, where the caller gives its name `name`, so that `names` may be
+    /// empty.
+    pub fn column_named(&self, i: usize, name: &str) -> (Option<FieldType>, ColumnFacts) {
         // The declared columns lead the columns of a value of their type.
         let declared = match self.def.columns.get(i) {
             Some(c) if c.name.as_str() == name => Some(c),

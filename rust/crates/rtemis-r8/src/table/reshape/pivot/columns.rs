@@ -79,8 +79,10 @@ pub(super) fn value_fill<'a, A: Access<'a>>(fill: A, levels: Option<&[Cow<'_, st
 
 impl Pivoted {
     /// The columns of the result to gather, in its order, over the host's
-    /// columns: each id column of `x` at the rows [`Pivoted::first`], each
-    /// value column of `x` and each column of `aggregates`, the values of the
+    /// columns, where `x(i)` is the column of `x` at `i`, read only for the
+    /// columns that the result takes: each id column of `x` at the rows
+    /// [`Pivoted::first`], each value column of `x` and each column of
+    /// `aggregates`, the values of the
     /// entries over the cells that rows give, at the positions of its name
     /// ([`GatherPositions::PivotName`]). A column whose name holds a cell
     /// that no row gives takes, at such a cell, the cell of `fill`, the
@@ -99,7 +101,7 @@ impl Pivoted {
     /// (`cell_in_storage()`). spec: R8/reshape#the-wide-form
     pub fn columns_to_gather<'a, H: HostColumns>(
         &'a self,
-        x: &[H::Column],
+        x: &dyn Fn(usize) -> H::Column,
         aggregates: &[H::Column],
         no_rows: &[H::Column],
         fill: Option<H::Column>,
@@ -110,16 +112,16 @@ impl Pivoted {
             .iter()
             .map(|c| match c.source {
                 Source::By(i) => GatherColumn {
-                    from: x[i],
+                    from: x(i),
                     positions: GatherPositions::Rows(&self.first),
                     fill: None,
                 },
                 Source::Value { column, name } => GatherColumn {
-                    from: x[column],
+                    from: x(column),
                     positions: GatherPositions::PivotName(self, name),
                     fill: self.absent[name].then(|| match (fill, self.fill_of(column)) {
                         (Some(f), Some(ValueFill::AsGiven)) => {
-                            Fill::Value(cell_in_storage(host, f, x[column], missing, "fill"))
+                            Fill::Value(cell_in_storage(host, f, x(column), missing, "fill"))
                         }
                         (_, Some(ValueFill::Code(code))) => Fill::Value(FillValue {
                             integer: *code,

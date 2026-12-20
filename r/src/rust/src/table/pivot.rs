@@ -551,11 +551,10 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
     if let Some(mark) = aggregated {
         mark();
     }
-    let x: Vec<SEXP> = (0..h.names.len()).map(|i| h.column(i)).collect();
     let over: Vec<SEXP> = over.iter().map(|v| unsafe { v.get() }).collect();
     let none: Vec<SEXP> = none.iter().map(|v| unsafe { v.get() }).collect();
     let mut host = RVectors::new(p.columns.len(), StringWrites::Api);
-    let columns = p.columns_to_gather(&x, &over, &none, c.fill, &host);
+    let columns = p.columns_to_gather(&|i| h.column(i), &over, &none, c.fill, &host);
     match crate::strings::writes_for(columns.iter().map(|c| c.from))? {
         Ok(w) => host.set_writes(w),
         Err(refused) => return Ok(refused),

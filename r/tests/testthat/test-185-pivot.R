@@ -789,6 +789,49 @@ test_that("an entry of a count or a sum keeps its stated type where a cell has n
   expect_match(out$types, "`top_b` of `top`", fixed = TRUE)
 })
 
+test_that("a pivot by given columns finds them by name in any mark, keeps their facts, and refuses an unknown name of by", {
+  yr <- "a\u00f1o"
+  d <- data.frame(
+    id = c(1L, 1L, 2L),
+    y = c(2020L, 2020L, 2021L),
+    test = c("a", "b", "a"),
+    v = c(1, 2, 3)
+  )
+  names(d)[2L] <- yr
+  x <- r8to_raven(d, verbosity = 0L)
+  # `by` names the id column in Latin-1, which the table holds in UTF-8.
+  given <- r8pivot(
+    x,
+    "test",
+    values_from = "v",
+    by = c("id", iconv(yr, "UTF-8", "latin1"))
+  )
+  expect_identical(names(given), c("id", yr, "a", "b"))
+  expect_identical(given, r8pivot(x, "test", values_from = "v", verbosity = 0L))
+  expect_error(
+    r8pivot(x, "test", values_from = "v", by = "idd"),
+    "`by` names `idd`, which is not a column of `x`",
+    class = "r8_error_pivot_column_unknown"
+  )
+  # A declared id column keeps its unit.
+  Visits <- new_table_type(
+    "PivotVisits",
+    columns = list(
+      id = column(type_integer(), unit = "visit"),
+      test = type_character(),
+      v = type_double()
+    )
+  )
+  w <- r8pivot(
+    Visits(id = c(1L, 2L), test = c("a", "b"), v = c(1, 2)),
+    "test",
+    values_from = "v",
+    by = "id"
+  )
+  cols <- as.data.frame(r8columns(w))
+  expect_identical(cols$unit[cols$name == "id"], "visit")
+})
+
 test_that("a new column takes the unit and the description of its value column", {
   Labs <- new_table_type(
     "PivotLabs",

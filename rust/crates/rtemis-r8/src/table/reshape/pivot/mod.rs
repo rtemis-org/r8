@@ -61,9 +61,7 @@ use crate::plan::Plan;
 use crate::plan::trace::{Clock, Stamps};
 use crate::progress::tick_block;
 use crate::rules::calc::{self, Functions, Grouping, KeyError, NotComputed, Outcome, Output};
-use crate::rules::key_cells::{
-    KeyCells, KeyColumns, NamedKeyColumns, key_columns, key_columns_named,
-};
+use crate::rules::key_cells::{KeyCells, KeyColumns, key_columns, key_columns_named};
 use crate::rules::{Groups, Shown, TypeLookup};
 use crate::table::NONE;
 use crate::table::input::Input;
@@ -1139,10 +1137,13 @@ fn check<'a, A: Access<'a>>(
     let read: Vec<&str> = std::iter::once(call.names_from)
         .chain(value_columns.iter().copied())
         .collect();
-    let NamedKeyColumns {
-        columns: cols,
-        names,
-    } = key_columns_named(x, x_def, &read).map_err(|e| {
+    // A default `by` is every other column, which reads every name; a given
+    // `by` reads the columns that the call names alone.
+    let found = match call.by {
+        None => key_columns_named(x, x_def, &read).map(|n| (n.columns, Some(n.names))),
+        Some(_) => key_columns(x, x_def, &read).map(|c| (c, None)),
+    };
+    let (cols, names) = found.map_err(|e| {
         unread_refusal(e, |n| {
             if n == call.names_from {
                 "names_from"
@@ -1212,30 +1213,41 @@ fn check<'a, A: Access<'a>>(
     };
     // The id columns.
     let by_default = call.by.is_none();
-    let by: Vec<String> = match call.by {
-        Some(by) => {
-            for b in by {
-                if !names.iter().any(|n| n == b) {
+    let unread =
+        |f: crate::access::Form| unread_refusal(NotComputed::Table(f.into_message()), |_| "by");
+    let (by, by_at): (Vec<String>, Vec<usize>) = match (call.by, names.as_deref()) {
+        (Some(by), _) => {
+            let found = x
+                .columns_by_name(&x_def.columns, x_def.open, by)
+                .map_err(unread)?;
+            let mut by_at = Vec::with_capacity(by.len());
+            for (b, (f, _)) in by.iter().zip(&found.columns) {
+                let Some(at) = f.first() else {
+                    // The names of every column, read for the refusal alone.
+                    let t = x.table(&x_def.columns, x_def.open).map_err(unread)?;
                     return Err(PivotRefusal::ColumnUnknown {
                         argument: "by".to_string(),
                         name: b.to_string(),
-                        nearest: crate::name::nearest(b, names.iter().map(|n| &**n))
+                        nearest: crate::name::nearest(b, t.columns.iter().map(|(n, _)| &**n))
                             .map(str::to_string),
                     }
                     .into());
-                }
+                };
+                by_at.push(at);
             }
-            by.iter().map(|b| b.to_string()).collect()
+            (by.iter().map(|b| b.to_string()).collect(), by_at)
         }
-        None => names
+        (None, names) => names
+            .unwrap_or_default()
             .iter()
-            .filter(|n| {
+            .enumerate()
+            .filter(|(_, n)| {
                 **n != call.names_from
                     && !value_columns.contains(&&***n)
                     && !reads.iter().any(|r| r == *n)
             })
-            .map(|n| n.to_string())
-            .collect(),
+            .map(|(i, n)| (n.to_string(), i))
+            .unzip(),
     };
     clock.lap("check");
     // The memory of the grouping, admitted before the rows are grouped: the
@@ -1243,14 +1255,11 @@ fn check<'a, A: Access<'a>>(
     // column where it is no closed factor, whose names are the codes.
     let x_rows = cols.rows;
     let x_meta = &cols.meta;
-    let input = Input::new(x_def, x_meta, &names);
-    let by_at: Vec<usize> = by
-        .iter()
-        .map(|b| names.iter().position(|n| n == b).unwrap_or(0))
-        .collect();
-    let kind_at = |i: usize| input.column(i).0.as_ref().and_then(ColumnKind::of);
+    let input = Input::new(x_def, x_meta, names.as_deref().unwrap_or_default());
     let n_x = x_rows as u64;
-    let by_kinds: Vec<Option<ColumnKind>> = by_at.iter().map(|&i| kind_at(i)).collect();
+    let by_kinds: Vec<Option<ColumnKind>> = (by_at.iter().zip(&by))
+        .map(|(&i, b)| input.column_named(i, b).0.as_ref().and_then(ColumnKind::of))
+        .collect();
     let by_bytes = if by.is_empty() {
         0
     } else {
@@ -1431,7 +1440,7 @@ fn check<'a, A: Access<'a>>(
     let mut columns: Vec<PivotedColumn> = Vec::with_capacity(by.len() + new_names.len());
     let mut types: Vec<Option<FieldType>> = Vec::with_capacity(by.len() + new_names.len());
     for (name, &i) in by.iter().zip(&by_at) {
-        let (ty, mut facts) = input.column(i);
+        let (ty, mut facts) = input.column_named(i, name);
         facts.of = facts.of.filter(|o| is_by(o));
         types.push(ty.clone());
         b.push(ty, facts);
@@ -1453,7 +1462,7 @@ fn check<'a, A: Access<'a>>(
         let (ty, kind, unit, description, source) = match values {
             Values::Columns(_) => {
                 let key = &cols.keys[1 + v];
-                let (ty, facts) = input.column(key.at);
+                let (ty, facts) = input.column_named(key.at, &key.name);
                 (
                     ty,
                     ColumnKind::of(&key.ty),
