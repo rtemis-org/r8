@@ -2749,16 +2749,7 @@ fn value_columns_by_name<'a, C: rtemis_r8::ir::Column>(
     if rows > MAX_ROWS || sexptype(held) != SEXPTYPE::STRSXP || xlen(held) != width {
         return None;
     }
-    let keys: Vec<Option<Vec<usize>>> = names.iter().map(|n| cached_forms(n)).collect();
-    // SAFETY: `held` lives for the call, and nothing allocates while the
-    // slice lives; a `Str` is a pointer, which a `usize` holds.
-    let found = unsafe { crate::strings::held(held) }.map(|s| {
-        let at = unsafe { std::slice::from_raw_parts(s.as_ptr().cast::<usize>(), s.len()) };
-        found_cached(at, &keys, |i, k| {
-            crate::utf8::text(s[i].0).is_ok_and(|t| t == names[k])
-        })
-    });
-    unsafe { Rf_unprotect(keys.iter().flatten().flatten().count() as i32) };
+    let found = names_found(held, names);
     let cells = |i| RView::Whole(unsafe { VECTOR_ELT(x, i as R_xlen_t) });
     Some(ColumnsByName {
         rows,
@@ -2769,6 +2760,25 @@ fn value_columns_by_name<'a, C: rtemis_r8::ir::Column>(
             .collect(),
         meta,
     })
+}
+
+/// Where the character vector `held` holds each of `names`, each looked for to
+/// the end of `held` ([`rtemis_r8::name_index::found_cached()`]) by the
+/// pointers of its strings in R's cache ([`cached_forms()`]), or as text where
+/// `cached_forms()` gives none; `None` where R holds `held` as ALTREP.
+/// spec: R8/raven#operations
+pub(crate) fn names_found(held: SEXP, names: &[&str]) -> Option<Vec<rtemis_r8::name_index::Found>> {
+    let keys: Vec<Option<Vec<usize>>> = names.iter().map(|n| cached_forms(n)).collect();
+    // SAFETY: `held` lives for the call, and nothing allocates while the
+    // slice lives; a `Str` is a pointer, which a `usize` holds.
+    let found = unsafe { crate::strings::held(held) }.map(|s| {
+        let at = unsafe { std::slice::from_raw_parts(s.as_ptr().cast::<usize>(), s.len()) };
+        found_cached(at, &keys, |i, k| {
+            crate::utf8::text(s[i].0).is_ok_and(|t| t == names[k])
+        })
+    });
+    unsafe { Rf_unprotect(keys.iter().flatten().flatten().count() as i32) };
+    found
 }
 
 /// The addresses of the strings of R's cache that `utf8::text()` reads as the

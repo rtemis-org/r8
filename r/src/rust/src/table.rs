@@ -882,6 +882,16 @@ impl Held {
     fn position(&self, name: &str) -> Option<usize> {
         crate::rview::name_position(self.names_of, name)
     }
+
+    /// The first position of each of `names`, found in one pass of the names
+    /// ([`crate::rview::names_found()`]), or each by [`Held::position`] where
+    /// R holds the names as ALTREP.
+    fn positions(&self, names: &[&str]) -> Vec<Option<usize>> {
+        match crate::rview::names_found(self.names_of, names) {
+            Some(found) => found.iter().map(|f| f.first()).collect(),
+            None => names.iter().map(|n| self.position(n)).collect(),
+        }
+    }
 }
 
 /// A value of the table `type_name` of the columns of `columns`, a named list of
@@ -2748,11 +2758,7 @@ fn table_sort(x: Robj, by: Robj, descending: Robj, n_threads: i32) -> Result<Rob
             let of = |j: &Robj, arg: &str| {
                 let j = unsafe { j.get() };
                 column_positions(j, &h)
-                    .map(|at| {
-                        at.iter()
-                            .map(|&k| &*h.names[k as usize])
-                            .collect::<Vec<&str>>()
-                    })
+                    .map(|at| at.iter().map(|&k| h.name(k as usize)).collect::<Vec<_>>())
                     .map_err(|e| columns_refusal(e, arg, &h, j))
             };
             let (by, down) = match (of(&by, "by"), of(&descending, "descending")) {
@@ -2763,12 +2769,14 @@ fn table_sort(x: Robj, by: Robj, descending: Robj, n_threads: i32) -> Result<Rob
                 Ok(d) => d,
                 Err(r) => return Ok(refusal(&Diagnostic::refusal(&*r, &RSyntax))),
             };
+            // The names of the keys alone are read.
+            let by: Vec<&str> = by.iter().map(|n| n.as_ref()).collect();
             let keys = match key_columns(RView::Whole(h.x), h.def(), &by) {
                 Ok(k) => k,
                 Err(e) => return Ok(not_computed_refusal(e.into(), &[], false, false)),
             };
             let at = sort::order_rows(&keys, &directions, threads());
-            let cols: Vec<usize> = (0..h.names.len()).collect();
+            let cols: Vec<usize> = (0..xlen(h.names_of)).collect();
             // The sort's order holds each row once.
             extracted_value(&h, &cols, Rows::Once(&at), ExtractCall::Sort)
         })
@@ -4223,8 +4231,7 @@ fn summary_of<'a>(
         RView::Whole(x),
         h.def(),
         &h.meta,
-        &|t| h.position(t),
-        &|k| h.name(k),
+        &|ks| h.positions(ks),
         keys,
         computed
             .names
@@ -4266,8 +4273,7 @@ fn summary_table(
     let from = keys
         .iter()
         .map(|k| {
-            h.position(k.name)
-                .map(|i| h.column(i))
+            k.at.map(|i| h.column(i))
                 .ok_or_else(|| fail(format!("the key `{}` is no column of the table", k.name)))
         })
         .collect::<Result<Vec<SEXP>>>()?;

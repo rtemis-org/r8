@@ -3018,11 +3018,12 @@ fn summary_of<'a>(
             stated: stated.is_some(),
             unit: c.unit.clone(),
         });
-    let position = |n: &str| held.iter().position(|m| *m == n);
-    let name_at = |i: usize| std::borrow::Cow::Borrowed(held[i]);
-    Some(Summary::of(
-        table, def, &meta, &position, &name_at, by, computed,
-    ))
+    let positions = |ks: &[&str]| -> Vec<Option<usize>> {
+        ks.iter()
+            .map(|k| held.iter().position(|m| m == k))
+            .collect()
+    };
+    Some(Summary::of(table, def, &meta, &positions, by, computed))
 }
 
 fn run_refine(

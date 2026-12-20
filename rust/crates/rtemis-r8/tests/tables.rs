@@ -289,9 +289,12 @@ fn a_summary_describes_its_keys_and_its_computed_columns() {
         },
     ];
     let keys = ["age", "site", "arm_text", "absent"];
-    let position = |n: &str| names.iter().position(|m| *m == n);
-    let name_at = |i: usize| std::borrow::Cow::Borrowed(names[i]);
-    let of = |k, c| Summary::of(table, def, &meta, &position, &name_at, k, c);
+    let positions = |ks: &[&str]| -> Vec<Option<usize>> {
+        ks.iter()
+            .map(|k| names.iter().position(|m| m == k))
+            .collect()
+    };
+    let of = |k, c| Summary::of(table, def, &meta, &positions, k, c);
     let s = of(&keys, computed.clone());
     assert_eq!(s.keys, 4);
     let k = s.key_columns();

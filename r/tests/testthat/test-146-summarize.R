@@ -240,6 +240,30 @@ test_that("the keys of a summary keep their types, as the id columns of a pivot 
   expect_identical(cs$type[[1L]], "optional character")
 })
 
+test_that("a summary by many keys finds each by its name and keeps its type and facts", {
+  d <- as.data.frame(stats::setNames(
+    lapply(1:40, function(i) c(i, i, i + 1)),
+    c(paste0("c", 1:39), "\u00e9")
+  ))
+  keys <- names(d)[seq(40L, 2L, by = -2L)]
+  r <- r8set(
+    r8to_raven(d, types = list(c2 = type_double(min = 0))),
+    unit = c(c4 = "kg"),
+    description = stats::setNames("Last", "\u00e9")
+  )
+  s <- r8summarize(r, calcs(n = n()), by = keys)
+  cs <- r8columns(s)
+  expect_identical(cs$name, c(keys, "n"))
+  expect_identical(
+    cs$type[match(c("c2", "c38"), cs$name)],
+    c("double [0, Inf)", "optional double [-Inf, Inf] or NaN")
+  )
+  expect_identical(cs$unit[match("c4", cs$name)], "kg")
+  expect_identical(cs$description[[1L]], "Last")
+  expect_identical(s$n, c(2L, 1L))
+  expect_identical(s$c2, c(2, 3))
+})
+
 test_that("r8summarize() gives one row for each group, in the order of the keys", {
   s <- r8summarize(
     vitals(),
