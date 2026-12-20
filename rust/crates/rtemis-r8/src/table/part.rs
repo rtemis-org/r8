@@ -331,15 +331,19 @@ mod computed_type_tests {
 
 /// The problems `errors` of the columns that `r8set()` sets, each missing
 /// value of a column whose type `types` states with the suggestion that
-/// admits it, the type in `type_option()`: the call
-/// `r8set(x, types = list(k = type_option(type_double())))` in R where it
-/// holds at most [`crate::problem::SUGGESTED`] values
-/// ([`crate::diagnostic::call::suggested`]), and otherwise the action in the
-/// words of the syntax `s`, "wrap the type of `k` in `type_option()`, which
-/// admits the missing values". spec: R8/class-system#writes
+/// admits it, the type in `type_option()`: `type_option()` of the caller's
+/// own expression of the column's element of `types` where the host passes it
+/// (`stated`: `r8set(x, types = list(k = type_option(type_factor(levels =
+/// lv))))` in R); else the call of the type, `r8set(x, types = list(k =
+/// type_option(type_double())))`, where it holds at most
+/// [`crate::problem::SUGGESTED`] values ([`crate::diagnostic::call::suggested`]);
+/// and otherwise the action in the words of the syntax `s`, "wrap the type of
+/// `k` in `type_option()`, which admits the missing values".
+/// spec: R8/class-system#writes
 pub fn with_stated_types(
     errors: &[ValueError],
     types: &std::collections::HashMap<String, crate::ir::FieldType>,
+    stated: &dyn Fn(&str) -> Option<crate::diagnostic::call::CallExpr>,
     s: &dyn crate::problem::Syntax,
 ) -> Vec<ValueError> {
     use crate::diagnostic::Suggestion;
@@ -352,8 +356,12 @@ pub fn with_stated_types(
                 inner: Box::new(t.clone()),
             },
         };
-        let list = call("base::list", &[(name, field_type(&ty)?)]);
-        let set = call("R8::set", &[("", reference("x")), ("types", list)]);
+        let written = match stated(name) {
+            Some(e) => call("R8::option", &[("type", e)]),
+            None => field_type(&ty)?,
+        };
+        let list = call("base::list", &[(name, written)]);
+        let set = call("R8::set", &[("x", reference("x")), ("types", list)]);
         Some(match suggested(set) {
             Some(set) => Suggestion::call(set, "admits the missing values"),
             None => Suggestion::words(format!(
@@ -394,7 +402,7 @@ mod set_types_tests {
             segments: vec![Segment::Column("n".to_string())],
             ..Default::default()
         };
-        let out = with_stated_types(&[e], &types, &RSyntax);
+        let out = with_stated_types(&[e], &types, &|_| None, &RSyntax);
         assert_eq!(
             out[0]
                 .suggestion
@@ -404,6 +412,73 @@ mod set_types_tests {
             Some(
                 "r8set(x, types = list(n = type_option(type_double()))) admits the missing values"
             )
+        );
+    }
+
+    /// The caller's own expression of the element of `types` is the type
+    /// that the suggestion wraps, whatever its length, and the caller's
+    /// expression of `x` names the table.
+    #[test]
+    fn the_caller_s_expression_of_the_type_is_wrapped() {
+        use crate::diagnostic::call::{member, source, variable};
+        use crate::problem::Syntax;
+        let types = std::collections::HashMap::from([(
+            "site".to_string(),
+            FieldType::Factor {
+                levels: (1..=200).map(|i| format!("L{i:03}").into()).collect(),
+                missing: false,
+                ordered: false,
+            },
+        )]);
+        let e = ValueError {
+            code: "missing_value",
+            segments: vec![Segment::Column("site".to_string())],
+            ..Default::default()
+        };
+        let stated = |n: &str| (n == "site").then(|| source("type_factor(levels = lv)"));
+        let out = with_stated_types(&[e], &types, &stated, &RSyntax);
+        let call = out[0].suggestion.as_ref().unwrap().call.clone().unwrap();
+        assert_eq!(
+            RSyntax.call(&call.with_arguments(&|n| (n == "x").then(|| variable("dat")))),
+            "r8set(dat, types = list(site = type_option(type_factor(levels = lv))))"
+        );
+        let stated = |n: &str| (n == "site").then(|| member(variable("tys"), "site"));
+        let out = with_stated_types(&out, &types, &stated, &RSyntax);
+        assert_eq!(
+            out[0].suggestion.as_ref().unwrap().text(&RSyntax),
+            "r8set(x, types = list(site = type_option(tys$site))) admits the missing values"
+        );
+    }
+
+    /// The suggestion's call names its table `x`, so that the caller's
+    /// expression of `x` takes its place; the call reads back from its call
+    /// document and is written in each syntax.
+    #[test]
+    fn the_suggestion_reads_back_from_its_document_in_each_syntax() {
+        use crate::diagnostic::call::{CallExpr, member, variable};
+        use crate::problem::{Neutral, Syntax};
+        let types = std::collections::HashMap::from([(
+            "site".to_string(),
+            FieldType::Character(Default::default()),
+        )]);
+        let e = ValueError {
+            code: "missing_value",
+            segments: vec![Segment::Column("site".to_string())],
+            ..Default::default()
+        };
+        let stated = |n: &str| (n == "site").then(|| member(variable("my types"), "if"));
+        let out = with_stated_types(&[e], &types, &stated, &RSyntax);
+        let call = out[0].suggestion.as_ref().unwrap().call.clone().unwrap();
+        let call = call.with_arguments(&|n| (n == "x").then(|| variable("dat")));
+        let read = CallExpr::from_document(&call.to_document()).unwrap();
+        assert_eq!(read, call);
+        assert_eq!(
+            RSyntax.call(&read),
+            "r8set(dat, types = list(site = type_option(`my types`$`if`)))"
+        );
+        assert_eq!(
+            Neutral.call(&read),
+            r#"set(dat, types = list(site = option(`my types`["if"])))"#
         );
     }
 
@@ -427,7 +502,7 @@ mod set_types_tests {
                 segments: vec![Segment::Column("site".to_string())],
                 ..Default::default()
             };
-            let out = with_stated_types(&[e], &types, &RSyntax);
+            let out = with_stated_types(&[e], &types, &|_| None, &RSyntax);
             out[0].suggestion.as_ref().unwrap().text(&RSyntax)
         };
         let full = suggestion(crate::problem::SUGGESTED);

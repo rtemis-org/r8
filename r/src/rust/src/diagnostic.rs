@@ -226,8 +226,11 @@ pub(crate) fn condition_class(code: &str, kind: Kind, severity: Severity) -> Vec
 /// `headline`, `detail`, `expected`, `received`, `suggestions`, each element
 /// of which holds `text`, `gloss`, and, where it shows code, `call`, the line
 /// of the call in R's syntax, and `cause`. A suggestion of an action of a host
-/// is its words in R's syntax, as a suggestion in words.
+/// is its words in R's syntax, as a suggestion in words. A call of a
+/// suggestion writes the caller's expressions of the arguments of the call
+/// whose body refuses (`crate::caller::record()`).
 pub(crate) fn record_r(d: &Diagnostic) -> List {
+    let d = &*crate::caller::record(d);
     let s = RSyntax;
     let class = condition_class(&d.code, d.kind, d.severity);
     let suggestions = List::from_values(d.suggestions.iter().map(|x| {

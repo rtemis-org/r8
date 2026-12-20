@@ -150,6 +150,15 @@ pub enum CallExpr {
         /// The value.
         value: Box<CallExpr>,
     },
+    /// The member `name` of the value of `object`, as the caller's code
+    /// reads it: `tys$site` in R, `tys["site"]` in the neutral syntax
+    /// ([`Writer::member`]).
+    Member {
+        /// The value whose member it is.
+        object: Box<CallExpr>,
+        /// The member's name.
+        name: String,
+    },
 }
 
 /// A parameter of a typed function in a suggestion: its name, the call of its
@@ -253,11 +262,12 @@ impl CallExpr {
     /// splice, `{"$typed_function": "f", "parameters":
     /// [...], "body": ..., "return_type": ...}` for a typed function, and the
     /// JSON form of a value, a record's further members as the member `...`.
-    /// The forms of an example, which a message's text holds and no
-    /// suggestion's call, are `{"$source": "..."}`, their text in the neutral
-    /// syntax: a call with an argument by position, a name of the caller's
-    /// code, code left out, code written as it is, a function literal, a
-    /// method, and an assignment.
+    /// The caller's code: `{"$variable": "tys"}` for a name and
+    /// `{"$member": "site", "of": object}` for a member. Opaque code is
+    /// `{"$source": "..."}`: the caller's code as its host writes it
+    /// ([`caller_code`]), and the text in the neutral syntax of an example's
+    /// call with an argument by position, code left out, a function literal,
+    /// a method, and an assignment. spec: R8/cleanup#the-calls-of-suggestions
     pub fn to_document(&self) -> Value {
         match self {
             CallExpr::Call {
@@ -270,12 +280,10 @@ impl CallExpr {
                 }
                 serde_json::json!({"$function": function, "arguments": args})
             }
-            // The forms of an example, which a message's text holds and no
-            // suggestion's call: a call with an unnamed argument, a name of the
-            // caller's code, code left out, a function literal, a method, and
-            // an assignment, each as its text in the neutral syntax.
+            // The forms of an example: a call with an unnamed argument, code
+            // left out, a function literal, a method, and an assignment, each
+            // as its text in the neutral syntax.
             CallExpr::Call { .. }
-            | CallExpr::Variable(_)
             | CallExpr::Elided
             | CallExpr::Function { .. }
             | CallExpr::Method { .. }
@@ -287,6 +295,10 @@ impl CallExpr {
                 serde_json::json!({"$function": function, "$splice": list.to_document()})
             }
             CallExpr::Reference(r) => tagged("$ref", r),
+            CallExpr::Variable(v) => tagged("$variable", v),
+            CallExpr::Member { object, name } => {
+                serde_json::json!({"$member": name, "of": object.to_document()})
+            }
             CallExpr::Hole(h) => tagged("$hole", h),
             CallExpr::Expression(e) => serde_json::json!({"$expression": e}),
             CallExpr::Type(t) => tagged("$type", t),
@@ -342,18 +354,18 @@ impl CallExpr {
     }
 
     /// The call or value of the call document whose text is `text`, or the
-    /// parser's error.
+    /// parser's or the reader's error.
     pub fn from_document_text(text: &str) -> Result<CallExpr, String> {
-        serde_json::from_str(text)
-            .map(|doc| CallExpr::from_document(&doc))
-            .map_err(|e| e.to_string())
+        let doc: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        CallExpr::from_document(&doc).map_err(|e| e.to_string())
     }
 
-    /// The call or value of the call document `doc`, as
-    /// [`CallExpr::to_document`] writes it.
-    pub fn from_document(doc: &Value) -> CallExpr {
+    /// `doc` -> the call or value of the call document, as
+    /// [`CallExpr::to_document`] writes it, or the [`DocumentFault`] of a
+    /// `$member` that it does not read. spec: R8/cleanup#the-calls-of-suggestions
+    pub fn from_document(doc: &Value) -> Result<CallExpr, DocumentFault> {
         let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
-        match doc {
+        Ok(match doc {
             Value::Null => CallExpr::Null,
             Value::Bool(b) => CallExpr::Logical(*b),
             Value::Number(n) => n.as_i64().map_or_else(
@@ -361,68 +373,85 @@ impl CallExpr {
                 CallExpr::Integer,
             ),
             Value::String(s) => CallExpr::Text(s.clone()),
-            Value::Array(items) => {
-                CallExpr::Vector(items.iter().map(CallExpr::from_document).collect())
-            }
+            Value::Array(items) => CallExpr::Vector(
+                items
+                    .iter()
+                    .map(CallExpr::from_document)
+                    .collect::<Result<_, _>>()?,
+            ),
             Value::Object(m) => {
                 if let Some(f) = m.get("$function") {
                     if let Some(list) = m.get("$splice") {
-                        return CallExpr::Splice {
+                        return Ok(CallExpr::Splice {
                             function: text(f),
-                            list: Box::new(CallExpr::from_document(list)),
-                        };
+                            list: Box::new(CallExpr::from_document(list)?),
+                        });
                     }
-                    return CallExpr::Call {
+                    return Ok(CallExpr::Call {
                         function: text(f),
                         arguments: m
                             .get("arguments")
                             .and_then(Value::as_object)
                             .into_iter()
                             .flatten()
-                            .map(|(k, v)| (k.clone(), CallExpr::from_document(v)))
-                            .collect(),
-                    };
+                            .map(|(k, v)| Ok((k.clone(), CallExpr::from_document(v)?)))
+                            .collect::<Result<_, _>>()?,
+                    });
                 }
                 if let Some(r) = m.get("$ref") {
-                    return CallExpr::Reference(text(r));
+                    return Ok(CallExpr::Reference(text(r)));
+                }
+                if let Some(v) = m.get("$variable") {
+                    return Ok(CallExpr::Variable(text(v)));
+                }
+                if let Some(n) = m.get("$member") {
+                    let name = n.as_str().ok_or(DocumentFault::MemberName)?;
+                    let of = m.get("of").ok_or(DocumentFault::MemberObject)?;
+                    return Ok(member(CallExpr::from_document(of)?, name));
                 }
                 if let Some(t) = m.get("$source") {
-                    return CallExpr::Source(text(t));
+                    return Ok(CallExpr::Source(text(t)));
                 }
                 if let Some(n) = m.get("$typed_function") {
-                    return CallExpr::TypedFunction {
+                    return Ok(CallExpr::TypedFunction {
                         name: text(n),
                         parameters: m
                             .get("parameters")
                             .and_then(Value::as_array)
                             .into_iter()
                             .flatten()
-                            .map(|p| Parameter {
-                                name: p.get("name").map(text).unwrap_or_default(),
-                                ty: CallExpr::from_document(p.get("type").unwrap_or(&Value::Null)),
-                                default: p
-                                    .get("default")
-                                    .and_then(Value::as_str)
-                                    .map(str::to_string),
+                            .map(|p| {
+                                Ok(Parameter {
+                                    name: p.get("name").map(text).unwrap_or_default(),
+                                    ty: CallExpr::from_document(
+                                        p.get("type").unwrap_or(&Value::Null),
+                                    )?,
+                                    default: p
+                                        .get("default")
+                                        .and_then(Value::as_str)
+                                        .map(str::to_string),
+                                })
                             })
-                            .collect(),
+                            .collect::<Result<_, _>>()?,
                         body: m.get("body").map(text).unwrap_or_default(),
                         return_type: Box::new(CallExpr::from_document(
                             m.get("return_type").unwrap_or(&Value::Null),
-                        )),
-                    };
+                        )?),
+                    });
                 }
                 if let Some(e) = m.get("$expression") {
                     // An expression that does not read, which no writer of R8
                     // writes, reads as `null`, as a member of another kind reads
                     // as its default.
-                    return CallExpr::Expression(Logic::from_value(e).unwrap_or(Logic::Null));
+                    return Ok(CallExpr::Expression(
+                        Logic::from_value(e).unwrap_or(Logic::Null),
+                    ));
                 }
                 if let Some(h) = m.get("$hole") {
-                    return CallExpr::Hole(text(h));
+                    return Ok(CallExpr::Hole(text(h)));
                 }
                 if let Some(t) = m.get("$type") {
-                    return CallExpr::Type(text(t));
+                    return Ok(CallExpr::Type(text(t)));
                 }
                 if let (Some(value), Some(unit)) = (
                     m.get("$duration").and_then(Value::as_f64),
@@ -430,18 +459,41 @@ impl CallExpr {
                         .and_then(Value::as_str)
                         .and_then(DurationUnit::parse),
                 ) {
-                    return CallExpr::Duration { value, unit };
+                    return Ok(CallExpr::Duration { value, unit });
                 }
                 CallExpr::Record {
                     members: m
                         .iter()
                         .filter(|(k, _)| k.as_str() != "...")
-                        .map(|(k, v)| (k.clone(), CallExpr::from_document(v)))
-                        .collect(),
+                        .map(|(k, v)| Ok((k.clone(), CallExpr::from_document(v)?)))
+                        .collect::<Result<_, _>>()?,
                     more: m.contains_key("..."),
                 }
             }
-        }
+        })
+    }
+}
+
+/// A `$member` of a call document that does not read
+/// ([`CallExpr::from_document`]). spec: R8/cleanup#the-calls-of-suggestions
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentFault {
+    /// The `$member` holds no `of`, the object whose member it is.
+    MemberObject,
+    /// The name of the `$member` is no string.
+    MemberName,
+}
+
+impl std::fmt::Display for DocumentFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            DocumentFault::MemberObject => {
+                "a `$member` of the call document holds no `of`, the object whose member it is"
+            }
+            DocumentFault::MemberName => {
+                "the name of a `$member` of the call document is no string"
+            }
+        })
     }
 }
 
@@ -502,6 +554,15 @@ pub fn assign(name: &str, value: CallExpr) -> CallExpr {
     CallExpr::Assign {
         name: name.to_string(),
         value: Box::new(value),
+    }
+}
+
+/// `object` and `name` -> the member `name` of the value of `object`:
+/// `tys$site` in R. spec: R8/cleanup#typed-messages
+pub fn member(object: CallExpr, name: &str) -> CallExpr {
+    CallExpr::Member {
+        object: Box::new(object),
+        name: name.to_string(),
     }
 }
 
@@ -771,6 +832,8 @@ pub trait Writer {
     /// A call of `function`, already written, with the elements of the list
     /// `list`, already written, as its arguments.
     fn splice(&self, function: &str, list: &str) -> String;
+    /// The member `name` of `object`, already written.
+    fn member(&self, object: &str, name: &str) -> String;
     /// The declaration of the typed function `name`, assigned to the name
     /// `name`: its parameters, each its name, its type, already written, and
     /// its default in the host's code; its body in the host's code; and its
@@ -874,6 +937,72 @@ pub trait Writer {
                 self.method(&generic, &types, &self.written(function, line))
             }
             CallExpr::Assign { name, value } => self.assign(name, &self.written(value, line)),
+            CallExpr::Member { object, name } => self.member(&self.written(object, line), name),
+        }
+    }
+}
+
+impl CallExpr {
+    /// `self` and `caller`, the caller's expression of an argument of the
+    /// failed call by its parameter's name -> the call with each reference to
+    /// an argument written as the caller wrote it: `r8set(dat, ...)` for
+    /// `r8set(x, ...)`. A reference to an argument for which `caller` gives
+    /// `None` stays its parameter's name. spec: R8/cleanup#typed-messages
+    pub fn with_arguments(mut self, caller: &dyn Fn(&str) -> Option<CallExpr>) -> CallExpr {
+        self.substitute(caller);
+        self
+    }
+
+    /// Replaces in place each reference for which `caller` gives an
+    /// expression, at any depth.
+    fn substitute(&mut self, callers: &dyn Fn(&str) -> Option<CallExpr>) {
+        let each = |v: &mut [CallExpr]| v.iter_mut().for_each(|e| e.substitute(callers));
+        match self {
+            CallExpr::Reference(r) => {
+                if let Some(e) = callers(r) {
+                    *self = e;
+                }
+            }
+            CallExpr::Call { arguments: m, .. } | CallExpr::Record { members: m, .. } => {
+                m.iter_mut().for_each(|(_, e)| e.substitute(callers))
+            }
+            CallExpr::Vector(items) => each(items),
+            CallExpr::Method {
+                types, function, ..
+            } => {
+                each(types);
+                function.substitute(callers);
+            }
+            CallExpr::TypedFunction {
+                parameters,
+                return_type,
+                ..
+            } => {
+                parameters.iter_mut().for_each(|p| p.ty.substitute(callers));
+                return_type.substitute(callers);
+            }
+            CallExpr::Function { parameters, body } => {
+                parameters
+                    .iter_mut()
+                    .flat_map(|(_, d)| d)
+                    .for_each(|d| d.substitute(callers));
+                body.substitute(callers);
+            }
+            CallExpr::Splice { list: e, .. }
+            | CallExpr::Assign { value: e, .. }
+            | CallExpr::Member { object: e, .. } => e.substitute(callers),
+            CallExpr::Hole(_)
+            | CallExpr::Expression(_)
+            | CallExpr::Type(_)
+            | CallExpr::Null
+            | CallExpr::Logical(_)
+            | CallExpr::Integer(_)
+            | CallExpr::Double(_)
+            | CallExpr::Duration { .. }
+            | CallExpr::Text(_)
+            | CallExpr::Variable(_)
+            | CallExpr::Elided
+            | CallExpr::Source(_) => {}
         }
     }
 }
@@ -912,6 +1041,7 @@ pub fn leaves(e: &CallExpr) -> usize {
                 + leaves(body)
         }
         CallExpr::Assign { value, .. } => leaves(value),
+        CallExpr::Member { object, .. } => leaves(object),
         CallExpr::Reference(_)
         | CallExpr::Hole(_)
         | CallExpr::Expression(_)
@@ -929,6 +1059,15 @@ pub fn leaves(e: &CallExpr) -> usize {
 /// spec: R8/class-system#validation-messages
 pub fn suggested(e: CallExpr) -> Option<CallExpr> {
     (leaves(&e) <= crate::problem::SUGGESTED).then_some(e)
+}
+
+/// `text` and `lengths`, the caller's code and the length of each value it
+/// writes -> its [`CallExpr::Source`], or `None` where the values number more
+/// than [`crate::problem::SUGGESTED`], so that a suggestion keeps the
+/// parameter's name in place of code it would not write in full.
+/// spec: R8/cleanup#typed-messages
+pub fn caller_code(text: &str, lengths: &[usize]) -> Option<CallExpr> {
+    (lengths.iter().sum::<usize>() <= crate::problem::SUGGESTED).then(|| source(text))
 }
 
 /// The items of a vector that a writer writes, each by `write`: every item of
@@ -1016,6 +1155,9 @@ impl Writer for crate::problem::Neutral {
     fn splice(&self, function: &str, list: &str) -> String {
         format!("{function}(...{list})")
     }
+    fn member(&self, object: &str, name: &str) -> String {
+        format!("{object}[{}]", self.string(name))
+    }
     /// `fn(x, n = 1) body`, as the shell writes a typed function's body.
     fn function_literal(&self, parameters: &[(String, Option<String>)], body: &str) -> String {
         let parameters: Vec<String> = parameters
@@ -1064,6 +1206,69 @@ impl Writer for crate::problem::Neutral {
 mod tests {
     use super::*;
     use crate::problem::{Neutral, Syntax};
+
+    /// The caller's code is a suggestion's argument up to 50 values.
+    #[test]
+    fn the_caller_s_code_of_more_than_suggested_values_is_no_argument() {
+        let at = |n: usize| caller_code("c(...)", &vec![1; n]);
+        assert_eq!(at(50), Some(source("c(...)")));
+        assert_eq!(at(51), None);
+    }
+
+    /// A member of the caller's value is written in each syntax, reads back
+    /// from its call document, and takes the place of a reference that the
+    /// caller's expressions name; a document of a member without its object
+    /// or with a name that is no string is refused.
+    #[test]
+    fn a_member_of_the_caller_s_value_is_written_in_each_syntax() {
+        use crate::problem::RSyntax;
+        let of_tys = |name: &str| member(variable("tys"), name);
+        assert_eq!(RSyntax.write(&of_tys("site")), "tys$site");
+        assert_eq!(RSyntax.write(&of_tys("a b")), "tys$`a b`");
+        assert_eq!(Neutral.write(&of_tys("site")), r#"tys["site"]"#);
+        let doc = of_tys("site").to_document();
+        assert_eq!(
+            doc,
+            serde_json::json!({"$member": "site", "of": {"$variable": "tys"}})
+        );
+        assert_eq!(CallExpr::from_document(&doc), Ok(of_tys("site")));
+        let quoted = member(variable("my var"), "if");
+        assert_eq!(RSyntax.write(&quoted), "`my var`$`if`");
+        assert_eq!(
+            CallExpr::from_document(&quoted.to_document()),
+            Ok(quoted.clone())
+        );
+        assert_eq!(
+            CallExpr::from_document(&serde_json::json!({"$member": "site"})),
+            Err(DocumentFault::MemberObject)
+        );
+        assert_eq!(
+            CallExpr::from_document(&serde_json::json!({"$member": 1, "of": {"$variable": "tys"}})),
+            Err(DocumentFault::MemberName)
+        );
+        assert!(
+            CallExpr::from_document_text(r#"{"$member": "site"}"#)
+                .unwrap_err()
+                .contains("holds no `of`")
+        );
+        let set = call(
+            "R8::set",
+            &[
+                ("x", reference("x")),
+                ("types", reference("types")),
+                ("by", reference("by")),
+            ],
+        );
+        let callers = |name: &str| match name {
+            "x" => Some(variable("dat")),
+            "types" => Some(of_tys("site")),
+            _ => None,
+        };
+        assert_eq!(
+            RSyntax.write(&set.with_arguments(&callers)),
+            "r8set(dat, types = tys$site, by = by)"
+        );
+    }
 
     /// The one-line text writes a vector of more than `LISTED` items as its
     /// first `LISTED` and the count of the rest, in each syntax; the code
@@ -1189,7 +1394,7 @@ mod tests {
                 ("z", type_object("demo::Vitals")),
             ],
         );
-        assert_eq!(CallExpr::from_document(&doc.to_document()), doc);
+        assert_eq!(CallExpr::from_document(&doc.to_document()), Ok(doc));
     }
 
     /// A duration as the call gives it, the fraction of a unit included: in R,
@@ -1256,16 +1461,16 @@ mod tests {
         );
         let doc = d(1.5, DurationUnit::Days).to_document();
         assert_eq!(doc, serde_json::json!({"$duration": 1.5, "unit": "days"}));
-        assert_eq!(CallExpr::from_document(&c.to_document()), c);
+        assert_eq!(CallExpr::from_document(&c.to_document()), Ok(c));
         assert_eq!(
             CallExpr::from_document(&serde_json::json!({"$duration": 2, "unit": "fortnights"})),
-            CallExpr::Record {
+            Ok(CallExpr::Record {
                 members: vec![
                     ("$duration".into(), CallExpr::Integer(2)),
                     ("unit".into(), "fortnights".into()),
                 ],
                 more: false,
-            }
+            })
         );
     }
 
@@ -1343,7 +1548,7 @@ mod tests {
         for e in [params, m, f, a, c, typed] {
             assert_eq!(
                 CallExpr::from_document(&e.to_document()),
-                source(&Writer::write(&Neutral, &e)),
+                Ok(source(&Writer::write(&Neutral, &e))),
                 "an example's form reads back as its text in the neutral syntax"
             );
         }

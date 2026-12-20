@@ -1,0 +1,191 @@
+//! The caller's expressions of the arguments of the call that a body of R8
+//! runs, read only when a refusal is written, so that a suggestion writes the
+//! call as the caller wrote it: `r8set(dat, ...)` for `r8set(x, ...)`.
+//!
+//! [`Frame`] holds the frame of the R function whose body runs
+//! (`R_GetCurrentEnv()` as the body starts); [`argument()`] reads it only
+//! while it is the current frame, so a refusal written in another function's
+//! frame, such as an R function that a rule calls, keeps the parameters'
+//! names.
+//!
+//! spec: R8/cleanup#typed-messages
+
+use std::borrow::Cow;
+use std::cell::Cell;
+
+use extendr_api::prelude::*;
+use extendr_ffi::{CAR, CDR, R_GetCurrentEnv, R_MissingArg, R_NilValue, SEXP, SEXPTYPE};
+use rtemis_r8::diagnostic::call::{CallExpr, caller_code, member, variable};
+use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
+use rtemis_r8::problem::r::r_member_object;
+use rtemis_r8::validate::ValueError;
+
+use crate::fieldtype::symbol_name;
+use crate::rview::{sexptype, string_elt, xlen};
+
+thread_local! {
+    static FRAME: Cell<SEXP> = const { Cell::new(std::ptr::null_mut()) };
+}
+
+/// The frame of the body that runs, held from [`Frame::enter`] to its drop,
+/// which restores the frame of the body that called it. The frame is valid
+/// only while its call runs, and is read only when a refusal is written and
+/// only while it equals `R_GetCurrentEnv()` ([`current()`]). A jump out of a
+/// body by `longjmp`, such as an interrupt or an error of R's API inside the
+/// body, skips the drop and leaves the frame of the ended call held; that
+/// rule keeps it unread, since the next body's guard holds that body's own
+/// frame, and a refusal outside a body is written in a frame of a call that
+/// still runs. Where the collector has freed the ended frame and R gives its
+/// address to a new frame, a refusal written outside a body in that new frame
+/// reads that frame's own arguments.
+/// spec: R8/cleanup#typed-messages
+pub(crate) struct Frame(SEXP);
+
+impl Frame {
+    /// The current frame -> the guard that holds it for the body that starts.
+    pub(crate) fn enter() -> Frame {
+        Frame(FRAME.with(|f| f.replace(unsafe { R_GetCurrentEnv() })))
+    }
+}
+
+impl Drop for Frame {
+    fn drop(&mut self) {
+        FRAME.with(|f| f.set(self.0));
+    }
+}
+
+/// The frame of the body that runs, where it is the current frame.
+fn current() -> Option<SEXP> {
+    let held = FRAME.with(Cell::get);
+    (!held.is_null() && held == unsafe { R_GetCurrentEnv() }).then_some(held)
+}
+
+/// `name`, a parameter of the function whose body runs -> the caller's
+/// expression of its argument as [`expression()`] reads it, or `None` where
+/// no body runs in the current frame, `name` is no parameter, or its argument
+/// is missing. spec: R8/cleanup#typed-messages
+pub(crate) fn argument(name: &str) -> Option<CallExpr> {
+    language(name).and_then(|e| expression(unsafe { e.get() }))
+}
+
+/// The element `column` of the caller's argument `types` of `r8set()`: the
+/// argument `column` of a `list()` written in the call, or the member `column`
+/// of a name or a member, `tys$site`; `None` for any other expression, such as
+/// the value that `do.call()` gives. spec: R8/class-system#writes
+pub(crate) fn stated_type(column: &str) -> Option<CallExpr> {
+    let types = language("types")?;
+    let x = unsafe { types.get() };
+    if sexptype(x) == SEXPTYPE::LANGSXP && is_symbol(unsafe { CAR(x) }, "list") {
+        let elements = crate::params::pairs(unsafe { CDR(x) });
+        let (_, e) = elements.into_iter().find(|(k, _)| k == column)?;
+        return expression(e);
+    }
+    Some(member(object(x)?, column))
+}
+
+/// The unevaluated argument `name` of the call whose body runs, read by
+/// `missing()` and `substitute()` in its frame.
+fn language(name: &str) -> Option<Robj> {
+    let frame = current()?;
+    let read = |f: &str| {
+        let call = Language::from_values([Symbol::from_string(f), Symbol::from_string(name)]);
+        crate::params::try_eval(unsafe { call.get() }, frame)
+    };
+    if read("missing")?.as_bool() != Some(false) {
+        return None;
+    }
+    read("substitute").filter(|e| unsafe { e.get() != R_MissingArg })
+}
+
+/// The R expression `x` -> its `CallExpr`: a name, `variable()`; `a$b` and
+/// `a[["b"]]`, `member()`; another call, its code with the lengths of its
+/// values, which the core's `caller_code()` takes up to `SUGGESTED` values;
+/// `None` for a value, such as one that `do.call()` gives.
+fn expression(x: SEXP) -> Option<CallExpr> {
+    match sexptype(x) {
+        SEXPTYPE::SYMSXP => Some(variable(&symbol_name(x))),
+        SEXPTYPE::LANGSXP => {
+            let f = unsafe { CAR(x) };
+            let (object, name) = unsafe { (CAR(CDR(x)), CAR(CDR(CDR(x)))) };
+            let two = unsafe { CDR(CDR(CDR(x))) } == unsafe { R_NilValue };
+            let named = match sexptype(name) {
+                SEXPTYPE::SYMSXP if is_symbol(f, "$") => Some(symbol_name(name)),
+                SEXPTYPE::STRSXP
+                    if (is_symbol(f, "$") || is_symbol(f, "[[")) && xlen(name) == 1 =>
+                {
+                    string_elt(name, 0).map(|n| n.into_owned())
+                }
+                _ => None,
+            };
+            match named {
+                Some(n) if two => Some(member(self::object(object)?, &n)),
+                _ => {
+                    let mut n = Vec::new();
+                    lengths(x, &mut n);
+                    caller_code(&crate::fieldtype::deparse(x), &n)
+                }
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The R expression `x`, the object of a member -> its `CallExpr` as
+/// [`expression()`] reads it, which the core's `r_member_object()` puts in
+/// parentheses where the function at its head binds less tightly than the
+/// member: `(if (flag) tys else tys)$site`.
+fn object(x: SEXP) -> Option<CallExpr> {
+    let head = (sexptype(x) == SEXPTYPE::LANGSXP)
+        .then(|| unsafe { CAR(x) })
+        .filter(|f| sexptype(*f) == SEXPTYPE::SYMSXP)
+        .map(symbol_name);
+    Some(r_member_object(expression(x)?, head.as_deref()))
+}
+
+/// Pushes onto `out` the length of each value that the code `x` writes: an
+/// atomic vector's length, and one for a name.
+fn lengths(x: SEXP, out: &mut Vec<usize>) {
+    match sexptype(x) {
+        SEXPTYPE::LANGSXP | SEXPTYPE::LISTSXP => {
+            for (_, e) in crate::params::pairs(x) {
+                lengths(e, out);
+            }
+        }
+        SEXPTYPE::SYMSXP => out.push(1),
+        _ => out.push(xlen(x)),
+    }
+}
+
+/// Whether `x` is the symbol `name`.
+fn is_symbol(x: SEXP, name: &str) -> bool {
+    sexptype(x) == SEXPTYPE::SYMSXP && symbol_name(x) == name
+}
+
+/// The record `d` -> `d` with each call of its suggestions written with the
+/// caller's expressions of the arguments it references
+/// ([`CallExpr::with_arguments`]), where a body runs in the current frame.
+pub(crate) fn record(d: &Diagnostic) -> Cow<'_, Diagnostic> {
+    if current().is_none() || d.suggestions.iter().all(|x| x.call.is_none()) {
+        return Cow::Borrowed(d);
+    }
+    let mut d = d.clone();
+    d.suggestions.iter_mut().for_each(written);
+    Cow::Owned(d)
+}
+
+/// The problems `errors` -> each with the call of its suggestion written as
+/// [`record()`] writes a record's.
+pub(crate) fn problems(errors: &[ValueError]) -> Vec<ValueError> {
+    let mut out = errors.to_vec();
+    if current().is_some() {
+        out.iter_mut()
+            .filter_map(|e| e.suggestion.as_mut())
+            .for_each(written);
+    }
+    out
+}
+
+/// Writes the call of `s` with the caller's expressions of its arguments.
+fn written(s: &mut Suggestion) {
+    s.call = s.call.take().map(|c| c.with_arguments(&argument));
+}

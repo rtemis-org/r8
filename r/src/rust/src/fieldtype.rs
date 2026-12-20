@@ -1370,7 +1370,7 @@ fn r8_nearest_name(name: crate::utf8::Utf8, candidates: crate::utf8::Utf8s) -> V
 }
 
 /// The name of a symbol.
-fn symbol_name(x: SEXP) -> String {
+pub(crate) fn symbol_name(x: SEXP) -> String {
     unsafe {
         let p = PRINTNAME(x);
         std::ffi::CStr::from_ptr(R_CHAR(p))

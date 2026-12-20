@@ -613,7 +613,7 @@ test_that("r8set(x, types = ) refuses a type without missing values for a column
   expect_identical(unique(codes(e)), "missing_value")
   expect_match(
     conditionMessage(e),
-    "r8set(x, types = list(n = type_option(type_double())))",
+    "r8set(r, types = list(n = type_option(type_double())))",
     fixed = TRUE
   )
   expect_no_match(conditionMessage(e), "list(n = value)", fixed = TRUE)

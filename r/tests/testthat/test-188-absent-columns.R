@@ -187,7 +187,7 @@ test_that("a declared column keeps its name, and a raven renames it with its rul
   )
   expect_match(
     conditionMessage(e),
-    "r8to_raven(x) gives a raven, whose columns rename with the rules that read them",
+    "r8to_raven(whole) gives a raven, whose columns rename with the rules that read them",
     fixed = TRUE
   )
   # A raven renames the column, and its rule reads the new name.

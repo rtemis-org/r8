@@ -980,10 +980,12 @@ impl Diagnostic {
         })
     }
 
-    /// The record of its JSON object ([`Diagnostic::to_json`]). A
-    /// suggestion's `call` is a call document, or a string, the line of the
-    /// host that wrote the record, as `R8::Diagnostic` holds it, which every
-    /// syntax writes as it stands ([`call::CallExpr::Source`]).
+    /// The record of its JSON object ([`Diagnostic::to_json`]), or `None`
+    /// where it does not read. A suggestion's `call` is a call document, or a
+    /// string, the line of the host that wrote the record, as
+    /// `R8::Diagnostic` holds it, which every syntax writes as it stands
+    /// ([`call::CallExpr::Source`]); a call document that does not read
+    /// ([`call::DocumentFault`]) makes the record `None`.
     pub fn from_json(v: &Value) -> Option<Diagnostic> {
         let text = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
         let severity = match v.get("severity")?.as_str()? {
@@ -1005,23 +1007,27 @@ impl Diagnostic {
                 .and_then(Value::as_array)
                 .map(|a| {
                     a.iter()
-                        .map(|s| Suggestion {
-                            action: None,
-                            call: s.get("call").filter(|c| !c.is_null()).map(|c| {
-                                c.as_str().map_or_else(
-                                    || call::CallExpr::from_document(c),
-                                    |line| call::CallExpr::Source(line.to_string()),
-                                )
-                            }),
-                            gloss: s
-                                .get("gloss")
-                                .and_then(Value::as_str)
-                                .unwrap_or_default()
-                                .to_string(),
+                        .map(|s| {
+                            let call = match s.get("call").filter(|c| !c.is_null()) {
+                                None => None,
+                                Some(c) => Some(match c.as_str() {
+                                    Some(line) => call::CallExpr::Source(line.to_string()),
+                                    None => call::CallExpr::from_document(c).ok()?,
+                                }),
+                            };
+                            Some(Suggestion {
+                                action: None,
+                                call,
+                                gloss: s
+                                    .get("gloss")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or_default()
+                                    .to_string(),
+                            })
                         })
-                        .collect()
+                        .collect::<Option<Vec<_>>>()
                 })
-                .unwrap_or_default(),
+                .unwrap_or(Some(Vec::new()))?,
             problems: v
                 .get("problems")
                 .map(ProblemRow::from_table)

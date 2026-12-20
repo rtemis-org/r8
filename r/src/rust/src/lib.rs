@@ -13,6 +13,7 @@ use extendr_api::prelude::*;
 mod alloc;
 mod bench;
 mod call;
+mod caller;
 mod checks;
 mod civil;
 mod construct;

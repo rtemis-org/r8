@@ -287,17 +287,21 @@ test_that("an R object gets a hint for a lossless conversion", {
 
 test_that("a long type is its one-line text in Expected and whole or in words in the suggestion", {
   # A missing cell of a factor column whose stated type admits none: Expected
-  # lists the first 5 levels; the suggestion writes the call whole up to 50
+  # lists the first 5 levels; where the call holds no expression of the type,
+  # as through do.call(), the suggestion writes the call whole up to 50
   # values and states the action in words past them.
   refusal <- function(n) {
     lv <- sprintf("L%03d", seq_len(n))
     x <- r8to_raven(data.frame(id = 1:3))
     site <- factor(c("L001", NA, "L002"), levels = lv)
     tryCatch(
-      r8set(
-        x,
-        list(site = site),
-        types = list(site = type_factor(levels = lv))
+      do.call(
+        r8set,
+        list(
+          x,
+          list(site = site),
+          types = list(site = type_factor(levels = lv))
+        )
       ),
       error = identity
     )
@@ -323,6 +327,105 @@ test_that("a long type is its one-line text in Expected and whole or in words in
     conditionMessage(e),
     "\"L050\"))))) admits the missing values",
     fixed = TRUE
+  )
+})
+
+test_that("a suggestion writes the call with the caller's expressions of its arguments", {
+  lv <- sprintf("L%03d", 1:3)
+  dat <- r8to_raven(data.frame(id = 1:3))
+  site <- factor(c("L001", NA, "L002"), levels = lv)
+  tys <- list(site = type_factor(levels = lv))
+  make_types <- function() tys
+  suggested <- function(e) {
+    lines <- strsplit(conditionMessage(e), "\n", fixed = TRUE)[[1]]
+    sub("^  Suggestion: ", "", grep("Suggestion", lines, value = TRUE))
+  }
+  refused <- function(expr) suggested(tryCatch(expr, error = identity))
+  admits <- function(x, ty) {
+    sprintf(
+      "r8set(%s, types = list(site = type_option(%s))) admits the missing values",
+      x,
+      ty
+    )
+  }
+  # The element of a list() written in the call, and the member of a name or
+  # a call that gives the list.
+  expect_identical(
+    refused(r8set(
+      dat,
+      list(site = site),
+      types = list(site = type_factor(levels = lv))
+    )),
+    admits("dat", "type_factor(levels = lv)")
+  )
+  expect_identical(
+    refused(r8set(dat, list(site = site), types = tys)),
+    admits("dat", "tys$site")
+  )
+  expect_identical(
+    refused(r8set(dat, list(site = site), types = make_types())),
+    admits("dat", "make_types()$site")
+  )
+  # A call of an operator or a keyword that gives the list is written in
+  # parentheses, as R reads the member.
+  flag <- TRUE
+  expect_identical(
+    refused(r8set(dat, list(site = site), types = if (flag) tys else tys)),
+    admits("dat", "(if (flag) tys else tys)$site")
+  )
+  expect_identical(
+    refused(r8set(
+      r8to_raven(data.frame(id = 1:3)),
+      list(site = site),
+      types = tys
+    )),
+    admits("r8to_raven(data.frame(id = 1:3))", "tys$site")
+  )
+  # A call that writes more than 50 values keeps the parameter's name, so that
+  # no suggestion grows with the caller's code.
+  long <- sprintf(
+    "r8set(r8to_raven(data.frame(id = rep_len(c(%s), 3L))), list(site = site), types = tys)",
+    paste(1:60, collapse = ", ")
+  )
+  expect_identical(refused(eval(str2lang(long))), admits("x", "tys$site"))
+  # do.call() gives values, not expressions: the parameter's name and the type.
+  expect_identical(
+    refused(do.call(r8set, list(dat, list(site = site), types = tys))),
+    admits("x", "type_factor(levels = c(\"L001\", \"L002\", \"L003\"))")
+  )
+  # A body that an R error ended leaves no frame that the next call reads.
+  expect_error(r8map(
+    Raven(g = 1L, v = 1),
+    new_function(
+      "boom",
+      function(x = arg(type_vec(type_double()))) stop("boom"),
+      return_type = type_double()
+    ),
+    by = "g"
+  ))
+  expect_identical(
+    refused(r8set(dat, list(site = site), types = tys)),
+    admits("dat", "tys$site")
+  )
+  # A refusal inside a body that another body reaches through an R function
+  # names the inner call's arguments.
+  inner <- new_function(
+    "inner",
+    function(x = arg(type_vec(type_double()))) {
+      r8set(dat, list(site = site), types = tys)
+      sum(x)
+    },
+    return_type = type_double()
+  )
+  expect_identical(
+    refused(r8map(Raven(g = c(1L, 2L), v = c(1, 2)), inner, by = "g")),
+    admits("dat", "tys$site")
+  )
+  f <- function(d) r8set(d, list(site = site), types = tys)
+  expect_identical(refused(f(dat)), admits("d", "tys$site"))
+  expect_identical(
+    refused(r8dry_run(r8set(dat, list(site = site), types = tys))),
+    admits("dat", "tys$site")
   )
 })
 

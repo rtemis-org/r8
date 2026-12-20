@@ -409,7 +409,7 @@ test_that("a call without by takes the names that both tables share, and names t
   )
   expect_match(
     conditionMessage(e),
-    "r8join(x, y = y, by = \"patient_id\", by_y = \"Patient_ID\")",
+    "r8join(v, y = Raven(Patient_ID = 1:2, age = c(40, 50)), by = \"patient_id\", by_y = \"Patient_ID\")",
     fixed = TRUE
   )
   refuses(r8join(v, p, by_y = "patient_id"), "join_by_y_alone")
@@ -910,7 +910,7 @@ test_that("the suggestions of a refusal write the keys of the call as values", {
   )
   expect_match(
     conditionMessage(e),
-    'r8join(x, y = y, by = "patient_id", by_y = "pid", relationship = "many_to_many")',
+    'r8join(v, y = twice, by = "patient_id", by_y = "pid", relationship = "many_to_many")',
     fixed = TRUE
   )
   e <- refuses(
@@ -919,7 +919,7 @@ test_that("the suggestions of a refusal write the keys of the call as values", {
   )
   expect_match(
     conditionMessage(e),
-    'r8join(x, y = y, by = "patient_id", how = "anti")',
+    'r8join(v, y = patients(), by = "patient_id", how = "anti")',
     fixed = TRUE
   )
   # Tables whose names are of one character each suggest no pair of them.

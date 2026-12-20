@@ -104,6 +104,30 @@ pub fn r_name(n: &str) -> String {
     }
 }
 
+/// R's operators and keywords whose call binds less tightly than `$` and
+/// `[[`, as R's `?Syntax` orders them: a member of such a call is written with
+/// the call in parentheses, `(a + b)$site`.
+const LOOSER_THAN_MEMBER: &[&str] = &[
+    "^", "-", "+", "!", ":", "*", "/", "<", ">", "<=", ">=", "==", "!=", "&", "&&", "|", "||", "~",
+    "?", "<-", "<<-", "=", ":=", "if", "for", "while", "repeat", "function",
+];
+
+/// `object`, the caller's code of a member's object, and `head`, the name of
+/// the function at its head in R -> the code in parentheses where `head` is
+/// one of R's operators (`%in%` included) or keywords, which R's grammar
+/// binds less tightly than the member, `(if (flag) tys else tys)$site`, as
+/// R's `deparse()` writes it; otherwise `object` as it stands.
+/// spec: R8/cleanup#the-calls-of-suggestions
+pub fn r_member_object(object: CallExpr, head: Option<&str>) -> CallExpr {
+    let looser = |h: &str| {
+        LOOSER_THAN_MEMBER.contains(&h) || (h.len() > 1 && h.starts_with('%') && h.ends_with('%'))
+    };
+    match (object, head) {
+        (CallExpr::Source(code), Some(h)) if looser(h) => CallExpr::Source(format!("({code})")),
+        (object, _) => object,
+    }
+}
+
 /// A string as an R literal, in the form of R's `print()` and `deparse()`: in
 /// double quotes; `"`, `\`, a newline, a carriage return, a tab, a bell, a
 /// backspace, a form feed, and a vertical tab as `\"`, `\\`, `\n`, `\r`, `\t`,
@@ -673,6 +697,10 @@ impl Writer for RSyntax {
     fn splice(&self, function: &str, list: &str) -> String {
         format!("do.call({function}, {list})")
     }
+    /// `tys$site`, and `` tys$`a b` `` for a name that is not syntactic.
+    fn member(&self, object: &str, name: &str) -> String {
+        format!("{object}${}", r_name(name))
+    }
     /// `0L`, which R reads back as an integer; beyond R's integers, from
     /// -2147483647 to 2147483647, the double's text, since R reads
     /// `3000000000L` as a double with a warning.
@@ -731,6 +759,31 @@ impl Writer for RSyntax {
 mod tests {
     use super::*;
     use crate::diagnostic::call::{CallExpr, call, hole, reference, splice, type_object};
+
+    /// A member of the caller's code writes the code in parentheses where its
+    /// head is an operator or a keyword, as R's `deparse()` does, and as it
+    /// stands for a call, a name, braces, and a member.
+    #[test]
+    fn a_member_s_object_takes_parentheses_where_it_binds_less_tightly() {
+        use crate::diagnostic::call::{member, source, variable};
+        let of = |code: &str, head: Option<&str>| {
+            RSyntax.write(&member(r_member_object(source(code), head), "site"))
+        };
+        assert_eq!(
+            of("if (flag) tys else tys", Some("if")),
+            "(if (flag) tys else tys)$site"
+        );
+        assert_eq!(of("a + b", Some("+")), "(a + b)$site");
+        assert_eq!(of("-a", Some("-")), "(-a)$site");
+        assert_eq!(of("a^b", Some("^")), "(a^b)$site");
+        assert_eq!(of("a %||% b", Some("%||%")), "(a %||% b)$site");
+        assert_eq!(of("make_types()", Some("make_types")), "make_types()$site");
+        assert_eq!(of("`my f`(1)", Some("my f")), "`my f`(1)$site");
+        assert_eq!(of("{\n    tys\n}", Some("{")), "{\n    tys\n}$site");
+        assert_eq!(of("R8::tys", Some("::")), "R8::tys$site");
+        assert_eq!(of("f()(1)", None), "f()(1)$site");
+        assert_eq!(r_member_object(variable("tys"), Some("+")), variable("tys"));
+    }
 
     /// R's statements that remove attributes and bits: R's own replacement
     /// function for names, row names, `Dimnames`, and the names of the

@@ -68,7 +68,7 @@ fn symbol_name(s: SEXP) -> String {
 }
 
 /// The elements of a pairlist, by tag: `""` for an element without one.
-fn pairs(mut p: SEXP) -> Vec<(String, SEXP)> {
+pub(crate) fn pairs(mut p: SEXP) -> Vec<(String, SEXP)> {
     let mut out = Vec::new();
     unsafe {
         while p != R_NilValue {
@@ -168,7 +168,7 @@ fn call(f: SEXP, args: &[SEXP]) -> Robj {
 }
 
 /// `call` evaluated in `env`; `None` where it raises an error.
-fn try_eval(call: SEXP, env: SEXP) -> Option<Robj> {
+pub(crate) fn try_eval(call: SEXP, env: SEXP) -> Option<Robj> {
     let mut error = 0;
     let out = crate::rust_stored::unscoped(|| unsafe { R_tryEvalSilent(call, env, &mut error) });
     (error == 0).then(|| unsafe { Robj::from_sexp(out) })

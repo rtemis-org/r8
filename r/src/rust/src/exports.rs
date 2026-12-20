@@ -1170,12 +1170,13 @@ pub(crate) fn refuse(refusal: Robj, err: *mut rtemis_r8::abi::Error) -> rtemis_r
 /// R8's own error: the result in `*result`, which the routine protects as the
 /// body returns; the refusal in the slot (`refuse()`); and the text of an error,
 /// or of a panic, in the error report, which R raises as the compiled body's
-/// error.
+/// error. The body's frame is held for its refusals (`crate::caller::Frame`).
 pub(crate) fn own_status(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
     f: impl FnOnce() -> Result<std::result::Result<Robj, Robj>>,
 ) -> rtemis_r8::abi::Status {
+    let _frame = crate::caller::Frame::enter();
     let (code, message) = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
         Ok(Ok(Ok(v))) => {
             unsafe { *result = v.get() as rtemis_r8::abi::Sexp };

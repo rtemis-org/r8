@@ -1563,7 +1563,8 @@ fn r8_construct_fields(
 /// value carries; the problems are of class `r8_value_errors`
 /// (`value_errors()`).
 pub(crate) fn problems(errors: &[ValueError]) -> Result<Robj> {
-    let mut r: Robj = list!(errors = value_errors(errors)).into();
+    let errors = crate::caller::problems(errors);
+    let mut r: Robj = list!(errors = value_errors(&errors)).into();
     r.set_class(["r8_problems"])?;
     Ok(r)
 }

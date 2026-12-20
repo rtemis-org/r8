@@ -458,7 +458,12 @@ impl Call {
         names: &[&str],
         vectors: &[SEXP],
     ) -> Result<Robj> {
-        let errors = rtemis_r8::table::part::with_stated_types(errors, &self.types, &RSyntax);
+        let errors = rtemis_r8::table::part::with_stated_types(
+            errors,
+            &self.types,
+            &crate::caller::stated_type,
+            &RSyntax,
+        );
         let p = crate::construct::problems(&errors)?;
         let inputs = List::from_pairs(
             names

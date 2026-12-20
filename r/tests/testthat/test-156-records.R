@@ -283,6 +283,20 @@ test_that("each suggested call is R's line, which R's parser reads back to the c
   }
 })
 
+test_that("a call document writes the member of the caller's value in each syntax", {
+  doc <- "{\"$member\":\"site\",\"of\":{\"$variable\":\"tys\"}}"
+  expect_identical(r8_call_text(doc, "r"), "tys$site")
+  expect_identical(r8_call_text(doc, "neutral"), "tys[\"site\"]")
+  # A name that R's parser reads only in backticks: a reserved word and a
+  # name with a space.
+  doc <- "{\"$member\":\"if\",\"of\":{\"$variable\":\"my var\"}}"
+  expect_identical(r8_call_text(doc, "r"), "`my var`$`if`")
+  expect_identical(
+    eval(str2lang(r8_call_text(doc, "r")), list(`my var` = list(`if` = 1L))),
+    1L
+  )
+})
+
 test_that("R's syntax writes names and strings that R's parser reads back", {
   # The JSON text of the string `s`.
   json_string <- function(s) {

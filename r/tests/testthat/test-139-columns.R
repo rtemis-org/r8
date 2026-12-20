@@ -77,7 +77,7 @@ test_that("r8set() adds and replaces columns, and leaves its table as it is", {
   e <- bad(r8set(r, dt), "not_values")
   expect_match(
     conditionMessage(e),
-    "as.list(r8to_raven(values)) gives the named list of copies of its columns",
+    "as.list(r8to_raven(dt)) gives the named list of copies of its columns",
     fixed = TRUE
   )
   s <- r8set(r, as.list(r8to_raven(dt)))
