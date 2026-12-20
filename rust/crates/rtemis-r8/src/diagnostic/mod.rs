@@ -29,7 +29,44 @@
 //! A suggestion that shows code holds a call document ([`call`]), which each
 //! host writes in its own syntax with [`crate::problem::Syntax::call`].
 //!
-//! spec: R8/class-system#declaring-types-in-r
+//! # Adding a message
+//!
+//! A new message of R8 takes six steps, each with the check that holds it.
+//!
+//! 1. **Its code.** An entry of the catalog, [`catalog::ENTRIES`] (R8.io's in
+//!    [`catalog::IO_ENTRIES`]): the code, `[a-z][a-z0-9_]*`, which names the
+//!    condition and is the class `r8_error_<code>` in R, its [`Kind`], and its
+//!    [`Severity`]. The catalog's tests check that each code names one
+//!    message, and [`Diagnostic::checked`] checks each record against its
+//!    entry in a build with debug assertions.
+//! 2. **Its facts.** Typed facts: a struct of [`facts`] that implements
+//!    [`Refusal`], which gives Expected and Received, for an error of an
+//!    argument or a value, or [`Condition`] for an error of state, a warning,
+//!    or information; or, for a message that a host names by its key with its
+//!    facts, an entry of the macro `messages!` in the module of its subject in
+//!    [`messages`], each fact with its Rust type, which
+//!    [`messages::FactSource`] reads from the host.
+//! 3. **Its wording,** in the core, through the host's [`Syntax`]: a function
+//!    by [`Syntax::function`], a value by [`Syntax::lit`], a suggestion's code
+//!    as a [`call::CallExpr`], a host's own code as a
+//!    [`crate::problem::action::HostAction`], a value found as a
+//!    [`crate::rules::Shown`], and a count with its digits grouped by
+//!    [`crate::message::group_digits`]. A host words nothing.
+//! 4. **Its raise,** by each host that signals it, by its key and its facts:
+//!    R by `r8_fail()` or `r8_warn()` (`r/R/utils.R`), or the binding's
+//!    `r8_message(key, facts, severity)`; Python by the core's record
+//!    (`refusal()` and `recorded()` in `python/src/lib.rs`), a value's
+//!    problems through [`problems::value_refusal`].
+//! 5. **Its sample,** required: a sample of its key, its facts, and its
+//!    severity, or the recipe of a call that R8 refuses, in R8's golden file,
+//!    `r/tests/testthat/fixtures/messages.rds`, and its rendering in
+//!    `fixtures/messages.txt`, which `R8_UPDATE_MESSAGES=true just test` in
+//!    `r/` writes and `test-105-messages-golden.R` compares.
+//! 6. **The guards:** `just check-host-wording`, whose allowances only fall;
+//!    the check of conditions in R's, R8.io's, and Python's tests, under which
+//!    every condition carries a code of the catalog; and `just check-json`.
+//!
+//! spec: R8/class-system#declaring-types-in-r, R8/cleanup#adding-a-message
 
 pub mod abi;
 pub mod call;
