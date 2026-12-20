@@ -240,11 +240,13 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
   )
   info <- paste(out, collapse = "\n")
   expect_true(
-    "exact declaration_not_pinned type_mismatch type_mismatch type_mismatch " %in% out,
+    "exact declaration_not_pinned type_mismatch type_mismatch type_mismatch " %in%
+      out,
     info = info
   )
   expect_true(
-    "upcast declaration_not_pinned declaration_not_pinned type_mismatch " %in% out,
+    "upcast declaration_not_pinned declaration_not_pinned type_mismatch " %in%
+      out,
     info = info
   )
   expect_true("r_stored declaration_not_pinned " %in% out, info = info)

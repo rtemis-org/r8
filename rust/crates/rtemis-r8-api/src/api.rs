@@ -5,6 +5,9 @@ use std::ffi::{c_char, c_void};
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use rtemis_r8::abi::{self, ABI_VERSION, OK, Status, UNWIND};
+use rtemis_r8::diagnostic::Condition;
+use rtemis_r8::diagnostic::abi::{AbiRefused, AbiTable};
+use rtemis_r8::problem::r::RSyntax;
 
 use crate::sys::{self, SEXP};
 
@@ -90,6 +93,32 @@ pub(crate) fn blank() -> abi::Error {
 
 static API: AtomicPtr<abi::Api> = AtomicPtr::new(std::ptr::null_mut());
 
+/// `table`, `found` -> the refusal of R8's table whose version or size
+/// differs from the one that this crate reads, `abi_version_differs` or
+/// `abi_size_differs`, which the core words ([`AbiRefused`]).
+/// spec: R8/class-system#c-interface
+pub(crate) fn abi_refused(table: AbiTable, found: usize) -> Error {
+    let r = AbiRefused { table, found };
+    Error::new(r.code(), r.sentence(&RSyntax))
+}
+
+/// `name`, `e` -> the refusal `e` of the argument `name`: its code, and its
+/// message after the argument's name. spec: R8/cleanup#the-catalog
+pub(crate) fn argument_error(name: &str, e: Error) -> Error {
+    Error::new(e.code, format!("`{name}`: {}", e.message))
+}
+
+/// `member` -> the error `internal` of a member of R8's API table that is
+/// absent: R8's table of this crate's ABI version and size, which [`api()`]
+/// checks, holds every member, so an absent one is a defect of R8.
+/// spec: R8/cleanup#the-catalog
+pub(crate) fn member_absent(member: &str) -> Error {
+    Error::new(
+        "internal",
+        format!("R8's API table of ABI version {ABI_VERSION} has no `{member}`"),
+    )
+}
+
 /// R8's API table of ABI version `ABI_VERSION`, fetched with
 /// `R_GetCCallable("R8", "r8_api")` on first use. A package using the crate
 /// imports R8, so R8 is loaded first.
@@ -105,21 +134,12 @@ pub(crate) fn api() -> Result<&'static abi::Api> {
     let f: unsafe extern "C" fn(u32) -> *const abi::Api = unsafe { std::mem::transmute(f) };
     let a = unsafe { f(ABI_VERSION) };
     if a.is_null() {
-        return Err(Error::new(
-            "abi_version",
-            format!("R8 provides no API of ABI version {ABI_VERSION}; update R8"),
-        ));
+        return Err(abi_refused(AbiTable::ApiVersion, ABI_VERSION as usize));
     }
     // A table is read only at the size of this crate's header.
     let size = unsafe { (*a).size } as usize;
     if size != abi::API_SIZE {
-        return Err(Error::new(
-            "abi_size",
-            format!(
-                "R8's API table has {size} bytes, and this crate reads {}; install R8 and this package from one release",
-                abi::API_SIZE
-            ),
-        ));
+        return Err(abi_refused(AbiTable::Api, size));
     }
     API.store(a.cast_mut(), Ordering::Release);
     Ok(unsafe { &*a })
@@ -180,10 +200,7 @@ pub(crate) fn protect<F: Fn() -> SEXP>(f: &F) -> std::result::Result<SEXP, Jumpe
     }
     let a = api().map_err(Jumped::Error)?;
     let Some(p) = a.protect else {
-        return Err(Jumped::Error(Error::new(
-            "no_protect",
-            "R8's API has no `protect`",
-        )));
+        return Err(Jumped::Error(member_absent("protect")));
     };
     let mut value: abi::Sexp = unsafe { sys::R_NilValue };
     let mut err = blank();
@@ -199,5 +216,38 @@ pub(crate) fn protect<F: Fn() -> SEXP>(f: &F) -> std::result::Result<SEXP, Jumpe
         OK => Ok(value),
         UNWIND => Err(Jumped::Unwind(Error::from_abi(status, &err))),
         _ => Err(Jumped::Error(Error::from_abi(status, &err))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A refusal of an argument keeps its code and names the argument.
+    #[test]
+    fn an_argument_refusal_keeps_its_code() {
+        let e = argument_error("n", Error::new("na_value", "the integer is NA"));
+        assert_eq!(
+            (e.code.as_str(), e.message.as_str()),
+            ("na_value", "`n`: the integer is NA")
+        );
+    }
+
+    /// R8's tables of another version or size take the core's codes, and an
+    /// absent member of R8's API table is `internal`.
+    #[test]
+    fn r8s_tables_of_another_interface_take_the_cores_codes() {
+        assert_eq!(
+            abi_refused(AbiTable::ApiVersion, ABI_VERSION as usize).code,
+            "abi_version_differs"
+        );
+        let e = abi_refused(AbiTable::Api, 8);
+        assert_eq!(e.code, "abi_size_differs");
+        assert!(
+            e.message
+                .ends_with("reinstall the package against the installed R8")
+        );
+        assert_eq!(abi_refused(AbiTable::Reader, 8).code, "abi_size_differs");
+        assert_eq!(member_absent("pin").code, "internal");
     }
 }

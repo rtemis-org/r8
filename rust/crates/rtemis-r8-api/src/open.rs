@@ -38,11 +38,6 @@ struct Held {
 unsafe impl Send for Held {}
 unsafe impl Sync for Held {}
 
-/// An error of the argument `name`.
-fn argument_error(name: &str, e: Error) -> Error {
-    Error::new(e.code, format!("`{name}`: {}", e.message))
-}
-
 fn no_r(what: &str) -> Error {
     Error::new(
         "main_thread",
@@ -60,11 +55,11 @@ impl Held {
     unsafe fn new(x: SEXP) -> Result<Self> {
         let token = unsafe { Token::keep(x) }?;
         let type_name = unsafe { r_type(x) }?.0;
-        let name =
-            CString::new(type_name.as_str()).map_err(|e| Error::new("bad_name", e.to_string()))?;
+        let name = CString::new(type_name.as_str())
+            .expect("a name that `r_type()` reads from a C string holds no NUL byte");
         let lend = api::api()?
             .value_state
-            .ok_or_else(|| Error::new("no_api", "R8's API has no `value_state`"))?;
+            .ok_or_else(|| api::member_absent("value_state"))?;
         let mut state: *const c_void = std::ptr::null();
         let mut err = api::blank();
         let status = unsafe { lend(x, name.as_ptr(), module(), &mut state, &mut err) };
@@ -267,7 +262,7 @@ impl<P: RustStored + Extensible> SubtypeValue<P> {
         let names = fields.to_named_list()?;
         let f = api::api()?
             .with_fields
-            .ok_or_else(|| Error::new("no_api", "R8's API has no `with_fields`"))?;
+            .ok_or_else(|| api::member_absent("with_fields"))?;
         let mut value: SEXP = unsafe { sys::R_NilValue };
         let mut err = api::blank();
         let status = unsafe { f(self.held.token.get(), names, &mut value, &mut err) };
@@ -291,7 +286,8 @@ fn new_r_value<T: RustStored>(value: T) -> Result<SEXP> {
 /// The R value of the node `n`, unprotected, for a holder that keeps it.
 fn node_value<'a>(r: &Reader<'a>, n: Node<'a>, kind: u32, name: &str) -> Result<SEXP> {
     unsafe { keep::prepare() }?;
-    let name = CString::new(name).map_err(|e| Error::new("bad_name", e.to_string()))?;
+    // `name` is a qualified name that R8 registered, which holds no NUL byte.
+    let name = CString::new(name).map_err(|e| Error::new("internal", e.to_string()))?;
     r.value(n, kind, &name)
 }
 
@@ -349,7 +345,7 @@ impl<P: RustStored + Extensible> FromR for SubtypeValue<P> {
         P::register(set);
     }
     unsafe fn from_arg(x: SEXP, name: &str) -> Result<Self> {
-        unsafe { Self::of(x) }.map_err(|e| argument_error(name, e))
+        unsafe { Self::of(x) }.map_err(|e| api::argument_error(name, e))
     }
 }
 
@@ -460,7 +456,7 @@ impl<D: TraitObject + ?Sized> FromR for ImplementorValue<D> {
         ParamType::Typed(implementor_type::<D>())
     }
     unsafe fn from_arg(x: SEXP, name: &str) -> Result<Self> {
-        unsafe { Self::of(x) }.map_err(|e| argument_error(name, e))
+        unsafe { Self::of(x) }.map_err(|e| api::argument_error(name, e))
     }
 }
 

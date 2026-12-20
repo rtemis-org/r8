@@ -25,8 +25,14 @@ pub struct Reader<'a> {
     kind: unsafe extern "C" fn(*mut std::ffi::c_void, abi::Node) -> u32,
 }
 
+/// `what` -> the error `internal` of a member of the reader that is absent,
+/// or of no reader: R8 lends a reader that holds every member.
+/// spec: R8/cleanup#the-catalog
 fn missing(what: &str) -> Error {
-    Error::new("reader", format!("the reader has no `{what}`"))
+    Error::new(
+        "internal",
+        format!("the reader that R8 lends has no `{what}`"),
+    )
 }
 
 impl<'a> Reader<'a> {
@@ -38,13 +44,9 @@ impl<'a> Reader<'a> {
     pub(crate) unsafe fn new(raw: *const abi::Reader) -> Result<Self> {
         let raw = unsafe { raw.as_ref() }.ok_or_else(|| missing("table"))?;
         if raw.size as usize != abi::READER_SIZE {
-            return Err(Error::new(
-                "reader",
-                format!(
-                    "the reader has size {}; this codec reads {}",
-                    raw.size,
-                    abi::READER_SIZE
-                ),
+            return Err(crate::api::abi_refused(
+                rtemis_r8::diagnostic::abi::AbiTable::Reader,
+                raw.size as usize,
             ));
         }
         let kind = raw.kind.ok_or_else(|| missing("kind"))?;

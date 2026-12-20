@@ -1,8 +1,10 @@
-//! The refusal of a table of a package's compiled code that is of another
-//! version or size of R8's interface than the installed R8's, an error of
-//! state of the kind `stale` ([`AbiRefused`]): `abi_version_differs` for the
-//! version of the exports table, `abi_size_differs` for the size of a table.
-//! The value that R8 reads is the constant of [`crate::abi`].
+//! The refusal of a table of R8's interface whose version or size differs
+//! between a package's compiled code and the installed R8, an error of state
+//! of the kind `stale` ([`AbiRefused`]): `abi_version_differs` for the ABI
+//! version, `abi_size_differs` for the size of a table. R8 refuses a
+//! package's tables, and the package's compiled code (`rtemis-r8-api`)
+//! refuses R8's API table and reader. The value that the reader of a table
+//! reads is the constant of [`crate::abi`].
 //!
 //! spec: R8/class-system#c-interface
 
@@ -27,6 +29,14 @@ pub enum AbiTable {
     /// The codec table of this 1-based position, whose size differs from the
     /// first codec table's, the value R8 reads.
     Codec(usize, usize),
+    /// The ABI version of the package's compiled code, of which the installed
+    /// R8 provides no API table (`r8_api()` returns `NULL`).
+    ApiVersion,
+    /// The size of R8's API table (`R8Api`), which the package reads.
+    Api,
+    /// The size of the reader that R8 lends to a codec (`R8Reader`), which
+    /// the package reads.
+    Reader,
 }
 
 /// A table of a package's compiled code that R8 refuses: `found` is the value
@@ -40,16 +50,17 @@ pub struct AbiRefused {
 }
 
 impl AbiRefused {
+    /// `self`, `s` -> the headline and the suggestion in one sentence, for a
+    /// path that carries the code apart, such as the error of
+    /// `rtemis-r8-api`. spec: R8/class-system#c-interface
+    pub fn sentence(&self, s: &dyn Syntax) -> String {
+        format!("{}; {}", self.headline(s).trim_end_matches('.'), SUGGESTION)
+    }
+
     /// The headline and the suggestion in one sentence, followed by the code
     /// in brackets, for a path that carries text alone.
     pub fn text(&self, s: &dyn Syntax) -> String {
-        let head = self.headline(s);
-        format!(
-            "{}; {} [{}]",
-            head.trim_end_matches('.'),
-            SUGGESTION,
-            self.code()
-        )
+        format!("{} [{}]", self.sentence(s), self.code())
     }
 }
 
@@ -59,7 +70,7 @@ const SUGGESTION: &str = "reinstall the package against the installed R8";
 impl Condition for AbiRefused {
     fn code(&self) -> String {
         match self.table {
-            AbiTable::Version => "abi_version_differs",
+            AbiTable::Version | AbiTable::ApiVersion => "abi_version_differs",
             _ => "abi_size_differs",
         }
         .to_string()
@@ -86,6 +97,23 @@ impl Condition for AbiRefused {
             AbiTable::Codec(i, first) => {
                 return format!(
                     "The package's codec table {i} has {found} bytes; its first has {first}."
+                );
+            }
+            AbiTable::ApiVersion => {
+                return format!(
+                    "The package's compiled code was built against R8's ABI version {found}; this R8 provides no API of that version."
+                );
+            }
+            AbiTable::Api => {
+                return format!(
+                    "This R8's API table has {found} bytes; the package's compiled code reads {}.",
+                    abi::API_SIZE
+                );
+            }
+            AbiTable::Reader => {
+                return format!(
+                    "The reader that this R8 lends has {found} bytes; the package's compiled code reads {}.",
+                    abi::READER_SIZE
                 );
             }
         };
@@ -126,6 +154,28 @@ mod tests {
             format!(
                 "The package's impl entries have 8 bytes; this R8 reads {}; reinstall the package against the installed R8 [abi_size_differs]",
                 abi::IMPL_ENTRY_SIZE
+            )
+        );
+        assert_eq!(
+            text(AbiTable::ApiVersion, 2),
+            "The package's compiled code was built against R8's ABI version 2; this R8 provides no API of that version; reinstall the package against the installed R8 [abi_version_differs]"
+        );
+        assert_eq!(
+            AbiRefused {
+                table: AbiTable::Api,
+                found: 8
+            }
+            .sentence(&RSyntax),
+            format!(
+                "This R8's API table has 8 bytes; the package's compiled code reads {}; reinstall the package against the installed R8",
+                abi::API_SIZE
+            )
+        );
+        assert_eq!(
+            text(AbiTable::Reader, 8),
+            format!(
+                "The reader that this R8 lends has 8 bytes; the package's compiled code reads {}; reinstall the package against the installed R8 [abi_size_differs]",
+                abi::READER_SIZE
             )
         );
         assert_eq!(

@@ -62,14 +62,10 @@ impl<T> Slice<T> {
     }
 }
 
-fn invalid(name: &str, e: Error) -> Error {
-    Error::new("invalid_argument", format!("`{name}`: {}", e.message))
-}
-
 /// The elements of the R vector `x` of `T`'s type.
 unsafe fn slice_of<T: Element>(x: SEXP, name: &str) -> Result<Slice<T>> {
     if unsafe { sys::TYPEOF(x) } != T::SEXPTYPE {
-        return Err(invalid(
+        return Err(api::argument_error(
             name,
             Error::new("type_mismatch", "the R vector has another type"),
         ));
@@ -96,7 +92,7 @@ unsafe fn slice_of<T: Element>(x: SEXP, name: &str) -> Result<Slice<T>> {
         })
         .map_err(api::Jumped::into_error)?;
         if got.get() as usize != n {
-            return Err(invalid(
+            return Err(api::argument_error(
                 name,
                 Error::new(
                     "short_read",
@@ -141,7 +137,7 @@ impl Borrowed for [bool] {
             .iter()
             .map(|v| match v.0 {
                 0 => Ok(false),
-                i32::MIN => Err(invalid(
+                i32::MIN => Err(api::argument_error(
                     name,
                     Error::new("na_value", "the logical vector holds NA"),
                 )),
@@ -176,14 +172,17 @@ impl Borrowed for str {
     }
     unsafe fn hold(x: SEXP, name: &str) -> Result<Self::Holder> {
         if unsafe { sys::TYPEOF(x) } != sys::STRSXP || unsafe { sys::Rf_xlength(x) } != 1 {
-            return Err(invalid(
+            return Err(api::argument_error(
                 name,
                 Error::new("type_mismatch", "the argument is not one string"),
             ));
         }
         let c = unsafe { sys::STRING_ELT(x, 0) };
         if c == unsafe { sys::R_NaString } {
-            return Err(invalid(name, Error::new("na_value", "the string is NA")));
+            return Err(api::argument_error(
+                name,
+                Error::new("na_value", "the string is NA"),
+            ));
         }
         let p = unsafe { sys::R_CHAR(c) }.cast::<u8>();
         let n = unsafe { LENGTH(c) } as usize;
@@ -193,7 +192,7 @@ impl Borrowed for str {
             if std::str::from_utf8(bytes).is_ok() {
                 return Ok(Text::R(p, n));
             }
-            return Err(invalid(
+            return Err(api::argument_error(
                 name,
                 Error::new("not_utf8", "the string is not valid UTF-8"),
             ));

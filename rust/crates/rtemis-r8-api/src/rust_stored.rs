@@ -344,9 +344,10 @@ macro_rules! shared_fns {
                 err: *mut abi::Error,
             ) -> Status {
                 super::guard(err, || {
+                    // R8 writes a field's name from a Rust string, UTF-8.
                     let name = unsafe { CStr::from_ptr(field) }
                         .to_str()
-                        .map_err(|e| Error::new("bad_field", e.to_string()))?;
+                        .map_err(|e| Error::new("internal", e.to_string()))?;
                     let v = super::state::<T>(s).get_field(owner, name)?;
                     unsafe { *value = v };
                     Ok(())
@@ -361,9 +362,10 @@ macro_rules! shared_fns {
                 err: *mut abi::Error,
             ) -> Status {
                 super::guard(err, || {
+                    // R8 writes a field's name from a Rust string, UTF-8.
                     let name = unsafe { CStr::from_ptr(field) }
                         .to_str()
-                        .map_err(|e| Error::new("bad_field", e.to_string()))?;
+                        .map_err(|e| Error::new("internal", e.to_string()))?;
                     let v = unsafe { super::state::<T>(s).with_field(name, value) }?;
                     unsafe { *out = Box::into_raw(Box::new(v)).cast() };
                     Ok(())
@@ -413,9 +415,10 @@ unsafe extern "C" fn from_variant<T: RustStoredEnum>(
     err: *mut abi::Error,
 ) -> Status {
     guard(err, || {
+        // R8 writes a variant's name from a Rust string, UTF-8.
         let name = unsafe { CStr::from_ptr(variant) }
             .to_str()
-            .map_err(|e| Error::new("bad_variant", e.to_string()))?;
+            .map_err(|e| Error::new("internal", e.to_string()))?;
         let f: &[SEXP] = if n == 0 {
             &[]
         } else {

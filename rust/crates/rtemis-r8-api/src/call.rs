@@ -45,10 +45,6 @@ pub trait FromR: Sized {
     unsafe fn from_arg(x: SEXP, name: &str) -> Result<Self>;
 }
 
-fn invalid(name: &str, e: Error) -> Error {
-    Error::new("invalid_argument", format!("`{name}`: {}", e.message))
-}
-
 macro_rules! from_field {
     ($($t:ty),*) => {$(
         impl FromR for $t {
@@ -56,7 +52,7 @@ macro_rules! from_field {
                 ParamType::Typed(<$t as Encode>::field_type())
             }
             unsafe fn from_arg(x: SEXP, name: &str) -> Result<Self> {
-                unsafe { <$t as Field>::from_r(x) }.map_err(|e| invalid(name, e))
+                unsafe { <$t as Field>::from_r(x) }.map_err(|e| api::argument_error(name, e))
             }
         }
     )*};
@@ -72,13 +68,19 @@ impl FromR for f64 {
         if unsafe { sys::TYPEOF(x) } == sys::INTSXP && unsafe { sys::Rf_xlength(x) } == 1 {
             let v = unsafe { sys::INTEGER_ELT(x, 0) };
             if v == i32::MIN {
-                return Err(invalid(name, Error::new("na_value", "the integer is NA")));
+                return Err(api::argument_error(
+                    name,
+                    Error::new("na_value", "the integer is NA"),
+                ));
             }
             return Ok(f64::from(v));
         }
-        let v = unsafe { <f64 as Field>::from_r(x) }.map_err(|e| invalid(name, e))?;
+        let v = unsafe { <f64 as Field>::from_r(x) }.map_err(|e| api::argument_error(name, e))?;
         if v.to_bits() == unsafe { sys::R_NaReal }.to_bits() {
-            return Err(invalid(name, Error::new("na_value", "the double is NA")));
+            return Err(api::argument_error(
+                name,
+                Error::new("na_value", "the double is NA"),
+            ));
         }
         Ok(v)
     }
@@ -106,7 +108,7 @@ impl<T: ElementType> FromR for Buffer<T> {
         ParamType::Typed(T::buffer_type())
     }
     unsafe fn from_arg(x: SEXP, name: &str) -> Result<Self> {
-        unsafe { Buffer::from_r(x) }.map_err(|e| invalid(name, e))
+        unsafe { Buffer::from_r(x) }.map_err(|e| api::argument_error(name, e))
     }
 }
 
@@ -185,7 +187,10 @@ impl<T> Receiver<'_, T> {
     where
         T: RustStored,
     {
-        unsafe { Self::lent(x, name, api::api()?.upcast_state) }
+        let lend = api::api()?
+            .upcast_state
+            .ok_or_else(|| api::member_absent("upcast_state"))?;
+        unsafe { Self::lent(x, name, lend) }
     }
 
     /// The value of the argument `name`, a parameter `&T` of a method: a
@@ -200,34 +205,32 @@ impl<T> Receiver<'_, T> {
     where
         T: RustStored,
     {
-        unsafe { Self::lent(x, name, api::api()?.value_state) }
+        let lend = api::api()?
+            .value_state
+            .ok_or_else(|| api::member_absent("value_state"))?;
+        unsafe { Self::lent(x, name, lend) }
     }
 
     /// The value of `T` in `x` through `lend`, which lends its state or
     /// reports a value whose fields are read instead.
-    unsafe fn lent(x: SEXP, name: &str, lend: Option<abi::StateFn>) -> Result<Self>
+    unsafe fn lent(x: SEXP, name: &str, lend: abi::StateFn) -> Result<Self>
     where
         T: RustStored,
     {
         let mut state: *const c_void = std::ptr::null();
         let mut err = api::blank();
-        let Some(f) = lend else {
-            return Err(Error::new(
-                "no_api",
-                "R8's API lends no state of a value; update R8",
-            ));
-        };
-        let status = unsafe { f(x, T::TYPE_NAME.as_ptr(), module(), &mut state, &mut err) };
+        let mut status = unsafe { lend(x, T::TYPE_NAME.as_ptr(), module(), &mut state, &mut err) };
+        // A declaration that R8 does not hold is given, and the state asked
+        // for again; each answer, a state lent included, is read below.
+        if status != OK && Error::from_abi(status, &err).code == abi::CODE_DECLARATION_NOT_PINNED {
+            pin::<T>()?;
+            err = api::blank();
+            status = unsafe { lend(x, T::TYPE_NAME.as_ptr(), module(), &mut state, &mut err) };
+        }
         if status == OK {
             return Ok(Receiver::Borrowed(unsafe { &*state.cast::<T>() }));
         }
-        let mut e = Error::from_abi(status, &err);
-        if e.code == abi::CODE_DECLARATION_NOT_PINNED {
-            pin::<T>()?;
-            err = api::blank();
-            let status = unsafe { f(x, T::TYPE_NAME.as_ptr(), module(), &mut state, &mut err) };
-            e = Error::from_abi(status, &err);
-        }
+        let e = Error::from_abi(status, &err);
         match e.code.as_str() {
             abi::CODE_STATE_NOT_LENT => {}
             "type_mismatch" => {
@@ -249,9 +252,7 @@ impl<T> Receiver<'_, T> {
 /// that its declarations and its signatures name.
 fn pin<T: RustStored>() -> Result<()> {
     use rtemis_r8::record::{self, DeclarationRef};
-    let f = api::api()?
-        .pin
-        .ok_or_else(|| Error::new("no_api", "R8's API has no `pin`"))?;
+    let f = api::api()?.pin.ok_or_else(|| api::member_absent("pin"))?;
     let docs = T::declarations().into_documents();
     let bytes = record::encode(docs.iter().flat_map(|d| {
         d.types
@@ -358,7 +359,7 @@ pub unsafe fn r_variant(x: SEXP) -> Result<String> {
 pub(crate) unsafe fn r_type(x: SEXP) -> Result<(String, Option<String>)> {
     let f = api::api()?
         .value_type
-        .ok_or_else(|| Error::new("no_api", "R8's API has no `value_type`"))?;
+        .ok_or_else(|| api::member_absent("value_type"))?;
     let (mut name, mut variant) = (std::ptr::null(), std::ptr::null());
     unsafe { f(x, &mut name, &mut variant) };
     let text = |p: *const std::ffi::c_char| {
@@ -366,7 +367,7 @@ pub(crate) unsafe fn r_type(x: SEXP) -> Result<(String, Option<String>)> {
     };
     match text(name) {
         Some(name) => Ok((name, text(variant))),
-        None => Err(Error::new("not_a_value", "the object is not an R8 value")),
+        None => Err(Error::new("type_mismatch", "the object is not an R8 value")),
     }
 }
 
@@ -540,9 +541,11 @@ impl<T: ElementType> IntoR for Vec<T> {
     /// An R vector of the elements, copied once: the result of
     /// `R8::Shape`'s `dim()`, among others.
     fn into_r(self) -> std::result::Result<SEXP, Jumped> {
-        let n = sys::R_xlen_t::try_from(self.len()).map_err(|_| {
-            Jumped::Error(Error::new("too_long", "the vector is longer than R allows"))
-        })?;
+        // A `Vec` holds at most `isize::MAX` elements, `R_xlen_t`'s maximum;
+        // R refuses a length above its own maximum in `Rf_allocVector()`,
+        // whose error `alloc` holds.
+        let n =
+            sys::R_xlen_t::try_from(self.len()).expect("a Vec holds at most isize::MAX elements");
         alloc(&|| unsafe {
             let v = sys::Rf_allocVector(T::SEXPTYPE, n);
             if n > 0 {
@@ -594,10 +597,7 @@ impl<T: RustStored> IntoR for T {
 /// type whose codec another package registers, a value built from its fields.
 pub(crate) fn rust_value<T: RustStored>(value: T) -> std::result::Result<SEXP, Jumped> {
     let Some(f) = api::api()?.new_value else {
-        return Err(Jumped::Error(Error::new(
-            "no_api",
-            "R8's API has no `new_value`",
-        )));
+        return Err(Jumped::Error(api::member_absent("new_value")));
     };
     // A replaced field reports its problem here, from the code that made the
     // value, not at a later read of the field.
@@ -630,7 +630,7 @@ pub(crate) fn rust_value<T: RustStored>(value: T) -> std::result::Result<SEXP, J
 fn value_of_fields<T: RustStored>(value: Box<T>) -> Result<SEXP> {
     let f = api::api()?
         .value_of_fields
-        .ok_or_else(|| Error::new("no_api", "R8's API has no `value_of_fields`"))?;
+        .ok_or_else(|| api::member_absent("value_of_fields"))?;
     let variant = value.variant_name();
     let hash = declaration_hash::<T>();
     let fields = field_list(value)?;
@@ -709,8 +709,8 @@ pub(crate) fn field_list<T: RustStored>(value: Box<T>) -> Result<FieldList> {
     unsafe { &*value }.each_field(owner.get(), &mut |name, x| {
         if names.len() == n {
             return Err(Error::new(
-                "arity",
-                "the value gives more fields than it has",
+                "field_count_differs",
+                format!("the value gives more than its {n} fields"),
             ));
         }
         unsafe { sys::SET_VECTOR_ELT(list.get(), names.len() as isize, x) };
