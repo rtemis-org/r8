@@ -224,7 +224,7 @@ pub(crate) const R8_RESERVED: &[&str] = &["true", "false", "null", "if", "else",
 
 /// `true` when `s` is an identifier of r8's rule text, which rule text writes
 /// without backticks: a name that satisfies rules 1 and 2 ([`Name::new`]) and
-/// is none of r8's reserved words ([`R8_RESERVED`]). Every other name of a
+/// is none of r8's reserved words (`R8_RESERVED`). Every other name of a
 /// field or a column is written in backticks. r8's parser and the host-neutral
 /// writer of rule text ([`crate::problem::Syntax::is_identifier`]) read this
 /// one predicate, so that a name has one spelling.

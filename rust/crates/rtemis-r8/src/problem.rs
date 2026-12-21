@@ -796,7 +796,7 @@ pub trait Syntax: std::fmt::Debug {
     /// form `form`, which the writer of rule text writes; `None` where the
     /// host writes `op` in no such form. Both syntaxes write R's spellings
     /// ([`crate::rules::spelling::r_spelling`]), and an operator of
-    /// [`crate::rules::spelling::VARIADIC`] as a function, of another count of
+    /// `rules::spelling::VARIADIC` as a function, of another count of
     /// operands than two, by r8's name in the host-neutral syntax,
     /// `and(a, b, c)`, and by R's own in R, `` `&&`(a, b, c) ``.
     /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
