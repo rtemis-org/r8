@@ -210,21 +210,16 @@ pub(crate) fn constructor_refusal(function: &str, args: &[Arg], e: BuildError) -
     if errors.is_empty()
         && let Some(r) = rtemis_r8::arguments::rules(function)
     {
-        let values: Vec<Robj> = r
-            .fields
-            .iter()
-            .map(|f| {
-                args.iter()
-                    .find(|a| a.name == f.name.as_str())
-                    .map_or_else(|| Robj::from(()), |a| a.value.clone())
-            })
-            .collect();
-        if let Ok(list) =
-            List::from_names_and_values(r.fields.iter().map(|f| f.name.as_str()), values)
-        {
-            let list: Robj = list.into();
-            errors = crate::signature::argument_problems(r, unsafe { list.get() }, &docs);
-        }
+        // Each field of the rules, named, with its argument or NULL.
+        let list: Robj = List::from_pairs(r.fields.iter().map(|f| {
+            let value = args
+                .iter()
+                .find(|a| a.name == f.name.as_str())
+                .map_or_else(|| Robj::from(()), |a| a.value.clone());
+            (f.name.as_str(), value)
+        }))
+        .into();
+        errors = crate::signature::argument_problems(r, unsafe { list.get() }, &docs);
     }
     if !errors.is_empty() {
         return crate::construct::problems(&errors).unwrap_or_else(|x| Robj::from(x.to_string()));
