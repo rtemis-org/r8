@@ -145,6 +145,13 @@ pub enum BuildError {
         /// The expression, as the host writes it.
         expr: String,
     },
+    /// A rule of R holds a `{` of other than one expression, `{}` or
+    /// `{ a; b }`; R's reader reads `{` of one expression as that expression.
+    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+    Braces {
+        /// The number of expressions inside the braces.
+        count: usize,
+    },
     /// A rule of R calls a function outside the dialect.
     UnknownFunction {
         /// The function.
@@ -305,6 +312,14 @@ impl Message for BuildError {
             BuildError::RuleIndex { expr } => format!(
                 "`{expr}` indexes a field; a rule reads whole fields: `all()` and `any()` test each element of a vector, and `$` reads a field of a field."
             ),
+            BuildError::Braces { count: 0 } => {
+                "`{}` holds no expression; a rule is one expression, alone or inside `{ }`."
+                    .to_string()
+            }
+            BuildError::Braces { count } => format!(
+                "`{{` holds {} expressions; a rule is one expression, alone or inside `{{ }}`.",
+                crate::message::group_digits(*count as u64)
+            ),
             BuildError::UnknownFunction { name, nearest } => {
                 let nearest = nearest
                     .as_ref()
@@ -396,7 +411,7 @@ impl fmt::Display for BuildError {
 impl BuildError {
     /// The codes that [`BuildError::code`] gives, each an entry of the
     /// catalog (`crate::diagnostic::catalog`).
-    pub const CODES: [&'static str; 48] = [
+    pub const CODES: [&'static str; 49] = [
         "number_invalid",
         "integer_invalid",
         "count_invalid",
@@ -429,6 +444,7 @@ impl BuildError {
         "variant_rules_without_fields",
         "variant_of_invalid",
         "rule_indexes_field",
+        "rule_braces_not_one_expression",
         "unknown_rule_function",
         "rule_compares_na",
         "rule_na_rm_invalid",
@@ -487,6 +503,7 @@ impl BuildError {
             BuildError::VariantRulesWithoutFields => "variant_rules_without_fields",
             BuildError::VariantOf => "variant_of_invalid",
             BuildError::RuleIndex { .. } => "rule_indexes_field",
+            BuildError::Braces { .. } => "rule_braces_not_one_expression",
             BuildError::UnknownFunction { .. } => "unknown_rule_function",
             BuildError::MissingComparison { .. } => "rule_compares_na",
             BuildError::NaRm { .. } => "rule_na_rm_invalid",
@@ -1107,6 +1124,7 @@ mod tests {
             BuildError::VariantRulesWithoutFields,
             BuildError::VariantOf,
             BuildError::RuleIndex { expr: text() },
+            BuildError::Braces { count: 2 },
             BuildError::UnknownFunction {
                 name: text(),
                 nearest: None,
@@ -1147,6 +1165,18 @@ mod tests {
                 "`{c}` is no entry of the catalog"
             );
         }
+    }
+
+    #[test]
+    fn braces_of_other_than_one_expression_state_their_count() {
+        assert_eq!(
+            BuildError::Braces { count: 0 }.to_string(),
+            "`{}` holds no expression; a rule is one expression, alone or inside `{ }`."
+        );
+        assert_eq!(
+            BuildError::Braces { count: 1200 }.to_string(),
+            "`{` holds 1,200 expressions; a rule is one expression, alone or inside `{ }`."
+        );
     }
 
     fn b(min: Option<f64>, exclusive_min: Option<f64>) -> Bounds {

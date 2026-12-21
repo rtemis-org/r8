@@ -1396,7 +1396,7 @@ fn literal(x: SEXP) -> Option<Built<Logic>> {
     match sign.as_str() {
         "-" if number => Some(signed_constant(*of, true)),
         "+" if number => Some(signed_constant(*of, false)),
-        "(" => literal(*of),
+        "(" | "{" => literal(*of),
         _ => None,
     }
 }
@@ -1498,10 +1498,12 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
             }
             _ => Err(BuildError::JsonIr { detail: None }),
         },
-        "(" => logic(
-            *a.first()
-                .ok_or_else(|| BuildError::RuleOperand { expr: deparse(x) })?,
-        ),
+        // `(` and `{` of one expression are that expression, as R evaluates them.
+        "(" | "{" => match a.as_slice() {
+            [e] => logic(*e),
+            _ if rule_function == "(" => Err(BuildError::RuleOperand { expr: deparse(x) }),
+            _ => Err(BuildError::Braces { count: a.len() }),
+        },
         "c" => build::array_literal(
             a.iter()
                 .map(|&v| match literal(v) {

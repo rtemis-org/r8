@@ -292,6 +292,11 @@ pub static ENTRIES: &[Entry] = &[
     record("rule_expression_failed", Declaration, Severity::Error),
     record("rule_id_invalid", Declaration, Severity::Error),
     record("rule_indexes_field", Declaration, Severity::Error),
+    record(
+        "rule_braces_not_one_expression",
+        Declaration,
+        Severity::Error,
+    ),
     record("rule_invariant_string", Declaration, Severity::Error),
     record("rule_description_invalid", Declaration, Severity::Error),
     record("rule_na_rm_invalid", Declaration, Severity::Error),

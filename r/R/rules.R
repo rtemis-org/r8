@@ -135,6 +135,7 @@
 #' | `non_decreasing(x)`, `non_increasing(x)` | The vector `x` is in order. |
 #' | `&`, `\|` | The same as `&&` and `\|\|`. |
 #' | `==` | Strict equality: values of different types are never equal. |
+#' | `{ expr }` | The same as `expr`: braces hold one expression, and `{}` or braces of two or more expressions are refused. |
 #' | `val(expr)` | The value of the R expression `expr`, a constant. |
 #' | `each(...)` | The columns that a selection gives, in an expression of [calc()]: one result column for each. |
 #' | `n()`, `count(cond)` | The rows of a table or of a group, and those where `cond` is true. |

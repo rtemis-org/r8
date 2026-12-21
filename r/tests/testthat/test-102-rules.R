@@ -569,8 +569,8 @@ test_that("an operator of another count of operands than two prints as R's call 
 
 test_that("else if is the flat form of if, and a parenthesized if after else the nested one", {
   # spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
-  # Air writes an `else if` chain with braces, which R's reader of rules
-  # refuses; the text holds the chain without them.
+  # The text holds the chain without braces; R's reader reads a brace of one
+  # expression, as air writes the branches, as that expression.
   flat <- r8_logic(str2lang("if (a > 0) 1 else if (a < 0) -1 else 0"))
   expect_length(flat[["if"]], 5L)
   nested <- r8_logic(quote(if (a > 0) 1 else (if (a < 0) -1 else 0)))
@@ -586,6 +586,57 @@ test_that("else if is the flat form of if, and a parenthesized if after else the
   )
   expect_identical(r8_logic(parse(text = r8_rule_text(flat))[[1L]]), flat)
   expect_identical(r8_logic(parse(text = r8_rule_text(nested))[[1L]]), nested)
+})
+
+test_that("a brace of one expression reads as that expression, and another brace is refused", {
+  # spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+  expect_identical(
+    r8_logic(quote({
+      a > 0
+    })),
+    r8_logic(quote(a > 0))
+  )
+  # An `if` after `else` is read before its braces are removed: braced
+  # branches keep the flat chain, and a braced `if` after `else` is nested.
+  braced <- r8_logic(quote(
+    if (a > 0) {
+      1
+    } else if (a < 0) {
+      -1
+    } else {
+      0
+    }
+  ))
+  expect_identical(
+    braced,
+    r8_logic(str2lang("if (a > 0) 1 else if (a < 0) -1 else 0"))
+  )
+  nested <- r8_logic(quote(
+    if (a > 0) {
+      1
+    } else {
+      if (a < 0) -1 else 0
+    }
+  ))
+  expect_identical(
+    nested,
+    r8_logic(quote(if (a > 0) 1 else (if (a < 0) -1 else 0)))
+  )
+  expect_error(
+    rule({}),
+    "`{}` holds no expression; a rule is one expression",
+    fixed = TRUE,
+    class = "r8_error_rule_braces_not_one_expression"
+  )
+  expect_error(
+    rule({
+      a > 0
+      a < 10
+    }),
+    "`{` holds 2 expressions; a rule is one expression",
+    fixed = TRUE,
+    class = "r8_error_rule_braces_not_one_expression"
+  )
 })
 
 test_that("an if without else is one problem of its declaration, with a rule's forms", {

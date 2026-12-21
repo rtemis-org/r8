@@ -47,6 +47,7 @@ pub const KEYS: &[&str] = &[
     "variant_rules_without_fields",
     "variant_of_invalid",
     "rule_indexes_field",
+    "rule_braces_not_one_expression",
     "unknown_rule_function",
     "rule_compares_na",
     "rule_na_rm_invalid",
@@ -112,6 +113,10 @@ fn read(key: &str, src: &dyn FactSource) -> Result<BuildError, FactError> {
         "variant_of_invalid" => BuildError::VariantOf,
         "rule_indexes_field" => BuildError::RuleIndex {
             expr: text("expr")?,
+        },
+        "rule_braces_not_one_expression" => BuildError::Braces {
+            count: usize::try_from(i64::read(src, "count")?)
+                .map_err(|_| FactError::new(key, "count", super::FactProblem::NotNumber))?,
         },
         "unknown_rule_function" => BuildError::UnknownFunction {
             name: text("name")?,
