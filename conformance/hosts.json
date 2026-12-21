@@ -59,6 +59,13 @@
             "read"
           ],
           "skips": {}
+        },
+        "rtemis-r8-rules": {
+          "path": "rust/crates/rtemis-r8/src/rules/parse.rs",
+          "runs": [
+            "parse"
+          ],
+          "skips": {}
         }
       }
     },

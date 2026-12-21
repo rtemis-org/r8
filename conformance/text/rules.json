@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The text of a rule's or a computed column's expression, from the IR: binary operators spaced, a double and a string as the host's literals, an integer literal in the host's syntax, vectors as `c(...)`, an `and`, `or`, `+`, or `*` of another count of operands than two as a function of the host's name, and a name that is not an identifier of the host's rule text in backticks (`rtemis_r8::rules::text::text_in()`). `expect.text` is the host-neutral text, which writes a double with a fraction or an exponent and a name outside r8's identifiers in backticks; `expect.r`, where given, is R's, which writes an integer literal with the suffix `L`, a double in its shortest exact form, and a syntactic R name bare.",
+  "description": "The text of a rule's or a computed column's expression, from the IR: binary operators spaced, a double and a string as the host's literals, an integer literal in the host's syntax, vectors as `[...]` in the host-neutral text and `c(...)` in R's, an `and`, `or`, `+`, or `*` of another count of operands than two as a function of the host's name, and a name that is not an identifier of the host's rule text in backticks (`rtemis_r8::rules::text::text_in()`). `expect.text` is the host-neutral text, which writes a double with a fraction or an exponent and a name outside r8's identifiers in backticks; `expect.r`, where given, is R's, which writes an integer literal with the suffix `L`, a double in its shortest exact form, and a syntactic R name bare.",
   "cases": [
     {
       "id": "binary-operators-spaced",
@@ -294,7 +294,7 @@
     },
     {
       "id": "membership-in-a-vector",
-      "description": "A vector of constants is `c(...)`.",
+      "description": "A vector of constants is `[...]` in the host-neutral text and `c(...)` in R's.",
       "op": "text",
       "input": {
         "in": [
@@ -316,7 +316,7 @@
     },
     {
       "id": "field-of-a-field",
-      "description": "A path of fields is joined by `$`.",
+      "description": "A path of fields is joined by `.` in the host-neutral text and by `$` in R's.",
       "op": "text",
       "input": {
         "<=": [
@@ -477,7 +477,7 @@
     },
     {
       "id": "quoted-field-of-the-element",
-      "description": "A field of the element that is not an identifier is in backticks after `.x$`.",
+      "description": "A field of the element that is not an identifier is in backticks after `.x.` in the host-neutral text and `.x$` in R's.",
       "op": "text",
       "input": {
         "any": [
@@ -506,7 +506,7 @@
     },
     {
       "id": "aggregate-without-missing-cells",
-      "description": "An aggregate of the cells that are not missing takes `na.rm = TRUE`.",
+      "description": "An aggregate of the cells that are not missing takes `na_rm = true` in the host-neutral text and `na.rm = TRUE` in R's.",
       "op": "text",
       "input": {
         "mean": [{
@@ -524,7 +524,7 @@
     },
     {
       "id": "condition-with-a-missing-branch",
-      "description": "`if` with `else`, and the missing constant as `NA`.",
+      "description": "`if` with `else`, and the missing constant as `null` in the host-neutral text and `NA` in R's.",
       "op": "text",
       "input": {
         "if": [
@@ -571,7 +571,7 @@
     },
     {
       "id": "logical-constant",
-      "description": "A logical constant is `TRUE` or `FALSE`.",
+      "description": "A logical constant is `true` or `false` in the host-neutral text and `TRUE` or `FALSE` in R's.",
       "op": "text",
       "input": {
         "===": [
@@ -611,7 +611,7 @@
     },
     {
       "id": "words-of-spread-and-position",
-      "description": "`variance` is written `var`, `is_finite` `is.finite`, and `na_rm` around several operands is `na.rm = TRUE` after them.",
+      "description": "`variance` and `is_finite` keep their names in the host-neutral text and are `var` and `is.finite` in R's, and `na_rm` around several operands is the last argument, `na_rm = true` and R's `na.rm = TRUE`.",
       "op": "text",
       "input": {
         "and": [
@@ -683,7 +683,7 @@
     },
     {
       "id": "a-selection-of-columns",
-      "description": "`each()` writes the names given, then each other argument by its name, one string as itself and several as `c()`.",
+      "description": "`each()` writes the names given, then each other argument by its name, one string as itself and several as an array, `[...]` and R's `c(...)`.",
       "op": "text",
       "input": {
         "+": [
@@ -1033,6 +1033,94 @@
       "expect": {
         "text": "add(a, b, c) * a",
         "r": "`+`(a, b, c) * a"
+      }
+    },
+    {
+      "id": "na-rm-of-two-operands",
+      "description": "`na_rm` around two operands is the last argument after them.",
+      "op": "text",
+      "input": {"min": [{"na_rm": [{"val": ["a"]}, {"val": ["b"]}]}]},
+      "expect": {
+        "text": "min(a, b, na_rm = true)",
+        "r": "min(a, b, na.rm = TRUE)"
+      }
+    },
+    {
+      "id": "if-flat",
+      "description": "`else if` writes the flat form of `if`.",
+      "op": "text",
+      "input": {"if": [{"val": ["a"]}, {"$integer": 1}, {"val": ["b"]}, {"$integer": 2}, {"$integer": 3}]},
+      "expect": {
+        "text": "if a { 1 } else if b { 2 } else { 3 }",
+        "r": "if (a) 1L else if (b) 2L else 3L"
+      }
+    },
+    {
+      "id": "if-nested",
+      "description": "An `if` as the final value is the nested form: in braces after `else` in the host-neutral text, and in parentheses in R's.",
+      "op": "text",
+      "input": {"if": [{"val": ["a"]}, {"$integer": 1}, {"if": [{"val": ["b"]}, {"$integer": 2}, {"$integer": 3}]}]},
+      "expect": {
+        "text": "if a { 1 } else { if b { 2 } else { 3 } }",
+        "r": "if (a) 1L else (if (b) 2L else 3L)"
+      }
+    },
+    {
+      "id": "if-as-an-operand",
+      "description": "An `if` as an operand takes parentheses.",
+      "op": "text",
+      "input": {"+": [{"if": [{"val": ["a"]}, {"$integer": 1}, {"$integer": 2}]}, {"$integer": 1}]},
+      "expect": {
+        "text": "(if a { 1 } else { 2 }) + 1",
+        "r": "(if (a) 1L else 2L) + 1L"
+      }
+    },
+    {
+      "id": "negation-as-the-left-operand",
+      "description": "`!` as the left operand of a comparison takes parentheses.",
+      "op": "text",
+      "input": {"===": [{"!": [{"val": ["a"]}]}, {"val": ["b"]}]},
+      "expect": {
+        "text": "(!a) == b"
+      }
+    },
+    {
+      "id": "negation-of-a-comparison",
+      "description": "`!` before a comparison takes parentheses around it.",
+      "op": "text",
+      "input": {"!": [{"===": [{"val": ["a"]}, {"val": ["b"]}]}]},
+      "expect": {
+        "text": "!(a == b)"
+      }
+    },
+    {
+      "id": "negation-as-the-right-operand",
+      "description": "`!` as the right operand of a comparison takes no parentheses in the host-neutral text, and takes them in R's.",
+      "op": "text",
+      "input": {"===": [{"val": ["c"]}, {"!": [{"val": ["a"]}]}]},
+      "expect": {
+        "text": "c == !a",
+        "r": "c == (!a)"
+      }
+    },
+    {
+      "id": "remainder-of-a-product",
+      "description": "`%` binds as `*` and groups from the left, and R's `%%` binds tighter than `*`.",
+      "op": "text",
+      "input": {"floor_mod": [{"*": [{"val": ["a"]}, {"val": ["b"]}]}, {"val": ["c"]}]},
+      "expect": {
+        "text": "a * b % c",
+        "r": "(a * b) %% c"
+      }
+    },
+    {
+      "id": "membership-of-a-sum",
+      "description": "`in` binds looser than `+`, and R's `%in%` tighter.",
+      "op": "text",
+      "input": {"in": [{"+": [{"val": ["a"]}, {"val": ["b"]}]}, {"val": ["c"]}]},
+      "expect": {
+        "text": "a + b in c",
+        "r": "(a + b) %in% c"
       }
     }
   ]

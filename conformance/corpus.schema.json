@@ -131,6 +131,7 @@
             "plan",
             "read",
             "text",
+            "parse",
             "clean_names",
             "set_rules",
             "keep_rules",
@@ -3567,6 +3568,88 @@
           "not": {
             "required": [
               "type"
+            ]
+          }
+        },
+        {
+          "required": [
+            "input"
+          ],
+          "properties": {
+            "op": {
+              "const": "parse"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "text"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "description": "A rule's or a computed column's expression in r8's text."
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "ir"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "ir": {
+                      "description": "The tree that the text reads to, as the IR holds it (JSONLogic)."
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "at"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "description": "The code of the refusal."
+                    },
+                    "at": {
+                      "type": "array",
+                      "description": "The bytes of the text that the refusal names: the offset of the first and the offset after the last.",
+                      "prefixItems": [
+                        {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      ],
+                      "items": false
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "type"
+                ]
+              },
+              {
+                "required": [
+                  "options"
+                ]
+              }
             ]
           }
         },

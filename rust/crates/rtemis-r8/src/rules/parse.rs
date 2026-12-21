@@ -476,4 +476,94 @@ mod tests {
             assert!(check(&l, MAX_EXPRESSION_DEPTH), "{n}");
         }
     }
+
+    /// The corpus's cases of r8's text (`conformance/parse/`), which this
+    /// runner of `conformance/hosts.json` runs: each text reads to the case's
+    /// tree, compared as the typed IR, or is refused with the case's code at
+    /// its bytes, and the report of each case goes to
+    /// `target/conformance/rtemis-r8-rules/report.jsonl`. And each
+    /// host-neutral text of the corpus's `text` cases reads back to the case's
+    /// tree.
+    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+    #[test]
+    fn the_corpus_reads_in_r8s_text() {
+        use serde_json::Value;
+        use std::path::Path;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance");
+        let read = |p: &Path| -> Value {
+            let text =
+                std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+            serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+        };
+        let hosts = read(&root.join("hosts.json"));
+        let runner = &hosts["hosts"]["rust"]["runners"]["rtemis-r8-rules"];
+        assert_eq!(runner["path"], "rust/crates/rtemis-r8/src/rules/parse.rs");
+        assert_eq!(runner["runs"], json!(["parse"]));
+        let suites = |dir: &str| -> Vec<(String, Value)> {
+            let mut files: Vec<_> = std::fs::read_dir(root.join(dir))
+                .unwrap_or_else(|e| panic!("conformance/{dir}: {e}"))
+                .map(|f| f.expect("an entry").path())
+                .filter(|p| p.extension().is_some_and(|x| x == "json"))
+                .collect();
+            files.sort();
+            files
+                .iter()
+                .map(|p| {
+                    (
+                        p.file_name().unwrap().to_string_lossy().into_owned(),
+                        read(p),
+                    )
+                })
+                .collect()
+        };
+        let mut failures = Vec::new();
+        let mut report = Vec::new();
+        let mut n = 0;
+        for (file, suite) in suites("parse") {
+            for case in suite["cases"].as_array().expect("cases") {
+                let id = format!("parse/{file} {}", case["id"].as_str().unwrap_or("?"));
+                assert_eq!(case["op"], "parse", "{id}");
+                let text = case["input"]["text"].as_str().expect("`input.text`");
+                let expect = &case["expect"];
+                let got = parse(text);
+                let verdict = match (&got, expect.get("ir")) {
+                    (Ok(p), Some(want)) => (p.logic() != &ir(want.clone()))
+                        .then(|| format!("reads as {:?}", p.logic())),
+                    (Err(e), None) => {
+                        let at = json!([e.at.start, e.at.end]);
+                        (e.code != expect["code"] || at != expect["at"])
+                            .then(|| format!("refused as {} at {at}", e.code))
+                    }
+                    (Ok(p), None) => Some(format!("reads as {:?}", p.logic())),
+                    (Err(e), Some(_)) => Some(format!("refused as {} at {:?}", e.code, e.at)),
+                };
+                let mut line = json!({"suite": format!("parse/{file}"), "id": case["id"], "op": "parse", "status": "passed"});
+                if let Some(v) = verdict {
+                    line["status"] = json!("failed");
+                    line["reason"] = json!(v);
+                    failures.push(format!("{id}: {v}, expected {expect}"));
+                }
+                report.push(line.to_string());
+                n += 1;
+            }
+        }
+        for (file, suite) in suites("text") {
+            for case in suite["cases"].as_array().expect("cases") {
+                let id = format!("text/{file} {}", case["id"].as_str().unwrap_or("?"));
+                let text = case["expect"]["text"].as_str().expect("`expect.text`");
+                let want = ir(case["input"].clone());
+                match parse(text) {
+                    Ok(p) if p.logic() == &want => {}
+                    Ok(p) => failures.push(format!("{id}: {text} reads as {:?}", p.logic())),
+                    Err(e) => failures.push(format!("{id}: {text} is refused as {}", e.code)),
+                }
+                n += 1;
+            }
+        }
+        let out = root.join("../target/conformance/rtemis-r8-rules");
+        std::fs::create_dir_all(&out).expect("the report's directory");
+        std::fs::write(out.join("report.jsonl"), report.join("\n") + "\n").expect("the report");
+        assert!(failures.is_empty(), "{failures:#?}");
+        assert!(n > 90, "{n} cases");
+    }
 }
