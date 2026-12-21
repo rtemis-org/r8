@@ -5,9 +5,12 @@
 //! host words it through its own syntax.
 //! spec: R8/cleanup#typed-messages
 
+use super::build::BuildError;
 use super::check::{POSITION_COLUMN, RESERVED_VARIANT};
 use super::decl::TypeRef;
 use super::dispatch::tuple_text;
+use crate::diagnostic::messages::Message;
+use crate::name::NameError;
 use crate::problem::{Syntax, and_list, neutral_string};
 use crate::validate::MAX_NESTING;
 
@@ -124,6 +127,16 @@ pub(crate) enum DefaultsOf {
     Call,
 }
 
+/// What `like` of a table type names where it names no table: a field type
+/// of another kind, a registered type of another kind, by its qualified
+/// name, or no type.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum LikeGiven {
+    FieldType,
+    Type(String),
+    Other,
+}
+
 /// A problem of a declaration, with its facts. The code of each variant is
 /// [`DeclErrorKind::code`], and its sentence [`DeclErrorKind::sentence`].
 #[derive(Debug, Clone, PartialEq)]
@@ -138,8 +151,9 @@ pub(crate) enum DeclErrorKind {
     VersionZero,
     /// A computed field that depends on itself.
     ComputedCycle { field: String },
-    /// A fill policy on a field outside a struct or a struct variant.
-    ResolvePosition { field: String },
+    /// A fill policy on a field outside a struct or a struct variant; a
+    /// column of a table where `column`.
+    ResolvePosition { field: String, column: bool },
     /// A fill policy on a field that is no option.
     ResolveOption { field: String },
     /// A fill policy on a field that holds an R value.
@@ -415,8 +429,14 @@ pub(crate) enum DeclErrorKind {
     DefaultRemoved { field: String },
     /// `extends` naming an enum, or a table (`table`).
     ExtendsNotStruct { parent: String, table: bool },
-    /// `extends` naming no registered type.
-    ExtendsUnknown { parent: String, name: String },
+    /// `extends` naming no registered type; the sentence names the child
+    /// `name` in its suggestion where one is given.
+    ExtendsUnknown {
+        parent: String,
+        name: Option<String>,
+    },
+    /// `extends` naming no qualified name.
+    ExtendsUnreadable { error: NameError },
     /// A chain of parents that returns to the struct.
     ExtendsCycle { name: String, parent: String },
     /// A child built against another declaration of its parent.
@@ -459,9 +479,24 @@ pub(crate) enum DeclErrorKind {
     TableRuleRepeated { id: Option<String> },
     /// A declaration that does not read, with the reader's reason.
     NotRead { why: String },
-    /// A host's extensions that do not read, with the reason in the host's
-    /// syntax.
-    ExtensionsNotRead { why: String },
+    /// A member of a declaration read from a host's objects that does not
+    /// read, such as its extensions, with the reason in the host's syntax.
+    MemberNotRead { why: String },
+    /// An argument of a declaration function that does not build.
+    Build { error: BuildError },
+    /// A name of a declaration outside the grammar of its names.
+    Name { error: NameError },
+    /// A default of a field or a parameter of a host's class, which has no
+    /// literal.
+    DefaultHostClass { name: String },
+    /// `like` of a table type that names no table type.
+    LikeNotTable { given: LikeGiven },
+    /// A required field of a trait that states more than its type and its
+    /// description.
+    RequiredFieldForm { field: String },
+    /// `NULL` as the default of the parameter `param` of the type `ty`, an
+    /// option of a scalar type, written in the type notation.
+    DefaultNull { param: String, ty: String },
     /// A JSON text of the IR where no declared type decides a number's kind.
     JsonTextUntyped,
 }
@@ -580,16 +615,34 @@ impl DeclErrorKind {
             K::TagValueInvalid { .. } => "tag_value_invalid",
             K::ImplementorFieldIsTag { .. } => "field_is_tag",
             K::DuplicateTag { .. } => "duplicate_tag",
-            K::NotRead { .. } | K::ExtensionsNotRead { .. } | K::JsonTextUntyped => {
+            K::NotRead { .. } | K::MemberNotRead { .. } | K::JsonTextUntyped => {
                 "declaration_not_read"
             }
+            K::Build { error } => match error {
+                BuildError::NotFieldType => "field_type",
+                BuildError::DefaultNotValue => "field_default",
+                BuildError::ColumnOutsideTable => "column_position",
+                BuildError::NotVariant { .. } => "variant_declaration",
+                _ => "declaration_argument",
+            },
+            K::Name { error } => match error {
+                NameError::Column(_) => "column_name",
+                NameError::Reserved(_) => "name_reserved",
+                _ => "name_pattern",
+            },
+            K::ExtendsUnreadable { .. } => "extends_unknown",
+            K::DefaultHostClass { .. } => "default_invalid",
+            K::LikeNotTable { .. } => "field_type",
+            K::RequiredFieldForm { .. } => "required_field_form",
+            K::DefaultNull { .. } => "default_null",
         }
     }
 
     /// The sentence of the problem in the syntax `s`. Every variant writes
     /// the host-neutral sentence; `ParamHostDefault` names the language of
-    /// the default's host, and `ExpressionTooDeep` writes the functions of
-    /// any count of operands in `s`'s spelling.
+    /// the default's host, `ExpressionTooDeep` writes the functions of any
+    /// count of operands in `s`'s spelling, and `Build` writes R8's
+    /// functions and values in `s`.
     pub(crate) fn sentence(&self, s: &dyn Syntax) -> String {
         use DeclErrorKind as K;
         match self {
@@ -602,8 +655,9 @@ impl DeclErrorKind {
             K::ComputedCycle { field } => format!(
                 "computed field `{field}` depends on itself through other computed fields"
             ),
-            K::ResolvePosition { field } => format!(
-                "field `{field}` has a fill policy, which the fields of a struct or a struct variant take"
+            K::ResolvePosition { field, column } => format!(
+                "{} `{field}` has a fill policy, which the fields of a struct or a struct variant take",
+                if *column { "column" } else { "field" }
             ),
             K::ResolveOption { field } => format!(
                 "field `{field}` has a fill policy, which applies to an absent value: declare it type_option()"
@@ -998,9 +1052,13 @@ impl DeclErrorKind {
                 "`{parent}` is {}; `extends` names a struct",
                 if *table { "a table" } else { "an enum" }
             ),
-            K::ExtendsUnknown { parent, name } => format!(
-                "`{parent}` is not a registered type; declare it, or load the package that declares it, before `{name}`"
-            ),
+            K::ExtendsUnknown { parent, name } => match name {
+                Some(name) => format!(
+                    "`{parent}` is not a registered type; declare it, or load the package that declares it, before `{name}`"
+                ),
+                None => format!("`{parent}` is not a registered type"),
+            },
+            K::ExtendsUnreadable { error } => error.to_string(),
             K::ExtendsCycle { name, parent } => {
                 format!("`{name}` extends `{parent}`, which extends `{name}`")
             }
@@ -1046,7 +1104,26 @@ impl DeclErrorKind {
                 None => "the rule repeats a rule of the table's type without an ID".to_string(),
             },
             K::NotRead { why } => format!("the declaration does not read: {why}"),
-            K::ExtensionsNotRead { why } => why.clone(),
+            K::MemberNotRead { why } => why.clone(),
+            K::Build { error } => error.text(s),
+            K::Name { error } => error.to_string(),
+            K::DefaultHostClass { name } => {
+                format!("the default of `{name}` is invalid: a value of a host class has no literal")
+            }
+            K::LikeNotTable { given } => {
+                let takes = "`like` takes a table type";
+                match given {
+                    LikeGiven::FieldType => format!("the field type is not a table; {takes}"),
+                    LikeGiven::Type(q) => format!("`{q}` is not a table type; {takes}"),
+                    LikeGiven::Other => takes.to_string(),
+                }
+            }
+            K::RequiredFieldForm { field } => format!(
+                "required field `{field}` has a type and a description; its default, fill policy, sensitivity, unit, and extensions belong to a struct's field"
+            ),
+            K::DefaultNull { param, ty } => format!(
+                "the default of `{param}` is `NULL`, which is no value of the type {ty}; its default is its missing value, `NA`, or a value of the type"
+            ),
             K::JsonTextUntyped => "a JSON text of the IR reads in a declaration only where a declared type decides each number's kind, as in a default".to_string(),
         }
     }
@@ -1313,7 +1390,7 @@ mod tests {
             (
                 K::ExtendsUnknown {
                     parent: s("pkg::P"),
-                    name: s("pkg::C"),
+                    name: Some(s("pkg::C")),
                 },
                 "extends_unknown",
                 "`pkg::P` is not a registered type; declare it, or load the package that declares it, before `pkg::C`",
@@ -1462,7 +1539,7 @@ mod tests {
                 "the rule repeats a rule of the table's type without an ID",
             ),
             (
-                K::ExtensionsNotRead {
+                K::MemberNotRead {
                     why: s("the extensions are not a named list"),
                 },
                 "declaration_not_read",
@@ -1473,5 +1550,116 @@ mod tests {
             assert_eq!(kind.code(), code, "{kind:?}");
             assert_eq!(kind.sentence(&Neutral), sentence, "{kind:?}");
         }
+    }
+
+    /// Each kind of a host's reader of its own objects gives its code and
+    /// the sentence that R's reader states, word for word; a build error
+    /// and a name state the error's own text.
+    #[test]
+    fn the_kinds_of_a_host_s_reader_state_their_sentences() {
+        use DeclErrorKind as K;
+        let s = |x: &str| x.to_string();
+        let cases = [
+            (
+                K::Build {
+                    error: BuildError::VariantOf,
+                },
+                "declaration_argument",
+                "A newtype variant's `of` is an R8 struct type.",
+            ),
+            (
+                K::Build {
+                    error: BuildError::DefaultNotValue,
+                },
+                "field_default",
+                "The default of a field of an R8 type is a value of that type.",
+            ),
+            (
+                K::Name {
+                    error: NameError::Reserved(s("if")),
+                },
+                "name_reserved",
+                "`if` is a reserved word in R or Rust; choose another name",
+            ),
+            (
+                K::Name {
+                    error: NameError::Column(s("$a")),
+                },
+                "column_name",
+                "`$a` is not a name of a column: a name is not empty, does not begin with `$`, and holds no control character",
+            ),
+            (
+                K::ResolvePosition {
+                    field: s("a"),
+                    column: true,
+                },
+                "resolve_position",
+                "column `a` has a fill policy, which the fields of a struct or a struct variant take",
+            ),
+            (
+                K::ExtendsUnknown {
+                    parent: s("pkg::P"),
+                    name: None,
+                },
+                "extends_unknown",
+                "`pkg::P` is not a registered type",
+            ),
+            (
+                K::DefaultHostClass { name: s("v") },
+                "default_invalid",
+                "the default of `v` is invalid: a value of a host class has no literal",
+            ),
+            (
+                K::LikeNotTable {
+                    given: LikeGiven::FieldType,
+                },
+                "field_type",
+                "the field type is not a table; `like` takes a table type",
+            ),
+            (
+                K::LikeNotTable {
+                    given: LikeGiven::Type(s("pkg::S")),
+                },
+                "field_type",
+                "`pkg::S` is not a table type; `like` takes a table type",
+            ),
+            (
+                K::LikeNotTable {
+                    given: LikeGiven::Other,
+                },
+                "field_type",
+                "`like` takes a table type",
+            ),
+            (
+                K::RequiredFieldForm { field: s("a") },
+                "required_field_form",
+                "required field `a` has a type and a description; its default, fill policy, sensitivity, unit, and extensions belong to a struct's field",
+            ),
+            (
+                K::DefaultNull {
+                    param: s("n"),
+                    ty: s("optional integer"),
+                },
+                "default_null",
+                "the default of `n` is `NULL`, which is no value of the type optional integer; its default is its missing value, `NA`, or a value of the type",
+            ),
+            (
+                K::MemberNotRead {
+                    why: s("/0: a declaration holds no NA"),
+                },
+                "declaration_not_read",
+                "/0: a declaration holds no NA",
+            ),
+        ];
+        for (kind, code, sentence) in cases {
+            assert_eq!(kind.code(), code, "{kind:?}");
+            assert_eq!(kind.sentence(&Neutral), sentence, "{kind:?}");
+        }
+        let unread = QualifiedName::parse("P").expect_err("one part");
+        let kind = K::ExtendsUnreadable {
+            error: unread.clone(),
+        };
+        assert_eq!(kind.code(), "extends_unknown");
+        assert_eq!(kind.sentence(&Neutral), unread.to_string());
     }
 }

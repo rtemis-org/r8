@@ -100,6 +100,62 @@ impl DeclError {
         DeclError::of_kind(path, K::JsonTextUntyped)
     }
 
+    /// The argument of a declaration function that does not build, `e`, at
+    /// `path` of a declaration read from a host's objects, with the code of
+    /// its place: `field_type`, `field_default`, `column_position`,
+    /// `variant_declaration`, or `declaration_argument`, and its sentence in
+    /// the host's syntax ([`DeclError::message_in`]).
+    /// spec: R8/cleanup#typed-messages
+    #[doc(hidden)]
+    pub fn of_build(path: impl Into<String>, e: super::build::BuildError) -> DeclError {
+        DeclError::of_kind(path, K::Build { error: e })
+    }
+
+    /// A name at `path` of a declaration read from a host's objects that is
+    /// outside the grammar of its names: `column_name` for a column,
+    /// `name_reserved` for a reserved word, and `name_pattern` otherwise.
+    /// spec: R8/cleanup#typed-messages
+    #[doc(hidden)]
+    pub fn of_name(path: impl Into<String>, e: crate::name::NameError) -> DeclError {
+        DeclError::of_kind(path, K::Name { error: e })
+    }
+
+    /// `declaration_not_read` at `path`: a member of a declaration read
+    /// from a host's objects that is no form of the IR, as the host's reader
+    /// states it in `why`.
+    /// spec: R8/class-system#ir-document
+    #[doc(hidden)]
+    pub fn not_read_at(path: impl Into<String>, why: impl std::fmt::Display) -> DeclError {
+        DeclError::of_kind(
+            path,
+            K::MemberNotRead {
+                why: why.to_string(),
+            },
+        )
+    }
+
+    /// `default_invalid` at `path`: the default of the field or the
+    /// parameter `name`, read from a host's objects, is no value of its
+    /// type, for the reason `why`.
+    /// spec: R8/class-system#typed-literals
+    #[doc(hidden)]
+    pub fn default_invalid(path: &str, name: &str, why: &str) -> DeclError {
+        default_invalid_error(path, name, why)
+    }
+
+    /// `default_invalid` at `path`: the default of the field or the
+    /// parameter `name` is a value of a host's class, which has no literal.
+    /// spec: R8/class-system#typed-literals
+    #[doc(hidden)]
+    pub fn default_host_class(path: impl Into<String>, name: &str) -> DeclError {
+        DeclError::of_kind(
+            path,
+            K::DefaultHostClass {
+                name: name.to_string(),
+            },
+        )
+    }
+
     /// The message in the syntax `s`: the fault's sentence for a rule's
     /// expression, the kind's sentence in `s` for a typed problem, such as
     /// R's `` `&&`(...) `` where the host-neutral text writes `and(...)`,
@@ -407,6 +463,7 @@ impl Checker<'_> {
                         &format!("{fpath}/resolve"),
                         K::ResolvePosition {
                             field: f.name.to_string(),
+                            column: false,
                         },
                     );
                 } else if !matches!(f.ty, FieldType::Option { .. }) {

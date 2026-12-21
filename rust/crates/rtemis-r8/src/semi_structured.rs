@@ -274,10 +274,9 @@ pub fn host_extensions<'a, A: Access<'a>>(
         let at = format!("{path}{within}");
         match key {
             Some(key) => crate::ir::extension_value_invalid_error(&at, key, &why),
-            None => crate::ir::DeclError::of_kind(
-                at,
-                crate::ir::DeclErrorKind::ExtensionsNotRead { why },
-            ),
+            None => {
+                crate::ir::DeclError::of_kind(at, crate::ir::DeclErrorKind::MemberNotRead { why })
+            }
         }
     };
     let read = extensions(v).map_err(|e| {

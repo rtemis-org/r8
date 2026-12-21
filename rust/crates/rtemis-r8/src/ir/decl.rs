@@ -5,10 +5,14 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::check::DeclError;
+use super::decl_error::{DeclErrorKind as K, LikeGiven};
+use super::document::TypeDef;
 use super::literal::Literal;
 use super::logic::Logic;
 use super::types::FieldType;
 use crate::name::{MethodName, Name, QualifiedName};
+use crate::rules::TypeLookup;
 
 pub(super) fn is_zero(n: &u8) -> bool {
     *n == 0
@@ -102,6 +106,56 @@ impl ColumnDef {
             required: true,
         }
     }
+
+    /// The column of the field `field` declared at `path` of a table's
+    /// columns, `unique` and `required` as declared. A fill policy is
+    /// refused (`resolve_position` at `{path}/resolve`): a column takes its
+    /// values from the table's rows, and only the fields of a struct or a
+    /// struct variant are filled.
+    /// spec: R8/class-system#ir-document
+    pub fn from_field(
+        field: FieldDef,
+        unique: bool,
+        required: bool,
+        path: &str,
+    ) -> Result<ColumnDef, DeclError> {
+        if field.resolve.is_some() {
+            return Err(DeclError::of_kind(
+                format!("{path}/resolve"),
+                K::ResolvePosition {
+                    field: field.name.to_string(),
+                    column: true,
+                },
+            ));
+        }
+        Ok(ColumnDef {
+            field,
+            unique,
+            required,
+        })
+    }
+}
+
+/// The columns of the table type that `like` of a table type names at
+/// `path`: a `type_table()` field type, or a registered table type by its
+/// name in `lookup`. A field type of another kind, a type of another kind,
+/// and `None`, an object that is no type, are refused (`field_type`).
+/// spec: R8/class-system#declaring-types-in-r
+pub fn like_columns(
+    like: Option<&FieldType>,
+    lookup: &dyn TypeLookup,
+    path: &str,
+) -> Result<Vec<ColumnDef>, DeclError> {
+    let given = match like {
+        Some(FieldType::Table { columns, .. }) => return Ok(columns.to_vec()),
+        Some(FieldType::Named { name }) => match lookup.find(name) {
+            Some(TypeDef::Table(t)) => return Ok(t.columns.to_vec()),
+            _ => LikeGiven::Type(name.to_string()),
+        },
+        Some(_) => LikeGiven::FieldType,
+        None => LikeGiven::Other,
+    };
+    Err(DeclError::of_kind(path, K::LikeNotTable { given }))
 }
 
 /// A table's column as the code that reads tables sees it: a declared
@@ -205,6 +259,35 @@ pub struct RequiredField {
     pub ty: FieldType,
     /// What the field holds.
     pub description: Box<str>,
+}
+
+impl RequiredField {
+    /// The required field of the field `field` declared at `path` of a
+    /// trait's required fields: its name, type, and description. A default,
+    /// a fill policy, `sensitive`, a unit, or extensions are refused
+    /// (`required_field_form`), since they belong to the implementor's
+    /// field.
+    /// spec: R8/class-system#ir-document
+    pub fn from_field(field: FieldDef, path: &str) -> Result<RequiredField, DeclError> {
+        if field.default.is_some()
+            || field.resolve.is_some()
+            || field.sensitive
+            || field.unit.is_some()
+            || field.extensions.is_some()
+        {
+            return Err(DeclError::of_kind(
+                path,
+                K::RequiredFieldForm {
+                    field: field.name.to_string(),
+                },
+            ));
+        }
+        Ok(RequiredField {
+            name: field.name,
+            ty: field.ty,
+            description: field.description,
+        })
+    }
 }
 
 /// `rule(invariant, when = , description = , id = )`: what must hold.
@@ -438,6 +521,35 @@ impl Param {
             }
             Some(_) => NullArgument::NotGiven,
         }
+    }
+}
+
+/// The default of the parameter `param` of type `ty`, declared at `path`,
+/// whose default is the host's null: the null of `ty`'s option, or `None`
+/// where `ty` is no option and the function decides the default
+/// (`decided_default`). `scalar_null`: the host's null is the null of an
+/// option of a scalar type, as Python's `None` is; R's `NULL` is not, and as
+/// the default of an option of a scalar type it is refused (`default_null`),
+/// since R spells that null `NA` ([`Param::null_argument`]).
+/// spec: R8/class-system#parameters
+pub fn null_default(
+    ty: &FieldType,
+    scalar_null: bool,
+    param: &str,
+    path: &str,
+) -> Result<Option<Literal>, DeclError> {
+    match ty {
+        FieldType::Option { inner } if !scalar_null && inner.is_scalar() => {
+            Err(DeclError::of_kind(
+                path,
+                K::DefaultNull {
+                    param: param.to_string(),
+                    ty: super::notation::notation(ty),
+                },
+            ))
+        }
+        FieldType::Option { .. } => Ok(Some(Literal::Null)),
+        _ => Ok(None),
     }
 }
 

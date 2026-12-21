@@ -34,6 +34,32 @@ pub struct InheritedChange {
     pub description: Option<Box<str>>,
 }
 
+/// The registered struct that `extends` names, `parent`, in `lookup`, with
+/// its qualified name: the parent onto which [`extend`] lowers a child. A
+/// name that is no qualified name and a name that `lookup` does not hold
+/// are `extends_unknown`, and an enum or a table is `extends_not_struct`,
+/// each at `/extends`.
+/// spec: R8/class-system#inheritance
+pub fn find_parent<'a>(
+    parent: &str,
+    lookup: &'a dyn TypeLookup,
+) -> Result<(QualifiedName, &'a StructDef), DeclError> {
+    let refusal = |kind| DeclError::of_kind("/extends", kind);
+    let name =
+        QualifiedName::parse(parent).map_err(|error| refusal(K::ExtendsUnreadable { error }))?;
+    match lookup.find(&name) {
+        Some(TypeDef::Struct(p)) => Ok((name, p)),
+        Some(other) => Err(refusal(K::ExtendsNotStruct {
+            parent: name.to_string(),
+            table: matches!(other, TypeDef::Table(_)),
+        })),
+        None => Err(refusal(K::ExtendsUnknown {
+            parent: name.to_string(),
+            name: None,
+        })),
+    }
+}
+
 /// Lowers `child` onto its parent `parent`, named `parent_name`: the
 /// parent's fields and rules, marked with their declaring ancestor, precede
 /// the child's own, `changes` apply to the inherited fields, and `extends`
@@ -265,7 +291,7 @@ pub fn check_extends(
                 at,
                 K::ExtendsUnknown {
                     parent: parent_text,
-                    name: child,
+                    name: Some(child),
                 },
             );
             return out;

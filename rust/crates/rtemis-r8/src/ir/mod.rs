@@ -38,7 +38,8 @@ pub use decl::{
     BaseElement, BaseShape, ClassSystem, Column, ColumnDef, EnumDef, FieldDef, FunctionDef,
     HostDefault, ImplDef, ImplMethod, MethodDef, NullArgument, Param, ParamDef, RequiredField,
     ReturnType, RuleDef, SelfMarker, StructDef, TableDef, TraitDef, TypeRef, Typed,
-    TypedImplMethod, VariantDef, VariantKind, field_default, same_rules,
+    TypedImplMethod, VariantDef, VariantKind, field_default, like_columns, null_default,
+    same_rules,
 };
 pub use document::{IR_VERSION, IrDocument, ReadError, TypeDef};
 pub use double::{ConstantError, Double};
@@ -48,7 +49,9 @@ pub(crate) use json::read_set;
 pub use literal::{Literal, LiteralError, LiteralRef, VariantValue};
 pub use logic::{FieldPath, Logic, Operator};
 pub(crate) use lower::rules_over_defaults;
-pub use lower::{InheritedChange, check_default_cycles, check_defaults, check_extends, extend};
+pub use lower::{
+    InheritedChange, check_default_cycles, check_defaults, check_extends, extend, find_parent,
+};
 pub use number::{EXACT_DOUBLE, Number};
 pub use tags::check_tags;
 pub use types::{Bound, CharacterType, DoubleType, FieldType, IntegerType, Pattern, Resolve};
