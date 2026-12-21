@@ -28,7 +28,6 @@
 18	rust/crates/rtemis-r8-macros/src/lib.rs
 1	rust/crates/rtemis-r8-macros/src/methods.rs
 14	rust/crates/rtemis-r8/src/access.rs
-14	rust/crates/rtemis-r8/src/arguments.rs
 25	rust/crates/rtemis-r8/src/call.rs
 14	rust/crates/rtemis-r8/src/canonical.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 11	rust/crates/rtemis-r8/src/derive.rs

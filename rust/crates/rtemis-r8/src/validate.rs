@@ -176,6 +176,18 @@ impl ValueError {
         }
     }
 
+    /// `rule_invalid`: the rule at position `index` among its scope's rules
+    /// does not compile, at `path`, so that the call or the value that it
+    /// guards is refused, not passed unchecked. spec: R8/class-system#rules
+    pub fn rule_invalid(index: usize, path: String) -> ValueError {
+        ValueError {
+            code: "rule_invalid",
+            path,
+            message: rule_invalid_sentence(index),
+            ..Default::default()
+        }
+    }
+
     /// The problems of the computed field at `path` without a value: one
     /// `computed_error` for each fault of an expression that does not
     /// compile, whose problem is the fault ([`Problem::Rule`]), and one for
@@ -3615,11 +3627,7 @@ impl<'l> Validator<'l, '_> {
     }
 
     fn report_uncompiled(&mut self, index: usize) {
-        self.error(
-            "rule_invalid",
-            &P::Root(""),
-            format!("rule {index} does not compile; check the declaration"),
-        );
+        self.error("rule_invalid", &P::Root(""), rule_invalid_sentence(index));
     }
 
     /// Pushes the `rule_error` of the rule `id` at position `index`
@@ -4530,6 +4538,11 @@ pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
         }
     }
     named_type(ty, lookup, &mut HashSet::new())
+}
+
+/// The sentence of `rule_invalid` for the rule at position `index`.
+fn rule_invalid_sentence(index: usize) -> String {
+    format!("rule {index} does not compile; check the declaration")
 }
 
 #[cfg(test)]

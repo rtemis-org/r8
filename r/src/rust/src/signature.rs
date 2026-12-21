@@ -1505,7 +1505,7 @@ pub(crate) fn argument_problems(
 ) -> Vec<ValueError> {
     problems_of(
         &rules.rules,
-        |ri, _| rules.compiled[ri].clone(),
+        |ri, _| Some(rules.compiled[ri].clone()),
         &rules.fields,
         held,
         docs,
@@ -1515,9 +1515,10 @@ pub(crate) fn argument_problems(
 /// The problems of the rules `rules` over the named list `held`, whose
 /// members are the fields of `scope`, each rule compiled by `compiled`, given
 /// the rule's position and the rule: a violation at each path that breaks a
-/// rule, or the error of a rule that does not evaluate. A rule without a
-/// compiled form is not checked. The first `ERROR_LIMIT` problems are listed
-/// and the others counted (`ErrorList`). spec: R8/cleanup#typed-messages
+/// rule, the error of a rule that does not evaluate, or `rule_invalid` for a
+/// rule without a compiled form, so that no rule passes unchecked. The first
+/// `ERROR_LIMIT` problems are listed and the others counted (`ErrorList`).
+/// spec: R8/cleanup#typed-messages
 fn problems_of(
     rules: &[RuleDef],
     mut compiled: impl FnMut(usize, &RuleDef) -> Option<std::sync::Arc<rtemis_r8::rules::CompiledRule>>,
@@ -1529,6 +1530,7 @@ fn problems_of(
     let mut list = ErrorList::default();
     for (ri, r) in rules.iter().enumerate() {
         let Some(rule) = compiled(ri, r) else {
+            list.push(ValueError::rule_invalid(ri, String::new()));
             continue;
         };
         let found = rule.check_access(view, scope, docs);

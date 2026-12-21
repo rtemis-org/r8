@@ -589,11 +589,7 @@ fn rule_problems(
     let mut list = ErrorList::default();
     for (ri, r) in def.rules.iter().enumerate() {
         let Ok(rule) = crate::rules::CompiledRule::compile(r, &scope, lookup) else {
-            list.push(document_error(
-                "rule_invalid",
-                "/arguments",
-                format!("rule {ri} does not compile; check the declaration"),
-            ));
+            list.push(ValueError::rule_invalid(ri, "/arguments".to_string()));
             continue;
         };
         if let Some(n) = decided.iter().find(|n| rule.reads_field(n)) {

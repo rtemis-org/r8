@@ -13,8 +13,10 @@
 //! spec: R8/class-system#declaring-types-in-r
 
 use crate::ir::{
-    Bound, CharacterType, DoubleType, FieldDef, FieldType, IntegerType, Mirrored, RuleDef,
+    Bound, CharacterType, DoubleType, FieldDef, FieldType, IntegerType, Logic, Operator, RuleDef,
+    build,
 };
+use crate::name::Name;
 use crate::rules::{CompiledRule, DocumentSet};
 use std::sync::Arc;
 
@@ -216,25 +218,30 @@ pub struct ArgumentRules {
     pub fields: Vec<FieldDef>,
     /// The rules.
     pub rules: Vec<RuleDef>,
-    /// Each rule compiled in the scope of `fields`, in the order of `rules`;
-    /// `None` for a rule that does not compile.
-    pub compiled: Vec<Option<Arc<CompiledRule>>>,
+    /// Each rule compiled in the scope of `fields`, in the order of `rules`.
+    pub compiled: Vec<Arc<CompiledRule>>,
 }
 
 impl ArgumentRules {
-    /// The rules `rules` over the arguments `fields`, compiled. The fields
-    /// are of base types, so the compile reads no declaration.
-    fn new(fields: Vec<FieldDef>, rules: Vec<RuleDef>) -> Self {
+    /// The rules `rules` over the arguments `fields`, compiled; the first
+    /// rule that does not compile is the error. The fields are of base types,
+    /// so the compile reads no declaration.
+    fn new(fields: Vec<FieldDef>, rules: Vec<RuleDef>) -> Result<Self, Fault> {
         let none = DocumentSet::default();
-        let compiled = rules
-            .iter()
-            .map(|r| CompiledRule::compile(r, &fields, &none).ok().map(Arc::new))
-            .collect();
-        ArgumentRules {
+        let compiled = (rules.iter())
+            .map(|r| CompiledRule::compile(r, &fields, &none).map(Arc::new))
+            .collect::<Result<_, _>>()
+            .map_err(|errors: Vec<crate::rules::RuleError>| {
+                let at: Vec<String> = (errors.iter())
+                    .map(|e| format!("{} at {}", e.code, e.path))
+                    .collect();
+                at.join(", ")
+            })?;
+        Ok(ArgumentRules {
             fields,
             rules,
             compiled,
-        }
+        })
     }
 }
 
@@ -257,10 +264,14 @@ pub fn rules(function: &str) -> Option<&'static ArgumentRules> {
     static ALL: std::sync::OnceLock<std::collections::HashMap<&'static str, ArgumentRules>> =
         std::sync::OnceLock::new();
     ALL.get_or_init(|| {
-        FUNCTIONS
-            .iter()
-            .filter_map(|f| declared_rules(f).map(|r| (*f, r)))
-            .collect()
+        // R8's own rules are constants, which the test
+        // `every_rule_over_arguments_builds_and_compiles` builds and compiles.
+        let built = |f: &&'static str| {
+            declared_rules(f)
+                .unwrap_or_else(|e| panic!("R8's rules over the arguments of `{f}`: {e}"))
+                .map(|r| (*f, r))
+        };
+        FUNCTIONS.iter().filter_map(built).collect()
     })
     .get(function)
 }
@@ -274,112 +285,136 @@ const FUNCTIONS: [&str; 5] = [
     "R8::field",
 ];
 
-/// The rules over the arguments of `function`, read from their declaration.
-fn declared_rules(function: &str) -> Option<ArgumentRules> {
-    if let Some(doc) = constructor_rules(function) {
-        let fields = fields_of(&doc["fields"])?;
-        let rules = serde_json::from_value(doc["rules"].clone()).ok()?;
-        return Some(ArgumentRules::new(fields, rules));
-    }
-    let doc = match function {
-        "R8::to_raven" => serde_json::json!({
-            "fields": [
-                {"name": "rownames_to", "type": {"kind": "option", "inner": {"kind": "character"}}},
-                {"name": "drop_rownames", "type": {"kind": "logical"}}
+/// The fault of a rule over arguments that R8 declares: a name, a path, or a
+/// rule that its builder refuses.
+type Fault = Box<dyn std::error::Error>;
+
+/// The field `name` of the type `ty`.
+fn field(name: &str, ty: FieldType) -> Result<FieldDef, Fault> {
+    Ok(FieldDef::new(Name::new(name)?, ty))
+}
+
+/// The field `name` that may be `NULL`, of the type `inner` otherwise.
+fn optional(name: &str, inner: FieldType) -> Result<FieldDef, Fault> {
+    field(name, build::option(inner)?)
+}
+
+/// The value of the argument `name`.
+fn arg(name: &str) -> Result<Logic, Fault> {
+    Ok(build::path(&[name])?)
+}
+
+/// `is_null(name)`.
+fn is_null(name: &str) -> Result<Logic, Fault> {
+    Ok(build::call(Operator::IsNull, vec![arg(name)?]))
+}
+
+/// `a || b`.
+fn or(a: Logic, b: Logic) -> Logic {
+    build::call(Operator::Or, vec![a, b])
+}
+
+/// The rule `id` that one of the arguments `a` and `b` bounds a side.
+fn one_side(id: &str, a: &str, b: &str) -> Result<RuleDef, Fault> {
+    let description = format!("`{a}` and `{b}` bound the same side; give one of them.");
+    Ok(build::rule(
+        or(is_null(a)?, is_null(b)?),
+        None,
+        Some(&description),
+        Some(id),
+    )?)
+}
+
+/// The fields and the rules over the arguments of `function`, built by the
+/// typed builders of [`crate::ir::build`]; `None` for a function without
+/// rules.
+fn declared_rules(function: &str) -> Result<Option<ArgumentRules>, Fault> {
+    let character = || FieldType::Character(CharacterType::default());
+    let number = || FieldType::Double(DoubleType::default());
+    let (fields, rules) = match function {
+        "R8::to_raven" => (
+            vec![
+                optional("rownames_to", character())?,
+                field("drop_rownames", build::logical())?,
             ],
-            "rules": [{
-                "id": "rownames_both",
-                "invariant": {"or": [
-                    {"is_null": [{"val": ["rownames_to"]}]},
-                    {"!": [{"val": ["drop_rownames"]}]}
-                ]},
-                "description": "`rownames_to` keeps the row names in a column, or `drop_rownames` drops them."
-            }]
-        }),
-        "R8::format" => serde_json::json!({
-            "fields": [
-                {"name": "html_style", "type": {"kind": "option", "inner": {"kind": "character"}}},
-                {"name": "output_type", "type": {"kind": "character"}}
+            vec![build::rule(
+                or(
+                    is_null("rownames_to")?,
+                    build::call(Operator::Not, vec![arg("drop_rownames")?]),
+                ),
+                None,
+                Some(
+                    "`rownames_to` keeps the row names in a column, or `drop_rownames` drops them.",
+                ),
+                Some("rownames_both"),
+            )?],
+        ),
+        "R8::format" => (
+            vec![
+                optional("html_style", character())?,
+                field("output_type", character())?,
             ],
-            "rules": [{
-                "id": "html_style_of_html",
-                "invariant": {"or": [
-                    {"is_null": [{"val": ["html_style"]}]},
-                    {"===": [{"val": ["output_type"]}, "html"]}
-                ]},
-                "description": "`html_style` applies to the output type \"html\" only."
-            }]
-        }),
-        _ => return None,
+            vec![build::rule(
+                or(
+                    is_null("html_style")?,
+                    build::call(
+                        Operator::StrictEq,
+                        vec![arg("output_type")?, Logic::String("html".into())],
+                    ),
+                ),
+                None,
+                Some("`html_style` applies to the output type \"html\" only."),
+                Some("html_style_of_html"),
+            )?],
+        ),
+        "R8::type_double" => (
+            ["min", "max", "exclusive_min", "exclusive_max"]
+                .iter()
+                .map(|b| optional(b, number()))
+                .collect::<Result<_, _>>()?,
+            vec![
+                one_side("min_side", "min", "exclusive_min")?,
+                one_side("max_side", "max", "exclusive_max")?,
+            ],
+        ),
+        "R8::type_vec" => (
+            vec![
+                optional("min_length", number())?,
+                optional("max_length", number())?,
+            ],
+            vec![build::rule(
+                or(
+                    or(is_null("min_length")?, is_null("max_length")?),
+                    build::call(Operator::Le, vec![arg("min_length")?, arg("max_length")?]),
+                ),
+                None,
+                Some("`min_length` is at most `max_length`."),
+                Some("lengths_order"),
+            )?],
+        ),
+        "R8::field" => (
+            vec![
+                field("compute", build::logical())?,
+                field("context", build::logical())?,
+            ],
+            vec![build::rule(
+                build::call(
+                    Operator::Not,
+                    vec![build::call(
+                        Operator::And,
+                        vec![arg("compute")?, arg("context")?],
+                    )],
+                ),
+                None,
+                Some(
+                    "A field is filled by `compute` or from the `context` of r8resolve(), not both.",
+                ),
+                Some("compute_or_context"),
+            )?],
+        ),
+        _ => return Ok(None),
     };
-    let fields = fields_of(&doc["fields"])?;
-    let rules = serde_json::from_value(doc["rules"].clone()).ok()?;
-    Some(ArgumentRules::new(fields, rules))
-}
-
-/// The fields of the forms `v`, which hold no default of a named type.
-fn fields_of(v: &serde_json::Value) -> Option<Vec<FieldDef>> {
-    let forms: Vec<crate::ir::json::forms::FieldForm> = serde_json::from_value(v.clone()).ok()?;
-    (forms.into_iter())
-        .map(|f| Mirrored::from_form(f, &crate::rules::NoLookup).ok())
-        .collect()
-}
-
-/// The field of the argument `name` that may be `NULL`, a number.
-fn optional_number(name: &str) -> serde_json::Value {
-    serde_json::json!({"name": name, "type": {"kind": "option", "inner": {"kind": "double"}}})
-}
-
-/// The rule that one of the arguments `a` and `b` bounds a side.
-fn one_side(id: &str, a: &str, b: &str) -> serde_json::Value {
-    serde_json::json!({
-        "id": id,
-        "invariant": {"or": [{"is_null": [{"val": [a]}]}, {"is_null": [{"val": [b]}]}]},
-        "description": format!("`{a}` and `{b}` bound the same side; give one of them.")
-    })
-}
-
-/// The rules over the arguments of a type constructor or of `field()`, as a
-/// document of `fields` and `rules`.
-fn constructor_rules(function: &str) -> Option<serde_json::Value> {
-    let bounds = ["min", "max", "exclusive_min", "exclusive_max"];
-    let sides = || {
-        vec![
-            one_side("min_side", "min", "exclusive_min"),
-            one_side("max_side", "max", "exclusive_max"),
-        ]
-    };
-    Some(match function {
-        "R8::type_double" => serde_json::json!({
-            "fields": bounds.iter().map(|b| optional_number(b)).collect::<Vec<_>>(),
-            "rules": sides()
-        }),
-        "R8::type_vec" => serde_json::json!({
-            "fields": [optional_number("min_length"), optional_number("max_length")],
-            "rules": [
-                {
-                    "id": "lengths_order",
-                    "invariant": {"or": [
-                        {"or": [{"is_null": [{"val": ["min_length"]}]}, {"is_null": [{"val": ["max_length"]}]}]},
-                        {"<=": [{"val": ["min_length"]}, {"val": ["max_length"]}]}
-                    ]},
-                    "description": "`min_length` is at most `max_length`."
-                }
-            ]
-        }),
-        "R8::field" => serde_json::json!({
-            "fields": [
-                {"name": "compute", "type": {"kind": "logical"}},
-                {"name": "context", "type": {"kind": "logical"}}
-            ],
-            "rules": [{
-                "id": "compute_or_context",
-                "invariant": {"!": [{"and": [{"val": ["compute"]}, {"val": ["context"]}]}]},
-                "description": "A field is filled by `compute` or from the `context` of r8resolve(), not both."
-            }]
-        }),
-        _ => return None,
-    })
+    Ok(Some(ArgumentRules::new(fields, rules)?))
 }
 
 #[cfg(test)]
@@ -413,5 +448,77 @@ mod tests {
         }
         assert!(rules("R8::select").is_none());
         assert!(rules("R8::type_integer").is_none());
+    }
+
+    /// Every rule of every function builds and compiles, so that each is
+    /// checked at every call.
+    #[test]
+    fn every_rule_over_arguments_builds_and_compiles() {
+        for f in FUNCTIONS {
+            let r = declared_rules(f)
+                .unwrap_or_else(|e| panic!("{f}: {e}"))
+                .unwrap_or_else(|| panic!("{f} declares rules"));
+            assert_eq!(r.compiled.len(), r.rules.len(), "{f}");
+        }
+    }
+
+    /// The typed rules are the rules of their JSON form, so that their print
+    /// and their messages hold.
+    #[test]
+    fn the_typed_rules_are_the_rules_of_their_json_form() {
+        use serde_json::json;
+        let documents = [
+            (
+                "R8::to_raven",
+                json!([{"id": "rownames_both", "invariant": {"or": [{"is_null": [{"val": ["rownames_to"]}]}, {"!": [{"val": ["drop_rownames"]}]}]}, "description": "`rownames_to` keeps the row names in a column, or `drop_rownames` drops them."}]),
+            ),
+            (
+                "R8::format",
+                json!([{"id": "html_style_of_html", "invariant": {"or": [{"is_null": [{"val": ["html_style"]}]}, {"===": [{"val": ["output_type"]}, "html"]}]}, "description": "`html_style` applies to the output type \"html\" only."}]),
+            ),
+            (
+                "R8::type_double",
+                json!([
+                    {"id": "min_side", "invariant": {"or": [{"is_null": [{"val": ["min"]}]}, {"is_null": [{"val": ["exclusive_min"]}]}]}, "description": "`min` and `exclusive_min` bound the same side; give one of them."},
+                    {"id": "max_side", "invariant": {"or": [{"is_null": [{"val": ["max"]}]}, {"is_null": [{"val": ["exclusive_max"]}]}]}, "description": "`max` and `exclusive_max` bound the same side; give one of them."}
+                ]),
+            ),
+            (
+                "R8::type_vec",
+                json!([{"id": "lengths_order", "invariant": {"or": [{"or": [{"is_null": [{"val": ["min_length"]}]}, {"is_null": [{"val": ["max_length"]}]}]}, {"<=": [{"val": ["min_length"]}, {"val": ["max_length"]}]}]}, "description": "`min_length` is at most `max_length`."}]),
+            ),
+            (
+                "R8::field",
+                json!([{"id": "compute_or_context", "invariant": {"!": [{"and": [{"val": ["compute"]}, {"val": ["context"]}]}]}, "description": "A field is filled by `compute` or from the `context` of r8resolve(), not both."}]),
+            ),
+        ];
+        let opt =
+            |n: &str, k: &str| json!({"name": n, "type": {"kind": "option", "inner": {"kind": k}}});
+        let flag = |n: &str| json!({"name": n, "type": {"kind": "logical"}});
+        let fields = [
+            json!([opt("rownames_to", "character"), flag("drop_rownames")]),
+            json!([opt("html_style", "character"), {"name": "output_type", "type": {"kind": "character"}}]),
+            json!([
+                opt("min", "double"),
+                opt("max", "double"),
+                opt("exclusive_min", "double"),
+                opt("exclusive_max", "double")
+            ]),
+            json!([opt("min_length", "double"), opt("max_length", "double")]),
+            json!([flag("compute"), flag("context")]),
+        ];
+        for ((f, doc), fields) in documents.into_iter().zip(fields) {
+            let r = rules(f).expect("the rules");
+            let read: Vec<RuleDef> = serde_json::from_value(doc).expect("the rules read");
+            assert_eq!(r.rules, read, "{f}");
+            let forms: Vec<crate::ir::json::forms::FieldForm> =
+                serde_json::from_value(fields).expect("the fields read");
+            let read: Vec<FieldDef> = (forms.into_iter())
+                .map(|f| {
+                    crate::ir::Mirrored::from_form(f, &crate::rules::NoLookup).expect("a field")
+                })
+                .collect();
+            assert_eq!(r.fields, read, "{f}");
+        }
     }
 }
