@@ -124,7 +124,7 @@ fn check_declarations<'py>(py: Python<'py>, json: &str) -> PyResult<Bound<'py, P
         let d = PyDict::new(py);
         d.set_item("code", e.code)?;
         d.set_item("path", &e.path)?;
-        d.set_item("message", &e.message)?;
+        d.set_item("message", e.message_in(&Neutral))?;
         out.append(d)?;
     }
     Ok(out)

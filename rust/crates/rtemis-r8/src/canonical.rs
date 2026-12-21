@@ -570,9 +570,12 @@ impl Envelope<'_> {
 /// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 fn ir_errors(e: crate::ir::ReadError) -> Vec<ValueError> {
     use crate::ir::ReadError;
-    let declaration = |d: crate::ir::DeclError, at: String| ValueError {
-        problem: d.fault.map(crate::problem::Problem::Rule),
-        ..document_error(d.code, &format!("{at}{}", d.path), d.message)
+    let declaration = |d: crate::ir::DeclError, at: String| {
+        let message = d.message_in(&crate::problem::Neutral);
+        ValueError {
+            problem: d.fault.map(crate::problem::Problem::Rule),
+            ..document_error(d.code, &format!("{at}{}", d.path), message)
+        }
     };
     match e {
         ReadError::Declaration(problems) => (problems.into_iter())

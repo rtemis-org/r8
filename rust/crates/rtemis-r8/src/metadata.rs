@@ -1311,7 +1311,7 @@ impl TableMetadata {
             if let Some(e) = crate::ir::check_column_type(ty).first() {
                 return Err(format!(
                     "the column type at index {k}, from 0, fails its check: {}",
-                    e.message
+                    e.message_in(&crate::problem::Neutral)
                 ));
             }
         }
@@ -1351,7 +1351,7 @@ impl TableMetadata {
         if let Some((k, e)) = crate::ir::rule_set(&rules, "").first() {
             return Err(format!(
                 "the rule at index {k}, from 0, fails its check: {}",
-                e.message
+                e.message_in(&crate::problem::Neutral)
             ));
         }
         if let Some(k) = rules.iter().position(|r| r.inherited_from.is_some()) {

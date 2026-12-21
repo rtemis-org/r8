@@ -27,15 +27,15 @@ pub struct DeclError {
     pub code: &'static str,
     /// A JSON Pointer to the offending member.
     pub path: String,
-    /// The message in the host-neutral syntax.
-    pub message: String,
     /// The fault of a rule's expression, which words the message in a host's
-    /// syntax; `None` for another problem.
+    /// syntax; `None` for another problem. Private to the crate with `kind`,
+    /// so that code outside it cannot clear both.
     /// spec: R8/class-system#validation-messages
-    pub fault: Option<Box<crate::rules::Fault>>,
+    pub(crate) fault: Option<Box<crate::rules::Fault>>,
     /// The typed problem, whose code and sentence the problem holds; `None`
-    /// for a rule's fault and for a problem that another module of the IR
-    /// words. spec: R8/cleanup#typed-messages
+    /// for a rule's fault. Every constructor sets the fault or the kind, so
+    /// [`DeclError::message_in`] words each problem from one of them.
+    /// spec: R8/cleanup#typed-messages
     pub(crate) kind: Option<Box<DeclErrorKind>>,
 }
 
@@ -51,13 +51,17 @@ enum Scope {
 }
 
 impl DeclError {
+    /// The fault of a rule's expression, `None` for another problem.
+    pub fn fault(&self) -> Option<&crate::rules::Fault> {
+        self.fault.as_deref()
+    }
+
     /// The problem `kind` at `path`, with its code and its host-neutral
     /// sentence.
     pub(crate) fn of_kind(path: impl Into<String>, kind: DeclErrorKind) -> DeclError {
         DeclError {
             code: kind.code(),
             path: path.into(),
-            message: kind.sentence(&crate::problem::Neutral),
             fault: None,
             kind: Some(Box::new(kind)),
         }
@@ -68,7 +72,6 @@ impl DeclError {
     pub fn of_rule(e: crate::rules::RuleError, path: String) -> DeclError {
         DeclError {
             code: e.code,
-            message: e.message(&crate::problem::Neutral),
             path,
             fault: Some(e.fault),
             kind: None,
@@ -157,14 +160,15 @@ impl DeclError {
     }
 
     /// The message in the syntax `s`: the fault's sentence for a rule's
-    /// expression, the kind's sentence in `s` for a typed problem, such as
-    /// R's `` `&&`(...) `` where the host-neutral text writes `and(...)`,
-    /// and the host-neutral message otherwise.
+    /// expression, and the kind's sentence in `s` for a typed problem, such
+    /// as R's `` `&&`(...) `` where the host-neutral text writes `and(...)`.
     pub fn message_in(&self, s: &dyn crate::problem::Syntax) -> String {
         match (&self.fault, &self.kind) {
             (Some(f), _) => f.sentence(s),
             (None, Some(k)) => k.sentence(s),
-            (None, None) => self.message.clone(),
+            // A struct literal outside these constructors could hold
+            // neither; the crate builds none, and `kind` is private to it.
+            (None, None) => unreachable!("a DeclError holds a fault or a kind"),
         }
     }
 }
@@ -173,7 +177,11 @@ impl std::fmt::Display for DeclError {
     /// The problem as one line of a host-neutral report: the message, the
     /// code, and the path ([`problem_line`]).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&problem_line(&self.message, self.code, &self.path))
+        f.write_str(&problem_line(
+            &self.message_in(&crate::problem::Neutral),
+            self.code,
+            &self.path,
+        ))
     }
 }
 
@@ -2057,22 +2065,21 @@ mod tests {
     /// problems' order.
     #[test]
     fn each_problem_is_one_line_of_its_message_code_and_path() {
-        let problem = |code, path: &str, message: &str| DeclError {
-            code,
-            path: path.to_string(),
-            message: message.to_string(),
-            fault: None,
-            kind: None,
-        };
         let errors = [
-            problem("duplicate_field", "/fields/1/name", "duplicate field `x`"),
-            problem("declaration_not_read", "", "the declaration does not read"),
+            DeclError::of_kind(
+                "/fields/1/name",
+                K::Duplicate {
+                    item: Item::Field,
+                    name: "x".to_string(),
+                },
+            ),
+            DeclError::not_read("at line 1"),
         ];
         let s = &crate::problem::Neutral;
         assert_eq!(
             problem_lines(&errors, s),
             "duplicate field `x` [duplicate_field at /fields/1/name]\n\
-             the declaration does not read [declaration_not_read]"
+             the declaration does not read: at line 1 [declaration_not_read]"
         );
         assert_eq!(errors[0].to_string(), problem_lines(&errors[..1], s));
     }

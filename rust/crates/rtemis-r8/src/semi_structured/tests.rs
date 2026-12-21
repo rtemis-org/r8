@@ -227,7 +227,7 @@ fn a_hosts_extensions_are_refused_at_their_place() {
         ("extension_value_invalid", "/fields/0/extensions/a:b")
     );
     assert!(
-        e.message
+        e.message_in(&crate::problem::Neutral)
             .starts_with("the value of extension `a:b` is invalid: ")
     );
     let e = read(&Literal::Logical(true)).unwrap_err();

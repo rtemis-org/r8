@@ -221,7 +221,7 @@ fn an_unknown_zone_of_a_declaration_is_a_string_literal() {
     assert_eq!(errors[0].code, "zone_unknown");
     let near = rtemis_r8::zone::nearest("Europe/Pari\"s").unwrap();
     assert_eq!(
-        errors[0].message,
+        errors[0].message_in(&rtemis_r8::problem::Neutral),
         format!(
             "\"Europe/Pari\\\"s\" names no time zone of {}; the nearest name is \"{near}\"",
             rtemis_r8::zone::database_text()

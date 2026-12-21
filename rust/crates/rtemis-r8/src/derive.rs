@@ -609,7 +609,7 @@ pub fn extend<P: Extensible>(mut child: StructDef, changes: &[Inherited]) -> Typ
     if let Err(errors) = crate::ir::extend(&mut child, &parent, &def, &changes) {
         let lines: Vec<String> = errors
             .iter()
-            .map(|e| format!("{} [{}]", e.message, e.code))
+            .map(|e| format!("{} [{}]", e.message_in(&crate::problem::Neutral), e.code))
             .collect();
         panic!(
             "`{}` does not extend `{parent}`: {}",

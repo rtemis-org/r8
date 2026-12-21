@@ -2455,7 +2455,10 @@ fn listed_type<'a, N: Node<'a>>(name: &str, listed: Option<N>) -> Read<Option<Fi
         None => Ok(Some(ty)),
         Some(e) => Err(Form::new(
             e.code,
-            format!("the type of column `{name}` in `$columns`: {}", e.message),
+            format!(
+                "the type of column `{name}` in `$columns`: {}",
+                e.message_in(&crate::problem::Neutral)
+            ),
         )
         .at(format!("/$columns/{}{}", esc(name), e.path))),
     }

@@ -3487,7 +3487,7 @@ impl<'l> Validator<'l, '_> {
                     path: at(k),
                     rule: own[k].id.clone(),
                     rule_index: Some(offset + k),
-                    message: e.message,
+                    message: e.message_in(&crate::problem::Neutral),
                     ..Default::default()
                 });
             }

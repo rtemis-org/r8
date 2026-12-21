@@ -16,6 +16,7 @@ pub(crate) use decl_error::{DeclErrorKind, DefaultsOf};
 pub mod dispatch;
 mod document;
 mod double;
+mod failed;
 pub mod fit;
 pub mod json;
 pub mod literal;
@@ -43,6 +44,7 @@ pub use decl::{
 };
 pub use document::{IR_VERSION, IrDocument, ReadError, TypeDef};
 pub use double::{ConstantError, Double};
+pub use failed::{RulesOf, declaration_refusal};
 pub use fit::fits;
 pub use json::Mirrored;
 pub(crate) use json::read_set;

@@ -393,7 +393,7 @@ pub(crate) fn problems_list(problems: &[rtemis_r8::ir::DeclError]) -> List {
     let message: Vec<String> = problems.iter().map(|e| e.message_in(&RSyntax)).collect();
     let variable: Vec<&str> = problems
         .iter()
-        .map(|e| e.fault.as_ref().and_then(|f| f.variable()).unwrap_or(""))
+        .map(|e| e.fault().and_then(|f| f.variable()).unwrap_or(""))
         .collect();
     list!(
         code = code,

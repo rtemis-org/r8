@@ -75,7 +75,7 @@ fn a_refusal_names_the_default_and_its_reason() {
         panic!("{e:?}")
     };
     assert_eq!(
-        es[0].message,
+        es[0].message_in(&crate::problem::Neutral),
         "the default of `at` is invalid: the type declares no member `y`"
     );
     assert!(e.to_string().starts_with("invalid IR document:\n- "), "{e}");
@@ -91,7 +91,7 @@ fn a_refusal_names_the_default_and_its_reason() {
         panic!()
     };
     assert_eq!(
-        es[0].message,
+        es[0].message_in(&crate::problem::Neutral),
         "the default of `n` is invalid: 3000000000 lies outside R8's integers, -2147483647 to 2147483647"
     );
 }
@@ -132,7 +132,7 @@ fn a_default_reads_by_a_type_of_another_document_of_the_set_or_of_the_lookup() {
     };
     assert_eq!(es[0].path, "/types/0/fields/0/default");
     assert_eq!(
-        es[0].message,
+        es[0].message_in(&crate::problem::Neutral),
         "the default of `at` is invalid: the type `a::Point` is not declared"
     );
 }
@@ -407,7 +407,11 @@ fn an_extension_without_a_literal_is_refused_at_its_place() {
         };
         assert_eq!(e.code, "extension_value_invalid", "{ext}");
         assert_eq!(e.path, format!("{at}{path}"), "{ext}");
-        assert!(e.message.contains(found), "{ext}: {}", e.message);
+        assert!(
+            e.message_in(&crate::problem::Neutral).contains(found),
+            "{ext}: {}",
+            e.message_in(&crate::problem::Neutral)
+        );
     }
     let mut deep = json!(1);
     for _ in 0..=crate::validate::MAX_NESTING {
@@ -418,7 +422,12 @@ fn an_extension_without_a_literal_is_refused_at_its_place() {
     else {
         panic!("a deep extension reads")
     };
-    assert!(problems[0].message.contains("nests deeper"), "{problems:?}");
+    assert!(
+        problems[0]
+            .message_in(&crate::problem::Neutral)
+            .contains("nests deeper"),
+        "{problems:?}"
+    );
 }
 
 /// A host's form reads an extension's numbers in their kinds, and a value
@@ -457,8 +466,20 @@ fn a_structure_of_no_ir_form_is_declaration_not_read_with_its_line_and_column() 
         (ps[0].code, ps[0].path.as_str()),
         ("declaration_not_read", "")
     );
-    assert!(ps[0].message.contains("quaternion"), "{}", ps[0].message);
-    assert!(ps[0].message.contains("line 1 column"), "{}", ps[0].message);
+    assert!(
+        ps[0]
+            .message_in(&crate::problem::Neutral)
+            .contains("quaternion"),
+        "{}",
+        ps[0].message_in(&crate::problem::Neutral)
+    );
+    assert!(
+        ps[0]
+            .message_in(&crate::problem::Neutral)
+            .contains("line 1 column"),
+        "{}",
+        ps[0].message_in(&crate::problem::Neutral)
+    );
 }
 
 #[test]

@@ -2555,7 +2555,7 @@ pub fn decode_column_types(bytes: &[u8]) -> Result<Vec<(String, FieldType)>, Rec
             return Err(RecordError::ColumnTypesForm(format!(
                 "the type of column {} fails its check: {}",
                 k + 1,
-                e.message
+                e.message_in(&crate::problem::Neutral)
             )));
         }
     }

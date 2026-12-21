@@ -112,7 +112,11 @@ fn an_impl_of_one_tuple_in_two_namespaces_is_refused() {
     let err = r.declare_impl(&name("core"), imp("pa::A3", "core::B"));
     let out = err.unwrap();
     assert_eq!(codes(&out), ["duplicate_impl"]);
-    assert!(out.problems[0].message.contains("`pa`"));
+    assert!(
+        out.problems[0]
+            .message_in(&rtemis_r8::problem::Neutral)
+            .contains("`pa`")
+    );
     // The same namespace replaces its own impl.
     let again = r
         .declare_impl(&name("pa"), imp("pa::A3", "core::B"))
@@ -496,6 +500,6 @@ fn a_host_class_that_a_field_type_states_is_refused_in_every_position_of_a_docum
         .into_iter()
         .find(|e| e.path == "/types/0/fields/0/type/inner")
         .unwrap()
-        .message;
+        .message_in(&rtemis_r8::problem::Neutral);
     assert!(message.contains("type_vec(type_double())"), "{message}");
 }

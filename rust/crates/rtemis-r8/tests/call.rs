@@ -135,22 +135,34 @@ fn defaults_problems(doc: Value) -> (Problems, Problems) {
     let doc = IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup).unwrap();
     let whole = rtemis_r8::ir::check_document(&doc)
         .into_iter()
-        .map(|e| (e.path, e.message))
+        .map(|e| (e.path.clone(), e.message_in(&rtemis_r8::problem::Neutral)))
         .collect();
     let r = rtemis_r8::registry::Registry::new();
     let ns = &doc.namespace;
     let mut one = Vec::new();
     for t in &doc.types {
         let o = r.declare_type(ns, t.clone()).unwrap();
-        one.extend(o.problems.into_iter().map(|e| (e.path, e.message)));
+        one.extend(
+            o.problems
+                .into_iter()
+                .map(|e| (e.path.clone(), e.message_in(&rtemis_r8::problem::Neutral))),
+        );
     }
     for t in &doc.traits {
         let o = r.declare_trait(ns, t.clone()).unwrap();
-        one.extend(o.problems.into_iter().map(|e| (e.path, e.message)));
+        one.extend(
+            o.problems
+                .into_iter()
+                .map(|e| (e.path.clone(), e.message_in(&rtemis_r8::problem::Neutral))),
+        );
     }
     for f in &doc.functions {
         let o = r.declare_function(ns, f.clone()).unwrap();
-        one.extend(o.problems.into_iter().map(|e| (e.path, e.message)));
+        one.extend(
+            o.problems
+                .into_iter()
+                .map(|e| (e.path.clone(), e.message_in(&rtemis_r8::problem::Neutral))),
+        );
     }
     (whole, one)
 }
