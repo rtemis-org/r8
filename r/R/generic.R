@@ -167,12 +167,35 @@ generic_formals <- function(f) {
 } # /R8::generic_formals
 
 
+# %% formals_fit ----
+#' Whether a method's formals fit its generic's
+#'
+#' A method of a generic without `...` has exactly the generic's formals, in
+#' order, since the generic passes no other argument. A method of a generic
+#' with `...` has the generic's formals in order, `...` included, and may add
+#' named arguments after them.
+#'
+#' @param own Character: The method's formal argument names.
+#' @param gen_args Character: The generic's formal argument names
+#'   (`generic_formals()`).
+#'
+#' @return Logical.
+#'
+#' @keywords internal
+#' @noRd
+formals_fit <- function(own, gen_args) {
+  if ("..." %in% gen_args) {
+    identical(own[seq_along(gen_args)], gen_args)
+  } else {
+    identical(own, gen_args)
+  }
+} # /R8::formals_fit
+
+
 # %% check_method_formals ----
 #' Abort unless a method's formals fit its generic's
 #'
-#' A method of a generic without `...` has exactly the generic's formals, in
-#' order. A method of a generic with `...` has the generic's formals in
-#' order, `...` included, and may add named arguments after them.
+#' The formals fit as `formals_fit()` states.
 #'
 #' @param fn Function: The method.
 #' @param gen_args Character: The generic's formal argument names.
@@ -200,17 +223,11 @@ check_method_formals <- function(fn, gen_args, label) {
       )
     }
   }
-  dots <- "..." %in% gen_args
-  fits <- if (dots) {
-    identical(own[seq_along(gen_args)], gen_args)
-  } else {
-    identical(own, gen_args)
-  }
-  if (!fits) {
+  if (!formals_fit(own, gen_args)) {
     r8_fail(
       "method_formals",
       label = label,
-      dots = dots,
+      dots = "..." %in% gen_args,
       formals = gen_args
     )
   }

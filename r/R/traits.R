@@ -1186,11 +1186,12 @@ build_trait <- function(
           package = existing[["package"]]
         )
       }
-      gen_args <- names(formals(existing[["fn"]]))
-      own <- p[["names"]]
-      if (
-        !is.null(gen_args) && !identical(own[seq_along(gen_args)], gen_args)
-      ) {
+      # A primitive without an `args()` form, such as `[`, states no formals
+      # to fit.
+      fn <- existing[["fn"]]
+      known <- !is.primitive(fn) || !is.null(args(fn))
+      gen_args <- if (known) generic_formals(fn)
+      if (!is.null(gen_args) && !formals_fit(p[["names"]], gen_args)) {
         r8_fail(
           "s3_method_formals",
           method = m,

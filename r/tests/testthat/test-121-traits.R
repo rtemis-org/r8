@@ -151,6 +151,39 @@ test_that("plain functions, mismatched signatures, and orphan impls are refused"
   )
 })
 
+test_that("a trait method of a generic's name takes the generic's formals", {
+  # A primitive generic states its formals through `args()`: `dim(x)`.
+  expect_error(
+    declare_in(
+      "fitprim",
+      new_trait("Dims", methods = list(dim = trait_method(params(self))))
+    ),
+    class = "r8_error_s3_method_formals"
+  )
+  # A generic without `...` passes no further argument: `t(x)`.
+  expect_error(
+    declare_in(
+      "fitdots",
+      new_trait("Flip", methods = list(t = trait_method(params(x, k))))
+    ),
+    "are exactly \\(x\\)",
+    class = "r8_error_s3_method_formals"
+  )
+  expect_s3_class(
+    declare_in(
+      "fitok",
+      new_trait(
+        "Shaped",
+        methods = list(
+          dim = trait_method(params(x)),
+          t = trait_method(params(x))
+        )
+      )
+    ),
+    "r8_trait"
+  )
+})
+
 test_that("an impl of the same trait for the same type replaces it", {
   parts <- declare_in(
     "tr",

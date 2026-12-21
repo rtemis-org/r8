@@ -466,14 +466,21 @@ messages! {
         method: String,
         /// The package of the S3 generic.
         package: String,
-        /// The generic's arguments.
+        /// The generic's arguments, a primitive's as `args()` gives them.
         formals: Vec<String>,
     }
     |m, s| format!(
-        "Method `{}` is an S3 method of `{}::{}`, so its arguments begin with ({}).",
+        "Method `{}` is an S3 method of `{}::{}`, so its arguments {} ({}).",
         m.method,
         m.package,
         m.method,
+        // A generic without `...` passes exactly its own arguments, so a
+        // method's further argument is one that no call reaches.
+        if m.formals.iter().any(|f| f == "...") {
+            "begin with"
+        } else {
+            "are exactly"
+        },
         m.formals.join(", ")
     );
 
@@ -1654,5 +1661,35 @@ impl Fact for ChangedValue {
             "compared" => Ok(ChangedValue::Compared),
             _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagnostic::messages::Message;
+    use crate::problem::{Neutral, RSyntax};
+
+    /// `s3_method_formals` states a prefix for a generic with `...` and the
+    /// whole list for one without, as R's check of a trait method applies
+    /// them (`formals_fit()`).
+    #[test]
+    fn an_s3_method_takes_exactly_the_formals_of_a_generic_without_dots() {
+        let text = |formals: &[&str], s: &dyn Syntax| {
+            S3MethodFormals {
+                method: "dim".to_string(),
+                package: "base".to_string(),
+                formals: formals.iter().map(|f| f.to_string()).collect(),
+            }
+            .text(s)
+        };
+        assert_eq!(
+            text(&["x"], &RSyntax),
+            "Method `dim` is an S3 method of `base::dim`, so its arguments are exactly (x)."
+        );
+        assert_eq!(
+            text(&["object", "..."], &Neutral),
+            "Method `dim` is an S3 method of `base::dim`, so its arguments begin with (object, ...)."
+        );
     }
 }
