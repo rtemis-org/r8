@@ -237,6 +237,10 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
       "say('variant', variant(Resampler@KFold(k = 3L, seed = 1L)), '|', variant(c1), '|', variant(1))",
       "double <- function(x) .Call('r8pkgr_double', x, PACKAGE = 'r8pkgR'); doubles <- function(x) .Call('r8pkgr_doubles', x, PACKAGE = 'r8pkgR')",
       "say('read', double(1), double(c(1, 2)), '|', double('a'), '|', doubles(c(1, 2)), doubles('a'))",
+      "read <- function(x, form) .Call('r8pkgr_read', x, form, PACKAGE = 'r8pkgR')",
+      "bad <- rawToChar(as.raw(c(0x61, 0xff))); Encoding(bad) <- 'UTF-8'",
+      "say('na', read(NA, 'logical'), '|', read(NA_character_, 'string'))",
+      "say('na_arg', read(NA_integer_, 'double'), '|', read(NA_real_, 'double'), '|', read(c(TRUE, NA), 'logicals'), '|', read(NA_character_, 'text'), '|', read(bad, 'text'))",
       "say('pin', r8pkgAbi:::pin(raw(4)))",
       "# A record of a function, after the types that it names, is refused whole.",
       "rec <- attr(new_function('pinned', function() NULL, return_type = Strip), 'r8_record')",
@@ -266,6 +270,32 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
       "read read type_mismatch The compiled code reads an R vector of type `double` and length 1; it received an object of type `double` and length 2. |",
       "type_mismatch The compiled code reads an R vector of type `double` and length 1; it received an object of type `character` and length 1. |",
       "read type_mismatch `x`: The compiled code reads an R vector of type `double`; it received an object of type `character`. "
+    ) %in%
+      out,
+    info = info
+  )
+  na <- "The compiled code reads an R value of type `%s` that is not NA; it received NA."
+  expect_true(
+    paste(
+      "na na_value",
+      sprintf(na, "logical"),
+      "| na_value",
+      sprintf(na, "character"),
+      ""
+    ) %in%
+      out,
+    info = info
+  )
+  expect_true(
+    paste(
+      "na_arg na_value `x`:",
+      sprintf(na, "integer"),
+      "| na_value `x`:",
+      sprintf(na, "double"),
+      "| na_value `x`: The compiled code reads an R vector of type `logical` without NA; it holds NA.",
+      "| na_value `x`:",
+      sprintf(na, "character"),
+      "| string_not_utf8 `x`: The compiled code reads an R string that R marks as UTF-8; its bytes are not UTF-8 from byte 1. "
     ) %in%
       out,
     info = info

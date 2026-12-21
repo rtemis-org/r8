@@ -4127,6 +4127,16 @@ class: r8_error_string_length_exceeded r8_compiled_error r8_error error conditio
 kind: compiled
 The string holds 2,147,483,648 bytes; an R string holds at most 2,147,483,647 bytes. [string_length_exceeded]
 
+## na_value (error)
+class: r8_error_na_value r8_compiled_error r8_error error condition
+kind: compiled
+The compiled code reads an R value of type `double` that is not NA; it received NA. [na_value]
+
+## string_not_utf8 (error)
+class: r8_error_string_not_utf8 r8_compiled_error r8_error error condition
+kind: compiled
+The compiled code reads an R string that R marks as UTF-8; its bytes are not UTF-8 from byte 6. [string_not_utf8]
+
 ## value_without_variant (error)
 class: r8_error_value_without_variant r8_compiled_error r8_error error condition
 kind: compiled

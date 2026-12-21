@@ -175,6 +175,18 @@ pub(crate) fn worded(m: &dyn Message) -> Error {
     Error::new(d.code, d.headline)
 }
 
+/// `(reads, type_name) -> Error`: `na_value`, an R value of the R type
+/// `type_name` (as `typeof()` gives it), or an element of a vector of it
+/// where `reads` is `TypeRead::Vector`, that is `NA` where the code reads one
+/// that cannot be missing. spec: R8/cleanup#the-catalog
+pub(crate) fn na_value(
+    reads: rtemis_r8::diagnostic::messages::services::TypeRead,
+    type_name: &str,
+) -> Error {
+    let type_name = type_name.to_string();
+    worded(&rtemis_r8::diagnostic::messages::api::NaValue { reads, type_name })
+}
+
 /// `bytes` -> `string_length_exceeded`: a string of `bytes` bytes, longer
 /// than an R string. spec: R8/cleanup#the-catalog
 pub(crate) fn string_length_exceeded(bytes: usize) -> Error {

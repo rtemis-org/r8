@@ -211,6 +211,14 @@ impl Form {
         }
     }
 
+    /// `ty -> Form`: `na_value`, the host's `NA`, the missing value of every
+    /// atomic type, given for a value of the field type `ty`, which admits
+    /// none. spec: R8/class-system#validation-messages
+    pub fn na_value(ty: &crate::ir::FieldType) -> Self {
+        let present = Problem::Present(Box::new(ty.clone()));
+        Form::problem("na_value", present, Some(crate::rules::Shown::Missing))
+    }
+
     /// The message in the host-neutral syntax: the text of a problem stated
     /// as text, the sentence of its parts otherwise.
     pub fn message(&self) -> Cow<'_, str> {

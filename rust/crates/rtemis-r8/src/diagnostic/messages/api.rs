@@ -4,6 +4,7 @@
 //!
 //! spec: R8/cleanup#the-catalog, R8/class-system#c-interface
 
+use super::services::TypeRead;
 use super::{Fact, FactError, FactProblem, FactSource, messages};
 use crate::message::{group_digits, pluralize};
 
@@ -69,6 +70,37 @@ messages! {
         "The string holds {} bytes; an R string holds at most {} bytes.",
         group_digits(m.bytes),
         group_digits(m.limit)
+    );
+
+    /// A package's compiled code reads an R value, or the elements of an R
+    /// vector, that cannot be missing, and receives `NA`.
+    NaValue = "na_value" {
+        /// What the code reads: `"scalar"`, one value, or `"vector"`, every
+        /// element.
+        reads: TypeRead,
+        /// R's type of the object, as `typeof()` gives it.
+        type_name: String = "type",
+    }
+    |m, s| match m.reads {
+        TypeRead::Vector => format!(
+            "The compiled code reads an R vector of type `{}` without NA; it holds NA.",
+            m.type_name
+        ),
+        _ => format!(
+            "The compiled code reads an R value of type `{}` that is not NA; it received NA.",
+            m.type_name
+        ),
+    };
+
+    /// A package's compiled code reads an R string that R marks as UTF-8, or
+    /// that is ASCII, and whose bytes are not UTF-8.
+    StringNotUtf8 = "string_not_utf8" {
+        /// The offset of the first byte that begins no UTF-8 character.
+        offset: u64,
+    }
+    |m, s| format!(
+        "The compiled code reads an R string that R marks as UTF-8; its bytes are not UTF-8 from byte {}.",
+        group_digits(m.offset)
     );
 
     /// `r_variant()` of a value without a variant, a value of a struct.
@@ -198,7 +230,7 @@ mod tests {
     #[test]
     fn each_message_of_the_crate_states_its_facts() {
         let (method, function) = (Callee::Method, Callee::Function);
-        let cases: [(&dyn Message, &str, &str); 10] = [
+        let cases: [(&dyn Message, &str, &str); 13] = [
             (
                 &ThreadNotMain {
                     read: OffThreadRead::DowncastRef,
@@ -270,6 +302,27 @@ mod tests {
                 },
                 "value_without_variant",
                 "The value of `pkgr::Interval` names no variant; `r_variant()` reads the variant of a value of an enum.",
+            ),
+            (
+                &NaValue {
+                    reads: TypeRead::Scalar,
+                    type_name: "double".into(),
+                },
+                "na_value",
+                "The compiled code reads an R value of type `double` that is not NA; it received NA.",
+            ),
+            (
+                &NaValue {
+                    reads: TypeRead::Vector,
+                    type_name: "logical".into(),
+                },
+                "na_value",
+                "The compiled code reads an R vector of type `logical` without NA; it holds NA.",
+            ),
+            (
+                &StringNotUtf8 { offset: 6 },
+                "string_not_utf8",
+                "The compiled code reads an R string that R marks as UTF-8; its bytes are not UTF-8 from byte 6.",
             ),
             (
                 &ApiUnregistered {},

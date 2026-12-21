@@ -7,7 +7,7 @@
 use std::ffi::c_int;
 
 use rtemis_r8::derive::FieldValue;
-use rtemis_r8::diagnostic::messages::api::RegionIncomplete;
+use rtemis_r8::diagnostic::messages::api::{RegionIncomplete, StringNotUtf8};
 use rtemis_r8::diagnostic::messages::services::{TypeMismatch, TypeRead};
 
 use crate::api::{self, Error, Result};
@@ -149,7 +149,7 @@ impl Borrowed for [bool] {
                 0 => Ok(false),
                 i32::MIN => Err(api::argument_error(
                     name,
-                    Error::new("na_value", "the logical vector holds NA"),
+                    api::na_value(TypeRead::Vector, "logical"),
                 )),
                 _ => Ok(true),
             })
@@ -194,23 +194,22 @@ impl Borrowed for str {
         }
         let c = unsafe { sys::STRING_ELT(x, 0) };
         if c == unsafe { sys::R_NaString } {
-            return Err(api::argument_error(
-                name,
-                Error::new("na_value", "the string is NA"),
-            ));
+            let e = api::na_value(TypeRead::Scalar, "character");
+            return Err(api::argument_error(name, e));
         }
         let p = unsafe { sys::R_CHAR(c) }.cast::<u8>();
         let n = unsafe { LENGTH(c) } as usize;
         let bytes = unsafe { std::slice::from_raw_parts(p, n) };
         // An ASCII string, and one that R marks as UTF-8, are their bytes.
         if bytes.is_ascii() || unsafe { Rf_getCharCE(c) } == sys::CE_UTF8 {
-            if std::str::from_utf8(bytes).is_ok() {
-                return Ok(Text::R(p, n));
-            }
-            return Err(api::argument_error(
-                name,
-                Error::new("not_utf8", "the string is not valid UTF-8"),
-            ));
+            return match std::str::from_utf8(bytes) {
+                Ok(_) => Ok(Text::R(p, n)),
+                Err(e) => {
+                    let offset = e.valid_up_to() as u64;
+                    let e = api::worded(&StringNotUtf8 { offset });
+                    Err(api::argument_error(name, e))
+                }
+            };
         }
         let p = std::cell::Cell::new(std::ptr::null::<std::ffi::c_char>());
         // A translation allocates, which may raise an R error.

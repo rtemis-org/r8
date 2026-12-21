@@ -412,9 +412,7 @@ impl Encoder<'_> {
             Some(mut v) => {
                 let v = v.remove(0);
                 if v.is_null() && self.errors.len() == before {
-                    let missing = Problem::Present(Box::new(ft.clone()));
-                    let f = Form::problem("na_value", missing, Some(Shown::Missing));
-                    return self.form(f, path);
+                    return self.form(Form::na_value(ft), path);
                 }
                 v
             }

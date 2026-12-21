@@ -1241,11 +1241,7 @@ impl<'a> RView<'a> {
                     atomic_kind(x, ft)?;
                 }
                 if RView::Elem(x, 0).is_absent() {
-                    return Err(Form::problem(
-                        "na_value",
-                        rtemis_r8::problem::Problem::Present(Box::new(ft.clone())),
-                        Some(Shown::Missing),
-                    ));
+                    return Err(Form::na_value(ft));
                 }
                 Ok((x, 0))
             }

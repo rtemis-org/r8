@@ -75,19 +75,15 @@ impl FromR for f64 {
         if unsafe { sys::TYPEOF(x) } == sys::INTSXP && unsafe { sys::Rf_xlength(x) } == 1 {
             let v = unsafe { sys::INTEGER_ELT(x, 0) };
             if v == i32::MIN {
-                return Err(api::argument_error(
-                    name,
-                    Error::new("na_value", "the integer is NA"),
-                ));
+                let e = api::na_value(TypeRead::Scalar, "integer");
+                return Err(api::argument_error(name, e));
             }
             return Ok(f64::from(v));
         }
         let v = unsafe { <f64 as Field>::from_r(x) }.map_err(|e| api::argument_error(name, e))?;
         if v.to_bits() == unsafe { sys::R_NaReal }.to_bits() {
-            return Err(api::argument_error(
-                name,
-                Error::new("na_value", "the double is NA"),
-            ));
+            let e = api::na_value(TypeRead::Scalar, "double");
+            return Err(api::argument_error(name, e));
         }
         Ok(v)
     }

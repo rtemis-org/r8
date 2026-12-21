@@ -593,6 +593,8 @@ pub static ENTRIES: &[Entry] = &[
     record("argument_count_differs", Compiled, Severity::Error),
     record("region_incomplete", Compiled, Severity::Error),
     record("string_length_exceeded", Compiled, Severity::Error),
+    record("na_value", Compiled, Severity::Error),
+    record("string_not_utf8", Compiled, Severity::Error),
     record("value_without_variant", Compiled, Severity::Error),
     record("api_unregistered", Compiled, Severity::Error),
     record("fields_not_list", Argument, Severity::Error),

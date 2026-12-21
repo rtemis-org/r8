@@ -6,7 +6,7 @@ use rtemis_r8::derive::{Bytes, FieldValue, refusal};
 use rtemis_r8::diagnostic::messages::services::{TypeMismatch, TypeRead};
 use rtemis_r8::ir::{FieldType, Literal};
 
-use crate::api::{self, Check, Error, Lent, Result};
+use crate::api::{self, Check, Lent, Result};
 use crate::buffer::{Buffer, Element, Logical};
 use crate::call::{Receiver, rust_value};
 use crate::reader::{Node, Reader};
@@ -149,13 +149,16 @@ impl Field for bool {
         scalar(x, sys::LGLSXP)?;
         Logical(unsafe { sys::LOGICAL_ELT(x, 0) })
             .get()
-            .ok_or_else(|| Error::new("na_value", "the logical is NA"))
+            .ok_or_else(|| api::na_value(TypeRead::Scalar, "logical"))
     }
     fn from_node<'a>(r: &Reader<'a>, n: Node<'a>) -> Result<Self> {
         match r.logical(n)? {
             0 => Ok(false),
             1 => Ok(true),
-            _ => Err(Error::new("na_value", "the logical is NA")),
+            // A codec's misuse alone reaches `NA` here: R8 validates a
+            // document before a codec reads it, and a required logical holds
+            // no null.
+            _ => Err(api::na_value(TypeRead::Scalar, "logical")),
         }
     }
     fn to_r(&self, _owner: SEXP) -> Result<SEXP> {
@@ -178,7 +181,7 @@ impl Field for String {
         scalar(x, sys::STRSXP)?;
         let c = unsafe { sys::STRING_ELT(x, 0) };
         if c == unsafe { sys::R_NaString } {
-            return Err(Error::new("na_value", "the string is NA"));
+            return Err(api::na_value(TypeRead::Scalar, "character"));
         }
         let p = unsafe { sys::Rf_translateCharUTF8(c) };
         Ok(unsafe { std::ffi::CStr::from_ptr(p) }
@@ -359,6 +362,38 @@ impl<T: ElementType> FieldValue for Buffer<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A host that gives no values, for a reader whose reads are of plain
+    /// nodes alone.
+    struct NoValues;
+
+    impl rtemis_r8::reader::HostValues for NoValues {
+        fn value(
+            &self,
+            _: &rtemis_r8::tree::Tree,
+            _: &FieldType,
+        ) -> std::result::Result<sys::SEXP, rtemis_r8::reader::HostFailure> {
+            unreachable!("the test reads no host value")
+        }
+    }
+
+    /// A null node read as a required logical, which a codec's misuse alone
+    /// reaches, is `na_value`.
+    #[test]
+    fn a_null_read_as_a_logical_is_na_value() {
+        let null = rtemis_r8::tree::Tree::Null;
+        let lent = rtemis_r8::reader::TreeReader::new(&NoValues, &rtemis_r8::problem::Neutral);
+        let table = lent.table();
+        let r = unsafe { Reader::new(&table) }.unwrap();
+        let e = <bool as Field>::from_node(&r, r.root(rtemis_r8::reader::node(&null))).unwrap_err();
+        assert_eq!(
+            (e.code.as_str(), e.message.as_str()),
+            (
+                "na_value",
+                "The compiled code reads an R value of type `logical` that is not NA; it received NA."
+            )
+        );
+    }
 
     /// The typed form of `items` reads back as the items. A `Buffer`'s
     /// `FieldValue` passes its elements to these functions.
