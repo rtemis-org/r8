@@ -279,6 +279,7 @@ pub fn host_extensions<'a, A: Access<'a>>(
                 path: at,
                 message: why,
                 fault: None,
+                kind: None,
             },
         }
     };

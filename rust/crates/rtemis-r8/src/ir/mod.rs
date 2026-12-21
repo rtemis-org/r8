@@ -11,6 +11,7 @@
 pub mod build;
 mod check;
 mod decl;
+mod decl_error;
 pub mod dispatch;
 mod document;
 mod double;

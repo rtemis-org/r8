@@ -14,10 +14,10 @@ use super::decl::{
     ColumnDef, FieldDef, MethodDef, ParamDef, ReturnType, RuleDef, StructDef, TableDef, TraitDef,
     VariantKind,
 };
+use super::decl_error::{Bounds, DeclErrorKind, DeclErrorKind as K, Item, Owner};
 use super::document::{IrDocument, TypeDef};
 use super::types::{FieldType, Resolve};
 use crate::name::{Name, QualifiedName, is_host_keyword, is_syntactic_r_name};
-use crate::problem::neutral_string;
 use crate::rules::{CompiledRule, RowRule, check_computed};
 
 /// A problem in a declaration, located by a JSON Pointer into the document.
@@ -33,6 +33,10 @@ pub struct DeclError {
     /// syntax; `None` for another problem.
     /// spec: R8/class-system#validation-messages
     pub fault: Option<Box<crate::rules::Fault>>,
+    /// The typed problem, whose code and sentence the problem holds; `None`
+    /// for a rule's fault and for a problem that another module of the IR
+    /// words. spec: R8/cleanup#typed-messages
+    pub(crate) kind: Option<Box<DeclErrorKind>>,
 }
 
 /// What the names of a declaration's rules read.
@@ -47,6 +51,18 @@ enum Scope {
 }
 
 impl DeclError {
+    /// The problem `kind` at `path`, with its code and its host-neutral
+    /// sentence.
+    pub(crate) fn of_kind(path: impl Into<String>, kind: DeclErrorKind) -> DeclError {
+        DeclError {
+            code: kind.code(),
+            path: path.into(),
+            message: kind.sentence(&crate::problem::Neutral),
+            fault: None,
+            kind: Some(Box::new(kind)),
+        }
+    }
+
     /// The problem of the rule error `e` at `path`, the place of its rule
     /// followed by its path into the rule.
     pub fn of_rule(e: crate::rules::RuleError, path: String) -> DeclError {
@@ -55,6 +71,7 @@ impl DeclError {
             message: e.message(&crate::problem::Neutral),
             path,
             fault: Some(e.fault),
+            kind: None,
         }
     }
 
@@ -65,12 +82,12 @@ impl DeclError {
     /// not read ([`crate::semi_structured::host_extensions`]).
     /// spec: R8/class-system#ir-document
     pub fn not_read(why: impl std::fmt::Display) -> DeclError {
-        DeclError {
-            code: "declaration_not_read",
-            path: String::new(),
-            message: format!("the declaration does not read: {why}"),
-            fault: None,
-        }
+        DeclError::of_kind(
+            String::new(),
+            K::NotRead {
+                why: why.to_string(),
+            },
+        )
     }
 
     /// `declaration_not_read` at `path`: a JSON text of the IR, such as R's
@@ -80,14 +97,7 @@ impl DeclError {
     /// it reads such a place, so the text would read in the host's kinds.
     /// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
     pub fn json_text_untyped(path: String) -> DeclError {
-        DeclError {
-            code: "declaration_not_read",
-            path,
-            message: "a JSON text of the IR reads in a declaration only where a declared type \
-                      decides each number's kind, as in a default"
-                .to_string(),
-            fault: None,
-        }
+        DeclError::of_kind(path, K::JsonTextUntyped)
     }
 
     /// The message in the syntax `s`: the fault's sentence for a rule's
@@ -142,28 +152,12 @@ pub fn problem_lines(errors: &[DeclError], s: &dyn crate::problem::Syntax) -> St
 /// spec: R8/class-system#declaration-checks
 pub fn rule_set(rules: &[RuleDef], path: &str) -> Vec<(usize, DeclError)> {
     let mut out = Vec::new();
-    let mut report = |i: usize, code: &'static str, at: String, message: String| {
-        out.push((
-            i,
-            DeclError {
-                code,
-                path: at,
-                message,
-                fault: None,
-            },
-        ))
-    };
+    let mut report =
+        |i: usize, at: String, kind: DeclErrorKind| out.push((i, DeclError::of_kind(at, kind)));
     for (i, r) in rules.iter().enumerate() {
         for (l, name) in [(Some(&r.invariant), "invariant"), (r.when.as_ref(), "when")] {
             if l.is_some_and(|l| !logic_fits(l, MAX_NESTING)) {
-                report(
-                    i,
-                    "too_deep",
-                    format!("{path}/{i}/{name}"),
-                    format!(
-                        "a field type and an expression nest at most {MAX_NESTING} levels deep"
-                    ),
-                );
+                report(i, format!("{path}/{i}/{name}"), K::TooDeep);
                 return out;
             }
         }
@@ -175,9 +169,8 @@ pub fn rule_set(rules: &[RuleDef], path: &str) -> Vec<(usize, DeclError)> {
         {
             report(
                 i,
-                "duplicate_rule",
                 format!("{path}/{i}/id"),
-                format!("duplicate rule ID `{id}`"),
+                K::DuplicateRuleId { id: id.to_string() },
             );
         }
     }
@@ -187,12 +180,7 @@ pub fn rule_set(rules: &[RuleDef], path: &str) -> Vec<(usize, DeclError)> {
             .iter()
             .any(|p| p.id.is_none() && p.same_condition(r))
         {
-            report(
-                i,
-                "duplicate_rule",
-                format!("{path}/{i}"),
-                "the rule repeats an earlier rule without an ID".to_string(),
-            );
+            report(i, format!("{path}/{i}"), K::RuleRepeated);
         }
     }
     for (i, r) in rules.iter().enumerate() {
@@ -202,9 +190,8 @@ pub fn rule_set(rules: &[RuleDef], path: &str) -> Vec<(usize, DeclError)> {
         {
             report(
                 i,
-                "rule_description_empty",
                 format!("{path}/{i}/description"),
-                "the rule's description is blank".to_string(),
+                K::RuleDescriptionEmpty,
             );
         }
     }
@@ -283,48 +270,40 @@ impl crate::rules::TypeLookup for Indexed<'_> {
 }
 
 impl Checker<'_> {
-    fn report(&mut self, code: &'static str, path: &str, message: String) {
-        self.errors.push(DeclError {
-            code,
-            path: path.to_string(),
-            message,
-            fault: None,
-        });
+    fn report(&mut self, path: &str, kind: DeclErrorKind) {
+        self.errors.push(DeclError::of_kind(path, kind));
     }
 
-    fn class_name(&mut self, name: &Name, what: &str, path: &str) {
+    fn class_name(&mut self, name: &Name, item: Item, path: &str) {
         if is_host_keyword(name.as_str()) {
             self.report(
-                "name_host_keyword",
                 path,
-                format!(
-                    "{what} name `{name}` is a reserved word of Rust, Python, or ECMAScript, where it becomes a class name; choose another name"
-                ),
+                K::NameHostKeyword {
+                    item,
+                    name: name.to_string(),
+                },
             );
         }
     }
 
-    fn unique<'a>(
-        &mut self,
-        names: impl Iterator<Item = (&'a str, String)>,
-        what: &str,
-        code: &'static str,
-    ) {
+    fn unique<'a>(&mut self, names: impl Iterator<Item = (&'a str, String)>, item: Item) {
         let mut seen = HashSet::new();
         for (name, path) in names {
             if !seen.insert(name) {
-                self.report(code, &path, format!("duplicate {what} `{name}`"));
+                self.report(
+                    &path,
+                    K::Duplicate {
+                        item,
+                        name: name.to_string(),
+                    },
+                );
             }
         }
     }
 
     fn version(&mut self, version: u32, path: &str) {
         if version == 0 {
-            self.report(
-                "version_zero",
-                path,
-                "a type's version starts at 1".to_string(),
-            );
+            self.report(path, K::VersionZero);
         }
     }
 
@@ -369,12 +348,10 @@ impl Checker<'_> {
         for (k, (i, _)) in computed.iter().enumerate() {
             if reaches(names[k], names[k], &computed, &names, &mut Vec::new()) {
                 self.report(
-                    "computed_cycle",
                     &format!("{path}/{i}/resolve/expr"),
-                    format!(
-                        "computed field `{}` depends on itself through other computed fields",
-                        names[k]
-                    ),
+                    K::ComputedCycle {
+                        field: names[k].to_string(),
+                    },
                 );
             }
         }
@@ -389,8 +366,7 @@ impl Checker<'_> {
                 .iter()
                 .enumerate()
                 .map(|(i, f)| (f.name.as_str(), format!("{path}/{i}/name"))),
-            "field",
-            "duplicate_field",
+            Item::Field,
         );
         for (i, f) in fields.iter().enumerate() {
             let fpath = format!("{path}/{i}");
@@ -425,32 +401,26 @@ impl Checker<'_> {
             if let Some(r) = &f.resolve {
                 if !matches!(at, FieldsAt::Struct | FieldsAt::Variant) {
                     self.report(
-                        "resolve_position",
                         &format!("{fpath}/resolve"),
-                        format!(
-                            "field `{}` has a fill policy, which the fields of a struct or a struct variant take",
-                            f.name
-                        ),
+                        K::ResolvePosition {
+                            field: f.name.to_string(),
+                        },
                     );
                 } else if !matches!(f.ty, FieldType::Option { .. }) {
                     self.report(
-                        "resolve_option",
                         &format!("{fpath}/resolve"),
-                        format!(
-                            "field `{}` has a fill policy, which applies to an absent value: declare it type_option()",
-                            f.name
-                        ),
+                        K::ResolveOption {
+                            field: f.name.to_string(),
+                        },
                     );
                 } else if let Resolve::Computed { expr } = r {
                     if matches!(&f.ty, FieldType::Option { inner } if matches!(**inner, FieldType::HostClass { .. }))
                     {
                         self.report(
-                            "host_resolve",
                             &format!("{fpath}/resolve"),
-                            format!(
-                                "field `{}` holds an R value, which is filled from a context; use context = TRUE or none",
-                                f.name
-                            ),
+                            K::HostResolve {
+                                field: f.name.to_string(),
+                            },
                         );
                     } else if let Err(errors) = check_computed(expr, fields, self.doc, f) {
                         for e in errors {
@@ -464,12 +434,10 @@ impl Checker<'_> {
                 && (unit.trim().is_empty() || unit.trim() != &**unit)
             {
                 self.report(
-                    "unit_blank",
                     &format!("{fpath}/unit"),
-                    format!(
-                        "unit of field `{}` is empty or has surrounding spaces",
-                        f.name
-                    ),
+                    K::UnitBlank {
+                        field: f.name.to_string(),
+                    },
                 );
             }
         }
@@ -484,9 +452,10 @@ impl Checker<'_> {
             });
             if !namespaced {
                 self.report(
-                    "extension_namespace",
                     &format!("{path}/{}", key.replace('~', "~0").replace('/', "~1")),
-                    format!("extension `{key}` is not namespaced; write it as `namespace:name`, such as `rtemis:tunable`"),
+                    K::ExtensionNamespace {
+                        key: key.to_string(),
+                    },
                 );
             }
         }
@@ -537,11 +506,7 @@ impl Checker<'_> {
                 if let (Some(lo), Some(hi)) = (c.min, c.max)
                     && lo > hi
                 {
-                    self.report(
-                        "bounds_inverted",
-                        path,
-                        format!("min {lo} exceeds max {hi}"),
-                    );
+                    self.report(path, K::BoundsInverted(Bounds::Integer(lo, hi)));
                 }
             }
             FieldType::Position => {}
@@ -555,34 +520,20 @@ impl Checker<'_> {
                     if let Some(v) = v
                         && !v.is_finite()
                     {
-                        self.report(
-                            "bound_not_finite",
-                            &format!("{path}/{bound}"),
-                            format!("{bound} must be a finite number"),
-                        );
+                        self.report(&format!("{path}/{bound}"), K::BoundNotFinite { bound });
                     }
                 }
                 if let (Some(lo), Some(hi)) = (c.min(), c.max())
                     && lo > hi
                 {
-                    self.report(
-                        "bounds_inverted",
-                        path,
-                        format!("min {lo} exceeds max {hi}"),
-                    );
+                    self.report(path, K::BoundsInverted(Bounds::Double(lo, hi)));
                 }
                 if c.infinite && (c.values.is_some() || (c.lower.is_some() && c.upper.is_some())) {
                     self.report(
-                        "infinite_unused",
                         path,
-                        format!(
-                            "`infinite` admits no infinity: the {}",
-                            if c.values.is_some() {
-                                "values are listed, and finite"
-                            } else {
-                                "range is bounded on both sides"
-                            }
-                        ),
+                        K::InfiniteUnused {
+                            listed: c.values.is_some(),
+                        },
                     );
                 }
             }
@@ -591,19 +542,14 @@ impl Checker<'_> {
             // levels admits no cell. spec: R8/class-system#declaration-checks
             FieldType::Factor { levels, .. } => {
                 if levels.is_empty() {
-                    self.report(
-                        "factor_no_levels",
-                        path,
-                        "a factor has at least one level".to_string(),
-                    );
+                    self.report(path, K::FactorNoLevels);
                 }
                 self.unique(
                     levels
                         .iter()
                         .enumerate()
                         .map(|(i, l)| (&**l, format!("{path}/levels/{i}"))),
-                    "factor level",
-                    "duplicate_level",
+                    Item::FactorLevel,
                 );
             }
             // A stated zone is a name of the bundled IANA database, spelled
@@ -611,17 +557,12 @@ impl Checker<'_> {
             // spec: R8/class-system#declaration-checks
             FieldType::Posixct { zone: Some(z), .. } => {
                 if !crate::zone::is_known(z) {
-                    let near = crate::zone::nearest(z)
-                        .map(|n| format!("; the nearest name is {}", neutral_string(&n)))
-                        .unwrap_or_default();
                     self.report(
-                        "zone_unknown",
                         &format!("{path}/zone"),
-                        format!(
-                            "{} names no time zone of {}{near}",
-                            neutral_string(z),
-                            crate::zone::database_text()
-                        ),
+                        K::ZoneUnknown {
+                            zone: z.to_string(),
+                            nearest: crate::zone::nearest(z).map(|n| n.to_string()),
+                        },
                     );
                 }
             }
@@ -630,17 +571,13 @@ impl Checker<'_> {
                     || matches!(element.as_ref(), FieldType::Option { inner, .. } if inner.is_scalar());
                 if is_position(element) {
                     self.report(
-                        "matrix_element",
                         &format!("{path}/element"),
-                        "a matrix or array holds no `type_position()`; hold positions in a struct field of `type_vec(type_position())`"
-                            .to_string(),
+                        K::MatrixElement { position: true },
                     );
                 } else if !ok {
                     self.report(
-                        "matrix_element",
                         &format!("{path}/element"),
-                        "a matrix or array element is a scalar base type, or `type_option()` of one"
-                            .to_string(),
+                        K::MatrixElement { position: false },
                     );
                 }
             }
@@ -650,12 +587,10 @@ impl Checker<'_> {
             FieldType::HostClass { class, .. } => {
                 if !self.host_class_field_type(ty, path) {
                     self.report(
-                        "host_outside_option",
                         path,
-                        format!(
-                            "`host_class({c})` is host-only, absent from documents; declare the field `type_option(host_class({c}))`",
-                            c = neutral_string(class)
-                        ),
+                        K::HostOutsideOption {
+                            class: class.to_string(),
+                        },
                     );
                 }
             }
@@ -668,22 +603,13 @@ impl Checker<'_> {
                 if let (Some(lo), Some(hi)) = (min_length, max_length)
                     && lo > hi
                 {
-                    self.report(
-                        "bounds_inverted",
-                        path,
-                        format!("min_length {lo} exceeds max_length {hi}"),
-                    );
+                    self.report(path, K::BoundsInverted(Bounds::Length(*lo, *hi)));
                 }
                 self.field_type(element, &format!("{path}/element"), false);
             }
             FieldType::Option { inner } => {
                 match inner.as_ref() {
-                    FieldType::Option { .. } => self.report(
-                        "option_option",
-                        path,
-                        "`type_option(type_option(T))` has two meanings of absent; declare `type_option(T)`"
-                            .to_string(),
-                    ),
+                    FieldType::Option { .. } => self.report(path, K::OptionOption),
                     FieldType::HostClass { .. } if at_field => {
                         self.host_class_field_type(inner, &format!("{path}/inner"));
                         return;
@@ -694,11 +620,7 @@ impl Checker<'_> {
             }
             FieldType::SparseMatrix { element, .. } => {
                 if !matches!(element.as_ref(), FieldType::Double(_) | FieldType::Logical) {
-                    self.report(
-                        "sparse_element",
-                        &format!("{path}/element"),
-                        "a sparse matrix holds doubles or logicals, as `dgCMatrix` and `lgCMatrix` do".to_string(),
-                    );
+                    self.report(&format!("{path}/element"), K::SparseElement);
                 }
             }
             FieldType::IndexMap { value, keys } => {
@@ -727,12 +649,11 @@ impl Checker<'_> {
                     && t.dispatch_arity() > 1
                 {
                     self.report(
-                        "dyn_dispatch",
                         path,
-                        format!(
-                            "`{trait}` dispatches on {} parameters; `type_dyn()` takes a trait that dispatches on one",
-                            t.dispatch_arity()
-                        ),
+                        K::DynDispatch {
+                            r#trait: r#trait.to_string(),
+                            arity: t.dispatch_arity(),
+                        },
                     );
                 }
             }
@@ -745,9 +666,8 @@ impl Checker<'_> {
             && let Err(e) = regex::Regex::new(p)
         {
             self.report(
-                "pattern_invalid",
                 &format!("{path}/pattern"),
-                format!("pattern does not compile: {e}"),
+                K::PatternInvalid { why: e.to_string() },
             );
         }
     }
@@ -779,12 +699,11 @@ impl Checker<'_> {
             };
             if !own {
                 self.report(
-                    "param_columns_of",
                     &at,
-                    format!(
-                        "parameter `{}` names columns of `{target}`, and is of a string or a vector of strings",
-                        q.name
-                    ),
+                    K::ColumnsOfType {
+                        param: q.name.to_string(),
+                        target: target.to_string(),
+                    },
                 );
             }
             let earlier = params[..i].iter().find(|o| o.name() == target);
@@ -802,12 +721,11 @@ impl Checker<'_> {
             });
             if !table {
                 self.report(
-                    "param_columns_of",
                     &at,
-                    format!(
-                        "`{target}`, whose columns parameter `{}` names, is an earlier parameter of a table type or of `dyn(R8::Table)`",
-                        q.name
-                    ),
+                    K::ColumnsOfTarget {
+                        param: q.name.to_string(),
+                        target: target.to_string(),
+                    },
                 );
             }
         }
@@ -820,16 +738,19 @@ impl Checker<'_> {
             let name = p.name();
             if name != "..." && !is_syntactic_r_name(name) {
                 self.report(
-                    "param_name",
                     &ppath,
-                    format!("`{name}` is not a syntactic R name"),
+                    K::ParamName {
+                        name: name.to_string(),
+                    },
                 );
             }
             if !seen.insert(name) {
                 self.report(
-                    "duplicate_param",
                     &ppath,
-                    format!("duplicate parameter `{name}`"),
+                    K::Duplicate {
+                        item: Item::Parameter,
+                        name: name.to_string(),
+                    },
                 );
             }
             if let ParamDef::Full(q) = p {
@@ -844,13 +765,12 @@ impl Checker<'_> {
         if let Some(k) = m.positional {
             for i in m.dispatch_positions().into_iter().filter(|&i| i >= k) {
                 self.report(
-                    "dispatch_keyword",
                     &format!("{path}/params/{i}"),
-                    format!(
-                        "method `{}` dispatches on `{}`, which follows its {k} positional parameters; a dispatched parameter is positional",
-                        m.name,
-                        m.params[i].name()
-                    ),
+                    K::DispatchKeyword {
+                        method: m.name.to_string(),
+                        param: m.params[i].name().to_string(),
+                        positional: k,
+                    },
                 );
             }
         }
@@ -859,63 +779,54 @@ impl Checker<'_> {
             .collect();
         if marked == [0] {
             self.report(
-                "dispatch_implicit",
                 &format!("{path}/params/0/dispatch"),
-                format!(
-                    "method `{}` dispatches on its first parameter alone, which is written without a dispatch mark",
-                    m.name
-                ),
+                K::DispatchImplicit {
+                    method: m.name.to_string(),
+                },
             );
         }
         if m.dispatch_positions().is_empty() {
             self.report(
-                "dispatch_none",
                 &format!("{path}/params"),
-                format!(
-                    "method `{}` dispatches on at least one parameter, its first unless others are marked",
-                    m.name
-                ),
+                K::DispatchNone {
+                    method: m.name.to_string(),
+                },
             );
         }
         for i in m.dispatch_positions() {
             if m.params[i].ty().is_some_and(|t| !is_nominal(t)) {
                 self.report(
-                    "dispatch_param_type",
                     &format!("{path}/params/{i}/type"),
-                    format!(
-                        "dispatched parameter `{}` has a type that names its values' types: an R8 type, `type_subtype()`, `type_dyn()`, or `host_class()`",
-                        m.params[i].name()
-                    ),
+                    K::DispatchParamType {
+                        param: m.params[i].name().to_string(),
+                    },
                 );
             }
         }
         if m.name.is_replacement() && m.params.last().map(ParamDef::name) != Some("value") {
             self.report(
-                "replacement_value",
                 &format!("{path}/params"),
-                format!("replacement method `{}` takes `value` as its last parameter, as R passes it by that name", m.name),
+                K::ReplacementValue {
+                    method: m.name.to_string(),
+                },
             );
         }
         // R calls a replacement as `f<-`(x, value = v): it dispatches on its
         // first parameter alone.
         if m.name.is_replacement() && m.dispatch_positions() != [0] {
             self.report(
-                "dispatch_replacement",
                 &format!("{path}/params"),
-                format!(
-                    "replacement method `{}` dispatches on its first parameter only",
-                    m.name
-                ),
+                K::DispatchReplacement {
+                    method: m.name.to_string(),
+                },
             );
         }
         if m.name.is_replacement() && m.return_type.is_some() {
             self.report(
-                "return_type_replacement",
                 &format!("{path}/return_type"),
-                format!(
-                    "replacement method `{}` returns a value of its first argument's type and declares no return type",
-                    m.name
-                ),
+                K::ReturnTypeReplacement {
+                    method: m.name.to_string(),
+                },
             );
         }
         if let Some(ReturnType::Type(t)) = &m.return_type {
@@ -941,22 +852,18 @@ impl Checker<'_> {
         let last = params.len().saturating_sub(1);
         for (i, p) in params.iter().enumerate() {
             if p.name() == "..." && i != last {
-                self.report(
-                    "dots_last",
-                    &format!("{path}/params/{i}"),
-                    "`...` is the last parameter; `positional` counts the parameters that an argument matches by position".to_string(),
-                );
+                self.report(&format!("{path}/params/{i}"), K::DotsLast);
             }
         }
         if let Some(k) = positional {
             let named = params.iter().filter(|p| p.name() != "...").count();
             if k >= named {
                 self.report(
-                    "positional_count",
                     &format!("{path}/positional"),
-                    format!(
-                        "`positional` is {k}, and counts fewer than the {named} parameters other than `...`; it is absent where every parameter is positional"
-                    ),
+                    K::PositionalCount {
+                        positional: k,
+                        named,
+                    },
                 );
             }
         }
@@ -1001,13 +908,11 @@ impl Checker<'_> {
             return false;
         };
         self.report(
-            "host_class_field_type",
             path,
-            format!(
-                "`host_class({})` names objects that a field type states; declare `{}` in its place",
-                neutral_string(class),
-                c.field_type
-            ),
+            K::HostClassFieldType {
+                class: class.to_string(),
+                field_type: c.field_type,
+            },
         );
         true
     }
@@ -1023,11 +928,7 @@ impl Checker<'_> {
             _ => false,
         };
         if !counts {
-            self.report(
-                "param_verbosity",
-                &format!("{path}/type"),
-                "parameter `verbosity` governs R8's messages of its call, and is declared `type_integer(min = 0L, whole_doubles = TRUE)`".to_string(),
-            );
+            self.report(&format!("{path}/type"), K::ParamVerbosity);
         }
     }
 
@@ -1044,20 +945,14 @@ impl Checker<'_> {
             && q.columns_of.is_none()
         {
             self.report(
-                "param_form",
                 path,
-                format!(
-                    "parameter `{}` has its name only, which is written as a string",
-                    q.name
-                ),
+                K::ParamForm {
+                    param: q.name.to_string(),
+                },
             );
         }
         if q.dispatch && q.name == "..." {
-            self.report(
-                "dispatch_dots",
-                &format!("{path}/dispatch"),
-                "a method dispatches on named parameters, not on `...`".to_string(),
-            );
+            self.report(&format!("{path}/dispatch"), K::DispatchDots);
         }
         if q.name == "..."
             && (q.ty.is_some()
@@ -1065,23 +960,17 @@ impl Checker<'_> {
                 || q.host_default.is_some()
                 || q.decided_default)
         {
-            self.report(
-                "param_dots",
-                path,
-                "`...` takes no type and no default".to_string(),
-            );
+            self.report(path, K::ParamDots);
         }
         if let Some(t) = &q.ty {
             self.value_type(t, &format!("{path}/type"));
         }
         if q.compute.is_some() {
             self.report(
-                "param_compute",
                 &format!("{path}/compute"),
-                format!(
-                    "parameter `{}` has a computed default, which R8 does not evaluate yet",
-                    q.name
-                ),
+                K::ParamCompute {
+                    param: q.name.to_string(),
+                },
             );
         }
         self.param_defaults(q, path);
@@ -1117,94 +1006,57 @@ impl Checker<'_> {
     /// An option of a type other than a scalar takes `null` alone.
     /// spec: R8/class-system#parameters
     fn param_defaults(&mut self, q: &super::decl::Param, path: &str) {
-        let kinds: Vec<String> = [
-            (q.default.is_some(), "`default`"),
-            (q.host_default.is_some(), "`host_default`"),
-            (q.decided_default, "`decided_default`"),
+        let kinds: Vec<&'static str> = [
+            (q.default.is_some(), "default"),
+            (q.host_default.is_some(), "host_default"),
+            (q.decided_default, "decided_default"),
         ]
         .into_iter()
         .filter(|(given, _)| *given)
-        .map(|(_, k)| k.to_string())
+        .map(|(_, k)| k)
         .collect();
         if kinds.len() > 1 {
             self.report(
-                "param_defaults",
                 path,
-                format!(
-                    "parameter `{}` has more than one kind of default, {}; a parameter has one",
-                    q.name,
-                    crate::problem::and_list(&kinds)
-                ),
+                K::ParamDefaults {
+                    param: q.name.to_string(),
+                    kinds,
+                },
             );
         }
         if let (Some(_), Some(h)) = (&q.ty, &q.host_default) {
-            // The sentence names the default's language through the syntax of
-            // its host (`Syntax::host()`): R's names R and writes the body
-            // that decides the value in R; the host-neutral syntax names the
-            // host's language and the host. spec: R8/class-system#parameters
-            let r = &*h.host == "r";
-            let s: &dyn crate::problem::Syntax = if r {
-                &crate::problem::RSyntax
-            } else {
-                &crate::problem::Neutral
-            };
-            let message = if r {
-                format!(
-                    "parameter `{n}` has a default written in {l}, `{t}`; the default of a typed parameter is a value of its type, or `NULL` where the function decides the value, as `arg(type, NULL, description = \"...\")` with `if (is.null({n})) {n} <- {t}` in the body",
-                    n = q.name,
-                    l = s.host(),
-                    t = h.text
-                )
-            } else {
-                format!(
-                    "parameter `{}` has a default written in {} `{}`, `{}`; the default of a typed parameter is a value of its type, or one that the function decides (`decided_default`), whose rule its description states",
-                    q.name,
-                    s.host(),
-                    h.host,
-                    h.text
-                )
-            };
             self.report(
-                "param_host_default",
                 &format!("{path}/host_default"),
-                message,
+                K::ParamHostDefault {
+                    param: q.name.to_string(),
+                    host: h.host.to_string(),
+                    text: h.text.to_string(),
+                },
             );
         }
         if q.decided_default {
             match &q.ty {
                 None => self.report(
-                    "decided_untyped",
                     &format!("{path}/decided_default"),
-                    format!(
-                        "parameter `{}` has no type; a default that the function decides belongs to a typed parameter",
-                        q.name
-                    ),
+                    K::DecidedUntyped {
+                        param: q.name.to_string(),
+                    },
                 ),
                 Some(FieldType::Option { inner }) => self.report(
-                    "decided_option",
                     &format!("{path}/decided_default"),
-                    if inner.is_scalar() {
-                        format!(
-                            "parameter `{}` is an option of a scalar type, whose default is its missing value, `null`, or a value of the type; the function receives the missing value and decides what it means",
-                            q.name
-                        )
-                    } else {
-                        format!(
-                            "parameter `{}` is an option, whose one default is `null`, which the function receives",
-                            q.name
-                        )
+                    K::DecidedOption {
+                        param: q.name.to_string(),
+                        scalar: inner.is_scalar(),
                     },
                 ),
                 Some(_) => {}
             }
             if q.description.trim().is_empty() {
                 self.report(
-                    "decided_description",
                     &format!("{path}/description"),
-                    format!(
-                        "the default of parameter `{}` is decided by the function, and its description states the rule",
-                        q.name
-                    ),
+                    K::DecidedDescription {
+                        param: q.name.to_string(),
+                    },
                 );
             }
         }
@@ -1213,27 +1065,26 @@ impl Checker<'_> {
             && !matches!(**d, crate::ir::Literal::Null)
         {
             self.report(
-                "option_default",
                 &format!("{path}/default"),
-                format!(
-                    "parameter `{}` is an option of a type other than a scalar, whose one default is `null`",
-                    q.name
-                ),
+                K::OptionDefault {
+                    param: q.name.to_string(),
+                },
             );
         }
     }
 
     fn table_def(&mut self, t: &TableDef, path: &str) {
-        self.class_name(&t.name, "type", &format!("{path}/name"));
+        self.class_name(&t.name, Item::Type, &format!("{path}/name"));
         self.version(t.version, &format!("{path}/version"));
         self.extensions(t.extensions.keys(), &format!("{path}/extensions"));
         self.columns(&t.columns, &t.rules, path);
         for (i, c) in t.columns.iter().enumerate() {
             if c.default.is_some() {
                 self.report(
-                    "column_default",
                     &format!("{path}/columns/{i}/default"),
-                    format!("column `{}` of a table has no default", c.name),
+                    K::ColumnDefault {
+                        column: c.name.to_string(),
+                    },
                 );
             }
         }
@@ -1247,27 +1098,26 @@ impl Checker<'_> {
         for (i, c) in columns.iter().enumerate() {
             if is_missing_factor(&c.ty) {
                 self.report(
-                    "column_factor_missing",
                     &format!("{path}/columns/{i}/type"),
-                    format!(
-                        "column `{}` of a table admits a missing cell with `type_option()` of the factor type, without `missing = TRUE`",
-                        c.name
-                    ),
+                    K::ColumnFactorMissing {
+                        column: Some(c.name.to_string()),
+                    },
                 );
             } else if is_position(&c.ty) {
                 self.report(
-                    "table_column",
                     &format!("{path}/columns/{i}/type"),
-                    format!("column `{}` of a table holds no {POSITION_COLUMN}", c.name),
+                    K::TableColumn {
+                        column: c.name.to_string(),
+                        position: true,
+                    },
                 );
             } else if !is_column_type(&c.ty) {
                 self.report(
-                    "table_column",
                     &format!("{path}/columns/{i}/type"),
-                    format!(
-                        "column `{}` of a table holds a scalar, a factor, or `type_option()` of a scalar",
-                        c.name
-                    ),
+                    K::TableColumn {
+                        column: c.name.to_string(),
+                        position: false,
+                    },
                 );
             }
         }
@@ -1275,7 +1125,7 @@ impl Checker<'_> {
 
     fn struct_def(&mut self, s: &StructDef, path: &str) {
         let before = self.errors.len();
-        self.class_name(&s.name, "type", &format!("{path}/name"));
+        self.class_name(&s.name, Item::Type, &format!("{path}/name"));
         self.version(s.version, &format!("{path}/version"));
         self.fields(&s.fields, &format!("{path}/fields"), FieldsAt::Struct);
         self.extensions(s.extensions.keys(), &format!("{path}/extensions"));
@@ -1318,11 +1168,7 @@ impl Checker<'_> {
         wrapped: &mut HashSet<&'a QualifiedName>,
     ) {
         if !wrapped.insert(of) {
-            self.report(
-                "duplicate_newtype",
-                path,
-                format!("`{of}` is wrapped by two variants; a value would not name its variant"),
-            );
+            self.report(path, K::DuplicateNewtype { of: of.to_string() });
         }
         if of.namespace != doc.namespace {
             return;
@@ -1331,26 +1177,34 @@ impl Checker<'_> {
             Some(TypeDef::Struct(s)) => {
                 if s.fields.iter().any(|f| &f.name == tag) {
                     self.report(
-                        "field_is_tag",
                         path,
-                        format!("`{of}` has a field named `{tag}`, the enum's tag member, which the flattened variant would write twice"),
+                        K::NewtypeFieldIsTag {
+                            of: of.to_string(),
+                            tag: tag.to_string(),
+                        },
                     );
                 }
             }
             Some(TypeDef::Enum(_)) => self.report(
-                "newtype_not_struct",
                 path,
-                format!("`{of}` is an enum; a newtype variant wraps a struct"),
+                K::NewtypeNotStruct {
+                    of: of.to_string(),
+                    table: false,
+                },
             ),
             Some(TypeDef::Table(_)) => self.report(
-                "newtype_not_struct",
                 path,
-                format!("`{of}` is a table; a newtype variant wraps a struct"),
+                K::NewtypeNotStruct {
+                    of: of.to_string(),
+                    table: true,
+                },
             ),
             None => self.report(
-                "newtype_unknown",
                 path,
-                format!("`{of}` is not declared in namespace `{}`", doc.namespace),
+                K::NewtypeUnknown {
+                    of: of.to_string(),
+                    namespace: doc.namespace.to_string(),
+                },
             ),
         }
     }
@@ -1374,12 +1228,11 @@ impl Checker<'_> {
             || generic.is_some()
         {
             self.report(
-                "duplicate_function",
                 &format!("{path}/name"),
-                format!(
-                    "`{name}` names another function, a type, a trait, or a generic of namespace `{}`",
-                    doc.namespace
-                ),
+                K::DuplicateFunction {
+                    name: name.to_string(),
+                    namespace: doc.namespace.to_string(),
+                },
             );
         }
         let mut seen = HashSet::new();
@@ -1388,23 +1241,27 @@ impl Checker<'_> {
             let pname = p.name();
             if pname != "..." && !is_syntactic_r_name(pname) {
                 self.report(
-                    "param_name",
                     &ppath,
-                    format!("`{pname}` is not a syntactic R name"),
+                    K::ParamName {
+                        name: pname.to_string(),
+                    },
                 );
             }
             if !seen.insert(pname) {
                 self.report(
-                    "duplicate_param",
                     &ppath,
-                    format!("duplicate parameter `{pname}`"),
+                    K::Duplicate {
+                        item: Item::Parameter,
+                        name: pname.to_string(),
+                    },
                 );
             }
             if p.is_dispatch() {
                 self.report(
-                    "function_dispatch",
                     &format!("{ppath}/dispatch"),
-                    format!("function `{name}` dispatches on no parameter; a generic does"),
+                    K::FunctionDispatch {
+                        function: name.to_string(),
+                    },
                 );
             }
             if let ParamDef::Full(q) = p {
@@ -1415,12 +1272,10 @@ impl Checker<'_> {
             }
             if f.typed == super::decl::Typed::Strict && (pname == "..." || p.ty().is_none()) {
                 self.report(
-                    "untyped_param",
                     &ppath,
-                    if pname == "..." {
-                        format!("function `{name}` is strictly typed, and takes no `...`")
-                    } else {
-                        format!("parameter `{pname}` of the strictly typed function `{name}` has no type")
+                    K::UntypedParam {
+                        function: name.to_string(),
+                        param: (pname != "...").then(|| pname.to_string()),
                     },
                 );
             }
@@ -1429,20 +1284,21 @@ impl Checker<'_> {
         self.positional(&f.params, f.positional, &path);
         match &f.return_type {
             Some(ReturnType::SelfType(_)) => self.report(
-                "return_type_self",
                 &format!("{path}/return_type"),
-                format!("function `{name}` dispatches on no argument, whose type `Self` would be"),
+                K::ReturnTypeSelf {
+                    function: name.to_string(),
+                },
             ),
             Some(ReturnType::Type(t)) => self.value_type(t, &format!("{path}/return_type")),
             None => {}
         }
         if let Some(on) = &f.on {
             self.report(
-                "function_on",
                 &format!("{path}/on"),
-                format!(
-                    "function `{name}` on the type `{on}`: functions on a type are not declared yet"
-                ),
+                K::FunctionOn {
+                    function: name.to_string(),
+                    on: on.to_string(),
+                },
             );
         }
         if !f.rules.is_empty() {
@@ -1457,14 +1313,13 @@ impl Checker<'_> {
     }
 
     fn trait_def(&mut self, t: &TraitDef, path: &str) {
-        self.class_name(&t.name, "trait", &format!("{path}/name"));
+        self.class_name(&t.name, Item::Trait, &format!("{path}/name"));
         self.unique(
             t.methods
                 .iter()
                 .enumerate()
                 .map(|(i, m)| (m.name.as_str(), format!("{path}/methods/{i}/name"))),
-            "method",
-            "duplicate_method",
+            Item::Method,
         );
         for (i, m) in t.methods.iter().enumerate() {
             let id = m.name.host_identifier();
@@ -1473,12 +1328,12 @@ impl Checker<'_> {
                 .find(|o| o.name != m.name && o.name.host_identifier() == id)
             {
                 self.report(
-                    "duplicate_method",
                     &format!("{path}/methods/{i}/name"),
-                    format!(
-                        "methods `{}` and `{}` share the identifier `{id}` of the other bindings",
-                        other.name, m.name
-                    ),
+                    K::DuplicateMethodId {
+                        first: other.name.to_string(),
+                        second: m.name.to_string(),
+                        id: id.to_string(),
+                    },
                 );
             }
         }
@@ -1487,23 +1342,23 @@ impl Checker<'_> {
             let n = m.dispatch_positions().len();
             if n != 0 && n != arity {
                 self.report(
-                    "dispatch_arity",
                     &format!("{path}/methods/{i}/params"),
-                    format!(
-                        "method `{}` dispatches on {n} parameters and `{}` on {arity}; the methods of a trait dispatch on the same number of parameters",
-                        m.name, t.methods[0].name
-                    ),
+                    K::DispatchArity {
+                        method: m.name.to_string(),
+                        arity: n,
+                        first: t.methods[0].name.to_string(),
+                        first_arity: arity,
+                    },
                 );
             }
         }
         if arity > 1 && t.tag.is_some() {
             self.report(
-                "dispatch_tag",
                 &format!("{path}/tag"),
-                format!(
-                    "trait `{}` dispatches on {arity} parameters and has no tag member; a `type_dyn()` value implements a trait of one",
-                    t.name
-                ),
+                K::DispatchTag {
+                    r#trait: t.name.to_string(),
+                    arity,
+                },
             );
         }
         for (i, m) in t.methods.iter().enumerate() {
@@ -1514,8 +1369,7 @@ impl Checker<'_> {
                 .iter()
                 .enumerate()
                 .map(|(i, f)| (f.name.as_str(), format!("{path}/required_fields/{i}/name"))),
-            "field",
-            "duplicate_field",
+            Item::Field,
         );
         for (i, f) in t.required_fields.iter().enumerate() {
             self.field_type(&f.ty, &format!("{path}/required_fields/{i}/type"), true);
@@ -1524,9 +1378,10 @@ impl Checker<'_> {
             && let Some(i) = t.required_fields.iter().position(|f| &f.name == tag)
         {
             self.report(
-                "field_is_tag",
                 &format!("{path}/required_fields/{i}/name"),
-                format!("required field `{tag}` has the name of the trait's tag member"),
+                K::RequiredFieldIsTag {
+                    tag: tag.to_string(),
+                },
             );
         }
         if t.generic {
@@ -1549,12 +1404,10 @@ impl Checker<'_> {
         };
         if !fits {
             self.report(
-                "generic_methods",
                 &format!("{path}/methods"),
-                format!(
-                    "the trait of generic `{}` has exactly one method, named `{}`, or `f<-` when the trait is `with_f`",
-                    t.name, t.name
-                ),
+                K::GenericMethods {
+                    name: t.name.to_string(),
+                },
             );
         }
         for (member, present) in [
@@ -1564,9 +1417,11 @@ impl Checker<'_> {
         ] {
             if present {
                 self.report(
-                    "generic_member",
                     &format!("{path}/{member}"),
-                    format!("the trait of generic `{}` has no `{member}`", t.name),
+                    K::GenericMember {
+                        name: t.name.to_string(),
+                        member: member.to_string(),
+                    },
                 );
             }
         }
@@ -1600,7 +1455,7 @@ pub fn is_nominal(t: &FieldType) -> bool {
 
 /// The refusal of a column of positions, after "holds no".
 /// spec: R8/class-system#positions-held-as-data
-const POSITION_COLUMN: &str =
+pub(crate) const POSITION_COLUMN: &str =
     "`type_position()`; hold positions in a struct field of `type_vec(type_position())`";
 
 /// `true` for `type_position()` and `option()` of it.
@@ -1644,28 +1499,22 @@ pub fn is_missing_factor(ty: &FieldType) -> bool {
 /// spec: R8/class-system#table-metadata
 pub fn check_column_type(ty: &FieldType) -> Vec<DeclError> {
     if is_missing_factor(ty) {
-        return vec![DeclError {
-            code: "column_factor_missing",
-            path: String::new(),
-            message: "a factor column admits a missing cell with `type_option()` of the factor type, without `missing = TRUE`".to_string(),
-            fault: None,
-        }];
+        return vec![DeclError::of_kind(
+            String::new(),
+            K::ColumnFactorMissing { column: None },
+        )];
     }
     if is_position(ty) {
-        return vec![DeclError {
-            code: "column_type",
-            path: String::new(),
-            message: format!("a column holds no {POSITION_COLUMN}"),
-            fault: None,
-        }];
+        return vec![DeclError::of_kind(
+            String::new(),
+            K::ColumnType { position: true },
+        )];
     }
     if !is_column_type(ty) {
-        return vec![DeclError {
-            code: "column_type",
-            path: String::new(),
-            message: "a column's type is a scalar, a factor, or type_option() of one".to_string(),
-            fault: None,
-        }];
+        return vec![DeclError::of_kind(
+            String::new(),
+            K::ColumnType { position: false },
+        )];
     }
     let doc = IrDocument {
         ir_version: super::document::IR_VERSION,
@@ -1709,9 +1558,11 @@ impl Checker<'_> {
             || doc.functions.iter().any(|f| f.name.as_str() == name)
         {
             self.report(
-                "duplicate_type",
                 &format!("/types/{index}/name"),
-                format!("duplicate type or trait `{name}`"),
+                K::DuplicateType {
+                    name: name.to_string(),
+                    generic: None,
+                },
             );
         }
     }
@@ -1733,14 +1584,12 @@ impl Checker<'_> {
                 .filter(|t| t.name.as_str() == name && t.generic)
                 .filter_map(|t| t.methods.first())
                 .find(|m| m.name.is_replacement());
-            let note = match setter {
-                Some(m) => format!("; `{name}` is the trait of generic `{}`", m.name),
-                None => String::new(),
-            };
             self.report(
-                "duplicate_type",
                 &format!("/traits/{index}/name"),
-                format!("duplicate type or trait `{name}`{note}"),
+                K::DuplicateType {
+                    name: name.to_string(),
+                    generic: setter.map(|m| m.name.to_string()),
+                },
             );
         }
     }
@@ -1765,34 +1614,25 @@ impl Checker<'_> {
             {
                 // A generic is named by its method, which differs from its
                 // trait's name for a replacement generic.
-                let what = |x: &TraitDef| {
+                let owner = |x: &TraitDef| {
                     if x.generic {
                         let shown = x
                             .methods
                             .first()
                             .map_or(x.name.as_str(), |m| m.name.as_str());
-                        format!("generic `{shown}`")
+                        Owner::Generic(shown.to_string())
                     } else {
-                        format!("trait `{}`", x.name)
+                        Owner::Trait(x.name.to_string())
                     }
                 };
-                let shared = if om.name == m.name {
-                    String::new()
-                } else {
-                    format!(
-                        " (as `{}`, by the identifier `{id}` of the other bindings)",
-                        om.name
-                    )
-                };
                 self.report(
-                    "duplicate_generic",
                     &format!("/traits/{index}/methods/{j}/name"),
-                    format!(
-                        "`{}` of {} is also a method of {}{shared}; a namespace has one generic per name",
-                        m.name,
-                        what(t),
-                        what(other)
-                    ),
+                    K::DuplicateGeneric {
+                        method: m.name.to_string(),
+                        owner: owner(t),
+                        other: owner(other),
+                        shared: (om.name != m.name).then(|| (om.name.to_string(), id.to_string())),
+                    },
                 );
             }
         }
@@ -1807,21 +1647,21 @@ impl Checker<'_> {
             TypeDef::Struct(s) => c.struct_def(s, path),
             TypeDef::Table(t) => c.table_def(t, path),
             TypeDef::Enum(e) => {
-                c.class_name(&e.name, "type", &format!("{path}/name"));
+                c.class_name(&e.name, Item::Type, &format!("{path}/name"));
                 c.version(e.version, &format!("{path}/version"));
                 c.unique(
                     e.variants
                         .iter()
                         .enumerate()
                         .map(|(j, v)| (v.name.as_str(), format!("{path}/variants/{j}/name"))),
-                    "variant",
-                    "duplicate_variant",
+                    Item::Variant,
                 );
                 if e.variants.is_empty() {
                     c.report(
-                        "enum_empty",
                         &format!("{path}/variants"),
-                        format!("enum `{}` has no variants", e.name),
+                        K::EnumEmpty {
+                            name: e.name.to_string(),
+                        },
                     );
                 }
                 let mut wrapped = HashSet::new();
@@ -1829,15 +1669,13 @@ impl Checker<'_> {
                     let vpath = format!("{path}/variants/{j}");
                     if v.name.as_str() == RESERVED_VARIANT {
                         c.report(
-                            "name_reserved",
                             &format!("{vpath}/name"),
-                            format!(
-                                "variant name `{RESERVED_VARIANT}` is reserved: `{}@{RESERVED_VARIANT}` converts to the enum through its `From` impls",
-                                e.name
-                            ),
+                            K::NameReserved {
+                                r#enum: e.name.to_string(),
+                            },
                         );
                     } else {
-                        c.class_name(&v.name, "variant", &format!("{vpath}/name"));
+                        c.class_name(&v.name, Item::Variant, &format!("{vpath}/name"));
                     }
                     if let VariantKind::Newtype { of } = &v.kind {
                         c.newtype(doc, of, &e.tag, &format!("{vpath}/of"), &mut wrapped);
@@ -1847,13 +1685,12 @@ impl Checker<'_> {
                         c.rules(rules, fields, Scope::Fields, &format!("{vpath}/rules"));
                         if let Some(k) = fields.iter().position(|f| f.name == e.tag) {
                             c.report(
-                            "field_is_tag",
-                            &format!("{vpath}/fields/{k}/name"),
-                            format!(
-                                "field `{}` of variant `{}` has the name of the enum's tag member; rename the field or set `tag =`",
-                                e.tag, v.name
-                            ),
-                        );
+                                &format!("{vpath}/fields/{k}/name"),
+                                K::VariantFieldIsTag {
+                                    tag: e.tag.to_string(),
+                                    variant: v.name.to_string(),
+                                },
+                            );
                         }
                     }
                 }
@@ -1865,34 +1702,30 @@ impl Checker<'_> {
 /// `too_deep` at `path`: a field type or an expression that nests deeper
 /// than [`MAX_NESTING`] levels.
 pub(crate) fn too_deep_error(path: &str) -> DeclError {
-    DeclError {
-        code: "too_deep",
-        path: path.to_string(),
-        message: format!("a field type and an expression nest at most {MAX_NESTING} levels deep"),
-        fault: None,
-    }
+    DeclError::of_kind(path, K::TooDeep)
 }
 
 /// `param_default` at `path`: the default of the parameter `name`, which
 /// has no type; a default is a value of its parameter's type.
 pub(crate) fn param_default_error(path: &str, name: &str) -> DeclError {
-    DeclError {
-        code: "param_default",
-        path: path.to_string(),
-        message: format!("the default of parameter `{name}` is given with its type"),
-        fault: None,
-    }
+    DeclError::of_kind(
+        path,
+        K::ParamDefault {
+            param: name.to_string(),
+        },
+    )
 }
 
 /// `default_invalid` at `path`: the default of the field or the parameter
 /// `name` is no value of its type, for the reason `why`.
 pub(crate) fn default_invalid_error(path: &str, name: &str, why: &str) -> DeclError {
-    DeclError {
-        code: "default_invalid",
-        path: path.to_string(),
-        message: format!("the default of `{name}` is invalid: {why}"),
-        fault: None,
-    }
+    DeclError::of_kind(
+        path,
+        K::DefaultInvalid {
+            name: name.to_string(),
+            why: why.to_string(),
+        },
+    )
 }
 
 /// `extension_value_invalid` at `path`: the value of the extension `key` is
@@ -1900,12 +1733,13 @@ pub(crate) fn default_invalid_error(path: &str, name: &str, why: &str) -> DeclEr
 /// number without a literal or a host's value of a class.
 /// spec: R8/class-system#free-form-values
 pub(crate) fn extension_value_invalid_error(path: &str, key: &str, why: &str) -> DeclError {
-    DeclError {
-        code: "extension_value_invalid",
-        path: path.to_string(),
-        message: format!("the value of extension `{key}` is invalid: {why}"),
-        fault: None,
-    }
+    DeclError::of_kind(
+        path,
+        K::ExtensionValueInvalid {
+            key: key.to_string(),
+            why: why.to_string(),
+        },
+    )
 }
 
 /// Whether a field type nests at most `levels` deep.
@@ -2121,23 +1955,23 @@ pub fn ambiguity_error(
     a: &super::dispatch::Ambiguity,
     path_of: &dyn Fn(&super::decl::ImplDef) -> String,
 ) -> DeclError {
-    use super::dispatch::tuple_text;
     let (x, y) = (impls[a.first], impls[a.second]);
     let arity = a.meet.len();
-    DeclError {
-        code: "dispatch_ambiguous",
-        path: path_of(x),
-        message: format!(
-            "the impls of `{}` for ({}) and for ({}) are each more specific in one position, so a call on ({}) is ambiguous; implement `{}` for ({})",
-            x.r#trait,
-            tuple_text(super::dispatch::positions(x, arity)),
-            tuple_text(super::dispatch::positions(y, arity)),
-            tuple_text(&a.meet),
-            x.r#trait,
-            tuple_text(&a.meet)
-        ),
-        fault: None,
-    }
+    let positions = |i| {
+        super::dispatch::positions(i, arity)
+            .into_iter()
+            .cloned()
+            .collect()
+    };
+    DeclError::of_kind(
+        path_of(x),
+        K::DispatchAmbiguous {
+            r#trait: x.r#trait.to_string(),
+            first: positions(x),
+            second: positions(y),
+            meet: a.meet.clone(),
+        },
+    )
 }
 
 /// The problems of the trait at `index` of `doc`: those that
@@ -2178,6 +2012,7 @@ mod tests {
             path: path.to_string(),
             message: message.to_string(),
             fault: None,
+            kind: None,
         };
         let errors = [
             problem("duplicate_field", "/fields/1/name", "duplicate field `x`"),
@@ -2190,5 +2025,22 @@ mod tests {
              the declaration does not read [declaration_not_read]"
         );
         assert_eq!(errors[0].to_string(), problem_lines(&errors[..1], s));
+    }
+
+    /// A fill policy on a column of a table, which only a table built through
+    /// the Rust API carries, is `resolve_position` at the column's `resolve`.
+    #[test]
+    fn a_fill_policy_on_a_column_is_refused() {
+        let text = r#"{"$ir": 1, "namespace": "ns", "types": [{"kind": "table",
+            "name": "T", "version": 1, "columns": [{"name": "a",
+            "type": {"kind": "option", "inner": {"kind": "logical"}}}]}]}"#;
+        let mut doc = IrDocument::from_json(text, &crate::rules::NoLookup).expect("a document");
+        let TypeDef::Table(t) = &mut doc.types[0] else {
+            panic!("a table");
+        };
+        t.columns[0].field.resolve = Some(Resolve::Context);
+        let errors = check_document(&doc);
+        let got: Vec<(&str, &str)> = errors.iter().map(|e| (e.code, e.path.as_str())).collect();
+        assert_eq!(got, [("resolve_position", "/types/0/columns/0/resolve")]);
     }
 }

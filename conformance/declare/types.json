@@ -3930,6 +3930,41 @@
       "expect": {
         "errors": []
       }
+    },
+    {
+      "id": "resolve-not-option",
+      "description": "A fill policy belongs to a field of type `option()`, whose value a fill can leave absent.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "logical"
+                },
+                "resolve": {
+                  "policy": "context"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "resolve_option",
+            "path": "/types/0/fields/0/resolve"
+          }
+        ]
+      }
     }
   ]
 }

@@ -565,6 +565,7 @@ pub fn check_param_defaults(
                 path: format!("{path}/rules/{}", v.index),
                 message: format!("{}, {consequence}", v.sentence),
                 fault: None,
+                kind: None,
             }
         })
         .collect()

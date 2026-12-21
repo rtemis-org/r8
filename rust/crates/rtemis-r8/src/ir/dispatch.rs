@@ -60,6 +60,7 @@ pub fn check_impl(lookup: &dyn TypeLookup, ns: &Name, imp: &ImplDef, path: &str)
                     tuple()
                 ),
                 fault: None,
+                kind: None,
             }];
         }
     }
@@ -76,6 +77,7 @@ pub fn check_impl(lookup: &dyn TypeLookup, ns: &Name, imp: &ImplDef, path: &str)
                 tuple()
             ),
             fault: None,
+            kind: None,
         });
     }
     out
@@ -142,6 +144,7 @@ pub fn check_required(lookup: &dyn TypeLookup, imp: &ImplDef, path: &str) -> Vec
                 imp.r#trait, imp.target
             ),
             fault: None,
+            kind: None,
         }];
     };
     let mut out = Vec::new();
@@ -155,6 +158,7 @@ pub fn check_required(lookup: &dyn TypeLookup, imp: &ImplDef, path: &str) -> Vec
                     imp.r#trait, r.name
                 ),
                 fault: None,
+                kind: None,
             }),
             Some(f) if !super::fit::fits(lookup, &f.ty, &r.ty) => out.push(DeclError {
                 code: "required_field_type",
@@ -164,6 +168,7 @@ pub fn check_required(lookup: &dyn TypeLookup, imp: &ImplDef, path: &str) -> Vec
                     imp.r#trait, r.name
                 ),
                 fault: None,
+                kind: None,
             }),
             Some(_) => {}
         }
@@ -204,6 +209,7 @@ pub fn check_signatures(lookup: &dyn TypeLookup, imp: &ImplDef, path: &str) -> V
                         m.name
                     ),
                     fault: None,
+                    kind: None,
                 });
             }
         }
@@ -233,6 +239,7 @@ pub fn check_signatures(lookup: &dyn TypeLookup, imp: &ImplDef, path: &str) -> V
                     m.name, imp.r#trait, imp.target, imp.r#trait, m.name
                 ),
                 fault: None,
+                kind: None,
             });
         }
     }
@@ -281,6 +288,7 @@ fn check_arity(tr: &TraitDef, imp: &ImplDef, path: &str) -> Vec<DeclError> {
                 tr.extra_type_params
             ),
             fault: None,
+            kind: None,
         });
         return out;
     }
@@ -296,6 +304,7 @@ fn check_arity(tr: &TraitDef, imp: &ImplDef, path: &str) -> Vec<DeclError> {
                 imp.r#trait
             ),
             fault: None,
+            kind: None,
         });
     }
     for (k, p) in imp.type_args.iter().enumerate().skip(arity - 1) {
@@ -308,6 +317,7 @@ fn check_arity(tr: &TraitDef, imp: &ImplDef, path: &str) -> Vec<DeclError> {
                     imp.r#trait
                 ),
                 fault: None,
+                kind: None,
             });
         }
     }
@@ -373,6 +383,7 @@ pub fn duplicate_impls(docs: &DocumentSet, ns: &Name, imp: &ImplDef, path: &str)
                 d.namespace
             ),
             fault: None,
+            kind: None,
         })
         .collect()
 }

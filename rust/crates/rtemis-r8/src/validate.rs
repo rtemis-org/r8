@@ -3480,6 +3480,7 @@ impl<'l> Validator<'l, '_> {
                         path: String::new(),
                         message,
                         fault: None,
+                        kind: None,
                     },
                 ));
             }
