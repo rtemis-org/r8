@@ -596,3 +596,111 @@ fn json_text_at_a_hosts_untyped_place_takes_the_json_form() {
     let tagged = Tree::Object(Box::new([("$integer".into(), Tree::Num(Number::F64(1.5)))]));
     assert!(SelfDescribing::of_tree(&tagged).is_err());
 }
+
+#[test]
+fn a_semi_structured_value_holds_the_stored_form_of_the_seven_kinds() {
+    let text = |s: &str| Literal::Character(s.into());
+    let good = [
+        Literal::Null,
+        Literal::Logical(true),
+        Literal::Logical(false),
+        Literal::Integer(i32::MAX),
+        Literal::Integer(-i32::MAX),
+        double(1.5),
+        text("é"),
+        Literal::List(Box::new([])),
+        map(&[]),
+        map(&[
+            ("B", double(1.0)),
+            ("a", Literal::Null),
+            ("z", text("x")),
+            ("é", map(&[("k", Literal::Integer(1))])),
+        ]),
+    ];
+    for l in good {
+        let x = SemiStructured::try_from(l.clone()).unwrap();
+        assert_eq!(x.as_literal(), &l);
+        assert_eq!(x.as_ref(), &l);
+        assert_eq!(x.into_literal(), l);
+    }
+    // `-0.0` is held as `0.0`, at any depth.
+    let negative_zero = Literal::Double(Double::value(-0.0));
+    let x = SemiStructured::try_from(Literal::List(Box::new([negative_zero]))).unwrap();
+    assert_eq!(x.as_literal(), &Literal::List(Box::new([double(0.0)])));
+    // A list nests at most `MAX_NESTING` levels.
+    let nest = |n: u32| (0..n).fold(Literal::Null, |l, _| Literal::List(Box::new([l])));
+    assert!(SemiStructured::try_from(nest(crate::validate::MAX_NESTING)).is_ok());
+    let e = SemiStructured::try_from(nest(crate::validate::MAX_NESTING + 1)).unwrap_err();
+    assert_eq!(e.reason, Reason::TooDeep);
+    assert_eq!(e.path.len(), crate::validate::MAX_NESTING as usize);
+}
+
+#[test]
+fn a_semi_structured_value_refuses_each_departure_at_its_place() {
+    let refused = |l: Literal| {
+        let e = SemiStructured::try_from(l).unwrap_err();
+        (e.pointer(), e.to_string())
+    };
+    let at = |l: Literal| Literal::List(Box::new([map(&[("a", l)])]));
+    let cases = [
+        (
+            Literal::Integer(i32::MIN),
+            "-2147483648 lies outside R8's integers, -2147483647 to 2147483647",
+        ),
+        (
+            Literal::Double(Double::value(f64::NAN)),
+            "a constant is a finite number, and NaN is none",
+        ),
+        (
+            Literal::Double(Double::value(f64::INFINITY)),
+            "a constant is a finite number, and Inf is none",
+        ),
+        (
+            Literal::Date(1),
+            "a date is no value of type_semi_structured()",
+        ),
+        (
+            map(&[("$integer", Literal::Integer(1))]),
+            "The value must be a map whose names are not `$integer` alone, which R8's JSON form reads as an integer; found a map whose only name is `$integer`; give the member a name other than `$integer`.",
+        ),
+        (
+            map(&[("", Literal::Null)]),
+            "The value must be a key that is not empty.",
+        ),
+        (
+            map(&[("a", Literal::Null), ("a", Literal::Null)]),
+            "the key `a` appears twice",
+        ),
+        (
+            map(&[("b", Literal::Null), ("a", Literal::Null)]),
+            "the key `a` follows `b`, which it precedes in code-point order",
+        ),
+        (
+            map(&[("é", Literal::Null), ("z", Literal::Null)]),
+            "the key `z` follows `é`, which it precedes in code-point order",
+        ),
+    ];
+    for (l, message) in cases {
+        let (pointer, text) = refused(at(l.clone()));
+        assert_eq!(pointer, "/0/a", "{l:?}");
+        let (_, alone) = refused(l.clone());
+        assert_eq!(text, alone, "{l:?}");
+        assert_eq!(text, message, "{l:?}");
+    }
+}
+
+#[test]
+fn a_host_form_refuses_r_s_missing_integer() {
+    let e = literal(LiteralRef::new(&Literal::Integer(i32::MIN)), 10).unwrap_err();
+    assert_eq!(e.reason, Reason::IntegerRange(-2_147_483_648));
+    let e = literal(
+        LiteralRef::new(&Literal::List(Box::new([Literal::Integer(i32::MIN)]))),
+        10,
+    )
+    .unwrap_err();
+    assert_eq!(e.pointer(), "/0");
+    assert_eq!(
+        literal(LiteralRef::new(&Literal::Integer(-i32::MAX)), 10),
+        Ok(Literal::Integer(-i32::MAX))
+    );
+}

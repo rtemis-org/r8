@@ -848,6 +848,34 @@ impl Encode for Value {
     }
 }
 
+impl Encode for crate::semi_structured::SemiStructured {
+    fn field_type() -> FieldType {
+        FieldType::SemiStructured
+    }
+    fn encode(&self) -> Result<Value, String> {
+        let t = self
+            .as_literal()
+            .to_tree(&FieldType::SemiStructured, &NoLookup)
+            .map_err(|e| refusal::literal_failed(&e))?;
+        serde_json::to_value(&t).map_err(|e| e.to_string())
+    }
+    fn decode(v: &Value) -> Result<Self, String> {
+        Literal::of(
+            crate::access::Json::new(v),
+            &FieldType::SemiStructured,
+            &NoLookup,
+        )
+        .and_then(Self::try_from)
+        .map_err(|e| refusal::literal_failed(&e))
+    }
+    fn to_literal(&self) -> Result<Literal, String> {
+        Ok(self.as_literal().clone())
+    }
+    fn from_literal(l: &Literal) -> Result<Self, String> {
+        Self::try_from(l.clone()).map_err(|e| refusal::literal_failed(&e))
+    }
+}
+
 impl<T: Encode> Encode for Vec<T> {
     fn field_type() -> FieldType {
         FieldType::Vec {
@@ -1163,6 +1191,7 @@ pub fn name(s: &str) -> Name {
 /// words each.
 /// spec: R8/cleanup/log/design-2026-12-20-encode.md, "The design", errors
 pub mod refusal {
+    use crate::ir::LiteralError;
     use crate::problem::number_text;
 
     /// The refusal of a type that implements no typed form.
@@ -1204,6 +1233,18 @@ pub mod refusal {
             "{} is a double that `f32` does not hold exactly",
             number_text(x)
         )
+    }
+
+    /// The refusal of a literal, `e`: its message, after the place within
+    /// the value where `e` names one.
+    pub fn literal_failed(e: &LiteralError) -> String {
+        let at = e.pointer();
+        let message = e.message_in(&crate::problem::Neutral);
+        if at.is_empty() {
+            message
+        } else {
+            format!("at `{at}`: {message}")
+        }
     }
 
     /// The refusal of the field `name`: `reason`, or, for a sensitive field,

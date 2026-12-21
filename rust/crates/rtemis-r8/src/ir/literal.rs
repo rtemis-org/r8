@@ -230,6 +230,14 @@ pub enum Reason {
     UnknownMember(Box<str>),
     /// A key that a map holds twice.
     RepeatedKey(Box<str>),
+    /// Two keys of a map out of code-point order: the first as given, and
+    /// the key after it, which comes before it in that order.
+    KeyOrder {
+        /// The key given first.
+        first: Box<str>,
+        /// The key given after `first`.
+        second: Box<str>,
+    },
     /// A variant that the enum does not declare.
     UnknownVariant(Box<str>),
     /// A named type that the lookup does not hold.
@@ -368,6 +376,10 @@ impl std::fmt::Display for Reason {
             Reason::Constant(e) => write!(f, "{e}"),
             Reason::UnknownMember(m) => write!(f, "the type declares no member `{m}`"),
             Reason::RepeatedKey(k) => write!(f, "the key `{k}` appears twice"),
+            Reason::KeyOrder { first, second } => write!(
+                f,
+                "the key `{second}` follows `{first}`, which it precedes in code-point order"
+            ),
             Reason::UnknownVariant(v) => write!(f, "the enum declares no variant `{v}`"),
             Reason::UnknownType(q) => write!(f, "the type `{q}` is not declared"),
             Reason::Unnamed(m) => f.write_str(m),

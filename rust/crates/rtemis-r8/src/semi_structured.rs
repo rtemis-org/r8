@@ -10,7 +10,9 @@
 //! name is `$integer` is refused (`map_name_reserved`), since its JSON form
 //! is the JSON form of an integer.
 //!
-//! [`literal`] builds a value's [`Literal`]; [`tagged_integer`] reads the
+//! [`SemiStructured`] is the Rust type of `type_semi_structured()`, a
+//! [`Literal`] of the seven kinds in the stored form. [`literal`] builds a
+//! value's [`Literal`] from a host's form; [`tagged_integer`] reads the
 //! JSON form of an integer, `{"$integer": n}`, in a document; and
 //! [`check_literal`] checks the names of a literal that a `.r8d` file holds.
 //! The validator, the content hash, and the writer of documents walk the
@@ -84,14 +86,15 @@ pub(crate) fn reserved_form() -> Form {
 
 /// The literal of a value of `type_semi_structured()` in a host's form, whose lists and
 /// maps nest at most `levels` deep: `-0` held as `0`, and the names of each
-/// map in code-point order. A node outside the seven kinds, a map of an
-/// empty or a repeated name, and a map whose only name is `$integer` are
-/// refused at their place.
+/// map in code-point order. A node outside the seven kinds, an integer
+/// outside R8's domain (R's `NA_integer_` among them), a map of an empty or
+/// a repeated name, and a map whose only name is `$integer` are refused at
+/// their place.
 pub fn literal<'a, A: Access<'a>>(v: A, levels: u32) -> Result<Literal, LiteralError> {
     Ok(match v.semi_structured()? {
         SemiNode::Null => Literal::Null,
         SemiNode::Logical(b) => Literal::Logical(b),
-        SemiNode::Integer(x) => Literal::Integer(x),
+        SemiNode::Integer(x) => Literal::Integer(integer(x)?),
         SemiNode::Double(x) => Literal::Double(Double::constant(x).map_err(Reason::Constant)?),
         SemiNode::Character(s) => Literal::Character(s.into()),
         SemiNode::List(n) => {
@@ -130,6 +133,105 @@ pub fn literal<'a, A: Access<'a>>(v: A, levels: u32) -> Result<Literal, LiteralE
             Literal::Map(members.into_boxed_slice())
         }
     })
+}
+
+/// `x`, an integer of a host's form, where it is one of R8's integers;
+/// `i32::MIN`, R's `NA_integer_`, is refused.
+fn integer(x: i32) -> Result<i32, LiteralError> {
+    if x == i32::MIN {
+        Err(Reason::IntegerRange(i64::from(x)).into())
+    } else {
+        Ok(x)
+    }
+}
+
+/// A value of `type_semi_structured()`: a [`Literal`] of the seven kinds in
+/// the stored form, which [`TryFrom<Literal>`] checks. A list and a map nest
+/// at most [`crate::validate::MAX_NESTING`] levels; an integer is one of R8's
+/// integers, -2147483647 to 2147483647; a double is finite, and `-0.0` is
+/// held as `0.0`; the names of each map are non-empty, distinct, and in
+/// code-point order, as given, and a map whose only name is `$integer` is
+/// refused.
+/// spec: R8/class-system#free-form-values
+#[derive(Debug, Clone, PartialEq)]
+pub struct SemiStructured(Literal);
+
+impl SemiStructured {
+    /// The value's literal.
+    pub fn as_literal(&self) -> &Literal {
+        &self.0
+    }
+
+    /// The value's literal, owned.
+    pub fn into_literal(self) -> Literal {
+        self.0
+    }
+}
+
+impl AsRef<Literal> for SemiStructured {
+    fn as_ref(&self) -> &Literal {
+        &self.0
+    }
+}
+
+impl TryFrom<Literal> for SemiStructured {
+    type Error = LiteralError;
+
+    /// The value of `l` where `l` is a value of `type_semi_structured()` in
+    /// the stored form; the first departure, at its place, where it is not.
+    fn try_from(mut l: Literal) -> Result<Self, LiteralError> {
+        stored(&mut l, crate::validate::MAX_NESTING)?;
+        Ok(SemiStructured(l))
+    }
+}
+
+/// Checks that `l`, nesting at most `levels` deep, is a value of
+/// `type_semi_structured()` in the stored form, and writes each `-0.0` as
+/// `0.0`.
+fn stored(l: &mut Literal, levels: u32) -> Result<(), LiteralError> {
+    match l {
+        Literal::Null | Literal::Logical(_) | Literal::Character(_) => {}
+        Literal::Integer(x) => {
+            integer(*x)?;
+        }
+        Literal::Double(d) => *d = Double::constant(d.get()).map_err(Reason::Constant)?,
+        Literal::List(xs) => {
+            if levels == 0 {
+                return Err(Reason::TooDeep.into());
+            }
+            for (i, x) in xs.iter_mut().enumerate() {
+                stored(x, levels - 1).map_err(|e| e.within(Step::Item(i)))?;
+            }
+        }
+        Literal::Map(m) => {
+            if levels == 0 {
+                return Err(Reason::TooDeep.into());
+            }
+            if is_integer_form(m) {
+                return Err(reserved_form().into());
+            }
+            if m.iter().any(|(k, _)| k.is_empty()) {
+                return Err(empty_name().into());
+            }
+            for w in m.windows(2) {
+                if w[0].0 == w[1].0 {
+                    return Err(Reason::RepeatedKey(w[0].0.clone()).into());
+                }
+                if w[0].0 > w[1].0 {
+                    return Err(Reason::KeyOrder {
+                        first: w[0].0.clone(),
+                        second: w[1].0.clone(),
+                    }
+                    .into());
+                }
+            }
+            for (k, x) in m.iter_mut() {
+                stored(x, levels - 1).map_err(|e| e.within(Step::Member(k.clone())))?;
+            }
+        }
+        other => return Err(kind_refusal(other).into()),
+    }
+    Ok(())
 }
 
 /// The extensions of a field in a host's form: a map whose names are

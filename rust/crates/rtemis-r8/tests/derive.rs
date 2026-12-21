@@ -725,3 +725,61 @@ fn the_typed_form_refuses_what_its_type_does_not_hold() {
         "`serde_json::value::Value` implements no typed form (`to_literal`, `from_literal`)"
     );
 }
+
+#[test]
+fn a_semi_structured_value_reads_and_writes_its_stored_form() {
+    use rtemis_r8::ir::{Double, Literal};
+    use rtemis_r8::semi_structured::SemiStructured;
+    let d = |x: f64| Literal::Double(Double::value(x));
+    let map = |m: Vec<(&str, Literal)>| {
+        Literal::Map(
+            m.into_iter()
+                .map(|(k, v)| (Box::<str>::from(k), v))
+                .collect(),
+        )
+    };
+    let value = map(vec![
+        ("a", Literal::Integer(-2_147_483_647)),
+        (
+            "b",
+            Literal::List(Box::new([d(1.5), Literal::Null, Literal::Logical(true)])),
+        ),
+        ("é", map(vec![("k", Literal::Character("x".into()))])),
+    ]);
+    same_forms(SemiStructured::try_from(value).unwrap());
+    same_forms(SemiStructured::try_from(Literal::Null).unwrap());
+    // An integer writes as `{"$integer": n}`, and a plain number reads as a
+    // double.
+    let one = SemiStructured::try_from(Literal::Integer(1)).unwrap();
+    assert_eq!(one.encode(), Ok(json!({"$integer": 1})));
+    assert_eq!(
+        SemiStructured::decode(&json!(1)).unwrap().as_literal(),
+        &d(1.0)
+    );
+    // A document's names are put into code-point order; a literal's are
+    // checked as given.
+    let read = SemiStructured::decode(&json!({"b": 1, "a": 2})).unwrap();
+    assert_eq!(read.as_literal(), &map(vec![("a", d(2.0)), ("b", d(1.0))]));
+    assert_eq!(
+        SemiStructured::from_literal(&map(vec![("b", d(1.0)), ("a", d(2.0))])).unwrap_err(),
+        "the key `a` follows `b`, which it precedes in code-point order"
+    );
+    assert_eq!(
+        SemiStructured::from_literal(&Literal::List(Box::new([Literal::Integer(i32::MIN)])))
+            .unwrap_err(),
+        "at `/0`: -2147483648 lies outside R8's integers, -2147483647 to 2147483647"
+    );
+    // A document's `null` at an `Option` is `None`, as for every type.
+    assert_eq!(
+        Option::<SemiStructured>::decode(&serde_json::Value::Null),
+        Ok(None)
+    );
+    assert_eq!(
+        Option::<SemiStructured>::from_literal(&Literal::Null),
+        Ok(None)
+    );
+    assert_eq!(
+        Some(SemiStructured::try_from(Literal::Null).unwrap()).to_literal(),
+        Ok(Literal::Null)
+    );
+}
