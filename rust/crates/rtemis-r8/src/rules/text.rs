@@ -37,6 +37,10 @@ struct Writer<'s> {
     s: &'s dyn Syntax,
 }
 
+/// The precedence of the comparisons, which take no comparison as an operand
+/// without parentheses on either side: R's parser refuses `a < b < c`.
+const COMPARISON: u8 = 4;
+
 /// The binding strength of an infix or prefix operator, after R's
 /// `?Syntax`: a larger value binds more tightly.
 fn precedence(op: Operator, unary: bool) -> Option<u8> {
@@ -55,7 +59,7 @@ fn precedence(op: Operator, unary: bool) -> Option<u8> {
         | Operator::Lt
         | Operator::Le
         | Operator::Gt
-        | Operator::Ge => 4,
+        | Operator::Ge => COMPARISON,
         Operator::Not => 3,
         Operator::And => 2,
         Operator::Or => 1,
@@ -151,7 +155,8 @@ fn json(e: &Logic) -> String {
 impl Writer<'_> {
     /// The text of `e` as the operand of an operator of precedence `outer`, in
     /// parentheses when it binds less tightly, or as tightly on the side that
-    /// the operator does not group from (`right`).
+    /// the operator does not group from (`right`) or on either side of a
+    /// comparison.
     fn operand(&self, e: &Logic, outer: u8, right: bool) -> String {
         let inner = match e {
             Logic::Call { op, args, .. } => precedence(*op, args.len() == 1),
@@ -159,7 +164,9 @@ impl Writer<'_> {
         };
         let t = self.write(e);
         match inner {
-            Some(p) if p < outer || (right && p == outer) => format!("({t})"),
+            Some(p) if p < outer || (p == outer && (right || outer == COMPARISON)) => {
+                format!("({t})")
+            }
             _ => t,
         }
     }
@@ -223,7 +230,12 @@ impl Writer<'_> {
                             operands.join(", ")
                         )
                     }
-                    (Operator::Sub, 1) => format!("-{}", self.operand(&args[0], 8, false)),
+                    // A minus of a number keeps its parentheses: `-1` is the
+                    // negative literal, and `-(1)` the minus of `1`.
+                    (Operator::Sub, 1) => match self.number(&args[0]) {
+                        Some(n) => format!("-({n})"),
+                        None => format!("-{}", self.operand(&args[0], 8, false)),
+                    },
                     // A typed function: its qualified name, then its arguments by
                     // name.
                     (Operator::Call, n) if n % 2 == 1 => {
@@ -240,7 +252,8 @@ impl Writer<'_> {
                         format!("{name}({})", parts.join(", "))
                     }
                     // A selection of columns: the names given, then each other
-                    // argument by its name, one string as itself.
+                    // argument by its name, one string as itself; an empty
+                    // list of names by its name, which `each()` alone omits.
                     (Operator::Each, n) if n % 2 == 0 => {
                         let mut parts = Vec::with_capacity(n / 2);
                         for pair in args.chunks(2) {
@@ -248,7 +261,7 @@ impl Writer<'_> {
                             else {
                                 return json(e);
                             };
-                            if key == "names" {
+                            if key == "names" && !values.is_empty() {
                                 parts.extend(values.iter().map(|x| self.write(x)));
                             } else if let [one] = &**values {
                                 parts.push(format!("{key} = {}", self.write(one)));
@@ -379,6 +392,34 @@ mod tests {
         assert_eq!(t(json!({"^": [{"^": [{"val": ["a"]}, 2]}, 3]})), "(a^2)^3");
         assert_eq!(t(json!({"^": [{"-": [{"val": ["a"]}]}, 2]})), "(-a)^2");
         assert_eq!(t(json!({"^": [-2, 2]})), "(-2)^2");
+        assert_eq!(t(json!({"-": [1.5]})), "-(1.5)");
+        assert_eq!(t(json!({"-": [{"$integer": -1}]})), "-(-1)");
+        assert_eq!(t(json!({"-": [{"-": [{"val": ["a"]}]}]})), "--a");
+        assert_eq!(
+            t(json!({"-": [{"val": ["a"]}, {"$integer": -1}]})),
+            "a - -1"
+        );
+        assert_eq!(
+            t(json!({"<": [{"<": [{"val": ["a"]}, {"val": ["b"]}]}, {"val": ["c"]}]})),
+            "(a < b) < c"
+        );
+        assert_eq!(
+            t(json!({"===": [{"<": [{"val": ["a"]}, {"val": ["b"]}]}, {"val": ["c"]}]})),
+            "(a < b) == c"
+        );
+        assert_eq!(
+            t(json!({"===": [{"val": ["c"]}, {"<": [{"val": ["a"]}, {"val": ["b"]}]}]})),
+            "c == (a < b)"
+        );
+        assert_eq!(
+            t(json!({"<": [{"+": [{"val": ["a"]}, 1]}, {"val": ["c"]}]})),
+            "a + 1 < c"
+        );
+        assert_eq!(
+            t(json!({"each": ["names", [], "base_type", ["double"]]})),
+            "each(names = c(), base_type = \"double\")"
+        );
+        assert_eq!(t(json!({"each": ["names", []]})), "each(names = c())");
         assert_eq!(
             t(json!({"mean": [{"na_rm": [{"val": ["sbp"]}]}]})),
             "mean(sbp, na.rm = TRUE)"
@@ -448,6 +489,7 @@ mod tests {
         assert_eq!(r(json!({"+": [{"val": ["a"]}, 1]})), "a + 1");
         assert_eq!(r(json!({"-": [{"val": ["a"]}, int(-2)]})), "a - -2L");
         assert_eq!(r(json!({"^": [int(-2), int(2)]})), "(-2L)^2L");
+        assert_eq!(r(json!({"-": [int(1)]})), "-(1L)");
         assert_eq!(
             r(json!({">": [{"val": ["a"]}, 3000000000u64]})),
             "a > 3000000000"

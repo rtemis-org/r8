@@ -720,6 +720,96 @@
       "expect": {
         "text": "median(each())"
       }
+    },
+    {
+      "id": "minus-of-a-number",
+      "description": "A minus of a number keeps its parentheses: `-1` is the negative literal, and `-(1)` the minus of the literal `1`.",
+      "op": "text",
+      "input": {
+        "-": [
+          {
+            "$integer": 1
+          }
+        ]
+      },
+      "expect": {
+        "text": "-(1)",
+        "r": "-(1L)"
+      }
+    },
+    {
+      "id": "minus-of-a-negative-number",
+      "description": "A minus of a negative literal keeps its parentheses.",
+      "op": "text",
+      "input": {
+        "-": [
+          {
+            "$integer": -1
+          }
+        ]
+      },
+      "expect": {
+        "text": "-(-1)",
+        "r": "-(-1L)"
+      }
+    },
+    {
+      "id": "comparison-of-a-comparison",
+      "description": "A comparison as an operand of a comparison is in parentheses on either side.",
+      "op": "text",
+      "input": {
+        "===": [
+          {
+            "<": [
+              {
+                "val": [
+                  "a"
+                ]
+              },
+              {
+                "val": [
+                  "b"
+                ]
+              }
+            ]
+          },
+          {
+            "<": [
+              {
+                "val": [
+                  "c"
+                ]
+              },
+              {
+                "val": [
+                  "d"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "(a < b) == (c < d)"
+      }
+    },
+    {
+      "id": "a-selection-of-no-names",
+      "description": "A selection whose list of names is empty writes the list by its name, which `each()` alone omits.",
+      "op": "text",
+      "input": {
+        "each": [
+          "names",
+          [],
+          "base_type",
+          [
+            "double"
+          ]
+        ]
+      },
+      "expect": {
+        "text": "each(names = c(), base_type = \"double\")"
+      }
     }
   ]
 }

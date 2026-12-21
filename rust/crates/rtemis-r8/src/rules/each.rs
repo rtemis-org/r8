@@ -609,7 +609,10 @@ fn outer_function(e: &Logic) -> Option<String> {
             Some(q.rsplit("::").next().unwrap_or(q).to_string())
         }
         Operator::Each => None,
-        op => super::text::function(*op).map(|f| f.replace('.', "_")),
+        // R's spelling, whatever notation a writer of rule text takes, so that
+        // a column's name stays one name in every host.
+        op => super::spelling::r_spelling(*op, super::spelling::Form::Function)
+            .map(|f| f.replace('.', "_")),
     }
 }
 

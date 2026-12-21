@@ -524,6 +524,24 @@ test_that("a comparison with a missing constant is refused, in R and in JSONLogi
   expect_true(inherits(S(seed = 1L, n = 1L), "r8_value"))
 })
 
+test_that("a minus of a number and a comparison of a comparison print in parentheses", {
+  # spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+  for (text in c("x > -(1L)", "x > -(-1L)", "(a < b) == c", "c == (a < b)")) {
+    e <- r8_logic(str2lang(text))
+    expect_identical(r8_rule_text(e), text)
+  }
+  expect_identical(r8_rule_text(r8_logic(quote(x > -1L))), "x > -1L")
+  expect_false(identical(
+    r8_logic(quote(x > -(1L))),
+    r8_logic(quote(x > -1L))
+  ))
+  each <- r8_logic(quote(each(names = c(), base_type = "double")))
+  expect_identical(
+    r8_rule_text(each),
+    "each(names = c(), base_type = \"double\")"
+  )
+})
+
 test_that("else if is the flat form of if, and a parenthesized if after else the nested one", {
   # spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
   # Air writes an `else if` chain with braces, which R's reader of rules

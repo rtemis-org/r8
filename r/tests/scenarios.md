@@ -4,12 +4,12 @@
 
 ## Essentials
 
-What each feature does, in 96 files of 1125 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 96 files of 1126 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
 | `test-101-declare.R` | Declarations: structs, enums, traits, and impls written in R. | 30 |
-| `test-102-rules.R` | Rules: conditions that a value as a whole satisfies, such as lo <= hi. | 19 |
+| `test-102-rules.R` | Rules: conditions that a value as a whole satisfies, such as lo <= hi. | 20 |
 | `test-103-extends.R` | Structs that extend another struct. | 5 |
 | `test-104-dyn.R` | Fields that hold a value of any type that implements a trait, type_dyn(Trait), or of any struct that extends another, type_subtype(Struct). | 9 |
 | `test-105-messages-golden.R` | The golden file of R8's messages: each sample of `fixtures/messages.rds`, a key, its facts, and its severity as R8's own calls of `r8_message()` gave them in a run of these tests, renders as `fixtures/messages.txt` holds it. A sample of a value's problems names its recipe instead, the call that R8 refuses (`golden_recipes()`), whose call of `r8_message()` gives its key, facts, and severity when the test runs. The file holds no R8 value, whose record a change of R8's format makes unreadable: a fact that held one names it (class `r8_golden_build`), and `golden_builds()` builds it by R8's calls when the test runs. `R8_UPDATE_MESSAGES=true` writes the file from the current renderings. Each call that a suggestion of the file holds is a call that R8 accepts. | 2 |
@@ -107,7 +107,7 @@ What each feature does, in 96 files of 1125 tests. The runtime has its own tests
 
 ## Scenarios
 
-What happens to a user: 149 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
+What happens to a user: 150 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
 
 ### A. One session: a user declares a type again at the console
 
@@ -139,6 +139,7 @@ What happens to a user: 149 scenarios, of which 1 are open, since what R8 is to 
 | A24 | a default that a later declaration makes invalid is refused at the construction | A user declares `Inner` with `x >= 0` and `Outer`, whose field `inner` defaults to `Inner(x = 2)`, and constructs `Outer(n = 1)`; later in the session the user declares `Inner` again with `x >= 5`, and calls `Outer(n = 1)` again. | The construction keeps the default unchecked, so `Outer` holds an `Inner` of `x = 2`, which no value of the new `Inner` admits. | The second construction is refused with the default's fault at `inner$x` (`below_min`), as for `Outer(n = 1, inner = list(x = 2))` given whole; a value whose `inner` is given and valid under the new declaration is constructed. | one session |
 | A25 | a refused change of a sensitive field shows its path and withholds its value | A user declares `Account` with a `sensitive` field `token` of a pattern, constructs a valid value `x`, and writes `x$token <- "ABC"`, a token that the pattern refuses. | The refusal shows the token, as a check of the field alone would, or names the field without its place in the value. | The write is refused with `pattern_mismatch` at `/token`, the token shown as `<sensitive>`, as the construction `Account(token = "ABC")` is refused, and `x` keeps its token. | one session |
 | A26 | a vector given for a field of one value is refused with the type of a vector | A user declares `Visit` with a field `dose` of `type_double(min = 0)`, as for one dose, and constructs a value with three doses. | The refusal states that the field takes one value and leaves the user to find how a field of several values is declared. | The construction is refused with `scalar_length` at `/dose`, and the suggestion names the declaration of several values, `type_vec(type_double(min = 0))`. | one session |
+| A27 | a rule with a minus of a number in parentheses prints a text that reads back to it | A user writes rule(x > -(1L)), prints it, and copies the printed rule into a script. | The print drops the parentheses, x > -1L, which R8 reads as the negative literal: the copied rule is another rule. | The rule prints as x > -(1L), and the printed text reads back to the same rule. | one session |
 
 ### B. One package: it is installed, loaded, unloaded, and developed
 

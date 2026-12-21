@@ -684,3 +684,18 @@ scenario(
     expect_identical(r8hash(saved), r8hash(w))
   }
 )
+
+scenario(
+  "A27",
+  "a rule with a minus of a number in parentheses prints a text that reads back to it",
+  situation = "A user writes rule(x > -(1L)), prints it, and copies the printed rule into a script.",
+  risk = "The print drops the parentheses, x > -1L, which R8 reads as the negative literal: the copied rule is another rule.",
+  result = "The rule prints as x > -(1L), and the printed text reads back to the same rule.",
+  code = {
+    r <- rule(x > -(1L))
+    text <- r8_rule_text(unclass(r)[["invariant"]])
+    expect_identical(text, "x > -(1L)")
+    again <- eval(str2lang(paste0("rule(", text, ")")))
+    expect_identical(unclass(again)[["invariant"]], unclass(r)[["invariant"]])
+  }
+)
