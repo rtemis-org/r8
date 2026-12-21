@@ -475,8 +475,7 @@ pub struct ImplDiffering {
     /// The differences.
     pub differences: Vec<SignatureMismatch>,
     /// The impl's parameters as an R declaration states them, none where no
-    /// signature is known. R's generator writes them
-    /// [to change: core-decides-host-converts, 5e-7].
+    /// signature is known, as R's generator writes them.
     pub declared: Option<String>,
 }
 

@@ -357,8 +357,7 @@ check_signatures <- function(ptr, problems, pkg) {
   .r8_render_refs[["bare"]] <- TRUE
   on.exit(.r8_render_refs[["bare"]] <- NULL)
   # The parameters as R declares them; the result of a method is of one
-  # impl, and its declaration of all. R's generator writes them
-  # [to change: core-decides-host-converts, 5e-7].
+  # impl, and its declaration of all. R's generator writes them.
   declared <- vapply(
     problems,
     function(p) {
