@@ -5,7 +5,7 @@
 //!
 //! spec: R8/cleanup#typed-messages
 
-use super::{Fact, FactError, FactProblem, FactSource, GivenName, Message, messages};
+use super::{GivenName, Message, messages};
 use crate::diagnostic::call::{call, function_literal, short_name};
 use crate::impl_signature::SignatureMismatch;
 use crate::problem::Syntax;
@@ -232,78 +232,6 @@ messages! {
         format!(
             "{what} declares `{}`, which the R declaration calls do not take.",
             m.present.join("`, `")
-        )
-    };
-
-    /// A package's functions whose bodies are in Rust differ from its
-    /// compiled exports. The facts `functions`, `kinds`, `signatures`, and
-    /// `difference_counts` hold one element for each function, in their
-    /// order; `differences` holds the differences of the signatures of the
-    /// kind `differs`, in the functions' order, and `difference_counts` the
-    /// number of each function's.
-    FunctionSignaturesDiffer = "function_signatures_differ" {
-        /// The package.
-        pkg: String,
-        /// The qualified name of each function.
-        functions: Vec<String>,
-        /// How each function differs.
-        kinds: Vec<SignatureDifference>,
-        /// The Rust signature of each function, none where it has none.
-        signatures: Vec<Option<String>>,
-        /// The differences of the signatures.
-        differences: Vec<String>,
-        /// The number of differences of each function.
-        difference_counts: Vec<usize>,
-    }
-    same_lengths(functions, kinds, signatures, difference_counts)
-    same_count(differences by difference_counts)
-    |m, s| {
-        let rust = s.function("R8::rust");
-        let mut said = m.differences.iter();
-        let lines: Vec<String> = m
-            .functions
-            .iter()
-            .zip(&m.kinds)
-            .zip(&m.signatures)
-            .zip(&m.difference_counts)
-            .map(|(((q, kind), signature), &n)| {
-                let found: Vec<&str> = said.by_ref().take(n).map(String::as_str).collect();
-                let line = match kind {
-                    SignatureDifference::ExportMissing => format!(
-                        "`{q}()` has the body {rust}, and the package's Rust code exports no function `{}`; `#[r8::function]` marks it, and `functions` of `r8::exports!` lists it.",
-                        short_name(q)
-                    ),
-                    SignatureDifference::BodyInR => format!(
-                        "`{q}()` has a body in R, and the package's Rust code exports a body of it; the body of a function whose body is in Rust is {rust}."
-                    ),
-                    SignatureDifference::Undeclared => format!(
-                        "The package's Rust code exports the function `{}`, which no {} of the package declares.",
-                        short_name(q),
-                        s.function("R8::new_function")
-                    ),
-                    SignatureDifference::Differs => {
-                        format!("`{q}()` in Rust: {}.", found.join("; "))
-                    }
-                };
-                let signature = match signature {
-                    None => String::new(),
-                    Some(signature) => {
-                        let indented: Vec<String> =
-                            signature.lines().map(|l| format!("    {l}")).collect();
-                        format!(
-                            " Its Rust signature, from {}:\n{}",
-                            s.function("R8::rust_signature"),
-                            indented.join("\n")
-                        )
-                    }
-                };
-                format!("- {line}{signature}")
-            })
-            .collect();
-        format!(
-            "The functions of package '{}' whose bodies are in Rust do not match its compiled exports:\n{}\nThe Rust function or the declaration in R changes.",
-            m.pkg,
-            lines.join("\n")
         )
     };
 
@@ -677,11 +605,9 @@ fn items(x: &[String]) -> String {
 }
 
 /// How a function whose body is in Rust differs from a package's compiled
-/// exports, an element of the fact `kinds` of `function_signatures_differ`,
-/// as the host gives it: `"export_missing"`, `"body_in_r"`, `"undeclared"`, or
-/// `"differs"`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SignatureDifference {
+/// exports ([`crate::exports::function_differences()`]).
+#[derive(Debug, Clone, PartialEq)]
+pub enum FunctionDifference {
     /// The function has the body `rust()`, and the exports hold no function
     /// of its name.
     ExportMissing,
@@ -690,22 +616,139 @@ pub enum SignatureDifference {
     /// The exports hold a function that no declaration of the package
     /// declares.
     Undeclared,
-    /// The function's signature differs from its export's.
-    Differs,
+    /// The function's signature differs from its export's by these
+    /// differences.
+    Differs(Vec<SignatureMismatch>),
 }
 
-impl Fact for Vec<SignatureDifference> {
-    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
-        src.strings(name)?
-            .iter()
-            .map(|k| match k.as_str() {
-                "export_missing" => Ok(SignatureDifference::ExportMissing),
-                "body_in_r" => Ok(SignatureDifference::BodyInR),
-                "undeclared" => Ok(SignatureDifference::Undeclared),
-                "differs" => Ok(SignatureDifference::Differs),
-                _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
+impl FunctionDifference {
+    /// `self` -> whether its line shows the function's Rust signature: for a
+    /// function that the exports lack, and for one whose signature differs.
+    pub fn shows_signature(&self) -> bool {
+        matches!(
+            self,
+            FunctionDifference::ExportMissing | FunctionDifference::Differs(_)
+        )
+    }
+}
+
+/// One function of [`FunctionSignaturesDiffer`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct FunctionDiffering {
+    /// The function's qualified name.
+    pub function: String,
+    /// How it differs.
+    pub difference: FunctionDifference,
+    /// Its Rust signature, which `r8rust_signature()` writes, none where the
+    /// line shows none.
+    pub signature: Option<String>,
+}
+
+/// A package's functions whose bodies are in Rust and differ from its
+/// compiled exports, one line each, which the core decides
+/// ([`crate::exports::function_differences()`]) and a host's binding gives.
+/// spec: R8/class-system#typed-functions
+#[derive(Debug, Clone, PartialEq)]
+pub struct FunctionSignaturesDiffer {
+    /// The package.
+    pub pkg: String,
+    /// The functions that differ.
+    pub functions: Vec<FunctionDiffering>,
+}
+
+impl FunctionSignaturesDiffer {
+    /// `pkg`, `functions` -> the record of the package's functions that
+    /// differ, in the syntax `s`.
+    pub fn record(
+        pkg: &str,
+        functions: Vec<FunctionDiffering>,
+        s: &dyn Syntax,
+    ) -> super::Diagnostic {
+        let pkg = pkg.to_string();
+        super::Diagnostic::message(&FunctionSignaturesDiffer { pkg, functions }, s)
+    }
+}
+
+impl FunctionSignaturesDiffer {
+    /// `pkg`, `differing`, `lookup` -> the record of the package's functions
+    /// that differ ([`crate::exports::function_differences()`]), each with
+    /// the Rust signature of its declaration in `lookup` where its line shows
+    /// one; `None` where none differs.
+    pub fn record_of(
+        pkg: &str,
+        differing: Vec<(String, FunctionDifference)>,
+        lookup: &dyn crate::rules::TypeLookup,
+        s: &dyn Syntax,
+    ) -> Option<super::Diagnostic> {
+        let signature = |q: &str| {
+            crate::name::QualifiedName::parse(q)
+                .ok()
+                .and_then(|q| lookup.function_of(&q))
+                .map(crate::rust_signature::function_signature)
+        };
+        let functions: Vec<FunctionDiffering> = (differing.into_iter())
+            .map(|(function, difference)| FunctionDiffering {
+                signature: (difference.shows_signature())
+                    .then(|| signature(&function))
+                    .flatten(),
+                function,
+                difference,
             })
-            .collect()
+            .collect();
+        (!functions.is_empty()).then(|| FunctionSignaturesDiffer::record(pkg, functions, s))
+    }
+}
+
+impl Message for FunctionSignaturesDiffer {
+    fn key(&self) -> &'static str {
+        "function_signatures_differ"
+    }
+
+    fn text(&self, s: &dyn Syntax) -> String {
+        let rust = s.function("R8::rust");
+        let lines: Vec<String> = self
+            .functions
+            .iter()
+            .map(|f| {
+                let q = &f.function;
+                let line = match &f.difference {
+                    FunctionDifference::ExportMissing => format!(
+                        "`{q}()` has the body {rust}, and the package's Rust code exports no function `{}`; `#[r8::function]` marks it, and `functions` of `r8::exports!` lists it.",
+                        short_name(q)
+                    ),
+                    FunctionDifference::BodyInR => format!(
+                        "`{q}()` has a body in R, and the package's Rust code exports a body of it; the body of a function whose body is in Rust is {rust}."
+                    ),
+                    FunctionDifference::Undeclared => format!(
+                        "The package's Rust code exports the function `{}`, which no {} of the package declares.",
+                        short_name(q),
+                        s.function("R8::new_function")
+                    ),
+                    FunctionDifference::Differs(found) => {
+                        let said: Vec<String> = found.iter().map(ToString::to_string).collect();
+                        format!("`{q}()` in Rust: {}.", said.join("; "))
+                    }
+                };
+                let signature = match &f.signature {
+                    None => String::new(),
+                    Some(signature) => {
+                        let indented: Vec<String> =
+                            signature.lines().map(|l| format!("    {l}")).collect();
+                        format!(
+                            " Its Rust signature, from {}:\n{}",
+                            s.function("R8::rust_signature"),
+                            indented.join("\n")
+                        )
+                    }
+                };
+                format!("- {line}{signature}")
+            })
+            .collect();
+        format!(
+            "The functions of package '{}' whose bodies are in Rust do not match its compiled exports:\n{}\nThe Rust function or the declaration in R changes.",
+            self.pkg,
+            lines.join("\n")
+        )
     }
 }
 
@@ -758,5 +801,44 @@ mod tests {
             )
         );
         assert!(!KEYS.contains(&"impl_signatures_differ"));
+    }
+
+    /// The differences of a package's functions whose bodies are in Rust are
+    /// one line each, a function's differences of signature together, with
+    /// its Rust signature indented below.
+    #[test]
+    fn each_difference_of_a_function_is_a_line() {
+        let f = |function: &str, difference, signature: Option<&str>| FunctionDiffering {
+            function: function.into(),
+            difference,
+            signature: signature.map(str::to_string),
+        };
+        let differs = FunctionDifference::Differs(vec![
+            SignatureMismatch::DispatchStated { name: "x".into() },
+            SignatureMismatch::Returns {
+                stated: FieldType::Double(Default::default()),
+                declared: FieldType::Integer(Default::default()),
+            },
+        ]);
+        let functions = vec![
+            f("pk::a", FunctionDifference::ExportMissing, None),
+            f("pk::b", differs, Some("fn b(x: f64)\n  -> f64")),
+            f("pk::c", FunctionDifference::Undeclared, None),
+            f("pk::d", FunctionDifference::BodyInR, None),
+        ];
+        let d = FunctionSignaturesDiffer::record("pk", functions, &RSyntax);
+        assert_eq!(d.code, "function_signatures_differ");
+        assert_eq!(
+            d.detail.as_deref(),
+            Some(
+                "- `pk::a()` has the body rust(), and the package's Rust code exports no function `a`; `#[r8::function]` marks it, and `functions` of `r8::exports!` lists it.\n- `pk::b()` in Rust: it dispatches on `x`, and the declaration does not; it returns double, and the declaration integer. Its Rust signature, from r8rust_signature():\n    fn b(x: f64)\n      -> f64\n- The package's Rust code exports the function `c`, which no new_function() of the package declares.\n- `pk::d()` has a body in R, and the package's Rust code exports a body of it; the body of a function whose body is in Rust is rust().\nThe Rust function or the declaration in R changes."
+            )
+        );
+        assert!(!KEYS.contains(&"function_signatures_differ"));
+        let none = &crate::rules::NoLookup;
+        assert!(FunctionSignaturesDiffer::record_of("pk", vec![], none, &RSyntax).is_none());
+        let missing = vec![("pk::a".to_string(), FunctionDifference::ExportMissing)];
+        let d = FunctionSignaturesDiffer::record_of("pk", missing, none, &RSyntax).unwrap();
+        assert!(!d.detail.unwrap().contains("Its Rust signature"));
     }
 }

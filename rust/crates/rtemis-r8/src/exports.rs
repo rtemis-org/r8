@@ -7,6 +7,8 @@
 //! passes the rows and the codec tables here.
 
 use crate::abi::Codec;
+use crate::diagnostic::messages::r_package::FunctionDifference;
+use crate::impl_signature::SignatureMismatch;
 use crate::ir::dispatch::tuple_text;
 use crate::ir::{
     FieldDef, FieldType, ImplDef, ImplMethod, MethodDef, ParamDef, TypeDef, TypeRef,
@@ -177,6 +179,56 @@ pub fn member_problems<'a>(
                 out.push((name.to_string(), m));
             }
         }
+    }
+    out
+}
+
+/// `q`, `have`, `lookup` -> the differences of `have`, the compiled body of
+/// the function `q`, from its declaration in `lookup`; none where `lookup`
+/// declares no function `q` ([`crate::impl_signature::check_function()`]).
+pub fn body_differences(
+    q: &str,
+    have: &crate::ir::FunctionDef,
+    lookup: &dyn TypeLookup,
+) -> Vec<SignatureMismatch> {
+    QualifiedName::parse(q)
+        .ok()
+        .and_then(|q| lookup.function_of(&q))
+        .map(|want| crate::impl_signature::check_function(have, want, lookup))
+        .unwrap_or_default()
+}
+
+/// `in_rust`, the package's functions declared with the body `rust()`;
+/// `in_r`, its functions with a body in R; and `exported`, each function of
+/// its exports table by qualified name with the differences of its body's
+/// signature from its declaration -> each function that differs: those of
+/// `in_rust` that the exports lack, in that order, then those of `exported`
+/// in its order, a body of a function with a body in R, a body that no
+/// function of the package declares, and a body whose signature differs.
+/// spec: R8/class-system#typed-functions
+pub fn function_differences(
+    in_rust: &[String],
+    in_r: &[String],
+    exported: Vec<(String, Vec<SignatureMismatch>)>,
+) -> Vec<(String, FunctionDifference)> {
+    let mut out: Vec<(String, FunctionDifference)> = Vec::new();
+    for q in in_rust {
+        let listed = |n: &String| n == q;
+        if !exported.iter().any(|(n, _)| listed(n)) && !out.iter().any(|(n, _)| listed(n)) {
+            out.push((q.clone(), FunctionDifference::ExportMissing));
+        }
+    }
+    for (q, found) in exported {
+        let difference = if in_r.contains(&q) {
+            FunctionDifference::BodyInR
+        } else if !in_rust.contains(&q) {
+            FunctionDifference::Undeclared
+        } else if !found.is_empty() {
+            FunctionDifference::Differs(found)
+        } else {
+            continue;
+        };
+        out.push((q, difference));
     }
     out
 }
@@ -548,6 +600,43 @@ mod tests {
         let mut other = [row("p::Other", "p::Point", "m")];
         let e = resolve_methods(&mut other, &declared(), "q").unwrap_err();
         assert!(e.contains("`p::Other`, which is not registered"), "{e}");
+    }
+
+    #[test]
+    fn each_function_that_differs_has_its_kind() {
+        let q = |n: &str| format!("p::{n}");
+        let in_rust = [q("a"), q("b"), q("c"), q("missing")];
+        let in_r = [q("r")];
+        let returns = SignatureMismatch::Returns {
+            stated: FieldType::Double(Default::default()),
+            declared: FieldType::Integer(Default::default()),
+        };
+        let exported = vec![
+            (q("a"), vec![]),
+            (q("b"), vec![returns.clone()]),
+            (q("r"), vec![]),
+            (q("other"), vec![returns.clone()]),
+        ];
+        let found = function_differences(&in_rust, &in_r, exported);
+        assert_eq!(
+            found.clone(),
+            [
+                (q("c"), FunctionDifference::ExportMissing),
+                (q("missing"), FunctionDifference::ExportMissing),
+                (q("b"), FunctionDifference::Differs(vec![returns])),
+                (q("r"), FunctionDifference::BodyInR),
+                (q("other"), FunctionDifference::Undeclared),
+            ]
+        );
+        assert!(function_differences(&in_rust[..1], &[], vec![(q("a"), vec![])]).is_empty());
+        let body: crate::ir::FunctionDef = crate::ir::json::test_support::from_value(
+            serde_json::json!({"name": "f", "params": ["x"]}),
+            &crate::rules::NoLookup,
+        )
+        .unwrap();
+        assert!(body_differences("p::f", &body, &crate::rules::NoLookup).is_empty());
+        let shown: Vec<bool> = found.iter().map(|(_, d)| d.shows_signature()).collect();
+        assert_eq!(shown, [true, true, true, false, false]);
     }
 
     #[test]

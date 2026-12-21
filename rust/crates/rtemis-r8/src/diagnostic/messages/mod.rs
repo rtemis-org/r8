@@ -874,7 +874,7 @@ mod tests {
                 "`{key}` is no record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 287);
+        assert_eq!(seen.len(), 286);
     }
 
     /// A document's unregistered types are worded by namespace, each in one
@@ -1486,34 +1486,9 @@ mod tests {
         );
     }
 
-    /// The differences of a package's functions whose bodies are in Rust are
-    /// one line each, a function's differences of signature together, with
-    /// its Rust signature indented below.
+    /// A changed declaration of a dispatch names the trait and the method.
     #[test]
-    fn each_difference_of_a_function_is_a_line() {
-        let src = Given {
-            key: "function_signatures_differ",
-            facts: HashMap::from([
-                ("pkg", vec!["pk"]),
-                ("functions", vec!["pk::a", "pk::b", "pk::c"]),
-                ("kinds", vec!["export_missing", "differs", "undeclared"]),
-                ("signatures", vec!["NA", "fn b(x: f64)\n  -> f64", "NA"]),
-                (
-                    "differences",
-                    vec!["`x` is a double", "the result is a double"],
-                ),
-                ("difference_counts", vec!["0", "2", "0"]),
-            ]),
-        };
-        let d = from_facts("function_signatures_differ", &src, &RSyntax)
-            .expect("a message of the core")
-            .expect("its facts");
-        assert_eq!(
-            d.detail.as_deref(),
-            Some(
-                "- `pk::a()` has the body rust(), and the package's Rust code exports no function `a`; `#[r8::function]` marks it, and `functions` of `r8::exports!` lists it.\n- `pk::b()` in Rust: `x` is a double; the result is a double. Its Rust signature, from r8rust_signature():\n    fn b(x: f64)\n      -> f64\n- The package's Rust code exports the function `c`, which no new_function() of the package declares.\nThe Rust function or the declaration in R changes."
-            )
-        );
+    fn a_changed_dispatch_names_its_method() {
         let src = Given {
             key: "declaration_changed_dispatch",
             facts: HashMap::from([

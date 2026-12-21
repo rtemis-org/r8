@@ -246,7 +246,7 @@ register_exports <- function(pkg, entries = list()) {
   )
   if (is.null(ptr)) {
     check_exports(pkg, NULL, rust_stored)
-    check_functions(pkg, NULL, in_rust, in_r)
+    check_functions(pkg, NULL, "", in_rust, in_r)
     return(list(n = 0L))
   }
   namespace <- declaring_namespace(asNamespace(pkg))
@@ -257,7 +257,7 @@ register_exports <- function(pkg, entries = list()) {
     check_trait_registered(name, pkg)
   }
   check_signatures(ptr, r8_exports_signatures(ptr, pkg), pkg)
-  check_functions(pkg, r8_exports_functions(ptr, namespace), in_rust, in_r)
+  check_functions(pkg, ptr, namespace, in_rust, in_r)
   fns <- unwrap(r8_register_exports(ptr, pkg, namespace))
   assign(
     pkg,
@@ -472,11 +472,13 @@ clear_compiled_functions <- function(pkg) {
 #' A function whose body is `rust()` has a Rust function of its name in the
 #' package's exports, a Rust function of the exports is the body of a function
 #' whose body is `rust()`, and the Rust function's signature is the
-#' declaration's (`impl_signature::check_function()`).
+#' declaration's; the core decides each difference
+#' (`exports::function_differences()`).
 #'
 #' @param pkg Character: The package.
-#' @param exported Optional list: `r8_exports_functions()` of the package's
-#'   exports, or `NULL` for a package without exports.
+#' @param ptr The external pointer of the package's exports, or `NULL` for a
+#'   package without exports.
+#' @param ns Character: The package's namespace.
 #' @param in_rust,in_r Character: The qualified names of the package's
 #'   functions whose body is `rust()`, and of those whose body is R code.
 #'
@@ -485,46 +487,8 @@ clear_compiled_functions <- function(pkg) {
 #'
 #' @keywords internal
 #' @noRd
-check_functions <- function(pkg, exported, in_rust, in_r) {
-  names <- as.character(exported[["name"]])
-  signature <- function(q) {
-    tryCatch(r8_rust_signature_text(q), error = function(e) NA_character_)
-  }
-  functions <- setdiff(in_rust, names)
-  kinds <- rep("export_missing", length(functions))
-  signatures <- vapply(functions, signature, "", USE.NAMES = FALSE)
-  counts <- integer(length(functions))
-  differences <- character()
-  for (i in seq_along(names)) {
-    q <- names[[i]]
-    found <- as.character(exported[["messages"]][[i]])
-    kind <- if (q %in% in_r) {
-      "body_in_r"
-    } else if (!q %in% in_rust) {
-      "undeclared"
-    } else if (length(found) > 0L) {
-      "differs"
-    }
-    if (!is.null(kind)) {
-      differs <- kind == "differs"
-      functions <- c(functions, q)
-      kinds <- c(kinds, kind)
-      signatures <- c(signatures, if (differs) signature(q) else NA)
-      counts <- c(counts, if (differs) length(found) else 0L)
-      differences <- c(differences, if (differs) found)
-    }
-  }
-  if (length(functions) > 0L) {
-    r8_fail(
-      "function_signatures_differ",
-      pkg = pkg,
-      functions = functions,
-      kinds = kinds,
-      signatures = signatures,
-      differences = differences,
-      difference_counts = counts
-    )
-  }
+check_functions <- function(pkg, ptr, ns, in_rust, in_r) {
+  unwrap(r8_functions_refused(ptr, ns, pkg, in_rust, in_r))
   invisible(NULL)
 } # /R8::check_functions
 

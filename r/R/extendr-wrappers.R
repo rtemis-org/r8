@@ -1113,16 +1113,22 @@ r8_clear_functions <- function(package) .Call(wrap__r8_clear_functions, package)
 #' @noRd
 r8_register_own <- function(declared) .Call(wrap__r8_register_own, declared)
 
-#' The functions of an exports table, each with the differences of its
-#' compiled body's signature from its registered declaration.
+#' The refusal `function_signatures_differ` of a package's functions whose
+#' bodies are in Rust and differ from its exports table, or `NULL` where
+#' none differs (`rtemis_r8::exports::function_differences()`).
 #'
-#' @param ptr The external pointer that `r8_exports` returned.
+#' @param ptr The external pointer that `r8_exports` returned, or `NULL` for
+#'   a package without exports.
 #' @param ns Character: The package's namespace.
-#' @return List: `name`, the qualified names; `declared`, whether the registry
-#'   declares each; and `messages`, a list of the differences of each.
+#' @param package Character: The registering package.
+#' @param in_rust Character: The qualified names of the package's functions
+#'   whose body is `rust()`.
+#' @param in_r Character: Those of its functions with a body in R.
+#' @return `NULL`, or an object of class `r8_refused`, which the caller
+#'   raises through `unwrap()`.
 #' @keywords internal
 #' @noRd
-r8_exports_functions <- function(ptr, ns) .Call(wrap__r8_exports_functions, ptr, ns)
+r8_functions_refused <- function(ptr, ns, package, in_rust, in_r) .Call(wrap__r8_functions_refused, ptr, ns, package, in_rust, in_r)
 
 #' Registers the function bodies of an exports table, in place of those the
 #' package registered before. Each function is declared, which

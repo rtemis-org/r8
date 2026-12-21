@@ -157,7 +157,7 @@ test_that("load compares each Rust body with its declaration", {
       # The declarations of R/functions.R with bodies in R, as a session
       # outside the package declares them.
       "rust_names <- c('pkgr::clip', 'pkgr::level', 'pkgr::tally', 'pkgr::fraction', 'pkgr::unwound', 'pkgr::spread', 'pkgr::portion', 'pkgr::counted', 'pkgr::count_of', 'pkgr::filled', 'pkgr::count_n', 'pkgr::wide')",
-      "check <- function(in_rust = rust_names, in_r = character()) tryCatch({ R8:::check_functions('r8pkgR', R8:::r8_exports_functions(ptr, 'pkgr'), in_rust, in_r); 'agree' }, error = conditionMessage)",
+      "check <- function(in_rust = rust_names, in_r = character()) tryCatch({ R8:::check_functions('r8pkgR', ptr, 'pkgr', in_rust, in_r); 'agree' }, error = conditionMessage)",
       "clip <- new_function('clip', function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) x)",
       "level <- new_function('level', function(x = arg(type_vec(type_double())), lo = arg(type_double(), 0), hi = arg(type_double())) x)",
       "tally <- new_function('tally', function(x = arg(type_vec(type_integer())), label = arg(type_character(), 'n'), flags = arg(type_option(type_vec(type_logical())), NULL), bytes = arg(type_raw(), NULL, description = 'The bytes; three where omitted.'), na.rm = arg(type_logical(), FALSE), data = NULL, k = arg(type_integer(), NULL, description = 'The count; the length of `x` where omitted.'), ...) x)",

@@ -31,9 +31,12 @@ use rtemis_r8::abi::{
 };
 use rtemis_r8::diagnostic::abi::{AbiRefused, AbiTable};
 pub(crate) use rtemis_r8::diagnostic::messages::dispatch::CodecStale;
-use rtemis_r8::diagnostic::messages::r_package::{ImplDiffering, ImplSignaturesDiffer};
+use rtemis_r8::diagnostic::messages::r_package::{
+    FunctionSignaturesDiffer, ImplDiffering, ImplSignaturesDiffer,
+};
 use rtemis_r8::diagnostic::records::RecordHolder;
 use rtemis_r8::exports::ImplRow;
+use rtemis_r8::impl_signature::SignatureMismatch;
 use rtemis_r8::ir::{IrDocument, MethodDef, TraitDef, TypeDef, TypeRef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::RSyntax;
@@ -895,51 +898,48 @@ fn entry_function(entry: &FunctionEntry, ns: &str) -> Result<(String, rtemis_r8:
     Ok((name, f))
 }
 
-/// The functions of an exports table, each with the differences of its
-/// compiled body's signature from its registered declaration.
+/// The refusal `function_signatures_differ` of a package's functions whose
+/// bodies are in Rust and differ from its exports table, or `NULL` where
+/// none differs (`rtemis_r8::exports::function_differences()`).
 ///
-/// @param ptr The external pointer that `r8_exports` returned.
+/// @param ptr The external pointer that `r8_exports` returned, or `NULL` for
+///   a package without exports.
 /// @param ns Character: The package's namespace.
-/// @return List: `name`, the qualified names; `declared`, whether the registry
-///   declares each; and `messages`, a list of the differences of each.
+/// @param package Character: The registering package.
+/// @param in_rust Character: The qualified names of the package's functions
+///   whose body is `rust()`.
+/// @param in_r Character: Those of its functions with a body in R.
+/// @return `NULL`, or an object of class `r8_refused`, which the caller
+///   raises through `unwrap()`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_exports_functions(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
+fn r8_functions_refused(
+    ptr: Robj,
+    ns: crate::utf8::Utf8,
+    package: crate::utf8::Utf8,
+    in_rust: Vec<String>,
+    in_r: Vec<String>,
+) -> Result<Robj> {
     let ns: &str = &ns;
-    let e = &exports_of(&ptr)?;
     let reg = crate::declare::snapshot()?;
-    let lookup: &dyn rtemis_r8::rules::TypeLookup = &*reg;
-    let mut names: Vec<String> = Vec::new();
-    let mut declared = Vec::new();
-    let mut messages: Vec<Robj> = Vec::new();
-    for entry in function_entries(e)? {
-        let (name, have) = entry_function(entry, ns)?;
-        let q = format!("{ns}::{name}");
-        if names.contains(&q) {
-            return Err(fail(format!(
-                "the exports table holds two bodies of `{q}()`; `functions` of `r8::exports!` lists one function of each name"
-            )));
+    let mut exported: Vec<(String, Vec<SignatureMismatch>)> = Vec::new();
+    if !ptr.is_null() {
+        for entry in function_entries(&exports_of(&ptr)?)? {
+            let (name, have) = entry_function(entry, ns)?;
+            let q = format!("{ns}::{name}");
+            if exported.iter().any(|(n, _)| *n == q) {
+                return Err(fail(format!(
+                    "the exports table holds two bodies of `{q}()`; `functions` of `r8::exports!` lists one function of each name"
+                )));
+            }
+            let found = rtemis_r8::exports::body_differences(&q, &have, &*reg);
+            exported.push((q, found));
         }
-        let want = QualifiedName::parse(&q)
-            .ok()
-            .and_then(|q| lookup.function_of(&q));
-        declared.push(want.is_some());
-        messages.push(
-            want.map(|w| rtemis_r8::impl_signature::check_function(&have, w, lookup))
-                .unwrap_or_default()
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .into(),
-        );
-        names.push(q);
     }
-    Ok(list!(
-        name = names,
-        declared = declared,
-        messages = List::from_values(messages)
-    ))
+    let differing = rtemis_r8::exports::function_differences(&in_rust, &in_r, exported);
+    let d = FunctionSignaturesDiffer::record_of(&package, differing, &*reg, &RSyntax);
+    Ok(d.map_or_else(|| Robj::from(()), |d| crate::table::refusal(&d)))
 }
 
 /// A registered function body: the compiled function, the symbols of the
@@ -1356,7 +1356,7 @@ extendr_module! {
     mod exports;
     fn r8_clear_functions;
     fn r8_register_own;
-    fn r8_exports_functions;
+    fn r8_functions_refused;
     fn r8_register_functions;
     fn r8_rust_signature_text;
     fn r8_clear_external_ptrs;
