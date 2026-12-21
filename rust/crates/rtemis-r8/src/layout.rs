@@ -13,6 +13,7 @@ use crate::access::Access;
 use crate::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use crate::message::group_digits;
 use crate::name::QualifiedName;
+use crate::problem::LISTED;
 use crate::rules::TypeLookup;
 use crate::text::{Line, Role, Span, Text};
 
@@ -185,26 +186,11 @@ fn fields<'a, A: Access<'a>>(
     depth: usize,
     lines: &mut Vec<Line>,
 ) {
-    let defs: &[FieldDef] = match lookup.find(ty) {
-        Some(TypeDef::Struct(s)) => &s.fields,
-        Some(TypeDef::Enum(e)) => {
-            let variant = v.variant(ty, e).map(Cow::into_owned).unwrap_or_default();
-            match e
-                .variants
-                .iter()
-                .find(|x| x.name.as_str() == variant)
-                .map(|x| &x.kind)
-            {
-                Some(VariantKind::Struct { fields, .. }) => fields,
-                Some(VariantKind::Newtype { of }) => match lookup.find(of) {
-                    Some(TypeDef::Struct(s)) => &s.fields,
-                    _ => return,
-                },
-                _ => return,
-            }
-        }
-        Some(TypeDef::Table(t)) => return table_lines(t, v, options, depth, lines),
-        None => return,
+    if let Some(TypeDef::Table(t)) = lookup.find(ty) {
+        return table_lines(t, v, options, depth, lines);
+    }
+    let Some(defs) = field_defs(v, ty, lookup) else {
+        return;
     };
     for (i, f) in defs.iter().enumerate() {
         let x = v.member_at(i, f.name.as_str());
@@ -227,6 +213,250 @@ fn fields<'a, A: Access<'a>>(
             depth,
             lines,
         );
+    }
+}
+
+/// The declared fields of the value `v` of the named type `ty`: a struct's,
+/// or those of the variant of an enum that `v` holds; `None` for a table, a
+/// unit variant, and a type that `lookup` lacks.
+fn field_defs<'t, 'a, A: Access<'a>>(
+    v: A,
+    ty: &QualifiedName,
+    lookup: &'t dyn TypeLookup,
+) -> Option<&'t [FieldDef]> {
+    match lookup.find(ty)? {
+        TypeDef::Struct(s) => Some(&s.fields),
+        TypeDef::Enum(e) => {
+            let variant = v.variant(ty, e).map(Cow::into_owned).unwrap_or_default();
+            match &e.variants.iter().find(|x| x.name.as_str() == variant)?.kind {
+                VariantKind::Struct { fields, .. } => Some(fields),
+                VariantKind::Newtype { of } => match lookup.find(of)? {
+                    TypeDef::Struct(s) => Some(&s.fields),
+                    _ => None,
+                },
+                VariantKind::Unit => None,
+            }
+        }
+        TypeDef::Table(_) => None,
+    }
+}
+
+/// The one-line text of a nested value that its host supplies in place of
+/// the default one-line text, such as the text of an impl of `format_line`:
+/// `None` for the default.
+pub type DisplayLine<'d, A> = dyn FnMut(A, &QualifiedName) -> Option<Vec<Span>> + 'd;
+
+/// value of a named type, layout options -> its text on one line: the text of
+/// a value shown inside other text, such as an element of a list or a cell
+/// of a table (`format_line()` in R, whose default it is).
+///
+/// The line is the header, `<ns::Type>` or `<ns::Type@Variant>` and a
+/// table's shape, then the fields as `name = value` separated by commas:
+/// a vector as its type, its length, and its first [`LISTED`] items; a
+/// nested value as its own one-line text, its fields in parentheses, and
+/// its header alone at `max_depth`; a field declared `sensitive` as
+/// `<sensitive>`. The fields past the first [`LISTED`] are counted, `, and 2
+/// more`, and the fields that pass `width` are removed whole from the right
+/// into that count, `2 fields` where none is left; the header and every
+/// count are kept. spec: R8/class-system#one-line-text
+pub fn layout_line<'a, A: Access<'a>>(
+    v: A,
+    ty: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    options: &LayoutOptions,
+) -> Line {
+    layout_line_with(v, ty, lookup, options, &mut |_, _| None)
+}
+
+/// value of a named type, layout options, the texts of nested values -> its
+/// text on one line, as [`layout_line`] writes it, where `display` supplies
+/// the one-line text of each nested value it returns `Some` for.
+/// spec: R8/class-system#one-line-text
+pub fn layout_line_with<'a, A: Access<'a>>(
+    v: A,
+    ty: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    options: &LayoutOptions,
+    display: &mut DisplayLine<'_, A>,
+) -> Line {
+    let listed = LayoutOptions {
+        head: options.head.min(LISTED),
+        ..options.clone()
+    };
+    Line::new(0, line_spans(v, ty, lookup, &listed, display, 0))
+}
+
+/// The spans of the one-line text of the value `v` of the named type `ty`,
+/// nested `depth` levels ([`layout_line`]).
+fn line_spans<'a, A: Access<'a>>(
+    v: A,
+    ty: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    options: &LayoutOptions,
+    display: &mut DisplayLine<'_, A>,
+    depth: usize,
+) -> Vec<Span> {
+    let mut out = header_spans(v, ty, lookup, options.unicode);
+    let defs = match field_defs(v, ty, lookup) {
+        Some(defs) if !defs.is_empty() && depth < options.max_depth => defs,
+        _ => return out,
+    };
+    let mut parts: Vec<Vec<Span>> = Vec::with_capacity(defs.len().min(LISTED));
+    for (i, f) in defs.iter().enumerate().take(LISTED) {
+        let x = v.member_at(i, f.name.as_str());
+        let mut part = vec![
+            Span::new(f.name.to_string(), Role::FieldName),
+            Span::new(" = ", Role::Plain),
+        ];
+        if f.sensitive && !crate::access::absent_at(x, &f.ty) {
+            part.push(Span::new("<sensitive>", Role::Muted));
+        } else if let Some(name) = nested_name(&f.ty, x, lookup) {
+            match display(x, &name) {
+                Some(spans) => part.extend(spans),
+                None => part.extend(line_spans(x, &name, lookup, options, display, depth + 1)),
+            }
+        } else {
+            // A nested value is handled above, so `value()` reads no
+            // `display` and returns `Nested::None`.
+            value(&f.ty, x, lookup, options, &mut |_, _| None, &mut part);
+        }
+        parts.push(part);
+    }
+    // The fields of a nested value follow its header in parentheses, so
+    // that its commas stay apart from those of the value around it.
+    let (open, close) = if depth == 0 { (" ", "") } else { (" (", ")") };
+    let fixed = width_of(&out) + display_width(open) + display_width(close);
+    let mut more = defs.len() - parts.len();
+    loop {
+        let shown: usize =
+            parts.iter().map(|p| width_of(p)).sum::<usize>() + 2 * parts.len().saturating_sub(1);
+        let tail = more_text(parts.is_empty(), more);
+        if fixed + shown + display_width(&tail) <= options.width || parts.is_empty() {
+            out.push(Span::new(open, Role::Plain));
+            for (i, part) in parts.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(Span::new(", ", Role::Plain));
+                }
+                out.extend(part);
+            }
+            if !tail.is_empty() {
+                out.push(Span::new(tail, Role::Muted));
+            }
+            if !close.is_empty() {
+                out.push(Span::new(close, Role::Plain));
+            }
+            return out;
+        }
+        parts.pop();
+        more += 1;
+    }
+}
+
+/// The text that counts the `more` fields a one-line text leaves out:
+/// `, and 2 more` after shown fields, `2 fields` where none is shown.
+fn more_text(none_shown: bool, more: usize) -> String {
+    match (more, none_shown) {
+        (0, _) => String::new(),
+        (1, true) => "1 field".to_string(),
+        (n, true) => format!("{} fields", group_digits(n as u64)),
+        (n, false) => format!(", and {} more", group_digits(n as u64)),
+    }
+}
+
+/// The display width of the text of `spans`.
+fn width_of(spans: &[Span]) -> usize {
+    spans.iter().map(|s| display_width(&s.text)).sum()
+}
+
+/// The spans of the core's one-line text of the value `v` of the named type
+/// `ty` in `width` columns, for a value inside the multi-line layout: an
+/// element of a vector and a value at `max_depth`.
+fn one_line_spans<'a, A: Access<'a>>(
+    v: A,
+    ty: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    options: &LayoutOptions,
+    width: usize,
+) -> Vec<Span> {
+    let listed = LayoutOptions {
+        head: options.head.min(LISTED),
+        width,
+        ..options.clone()
+    };
+    line_spans(v, ty, lookup, &listed, &mut |_, _| None, 0)
+}
+
+/// The lines of the first `head` of the `n` elements of the vector `x` of
+/// values of the element type `element`, at `depth`: each its position from
+/// `base`, `[1]`, then its one-line text, or `NULL` where it is missing;
+/// `... 2 more` where elements remain.
+fn item_lines<'a, A: Access<'a>>(
+    element: &FieldType,
+    x: A,
+    n: usize,
+    lookup: &dyn TypeLookup,
+    options: &LayoutOptions,
+    depth: usize,
+    lines: &mut Vec<Line>,
+) {
+    let shown = n.min(options.head);
+    for i in 0..shown {
+        let item = x.item(i);
+        let mut line = vec![
+            Span::new(format!("[{}]", i as u64 + options.base), Role::Muted),
+            Span::new(" ", Role::Plain),
+        ];
+        match nested_name(element, item, lookup) {
+            Some(name) => {
+                let room = options.width.saturating_sub(2 * depth + width_of(&line));
+                line.extend(one_line_spans(item, &name, lookup, options, room));
+            }
+            None => line.push(Span::new("NULL", Role::Muted)),
+        }
+        lines.push(Line::new(depth, line));
+    }
+    if shown < n {
+        lines.push(Line::new(
+            depth,
+            vec![Span::new(
+                format!("... {} more", group_digits((n - shown) as u64)),
+                Role::Muted,
+            )],
+        ));
+    }
+}
+
+/// Whether the values of the field type `ft` are values of declared types:
+/// `named`, `dyn`, or a subtype, or an option of one.
+fn names_type(ft: &FieldType) -> bool {
+    match ft {
+        FieldType::Option { inner, .. } => names_type(inner),
+        FieldType::Named { .. } | FieldType::Dyn { .. } | FieldType::Subtype { .. } => true,
+        _ => false,
+    }
+}
+
+/// The named type of the value `x` of the field type `ft` where the value is
+/// a nested value of a declared type: a `named` field, or a `dyn` or a
+/// subtype field whose value names its type; `None` for a missing value.
+fn nested_name<'a, A: Access<'a>>(
+    ft: &FieldType,
+    x: A,
+    lookup: &dyn TypeLookup,
+) -> Option<QualifiedName> {
+    if crate::access::absent_at(x, ft) {
+        return None;
+    }
+    match ft {
+        FieldType::Option { inner, .. } => nested_name(inner, x, lookup),
+        FieldType::Named { name } => Some(name.clone()),
+        FieldType::Dyn { .. } | FieldType::Subtype { .. } => {
+            match crate::access::concrete(x, ft, lookup).expect("a dynamic field type") {
+                Ok((name, _)) => Some(name),
+                Err(_) => None,
+            }
+        }
+        _ => None,
     }
 }
 
@@ -530,7 +760,7 @@ fn rule_lines(
         let line = format!(
             "rule{}: {}",
             r.id.as_ref().map(|id| format!(" {id}")).unwrap_or_default(),
-            one_line(&text)
+            escaped_line(&text)
         );
         let line = cut(&line, options.width, options.unicode);
         lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
@@ -747,7 +977,7 @@ fn grid_column<'a, A: Access<'a>>(
             .map(|&i| {
                 let mut code = [crate::access::MISSING_CODE];
                 f.codes.read(i, &mut code);
-                f.level(code[0]).map(one_line)
+                f.level(code[0]).map(escaped_line)
             })
             .collect()
     } else if matches!(ty, FieldType::Double(_)) {
@@ -772,7 +1002,9 @@ fn grid_column<'a, A: Access<'a>>(
                     return None;
                 }
                 Some(match ty {
-                    FieldType::Character(_) => x.character().map_or("?".into(), |s| one_line(&s)),
+                    FieldType::Character(_) => {
+                        x.character().map_or("?".into(), |s| escaped_line(&s))
+                    }
                     FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => x
                         .datetime()
                         .map_or("?".into(), |m| instant_text(m, zone.as_deref())),
@@ -922,7 +1154,7 @@ pub(crate) fn cut(s: &str, width: usize, unicode: bool) -> String {
 /// A text in one line: each control character escaped, a line break as `\n`
 /// ([`crate::text::escape_controls`]), so that a width measured on it is the
 /// printed width. spec: R8/class-system#text-output
-fn one_line(s: &str) -> String {
+fn escaped_line(s: &str) -> String {
     crate::text::escape_controls(s).into_owned()
 }
 
@@ -1094,7 +1326,7 @@ fn table_lines<'a, A: Access<'a>>(
             for (what, fact) in noted {
                 if let Some(fact) = fact {
                     let text = cut(
-                        &format!("{what}: {}", one_line(&fact)),
+                        &format!("{what}: {}", escaped_line(&fact)),
                         options.width.saturating_sub(2 * (depth + 1)),
                         options.unicode,
                     );
@@ -1332,12 +1564,25 @@ fn value_lines<'a, A: Access<'a>>(
     depth: usize,
     lines: &mut Vec<Line>,
 ) {
+    let start = line.len();
     let nested = value(ft, x, lookup, options, display, &mut line);
+    // A nested value whose fields would pass `max_depth` shows its one-line
+    // text in place of its header.
+    if let Nested::Fields(name) = &nested
+        && depth >= options.max_depth
+    {
+        line.truncate(start);
+        let room = options.width.saturating_sub(2 * depth + width_of(&line));
+        line.extend(one_line_spans(x, name, lookup, options, room));
+        lines.push(Line::new(depth, line));
+        return;
+    }
     lines.push(Line::new(depth, line));
     match nested {
         Nested::Fields(name) => {
             fields(x, &name, lookup, options, display, depth + 1, lines);
         }
+        Nested::Items(element, n) => item_lines(&element, x, n, lookup, options, depth + 1, lines),
         Nested::Lines(more) => lines.extend(
             more.into_iter()
                 .map(|l| Line::new(depth + 1 + l.depth, l.spans)),
@@ -1517,6 +1762,9 @@ enum Nested {
     Fields(QualifiedName),
     /// The lines of a nested value's text after its first.
     Lines(Vec<Line>),
+    /// The elements of a vector of values of declared types, of the element
+    /// type and the length, each on a line of its one-line text.
+    Items(FieldType, usize),
 }
 
 /// The header of the nested value `x` of the named type `name` appended to
@@ -1616,6 +1864,8 @@ fn value<'a, A: Access<'a>>(
                     head(element, x, n, options.head, options.base),
                     Role::Scalar,
                 ));
+            } else if n > 0 && names_type(element) {
+                return Nested::Items(element.as_ref().clone(), n);
             }
         }
         FieldType::Factor { .. } | FieldType::FactorOpen { .. } => match ft.factor_parts().map_or(
@@ -2142,7 +2392,7 @@ mod tests {
             cut("e\u{301}e\u{301}e\u{301}e\u{301}", 3, true),
             "e\u{301}e\u{301}\u{2026}"
         );
-        assert_eq!(one_line("a\nb\tc"), "a\\nb\\tc");
+        assert_eq!(escaped_line("a\nb\tc"), "a\\nb\\tc");
     }
 
     #[test]
@@ -2240,9 +2490,9 @@ mod tests {
         assert_eq!(number(f64::NAN), "NaN");
     }
 
-    #[test]
-    fn a_value_lays_out_with_its_header_fields_and_heads() {
-        use crate::access::Json;
+    /// The types `demo::Kernel`, `demo::Fit`, `demo::Path`, `demo::Node`, and
+    /// `demo::Visits`, and a value of `demo::Fit`.
+    fn fit() -> (crate::rules::DocumentSet, serde_json::Value) {
         use crate::ir::IrDocument;
         use crate::rules::DocumentSet;
         let doc = IrDocument::from_json(
@@ -2256,16 +2506,32 @@ mod tests {
                 {"name": "coef", "type": {"kind": "vec", "element": {"kind": "double"}}, "description": ""},
                 {"name": "k", "type": {"kind": "option", "inner": {"kind": "integer"}}, "description": ""},
                 {"name": "token", "type": {"kind": "character"}, "description": "", "sensitive": true},
-                {"name": "kernel", "type": {"kind": "named", "name": "demo::Kernel"}, "description": ""}]}]}"#, &crate::rules::NoLookup
+                {"name": "kernel", "type": {"kind": "named", "name": "demo::Kernel"}, "description": ""},
+                {"name": "note", "type": {"kind": "character"}, "description": ""}]},
+              {"kind": "struct", "name": "Path", "description": "", "version": 1, "fields": [
+                {"name": "stops", "type": {"kind": "vec", "element": {"kind": "named", "name": "demo::Kernel"}}, "description": ""}]},
+              {"kind": "struct", "name": "Node", "description": "", "version": 1, "fields": [
+                {"name": "label", "type": {"kind": "character"}, "description": ""},
+                {"name": "child", "type": {"kind": "option", "inner": {"kind": "named", "name": "demo::Node"}}, "description": ""}]},
+              {"kind": "table", "name": "Visits", "description": "", "version": 1, "columns": [
+                {"name": "id", "type": {"kind": "integer"}, "description": ""},
+                {"name": "sbp", "type": {"kind": "double"}, "description": ""}]}]}"#, &crate::rules::NoLookup
         )
         .expect("the document reads");
         let set = DocumentSet::from(vec![doc]);
         let v: serde_json::Value = serde_json::from_str(
             r#"{"name": "a", "coef": [0.1, 0.25, 1, 2, 3, 4, 5, 6, 7, 8],
                 "token": "s3cret",
-                "kernel": {"type": "Rbf", "gamma": 0.5}}"#,
+                "kernel": {"type": "Rbf", "gamma": 0.5}, "note": "b"}"#,
         )
         .expect("the value reads");
+        (set, v)
+    }
+
+    #[test]
+    fn a_value_lays_out_with_its_header_fields_and_heads() {
+        use crate::access::Json;
+        let (set, v) = fit();
         let q = QualifiedName::parse("demo::Fit").expect("a name");
         let t = layout(
             Json::new(&v),
@@ -2278,14 +2544,14 @@ mod tests {
         );
         assert_eq!(
             crate::text::encode_plain(&t),
-            "<demo::Fit> 1.00 KiB\n  name: \"a\"\n  coef: double[10] 0.1 0.25 1 2 3 4 5 6 ...\n  k: NA\n  token: <sensitive>\n  kernel: <demo::Kernel@Rbf>\n    gamma: 0.5"
+            "<demo::Fit> 1.00 KiB\n  name: \"a\"\n  coef: double[10] 0.1 0.25 1 2 3 4 5 6 ...\n  k: NA\n  token: <sensitive>\n  kernel: <demo::Kernel@Rbf>\n    gamma: 0.5\n  note: \"b\""
         );
         assert_eq!(t.lines[0].spans[1], Span::new("demo::", Role::Muted));
         assert_eq!(t.lines[5].spans[5], Span::new("@", Role::Bracket));
         assert_eq!(t.lines[2].spans[2], Span::new("double", Role::TypeNumber));
         assert_eq!(t.lines[2].spans[3], Span::new("[10]", Role::Summary));
         let depths: Vec<usize> = t.lines.iter().map(|l| l.depth).collect();
-        assert_eq!(depths, [0, 1, 1, 1, 1, 1, 2]);
+        assert_eq!(depths, [0, 1, 1, 1, 1, 1, 2, 1]);
         let mut calls = Vec::new();
         let shown = layout_with(
             Json::new(&v),
@@ -2305,7 +2571,120 @@ mod tests {
         assert_eq!(calls, ["demo::Kernel"]);
         assert_eq!(
             crate::text::encode_plain(&shown),
-            "<demo::Fit>\n  name: \"a\"\n  coef: double[10] 0.1 0.25 1 2 3 4 5 6 ...\n  k: NA\n  token: <sensitive>\n  kernel: RBF kernel\n      gamma = 0.5"
+            "<demo::Fit>\n  name: \"a\"\n  coef: double[10] 0.1 0.25 1 2 3 4 5 6 ...\n  k: NA\n  token: <sensitive>\n  kernel: RBF kernel\n      gamma = 0.5\n  note: \"b\""
+        );
+    }
+
+    #[test]
+    fn a_value_writes_one_line_of_its_header_and_first_fields() {
+        use crate::access::Json;
+        let (set, v) = fit();
+        let q = QualifiedName::parse("demo::Fit").expect("a name");
+        let line = |options: &LayoutOptions| layout_line(Json::new(&v), &q, &set, options).plain();
+        let wide = LayoutOptions {
+            width: 200,
+            ..LayoutOptions::default()
+        };
+        assert_eq!(
+            line(&wide),
+            "<demo::Fit> name = \"a\", coef = double[10] 0.1 0.25 1 2 3 ..., k = NA, token = <sensitive>, kernel = <demo::Kernel@Rbf> (gamma = 0.5), and 1 more"
+        );
+        // A width removes whole fields from the right into the count.
+        assert_eq!(
+            line(&LayoutOptions::default()),
+            "<demo::Fit> name = \"a\", coef = double[10] 0.1 0.25 1 2 3 ..., k = NA, and 3 more"
+        );
+        assert_eq!(
+            line(&LayoutOptions {
+                width: 10,
+                ..LayoutOptions::default()
+            }),
+            "<demo::Fit> 6 fields"
+        );
+        // At `max_depth`, a nested value shows its header alone.
+        let shallow = LayoutOptions {
+            max_depth: 1,
+            ..wide.clone()
+        };
+        assert!(line(&shallow).contains("kernel = <demo::Kernel@Rbf>, and 1 more"));
+        let spans = layout_line(Json::new(&v), &q, &set, &wide).spans;
+        assert_eq!(spans.last(), Some(&Span::new(", and 1 more", Role::Muted)));
+        // A host's text of a nested value takes its place.
+        let mut calls = Vec::new();
+        let shown = layout_line_with(Json::new(&v), &q, &set, &wide, &mut |_, name| {
+            calls.push(name.to_string());
+            Some(vec![Span::new("RBF kernel", Role::UserText)])
+        });
+        assert_eq!(calls, ["demo::Kernel"]);
+        assert!(shown.plain().contains("kernel = RBF kernel, and 1 more"));
+        // A unit variant has no fields.
+        let unit: serde_json::Value =
+            serde_json::from_str(r#"{"type": "Linear"}"#).expect("a value");
+        let kernel = QualifiedName::parse("demo::Kernel").expect("a name");
+        assert_eq!(
+            layout_line(Json::new(&unit), &kernel, &set, &wide).plain(),
+            "<demo::Kernel@Linear>"
+        );
+        // A table shows its header and its shape.
+        let table: serde_json::Value =
+            serde_json::from_str(r#"{"$length": 3, "id": [1, 2, 3], "sbp": [120, 130, 125]}"#)
+                .expect("a value");
+        let visits = QualifiedName::parse("demo::Visits").expect("a name");
+        assert_eq!(
+            layout_line(Json::new(&table), &visits, &set, &wide).plain(),
+            "<demo::Visits> 3 rows × 2 columns"
+        );
+    }
+
+    #[test]
+    fn values_inside_a_layout_show_their_one_line_text() {
+        use crate::access::Json;
+        let (set, _) = fit();
+        let plain = |v: &serde_json::Value, ty: &str, options: &LayoutOptions| {
+            let q = QualifiedName::parse(ty).expect("a name");
+            crate::text::encode_plain(&layout(Json::new(v), &q, &set, options))
+        };
+        // Each element of a vector of values, on a line of its own.
+        let path: serde_json::Value = serde_json::from_str(
+            r#"{"stops": [{"type": "Linear"}, {"type": "Rbf", "gamma": 2}, {"type": "Linear"}]}"#,
+        )
+        .expect("a value");
+        assert_eq!(
+            plain(&path, "demo::Path", &LayoutOptions::default()),
+            "<demo::Path>\n  stops: demo::Kernel[3]\n    [0] <demo::Kernel@Linear>\n    [1] <demo::Kernel@Rbf> gamma = 2\n    [2] <demo::Kernel@Linear>"
+        );
+        assert_eq!(
+            plain(
+                &path,
+                "demo::Path",
+                &LayoutOptions {
+                    head: 1,
+                    base: 1,
+                    ..LayoutOptions::default()
+                }
+            ),
+            "<demo::Path>\n  stops: demo::Kernel[3]\n    [1] <demo::Kernel@Linear>\n    ... 2 more"
+        );
+        // A nested value whose fields would pass `max_depth`.
+        let chain: serde_json::Value = serde_json::from_str(
+            r#"{"label": "a", "child": {"label": "b", "child": {"label": "c",
+                "child": {"label": "d", "child": {"label": "e"}}}}}"#,
+        )
+        .expect("a value");
+        let head = "<demo::Node>\n  label: \"a\"\n  child: <demo::Node>\n    label: \"b\"\n    child: <demo::Node>\n      label: \"c\"\n      child: ";
+        assert_eq!(
+            plain(&chain, "demo::Node", &LayoutOptions::default()),
+            format!("{head}<demo::Node> label = \"d\", and 1 more")
+        );
+        let wide = LayoutOptions {
+            width: 120,
+            ..LayoutOptions::default()
+        };
+        assert_eq!(
+            plain(&chain, "demo::Node", &wide),
+            format!(
+                "{head}<demo::Node> label = \"d\", child = <demo::Node> (label = \"e\", child = NULL)"
+            )
         );
     }
 

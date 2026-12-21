@@ -574,6 +574,12 @@ impl Object {
     }
 }
 
+/// The width of an R8 value's one-line text in a Received line, whose text
+/// begins at the 15th of 80 columns ([`Diagnostic::render`]).
+/// spec: R8/class-system#one-line-text
+#[doc(hidden)]
+pub const RECEIVED_WIDTH: usize = 66;
+
 /// The description of a host object that a host's describer gives: its kind,
 /// its class, and its sizes, which the core words.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -591,8 +597,10 @@ pub struct Received {
     pub columns: Option<u64>,
     /// The text of a vector of one text, at most 40 characters; for one
     /// element of an argument, its literal as the host writes it; for an
-    /// expression, its code; for a variant, its name; for another object
-    /// without a class, its description in words.
+    /// expression, its code; for a variant, its name; for an R8 value, its
+    /// one-line text ([`crate::layout::layout_line`]) in [`RECEIVED_WIDTH`]
+    /// columns, which the Received line shows ([`Received::line`]); for
+    /// another object without a class, its description in words.
     pub text: Option<String>,
     /// For one element of an argument, its position in the argument, from 0,
     /// which the host writes in its convention.
@@ -671,6 +679,17 @@ impl Received {
             text: Some(literal.into()),
             at: Some(at),
             ..Received::of(object)
+        }
+    }
+
+    /// description -> the text of a refusal's Received line: an R8 value's
+    /// one-line text where the host gives it, `<demo::Point> x = 1, y = 2`,
+    /// and the object in words ([`Received::words`]) otherwise.
+    /// spec: R8/class-system#one-line-text
+    pub fn line(&self, s: &dyn Syntax) -> String {
+        match (&self.object, &self.text) {
+            (Object::Value, Some(t)) => t.clone(),
+            _ => self.words(s),
         }
     }
 
@@ -1178,7 +1197,7 @@ impl Diagnostic {
             line("Expected:", e);
         }
         if let Some(r) = &self.received {
-            line("Received:", &r.words(s));
+            line("Received:", &r.line(s));
         }
         if let Some(c) = &self.cause {
             line("Cause:", &c.text());
@@ -1398,6 +1417,30 @@ mod tests {
             }),
             "a list of 1 element"
         );
+    }
+
+    /// A Received line shows an R8 value's one-line text where the host gives
+    /// it, and its words otherwise; the words keep the type.
+    #[test]
+    fn a_received_line_shows_a_values_one_line_text() {
+        let point = Received {
+            class: Some("demo::Point".into()),
+            text: Some("<demo::Point> x = 1, y = 2".into()),
+            ..Received::of(Object::Value)
+        };
+        assert_eq!(point.line(&Neutral), "<demo::Point> x = 1, y = 2");
+        assert_eq!(point.words(&Neutral), "a value of `demo::Point`");
+        let bare = Received {
+            class: Some("demo::Point".into()),
+            ..Received::of(Object::Value)
+        };
+        assert_eq!(bare.line(&Neutral), "a value of `demo::Point`");
+        let text = Received {
+            length: Some(1),
+            text: Some("agee".into()),
+            ..Received::of(Object::Text)
+        };
+        assert_eq!(text.line(&Neutral), "the text \"agee\"");
     }
 
     /// A record reads back from its JSON object.

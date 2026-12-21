@@ -64,8 +64,13 @@ pub(crate) fn received_of(x: SEXP) -> Received {
         };
     }
     if let Some(t) = crate::value::type_name(x) {
+        // A table's words name its type and its size, all that its one-line
+        // text holds.
         let table = inherits(x, "r8_table");
         return Received {
+            text: (!table)
+                .then(|| crate::text::received_line(x, &t))
+                .flatten(),
             class: Some(t.into_owned()),
             rows: table.then(|| rows(x)),
             columns: table.then_some(n),

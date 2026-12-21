@@ -228,7 +228,7 @@ fn plain_text(text: &str) -> String {
 /// place of R8 that shows a text writes its control characters through this
 /// function: the spans of every encoding, a name of a document
 /// (`call::shown_name()`), a quoted text (`layout::quote()`, `rtemis-r8-io`'s
-/// `message::quote()`), and a label of one line (`layout::one_line()`, the
+/// `message::quote()`), and a label of one line (`layout::escaped_line()`, the
 /// labels of a progress line), so that a terminal shows each character of a
 /// text from a file or a caller as text. spec: R8/class-system#text-output
 pub fn escape_controls(text: &str) -> std::borrow::Cow<'_, str> {

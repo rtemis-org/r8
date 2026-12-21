@@ -18,7 +18,9 @@ use extendr_api::{Error, Result};
 use extendr_ffi::{R_xlen_t, SEXPTYPE, VECTOR_ELT};
 use rtemis_r8::ir::build::host_class;
 use rtemis_r8::ir::{CharacterType, ClassSystem, DoubleType, FieldType, IntegerType};
-use rtemis_r8::layout::{Entry, EntryName, LayoutOptions, Record, layout_record, layout_with};
+use rtemis_r8::layout::{
+    Entry, EntryName, LayoutOptions, Record, layout_line, layout_record, layout_with,
+};
 use rtemis_r8::message::group_digits;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
@@ -262,13 +264,7 @@ fn r8_layout_value(
     let xs = unsafe { x.get() };
     let type_name = crate::value::type_name(xs).ok_or_else(|| fail("`x` is not an R8 value"))?;
     let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
-    // A value of another declaration is shown as of its own.
-    let id = crate::value::id(xs).filter(|&id| !crate::value::current(id));
-    let made = id.and_then(crate::value::value_declarations);
-    let docs = match &made {
-        Some(m) => m.clone(),
-        None => crate::declare::snapshot()?,
-    };
+    let (docs, other) = declarations_of(xs)?;
     let lookup: &dyn TypeLookup = &*docs;
     let shown = display_set(&display_types)?;
     let options = LayoutOptions {
@@ -295,7 +291,7 @@ fn r8_layout_value(
             &mut display_text(&shown, &display, &mut failure),
         )
     };
-    let text = if id.is_some() {
+    let text = if other {
         crate::value::looking(layout).ok_or_else(|| fail("the fields of `x` do not read"))?
     } else {
         layout()
@@ -304,6 +300,35 @@ fn r8_layout_value(
         Some(e) => Err(e),
         None => Ok(text_to_r(&text)),
     }
+}
+
+/// R8 value -> the declarations it reads under, and whether they are another
+/// than the session's: a value of another declaration reads as of its own.
+fn declarations_of(xs: SEXP) -> Result<(std::sync::Arc<rtemis_r8::compiled::Snapshot>, bool)> {
+    let made = crate::value::id(xs)
+        .filter(|&id| !crate::value::current(id))
+        .and_then(crate::value::value_declarations);
+    let other = made.is_some();
+    Ok((made.map_or_else(crate::declare::snapshot, Ok)?, other))
+}
+
+/// R8 value, its type's qualified name -> its one-line text, the core's
+/// (`rtemis_r8::layout::layout_line()`), for the Received line of a
+/// refusal: in ASCII, in `RECEIVED_WIDTH` columns, read under the
+/// declarations it was made under, and `None` where its fields do not read.
+/// The error path calls no impl of the type. spec: R8/class-system#one-line-text
+pub(crate) fn received_line(xs: SEXP, type_name: &str) -> Option<String> {
+    let q = QualifiedName::parse(type_name).ok()?;
+    let docs = declarations_of(xs).ok()?.0;
+    let lookup: &dyn TypeLookup = &*docs;
+    let options = LayoutOptions {
+        width: rtemis_r8::diagnostic::RECEIVED_WIDTH,
+        unicode: false,
+        base: 1,
+        syntax: &rtemis_r8::problem::r::RSyntax,
+        ..LayoutOptions::default()
+    };
+    crate::value::looking(|| layout_line(RView::Whole(xs), &q, lookup, &options).plain())
 }
 
 /// The field type of the element `x` of a list, or of a column of a data

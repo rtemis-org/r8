@@ -64,7 +64,7 @@ test_that("r8variant_name() refuses a struct value and any other object", {
     paste0(
       "`x` is a value, not an enum value. [not_enum_value]\n",
       "    Expected: a value of an R8 enum\n",
-      "    Received: a value of `variant2::Point`"
+      "    Received: <variant2::Point> x = 1"
     )
   )
   e <- expect_error(r8variant_name(1), class = "r8_error_not_enum_value")

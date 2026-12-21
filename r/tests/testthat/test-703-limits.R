@@ -51,7 +51,10 @@ scenario(
     }
     x <- chain(99L)
     expect_identical(r8validate(x), x)
-    expect_length(format(x), 201L)
+    # The print shows the fields to `max_depth` (3) and each deeper value
+    # as its one-line text.
+    expect_length(format(x), 7L)
+    expect_match(format(x)[[7L]], "nx: <f7::Node> v = 96, ", fixed = TRUE)
     expect_true(r8equal(r8from_json(Node, r8to_json(x)), x))
     expect_identical(r8hash(unserialize(serialize(x, NULL))), r8hash(x))
     expect_error(chain(200L), class = "r8_error_value_problems")

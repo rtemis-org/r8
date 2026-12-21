@@ -1131,14 +1131,14 @@ class: r8_error_from_impl_result r8_result_error r8_type_error r8_error error co
 kind: result
 The From impl of `ty19::A` for "vector of double" returned no value of `ty19::A`. [from_impl_result]
     Expected: a value of `ty19::A`
-    Received: a value of `ty19::B`
+    Received: <ty19::B>
 
 ## from_impl_result (error)
 class: r8_error_from_impl_result r8_result_error r8_type_error r8_error error condition
 kind: result
 The From impl of `cv1::Target` for "vector of double" returned no value of `cv1::Target`. [from_impl_result]
     Expected: a value of `cv1::Target`
-    Received: a value of `cv1::Range`
+    Received: <cv1::Range> lo = 0, hi = 1
 
 ## from_reserved (error)
 class: r8_error_from_reserved r8_declaration_error r8_error error condition
@@ -2291,7 +2291,7 @@ class: r8_error_pending_fields r8_value_error r8_error error condition
 kind: value
 `demo::DoseR` has pending fields: `mg` (context), `g` (computed), `kg` (computed), and `model` (context). [pending_fields]
     Expected: a value without pending fields
-    Received: a value of `demo::DoseR`
+    Received: <demo::DoseR> mg = NA, g = NA, kg = NA, model = NULL
   Suggestion: r8resolve(x) fills them
 suggestion: list(call = "r8resolve(x)")
 
@@ -2444,7 +2444,7 @@ class: r8_error_replacement_type r8_result_error r8_type_error r8_error error co
 kind: result
 The replacement generic `rp2::tag<-`, from the method for `rp2::Range`, returned no value of `rp2::Window`. [replacement_type]
     Expected: a value of `rp2::Window`, such as x after x$field <- value
-    Received: a value of `rp2::Range`
+    Received: <rp2::Range> lo = 1, hi = 2, tag = "c"
 
 ## replacement_type (error)
 class: r8_error_replacement_type r8_result_error r8_type_error r8_error error condition
@@ -2458,7 +2458,7 @@ class: r8_error_replacement_type r8_result_error r8_type_error r8_error error co
 kind: result
 The replacement generic `rp3::status<-`, from the method for `rp3::Status`, returned no value of `rp3::Status`. [replacement_type]
     Expected: a value of `rp3::Status`, such as x after x$field <- value
-    Received: a value of `rp3::Other`
+    Received: <rp3::Other@Z>
 
 ## replacement_type (error)
 class: r8_error_replacement_type r8_result_error r8_type_error r8_error error condition
