@@ -103,7 +103,7 @@ pub struct SignatureProblem {
     /// The method of the trait.
     pub method: String,
     /// The differences.
-    pub messages: Vec<String>,
+    pub differences: Vec<crate::impl_signature::SignatureMismatch>,
     /// The method as the compiled code has it, with the declared name of its
     /// first parameter.
     pub signature: MethodDef,
@@ -148,9 +148,35 @@ pub fn check_signatures(rows: &mut [ImplRow], set: &DocumentSet) -> Vec<Signatur
             r#trait: r.trait_name.clone(),
             target: r.target(),
             method: r.method.clone(),
-            messages: found.into_iter().map(|m| m.message).collect(),
+            differences: found.into_iter().map(|m| m.difference).collect(),
             signature,
         });
+    }
+    out
+}
+
+/// `records`, each trait with the record of an impl's signatures, -> each
+/// accessor or tag member whose signature differs from the trait's
+/// declaration in `lookup`, once, with its trait, in the records' order
+/// ([`crate::impl_signature::check_members()`]). A trait that `lookup` does
+/// not hold is skipped. spec: R8/class-system#signatures-of-impls-in-rust
+pub fn member_problems<'a>(
+    records: impl IntoIterator<Item = (&'a str, &'a crate::ir::TraitDef)>,
+    lookup: &dyn TypeLookup,
+) -> Vec<(String, crate::impl_signature::Mismatch)> {
+    let mut out: Vec<(String, crate::impl_signature::Mismatch)> = Vec::new();
+    for (name, held) in records {
+        let Some(want) = QualifiedName::parse(name)
+            .ok()
+            .and_then(|q| lookup.trait_of(&q))
+        else {
+            continue;
+        };
+        for m in crate::impl_signature::check_members(held, want) {
+            if !out.iter().any(|(n, o)| n == name && *o == m) {
+                out.push((name.to_string(), m));
+            }
+        }
     }
     out
 }
@@ -482,8 +508,32 @@ mod tests {
         let found = check_signatures(&mut [with("integer")], &set);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].target, "`p::Point`");
-        assert_eq!(found[0].messages.len(), 1);
+        assert_eq!(found[0].differences.len(), 1);
         assert_eq!(found[0].signature.params[0].name(), "object");
+        // An accessor of a trait's record is compared once, and a trait
+        // outside the set is skipped.
+        let record: crate::ir::TraitDef = crate::ir::json::test_support::from_value(
+            serde_json::json!({
+                "name": "Near",
+                "methods": [],
+                "required_fields": [{"name": "label", "type": {"kind": "double"}}],
+            }),
+            &crate::rules::NoLookup,
+        )
+        .unwrap();
+        let records = [
+            ("p::Near", &record),
+            ("p::Near", &record),
+            ("p::Far", &record),
+        ];
+        let members = member_problems(records, &set);
+        assert_eq!(members.len(), 1);
+        assert_eq!(members[0].0, "p::Near");
+        assert_eq!(members[0].1.member, "label");
+        assert_eq!(
+            members[0].1.difference.to_string(),
+            "the declaration requires no field of this name"
+        );
     }
 
     #[test]

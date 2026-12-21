@@ -14,19 +14,202 @@
 
 use crate::ir::notation::notation;
 use crate::ir::{
-    CharacterType, DoubleType, FieldType, FunctionDef, IntegerType, MethodDef, ParamDef,
+    CharacterType, DoubleType, FieldType, FunctionDef, IntegerType, Literal, MethodDef, ParamDef,
     RequiredField, ReturnType, TraitDef, TypeRef,
 };
+use crate::name::Name;
 use crate::rules::TypeLookup;
 
 /// A difference of a method's signature from its trait's declaration, or of
 /// a required field's accessor.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Mismatch {
     /// The name of the method in the trait, or of the required field.
     pub member: String,
     /// The difference.
-    pub message: String,
+    pub difference: SignatureMismatch,
+}
+
+/// A difference of the signature that compiled code states for a method, a
+/// function, or an accessor from its declaration, which [`Display`] words in
+/// one clause, such as "its parameter `by` is integer, and in the declaration
+/// double". spec: R8/class-system#signatures-of-impls-in-rust
+///
+/// [`Display`]: std::fmt::Display
+#[derive(Debug, Clone, PartialEq)]
+pub enum SignatureMismatch {
+    /// The parameters differ in their names or their number: `stated`, as
+    /// compiled code states them, the receiver named as declared, and
+    /// `declared`.
+    Params {
+        /// The names of the parameters that compiled code states.
+        stated: Vec<String>,
+        /// The names of the declared parameters.
+        declared: Vec<String>,
+    },
+    /// Compiled code dispatches on the parameter `name`, and the declaration
+    /// does not.
+    DispatchStated {
+        /// The parameter.
+        name: String,
+    },
+    /// The declaration dispatches on the parameter `name`, and compiled code
+    /// does not.
+    DispatchDeclared {
+        /// The parameter.
+        name: String,
+    },
+    /// The parameter `name` is of the type `stated`, and of `declared` in the
+    /// declaration; `None` is a parameter without a type.
+    ParamType {
+        /// The parameter.
+        name: String,
+        /// The type that compiled code states.
+        stated: Option<FieldType>,
+        /// The declared type.
+        declared: Option<FieldType>,
+    },
+    /// The parameter `name`, whose value the function decides where a call
+    /// omits it, is of the type `stated`, and compiled code takes it as an
+    /// option of `declared` without its constraints.
+    DecidedParamType {
+        /// The parameter.
+        name: String,
+        /// The type that compiled code states.
+        stated: Option<FieldType>,
+        /// The declared type.
+        declared: FieldType,
+    },
+    /// The default `stated` of the parameter `name`, of the type `ty`, is not
+    /// the declared default.
+    Default {
+        /// The parameter.
+        name: String,
+        /// The default that compiled code states.
+        stated: Literal,
+        /// The parameter's type that compiled code states.
+        ty: Option<FieldType>,
+    },
+    /// A method that returns the type of its first argument returns
+    /// `stated` in an impl for `target`.
+    ReturnsOther {
+        /// The result type that compiled code states.
+        stated: FieldType,
+        /// The impl's target.
+        target: TypeRef,
+    },
+    /// The result type `stated` does not fit `declared`.
+    Returns {
+        /// The result type that compiled code states.
+        stated: FieldType,
+        /// The declared result type.
+        declared: FieldType,
+    },
+    /// The tag member `stated` differs from the declared one, `None` where the
+    /// declaration has none.
+    Tag {
+        /// The tag member that compiled code states.
+        stated: Name,
+        /// The declared tag member.
+        declared: Option<Name>,
+    },
+    /// An accessor gives a field that the trait does not require.
+    FieldNotRequired,
+    /// An accessor gives the type `stated`, and the trait requires `declared`.
+    Accessor {
+        /// The type that the accessor gives.
+        stated: FieldType,
+        /// The type that the trait requires.
+        declared: FieldType,
+    },
+}
+
+impl std::fmt::Display for SignatureMismatch {
+    /// The difference in one clause, the parameters' and the result's types
+    /// in their notation ([`notation()`]).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let list = |n: &[String]| format!("({})", n.join(", "));
+        match self {
+            SignatureMismatch::Params { stated, declared } => write!(
+                f,
+                "it takes the parameters {}, and the declaration {}",
+                list(stated),
+                list(declared)
+            ),
+            SignatureMismatch::DispatchStated { name } => {
+                write!(f, "it dispatches on `{name}`, and the declaration does not")
+            }
+            SignatureMismatch::DispatchDeclared { name } => {
+                write!(f, "the declaration dispatches on `{name}`, and it does not")
+            }
+            SignatureMismatch::ParamType {
+                name,
+                stated,
+                declared,
+            } => write!(
+                f,
+                "its parameter `{name}` is {}, and in the declaration {}",
+                type_text(stated.as_ref()),
+                type_text(declared.as_ref())
+            ),
+            SignatureMismatch::DecidedParamType {
+                name,
+                stated,
+                declared,
+            } => write!(
+                f,
+                "its parameter `{name}` is {}, and in the declaration {}, whose value the function decides where a call omits it",
+                type_text(stated.as_ref()),
+                type_text(Some(&FieldType::Option {
+                    inner: Box::new(bare(declared))
+                }))
+            ),
+            SignatureMismatch::Default { name, stated, ty } => {
+                let text = ty
+                    .as_ref()
+                    .and_then(|t| stated.to_tree(t, &crate::rules::NoLookup).ok())
+                    .map_or_else(|| stated.kind().to_string(), |t| t.to_value().to_string());
+                write!(
+                    f,
+                    "the default of its parameter `{name}` is {text}, and the declaration's is another"
+                )
+            }
+            SignatureMismatch::ReturnsOther { stated, target } => write!(
+                f,
+                "it returns {}, and the declaration the type of its first argument, {target}",
+                notation(stated)
+            ),
+            SignatureMismatch::Returns { stated, declared } => write!(
+                f,
+                "it returns {}, and the declaration {}",
+                notation(stated),
+                notation(declared)
+            ),
+            SignatureMismatch::Tag {
+                stated,
+                declared: Some(d),
+            } => write!(
+                f,
+                "its tag member is `{stated}`, and in the declaration `{d}`"
+            ),
+            SignatureMismatch::Tag {
+                stated,
+                declared: None,
+            } => write!(
+                f,
+                "its tag member is `{stated}`, and the declaration has none"
+            ),
+            SignatureMismatch::FieldNotRequired => {
+                f.write_str("the declaration requires no field of this name")
+            }
+            SignatureMismatch::Accessor { stated, declared } => write!(
+                f,
+                "its accessor gives {}, and the declaration requires {}",
+                notation(stated),
+                notation(declared)
+            ),
+        }
+    }
 }
 
 /// `t` without its constraints: bounds, allowed values, patterns, and
@@ -69,10 +252,9 @@ fn has_own_type(t: &FieldType) -> bool {
     }
 }
 
-/// A list of parameters as a message writes it.
-fn names(params: &[ParamDef]) -> String {
-    let n: Vec<&str> = params.iter().map(ParamDef::name).collect();
-    format!("({})", n.join(", "))
+/// The names of the parameters `params`.
+fn names(params: &[ParamDef]) -> Vec<String> {
+    params.iter().map(|p| p.name().to_string()).collect()
 }
 
 /// The notation of a parameter's type, or that it has none.
@@ -80,7 +262,7 @@ fn type_text(t: Option<&FieldType>) -> String {
     t.map_or_else(|| "without a type".to_string(), notation)
 }
 
-fn check_params(have: &MethodDef, want: &MethodDef, out: &mut Vec<String>) {
+fn check_params(have: &MethodDef, want: &MethodDef, out: &mut Vec<SignatureMismatch>) {
     check_param_list(
         &have.params,
         &want.params,
@@ -97,7 +279,7 @@ fn check_param_list(
     have: &[ParamDef],
     want: &[ParamDef],
     dispatched: (&[usize], &[usize]),
-    out: &mut Vec<String>,
+    out: &mut Vec<SignatureMismatch>,
 ) {
     let named = have.len() == want.len()
         && have
@@ -112,11 +294,10 @@ fn check_param_list(
         {
             *h = ParamDef::Name(w.name().to_string());
         }
-        out.push(format!(
-            "it takes the parameters {}, and the declaration {}",
-            names(&stated),
-            names(want)
-        ));
+        out.push(SignatureMismatch::Params {
+            stated: names(&stated),
+            declared: names(want),
+        });
         return;
     }
     let (hd, wd) = dispatched;
@@ -125,15 +306,11 @@ fn check_param_list(
         match (hd.contains(&i), wd.contains(&i)) {
             (true, true) => continue,
             (true, false) => {
-                out.push(format!(
-                    "it dispatches on `{name}`, and the declaration does not"
-                ));
+                out.push(SignatureMismatch::DispatchStated { name: name.into() });
                 continue;
             }
             (false, true) => {
-                out.push(format!(
-                    "the declaration dispatches on `{name}`, and it does not"
-                ));
+                out.push(SignatureMismatch::DispatchDeclared { name: name.into() });
                 continue;
             }
             (false, false) => {}
@@ -157,18 +334,16 @@ fn check_param_list(
         };
         if !same {
             out.push(match w.ty() {
-                Some(t) if decided => format!(
-                    "its parameter `{name}` is {}, and in the declaration {}, whose value the function decides where a call omits it",
-                    type_text(h.ty()),
-                    type_text(Some(&FieldType::Option {
-                        inner: Box::new(bare(t))
-                    }))
-                ),
-                _ => format!(
-                    "its parameter `{name}` is {}, and in the declaration {}",
-                    type_text(h.ty()),
-                    type_text(w.ty())
-                ),
+                Some(t) if decided => SignatureMismatch::DecidedParamType {
+                    name: name.into(),
+                    stated: h.ty().cloned(),
+                    declared: t.clone(),
+                },
+                _ => SignatureMismatch::ParamType {
+                    name: name.into(),
+                    stated: h.ty().cloned(),
+                    declared: w.ty().cloned(),
+                },
             });
             continue;
         }
@@ -181,12 +356,11 @@ fn check_param_list(
         if let Some(d) = default(h)
             && default(w) != Some(d)
         {
-            let text = (h.ty())
-                .and_then(|t| d.to_tree(t, &crate::rules::NoLookup).ok())
-                .map_or_else(|| d.kind().to_string(), |t| t.to_value().to_string());
-            out.push(format!(
-                "the default of its parameter `{name}` is {text}, and the declaration's is another"
-            ));
+            out.push(SignatureMismatch::Default {
+                name: name.into(),
+                stated: d.clone(),
+                ty: h.ty().cloned(),
+            });
         }
     }
 }
@@ -204,7 +378,7 @@ fn check_return(
     want: &MethodDef,
     target: &TypeRef,
     lookup: &dyn TypeLookup,
-    out: &mut Vec<String>,
+    out: &mut Vec<SignatureMismatch>,
 ) {
     let Some(ReturnType::Type(h)) = &have.return_type else {
         return;
@@ -213,21 +387,20 @@ fn check_return(
         want.name.is_replacement() || matches!(want.return_type, Some(ReturnType::SelfType(_)));
     if is_self {
         if target_name(target).is_some_and(|t| t != **h) {
-            out.push(format!(
-                "it returns {}, and the declaration the type of its first argument, {target}",
-                notation(h)
-            ));
+            out.push(SignatureMismatch::ReturnsOther {
+                stated: (**h).clone(),
+                target: target.clone(),
+            });
         }
         return;
     }
     if let Some(ReturnType::Type(w)) = &want.return_type
         && !crate::ir::fits(lookup, h, &bare(w))
     {
-        out.push(format!(
-            "it returns {}, and the declaration {}",
-            notation(h),
-            notation(w)
-        ));
+        out.push(SignatureMismatch::Returns {
+            stated: (**h).clone(),
+            declared: (**w).clone(),
+        });
     }
 }
 
@@ -252,9 +425,9 @@ pub fn check_method(
     check_return(have, want, target, lookup, &mut lines);
     lines
         .into_iter()
-        .map(|message| Mismatch {
+        .map(|difference| Mismatch {
             member: want.name.to_string(),
-            message,
+            difference,
         })
         .collect()
 }
@@ -272,18 +445,17 @@ pub fn check_function(
     have: &FunctionDef,
     want: &FunctionDef,
     lookup: &dyn TypeLookup,
-) -> Vec<String> {
+) -> Vec<SignatureMismatch> {
     let mut lines = Vec::new();
     check_param_list(&have.params, &want.params, (&[], &[]), &mut lines);
     if let (Some(ReturnType::Type(h)), Some(ReturnType::Type(w))) =
         (&have.return_type, &want.return_type)
         && !crate::ir::fits(lookup, h, &bare(w))
     {
-        lines.push(format!(
-            "it returns {}, and the declaration {}",
-            notation(h),
-            notation(w)
-        ));
+        lines.push(SignatureMismatch::Returns {
+            stated: (**h).clone(),
+            declared: (**w).clone(),
+        });
     }
     lines
 }
@@ -299,9 +471,9 @@ pub fn check_members(have: &TraitDef, want: &TraitDef) -> Vec<Mismatch> {
         .filter(|t| want.tag.as_ref() != Some(t))
         .map(|t| Mismatch {
             member: t.to_string(),
-            message: match &want.tag {
-                Some(w) => format!("its tag member is `{t}`, and in the declaration `{w}`"),
-                None => format!("its tag member is `{t}`, and the declaration has none"),
+            difference: SignatureMismatch::Tag {
+                stated: t.clone(),
+                declared: want.tag.clone(),
             },
         });
     tag.into_iter()
@@ -313,18 +485,17 @@ fn check_fields(have: &[RequiredField], want: &TraitDef) -> Vec<Mismatch> {
     have.iter()
         .filter_map(|h| {
             let declared = want.required_fields.iter().find(|w| w.name == h.name);
-            let message = match declared {
-                None => "the declaration requires no field of this name".to_string(),
+            let difference = match declared {
+                None => SignatureMismatch::FieldNotRequired,
                 Some(w) if h.ty == w.ty || h.ty == bare(&w.ty) => return None,
-                Some(w) => format!(
-                    "its accessor gives {}, and the declaration requires {}",
-                    notation(&h.ty),
-                    notation(&w.ty)
-                ),
+                Some(w) => SignatureMismatch::Accessor {
+                    stated: h.ty.clone(),
+                    declared: w.ty.clone(),
+                },
             };
             Some(Mismatch {
                 member: h.name.to_string(),
-                message,
+                difference,
             })
         })
         .collect()
@@ -378,7 +549,7 @@ mod tests {
     fn found(have: serde_json::Value, want: serde_json::Value) -> Vec<String> {
         check_method(&method(have), &method(want), &range(), &doc())
             .into_iter()
-            .map(|m| m.message)
+            .map(|m| m.difference.to_string())
             .collect()
     }
 
@@ -475,7 +646,10 @@ mod tests {
         let none = || m(json!(["x", {"name": "by", "type": {"kind": "double"}}]));
         assert!(found(none(), by(json!(1))).is_empty());
         assert!(found(by(json!(1.0)), by(json!(1))).is_empty());
-        assert_eq!(found(by(json!(2)), by(json!(1))).len(), 1);
+        assert_eq!(
+            found(by(json!(2)), by(json!(1))),
+            ["the default of its parameter `by` is 2.0, and the declaration's is another"]
+        );
         assert_eq!(found(by(json!(1)), none()).len(), 1);
     }
 
@@ -545,13 +719,35 @@ mod tests {
         assert!(check_fields(&[field("label", "character")], &t).is_empty());
         let wrong = check_fields(&[field("label", "double"), field("name", "character")], &t);
         assert_eq!(wrong.len(), 2);
-        assert!(wrong[0].message.starts_with("its accessor gives double"));
-        assert!(wrong[1].message.contains("requires no field"));
+        assert_eq!(
+            wrong[0].difference.to_string(),
+            "its accessor gives double, and the declaration requires character matching `a`"
+        );
+        assert_eq!(
+            wrong[1].difference.to_string(),
+            "the declaration requires no field of this name"
+        );
         let mut tagged = t.clone();
         tagged.tag = Some(crate::name::Name::new("kind").unwrap());
         assert!(check_members(&t, &tagged).is_empty());
         assert!(check_members(&tagged, &tagged).is_empty());
-        assert_eq!(check_members(&tagged, &t).len(), 1);
+        assert_eq!(
+            check_members(&tagged, &t)
+                .iter()
+                .map(|m| m.difference.to_string())
+                .collect::<Vec<_>>(),
+            ["its tag member is `kind`, and the declaration has none"]
+        );
+        assert_eq!(
+            check_members(&tagged, &{
+                let mut other = t.clone();
+                other.tag = Some(crate::name::Name::new("type").unwrap());
+                other
+            })[0]
+                .difference
+                .to_string(),
+            "its tag member is `kind`, and in the declaration `type`"
+        );
     }
 
     #[test]
@@ -596,6 +792,9 @@ mod tests {
 
     fn function_found(have: serde_json::Value, want: serde_json::Value) -> Vec<String> {
         check_function(&function(have), &function(want), &doc())
+            .iter()
+            .map(ToString::to_string)
+            .collect()
     }
 
     #[test]

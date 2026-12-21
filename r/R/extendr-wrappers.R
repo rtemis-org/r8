@@ -1190,18 +1190,33 @@ r8_exports_compare <- function(ptr, ns) .Call(wrap__r8_exports_compare, ptr, ns)
 #' @noRd
 r8_exports_traits <- function(ptr) .Call(wrap__r8_exports_traits, ptr)
 
-#' The differences of the signatures of an exports table's impls from the
-#' declarations of their traits.
+#' The impls of an exports table whose signatures differ from the
+#' declarations of their traits, which the R caller writes as R declarations
+#' for `r8_impl_signatures_refused()`.
 #'
 #' @param ptr The external pointer that `r8_exports` returned.
 #' @param package Character: The registering package.
 #' @return List: One element per method, accessor, or tag member that differs,
-#'   each a list of `of` (the trait), `member`, `target` (the impl's positions,
-#'   `NA` for an accessor and a tag), `messages`, and, for a method,
-#'   `signature`, its IR as compiled code has it.
+#'   each a list of `member` and, for a method, `signature`, its IR as
+#'   compiled code has it.
 #' @keywords internal
 #' @noRd
 r8_exports_signatures <- function(ptr, package) .Call(wrap__r8_exports_signatures, ptr, package)
+
+#' The refusal `impl_signatures_differ` of the impls of an exports table
+#' whose signatures differ from the declarations of their traits, in the
+#' order of `r8_exports_signatures()`.
+#'
+#' @param ptr The external pointer that `r8_exports` returned.
+#' @param package Character: The registering package.
+#' @param declared Character: The parameters of each impl as an R
+#'   declaration states them, `NA` where no signature is known
+#'   (`render_params()`) [to change: core-decides-host-converts, 5e-7].
+#' @return An object of class `r8_refused`, which the caller raises through
+#'   `unwrap()`.
+#' @keywords internal
+#' @noRd
+r8_impl_signatures_refused <- function(ptr, package, declared) .Call(wrap__r8_impl_signatures_refused, ptr, package, declared)
 
 #' Registers an exports table: declares the impls its impl entries make and
 #' keeps the codecs of its Rust-stored types and its impl functions,

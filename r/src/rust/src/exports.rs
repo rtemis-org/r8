@@ -31,9 +31,10 @@ use rtemis_r8::abi::{
 };
 use rtemis_r8::diagnostic::abi::{AbiRefused, AbiTable};
 pub(crate) use rtemis_r8::diagnostic::messages::dispatch::CodecStale;
+use rtemis_r8::diagnostic::messages::r_package::{ImplDiffering, ImplSignaturesDiffer};
 use rtemis_r8::diagnostic::records::RecordHolder;
 use rtemis_r8::exports::ImplRow;
-use rtemis_r8::ir::{IrDocument, TraitDef, TypeDef, TypeRef};
+use rtemis_r8::ir::{IrDocument, MethodDef, TraitDef, TypeDef, TypeRef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::RSyntax;
 
@@ -425,63 +426,81 @@ fn read_rows(
     Ok((out, problems))
 }
 
-/// The differences of the signatures of an exports table's impls from the
-/// declarations of their traits.
+/// `ptr`, `package`, `reg` -> each impl of an exports table whose signature
+/// differs from the declaration of its trait in `reg`, in one order, with
+/// the method's signature as compiled code states it, none for an accessor
+/// and a tag. spec: R8/class-system#signatures-of-impls-in-rust
+fn impls_differing(
+    ptr: &Robj,
+    package: &str,
+    reg: &rtemis_r8::rules::DocumentSet,
+) -> Result<Vec<(ImplDiffering, Option<MethodDef>)>> {
+    let (rows, problems) = read_rows(&exports_of(ptr)?, package, reg)?;
+    let mut out: Vec<_> = (problems.into_iter())
+        .map(|p| (ImplDiffering::from(&p), Some(p.signature)))
+        .collect();
+    let records = rows.records.iter().map(|(n, t)| (n.as_str(), &**t));
+    for (of, m) in rtemis_r8::exports::member_problems(records, reg) {
+        out.push((ImplDiffering::of_member(&of, &m), None));
+    }
+    Ok(out)
+}
+
+/// The impls of an exports table whose signatures differ from the
+/// declarations of their traits, which the R caller writes as R declarations
+/// for `r8_impl_signatures_refused()`.
 ///
 /// @param ptr The external pointer that `r8_exports` returned.
 /// @param package Character: The registering package.
 /// @return List: One element per method, accessor, or tag member that differs,
-///   each a list of `of` (the trait), `member`, `target` (the impl's positions,
-///   `NA` for an accessor and a tag), `messages`, and, for a method,
-///   `signature`, its IR as compiled code has it.
+///   each a list of `member` and, for a method, `signature`, its IR as
+///   compiled code has it.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_exports_signatures(ptr: Robj, package: crate::utf8::Utf8) -> Result<List> {
-    let package: &str = &package;
-    let e = &exports_of(&ptr)?;
     let reg = crate::declare::snapshot()?;
     let lookup: &dyn rtemis_r8::rules::TypeLookup = &*reg;
-    let (rows, problems) = read_rows(e, package, &reg)?;
     let mut out: Vec<Robj> = Vec::new();
-    for p in problems {
-        let signature = crate::irser::declaration_to_r(&p.signature, lookup)
-            .map_err(|e| fail(e.to_string()))?;
-        out.push(
-            list!(
-                of = p.r#trait,
-                member = p.method,
-                target = p.target,
-                messages = p.messages,
-                signature = signature
-            )
-            .into(),
-        );
-    }
-    let mut seen = Vec::new();
-    for (name, held) in &rows.records {
-        let Some(want) = QualifiedName::parse(name)
-            .ok()
-            .and_then(|q| lookup.trait_of(&q))
-        else {
-            continue;
-        };
-        for m in rtemis_r8::impl_signature::check_members(held, want) {
-            if !seen.contains(&(name, m.clone())) {
-                out.push(
-                    list!(
-                        of = name.as_str(),
-                        member = m.member.as_str(),
-                        target = Robj::from(Rstr::na()),
-                        messages = m.message.as_str()
-                    )
-                    .into(),
-                );
-                seen.push((name, m));
+    for (i, signature) in impls_differing(&ptr, &package, &reg)? {
+        let signature = match signature {
+            Some(m) => {
+                crate::irser::declaration_to_r(&m, lookup).map_err(|e| fail(e.to_string()))?
             }
-        }
+            None => Robj::from(()),
+        };
+        out.push(list!(member = i.member, signature = signature).into());
     }
     Ok(List::from_values(out))
+}
+
+/// The refusal `impl_signatures_differ` of the impls of an exports table
+/// whose signatures differ from the declarations of their traits, in the
+/// order of `r8_exports_signatures()`.
+///
+/// @param ptr The external pointer that `r8_exports` returned.
+/// @param package Character: The registering package.
+/// @param declared Character: The parameters of each impl as an R
+///   declaration states them, `NA` where no signature is known
+///   (`render_params()`) [to change: core-decides-host-converts, 5e-7].
+/// @return An object of class `r8_refused`, which the caller raises through
+///   `unwrap()`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_impl_signatures_refused(
+    ptr: Robj,
+    package: crate::utf8::Utf8,
+    declared: Strings,
+) -> Result<Robj> {
+    let reg = crate::declare::snapshot()?;
+    let declared = declared.iter().map(|d| (!d.is_na()).then(|| d.to_string()));
+    let impls = (impls_differing(&ptr, &package, &reg)?
+        .into_iter()
+        .zip(declared))
+    .map(|((i, _), declared)| ImplDiffering { declared, ..i });
+    let d = ImplSignaturesDiffer::record(&package, impls.collect(), &RSyntax);
+    Ok(crate::table::refusal(&d))
 }
 
 /// The IR document of the declarations of an exports table's record,
@@ -666,14 +685,10 @@ fn r8_register_exports(
     }
     // Impl functions, whose rows make the impl declarations.
     let (Rows { rows, calls, .. }, problems) = read_rows(e, package, &reg)?;
-    if let Some(p) = problems.first() {
-        return Err(fail(format!(
-            "the method `{}` of `{}` for {}: {}",
-            p.method,
-            p.r#trait,
-            p.target,
-            p.messages.join("; ")
-        )));
+    if !problems.is_empty() {
+        let impls = problems.iter().map(ImplDiffering::from).collect();
+        let d = ImplSignaturesDiffer::record(package, impls, &RSyntax);
+        return Err(fail(d.render(&RSyntax)));
     }
     let mut impls = rtemis_r8::exports::impls_from_rows(&rows, package).map_err(fail)?;
     rtemis_r8::exports::check_complete(&impls, &reg, package).map_err(fail)?;
@@ -913,6 +928,9 @@ fn r8_exports_functions(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
         messages.push(
             want.map(|w| rtemis_r8::impl_signature::check_function(&have, w, lookup))
                 .unwrap_or_default()
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
                 .into(),
         );
         names.push(q);
@@ -1346,6 +1364,7 @@ extendr_module! {
     fn r8_exports_compare;
     fn r8_exports_traits;
     fn r8_exports_signatures;
+    fn r8_impl_signatures_refused;
     fn r8_register_exports;
     fn r8_impl_fn;
     fn r8_compiled_types;

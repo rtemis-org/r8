@@ -5,8 +5,10 @@
 //!
 //! spec: R8/cleanup#typed-messages
 
-use super::{Fact, FactError, FactProblem, FactSource, GivenName, messages};
+use super::{Fact, FactError, FactProblem, FactSource, GivenName, Message, messages};
 use crate::diagnostic::call::{call, function_literal, short_name};
+use crate::impl_signature::SignatureMismatch;
+use crate::problem::Syntax;
 
 messages! {
     /// A declaration names a type of a namespace that no package of the
@@ -405,59 +407,6 @@ messages! {
         )
     };
 
-    /// The compiled impls of a package whose signatures differ from their
-    /// traits' declarations. The facts `members`, `ofs`, `targets`,
-    /// `message_counts`, and `declared` hold one element for each impl;
-    /// `messages` holds the differences of the impls in the impls' order, and
-    /// `message_counts` the number of each impl's.
-    ImplSignaturesDiffer = "impl_signatures_differ" {
-        /// The package.
-        pkg: String,
-        /// The trait method of each impl.
-        members: Vec<String>,
-        /// The trait of each impl.
-        ofs: Vec<String>,
-        /// The target of each impl, none for an accessor and a tag.
-        targets: Vec<Option<String>>,
-        /// The differences of the impls.
-        messages: Vec<String>,
-        /// The number of differences of each impl.
-        message_counts: Vec<usize>,
-        /// The parameters of each impl as R declares them, none where no
-        /// signature is known.
-        declared: Vec<Option<String>>,
-    }
-    same_lengths(members, ofs, targets, message_counts, declared)
-    same_count(messages by message_counts)
-    |m, s| {
-        let mut said = m.messages.iter();
-        let lines: Vec<String> = m
-            .members
-            .iter()
-            .zip(&m.ofs)
-            .zip(&m.targets)
-            .zip(&m.message_counts)
-            .zip(&m.declared)
-            .map(|((((member, of), target), &n), declared)| {
-                let these: Vec<&str> = said.by_ref().take(n).map(String::as_str).collect();
-                let mut line = format!("- `{member}` of `{of}`");
-                if let Some(t) = target {
-                    line.push_str(&format!(" for {t}"));
-                }
-                line.push_str(&format!(": {}.", these.join("; ")));
-                if let Some(d) = declared {
-                    line.push_str(&format!(" Its parameters are declared in R as {d}."));
-                }
-                line
-            })
-            .collect();
-        format!(
-            "The compiled impls of package '{}' do not have the signatures that their traits declare:\n{}\nThe Rust method or the declaration of its trait changes.",
-            m.pkg,
-            lines.join("\n")
-        )
-    };
-
     /// The declarations of the namespaces of a package disagree. Each fact
     /// holds one element for each problem.
     PackageDeclarationsDisagree = "package_declarations_disagree" {
@@ -617,6 +566,105 @@ messages! {
     );
 }
 
+/// One impl of [`ImplSignaturesDiffer`]: a member of a trait whose compiled
+/// signature differs from the trait's declaration.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImplDiffering {
+    /// The trait method, the accessor's field, or the tag member.
+    pub member: String,
+    /// The trait.
+    pub of: String,
+    /// The impl's positions as a message writes them, none for an accessor
+    /// and a tag.
+    pub target: Option<String>,
+    /// The differences.
+    pub differences: Vec<SignatureMismatch>,
+    /// The impl's parameters as an R declaration states them, none where no
+    /// signature is known. R's generator writes them
+    /// [to change: core-decides-host-converts, 5e-7].
+    pub declared: Option<String>,
+}
+
+impl From<&crate::exports::SignatureProblem> for ImplDiffering {
+    /// `p`, a method whose signature differs -> its impl, without its
+    /// parameters as R declares them.
+    fn from(p: &crate::exports::SignatureProblem) -> ImplDiffering {
+        ImplDiffering {
+            member: p.method.clone(),
+            of: p.r#trait.clone(),
+            target: Some(p.target.clone()),
+            differences: p.differences.clone(),
+            declared: None,
+        }
+    }
+}
+
+impl ImplDiffering {
+    /// `of`, `m` -> the impl of the trait `of` whose accessor or tag member
+    /// differs ([`crate::impl_signature::check_members()`]).
+    pub fn of_member(of: &str, m: &crate::impl_signature::Mismatch) -> ImplDiffering {
+        ImplDiffering {
+            member: m.member.clone(),
+            of: of.to_string(),
+            target: None,
+            differences: vec![m.difference.clone()],
+            declared: None,
+        }
+    }
+}
+
+/// The compiled impls of a package whose signatures differ from their
+/// traits' declarations, one line each, which the core compares
+/// ([`crate::exports::check_signatures()`],
+/// [`crate::impl_signature::check_members()`]) and a host's binding gives.
+/// spec: R8/class-system#signatures-of-impls-in-rust
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImplSignaturesDiffer {
+    /// The package.
+    pub pkg: String,
+    /// The impls that differ.
+    pub impls: Vec<ImplDiffering>,
+}
+
+impl ImplSignaturesDiffer {
+    /// `pkg`, `impls` -> the record of the package's impls that differ, in
+    /// the syntax `s`.
+    pub fn record(pkg: &str, impls: Vec<ImplDiffering>, s: &dyn Syntax) -> super::Diagnostic {
+        let pkg = pkg.to_string();
+        super::Diagnostic::message(&ImplSignaturesDiffer { pkg, impls }, s)
+    }
+}
+
+impl Message for ImplSignaturesDiffer {
+    fn key(&self) -> &'static str {
+        "impl_signatures_differ"
+    }
+
+    fn text(&self, _s: &dyn Syntax) -> String {
+        let lines: Vec<String> = self
+            .impls
+            .iter()
+            .map(|i| {
+                let mut line = format!("- `{}` of `{}`", i.member, i.of);
+                if let Some(t) = &i.target {
+                    line.push_str(&format!(" for {t}"));
+                }
+                let said: Vec<String> = i.differences.iter().map(ToString::to_string).collect();
+                line.push_str(&format!(": {}.", said.join("; ")));
+                if let Some(d) = &i.declared {
+                    line.push_str(&format!(" Its parameters are declared in R as {d}."));
+                }
+                line
+            })
+            .collect();
+        format!(
+            "The compiled impls of package '{}' do not have the signatures that their traits declare:\n{}\nThe Rust method or the declaration of its trait changes.",
+            self.pkg,
+            lines.join("\n")
+        )
+    }
+}
+
 /// Strings one per line after `"- "`; `"- "` alone for none.
 fn items(x: &[String]) -> String {
     if x.is_empty() {
@@ -658,5 +706,57 @@ impl Fact for Vec<SignatureDifference> {
                 _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::FieldType;
+    use crate::problem::RSyntax;
+
+    /// Each impl that differs is one line, its differences together, with
+    /// its parameters as R declares them where they are known; the record is
+    /// built from typed differences, and a host's facts give none.
+    #[test]
+    fn the_impls_that_differ_are_one_line_each() {
+        let m = ImplSignaturesDiffer {
+            pkg: "pk".into(),
+            impls: vec![
+                ImplDiffering {
+                    member: "area".into(),
+                    of: "pk::Shape".into(),
+                    target: Some("`pk::Square`".into()),
+                    differences: vec![
+                        SignatureMismatch::DispatchDeclared { name: "y".into() },
+                        SignatureMismatch::Returns {
+                            stated: FieldType::Integer(Default::default()),
+                            declared: FieldType::Double(Default::default()),
+                        },
+                    ],
+                    declared: Some("params(x, y)".into()),
+                },
+                ImplDiffering {
+                    member: "size".into(),
+                    of: "pk::Shape".into(),
+                    target: None,
+                    differences: vec![SignatureMismatch::FieldNotRequired],
+                    declared: None,
+                },
+            ],
+        };
+        let d = ImplSignaturesDiffer::record(&m.pkg, m.impls.clone(), &RSyntax);
+        assert_eq!(d.code, "impl_signatures_differ");
+        assert_eq!(
+            d.headline,
+            "The compiled impls of package 'pk' do not have the signatures that their traits declare:"
+        );
+        assert_eq!(
+            d.detail.as_deref(),
+            Some(
+                "- `area` of `pk::Shape` for `pk::Square`: the declaration dispatches on `y`, and it does not; it returns integer, and the declaration double. Its parameters are declared in R as params(x, y).\n- `size` of `pk::Shape`: the declaration requires no field of this name.\nThe Rust method or the declaration of its trait changes."
+            )
+        );
+        assert!(!KEYS.contains(&"impl_signatures_differ"));
     }
 }

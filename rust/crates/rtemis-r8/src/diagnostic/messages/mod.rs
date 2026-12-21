@@ -874,7 +874,7 @@ mod tests {
                 "`{key}` is no record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 288);
+        assert_eq!(seen.len(), 287);
     }
 
     /// A document's unregistered types are worded by namespace, each in one
@@ -1538,66 +1538,62 @@ mod tests {
     fn the_facts_of_several_items_agree_in_length_and_count() {
         let refusal = |facts: HashMap<&'static str, Vec<&'static str>>| {
             let src = Given {
-                key: "impl_signatures_differ",
+                key: "warn_compiled_against",
                 facts,
             };
-            from_facts("impl_signatures_differ", &src, &RSyntax)
+            from_facts("warn_compiled_against", &src, &RSyntax)
                 .expect("a message of the core")
                 .expect_err("a refusal of its facts")
         };
-        let facts = |ofs: Vec<&'static str>, counts: Vec<&'static str>| {
+        let facts = |owners: Vec<&'static str>, counts: Vec<&'static str>| {
             HashMap::from([
                 ("pkg", vec!["pk"]),
-                ("members", vec!["area", "size"]),
-                ("ofs", ofs),
-                ("targets", vec!["pk::Square", "NA"]),
-                ("messages", vec!["`x` is a double", "the result differs"]),
-                ("message_counts", counts),
-                ("declared", vec!["NA", "NA"]),
+                ("version", vec!["1.0"]),
+                ("types", vec!["pk::Square", "pk::Circle"]),
+                ("owners", owners),
+                ("owner_versions", vec!["", ""]),
+                ("changes", vec!["`x` is a double", "the result differs"]),
+                ("change_counts", counts),
             ])
         };
-        let e = refusal(facts(vec!["pk::Shape"], vec!["1", "1"]));
+        let e = refusal(facts(vec![""], vec!["1", "1"]));
         assert_eq!(
             e.problem,
             FactProblem::Lengths {
                 found: 1,
                 expected: 2,
-                of: "members"
+                of: "types"
             }
         );
         assert_eq!(
             e.to_string(),
-            "the fact `ofs` of the message `impl_signatures_differ` holds 1 value and the fact `members` 2 values; the message reads one value of each for each item"
+            "the fact `owners` of the message `warn_compiled_against` holds 1 value and the fact `types` 2 values; the message reads one value of each for each item"
         );
-        let e = refusal(facts(vec!["pk::Shape", "pk::Shape"], vec!["1", "2"]));
+        let e = refusal(facts(vec!["", ""], vec!["1", "2"]));
         assert_eq!(
             e.problem,
             FactProblem::Counted {
                 found: 2,
                 expected: 3,
-                by: "message_counts"
+                by: "change_counts"
             }
         );
         assert_eq!(
             e.to_string(),
-            "the fact `messages` of the message `impl_signatures_differ` holds 2 values, and the counts of `message_counts` sum to 3"
+            "the fact `changes` of the message `warn_compiled_against` holds 2 values, and the counts of `change_counts` sum to 3"
         );
         assert_eq!(
-            refusal(facts(vec!["pk::Shape", "pk::Shape"], vec!["-1", "3"])).problem,
+            refusal(facts(vec!["", ""], vec!["-1", "3"])).problem,
             FactProblem::NotCount
         );
         let src = Given {
-            key: "impl_signatures_differ",
-            facts: facts(vec!["pk::Shape", "pk::Shape"], vec!["1", "1"]),
+            key: "warn_compiled_against",
+            facts: facts(vec!["", ""], vec!["1", "1"]),
         };
-        let d = from_facts("impl_signatures_differ", &src, &RSyntax)
-            .expect("a message of the core")
-            .expect("its facts");
-        assert_eq!(
-            d.detail.as_deref(),
-            Some(
-                "- `area` of `pk::Shape` for pk::Square: `x` is a double.\n- `size` of `pk::Shape`: the result differs.\nThe Rust method or the declaration of its trait changes."
-            )
+        assert!(
+            from_facts("warn_compiled_against", &src, &RSyntax)
+                .expect("a message of the core")
+                .is_ok()
         );
     }
 

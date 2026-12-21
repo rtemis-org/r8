@@ -256,7 +256,7 @@ register_exports <- function(pkg, entries = list()) {
   for (name in r8_exports_traits(ptr)) {
     check_trait_registered(name, pkg)
   }
-  check_signatures(r8_exports_signatures(ptr, pkg), pkg)
+  check_signatures(ptr, r8_exports_signatures(ptr, pkg), pkg)
   check_functions(pkg, r8_exports_functions(ptr, namespace), in_rust, in_r)
   fns <- unwrap(r8_register_exports(ptr, pkg, namespace))
   assign(
@@ -347,6 +347,7 @@ warn_changed_types <- function(changed, pkg) {
 # %% check_signatures ----
 #' Check the signatures of a package's compiled impls
 #'
+#' @param ptr The external pointer of the package's exports.
 #' @param problems List: `r8_exports_signatures()` of the package's exports.
 #' @param pkg Character: The package.
 #'
@@ -355,36 +356,27 @@ warn_changed_types <- function(changed, pkg) {
 #'
 #' @keywords internal
 #' @noRd
-check_signatures <- function(problems, pkg) {
+check_signatures <- function(ptr, problems, pkg) {
   if (length(problems) == 0L) {
     return(invisible(NULL))
   }
   .r8_render_refs[["bare"]] <- TRUE
   on.exit(.r8_render_refs[["bare"]] <- NULL)
-  item <- function(name) vapply(problems, function(p) p[[name]], "")
-  said <- lapply(problems, function(p) as.character(p[["messages"]]))
-  r8_fail(
-    "impl_signatures_differ",
-    pkg = pkg,
-    members = item("member"),
-    ofs = item("of"),
-    targets = item("target"),
-    messages = as.character(unlist(said)),
-    message_counts = lengths(said),
-    # The parameters as R declares them; the result of a method is of one
-    # impl, and its declaration of all.
-    declared = vapply(
-      problems,
-      function(p) {
-        sig <- p[["signature"]]
-        if (is.null(sig)) {
-          return(NA_character_)
-        }
-        gsub("R8::", "", render_params(sig[["params"]], ""), fixed = TRUE)
-      },
-      ""
-    )
+  # The parameters as R declares them; the result of a method is of one
+  # impl, and its declaration of all. R's generator writes them
+  # [to change: core-decides-host-converts, 5e-7].
+  declared <- vapply(
+    problems,
+    function(p) {
+      sig <- p[["signature"]]
+      if (is.null(sig)) {
+        return(NA_character_)
+      }
+      gsub("R8::", "", render_params(sig[["params"]], ""), fixed = TRUE)
+    },
+    ""
   )
+  unwrap(r8_impl_signatures_refused(ptr, pkg, declared))
 } # /R8::check_signatures
 
 

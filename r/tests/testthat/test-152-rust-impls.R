@@ -486,7 +486,7 @@ test_that("the signatures of compiled impls are those of their traits", {
       "Norm <- new_trait('Norm', methods = list(magnitude = trait_method(params(x)), ratio = trait_method(params(x, to = arg(type_double()))), distance = trait_method(params(x, y = arg(Band)))))",
       "p <- R8:::r8_exports_signatures(ptr, 'r8pkgR')",
       "cat('members', sort(vapply(p, function(x) x$member, '')), '\\n')",
-      "e <- tryCatch(R8:::check_signatures(p, 'r8pkgR'), error = identity)",
+      "e <- tryCatch(R8:::check_signatures(ptr, p, 'r8pkgR'), error = identity)",
       "cat('class', class(e)[1], '\\n')",
       "cat(conditionMessage(e), '\\n')",
       # Another declaration of a generic that Rust declares.
