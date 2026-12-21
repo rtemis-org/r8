@@ -184,8 +184,7 @@ impl Field for String {
     }
     fn to_r(&self, _owner: SEXP) -> Result<SEXP> {
         let s: &str = self;
-        let n = i32::try_from(s.len())
-            .map_err(|_| Error::new("too_long", "the string is longer than R allows"))?;
+        let n = i32::try_from(s.len()).map_err(|_| api::string_length_exceeded(s.len()))?;
         alloc(&|| unsafe {
             let v = sys::Rf_protect(sys::Rf_allocVector(sys::STRSXP, 1));
             sys::SET_STRING_ELT(

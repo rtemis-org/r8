@@ -233,6 +233,8 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
       "say('r_stored', lend(r_stored(c1), 'pkgr::Signal'))",
       "m <- r8pkgAbi:::lend_message",
       "say('lend_message', m(1, 'pkgr::Strip'), '|', m(c1, 'pkgr::Strip'), '|', m(c1, 'pkgr::Interval', TRUE))",
+      "variant <- function(x) .Call('r8pkgr_variant', x, PACKAGE = 'r8pkgR')",
+      "say('variant', variant(Resampler@KFold(k = 3L, seed = 1L)), '|', variant(c1))",
       "say('pin', r8pkgAbi:::pin(raw(4)))",
       "# A record of a function, after the types that it names, is refused whole.",
       "rec <- attr(new_function('pinned', function() NULL, return_type = Strip), 'r8_record')",
@@ -252,6 +254,11 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
     info = info
   )
   expect_true("r_stored declaration_not_pinned " %in% out, info = info)
+  expect_true(
+    "variant KFold | value_without_variant The value of `pkgr::Signal` names no variant; `r_variant()` reads the variant of a value of an enum. " %in%
+      out,
+    info = info
+  )
   expect_true(
     paste(
       "lend_message `R8Api.value_state` received an object that is not an R8 value; it lends the state of a `pkgr::Strip` |",

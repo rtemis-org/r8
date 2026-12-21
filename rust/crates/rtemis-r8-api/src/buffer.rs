@@ -7,6 +7,7 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use rtemis_r8::abi;
+use rtemis_r8::diagnostic::messages::api::RegionIncomplete;
 
 use crate::api::{self, Error, Result};
 use crate::keep::Token;
@@ -289,10 +290,11 @@ impl<T: Element> Buffer<T> {
             })
             .map_err(api::Jumped::into_error)?;
             if got.get() as usize != n {
-                return Err(Error::new(
-                    "short_read",
-                    "the R vector returned fewer elements than its length",
-                ));
+                return Err(api::worded(&RegionIncomplete {
+                    argument: None,
+                    asked: n as u64,
+                    copied: got.get().max(0) as u64,
+                }));
             }
             start += n;
         }

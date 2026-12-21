@@ -13,6 +13,7 @@ use std::sync::Mutex;
 
 use rtemis_r8::abi::{self, ERROR, OK, Status, UNWIND};
 use rtemis_r8::derive::Encode;
+use rtemis_r8::diagnostic::messages::api::{ArgumentCountDiffers, Callee, ValueWithoutVariant};
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::rules::DocumentSet;
@@ -346,8 +347,8 @@ pub unsafe fn optional_arg<'a, T: RustStored>(
 /// On R's main thread, with a valid `x`.
 #[doc(hidden)]
 pub unsafe fn r_variant(x: SEXP) -> Result<String> {
-    let variant = unsafe { r_type(x) }?.1;
-    variant.ok_or_else(|| Error::new("no_variant", "the value has no variant"))
+    let (type_name, variant) = unsafe { r_type(x) }?;
+    variant.ok_or_else(|| api::worded(&ValueWithoutVariant { type_name }))
 }
 
 /// The type of the value `x`, its qualified name, and the variant of an enum's
@@ -448,9 +449,8 @@ impl IntoR for &str {
         Some(<String as Encode>::field_type())
     }
     fn into_r(self) -> std::result::Result<SEXP, Jumped> {
-        let n = i32::try_from(self.len()).map_err(|_| {
-            Jumped::Error(Error::new("too_long", "the string is longer than R allows"))
-        })?;
+        let n = i32::try_from(self.len())
+            .map_err(|_| Jumped::Error(api::string_length_exceeded(self.len())))?;
         alloc(&|| unsafe {
             let v = sys::Rf_protect(sys::Rf_allocVector(sys::STRSXP, 1));
             sys::SET_STRING_ELT(
@@ -758,7 +758,7 @@ pub unsafe fn method(
     err: *mut abi::Error,
     body: impl FnOnce(&[SEXP]) -> std::result::Result<SEXP, Jumped>,
 ) -> Status {
-    unsafe { call("method", args, nargs, n_params, result, err, body) }
+    unsafe { call(Callee::Method, args, nargs, n_params, result, err, body) }
 }
 
 /// The call of a function's compiled body that `#[r8::function]` generates,
@@ -776,13 +776,13 @@ pub unsafe fn function(
     err: *mut abi::Error,
     body: impl FnOnce(&[SEXP]) -> std::result::Result<SEXP, Jumped>,
 ) -> Status {
-    unsafe { call("function", args, nargs, n_params, result, err, body) }
+    unsafe { call(Callee::Function, args, nargs, n_params, result, err, body) }
 }
 
-/// The body of [`method()`] and [`function()`]; `what` names the callee in an
-/// error.
+/// The body of [`method()`] and [`function()`]; `callee` names the callee in
+/// `argument_count_differs`.
 unsafe fn call(
-    what: &str,
+    callee: Callee,
     args: *const abi::Sexp,
     nargs: usize,
     n_params: usize,
@@ -792,10 +792,11 @@ unsafe fn call(
 ) -> Status {
     keep::drain();
     if nargs != n_params {
-        Error::new(
-            "arity",
-            format!("the {what} takes {n_params} arguments, and received {nargs}"),
-        )
+        api::worded(&ArgumentCountDiffers {
+            callee,
+            declared: n_params as u64,
+            given: nargs as u64,
+        })
         .fill(err);
         return ERROR;
     }

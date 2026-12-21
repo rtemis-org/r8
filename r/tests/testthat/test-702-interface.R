@@ -282,7 +282,16 @@ test_that("R8Api's protection and views refuse a null pointer and a length above
     lib,
     c(
       "suppressPackageStartupMessages(library(R8))",
-      "writeLines(paste('refusal', r8pkgAbi:::refusals()))"
+      "writeLines(paste('refusal', r8pkgAbi:::refusals()))",
+      "loadNamespace('r8pkgR')",
+      "writeLines(paste('count', r8pkgAbi:::call_without_arguments()))"
+    )
+  )
+  expect_identical(
+    out[startsWith(out, "count ")],
+    c(
+      "count argument_count_differs",
+      "count The compiled method declares 1 argument and received 0."
     )
   )
   expect_identical(
@@ -297,5 +306,27 @@ test_that("R8Api's protection and views refuse a null pointer and a length above
       "view_length_exceeded",
       "`R8Api.view_doubles` received the length 4,503,599,627,370,497; an R vector holds at most 4,503,599,627,370,496 elements"
     )
+  )
+})
+
+test_that("a package's code that reads R8's interface where R8 is not loaded is refused", {
+  skip_if(
+    !nzchar(Sys.getenv("R8_PACKAGE_TESTS")),
+    "set R8_PACKAGE_TESTS to install the test packages"
+  )
+  lib <- install_test_packages()
+  out <- run_r(
+    lib,
+    c(
+      "so <- paste0('r8pkgR', .Platform$dynlib.ext)",
+      "dyn.load(file.path(system.file('libs', package = 'r8pkgR'), so))",
+      "v <- .Call('r8pkgr_variant', 1, PACKAGE = 'r8pkgR')",
+      "cat('unregistered', 'R8' %in% loadedNamespaces(), v, '\\n')"
+    )
+  )
+  expect_true(
+    "unregistered FALSE api_unregistered R holds no C interface of R8 (`r8_api`), since R8 is not loaded. Add R8 to the Imports of the package's DESCRIPTION, so that R loads R8 before the package. " %in%
+      out,
+    info = paste(out, collapse = "\n")
   )
 })

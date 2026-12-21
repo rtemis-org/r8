@@ -11,6 +11,7 @@ use std::sync::{Arc, OnceLock};
 
 use rtemis_r8::abi::{self, OK};
 use rtemis_r8::derive::{Encode, Extensible, Subtype, TraitObject, implementor_type};
+use rtemis_r8::diagnostic::messages::api::{OffThreadRead, ThreadNotMain};
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::rules::DocumentSet;
 use serde_json::Value;
@@ -38,11 +39,10 @@ struct Held {
 unsafe impl Send for Held {}
 unsafe impl Sync for Held {}
 
-fn no_r(what: &str) -> Error {
-    Error::new(
-        "main_thread",
-        format!("{what} reads the R value, on R's main thread"),
-    )
+/// `read` -> `thread_not_main`: the read `read` runs on a thread other than
+/// R's main thread, where it calls R. spec: R8/cleanup#the-catalog
+fn no_r(read: OffThreadRead) -> Error {
+    api::worded(&ThreadNotMain { read })
 }
 
 impl Held {
@@ -92,7 +92,7 @@ impl Held {
             })));
         }
         if !keep::on_main_thread() {
-            return Err(no_r("`downcast_ref()` of a value of another package"));
+            return Err(no_r(OffThreadRead::DowncastRef));
         }
         unsafe { Receiver::from_named_arg(self.token.get(), "value") }.map(Some)
     }
@@ -256,7 +256,7 @@ impl<P: RustStored + Extensible> SubtypeValue<P> {
             return Ok(held);
         }
         if !keep::on_main_thread() {
-            return Err(no_r("a holder with another value of its struct"));
+            return Err(no_r(OffThreadRead::ReplacedHolder));
         }
         let fields = field_list(Box::new(r.base.clone()))?;
         let names = fields.to_named_list()?;
@@ -277,7 +277,7 @@ impl<P: RustStored + Extensible> SubtypeValue<P> {
 /// The R value of `value`, unprotected, for a holder that keeps it.
 fn new_r_value<T: RustStored>(value: T) -> Result<SEXP> {
     if !keep::on_main_thread() {
-        return Err(no_r("a holder of a new value"));
+        return Err(no_r(OffThreadRead::NewHolder));
     }
     unsafe { keep::prepare() }?;
     rust_value(value).map_err(Jumped::into_error)

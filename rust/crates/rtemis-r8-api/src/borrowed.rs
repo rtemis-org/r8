@@ -7,6 +7,7 @@
 use std::ffi::c_int;
 
 use rtemis_r8::derive::Encode;
+use rtemis_r8::diagnostic::messages::api::RegionIncomplete;
 
 use crate::api::{self, Error, Result};
 use crate::buffer::Element;
@@ -92,13 +93,11 @@ unsafe fn slice_of<T: Element>(x: SEXP, name: &str) -> Result<Slice<T>> {
         })
         .map_err(api::Jumped::into_error)?;
         if got.get() as usize != n {
-            return Err(api::argument_error(
-                name,
-                Error::new(
-                    "short_read",
-                    "the R vector returned fewer elements than its length",
-                ),
-            ));
+            return Err(api::worded(&RegionIncomplete {
+                argument: Some(name.to_string()),
+                asked: n as u64,
+                copied: got.get().max(0) as u64,
+            }));
         }
         start += n;
     }

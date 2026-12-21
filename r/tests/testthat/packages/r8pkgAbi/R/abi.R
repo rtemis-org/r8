@@ -50,3 +50,7 @@ set_first <- function(x, value) .Call(abi_set_first, x, value)
 # The code and the message of each refusal of R8Api.protect and
 # R8Api.view_doubles for a null pointer or a length above R's, in pairs.
 refusals <- function() .Call(abi_refusals)
+
+# The code and the message of the error of r8pkgR's impl function
+# `magnitude`, which declares one argument, called with none.
+call_without_arguments <- function() .Call(abi_call_without_arguments)

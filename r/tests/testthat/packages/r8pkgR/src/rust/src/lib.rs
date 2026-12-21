@@ -6,13 +6,15 @@
 //! structs that extend one another (`interval`); open fields (`open`); a
 //! struct whose codec refuses a value that R8 accepts (`even`); and the
 //! bodies of typed functions declared in R (`functions`), over a module
-//! without R8 (`levels`).
+//! without R8 (`levels`); and a `.Call()` entry of the package's own
+//! (`probe`).
 
 pub mod even;
 pub mod functions;
 pub mod interval;
 pub mod levels;
 pub mod open;
+pub mod probe;
 
 use even::{Batch, Count, Tally};
 use interval::*;

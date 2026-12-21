@@ -4057,6 +4057,36 @@ class: r8_error_type_mismatch r8_type_error r8_error error condition
 kind: type
 `R8Api.value_state` received a value of `pkgr::Signal`; it lends the state of a `pkgr::Strip`. [type_mismatch]
 
+## thread_not_main (error)
+class: r8_error_thread_not_main r8_compiled_error r8_error error condition
+kind: compiled
+`downcast_ref()` of a value of another package's codec calls R from a thread other than R's main thread, the only thread that calls R. [thread_not_main]
+
+## argument_count_differs (error)
+class: r8_error_argument_count_differs r8_compiled_error r8_error error condition
+kind: compiled
+The compiled method declares 1 argument and received 0. [argument_count_differs]
+
+## region_incomplete (error)
+class: r8_error_region_incomplete r8_compiled_error r8_error error condition
+kind: compiled
+The ALTREP class of the R vector `x` copied 10 of the 4,096 elements asked of its region. [region_incomplete]
+
+## string_length_exceeded (error)
+class: r8_error_string_length_exceeded r8_compiled_error r8_error error condition
+kind: compiled
+The string holds 2,147,483,648 bytes; an R string holds at most 2,147,483,647 bytes. [string_length_exceeded]
+
+## value_without_variant (error)
+class: r8_error_value_without_variant r8_compiled_error r8_error error condition
+kind: compiled
+The value of `pkgr::Signal` names no variant; `r_variant()` reads the variant of a value of an enum. [value_without_variant]
+
+## api_unregistered (error)
+class: r8_error_api_unregistered r8_compiled_error r8_error error condition
+kind: compiled
+R holds no C interface of R8 (`r8_api`), since R8 is not loaded. Add R8 to the Imports of the package's DESCRIPTION, so that R loads R8 before the package. [api_unregistered]
+
 ## fields_not_list (error)
 class: r8_error_fields_not_list r8_argument_error r8_value_error r8_error error condition
 kind: argument

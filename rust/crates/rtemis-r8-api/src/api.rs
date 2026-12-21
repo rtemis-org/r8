@@ -5,8 +5,10 @@ use std::ffi::{c_char, c_void};
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use rtemis_r8::abi::{self, ABI_VERSION, OK, Status, UNWIND};
-use rtemis_r8::diagnostic::Condition;
 use rtemis_r8::diagnostic::abi::{AbiRefused, AbiTable};
+use rtemis_r8::diagnostic::messages::Message;
+use rtemis_r8::diagnostic::messages::api::ApiUnregistered;
+use rtemis_r8::diagnostic::{Condition, Diagnostic};
 use rtemis_r8::problem::r::RSyntax;
 
 use crate::sys::{self, SEXP};
@@ -95,6 +97,25 @@ pub(crate) fn argument_error(name: &str, e: Error) -> Error {
     Error::new(e.code, format!("`{name}`: {}", e.message))
 }
 
+/// `m` -> the error of the message `m` of the catalog, which the core words:
+/// the record's code and headline, which R8 raises as the package's compiled
+/// error. spec: R8/cleanup#the-catalog
+pub(crate) fn worded(m: &dyn Message) -> Error {
+    let d = Diagnostic::message(m, &RSyntax);
+    Error::new(d.code, d.headline)
+}
+
+/// `bytes` -> `string_length_exceeded`: a string of `bytes` bytes, longer
+/// than an R string. spec: R8/cleanup#the-catalog
+pub(crate) fn string_length_exceeded(bytes: usize) -> Error {
+    worded(
+        &rtemis_r8::diagnostic::messages::api::StringLengthExceeded {
+            bytes: bytes as u64,
+            limit: i32::MAX as u64,
+        },
+    )
+}
+
 /// `member` -> the error `internal` of a member of R8's API table that is
 /// absent: R8's table of this crate's ABI version and size, which [`api()`]
 /// checks, holds every member, so an absent one is a defect of R8.
@@ -106,18 +127,16 @@ pub(crate) fn member_absent(member: &str) -> Error {
     )
 }
 
-/// R8's API table of ABI version `ABI_VERSION`, fetched with
-/// `R_GetCCallable("R8", "r8_api")` on first use. A package using the crate
-/// imports R8, so R8 is loaded first.
+/// R8's API table of ABI version `ABI_VERSION`, fetched on first use
+/// ([`r8_api_entry()`]); `api_unregistered` where R8 is not loaded.
 pub(crate) fn api() -> Result<&'static abi::Api> {
     let p = API.load(Ordering::Acquire);
     if !p.is_null() {
         return Ok(unsafe { &*p });
     }
-    let f = unsafe { sys::R_GetCCallable(c"R8".as_ptr(), c"r8_api".as_ptr()) };
-    if f.is_null() {
-        return Err(Error::new("no_api", "R8 provides no `r8_api`; update R8"));
-    }
+    let Some(f) = r8_api_entry() else {
+        return Err(worded(&ApiUnregistered {}));
+    };
     let f: unsafe extern "C" fn(u32) -> *const abi::Api = unsafe { std::mem::transmute(f) };
     let a = unsafe { f(ABI_VERSION) };
     if a.is_null() {
@@ -130,6 +149,27 @@ pub(crate) fn api() -> Result<&'static abi::Api> {
     }
     API.store(a.cast_mut(), Ordering::Release);
     Ok(unsafe { &*a })
+}
+
+/// `R_GetCCallable("R8", "r8_api")` under `R_tryCatchError()`: the address
+/// of R8's entry, or `None` where R raises its error, as it does for a
+/// package whose R8 is not loaded. Called on R's main thread.
+/// spec: R8/class-system#c-interface
+fn r8_api_entry() -> Option<*const c_void> {
+    // R's error jumps over this frame to `R_tryCatchError()`: it holds no
+    // value with a destructor.
+    unsafe extern "C" fn body(data: *mut c_void) -> SEXP {
+        unsafe {
+            *data.cast::<*const c_void>() = sys::R_GetCCallable(c"R8".as_ptr(), c"r8_api".as_ptr());
+            sys::R_NilValue
+        }
+    }
+    unsafe extern "C" fn handler(_condition: SEXP, _data: *mut c_void) -> SEXP {
+        unsafe { sys::R_NilValue }
+    }
+    let mut f: *const c_void = std::ptr::null();
+    unsafe { sys::R_tryCatchError(body, (&raw mut f).cast(), handler, std::ptr::null_mut()) };
+    (!f.is_null()).then_some(f)
 }
 
 /// The outcome of a call through `protect()` when R jumped: R8 keeps the
@@ -218,6 +258,21 @@ mod tests {
             (e.code.as_str(), e.message.as_str()),
             ("na_value", "`n`: the integer is NA")
         );
+    }
+
+    /// The crate's errors of the catalog carry the code and the headline that
+    /// the core words.
+    #[test]
+    fn the_crates_named_errors_are_worded_by_the_core() {
+        let e = string_length_exceeded(2_147_483_648);
+        assert_eq!(e.code, "string_length_exceeded");
+        assert_eq!(
+            e.message,
+            "The string holds 2,147,483,648 bytes; an R string holds at most 2,147,483,647 bytes."
+        );
+        let e = worded(&ApiUnregistered {});
+        assert_eq!(e.code, "api_unregistered");
+        assert!(e.message.starts_with("R holds no C interface of R8"));
     }
 
     /// R8's tables of another version or size take the core's codes, and an

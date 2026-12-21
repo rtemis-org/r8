@@ -355,6 +355,20 @@ static SEXP abi_refusals(void) {
   return out;
 }
 
+// The code and the message of the error of r8pkgR's first impl function,
+// `magnitude` of `pkgr::Norm`, which declares one argument, called with none.
+static SEXP abi_call_without_arguments(void) {
+  R8ExportsFn fn = (R8ExportsFn) (void (*)(void)) R_GetCCallable("r8pkgR", "r8_exports");
+  SEXP result = R_NilValue;
+  R8Error err = {{0}, {0}};
+  R8Status status = fn()->impls[0].call(NULL, NULL, 0, &result, &err);
+  SEXP out = PROTECT(Rf_allocVector(STRSXP, 2));
+  SET_STRING_ELT(out, 0, Rf_mkChar(status == R8_OK ? "" : err.code));
+  SET_STRING_ELT(out, 1, Rf_mkChar(status == R8_OK ? "" : err.message));
+  UNPROTECT(1);
+  return out;
+}
+
 // Writes the first string of `value` into the character vector `x` in place,
 // as a package's C code may do to a vector that it is given.
 static SEXP abi_set_first(SEXP x, SEXP value) {
@@ -374,6 +388,7 @@ static const R_CallMethodDef call_methods[] = {
     {"abi_pin", (DL_FUNC) &abi_pin, 1},
     {"abi_set_first", (DL_FUNC) &abi_set_first, 2},
     {"abi_refusals", (DL_FUNC) &abi_refusals, 0},
+    {"abi_call_without_arguments", (DL_FUNC) &abi_call_without_arguments, 0},
     {NULL, NULL, 0},
 };
 

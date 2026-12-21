@@ -70,6 +70,12 @@ unsafe extern "C" {
     pub fn R_ClearExternalPtr(x: SEXP);
     pub fn R_RegisterCFinalizerEx(x: SEXP, f: unsafe extern "C" fn(SEXP), onexit: c_int);
     pub fn R_GetCCallable(package: *const c_char, name: *const c_char) -> *const c_void;
+    pub fn R_tryCatchError(
+        body: unsafe extern "C" fn(*mut c_void) -> SEXP,
+        bdata: *mut c_void,
+        handler: unsafe extern "C" fn(SEXP, *mut c_void) -> SEXP,
+        hdata: *mut c_void,
+    ) -> SEXP;
     pub fn R_RegisterCCallable(package: *const c_char, name: *const c_char, f: *const c_void);
     pub fn REprintf(format: *const c_char, ...);
     pub fn MARK_NOT_MUTABLE(x: SEXP);
