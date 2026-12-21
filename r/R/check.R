@@ -111,12 +111,14 @@ argument_abort <- function(key, res, env) {
 #' @keywords internal
 #' @noRd
 result_abort <- function(key, tuple, res) {
+  method <- grepl("|", key, fixed = TRUE)
   value_abort(
     res[["errors"]],
     paste0(key_method(key), "()"),
-    tuple = if (grepl("|", key, fixed = TRUE)) {
+    tuple = if (method && nzchar(tuple)) {
       strsplit(tuple, ",", fixed = TRUE)[[1L]]
     },
+    trait_default = method && !nzchar(tuple),
     key = "value_problems_result",
     fun = key
   )

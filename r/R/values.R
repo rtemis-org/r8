@@ -780,8 +780,10 @@ logic_at <- function(x, pointer) {
 #'   line reports as not evaluated when fields are invalid.
 #' @param variant Character: The enum variant, or `""`.
 #' @param tuple Optional character: The types of the impl whose method gave a
-#'   result, by position; `character()` for the trait's default
-#'   implementation, and `NULL` for the result of a function.
+#'   result, by position; `NULL` for the trait's default implementation and
+#'   for the result of a function.
+#' @param trait_default Logical: Whether the trait's default implementation of
+#'   a method gave the result.
 #' @param key Character: The key of the error: `"value_problems"` for a value,
 #'   `"value_problems_argument"` for the arguments of a call,
 #'   `"value_problems_option"` for options, and `"value_problems_result"` for a
@@ -824,6 +826,7 @@ value_abort <- function(
   type_name = NULL,
   variant = "",
   tuple = NULL,
+  trait_default = FALSE,
   key = "value_problems",
   closing = NULL,
   flags = NULL,
@@ -839,6 +842,7 @@ value_abort <- function(
     label = label,
     assign_op = assign_op,
     assign_names = assign_names,
+    trait_default = trait_default,
     errors = errors,
     inputs = inputs,
     hide_values = isFALSE(getOption("r8.show_values")),
@@ -854,8 +858,7 @@ value_abort <- function(
     closing = closing,
     `function` = fun
   )
-  # A method's result names its impl, the trait's default implementation
-  # included, so the fact is present only for a method.
+  # The fact is present only for an impl's method.
   facts[["tuple"]] <- tuple
   problems <- r8_value_errors_frame(errors, facts)
   r8_raise(r8_message(key, facts, "error"), data = list(problems = problems))

@@ -16,7 +16,7 @@ mod record;
 mod site;
 
 pub use record::{
-    Attempt, ColumnWritten, Context, NoObjects, Objects, Provider, Site, Source, TypesArgument,
+    Attempt, ColumnWritten, Context, NoObjects, Objects, Site, Source, TypesArgument,
     assignment_text, given_context, given_suggestions, optional_flag, record, value_refusal,
 };
 pub use site::SiteSuggestion;

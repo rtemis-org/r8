@@ -1777,7 +1777,7 @@ mod tests {
         );
         // The attempt, the provider, and the label of a value read from the
         // facts; a value without a label takes its type and variant.
-        use crate::diagnostic::problems::{Attempt, Provider, Source};
+        use crate::diagnostic::problems::{Attempt, Source};
         let value = |facts: &[(&'static str, &[&'static str])]| {
             Context::of_facts(Site::Value, &given(facts))
         };
@@ -1807,14 +1807,20 @@ mod tests {
         };
         assert_eq!(
             result(&["demo::A", "demo::B"]),
-            Ok(Some(Source::Provider(Provider::Impl {
+            Ok(Some(Source::Impl {
                 tuple: vec!["demo::A".into(), "demo::B".into()]
-            })))
+            }))
         );
+        let e = result(&[]).unwrap_err();
         assert_eq!(
-            result(&[]),
-            Ok(Some(Source::Provider(Provider::TraitDefault)))
+            (e.fact.as_str(), e.problem),
+            ("tuple", FactProblem::Values(0))
         );
+        let default = Context::of_facts(
+            Site::Result,
+            &given(&[("label", &["g()"]), ("trait_default", &["TRUE"])]),
+        );
+        assert_eq!(default.map(|c| c.source), Ok(Some(Source::TraitDefault)));
         assert_eq!(
             flag_of("value_problems", "table", Some(None))
                 .unwrap_err()

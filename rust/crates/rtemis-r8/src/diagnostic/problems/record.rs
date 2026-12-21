@@ -83,53 +83,44 @@ pub enum Source {
         /// The names that the assignment replaces.
         names: Vec<String>,
     },
-    /// The impl whose method gave a result.
-    Provider(Provider),
-}
-
-/// The impl whose method gave a typed function's result, which the headline
-/// of `value_problems_result` names after the function.
-/// spec: R8/cleanup#typed-messages
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Provider {
-    /// The impl for the types `tuple`, one for each dispatched position.
+    /// The impl of a method that gave a result, for the types `tuple`, one
+    /// for each dispatched position.
     Impl {
-        /// The impl's types, by position.
+        /// The impl's types, by position; never empty.
         tuple: Vec<String>,
     },
-    /// The trait's default implementation of the method.
+    /// The trait's default implementation of a method that gave a result.
     TraitDefault,
 }
 
-impl Provider {
-    /// `fact tuple -> Provider`: the provider that the fact `tuple` of `src`
-    /// names: the impl for its types, the trait's default implementation
-    /// where it holds none, and `None` where the host leaves it out, as for
-    /// the result of a function.
-    fn of_facts(src: &dyn FactSource) -> Result<Option<Provider>, FactError> {
-        Ok(absent(src.strings("tuple"))?.map(|tuple| {
-            if tuple.is_empty() {
-                Provider::TraitDefault
-            } else {
-                Provider::Impl { tuple }
-            }
-        }))
-    }
-
-    /// `Provider -> String`: the provider as the headline names it, after
-    /// "from": `` its method for `a` ``, `` its method for (`a`, `b`) ``, or
-    /// the trait's default implementation.
-    fn text(&self) -> String {
-        match self {
-            Provider::TraitDefault => "the trait's default implementation".to_string(),
-            Provider::Impl { tuple } => {
-                let types: Vec<String> = tuple.iter().map(|t| format!("`{t}`")).collect();
-                match types.as_slice() {
-                    [one] => format!("its method for {one}"),
-                    _ => format!("its method for ({})", types.join(", ")),
-                }
-            }
+impl Source {
+    /// `facts trait_default, tuple -> Option<Source>`: the impl that gave a
+    /// result, as `src` names it: the trait's default implementation where
+    /// the flag `trait_default` holds, the impl of the types `tuple`
+    /// otherwise, and `None` where the host gives neither, as for the result
+    /// of a function. An empty `tuple` is a [`FactError`], since an impl has
+    /// a type at each dispatched position.
+    fn of_impl_facts(src: &dyn FactSource) -> Result<Option<Source>, FactError> {
+        if optional_flag(src, "trait_default")? {
+            return Ok(Some(Source::TraitDefault));
         }
+        match absent(src.strings("tuple"))? {
+            None => Ok(None),
+            Some(tuple) if tuple.is_empty() => {
+                Err(FactError::new(src.key(), "tuple", FactProblem::Values(0)))
+            }
+            Some(tuple) => Ok(Some(Source::Impl { tuple })),
+        }
+    }
+}
+
+/// `tuple -> String`: the impl of the types `tuple` as the headline names it,
+/// after "from": `` its method for `a` `` or `` its method for (`a`, `b`) ``.
+fn impl_text(tuple: &[String]) -> String {
+    let types: Vec<String> = tuple.iter().map(|t| format!("`{t}`")).collect();
+    match types.as_slice() {
+        [one] => format!("its method for {one}"),
+        _ => format!("its method for ({})", types.join(", ")),
     }
 }
 
@@ -322,7 +313,8 @@ impl Context {
     /// ([`Attempt`]); `label`, which a file and a result require, and a value
     /// without `type_name`, whose label is otherwise its type and variant
     /// (`T@v`); `assign_op` with `assign_names`, or else `tuple`
-    /// ([`Provider`]); `type_name` and `variant`; `flags`
+    /// or `trait_default` ([`Source::Impl`], [`Source::TraitDefault`]);
+    /// `type_name` and `variant`; `flags`
     /// (`"raven"` or `"calc"`); `column` with `column_of`; `closing`, the
     /// texts of a package of R8's runtime ([`SiteSuggestion::Text`]);
     /// `hide_values`; and the facts of [`given_context()`].
@@ -341,7 +333,7 @@ impl Context {
                 op,
                 names: src.strings("assign_names")?,
             }),
-            None => Provider::of_facts(src)?.map(Source::Provider),
+            None => Source::of_impl_facts(src)?,
         };
         let column = match (text(src, "column")?, text(src, "column_of")?) {
             (Some(name), Some(of)) => Some(ColumnWritten { name, of }),
@@ -423,7 +415,8 @@ pub fn record(
     let groups = group(&items);
     let from = context.source.as_ref().map(|source| match source {
         Source::Assignment { op, names } => format!("`{}`", assignment_text(op, names, s)),
-        Source::Provider(p) => p.text(),
+        Source::Impl { tuple } => impl_text(tuple),
+        Source::TraitDefault => "the trait's default implementation".to_string(),
     });
     let label = format!("`{}`", context.label);
     let head = match context.site {
@@ -849,17 +842,17 @@ mod tests {
             ]
         );
         let mut c = context(Site::Result);
-        let mut from = |p: Provider| {
-            c.source = Some(Source::Provider(p));
+        let mut from = |p: Source| {
+            c.source = Some(p);
             record(&e, &c, &NONE, &NoLookup, &RSyntax).headline
         };
         assert_eq!(
             [
-                from(Provider::TraitDefault),
-                from(Provider::Impl {
+                from(Source::TraitDefault),
+                from(Source::Impl {
                     tuple: vec!["demo::A".into()]
                 }),
-                from(Provider::Impl {
+                from(Source::Impl {
                     tuple: vec!["demo::A".into(), "demo::B".into()]
                 }),
             ],
