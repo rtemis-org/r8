@@ -1,0 +1,12 @@
+[package]
+name = "r8-bench-row-filter"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+# Its own workspace root, inside the R8 checkout; bench/row-filter.sh builds
+# it against the crate of each tree it measures.
+[workspace]
+
+[dependencies]
+rtemis-r8 = { path = "../../rust/crates/rtemis-r8" }
