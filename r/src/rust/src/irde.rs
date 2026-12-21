@@ -28,6 +28,9 @@ use crate::rview::{attr, inherits, sexptype, string_elt, sym_names, xlen};
 #[derive(Clone, Copy)]
 enum Path<'p> {
     Root,
+    /// The root of a member whose values no declared type decides, such as
+    /// a declaration's rules read on their own ([`from_r_untyped`]).
+    UntypedRoot,
     Key(&'p Path<'p>, &'p str),
     Idx(&'p Path<'p>, usize),
 }
@@ -35,7 +38,7 @@ enum Path<'p> {
 impl fmt::Display for Path<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Path::Root => Ok(()),
+            Path::Root | Path::UntypedRoot => Ok(()),
             Path::Key(p, k) => write!(f, "{p}/{k}"),
             Path::Idx(p, i) => write!(f, "{p}/{i}"),
         }
@@ -52,7 +55,7 @@ impl Path<'_> {
         let mut at = self;
         for _ in 0..MAX_PATH {
             at = match at {
-                Path::Root => return false,
+                Path::Root | Path::UntypedRoot => return false,
                 Path::Key(p, _) | Path::Idx(p, _) => p,
             };
         }
@@ -69,6 +72,7 @@ impl Path<'_> {
     fn untyped(&self) -> bool {
         match self {
             Path::Root => false,
+            Path::UntypedRoot => true,
             Path::Key(p, k) => matches!(*k, "rules" | "compute" | "extensions") || p.untyped(),
             Path::Idx(p, _) => p.untyped(),
         }
@@ -88,6 +92,23 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+impl Error {
+    /// The problem of a member read at `path` of a declaration: the typed
+    /// problem that the read states, such as a text of `json_ir()` where no
+    /// declared type decides each number's kind, at its path below `path`,
+    /// or `declaration_not_read` at `path` with the reader's text.
+    /// spec: R8/class-system#ir-document
+    pub(crate) fn problem_at(self, path: &str) -> rtemis_r8::ir::DeclError {
+        match self.1 {
+            Some(mut p) => {
+                p.path.insert_str(0, path);
+                p
+            }
+            None => rtemis_r8::ir::DeclError::not_read_at(path, self.0),
+        }
+    }
+}
+
 impl de::Error for Error {
     fn custom<T: fmt::Display>(m: T) -> Self {
         Error(m.to_string(), None)
@@ -98,6 +119,15 @@ impl de::Error for Error {
 /// type in R's kinds (`rtemis_r8::semi_structured::in_host_form`).
 pub(crate) fn from_r<T: de::DeserializeOwned>(x: SEXP) -> Result<T, Error> {
     let path = &Path::Root;
+    rtemis_r8::semi_structured::in_host_form(|| T::deserialize(De { x, elt: None, path }))
+}
+
+/// [`from_r`] of a member whose values no declared type decides, such as a
+/// declaration's rules: a text of `json_ir()` anywhere in `x` is refused
+/// ([`Path::untyped`]).
+/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+pub(crate) fn from_r_untyped<T: de::DeserializeOwned>(x: SEXP) -> Result<T, Error> {
+    let path = &Path::UntypedRoot;
     rtemis_r8::semi_structured::in_host_form(|| T::deserialize(De { x, elt: None, path }))
 }
 

@@ -289,6 +289,11 @@ test_that("a constant default is checked against its type at the declaration", {
     "[default_null at /methods/0/params/1/default]",
     fixed = TRUE
   )
+  expect_match(
+    conditionMessage(e),
+    "the default of `n` is `NULL`, which is no value of the type ",
+    fixed = TRUE
+  )
   e <- refused(
     new_trait(
       "T1",

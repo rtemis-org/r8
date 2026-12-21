@@ -113,7 +113,7 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
                 return Ok(crate::table::refusal(
                     &ObjectAltered {
                         object: Altered::Rule,
-                        why: p.message,
+                        why: p.message_in(&RSyntax),
                         received: crate::diagnostic::received_of(unsafe { rules.get() }),
                     }
                     .record(&RSyntax),

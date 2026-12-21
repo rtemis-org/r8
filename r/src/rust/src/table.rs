@@ -977,7 +977,8 @@ fn table_new(
     };
     let typed = missing_columns(columns, &given);
     let xs = typed.as_ref().map_or(columns, |t| unsafe { t.get() });
-    let own_rules = crate::reader::rules(rules, "/rules").map_err(|p| fail(p.message))?;
+    let own_rules =
+        crate::reader::rules(rules, "/rules").map_err(|p| fail(p.message_in(&RSyntax)))?;
     let meta = draft_metadata(xs, def, facts, &mut given).with_rules(own_rules);
     let options = rtemis_r8::validate::Options {
         types_given: true,
@@ -1765,7 +1766,7 @@ fn choose(h: &Held, x: SEXP, rule: SEXP, function: &str) -> Asked {
         NotAsked::Record(Box::new(
             ObjectAltered {
                 object: Altered::Rule,
-                why: e.message,
+                why: e.message_in(&s),
                 received: received_of(unsafe { VECTOR_ELT(rule, 0) }),
             }
             .record(&s),
@@ -3027,7 +3028,7 @@ fn r8_table_to_raven(x: Robj, types: Robj, rules: Robj) -> Result<Robj> {
         } else {
             Some(
                 crate::reader::rules(unsafe { rules.get() }, "/rules")
-                    .map_err(|p| fail(p.message))?,
+                    .map_err(|p| fail(p.message_in(&RSyntax)))?,
             )
         };
         let made = crate::interrupt::interruptible(unsafe { x.get() }, || {

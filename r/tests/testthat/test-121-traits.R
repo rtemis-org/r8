@@ -342,13 +342,22 @@ test_that("a trait's required fields are checked against each implementor", {
       impl(Measured, target = Ints, methods = list(span = function(x) 0)),
       class = "r8_error_declaration_failed"
     )
-    expect_error(
+    e <- expect_error(
       new_trait(
         "Bad",
         methods = list(f = trait_method(params(x))),
         required_fields = list(a = field(type_double(), default = 1))
       ),
       class = "r8_error_declaration_failed"
+    )
+    expect_match(
+      conditionMessage(e),
+      paste(
+        "required field `a` has a type and a description; its default, fill",
+        "policy, sensitivity, unit, and extensions belong to a struct's field",
+        "[required_field_form at /required_fields/0]"
+      ),
+      fixed = TRUE
     )
     # A redeclared struct keeps the required fields of its impls.
     expect_error(

@@ -1052,7 +1052,7 @@ test_that("a fill policy is a struct field's, of type type_option()", {
       new_struct("A", fields = list(a = field(type_double(), context = TRUE))),
       class = "r8_error_declaration_failed"
     )
-    expect_error(
+    e <- expect_error(
       new_struct(
         "B",
         fields = list(
@@ -1064,6 +1064,14 @@ test_that("a fill policy is a struct field's, of type type_option()", {
         )
       ),
       class = "r8_error_declaration_failed"
+    )
+    expect_match(
+      conditionMessage(e),
+      paste(
+        "column `c` has a fill policy, which the fields of a struct or a",
+        "struct variant take [resolve_position at /columns/0/resolve]"
+      ),
+      fixed = TRUE
     )
     C <- new_struct(
       "C",
@@ -1103,4 +1111,44 @@ test_that("column() declares a table column's own facts", {
     expect_true(cols[[1L]][["unique"]])
     expect_false(cols[[2L]][["required"]])
   })
+})
+
+test_that("like of a table type names a table type", {
+  declare_in("like1", {
+    S <- new_struct("S", fields = list(a = type_double()))
+    e <- expect_error(
+      new_table_type("L1", like = S),
+      class = "r8_error_declaration_failed"
+    )
+    expect_match(
+      conditionMessage(e),
+      "`like1::S` is not a table type; `like` takes a table type [field_type at /columns]",
+      fixed = TRUE
+    )
+    e <- expect_error(
+      new_table_type("L2", like = type_double()),
+      class = "r8_error_declaration_failed"
+    )
+    expect_match(
+      conditionMessage(e),
+      "the field type is not a table; `like` takes a table type [field_type at /columns]",
+      fixed = TRUE
+    )
+  })
+})
+
+test_that("a json_ir() text in a rule read on its own is refused at its place", {
+  # No declared type decides the kind of a rule's constant, so the text would
+  # read in R's kinds; the problem is the core's, at the constant's path.
+  p <- R8:::r8_ft_table(
+    list(a = type_double()),
+    FALSE,
+    list(list(
+      invariant = list("<" = list(list(val = list("a")), json_ir("10")))
+    ))
+  )
+  expect_s3_class(p, "r8_declaration_problems")
+  expect_identical(p[["code"]], "declaration_not_read")
+  expect_identical(p[["path"]], "/rules/0/invariant/</1")
+  expect_false(grepl("[declaration_not_read", p[["message"]], fixed = TRUE))
 })
