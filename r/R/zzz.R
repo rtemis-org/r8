@@ -96,7 +96,7 @@ Display <- build_trait(
     ),
     format_line = trait_method(
       params(x, "..."),
-      description = "The text on one line, inside another value's text.",
+      description = "The one-line format.",
       default_impl = function(x, ...) format_line.default(x)
     )
   ),

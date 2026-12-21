@@ -2930,11 +2930,11 @@ r8runtime_version <- function() .Call(wrap__r8runtime_version)
 #' `string_writes` is `"direct"`, a second line that states it and the risk
 #' of direct stores (`crate::strings::startup_line()`), which no call states.
 #'
-#' @param package Character: The package's version.
+#' @param r8_version Character: R8's version.
 #' @param threads Integer: The threads of a table function.
 #' @return Character: The text.
 #' @keywords internal
 #' @noRd
-r8_startup_text <- function(package, threads) .Call(wrap__r8_startup_text, package, threads)
+r8_startup_text <- function(r8_version, threads) .Call(wrap__r8_startup_text, r8_version, threads)
 
 # nolint end

@@ -285,13 +285,13 @@ pub fn line_text(timestamp: &str, text: &str, caller: Option<&str>, host: &str) 
     }
 }
 
-/// The line that R prints when R8 is attached: the package's version
-/// `package`, the core's version, and the `threads` of the table functions
+/// The line that R prints when R8 is attached: R8's version `r8_version`,
+/// the core's version, and the `threads` of the table functions
 /// with the option that sets them: `R8 0.7.0 (rtemis-r8 0.7.0); 8 threads
 /// available (option r8.n_threads)`. A build without checks of values
 /// (`unchecked`, the binding's feature for the table benchmark) says so,
 /// since it holds only values that are valid for their types.
-pub fn startup_text(package: &str, threads: u64, unchecked: bool) -> String {
+pub fn startup_text(r8_version: &str, threads: u64, unchecked: bool) -> String {
     let option = crate::settings::setting("n_threads")
         .and_then(|s| {
             s.r_sources.iter().find_map(|src| match src {
@@ -301,7 +301,7 @@ pub fn startup_text(package: &str, threads: u64, unchecked: bool) -> String {
         })
         .unwrap_or_default();
     let mut text = format!(
-        "R8 {package} (rtemis-r8 {}); {} available (option {option})",
+        "R8 {r8_version} (rtemis-r8 {}); {} available (option {option})",
         crate::VERSION,
         pluralize(threads, "thread", "threads")
     );
