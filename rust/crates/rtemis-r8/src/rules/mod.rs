@@ -39,6 +39,8 @@ pub mod key_cells;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod lex;
 pub mod parallel;
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod parse;
 pub mod read;
 mod rows;
 pub mod spelling;

@@ -7,6 +7,8 @@
 //! message, and reading. `&` and `|` are R's elementwise spellings of `and`
 //! and `or`, which R's reader reads and the writer does not write. The
 //! aggregates that take `na_rm` are [`takes_na_rm`]'s.
+//! r8's text spells its binary operators by `R8_INFIX`, which r8's parser
+//! (`rules::parse`) reads.
 //! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use crate::ir::Operator;
@@ -132,6 +134,40 @@ pub fn r_spelling(op: Operator, form: Form) -> Option<&'static str> {
         .find(|x| x.op == op && x.form == form)
         .map(|x| x.r)
 }
+
+/// r8's binary operators, each with its precedence, from `||`, the loosest,
+/// at 1 to `^`, the tightest, at 7; the prefix operators `-` and `!` take
+/// [`R8_PREFIX`]. `^` groups from the right, the comparisons and `in` do not
+/// group, and the others group from the left.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) const R8_INFIX: &[(&str, Operator, u8)] = &[
+    ("||", Operator::Or, 1),
+    ("&&", Operator::And, 2),
+    ("==", Operator::StrictEq, 3),
+    ("!=", Operator::StrictNe, 3),
+    ("<", Operator::Lt, 3),
+    ("<=", Operator::Le, 3),
+    (">", Operator::Gt, 3),
+    (">=", Operator::Ge, 3),
+    ("in", Operator::In, 3),
+    ("+", Operator::Add, 4),
+    ("-", Operator::Sub, 4),
+    ("*", Operator::Mul, 5),
+    ("/", Operator::Div, 5),
+    ("%", Operator::FloorMod, 5),
+    ("^", Operator::Pow, 7),
+];
+
+/// The precedence of r8's prefix operators, `-` and `!`: tighter than every
+/// binary operator but `^`, so that `-a^2` is `-(a^2)` and `!a ^ 2` is
+/// `!(a ^ 2)`.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) const R8_PREFIX: u8 = 6;
+
+/// The precedence of r8's comparisons and `in`, which take no comparison as an
+/// operand without parentheses.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) const R8_COMPARISON: u8 = 3;
 
 /// Whether the aggregate `op` takes `na_rm`, which leaves out the missing
 /// cells of its operands: `sum`, `mean`, `median`, `min`, `max`, `count`,
