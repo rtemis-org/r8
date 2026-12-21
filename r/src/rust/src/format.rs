@@ -12,12 +12,12 @@
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
 use extendr_ffi::SEXPTYPE;
-use rtemis_r8::ir::{
-    ColumnDef, FieldDef, FieldType, Literal, Logic, RuleDef, TypeDef, VariantKind,
+use rtemis_r8::ir::{FieldType, Logic, RuleDef};
+use rtemis_r8::layout::declaration::{
+    self, DeclarationObject, FieldFill, ParamText, ParamsText, TypeText, VariantMember,
 };
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::problem::r::{RSyntax, r_name, r_string};
-use rtemis_r8::report::rule_text;
+use rtemis_r8::problem::r::{RSyntax, datetime_source, posixct_source, r_name, r_string};
 use rtemis_r8::rules::TypeLookup;
 
 use crate::rview::{
@@ -26,38 +26,6 @@ use crate::rview::{
 
 fn fail(message: impl Into<String>) -> Error {
     Error::Other(message.into())
-}
-
-/// The lines of `lines`, each split at its newlines as R's `strsplit(x, "\n",
-/// fixed = TRUE)` splits it: the empty text after a final newline is dropped,
-/// and so is an empty line.
-fn split(lines: Vec<String>) -> Vec<String> {
-    let mut out = Vec::with_capacity(lines.len());
-    for l in lines {
-        let mut parts: Vec<&str> = l.split('\n').collect();
-        if parts.last() == Some(&"") {
-            parts.pop();
-        }
-        out.extend(parts.into_iter().map(str::to_string));
-    }
-    out
-}
-
-/// A description as lines, each indented by two spaces; none for an absent or
-/// empty description.
-fn description_lines(text: Option<&str>) -> Vec<String> {
-    match text {
-        Some(t) if !t.is_empty() => split(vec![t.to_string()])
-            .into_iter()
-            .map(|l| format!("  {l}"))
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
-/// The notation of `t`, without the backticks of its names.
-fn plain(t: &FieldType) -> String {
-    rtemis_r8::ir::notation::notation(t).replace('`', "")
 }
 
 /// R source of the items of a vector: the item alone for one item without a
@@ -94,114 +62,6 @@ fn double_text(x: f64) -> String {
     } else {
         rtemis_r8::problem::number_text(x)
     }
-}
-
-/// The R source of a `POSIXct` vector of the instants `items`, each the source
-/// of a UTC text (`datetime_source()`), whose `tzone` is `zone`: the instants
-/// read in UTC, and `tzone` set to the zone, to `""`, or removed (`None`), so
-/// that the source gives the vector's zone as well as its instants.
-/// spec: R8/class-system#values-in-r
-fn posixct_source(items: String, zone: Option<&str>) -> String {
-    let read = format!("as.POSIXct({items}, tz = \"UTC\")");
-    match zone {
-        Some("UTC") => read,
-        Some(z) => format!("structure({read}, tzone = {})", r_string(z)),
-        None => format!("structure({read}, tzone = NULL)"),
-    }
-}
-
-/// A date-time of R8's canonical form, `YYYY-MM-DDTHH:MM:SS.ffffffZ`, as
-/// `as.POSIXct()` reads it: `YYYY-MM-DD HH:MM:SS`, with the fraction of a second
-/// where it is not zero.
-fn datetime_source(x: &str) -> String {
-    let x = x.strip_suffix('Z').unwrap_or(x).replacen('T', " ", 1);
-    match x.split_once('.') {
-        Some((whole, frac)) => {
-            let frac = frac.trim_end_matches('0');
-            if frac.is_empty() {
-                whole.to_string()
-            } else {
-                format!("{whole}.{frac}")
-            }
-        }
-        None => x,
-    }
-}
-
-/// The text of the default of the field `f` of a declaration, on one line and
-/// cut at 60 characters: R source of a logical, integer, double, or character
-/// value or vector, a date, a date-time, and the type and variant of an R8
-/// value, and the JSON text of any other default, its document form; `None`
-/// for a field without a default.
-fn declared_default(f: &FieldDef, lookup: &dyn TypeLookup) -> Option<String> {
-    let d = f
-        .default
-        .as_deref()
-        .filter(|d| !matches!(d, Literal::Null))?;
-    let base = match &f.ty {
-        FieldType::Option { inner } => &**inner,
-        t => t,
-    };
-    let json_text = |l: &Literal| match l.to_tree(&f.ty, lookup) {
-        Ok(t) => t.to_value().to_string(),
-        Err(_) => l.kind().to_string(),
-    };
-    // One element of a scalar kind as R source.
-    let scalar = |l: &Literal, kind: &FieldType| -> Option<String> {
-        match (kind, l) {
-            (FieldType::Logical, Literal::Logical(b)) => {
-                Some(if *b { "TRUE" } else { "FALSE" }.to_string())
-            }
-            (FieldType::Integer(_), Literal::Integer(i)) => Some(format!("{i}L")),
-            (FieldType::Double(_), Literal::Double(x)) => Some(double_text(x.get())),
-            // A position from 0, written from 1.
-            (FieldType::Position, Literal::Integer(p)) => Some(format!(
-                "{}L",
-                i64::from(*p) + crate::rview::R_POSITION_BASE
-            )),
-            (FieldType::Character(_), Literal::Character(s)) => Some(r_string(s)),
-            _ => None,
-        }
-    };
-    let datetime = |micros: i64| {
-        let text = rtemis_r8::canonical::datetime_text(micros);
-        r_string(&datetime_source(&text))
-    };
-    let text = match (base, d) {
-        // A value of an enum is its variant's name.
-        (FieldType::Named { name }, _) => {
-            let (variant, members) = match d {
-                Literal::Variant { name, value } => (Some(&**name), value.members().len()),
-                Literal::Record(m) => (None, m.len()),
-                _ => (None, 0),
-            };
-            format!(
-                "{name}{}{}",
-                variant.map(|v| format!("@{v}")).unwrap_or_default(),
-                if members > 0 { "(...)" } else { "" }
-            )
-        }
-        (FieldType::Date, Literal::Date(days)) => {
-            let text = rtemis_r8::canonical::date_text(i64::from(*days));
-            format!("as.Date({})", r_string(&text))
-        }
-        (FieldType::CivilDatetime, Literal::CivilDatetime(micros)) => {
-            let text = rtemis_r8::canonical::civil_datetime_text(*micros);
-            format!("r8as_civil({})", r_string(&datetime_source(&text)))
-        }
-        (FieldType::Posixct { zone, .. }, Literal::Datetime { micros, .. }) => {
-            posixct_source(datetime(*micros), Some(zone.as_deref().unwrap_or("")))
-        }
-        (FieldType::PosixctOpen { .. }, Literal::Datetime { micros, zone }) => {
-            posixct_source(datetime(*micros), Some(zone.as_deref().unwrap_or("")))
-        }
-        (FieldType::Vec { element, .. }, Literal::List(items)) if !items.is_empty() => {
-            let texts: Option<Vec<String>> = items.iter().map(|x| scalar(x, element)).collect();
-            texts.map_or_else(|| json_text(d), |t| vector_text(t, None))
-        }
-        (kind, l) => scalar(l, kind).unwrap_or_else(|| json_text(l)),
-    };
-    Some(rtemis_r8::message::cut_text(&text, 60))
 }
 
 /// Whether `x` has no attribute but its names.
@@ -292,7 +152,7 @@ fn r8_default_text(x: Robj, deparsed: Robj) -> Robj {
         let tz = crate::rview::attr(xs, crate::rview::sym_tzone());
         let zone = (!is_null(tz)).then(|| crate::rview::host_zone(xs));
         Some(posixct_source(
-            vector_text(items, None),
+            &vector_text(items, None),
             zone.as_ref().map(|z| z.name().unwrap_or("")),
         ))
     } else if inherits(xs, "r8_civil_datetime")
@@ -338,67 +198,6 @@ fn r8_default_text(x: Robj, deparsed: Robj) -> Robj {
     }
 }
 
-/// The line of a field, `name: type [unit] = default`, and its description on
-/// the next line, indented by two more spaces.
-fn field_line(indent: &str, f: &FieldDef, default: Option<String>) -> String {
-    let mut s = format!("{indent}{}: {}", r_name(f.name.as_str()), plain(&f.ty));
-    if let Some(u) = f.unit.as_deref().filter(|u| !u.is_empty()) {
-        s.push_str(&format!(" [{u}]"));
-    }
-    if let Some(d) = default {
-        s.push_str(&format!(" = {d}"));
-    }
-    if !f.description.is_empty() {
-        s.push_str(&format!("\n{indent}  {}", f.description));
-    }
-    s
-}
-
-/// The lines of fields.
-fn field_lines<'f>(
-    lines: &mut Vec<String>,
-    fields: impl Iterator<Item = &'f FieldDef>,
-    indent: &str,
-    lookup: &dyn TypeLookup,
-) {
-    for f in fields {
-        lines.push(field_line(indent, f, declared_default(f, lookup)));
-    }
-}
-
-/// The line of a rule, `rule ID: invariant`.
-fn rule_line(indent: &str, id: Option<&str>, text: &str) -> String {
-    format!(
-        "{indent}rule{}: {text}",
-        id.map(|id| format!(" {id}")).unwrap_or_default(),
-    )
-}
-
-/// The lines of a declaration's rules.
-fn rule_lines(lines: &mut Vec<String>, rules: &[RuleDef], indent: &str) {
-    for r in rules {
-        lines.push(rule_line(
-            indent,
-            r.id.as_ref().map(|id| id.as_str()),
-            &rule_text(r, &RSyntax),
-        ));
-    }
-}
-
-/// The lines of a table's columns, and the line of a table open to other
-/// columns.
-fn column_lines(
-    lines: &mut Vec<String>,
-    columns: &[ColumnDef],
-    open: bool,
-    lookup: &dyn TypeLookup,
-) {
-    field_lines(lines, columns.iter().map(|c| &c.field), "  ", lookup);
-    if open {
-        lines.push("  and other columns".to_string());
-    }
-}
-
 /// The text of a registered type object: the header `<r8 kind name vN>`, with
 /// the type it extends, its description, its fields, columns, or variants, and
 /// its rules.
@@ -418,44 +217,7 @@ fn r8_type_lines(name: crate::utf8::Utf8) -> Result<Robj> {
     let Some(def) = lookup.find(&q) else {
         return Ok(crate::declare::unknown_type(name));
     };
-    // "table" alone names a value of the type; its values print as
-    // `<ns::Name table>`.
-    let (kind, extends, description) = match def {
-        TypeDef::Struct(s) => ("struct", s.extends.as_ref(), s.description.as_str()),
-        TypeDef::Table(t) => ("table type", None, t.description.as_str()),
-        TypeDef::Enum(e) => ("enum", None, e.description.as_str()),
-    };
-    let mut lines = vec![format!(
-        "<r8 {kind} {name} v{}{}>",
-        def.version(),
-        extends.map(|e| format!(" extends {e}")).unwrap_or_default()
-    )];
-    lines.extend(description_lines(Some(description)));
-    match def {
-        TypeDef::Struct(s) => {
-            field_lines(&mut lines, s.fields.iter(), "  ", lookup);
-            rule_lines(&mut lines, &s.rules, "  ");
-        }
-        TypeDef::Table(t) => {
-            column_lines(&mut lines, &t.columns, t.open, lookup);
-            rule_lines(&mut lines, &t.rules, "  ");
-        }
-        TypeDef::Enum(e) => {
-            for v in &e.variants {
-                let n = v.name.as_str();
-                match &v.kind {
-                    VariantKind::Unit => lines.push(format!("  {n}")),
-                    VariantKind::Newtype { of } => lines.push(format!("  {n}: {of}")),
-                    VariantKind::Struct { fields, rules } => {
-                        lines.push(format!("  {n}"));
-                        field_lines(&mut lines, fields.iter(), "    ", lookup);
-                        rule_lines(&mut lines, rules, "    ");
-                    }
-                }
-            }
-        }
-    }
-    Ok(split(lines).into())
+    Ok(declaration::type_lines(name, def, lookup, &RSyntax).into())
 }
 
 /// The text of a variant that a call constructs: the header `<r8 variant
@@ -475,30 +237,12 @@ fn r8_variant_lines(name: crate::utf8::Utf8, variant: crate::utf8::Utf8) -> Resu
     let (name, variant): (&str, &str) = (&name, &variant);
     let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
     let reg = crate::declare::registry().snapshot();
-    let lookup: &dyn TypeLookup = &*reg;
-    let found = match lookup.find(&q) {
-        Some(TypeDef::Enum(e)) => e.variants.iter().find(|v| v.name.as_str() == variant),
-        _ => None,
-    };
-    let Some(v) = found else {
-        return Ok(crate::declare::unknown_type(&format!("{name}@{variant}")));
-    };
-    let (of, fields, rules) = match &v.kind {
-        VariantKind::Unit => (None, &[][..], &[][..]),
-        VariantKind::Struct { fields, rules } => (None, fields.as_slice(), rules.as_slice()),
-        VariantKind::Newtype { of } => match lookup.find(of) {
-            Some(TypeDef::Struct(s)) => (Some(of), s.fields.as_slice(), s.rules.as_slice()),
-            _ => return Ok(crate::declare::unknown_type(&of.to_string())),
+    Ok(
+        match declaration::variant_lines(&q, variant, &*reg, &RSyntax) {
+            Ok(lines) => lines.into(),
+            Err(missing) => crate::declare::unknown_type(&missing),
         },
-    };
-    let mut lines = vec![format!(
-        "<r8 variant {name}@{variant}{}>",
-        of.map(|of| format!(" of {of}")).unwrap_or_default()
-    )];
-    lines.extend(description_lines(Some(v.description.as_str())));
-    field_lines(&mut lines, fields.iter(), "  ", lookup);
-    rule_lines(&mut lines, rules, "  ");
-    Ok(split(lines).into())
+    )
 }
 
 /// The text of a field type: its notation, and for a table one line per column,
@@ -514,27 +258,12 @@ fn r8_field_type_lines(r#type: Robj) -> Result<Vec<String>> {
     // array of any element, which a dispatched position takes and no field
     // does: the core writes them as a base kind without an element.
     if let Some(shape) = any_element_shape(unsafe { r#type.get() }) {
-        let kind = rtemis_r8::ir::TypeRef::Base {
-            shape,
-            element: None,
-        };
-        return Ok(vec![format!("<r8 field type> {kind}")]);
+        return Ok(declaration::any_element_lines(shape));
     }
     let ty: FieldType = crate::irde::from_r(unsafe { r#type.get() })
         .map_err(|e| fail(format!("the type does not read: {e}")))?;
-    let FieldType::Table {
-        columns,
-        open,
-        rules,
-    } = &ty
-    else {
-        return Ok(vec![format!("<r8 field type> {}", plain(&ty))]);
-    };
     let reg = crate::declare::registry().snapshot();
-    let mut lines = vec!["<r8 field type> table".to_string()];
-    column_lines(&mut lines, columns, *open, &*reg);
-    rule_lines(&mut lines, rules, "  ");
-    Ok(split(lines))
+    Ok(declaration::field_type_lines(&ty, &*reg, &RSyntax))
 }
 
 /// The shape of `x` where it is `list(kind = "matrix")` or `list(kind =
@@ -592,66 +321,59 @@ impl Facts {
     }
 }
 
-/// The notation of a field type or the name of a type object.
-fn type_text(x: SEXP) -> Result<String> {
+/// The type of an object: the name of a type object, or a field type.
+fn type_text(x: SEXP) -> Result<TypeText> {
     if inherits(x, "r8_type") {
-        return Ok(attr_string(x, sym_r8_name())
-            .map(|s| s.into_owned())
-            .unwrap_or_default());
+        return Ok(TypeText::Name(
+            attr_string(x, sym_r8_name())
+                .map(|s| s.into_owned())
+                .unwrap_or_default(),
+        ));
     }
     let ty: FieldType =
         crate::irde::from_r(x).map_err(|e| fail(format!("the type does not read: {e}")))?;
-    Ok(plain(&ty))
+    Ok(TypeText::Field(ty))
 }
 
-/// The notation of a return type as a declaration holds it: a field type, a
-/// type object, the IR of one, or `"Self"`.
-fn return_type_text(x: SEXP) -> Result<String> {
-    if sexptype(x) == SEXPTYPE::STRSXP {
-        return Ok(string_elt(x, 0).map(|s| s.into_owned()).unwrap_or_default());
+/// A return type as a declaration holds it: a field type, a type object, the
+/// IR of one, or `"Self"`; `None` for `NULL`.
+fn return_type(x: SEXP) -> Result<Option<TypeText>> {
+    if is_null(x) {
+        return Ok(None);
     }
-    type_text(x)
+    if sexptype(x) == SEXPTYPE::STRSXP {
+        return Ok(Some(TypeText::Name(
+            string_elt(x, 0).map(|s| s.into_owned()).unwrap_or_default(),
+        )));
+    }
+    type_text(x).map(Some)
 }
 
-/// The lines of an `r8_params`: one per parameter, `name: type = default`, each
-/// followed by its description when it has one.
-fn param_lines(p: &Facts) -> Result<Vec<String>> {
-    let names = p.texts("names");
+/// The parameters of an `r8_params`, from its members `names`, `types`,
+/// `texts`, `descriptions`, and `closed`.
+fn params_of(p: &Facts) -> Result<ParamsText> {
     let types = p.get("types");
     let defaults = p.texts("texts");
     let descriptions = p.texts("descriptions");
-    // The `...` of the boundary alone, which `params()` writes as "*".
-    let closed = p.present("closed") && p.flag("closed");
-    let mut lines = Vec::new();
-    for (i, name) in names.iter().enumerate() {
-        let shown = match name.as_deref() {
-            Some("...") if closed => "*",
-            Some(n) => n,
-            None => "NA",
-        };
-        let mut line = format!("  {shown}");
-        let ty = if sexptype(types) == SEXPTYPE::VECSXP && i < xlen(types) {
-            unsafe { extendr_ffi::VECTOR_ELT(types, i as isize) }
-        } else {
-            crate::rview::nil()
-        };
-        if !is_null(ty) {
-            line.push_str(&format!(": {}", type_text(ty)?));
-        }
-        if let Some(d) = defaults.get(i).cloned().flatten().filter(|d| !d.is_empty()) {
-            line.push_str(&format!(" = {d}"));
-        }
-        lines.push(line);
-        if let Some(d) = descriptions
-            .get(i)
-            .cloned()
-            .flatten()
-            .filter(|d| !d.is_empty())
-        {
-            lines.push(format!("    {d}"));
-        }
-    }
-    Ok(lines)
+    let params = (p.texts("names").into_iter().enumerate())
+        .map(|(i, name)| {
+            let ty = if sexptype(types) == SEXPTYPE::VECSXP && i < xlen(types) {
+                unsafe { extendr_ffi::VECTOR_ELT(types, i as isize) }
+            } else {
+                crate::rview::nil()
+            };
+            Ok(ParamText {
+                name,
+                ty: (!is_null(ty)).then(|| type_text(ty)).transpose()?,
+                default: defaults.get(i).cloned().flatten(),
+                description: descriptions.get(i).cloned().flatten(),
+            })
+        })
+        .collect::<Result<_>>()?;
+    Ok(ParamsText {
+        params,
+        closed: p.present("closed") && p.flag("closed"),
+    })
 }
 
 /// A rule of an object, read from its R list: an `r8_rule`.
@@ -659,31 +381,113 @@ fn read_rule(x: SEXP) -> Result<RuleDef> {
     crate::irde::from_r(x).map_err(|e| fail(format!("the rule does not read: {e}")))
 }
 
-/// The lines of the rules of an object, a list of `r8_rule`.
-fn object_rule_lines(rules: SEXP, indent: &str) -> Result<Vec<String>> {
+/// The rules of an object, a list of `r8_rule`.
+fn object_rules(rules: SEXP) -> Result<Vec<RuleDef>> {
     if sexptype(rules) != SEXPTYPE::VECSXP {
         return Ok(Vec::new());
     }
     (0..xlen(rules))
-        .map(|i| {
-            let r = read_rule(unsafe { extendr_ffi::VECTOR_ELT(rules, i as isize) })?;
-            Ok(rule_line(
-                indent,
-                r.id.as_ref().map(|id| id.as_str()),
-                &rule_text(&r, &RSyntax),
-            ))
-        })
+        .map(|i| read_rule(unsafe { extendr_ffi::VECTOR_ELT(rules, i as isize) }))
         .collect()
+}
+
+/// An expression of the rule dialect, from its R list.
+fn read_expr(x: SEXP) -> Result<Logic> {
+    crate::irde::from_r(x).map_err(|e| fail(format!("the expression does not read: {e}")))
 }
 
 /// The text of an expression of the rule dialect, from its R list.
 pub(crate) fn expr_text(x: SEXP) -> Result<String> {
-    let e: Logic =
-        crate::irde::from_r(x).map_err(|e| fail(format!("the expression does not read: {e}")))?;
-    Ok(rtemis_r8::rules::text::text_in(
-        &e,
-        &rtemis_r8::problem::r::RSyntax,
-    ))
+    Ok(rtemis_r8::rules::text::text_in(&read_expr(x)?, &RSyntax))
+}
+
+/// The object of the kind `kind` that a declaration is written with, read
+/// from its members `f`.
+fn object_of(kind: &str, f: &Facts) -> Result<DeclarationObject> {
+    Ok(match kind {
+        "field" => DeclarationObject::Field {
+            column: f.flag("column"),
+            ty: type_text(f.get("type"))?,
+            default: f.text("default"),
+            description: f.text("description"),
+            unit: f
+                .present("unit")
+                .then(|| f.text("unit").unwrap_or_default()),
+            unique: f.flag("unique"),
+            absent: f.flag("absent"),
+            sensitive: f.flag("sensitive"),
+            fill: match f.text("policy").as_deref() {
+                Some("computed") => Some(FieldFill::Computed(read_expr(f.get("computed"))?)),
+                Some(_) => Some(FieldFill::Context),
+                None => None,
+            },
+        },
+        "rule" => DeclarationObject::Rule(read_rule(unsafe { f.0.get() })?),
+        "calc" => DeclarationObject::Calc(read_expr(f.get("expr"))?),
+        "each" => DeclarationObject::Each(read_expr(f.get("expr"))?),
+        "variant" => {
+            let fields = f.get("fields");
+            let names = strings(crate::rview::attr(fields, crate::rview::sym_names()));
+            let n = if sexptype(fields) == SEXPTYPE::VECSXP {
+                xlen(fields)
+            } else {
+                0
+            };
+            let defaults = f.texts("defaults");
+            let members = (names.iter().enumerate().take(n))
+                .map(|(i, name)| {
+                    let member = unsafe { extendr_ffi::VECTOR_ELT(fields, i as isize) };
+                    let (ty, field) = if inherits(member, "r8_field") {
+                        let field = Facts(unsafe { Robj::from_sexp(member) });
+                        (
+                            type_text(field.get("type"))?,
+                            Some((
+                                inherits(member, "r8_column"),
+                                defaults.get(i).cloned().flatten(),
+                            )),
+                        )
+                    } else {
+                        (type_text(member)?, None)
+                    };
+                    Ok(VariantMember {
+                        name: name.as_deref().map(str::to_string),
+                        ty,
+                        field,
+                    })
+                })
+                .collect::<Result<_>>()?;
+            let of = f.get("of");
+            DeclarationObject::Variant {
+                of: (!is_null(of)).then(|| type_text(of)).transpose()?,
+                description: f.text("description"),
+                members,
+                rules: object_rules(f.get("rules"))?,
+            }
+        }
+        "params" => DeclarationObject::Params(params_of(f)?),
+        "trait_method" => DeclarationObject::TraitMethod {
+            description: f.text("description"),
+            params: params_of(&Facts(crate::rview::element(&f.0, "params")))?,
+            returns: return_type(f.get("return_type"))?,
+            dispatch: (f.texts("dispatch").into_iter())
+                .map(|d| d.unwrap_or_else(|| "NA".to_string()))
+                .collect(),
+            default_impl: f.present("default_impl"),
+            stochastic: f.flag("stochastic"),
+        },
+        "impl_method" => DeclarationObject::ImplMethod {
+            formals: (f.texts("formals").into_iter())
+                .map(|n| n.unwrap_or_else(|| "NA".to_string()))
+                .collect(),
+            returns: return_type(f.get("return_type"))?,
+        },
+        "host_class" => DeclarationObject::HostClass {
+            class: f.text("class").unwrap_or_default(),
+            package: f.nonempty("package"),
+            system: f.text("system").unwrap_or_default(),
+        },
+        other => return Err(fail(format!("no text of `{other}`"))),
+    })
 }
 
 /// The text of an object that a declaration is written with: a field, a rule,
@@ -698,151 +502,8 @@ pub(crate) fn expr_text(x: SEXP) -> Result<String> {
 /// @noRd
 #[extendr]
 fn r8_format_lines(kind: &str, facts: List) -> Result<Vec<String>> {
-    let f = Facts(facts.into());
-    let mut lines = Vec::new();
-    match kind {
-        "field" => {
-            let column = f.flag("column");
-            let mut head = format!(
-                "{}{}",
-                if column {
-                    "<r8 column> "
-                } else {
-                    "<r8 field> "
-                },
-                type_text(f.get("type"))?
-            );
-            if let Some(d) = f.text("default") {
-                head.push_str(&format!(" = {d}"));
-            }
-            lines.push(head);
-            lines.extend(description_lines(f.text("description").as_deref()));
-            if f.present("unit") {
-                lines.push(format!("  unit: {}", f.text("unit").unwrap_or_default()));
-            }
-            if f.flag("unique") {
-                lines.push("  unique".to_string());
-            }
-            if column && f.flag("absent") {
-                lines.push("  may be absent".to_string());
-            }
-            if f.flag("sensitive") {
-                lines.push("  sensitive".to_string());
-            }
-            match f.text("policy").as_deref() {
-                Some("computed") => {
-                    lines.push(format!("  computed: {}", expr_text(f.get("computed"))?));
-                }
-                Some(_) => lines.push("  filled from the context".to_string()),
-                None => {}
-            }
-        }
-        "rule" => {
-            let r = read_rule(unsafe { f.0.get() })?;
-            lines.push(format!(
-                "<r8 rule{}> {}",
-                r.id.as_ref().map(|id| format!(" {id}")).unwrap_or_default(),
-                rule_text(&r, &RSyntax)
-            ));
-            lines.extend(description_lines(r.description.as_deref()));
-        }
-        "calc" => lines.push(format!("<r8 calc> {}", expr_text(f.get("expr"))?)),
-        "each" => lines.push(format!("<r8 each> {}", expr_text(f.get("expr"))?)),
-        "variant" => {
-            let fields = f.get("fields");
-            let names = strings(crate::rview::attr(fields, crate::rview::sym_names()));
-            let n = if sexptype(fields) == SEXPTYPE::VECSXP {
-                xlen(fields)
-            } else {
-                0
-            };
-            let defaults = f.texts("defaults");
-            let mut head = "<r8 variant>".to_string();
-            let of = f.get("of");
-            if !is_null(of) {
-                head.push_str(&format!(" of {}", type_text(of)?));
-            } else if names.is_empty() {
-                head.push_str(" unit");
-            }
-            lines.push(head);
-            lines.extend(description_lines(f.text("description").as_deref()));
-            for (i, name) in names.iter().enumerate().take(n) {
-                let member = unsafe { extendr_ffi::VECTOR_ELT(fields, i as isize) };
-                let text = if inherits(member, "r8_field") {
-                    // The first line of the field's text, without `<r8 field> `.
-                    let field = Facts(unsafe { Robj::from_sexp(member) });
-                    format!(
-                        "{}{}{}",
-                        if inherits(member, "r8_column") {
-                            "<r8 column> "
-                        } else {
-                            ""
-                        },
-                        type_text(field.get("type"))?,
-                        defaults
-                            .get(i)
-                            .cloned()
-                            .flatten()
-                            .map(|d| format!(" = {d}"))
-                            .unwrap_or_default()
-                    )
-                } else {
-                    type_text(member)?
-                };
-                lines.push(format!("  {}: {text}", name.as_deref().unwrap_or("NA")));
-            }
-            lines.extend(object_rule_lines(f.get("rules"), "  ")?);
-        }
-        "params" => {
-            lines.push("<r8 params>".to_string());
-            lines.extend(param_lines(&f)?);
-        }
-        "trait_method" => {
-            lines.push("<r8 trait method>".to_string());
-            lines.extend(description_lines(f.text("description").as_deref()));
-            lines.extend(param_lines(&Facts(crate::rview::element(&f.0, "params")))?);
-            let returns = f.get("return_type");
-            if !is_null(returns) {
-                lines.push(format!("  returns {}", return_type_text(returns)?));
-            }
-            let dispatch = f.texts("dispatch");
-            if dispatch.len() > 1 {
-                let on: Vec<&str> = dispatch
-                    .iter()
-                    .map(|d| d.as_deref().unwrap_or("NA"))
-                    .collect();
-                lines.push(format!("  dispatches on {}", on.join(", ")));
-            }
-            if f.present("default_impl") {
-                lines.push("  with a default implementation".to_string());
-            }
-            if f.flag("stochastic") {
-                lines.push("  stochastic".to_string());
-            }
-        }
-        "impl_method" => {
-            let formals: Vec<String> = f
-                .texts("formals")
-                .into_iter()
-                .map(|n| n.unwrap_or_else(|| "NA".to_string()))
-                .collect();
-            lines.push(format!("<r8 impl method> function({})", formals.join(", ")));
-            let returns = f.get("return_type");
-            if !is_null(returns) {
-                lines.push(format!("  returns {}", return_type_text(returns)?));
-            }
-        }
-        "host_class" => lines.push(format!(
-            "<r8 host class {}{}, {}>",
-            r_string(&f.text("class").unwrap_or_default()),
-            f.nonempty("package")
-                .map(|p| format!(" of {p}"))
-                .unwrap_or_default(),
-            f.text("system").unwrap_or_default().to_uppercase()
-        )),
-        other => return Err(fail(format!("no text of `{other}`"))),
-    }
-    Ok(lines)
+    let object = object_of(kind, &Facts(facts.into()))?;
+    Ok(declaration::object_lines(&object, &RSyntax))
 }
 
 extendr_module! {
@@ -853,20 +514,4 @@ extendr_module! {
     fn r8_variant_lines;
     fn r8_field_type_lines;
     fn r8_format_lines;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::split;
-
-    #[test]
-    fn splits_lines_as_r_does() {
-        let s = |x: &str| split(vec![x.to_string()]);
-        assert!(s("").is_empty());
-        assert_eq!(s("a\n"), ["a"]);
-        assert_eq!(s("a\n\nb"), ["a", "", "b"]);
-        assert_eq!(s("\n"), [""]);
-        assert_eq!(s("\na"), ["", "a"]);
-        assert_eq!(s("a\n\n"), ["a", ""]);
-    }
 }

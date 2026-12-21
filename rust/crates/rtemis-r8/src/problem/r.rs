@@ -396,9 +396,102 @@ pub(super) fn form_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
     }))
 }
 
+/// `(items, zone) -> source`: the R source of a `POSIXct` vector of the
+/// instants `items`, each the source of a UTC text ([`datetime_source()`]),
+/// whose `tzone` is `zone`: the instants read in UTC, and `tzone` set to the
+/// zone, to `""`, or removed (`None`), so that the source gives the vector's
+/// zone as well as its instants. spec: R8/class-system#values-in-r
+pub fn posixct_source(items: &str, zone: Option<&str>) -> String {
+    let read = format!("as.POSIXct({items}, tz = \"UTC\")");
+    match zone {
+        Some("UTC") => read,
+        Some(z) => format!("structure({read}, tzone = {})", r_string(z)),
+        None => format!("structure({read}, tzone = NULL)"),
+    }
+}
+
+/// `text -> text`: a date-time of R8's canonical form,
+/// `YYYY-MM-DDTHH:MM:SS.ffffffZ`, as `as.POSIXct()` reads it: `YYYY-MM-DD
+/// HH:MM:SS`, with the fraction of a second where it is not zero.
+/// spec: R8/class-system#values-in-r
+pub fn datetime_source(x: &str) -> String {
+    let x = x.strip_suffix('Z').unwrap_or(x).replacen('T', " ", 1);
+    match x.split_once('.') {
+        Some((whole, frac)) => {
+            let frac = frac.trim_end_matches('0');
+            if frac.is_empty() {
+                whole.to_string()
+            } else {
+                format!("{whole}.{frac}")
+            }
+        }
+        None => x,
+    }
+}
+
+/// `(literal, type) -> source`: one element of a scalar kind as R source:
+/// `TRUE` or `FALSE`, an integer with `L`, a double in the fewest digits that
+/// identify it with `NaN`, `Inf`, and `-Inf`, a position from 1 with `L`, and
+/// a string in R's print form; `None` for another kind.
+fn r_scalar(l: &crate::ir::Literal, ty: &crate::ir::FieldType) -> Option<String> {
+    use crate::ir::{FieldType as T, Literal as L};
+    Some(match (ty, l) {
+        (T::Logical, L::Logical(b)) => if *b { "TRUE" } else { "FALSE" }.to_string(),
+        (T::Integer(_), L::Integer(i)) => format!("{i}L"),
+        (T::Double(_), L::Double(x)) => match x.get() {
+            v if v.is_nan() => "NaN".to_string(),
+            v if v.is_infinite() => if v > 0.0 { "Inf" } else { "-Inf" }.to_string(),
+            v => super::number_text(v),
+        },
+        (T::Position, L::Integer(p)) => format!("{}L", i64::from(*p) + 1),
+        (T::Character(_), L::Character(s)) => r_string(s),
+        _ => return None,
+    })
+}
+
 impl Syntax for RSyntax {
     fn path(&self, segments: &[Segment]) -> String {
         format!("`{}`", r_path(segments))
+    }
+    /// R's source of a literal: a scalar (`TRUE`, `1L`, `0.5`, `"a"`), a
+    /// position from 1, `as.Date("...")`, `r8as_civil("...")`, the source of
+    /// a `POSIXct` with its zone ([`posixct_source()`]), and a vector of
+    /// scalars, one item alone and more in `c(...)`; `None` for an empty
+    /// vector and for another kind. spec: R8/class-system#notation-of-a-type
+    fn literal(&self, l: &crate::ir::Literal, ty: &crate::ir::FieldType) -> Option<String> {
+        use crate::canonical::{civil_datetime_text, date_text, datetime_text};
+        use crate::ir::{FieldType as T, Literal as L};
+        let ty = match ty {
+            T::Option { inner } => &**inner,
+            t => t,
+        };
+        let datetime = |micros: i64| r_string(&datetime_source(&datetime_text(micros)));
+        match (ty, l) {
+            (T::Date, L::Date(days)) => Some(format!(
+                "as.Date({})",
+                r_string(&date_text(i64::from(*days)))
+            )),
+            (T::CivilDatetime, L::CivilDatetime(micros)) => Some(format!(
+                "r8as_civil({})",
+                r_string(&datetime_source(&civil_datetime_text(*micros)))
+            )),
+            (T::Posixct { zone, .. }, L::Datetime { micros, .. })
+            | (T::PosixctOpen { .. }, L::Datetime { micros, zone }) => Some(posixct_source(
+                &datetime(*micros),
+                Some(zone.as_deref().unwrap_or("")),
+            )),
+            (T::Vec { element, .. }, L::List(items)) if !items.is_empty() => {
+                let texts: Vec<String> = (items.iter())
+                    .map(|x| r_scalar(x, element))
+                    .collect::<Option<_>>()?;
+                Some(if texts.len() == 1 {
+                    texts.into_iter().next().unwrap_or_default()
+                } else {
+                    format!("c({})", texts.join(", "))
+                })
+            }
+            (kind, l) => r_scalar(l, kind),
+        }
     }
     fn lit(&self, x: &Lit) -> String {
         match x {
@@ -796,6 +889,90 @@ impl Writer for RSyntax {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// R's literal of each kind of a declaration's default, and none for an
+    /// empty vector or a kind without one; the host-neutral syntax has none.
+    #[test]
+    fn each_literal_is_r_source() {
+        use crate::ir::{CharacterType, DoubleType, FieldType as T, IntegerType, Literal as L};
+        let d = |x: f64| L::Double(crate::ir::Double::value(x));
+        let int = T::Integer(IntegerType::default());
+        let vec_of = |element: T| T::Vec {
+            element: Box::new(element),
+            min_length: None,
+            max_length: None,
+            unique: false,
+        };
+        let cases: Vec<(L, T, Option<&str>)> = vec![
+            (L::Logical(true), T::Logical, Some("TRUE")),
+            (L::Integer(3), int.clone(), Some("3L")),
+            (d(0.5), T::Double(DoubleType::default()), Some("0.5")),
+            (
+                d(f64::NEG_INFINITY),
+                T::Double(DoubleType::default()),
+                Some("-Inf"),
+            ),
+            (d(f64::NAN), T::Double(DoubleType::default()), Some("NaN")),
+            (L::Integer(0), T::Position, Some("1L")),
+            (
+                L::Character("a\"b".into()),
+                T::Character(CharacterType::default()),
+                Some("\"a\\\"b\""),
+            ),
+            (L::Date(0), T::Date, Some("as.Date(\"1970-01-01\")")),
+            (
+                L::CivilDatetime(1_500_000),
+                T::CivilDatetime,
+                Some("r8as_civil(\"1970-01-01 00:00:01.5\")"),
+            ),
+            (
+                L::Datetime {
+                    micros: 0,
+                    zone: None,
+                },
+                T::Posixct {
+                    zone: Some("Europe/Paris".into()),
+                    round_to_microsecond: false,
+                },
+                Some(
+                    "structure(as.POSIXct(\"1970-01-01 00:00:00\", tz = \"UTC\"), tzone = \"Europe/Paris\")",
+                ),
+            ),
+            (
+                L::Datetime {
+                    micros: 0,
+                    zone: Some("UTC".into()),
+                },
+                T::PosixctOpen {
+                    round_to_microsecond: false,
+                },
+                Some("as.POSIXct(\"1970-01-01 00:00:00\", tz = \"UTC\")"),
+            ),
+            (
+                L::List(vec![L::Integer(1)].into()),
+                vec_of(int.clone()),
+                Some("1L"),
+            ),
+            (
+                L::List(vec![L::Integer(1), L::Integer(2)].into()),
+                vec_of(int.clone()),
+                Some("c(1L, 2L)"),
+            ),
+            (L::List(vec![].into()), vec_of(int.clone()), None),
+            (
+                L::Integer(1),
+                T::Option {
+                    inner: Box::new(int.clone()),
+                },
+                Some("1L"),
+            ),
+            (L::Raw(vec![1].into()), T::Raw, None),
+        ];
+        for (l, ty, text) in cases {
+            assert_eq!(RSyntax.literal(&l, &ty).as_deref(), text, "{l:?}");
+            assert_eq!(super::super::Neutral.literal(&l, &ty), None);
+        }
+    }
     use crate::diagnostic::call::{CallExpr, call, hole, reference, splice, type_object};
 
     /// A member of the caller's code writes the code in parentheses where its

@@ -18,7 +18,6 @@
 2	r/src/rust/src/call.rs
 33	r/src/rust/src/declare.rs  # raised 2026-12-13: Step 2's slice S2 raises three allowances for a rule's JSON in generated source and the corpus's IR in R; raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 4	r/src/rust/src/diagnostic.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
-1	r/src/rust/src/format.rs
 3	r/src/rust/src/irde.rs
 1	r/src/rust/src/oracle.rs
 1	r/src/rust/src/reader.rs
@@ -39,6 +38,7 @@
 5	rust/crates/rtemis-r8/src/ir/logic.rs
 3	rust/crates/rtemis-r8/src/ir/mod.rs
 5	rust/crates/rtemis-r8/src/ir/number.rs
+1	rust/crates/rtemis-r8/src/layout/declaration.rs  # raised 2026-12-21: cleanup 7, 5e-7, the document text of a default without a host literal moves from format.rs into layout::declaration until G2
 1	rust/crates/rtemis-r8/src/rules/text.rs
 1	rust/crates/rtemis-r8/src/rules/ty.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 21	rust/crates/rtemis-r8/src/tree.rs

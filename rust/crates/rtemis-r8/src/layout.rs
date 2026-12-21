@@ -7,6 +7,8 @@
 //! vector.
 //! spec: R8/class-system#text-output
 
+pub mod declaration;
+
 use std::borrow::Cow;
 
 use crate::access::Access;

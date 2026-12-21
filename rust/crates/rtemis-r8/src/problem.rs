@@ -823,6 +823,15 @@ pub trait Syntax: std::fmt::Debug {
     /// the actions is exhaustive, so that each host decides each new action.
     /// spec: R8/cleanup#typed-messages
     fn action(&self, a: &action::HostAction) -> Option<String>;
+    /// `(literal, type) -> text`: the literal `l` of the field type `ty` as
+    /// the host writes it in code, such as a declaration's default; `None`
+    /// where the host has no literal of it, which the caller writes another
+    /// way. The host-neutral syntax has none until the literals of r8-lang
+    /// are decided. spec: R8/class-system#notation-of-a-type
+    fn literal(&self, l: &crate::ir::Literal, ty: &crate::ir::FieldType) -> Option<String> {
+        let _ = (l, ty);
+        None
+    }
 }
 
 /// The Arrow type that a reader through Arrow gives a Parquet column that R8
