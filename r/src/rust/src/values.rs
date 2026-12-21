@@ -1523,20 +1523,7 @@ impl Decoder<'_> {
         let df: Robj = List::from_values(at.iter().map(|&i| cols[i].clone())).into();
         let rows = u64::try_from(table_len(v)).unwrap_or(0);
         // The table's own rules, as `$rules` lists them.
-        let rules: Vec<rtemis_r8::ir::RuleDef> = v
-            .get("$rules")
-            .map(|r| {
-                items(r)
-                    .map(|r| {
-                        r.with_value(|x| {
-                            <rtemis_r8::ir::RuleDef as serde::Deserialize>::deserialize(x)
-                        })
-                    })
-                    .collect::<std::result::Result<Vec<_>, _>>()
-            })
-            .transpose()
-            .map_err(|e| fail(e.to_string()))?
-            .unwrap_or_default();
+        let rules = rtemis_r8::access::document_rules(v).map_err(|f| fail(f.message()))?;
         let meta = b.finish().with_rules(rules);
         unsafe { crate::table::value(name, df.get(), &names, meta, self.lookup, rows) }
     }

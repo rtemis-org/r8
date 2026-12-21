@@ -166,6 +166,8 @@ pub(crate) enum DeclErrorKind {
     BoundsInverted(Bounds),
     /// A bound of a double that is not finite.
     BoundNotFinite { bound: &'static str },
+    /// An item of a double's `values`, at `index` from 0, that is not finite.
+    ValueNotFinite { index: usize },
     /// `infinite` on a double whose values are listed (`listed`) or whose
     /// range is bounded on both sides.
     InfiniteUnused { listed: bool },
@@ -524,6 +526,7 @@ impl DeclErrorKind {
             K::ExtensionNamespace { .. } => "extension_namespace",
             K::BoundsInverted(_) => "bounds_inverted",
             K::BoundNotFinite { .. } => "bound_not_finite",
+            K::ValueNotFinite { .. } => "value_not_finite",
             K::InfiniteUnused { .. } => "infinite_unused",
             K::FactorNoLevels => "factor_no_levels",
             K::ZoneUnknown { .. } => "zone_unknown",
@@ -677,6 +680,9 @@ impl DeclErrorKind {
                 Bounds::Length(lo, hi) => format!("min_length {lo} exceeds max_length {hi}"),
             },
             K::BoundNotFinite { bound } => format!("{bound} must be a finite number"),
+            K::ValueNotFinite { index } => {
+                format!("item {} of `values` must be a finite number", index + 1)
+            }
             K::InfiniteUnused { listed } => format!(
                 "`infinite` admits no infinity: the {}",
                 if *listed {

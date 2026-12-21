@@ -374,3 +374,86 @@ def test_a_problem_carries_the_cores_suggestion_where_it_has_one() -> None:
     assert [e["code"] for e in errors] == ["out_of_range", "out_of_range"]
     assert errors[0]["suggestion"] == "give `/x` as a double"
     assert "suggestion" not in errors[1]
+
+
+def open_table() -> Declarations:
+    """The declaration of `p::T`, an open table of no declared columns."""
+    t = {"kind": "table", "name": "T", "description": "", "version": 1}
+    ir = {"$ir": 1, "namespace": "p", "types": [t | {"columns": [], "open": True}]}
+    return Declarations([json.dumps(ir)])
+
+
+def listed(ty: dict[str, Any], **members: Any) -> list[tuple[str, str, str]]:
+    """The errors of a table of one double column `x` whose type `$columns`
+    lists as `ty`, with the further members `members`."""
+    value = {"$length": 1, "x": [1.0], "$columns": {"x": ty}} | members
+    found, _ = open_table().check("p::T", value)
+    return [(e["code"], e["path"], e["message"]) for e in found]
+
+
+@pytest.mark.parametrize(
+    ("x", "shown"), [(date(2026, 1, 1), "a date"), (b"1", "bytes")]
+)
+def test_an_object_of_no_document_form_in_the_metadata_is_refused(
+    x: Any, shown: str
+) -> None:
+    assert listed({"kind": "double", "max": 2.0}) == []
+    [(code, path, message)] = listed({"kind": "double", "max": x})
+    assert (code, path) == ("column_type", "/$columns/x")
+    assert f"invalid type: {shown}" in message
+
+
+@pytest.mark.parametrize("x", [float("nan"), float("inf")])
+def test_a_number_that_is_not_finite_in_the_metadata_is_refused(x: float) -> None:
+    for ty in [
+        {"kind": "double", "max": x},
+        {"kind": "double", "values": [1.0, x]},
+    ]:
+        [(code, path, message)] = listed(ty)
+        assert (code, path) == ("column_type", "/$columns/x")
+        assert "a declaration holds finite numbers only" in message
+    rule = {"invariant": {"<": [{"val": ["x"]}, x]}}
+    [(code, path, message)] = listed({"kind": "double"}, **{"$rules": [rule]})
+    assert (code, path) == ("table_form", "/$rules/0")
+    assert "finite" in message
+    rule = {"invariant": {"<": [{"val": ["x"]}, 2.0]}}
+    assert listed({"kind": "double"}, **{"$rules": [rule]}) == []
+
+
+def test_an_entry_of_the_rules_that_reads_as_no_rule_is_refused_in_the_cores_words() -> (
+    None
+):
+    [(code, path, message)] = listed({"kind": "double"}, **{"$rules": [{"inv": 1}]})
+    assert (code, path) == ("table_form", "/$rules/0")
+    assert (
+        "an entry of `$rules` does not read as a rule: unknown field `inv`" in message
+    )
+
+
+def test_an_int_of_the_metadata_that_no_double_holds_is_refused() -> None:
+    assert listed({"kind": "double", "max": 2**63}) == []
+    [(code, path, message)] = listed({"kind": "double", "max": 2**63 + 1})
+    assert (code, path) == ("column_type", "/$columns/x")
+    assert "invalid type: a number" in message
+
+
+def test_the_metadata_of_a_table_reads_back_from_its_file() -> None:
+    rules = [
+        {"id": "SMALL", "invariant": {"<": [{"val": ["x"]}, {"$integer": 10}]}},
+        {"invariant": {">": [{"val": ["x"]}, 0.5]}, "description": "Above a half."},
+    ]
+    value = {
+        "$length": 2,
+        "x": [1.0, 2.0],
+        "$columns": {"x": {"kind": "double", "min": 0.0}},
+        "$facts": {"x": {"description": "Mass", "unit": "kg"}},
+        "$rules": rules,
+    }
+    d = open_table()
+    assert d.check("p::T", value)[0] == []
+    _, read, _ = read_r8d(d.write_r8d("p::T", value))
+    assert {k: read[k] for k in ("$columns", "$facts", "$rules")} == {
+        k: value[k] for k in ("$columns", "$facts", "$rules")
+    }
+    assert type(read["$rules"][0]["invariant"]["<"][1]["$integer"]) is int
+    assert type(read["$rules"][1]["invariant"][">"][1]) is float

@@ -706,20 +706,23 @@ impl ColumnFacts {
         }
     }
 
-    /// The facts as the members of their object in `"$facts"`, by name; `None`
-    /// where the column has none.
-    pub fn members(&self) -> Option<serde_json::Map<String, serde_json::Value>> {
-        let mut m = serde_json::Map::new();
-        for (k, v) in [
+    /// The facts that the column has, each by its name in `"$facts"`, in
+    /// the order of their names.
+    pub fn iter(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        [
             ("description", &self.description),
             ("of", &self.of),
             ("source_name", &self.source_name),
             ("unit", &self.unit),
-        ] {
-            if let Some(v) = v {
-                m.insert(k.into(), serde_json::Value::from(v.as_str()));
-            }
-        }
+        ]
+        .into_iter()
+        .filter_map(|(k, v)| v.as_deref().map(|v| (k, v)))
+    }
+
+    /// The facts as the members of their object in `"$facts"`, by name; `None`
+    /// where the column has none.
+    pub fn members(&self) -> Option<serde_json::Map<String, serde_json::Value>> {
+        let m: serde_json::Map<_, _> = self.iter().map(|(k, v)| (k.into(), v.into())).collect();
         (!m.is_empty()).then_some(m)
     }
 }
@@ -2107,6 +2110,8 @@ pub trait Node<'a>: Copy + std::fmt::Debug + 'a {
     fn number(self) -> Option<f64>;
     /// A JSON number that is a non-negative integer.
     fn as_u64(self) -> Option<u64>;
+    /// A JSON number that is an integer of `i64`'s range.
+    fn as_i64(self) -> Option<i64>;
     /// A string.
     fn as_str(self) -> Option<&'a str>;
     /// An array's length; `None` for any other node.
@@ -2133,12 +2138,6 @@ pub trait Node<'a>: Copy + std::fmt::Debug + 'a {
     }
     /// The two handles name the same node.
     fn same(self, other: Self) -> bool;
-    /// Runs `f` on the node as a `serde_json::Value`, for the operations
-    /// whose interfaces take one: the column types and the rules that a table
-    /// document lists.
-    fn with_value<R>(self, f: impl FnOnce(&Value) -> R) -> R;
-    /// The node as an owned `serde_json::Value`.
-    fn to_value(self) -> Value;
 
     /// A JSON number.
     fn is_number(self) -> bool {
@@ -2170,6 +2169,9 @@ impl<'a> Node<'a> for &'a Value {
     fn as_u64(self) -> Option<u64> {
         Value::as_u64(self)
     }
+    fn as_i64(self) -> Option<i64> {
+        Value::as_i64(self)
+    }
     fn as_str(self) -> Option<&'a str> {
         Value::as_str(self)
     }
@@ -2193,12 +2195,6 @@ impl<'a> Node<'a> for &'a Value {
     }
     fn same(self, other: Self) -> bool {
         std::ptr::eq(self, other)
-    }
-    fn with_value<R>(self, f: impl FnOnce(&Value) -> R) -> R {
-        f(self)
-    }
-    fn to_value(self) -> Value {
-        self.clone()
     }
 }
 
@@ -2283,39 +2279,45 @@ impl<'a, N: Node<'a>> JsonOf<N> {
             .and_then(Node::as_str)
             .ok_or_else(|| self.mismatch(want))
     }
+}
 
-    /// The own rules that a table document holds in `"$rules"`, each in the
-    /// form of the IR, `None` where it holds none. An error, at the rule, is a
-    /// member that is no array or a rule that does not read.
-    /// spec: R8/class-system#table-metadata
-    fn listed_rules(self) -> Read<Option<Vec<crate::ir::RuleDef>>> {
-        let Some(listed) = self.val().and_then(|v| v.get("$rules")) else {
-            return Ok(None);
-        };
-        let n = listed.array_len().ok_or_else(|| {
-            Form::new(
-                "table_form",
-                "`$rules` is an array of rules in the form of the IR",
-            )
-            .at("/$rules")
-        })?;
-        let mut rules = Vec::with_capacity(n);
-        for i in 0..n {
-            let rule = listed
-                .item(i)
-                .ok_or_else(|| Form::new("table_form", "`$rules` is an array of rules"))?
-                .with_value(|v| <crate::ir::RuleDef as serde::Deserialize>::deserialize(v))
-                .map_err(|e| {
-                    Form::new(
-                        "table_form",
-                        format!("an entry of `$rules` does not read as a rule: {e}"),
-                    )
-                    .at(format!("/$rules/{i}"))
-                })?;
-            rules.push(rule);
-        }
-        Ok(Some(rules))
-    }
+/// `table document -> rules`: the own rules that the table document `v`
+/// lists in `"$rules"`, each in the form of the IR, none where it lists none.
+/// An error, at the rule, is a member that is no array, a rule that does not
+/// read, and a rule that names a type that it is inherited from, which only
+/// the flattened rules of a type hold.
+/// spec: R8/class-system#table-metadata
+pub fn document_rules<'a, N: Node<'a>>(v: N) -> Read<Vec<crate::ir::RuleDef>> {
+    let Some(listed) = v.get("$rules") else {
+        return Ok(Vec::new());
+    };
+    let n = listed.array_len().ok_or_else(|| {
+        Form::new(
+            "table_form",
+            "`$rules` is an array of rules in the form of the IR",
+        )
+        .at("/$rules")
+    })?;
+    (0..n)
+        .filter_map(|i| listed.item(i).map(|rule| (i, rule)))
+        .map(|(i, rule)| {
+            let rule: crate::ir::RuleDef = crate::node_de::from_node(rule).map_err(|e| {
+                Form::new(
+                    "table_form",
+                    format!("an entry of `$rules` does not read as a rule: {e}"),
+                )
+                .at(format!("/$rules/{i}"))
+            })?;
+            match rule.inherited_from {
+                None => Ok(rule),
+                Some(_) => Err(Form::new(
+                    "table_form",
+                    "a table's own rule names no type that it is inherited from",
+                )
+                .at(format!("/$rules/{i}/inherited_from"))),
+            }
+        })
+        .collect()
 }
 
 /// A column of a table document, as [`document_columns()`] reads it: its name,
@@ -2446,11 +2448,16 @@ fn listed_type<'a, N: Node<'a>>(name: &str, listed: Option<N>) -> Read<Option<Fi
     let Some(listed) = listed else {
         return Ok(None);
     };
-    let ty = listed
-        .with_value(|v| <FieldType as serde::Deserialize>::deserialize(v))
-        .ok()
-        .filter(crate::ir::is_column_type)
-        .ok_or_else(|| needs_type(name))?;
+    let ty = crate::node_de::from_node::<FieldType, _>(listed).map_err(|e| {
+        Form::new(
+            "column_type",
+            format!("the type of column `{name}` in `$columns` does not read as a type: {e}"),
+        )
+        .at(format!("/$columns/{}", esc(name)))
+    })?;
+    if !crate::ir::is_column_type(&ty) {
+        return Err(needs_type(name));
+    }
     match crate::ir::check_column_type(&ty).into_iter().next() {
         None => Ok(Some(ty)),
         Some(e) => Err(Form::new(
@@ -2772,16 +2779,14 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
                 }
                 let n_levels = lv.array_len().unwrap_or(0);
                 let level_nodes: Vec<N> = (0..n_levels).filter_map(|i| lv.item(i)).collect();
-                if level_nodes.iter().any(|l| !l.is_string()) {
-                    problems.push(Form::new("factor_form", "levels are strings").at("/levels"));
-                }
+                // A level that is no string refuses the factor before its
+                // levels are compared, so that no other level reads as its
+                // repetition.
                 let levels = level_nodes
                     .iter()
-                    .map(|l| match l.as_str() {
-                        Some(s) => Cow::Borrowed(s),
-                        None => Cow::Owned(l.to_value().to_string()),
-                    })
-                    .collect();
+                    .map(|l| l.as_str().map(Cow::Borrowed))
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| Form::new("factor_form", "levels are strings").at("/levels"))?;
                 let n_codes = codes.array_len().unwrap_or(0);
                 let mut out = Vec::with_capacity(n_codes);
                 for i in 0..n_codes {
@@ -3052,10 +3057,8 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
             b.push(ty, facts);
         }
         let meta = b.finish();
-        Ok(Cow::Owned(match self.listed_rules()? {
-            Some(rules) => meta.with_rules(rules),
-            None => meta,
-        }))
+        let rules = self.val().map(document_rules).transpose()?;
+        Ok(Cow::Owned(meta.with_rules(rules.unwrap_or_default())))
     }
 
     fn column_order(self, extra: &[Cow<'a, str>]) -> Vec<Form> {

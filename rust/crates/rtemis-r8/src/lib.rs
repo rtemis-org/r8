@@ -132,6 +132,7 @@ pub mod message;
 pub mod metadata;
 pub mod name;
 pub mod name_index;
+mod node_de;
 mod open;
 #[cfg(test)]
 mod peak;

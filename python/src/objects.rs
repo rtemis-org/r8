@@ -14,7 +14,6 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::r8d::{Buffer, Build, Cells, R8dError, TableNode};
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::semi_structured::kind_refusal;
-use serde_json::Value;
 
 /// The builder: the interpreter, and the declarations by which an enum value
 /// names its variant and a `dyn()` value its type.
@@ -31,33 +30,6 @@ type Object<'py> = Bound<'py, PyAny>;
 /// refuses to build.
 fn refused(e: PyErr) -> R8dError {
     R8dError::build(e.to_string())
-}
-
-/// The Python object of a JSON value.
-pub fn json_object<'py>(py: Python<'py>, v: &Value) -> PyResult<Object<'py>> {
-    match v {
-        Value::Null => Ok(py.None().into_bound(py)),
-        Value::Bool(b) => b.into_bound_py_any(py),
-        Value::Number(n) => match n.as_i64() {
-            Some(i) => i.into_bound_py_any(py),
-            None => n.as_f64().into_bound_py_any(py),
-        },
-        Value::String(s) => s.into_bound_py_any(py),
-        Value::Array(a) => {
-            let l = PyList::empty(py);
-            for x in a {
-                l.append(json_object(py, x)?)?;
-            }
-            Ok(l.into_any())
-        }
-        Value::Object(m) => {
-            let d = PyDict::new(py);
-            for (k, x) in m {
-                d.set_item(k, json_object(py, x)?)?;
-            }
-            Ok(d.into_any())
-        }
-    }
 }
 
 /// The Python object of `l`, a literal of the seven kinds of `type_semi_structured()`:
@@ -360,19 +332,15 @@ impl<'py> Build for Objects<'py, '_> {
         let py = self.py;
         let d = PyDict::new(py);
         let (types, facts) = (PyDict::new(py), PyDict::new(py));
-        let json = |v: serde_json::Result<Value>| -> PyResult<Object<'py>> {
-            let v = v.map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
-            json_object(py, &v)
-        };
         let fill = || -> PyResult<()> {
             d.set_item("$length", table.rows)?;
             for (i, c) in table.columns.iter().enumerate() {
                 d.set_item(&c.name, columns.get_item(i)?)?;
                 if !c.declared {
-                    types.set_item(&c.name, json(serde_json::to_value(&c.ty))?)?;
+                    types.set_item(&c.name, pythonize::pythonize(py, &c.ty)?)?;
                 }
-                if let Some(m) = table.metadata.facts(i).and_then(|f| f.members()) {
-                    facts.set_item(&c.name, json_object(py, &Value::Object(m))?)?;
+                if let Some(f) = table.metadata.facts(i) {
+                    facts.set_item(&c.name, f.iter().into_py_dict(py)?)?;
                 }
             }
             if !types.is_empty() {
@@ -386,10 +354,7 @@ impl<'py> Build for Objects<'py, '_> {
                 d.set_item("$facts", facts)?;
             }
             if !table.metadata.rules().is_empty() {
-                d.set_item(
-                    "$rules",
-                    json(serde_json::to_value(table.metadata.rules()))?,
-                )?;
+                d.set_item("$rules", pythonize::pythonize(py, table.metadata.rules())?)?;
             }
             Ok(())
         };

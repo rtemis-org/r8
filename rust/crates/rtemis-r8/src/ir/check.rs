@@ -615,6 +615,11 @@ impl Checker<'_> {
                         self.report(&format!("{path}/{bound}"), K::BoundNotFinite { bound });
                     }
                 }
+                let listed = c.values.iter().flatten().enumerate();
+                for (index, _) in listed.filter(|(_, x)| !x.is_finite()) {
+                    let at = format!("{path}/values/{index}");
+                    self.report(&at, K::ValueNotFinite { index });
+                }
                 if let (Some(lo), Some(hi)) = (c.min(), c.max())
                     && lo > hi
                 {

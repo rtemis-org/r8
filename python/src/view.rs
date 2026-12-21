@@ -11,15 +11,13 @@ use std::borrow::Cow;
 
 use rtemis_r8::access::{
     Access, Dense, Factor, Form, HostZone, JsonOf, Names, Node as JsonNode, Read, SemiNode, Sparse,
-    Storage, Table, Unnamed, base64_encode, integer_of_double, out_of_range,
+    Storage, Table, Unnamed, integer_of_double, out_of_range,
 };
-use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
 use rtemis_r8::ir::{Column, EnumDef, FieldDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::{Problem, ValueForm, ValueKind};
 use rtemis_r8::rules::{Shown, TypeLookup};
-use serde_json::{Map, Value};
 
 use crate::capture::{Array, Cells, Node, Zone};
 
@@ -49,43 +47,6 @@ impl<'a> Ref<'a> {
             Ref::Node(Node::Array(a)) => Some(a),
             _ => None,
         }
-    }
-}
-
-/// A double as the JSON form writes it.
-fn number(x: f64) -> Value {
-    if x.is_nan() {
-        "NaN".into()
-    } else if x.is_infinite() {
-        if x > 0.0 { "Infinity" } else { "-Infinity" }.into()
-    } else {
-        x.into()
-    }
-}
-
-/// The JSON form of a node.
-fn value(n: &Node) -> Value {
-    match n {
-        Node::None => Value::Null,
-        Node::Bool(b) => (*b).into(),
-        Node::Int(i) => (*i).into(),
-        Node::BigInt(i) => i.nearest().map_or(Value::Null, number),
-        Node::Float(x) => number(*x),
-        Node::Str(s) => Value::String(s.to_string()),
-        Node::Date(d) => date_text(*d).into(),
-        Node::Instant(m, _) => datetime_text(*m).into(),
-        Node::Civil(m) => civil_datetime_text(*m).into(),
-        Node::Bytes(b) => base64_encode(b).into(),
-        Node::List(v) => v.iter().map(value).collect(),
-        Node::Dict(m) => Value::Object(
-            m.iter()
-                .map(|(k, v)| (k.to_string(), value(v)))
-                .collect::<Map<_, _>>(),
-        ),
-        Node::Array(a) => (0..a.len)
-            .map(|i| a.cell(i).as_ref().map_or(Value::Null, value))
-            .collect(),
-        Node::Surrogate | Node::Other(_) => Value::Null,
     }
 }
 
@@ -121,7 +82,7 @@ fn kind(n: &Node) -> Shown {
 
 impl<'a> JsonNode<'a> for Ref<'a> {
     fn is_null(self) -> bool {
-        matches!(self, Ref::Node(Node::None))
+        self.read(|n| matches!(n, Node::None))
     }
     fn as_bool(self) -> Option<bool> {
         self.read(|n| match n {
@@ -129,10 +90,12 @@ impl<'a> JsonNode<'a> for Ref<'a> {
             _ => None,
         })
     }
+    /// The number as a double where a double holds it exactly: an `int` of
+    /// a larger magnitude than [`EXACT`] reads as no number.
     fn number(self) -> Option<f64> {
         self.read(|n| match n {
-            Node::Int(i) => Some(*i as f64),
-            Node::BigInt(i) => i.nearest(),
+            Node::Int(i) => exact(*i).then_some(*i as f64),
+            Node::BigInt(i) => i.double,
             Node::Float(x) => Some(*x),
             _ => None,
         })
@@ -140,6 +103,12 @@ impl<'a> JsonNode<'a> for Ref<'a> {
     fn as_u64(self) -> Option<u64> {
         self.read(|n| match n {
             Node::Int(i) => u64::try_from(*i).ok(),
+            _ => None,
+        })
+    }
+    fn as_i64(self) -> Option<i64> {
+        self.read(|n| match n {
+            Node::Int(i) => Some(*i),
             _ => None,
         })
     }
@@ -210,12 +179,6 @@ impl<'a> JsonNode<'a> for Ref<'a> {
             (Ref::Cell(a, i), Ref::Cell(b, j)) => std::ptr::eq(a, b) && i == j,
             _ => false,
         }
-    }
-    fn with_value<R>(self, f: impl FnOnce(&Value) -> R) -> R {
-        f(&self.to_value())
-    }
-    fn to_value(self) -> Value {
-        self.read(value)
     }
 }
 

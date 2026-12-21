@@ -1407,6 +1407,63 @@
       }
     },
     {
+      "id": "listed-kind-not-a-string",
+      "description": "The tag `kind` of a listed type is a string: a number names no variant.",
+      "op": "decode",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 1,
+        "v": [
+          1.0
+        ],
+        "$columns": {
+          "v": {
+            "kind": 0
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "column_type",
+            "path": "/$columns/v"
+          }
+        ]
+      }
+    },
+    {
+      "id": "listed-factor-open-levels-not-strings",
+      "description": "Levels that are no strings refuse the factor before they are compared, so no level reads as repeated.",
+      "op": "decode",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "g": {
+          "levels": [
+            1,
+            1
+          ],
+          "codes": [
+            1,
+            2
+          ]
+        },
+        "$columns": {
+          "g": {
+            "kind": "factor_open"
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "factor_form",
+            "path": "/g/levels"
+          }
+        ]
+      }
+    },
+    {
       "id": "listed-factor-no-levels",
       "op": "decode",
       "type": "ns::Raven",
@@ -1710,6 +1767,103 @@
           {
             "code": "table_form",
             "path": "/$rules/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-rules-positional",
+      "description": "A rule is an object: its members by position are refused, at the rule.",
+      "op": "decode",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.0,
+          2.0
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$rules": [
+          [
+            null,
+            {
+              "<": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                },
+                10
+              ]
+            },
+            null,
+            null,
+            null,
+            "discarded"
+          ]
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "table_form",
+            "path": "/$rules/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-rules-inherited",
+      "description": "A table's own rule names no type that it is inherited from.",
+      "op": "decode",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.0,
+          2.0
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$rules": [
+          {
+            "id": "SMALL",
+            "invariant": {
+              "<": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                },
+                10
+              ]
+            },
+            "inherited_from": "ns::Base"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "table_form",
+            "path": "/$rules/0/inherited_from"
           }
         ]
       }

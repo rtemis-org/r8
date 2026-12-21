@@ -129,6 +129,13 @@ impl<'a> Node<'a> for TreeRef<'a> {
             _ => None,
         }
     }
+    fn as_i64(self) -> Option<i64> {
+        match self {
+            TreeRef::Node(Tree::Num(n)) => n.as_i64(),
+            TreeRef::Num(x) => Number::of_f64(x).as_i64(),
+            _ => None,
+        }
+    }
     fn as_str(self) -> Option<&'a str> {
         match self {
             TreeRef::Node(Tree::Str(s)) => Some(s),
@@ -201,10 +208,11 @@ impl<'a> Node<'a> for TreeRef<'a> {
             _ => false,
         }
     }
-    fn with_value<R>(self, f: impl FnOnce(&Value) -> R) -> R {
-        f(&self.to_value())
-    }
-    fn to_value(self) -> Value {
+}
+
+impl TreeRef<'_> {
+    /// The node as an owned `serde_json::Value`, for a document written as JSON.
+    pub fn to_value(self) -> Value {
         match self {
             TreeRef::Num(x) => Number::of_f64(x).into(),
             TreeRef::Node(t) => match t {

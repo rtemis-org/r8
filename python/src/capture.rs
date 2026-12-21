@@ -131,12 +131,6 @@ impl BigInt {
             double: Some(x as f64).filter(|&d| d as u128 == u128::from(x)),
         }
     }
-
-    /// The double nearest to the number, infinite beyond the range of doubles,
-    /// or `None` where Python writes no digits of it.
-    pub fn nearest(&self) -> Option<f64> {
-        self.digits.as_ref()?.parse().ok()
-    }
 }
 
 /// The cells of an array, in column-major order.

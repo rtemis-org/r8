@@ -3,8 +3,6 @@
 # a change removes uses of JSON. A raise is the user's decision, on a line that
 # ends `# raised YYYY-MM-DD: <decision title>`. A file absent here uses no JSON.
 2	python/src/lib.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
-11	python/src/objects.rs
-9	python/src/view.rs
 2	r-io/R/infer.R  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
 4	r-io/R/read.R  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
 2	r-io/R/utils.R  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
@@ -24,7 +22,7 @@
 62	r/src/rust/src/values.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 8	rust/crates/rtemis-r8-macros/src/lib.rs
 1	rust/crates/rtemis-r8-macros/src/methods.rs
-14	rust/crates/rtemis-r8/src/access.rs
+10	rust/crates/rtemis-r8/src/access.rs
 25	rust/crates/rtemis-r8/src/call.rs
 14	rust/crates/rtemis-r8/src/canonical.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 23	rust/crates/rtemis-r8/src/diagnostic/call.rs  # raised 2026-12-19: A call document structures a member and a variable of the caller's code
@@ -41,6 +39,6 @@
 1	rust/crates/rtemis-r8/src/layout/declaration.rs  # raised 2026-12-21: cleanup 7, 5e-7, the document text of a default without a host literal moves from format.rs into layout::declaration until G2
 1	rust/crates/rtemis-r8/src/rules/text.rs
 1	rust/crates/rtemis-r8/src/rules/ty.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
-21	rust/crates/rtemis-r8/src/tree.rs
+20	rust/crates/rtemis-r8/src/tree.rs
 1	rust/crates/rtemis-r8/src/validate.rs
 83	rust/crates/rtemis-r8/src/value_schema.rs

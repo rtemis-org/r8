@@ -56,6 +56,34 @@ fn a_non_finite_bound_is_reported() {
     );
 }
 
+/// An item of a double's `values` that is not finite is reported at its
+/// index, and the finite items beside it are not.
+#[test]
+fn a_non_finite_listed_double_is_reported() {
+    let mut d = IrDocument::from_json(SVM, &rtemis_r8::rules::NoLookup).unwrap();
+    let rtemis_r8::ir::TypeDef::Struct(svm) = &mut d.types[1] else {
+        panic!("the fixture's second type is Svm");
+    };
+    let rtemis_r8::ir::FieldType::Double(cost) = &mut svm.fields[0].ty else {
+        panic!("Svm's first field is a double");
+    };
+    cost.values = Some([1.0, f64::NAN, 2.0, f64::NEG_INFINITY].into());
+    let found: Vec<_> = check_document(&d)
+        .into_iter()
+        .filter(|e| e.code == "value_not_finite")
+        .map(|e| (e.path.clone(), e.message_in(&rtemis_r8::problem::Neutral)))
+        .collect();
+    assert_eq!(
+        found,
+        [1, 3]
+            .map(|i| (
+                format!("/types/1/fields/0/type/values/{i}"),
+                format!("item {} of `values` must be a finite number", i + 1)
+            ))
+            .to_vec()
+    );
+}
+
 /// The R package's test fixtures, one IR document per type, hold the
 /// declarations of this crate's fixture, so the R and Rust tests check one
 /// IR.
