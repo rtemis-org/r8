@@ -7,7 +7,8 @@
 //! ([`ParseError`]), a typed kind without words that `rtemis-r8` words. The
 //! crate also holds the operators of the rule dialect ([`Operator`]), which
 //! `rtemis-r8` re-exports as `rtemis_r8::ir::Operator`, and their spellings in
-//! r8's text ([`r8_spelling`]); the bounds of a rule's expression
+//! r8's text ([`r8_spelling`]) with the parentheses that an operand takes
+//! ([`is_r8_parentheses_required`]); the bounds of a rule's expression
 //! ([`MAX_EXPRESSION_DEPTH`] and [`INTEGER_MIN`]); and the rules of names
 //! ([`check_name`], [`is_identifier`], and [`is_column_name`]). It depends on
 //! the standard library alone.
@@ -29,7 +30,7 @@ pub use name::{
 };
 pub use operator::Operator;
 pub use parse::parse;
-pub use spelling::{Form, is_na_rm_allowed, r8_spelling};
+pub use spelling::{Form, is_na_rm_allowed, is_r8_parentheses_required, r8_spelling};
 
 /// The levels that a rule's expression nests at most: a call, an array, and
 /// a leaf are one level each. In JSON a level takes at most two containers

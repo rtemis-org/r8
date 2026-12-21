@@ -504,7 +504,7 @@ impl Syntax for RSyntax {
     ) -> Option<&'static str> {
         use crate::rules::spelling::{Form, VARIADIC, r_spelling};
         match VARIADIC.iter().find(|v| v.0 == op) {
-            Some(v) if form == Form::Function => Some(v.2),
+            Some(v) if form == Form::Function => Some(v.1),
             _ => r_spelling(op, form),
         }
     }

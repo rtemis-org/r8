@@ -123,17 +123,18 @@ pub fn r_spelling(op: Operator, form: Form) -> Option<&'static str> {
 }
 
 /// The operators that rule text writes as a function where they have another
-/// count of operands than two, each with its name in r8's text and in R's:
-/// `and(a, b, c)` and `` `&&`(a, b, c) ``, `or(a)` and `` `||`(a) ``, and
-/// `add()` and `mul()` (after Rust's `Add::add` and `Mul::mul`) and R's
-/// `` `+` `` and `` `*` ``. Two operands are infix in both notations, and r8's
-/// parser refuses `and(a, b)` and the like as second spellings.
+/// count of operands than two, each with its name in R's text: `` `&&` ``,
+/// `` `||` ``, `` `+` ``, and `` `*` ``, as in `` `&&`(a, b, c) ``; r8's text
+/// names them `and`, `or`, `add`, and `mul`
+/// ([`rtemis_r8_parser::r8_spelling`]). Two operands are infix in both
+/// notations, and r8's parser refuses `and(a, b)` and the like as second
+/// spellings.
 /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
-pub(crate) const VARIADIC: &[(Operator, &str, &str)] = &[
-    (Operator::And, "and", "`&&`"),
-    (Operator::Or, "or", "`||`"),
-    (Operator::Add, "add", "`+`"),
-    (Operator::Mul, "mul", "`*`"),
+pub(crate) const VARIADIC: &[(Operator, &str)] = &[
+    (Operator::And, "`&&`"),
+    (Operator::Or, "`||`"),
+    (Operator::Add, "`+`"),
+    (Operator::Mul, "`*`"),
 ];
 
 /// Whether `op` is one of [`VARIADIC`]: `and`, `or`, `+`, or `*`.
@@ -196,12 +197,22 @@ mod tests {
 
     /// r8's text calls as a function each operator that R writes as one,
     /// `floor_div`, and the operators of [`VARIADIC`] by their names in r8's
-    /// text; the crate's table of r8's spellings and this table agree.
+    /// text, `and`, `or`, `add`, and `mul`; the crate's table of r8's
+    /// spellings and this table agree.
     #[test]
     fn r8_s_functions_are_r_s_functions_and_floor_div() {
         use rtemis_r8_parser::r8_spelling;
         for &op in Operator::ALL {
-            let variadic = VARIADIC.iter().find(|v| v.0 == op).map(|v| v.1);
+            let variadic = [
+                (Operator::And, "and"),
+                (Operator::Or, "or"),
+                (Operator::Add, "add"),
+                (Operator::Mul, "mul"),
+            ]
+            .into_iter()
+            .find(|v| v.0 == op)
+            .map(|v| v.1);
+            assert_eq!(variadic.is_some(), is_variadic(op), "{op:?}");
             let named = op == Operator::FloorDiv
                 || SPELLINGS
                     .iter()

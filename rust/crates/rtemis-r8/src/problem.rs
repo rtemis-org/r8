@@ -797,8 +797,9 @@ pub trait Syntax: std::fmt::Debug {
     /// host writes `op` in no such form. Both syntaxes write R's spellings
     /// ([`crate::rules::spelling::r_spelling`]), and an operator of
     /// `rules::spelling::VARIADIC` as a function, of another count of
-    /// operands than two, by r8's name in the host-neutral syntax,
-    /// `and(a, b, c)`, and by R's own in R, `` `&&`(a, b, c) ``.
+    /// operands than two, by r8's name in the host-neutral syntax
+    /// ([`rtemis_r8_parser::r8_spelling`]), `and(a, b, c)`, and by R's own in
+    /// R, `` `&&`(a, b, c) ``.
     /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
     fn spelling(
         &self,
@@ -1329,11 +1330,11 @@ impl Syntax for Neutral {
         op: crate::ir::Operator,
         form: crate::rules::spelling::Form,
     ) -> Option<&'static str> {
-        use crate::rules::spelling::{Form, VARIADIC, r_spelling};
-        match VARIADIC.iter().find(|v| v.0 == op) {
-            Some(v) if form == Form::Function => Some(v.1),
-            _ => r_spelling(op, form),
+        use crate::rules::spelling::{Form, is_variadic, r_spelling};
+        if form == Form::Function && is_variadic(op) {
+            return rtemis_r8_parser::r8_spelling(op, form);
         }
+        r_spelling(op, form)
     }
     fn host(&self) -> &'static str {
         "the host's language"
