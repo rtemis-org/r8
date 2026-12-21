@@ -899,7 +899,7 @@ fn fill_named_type(t: &mut Tree, name: &QualifiedName, lookup: &dyn TypeLookup) 
         TypeDef::Enum(e) => {
             let variant = match &*t {
                 Tree::Object(_) => t.get(e.tag.as_str()).and_then(|v| match v {
-                    Tree::Str(s) => Some(s.to_string()),
+                    Tree::Str(s) => Some(String::from(&**s)),
                     _ => None,
                 }),
                 _ => None,

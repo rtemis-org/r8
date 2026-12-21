@@ -178,7 +178,7 @@ fn member(key: &str, operand: &Tree, at: &mut String, errors: &mut Vec<RuleError
             errors,
             at,
             ReadFault::Var(match operand {
-                Tree::Str(s) => Some(s.to_string()),
+                Tree::Str(s) => Some(String::from(&**s)),
                 _ => None,
             }),
         ),
@@ -216,7 +216,7 @@ fn operands_form(op: &str, operand: &Tree) -> ReadFault {
         operator: op.to_string(),
         found: Kind::of(operand),
         operand: match operand {
-            Tree::Str(s) if op == "val" => Some(s.to_string()),
+            Tree::Str(s) if op == "val" => Some(String::from(&**s)),
             _ => None,
         },
     }

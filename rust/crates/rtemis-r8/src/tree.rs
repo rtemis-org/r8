@@ -211,7 +211,7 @@ impl<'a> Node<'a> for TreeRef<'a> {
                 Tree::Null => Value::Null,
                 Tree::Bool(b) => Value::Bool(*b),
                 Tree::Num(n) => (*n).into(),
-                Tree::Str(s) => Value::String(s.to_string()),
+                Tree::Str(s) => Value::String(String::from(&**s)),
                 Tree::Array(a) => Value::Array(a.iter().map(Tree::to_value).collect()),
                 Tree::Doubles(d) => Value::Array(
                     d.iter()

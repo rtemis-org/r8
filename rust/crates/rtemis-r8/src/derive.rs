@@ -828,7 +828,9 @@ impl FieldValue for String {
     }
     fn from_literal(l: &Literal) -> Result<Self, String> {
         match l {
-            Literal::Character(s) => Ok(s.to_string()),
+            // `String::from(&str)` copies the bytes; `to_string()` on a
+            // `Box<str>` writes them through `Display` into a growing buffer.
+            Literal::Character(s) => Ok(String::from(&**s)),
             _ => Err("a string".to_string()),
         }
     }
