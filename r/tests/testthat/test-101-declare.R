@@ -1113,27 +1113,25 @@ test_that("column() declares a table column's own facts", {
   })
 })
 
-test_that("like of a table type names a table type", {
+test_that("like of another kind than a table is refused before the reader", {
+  # new_table_type() checks `like` before the declaration is read; the
+  # reader's refusal of the same object (`field_type`) is tested in Rust,
+  # tests/host_reader.rs.
   declare_in("like1", {
     S <- new_struct("S", fields = list(a = type_double()))
-    e <- expect_error(
+    expect_error(
       new_table_type("L1", like = S),
-      class = "r8_error_declaration_failed"
+      "`like` of `L1` is a table type; `like1::S` is a struct.",
+      fixed = TRUE,
+      class = "r8_error_copy_source_kind"
     )
-    expect_match(
-      conditionMessage(e),
-      "`like1::S` is not a table type; `like` takes a table type [field_type at /columns]",
-      fixed = TRUE
-    )
-    e <- expect_error(
+    expect_error(
       new_table_type("L2", like = type_double()),
-      class = "r8_error_declaration_failed"
+      "`like` of `L2` is a table type; the type object is a double.",
+      fixed = TRUE,
+      class = "r8_error_copy_source_kind"
     )
-    expect_match(
-      conditionMessage(e),
-      "the field type is not a table; `like` takes a table type [field_type at /columns]",
-      fixed = TRUE
-    )
+    expect_false(R8:::r8_is_registered("like1::L2"))
   })
 })
 
