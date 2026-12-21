@@ -4,8 +4,11 @@
 //! [`text`] writes operators infix with R's precedence and parentheses where
 //! the precedence needs them, binary operators between spaces, functions by
 //! the names that rules call them, fields with `$`, and constants as literals;
-//! an expression without such a form, such as an operator that the dialect
-//! does not define, is its JSON text. A name of a field or a column that is not
+//! `na_rm` as the sole operand of an aggregate that takes it
+//! ([`spelling::takes_na_rm`]) as the named argument, `mean(x, na.rm = TRUE)`,
+//! and in every other place as the function `na_rm(x)`, which every reader
+//! refuses; an expression without such a form, such as an operator that the
+//! dialect does not define, is its JSON text. A name of a field or a column that is not
 //! an identifier ([`crate::name::is_identifier`]), or that is one of r8's
 //! reserved words (`true`, `false`, `null`, `if`, `else`, `in`, and `val`), is
 //! written in backticks, with a backslash before each backtick and backslash
@@ -220,8 +223,9 @@ impl Writer<'_> {
                         };
                         format!("{base}^{}", self.operand(&args[1], 9, false))
                     }
-                    // An aggregate of the cells that are not missing.
-                    (op, 1) if function(*op).is_some() && is_na_rm(&args[0]) => {
+                    // An aggregate of the cells that are not missing: `na_rm`
+                    // as the sole operand of an aggregate that takes it.
+                    (op, 1) if spelling::takes_na_rm(*op) && is_na_rm(&args[0]) => {
                         let Logic::Call { args: inner, .. } = &args[0] else {
                             unreachable!()
                         };
@@ -231,6 +235,13 @@ impl Writer<'_> {
                             function(*op).unwrap_or_default(),
                             operands.join(", ")
                         )
+                    }
+                    // `na_rm` in another place, as a function, which every
+                    // reader refuses under `rule_na_rm`.
+                    // spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+                    (Operator::NaRm, _) => {
+                        let parts: Vec<String> = args.iter().map(|x| self.write(x)).collect();
+                        format!("na_rm({})", parts.join(", "))
                     }
                     // A minus of a number keeps its parentheses: `-1` is the
                     // negative literal, and `-(1)` the minus of `1`.
@@ -324,6 +335,52 @@ mod tests {
     fn t(j: serde_json::Value) -> String {
         let e: Logic = serde_json::from_value(j).unwrap();
         text(&e)
+    }
+
+    /// `na_rm` as the sole operand of an aggregate that takes it is the
+    /// named argument, and in every other place the function `na_rm()`, in
+    /// both syntaxes.
+    #[test]
+    fn writes_na_rm_as_an_argument_of_an_aggregate_alone() {
+        use crate::problem::r::RSyntax;
+        use serde_json::json;
+        let both = |j: serde_json::Value| {
+            let e: Logic = serde_json::from_value(j).unwrap();
+            (super::text(&e), super::text_in(&e, &RSyntax))
+        };
+        let same = |j: serde_json::Value, want: &str| {
+            assert_eq!(both(j), (want.to_string(), want.to_string()));
+        };
+        same(
+            json!({"quantile": [{"na_rm": [{"val": ["x"]}, 0.9]}]}),
+            "quantile(x, 0.9, na.rm = TRUE)",
+        );
+        same(
+            json!({"min": [{"na_rm": [{"val": ["a"]}, {"val": ["b"]}]}]}),
+            "min(a, b, na.rm = TRUE)",
+        );
+        same(
+            json!({"abs": [{"na_rm": [{"val": ["x"]}]}]}),
+            "abs(na_rm(x))",
+        );
+        same(json!({"n": [{"na_rm": [{"val": ["x"]}]}]}), "n(na_rm(x))");
+        same(
+            json!({"na_count": [{"na_rm": [{"val": ["x"]}]}]}),
+            "na_count(na_rm(x))",
+        );
+        same(json!({"sum": [{"na_rm": []}]}), "sum(na_rm())");
+        same(
+            json!({"quantile": [{"na_rm": [{"val": ["x"]}]}, 0.9]}),
+            "quantile(na_rm(x), 0.9)",
+        );
+        same(json!({"na_rm": [{"val": ["x"]}]}), "na_rm(x)");
+        assert_eq!(
+            both(json!({"+": [{"na_rm": [{"val": ["x"]}, {"$integer": 1}]}, {"$integer": 1}]})),
+            (
+                "na_rm(x, 1) + 1".to_string(),
+                "na_rm(x, 1L) + 1L".to_string()
+            )
+        );
     }
 
     #[test]

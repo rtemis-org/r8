@@ -593,6 +593,28 @@ test_that("an aggregate takes na.rm once", {
   )
 })
 
+test_that("na.rm follows an aggregate that takes it, and na_rm() is written elsewhere", {
+  # The tree `abs(na_rm(x))` and others that no rule builds, read from the
+  # document form.
+  text_of <- function(x) r8_rule_text(corpus_logic(x))
+  x <- list(val = list("x"))
+  expect_identical(
+    text_of(list(quantile = list(list(na_rm = list(x, 0.9))))),
+    "quantile(x, 0.9, na.rm = TRUE)"
+  )
+  written <- c(
+    text_of(list(abs = list(list(na_rm = list(x))))),
+    text_of(list(n = list(list(na_rm = list(x))))),
+    text_of(list(sum = list(list(na_rm = list()))))
+  )
+  expect_identical(written, c("abs(na_rm(x))", "n(na_rm(x))", "sum(na_rm())"))
+  for (w in written) {
+    read <- r8_logic(parse(text = w, keep.source = FALSE)[[1L]])
+    expect_s3_class(read, "r8_refused")
+    expect_identical(read[["record"]][["code"]], "unknown_rule_function")
+  }
+})
+
 test_that("calcs() evaluates the argument of val() once", {
   n <- 0L
   f <- function() {
