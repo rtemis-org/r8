@@ -4,28 +4,28 @@
 
 ## Essentials
 
-What each feature does, in 96 files of 1133 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 96 files of 1137 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
 | `test-101-declare.R` | Declarations: structs, enums, traits, and impls written in R. | 30 |
-| `test-102-rules.R` | Rules: conditions that a value as a whole satisfies, such as lo <= hi. | 21 |
+| `test-102-rules.R` | Rules: conditions that a value as a whole satisfies, such as lo <= hi. | 22 |
 | `test-103-extends.R` | Structs that extend another struct. | 5 |
 | `test-104-dyn.R` | Fields that hold a value of any type that implements a trait, type_dyn(Trait), or of any struct that extends another, type_subtype(Struct). | 9 |
 | `test-105-messages-golden.R` | The golden file of R8's messages: each sample of `fixtures/messages.rds`, a key, its facts, and its severity as R8's own calls of `r8_message()` gave them in a run of these tests, renders as `fixtures/messages.txt` holds it. A sample of a value's problems names its recipe instead, the call that R8 refuses (`golden_recipes()`), whose call of `r8_message()` gives its key, facts, and severity when the test runs. The file holds no R8 value, whose record a change of R8's format makes unreadable: a fact that held one names it (class `r8_golden_build`), and `golden_builds()` builds it by R8's calls when the test runs. `R8_UPDATE_MESSAGES=true` writes the file from the current renderings. Each call that a suggestion of the file holds is a call that R8 accepts. | 2 |
 | `test-106-ir-round-trip.R` | The IR documents of the conformance corpus through jsonlite: each set of IR documents that R8 reads, its suite's `ir` and the input of each case of `declare`, `refine`, and `update`, written by jsonlite after jsonlite reads it, reads to the same typed IR, which every declaration hash reads. | 2 |
 | `test-107-document-corpus.R` | The `document_read` cases of the conformance corpus: R8 reads the exact text of each document, its envelope included, by the declarations of the suite's `ir`, which the test registers, as `r8from_json()` reads a document, to the hash of the value read or to the errors, each by path and code. | 1 |
-| `test-111-construct.R` | Construction from R objects, checked against an independent path. | 13 |
+| `test-111-construct.R` | Construction from R objects, checked against an independent path. | 14 |
 | `test-112-values.R` | Values: construction, the read and the write of a field, documents, equality, and hashes. | 22 |
 | `test-113-fields.R` | Several fields replaced at once, x[names] <- list(...), with one check of the rules between them. | 7 |
-| `test-114-variant.R` | The name of an enum value's variant, and the test of one. | 4 |
+| `test-114-variant.R` | The name of an enum value's variant, and the test of one. | 5 |
 | `test-115-resolve.R` | Fields that are filled when a value is resolved: computed from other fields, or given by the context of a call. | 3 |
 | `test-116-idioms.R` | R's own functions on values and type objects: as.list(), `[`, inherits(), lapply(), and others give the fields, several fields, and a value's type. | 3 |
 | `test-117-altrep.R` | Vectors that R has not written out in memory, such as 1:1e9, stay so. | 8 |
 | `test-118-messages.R` | The messages of a value that does not satisfy its type: the subject in R syntax, the requirement, the value found, the nearest name, hints for R objects, and the header. | 26 |
 | `test-119-representation.R` | A value as an R object: its identity and fields are in an ALTREP object, where R code does not reach, and its attributes are its names and its class. | 9 |
 | `test-120-update.R` | Values of another declaration of their type than the registered one: what reads them, what refuses them, and what r8update() does with them. The scenarios tell the same of users' work. | 20 |
-| `test-121-traits.R` | Traits: named sets of methods that types implement. | 9 |
+| `test-121-traits.R` | Traits: named sets of methods that types implement. | 10 |
 | `test-122-dispatch.R` | Generics that choose a method by the types of several arguments. | 8 |
 | `test-123-dispatch-extends.R` | Methods of a parent called on a child, the method that comes next, and the ancestor that a value holds. | 5 |
 | `test-124-generic.R` | Generics and methods in the style of R: generic(), implement() <-, and r8method(). | 13 |
