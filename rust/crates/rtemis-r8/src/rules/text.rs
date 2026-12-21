@@ -8,7 +8,10 @@
 //! ([`spelling::takes_na_rm`]) as the named argument, `mean(x, na.rm = TRUE)`,
 //! and in every other place as the function `na_rm(x)`, which every reader
 //! refuses; an expression without such a form, such as an operator that the
-//! dialect does not define, is its JSON text. A name of a field or a column that is not
+//! dialect does not define, is its JSON text; an `and`, an `or`, a `+`, or a `*` of
+//! another count of operands than two is a function of the host's name
+//! ([`Syntax::spelling`]), `and(a, b, c)` in the host-neutral syntax and
+//! `` `&&`(a, b, c) `` in R. A name of a field or a column that is not
 //! an identifier of the host's rule text ([`Syntax::is_identifier`]) is written
 //! in backticks, with a backslash before each backtick and backslash inside
 //! it: in the host-neutral syntax `` `Sepal.Length` ``, `` `Age (years)` ``,
@@ -212,7 +215,9 @@ impl Writer<'_> {
     /// comparison.
     fn operand(&self, e: &Logic, outer: u8, right: bool) -> String {
         let inner = match e {
-            Logic::Call { op, args, .. } => precedence(*op, args.len() == 1),
+            Logic::Call { op, args, .. } if !spelling::is_variadic_call(*op, args.len()) => {
+                precedence(*op, args.len() == 1)
+            }
             _ => None,
         };
         let t = self.write(e);
@@ -358,16 +363,28 @@ impl Writer<'_> {
                         }
                         t
                     }
+                    // `and`, `or`, `+`, or `*` of another count of operands
+                    // than two: a function of the host's name, `and(a, b, c)`
+                    // and R's `` `&&`(a, b, c) ``, which takes no parentheses
+                    // as an operand.
+                    (op, n) if spelling::is_variadic_call(*op, n) => {
+                        let parts: Vec<String> = args.iter().map(|x| self.write(x)).collect();
+                        format!(
+                            "{}({})",
+                            self.s.spelling(*op, Form::Function).unwrap_or_default(),
+                            parts.join(", ")
+                        )
+                    }
                     (op, 2) if infix(*op).is_some() => {
                         let p = precedence(*op, false).unwrap_or(0);
                         format!(
                             "{} {} {}",
                             self.operand(&args[0], p, false),
-                            infix(*op).unwrap_or_default(),
+                            self.s.spelling(*op, Form::Infix).unwrap_or_default(),
                             self.operand(&args[1], p, true)
                         )
                     }
-                    (op, _) => match function(*op) {
+                    (op, _) => match self.s.spelling(*op, Form::Function) {
                         Some(name) => {
                             let parts: Vec<String> = args.iter().map(|x| self.write(x)).collect();
                             format!("{name}({})", parts.join(", "))
@@ -705,6 +722,43 @@ mod tests {
         }
         assert_eq!(r(serde_json::json!({"val": ["a", "..."]})), "a$`...`");
         assert_eq!(r(serde_json::json!({"val": ["a b"]})), "`a b`");
+    }
+
+    /// `and`, `or`, `+`, and `*` of another count of operands than two are a
+    /// function of the host's name, which takes no parentheses as an
+    /// operand; two operands stay infix.
+    #[test]
+    fn writes_an_operator_of_another_count_than_two_as_a_function() {
+        use crate::problem::r::RSyntax;
+        use serde_json::json;
+        let both = |j: serde_json::Value| {
+            let e: Logic = serde_json::from_value(j).unwrap();
+            (text(&e), super::text_in(&e, &RSyntax))
+        };
+        let (a, b, c) = (
+            json!({"val": ["a"]}),
+            json!({"val": ["b"]}),
+            json!({"val": ["c"]}),
+        );
+        for (j, neutral, r) in [
+            (json!({"and": [a, b, c]}), "and(a, b, c)", "`&&`(a, b, c)"),
+            (json!({"or": [a]}), "or(a)", "`||`(a)"),
+            (json!({"+": [a, b, c]}), "add(a, b, c)", "`+`(a, b, c)"),
+            (json!({"*": [a, b, c]}), "mul(a, b, c)", "`*`(a, b, c)"),
+            (json!({"and": [a, b]}), "a && b", "a && b"),
+            (
+                json!({"!": [{"and": [a, b, c]}]}),
+                "!and(a, b, c)",
+                "!`&&`(a, b, c)",
+            ),
+            (
+                json!({"*": [{"+": [a, b, c]}, a]}),
+                "add(a, b, c) * a",
+                "`+`(a, b, c) * a",
+            ),
+        ] {
+            assert_eq!(both(j), (neutral.to_string(), r.to_string()));
+        }
     }
 
     /// An integer literal is the host's, so that R reads its text back to the

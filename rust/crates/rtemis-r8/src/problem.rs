@@ -792,6 +792,19 @@ pub trait Syntax: std::fmt::Debug {
     /// name, `Sepal.Length` included ([`crate::name::is_syntactic_r_name`]).
     /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
     fn is_identifier(&self, name: &str) -> bool;
+    /// The host's spelling of the operator `op` of the rule dialect in the
+    /// form `form`, which the writer of rule text writes; `None` where the
+    /// host writes `op` in no such form. Both syntaxes write R's spellings
+    /// ([`crate::rules::spelling::r_spelling`]), and an operator of
+    /// [`crate::rules::spelling::VARIADIC`] as a function, of another count of
+    /// operands than two, by r8's name in the host-neutral syntax,
+    /// `and(a, b, c)`, and by R's own in R, `` `&&`(a, b, c) ``.
+    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+    fn spelling(
+        &self,
+        op: crate::ir::Operator,
+        form: crate::rules::spelling::Form,
+    ) -> Option<&'static str>;
     /// The host's language, as a sentence names it after `in`: `R` in R, and
     /// `the host's language` in the host-neutral syntax, so that a message
     /// of a function of the host, such as `calc_host_function`, names the
@@ -1310,6 +1323,17 @@ impl Syntax for Neutral {
     }
     fn is_identifier(&self, name: &str) -> bool {
         crate::name::is_identifier(name)
+    }
+    fn spelling(
+        &self,
+        op: crate::ir::Operator,
+        form: crate::rules::spelling::Form,
+    ) -> Option<&'static str> {
+        use crate::rules::spelling::{Form, VARIADIC, r_spelling};
+        match VARIADIC.iter().find(|v| v.0 == op) {
+            Some(v) if form == Form::Function => Some(v.1),
+            _ => r_spelling(op, form),
+        }
     }
     fn host(&self) -> &'static str {
         "the host's language"

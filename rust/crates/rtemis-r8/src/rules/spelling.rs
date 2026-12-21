@@ -136,14 +136,54 @@ pub fn r_spelling(op: Operator, form: Form) -> Option<&'static str> {
         .map(|x| x.r)
 }
 
+/// The operators that rule text writes as a function where they have another
+/// count of operands than two, each with its name in r8's text and in R's:
+/// `and(a, b, c)` and `` `&&`(a, b, c) ``, `or(a)` and `` `||`(a) ``, and
+/// `add()` and `mul()` (after Rust's `Add::add` and `Mul::mul`) and R's
+/// `` `+` `` and `` `*` ``. Two operands are infix in both notations, and r8's
+/// parser refuses `and(a, b)` and the like as second spellings.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+pub(crate) const VARIADIC: &[(Operator, &str, &str)] = &[
+    (Operator::And, "and", "`&&`"),
+    (Operator::Or, "or", "`||`"),
+    (Operator::Add, "add", "`+`"),
+    (Operator::Mul, "mul", "`*`"),
+];
+
+/// Whether `op` is one of [`VARIADIC`]: `and`, `or`, `+`, or `*`.
+pub(crate) fn is_variadic(op: Operator) -> bool {
+    VARIADIC.iter().any(|v| v.0 == op)
+}
+
+/// Whether rule text writes `op` of `n` operands as a function of
+/// [`VARIADIC`]: `and`, `or`, `+`, or `*` of another count than two.
+pub(crate) fn is_variadic_call(op: Operator, n: usize) -> bool {
+    n != 2 && is_variadic(op)
+}
+
 /// The operator that r8's text calls by the function `name`: each operator
 /// that R writes as a function, and `floor_div`, by its key in the IR (`cat`,
-/// `is_null`, `variance`).
+/// `is_null`, `variance`), and the operators of [`VARIADIC`] by their names in
+/// r8's text.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn r8_function(name: &str) -> Option<Operator> {
+    if let Some(v) = VARIADIC.iter().find(|v| v.1 == name) {
+        return Some(v.0);
+    }
     let op = Operator::parse(name)?;
     (op == Operator::FloorDiv || SPELLINGS.iter().any(|x| x.op == op && x.form == Function))
         .then_some(op)
+}
+
+/// The name of the function by which r8's text calls `op`, where it calls it
+/// by one ([`r8_function`]).
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn r8_function_name(op: Operator) -> Option<&'static str> {
+    if let Some(v) = VARIADIC.iter().find(|v| v.0 == op) {
+        return Some(v.1);
+    }
+    let name = op.as_str();
+    r8_function(name).is_some().then_some(name)
 }
 
 /// r8's binary operators, each with its precedence, from `||`, the loosest,

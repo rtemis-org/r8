@@ -547,6 +547,26 @@ test_that("a minus of a number, a comparison of a comparison, and a reserved wor
   )
 })
 
+test_that("an operator of another count of operands than two prints as R's call of it, which reads back", {
+  # spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+  for (text in c(
+    "`&&`(a, b, c)",
+    "`||`(a)",
+    "`+`(a, b, c)",
+    "`*`(a, b, c)",
+    "`+`(a, b, c) * a",
+    "!`&&`(a, b, c)"
+  )) {
+    e <- r8_logic(str2lang(text))
+    expect_identical(r8_rule_text(e), text, info = text)
+    expect_identical(r8_logic(str2lang(r8_rule_text(e))), e, info = text)
+  }
+  # A chain of two operands at each step stays nested and infix.
+  chain <- r8_logic(quote(a && b && c))
+  expect_identical(r8_rule_text(chain), "a && b && c")
+  expect_false(identical(chain, r8_logic(quote(`&&`(a, b, c)))))
+})
+
 test_that("else if is the flat form of if, and a parenthesized if after else the nested one", {
   # spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
   # Air writes an `else if` chain with braces, which R's reader of rules

@@ -16,7 +16,9 @@ use crate::name::{Name, is_identifier, nearest};
 use crate::rules::INTEGER_MIN;
 use crate::rules::fault::{Among, Fault, Part, Phrase, Shape, if_without_else, phrase};
 use crate::rules::lex::{Parse, ParseError, SourceSpan, Tok, lex, refusal, syntax};
-use crate::rules::spelling::{R8_COMPARISON, R8_INFIX, R8_PREFIX, r8_function, takes_na_rm};
+use crate::rules::spelling::{
+    R8_COMPARISON, R8_INFIX, R8_PREFIX, is_variadic, r8_function, r8_function_name, takes_na_rm,
+};
 use crate::validate::MAX_NESTING;
 
 /// The order of the arguments of `each()`.
@@ -450,6 +452,18 @@ impl Parser {
                 }
             }
         }
+        // `and(a, b)` and the like: a second spelling of the infix form.
+        if na_rm.is_none() && positional.len() == 2 && is_variadic(op) {
+            let infix = call(op, positional.into_iter().map(|x| x.0).collect());
+            return Err(syntax(
+                whole,
+                phrase![
+                    "the operator between two operands, ",
+                    Part::Expr(Box::new(infix))
+                ],
+                Part::Words("a function of two operands"),
+            ));
+        }
         if let Some(at) = na_rm {
             let inner = self.node(Operator::NaRm, positional, at)?;
             self.node(op, vec![inner], whole)
@@ -666,8 +680,7 @@ fn bare_or_ticked(name: &str, ticked: bool, at: SourceSpan) -> Parse<()> {
 fn unknown_function(name: &str) -> Fault {
     let known: Vec<&str> = Operator::ALL
         .iter()
-        .map(|op| op.as_str())
-        .filter(|s| r8_function(s).is_some())
+        .filter_map(|op| r8_function_name(*op))
         .collect();
     Fault::Unknown {
         name: name.to_string(),
@@ -924,6 +937,61 @@ mod tests {
             json!({"each": ["names", ["alpha", "beta"], "base_type", ["double"], "exclude", ["a", "b"]]}),
         );
         reads("each(names = [])", json!({"each": ["names", []]}));
+    }
+
+    /// `and`, `or`, `+`, and `*` of another count of operands than two are
+    /// functions, which read as one call of that count; two operands are
+    /// infix, and the function of two is refused as a second spelling, with
+    /// the infix text as the expected form.
+    #[test]
+    fn reads_an_operator_of_another_count_than_two_as_a_function() {
+        let (a, b, c) = (
+            json!({"val": ["a"]}),
+            json!({"val": ["b"]}),
+            json!({"val": ["c"]}),
+        );
+        reads("and(a, b, c)", json!({"and": [a, b, c]}));
+        reads("or(a)", json!({"or": [a]}));
+        reads("and()", json!({"and": []}));
+        reads("add(a, b, c)", json!({"+": [a, b, c]}));
+        reads("mul(a, b, c, 2)", json!({"*": [a, b, c, i(2)]}));
+        reads("add(a)", json!({"+": [a]}));
+        reads(
+            "!and(a, b, c) || d",
+            json!({"or": [{"!": [{"and": [a, b, c]}]}, {"val": ["d"]}]}),
+        );
+        for (t, infix) in [
+            ("and(a, b)", "a && b"),
+            ("or(a, b)", "a || b"),
+            ("add(a, b)", "a + b"),
+            ("mul(a, 2)", "a * 2"),
+        ] {
+            assert_eq!(
+                refuses(t, "rule_syntax"),
+                SourceSpan {
+                    start: 0,
+                    end: t.len() as u32
+                }
+            );
+            let e = parse(t).expect_err(t);
+            let sentence = e.fault.sentence(&crate::problem::Neutral);
+            assert!(sentence.contains(infix), "{t}: {sentence}");
+        }
+        for e in [
+            json!({"and": [a, b, c]}),
+            json!({"or": [a]}),
+            json!({"+": [a, b, c]}),
+            json!({"*": [a, {"+": [b, c, a]}, c]}),
+            json!({"+": [{"and": [a, b, c]}, a]}),
+        ] {
+            let e = ir(e);
+            let written = crate::rules::text::text(&e);
+            assert_eq!(
+                parse(&written).map(ParsedLogic::into_logic),
+                Ok(e),
+                "{written}"
+            );
+        }
     }
 
     #[test]

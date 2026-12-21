@@ -488,6 +488,17 @@ impl Syntax for RSyntax {
             .is_some_and(|n| n == "." || (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())));
         crate::name::is_syntactic_r_name(name) && !dots
     }
+    fn spelling(
+        &self,
+        op: crate::ir::Operator,
+        form: crate::rules::spelling::Form,
+    ) -> Option<&'static str> {
+        use crate::rules::spelling::{Form, VARIADIC, r_spelling};
+        match VARIADIC.iter().find(|v| v.0 == op) {
+            Some(v) if form == Form::Function => Some(v.2),
+            _ => r_spelling(op, form),
+        }
+    }
     fn host(&self) -> &'static str {
         "R"
     }
