@@ -213,6 +213,9 @@ fn read_typed<T: R8>(
     )?;
     let l =
         Literal::from_derived_document(&tree, &name, types).map_err(|e| vec![read_error(&e)])?;
+    // The tree is dropped before the value is made, so that the read holds
+    // two forms of the value at once, the literal and the value.
+    drop(tree);
     crate::open::reading(types, || T::from_literal(&l)).map_err(|e| vec![encode_error(e)])
 }
 

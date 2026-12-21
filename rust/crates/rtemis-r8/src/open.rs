@@ -6,8 +6,13 @@
 //! within a held value as `holder_member_type_unsupported`.
 //! spec: R8/class-system#types-declared-in-rust
 
+use std::any::TypeId;
+use std::collections::HashMap;
 use std::fmt;
 use std::marker::PhantomData;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use crate::compiled::Snapshot;
 
 use crate::derive::{Extensible, FieldValue, R8, StructMembers, Subtype};
 use crate::identity::Digest;
@@ -29,19 +34,36 @@ fn concrete(l: &Literal) -> Result<(&QualifiedName, &Literal), String> {
     }
 }
 
-/// The literal of `value`, validated against `T`'s own declaration: a
-/// holder's constructor refuses what a document of `T` refuses, such as a
-/// double that is not finite or a broken rule, with the first error
-/// ([`crate::derive::refusal::invalid_value_refusal`]). A holder within `value` can hold a type that `T`'s declarations
-/// do not reach, so `unknown_type` and `not_implementor` are left to the
-/// write of the document, under the declarations that hold its types.
+/// The declarations of `T` with their compiled types, made once for each
+/// Rust type of a holder's constructor: `T::declarations()` is fixed by the
+/// type's code.
+fn own_types<T: R8 + 'static>() -> Arc<Snapshot> {
+    static OWN: OnceLock<Mutex<HashMap<TypeId, Arc<Snapshot>>>> = OnceLock::new();
+    let own = OWN.get_or_init(Default::default);
+    let key = TypeId::of::<T>();
+    if let Some(s) = own.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return Arc::clone(s);
+    }
+    let made = Arc::new(Snapshot::new(Arc::new(T::declarations())));
+    let mut own = own.lock().unwrap_or_else(|e| e.into_inner());
+    Arc::clone(own.entry(key).or_insert(made))
+}
+
+/// The literal of `value`, validated against `T`'s own declarations
+/// ([`own_types`]): a holder's constructor refuses what a document of `T`
+/// refuses, such as a double that is not finite or a broken rule, with the
+/// first error ([`crate::derive::refusal::invalid_value_refusal`]). A holder
+/// within `value` can hold a type that `T`'s declarations do not reach, so
+/// `unknown_type` and `not_implementor` are left to the write of the
+/// document, under the declarations that hold its types.
 /// spec: R8/class-system#types-declared-in-rust
-fn valid_literal<T: R8>(value: &T) -> Result<Literal, String> {
+fn valid_literal<T: R8 + 'static>(value: &T) -> Result<Literal, String> {
     let l = value.to_literal()?;
+    let types = own_types::<T>();
     let errors = crate::validate::validate_access(
         crate::ir::LiteralRef::new(&l),
         &T::qualified_name(),
-        &T::declarations(),
+        &*types,
         &mut crate::validate::RuleCache::new(),
     );
     let held =
@@ -170,7 +192,7 @@ fn read_declaration(name: &QualifiedName) -> Option<crate::identity::Digest> {
 impl<P: Extensible> SubtypeOf<P> {
     /// The holder of `value`; an `Err` for a value that a document of `T`
     /// refuses.
-    pub fn new<T: R8 + Subtype<P>>(value: &T) -> Result<Self, String> {
+    pub fn new<T: R8 + Subtype<P> + 'static>(value: &T) -> Result<Self, String> {
         let Literal::Record(members) = valid_literal(value)? else {
             return Err(format!("`{}` is not a struct", T::NAME));
         };
@@ -320,7 +342,7 @@ pub struct ImplementorOf<D: TraitObject + ?Sized> {
 impl<D: TraitObject + ?Sized> ImplementorOf<D> {
     /// The holder of `value`; an `Err` for a value that a document of `T`
     /// refuses.
-    pub fn new<T: R8>(value: &T) -> Result<Self, String> {
+    pub fn new<T: R8 + 'static>(value: &T) -> Result<Self, String> {
         Ok(Self::of(Literal::Concrete {
             ty: T::qualified_name(),
             value: Box::new(valid_literal(value)?),
