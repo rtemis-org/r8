@@ -2277,3 +2277,19 @@ test_that("a table of 64 columns or more prints", {
   expect_match(format(wide)[[1L]], "5 rows", fixed = TRUE)
   expect_true(is_value(wide))
 })
+
+test_that("r8from_json() puts the declared columns first, in the order of their declarations, then the extra columns in the order of `$order`", {
+  D <- new_table_type(
+    "Dord",
+    columns = list(a = type_double(), b = type_integer()),
+    open = TRUE
+  )
+  x <- r8set(D(a = 1, b = 2L, z = 3, y = "u"), unit = c(z = "mg"))
+  doc <- r8to_json(x)
+  members <- '"a":[1],"b":[2],"z":[3],"y":["u"]'
+  expect_match(doc, members, fixed = TRUE)
+  # The document holds its extra columns first, out of the order of `$order`,
+  # and its declared columns out of the order of their declarations.
+  moved <- sub(members, '"y":["u"],"z":[3],"b":[2],"a":[1]', doc, fixed = TRUE)
+  expect_identical(r8from_json(D, moved), x)
+})

@@ -1047,6 +1047,25 @@ fn na_logical() -> Rbool {
     Rbool::na()
 }
 
+/// The number of rows that a table document states in `$length`.
+fn table_len<'a, N: Node<'a>>(v: N) -> i32 {
+    v.get("$length").and_then(Node::number).unwrap_or(0.0) as i32
+}
+
+/// A data frame of the columns `cols`, named `names`, of the rows that the
+/// table document `v` states in `$length`.
+fn data_frame<'a, 'n, N: Node<'a>>(
+    v: N,
+    cols: Vec<Robj>,
+    names: impl ExactSizeIterator<Item = &'n str>,
+) -> Result<Robj> {
+    let mut r: Robj = List::from_values(cols).into();
+    r.set_names(names)?;
+    r.set_attrib("row.names", vec![Rint::na(), Rint::from(-table_len(v))])?;
+    r.set_class(["data.frame"])?;
+    Ok(r)
+}
+
 /// The items of an array node.
 fn items<'a, N: Node<'a>>(seq: N) -> impl ExactSizeIterator<Item = N> {
     let n = seq.array_len().unwrap_or(0);
@@ -1391,106 +1410,75 @@ impl Decoder<'_> {
         v: N,
         columns: &[C],
     ) -> Result<Robj> {
-        let n = v.get("$length").and_then(Node::number).unwrap_or(0.0) as i32;
-        let extra = v.get("$columns");
-        let mut names = Vec::new();
-        let mut cols = Vec::new();
-        for (k, cells) in v
-            .entries()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|(k, _)| !k.starts_with('$'))
-        {
-            let ft: FieldType = match columns.iter().find(|c| c.field().name.as_str() == k) {
-                Some(c) => c.field().ty.clone(),
-                None => extra
-                    .and_then(|t| t.get(k))
-                    .map(|t| t.with_value(|x| <FieldType as serde::Deserialize>::deserialize(x)))
-                    .transpose()
-                    .map_err(|e| fail(e.to_string()))?
-                    .ok_or_else(|| fail(format!("column `{k}` has no type")))?,
-            };
-            let (inner, _) = unwrap_option(&ft);
-            let col = match inner.factor_parts() {
-                Some((levels, ordered)) => self.factor(cells, levels, ordered)?,
-                None => self.sequence(cells, &ft)?,
-            };
-            names.push(k.to_string());
-            cols.push(col);
-        }
-        let mut r: Robj = List::from_values(cols).into();
-        r.set_names(names)?;
-        r.set_attrib("row.names", vec![Rint::na(), Rint::from(-n)])?;
-        r.set_class(["data.frame"])?;
-        Ok(r)
+        let read = rtemis_r8::access::document_columns(v, columns);
+        let (cols, _) = self.columns(&read, columns)?;
+        let names = read.iter().map(|c| c.name);
+        data_frame(v, cols, names)
     }
 
-    /// A value of the table `name`.
+    /// The cells of each column `read` of a table document whose type
+    /// declares `columns`, in their order, and the type that `$columns` lists
+    /// for each extra column ([`rtemis_r8::access::DocumentColumn::extra_type`]).
+    #[allow(clippy::type_complexity)]
+    fn columns<'a, N: Node<'a>, C: rtemis_r8::ir::Column>(
+        &self,
+        read: &[rtemis_r8::access::DocumentColumn<'a, N>],
+        columns: &[C],
+    ) -> Result<(Vec<Robj>, Vec<Option<FieldType>>)> {
+        let mut cols = Vec::with_capacity(read.len());
+        let mut listed = Vec::with_capacity(read.len());
+        for c in read {
+            let (col, ty) = match c.declared {
+                Some(j) => (self.column(c.cells, &columns[j].field().ty)?, None),
+                None => {
+                    let ty = c.extra_type().map_err(|f| fail(f.message()))?;
+                    (self.column(c.cells, &ty)?, Some(ty))
+                }
+            };
+            cols.push(col);
+            listed.push(ty);
+        }
+        Ok((cols, listed))
+    }
+
+    /// The cells of a column of the type `ft`.
+    fn column<'a, N: Node<'a>>(&self, cells: N, ft: &FieldType) -> Result<Robj> {
+        match unwrap_option(ft).0.factor_parts() {
+            Some((levels, ordered)) => self.factor(cells, levels, ordered),
+            None => self.sequence(cells, ft),
+        }
+    }
+
+    /// A value of the table `name`: its declared columns in the order of
+    /// their declarations, then its extra columns in the order of `$order`
+    /// ([`rtemis_r8::access::DocumentColumn::place`]), with each extra
+    /// column's type and facts as the document lists them in `$columns` and
+    /// `$facts`, which the metadata's builder stores where they differ from
+    /// the default.
+    /// spec: R8/class-system#table-metadata
     fn named_table<'a, N: Node<'a>>(
         &self,
         v: N,
         name: &QualifiedName,
         def: &rtemis_r8::ir::TableDef,
     ) -> Result<Robj> {
-        let mut df = self.table(v, &def.columns)?;
-        let listed: Vec<String> = df
-            .names()
-            .map(|n| n.map(str::to_string).collect())
-            .unwrap_or_default();
-        // The declared columns in declaration order, then the others in theirs.
-        let order: Vec<&str> = v
-            .get("$order")
-            .map(|o| items(o).filter_map(Node::as_str).collect())
-            .unwrap_or_default();
-        let place = |k: &str| -> usize {
-            let d = def.columns.len();
-            match def.columns.iter().position(|c| c.name.as_str() == k) {
-                Some(i) => i,
-                None => d + order.iter().position(|o| *o == k).unwrap_or(0),
+        let read = rtemis_r8::access::document_columns(v, &def.columns);
+        let (cols, mut listed) = self.columns(&read, &def.columns)?;
+        let mut at: Vec<usize> = (0..read.len()).collect();
+        at.sort_by_key(|&i| read[i].place(def.columns.len()));
+        let names: Vec<&str> = at.iter().map(|&i| read[i].name).collect();
+        let mut b = rtemis_r8::metadata::TableMetadata::builder(at.len());
+        for &i in &at {
+            match listed[i].take() {
+                None => b.push(None, Default::default()),
+                Some(ty) => b.push(
+                    Some(ty),
+                    read[i].column_facts().map_err(|f| fail(f.message()))?,
+                ),
             }
-        };
-        let mut at: Vec<usize> = (0..listed.len()).collect();
-        at.sort_by_key(|&i| place(&listed[i]));
-        let cols: Vec<Robj> = df
-            .as_list()
-            .map(|l| l.values().collect())
-            .unwrap_or_default();
-        let facts = match v.get("$facts").and_then(Node::entries) {
-            None => ().into(),
-            Some(listed) => {
-                let mut names = Vec::new();
-                let mut of = Vec::new();
-                for (k, f) in listed {
-                    names.push(k.to_string());
-                    of.push(self.json(f)?);
-                }
-                let mut r: Robj = List::from_values(of).into();
-                r.set_names(names)?;
-                r
-            }
-        };
-        let rows = crate::rview::list_rows(unsafe { df.get() });
-        df = List::from_values(at.iter().map(|&i| cols[i].clone())).into();
-        let names: Vec<&str> = at.iter().map(|&i| listed[i].as_str()).collect();
-        // The metadata of the value: each extra column's type as `$columns`
-        // lists it, which the builder stores where it differs from the
-        // default of its kind, and the facts of `$facts`.
-        // spec: R8/class-system#table-metadata
-        let mut facts = crate::rview::facts_by_name(unsafe { facts.get() });
-        let extra = v.get("$columns");
-        let mut b = rtemis_r8::metadata::TableMetadata::builder(names.len());
-        for k in &names {
-            if def.columns.iter().any(|c| c.name.as_str() == *k) {
-                b.push(None, Default::default());
-                continue;
-            }
-            let ty = extra
-                .and_then(|t| t.get(k))
-                .map(|t| t.with_value(|x| <FieldType as serde::Deserialize>::deserialize(x)))
-                .transpose()
-                .map_err(|e| fail(e.to_string()))?;
-            b.push(ty, facts.remove(*k).unwrap_or_default());
         }
+        let df: Robj = List::from_values(at.iter().map(|&i| cols[i].clone())).into();
+        let rows = u64::try_from(table_len(v)).unwrap_or(0);
         // The table's own rules, as `$rules` lists them.
         let rules: Vec<rtemis_r8::ir::RuleDef> = v
             .get("$rules")

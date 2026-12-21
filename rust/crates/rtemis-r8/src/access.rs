@@ -2984,23 +2984,27 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
     /// `{"levels", "codes"}`.
     fn table_metadata<C: crate::ir::Column>(
         self,
-        columns: &[C],
+        _columns: &[C],
         table: &Table<'a, Self>,
     ) -> Read<Cow<'a, TableMetadata>> {
-        let read = self
+        // The facts of `$facts`, read once, and each extra column's type from
+        // the handle that `table()` made of its cells (`JsonOf::Column`).
+        let listed = self
             .val()
-            .map(|v| document_columns(v, columns))
+            .and_then(|v| v.get("$facts"))
+            .and_then(Node::entries)
             .unwrap_or_default();
-        let index = NameIndex::new(read.len());
+        let index = NameIndex::new(listed.len());
         let mut b = TableMetadata::builder(table.columns.len());
-        for (i, (name, _)) in table.columns.iter().enumerate() {
-            let c = crate::name_index::find_at(&index, i, name, |j| read[j].name).map(|j| &read[j]);
-            let facts = column_facts(name, c.and_then(|c| c.facts))?;
+        for (name, cells) in &table.columns {
+            let of = index.find(name, |j| listed[j].0).first();
+            let facts = column_facts(name, of.map(|j| listed[j].1))?;
             // A listed type that fails its checks stores nothing, and the
             // column's kind (`column_kind()`) reports it.
-            let ty = c
-                .filter(|c| c.declared.is_none())
-                .and_then(|c| c.listed_type().ok().flatten());
+            let ty = match cells {
+                JsonOf::Column(_, t) => listed_type(name, Some(*t)).ok().flatten(),
+                _ => None,
+            };
             b.push(ty, facts);
         }
         let meta = b.finish();
