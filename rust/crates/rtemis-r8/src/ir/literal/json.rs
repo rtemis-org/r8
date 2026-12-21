@@ -41,6 +41,16 @@ impl Literal {
     ) -> Result<Literal, LiteralError> {
         Literal::of(JsonOf::of(TreeRef::new(t)), ft, lookup)
     }
+
+    /// The literal of `t`, a document's value of the named type `ty`, whose
+    /// root is no level of nesting ([`Literal::of_named`]).
+    pub(crate) fn from_document_tree(
+        t: &Tree,
+        ty: &QualifiedName,
+        lookup: &dyn TypeLookup,
+    ) -> Result<Literal, LiteralError> {
+        Literal::of_named(JsonOf::of(TreeRef::new(t)), ty, lookup)
+    }
 }
 
 /// A whole number as a document writes it: its digits.

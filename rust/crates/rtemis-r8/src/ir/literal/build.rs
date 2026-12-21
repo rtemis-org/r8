@@ -40,6 +40,18 @@ impl Literal {
     ) -> Result<Literal, LiteralError> {
         Builder { lookup, depth: 0 }.value(ft, node)
     }
+
+    /// [`Literal::of`] of `node`, a value of the named type `ty` given whole,
+    /// as a document holds it: the named type at the root is no level of
+    /// nesting, as the validator counts levels, so that each value that
+    /// validation accepts at the limit converts.
+    pub(crate) fn of_named<'a, A: Access<'a>>(
+        node: A,
+        ty: &QualifiedName,
+        lookup: &dyn TypeLookup,
+    ) -> Result<Literal, LiteralError> {
+        Builder { lookup, depth: 0 }.named(ty, node, None)
+    }
 }
 
 /// A walk of a value by its type.

@@ -37,6 +37,37 @@
   error nan_value at "/cost" rule None index None: `/cost` must be a number; found NaN.
     sentence Some("`/cost` must be a number; found NaN.")
     fix None
+== svm unknown variant
+  error unknown_variant at "/kernel/type" rule None index None: `/kernel/type` must be a variant of `rtemis::Kernel`: "Linear" or "Rbf"; found "Poly".
+    sentence Some("`/kernel/type` must be a variant of `rtemis::Kernel`: \"Linear\" or \"Rbf\"; found \"Poly\".")
+    fix None
+== svm in its declarations
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
+== svm read in its declarations
+  value Svm { cost: 2.0, kernel: Rbf { gamma: 0.5 }, weights: Some([1.0, 2.5]), mtry: None }
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
+== svm in no declarations
+  error unknown_type at "" rule None index None: the declarations do not hold `rtemis::Svm`
+    sentence None
+    fix None
+  error unknown_type at "" rule None index None: the declarations do not hold `rtemis::Kernel`
+    sentence None
+    fix None
+== svm read in no declarations
+  error unknown_type at "" rule None index None: the declarations do not hold `rtemis::Svm`
+    sentence None
+    fix None
+  error unknown_type at "" rule None index None: the declarations do not hold `rtemis::Kernel`
+    sentence None
+    fix None
+== svm under a changed declaration
+  error declaration_changed at "" rule None index None: the declarations declare `rtemis::Svm` in another way than its Rust type
+    sentence None
+    fix None
+== svm read under a changed declaration
+  error declaration_changed at "" rule None index None: the declarations declare `rtemis::Svm` in another way than its Rust type
+    sentence None
+    fix None
 == every
   document {"$type":"demo::Every","$types":{"demo::Every":2,"demo::Figure":1},"$declarations":{"demo::Every":"sha256:3db9e02dd4405dd8945b13e2388c2a0eb9c62254547e1aa6b03b8540566e32d3","demo::Figure":"sha256:0456fa5632e12d5f84fb2037dd9d345b65e1c9420ab9d6f2a884f1dd2d015be2"},"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":{"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":null}}
 == every read

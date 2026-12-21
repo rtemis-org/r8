@@ -9,7 +9,8 @@ use rtemis_r8::R8;
 use rtemis_r8::canonical::{normalize, to_document as write_doc};
 use rtemis_r8::derive::{Bytes, Encode, R8 as _};
 use rtemis_r8::ir::{IrDocument, TypeDef};
-use rtemis_r8::rules::TypeLookup;
+use rtemis_r8::name::Name;
+use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use serde_json::json;
 
 /// Kernel function.
@@ -429,6 +430,52 @@ fn chain(n: usize, leaf: &Every) -> Every {
     x
 }
 
+/// The paths of the typed form write and read a document at the depth limit
+/// as the paths of the JSON form do, and refuse one level beyond it with the
+/// same errors.
+#[test]
+fn the_typed_paths_keep_the_depth_limit() {
+    use rtemis_r8::derive::{read_literal, write_literal};
+    let leaf = Every {
+        flag: false,
+        small: 7,
+        big: 9_007_199_254_740_991,
+        word: "leaf".into(),
+        tags: vec!["a".into()],
+        counts: BTreeMap::from([("x".to_string(), 1)]),
+        shape: Figure::Square,
+        blob: Bytes(vec![0, 250]),
+        meta: rtemis_r8::semi_structured::SemiStructured::decode(&json!({"any": [1, "two"]}))
+            .unwrap(),
+        inner: None,
+    };
+    let deepest = (1..200)
+        .take_while(|&n| chain(n, &leaf).to_document().is_ok())
+        .last()
+        .unwrap();
+    let x = chain(deepest, &leaf);
+    let text = x.to_document().unwrap();
+    assert_eq!(write_literal(&x), Ok(text.clone()));
+    assert_eq!(read_literal::<Every>(&text), Every::from_document(&text));
+    assert_eq!(read_literal::<Every>(&text), Ok(x));
+    assert_eq!(
+        write_literal(&chain(deepest + 1, &leaf)),
+        chain(deepest + 1, &leaf).to_document()
+    );
+    // The document one level deeper: the innermost `null` replaced by a leaf.
+    let one = chain(1, &leaf).to_document().unwrap();
+    let body = format!("{{{}", &one[one.find(r#""flag""#).unwrap()..]);
+    let at = text.rfind(r#""inner":null"#).unwrap();
+    let deeper = format!(
+        "{}\"inner\":{body}{}",
+        &text[..at],
+        &text[at + r#""inner":null"#.len()..]
+    );
+    let refused = Every::from_document(&deeper).unwrap_err();
+    assert_eq!(refused[0].code, "too_deep");
+    assert_eq!(read_literal::<Every>(&deeper), Err(refused));
+}
+
 #[test]
 fn the_baseline_holds() {
     let mut b = baseline::Baseline::new("derive");
@@ -466,9 +513,31 @@ fn the_baseline_holds() {
             r#""kernel": {"$type": "rtemis::Kernel", "type": "Linear"}"#,
         ),
         ("svm nan cost", r#""cost": "NaN""#),
+        ("svm unknown variant", r#""kernel": {"type": "Poly"}"#),
     ] {
         b.read::<Svm>(name, &svm_doc(members), None);
     }
+    // The paths under given declarations: the type's own, none, and a
+    // changed one.
+    let x = svm(2.0, Kernel::Rbf { gamma: 0.5 }, None);
+    let own = Svm::declarations();
+    let text = b.write("svm in its declarations", &x, Some(&own)).unwrap();
+    b.read::<Svm>("svm read in its declarations", &text, Some(&own));
+    let none = DocumentSet::default();
+    b.write("svm in no declarations", &x, Some(&none));
+    b.read::<Svm>("svm read in no declarations", &text, Some(&none));
+    let mut changed = Svm::declarations();
+    let TypeDef::Struct(mut def) = Svm::type_def() else {
+        panic!("a struct")
+    };
+    def.rules.clear();
+    changed.put_type(&Name::new("rtemis").unwrap(), TypeDef::Struct(def));
+    b.write("svm under a changed declaration", &x, Some(&changed));
+    b.read::<Svm>(
+        "svm read under a changed declaration",
+        &text,
+        Some(&changed),
+    );
     let leaf = Every {
         flag: false,
         small: 7,

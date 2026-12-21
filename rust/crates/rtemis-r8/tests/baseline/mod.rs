@@ -1,23 +1,54 @@
 //! The frozen baseline of the derive's values, documents, and errors: each
 //! case's outcome written as text and compared with `tests/baseline/<file>.expected`.
-//! The candidate paths of the typed `Encode` are compared with these texts,
-//! and after the switch the texts are the tests. `R8_UPDATE_BASELINE=1`
-//! writes the files from the current code.
+//! The candidate paths of the typed `Encode` (`write_literal`, `read_literal`,
+//! their `_in` forms, and those of `Checked`) are compared with these
+//! outcomes: each outcome of a candidate path that differs from the frozen
+//! one is written, with its case and its path, to
+//! `tests/baseline/<file>.differences`, the list of changes of result. After
+//! the switch the texts are the tests. `R8_UPDATE_BASELINE=1` writes the
+//! files from the current code.
 //! spec: R8/cleanup/log/design-2026-12-20-encode.md, "The module's order", part 0
 
 // Each test file uses the methods its cases need.
 #![allow(dead_code)]
 
 use std::fmt::{Debug, Write as _};
+use std::sync::Arc;
 
+use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::derive::{Encode, R8};
-use rtemis_r8::rules::TypeLookup;
+use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::validate::ValueError;
 
-/// The outcomes of one test file's cases, in order.
+/// The outcomes of one test file's cases, in order, and the outcomes of the
+/// candidate paths that differ from them.
 pub struct Baseline {
     file: &'static str,
     out: String,
+    differences: String,
+}
+
+/// The candidate paths, by the name that a difference records.
+const PATHS: [&str; 2] = ["typed", "typed checked"];
+
+/// The outcome of a write: the document, or the errors.
+fn written(w: Result<String, Vec<ValueError>>) -> String {
+    match w {
+        Ok(text) => format!("  document {text}"),
+        Err(e) => errors(&e),
+    }
+}
+
+/// Whether `T` reaches a holder: its declarations hold a field of
+/// `type_subtype()` or `dyn()`, which the derive gives a [`SubtypeOf`] or an
+/// [`ImplementorOf`]. The candidate paths of such a type are compared in part
+/// 3b, with the typed holders.
+///
+/// [`SubtypeOf`]: rtemis_r8::derive::SubtypeOf
+/// [`ImplementorOf`]: rtemis_r8::derive::ImplementorOf
+fn holds_holder<T: R8>() -> bool {
+    let d = format!("{:?}", T::declarations());
+    d.contains("Subtype {") || d.contains("Dyn {")
 }
 
 /// Each error whole: its code, path, rule, and rule index, its message, and
@@ -58,6 +89,7 @@ impl Baseline {
         Baseline {
             file,
             out: String::new(),
+            differences: String::new(),
         }
     }
 
@@ -68,14 +100,15 @@ impl Baseline {
     }
 
     /// Records the document that `value` writes, or its errors; the
-    /// declarations are `types`, or the type's own.
+    /// declarations are `types`, or the type's own. Each candidate path
+    /// writes the value as well.
     pub fn write<T: R8>(
         &mut self,
         name: &str,
         value: &T,
-        types: Option<&dyn TypeLookup>,
+        types: Option<&DocumentSet>,
     ) -> Option<String> {
-        let written = match types {
+        let written_json = match types {
             Some(t) => value.to_document_in(t),
             None => value.to_document(),
         };
@@ -83,21 +116,31 @@ impl Baseline {
             Some(t) => typed(name, value, t),
             None => typed(name, value, &T::declarations()),
         }
-        match written {
-            Ok(text) => {
-                self.case(name, format!("  document {text}"));
-                Some(text)
-            }
-            Err(e) => {
-                self.case(name, errors(&e));
-                None
-            }
+        let text = written_json.as_ref().ok().cloned();
+        let frozen = written(written_json);
+        if holds_holder::<T>() {
+            self.case(name, frozen);
+            return text;
         }
+        let snapshot = snapshot::<T>(types);
+        let candidates = [
+            match types {
+                Some(t) => rtemis_r8::derive::write_literal_in(value, t),
+                None => rtemis_r8::derive::write_literal(value),
+            },
+            T::check_in(&snapshot).and_then(|c| c.write_literal(value)),
+        ];
+        for (path, c) in PATHS.iter().zip(candidates) {
+            self.compare(name, path, &frozen, written(c));
+        }
+        self.case(name, frozen);
+        text
     }
 
     /// Records the value that `text` reads, by `Debug`, and the document it
-    /// writes back, or the errors of the read.
-    pub fn read<T: R8 + Debug>(&mut self, name: &str, text: &str, types: Option<&dyn TypeLookup>) {
+    /// writes back, or the errors of the read. Each candidate path reads the
+    /// text and writes its value back as well.
+    pub fn read<T: R8 + Debug>(&mut self, name: &str, text: &str, types: Option<&DocumentSet>) {
         let read = match types {
             Some(t) => T::from_document_in(text, t),
             None => T::from_document(text),
@@ -112,15 +155,55 @@ impl Baseline {
                     Some(t) => v.to_document_in(t),
                     None => v.to_document(),
                 };
-                let back = match back {
-                    Ok(d) => format!("  document {d}"),
-                    Err(e) => errors(&e),
-                };
-                format!("  value {v:?}\n{back}")
+                format!("  value {v:?}\n{}", written(back))
             }
             Err(e) => errors(&e),
         };
+        if holds_holder::<T>() {
+            self.case(name, outcome);
+            return;
+        }
+        let snapshot = snapshot::<T>(types);
+        let candidate =
+            |read: Result<T, Vec<ValueError>>,
+             back: &dyn Fn(&T) -> Result<String, Vec<ValueError>>| {
+                match read {
+                    Ok(v) => format!("  value {v:?}\n{}", written(back(&v))),
+                    Err(e) => errors(&e),
+                }
+            };
+        let candidates = [
+            match types {
+                Some(t) => candidate(rtemis_r8::derive::read_literal_in(text, t), &|v: &T| {
+                    rtemis_r8::derive::write_literal_in(v, t)
+                }),
+                None => candidate(rtemis_r8::derive::read_literal(text), &|v: &T| {
+                    rtemis_r8::derive::write_literal(v)
+                }),
+            },
+            match T::check_in(&snapshot) {
+                Ok(c) => candidate(c.read_literal(text), &|v: &T| c.write_literal(v)),
+                Err(e) => errors(&e),
+            },
+        ];
+        for (path, c) in PATHS.iter().zip(candidates) {
+            self.compare(name, path, &outcome, c);
+        }
         self.case(name, outcome);
+    }
+
+    /// Records the outcome of the candidate path `path` where it differs
+    /// from the frozen outcome.
+    fn compare(&mut self, name: &str, path: &str, frozen: &str, candidate: String) {
+        if candidate != frozen {
+            writeln!(
+                self.differences,
+                "== {name} ({path})\nfrozen:\n{}\ncandidate:\n{}",
+                frozen.trim_end(),
+                candidate.trim_end()
+            )
+            .unwrap();
+        }
     }
 
     /// Records the JSON form that `value` encodes to, its refusal, or its
@@ -159,8 +242,18 @@ impl Baseline {
             env!("CARGO_MANIFEST_DIR"),
             self.file
         );
+        let differences = format!(
+            "{}/tests/baseline/{}.differences",
+            env!("CARGO_MANIFEST_DIR"),
+            self.file
+        );
         if std::env::var_os("R8_UPDATE_BASELINE").is_some() {
             std::fs::write(&path, &self.out).unwrap();
+            if self.differences.is_empty() {
+                let _ = std::fs::remove_file(&differences);
+            } else {
+                std::fs::write(&differences, &self.differences).unwrap();
+            }
             return;
         }
         let frozen = std::fs::read_to_string(&path).unwrap_or_default();
@@ -177,7 +270,19 @@ impl Baseline {
                 self.out.lines().nth(line)
             );
         }
+        let listed = std::fs::read_to_string(&differences).unwrap_or_default();
+        assert!(
+            listed == self.differences,
+            "{differences} differs from the candidate paths' differences:\n{}",
+            self.differences
+        );
     }
+}
+
+/// The declarations `types`, or the type's own, as a snapshot for
+/// [`R8::check_in`].
+fn snapshot<T: R8>(types: Option<&DocumentSet>) -> Snapshot {
+    Snapshot::new(Arc::new(types.cloned().unwrap_or_else(T::declarations)))
 }
 
 /// Checks the typed form of `value` against its JSON form under `types`:

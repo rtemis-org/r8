@@ -183,6 +183,22 @@ impl<T: R8> Checked<'_, T> {
         crate::open::name_types(&mut v, &name, self.types);
         crate::open::reading(self.types, || T::decode(&v)).map_err(|e| vec![encode_error(e)])
     }
+
+    /// [`write_literal_in`] without the check of the declarations, with the
+    /// declaration hashes kept.
+    #[doc(hidden)]
+    pub fn write_literal(&self, value: &T) -> Result<String, Vec<ValueError>> {
+        let hash = |q: &QualifiedName| self.hash(q);
+        write_typed(value, self.types, &hash)
+    }
+
+    /// [`read_literal_in`] without the check of the declarations, with the
+    /// declaration hashes kept.
+    #[doc(hidden)]
+    pub fn read_literal(&self, text: &str) -> Result<T, Vec<ValueError>> {
+        let hash = |q: &QualifiedName| self.hash(q);
+        read_typed(text, self.types, &hash)
+    }
 }
 
 fn write<T: R8>(value: &T, types: &dyn TypeLookup) -> Result<String, Vec<ValueError>> {
@@ -197,6 +213,102 @@ fn read<T: R8>(text: &str, types: &dyn TypeLookup) -> Result<T, Vec<ValueError>>
     let mut v = read_document(text, &name, types)?;
     crate::open::name_types(&mut v, &name, types);
     crate::open::reading(types, || T::decode(&v)).map_err(|e| vec![encode_error(e)])
+}
+
+/// `value -> document`: [`R8::to_document`] through the typed form: the
+/// value's literal is validated under the type's declarations, then written
+/// as a document. spec: R8/class-system#types-declared-in-rust
+#[doc(hidden)]
+pub fn write_literal<T: R8>(value: &T) -> Result<String, Vec<ValueError>> {
+    let types = T::declarations();
+    let hash = |q: &QualifiedName| crate::identity::value_declaration_hash(q, &types);
+    write_typed(value, &types, &hash)
+}
+
+/// `(value, types) -> document`: [`write_literal`] under the declarations of
+/// `types`, checked as [`R8::to_document_in`] checks them.
+#[doc(hidden)]
+pub fn write_literal_in<T: R8>(
+    value: &T,
+    types: &dyn TypeLookup,
+) -> Result<String, Vec<ValueError>> {
+    same_declarations::<T>(types)?;
+    let hash = |q: &QualifiedName| crate::identity::value_declaration_hash(q, types);
+    write_typed(value, types, &hash)
+}
+
+/// `document -> value`: [`R8::from_document`] through the typed form: the
+/// document read and validated into a tree, with each absent field that has
+/// a default given its default, then the literal of the tree and its value.
+/// spec: R8/class-system#types-declared-in-rust
+#[doc(hidden)]
+pub fn read_literal<T: R8>(text: &str) -> Result<T, Vec<ValueError>> {
+    let types = T::declarations();
+    let hash = |q: &QualifiedName| crate::identity::value_declaration_hash(q, &types);
+    read_typed(text, &types, &hash)
+}
+
+/// `(document, types) -> value`: [`read_literal`] under the declarations of
+/// `types`, checked as [`R8::from_document_in`] checks them.
+#[doc(hidden)]
+pub fn read_literal_in<T: R8>(text: &str, types: &dyn TypeLookup) -> Result<T, Vec<ValueError>> {
+    same_declarations::<T>(types)?;
+    let hash = |q: &QualifiedName| crate::identity::value_declaration_hash(q, types);
+    read_typed(text, types, &hash)
+}
+
+/// The literal of `value`, validated against `T`'s declaration in `types`,
+/// written as a document whose `$declarations` holds the hashes of `hash`.
+fn write_typed<T: R8>(
+    value: &T,
+    types: &dyn TypeLookup,
+    hash: crate::canonical::HashOf<'_>,
+) -> Result<String, Vec<ValueError>> {
+    use crate::ir::LiteralRef;
+    let l = value.to_literal().map_err(|e| vec![encode_error(e)])?;
+    let name = T::qualified_name();
+    let errors = crate::validate::validate_access(
+        LiteralRef::new(&l),
+        &name,
+        types,
+        &mut crate::validate::RuleCache::new(),
+    );
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    Ok(crate::canonical::document_with(
+        LiteralRef::new(&l),
+        &name,
+        types,
+        false,
+        hash,
+    ))
+}
+
+/// The value of `T` that the document `text` holds, read under `types` with
+/// the declaration hashes of `hash`; the literal of the read tree converts
+/// inside [`crate::open::reading`], so that a holder keeps the declarations
+/// it is read under.
+fn read_typed<T: R8>(
+    text: &str,
+    types: &dyn TypeLookup,
+    hash: crate::canonical::HashOf<'_>,
+) -> Result<T, Vec<ValueError>> {
+    let name = T::qualified_name();
+    let options = crate::canonical::ReadOptions {
+        any_declaration: false,
+        hash,
+    };
+    let tree = crate::canonical::read_tree_with(
+        text,
+        &name,
+        types,
+        &mut crate::validate::RuleCache::new(),
+        options,
+    )?;
+    let l = Literal::from_document_tree(&tree, &name, types)
+        .map_err(|e| vec![encode_error(refusal::literal_failed(&e))])?;
+    crate::open::reading(types, || T::from_literal(&l)).map_err(|e| vec![encode_error(e)])
 }
 
 /// Checks that `types` declares `T` and the named types it reaches as `T`
