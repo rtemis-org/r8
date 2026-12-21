@@ -485,7 +485,7 @@ fn r8_exports_signatures(ptr: Robj, package: crate::utf8::Utf8) -> Result<List> 
 /// @param package Character: The registering package.
 /// @param declared Character: The parameters of each impl as an R
 ///   declaration states them, `NA` where no signature is known
-///   (`render_params()`) [to change: core-decides-host-converts, 5e-7].
+///   (`render_params()`).
 /// @return An object of class `r8_refused`, which the caller raises through
 ///   `unwrap()`.
 /// @keywords internal
