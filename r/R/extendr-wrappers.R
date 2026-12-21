@@ -702,7 +702,7 @@ r8_package_namespaces <- function(package) .Call(wrap__r8_package_namespaces, pa
 #'   `path`, and `message`.
 #' @keywords internal
 #' @noRd
-r8_check_namespaces <- function(namespaces, imports = character()) .Call(wrap__r8_check_namespaces, namespaces, imports)
+r8_check_namespaces <- function(package, namespaces, imports = character()) .Call(wrap__r8_check_namespaces, package, namespaces, imports)
 
 #' Selects the impl for a call of a trait among its registered impls, with the core's
 #' rule of multiple dispatch.

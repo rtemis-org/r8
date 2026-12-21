@@ -335,39 +335,6 @@ messages! {
         )
     };
 
-    /// The declarations of the namespaces of a package disagree. Each fact
-    /// holds one element for each problem.
-    PackageDeclarationsDisagree = "package_declarations_disagree" {
-        /// The package.
-        pkg: String,
-        /// The message of each problem.
-        messages: Vec<String>,
-        /// Its code.
-        codes: Vec<String>,
-        /// Its namespace.
-        namespaces: Vec<String>,
-        /// Its path.
-        paths: Vec<String>,
-    }
-    same_lengths(messages, codes, namespaces, paths)
-    |m, s| {
-        let lines: Vec<String> = m
-            .messages
-            .iter()
-            .zip(&m.codes)
-            .zip(&m.namespaces)
-            .zip(&m.paths)
-            .map(|(((message, code), namespace), path)| {
-                format!("- {message} [{code} at {namespace}:{path}]")
-            })
-            .collect();
-        format!(
-            "The declarations of package '{}' do not agree:\n{}",
-            m.pkg,
-            lines.join("\n")
-        )
-    };
-
     /// A package implements a trait that is not registered.
     ImplTraitUnregistered = "impl_trait_unregistered" {
         /// The package that implements the trait, where one does.
@@ -752,6 +719,57 @@ impl Message for FunctionSignaturesDiffer {
     }
 }
 
+/// The problems of the whole namespaces of a package, which the check of
+/// each declaration alone cannot see, one line each: its message in the
+/// host's syntax, its code, its namespace, and its path
+/// ([`crate::registry::Registry::check_namespaces_with()`]).
+/// spec: R8/class-system#inheritance
+#[derive(Debug, Clone, PartialEq)]
+pub struct PackageDeclarationsDisagree {
+    /// The package.
+    pub pkg: String,
+    /// Each problem, with the namespace that holds it.
+    pub problems: Vec<(String, crate::ir::DeclError)>,
+}
+
+impl PackageDeclarationsDisagree {
+    /// `pkg`, `problems` -> the record of the problems of the package's
+    /// namespaces, in the syntax `s`; `None` where there is none.
+    pub fn record_of(
+        pkg: &str,
+        problems: Vec<(String, crate::ir::DeclError)>,
+        s: &dyn Syntax,
+    ) -> Option<super::Diagnostic> {
+        let pkg = pkg.to_string();
+        (!problems.is_empty())
+            .then(|| super::Diagnostic::message(&PackageDeclarationsDisagree { pkg, problems }, s))
+    }
+}
+
+impl Message for PackageDeclarationsDisagree {
+    fn key(&self) -> &'static str {
+        "package_declarations_disagree"
+    }
+
+    fn text(&self, s: &dyn Syntax) -> String {
+        let lines: Vec<String> = (self.problems.iter())
+            .map(|(namespace, e)| {
+                format!(
+                    "- {} [{} at {namespace}:{}]",
+                    e.message_in(s),
+                    e.code,
+                    e.path
+                )
+            })
+            .collect();
+        format!(
+            "The declarations of package '{}' do not agree:\n{}",
+            self.pkg,
+            lines.join("\n")
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -840,5 +858,28 @@ mod tests {
         let missing = vec![("pk::a".to_string(), FunctionDifference::ExportMissing)];
         let d = FunctionSignaturesDiffer::record_of("pk", missing, none, &RSyntax).unwrap();
         assert!(!d.detail.unwrap().contains("Its Rust signature"));
+    }
+
+    /// The problems of a package's whole namespaces are one line each, with
+    /// the namespace that holds each, and namespaces without a problem give
+    /// no record.
+    #[test]
+    fn each_problem_of_the_namespaces_is_a_line() {
+        let e = |path: &str| crate::ir::DeclError::not_read_at(path, "it is a number");
+        let problems = vec![
+            ("pk".to_string(), e("/types/1/fields/b")),
+            ("pk.extra".to_string(), e("/traits/0")),
+        ];
+        let d = PackageDeclarationsDisagree::record_of("pk", problems, &RSyntax).unwrap();
+        assert_eq!(d.code, "package_declarations_disagree");
+        assert_eq!(d.headline, "The declarations of package 'pk' do not agree:");
+        assert_eq!(
+            d.detail.as_deref(),
+            Some(
+                "- it is a number [declaration_not_read at pk:/types/1/fields/b]\n- it is a number [declaration_not_read at pk.extra:/traits/0]"
+            )
+        );
+        assert!(PackageDeclarationsDisagree::record_of("pk", vec![], &RSyntax).is_none());
+        assert!(!KEYS.contains(&"package_declarations_disagree"));
     }
 }

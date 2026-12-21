@@ -535,7 +535,7 @@ test_that("a failed declaration leaves the registry unchanged", {
     class = "r8_error_declaration_failed"
   )
   expect_s3_class(R8:::r8_type_document("regfresh::Bad"), "r8_refused")
-  expect_length(R8:::r8_check_namespaces("regfresh")[["code"]], 0L)
+  expect_null(R8:::r8_check_namespaces("regfresh", "regfresh"))
   # An identical declaration is accepted again.
   expect_no_error(declare_in(
     "regfail",
@@ -576,12 +576,17 @@ test_that("the check of a whole namespace finds a type a replacement invalidates
       ))
     )
   })
-  expect_length(R8:::r8_check_namespaces("replaced")[["code"]], 0L)
+  expect_null(R8:::r8_check_namespaces("replaced", "replaced"))
   # B declared again without `x`: A's rule reads a field that B lacks.
   declare_in("replaced", new_struct("B", fields = list(y = type_double())))
-  p <- R8:::r8_check_namespaces("replaced")
-  expect_true(length(p[["code"]]) > 0L)
-  expect_true(all(startsWith(p[["path"]], "/types/1/")))
+  p <- R8:::r8_check_namespaces("replaced", "replaced")
+  expect_s3_class(p, "r8_refused")
+  expect_error(
+    R8:::unwrap(p),
+    "at replaced:/types/1/",
+    fixed = TRUE,
+    class = "r8_error_package_declarations_disagree"
+  )
 })
 
 test_that("declaring a type takes time independent of the namespace's size", {

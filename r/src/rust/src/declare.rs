@@ -12,6 +12,7 @@ use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use rtemis_r8::canonical::canonical_text;
 use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::diagnostic::messages::r_package::PackageDeclarationsDisagree;
 use rtemis_r8::diagnostic::records::RecordHolder;
 use rtemis_r8::ir::json::forms::DocumentForm;
 use rtemis_r8::ir::{IR_VERSION, IrDocument, Logic, TypeDef};
@@ -692,42 +693,35 @@ fn r8_package_namespaces(package: crate::utf8::Utf8) -> Result<Vec<String>> {
     Ok(registry().namespaces_of(package))
 }
 
-/// The problems of whole namespaces, each document checked once: what a
-/// declaration's own check cannot see, such as a rule that reads a field of
-/// a type declared again without that field.
+/// The refusal `package_declarations_disagree` of the problems of whole
+/// namespaces, each document checked once: what a declaration's own check
+/// cannot see, such as a rule that reads a field of a type declared again
+/// without that field.
 ///
 /// The impls of these namespaces are also checked against the registry,
 /// and two impls of one trait that make a call ambiguous are reported when
 /// one belongs to these namespaces and the other to them or to `imports`.
 ///
+/// @param package Character: The package that owns `namespaces`.
 /// @param namespaces Character: The namespaces.
 /// @param imports Character: The namespaces of the packages the package
 ///   imports.
-/// @return List: The problems, as character vectors `namespace`, `code`,
-///   `path`, and `message`.
+/// @return `NULL` where the namespaces agree, otherwise a refusal of class
+///   `r8_refused`.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_check_namespaces(
+    package: crate::utf8::Utf8,
     namespaces: Robj,
     #[extendr(default = "character()")] imports: Robj,
-) -> Result<List> {
+) -> Result<Robj> {
     let namespaces =
         crate::text::str_vec(&namespaces).ok_or_else(|| fail("`namespaces` is character"))?;
     let imports = crate::text::str_vec(&imports).unwrap_or_default();
-    let (mut ns, mut code, mut path, mut message) = (vec![], vec![], vec![], vec![]);
-    for (n, e) in registry().check_namespaces_with(&namespaces, &imports) {
-        ns.push(n);
-        code.push(e.code.to_string());
-        message.push(e.message_in(&RSyntax));
-        path.push(e.path);
-    }
-    Ok(list!(
-        namespace = ns,
-        code = code,
-        path = path,
-        message = message
-    ))
+    let problems = registry().check_namespaces_with(&namespaces, &imports);
+    let d = PackageDeclarationsDisagree::record_of(&package, problems, &RSyntax);
+    Ok(d.map_or_else(|| Robj::from(()), |d| crate::table::refusal(&d)))
 }
 
 /// The impls of a trait and the dispatched-position count of the trait, from

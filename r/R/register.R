@@ -159,17 +159,11 @@ check_namespaces <- function(pkg) {
     setdiff(imported, c("base", pkg)),
     r8_package_namespaces
   )))
-  p <- r8_check_namespaces(r8_package_namespaces(pkg), as.character(imports))
-  if (length(p[["code"]]) > 0L) {
-    r8_fail(
-      "package_declarations_disagree",
-      pkg = pkg,
-      messages = p[["message"]],
-      codes = p[["code"]],
-      namespaces = p[["namespace"]],
-      paths = p[["path"]]
-    )
-  }
+  unwrap(r8_check_namespaces(
+    pkg,
+    r8_package_namespaces(pkg),
+    as.character(imports)
+  ))
   invisible(NULL)
 } # /R8::check_namespaces
 
