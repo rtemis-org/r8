@@ -558,6 +558,14 @@ fn conformance_corpus() {
                 }
                 continue;
             }
+            // A case that this runner lists in its `skips`, with the reason
+            // that `conformance/hosts.json` gives.
+            let key = format!("{}:{id}", name.trim_end_matches(".json"));
+            if let Some(why) = hosts.skip("rust", "rtemis-r8", &key) {
+                skipped += 1;
+                report.case(&name, id, op, "skipped", Some(why));
+                continue;
+            }
             let outcome = match op {
                 "declare" => run_declare(&case["input"], &case["expect"]),
                 "decode" => run_decode(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
@@ -580,6 +588,7 @@ fn conformance_corpus() {
                 "schema" => run_schema(ir.as_ref(), case),
                 "assign" => run_assign(ir.as_ref(), case),
                 "rename" => run_rename(ir.as_ref(), case),
+                "bind" => run_bind(ir.as_ref(), case),
                 "call" => run_call(ir.as_ref(), case),
                 "message" => run_message(case),
                 "unmatched" => run_unmatched(case),
@@ -726,6 +735,12 @@ impl Hosts {
             }
         }
         out
+    }
+
+    /// The reason that the runner `runner` of `host` gives for its skip of
+    /// the case `key`, `<suite without .json>:<id>`, where it lists one.
+    fn skip(&self, host: &str, runner: &str, key: &str) -> Option<&str> {
+        self.0["hosts"][host]["runners"][runner]["skips"][key].as_str()
     }
 
     /// Whether a runner of any host runs `op`.
@@ -1958,6 +1973,247 @@ fn run_rename(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         "$rules": member("$rules", serde_json::json!([])),
     });
     (got != want).then(|| format!("expected {want}, got {got}"))
+}
+
+/// Runs one `bind` case: the table values `input`, each its `type` and its
+/// `document`, bound by rows. The core checks the values
+/// (`rtemis_r8::table::bind::bind_refusal()`) through each value's storage,
+/// levels, and zone as its document holds them, in a host's form where the
+/// case lists `requires` ([`host::Host`]); a refusal compares its record in
+/// R's syntax exactly, and R's greatest integer is the most rows. A bind that
+/// holds compares the result: the first value's type and members, the rows of
+/// each value in order, and the combined levels of an unordered open factor,
+/// to which each value's codes are mapped (`combined_levels()`,
+/// `map_codes()`), with its hash.
+fn run_bind(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    use rtemis_r8::access::Json;
+    use rtemis_r8::ir::TypeDef;
+    use rtemis_r8::rules::TypeLookup;
+    let Some(docs) = ir else {
+        return Some("a `bind` case needs the suite's `ir`".into());
+    };
+    let inputs = need!(case["input"].as_array(), "`input`");
+    let mut types = Vec::with_capacity(inputs.len());
+    for t in inputs {
+        let q = need!(type_name(&t["type"]), "`type`");
+        let Some(TypeDef::Table(def)) = docs.find(&q) else {
+            return Some(format!("`{q}` is not a table of the suite's `ir`"));
+        };
+        types.push((q, def));
+    }
+    let documents: Vec<&Value> = inputs.iter().map(|t| &t["document"]).collect();
+    if case.get("requires").is_some() {
+        let hosts: Vec<host::Host> = match documents.iter().map(|d| host::Host::read(d)).collect() {
+            Ok(h) => h,
+            Err(e) => return Some(format!("an input does not read: {e}")),
+        };
+        let values: Vec<host::HostJson<'_>> = hosts.iter().map(host::Host::root).collect();
+        return bind_values(case, docs, &types, &values, None);
+    }
+    for (d, (q, _)) in documents.iter().zip(&types) {
+        let problems = validate(d, q, docs);
+        if !problems.is_empty() {
+            return Some(format!("the input is invalid: {problems:?}"));
+        }
+    }
+    let values: Vec<Json<'_>> = documents.iter().map(|d| Json::new(d)).collect();
+    bind_values(case, docs, &types, &values, Some(&documents))
+}
+
+/// The outcome of the `bind` case `case` over `values`, each read through
+/// `Access` by its type of `types`; `documents` holds the values' documents
+/// where they hold no host's form, from which the result's document is built.
+fn bind_values<'a, A: rtemis_r8::access::Access<'a>>(
+    case: &Value,
+    docs: &DocumentSet,
+    types: &[(QualifiedName, &rtemis_r8::ir::TableDef)],
+    values: &[A],
+    documents: Option<&[&Value]>,
+) -> Option<String> {
+    use std::borrow::Cow;
+
+    use rtemis_r8::access::{HostZone, MISSING_CODE, infer_column_type};
+    use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
+    use rtemis_r8::ir::FieldType;
+    use rtemis_r8::metadata::{ColumnKind, TableMetadata};
+    use rtemis_r8::problem::{RSyntax, Syntax};
+    use rtemis_r8::table::bind::{bind_refusal, combined_levels, map_codes};
+    let mut read = Vec::with_capacity(values.len());
+    for (v, (_, def)) in values.iter().zip(types) {
+        let table = need!(
+            v.table(&def.columns, def.open)
+                .map_err(|e| format!("{e:?}")),
+            "an input's table"
+        );
+        let meta = need!(
+            v.table_metadata(&def.columns, &table)
+                .map_err(|e| format!("{e:?}")),
+            "an input's metadata"
+        );
+        read.push((table, meta));
+    }
+    let names_of =
+        |k: usize| -> Vec<&str> { read[k].0.columns.iter().map(|(n, _)| n.as_ref()).collect() };
+    let names = names_of(0);
+    let cells = |k: usize, i: usize| read[k].0.columns[i].1;
+    let kind = |k: usize, i: usize| values[k].column_kind(names[i], cells(k, i)).ok();
+    // The type of column `i` of value `k` that its type declares or its
+    // metadata stores, within `type_option()` or not.
+    let typed = |k: usize, i: usize| -> Option<&FieldType> {
+        let declared = types[k]
+            .1
+            .columns
+            .iter()
+            .find(|c| c.name.as_str() == names[i]);
+        let ty = declared
+            .map(|c| &c.ty)
+            .or_else(|| read[k].1.stored_type(i))?;
+        Some(match ty {
+            FieldType::Option { inner } => inner.as_ref(),
+            ty => ty,
+        })
+    };
+    // A factor's levels: the type's where it states them, as the labels of a
+    // document do not, else those of the host's form.
+    let levels = |k: usize, i: usize| -> Vec<Option<String>> {
+        let Some(ColumnKind::Factor { ordered }) = kind(k, i) else {
+            return Vec::new();
+        };
+        if let Some(FieldType::Factor { levels, .. }) = typed(k, i) {
+            return levels.iter().map(|l| Some(l.to_string())).collect();
+        }
+        match cells(k, i).factor(None, ordered) {
+            Ok(f) => f.levels.iter().map(|l| Some(l.to_string())).collect(),
+            Err(_) => Vec::new(),
+        }
+    };
+    // A date-time's zone: the host form's, else its type's.
+    let zone = |k: usize, i: usize| -> Option<HostZone<'a>> {
+        cells(k, i).datetime_zone().or_else(|| match typed(k, i) {
+            Some(FieldType::Posixct { zone, .. }) => Some(match zone {
+                Some(z) => HostZone::Named(Cow::Owned(z.to_string())),
+                None => HostZone::Unset,
+            }),
+            _ => None,
+        })
+    };
+    let metas: Vec<(&QualifiedName, &TableMetadata)> = types
+        .iter()
+        .zip(&read)
+        .map(|((q, _), (_, m))| (q, &**m))
+        .collect();
+    let s: &dyn Syntax = &RSyntax;
+    let bound = bind_refusal(
+        types[0].1,
+        &metas,
+        &names,
+        |k, i| match i {
+            None => names_of(k) == names,
+            Some(i) => kind(k, i) == kind(0, i),
+        },
+        |k, i| levels(k, i) == levels(0, i),
+        levels,
+        zone,
+        |k, i| infer_column_type(values[k], names[i], cells(k, i)),
+        |k| Received {
+            class: Some(types[k].0.to_string()),
+            rows: Some(read[k].0.rows),
+            columns: Some(read[k].0.columns.len() as u64),
+            ..Received::of(Object::Value)
+        },
+        |k| read[k].0.rows,
+        i32::MAX as u64,
+        s,
+    );
+    let compare = |got: Value| {
+        (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
+    };
+    let combine = match bound {
+        Ok(c) => c,
+        Err(r) => {
+            let d = Diagnostic::refusal(&*r, s);
+            return compare(serde_json::json!({"refused": {
+                "code": d.code,
+                "headline": d.headline,
+                "expected": d.expected,
+                "received": d.received.as_ref().map(|r| r.words(s)),
+                "suggestions": d.suggestions.iter().map(|x| x.text(s)).collect::<Vec<_>>(),
+            }}));
+        }
+    };
+    let Some(documents) = documents else {
+        return Some("the runner builds no result of values in a host's form".into());
+    };
+    // The result: the first value's members, each column's cells in the
+    // order of the values, and an open factor's levels and codes.
+    let mut out = need!(documents[0].as_object(), "the first document").clone();
+    let rows: u64 = read.iter().map(|(t, _)| t.rows).sum();
+    out.insert("$length".into(), rows.into());
+    for (i, name) in names.iter().enumerate() {
+        let parts: Vec<&Value> = documents.iter().map(|d| &d[*name]).collect();
+        let column = if parts[0].get("codes").is_some() {
+            let levels_of = |v: &Value| -> Vec<Option<String>> {
+                v["levels"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|l| l.as_str().map(str::to_string))
+                    .collect()
+            };
+            let (levels, maps) = if combine.contains(&i) {
+                let c = combined_levels(
+                    &parts.iter().map(|p| levels_of(p)).collect::<Vec<_>>(),
+                    MISSING_CODE,
+                );
+                (c.levels.into_iter().map(Some).collect(), c.maps)
+            } else {
+                (levels_of(parts[0]), vec![None; parts.len()])
+            };
+            let mut codes = Vec::new();
+            for (p, map) in parts.iter().zip(maps) {
+                let from: Vec<i32> = p["codes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|c| c.as_i64().map_or(MISSING_CODE, |c| c as i32))
+                    .collect();
+                let mut to = from.clone();
+                if let Some(map) = map {
+                    map_codes(&from, &mut to, &map, MISSING_CODE);
+                }
+                codes.extend(to);
+            }
+            let codes: Vec<Value> = codes
+                .into_iter()
+                .map(|c| {
+                    if c == MISSING_CODE {
+                        Value::Null
+                    } else {
+                        c.into()
+                    }
+                })
+                .collect();
+            serde_json::json!({"levels": levels, "codes": codes})
+        } else {
+            Value::Array(
+                parts
+                    .iter()
+                    .flat_map(|p| p.as_array().into_iter().flatten().cloned())
+                    .collect(),
+            )
+        };
+        out.insert((*name).to_string(), column);
+    }
+    let document = Value::Object(out);
+    let hash = need!(
+        content_hash(&document, &types[0].0, docs).map_err(|e| format!("{e:?}")),
+        "the result's hash"
+    );
+    compare(serde_json::json!({"value": {
+        "type": types[0].0.to_string(),
+        "document": document,
+        "hash": hash,
+    }}))
 }
 
 /// Runs one `check` case.

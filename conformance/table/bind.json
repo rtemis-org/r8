@@ -747,6 +747,461 @@
         "function": "base::rbind",
         "arguments": {}
       }
+    },
+    {
+      "id": "another-type",
+      "description": "A value of `tab::Keyed` after a value of `tab::Lab`.",
+      "op": "bind",
+      "input": [
+        {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 1,
+            "id": [
+              1
+            ],
+            "w": [
+              1.5
+            ],
+            "g": [
+              "a"
+            ]
+          }
+        },
+        {
+          "type": "tab::Keyed",
+          "document": {
+            "$length": 1,
+            "id": [
+              2
+            ],
+            "v": [
+              0.5
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "refused": {
+          "code": "bind_type",
+          "headline": "Value 2 is a `tab::Keyed`, and the first a `tab::Lab`.",
+          "expected": "values of one type, `tab::Lab`",
+          "received": "a value of `tab::Keyed` of 1 row and 2 columns",
+          "suggestions": [
+            "r8to_raven(x) gives a raven of each value, which keeps its column types and its rules"
+          ]
+        }
+      },
+      "options": {
+        "syntax": "R",
+        "function": "base::rbind",
+        "arguments": {}
+      }
+    },
+    {
+      "id": "other-columns",
+      "description": "A raven of the column `b` after a raven of the column `a`.",
+      "op": "bind",
+      "input": [
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "a": [
+              1.5
+            ],
+            "$columns": {
+              "a": {
+                "kind": "double"
+              }
+            }
+          }
+        },
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "b": [
+              1.5
+            ],
+            "$columns": {
+              "b": {
+                "kind": "double"
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "refused": {
+          "code": "bind_columns",
+          "headline": "Value 2 has other columns than the first.",
+          "expected": "the columns `a`, in order",
+          "received": "a value of `R8::Raven` of 1 row and 1 column",
+          "suggestions": []
+        }
+      },
+      "options": {
+        "syntax": "R",
+        "function": "base::rbind",
+        "arguments": {}
+      }
+    },
+    {
+      "id": "closed-levels-differ",
+      "description": "A factor column of the levels \"a\" and \"b\", and the same column of the levels \"a\" and \"c\"; the open factor combines levels.",
+      "op": "bind",
+      "input": [
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "f": [
+              "a"
+            ],
+            "$columns": {
+              "f": {
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "f": [
+              "c"
+            ],
+            "$columns": {
+              "f": {
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "c"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "refused": {
+          "code": "bind_column",
+          "headline": "The levels of column `f` of value 2 differ from the first value's.",
+          "expected": "the first value's levels, \"a\", \"b\"",
+          "received": "the levels \"a\", \"c\"",
+          "suggestions": [
+            "r8to_raven(x, types = list(f = type_factor_open())) declares the column's levels open in each value, which a bind combines"
+          ]
+        }
+      },
+      "options": {
+        "syntax": "R",
+        "function": "base::rbind",
+        "arguments": {}
+      }
+    },
+    {
+      "id": "ordered-levels-in-another-order",
+      "description": "An ordered factor column of the levels \"lo\" and \"hi\", and the same column of the levels in the other order; the first value's type re-codes each value.",
+      "op": "bind",
+      "input": [
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "g": [
+              "lo",
+              "hi"
+            ],
+            "$columns": {
+              "g": {
+                "kind": "factor",
+                "levels": [
+                  "lo",
+                  "hi"
+                ],
+                "ordered": true
+              }
+            }
+          }
+        },
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "g": [
+              "lo"
+            ],
+            "$columns": {
+              "g": {
+                "kind": "factor",
+                "levels": [
+                  "hi",
+                  "lo"
+                ],
+                "ordered": true
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "refused": {
+          "code": "bind_column",
+          "headline": "The levels of column `g` of value 2 differ from the first value's.",
+          "expected": "the first value's levels, \"lo\", \"hi\"",
+          "received": "the levels \"hi\", \"lo\"",
+          "suggestions": [
+            "r8to_raven(x, types = list(g = type_factor(levels = c(\"lo\", \"hi\"), ordered = TRUE)), reorder_levels = TRUE) gives each value the first value's order of levels"
+          ]
+        }
+      },
+      "options": {
+        "syntax": "R",
+        "function": "base::rbind",
+        "arguments": {}
+      }
+    },
+    {
+      "id": "ordered-levels-of-another-set",
+      "description": "An ordered factor column of the levels \"lo\" and \"hi\", and the same column of the levels \"lo\", \"mid\", and \"hi\", whose order no call decides.",
+      "op": "bind",
+      "input": [
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "g": [
+              "lo"
+            ],
+            "$columns": {
+              "g": {
+                "kind": "factor",
+                "levels": [
+                  "lo",
+                  "hi"
+                ],
+                "ordered": true
+              }
+            }
+          }
+        },
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "g": [
+              "mid"
+            ],
+            "$columns": {
+              "g": {
+                "kind": "factor",
+                "levels": [
+                  "lo",
+                  "mid",
+                  "hi"
+                ],
+                "ordered": true
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "refused": {
+          "code": "bind_column",
+          "headline": "The levels of column `g` of value 2 differ from the first value's.",
+          "expected": "the first value's levels, \"lo\", \"hi\"",
+          "received": "the levels \"lo\", \"mid\", \"hi\"",
+          "suggestions": []
+        }
+      },
+      "options": {
+        "syntax": "R",
+        "function": "base::rbind",
+        "arguments": {}
+      }
+    },
+    {
+      "id": "zones-differ",
+      "description": "An open date-time column in \"UTC\", and the same column in \"Asia/Tokyo\".",
+      "op": "bind",
+      "requires": [
+        "storage",
+        "zone"
+      ],
+      "input": [
+        {
+          "type": "tab::Times",
+          "document": {
+            "$length": 1,
+            "id": {
+              "$integer": [
+                1
+              ]
+            },
+            "t": {
+              "$datetime": {
+                "seconds": [
+                  0
+                ],
+                "zone": "UTC"
+              }
+            }
+          }
+        },
+        {
+          "type": "tab::Times",
+          "document": {
+            "$length": 1,
+            "id": {
+              "$integer": [
+                2
+              ]
+            },
+            "t": {
+              "$datetime": {
+                "seconds": [
+                  3600
+                ],
+                "zone": "Asia/Tokyo"
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "refused": {
+          "code": "bind_column",
+          "headline": "The zone of column `t` of value 2 differs from the first value's.",
+          "expected": "the first value's zone, \"UTC\"",
+          "received": "the zone \"Asia/Tokyo\"",
+          "suggestions": []
+        }
+      },
+      "options": {
+        "syntax": "R",
+        "function": "base::rbind",
+        "arguments": {}
+      }
+    },
+    {
+      "id": "stored-types-differ",
+      "description": "A column of doubles that admits NaN, and the same column of doubles that admits infinite values, of one storage.",
+      "op": "bind",
+      "input": [
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "a": [
+              1.5
+            ],
+            "$columns": {
+              "a": {
+                "kind": "double",
+                "nan": true
+              }
+            }
+          }
+        },
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "a": [
+              2.5
+            ],
+            "$columns": {
+              "a": {
+                "kind": "double",
+                "infinite": true
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "refused": {
+          "code": "bind_column",
+          "headline": "The type of column `a` of value 2 differs from the first value's.",
+          "expected": "the first value's type, type_double(nan = TRUE)",
+          "received": "the type type_double(infinite = TRUE)",
+          "suggestions": []
+        }
+      },
+      "options": {
+        "syntax": "R",
+        "function": "base::rbind",
+        "arguments": {}
+      }
+    },
+    {
+      "id": "descriptions-differ",
+      "description": "A column described as \"weight\", and the same column described as \"mass\".",
+      "op": "bind",
+      "input": [
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "w": [
+              1.5
+            ],
+            "$facts": {
+              "w": {
+                "description": "weight"
+              }
+            },
+            "$columns": {
+              "w": {
+                "kind": "double"
+              }
+            }
+          }
+        },
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "w": [
+              2.5
+            ],
+            "$facts": {
+              "w": {
+                "description": "mass"
+              }
+            },
+            "$columns": {
+              "w": {
+                "kind": "double"
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "refused": {
+          "code": "bind_column",
+          "headline": "The description of column `w` of value 2 differs from the first value's.",
+          "expected": "the first value's description, \"weight\"",
+          "received": "the description \"mass\"",
+          "suggestions": [
+            "r8set(x, description = c(\"w\" = \"weight\")) states the description in value 2"
+          ]
+        }
+      },
+      "options": {
+        "syntax": "R",
+        "function": "base::rbind",
+        "arguments": {}
+      }
     }
   ]
 }
