@@ -362,7 +362,8 @@ test_that("the schema writes each rule's text, as a print writes the rule", {
   expect_match(s, '"text": "lo <= hi"', fixed = TRUE)
   expect_match(s, '"description": "lo is at most hi."', fixed = TRUE)
   # R's print of the function holds R's text of each rule, and the schema, a
-  # document, the host-neutral text, which writes the integer 1L as 1.
+  # document, the host-neutral text, which writes the integer 1L as 1 and the
+  # double 1 as 1.0.
   shown <- utils::capture.output(print(f))
   for (r in r8_function_ir("call7::f")[["rules"]]) {
     text <- r8_rule_text(r[["invariant"]])
@@ -375,7 +376,7 @@ test_that("the schema writes each rule's text, as a print writes the rule", {
   )))
   expect_match(
     s,
-    '"text": "length(v) >= 1 && (lo + 1) * 2 <= hi"',
+    '"text": "length(v) >= 1 && (lo + 1.0) * 2.0 <= hi"',
     fixed = TRUE
   )
 })
