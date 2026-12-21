@@ -26,9 +26,9 @@
 1844	host:r-io/src/rust/src:lines
 5	host:r-io/src/rust/src:raises
 29	host:r-io/src/rust/src:wording  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
-293	host:r/R:codes  # raised 2026-12-19: r8from_json()'s refusal of unregistered types names its code in R
+294	host:r/R:codes  # raised 2026-12-21: B-fix D1, an S4 generic whose dispatch reaches no S3 method is refused (trait_generic_s4); raised 2026-12-19: r8from_json()'s refusal of unregistered types names its code in R
 136	host:r/R:descriptions  # raised 2026-12-21: format_line slice 3, the description of Display's format_line; raised 2026-12-19: The raises of the message `rule_aggregate_na`
-13537	host:r/R:lines  # raised 2026-12-21: format_line slice 3, format_line's generic, its impl's S3 method, and the merge of one method's impl; raised 2026-12-21: cs batch 1, R8's namespace stored at load (L3) and binds_names() reads a qualified head (L2); raised 2026-12-21: B-fix-2 D6: TYPE_CONSTRUCTORS lists every exported type constructor
+13547	host:r/R:lines  # raised 2026-12-21: B-fix D1, an S4 generic whose dispatch reaches no S3 method is refused (trait_generic_s4); raised 2026-12-21: format_line slice 3, format_line's generic, its impl's S3 method, and the merge of one method's impl; raised 2026-12-21: cs batch 1, R8's namespace stored at load (L3) and binds_names() reads a qualified head (L2); raised 2026-12-21: B-fix-2 D6: TYPE_CONSTRUCTORS lists every exported type constructor
 15	host:r/R:raises
 614	host:r/R:wording  # raised 2026-12-21: B-fix D1, the raise of trait_generic_s4; raised 2026-12-19: The closings that R passes to a record count against R's wording until step 7
 107	host:r/src/rust/src:codes
