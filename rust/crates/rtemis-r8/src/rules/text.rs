@@ -46,6 +46,13 @@ struct Writer<'s> {
 /// without parentheses on either side: R's parser refuses `a < b < c`.
 const COMPARISON: u8 = 4;
 
+/// The precedence that the operand of `!` takes without parentheses, that of
+/// R's prefix `-`: R reads `!a == b` as `!(a == b)` and r8 as `(!a) == b`, so
+/// `!` before an operation looser than `^` writes it in parentheses,
+/// `!(a == b)`, a text that both read alike; `!!a` takes none.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+const NOT_OPERAND: u8 = 8;
+
 /// The binding strength of an infix or prefix operator, after R's
 /// `?Syntax`: a larger value binds more tightly.
 fn precedence(op: Operator, unary: bool) -> Option<u8> {
@@ -213,7 +220,12 @@ impl Writer<'_> {
             Logic::Call { op, args, .. } => {
                 let args = &**args;
                 match (op, args.len()) {
-                    (Operator::Not, 1) => format!("!{}", self.operand(&args[0], 3, false)),
+                    (Operator::Not, 1) => match &args[0] {
+                        x @ Logic::Call {
+                            op: Operator::Not, ..
+                        } => format!("!{}", self.write(x)),
+                        x => format!("!{}", self.operand(x, NOT_OPERAND, false)),
+                    },
                     // `^` groups from the right: `a^b^c` is `a^(b^c)`.
                     (Operator::Pow, 2) => {
                         // R reads `-2^2` as `-(2^2)`.
@@ -405,6 +417,23 @@ mod tests {
         assert_eq!(
             t(json!({"!": [{"is_null": [{"val": ["x"]}]}]})),
             "!is.null(x)"
+        );
+        // `!` before an operation looser than `^` groups it, and `!` as the
+        // left operand of one is grouped, so that R and r8 read the text alike.
+        assert_eq!(
+            t(json!({"!": [{"===": [{"val": ["a"]}, {"val": ["b"]}]}]})),
+            "!(a == b)"
+        );
+        assert_eq!(
+            t(json!({"===": [{"!": [{"val": ["a"]}]}, {"val": ["b"]}]})),
+            "(!a) == b"
+        );
+        assert_eq!(t(json!({"!": [{"+": [{"val": ["a"]}, 1]}]})), "!(a + 1)");
+        assert_eq!(t(json!({"!": [{"!": [{"val": ["a"]}]}]})), "!!a");
+        assert_eq!(t(json!({"!": [{"^": [{"val": ["a"]}, 2]}]})), "!a^2");
+        assert_eq!(
+            t(json!({"and": [{"!": [{"val": ["a"]}]}, {"val": ["b"]}]})),
+            "!a && b"
         );
         assert_eq!(
             t(json!({"in": [{"val": ["k"]}, ["a", "b"]]})),

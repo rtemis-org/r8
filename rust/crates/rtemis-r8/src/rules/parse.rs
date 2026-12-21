@@ -149,10 +149,13 @@ impl Parser {
             return Err(too_deep(self.peek().1));
         }
         let start = self.peek().1;
+        // `!x` without parentheses, until an operator takes it as its left
+        // operand.
+        let mut negation = self.peek().0.is("!");
         let mut left = self.operand()?;
         loop {
             let (tok, at) = self.peek();
-            let Some(&(_, op, prec)) = R8_INFIX.iter().find(|(s, ..)| tok.is(s)) else {
+            let Some(&(sym, op, prec)) = R8_INFIX.iter().find(|(s, ..)| tok.is(s)) else {
                 break;
             };
             if prec < min {
@@ -160,6 +163,10 @@ impl Parser {
             }
             self.next();
             let right = self.expr(if op == Operator::Pow { prec } else { prec + 1 })?;
+            if negation && (R8_COMPARISON..R8_PREFIX).contains(&prec) {
+                return Err(negation_ambiguous(start.to(at), left.0, sym, op, right.0));
+            }
+            negation = false;
             let compared = (prec == R8_COMPARISON).then(|| right.0.clone());
             left = self.node(op, vec![left, right], start.to(at))?;
             let (next, next_at) = self.peek();
@@ -715,6 +722,46 @@ fn chained(at: SourceSpan, first: Logic, op2: Operator, b: Logic) -> Box<ParseEr
     )
 }
 
+/// The refusal of an ungrouped `!x` as the left operand of arithmetic, a
+/// comparison, or `in`, which R reads with `!` around the whole operation:
+/// R reads `!a == b` as `!(a == b)`, and r8 binds `!` tighter. The hint gives
+/// both groupings of the text, `!(a == b)` and `(!a) == b`.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+fn negation_ambiguous(
+    at: SourceSpan,
+    negation: Logic,
+    sym: &'static str,
+    op: Operator,
+    right: Logic,
+) -> Box<ParseError> {
+    let Logic::Call { args, .. } = &negation else {
+        unreachable!("a negation is a call of `!`")
+    };
+    let x = args[0].clone();
+    let outer = call(Operator::Not, vec![call(op, vec![x, right.clone()])]);
+    let inner = call(op, vec![negation.clone(), right]);
+    refusal(
+        "rule_negation_ambiguous",
+        at,
+        Fault::wrong(
+            Shape::Form,
+            phrase![
+                Part::Expr(Box::new(negation)),
+                " as the left operand of ",
+                Part::Token(sym)
+            ],
+            "takes",
+            "parentheses",
+        )
+        .hint(phrase![
+            "write ",
+            Part::Expr(Box::new(outer)),
+            " or ",
+            Part::Expr(Box::new(inner))
+        ]),
+    )
+}
+
 fn if_operand() -> Phrase {
     phrase!["an ", Part::Token("if"), " as an operand"]
 }
@@ -985,6 +1032,73 @@ mod tests {
         refuses("abs(x, na_rm = true)", "rule_na_rm");
         refuses("na_rm(x)", "rule_na_rm");
         refuses("my_pkg::f(`p q` = 1)", "rule_syntax");
+    }
+
+    /// An ungrouped `!x` as the left operand of arithmetic, a comparison, or
+    /// `in` is refused; elsewhere `!` binds tighter than every binary
+    /// operator but `^`. spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+    #[test]
+    fn refuses_an_ungrouped_negation_before_a_looser_operator() {
+        assert_eq!(
+            refuses("!a == b", "rule_negation_ambiguous"),
+            SourceSpan { start: 0, end: 5 }
+        );
+        for t in [
+            "!a < 1",
+            "!a in [1, 2]",
+            "!a + b",
+            "!a - b",
+            "!a * b",
+            "!a / b",
+            "!a % b",
+            "!a ^ 2 == b",
+            "!(a) == b",
+            "a == !b + c",
+            "a && !b <= c",
+        ] {
+            refuses(t, "rule_negation_ambiguous");
+        }
+        let e = parse("!a == b").expect_err("ambiguous");
+        let sentence = e.fault.sentence(&crate::problem::Neutral);
+        assert!(sentence.contains("!(a == b)"), "{sentence}");
+        assert!(sentence.contains("(!a) == b"), "{sentence}");
+        let a = || json!({"val": ["a"]});
+        let b = || json!({"val": ["b"]});
+        reads("!a && b", json!({"and": [{"!": [a()]}, b()]}));
+        reads("!a || b", json!({"or": [{"!": [a()]}, b()]}));
+        reads("a == !b", json!({"===": [a(), {"!": [b()]}]}));
+        reads("(!a) == b", json!({"===": [{"!": [a()]}, b()]}));
+        reads("!(a == b)", json!({"!": [{"===": [a(), b()]}]}));
+        reads(
+            "a * !b + c",
+            json!({"+": [{"*": [a(), {"!": [b()]}]}, {"val": ["c"]}]}),
+        );
+        reads("-!a == b", json!({"===": [{"-": [{"!": [a()]}]}, b()]}));
+        reads("!!a", json!({"!": [{"!": [a()]}]}));
+    }
+
+    /// The writer groups `!` so that the parser reads its text back to the
+    /// same tree.
+    #[test]
+    fn the_written_negation_reads_back() {
+        for t in [
+            "(!a) == b",
+            "!(a == b)",
+            "(!a) + b",
+            "!(a + b)",
+            "!a && b",
+            "!!a",
+            "!a ^ 2",
+            "-!a == b",
+        ] {
+            let tree = parse(t).map(ParsedLogic::into_logic).expect(t);
+            let written = crate::rules::text::text(&tree);
+            let again = parse(&written).map(ParsedLogic::into_logic);
+            assert_eq!(again, Ok(tree), "{t} is written {written}");
+        }
+        let tree = |t| parse(t).map(ParsedLogic::into_logic).expect(t);
+        assert_eq!(crate::rules::text::text(&tree("(!a) == b")), "(!a) == b");
+        assert_eq!(crate::rules::text::text(&tree("!(a == b)")), "!(a == b)");
     }
 
     #[test]
