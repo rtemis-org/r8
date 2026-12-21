@@ -242,6 +242,14 @@ test_that("R8Api builds a value from fields and replaces the fields of one", {
       "say('rule', with(x, list(hi = 0)))",
       "say('type', with(x, list(hi = 'a')))",
       "say('field', with(x, list(top = 1)))",
+      "say('not_value', with(1, list(hi = 1)))",
+      "Vt <- R8::new_table_type('Vt', columns = list(a = R8::type_double()))",
+      "say('column', with(Vt(a = 1), list(zz = NULL)))",
+      "tk <- R8:::r8_registry_save()",
+      "Gone <- R8::new_struct('Gone', fields = list(a = R8::type_double()))",
+      "g <- Gone(a = 1)",
+      "R8:::r8_registry_restore(tk)",
+      "say('unregistered', with(g, list(a = 2)))",
       "say('list', with(x, list(1))[1], with(x, 1)[1])"
     )
   )
@@ -265,7 +273,15 @@ test_that("R8Api builds a value from fields and replaces the fields of one", {
       out,
     info = info
   )
-  expect_true(any(startsWith(out, "field unknown_field")), info = info)
+  heads <- c(
+    "field unknown_field `top` is not a field of `pkgr::Interval`",
+    "not_value type_mismatch The object is not an R8 value",
+    "column unknown_column `zz` is not a column of the table",
+    "unregistered unknown_type "
+  )
+  for (head in heads) {
+    expect_true(any(startsWith(out, head)), info = paste(head, info))
+  }
   expect_true(
     "list fields_not_named_list fields_not_named_list " %in% out,
     info = info

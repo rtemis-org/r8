@@ -35,6 +35,7 @@ use extendr_ffi::{
 };
 use rtemis_r8::access::Access;
 use rtemis_r8::diagnostic::messages::Message;
+use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
@@ -1701,7 +1702,7 @@ fn replace_fields(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Robj> {
             Ok(v)
         }
         Replaced::Problems(errors) => problems(&errors),
-        Replaced::NotField => Ok(().into()),
+        Replaced::NotField(_) => Ok(().into()),
         Replaced::Refused(d) => Ok(crate::table::refusal(&d)),
     }
 }
@@ -1725,11 +1726,14 @@ enum Replaced {
     /// The new value, and the changes that its new fields' stored forms make.
     Value(Robj, Vec<Change>),
     Problems(Vec<ValueError>),
-    /// A name is not a field.
-    NotField,
+    /// A name that is no field of the type, or no column of a table, as its
+    /// refusal (`unknown_field`, `unknown_column`).
+    NotField(Box<Diagnostic>),
     /// A write that a table refuses: of a column that it lacks, or of `NULL`
-    /// for one that it has; or the refusal of a Rust-stored type's codec.
-    Refused(Box<rtemis_r8::diagnostic::Diagnostic>),
+    /// for one that it has; the refusal of a Rust-stored type's codec; or an
+    /// object that is no value of a registered type (`type_mismatch`,
+    /// `unknown_type`). spec: R8/class-system#c-interface
+    Refused(Box<Diagnostic>),
 }
 
 /// The value of `value`, an R8 value, with the fields of `fields`, a named
@@ -1755,9 +1759,19 @@ pub(crate) fn with_fields(
         .map(|(i, f)| (&**f, unsafe { VECTOR_ELT(fields, i as R_xlen_t) }))
         .collect();
     let x = own(value);
-    // `replace()`'s errors are texts without a code, which keep the code
-    // `invalid_argument`.
-    match replace(&x, &changes).map_err(|e| Failed::from(("invalid_argument", e.to_string())))? {
+    // `replace()` refuses an object that is no value of a registered type
+    // (`Replaced::Refused`); no input reaches its errors after that check,
+    // each a fault of R8 (`internal`).
+    let internal = |e: Error| {
+        use rtemis_r8::diagnostic::tables::{Check, Internal};
+        Failed::from(Internal::record_of(
+            &Check::Service {
+                what: e.to_string(),
+            },
+            &RSyntax,
+        ))
+    };
+    match replace(&x, &changes).map_err(internal)? {
         Replaced::Value(v, made) => {
             note_of(&x, made);
             Ok(unsafe { v.get() })
@@ -1767,19 +1781,40 @@ pub(crate) fn with_fields(
             let docs = crate::declare::registry().snapshot();
             Err(crate::rust_stored::value_refused(&errors, &label, &*docs))
         }
-        Replaced::NotField => Err(Failed::from((
-            "unknown_field",
-            format!("the value has none of the fields {}", names.join(", ")),
-        ))),
-        Replaced::Refused(d) => Err(Failed::Record(d)),
+        Replaced::NotField(d) | Replaced::Refused(d) => Err(Failed::Record(d)),
+    }
+}
+
+/// `name -> Received`: the name of a field as the received object of its
+/// refusal, a text of length 1. spec: R8/class-system#c-interface
+fn name_received(name: &str) -> Received {
+    Received {
+        text: Some(name.to_string()),
+        length: Some(1),
+        ..Received::of(Object::Text)
     }
 }
 
 /// [`replace_fields`], its outcome as Rust values.
 fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
     let xs = unsafe { x.get() };
-    let type_name = crate::value::type_name(xs).ok_or_else(|| fail("not an R8 value"))?;
-    let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
+    let not_value = || {
+        use rtemis_r8::diagnostic::messages::services::{TypeMismatch, TypeRead};
+        let m = TypeMismatch {
+            reads: TypeRead::Value,
+            service: None,
+            type_name: None,
+            held: None,
+            length: None,
+        };
+        Replaced::Refused(Box::new(Diagnostic::message(&m, &RSyntax)))
+    };
+    let Some(type_name) = crate::value::type_name(xs) else {
+        return Ok(not_value());
+    };
+    let Ok(q) = QualifiedName::parse(&type_name) else {
+        return Ok(not_value());
+    };
     // A value that carries attributes or the S4 bit beyond those of R8's
     // values is refused before a field is read. spec: R8/class-system#values-in-r
     let found = crate::rview::value_attributes(xs);
@@ -1793,9 +1828,12 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
     // reads.
     let docs = registry().snapshot();
     let lookup: &dyn TypeLookup = &*docs;
-    let def = lookup
-        .find(&q)
-        .ok_or_else(|| fail(format!("`{q}` is not registered")))?;
+    let Some(def) = lookup.find(&q) else {
+        let relation = rtemis_r8::diagnostic::relations::Relation::unknown_type(&q.to_string());
+        return Ok(Replaced::Refused(Box::new(Diagnostic::refusal(
+            &relation, &RSyntax,
+        ))));
+    };
     let fields: &[FieldDef] = match def {
         TypeDef::Table(_) => {
             // A write replaces the cells of columns that the table has: `NULL`
@@ -1804,8 +1842,16 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
             // `r8drop()`. spec: R8/class-system#writes
             let held = attr(xs, sym_names());
             let has = |k: &str| crate::rview::name_position(held, k).is_some();
-            if changes.iter().any(|(k, v)| is_null(*v) && !has(k)) {
-                return Ok(Replaced::NotField);
+            if let Some((k, _)) = changes.iter().find(|(k, v)| is_null(*v) && !has(k)) {
+                let columns = strings(held).into_iter().flatten().map(|c| c.into_owned());
+                let refusal = rtemis_r8::diagnostic::facts::UnknownColumn {
+                    name: k.to_string(),
+                    columns: columns.collect(),
+                    received: name_received(k),
+                };
+                return Ok(Replaced::NotField(Box::new(Diagnostic::refusal(
+                    &refusal, &RSyntax,
+                ))));
             }
             use rtemis_r8::diagnostic::relations::{Operation, OperationRefused};
             let refused = |operation: Operation, k: &str| {
@@ -1877,7 +1923,18 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
     let mut given: Vec<(usize, SEXP, bool)> = Vec::with_capacity(changes.len());
     for &(name, vs) in changes {
         let Some(k) = fields.iter().position(|f| f.name.as_str() == name) else {
-            return Ok(Replaced::NotField);
+            let relation = rtemis_r8::diagnostic::relations::Relation::UnknownField {
+                type_name: match variant.as_deref() {
+                    Some(v) => format!("{q}@{v}"),
+                    None => q.to_string(),
+                },
+                name: name.to_string(),
+                fields: fields.iter().map(|f| f.name.to_string()).collect(),
+                received: name_received(name),
+            };
+            return Ok(Replaced::NotField(Box::new(Diagnostic::refusal(
+                &relation, &RSyntax,
+            ))));
         };
         let f = &fields[k];
         let (vs, as_is) = if !is_null(vs) {

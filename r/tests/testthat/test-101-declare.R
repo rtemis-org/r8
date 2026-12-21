@@ -337,6 +337,23 @@ test_that("a restored registry takes back the declarations made after its save",
   expect_identical(Q(x = 1)$x, 1)
 })
 
+test_that("a write to a value of an unregistered type is refused", {
+  token <- R8:::r8_registry_save()
+  Gone <- declare_in(
+    "restoreset",
+    new_struct("Gone", fields = list(x = type_double()))
+  )
+  g <- Gone(x = 1)
+  R8:::r8_registry_restore(token)
+  expect_error(g$x <- 2, "restoreset::Gone", class = "r8_error_unknown_type")
+  expect_error(
+    g[["x"]] <- 2,
+    "restoreset::Gone",
+    class = "r8_error_unknown_type"
+  )
+  expect_identical(g$x, 1)
+})
+
 test_that("re-declaring a type replaces it", {
   declare_in("demo", new_struct("Again", fields = list(x = type_double())))
   T2 <- declare_in(
