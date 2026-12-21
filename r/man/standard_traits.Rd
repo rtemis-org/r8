@@ -50,7 +50,9 @@ with \code{impl()} like any trait:
 Four are Rust's standard traits, with their Rust meaning:
 \itemize{
 \item \code{Display}: \code{format(x, ...)}, which \code{print()} shows for a type without
-a \code{Print} impl.
+a \code{Print} impl, and \code{format_line(x, ...)}, a provided method, the text on
+one line that another value's text shows for a nested value
+(\code{\link[=format_line]{format_line()}}).
 \item \code{Debug}: \code{str(object, ...)}.
 \item \code{PartialOrd}: \code{partial_cmp(x, y)}, which returns \code{-1L}, \code{0L}, or \code{1L}
 as \code{x} sorts before, with, or after \code{y}, and \code{NA} when the two are not

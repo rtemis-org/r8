@@ -713,6 +713,15 @@ pub enum Relation {
         /// The columns, as the host describes them.
         received: Received,
     },
+    /// The result of an impl of `format_line` that is no one-line text: not
+    /// one string, or a string with a line break.
+    /// spec: R8/class-system#one-line-text
+    FormatLineResult {
+        /// The type of the impl, by its qualified name.
+        type_name: String,
+        /// The result, as the host describes it.
+        received: Received,
+    },
     /// The columns of an impl of `Tabular` that are no named list.
     TabularColumnsResult {
         /// The classes of the object.
@@ -893,6 +902,7 @@ impl Refusal for Relation {
             Relation::RownamesRefused { .. } => "rownames_refused",
             Relation::ColumnWithoutName { .. } => "column_without_name",
             Relation::TabularColumnsResult { .. } => "tabular_columns_result",
+            Relation::FormatLineResult { .. } => "format_line_result",
             Relation::ReadingRefused { refusal, .. } => match refusal {
                 crate::civil::Refusal::Skipped { .. } => "reading_skipped",
                 crate::civil::Refusal::Repeated { .. } => "reading_repeated",
@@ -920,7 +930,8 @@ impl Refusal for Relation {
             Relation::FromImplResult { .. }
             | Relation::PartialCmpResult { .. }
             | Relation::ReplacementType { .. }
-            | Relation::TabularColumnsResult { .. } => PairKind::Result,
+            | Relation::TabularColumnsResult { .. }
+            | Relation::FormatLineResult { .. } => PairKind::Result,
             Relation::RuleAfterComma { .. }
             | Relation::ConditionMissing { .. }
             | Relation::ContextUnknown { .. }
@@ -1176,6 +1187,9 @@ impl Refusal for Relation {
             Relation::ColumnWithoutName { constructor, .. } => format!(
                 "A column of {} has no name.",
                 s.call(&call(constructor, &[]))
+            ),
+            Relation::FormatLineResult { type_name, .. } => format!(
+                "The impl of `format_line` for `{type_name}` gives no text on one line."
             ),
             Relation::TabularColumnsResult { classes, .. } => {
                 let c: Vec<String> = classes.iter().map(|c| format!("`{c}`")).collect();
@@ -1473,6 +1487,9 @@ impl Refusal for Relation {
             Relation::TabularColumnsResult { .. } => {
                 "a named list of columns, such as list(a = 1:2, b = c(\"x\", \"y\"))".to_string()
             }
+            Relation::FormatLineResult { .. } => {
+                "one string without a line break".to_string()
+            }
             Relation::ReadingRefused {
                 refusal: crate::civil::Refusal::OutOfRange,
                 ..
@@ -1561,6 +1578,7 @@ impl Refusal for Relation {
             | Relation::RownamesRefused { received }
             | Relation::ColumnWithoutName { received, .. }
             | Relation::TabularColumnsResult { received, .. }
+            | Relation::FormatLineResult { received, .. }
             | Relation::ReadingRefused { received, .. }
             | Relation::CivilTextInvalid { received, .. }
             | Relation::ZoneRequired { received, .. }
@@ -1573,6 +1591,9 @@ impl Refusal for Relation {
             Relation::ConditionMissing { condition, .. } => vec![Suggestion::words(format!(
                 "index by which({condition}), which leaves out the rows where it is missing"
             ))],
+            Relation::FormatLineResult { .. } => vec![Suggestion::words(
+                "give a text of several lines through the impl of `format`",
+            )],
             Relation::UnknownField { name, fields, .. }
             | Relation::UnknownVariant {
                 name,

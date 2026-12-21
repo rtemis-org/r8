@@ -97,10 +97,24 @@ impl Default for LayoutOptions {
     }
 }
 
-/// The text of a nested value that its host supplies in place of the
-/// default layout, such as the text of a `Display` impl: `None` for the
-/// default layout.
-pub type DisplayText<'d, A> = dyn FnMut(A, &QualifiedName) -> Option<Text> + 'd;
+/// The text of a nested value, in the form asked, that its host supplies in
+/// place of the core's, such as the text of an impl of `Display`: `None` for
+/// the core's text. A value of another declaration than the session's takes
+/// the core's text, since an impl reads the fields of its own declaration.
+/// spec: R8/class-system#one-line-text
+pub type DisplayText<'d, A> = dyn FnMut(A, &QualifiedName, TextForm) -> Option<Text> + 'd;
+
+/// The form of a text that a layout asks a host for.
+/// spec: R8/class-system#one-line-text
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextForm {
+    /// The multi-line text, `format()` in R: its first line follows a
+    /// field's name, and its other lines follow the field.
+    Lines,
+    /// The one-line text, `format_line()` in R: one line, whose spans take
+    /// the place of the value's one-line text.
+    Line,
+}
 
 /// The layout of the value `v` of the named type `ty`.
 pub fn layout<'a, A: Access<'a>>(
@@ -109,7 +123,7 @@ pub fn layout<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
     options: &LayoutOptions,
 ) -> Text {
-    layout_with(v, ty, lookup, options, &mut |_, _| None)
+    layout_with(v, ty, lookup, options, &mut |_, _, _| None)
 }
 
 /// The layout of the value `v` of the named type `ty`, where `display`
@@ -241,11 +255,6 @@ fn field_defs<'t, 'a, A: Access<'a>>(
     }
 }
 
-/// The one-line text of a nested value that its host supplies in place of
-/// the default one-line text, such as the text of an impl of `format_line`:
-/// `None` for the default.
-pub type DisplayLine<'d, A> = dyn FnMut(A, &QualifiedName) -> Option<Vec<Span>> + 'd;
-
 /// value of a named type, layout options -> its text on one line: the text of
 /// a value shown inside other text, such as an element of a list or a cell
 /// of a table (`format_line()` in R, whose default it is).
@@ -265,19 +274,20 @@ pub fn layout_line<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
     options: &LayoutOptions,
 ) -> Line {
-    layout_line_with(v, ty, lookup, options, &mut |_, _| None)
+    layout_line_with(v, ty, lookup, options, &mut |_, _, _| None)
 }
 
 /// value of a named type, layout options, the texts of nested values -> its
 /// text on one line, as [`layout_line`] writes it, where `display` supplies
-/// the one-line text of each nested value it returns `Some` for.
+/// the one-line text ([`TextForm::Line`]) of each nested value it returns
+/// `Some` for.
 /// spec: R8/class-system#one-line-text
 pub fn layout_line_with<'a, A: Access<'a>>(
     v: A,
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
     options: &LayoutOptions,
-    display: &mut DisplayLine<'_, A>,
+    display: &mut DisplayText<'_, A>,
 ) -> Line {
     let listed = LayoutOptions {
         head: options.head.min(LISTED),
@@ -293,7 +303,7 @@ fn line_spans<'a, A: Access<'a>>(
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
     options: &LayoutOptions,
-    display: &mut DisplayLine<'_, A>,
+    display: &mut DisplayText<'_, A>,
     depth: usize,
 ) -> Vec<Span> {
     let mut out = header_spans(v, ty, lookup, options.unicode);
@@ -311,14 +321,14 @@ fn line_spans<'a, A: Access<'a>>(
         if f.sensitive && !crate::access::absent_at(x, &f.ty) {
             part.push(Span::new("<sensitive>", Role::Muted));
         } else if let Some(name) = nested_name(&f.ty, x, lookup) {
-            match display(x, &name) {
+            match host_line(display, x, &name) {
                 Some(spans) => part.extend(spans),
                 None => part.extend(line_spans(x, &name, lookup, options, display, depth + 1)),
             }
         } else {
             // A nested value is handled above, so `value()` reads no
             // `display` and returns `Nested::None`.
-            value(&f.ty, x, lookup, options, &mut |_, _| None, &mut part);
+            value(&f.ty, x, lookup, options, &mut |_, _, _| None, &mut part);
         }
         parts.push(part);
     }
@@ -376,26 +386,71 @@ fn one_line_spans<'a, A: Access<'a>>(
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
     options: &LayoutOptions,
+    display: &mut DisplayText<'_, A>,
     width: usize,
 ) -> Vec<Span> {
+    if let Some(spans) = host_line(display, v, ty) {
+        return spans;
+    }
     let listed = LayoutOptions {
         head: options.head.min(LISTED),
         width,
         ..options.clone()
     };
-    line_spans(v, ty, lookup, &listed, &mut |_, _| None, 0)
+    line_spans(v, ty, lookup, &listed, display, 0)
+}
+
+/// The text that an impl of `format_line` for `type_name` returns, as the
+/// host reads it (`text`: `None` where the result is no single string) ->
+/// that text, where it holds no line break; otherwise the refusal
+/// `format_line_result`, whose Received is the result (`received`).
+/// spec: R8/class-system#one-line-text
+#[doc(hidden)]
+pub fn line_result(
+    type_name: &str,
+    text: Option<String>,
+    received: impl FnOnce() -> crate::diagnostic::Received,
+) -> Result<String, Box<crate::diagnostic::relations::Relation>> {
+    match text {
+        Some(t) if !t.contains(['\n', '\r']) => Ok(t),
+        _ => Err(Box::new(
+            crate::diagnostic::relations::Relation::FormatLineResult {
+                type_name: type_name.to_string(),
+                received: received(),
+            },
+        )),
+    }
+}
+
+/// The spans of the one-line text that the host supplies for the value `v`
+/// of the named type `ty` ([`TextForm::Line`]): those of its first line.
+fn host_line<'a, A: Access<'a>>(
+    display: &mut DisplayText<'_, A>,
+    v: A,
+    ty: &QualifiedName,
+) -> Option<Vec<Span>> {
+    let text = display(v, ty, TextForm::Line)?;
+    Some(
+        text.lines
+            .into_iter()
+            .next()
+            .map(|l| l.spans)
+            .unwrap_or_default(),
+    )
 }
 
 /// The lines of the first `head` of the `n` elements of the vector `x` of
 /// values of the element type `element`, at `depth`: each its position from
 /// `base`, `[1]`, then its one-line text, or `NULL` where it is missing;
 /// `... 2 more` where elements remain.
+#[allow(clippy::too_many_arguments)]
 fn item_lines<'a, A: Access<'a>>(
     element: &FieldType,
     x: A,
     n: usize,
     lookup: &dyn TypeLookup,
     options: &LayoutOptions,
+    display: &mut DisplayText<'_, A>,
     depth: usize,
     lines: &mut Vec<Line>,
 ) {
@@ -409,7 +464,7 @@ fn item_lines<'a, A: Access<'a>>(
         match nested_name(element, item, lookup) {
             Some(name) => {
                 let room = options.width.saturating_sub(2 * depth + width_of(&line));
-                line.extend(one_line_spans(item, &name, lookup, options, room));
+                line.extend(one_line_spans(item, &name, lookup, options, display, room));
             }
             None => line.push(Span::new("NULL", Role::Muted)),
         }
@@ -1573,7 +1628,7 @@ fn value_lines<'a, A: Access<'a>>(
     {
         line.truncate(start);
         let room = options.width.saturating_sub(2 * depth + width_of(&line));
-        line.extend(one_line_spans(x, name, lookup, options, room));
+        line.extend(one_line_spans(x, name, lookup, options, display, room));
         lines.push(Line::new(depth, line));
         return;
     }
@@ -1582,7 +1637,9 @@ fn value_lines<'a, A: Access<'a>>(
         Nested::Fields(name) => {
             fields(x, &name, lookup, options, display, depth + 1, lines);
         }
-        Nested::Items(element, n) => item_lines(&element, x, n, lookup, options, depth + 1, lines),
+        Nested::Items(element, n) => {
+            item_lines(&element, x, n, lookup, options, display, depth + 1, lines)
+        }
         Nested::Lines(more) => lines.extend(
             more.into_iter()
                 .map(|l| Line::new(depth + 1 + l.depth, l.spans)),
@@ -1777,7 +1834,7 @@ fn append_nested_header<'a, A: Access<'a>>(
     display: &mut DisplayText<'_, A>,
     line: &mut Vec<Span>,
 ) -> Nested {
-    match display(x, &name) {
+    match display(x, &name, TextForm::Lines) {
         Some(t) => {
             let mut it = t.lines.into_iter();
             if let Some(first) = it.next() {
@@ -2558,7 +2615,7 @@ mod tests {
             &q,
             &set,
             &LayoutOptions::default(),
-            &mut |_, name| {
+            &mut |_, name, _| {
                 calls.push(name.to_string());
                 Some(Text {
                     lines: vec![
@@ -2611,11 +2668,13 @@ mod tests {
         assert_eq!(spans.last(), Some(&Span::new(", and 1 more", Role::Muted)));
         // A host's text of a nested value takes its place.
         let mut calls = Vec::new();
-        let shown = layout_line_with(Json::new(&v), &q, &set, &wide, &mut |_, name| {
-            calls.push(name.to_string());
-            Some(vec![Span::new("RBF kernel", Role::UserText)])
+        let shown = layout_line_with(Json::new(&v), &q, &set, &wide, &mut |_, name, form| {
+            calls.push((name.to_string(), form));
+            Some(Text {
+                lines: vec![vec![Span::new("RBF kernel", Role::UserText)].into()],
+            })
         });
-        assert_eq!(calls, ["demo::Kernel"]);
+        assert_eq!(calls, [("demo::Kernel".to_string(), TextForm::Line)]);
         assert!(shown.plain().contains("kernel = RBF kernel, and 1 more"));
         // A unit variant has no fields.
         let unit: serde_json::Value =
@@ -2634,6 +2693,20 @@ mod tests {
             layout_line(Json::new(&table), &visits, &set, &wide).plain(),
             "<demo::Visits> 3 rows × 2 columns"
         );
+    }
+
+    #[test]
+    fn an_impls_line_is_one_string_without_a_line_break() {
+        use crate::diagnostic::{Object, Received, Refusal};
+        let received = || Received::of(Object::Other);
+        assert_eq!(
+            line_result("demo::Point", Some("x = 1".into()), received).ok(),
+            Some("x = 1".to_string())
+        );
+        for text in [Some("x = 1\ny = 2".to_string()), Some("a\rb".into()), None] {
+            let refused = line_result("demo::Point", text, received).unwrap_err();
+            assert_eq!(refused.code(), "format_line_result");
+        }
     }
 
     #[test]
@@ -2686,6 +2759,24 @@ mod tests {
                 "{head}<demo::Node> label = \"d\", child = <demo::Node> (label = \"e\", child = NULL)"
             )
         );
+        // A host's one-line text of an element and of a value at the bound.
+        let mut forms = Vec::new();
+        let mut host = |_: Json<'_>, name: &QualifiedName, form: TextForm| {
+            forms.push(form);
+            (form == TextForm::Line).then(|| Text {
+                lines: vec![vec![Span::new(format!("{name} by its impl"), Role::UserText)].into()],
+            })
+        };
+        let q = QualifiedName::parse("demo::Path").expect("a name");
+        let t = layout_with(
+            Json::new(&path),
+            &q,
+            &set,
+            &LayoutOptions::default(),
+            &mut host,
+        );
+        assert!(crate::text::encode_plain(&t).contains("    [1] demo::Kernel by its impl"));
+        assert_eq!(forms, [TextForm::Line; 3]);
     }
 
     /// A record over a JSON array of entries, each `[name, value]`, with
@@ -2758,7 +2849,7 @@ mod tests {
             &JsonRecord(entries),
             &no_types,
             &options,
-            &mut |_, _| None,
+            &mut |_, _, _| None,
         );
         assert_eq!(
             crate::text::encode_plain(&t),
@@ -2775,7 +2866,7 @@ mod tests {
                 max_lines: 3,
                 ..options
             },
-            &mut |_, _| None,
+            &mut |_, _, _| None,
         );
         assert_eq!(
             crate::text::encode_plain(&short),

@@ -3776,7 +3776,7 @@ kind: result
 The result of `fit()` from its method for `ty12::A` fails its return type. [value_problems_result]
   the result [type_mismatch]
     Expected: a value of `ty12::Linear`
-    Received: a value of `ty12::Tree`
+    Received: <ty12::Tree> rss = 1
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
@@ -3792,7 +3792,7 @@ kind: result
 The result of `fit()` from its method for `"data.frame"` fails its return type. [value_problems_result]
   the result [type_mismatch]
     Expected: a value of `ty12::Tree`
-    Received: a value of `ty12::Linear`
+    Received: <ty12::Linear> rss = 1
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
@@ -3808,7 +3808,7 @@ kind: result
 The result of `same()` from its method for `ty13::A` fails its return type. [value_problems_result]
   the result [return_type]
     Expected: a value of `ty13::B`, the type of the first dispatched argument
-    Received: a value of `ty13::A`
+    Received: <ty13::A> n = 1
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition

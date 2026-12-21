@@ -284,3 +284,111 @@ test_that("Enum@from converts, and from is a reserved variant name", {
     )
   })
 })
+
+fit_line <- function(ns) {
+  declare_in(
+    ns,
+    new_struct(
+      "FitL",
+      fields = list(model = type_character(), auc = type_double())
+    )
+  )
+}
+
+test_that("format_line() gives the text of any object on one line", {
+  expect_identical(format_line(1:3), "integer[3] 1 2 3")
+  expect_identical(
+    format_line(c(a = 1, b = 2))[[1L]],
+    format_line(c(a = 1, b = 2))
+  )
+  expect_length(format_line(list(1, "a")), 1L)
+  expect_false(grepl("\n", format_line(1:100), fixed = TRUE))
+  Fit <- fit_line("fl1")
+  expect_identical(
+    format_line(Fit(model = "GBM", auc = 0.81)),
+    "<fl1::FitL> model = \"GBM\", auc = 0.81"
+  )
+})
+
+test_that("an impl of format_line gives the one-line text of its type's values", {
+  Fit <- fit_line("fl2")
+  Run <- declare_in(
+    "fl2",
+    new_struct("Run", fields = list(fit = Fit, fits = type_vec(Fit)))
+  )
+  declare_in("fl2", {
+    implement(format, Fit) <- function(x, ...) paste("Fit of", x$model)
+    implement(format_line, Fit) <- function(x, ...) {
+      sprintf("%s (AUC %.2f)", x$model, x$auc)
+    }
+  })
+  f <- Fit(model = "GBM", auc = 0.81)
+  expect_identical(format_line(f), "GBM (AUC 0.81)")
+  expect_identical(format(f), "Fit of GBM")
+  r <- Run(fit = f, fits = list(f, Fit(model = "GLM", auc = 0.7)))
+  expect_match(format_line(r), "GBM (AUC 0.81)", fixed = TRUE)
+  text <- paste(format(r), collapse = "\n")
+  expect_match(text, "GLM (AUC 0.70)", fixed = TRUE)
+})
+
+test_that("an impl of format_line returns one string without a line break", {
+  Fit <- fit_line("fl3")
+  declare_in("fl3", {
+    implement(format, Fit) <- function(x, ...) x$model
+    implement(format_line, Fit) <- function(x, ...) c(x$model, "x")
+  })
+  f <- Fit(model = "GBM", auc = 0.81)
+  expect_error(
+    format_line(f),
+    "The impl of `format_line` for `fl3::FitL` gives no text on one line.",
+    fixed = TRUE,
+    class = "r8_error_format_line_result"
+  )
+  declare_in("fl3", {
+    implement(format_line, Fit) <- function(x, ...) paste0(x$model, "\nx")
+  })
+  expect_error(format_line(f), class = "r8_error_format_line_result")
+  declare_in("fl3", {
+    implement(format_line, Fit) <- function(x, ...) NA_character_
+  })
+  expect_error(format_line(f), class = "r8_error_format_line_result")
+})
+
+test_that("implement() declares format_line after format, and keeps each method", {
+  Fit <- fit_line("fl4")
+  expect_error(
+    declare_in("fl4", {
+      implement(format_line, Fit) <- function(x, ...) "one line"
+    }),
+    class = "r8_error_impl_method_missing"
+  )
+  declare_in("fl4", {
+    implement(format, Fit) <- function(x, ...) "lines"
+    implement(format_line, Fit) <- function(x, ...) "one line"
+    implement(format, Fit) <- function(x, ...) "other lines"
+  })
+  f <- Fit(model = "GBM", auc = 0.81)
+  expect_identical(format(f), "other lines")
+  expect_identical(format_line(f), "one line")
+})
+
+test_that("a value of another declaration takes the core's one-line text", {
+  Fit <- fit_line("fl5")
+  declare_in("fl5", {
+    implement(format, Fit) <- function(x, ...) x$model
+    implement(format_line, Fit) <- function(x, ...) "the impl"
+  })
+  f <- Fit(model = "GBM", auc = 0.81)
+  declare_in(
+    "fl5",
+    new_struct(
+      "FitL",
+      fields = list(
+        model = type_character(),
+        auc = type_double(),
+        n = type_option(type_integer())
+      )
+    )
+  )
+  expect_match(format_line(f), "<fl5::FitL>", fixed = TRUE)
+})

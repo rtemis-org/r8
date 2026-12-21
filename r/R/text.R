@@ -296,11 +296,37 @@ c.r8_text <- function(...) {
 #' @keywords internal
 #' @noRd
 display_types <- function() {
-  prefix <- "R8::Display|format|"
+  impl_types("R8::Display|format|")
+} # /R8::display_types
+
+
+# %% line_types ----
+#' The types that implement `format_line` of `Display`
+#'
+#' @return Character: Qualified type names.
+#'
+#' @keywords internal
+#' @noRd
+line_types <- function() {
+  impl_types("R8::Display|format_line|")
+} # /R8::line_types
+
+
+# %% impl_types ----
+#' The types with an impl of one method
+#'
+#' @param prefix Character: `"Trait|method|"`.
+#'
+#' @return Character: The qualified type names, without the trait's default.
+#'
+#' @keywords internal
+#' @noRd
+impl_types <- function(prefix) {
   keys <- ls(.r8_impls, all.names = TRUE)
   keys <- keys[startsWith(keys, prefix)]
-  substring(keys, nchar(prefix) + 1L)
-} # /R8::display_types
+  types <- substring(keys, nchar(prefix) + 1L)
+  types[nzchar(types)]
+} # /R8::impl_types
 
 
 # %% display_impl ----
@@ -404,6 +430,7 @@ layout_value <- function(
   new_r8_text(r8_layout_value(
     copy,
     display_types(),
+    line_types(),
     display_parts,
     summary,
     as.integer(head),
@@ -533,6 +560,7 @@ r8inspect <- function(x, ..., head = 8L) {
     return(new_r8_text(r8_layout_object(
       x,
       display_types(),
+      line_types(),
       display_parts,
       as.integer(head),
       shows_unicode()
@@ -543,17 +571,130 @@ r8inspect <- function(x, ..., head = 8L) {
 
 
 # %% display_parts ----
-#' The parts of the `Display` text of a nested R8 value
+#' The `Display` text of a nested R8 value
 #'
 #' @param v An R8 value whose type implements `Display`.
+#' @param line Logical: If `TRUE`, the text of its impl of `format_line`.
 #'
-#' @return List: The parts of an `r8_text` object.
+#' @return List: The parts of an `r8_text` object; for `line`, Character: one
+#'   string without a line break.
 #'
 #' @keywords internal
 #' @noRd
-display_parts <- function(v) {
+display_parts <- function(v, line = FALSE) {
+  if (line) {
+    return(format_line(v))
+  }
   text_parts(as_r8_text(display_impl(v)(v)))
 } # /R8::display_parts
+
+
+# %% format_line ----
+#' The text of a value on one line
+#'
+#' Gives the text of `x` on one line: the text that a nested value shows inside
+#' another value's text, in the Received line of a refusal, and in a summary of
+#' a list. An R8 value writes its type, then its first fields as
+#' `name = value`, at most five, then the number of fields left
+#' (`<demo::Fit> model = "GBM", auc = 0.81, and 2 more`), cut at the width of
+#' the console; a field whose value is an R8 value writes that value's text on
+#' one line in parentheses. Another object writes its class or type, its
+#' length, and its first elements (`integer[3] 1 2 3`).
+#'
+#' `format_line()` is the provided method `format_line` of the standard trait
+#' [Display][standard_traits]: a type that implements `Display` may implement
+#' it too, with `implement(format_line, Type) <- function(x, ...)`, after its
+#' `format` method, and every value of the type then shows the text that it
+#' returns, inside another value's text and in a call of `format_line()`. The
+#' impl returns one string without a line break; any other result is refused
+#' (`format_line_result`). A value made under another declaration of its
+#' type shows the text above, and calls no impl.
+#'
+#' @param x An R object.
+#' @param ... Must be empty. An entry here is refused
+#'   (`call_arguments_unmatched`).
+#'
+#' @return Character: One string without a line break.
+#'
+#' @author EDG
+#' @export
+#'
+#' @examples
+#' op <- options(r8.namespace = "demo")
+#' Fit <- new_struct("Fit", fields = list(
+#'   model = type_string(),
+#'   auc = type_double()
+#' ))
+#' format_line(Fit(model = "GBM", auc = 0.81))
+#' implement(format, Fit) <- function(x, ...) {
+#'   sprintf("%s, AUC %.2f", x$model, x$auc)
+#' }
+#' implement(format_line, Fit) <- function(x, ...) {
+#'   sprintf("%s (AUC %.2f)", x$model, x$auc)
+#' }
+#' format_line(Fit(model = "GBM", auc = 0.81))
+#' format_line(1:3)
+#' options(op)
+format_line <- function(x, ...) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  UseMethod("format_line")
+} # /R8::format_line
+
+
+# %% format_line.default ----
+#' @rdname format_line
+#' @export
+format_line.default <- function(x, ...) {
+  r8_format_line(
+    x,
+    line_types(),
+    display_parts,
+    getOption("width", 80L),
+    shows_unicode()
+  )
+} # /R8::format_line.default
+
+
+# %% line_method ----
+#' The S3 method of an impl of `format_line`
+#'
+#' Checks that the impl's text is one string without a line break; a value
+#' made under another declaration of its type takes `format_line.default()`.
+#'
+#' @param f Function: The impl's `format_line` method.
+#'
+#' @return Function.
+#'
+#' @keywords internal
+#' @noRd
+line_method <- function(f) {
+  force(f)
+  function(x, ...) {
+    value <- is_value(x)
+    if (value && !is.null(r8_value_other(x))) {
+      return(format_line.default(x))
+    }
+    one_line_of(f(x, ...), if (value) value_type(x) else class(x)[[1L]])
+  }
+} # /R8::line_method
+
+
+# %% one_line_of ----
+#' Check the text of an impl of `format_line`
+#'
+#' @param text The impl's result.
+#' @param type_name Character: The type or class whose impl gave it.
+#'
+#' @return `text`: one string without a line break. Raises the core's refusal
+#'   of any other result (`format_line_result`).
+#'
+#' @keywords internal
+#' @noRd
+one_line_of <- function(text, type_name) {
+  unwrap(r8_line_result(text, type_name))
+} # /R8::one_line_of
 
 
 # %% host_kind ----

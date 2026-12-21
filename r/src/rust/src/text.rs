@@ -19,7 +19,8 @@ use extendr_ffi::{R_xlen_t, SEXPTYPE, VECTOR_ELT};
 use rtemis_r8::ir::build::host_class;
 use rtemis_r8::ir::{CharacterType, ClassSystem, DoubleType, FieldType, IntegerType};
 use rtemis_r8::layout::{
-    Entry, EntryName, LayoutOptions, Record, layout_line, layout_record, layout_with,
+    Entry, EntryName, LayoutOptions, Record, TextForm, layout_line, layout_line_with,
+    layout_record, layout_with,
 };
 use rtemis_r8::message::group_digits;
 use rtemis_r8::name::QualifiedName;
@@ -173,40 +174,59 @@ fn text_from_r(x: &List) -> Result<Text> {
 
 /// The qualified names of the types whose nested values show the text of
 /// `display`.
-fn display_set(display_types: &Robj) -> Result<HashSet<String>> {
-    Ok(str_vec(display_types)
-        .ok_or_else(|| fail("`display_types` is character"))?
+fn display_set(types: &Robj) -> Result<HashSet<String>> {
+    Ok(str_vec(types)
+        .ok_or_else(|| fail("the names of types are character"))?
         .into_iter()
         .collect())
 }
 
-/// The text of a nested value of the registered declaration whose type is in
-/// `shown`, the lists of an
-/// `r8_text` that the R function `display` returns for it; the first error
-/// goes to `failure`, and the layout of every later value is the default.
+/// The text, in the form asked, of a nested value of the registered
+/// declaration that the R function `display(v, line)` returns for it: for a
+/// type in `shown`, the lists of an `r8_text` (`TextForm::Lines`); for a type
+/// in `lines`, one string (`TextForm::Line`), which `display` has checked. The
+/// first error goes to `failure`, and every later value takes the core's
+/// text, as does a value of another declaration.
+/// spec: R8/class-system#one-line-text
 fn display_text<'f, 'a>(
     shown: &'f HashSet<String>,
+    lines: &'f HashSet<String>,
     display: &'f Function,
     failure: &'f mut Option<Error>,
-) -> impl FnMut(RView<'a>, &QualifiedName) -> Option<Text> + 'f {
-    move |v: RView<'a>, name: &QualifiedName| {
+) -> impl FnMut(RView<'a>, &QualifiedName, TextForm) -> Option<Text> + 'f {
+    move |v: RView<'a>, name: &QualifiedName, form: TextForm| {
         let current = v
             .sexp()
             .and_then(crate::value::id)
             .is_some_and(crate::value::current);
-        if failure.is_some() || !current || !shown.contains(&name.to_string()) {
+        let set = match form {
+            TextForm::Lines => shown,
+            TextForm::Line => lines,
+        };
+        if failure.is_some() || !current || !set.contains(&name.to_string()) {
             return None;
         }
+        let line = form == TextForm::Line;
         let result = v
             .robj()
             .and_then(|r| {
                 with_attribute_check_on(|| {
-                    crate::rust_stored::unscoped(|| display.call(pairlist!(r)))
+                    crate::rust_stored::unscoped(|| display.call(pairlist!(r, line)))
                 })
             })
             .and_then(|t| {
                 if t.is_null() {
                     return Ok(None);
+                }
+                if line {
+                    // `display_parts()` in R refuses any result but one string
+                    // (`one_line_of()`), so every result reads here.
+                    let Some(one) = crate::utf8::one(&t) else {
+                        return Ok(None);
+                    };
+                    return Ok(Some(Text {
+                        lines: vec![vec![Span::new(one, Role::UserText)].into()],
+                    }));
                 }
                 let l: List = t.try_into()?;
                 text_from_r(&l).map(Some)
@@ -231,7 +251,9 @@ fn display_text<'f, 'a>(
 /// @param x An R8 value.
 /// @param display_types Character: The qualified names of the types whose
 ///   values show the text of `display`.
-/// @param display Function: The text of a nested value.
+/// @param line_types Character: The qualified names of the types whose
+///   values show the one-line text of `display`.
+/// @param display Function: The text of a nested value, `display(v, line)`.
 /// @param summary Character or `NULL`: Text after the header, as a
 ///   `summary` span.
 /// @param head Integer: The number of items a vector's head shows.
@@ -248,6 +270,7 @@ fn display_text<'f, 'a>(
 fn r8_layout_value(
     x: Robj,
     display_types: Robj,
+    line_types: Robj,
     display: Function,
     summary: Nullable<String>,
     head: i32,
@@ -267,6 +290,7 @@ fn r8_layout_value(
     let (docs, other) = declarations_of(xs)?;
     let lookup: &dyn TypeLookup = &*docs;
     let shown = display_set(&display_types)?;
+    let lines = display_set(&line_types)?;
     let options = LayoutOptions {
         head: head.max(0) as usize,
         summary: match summary {
@@ -282,20 +306,16 @@ fn r8_layout_value(
         ..LayoutOptions::default()
     };
     let mut failure: Option<Error> = None;
-    let mut layout = || {
+    let layout = || {
         layout_with(
             RView::Whole(xs),
             &q,
             lookup,
             &options,
-            &mut display_text(&shown, &display, &mut failure),
+            &mut display_text(&shown, &lines, &display, &mut failure),
         )
     };
-    let text = if other {
-        crate::value::looking(layout).ok_or_else(|| fail("the fields of `x` do not read"))?
-    } else {
-        layout()
-    };
+    let text = read_under(other, layout)?;
     match failure {
         Some(e) => Err(e),
         None => Ok(text_to_r(&text)),
@@ -329,6 +349,119 @@ pub(crate) fn received_line(xs: SEXP, type_name: &str) -> Option<String> {
         ..LayoutOptions::default()
     };
     crate::value::looking(|| layout_line(RView::Whole(xs), &q, lookup, &options).plain())
+}
+
+/// The result of an impl of `format_line` for `type_name` -> that text,
+/// where the core finds it one string without a line break
+/// (`rtemis_r8::layout::line_result()`), or the refusal
+/// `format_line_result`, of class `r8_refused`.
+/// spec: R8/class-system#one-line-text
+///
+/// @param text The impl's result.
+/// @param type_name Character: The type or class whose impl gave it.
+/// @return Character, or a refusal of class `r8_refused`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_line_result(text: Robj, type_name: &str) -> Robj {
+    let received = || crate::diagnostic::received_of(unsafe { text.get() });
+    match rtemis_r8::layout::line_result(type_name, crate::utf8::one(&text), received) {
+        Ok(line) => line.into(),
+        Err(r) => crate::table::refusal(&rtemis_r8::diagnostic::Diagnostic::refusal(
+            &*r,
+            &rtemis_r8::problem::RSyntax,
+        )),
+    }
+}
+
+/// The result of `f`, which reads an R8 value: under `value::looking()`
+/// where the value was made under other declarations (`other`), where a
+/// field that does not read is an error.
+fn read_under<T>(other: bool, mut f: impl FnMut() -> T) -> Result<T> {
+    if other {
+        crate::value::looking(f).ok_or_else(|| fail("the fields of `x` do not read"))
+    } else {
+        Ok(f())
+    }
+}
+
+/// R object -> its one-line text, plain: for an R8 value, the header and
+/// the first fields of `rtemis_r8::layout::layout_line_with()`, where a
+/// nested value of a type in `line_types` shows the text of
+/// `display(v, TRUE)`; for another object, the first line of its layout as a
+/// field without a name (`integer[3] 1 2 3`), with at most `LISTED` items.
+/// spec: R8/class-system#one-line-text
+///
+/// @param x An R object.
+/// @param line_types Character: The qualified names of the types whose
+///   values show the one-line text of `display`.
+/// @param display Function: The text of a nested R8 value, `display(v,
+///   line)`.
+/// @param width Integer: The characters of the line.
+/// @param unicode Logical: Whether the line writes characters outside ASCII.
+/// @return Character: One string.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_format_line(
+    x: Robj,
+    line_types: Robj,
+    display: Function,
+    width: i32,
+    unicode: bool,
+) -> Result<String> {
+    let xs = unsafe { x.get() };
+    let lines = display_set(&line_types)?;
+    let none = HashSet::new();
+    let mut failure: Option<Error> = None;
+    let options = LayoutOptions {
+        width: width.max(20) as usize,
+        unicode,
+        base: 1,
+        syntax: &rtemis_r8::problem::r::RSyntax,
+        ..LayoutOptions::default()
+    };
+    let text = if let Some(type_name) = crate::value::type_name(xs) {
+        let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
+        let (docs, other) = declarations_of(xs)?;
+        let lookup: &dyn TypeLookup = &*docs;
+        let line = || {
+            layout_line_with(
+                RView::Whole(xs),
+                &q,
+                lookup,
+                &options,
+                &mut display_text(&none, &lines, &display, &mut failure),
+            )
+            .plain()
+        };
+        read_under(other, line)?
+    } else {
+        let docs = crate::declare::snapshot()?;
+        let lookup: &dyn TypeLookup = &*docs;
+        let ty = infer_type(xs, false);
+        let listed = LayoutOptions {
+            head: rtemis_r8::problem::LISTED,
+            ..options
+        };
+        with_attribute_check_off(|| {
+            rtemis_r8::layout::layout_field(
+                &ty,
+                RView::Whole(xs),
+                lookup,
+                &listed,
+                &mut display_text(&none, &lines, &display, &mut failure),
+            )
+        })
+        .lines
+        .first()
+        .map(Line::plain)
+        .unwrap_or_default()
+    };
+    match failure {
+        Some(e) => Err(e),
+        None => Ok(text),
+    }
 }
 
 /// The field type of the element `x` of a list, or of a column of a data
@@ -539,7 +672,10 @@ fn class_label(x: SEXP) -> String {
 /// @param x A list, a data frame, or an atomic vector.
 /// @param display_types Character: The qualified names of the types whose
 ///   values show the text of `display`.
-/// @param display Function: The text of a nested R8 value.
+/// @param line_types Character: The qualified names of the types whose
+///   values show the one-line text of `display`.
+/// @param display Function: The text of a nested R8 value, `display(v,
+///   line)`.
 /// @param head Integer: The number of items a vector's head shows.
 /// @param unicode Logical: Whether the output writes characters outside
 ///   ASCII.
@@ -550,6 +686,7 @@ fn class_label(x: SEXP) -> String {
 fn r8_layout_object(
     x: Robj,
     display_types: Robj,
+    line_types: Robj,
     display: Function,
     head: i32,
     unicode: bool,
@@ -566,6 +703,7 @@ fn r8_layout_object(
         let docs = crate::declare::snapshot()?;
         let lookup: &dyn TypeLookup = &*docs;
         let shown = display_set(&display_types)?;
+        let lines = display_set(&line_types)?;
         let ty = infer_type(xs, false);
         let mut failure: Option<Error> = None;
         let text = with_attribute_check_off(|| {
@@ -574,7 +712,7 @@ fn r8_layout_object(
                 RView::Whole(xs),
                 lookup,
                 &options,
-                &mut display_text(&shown, &display, &mut failure),
+                &mut display_text(&shown, &lines, &display, &mut failure),
             )
         });
         return match failure {
@@ -597,6 +735,7 @@ fn r8_layout_object(
     let docs = crate::declare::snapshot()?;
     let lookup: &dyn TypeLookup = &*docs;
     let shown = display_set(&display_types)?;
+    let lines = display_set(&line_types)?;
     let record = ListRecord {
         x: xs,
         columns: frame,
@@ -609,7 +748,7 @@ fn r8_layout_object(
             &record,
             lookup,
             &options,
-            &mut display_text(&shown, &display, &mut failure),
+            &mut display_text(&shown, &lines, &display, &mut failure),
         )
     });
     match failure {
@@ -984,6 +1123,8 @@ extendr_module! {
     mod text;
     fn r8_layout_value;
     fn r8_layout_object;
+    fn r8_format_line;
+    fn r8_line_result;
     fn r8_theme_table;
     fn r8_theme_check;
     fn r8_theme_text;

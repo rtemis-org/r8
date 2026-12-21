@@ -15,7 +15,9 @@
 #' Four are Rust's standard traits, with their Rust meaning:
 #'
 #' - `Display`: `format(x, ...)`, which `print()` shows for a type without
-#'   a `Print` impl.
+#'   a `Print` impl, and `format_line(x, ...)`, a provided method, the text on
+#'   one line that another value's text shows for a nested value
+#'   ([format_line()]).
 #' - `Debug`: `str(object, ...)`.
 #' - `PartialOrd`: `partial_cmp(x, y)`, which returns `-1L`, `0L`, or `1L`
 #'   as `x` sorts before, with, or after `y`, and `NA` when the two are not
@@ -91,6 +93,11 @@ Display <- build_trait(
     format = trait_method(
       params(x, "..."),
       description = "The text that print() shows."
+    ),
+    format_line = trait_method(
+      params(x, "..."),
+      description = "The text on one line, inside another value's text.",
+      default_impl = function(x, ...) format_line.default(x)
     )
   ),
   "A value's text for users.",

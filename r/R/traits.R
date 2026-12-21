@@ -23,6 +23,13 @@
 # implementation.
 .r8_impl_of <- new.env(parent = emptyenv())
 
+# The methods of each impl declared in this session, by trait, then by the
+# key of its positions (`tuple_key()`): its
+# namespace, its functions, and the return types of its typed methods, so
+# that `implement()` of one method declares the impl with the methods that
+# earlier calls gave it (`impl_declare(merge = TRUE)`).
+.r8_impl_methods <- new.env(parent = emptyenv())
+
 # The methods that a value without an impl of their trait reaches through an
 # impl of `From` of its class to a type with one, by `"Trait|method"`: the
 # qualified name of that type. R8 declares `to_raven` of `Tabular` through
@@ -187,6 +194,15 @@ trait_method <- function(
 existing_generic <- function(name, env) {
   pkgs <- BASE_PACKAGES
   top <- topenv(env)
+  # R8's standard traits map a method to R8's own S3 generic, such as
+  # `format_line()`, which R8's namespace holds before it exports it.
+  if (
+    identical(top, topenv()) &&
+      exists(name, envir = top, inherits = FALSE) &&
+      is_s3_generic(get(name, envir = top))
+  ) {
+    return(list(fn = get(name, envir = top), package = "R8"))
+  }
   if (isNamespace(top)) {
     imports <- utils::packageDescription(
       getNamespaceName(top),
@@ -266,6 +282,7 @@ s3_envir <- function(f) {
 RESERVED_METHODS <- c(
   print = "R8::Print",
   format = "R8::Display",
+  format_line = "R8::Display",
   str = "R8::Debug",
   `==` = "",
   `$` = "",
@@ -1540,6 +1557,10 @@ impl_method <- function(fn, return_type) {
 #' @param dispatch Optional Character: The dispatched arguments of the
 #'   method declared, which name the positions of `type`; by default those of
 #'   the trait's first method.
+#' @param merge Logical: If `TRUE`, the impl keeps the methods that an earlier
+#'   declaration of the same trait and positions in the same namespace gave
+#'   it, so that `implement()` declares one method of an impl at a time; if
+#'   `FALSE`, `methods` are the impl's methods.
 #'
 #' @return `NULL`, invisibly.
 #'
@@ -1551,7 +1572,8 @@ impl_declare <- function(
   methods,
   tag_value,
   env,
-  dispatch = NULL
+  dispatch = NULL,
+  merge = FALSE
 ) {
   if (!inherits(trait, "r8_trait")) {
     refuse_argument("trait", trait, "trait")
@@ -1589,6 +1611,14 @@ impl_declare <- function(
   return_types <- lapply(methods[typed], function(m) m[["return_type"]])
   fns <- methods
   fns[typed] <- lapply(methods[typed], function(m) m[["fn"]])
+  of_trait <- .r8_impl_methods[[t[["name"]]]] %||% list()
+  prior <- of_trait[[type_name]]
+  if (merge && identical(prior[["namespace"]], namespace)) {
+    kept <- setdiff(names(prior[["fns"]]), names(fns))
+    fns <- c(prior[["fns"]][kept], fns)
+    kept_types <- intersect(kept, names(prior[["return_types"]]))
+    return_types <- c(prior[["return_types"]][kept_types], return_types)
+  }
   methods_ir <- trait_ir(t)[["methods"]]
   declared <- vapply(
     methods_ir,
@@ -1705,6 +1735,12 @@ impl_declare <- function(
   }
   register_impl(entry)
   record_declaration(env, entry)
+  of_trait[[type_name]] <- list(
+    namespace = namespace,
+    fns = fns,
+    return_types = return_types
+  )
+  assign(t[["name"]], of_trait, envir = .r8_impl_methods)
   invisible(NULL)
 } # /R8::impl_declare
 
@@ -1790,7 +1826,11 @@ register_method <- function(t, m, key, fn) {
     if (identical(t[["name"]], "R8::Print")) {
       fn <- print_method(fn)
     } else if (identical(t[["name"]], "R8::Display")) {
-      fn <- display_method(fn)
+      fn <- if (identical(m, "format_line")) {
+        line_method(fn)
+      } else {
+        display_method(fn)
+      }
     } else if (endsWith(m, "<-")) {
       fn <- replacement_method(fn, paste(t[["name"]], m, sep = "|"))
     }

@@ -97,7 +97,11 @@ test_that("each export of R8 refuses an extra argument, a prefix, and an unknown
       conditionMessage(e)
     }
     m <- unmatched(list(1L))
-    expect_match(m, "write ", fixed = TRUE, info = n)
+    # The refusal suggests a keyword parameter where the function has one;
+    # `format_line(x, ...)` has none.
+    if (length(keyword) > 0L) {
+      expect_match(m, "write ", fixed = TRUE, info = n)
+    }
     m <- unmatched(list(not_a_parameter = 1L))
     expect_match(
       m,

@@ -284,7 +284,8 @@ fn r8_word_namespace(word: &str) -> &'static str {
 /// The problem of a method that returns `Self` and returns a value of another
 /// type, as the problems of a result: the value expected, of the type
 /// `type_text` of the first dispatched argument, and the object received,
-/// `value`, described in R's words.
+/// `value`, described in R's words, an R8 value by its one-line text
+/// (`Received::line()`). spec: R8/class-system#one-line-text
 ///
 /// @param type_text Character: The type of the first dispatched argument, its R8
 ///   type or its first class.
@@ -299,7 +300,7 @@ fn r8_self_problems(type_text: &str, value: Robj) -> Robj {
         code: "return_type",
         message: format!("a value of `{type_text}`, the type of the first dispatched argument"),
         found: Some(rtemis_r8::rules::Shown::Kind(
-            received.words(&rtemis_r8::problem::RSyntax),
+            received.line(&rtemis_r8::problem::RSyntax),
         )),
         ..Default::default()
     };

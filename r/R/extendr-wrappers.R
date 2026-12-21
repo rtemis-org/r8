@@ -1479,7 +1479,8 @@ r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, fact
 #' The problem of a method that returns `Self` and returns a value of another
 #' type, as the problems of a result: the value expected, of the type
 #' `type_text` of the first dispatched argument, and the object received,
-#' `value`, described in R's words.
+#' `value`, described in R's words, an R8 value by its one-line text
+#' (`Received::line()`). spec: R8/class-system#one-line-text
 #'
 #' @param type_text Character: The type of the first dispatched argument, its R8
 #'   type or its first class.
@@ -2553,7 +2554,9 @@ r8_argument_rules <- function(fun, values) .Call(wrap__r8_argument_rules, fun, v
 #' @param x An R8 value.
 #' @param display_types Character: The qualified names of the types whose
 #'   values show the text of `display`.
-#' @param display Function: The text of a nested value.
+#' @param line_types Character: The qualified names of the types whose
+#'   values show the one-line text of `display`.
+#' @param display Function: The text of a nested value, `display(v, line)`.
 #' @param summary Character or `NULL`: Text after the header, as a
 #'   `summary` span.
 #' @param head Integer: The number of items a vector's head shows.
@@ -2565,7 +2568,7 @@ r8_argument_rules <- function(fun, values) .Call(wrap__r8_argument_rules, fun, v
 #' @return List: The lists of an `r8_text`.
 #' @keywords internal
 #' @noRd
-r8_layout_value <- function(x, display_types, display, summary, head, width, unicode, style, inspect) .Call(wrap__r8_layout_value, x, display_types, display, summary, head, width, unicode, style, inspect)
+r8_layout_value <- function(x, display_types, line_types, display, summary, head, width, unicode, style, inspect) .Call(wrap__r8_layout_value, x, display_types, line_types, display, summary, head, width, unicode, style, inspect)
 
 #' The default layout of a list, a data frame, or an atomic vector, as the
 #' lists of an `r8_text`: for a list or a data frame, a header naming the
@@ -2578,14 +2581,49 @@ r8_layout_value <- function(x, display_types, display, summary, head, width, uni
 #' @param x A list, a data frame, or an atomic vector.
 #' @param display_types Character: The qualified names of the types whose
 #'   values show the text of `display`.
-#' @param display Function: The text of a nested R8 value.
+#' @param line_types Character: The qualified names of the types whose
+#'   values show the one-line text of `display`.
+#' @param display Function: The text of a nested R8 value, `display(v,
+#'   line)`.
 #' @param head Integer: The number of items a vector's head shows.
 #' @param unicode Logical: Whether the output writes characters outside
 #'   ASCII.
 #' @return List: The lists of an `r8_text`.
 #' @keywords internal
 #' @noRd
-r8_layout_object <- function(x, display_types, display, head, unicode) .Call(wrap__r8_layout_object, x, display_types, display, head, unicode)
+r8_layout_object <- function(x, display_types, line_types, display, head, unicode) .Call(wrap__r8_layout_object, x, display_types, line_types, display, head, unicode)
+
+#' R object -> its one-line text, plain: for an R8 value, the header and
+#' the first fields of `rtemis_r8::layout::layout_line_with()`, where a
+#' nested value of a type in `line_types` shows the text of
+#' `display(v, TRUE)`; for another object, the first line of its layout as a
+#' field without a name (`integer[3] 1 2 3`), with at most `LISTED` items.
+#' spec: R8/class-system#one-line-text
+#'
+#' @param x An R object.
+#' @param line_types Character: The qualified names of the types whose
+#'   values show the one-line text of `display`.
+#' @param display Function: The text of a nested R8 value, `display(v,
+#'   line)`.
+#' @param width Integer: The characters of the line.
+#' @param unicode Logical: Whether the line writes characters outside ASCII.
+#' @return Character: One string.
+#' @keywords internal
+#' @noRd
+r8_format_line <- function(x, line_types, display, width, unicode) .Call(wrap__r8_format_line, x, line_types, display, width, unicode)
+
+#' The result of an impl of `format_line` for `type_name` -> that text,
+#' where the core finds it one string without a line break
+#' (`rtemis_r8::layout::line_result()`), or the refusal
+#' `format_line_result`, of class `r8_refused`.
+#' spec: R8/class-system#one-line-text
+#'
+#' @param text The impl's result.
+#' @param type_name Character: The type or class whose impl gave it.
+#' @return Character, or a refusal of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_line_result <- function(text, type_name) .Call(wrap__r8_line_result, text, type_name)
 
 #' R8's theme with the styles of `overrides` in place of its own: each
 #' member a role, whose `color`, `bold`, and `italic` replace the default

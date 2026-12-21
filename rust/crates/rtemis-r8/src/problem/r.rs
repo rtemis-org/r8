@@ -93,6 +93,10 @@ pub const DECLARING: [&str; 21] = [
     "variant",
 ];
 
+/// R8's generics of a standard trait's method, open to every class, which R
+/// names without the prefix `r8`. spec: R8/class-system#one-line-text
+const TRAIT_GENERICS: [&str; 1] = ["format_line"];
+
 /// A name as R code writes it: bare where it is a syntactic name of R and not
 /// a reserved word, and in backticks otherwise, a backtick and a backslash in
 /// it escaped with a backslash.
@@ -284,7 +288,7 @@ pub fn shown_value(s: &Shown) -> Option<String> {
 
 /// R's name of the function `qualified`: for a function of R8 or R8.io,
 /// `type_` and the name for a field type of R8, the name for a declaring
-/// function, `new_*`, `arg_*`, and a name with a capital letter, and `r8` and
+/// function and a generic of a standard trait's method, `new_*`, `arg_*`, and a name with a capital letter, and `r8` and
 /// the name otherwise; for a function of another namespace, its name.
 pub fn r_function(qualified: &str) -> String {
     let (ns, name) = qualified.rsplit_once("::").unwrap_or(("", qualified));
@@ -294,6 +298,7 @@ pub fn r_function(qualified: &str) -> String {
     if ns == "R8" && FIELD_TYPES.contains(&name) {
         format!("type_{name}")
     } else if DECLARING.contains(&name)
+        || TRAIT_GENERICS.contains(&name)
         || name.starts_with("new_")
         || name.starts_with("arg_")
         || name.starts_with('.')

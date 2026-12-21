@@ -1295,12 +1295,17 @@ fn relation(x: SEXP, name: &QualifiedName) -> Option<ValueRelation> {
     }
 }
 
-/// The R object `x` where a value of a named type is expected, in words: its
-/// kind, its class or its R8 type, and its sizes, without the text that it
-/// holds, which the message of a sensitive field leaves out.
+/// The R object `x` where a value of a named type is expected, in words: an
+/// R8 value's one-line text (`Received::line()`), and another object's kind,
+/// its class, and its sizes, without the text that it holds. The validator
+/// withholds either within a sensitive field.
+/// spec: R8/class-system#one-line-text
 fn found_object(x: SEXP) -> String {
     use rtemis_r8::diagnostic::{Object, Received};
     let r = crate::diagnostic::received_of(x);
+    if r.object == Object::Value {
+        return r.line(&rtemis_r8::problem::RSyntax);
+    }
     if r.object == Object::Variant {
         return format!(
             "{} without its fields",

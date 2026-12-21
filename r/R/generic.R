@@ -524,6 +524,7 @@ classify_generic <- function(g, type_name = NULL) {
   }
   standard <- list(
     list(fn = base::format, trait = "R8::Display", method = "format"),
+    list(fn = format_line, trait = "R8::Display", method = "format_line"),
     list(fn = utils::str, trait = "R8::Debug", method = "str"),
     list(fn = base::dim, trait = "R8::Shape", method = "dim"),
     list(fn = base::print, trait = "R8::Print", method = "print")
@@ -742,7 +743,8 @@ classify_generic <- function(g, type_name = NULL) {
     stats::setNames(list(value), m),
     NULL,
     env,
-    dispatch = attr(generic, "r8_dispatch")
+    dispatch = attr(generic, "r8_dispatch"),
+    merge = TRUE
   )
   if (identical(t[["name"]], "R8::Print")) {
     r8_note(

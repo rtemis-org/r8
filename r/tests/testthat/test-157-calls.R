@@ -51,6 +51,7 @@ test_that("each exported function's refusal names its function and the user's ca
     each = quote(each(type = "double")),
     type_dyn = quote(type_dyn(1)),
     field = quote(field(1)),
+    format_line = quote(format_line(1, 2)),
     From = quote(From(1)),
     generic = quote(generic(1, params(x))),
     host_class = quote(host_class(1)),
