@@ -698,6 +698,211 @@ test_that("a constructor forces its arguments in order and reports a missing one
   expect_error(Rect(w = 1, h = 2), class = "r8_error_value_problems")
 })
 
+# The three paths by which a constructor reads its frame: field by field, in
+# one pass (from `frame_pass_fields` fields, R 4.6 and later), and the pass
+# whose check of the frame's names fails, which reads field by field. Each runs
+# `code` with the number of fields and the check set through the test hook.
+frame_paths <- list(
+  each = list(1e9, FALSE),
+  pass = list(0, FALSE),
+  names = list(0, TRUE)
+)
+
+with_frame_path <- function(path, code) {
+  before <- .Call(.r8_native[["frame_pass"]], path[[1L]], path[[2L]])
+  on.exit(.Call(.r8_native[["frame_pass"]], before, FALSE))
+  code
+}
+
+frame_type <- function() {
+  declare_in("frame", {
+    new_struct(
+      "Frame3",
+      fields = list(
+        a = type_integer(),
+        b = type_integer(),
+        c = type_integer(),
+        d = field(type_double(), default = 0.5)
+      )
+    )
+  })
+}
+
+test_that("each path of the frame forces the arguments once, in declaration order", {
+  T <- frame_type()
+  for (name in names(frame_paths)) {
+    with_frame_path(frame_paths[[name]], {
+      seen <- character()
+      at <- function(field, value) {
+        seen <<- c(seen, field)
+        value
+      }
+      v <- T(c = at("c", 3L), a = at("a", 1L), b = at("b", 2L))
+      expect_identical(seen, c("a", "b", "c"), info = name)
+      expect_identical(v$d, 0.5, info = name)
+      expect_identical(T(a = 1L, b = 2L, c = 3L, d = 0.25)$d, 0.25, info = name)
+    })
+  }
+})
+
+test_that("an error while forcing an argument is R's own, raised once, on each path", {
+  T <- frame_type()
+  raised <- list()
+  for (name in names(frame_paths)) {
+    with_frame_path(frame_paths[[name]], {
+      count <- 0L
+      fails <- function() {
+        count <<- count + 1L
+        stop("raised while forcing")
+      }
+      expect_no_warning(
+        e <- tryCatch(T(a = 1L, b = fails(), c = 3L), error = identity)
+      )
+      expect_identical(count, 1L, info = name)
+      raised[[name]] <- list(
+        class(e),
+        conditionMessage(e),
+        deparse(conditionCall(e))
+      )
+      # A call that reads its own missing argument raises R's error once.
+      count <- 0L
+      reads <- function(z) {
+        count <<- count + 1L
+        z
+      }
+      expect_no_warning(
+        e <- tryCatch(T(a = 1L, b = reads(), c = 3L), error = identity)
+      )
+      expect_identical(count, 1L, info = name)
+      expect_s3_class(e, "missingArgError")
+      expect_false(inherits(e, "r8_error"), info = name)
+    })
+  }
+  expect_identical(raised$pass, raised$each)
+  expect_identical(raised$names, raised$each)
+})
+
+test_that("a missing argument is R8's missing field on each path", {
+  T <- frame_type()
+  for (name in names(frame_paths)) {
+    with_frame_path(frame_paths[[name]], {
+      missing_at <- function(e) {
+        expect_s3_class(e, "r8_error_value_problems")
+        e$problems$path[e$problems$code == "missing_field"]
+      }
+      # Not supplied, empty, and passed through one level and two.
+      expect_identical(
+        missing_at(tryCatch(T(a = 1L, c = 3L), error = identity)),
+        "/b"
+      )
+      expect_identical(
+        missing_at(tryCatch(T(1L, , 3L), error = identity)),
+        "/b"
+      )
+      seen <- character()
+      at <- function(field, value) {
+        seen <<- c(seen, field)
+        value
+      }
+      one <- function(y) T(a = at("a", 1L), b = y, c = at("c", 3L))
+      expect_identical(
+        missing_at(tryCatch(one(), error = identity)),
+        "/b",
+        info = name
+      )
+      expect_identical(seen, c("a", "c"), info = name)
+      two <- function(x) one(y = x)
+      expect_identical(
+        missing_at(tryCatch(two(), error = identity)),
+        "/b",
+        info = name
+      )
+      # A promise whose value is the empty symbol is a value, not a missing
+      # argument.
+      e <- tryCatch(T(a = quote(expr = ), b = 2L, c = 3L), error = identity)
+      expect_s3_class(e, "r8_error")
+      expect_false(any(e$problems$code == "missing_field"), info = name)
+    })
+  }
+})
+
+test_that("the pass leaves a caller's promise of a missing argument interrupted two levels up", {
+  T <- frame_type()
+  # The caller reads `y` after R8's refusal. The pass forced `y`, whose
+  # promise of the missing `x` failed, so R restarts it with a warning before
+  # its error of the missing argument; the path of each field forces no
+  # argument passed through as missing.
+  one <- function(y) {
+    tryCatch(
+      T(a = 1L, b = y, c = 3L),
+      r8_error_value_problems = function(e) NULL
+    )
+    y
+  }
+  two <- function(x) one(y = x)
+  with_frame_path(frame_paths$each, {
+    expect_no_warning(expect_error(two(), class = "missingArgError"))
+  })
+  skip_if(getRversion() < "4.6.0")
+  for (name in c("pass", "names")) {
+    with_frame_path(frame_paths[[name]], {
+      expect_warning(
+        expect_error(two(), class = "missingArgError"),
+        "restarting interrupted promise evaluation"
+      )
+    })
+  }
+})
+
+test_that("the pass reads a default made of another declaration's value as the path of each field does", {
+  Inner <- declare_in("frame", {
+    new_struct(
+      "FrameInner",
+      fields = list(x = field(type_double(min = 0), default = 1))
+    )
+  })
+  Outer <- declare_in("frame", {
+    new_struct(
+      "FrameOuter",
+      fields = list(
+        n = type_double(),
+        inner = field(Inner, default = Inner(x = 2))
+      )
+    )
+  })
+  for (name in names(frame_paths)) {
+    with_frame_path(frame_paths[[name]], {
+      expect_identical(Outer(n = 1)$inner$x, 2, info = name)
+      expect_identical(
+        Outer(n = 1, inner = Inner(x = 3))$inner$x,
+        3,
+        info = name
+      )
+    })
+  }
+})
+
+test_that("a value constructed through the pass copies no more at a later write", {
+  skip_if_not(capabilities("profmem"))
+  T <- frame_type()
+  copies <- list()
+  for (name in names(frame_paths)) {
+    with_frame_path(frame_paths[[name]], {
+      x <- 0.25
+      v <- T(a = 1L, b = 2L, c = 3L, d = x)
+      rm(v)
+      out <- utils::capture.output({
+        tracemem(x)
+        x[[1L]] <- 5
+        untracemem(x)
+      })
+      copies[[name]] <- length(out)
+    })
+  }
+  expect_identical(copies$pass, copies$each)
+  expect_identical(copies$names, copies$each)
+})
+
 test_that("names that repeat are refused in a table, a map, a semi-structured value, and a document", {
   out <- declare_in("rep", {
     table <- type_table(columns = list(a = column(type_double())), open = TRUE)

@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 96 files of 1137 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 96 files of 1143 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -16,7 +16,7 @@ What each feature does, in 96 files of 1137 tests. The runtime has its own tests
 | `test-106-ir-round-trip.R` | The IR documents of the conformance corpus through jsonlite: each set of IR documents that R8 reads, its suite's `ir` and the input of each case of `declare`, `refine`, and `update`, written by jsonlite after jsonlite reads it, reads to the same typed IR, which every declaration hash reads. | 2 |
 | `test-107-document-corpus.R` | The `document_read` cases of the conformance corpus: R8 reads the exact text of each document, its envelope included, by the declarations of the suite's `ir`, which the test registers, as `r8from_json()` reads a document, to the hash of the value read or to the errors, each by path and code. | 1 |
 | `test-111-construct.R` | Construction from R objects, checked against an independent path. | 14 |
-| `test-112-values.R` | Values: construction, the read and the write of a field, documents, equality, and hashes. | 22 |
+| `test-112-values.R` | Values: construction, the read and the write of a field, documents, equality, and hashes. | 28 |
 | `test-113-fields.R` | Several fields replaced at once, x[names] <- list(...), with one check of the rules between them. | 7 |
 | `test-114-variant.R` | The name of an enum value's variant, and the test of one. | 5 |
 | `test-115-resolve.R` | Fields that are filled when a value is resolved: computed from other fields, or given by the context of a call. | 3 |

@@ -1047,12 +1047,18 @@ handle_construct_problems <- function(res, env, fn, qname, variant) {
       return(res)
     }
   }
-  # The arguments given, for hints; a missing argument is skipped.
-  given <- names(formals(fn))
-  inputs <- tryCatch(
-    mget(given, envir = env, ifnotfound = list(NULL)),
-    error = function(e) NULL
-  )
+  # The arguments given, for hints, or NULL where one is a missing argument
+  # passed through, which the C routine marks from R 4.6 (`r8_passed_through`):
+  # R8 forces no such promise, which mget() would force, so that a promise that
+  # failed is not evaluated again.
+  inputs <- if (isTRUE(attr(res, "r8_passed_through"))) {
+    NULL
+  } else {
+    tryCatch(
+      mget(names(formals(fn)), envir = env, ifnotfound = list(NULL)),
+      error = function(e) NULL
+    )
+  }
   construct_error(
     res,
     qname,

@@ -1219,6 +1219,141 @@ static int is_missing(SEXP test, SEXP sym, SEXP env) {
   return Rf_asLogical(Rf_eval(test, env)) == 1;
 }
 
+// Puts the value `v` of the field `sym` at position `i` of `fields`. A default
+// that is a value, made when the package of the constructor was installed, is
+// built from the registered declarations: the field of an optional argument
+// not supplied whose value holds another declaration's value stays NULL.
+static void put_field(SEXP test, SEXP sym, SEXP env, SEXP fields, R_xlen_t i, SEXP v,
+                      int required) {
+  SET_VECTOR_ELT(fields, i, v);
+  if (!required && holds_other(v, 100)) {
+    SETCADR(test, sym);
+    if (Rf_asLogical(Rf_eval(test, env)) == 1) {
+      SET_VECTOR_ELT(fields, i, R_NilValue);
+    }
+  }
+}
+
+#if R_VERSION >= R_Version(4, 6, 0)
+// The number of fields from which r8_construct_frame() reads its frame in one
+// pass (read_frame_once()); below it, each field is read by a lookup, which
+// scans the frame from its head. The pass costs about 9 µs more at 10 fields
+// and less from 100 fields, on the Apple M1 Pro (bench/construct.R).
+// spec: R8/class-system#validation-messages.
+static R_xlen_t frame_pass_fields = 100;
+
+// Set by a test (`.r8_native[["frame_pass"]]`): the pass's check of the
+// frame's names fails, so that the per-field path reads the fields.
+static int frame_pass_mismatch = 0;
+
+static SEXP frame_pass_body(void *call) {
+  return Rf_eval((SEXP) call, R_BaseEnv);
+}
+
+static SEXP frame_pass_handler(SEXP cond, void *caught) {
+  *(int *) caught = 1;
+  return cond;
+}
+
+// Reads the fields of the constructor's frame `env` in one pass, through
+// `as.list.environment(env, TRUE)`, which forces each promise with R's own
+// evaluation in the frame's order: the locals, then the formals in their order,
+// which is the declaration's. Returns 1 when `fields` holds the fields, and 0
+// where r8_construct_frame() reads them field by field: the frame's names past
+// its locals are not `names`, or a required argument is a missing argument
+// passed through. The per-field path forces no promise again: a forced promise
+// keeps its value.
+//
+// The pass catches R's error of class `missingArgError` alone, so that every
+// other error propagates as R raised it, once. That error also comes from a
+// call within an argument that reads its own missing argument: the first field
+// whose promise is still unforced, the one that failed, is a missing argument
+// passed through when `missing()` holds for it, and otherwise the condition is
+// signaled again, without a second evaluation. An argument not supplied is the
+// empty symbol, which `missing()` confirms, since a promise whose value is the
+// empty symbol gives the same element. Each element is cleared once read, so
+// that the list adds no reference to a field's value, which R would count as
+// shared and copy at a later write.
+static int read_frame_once(SEXP test, SEXP env, SEXP names, SEXP required, SEXP fields) {
+  static SEXP as_list = NULL;
+  static SEXP stop = NULL;
+  static SEXP classes = NULL;
+  static SEXP all_names_arg = NULL;
+  if (as_list == NULL) {
+    as_list = Rf_findFun(Rf_install("as.list.environment"), R_BaseEnv);
+    R_PreserveObject(as_list);
+    stop = Rf_findFun(Rf_install("stop"), R_BaseEnv);
+    R_PreserveObject(stop);
+    classes = Rf_mkString("missingArgError");
+    R_PreserveObject(classes);
+    all_names_arg = Rf_ScalarLogical(1);
+    R_PreserveObject(all_names_arg);
+  }
+  R_xlen_t n = XLENGTH(names);
+  SEXP call = PROTECT(Rf_lang3(as_list, env, all_names_arg));
+  int caught = 0;
+  SEXP all = PROTECT(R_tryCatch(frame_pass_body, call, classes, frame_pass_handler, &caught,
+                                NULL, NULL));
+  if (caught) {
+    for (R_xlen_t i = 0; i < n; i++) {
+      SEXP sym = Rf_installChar(STRING_ELT(names, i));
+      if (R_GetBindingType(sym, env) == R_BindingTypeDelayed) {
+        if (LOGICAL(required)[i] == 1 && is_missing(test, sym, env)) {
+          UNPROTECT(2);
+          return 0;
+        }
+        break;
+      }
+    }
+    SEXP again = PROTECT(Rf_lang2(stop, all));
+    Rf_eval(again, R_BaseEnv);
+    UNPROTECT(1);
+  }
+  SEXP all_names = Rf_getAttrib(all, R_NamesSymbol);
+  R_xlen_t k = XLENGTH(all) - n;
+  if (k < 0 || frame_pass_mismatch) {
+    UNPROTECT(2);
+    return 0;
+  }
+  for (R_xlen_t i = 0; i < n; i++) {
+    if (STRING_ELT(all_names, k + i) != STRING_ELT(names, i)) {
+      UNPROTECT(2);
+      return 0;
+    }
+  }
+  for (R_xlen_t i = 0; i < n; i++) {
+    SEXP sym = Rf_installChar(STRING_ELT(names, i));
+    SEXP v = VECTOR_ELT(all, k + i);
+    SET_VECTOR_ELT(all, k + i, R_NilValue);
+    int required_i = LOGICAL(required)[i] == 1;
+    if (v == R_MissingArg && required_i && is_missing(test, sym, env)) {
+      continue;
+    }
+    put_field(test, sym, env, fields, i, v, required_i);
+  }
+  UNPROTECT(2);
+  return 1;
+}
+#endif
+
+// The test hook of read_frame_once(): sets the number of fields from which
+// construction reads its frame in one pass, when `fields` is not NA, and
+// whether the pass's check of names fails, and returns the number before the
+// call; NA where R is older than 4.6, whose construction reads each field.
+static SEXP r8_frame_pass(SEXP fields, SEXP mismatch) {
+#if R_VERSION >= R_Version(4, 6, 0)
+  SEXP out = Rf_ScalarReal((double) frame_pass_fields);
+  double f = Rf_asReal(fields);
+  if (!ISNAN(f)) {
+    frame_pass_fields = (R_xlen_t) f;
+  }
+  frame_pass_mismatch = Rf_asLogical(mismatch) == 1;
+  return out;
+#else
+  return Rf_ScalarReal(NA_REAL);
+#endif
+}
+
 // Constructs a value from a constructor's frame. Each field, named in
 // `names` in declaration order, is its value in `env`, its promise forced
 // with R's own evaluation, so an error raised while forcing propagates as R
@@ -1226,6 +1361,9 @@ static int is_missing(SEXP test, SEXP sym, SEXP env) {
 // an argument not supplied. A field whose formal has no default (`required`)
 // is NULL when `missing()` holds for it, an argument not supplied or a
 // missing argument passed through, which construction reports as missing.
+// From `frame_pass_fields` fields, on R 4.6 and later, the frame is read in one
+// pass (read_frame_once()), whose cost is linear in the fields; each lookup of
+// the per-field path scans the frame, a cost quadratic in the fields.
 // The forcing runs in C frames, before any Rust frame exists, and the fields
 // go to the Rust constructor as one list, in the order of the declaration,
 // with the frame, through which it reads the constructor's formals; the
@@ -1247,27 +1385,34 @@ static SEXP r8_construct_frame(SEXP env, SEXP names, SEXP required, SEXP type_na
   }
   R_xlen_t n = Rf_xlength(names);
   SEXP fields = PROTECT(Rf_allocVector(VECSXP, n));
-  for (R_xlen_t i = 0; i < n; i++) {
+  int read = 0;
+#if R_VERSION >= R_Version(4, 6, 0)
+  if (n >= frame_pass_fields) {
+    read = read_frame_once(test, env, names, required, fields);
+  }
+#endif
+  int through = 0;
+  for (R_xlen_t i = 0; !read && i < n; i++) {
     SEXP sym = Rf_installChar(STRING_ELT(names, i));
     int absent = 0;
     if (LOGICAL(required)[i] == 1) {
       absent = is_missing(test, sym, env);
+#if R_VERSION >= R_Version(4, 6, 0)
+      through = through || (absent && R_GetBindingType(sym, env) != R_BindingTypeMissing);
+#endif
     }
     if (!absent) {
-      SEXP v = r8_get_var(sym, env, R_NilValue);
-      SET_VECTOR_ELT(fields, i, v);
-      // A default that is a value, made when the package of the constructor was
-      // installed, is built from the registered declarations.
-      if (LOGICAL(required)[i] != 1 && holds_other(v, 100)) {
-        SETCADR(test, sym);
-        if (Rf_asLogical(Rf_eval(test, env)) == 1) {
-          SET_VECTOR_ELT(fields, i, R_NilValue);
-        }
-      }
+      put_field(test, sym, env, fields, i, r8_get_var(sym, env, R_NilValue),
+                LOGICAL(required)[i] == 1);
     }
   }
   Rf_setAttrib(fields, R_NamesSymbol, names);
   SEXP out = PROTECT(wrap__r8_construct_fields(fields, env, type_name, variant));
+  // A missing argument passed through, whose promise R8's refusal leaves
+  // unforced (`handle_construct_problems()`).
+  if (through && Rf_inherits(out, "r8_problems")) {
+    Rf_setAttrib(out, Rf_install("r8_passed_through"), Rf_ScalarLogical(1));
+  }
   // The refusal of a Rust-stored type's codec, which R's `unwrap()` raises; a
   // value, read first, has an identity.
   if (r8_value_id(out) == R_NilValue && Rf_inherits(out, "r8_refused")) {
@@ -2482,12 +2627,12 @@ static SEXP r8_c_namespace(SEXP ns) {
 // list(invoke, exports, construct, find, replaced, find2, find3, call,
 // result, upcast, variant, is_variant, type, variant_of, is_value, names,
 // require, get, fields, check, native, value, heard, enter, leave, inform,
-// companion, set, set_cells, get_cells, namespace).
+// companion, set, set_cells, get_cells, namespace, frame_pass).
 // R8's `.Call` routines are the Rust code's, registered by extendr; these
 // continue a jump, call R_GetCCallable(), evaluate R code, or read the fields
 // of Rust-stored values from C frames.
 SEXP r8_native_symbols(void) {
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 31));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 32));
   SET_VECTOR_ELT(out, 0, native_symbol((DL_FUNC) r8_invoke));
   SET_VECTOR_ELT(out, 1, native_symbol((DL_FUNC) r8_package_exports));
   SET_VECTOR_ELT(out, 2, native_symbol((DL_FUNC) r8_construct_frame));
@@ -2519,7 +2664,8 @@ SEXP r8_native_symbols(void) {
   SET_VECTOR_ELT(out, 28, native_symbol((DL_FUNC) r8_c_set_cells));
   SET_VECTOR_ELT(out, 29, native_symbol((DL_FUNC) r8_c_get_cells));
   SET_VECTOR_ELT(out, 30, native_symbol((DL_FUNC) r8_c_namespace));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 31));
+  SET_VECTOR_ELT(out, 31, native_symbol((DL_FUNC) r8_frame_pass));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 32));
   SET_STRING_ELT(names, 0, Rf_mkChar("invoke"));
   SET_STRING_ELT(names, 1, Rf_mkChar("exports"));
   SET_STRING_ELT(names, 2, Rf_mkChar("construct"));
@@ -2551,6 +2697,7 @@ SEXP r8_native_symbols(void) {
   SET_STRING_ELT(names, 28, Rf_mkChar("set_cells"));
   SET_STRING_ELT(names, 29, Rf_mkChar("get_cells"));
   SET_STRING_ELT(names, 30, Rf_mkChar("namespace"));
+  SET_STRING_ELT(names, 31, Rf_mkChar("frame_pass"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(2);
   return out;
