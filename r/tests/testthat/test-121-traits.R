@@ -106,6 +106,38 @@ test_that("two traits of one namespace declare no method of one name", {
   )
 })
 
+test_that("a trait method of an S4 generic that dispatches no S3 method is refused", {
+  e <- expect_error(
+    declare_in(
+      "tr",
+      new_trait("Shown", methods = list(show = trait_method(params(object))))
+    ),
+    class = "r8_error_trait_generic_s4"
+  )
+  expect_match(
+    conditionMessage(e),
+    "`methods::show` is an S4 generic",
+    fixed = TRUE
+  )
+  # An S4 generic made from an S3 generic dispatches its S3 methods.
+  env <- new.env()
+  suppressMessages({
+    methods::setGeneric(
+      "r8s4from3",
+      function(x, ...) UseMethod("r8s4from3"),
+      where = env
+    )
+    methods::setGeneric(
+      "r8s4only",
+      function(x, ...) standardGeneric("r8s4only"),
+      where = env
+    )
+  })
+  expect_true(s4_reaches_s3(get("r8s4from3", envir = env)))
+  expect_false(s4_reaches_s3(get("r8s4only", envir = env)))
+  expect_false(s4_reaches_s3(methods::show))
+})
+
 test_that("plain functions, mismatched signatures, and orphan impls are refused", {
   expect_error(
     declare_in(

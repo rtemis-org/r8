@@ -1186,6 +1186,13 @@ build_trait <- function(
           package = existing[["package"]]
         )
       }
+      if (is_s4_generic(existing[["fn"]]) && !s4_reaches_s3(existing[["fn"]])) {
+        r8_fail(
+          "trait_generic_s4",
+          method = m,
+          package = existing[["package"]]
+        )
+      }
       # A primitive without an `args()` form, such as `[`, states no formals
       # to fit.
       fn <- existing[["fn"]]

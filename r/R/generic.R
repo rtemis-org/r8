@@ -148,6 +148,24 @@ is_s4_generic <- function(f) {
 } # /R8::is_s4_generic
 
 
+# %% s4_reaches_s3 ----
+#' Whether an S4 generic's dispatch reaches S3 methods
+#'
+#' An S4 generic that `setGeneric()` made from an S3 generic has that generic as
+#' its default method, which dispatches S3 methods; `methods::show` has a
+#' default that dispatches none.
+#'
+#' @param f Function: An S4 generic.
+#'
+#' @return Logical.
+#'
+#' @keywords internal
+#' @noRd
+s4_reaches_s3 <- function(f) {
+  !is.null(s3_generic_info(f@default))
+} # /R8::s4_reaches_s3
+
+
 # %% generic_formals ----
 #' The formal argument names of a function, primitives included
 #'

@@ -336,6 +336,20 @@ messages! {
         s.function("R8::implement")
     );
 
+    /// A trait method takes the name of an S4 generic whose dispatch reaches
+    /// no S3 method, such as `methods::show`; the pair of
+    /// `implement_generic_s4`. spec: R8/class-system#traits-equality-and-conformance-in-r
+    TraitGenericS4 = "trait_generic_s4" {
+        /// The method's name.
+        method: String,
+        /// The package of the S4 generic.
+        package: String,
+    }
+    |m, s| format!(
+        "`{}::{}` is an S4 generic, which dispatches no S3 method; a trait's method takes the name of an S3 generic, of an S4 generic made from one, or of no function, such as `{}_of`.",
+        m.package, m.method, m.method
+    );
+
     /// The type given to `implement()` is no type object and no class.
     ImplementTypeInvalid = "implement_type_invalid" {}
     |m, s| format!(
