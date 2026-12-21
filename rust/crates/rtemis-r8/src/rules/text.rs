@@ -5,7 +5,7 @@
 //! the precedence needs them, binary operators between spaces, functions by
 //! the names that rules call them, fields with `$`, and constants as literals;
 //! `na_rm` as the sole operand of an aggregate that takes it
-//! ([`spelling::takes_na_rm`]) as the named argument, `mean(x, na.rm = TRUE)`,
+//! ([`spelling::is_na_rm_allowed`]) as the named argument, `mean(x, na.rm = TRUE)`,
 //! and in every other place as the function `na_rm(x)`, which every reader
 //! refuses; an expression without such a form, such as an operator that the
 //! dialect does not define, is its JSON text; an `and`, an `or`, a `+`, or a `*` of
@@ -283,7 +283,7 @@ impl Writer<'_> {
                     }
                     // An aggregate of the cells that are not missing: `na_rm`
                     // as the sole operand of an aggregate that takes it.
-                    (op, 1) if spelling::takes_na_rm(*op) && is_na_rm(&args[0]) => {
+                    (op, 1) if spelling::is_na_rm_allowed(*op) && is_na_rm(&args[0]) => {
                         let Logic::Call { args: inner, .. } = &args[0] else {
                             unreachable!()
                         };

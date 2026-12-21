@@ -2,7 +2,8 @@
 # Checks that the R packages R8 and R8.io, their binding crates r8-r and r8-io-r,
 # and the workspace crates rtemis-r8, rtemis-r8-parser, rtemis-r8-macros,
 # rtemis-r8-api, and rtemis-r8-io share one major and minor version, that the binding and the
-# crates require that version of their dependencies, and that every statement
+# crates require that version of their dependencies, that rtemis-r8 pins
+# rtemis-r8-parser at the workspace's version (`=X.Y.Z`), and that every statement
 # of the minimum Rust version names the workspace's `rust-version`. Patch
 # versions are independent. It reports whether the
 # tree is a release tree: the rtemis-r8 and the rtemis-r8-parser of the
@@ -51,7 +52,13 @@ check() {
 
 echo "Major and minor version: $expected (rust/Cargo.toml, workspace)"
 check "rtemis-r8-macros requirement of rtemis-r8" "$macros_req"
-check "rtemis-r8-parser requirement of rtemis-r8" "$parser_req"
+check "rtemis-r8-parser requirement of rtemis-r8" "${parser_req#=}"
+if [[ "$parser_req" == "=$workspace" ]]; then
+  printf '  ok        %-40s %s\n' "rtemis-r8-parser pinned by rtemis-r8" "$parser_req"
+else
+  printf '  MISMATCH  %-40s %s (expected =%s)\n' "rtemis-r8-parser pinned by rtemis-r8" "$parser_req" "$workspace"
+  status=1
+fi
 check "R package R8 (r/DESCRIPTION)" "$r_package"
 check "binding crate r8-r" "$binding"
 check "binding requirement of rtemis-r8" "$binding_req"

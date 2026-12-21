@@ -6,13 +6,13 @@
 use crate::ir::build::call;
 use crate::ir::{FieldPath, Logic, Operator};
 use crate::name::nearest;
-use crate::rules::error::{Expected, ParseError, ParseErrorKind, TokenFound};
-use crate::rules::expr::ParsedExpr;
 use crate::rules::fault::{Among, Fault, Part, Phrase, Shape, if_without_else, phrase};
-use crate::rules::lex::SourceSpan;
 use crate::rules::parsed::logic;
 use crate::rules::read::{PathFound, ReadFault};
-use crate::rules::spelling::{R8_INFIX, r8_function_name};
+use rtemis_r8_parser::{
+    Expected, Form, ParseError, ParseErrorKind, ParsedExpr, ParsedExprKind, SourceSpan, TokenFound,
+    r8_spelling,
+};
 
 /// The escapes of a string.
 const ESCAPES: &str = r#"\n \r \t \\ \" \0 \u{...}"#;
@@ -32,16 +32,21 @@ pub struct ParseFault {
     pub fault: Box<Fault>,
 }
 
-/// The worded refusal of `e`. A tree of a fact that the IR does not hold is
-/// worded by the refusal of its conversion.
+/// The worded refusal of `e`.
 pub(crate) fn word(e: &ParseError) -> Box<ParseFault> {
-    match fault(e.kind()) {
+    word_kind(e.kind(), e.span())
+}
+
+/// The worded refusal `kind` at `at`. A tree of a fact that the IR does not
+/// hold is worded by the refusal of its conversion.
+pub(crate) fn word_kind(kind: &ParseErrorKind, at: SourceSpan) -> Box<ParseFault> {
+    match fault(kind) {
         Ok(fault) => Box::new(ParseFault {
-            code: e.kind().code(),
-            at: e.span(),
+            code: kind.code(),
+            at,
             fault: Box::new(fault),
         }),
-        Err(inner) => word(&inner),
+        Err(inner) => inner,
     }
 }
 
@@ -54,7 +59,7 @@ fn if_operand() -> Phrase {
     phrase!["an ", Part::Token("if"), " as an operand"]
 }
 
-fn logics(items: &[ParsedExpr]) -> Result<Vec<Logic>, ParseError> {
+fn logics(items: &[ParsedExpr]) -> Result<Vec<Logic>, Box<ParseFault>> {
     items.iter().map(logic).collect()
 }
 
@@ -100,9 +105,9 @@ fn expected(e: Expected) -> Phrase {
     }
 }
 
-/// The fault of `kind`, or the refusal of the conversion of a tree among its
+/// The fault of `kind`, or the worded refusal of the conversion of a tree among its
 /// facts.
-fn fault(kind: &ParseErrorKind) -> Result<Fault, ParseError> {
+fn fault(kind: &ParseErrorKind) -> Result<Fault, Box<ParseFault>> {
     use ParseErrorKind as K;
     let another = || Part::Words("another character");
     Ok(match kind {
@@ -219,7 +224,7 @@ fn fault(kind: &ParseErrorKind) -> Result<Fault, ParseError> {
             operands,
         } => {
             let hint = match value.kind() {
-                crate::rules::expr::ParsedExprKind::Bool(false) => {
+                ParsedExprKind::Bool(false) => {
                     let without = call(*op, logics(operands)?);
                     Some(phrase!["write ", Part::Expr(Box::new(without))])
                 }
@@ -329,7 +334,7 @@ fn fault(kind: &ParseErrorKind) -> Result<Fault, ParseError> {
 fn unknown_function(name: &str) -> Fault {
     let known: Vec<&str> = Operator::ALL
         .iter()
-        .filter_map(|op| r8_function_name(*op))
+        .filter_map(|op| r8_spelling(*op, Form::Function))
         .collect();
     Fault::Unknown {
         name: name.to_string(),
@@ -388,10 +393,7 @@ fn negation_ambiguous(negation: Logic, op: Operator, right: Logic) -> Fault {
     let Logic::Call { args, .. } = &negation else {
         unreachable!("a negation is a call of `!`")
     };
-    let sym = R8_INFIX
-        .iter()
-        .find(|(_, o, _)| *o == op)
-        .map_or("", |(s, ..)| *s);
+    let sym = r8_spelling(op, Form::Infix).unwrap_or("");
     let x = args[0].clone();
     let outer = call(Operator::Not, vec![call(op, vec![x, right.clone()])]);
     let inner = call(op, vec![negation.clone(), right]);

@@ -2,20 +2,34 @@
 //! procedural macros (`rtemis-r8-macros`), so that both read one notation of
 //! rules.
 //!
-//! The crate holds the operators of the rule dialect ([`Operator`]), which
-//! `rtemis-r8` re-exports as `rtemis_r8::ir::Operator`; the bounds of a rule's
-//! expression ([`MAX_EXPRESSION_DEPTH`] and [`INTEGER_MIN`]); and the rules
-//! of names ([`check_name`], [`is_identifier`], and [`is_column_name`]). It depends on the
-//! standard library alone.
+//! [`parse()`] gives the tree of a rule text ([`ParsedExpr`]), each node with
+//! its place in the text ([`SourceSpan`]), or its first refusal
+//! ([`ParseError`]), a typed kind without words that `rtemis-r8` words. The
+//! crate also holds the operators of the rule dialect ([`Operator`]), which
+//! `rtemis-r8` re-exports as `rtemis_r8::ir::Operator`, and their spellings in
+//! r8's text ([`r8_spelling`]); the bounds of a rule's expression
+//! ([`MAX_EXPRESSION_DEPTH`] and [`INTEGER_MIN`]); and the rules of names
+//! ([`check_name`], [`is_identifier`], and [`is_column_name`]). It depends on
+//! the standard library alone.
 //! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
+mod error;
+mod expr;
+mod lex;
 mod name;
 mod operator;
+mod parse;
+mod spelling;
 
+pub use error::{Expected, ParseError, ParseErrorKind, TokenFound};
+pub use expr::{ParsedExpr, ParsedExprKind};
+pub use lex::SourceSpan;
 pub use name::{
     NameErrorKind, R_RESERVED, RUST_UNESCAPABLE, check_name, is_column_name, is_identifier,
 };
 pub use operator::Operator;
+pub use parse::parse;
+pub use spelling::{Form, is_na_rm_allowed, r8_spelling};
 
 /// The levels that a rule's expression nests at most: a call, an array, and
 /// a leaf are one level each. In JSON a level takes at most two containers

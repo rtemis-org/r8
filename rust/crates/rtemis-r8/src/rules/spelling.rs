@@ -6,27 +6,13 @@
 //! `fieldtype.rs`) read, so that an operator has one R spelling in every print,
 //! message, and reading. `&` and `|` are R's elementwise spellings of `and`
 //! and `or`, which R's reader reads and the writer does not write. The
-//! aggregates that take `na_rm` are [`takes_na_rm`]'s.
-//! r8's text spells a function by its key in the IR (`r8_function()`) and
-//! its binary operators by `R8_INFIX`, which r8's parser (`rules::parse`)
-//! reads.
+//! aggregates that take `na_rm` are [`is_na_rm_allowed`]'s. r8's spellings
+//! are `rtemis_r8_parser::r8_spelling`'s, which r8's parser reads.
 //! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use crate::ir::Operator;
 
-/// How a notation writes an operator.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Form {
-    /// Between its two operands: `a <= b`.
-    Infix,
-    /// Before its one operand: `!a`.
-    Prefix,
-    /// A call of its operands: `nchar(s)`.
-    Function,
-    /// A second spelling that R's reader reads and the writer does not write:
-    /// `&` and `|`.
-    Alias,
-}
+pub use rtemis_r8_parser::{Form, is_na_rm_allowed};
 
 /// One operator as R writes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,86 +147,6 @@ pub(crate) fn is_variadic_call(op: Operator, n: usize) -> bool {
     n != 2 && is_variadic(op)
 }
 
-/// The operator that r8's text calls by the function `name`: each operator
-/// that R writes as a function, and `floor_div`, by its key in the IR (`cat`,
-/// `is_null`, `variance`), and the operators of [`VARIADIC`] by their names in
-/// r8's text.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn r8_function(name: &str) -> Option<Operator> {
-    if let Some(v) = VARIADIC.iter().find(|v| v.1 == name) {
-        return Some(v.0);
-    }
-    let op = Operator::parse(name)?;
-    (op == Operator::FloorDiv || SPELLINGS.iter().any(|x| x.op == op && x.form == Function))
-        .then_some(op)
-}
-
-/// The name of the function by which r8's text calls `op`, where it calls it
-/// by one ([`r8_function`]).
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn r8_function_name(op: Operator) -> Option<&'static str> {
-    if let Some(v) = VARIADIC.iter().find(|v| v.0 == op) {
-        return Some(v.1);
-    }
-    let name = op.as_str();
-    r8_function(name).is_some().then_some(name)
-}
-
-/// r8's binary operators, each with its precedence, from `||`, the loosest,
-/// at 1 to `^`, the tightest, at 7; the prefix operators `-` and `!` take
-/// [`R8_PREFIX`]. `^` groups from the right, the comparisons and `in` do not
-/// group, and the others group from the left.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const R8_INFIX: &[(&str, Operator, u8)] = &[
-    ("||", Operator::Or, 1),
-    ("&&", Operator::And, 2),
-    ("==", Operator::StrictEq, 3),
-    ("!=", Operator::StrictNe, 3),
-    ("<", Operator::Lt, 3),
-    ("<=", Operator::Le, 3),
-    (">", Operator::Gt, 3),
-    (">=", Operator::Ge, 3),
-    ("in", Operator::In, 3),
-    ("+", Operator::Add, 4),
-    ("-", Operator::Sub, 4),
-    ("*", Operator::Mul, 5),
-    ("/", Operator::Div, 5),
-    ("%", Operator::FloorMod, 5),
-    ("^", Operator::Pow, 7),
-];
-
-/// The precedence of r8's prefix operators, `-` and `!`: tighter than every
-/// binary operator but `^`, so that `-a^2` is `-(a^2)` and `!a ^ 2` is
-/// `!(a ^ 2)`.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const R8_PREFIX: u8 = 6;
-
-/// The precedence of r8's comparisons and `in`, which take no comparison as an
-/// operand without parentheses.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const R8_COMPARISON: u8 = 3;
-
-/// Whether the aggregate `op` takes `na_rm`, which leaves out the missing
-/// cells of its operands: `sum`, `mean`, `median`, `min`, `max`, `count`,
-/// `sd`, `variance`, `quantile`, `n_unique`, `first`, and `last`.
-pub fn takes_na_rm(op: Operator) -> bool {
-    matches!(
-        op,
-        Operator::Sum
-            | Operator::Mean
-            | Operator::Median
-            | Operator::Min
-            | Operator::Max
-            | Operator::Count
-            | Operator::Sd
-            | Operator::Variance
-            | Operator::Quantile
-            | Operator::NUnique
-            | Operator::First
-            | Operator::Last
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -286,8 +192,22 @@ mod tests {
             Some("is.null")
         );
         assert_eq!(r_spelling(Operator::IsNull, Form::Infix), None);
-        assert!(takes_na_rm(Operator::Quantile));
-        assert!(!takes_na_rm(Operator::N));
-        assert!(!takes_na_rm(Operator::NaCount));
+    }
+
+    /// r8's text calls as a function each operator that R writes as one,
+    /// `floor_div`, and the operators of [`VARIADIC`] by their names in r8's
+    /// text; the crate's table of r8's spellings and this table agree.
+    #[test]
+    fn r8_s_functions_are_r_s_functions_and_floor_div() {
+        use rtemis_r8_parser::r8_spelling;
+        for &op in Operator::ALL {
+            let variadic = VARIADIC.iter().find(|v| v.0 == op).map(|v| v.1);
+            let named = op == Operator::FloorDiv
+                || SPELLINGS
+                    .iter()
+                    .any(|x| x.op == op && x.form == Form::Function);
+            let want = variadic.or(named.then(|| op.as_str()));
+            assert_eq!(r8_spelling(op, Form::Function), want, "{op:?}");
+        }
     }
 }

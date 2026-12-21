@@ -15,8 +15,8 @@
 //! `-0.0`, a path of column names, and at most `MAX_EXPRESSION_DEPTH` levels.
 //! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
-use crate::ir::Operator;
-use crate::rules::lex::SourceSpan;
+use crate::Operator;
+use crate::lex::SourceSpan;
 
 /// A node of the tree of a rule text and its place in the text.
 #[derive(Debug, Clone, PartialEq)]
@@ -55,7 +55,7 @@ pub enum ParsedExprKind {
 
 impl ParsedExpr {
     /// The node of `kind` at `span`.
-    pub(super) fn new(kind: ParsedExprKind, span: SourceSpan) -> ParsedExpr {
+    pub(crate) fn new(kind: ParsedExprKind, span: SourceSpan) -> ParsedExpr {
         ParsedExpr { kind, span }
     }
 

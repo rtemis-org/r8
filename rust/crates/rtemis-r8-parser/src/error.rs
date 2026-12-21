@@ -1,13 +1,14 @@
 //! The refusals of r8's rule text: each a typed kind with its facts and the
-//! place in the text, without words. `rules::parse_fault` words each kind.
+//! place in the text, without words. `rtemis-r8` words each kind
+//! (`rules::parse_fault`).
 //! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use std::fmt;
 
-use crate::ir::Operator;
-use crate::rules::expr::ParsedExpr;
-use crate::rules::lex::SourceSpan;
-use rtemis_r8_parser::NameErrorKind;
+use crate::Operator;
+use crate::expr::ParsedExpr;
+use crate::lex::SourceSpan;
+use crate::name::NameErrorKind;
 
 /// A refusal of a rule text: what the text gets wrong, and its place.
 #[derive(Debug, Clone, PartialEq)]
@@ -335,7 +336,7 @@ impl ParseErrorKind {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rules::parse::parse_expr;
+    use crate::parse;
     use ParseErrorKind as K;
 
     /// A refused text, the test of its kind, and a text beside it that
@@ -414,11 +415,9 @@ mod tests {
     /// Asserts that `text` is refused with a kind that `is` accepts, worded
     /// under the kind's code, and that `accepted` parses.
     fn refuses(text: &str, is: fn(&ParseErrorKind) -> bool, accepted: &str) {
-        let e = parse_expr(text).expect_err(text);
+        let e = parse(text).expect_err(text);
         assert!(is(e.kind()), "{text}: {:?}", e.kind());
-        let worded = crate::rules::parse_fault::word(&e);
-        assert_eq!(worded.code, e.kind().code(), "{text}");
-        assert!(parse_expr(accepted).is_ok(), "{accepted}");
+        assert!(parse(accepted).is_ok(), "{accepted}");
     }
 
     /// Each refusal of the lexer and the parser gives its kind and the kind's

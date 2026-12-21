@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Opens version X.Y.Z on devel: writes it to the workspace crates, the
 # binding crates r8-r and r8-io-r, and the R packages R8 and R8.io, sets every
-# requirement between them to X.Y, refreshes rust/Cargo.lock, and gives each
+# requirement between them to X.Y, and rtemis-r8's pin of rtemis-r8-parser to
+# =X.Y.Z, refreshes rust/Cargo.lock, and gives each
 # NEWS.md the version's heading: the heading of the development version at the
 # top takes the version's name, and a NEWS.md without one gains the heading. The
 # binding's committed Cargo.lock and vendored crates keep the published
@@ -19,7 +20,7 @@ mm=$(echo "$version" | cut -d. -f1,2)
 edit() { sed -i.bak "$1" "$2" && rm "$2.bak"; }
 
 edit "1,/^version = /s/^version = \".*\"$/version = \"$version\"/" rust/Cargo.toml
-edit "s/^\(rtemis-r8-parser = {.*version = \"\)[^\"]*\"/\1$mm\"/" rust/crates/rtemis-r8/Cargo.toml
+edit "s/^\(rtemis-r8-parser = {.*version = \"\)[^\"]*\"/\1=$version\"/" rust/crates/rtemis-r8/Cargo.toml
 edit "s/^\(rtemis-r8-macros = {.*version = \"\)[^\"]*\"/\1$mm\"/" rust/crates/rtemis-r8/Cargo.toml
 edit "s/^\(rtemis-r8 = {.*version = \"\)[^\"]*\"/\1$mm\"/" rust/crates/rtemis-r8-api/Cargo.toml
 edit "s/^\(rtemis-r8-macros = {.*version = \"\)[^\"]*\"/\1$mm\"/" rust/crates/rtemis-r8-api/Cargo.toml

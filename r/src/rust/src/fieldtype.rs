@@ -19,7 +19,7 @@ use extendr_ffi::{CAR, CDR, INTEGER, LOGICAL, PRINTNAME, R_CHAR, REAL, SEXP, SEX
 use rtemis_r8::ir::build::{self, Bounds, BuildError};
 use rtemis_r8::ir::{FieldType, Logic, Operator};
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::rules::spelling::{SPELLINGS, r_operator, takes_na_rm};
+use rtemis_r8::rules::spelling::{SPELLINGS, is_na_rm_allowed, r_operator};
 
 use crate::rview::{attr_string, inherits, is_null, sexptype, string_elt, sym_r8_name, xlen};
 
@@ -1623,7 +1623,7 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                         "probs" if op == Operator::Quantile && operands.len() == 1 => {
                             operands.push(logic(*v)?)
                         }
-                        "na.rm" if takes_na_rm(op) => {
+                        "na.rm" if is_na_rm_allowed(op) => {
                             // A rule takes one `na.rm`; a second is refused.
                             if std::mem::replace(&mut na_rm_given, true) {
                                 return Err(BuildError::RuleArgument {

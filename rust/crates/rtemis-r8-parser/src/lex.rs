@@ -3,8 +3,8 @@
 //! string, a name in backticks, or a character outside the text's tokens.
 //! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
-use crate::ir::Operator;
-use crate::rules::error::{ParseError, ParseErrorKind, TokenFound};
+use crate::Operator;
+use crate::error::{ParseError, ParseErrorKind, TokenFound};
 
 /// A half-open range of byte offsets into the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -235,10 +235,9 @@ mod tests {
     }
 
     fn refuses(text: &str) -> SourceSpan {
-        let e = crate::rules::parse_fault::word(&lex(text).expect_err(text));
-        assert_eq!(e.code, "rule_syntax", "{text}: {:?}", e.fault);
-        assert!(!e.fault.sentence(&crate::problem::Neutral).is_empty());
-        e.at
+        let e = lex(text).expect_err(text);
+        assert_eq!(e.kind().code(), "rule_syntax", "{text}: {:?}", e.kind());
+        e.span()
     }
 
     #[test]
@@ -313,8 +312,8 @@ mod tests {
 
     #[test]
     fn a_single_ampersand_suggests_the_double() {
-        let e = crate::rules::parse_fault::word(&lex("a & b").expect_err("&"));
-        let hint = e.fault.hint_text(&crate::problem::Neutral).expect("a hint");
-        assert!(hint.contains("&&"), "{hint}");
+        let e = lex("a & b").expect_err("&");
+        let op = Operator::And;
+        assert_eq!(e.kind(), &ParseErrorKind::LogicalOperatorIncomplete { op });
     }
 }
