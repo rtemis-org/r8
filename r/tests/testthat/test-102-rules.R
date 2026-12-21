@@ -526,15 +526,9 @@ test_that("a comparison with a missing constant is refused, in R and in JSONLogi
 
 test_that("else if is the flat form of if, and a parenthesized if after else the nested one", {
   # spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
-  flat <- r8_logic(quote(
-    if (a > 0) {
-      1
-    } else if (a < 0) {
-      -1
-    } else {
-      0
-    }
-  ))
+  # Air writes an `else if` chain with braces, which R's reader of rules
+  # refuses; the text holds the chain without them.
+  flat <- r8_logic(str2lang("if (a > 0) 1 else if (a < 0) -1 else 0"))
   expect_length(flat[["if"]], 5L)
   nested <- r8_logic(quote(if (a > 0) 1 else (if (a < 0) -1 else 0)))
   expect_length(nested[["if"]], 3L)

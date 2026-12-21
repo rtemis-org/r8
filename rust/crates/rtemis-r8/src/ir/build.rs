@@ -331,15 +331,17 @@ impl Message for BuildError {
                 rule_function: function,
                 argument,
             } => {
-                if argument == "na.rm" {
+                // An aggregate that takes `na.rm` refuses it only when it is
+                // repeated; any other function takes no `na.rm`.
+                let takes_na_rm = crate::rules::spelling::r_operator(function)
+                    .is_some_and(crate::rules::spelling::takes_na_rm);
+                if argument == "na.rm" && takes_na_rm {
                     format!("`{function}()` of rules takes `na.rm` once.")
                 } else if function == "quantile" {
                     format!(
                         "`quantile()` of rules takes `probs` and `na.rm` and no argument `{argument}`: one probability, by the linear interpolation of R's type 7."
                     )
-                } else if crate::rules::spelling::r_operator(function)
-                    .is_some_and(crate::rules::spelling::takes_na_rm)
-                {
+                } else if takes_na_rm {
                     format!("`{function}()` of rules takes `na.rm` and no argument `{argument}`.")
                 } else {
                     format!("`{function}()` of rules takes no argument `{argument}`.")
