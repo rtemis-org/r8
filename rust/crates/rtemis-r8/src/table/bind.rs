@@ -12,9 +12,9 @@
 use std::borrow::Cow;
 
 use crate::access::HostZone;
-use crate::diagnostic::Received;
-use crate::diagnostic::call::field_type;
+use crate::diagnostic::call::{CallExpr, call, field_type, reference};
 use crate::diagnostic::tables::TableRefusal;
+use crate::diagnostic::{Received, Suggestion};
 use crate::ir::{ColumnDef, FieldType, RuleDef, TableDef};
 use crate::message::group_digits;
 use crate::metadata::TableMetadata;
@@ -46,7 +46,9 @@ const LISTED_LEVELS: usize = 8;
 /// stores, as an unordered `type_factor_open()`, alone or within
 /// `type_option()`, takes the combined levels and any other is refused
 /// (`BindColumn` of levels, the first eight of each value's `levels(k, i)`
-/// and their number); the zone that `zone(k, i)` gives a date-time column,
+/// and their number, with the call that resolves it: the open factor of an
+/// unordered column, or, for an ordered column whose levels are the first
+/// value's in another order, the first value's type with `reorder_levels`); the zone that `zone(k, i)` gives a date-time column,
 /// where an unset zone is one zone (`BindColumn` of a zone); and the type that
 /// its metadata stores (`BindColumn` of a type). The refusal of a type writes
 /// each value's type of the column in `syntax`: the declared type, else the
@@ -93,7 +95,12 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
             .and_then(field_type)
             .map_or_else(|| "another type".to_string(), |d| syntax.call(&d))
     };
-    let differing = |k: usize, i: usize, differs: &str, first: String, found: String| {
+    let differing = |k: usize,
+                     i: usize,
+                     differs: &str,
+                     first: String,
+                     found: String,
+                     repair: Option<Suggestion>| {
         Box::new(TableRefusal::BindColumn {
             k: k as u64 + 1,
             column: names[i].as_ref().to_string(),
@@ -101,10 +108,11 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
             first: Some(first),
             found: Some(found),
             received: received(k),
+            repair,
         })
     };
     let differing_type =
-        |k: usize, i: usize| differing(k, i, "type", type_text(0, i), type_text(k, i));
+        |k: usize, i: usize| differing(k, i, "type", type_text(0, i), type_text(k, i), None);
     // The levels of a value's column, each a text or `NA`, the first eight
     // and the number of all where there are more.
     let levels_text = |k: usize, i: usize| -> String {
@@ -137,6 +145,72 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
             ty => ty,
         };
         matches!(ty, Some(FieldType::FactorOpen { ordered: false, .. }))
+    };
+    // The call that resolves differing levels of column `i` in value `k`:
+    // for an unordered column, the open factor, whose levels each value
+    // carries and a bind combines; for an ordered column whose levels are the
+    // first value's in another order, the first value's type, to which
+    // `reorder_levels` re-codes each value; none for other ordered levels,
+    // whose order no call decides. spec: R8/raven#operations
+    let levels_repair = |k: usize, i: usize| -> Option<Suggestion> {
+        let column = names[i].as_ref();
+        let first_ty = declared(column)
+            .map(|c| Cow::Borrowed(&c.ty))
+            .or_else(|| first_meta.stored_type(i).map(Cow::Borrowed))
+            .or_else(|| held_type(0, i).map(Cow::Owned))?;
+        let (inner, option) = match first_ty.as_ref() {
+            FieldType::Option { inner } => (inner.as_ref(), true),
+            ty => (ty, false),
+        };
+        let ordered = match inner {
+            FieldType::Factor { ordered, .. } | FieldType::FactorOpen { ordered, .. } => *ordered,
+            _ => false,
+        };
+        if !ordered {
+            return Some(Suggestion::call(
+                call(
+                    "R8::to_raven",
+                    &[
+                        ("x", reference("x")),
+                        (
+                            "types",
+                            CallExpr::record([(column, call("R8::factor_open", &[]))]),
+                        ),
+                    ],
+                ),
+                "declares the column's levels open in each value, which a bind combines",
+            ));
+        }
+        let (a, b) = (levels(0, i), levels(k, i));
+        let mut sorted = (a.clone(), b);
+        sorted.0.sort_unstable();
+        sorted.1.sort_unstable();
+        if sorted.0 != sorted.1 || a.iter().any(Option::is_none) {
+            return None;
+        }
+        let factor = FieldType::Factor {
+            levels: a.into_iter().flatten().map(Box::from).collect(),
+            ordered: true,
+            missing: false,
+        };
+        let ty = if option {
+            FieldType::Option {
+                inner: Box::new(factor),
+            }
+        } else {
+            factor
+        };
+        Some(Suggestion::call(
+            call(
+                "R8::to_raven",
+                &[
+                    ("x", reference("x")),
+                    ("types", CallExpr::record([(column, field_type(&ty)?)])),
+                    ("reorder_levels", CallExpr::from(true)),
+                ],
+            ),
+            "gives each value the first value's order of levels",
+        ))
     };
     let zone_text = |z: &HostZone<'_>| match z.name() {
         Some(n) => syntax.lit(&Lit::Str(n.to_string())),
@@ -184,6 +258,7 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
                         "levels",
                         levels_text(0, i),
                         levels_text(k, i),
+                        levels_repair(k, i),
                     ));
                 }
                 if combined.is_empty() {
@@ -199,7 +274,7 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
                 && let Some(b) = zone(k, i)
                 && a.name() != b.name()
             {
-                return Err(differing(k, i, "zone", zone_text(&a), zone_text(&b)));
+                return Err(differing(k, i, "zone", zone_text(&a), zone_text(&b), None));
             }
             // A column of one type: the type that the metadata of each
             // stores, such as one that `r8to_raven(types = )` gives.
@@ -598,6 +673,55 @@ mod tests {
             refused.map_err(|r| *r),
             Err(TableRefusal::BindColumn { ref differs, .. }) if differs == "levels"
         ));
+    }
+
+    #[test]
+    fn differing_levels_suggest_the_call_that_resolves_them() {
+        use crate::diagnostic::Refusal;
+        let r = q("pkg::Raven");
+        let suggested = |m: &TableMetadata, levels: [Vec<Option<String>>; 2]| -> Vec<String> {
+            match by_levels(&[(&r, m), (&r, m)], &levels, &[]) {
+                Err(refused) => refused
+                    .suggestions(&RSyntax)
+                    .iter()
+                    .map(|x| x.text(&RSyntax))
+                    .collect(),
+                Ok(_) => panic!("a refusal of the levels"),
+            }
+        };
+        let level = |l: &str| Some(l.to_string());
+        let (ab, ba) = (vec![level("a"), level("b")], vec![level("b"), level("a")]);
+        // An unordered closed factor: the open factor, which a bind combines.
+        let closed = stored(&[
+            Some(FieldType::Factor {
+                levels: ["a", "b"].map(Box::from).into(),
+                ordered: false,
+                missing: false,
+            }),
+            None,
+        ]);
+        let open = suggested(&closed, [ab.clone(), ba.clone()]);
+        assert_eq!(open.len(), 1);
+        assert!(open[0].contains("type_factor_open()"), "{open:?}");
+        // An ordered factor whose levels are the first's in another order:
+        // the first value's type, with `reorder_levels`.
+        let ordered = stored(&[
+            Some(FieldType::FactorOpen {
+                ordered: true,
+                missing: false,
+            }),
+            None,
+        ]);
+        let reorder = suggested(&ordered, [ab.clone(), ba]);
+        assert_eq!(reorder.len(), 1);
+        assert!(
+            reorder[0].contains("reorder_levels = TRUE")
+                && reorder[0].contains("ordered = TRUE")
+                && reorder[0].ends_with("gives each value the first value's order of levels"),
+            "{reorder:?}"
+        );
+        // Ordered levels of another set: no call decides their order.
+        assert!(suggested(&ordered, [ab, vec![level("a"), level("c")]]).is_empty());
     }
 
     #[test]

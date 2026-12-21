@@ -788,6 +788,26 @@ test_that("rbind() compares levels by their texts, in any encoding", {
   refuses(rbind(a, r8to_raven(data.frame(f = factor("cafe")))), "bind_column")
 })
 
+test_that("rbind() of ordered levels in another order suggests the first value's type", {
+  lo_hi <- Raven(
+    g = factor(c("lo", "hi"), levels = c("lo", "hi"), ordered = TRUE)
+  )
+  hi_lo <- Raven(g = factor("lo", levels = c("hi", "lo"), ordered = TRUE))
+  e <- refuses(rbind(lo_hi, hi_lo), "bind_column")
+  expect_match(conditionMessage(e), "reorder_levels = TRUE", fixed = TRUE)
+  first <- list(g = type_factor(levels = c("lo", "hi"), ordered = TRUE))
+  a <- r8to_raven(lo_hi, types = first, reorder_levels = TRUE)
+  b <- converted(r8to_raven(hi_lo, types = first, reorder_levels = TRUE))
+  expect_identical(
+    rbind(a, b)$g,
+    factor(c("lo", "hi", "lo"), levels = c("lo", "hi"), ordered = TRUE)
+  )
+  # Ordered levels of another set: no call decides their order.
+  mid <- Raven(g = factor("mid", ordered = TRUE))
+  e <- refuses(rbind(lo_hi, mid), "bind_column")
+  expect_no_match(conditionMessage(e), "Suggestion", fixed = TRUE)
+})
+
 test_that("rbind() refuses a unique text or number that two values hold", {
   e <- "caf\u00e9"
   K <- declare_in("tb5", {

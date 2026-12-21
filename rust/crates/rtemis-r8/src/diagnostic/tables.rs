@@ -715,6 +715,11 @@ pub enum TableRefusal {
         found: Option<String>,
         /// The value, as the host describes it.
         received: Received,
+        /// The call that resolves the difference, where one does: for levels,
+        /// the open factor of an unordered column, which a bind combines, or
+        /// the first value's type of an ordered column whose levels are the
+        /// first value's in another order.
+        repair: Option<Suggestion>,
     },
     /// A column to bind with another fact than the first value's column.
     BindFact {
@@ -1304,24 +1309,7 @@ impl Refusal for TableRefusal {
                 call("R8::to_raven", &[("x", reference("x"))]),
                 "gives a raven of each value, which keeps its column types and its rules",
             )],
-            // A factor column whose levels differ between the values: the open
-            // factor, whose levels each value carries, combines them in a bind.
-            // spec: R8/raven#operations
-            TableRefusal::BindColumn {
-                column, differs, ..
-            } if differs == "levels" => vec![Suggestion::call(
-                call(
-                    "R8::to_raven",
-                    &[
-                        ("x", reference("x")),
-                        (
-                            "types",
-                            CallExpr::record([(column.as_str(), call("R8::factor_open", &[]))]),
-                        ),
-                    ],
-                ),
-                "declares the column's levels open in each value, which a bind combines",
-            )],
+            TableRefusal::BindColumn { repair, .. } => repair.iter().cloned().collect(),
             TableRefusal::BindFact {
                 k,
                 column,
@@ -2094,6 +2082,7 @@ mod tests {
                 first: None,
                 found: None,
                 received: r(),
+                repair: None,
             },
             TableRefusal::BindFact {
                 k: 2,
@@ -2109,6 +2098,10 @@ mod tests {
                 first: Some("\"low\", \"high\"".into()),
                 found: Some("\"high\", \"low\"".into()),
                 received: r(),
+                repair: Some(Suggestion::call(
+                    call("R8::to_raven", &[("x", reference("x"))]),
+                    "gives each value the first value's order of levels",
+                )),
             },
             TableRefusal::BindRows { rows: 9, limit: 3 },
             TableRefusal::ColumnNameInvalid {
