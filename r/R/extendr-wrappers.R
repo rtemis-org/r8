@@ -687,19 +687,21 @@ r8_namespace_owner <- function(namespace) .Call(wrap__r8_namespace_owner, namesp
 #' @noRd
 r8_package_namespaces <- function(package) .Call(wrap__r8_package_namespaces, package)
 
-#' The problems of whole namespaces, each document checked once: what a
-#' declaration's own check cannot see, such as a rule that reads a field of
-#' a type declared again without that field.
+#' The refusal `package_declarations_disagree` of the problems of whole
+#' namespaces, each document checked once: what a declaration's own check
+#' cannot see, such as a rule that reads a field of a type declared again
+#' without that field.
 #'
 #' The impls of these namespaces are also checked against the registry,
 #' and two impls of one trait that make a call ambiguous are reported when
 #' one belongs to these namespaces and the other to them or to `imports`.
 #'
+#' @param package Character: The package that owns `namespaces`.
 #' @param namespaces Character: The namespaces.
 #' @param imports Character: The namespaces of the packages the package
 #'   imports.
-#' @return List: The problems, as character vectors `namespace`, `code`,
-#'   `path`, and `message`.
+#' @return `NULL` where the namespaces agree, otherwise a refusal of class
+#'   `r8_refused`.
 #' @keywords internal
 #' @noRd
 r8_check_namespaces <- function(package, namespaces, imports = character()) .Call(wrap__r8_check_namespaces, package, namespaces, imports)
