@@ -328,9 +328,6 @@ rule_expr <- function(e, env, calls = NULL) {
   if (own == "each") {
     return(each_call(each_value(e, env)))
   }
-  if ((own == "all" || own == "any") && length(e) == 2L) {
-    elementwise_error(own, rule_expr(e[[2L]], env, calls))
-  }
   word <- if (is.name(head)) {
     !is.null(.r8_rule_words[[as.character(head)]])
   } else {
@@ -1221,84 +1218,6 @@ contains_val <- function(e) {
   }
   any(vapply(as.list(e)[-1L], contains_val, logical(1)))
 } # /R8::contains_val
-
-
-# %% rule_paths ----
-#' The field paths an expression reads
-#'
-#' @param e An expression.
-#'
-#' @return Character: Each path as R writes it (`kernel$gamma`), `.x`
-#'   excluded.
-#'
-#' @keywords internal
-#' @noRd
-rule_paths <- function(e) {
-  if (is.name(e)) {
-    n <- as.character(e)
-    return(if (identical(n, ".x") || !nzchar(n)) character() else n)
-  }
-  if (!is.call(e)) {
-    return(character())
-  }
-  if (identical(e[[1L]], as.name("$"))) {
-    return(paste(deparse(e), collapse = ""))
-  }
-  unique(unlist(lapply(as.list(e)[-1L], rule_paths)))
-} # /R8::rule_paths
-
-
-# %% replace_path ----
-#' Replace a field path with .x
-#'
-#' @param e An expression.
-#' @param p Character: The path, as `rule_paths()` writes it.
-#'
-#' @return The expression with each occurrence of `p` replaced by `.x`.
-#'
-#' @keywords internal
-#' @noRd
-replace_path <- function(e, p) {
-  if (is.name(e) || (is.call(e) && identical(e[[1L]], as.name("$")))) {
-    return(
-      if (identical(paste(deparse(e), collapse = ""), p)) as.name(".x") else e
-    )
-  }
-  if (is.call(e)) {
-    for (i in seq_along(e)[-1L]) {
-      if (!is.null(e[[i]])) {
-        e[[i]] <- replace_path(e[[i]], p)
-      }
-    }
-  }
-  e
-} # /R8::replace_path
-
-
-# %% elementwise_error ----
-#' Signal the error of a one-argument all() or any()
-#'
-#' @param fn Character: `"all"` or `"any"`.
-#' @param arg The call's one argument.
-#'
-#' @return Does not return; signals `r8_declaration_error`, with the path
-#'   of the field that `arg` reads and `arg` with each read of it written
-#'   `.x`, where `arg` reads one field.
-#'
-#' @keywords internal
-#' @noRd
-elementwise_error <- function(fn, arg) {
-  paths <- rule_paths(arg)
-  one <- length(paths) == 1L
-  r8_fail(
-    "elementwise_condition_missing",
-    fn = fn,
-    path = if (one) paths,
-    condition = if (one) {
-      paste(deparse(replace_path(arg, paths)), collapse = " ")
-    }
-  )
-} # /R8::elementwise_error
 
 
 # %% as_rules ----

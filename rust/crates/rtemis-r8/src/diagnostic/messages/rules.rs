@@ -3,7 +3,7 @@
 //!
 //! spec: R8/cleanup#typed-messages
 
-use super::{Fact, FactError, FactProblem, FactSource, Source, messages, named_argument};
+use super::{Source, messages, named_argument};
 use crate::diagnostic::call::{CallExpr, call, elided, hole, source, variable};
 
 messages! {
@@ -281,28 +281,6 @@ messages! {
         s.function(&m.table_function)
     );
 
-    /// A rule calls `all()` or `any()` with one argument.
-    ElementwiseConditionMissing = "elementwise_condition_missing" {
-        /// The function, `all` or `any`.
-        word: ElementwiseWord = "fn",
-        /// The path of the one field that the argument reads, as the rule
-        /// writes it; none where the argument reads several fields.
-        path: Option<String>,
-        /// The argument, with each read of `path` written `.x`; none where
-        /// the argument reads several fields.
-        condition: Option<String>,
-    }
-    |m, s| {
-        let word = m.word.text();
-        let form = match (&m.path, &m.condition) {
-            (Some(path), Some(condition)) => format!("{word}({path}, {condition})"),
-            _ => format!("{word}(x, <condition on .x>)"),
-        };
-        format!(
-            "`{word}()` in a rule takes a vector and a condition on each of its elements, `.x`: write `{form}`."
-        )
-    };
-
     /// An argument of `calcs()` is a call of `calc()`.
     CalcsCalc = "calcs_calc" {
         /// The argument's position, from 1.
@@ -360,35 +338,4 @@ messages! {
 /// `calc()` values.
 fn calcs_count() -> CallExpr {
     call("R8::calcs", &[("n", source("n()"))])
-}
-
-/// A function of the dialect of rules that applies a condition to each
-/// element of a vector, the fact `word` of `elementwise_condition_missing`, as
-/// the host gives it: `"all"` or `"any"`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ElementwiseWord {
-    /// `all()`, whose condition holds for every element.
-    All,
-    /// `any()`, whose condition holds for one element or more.
-    Any,
-}
-
-impl ElementwiseWord {
-    /// The function's name in the dialect, which every host writes the same.
-    fn text(self) -> &'static str {
-        match self {
-            ElementwiseWord::All => "all",
-            ElementwiseWord::Any => "any",
-        }
-    }
-}
-
-impl Fact for ElementwiseWord {
-    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
-        match src.string(name)?.as_str() {
-            "all" => Ok(ElementwiseWord::All),
-            "any" => Ok(ElementwiseWord::Any),
-            _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
-        }
-    }
 }

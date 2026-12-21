@@ -874,7 +874,7 @@ mod tests {
                 "`{key}` is no record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 285);
+        assert_eq!(seen.len(), 284);
     }
 
     /// A document's unregistered types are worded by namespace, each in one
@@ -1463,26 +1463,6 @@ mod tests {
             )
             .expect("its facts"),
             "`fields` of `Dup` names `a`, `b` twice."
-        );
-        assert_eq!(
-            headline(
-                "elementwise_condition_missing",
-                HashMap::from([
-                    ("fn", vec!["any"]),
-                    ("path", vec!["kernel$gammas"]),
-                    ("condition", vec![".x >= 1"]),
-                ])
-            )
-            .expect("its facts"),
-            "`any()` in a rule takes a vector and a condition on each of its elements, `.x`: write `any(kernel$gammas, .x >= 1)`."
-        );
-        assert_eq!(
-            headline(
-                "elementwise_condition_missing",
-                HashMap::from([("fn", vec!["all"]), ("path", vec![]), ("condition", vec![])])
-            )
-            .expect("its facts"),
-            "`all()` in a rule takes a vector and a condition on each of its elements, `.x`: write `all(x, <condition on .x>)`."
         );
     }
 

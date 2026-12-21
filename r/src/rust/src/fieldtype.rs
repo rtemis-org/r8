@@ -1660,7 +1660,7 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                 if compares && operands.iter().any(build::is_missing_constant) {
                     return Err(BuildError::MissingComparison { expr: deparse(x) });
                 }
-                Ok(build::call(op, operands))
+                build::function_call(op, operands)
             }
             None => Err(BuildError::UnknownFunction {
                 nearest: nearest_function(&rule_function),

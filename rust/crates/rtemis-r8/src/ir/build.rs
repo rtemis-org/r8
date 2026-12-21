@@ -160,6 +160,18 @@ pub enum BuildError {
         /// writes it, if one is near.
         nearest: Option<String>,
     },
+    /// `all()` or `any()` of one operand, which takes a vector and a
+    /// condition on each of its elements, `.x`.
+    /// spec: R8/class-system#rules
+    ElementwiseConditionMissing {
+        /// `all` or `any`.
+        op: super::Operator,
+        /// The call of two operands that the suggestion writes: `op` of the
+        /// field that the operand reads and of the operand with each read of
+        /// that field written `.x`; `None` where the operand reads no field or
+        /// several.
+        form: Option<Logic>,
+    },
     /// A comparison with the missing constant.
     MissingComparison {
         /// The comparison, as the host writes it.
@@ -336,6 +348,18 @@ impl Message for BuildError {
                     functions.join(", ")
                 )
             }
+            BuildError::ElementwiseConditionMissing { op, form } => {
+                let word = s
+                    .spelling(*op, crate::rules::spelling::Form::Function)
+                    .unwrap_or_else(|| op.as_str());
+                let form = match form {
+                    Some(f) => crate::rules::text::text_in(f, s),
+                    None => format!("{word}(x, <condition on .x>)"),
+                };
+                format!(
+                    "`{word}()` in a rule takes a vector and a condition on each of its elements, `.x`: write `{form}`."
+                )
+            }
             BuildError::MissingComparison { expr } => format!(
                 "`{expr}` compares with NA, which is missing for every value; is.na() tests a missing value."
             ),
@@ -411,7 +435,7 @@ impl fmt::Display for BuildError {
 impl BuildError {
     /// The codes that [`BuildError::code`] gives, each an entry of the
     /// catalog (`crate::diagnostic::catalog`).
-    pub const CODES: [&'static str; 49] = [
+    pub const CODES: [&'static str; 50] = [
         "number_invalid",
         "integer_invalid",
         "count_invalid",
@@ -446,6 +470,7 @@ impl BuildError {
         "rule_indexes_field",
         "rule_braces_not_one_expression",
         "unknown_rule_function",
+        "elementwise_condition_missing",
         "rule_compares_na",
         "rule_na_rm_invalid",
         "unknown_rule_argument",
@@ -505,6 +530,7 @@ impl BuildError {
             BuildError::RuleIndex { .. } => "rule_indexes_field",
             BuildError::Braces { .. } => "rule_braces_not_one_expression",
             BuildError::UnknownFunction { .. } => "unknown_rule_function",
+            BuildError::ElementwiseConditionMissing { .. } => "elementwise_condition_missing",
             BuildError::MissingComparison { .. } => "rule_compares_na",
             BuildError::NaRm { .. } => "rule_na_rm_invalid",
             BuildError::RuleArgument { .. } => "unknown_rule_argument",
@@ -1052,6 +1078,65 @@ pub fn is_variant(x: Logic, variant: Logic) -> Built<Logic> {
     Ok(call(super::Operator::IsVariant, vec![x, variant]))
 }
 
+/// The refusal of `op`, `all` or `any`, of the one operand `operand`: its
+/// suggestion writes `op` of the field that `operand` reads and of `operand`
+/// with each read of that field written `.x`, where `operand` reads one field
+/// other than `.x`.
+/// spec: R8/class-system#rules
+fn elementwise_condition_missing(op: super::Operator, operand: &Logic) -> BuildError {
+    fn paths<'a>(e: &'a Logic, out: &mut Vec<&'a super::FieldPath>) {
+        match e {
+            Logic::Path(p) => {
+                if !out.contains(&p) {
+                    out.push(p);
+                }
+            }
+            Logic::Array(items) => items.iter().for_each(|x| paths(x, out)),
+            Logic::Call { args, .. } => args.iter().for_each(|x| paths(x, out)),
+            _ => {}
+        }
+    }
+    fn element(e: &Logic, field: &super::FieldPath, x: &Logic) -> Logic {
+        match e {
+            Logic::Path(p) if p == field => x.clone(),
+            Logic::Array(items) => {
+                Logic::Array(items.iter().map(|i| element(i, field, x)).collect())
+            }
+            Logic::Call { op, args } => {
+                call(*op, args.iter().map(|a| element(a, field, x)).collect())
+            }
+            other => other.clone(),
+        }
+    }
+    let Ok(x) = path(&[".x"]) else {
+        return BuildError::ElementwiseConditionMissing { op, form: None };
+    };
+    let mut read = Vec::new();
+    paths(operand, &mut read);
+    read.retain(|p| !matches!(&x, Logic::Path(e) if e == *p));
+    let form = match read.as_slice() {
+        [field] => Some(call(
+            op,
+            vec![Logic::Path((*field).clone()), element(operand, field, &x)],
+        )),
+        _ => None,
+    };
+    BuildError::ElementwiseConditionMissing { op, form }
+}
+
+/// The call of the function `op` of the dialect on `operands`, as R's reader
+/// of rules builds it: `elementwise_condition_missing` for `all()` or `any()`
+/// of one operand, whose suggestion writes `op` of the field that the operand
+/// reads and of the operand with each read of that field written `.x`.
+/// spec: R8/class-system#rules
+pub fn function_call(op: super::Operator, operands: Vec<Logic>) -> Built<Logic> {
+    use super::Operator as O;
+    match (op, operands.as_slice()) {
+        (O::All | O::Any, [one]) => Err(elementwise_condition_missing(op, one)),
+        _ => Ok(call(op, operands)),
+    }
+}
+
 /// An operation of the dialect with its operands as an array.
 pub fn call(op: super::Operator, args: Vec<Logic>) -> Logic {
     Logic::Call {
@@ -1064,6 +1149,52 @@ pub fn call(op: super::Operator, args: Vec<Logic>) -> Logic {
 mod tests {
     use super::*;
     use crate::rules::read::{Kind, PathFound};
+
+    /// A one-operand `all()` or `any()` suggests the call of two operands
+    /// over the one field that its operand reads, with each read of it
+    /// written `.x`, in the host's syntax; an operand of two fields gives the
+    /// general form.
+    #[test]
+    fn a_one_operand_all_or_any_suggests_the_call_over_its_field() {
+        use crate::ir::Operator as O;
+        use crate::problem::RSyntax;
+        let text = |op: O, operand: Logic| {
+            let e = elementwise_condition_missing(op, &operand);
+            assert_eq!(e.code(), "elementwise_condition_missing");
+            e.text(&RSyntax)
+        };
+        let field = |names: &[&str]| path(names).unwrap();
+        assert_eq!(
+            text(
+                O::All,
+                call(
+                    O::Gt,
+                    vec![
+                        field(&["values"]),
+                        Logic::Double(crate::ir::Double::constant(0.0).unwrap())
+                    ]
+                )
+            ),
+            "`all()` in a rule takes a vector and a condition on each of its elements, `.x`: write `all(values, .x > 0)`."
+        );
+        assert_eq!(
+            text(
+                O::Any,
+                call(
+                    O::Ge,
+                    vec![
+                        field(&["kernel", "gammas"]),
+                        Logic::Double(crate::ir::Double::constant(1.0).unwrap())
+                    ]
+                )
+            ),
+            "`any()` in a rule takes a vector and a condition on each of its elements, `.x`: write `any(kernel$gammas, .x >= 1)`."
+        );
+        assert_eq!(
+            text(O::All, call(O::Lt, vec![field(&["a"]), field(&["b"])])),
+            "`all()` in a rule takes a vector and a condition on each of its elements, `.x`: write `all(x, <condition on .x>)`."
+        );
+    }
 
     /// Each error's code is one of [`BuildError::CODES`], each code is the
     /// code of one condition, and each is an entry of the catalog.
@@ -1128,6 +1259,10 @@ mod tests {
             BuildError::UnknownFunction {
                 name: text(),
                 nearest: None,
+            },
+            BuildError::ElementwiseConditionMissing {
+                op: crate::ir::Operator::All,
+                form: None,
             },
             BuildError::MissingComparison { expr: text() },
             BuildError::NaRm {

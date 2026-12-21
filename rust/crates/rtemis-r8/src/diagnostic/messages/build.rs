@@ -14,11 +14,13 @@ use crate::ir::build::BuildError;
 use crate::problem::Syntax;
 use crate::rules::read::{Kind, PathFound, ReadFault, TagFound};
 
-/// The codes of [`BuildError`] that the core words from the error: every code
-/// but the five that a host words as the record of a relation or of an
-/// argument of the wrong kind, with the argument it received
+/// The codes of [`BuildError`] that the core words from the facts that a host
+/// names: every code but the five that a host words as the record of a
+/// relation or of an argument of the wrong kind, with the argument it received
 /// (`pattern_invalid`, `zone_unknown`, `factor_levels_missing`,
-/// `not_character_type`, and `not_field_type`).
+/// `not_character_type`, and `not_field_type`), and
+/// `elementwise_condition_missing`, whose suggestion is a tree of the dialect
+/// that R's reader builds ([`crate::ir::build::function_call`]).
 pub const KEYS: &[&str] = &[
     "number_invalid",
     "integer_invalid",
@@ -235,7 +237,8 @@ mod tests {
     use super::*;
 
     /// The keys are the codes of [`BuildError`] but the five that a host
-    /// words as another record, and the reader's codes among them.
+    /// words as another record and the one whose fact is a tree, and the
+    /// reader's codes among them.
     #[test]
     fn the_keys_are_the_codes_worded_by_the_core() {
         let records = [
@@ -244,6 +247,7 @@ mod tests {
             "factor_levels_missing",
             "not_character_type",
             "not_field_type",
+            "elementwise_condition_missing",
         ];
         let mut want: Vec<&str> = BuildError::CODES
             .into_iter()

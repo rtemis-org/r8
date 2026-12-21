@@ -7,7 +7,8 @@
 # them in a run of these tests, renders as `fixtures/messages.txt` holds it. A
 # sample of a value's problems names its recipe instead, the call that R8
 # refuses (`golden_recipes()`), whose call of `r8_message()` gives its key,
-# facts, and severity when the test runs.
+# facts, and severity when the test runs; a sample of a record that the core
+# words from a tree of the dialect names its recipe, whose record R8 raises.
 # The file holds no R8 value, whose record a change of R8's format makes
 # unreadable: a fact that held one names it (class `r8_golden_build`), and
 # `golden_builds()` builds it by R8's calls when the test runs.
@@ -22,10 +23,11 @@
 # recorded as text, its spaces included, and renders as recorded.
 message_golden <- function(sample) {
   head <- paste0("## ", sample[["key"]], " (", sample[["severity"]], ")")
-  v <- tryCatch(
-    r8_message(sample[["key"]], sample[["facts"]], sample[["severity"]]),
-    error = function(e) e
-  )
+  v <- sample[["record"]] %||%
+    tryCatch(
+      r8_message(sample[["key"]], sample[["facts"]], sample[["severity"]]),
+      error = function(e) e
+    )
   if (inherits(v, "error")) {
     return(c(head, paste0("refused: ", conditionMessage(v)), ""))
   }
@@ -290,9 +292,11 @@ is_build <- function(x) inherits(x, "r8_golden_build")
 # caller saves and restores it around the recipes, except around a recipe of
 # attribute `traits`, which declares a generic or a trait, whose state R holds
 # beside the registry: its declarations stay in the session, as the test that
-# recorded its sample makes them.
+# recorded its sample makes them. A recipe of attribute `record` gives the
+# first record that R8 raises in place of a value's problems.
 golden_recipes <- function() {
   kept <- function(recipe) structure(recipe, traits = TRUE)
+  raised <- function(recipe) structure(recipe, record = TRUE)
   range <- function() {
     declare_in("bounds", {
       new_struct(
@@ -830,14 +834,24 @@ golden_recipes <- function() {
         .POSIXct(NaN, tz = "UTC"),
         type_posixct(zone = "UTC")
       )()
-    }
+    },
+    all_one_field = raised(function() {
+      rule(all(values > 0), description = "m", id = "POS")
+    }),
+    any_one_path = raised(function() {
+      rule(any(kernel$gammas >= 1), description = "m", id = "ANY")
+    }),
+    all_two_fields = raised(function() {
+      rule(all(a < b), description = "m", id = "PAIR")
+    })
   )
 }
 
 # The lines of the sample that the recipe `name` of `recipes` raises: the
 # first call of `r8_message()` for a value's problems gives its key, facts, and
-# severity and ends the recipe, and `message_golden()` renders them. NULL where
-# a package that the recipe needs is not installed.
+# severity and ends the recipe, or, for a recipe of attribute `record`, the
+# first record that `r8_raise()` receives; `message_golden()` renders them.
+# NULL where a package that the recipe needs is not installed.
 golden_made <- function(recipes, name) {
   recipe <- recipes[[name]]
   for (p in attr(recipe, "needs")) {
@@ -846,23 +860,36 @@ golden_made <- function(recipes, name) {
     }
   }
   real <- r8_message
+  real_raise <- r8_raise
+  record <- isTRUE(attr(recipe, "record"))
   got <- NULL
+  captured <- function() {
+    stop(structure(
+      class = c("r8_golden_captured", "error", "condition"),
+      list(message = "captured", call = NULL)
+    ))
+  }
   testthat::with_mocked_bindings(
     tryCatch(recipe(), r8_golden_captured = function(c) NULL),
     r8_message = function(key, facts, severity) {
-      if (!is.null(got) || !startsWith(key, "value_problems")) {
+      if (record || !is.null(got) || !startsWith(key, "value_problems")) {
         return(real(key, facts, severity))
       }
       got <<- list(key = key, facts = facts, severity = severity)
-      stop(structure(
-        class = c("r8_golden_captured", "error", "condition"),
-        list(message = "captured", call = NULL)
-      ))
+      captured()
+    },
+    r8_raise = function(r, ...) {
+      if (!record || !is.null(got)) {
+        return(real_raise(r, ...))
+      }
+      got <<- list(key = r[["code"]], severity = r[["severity"]], record = r)
+      captured()
     },
     .package = "R8"
   )
   if (is.null(got)) {
-    return(c(paste0("## recipe ", name, " raises no value's problems"), ""))
+    what <- if (record) "no record" else "no value's problems"
+    return(c(paste0("## recipe ", name, " raises ", what), ""))
   }
   message_golden(got)
 }
