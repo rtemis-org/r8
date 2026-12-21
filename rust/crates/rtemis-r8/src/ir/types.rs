@@ -5,6 +5,8 @@
 //! `option(vec(type_double(min = 0)))` is
 //! `{"kind": "option", "inner": {"kind": "vec", "element": {"kind": "double", "min": 0}}}`.
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 
 use super::decl::RuleDef;
@@ -135,7 +137,7 @@ impl IntegerType {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "IntegerType"))]
 #[serde(deny_unknown_fields)]
-struct IntegerTypeJson {
+struct IntegerTypeJson<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// The smallest value, included.
     min: Option<i32>,
@@ -144,31 +146,32 @@ struct IntegerTypeJson {
     max: Option<i32>,
     /// The admitted values, when the domain is a closed set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    values: Option<Box<[i32]>>,
+    values: Option<Cow<'a, [i32]>>,
     #[serde(default, skip_serializing_if = "is_false")]
     /// A double whose elements are finite, whole, and within -2147483647 to
     /// 2147483647 is a form of the value, stored as integers.
     whole_doubles: bool,
 }
 
-impl TryFrom<IntegerTypeJson> for IntegerType {
+impl TryFrom<IntegerTypeJson<'_>> for IntegerType {
     type Error = String;
-    fn try_from(j: IntegerTypeJson) -> Result<Self, String> {
+    fn try_from(j: IntegerTypeJson<'_>) -> Result<Self, String> {
         Ok(IntegerType {
             min: j.min,
             max: j.max,
-            values: j.values,
+            values: j.values.map(|v| v.into_owned().into_boxed_slice()),
             whole_doubles: j.whole_doubles,
         })
     }
 }
 
-impl From<IntegerType> for IntegerTypeJson {
-    fn from(t: IntegerType) -> Self {
+/// The document's form of `t`, which borrows its admitted values.
+impl<'a> From<&'a IntegerType> for IntegerTypeJson<'a> {
+    fn from(t: &'a IntegerType) -> Self {
         IntegerTypeJson {
             min: t.min,
             max: t.max,
-            values: t.values,
+            values: t.values.as_deref().map(Cow::Borrowed),
             whole_doubles: t.whole_doubles,
         }
     }
@@ -176,7 +179,7 @@ impl From<IntegerType> for IntegerTypeJson {
 
 impl Serialize for IntegerType {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        IntegerTypeJson::from(self.clone()).serialize(s)
+        IntegerTypeJson::from(self).serialize(s)
     }
 }
 
@@ -265,7 +268,7 @@ impl DoubleType {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "DoubleType"))]
 #[serde(deny_unknown_fields)]
-struct DoubleTypeJson {
+struct DoubleTypeJson<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// The smallest value.
     min: Option<f64>,
@@ -286,28 +289,29 @@ struct DoubleTypeJson {
     nan: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// The admitted values.
-    values: Option<Box<[f64]>>,
+    values: Option<Cow<'a, [f64]>>,
     #[serde(default, skip_serializing_if = "is_false")]
     /// Integers are a form of the value, stored as doubles.
     integers: bool,
 }
 
-impl TryFrom<DoubleTypeJson> for DoubleType {
+impl TryFrom<DoubleTypeJson<'_>> for DoubleType {
     type Error = String;
-    fn try_from(j: DoubleTypeJson) -> Result<Self, String> {
+    fn try_from(j: DoubleTypeJson<'_>) -> Result<Self, String> {
         Ok(DoubleType {
             lower: side(j.min, j.exclusive_min, ("min", "exclusive_min"))?,
             upper: side(j.max, j.exclusive_max, ("max", "exclusive_max"))?,
             infinite: j.infinite,
             nan: j.nan,
-            values: j.values,
+            values: j.values.map(|v| v.into_owned().into_boxed_slice()),
             integers: j.integers,
         })
     }
 }
 
-impl From<DoubleType> for DoubleTypeJson {
-    fn from(t: DoubleType) -> Self {
+/// The document's form of `t`, which borrows its admitted values.
+impl<'a> From<&'a DoubleType> for DoubleTypeJson<'a> {
+    fn from(t: &'a DoubleType) -> Self {
         let (min, exclusive_min) = members(t.lower);
         let (max, exclusive_max) = members(t.upper);
         DoubleTypeJson {
@@ -317,7 +321,7 @@ impl From<DoubleType> for DoubleTypeJson {
             exclusive_max,
             infinite: t.infinite,
             nan: t.nan,
-            values: t.values,
+            values: t.values.as_deref().map(Cow::Borrowed),
             integers: t.integers,
         }
     }
@@ -325,7 +329,7 @@ impl From<DoubleType> for DoubleTypeJson {
 
 impl Serialize for DoubleType {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        DoubleTypeJson::from(self.clone()).serialize(s)
+        DoubleTypeJson::from(self).serialize(s)
     }
 }
 
