@@ -1042,13 +1042,24 @@ fn compare_numbers(
     })
 }
 
-/// The literals of an `in`, by kind.
-enum Set<'e> {
-    Numbers(Vec<u64>),
-    Times(HashSet<i64>),
-    Texts(HashSet<&'e str>),
-    Bools([bool; 2]),
-    Empty,
+/// The literals of an `in`, each kind apart, so that a needle matches an item
+/// exactly where the eager path's equality (`eval::scalar_eq()`) holds: a
+/// number a number; a string a string, or a date, a date-time, or a civil
+/// date-time that the string writes; an instant an instant of its kind, or a
+/// string that writes it; and a logical a logical. A null item matches
+/// nothing, since a missing needle makes the `in` missing first, and an item
+/// of another kind, such as an array, matches no needle of a column.
+/// spec: R8/class-system#rules
+#[derive(Default)]
+struct Set<'e> {
+    numbers: Vec<u64>,
+    texts: HashSet<&'e str>,
+    bools: [bool; 2],
+    /// The days, microseconds, and civil microseconds of the items of each
+    /// kind of instant.
+    instants: [HashSet<i64>; 3],
+    /// Whether an item is an instant, which a string needle can write.
+    has_instants: bool,
 }
 
 /// A number as a key: equal numbers have one, and 0 and -0.
@@ -1056,50 +1067,92 @@ fn key(x: f64) -> u64 {
     (x + 0.0).to_bits()
 }
 
+/// The place of the kind of instant `of` in [`Set::instants`].
+fn slot(of: Instant) -> usize {
+    match of {
+        Instant::Date => 0,
+        Instant::DateTime => 1,
+        Instant::Civil => 2,
+    }
+}
+
+/// The instant of each kind that the string `s` writes, where it writes one.
+fn written_instants(s: &str) -> [Option<i64>; 3] {
+    use crate::access::{valid_civil_datetime, valid_date, valid_posixct};
+    use crate::canonical::{civil_datetime_micros, date_days, datetime_micros};
+    [
+        valid_date(s).then(|| date_days(s)),
+        valid_posixct(s).then(|| datetime_micros(s)),
+        valid_civil_datetime(s).then(|| civil_datetime_micros(s)),
+    ]
+}
+
+/// Whether the string `x` writes an instant item of `xs`, a date, a
+/// date-time, or a civil date-time, as the eager path's equality reads a
+/// string compared with an instant.
+fn text_writes_an_item(x: &str, xs: &[Scalar]) -> bool {
+    let mut written = None;
+    xs.iter().any(|y| {
+        let (k, t) = match y {
+            Scalar::Date(t) => (0, t),
+            Scalar::DateTime(t) => (1, t),
+            Scalar::Civil(t) => (2, t),
+            _ => return false,
+        };
+        written.get_or_insert_with(|| written_instants(x))[k] == Some(*t)
+    })
+}
+
 impl<'e> Set<'e> {
     fn of(xs: &'e [Scalar]) -> Set<'e> {
-        match xs.first() {
-            Some(Scalar::Num(_)) => {
-                let mut keys: Vec<u64> = xs
-                    .iter()
-                    .filter_map(|x| match x {
-                        Scalar::Num(x) => Some(key(*x)),
-                        _ => None,
-                    })
-                    .collect();
-                keys.sort_unstable();
-                Set::Numbers(keys)
+        let mut set = Set::default();
+        for x in xs {
+            match x {
+                Scalar::Num(x) => set.numbers.push(key(*x)),
+                Scalar::Str(t) => {
+                    set.texts.insert(t.as_str());
+                }
+                Scalar::Bool(b) => set.bools[usize::from(*b)] = true,
+                Scalar::Date(t) | Scalar::DateTime(t) | Scalar::Civil(t) => {
+                    let k = match x {
+                        Scalar::Date(_) => 0,
+                        Scalar::DateTime(_) => 1,
+                        _ => 2,
+                    };
+                    set.instants[k].insert(*t);
+                    set.has_instants = true;
+                }
+                _ => {}
             }
-            Some(Scalar::Date(_) | Scalar::DateTime(_) | Scalar::Civil(_)) => Set::Times(
-                xs.iter()
-                    .filter_map(|x| match x {
-                        Scalar::Date(x) | Scalar::DateTime(x) | Scalar::Civil(x) => Some(*x),
-                        _ => None,
-                    })
-                    .collect(),
-            ),
-            Some(Scalar::Str(_)) => Set::Texts(
-                xs.iter()
-                    .filter_map(|x| match x {
-                        Scalar::Str(x) => Some(x.as_str()),
-                        _ => None,
-                    })
-                    .collect(),
-            ),
-            Some(Scalar::Bool(_)) => Set::Bools([
-                xs.contains(&Scalar::Bool(false)),
-                xs.contains(&Scalar::Bool(true)),
-            ]),
-            _ => Set::Empty,
         }
+        set.numbers.sort_unstable();
+        set
     }
 
     fn number(&self, x: f64) -> bool {
-        match self {
-            Set::Numbers(keys) if keys.len() <= 8 => keys.contains(&key(x)),
-            Set::Numbers(keys) => keys.binary_search(&key(x)).is_ok(),
-            _ => false,
+        if self.numbers.len() <= 8 {
+            self.numbers.contains(&key(x))
+        } else {
+            self.numbers.binary_search(&key(x)).is_ok()
         }
+    }
+
+    /// Whether the string `t` is an item, or writes an instant of an item.
+    fn text(&self, t: &str) -> bool {
+        self.texts.contains(t)
+            || (self.has_instants
+                && written_instants(t)
+                    .into_iter()
+                    .zip(&self.instants)
+                    .any(|(w, k)| w.is_some_and(|w| k.contains(&w))))
+    }
+
+    /// The instants of the kind `of` that an item is or writes.
+    fn instants_of(&self, of: Instant) -> HashSet<i64> {
+        let k = slot(of);
+        let mut out = self.instants[k].clone();
+        out.extend(self.texts.iter().filter_map(|t| written_instants(t)[k]));
+        out
     }
 }
 
@@ -3014,6 +3067,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 if let [Expr::Cell(k), Expr::Lit(Scalar::Array(xs))] = args
                     && let Some(x) = self.by_key(e, *k, lo, hi, |x| {
                         xs.iter().any(|y| matches!(y, Scalar::Str(y) if y == x))
+                            || text_writes_an_item(x, xs)
                     })
                 {
                     return Ok(Block::Bool(x));
@@ -3380,12 +3434,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     ) -> Result<Block<'e, 'a>, RowsNotEvaluated> {
         let set = Set::of(xs);
         if let Block::Label(codes, levels) = needle {
-            return Ok(Block::Bool(self.by_level(
-                e,
-                levels,
-                codes,
-                |l| matches!(&set, Set::Texts(t) if t.contains(l)),
-            )));
+            return Ok(Block::Bool(
+                self.by_level(e, levels, codes, |l| set.text(l)),
+            ));
         }
         if needle.is_number() || matches!(needle, Block::Nothing(_)) {
             let (x, s) = needle.numbers(n)?;
@@ -3398,13 +3449,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             });
             return Ok(Block::Bool(overlay(out, s)));
         }
-        if needle.is_time() {
+        if let Some(of) = needle.instant() {
+            let items = set.instants_of(of);
             return Ok(Block::Bool(
                 (0..n)
-                    .map(|i| match (needle.time(i), &set) {
-                        (Ok(t), Set::Times(ts)) => u8::from(ts.contains(&t)),
-                        (Ok(_), _) => 0,
-                        (Err(s), _) => logical_of_state(s),
+                    .map(|i| match needle.time(i) {
+                        Ok(t) => u8::from(items.contains(&t)),
+                        Err(s) => logical_of_state(s),
                     })
                     .collect(),
             ));
@@ -3412,10 +3463,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         if needle.is_text() {
             return Ok(Block::Bool(
                 (0..n)
-                    .map(|i| match (needle.text(i), &set) {
-                        (Ok(t), Set::Texts(ts)) => u8::from(ts.contains(t)),
-                        (Ok(_), _) => 0,
-                        (Err(s), _) => logical_of_state(s),
+                    .map(|i| match needle.text(i) {
+                        Ok(t) => u8::from(set.text(t)),
+                        Err(s) => logical_of_state(s),
                     })
                     .collect(),
             ));
@@ -3423,10 +3473,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         match needle {
             Block::Bool(x) => Ok(Block::Bool(
                 x.iter()
-                    .map(|&v| match (v, &set) {
-                        (0 | 1, Set::Bools(b)) => u8::from(b[v as usize]),
-                        (0 | 1, _) => 0,
-                        (v, _) => v,
+                    .map(|&v| match v {
+                        0 | 1 => u8::from(set.bools[v as usize]),
+                        v => v,
                     })
                     .collect(),
             )),

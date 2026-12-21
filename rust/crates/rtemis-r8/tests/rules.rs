@@ -572,3 +572,69 @@ fn an_if_without_else_raises_one_condition_with_its_forms() {
     assert_eq!(e.len(), 1, "{e:?}");
     assert_eq!(e[0].code, "rule_arity");
 }
+
+/// An `in` over an array of items of several kinds, or with a null item,
+/// gives each row of a table the outcome that the rule gives the row's
+/// values one at a time: the compiled path over the table's columns agrees
+/// with the eager path over a struct, row by row, for the rule and for its
+/// negation, so that a true, a false, and a missing result each agree.
+/// spec: R8/class-system#rules
+#[test]
+fn an_in_of_mixed_items_agrees_between_the_compiled_and_eager_paths() {
+    let option = |kind: &str| json!({"kind": "option", "inner": {"kind": kind}});
+    let doc = IrDocument::from_json(
+        &json!({"$ir": 1, "namespace": "ns", "types": [
+            {"kind": "struct", "name": "R", "version": 1, "fields": [
+                {"name": "x", "type": option("double")},
+                {"name": "s", "type": option("character")},
+                {"name": "d", "type": option("date")}
+            ]}
+        ]})
+        .to_string(),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap();
+    let fields = &struct_of(&doc, "R").fields;
+    let (x, s, d) = (
+        json!([1.0, 2.0, null]),
+        json!(["a", "2020-01-01", null]),
+        json!(["2020-01-01", "2020-01-02", null]),
+    );
+    let table = json!({"$length": 3, "x": x, "s": s, "d": d});
+    for (column, items) in [
+        ("x", json!([null, 1])),
+        ("x", json!([1, "a"])),
+        ("x", json!(["a", null, 2.0])),
+        ("s", json!([1, "a"])),
+        ("s", json!([null, "a"])),
+        ("d", json!([1, "2020-01-01"])),
+        ("d", json!([null, "2020-01-02", 3])),
+    ] {
+        let condition = json!({"in": [{"val": [column]}, items]});
+        for invariant in [condition.clone(), json!({"!": [condition]})] {
+            let rule: RuleDef = serde_json::from_value(json!({"invariant": invariant})).unwrap();
+            let eager = CompiledRule::compile(&rule, fields, &doc).unwrap();
+            let by_value: Vec<usize> = (0..3)
+                .filter(|&i| {
+                    let value = json!({"x": x[i], "s": s[i], "d": d[i]});
+                    eager
+                        .check_access(rtemis_r8::access::Json::new(&value), fields, &doc)
+                        .unwrap()
+                        != Outcome::Holds
+                })
+                .collect();
+            let compiled = RowRule::compile(&rule, &fields.as_slice(), &doc).unwrap();
+            let by_rows: Vec<usize> = compiled
+                .failing(rtemis_r8::access::Json::new(&table), 3)
+                .unwrap()
+                .rows
+                .iter()
+                .map(|&(row, error)| {
+                    assert_eq!(error, None, "{invariant}");
+                    row
+                })
+                .collect();
+            assert_eq!(by_rows, by_value, "{invariant}");
+        }
+    }
+}
