@@ -125,7 +125,9 @@ def r_lines() -> int:
 def rust_lines() -> int:
     """The cases of `rust_line_uses_json()`: the calls and declarations of
     `to_value()` and `from_value()` that use JSON, and R's readers of that
-    name."""
+    name; the calls and declarations of `from_json()` and `to_json()`, and
+    not R8's exports `r8_to_json()` and `r8from_json()`; and a map of JSON
+    values."""
     cases = [
         ("let v: Value = serde_json::from_value(x)?;", True),
         ("let d = crate::ir::json::test_support::from_value(v, &l);", True),
@@ -143,6 +145,15 @@ def rust_lines() -> int:
         ("Ok(record_json(&record))", True),
         ("fn record_json(d: &rtemis_r8::diagnostic::Diagnostic) -> String {", True),
         ("let record = d.record(&s);", False),
+        ("let d = Diagnostic::from_json(&v)?;", True),
+        ("pub fn from_json_text(text: &str) -> Result<Self, String> {", True),
+        ("received_of(x).to_json()", True),
+        ("pub fn to_json(&self, s: &dyn Syntax) -> Value {", True),
+        ("fn r8_to_json(x: Robj) -> Result<Robj> {", False),
+        ("let x = r8from_json(text);", False),
+        ("pub rest: Map<String, Value>,", True),
+        ("fn members(&self) -> serde_json::Map<String, Value> {", True),
+        ("let m: HashMap<String, Value> = h;", False),
     ]
     failed = 0
     for line, want in cases:
