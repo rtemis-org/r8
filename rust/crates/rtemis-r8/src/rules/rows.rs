@@ -1381,16 +1381,19 @@ pub enum OperandFault {
     BranchKinds,
     /// The operands of a comparison are of two kinds.
     CompareKinds,
-    /// The operand of `%in%` gives no cells.
+    /// The operand of `in` (R's `%in%`) gives no cells.
     MemberOperand,
     /// The cells of an operand are of more than one kind.
     CellKinds,
 }
 
 impl OperandFault {
-    /// The fault, as a message states it after its subject.
-    pub fn text(self) -> &'static str {
-        match self {
+    /// `self` and the syntax `s` -> the fault, as a message states it after
+    /// its subject, an operator by its spelling in `s`
+    /// ([`super::text::operator_in`]): `in` in the host-neutral syntax and
+    /// `%in%` in R. spec: R8/cleanup#typed-messages
+    pub fn text(self, s: &dyn crate::problem::Syntax) -> String {
+        let fixed = match self {
             OperandFault::LogicalKind => "a condition gives values of another kind than logical",
             OperandFault::NumberKind => "an operand read as numbers gives values of another kind",
             OperandFault::ExtremeKind => "the operand of `first()` or `last()` has no kind",
@@ -1401,9 +1404,15 @@ impl OperandFault {
                 "the branches of an `if` give values of more than one kind"
             }
             OperandFault::CompareKinds => "the operands of a comparison are of two kinds",
-            OperandFault::MemberOperand => "the operand of `%in%` gives no cells",
+            OperandFault::MemberOperand => {
+                return format!(
+                    "the operand of `{}` gives no cells",
+                    super::text::operator_in(crate::ir::Operator::In, s)
+                );
+            }
             OperandFault::CellKinds => "the cells of the operand are of more than one kind",
-        }
+        };
+        fixed.to_string()
     }
 }
 
@@ -1432,18 +1441,27 @@ pub enum CallCause {
     },
 }
 
-impl std::fmt::Display for RowsNotEvaluated {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl RowsNotEvaluated {
+    /// `self` and the syntax `s` -> the cause, as a message states it after
+    /// its subject, an operator by its spelling in `s`.
+    /// spec: R8/cleanup#typed-messages
+    pub fn text(&self, s: &dyn crate::problem::Syntax) -> String {
         match self {
-            RowsNotEvaluated::TooManyRows(rows) => write!(
-                f,
+            RowsNotEvaluated::TooManyRows(rows) => format!(
                 "rows are chosen in a table of at most 4,294,967,295; this one has {}",
                 crate::message::group_digits(*rows as u64)
             ),
-            RowsNotEvaluated::Row(e) => f.write_str(e.cause.text()),
-            RowsNotEvaluated::Call { cause, .. } => write!(f, "{cause}"),
-            RowsNotEvaluated::Internal(fault) => f.write_str(fault.text()),
+            RowsNotEvaluated::Row(e) => e.cause.text().to_string(),
+            RowsNotEvaluated::Call { cause, .. } => cause.to_string(),
+            RowsNotEvaluated::Internal(fault) => fault.text(s),
         }
+    }
+}
+
+/// The cause in the host-neutral syntax ([`RowsNotEvaluated::text`]).
+impl std::fmt::Display for RowsNotEvaluated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text(&crate::problem::Neutral))
     }
 }
 
@@ -1486,7 +1504,7 @@ impl TableNotRead {
                     crate::message::group_digits(*rows as u64)
                 )
             }
-            TableNotRead::Rows(e) => e.to_string(),
+            TableNotRead::Rows(e) => e.text(s),
         }
     }
 }

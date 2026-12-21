@@ -2047,7 +2047,7 @@ impl Check {
             )),
             Check::EachCall => Some("the value holds no member `expr`".to_string()),
             Check::TableRead(why) => Some(why.text(s)),
-            Check::Rows(fault) => Some(fault.text().to_string()),
+            Check::Rows(fault) => Some(fault.text(s)),
             Check::PivotCells => Some("the pivot holds no aggregates".to_string()),
             Check::OwnType { .. } => Some("the registry does not hold it".to_string()),
             Check::MathLibrary { given } => Some(format!(
@@ -2858,7 +2858,16 @@ mod tests {
         );
         assert_eq!(
             d.cause.map(|c| c.headline).as_deref(),
-            Some(OperandFault::LogicalKind.text())
+            Some(OperandFault::LogicalKind.text(&RSyntax).as_str())
+        );
+        // An operator in the fault is the syntax's spelling.
+        assert_eq!(
+            OperandFault::MemberOperand.text(&RSyntax),
+            "the operand of `%in%` gives no cells"
+        );
+        assert_eq!(
+            OperandFault::MemberOperand.text(&crate::problem::Neutral),
+            "the operand of `in` gives no cells"
         );
         let d = Internal::record_of(&Check::PivotCells, &RSyntax);
         assert_eq!(
