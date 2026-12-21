@@ -50,6 +50,12 @@ pub struct LayoutOptions {
     /// rule of the table (`r8inspect()` in R).
     /// spec: R8/class-system#text-output
     pub inspect: bool,
+    /// The header of a one-line text ([`layout_line`]) is written in angle
+    /// brackets, `<ns::Type>`; `false` writes `ns::Type`, for a host that
+    /// brackets the whole line, as pillar's `obj_sum()` does in R. The header
+    /// of a nested value keeps its brackets.
+    /// spec: R8/class-system#one-line-text
+    pub header_brackets: bool,
 }
 
 /// The style of the print of a table.
@@ -93,6 +99,7 @@ impl Default for LayoutOptions {
             base: 0,
             syntax: &crate::problem::Neutral,
             inspect: false,
+            header_brackets: true,
         }
     }
 }
@@ -307,6 +314,9 @@ fn line_spans<'a, A: Access<'a>>(
     depth: usize,
 ) -> Vec<Span> {
     let mut out = header_spans(v, ty, lookup, options.unicode);
+    if depth == 0 && !options.header_brackets {
+        out.retain(|s| !(s.role == Role::Bracket && matches!(s.text.as_str(), "<" | ">")));
+    }
     let defs = match field_defs(v, ty, lookup) {
         Some(defs) if !defs.is_empty() && depth < options.max_depth => defs,
         _ => return out,
@@ -2658,6 +2668,15 @@ mod tests {
             }),
             "<demo::Fit> 6 fields"
         );
+        // Without `header_brackets`, the header alone loses its brackets.
+        let bare = LayoutOptions {
+            header_brackets: false,
+            ..wide.clone()
+        };
+        assert!(line(&bare).starts_with("demo::Fit name = \"a\", coef = double[10]"));
+        assert!(line(&bare).ends_with("kernel = <demo::Kernel@Rbf> (gamma = 0.5), and 1 more"));
+        let narrow = LayoutOptions { width: 10, ..bare };
+        assert_eq!(line(&narrow), "demo::Fit 6 fields");
         // At `max_depth`, a nested value shows its header alone.
         let shallow = LayoutOptions {
             max_depth: 1,

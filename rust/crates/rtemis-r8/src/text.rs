@@ -953,6 +953,23 @@ fn has_layout(text: &Text) -> bool {
     })
 }
 
+/// A line -> one markdown code span: the line with its control characters
+/// escaped, between more backticks than it holds in a row, and padded by a
+/// space where it begins or ends with a backtick. It writes the one-line text
+/// of a value in inline code (`knit_print()` in R).
+/// spec: R8/class-system#text-output
+pub fn markdown_code_span(line: &str) -> String {
+    let body = escape_controls(line);
+    let longest = body.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let ticks = "`".repeat(longest + 1);
+    let pad = if body.starts_with('`') || body.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    format!("{ticks}{pad}{body}{pad}{ticks}")
+}
+
 /// Text as markdown. A value's layout is its plain text in a code block,
 /// fenced by more backticks than it holds in a row, or, when `inline`, in
 /// one code span whose lines are trimmed and joined by `; `; an impl's text
@@ -971,16 +988,10 @@ pub fn encode_markdown(text: &Text, inline: bool) -> String {
         } else {
             plain.join("\n")
         };
-        let longest = body.split(|c| c != '`').map(str::len).max().unwrap_or(0);
         if inline {
-            let ticks = "`".repeat(longest + 1);
-            let pad = if body.starts_with('`') || body.ends_with('`') {
-                " "
-            } else {
-                ""
-            };
-            return format!("{ticks}{pad}{body}{pad}{ticks}");
+            return markdown_code_span(&body);
         }
+        let longest = body.split(|c| c != '`').map(str::len).max().unwrap_or(0);
         let fence = "`".repeat((longest + 1).max(3));
         return format!("{fence}\n{body}\n{fence}");
     }
@@ -1278,6 +1289,9 @@ mod tests {
             "```\n<pkgr::Resampler@KFold>\n  k: 5\n```"
         );
         assert_eq!(encode_markdown(&t, true), "`<pkgr::Resampler@KFold>; k: 5`");
+        assert_eq!(markdown_code_span("a `b` c"), "``a `b` c``");
+        assert_eq!(markdown_code_span("`a`"), "`` `a` ``");
+        assert_eq!(markdown_code_span("a\u{1b}b"), "`a\\u{1b}b`");
         let own = Text {
             lines: vec![
                 vec![

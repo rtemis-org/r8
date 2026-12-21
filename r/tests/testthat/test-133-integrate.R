@@ -34,7 +34,8 @@ test_that("knitr receives html, inline markdown, or plain text by target", {
   )
   expect_match(html, "r8-type_name", fixed = TRUE)
   inline <- knit_print.r8_value(x, inline = TRUE)
-  expect_identical(as.character(inline), "`<demo::GBMI>; n_trees: 500`")
+  # Inline code shows the one-line text, `format_line()`, as a code span.
+  expect_identical(as.character(inline), "`<demo::GBMI> n_trees = 500`")
   expect_output(with_pandoc_to("gfm", knit_print.r8_value(x)), "n_trees: 500")
   t <- r8text("a", r8span("b", "strong"))
   expect_match(
@@ -42,6 +43,7 @@ test_that("knitr receives html, inline markdown, or plain text by target", {
     "r8-strong",
     fixed = TRUE
   )
+  expect_identical(as.character(knit_print.r8_text(t, inline = TRUE)), "a**b**")
 })
 
 test_that("a Print impl's text reaches documents and notebooks", {
@@ -70,6 +72,11 @@ test_that("a Print impl's text reaches documents and notebooks", {
     fixed = TRUE
   )
   expect_identical(repr_text.r8_value(x), "GBM in plain")
+  # Inline code shows the one-line text, not the Print impl's.
+  expect_identical(
+    as.character(knit_print.r8_value(x, inline = TRUE)),
+    "`<demo::GBMP> n_trees = 1`"
+  )
   Cat <- declare_in(
     "demo",
     new_struct("GBMC", fields = list(n_trees = type_integer()))
@@ -87,7 +94,7 @@ test_that("a Print impl's text reaches documents and notebooks", {
   expect_identical(out, "trees: 2 ")
 })
 
-test_that("repr gives html and plain text, and pillar the type or Display text", {
+test_that("repr gives html and plain text, and pillar the one-line text", {
   GBM <- gbm_integrate()
   x <- GBM(n_trees = 500L)
   expect_match(
@@ -96,7 +103,11 @@ test_that("repr gives html and plain text, and pillar the type or Display text",
   )
   expect_identical(repr_text.r8_value(x), "<demo::GBMI>\n  n_trees: 500")
   expect_identical(repr_text.r8_text(r8text("a")), "a")
-  expect_identical(obj_sum.r8_value(x), "demo::GBMI")
+  # pillar writes the brackets; the narrow form keeps the type and the count.
+  expect_identical(
+    obj_sum.r8_value(x),
+    structure("demo::GBMI n_trees = 500", short = "demo::GBMI 1 field")
+  )
   Named <- declare_in(
     "demo",
     new_struct("GBMD", fields = list(n_trees = type_integer()))
@@ -109,7 +120,47 @@ test_that("repr gives html and plain text, and pillar the type or Display text",
       methods = list(format = function(x, ...) paste0("GBM(", x$n_trees, ")"))
     )
   )
-  expect_identical(obj_sum.r8_value(Named(n_trees = 3L)), "GBM(3)")
+  # An impl of `format` alone leaves the one-line text to the core.
+  expect_identical(
+    as.character(obj_sum.r8_value(Named(n_trees = 3L))),
+    "demo::GBMD n_trees = 3"
+  )
+  Lined <- declare_in(
+    "demo",
+    new_struct("GBML", fields = list(n_trees = type_integer()))
+  )
+  declare_in("demo", {
+    implement(format, Lined) <- function(x, ...) paste("GBM of", x$n_trees)
+    implement(format_line, Lined) <- function(x, ...) {
+      paste0("GBM(", x$n_trees, ")")
+    }
+  })
+  y <- Lined(n_trees = 3L)
+  expect_identical(as.character(obj_sum.r8_value(y)), "GBM(3)")
+  expect_identical(
+    as.character(knit_print.r8_value(y, inline = TRUE)),
+    "`GBM(3)`"
+  )
+  skip_if_not_installed("pillar")
+  shaft <- pillar::pillar_shaft(list(x, y))
+  expect_match(
+    format(shaft, width = 30L),
+    "<demo::GBMI n_trees = 500>",
+    fixed = TRUE,
+    all = FALSE
+  )
+  expect_match(
+    format(shaft, width = 30L),
+    "<GBM(3)>",
+    fixed = TRUE,
+    all = FALSE
+  )
+  expect_match(
+    format(shaft, width = 20L),
+    "<demo::GBMI 1 field>",
+    fixed = TRUE,
+    all = FALSE
+  )
 })
 
 test_that("the classes mode marks spans by class, styled by r8css()", {

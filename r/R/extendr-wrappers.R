@@ -2607,10 +2607,22 @@ r8_layout_object <- function(x, display_types, line_types, display, head, unicod
 #'   line)`.
 #' @param width Integer: The characters of the line.
 #' @param unicode Logical: Whether the line writes characters outside ASCII.
+#' @param header_brackets Logical: Whether an R8 value's header is written in
+#'   angle brackets (`LayoutOptions::header_brackets`).
 #' @return Character: One string.
 #' @keywords internal
 #' @noRd
-r8_format_line <- function(x, line_types, display, width, unicode) .Call(wrap__r8_format_line, x, line_types, display, width, unicode)
+r8_format_line <- function(x, line_types, display, width, unicode, header_brackets) .Call(wrap__r8_format_line, x, line_types, display, width, unicode, header_brackets)
+
+#' One line -> one markdown code span (`rtemis_r8::text::markdown_code_span()`),
+#' for a value's one-line text in inline code.
+#' spec: R8/class-system#text-output
+#'
+#' @param line Character: One line.
+#' @return Character: One string.
+#' @keywords internal
+#' @noRd
+r8_markdown_code_span <- function(line) .Call(wrap__r8_markdown_code_span, line)
 
 #' The result of an impl of `format_line` for `type_name` -> that text,
 #' where the core finds it one string without a line break

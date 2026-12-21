@@ -399,6 +399,8 @@ fn read_under<T>(other: bool, mut f: impl FnMut() -> T) -> Result<T> {
 ///   line)`.
 /// @param width Integer: The characters of the line.
 /// @param unicode Logical: Whether the line writes characters outside ASCII.
+/// @param header_brackets Logical: Whether an R8 value's header is written in
+///   angle brackets (`LayoutOptions::header_brackets`).
 /// @return Character: One string.
 /// @keywords internal
 /// @noRd
@@ -409,6 +411,7 @@ fn r8_format_line(
     display: Function,
     width: i32,
     unicode: bool,
+    header_brackets: bool,
 ) -> Result<String> {
     let xs = unsafe { x.get() };
     let lines = display_set(&line_types)?;
@@ -419,6 +422,7 @@ fn r8_format_line(
         unicode,
         base: 1,
         syntax: &rtemis_r8::problem::r::RSyntax,
+        header_brackets,
         ..LayoutOptions::default()
     };
     let text = if let Some(type_name) = crate::value::type_name(xs) {
@@ -462,6 +466,19 @@ fn r8_format_line(
         Some(e) => Err(e),
         None => Ok(text),
     }
+}
+
+/// One line -> one markdown code span (`rtemis_r8::text::markdown_code_span()`),
+/// for a value's one-line text in inline code.
+/// spec: R8/class-system#text-output
+///
+/// @param line Character: One line.
+/// @return Character: One string.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_markdown_code_span(line: &str) -> String {
+    rtemis_r8::text::markdown_code_span(line)
 }
 
 /// The field type of the element `x` of a list, or of a column of a data
@@ -1124,6 +1141,7 @@ extendr_module! {
     fn r8_layout_value;
     fn r8_layout_object;
     fn r8_format_line;
+    fn r8_markdown_code_span;
     fn r8_line_result;
     fn r8_theme_table;
     fn r8_theme_check;

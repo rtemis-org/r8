@@ -647,14 +647,32 @@ format_line <- function(x, ...) {
 #' @rdname format_line
 #' @export
 format_line.default <- function(x, ...) {
+  core_line(x, getOption("width", 80L))
+} # /R8::format_line.default
+
+
+# %% core_line ----
+#' The core's one-line text of an object
+#'
+#' @param x An R object.
+#' @param width Integer: The characters of the line.
+#' @param header_brackets Logical: Whether an R8 value's header is written in
+#'   angle brackets, `<ns::Type>`.
+#'
+#' @return Character: One string.
+#'
+#' @keywords internal
+#' @noRd
+core_line <- function(x, width, header_brackets = TRUE) {
   r8_format_line(
     x,
     line_types(),
     display_parts,
-    getOption("width", 80L),
-    shows_unicode()
+    width,
+    shows_unicode(),
+    header_brackets
   )
-} # /R8::format_line.default
+} # /R8::core_line
 
 
 # %% line_method ----
