@@ -1198,6 +1198,26 @@ impl Diagnostic {
         }
         out
     }
+
+    /// `(Diagnostic, Syntax) -> String`: the record's text on one line, for a
+    /// report that holds one (`abi::Error::fill_record()`): its headline
+    /// without its final period, then each further line of its rendering in
+    /// `s`, trimmed and without the `;` that ends a suggestion, joined by
+    /// `"; "`. A package that rewrites the report's message keeps every
+    /// problem of the record. spec: R8/cleanup#the-catalog
+    pub(crate) fn record_line(&self, s: &dyn Syntax) -> String {
+        let rendered = self.render(s);
+        let first = format!("{} [{}]", self.headline, self.code);
+        let rest = rendered.strip_prefix(&first).unwrap_or_default();
+        std::iter::once(self.headline.trim_end_matches('.'))
+            .chain(
+                rest.lines()
+                    .map(|l| l.trim().trim_end_matches(';'))
+                    .filter(|l| !l.is_empty()),
+            )
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
 }
 
 /// The key by which a command's throttle counts a message of the kind `kind`
@@ -1249,6 +1269,27 @@ mod tests {
         assert_eq!(
             catalog::kind_of("not_struct_value", Severity::Warning),
             None
+        );
+    }
+
+    /// A record's line holds its headline without its period and each line
+    /// of its detail and labels, trimmed, after `; `.
+    #[test]
+    fn a_records_line_holds_each_line_of_its_text() {
+        let mut d = bare("value_problems", Kind::Value, Severity::Error);
+        d.headline = "`pkgr::Interval` has 1 cross-field rule violation.".into();
+        d.detail = Some(
+            "  rule `ordered` [rule_violation]\n    Expected: lo <= hi\n    Received: lo = 2, hi = 1"
+                .into(),
+        );
+        assert_eq!(
+            d.record_line(&Neutral),
+            "`pkgr::Interval` has 1 cross-field rule violation; rule `ordered` [rule_violation]; \
+             Expected: lo <= hi; Received: lo = 2, hi = 1"
+        );
+        assert_eq!(
+            bare("internal", Kind::Internal, Severity::Error).record_line(&Neutral),
+            "A record"
         );
     }
 

@@ -156,7 +156,7 @@ test_that("load compares each Rust body with its declaration", {
       sprintf("source(%s)", deparse(file.path(pkg, "R", "r8-types.R"))),
       # The declarations of R/functions.R with bodies in R, as a session
       # outside the package declares them.
-      "rust_names <- c('pkgr::clip', 'pkgr::level', 'pkgr::tally', 'pkgr::fraction', 'pkgr::unwound', 'pkgr::spread', 'pkgr::portion', 'pkgr::counted', 'pkgr::count_of', 'pkgr::filled', 'pkgr::wide')",
+      "rust_names <- c('pkgr::clip', 'pkgr::level', 'pkgr::tally', 'pkgr::fraction', 'pkgr::unwound', 'pkgr::spread', 'pkgr::portion', 'pkgr::counted', 'pkgr::count_of', 'pkgr::filled', 'pkgr::count_n', 'pkgr::wide')",
       "check <- function(in_rust = rust_names, in_r = character()) tryCatch({ R8:::check_functions('r8pkgR', R8:::r8_exports_functions(ptr, 'pkgr'), in_rust, in_r); 'agree' }, error = conditionMessage)",
       "clip <- new_function('clip', function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) x)",
       "level <- new_function('level', function(x = arg(type_vec(type_double())), lo = arg(type_double(), 0), hi = arg(type_double())) x)",
@@ -168,6 +168,7 @@ test_that("load compares each Rust body with its declaration", {
       "counted <- new_function('counted', function(x = arg(type_vec(type_double()))) 0, return_type = type_double())",
       "count_of <- new_function('count_of', function() 0L, return_type = type_integer())",
       "filled <- new_function('filled', function(x = arg(type_vec(type_double())), n = arg(type_integer())) 0, return_type = type_double())",
+      "count_n <- new_function('count_n', function(c = arg(Count)) 0L, return_type = type_integer())",
       sprintf(
         "wide <- new_function('wide', function(%s, p33 = arg(type_double()), ...) 0, return_type = type_double())",
         paste0(sprintf("p%02d = arg(type_double(), 0)", 1:32), collapse = ", ")

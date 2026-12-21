@@ -149,7 +149,7 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
       "x <- shifted(s, 1); y <- shifted(b, 1); z <- shifted(Interval(lo = 1, hi = 3), 1)",
       "say('shifted', class(x)[1], x$lo, x$hi, x$label, x$weights, x$number, class(y)[1], y$lo, y$label, class(z)[1], z$lo)",
       "say('stored', stored(x, 'Strip'), stored(y, 'Band'), stored(z, 'Interval'), grepl('[not_finite]', msg(shifted(s, Inf)), fixed = TRUE))",
-      "say('made', grepl('must be finite', msg(shifted(Interval(lo = 1e308, hi = 1.5e308), 1.5e308)), fixed = TRUE))",
+      "say('made', grepl('[not_finite]', msg(shifted(Interval(lo = 1e308, hi = 1.5e308), 1.5e308)), fixed = TRUE))",
       "no <- function(y) grepl('`y` fails its declared type. [value_problems_argument]', msg(overlap(s, y)), fixed = TRUE)",
       "say('argument', overlap(s, Interval(lo = 1, hi = 9)), no(s), no(1), grepl('`y` is required. [value_problems_argument]', msg(overlap(s, NULL)), fixed = TRUE))",
       "say('format', format(s))",
@@ -252,7 +252,7 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
   expect_true("r_stored declaration_not_pinned " %in% out, info = info)
   expect_true("wrap codec_other_module codec_missing " %in% out, info = info)
   expect_true("pin record_format " %in% out, info = info)
-  expect_true("mixed bad_record " %in% out, info = info)
+  expect_true("mixed record_entry_not_type " %in% out, info = info)
   # A child whose R declaration declares the same fields without `extends`
   # has the same declaration hash, and is reported.
   pkg <- test_path("packages", "r8pkgR")
@@ -526,6 +526,14 @@ test_that("a codec's refusal reaches the user as compiled_error of the codec's c
       "ir$params[[1]]$default <- R8:::r8_type_ir('refused::Bin')$fields[[1]]$default",
       "invisible(R8:::r8_declare_function(ir, 'refused'))",
       "say('parameter', code(g()), g(c = c2))",
+      # A body in Rust whose parameter's default, from the function's IR, the
+      # codec refuses, in an expression of `calc()`.
+      "ir <- R8:::r8_function_ir('pkgr::count_n')",
+      "ir$params[[1]]$default <- R8:::r8_type_ir('refused::Bin')$fields[[1]]$default",
+      "invisible(R8:::r8_declare_function(ir, 'pkgr'))",
+      "x <- Raven(g = c('a', 'b'))",
+      "e <- tryCatch(r8summarize(x, list(n = calc(count_n())), by = 'g'), error = identity)",
+      "say('body_default', class(e)[1], code(stop(e$parent)), count_n(c = c2))",
       "say('service_even', pair_count(Tile(lo = 0, number = 2L))$n)",
       "e <- tryCatch(pair_count(Tile(lo = 0, number = 3L)), error = identity)",
       "say('service', inherits(e, 'r8_compiled_error'), e$code, grepl('3 is odd [pkgr_odd]', conditionMessage(e), fixed = TRUE))"
@@ -554,9 +562,17 @@ test_that("a codec's refusal reaches the user as compiled_error of the codec's c
   expect_true("default TRUE pkgr_odd TRUE " %in% out, info = info)
   expect_true("default_write TRUE pkgr_odd TRUE 2 " %in% out, info = info)
   expect_true("parameter TRUE pkgr_odd TRUE 2 " %in% out, info = info)
+  expect_true(
+    "body_default r8_error_calc_call_failed TRUE pkgr_odd TRUE 2 " %in% out,
+    info = info
+  )
   # A value that another package's code returns is built by R8's service
-  # `value_of_fields`, which fills `codec` with the codec's text and code
-  # (cleanup 14b-3 gives it the entry `codec_state_build_failed`).
+  # `value_of_fields`, whose refusal the package returns unchanged: R8 raises
+  # the service's record, `codec_state_build_failed`, which states the codec's
+  # message and code.
   expect_true("service_even 2 " %in% out, info = info)
-  expect_true("service TRUE codec TRUE " %in% out, info = info)
+  expect_true(
+    "service TRUE codec_state_build_failed TRUE " %in% out,
+    info = info
+  )
 })

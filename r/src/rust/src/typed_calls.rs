@@ -648,8 +648,10 @@ enum Native {
 
 /// What a body that failed returned, for the condition of a direct call.
 enum Settle {
-    /// An error, or a panic, by its code and message.
-    Compiled { code: String, message: String },
+    /// An error or a panic of the body, by the core's record of it
+    /// (`rtemis_r8::abi::Error::refusal()`), or the record of a codec's
+    /// refusal of a parameter's default.
+    Compiled(Box<rtemis_r8::diagnostic::Diagnostic>),
     /// A result that the return type refuses: its problems, or the text of an
     /// error of the check.
     Result(Robj),
@@ -967,8 +969,19 @@ impl RFunctions<'_> {
                     let Some(ty) = def.params[i].ty() else {
                         return Ok(Native::Absent);
                     };
-                    let v = crate::literal::decode(d, ty, self.docs)
-                        .map_err(|e| fail(0, Error::from(e).to_string()))?;
+                    // A Rust-stored default reaches the body only through a
+                    // declaration's IR, since `arg()` takes a constant or
+                    // `NULL`; its codec's refusal fails the call as the
+                    // body's error does. spec: R8/class-system#c-interface
+                    let v = match crate::literal::decode(d, ty, self.docs) {
+                        Ok(v) => v,
+                        Err(crate::literal::DecodeError::Codec(d)) => {
+                            return Ok(Native::Failed(Settle::Compiled(d)));
+                        }
+                        Err(crate::literal::DecodeError::Error(e)) => {
+                            return Err(fail(0, e.to_string()));
+                        }
+                    };
                     unsafe { SET_VECTOR_ELT(fixed, i as R_xlen_t, v.get()) };
                     Given::Fixed
                 }
@@ -1045,18 +1058,8 @@ impl RFunctions<'_> {
             match status {
                 OK => {}
                 ERROR => {
-                    let text = |b: &[std::ffi::c_char]| {
-                        let bytes: Vec<u8> = b
-                            .iter()
-                            .take_while(|&&c| c != 0)
-                            .map(|&c| c as u8)
-                            .collect();
-                        String::from_utf8_lossy(&bytes).into_owned()
-                    };
-                    return Ok(Native::Failed(Settle::Compiled {
-                        code: text(&err.code),
-                        message: text(&err.message),
-                    }));
+                    let d = err.refusal(&rtemis_r8::problem::RSyntax);
+                    return Ok(Native::Failed(Settle::Compiled(Box::new(d))));
                 }
                 _ => return Ok(Native::Failed(Settle::Unwound)),
             }
@@ -1083,9 +1086,7 @@ impl RFunctions<'_> {
             return fail(format!("`{name}()` is not a function of the expression"));
         };
         let (kind, payload): (&str, Robj) = match settle {
-            Settle::Compiled { code, message } => {
-                ("compiled", list!(code = code, message = message).into())
-            }
+            Settle::Compiled(d) => ("compiled", crate::diagnostic::record_r(&d).into()),
             Settle::Result(problems) => ("result", problems),
             Settle::Unwound => {
                 let check = rtemis_r8::diagnostic::tables::Check::Unwound;

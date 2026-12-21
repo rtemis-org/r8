@@ -78,7 +78,7 @@ unsafe extern "C" fn rename_body(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    crate::exports::own_status(result, err, || {
+    crate::exports::own_status(&RENAME, result, err, || {
         arity(&RENAME, n)?;
         let (x, from, to) = unsafe { (arg(argv, 0), arg(argv, 1), arg(argv, 2)) };
         Ok(settled(renamed(x, from, to)?))
@@ -101,7 +101,7 @@ unsafe extern "C" fn rename_dry_run(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    crate::exports::own_status(result, err, || {
+    crate::exports::own_status(&RENAME, result, err, || {
         arity(&RENAME, n)?;
         let (x, from, to) = unsafe { (arg(argv, 0), arg(argv, 1), arg(argv, 2)) };
         let out = match settled(renamed(x, from, to)?) {
@@ -135,7 +135,7 @@ unsafe extern "C" fn clean_names_body(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    crate::exports::own_status(result, err, || {
+    crate::exports::own_status(&CLEAN_NAMES, result, err, || {
         let call = match read_clean_call(argv, n)? {
             Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),
@@ -168,7 +168,7 @@ unsafe extern "C" fn clean_names_dry_run(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    crate::exports::own_status(result, err, || {
+    crate::exports::own_status(&CLEAN_NAMES, result, err, || {
         let call = match read_clean_call(argv, n)? {
             Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),

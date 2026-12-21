@@ -1733,56 +1733,46 @@ enum Replaced {
 }
 
 /// The value of `value`, an R8 value, with the fields of `fields`, a named
-/// list, replaced, unprotected; an error is a code and a message. The changes
-/// that the fields' stored forms make join the call's message
-/// (`crate::conversion`).
+/// list, replaced, unprotected; a refusal is its record, `fields_not_named_list`
+/// for another object, the replacement's own refusal, and `value_problems`
+/// for a value whose new fields fail its type. The changes that the fields'
+/// stored forms make join the call's message (`crate::conversion`).
+/// spec: R8/class-system#c-interface
 pub(crate) fn with_fields(
     value: SEXP,
     fields: SEXP,
-) -> std::result::Result<SEXP, (&'static str, String)> {
+) -> std::result::Result<SEXP, crate::rust_stored::Failed> {
+    use crate::rust_stored::Failed;
     let names: Option<Vec<_>> = strings(attr(fields, sym_names())).into_iter().collect();
     let names = names
         .filter(|n| sexptype(fields) == SEXPTYPE::VECSXP && n.len() == xlen(fields))
-        .ok_or_else(|| ("invalid_argument", "`fields` is a named list".to_string()))?;
+        .ok_or_else(|| {
+            Failed::of(&rtemis_r8::diagnostic::messages::services::FieldsNotNamedList {})
+        })?;
     let changes: Vec<(&str, SEXP)> = names
         .iter()
         .enumerate()
         .map(|(i, f)| (&**f, unsafe { VECTOR_ELT(fields, i as R_xlen_t) }))
         .collect();
     let x = own(value);
-    match replace(&x, &changes).map_err(|e| ("invalid_argument", e.to_string()))? {
+    // `replace()`'s errors are texts without a code, which keep the code
+    // `invalid_argument`.
+    match replace(&x, &changes).map_err(|e| Failed::from(("invalid_argument", e.to_string())))? {
         Replaced::Value(v, made) => {
             note_of(&x, made);
             Ok(unsafe { v.get() })
         }
-        Replaced::Problems(errors) => Err(("invalid_value", problems_text(&errors))),
-        Replaced::NotField => Err((
+        Replaced::Problems(errors) => {
+            let label = crate::value::type_name(unsafe { x.get() }).unwrap_or_default();
+            let docs = crate::declare::registry().snapshot();
+            Err(crate::rust_stored::value_refused(&errors, &label, &*docs))
+        }
+        Replaced::NotField => Err(Failed::from((
             "unknown_field",
             format!("the value has none of the fields {}", names.join(", ")),
-        )),
-        Replaced::Refused(d) => Err(("invalid_argument", d.render(&rtemis_r8::problem::RSyntax))),
+        ))),
+        Replaced::Refused(d) => Err(Failed::Record(d)),
     }
-}
-
-/// The problems of a value as one text for an error of the C interface: each
-/// problem's message, a rule's by its ID or position.
-pub(crate) fn problems_text(errors: &[ValueError]) -> String {
-    let lines: Vec<String> = errors
-        .iter()
-        .map(|e| {
-            let rule = match (&e.rule, e.rule_index) {
-                (Some(id), _) => format!("the rule `{id}` is violated"),
-                (None, Some(i)) => format!("rule {} is violated", i + 1),
-                (None, None) => return e.message.clone(),
-            };
-            if e.message.is_empty() {
-                rule
-            } else {
-                format!("{rule}: {}", e.message)
-            }
-        })
-        .collect();
-    lines.join("; ")
 }
 
 /// [`replace_fields`], its outcome as Rust values.
@@ -1948,7 +1938,7 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
         stored.push((k, s));
     }
     let id = crate::value::identity(&q, variant.as_deref(), lookup).map_err(|(_, m)| fail(m))?;
-    crate::rust_stored::build(xs).map_err(|(_, m)| fail(m))?;
+    crate::rust_stored::build(xs).map_err(|f| fail(f.text()))?;
     // A Rust-stored value: the codec builds the new state, one field at a
     // time, and the new value reads its fields from it on demand, keeping the
     // fields the old value has read, except the replaced ones. The check has

@@ -138,15 +138,25 @@ scenario(
     info <- paste(out, collapse = "\n")
     expect_true("fields 2 1 " %in% out, info = info)
     expect_true(
-      any(grepl("^width .*saved `pkgr::Interval` is invalid", out)),
+      "width `x`: `pkgr::Interval` has 1 cross-field rule violation; rule `ordered` [rule_violation]; Expected: lo <= hi; Received: lo = 2, hi = 1 [value_problems] " %in%
+        out,
       info = info
     )
     expect_true(
-      "write 7 " %in% out || any(grepl("^write .*invalid", out)),
+      "write 7 " %in%
+        out ||
+        any(startsWith(
+          out,
+          "write `pkgr::Interval` has 1 cross-field rule violation. [value_problems]"
+        )),
       info = info
     )
     expect_true("validate TRUE " %in% out, info = info)
-    expect_true(any(grepl("^nested .*invalid", out)), info = info)
+    expect_true(
+      "nested `x`: `pkgr::Panel` has 1 cross-field rule violation; rule `ordered` [rule_violation]; Expected: lo <= hi; Received: lo = 3, hi = 1 [value_problems] " %in%
+        out,
+      info = info
+    )
     expect_true("random TRUE TRUE " %in% out, info = info)
   }
 )

@@ -5,7 +5,8 @@
 # Typed functions whose bodies are in Rust (src/rust/src/functions.rs).
 # `spread()`, `portion()`, `counted()`, and `filled()` return one value, which
 # the expressions of R8::calc() call once for each group; `count_of()` gives the
-# calls of `counted()` so far.
+# calls of `counted()` so far. `count_n()` takes a Rust-stored `Count`, whose
+# codec builds the value of a default that a declaration's IR gives it.
 # `wide()` forces 33 typed parameters, beyond the 32 that a call holds on the
 # C stack (`R8_FORCED`, R8's `src/view.c`), beside `...`.
 
@@ -123,6 +124,15 @@ counted <- R8::new_function(
   },
   return_type = R8::type_double(),
   description = "The sum of `x`, counting its calls; an error for a negative value."
+)
+
+count_n <- R8::new_function(
+  "count_n",
+  function(c = R8::arg(Count, description = "A count.")) {
+    R8::rust()
+  },
+  return_type = R8::type_integer(),
+  description = "The number `n` of `c`."
 )
 
 count_of <- R8::new_function(

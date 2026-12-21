@@ -229,6 +229,7 @@ r8::exports! {
         functions::spread,
         functions::portion,
         functions::counted,
+        functions::count_n,
         functions::count_of,
         functions::filled,
         functions::wide,

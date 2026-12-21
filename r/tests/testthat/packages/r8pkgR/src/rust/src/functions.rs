@@ -2,7 +2,8 @@
 //! `rust()`: `clip()` and `level()`, which call `levels`, a module without
 //! R8; `tally()`, of each borrowed parameter type, an R value, a default
 //! written in R, and `...`; `fraction()`, which returns an error, panics,
-//! and returns a result that its return type refuses; `unwound()`, which
+//! and returns a result that its return type refuses; `count_n()`, of a
+//! Rust-stored parameter; `unwound()`, which
 //! returns the error code of a jump of R without one; and `wide()`, of 33
 //! typed parameters and `...`.
 
@@ -93,6 +94,12 @@ pub fn portion(x: &[f64], whole: &[f64], scale: f64) -> r8::Result<f64> {
         return Err(r8::Error::new("zero_whole", "`whole` sums to 0"));
     }
     Ok(scale * x.iter().sum::<f64>() / w)
+}
+
+/// The number `n` of `c`.
+#[r8::function]
+pub fn count_n(c: &crate::even::Count) -> i32 {
+    c.n.0
 }
 
 /// The calls of `counted()`.

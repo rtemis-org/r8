@@ -1799,6 +1799,21 @@ pub enum Check {
         /// The name given.
         given: String,
     },
+    /// A service of R8's C interface, a function of `R8Api` that a package's
+    /// compiled code calls, which panicked.
+    Service {
+        /// What the service was doing, as "R8 panicked while wrapping the
+        /// state" states it.
+        what: String,
+    },
+    /// The body in Rust of R8's own typed function `function`, such as
+    /// `R8::select_names`, which panicked with the message `message`.
+    Body {
+        /// The function's qualified name.
+        function: String,
+        /// The panic's message.
+        message: String,
+    },
 }
 
 impl Check {
@@ -1845,6 +1860,10 @@ impl Check {
             Check::PivotCells => "the groups of the cells of the pivot".to_string(),
             Check::OwnType { type_name } => format!("R8's own type `{type_name}`"),
             Check::MathLibrary { .. } => "the math library that the session sets".to_string(),
+            Check::Service { .. } => "a service of its C interface".to_string(),
+            Check::Body { function, .. } => {
+                format!("the body in Rust of `{}`", s.function(function))
+            }
         }
     }
 
@@ -1897,6 +1916,8 @@ impl Check {
                 s.function(function),
                 companion_name(*plan)
             )),
+            Check::Service { what } => Some(what.clone()),
+            Check::Body { message, .. } => Some(message.clone()),
             _ => None,
         }
     }
@@ -2597,6 +2618,29 @@ mod tests {
         assert_eq!(
             d.cause.map(|c| c.headline).as_deref(),
             Some("the name given, \"fast\", is neither \"platform\" nor \"portable\"")
+        );
+        let what = "R8 panicked while wrapping the state".to_string();
+        let d = Internal::record_of(&Check::Service { what }, &RSyntax);
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking a service of its C interface."
+        );
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some("R8 panicked while wrapping the state")
+        );
+        let check = Check::Body {
+            function: "R8::select".into(),
+            message: "index out of bounds".into(),
+        };
+        let d = Internal::record_of(&check, &RSyntax);
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking the body in Rust of `r8select()`."
+        );
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some("index out of bounds")
         );
     }
 

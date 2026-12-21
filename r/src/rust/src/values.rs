@@ -1683,7 +1683,7 @@ impl rtemis_r8::reader::HostValues for Values<'_> {
             Ok(Some(Err(e))) => Err(error("value", e.to_string())),
             Ok(None) => {
                 let (code, message) =
-                    crate::rust_stored::jumped("R raised an error while reading the value");
+                    crate::rust_stored::jump_report("R raised an error while reading the value");
                 Err(HostFailure {
                     status: if crate::rust_stored::is_jump_held() {
                         rtemis_r8::abi::UNWIND

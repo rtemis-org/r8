@@ -2061,7 +2061,7 @@ fn by_names_status(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    crate::exports::own_status(result, err, || {
+    crate::exports::own_status(own, result, err, || {
         if n != own.params.len() {
             return Ok(Err(body_arguments_refusal(own, n)));
         }

@@ -165,7 +165,10 @@ scenario(
       info = info
     )
     expect_true(
-      "invalid the rule `ordered` is violated [invalid_value] " %in% out,
+      any(startsWith(
+        out,
+        "invalid `pkgs::Tile` has 1 cross-field rule violation. [value_problems]"
+      )),
       info = info
     )
     expect_true(

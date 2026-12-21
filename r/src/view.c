@@ -468,6 +468,7 @@ static void r8_fail_status(R8Status status);
 void r8_fail_c(const char *key, const char **names, const SEXP *values);
 void r8_raise_record(SEXP record);
 void r8_compiled_abort(R8Error *err, SEXP dispatch);
+SEXP r8_compiled_record(const R8Error *err);
 
 // A call of a package's compiled function that R8 makes from a C frame, in
 // the scope (`r8_call_compiled()`).
@@ -1262,6 +1263,7 @@ static SEXP r8_construct_frame(SEXP env, SEXP names, SEXP required, SEXP type_na
   if (r8_value_id(out) == R_NilValue && Rf_inherits(out, "r8_refused")) {
     SEXP call = PROTECT(Rf_lang2(Rf_install("unwrap"), out));
     Rf_eval(call, r8_namespace(R_NilValue));
+    UNPROTECT(1);
   }
   R8_INFORM(r8_namespace(R_NilValue), 1);
   UNPROTECT(2);
@@ -1511,19 +1513,13 @@ void r8_raise_record(SEXP record) {
   UNPROTECT(2);
 }
 
-// Raises the error `err` that a package's compiled code returned with
-// R8_ERROR through R8's `compiled_abort()`, which raises `compiled_error` or
-// `compiled_panic` with the code's code and message, and names an empty code
-// or message; R8's namespace is that of the dispatch cache `dispatch`, or the
-// registry's for R_NilValue (`r8_namespace()`).
+// Raises the error `err` that compiled code returned with R8_ERROR: the
+// core's record of it (`r8_compiled_record()`), raised by `r8_raise()`; R8's
+// namespace is that of the dispatch cache `dispatch`, or the registry's for
+// R_NilValue (`r8_namespace()`).
 void r8_compiled_abort(R8Error *err, SEXP dispatch) {
-  SEXP ns = r8_namespace(dispatch);
-  // A callee may leave the buffers without an end.
-  err->code[sizeof(err->code) - 1] = '\0';
-  err->message[sizeof(err->message) - 1] = '\0';
-  SEXP code = PROTECT(Rf_mkString(err->code));
-  SEXP message = PROTECT(Rf_mkString(err->message));
-  r8_abort2("compiled_abort", code, message, ns);
+  SEXP record = PROTECT(r8_compiled_record(err));
+  r8_abort2("r8_raise", record, PROTECT(Rf_allocVector(VECSXP, 0)), r8_namespace(dispatch));
   UNPROTECT(2);
 }
 
@@ -1999,6 +1995,7 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find, R8Taken *t
       } else if (Rf_inherits(checked, "r8_refused")) {
         // A parameter's default that its codec refuses, which `unwrap()` raises.
         Rf_eval(PROTECT(Rf_lang2(Rf_install("unwrap"), checked)), r8_namespace(dispatch));
+        UNPROTECT(1);
       }
       if (TYPEOF(checked) == VECSXP && XLENGTH(checked) == n) {
         for (int i = 0; i < n; i++) {
@@ -2216,7 +2213,7 @@ static SEXP native_arguments(SEXP env, SEXP key, SEXP dispatch, R8MethodFn *call
 }
 
 // The result of the compiled body `call` of a typed function on the arguments
-// `args`, unprotected. R8_ERROR raises R8's `compiled_abort()` from
+// `args`, unprotected. R8_ERROR raises the core's record of the error from
 // the function's call, or, for a body of R8 whose work refused, the refusal
 // that it left, through R8's `table_result()` with the first argument, and a
 // jump that R8Api.protect caught continues (`r8_compiled_returned()`).

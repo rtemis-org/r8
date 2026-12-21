@@ -12,7 +12,8 @@
 //! The modules hold the messages by their subject: [`declaration`] the
 //! declarations of types, traits, generics, and impls, [`params`] the
 //! parameters of `params()` and `arg()`, [`rules`] the expressions of rules
-//! and of `calc()`, [`r_package`] the packaging of R, [`dispatch`],
+//! and of `calc()`, [`r_package`] the packaging of R, [`services`] the
+//! refusals of R8's services to compiled code, [`dispatch`],
 //! [`file`](mod@file), and [`text`]; [`build`] reads the errors of the core's
 //! builders of field types and rules ([`crate::ir::build::BuildError`]) from
 //! their facts.
@@ -34,6 +35,7 @@ pub mod file;
 pub mod params;
 pub mod r_package;
 pub mod rules;
+pub mod services;
 pub mod text;
 
 /// The facts of a call that raises a message, by name, as a host holds them.
@@ -692,7 +694,7 @@ pub(crate) use {fact_name, messages};
 type FromFacts = fn(&str, &dyn FactSource, &dyn Syntax) -> Option<Result<Diagnostic, FactError>>;
 
 /// Each module of messages: its keys and its arm of [`from_facts()`].
-const MODULES: [(&[&str], FromFacts); 9] = [
+const MODULES: [(&[&str], FromFacts); 10] = [
     (build::KEYS, build::from_facts),
     (declaration::KEYS, declaration::from_facts),
     (dispatch::KEYS, dispatch::from_facts),
@@ -701,6 +703,7 @@ const MODULES: [(&[&str], FromFacts); 9] = [
     (params::KEYS, params::from_facts),
     (r_package::KEYS, r_package::from_facts),
     (rules::KEYS, rules::from_facts),
+    (services::KEYS, services::from_facts),
     (text::KEYS, text::from_facts),
 ];
 
@@ -827,7 +830,7 @@ mod tests {
                 "`{key}` is no record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 261);
+        assert_eq!(seen.len(), 269);
     }
 
     /// A document's unregistered types are worded by namespace, each in one

@@ -166,25 +166,6 @@ self_abort <- function(key, x, out) {
 } # /R8::self_abort
 
 
-# %% compiled_abort ----
-#' Signal the error that compiled code returned
-#'
-#' @param code Character: The error's code, `"panic"` for a panic, whose
-#'   record the core makes of `compiled_panic`, or `""`, for which the
-#'   record's code is `compiled_error`.
-#' @param message Character: The compiled code's message, or `""`, which the
-#'   core words as a missing message.
-#'
-#' @return Does not return; signals `r8_compiled_error`, or `r8_panic` for a
-#'   panic.
-#'
-#' @keywords internal
-#' @noRd
-compiled_abort <- function(code, message) {
-  r8_fail("compiled_error", message = message, code = code)
-} # /R8::compiled_abort
-
-
 # %% native_abort ----
 #' Signal that no package registered the compiled body of a function
 #'

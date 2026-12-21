@@ -49,7 +49,7 @@ unsafe extern "C" fn filter_body(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    crate::exports::own_status(result, err, || {
+    crate::exports::own_status(&FILTER, result, err, || {
         let call = match read_call(argv, n)? {
             Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),
@@ -74,7 +74,7 @@ unsafe extern "C" fn filter_dry_run(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    crate::exports::own_status(result, err, || {
+    crate::exports::own_status(&FILTER, result, err, || {
         let call = match read_call(argv, n)? {
             Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),

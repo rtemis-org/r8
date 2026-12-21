@@ -108,20 +108,81 @@ impl Error {
         fill_text(&mut self.message, message);
     }
 
-    /// `R8Error -> Diagnostic`: the refusal that a package's codec filled
-    /// into the report, as the record of `compiled_error` of its code (or
-    /// `compiled_panic` of the code `panic`), which construction, a write, a
-    /// read, and `r8upcast()` raise. Each part is read up to its NUL, and a
-    /// byte that is not UTF-8 reads as U+FFFD.
+    /// `(record, syntax, report) -> ()`: fills the report with the code of
+    /// `d`, the refusal of one of R8's services, and its text on one line in
+    /// the syntax `s` (`Diagnostic::record_line()`), so that a caller that
+    /// reads the report's message reads every problem; and keeps `d` on this
+    /// thread for [`take_if_matches()`], in place of a record kept before. A
+    /// service calls it on its error path alone, so a call that succeeds
+    /// keeps no record.
+    ///
+    /// spec: R8/class-system#c-interface
+    pub fn fill_record(
+        &mut self,
+        d: crate::diagnostic::Diagnostic,
+        s: &dyn crate::problem::Syntax,
+    ) {
+        self.fill(&d.code, &d.record_line(s));
+        KEPT.with(|k| *k.borrow_mut() = Some(Box::new(d)));
+    }
+
+    /// `R8Error -> Diagnostic`: the refusal that a package's code returned in
+    /// the report: the record of R8's service that the report repeats
+    /// ([`take_if_matches()`]), or the record of `compiled_error` of its code
+    /// (or `compiled_panic` of the code `panic`), which construction, a
+    /// write, a read, and `r8upcast()` raise. Each part is read up to its
+    /// NUL, and a byte that is not UTF-8 reads as U+FFFD.
     ///
     /// spec: R8/cleanup#the-catalog
     pub fn refusal(&self, s: &dyn crate::problem::Syntax) -> crate::diagnostic::Diagnostic {
+        if let Some(d) = take_if_matches(self, s) {
+            return *d;
+        }
         crate::diagnostic::messages::dispatch::compiled_refusal(
             &read_text(&self.code),
             &read_text(&self.message),
             s,
         )
     }
+}
+
+thread_local! {
+    /// The record of the last refusal that one of R8's services filled on
+    /// this thread ([`Error::fill_record()`]), until a carrier takes it
+    /// ([`take_if_matches()`]).
+    static KEPT: std::cell::RefCell<Option<Box<crate::diagnostic::Diagnostic>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// `(report, syntax) -> Option<record>`: takes the record that R8's service
+/// kept on this thread, and gives it where its code and its line in the
+/// syntax `s`, as [`Error::fill_record()`] writes them, equal the report's
+/// code and message byte for byte: the package's code returned the service's refusal
+/// unchanged. Every other report gives `None`, and is the package's own
+/// error.
+///
+/// The kept record outlives the call that filled it where no carrier takes
+/// it, as when the package handles the refusal and succeeds; each call of
+/// this function takes the record, and a later report raises it only where
+/// its bytes equal the record's, so a package's own report of the same code
+/// and message raises R8's record. [`Error::fill()`] leaves the record kept,
+/// since a package that returns the service's report copies it through its
+/// own fill.
+///
+/// spec: R8/class-system#c-interface
+pub fn take_if_matches(
+    report: &Error,
+    s: &dyn crate::problem::Syntax,
+) -> Option<Box<crate::diagnostic::Diagnostic>> {
+    let d = KEPT.with(|k| k.borrow_mut().take())?;
+    let mut written = Error {
+        code: [0; 64],
+        message: [0; 1024],
+    };
+    written.fill(&d.code, &d.record_line(s));
+    let same = read_text(&written.code) == read_text(&report.code)
+        && read_text(&written.message) == read_text(&report.message);
+    same.then_some(d)
 }
 
 /// `buffer -> String`: the text before the first NUL, read lossily.
@@ -774,5 +835,65 @@ mod tests {
         );
         e.fill("", "");
         assert_eq!(e.refusal(&Neutral), compiled_refusal("", "", &Neutral));
+    }
+
+    /// A service's record is raised where the package returns its report
+    /// unchanged; a package's own report, a stale record, and a call that
+    /// succeeds give the package's `compiled_error`.
+    #[test]
+    fn a_report_that_repeats_a_service_refusal_raises_its_kept_record() {
+        use super::take_if_matches;
+        use crate::diagnostic::Diagnostic;
+        use crate::diagnostic::messages::dispatch::compiled_refusal;
+        use crate::diagnostic::messages::services::CodecStateBuildFailed;
+        use crate::problem::RSyntax;
+        let blank = || Error {
+            code: [0; 64],
+            message: [0; 1024],
+        };
+        let record = || {
+            Diagnostic::message(
+                &CodecStateBuildFailed {
+                    type_name: "pkgr::Count".into(),
+                    code: "pkgr_odd".into(),
+                    message: "3 is odd".into(),
+                },
+                &RSyntax,
+            )
+        };
+        // A call that succeeds fills no report and keeps no record.
+        assert!(take_if_matches(&blank(), &RSyntax).is_none());
+        // The service fills its report; the package copies it into its own.
+        let mut service = blank();
+        service.fill_record(record(), &RSyntax);
+        let mut package = blank();
+        package.fill(text(&service.code), text(&service.message));
+        assert_eq!(package.refusal(&RSyntax), record());
+        // The record is taken once.
+        assert!(take_if_matches(&package, &RSyntax).is_none());
+        // A package's own report of the service's code and another message
+        // is its own error, and the record it does not repeat is dropped.
+        service.fill_record(record(), &RSyntax);
+        let mut own = blank();
+        own.fill("codec_state_build_failed", "the package's own text");
+        assert_eq!(
+            own.refusal(&RSyntax),
+            compiled_refusal(
+                "codec_state_build_failed",
+                "the package's own text",
+                &RSyntax
+            )
+        );
+        assert!(take_if_matches(&package, &RSyntax).is_none());
+        // A record kept by a refusal that the package handled is stale: a
+        // later report of other bytes takes it and gives its own error.
+        service.fill_record(record(), &RSyntax);
+        let mut later = blank();
+        later.fill("pkgr_odd", "5 is odd");
+        assert_eq!(
+            later.refusal(&RSyntax),
+            compiled_refusal("pkgr_odd", "5 is odd", &RSyntax)
+        );
+        assert!(take_if_matches(&package, &RSyntax).is_none());
     }
 }

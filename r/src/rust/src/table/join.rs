@@ -314,7 +314,7 @@ unsafe extern "C" fn join_body<const F: usize>(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    crate::exports::own_status(result, err, || {
+    crate::exports::own_status(own(F), result, err, || {
         let c = match read_own_call(F, argv, n)? {
             Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),
@@ -337,7 +337,7 @@ unsafe extern "C" fn join_dry_run_body<const F: usize>(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    crate::exports::own_status(result, err, || {
+    crate::exports::own_status(own(F), result, err, || {
         let c = match read_own_call(F, argv, n)? {
             Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),
@@ -369,7 +369,7 @@ unsafe extern "C" fn join_explain_body<const F: usize>(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    crate::exports::own_status(result, err, || {
+    crate::exports::own_status(own(F), result, err, || {
         let c = match read_own_call(F, argv, n)? {
             Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),

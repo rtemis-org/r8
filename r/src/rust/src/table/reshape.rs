@@ -84,7 +84,7 @@ unsafe extern "C" fn unpivot_body(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    crate::exports::own_status(result, err, || {
+    crate::exports::own_status(&UNPIVOT, result, err, || {
         let call = match read_call(argv, n)? {
             Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),
@@ -118,7 +118,7 @@ unsafe extern "C" fn unpivot_dry_run(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    crate::exports::own_status(result, err, || {
+    crate::exports::own_status(&UNPIVOT, result, err, || {
         let call = match read_call(argv, n)? {
             Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),
@@ -157,7 +157,7 @@ unsafe extern "C" fn unpivot_explain(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    crate::exports::own_status(result, err, || {
+    crate::exports::own_status(&UNPIVOT, result, err, || {
         let call = match read_call(argv, n)? {
             Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),

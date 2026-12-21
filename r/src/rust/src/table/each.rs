@@ -105,7 +105,7 @@ fn body(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    crate::exports::own_status(result, err, || {
+    crate::exports::own_status(own, result, err, || {
         Ok(kept_of(own, give, argv, n)?.map(|(v, s)| match give {
             Give::Value => v,
             Give::DryRun => with_members(v, &[("selections", s)]),

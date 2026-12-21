@@ -15,6 +15,7 @@ use std::ffi::c_void;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
+use rtemis_r8::diagnostic::messages::services::{ModuleUnregistered, RecordEntryNotType};
 use rtemis_r8::diagnostic::records::RecordHolder;
 use rtemis_r8::ir::TypeDef;
 use rtemis_r8::name::{Name, NameError, QualifiedName};
@@ -25,6 +26,7 @@ use rtemis_r8::rules::{DocumentSet, TypeLookup};
 
 use crate::construct::GENERATION;
 use crate::declare::registry;
+use crate::rust_stored::Failed;
 
 /// The compiled code of a package.
 struct Module {
@@ -66,20 +68,19 @@ pub(crate) fn put(package: &str, module: *const c_void, types: Vec<(Name, TypeDe
 /// `R8Api.pin`: adds the types of a declaration record that `module` does not
 /// hold. A record that does not read is the core's fault of
 /// [`RecordHolder::fault`], of the code `record_format`, `record_writer_version`, or
-/// `record_damaged`. spec: R8/class-system#declaration-record
-pub(crate) fn add(module: *const c_void, bytes: &[u8]) -> Result<(), (&'static str, String)> {
+/// `record_damaged`; a record that declares no type is `record_entry_not_type`,
+/// and a module that R8 does not hold `module_unregistered`.
+/// spec: R8/class-system#declaration-record
+pub(crate) fn add(module: *const c_void, bytes: &[u8]) -> Result<(), Failed> {
     let entries = record::decode(bytes).map_err(|e| RecordHolder::Pin.fault(&e, &RSyntax))?;
     // The whole record is read before any type is pinned, so that a refused
     // record pins none.
     let Some(types) = record::types(entries) else {
-        return Err(("bad_record", "the record declares no type".to_string()));
+        return Err(Failed::of(&RecordEntryNotType {}));
     };
     let mut held = modules();
     let Some(m) = held.get_mut(&(module as usize)) else {
-        return Err((
-            "unknown_module",
-            "R8 does not hold the exports of the calling code; its package is unloaded, or was registered again".to_string(),
-        ));
+        return Err(Failed::of(&ModuleUnregistered {}));
     };
     let mut added = false;
     for (namespace, t) in types {

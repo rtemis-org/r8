@@ -15,6 +15,9 @@ use rtemis_r8::diagnostic::codecs::VariantMismatch;
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::messages::dispatch::compiled_refusal;
 use rtemis_r8::diagnostic::messages::r_package::CodecMissing;
+use rtemis_r8::diagnostic::messages::services::{
+    CodecStateBuildFailed, FieldCountDiffers, FieldsNotList, HostCallFailed, PointerNull,
+};
 use rtemis_r8::diagnostic::relations::Relation;
 use rtemis_r8::name::{NameError, QualifiedName};
 use rtemis_r8::problem::RSyntax;
@@ -237,8 +240,8 @@ fn streamed_fields(x: SEXP) -> Option<SEXP> {
 
 /// Builds the state of a Rust-stored value that a stream gave, once its fields
 /// are validated; a value that has its state, or whose type has no codec, stays
-/// as it is. An error is its code and message.
-pub(crate) fn build(x: SEXP) -> Result<(), (&'static str, String)> {
+/// as it is.
+pub(crate) fn build(x: SEXP) -> Result<(), Failed> {
     let Some(fields) = streamed_fields(x) else {
         return Ok(());
     };
@@ -247,37 +250,39 @@ pub(crate) fn build(x: SEXP) -> Result<(), (&'static str, String)> {
     let docs = registry().snapshot();
     let lookup: &dyn TypeLookup = &*docs;
     if lookup.find(&q).is_none() {
-        return Err(Relation::unknown_type_fault(&name, &RSyntax));
+        return Err(Relation::unknown_type_fault(&name, &RSyntax).into());
     }
     let Some(vt) = crate::exports::codec(&name).map_err(|e| (e.key(), e.text(&RSyntax)))? else {
         return Ok(());
     };
     let variant = crate::value::variant(x);
-    let id =
-        crate::value::id(x).ok_or(("state_absent", "the object is not a value".to_string()))?;
+    let id = crate::value::id(x).ok_or_else(|| {
+        let received = crate::diagnostic::received_of(x);
+        Failed::from(Diagnostic::refusal(
+            &Relation::ValueWithoutIdentity { received },
+            &RSyntax,
+        ))
+    })?;
     let registered = crate::value::identity(&q, variant.as_deref(), lookup)?;
     let names = |id: SEXP| unsafe { Robj::from_sexp(crate::value::names_of(id)) };
     if !crate::value::current(id) || names(id) != names(registered) {
-        return Err((
+        return Err(Failed::from((
             "declaration_changed",
             format!("the declaration of `{q}` differs from the one the value was saved with"),
-        ));
+        )));
     }
     let errors = crate::construct::with_cache(|cache| {
         let v = crate::rview::RView::Whole(x);
         crate::checks::validate_access(v, &q, lookup, cache)
     });
     if !errors.is_empty() {
-        return Err((
-            "invalid_value",
-            format!("the saved `{q}` is invalid: {}", problems_text(errors)),
-        ));
+        return Err(value_refused(&errors, &q.to_string(), lookup));
     }
     let state = match variant.as_deref() {
         None => from_fields(vt, fields),
         Some(v) => from_variant(vt, v, fields),
     }
-    .map_err(|d| ("codec", d.render(&RSyntax)))?;
+    .map_err(|d| codec_refused(&q, &d))?;
     let f = GIVE.load(Ordering::Acquire);
     assert!(!f.is_null(), "R8 is loaded through R_init_R8()");
     let f: unsafe extern "C" fn(SEXP, *const Codec, *mut c_void) =
@@ -427,10 +432,11 @@ pub(crate) fn unscoped<T>(f: impl FnOnce() -> T) -> T {
     out.unwrap_or_else(|p| std::panic::resume_unwind(p))
 }
 
-/// The error of a protection of R8's own code that R jumped out of: `unwind`
-/// where the jump is held, which the frame that opened the scope continues,
-/// and `host_error` with `text` where the jump was dropped, outside a scope.
-pub(crate) fn jumped(text: &str) -> (&'static str, String) {
+/// The code and text of a protection of R8's own code that R jumped out of:
+/// `unwind` where the jump is held, which the frame that opened the scope
+/// continues, and `host_error` with `text` where the jump was dropped,
+/// outside a scope.
+pub(crate) fn jump_report(text: &str) -> (&'static str, String) {
     if is_jump_held() {
         (
             abi::CODE_UNWIND,
@@ -438,6 +444,16 @@ pub(crate) fn jumped(text: &str) -> (&'static str, String) {
         )
     } else {
         ("host_error", text.to_string())
+    }
+}
+
+/// The failure of a service that R jumped out of, as [`jump_report()`]
+/// states it: the protocol signal `unwind`, or the record of
+/// `host_call_failed`.
+pub(crate) fn jumped(text: &str) -> Failed {
+    match jump_report(text) {
+        (abi::CODE_UNWIND, message) => (abi::CODE_UNWIND, message).into(),
+        (_, message) => Failed::of(&HostCallFailed { message }),
     }
 }
 
@@ -585,12 +601,110 @@ pub(crate) fn from_fields(vt: *const Codec, fields: SEXP) -> Result<*mut c_void,
     Ok(state)
 }
 
-/// Fills `err`, when it is writable, with `code` and `message` through
-/// [`Error::fill()`].
-fn set_error(err: *mut Error, code: &str, message: &str) {
-    if let Some(e) = unsafe { err.as_mut() } {
-        e.fill(code, message);
+/// `service -> report`: the failure of one of R8's services, which
+/// [`report()`] fills into the package's report: a code and its text, for a
+/// protocol signal (`abi::PROTOCOL_CODES`) and a code that a reader of the
+/// text handles, such as `declaration_changed`; or the record of a refusal,
+/// which the report repeats and R8 keeps until the package returns it
+/// ([`Error::fill_record()`], [`abi::take_if_matches()`]).
+/// spec: R8/class-system#c-interface
+pub(crate) enum Failed {
+    /// A code and its text.
+    Text(std::borrow::Cow<'static, str>, String),
+    /// The record of a refusal.
+    Record(Box<Diagnostic>),
+}
+
+impl From<(&'static str, String)> for Failed {
+    fn from((code, text): (&'static str, String)) -> Self {
+        Failed::Text(code.into(), text)
     }
+}
+
+impl From<(std::borrow::Cow<'static, str>, String)> for Failed {
+    fn from((code, text): (std::borrow::Cow<'static, str>, String)) -> Self {
+        Failed::Text(code, text)
+    }
+}
+
+impl From<Diagnostic> for Failed {
+    fn from(d: Diagnostic) -> Self {
+        Failed::Record(Box::new(d))
+    }
+}
+
+impl Failed {
+    /// The refusal of a service, the record of the message `m`.
+    pub(crate) fn of(m: &dyn Message) -> Failed {
+        Diagnostic::message(m, &RSyntax).into()
+    }
+
+    /// The failure's code.
+    pub(crate) fn code(&self) -> &str {
+        match self {
+            Failed::Text(code, _) => code,
+            Failed::Record(d) => &d.code,
+        }
+    }
+
+    /// The failure as one text, for a caller that raises no record: the
+    /// text, or the record's rendering.
+    pub(crate) fn text(&self) -> String {
+        match self {
+            Failed::Text(_, text) => text.clone(),
+            Failed::Record(d) => d.render(&RSyntax),
+        }
+    }
+
+    /// Fills `err`, when it is writable: a record through
+    /// [`Error::fill_record()`], which keeps it, and a text through
+    /// [`Error::fill()`].
+    fn fill(self, err: *mut Error) {
+        let Some(e) = (unsafe { err.as_mut() }) else {
+            return;
+        };
+        match self {
+            Failed::Text(code, text) => e.fill(&code, &text),
+            Failed::Record(d) => e.fill_record(*d, &RSyntax),
+        }
+    }
+}
+
+/// The refusal of the codec of `q`, the codec's record `d`, as
+/// `codec_state_build_failed` with the codec's code and message as facts.
+fn codec_refused(q: &QualifiedName, d: &Diagnostic) -> Failed {
+    Failed::of(&CodecStateBuildFailed {
+        type_name: q.to_string(),
+        code: d.code.clone(),
+        message: d.headline.clone(),
+    })
+}
+
+/// The refusal of the value of the type `label` whose problems are
+/// `errors`, the record of `value_problems`.
+pub(crate) fn value_refused(
+    errors: &[rtemis_r8::validate::ValueError],
+    label: &str,
+    lookup: &dyn TypeLookup,
+) -> Failed {
+    use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
+    record(
+        errors,
+        &Context::of(Site::Value, label),
+        &NoObjects,
+        lookup,
+        &RSyntax,
+    )
+    .into()
+}
+
+/// The refusal of a null pointer among `arguments` of the service `service`,
+/// the record of `pointer_null`.
+fn pointer_null(service: &str, arguments: &[&str]) -> Failed {
+    Failed::of(&PointerNull {
+        service: service.to_string(),
+        arguments: arguments.iter().map(|a| a.to_string()).collect(),
+    })
 }
 
 /// The text of a NUL-terminated string from C.
@@ -712,25 +826,32 @@ pub unsafe extern "C" fn r8_api_new_value(
     )
 }
 
-/// Runs an API function: an error fills `err`, as does a panic, with the
-/// code `panic` and the message `on_panic`.
-fn report<C: AsRef<str>>(
+/// Runs an API function: its failure fills `err` ([`Failed::fill()`]), and
+/// R8's panic the record of `internal` that `on_panic` states. The failure
+/// `unwind` returns `R8_UNWIND`. Only a failure fills `err`, so a call that
+/// succeeds keeps no record ([`abi::take_if_matches()`]).
+fn report(
     err: *mut Error,
     on_panic: &str,
-    f: impl FnOnce() -> Result<(), (C, String)> + std::panic::UnwindSafe,
+    f: impl FnOnce() -> Result<(), Failed> + std::panic::UnwindSafe,
 ) -> Status {
     match catch_unwind(f) {
         Ok(Ok(())) => OK,
-        Ok(Err((code, message))) => {
-            set_error(err, code.as_ref(), &message);
-            if code.as_ref() == abi::CODE_UNWIND {
+        Ok(Err(failed)) => {
+            let status = if failed.code() == abi::CODE_UNWIND {
                 UNWIND
             } else {
                 ERROR
-            }
+            };
+            failed.fill(err);
+            status
         }
         Err(_) => {
-            set_error(err, "panic", on_panic);
+            let check = rtemis_r8::diagnostic::tables::Check::Service {
+                what: on_panic.to_string(),
+            };
+            let d = rtemis_r8::diagnostic::tables::Internal::record_of(&check, &RSyntax);
+            Failed::from(d).fill(err);
             ERROR
         }
     }
@@ -741,9 +862,9 @@ fn new_value(
     module: *const c_void,
     state: *mut c_void,
     value: *mut Sexp,
-) -> Result<(), (&'static str, String)> {
+) -> Result<(), Failed> {
     if value.is_null() || state.is_null() {
-        return Err(("invalid_argument", "`state` or `value` is NULL".to_string()));
+        return Err(pointer_null("new_value", &["state", "value"]));
     }
     let name = c_text(type_name).unwrap_or_default();
     let Some(vt) = crate::exports::codec(&name).map_err(|e| (e.key(), e.text(&RSyntax)))? else {
@@ -751,21 +872,21 @@ fn new_value(
             qname: name,
             package: None,
         };
-        return Err((m.key(), m.text(&RSyntax)));
+        return Err(Failed::of(&m));
     };
     if unsafe { (*vt).module } != module {
-        return Err((
+        return Err(Failed::from((
             abi::CODE_CODEC_OTHER_MODULE,
             format!(
                 "the codec of `{name}` is in the compiled code of another package, which builds its states"
             ),
-        ));
+        )));
     }
     let q = QualifiedName::parse(&name).map_err(NameError::type_fault)?;
     let docs = registry().snapshot();
     let lookup: &dyn TypeLookup = &*docs;
     if lookup.find(&q).is_none() {
-        return Err(Relation::unknown_type_fault(&name, &RSyntax));
+        return Err(Relation::unknown_type_fault(&name, &RSyntax).into());
     }
     let variant = state_variant(vt, state);
     let jumped = || jumped("R could not allocate the value");
@@ -822,10 +943,7 @@ pub unsafe extern "C" fn r8_api_pin(
         "R8 panicked while reading the declarations",
         AssertUnwindSafe(|| {
             if module.is_null() || record.is_null() {
-                return Err((
-                    "invalid_argument",
-                    "`module` or `record` is NULL".to_string(),
-                ));
+                return Err(pointer_null("pin", &["module", "record"]));
             }
             crate::pins::add(module, unsafe { std::slice::from_raw_parts(record, len) })
         }),
@@ -888,14 +1006,10 @@ fn constrains(q: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
 }
 
 /// Validates `x`, a value of the type `q` that Rust code made, when its type
-/// constrains it: every problem, as `invalid_value` with their text, or an R
+/// constrains it: every problem, as the record of `value_problems`, or an R
 /// error raised while a field was read, such as the build of a replaced
 /// `type_subtype()` field.
-fn validate(
-    x: SEXP,
-    q: &QualifiedName,
-    lookup: &dyn TypeLookup,
-) -> Result<(), (&'static str, String)> {
+fn validate(x: SEXP, q: &QualifiedName, lookup: &dyn TypeLookup) -> Result<(), Failed> {
     if !constrains(q, lookup) {
         return Ok(());
     }
@@ -917,22 +1031,7 @@ fn validate(
     if errors.is_empty() {
         return Ok(());
     }
-    Err((
-        "invalid_value",
-        format!("the value of `{q}` is invalid: {}", problems_text(errors)),
-    ))
-}
-
-/// `problems -> text`: each problem of a value in its sentence of the neutral
-/// syntax, joined as `problems_text()` joins them, so that a refusal states
-/// every problem.
-fn problems_text(mut errors: Vec<rtemis_r8::validate::ValueError>) -> String {
-    for e in &mut errors {
-        if let Some(text) = e.sentence(&rtemis_r8::problem::Neutral) {
-            e.message = text;
-        }
-    }
-    crate::construct::problems_text(&errors)
+    Err(value_refused(&errors, &q.to_string(), lookup))
 }
 
 /// `R8Api.value_of_fields`: builds a value of a registered struct, or of a
@@ -959,30 +1058,30 @@ pub unsafe extern "C" fn r8_api_value_of_fields(
         "R8 panicked while building the value",
         AssertUnwindSafe(|| {
             if value.is_null() || type_name.is_null() || declaration_hash.is_null() {
-                return Err((
-                    "invalid_argument",
-                    "`type_name`, `declaration_hash`, or `value` is NULL".to_string(),
+                return Err(pointer_null(
+                    "value_of_fields",
+                    &["type_name", "declaration_hash", "value"],
                 ));
             }
             let name = c_text(type_name).unwrap_or_default();
             let q = QualifiedName::parse(&name).map_err(NameError::type_fault)?;
             let docs = registry().snapshot();
             if docs.find(&q).is_none() {
-                return Err(Relation::unknown_type_fault(&name, &RSyntax));
+                return Err(Relation::unknown_type_fault(&name, &RSyntax).into());
             }
             let hash = rtemis_r8::identity::Digest(unsafe { *declaration_hash.cast() });
             if hash != crate::construct::registry_declaration_hash(&q, &*docs) {
-                return Err((
+                return Err(Failed::from((
                     "declaration_changed",
                     format!(
                         "the registered declaration of `{q}` differs from the one that the caller was compiled against; reinstall the caller's package"
                     ),
-                ));
+                )));
             }
             let x = value_of_fields(&q, c_text(variant).as_deref(), fields.cast(), &*docs, true)
                 .map_err(|r| match r {
-                    ValueRefused::R8(code, text) => (code, text),
-                    ValueRefused::Codec(d) => ("codec", d.render(&RSyntax)),
+                    ValueRefused::R8(failed) => failed,
+                    ValueRefused::Codec(d) => codec_refused(&q, &d),
                 })?;
             validate(x, &q, &*docs)?;
             unsafe { *value = x.cast() };
@@ -991,17 +1090,25 @@ pub unsafe extern "C" fn r8_api_value_of_fields(
     )
 }
 
-/// A refusal of [`value_of_fields()`]: R8's code and text, or the record of
-/// the codec's refusal, which `r8upcast()` raises and R8's service fills as
-/// `codec`.
+/// A refusal of [`value_of_fields()`]: R8's failure, or the record of the
+/// codec's refusal, which `r8upcast()` raises and R8's service fills as
+/// `codec_state_build_failed`.
 pub(crate) enum ValueRefused {
-    R8(&'static str, String),
+    /// R8's failure.
+    R8(Failed),
+    /// The codec's record.
     Codec(Box<Diagnostic>),
 }
 
 impl From<(&'static str, String)> for ValueRefused {
-    fn from((code, text): (&'static str, String)) -> Self {
-        ValueRefused::R8(code, text)
+    fn from(code_and_text: (&'static str, String)) -> Self {
+        ValueRefused::R8(code_and_text.into())
+    }
+}
+
+impl From<Failed> for ValueRefused {
+    fn from(failed: Failed) -> Self {
+        ValueRefused::R8(failed)
     }
 }
 
@@ -1029,17 +1136,23 @@ pub(crate) fn value_of_fields(
     let is_list = unsafe { extendr_ffi::TYPEOF(fields) } == SEXPTYPE::VECSXP
         && unsafe { extendr_ffi::ALTREP(fields) } == 0
         && crate::rview::attrib_count(fields) == 0;
-    if !is_list || xlen(fields) != n {
-        return Err(ValueRefused::R8(
-            "invalid_argument",
-            format!("`fields` is the list of the {n} fields of `{q}`, without attributes"),
-        ));
+    if !is_list {
+        return Err(Failed::of(&FieldsNotList {
+            type_name: q.to_string(),
+            count: n as i64,
+        })
+        .into());
+    }
+    if xlen(fields) != n {
+        return Err(Failed::of(&FieldCountDiffers {
+            type_name: q.to_string(),
+            declared: n as i64,
+            given: xlen(fields) as i64,
+        })
+        .into());
     }
     if !crate::value::fit(fields) {
-        return Err(ValueRefused::R8(
-            "too_deep",
-            rtemis_r8::access::too_deep().into_message(),
-        ));
+        return Err(("too_deep", rtemis_r8::access::too_deep().into_message()).into());
     }
     let Some(vt) =
         crate::exports::codec(&q.to_string()).map_err(|e| (e.key(), e.text(&RSyntax)))?
@@ -1085,7 +1198,7 @@ pub unsafe extern "C" fn r8_api_with_fields(
         "R8 panicked while replacing the fields",
         AssertUnwindSafe(|| {
             if new_value.is_null() {
-                return Err(("invalid_argument", "`new_value` is NULL".to_string()));
+                return Err(pointer_null("with_fields", &["new_value"]));
             }
             let out = catch_jump(|| crate::construct::with_fields(value.cast(), fields.cast()))
                 .ok_or_else(|| jumped("R raised an error"))??;
@@ -1154,27 +1267,24 @@ fn lend(
     module: *const c_void,
     state: *mut *const c_void,
     upcast: bool,
-) -> Result<(), (std::borrow::Cow<'static, str>, String)> {
+) -> Result<(), Failed> {
     if state.is_null() || type_name.is_null() {
-        return Err((
-            "invalid_argument".into(),
-            "`type_name` or `state` is NULL".to_string(),
-        ));
+        let service = if upcast {
+            "upcast_state"
+        } else {
+            "value_state"
+        };
+        return Err(pointer_null(service, &["type_name", "state"]));
     }
     let x: SEXP = value.cast();
     if let Some(o) = crate::value::other(x) {
-        return Err((
-            "declaration_changed".into(),
+        return Err(Failed::from((
+            "declaration_changed",
             format!("the value was {}", o.message(&RSyntax)),
-        ));
+        )));
     }
     if state_of(x).is_none() {
-        catch_jump(|| build(x))
-            .ok_or_else(|| {
-                let (code, message) = jumped("R could not allocate the value");
-                (code.into(), message)
-            })?
-            .map_err(|(code, message)| (code.into(), message))?;
+        catch_jump(|| build(x)).ok_or_else(|| jumped("R could not allocate the value"))??;
     }
     let name = unsafe { CStr::from_ptr(type_name) };
     if let Some((s, vt)) = state_of(x) {
@@ -1206,7 +1316,7 @@ fn lend(
                 }
                 _ => false,
             });
-    Err(if is_one {
+    let refused: (std::borrow::Cow<'static, str>, String) = if is_one {
         match crate::pins::check(module, &name) {
             Ok(()) => (
                 abi::CODE_STATE_NOT_LENT.into(),
@@ -1224,5 +1334,6 @@ fn lend(
             "type_mismatch".into(),
             format!("the value is a `{held}`, not a `{name}`"),
         )
-    })
+    };
+    Err(refused.into())
 }

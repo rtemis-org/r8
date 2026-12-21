@@ -286,7 +286,8 @@ test_that("a panic in the validation of a state the package built frees the stat
   lib <- install_test_packages()
   # R8 reads the variable when it loads, and the validation of each value that
   # Rust code makes panics after the value owns its state; the value gives the
-  # state back, and the package's code drops it once.
+  # state back, and the package's code drops it once. The panic is R8's own,
+  # which reaches the user as the record of `internal`.
   out <- run_r(
     lib,
     c(
@@ -305,7 +306,7 @@ test_that("a panic in the validation of a state the package built frees the stat
     )
   )
   info <- paste(out, collapse = "\n")
-  for (line in c("panic panic ", "live 0 ", "collected ")) {
+  for (line in c("panic internal ", "live 0 ", "collected ")) {
     expect_true(line %in% out, info = paste(line, info, sep = "\n"))
   }
 })

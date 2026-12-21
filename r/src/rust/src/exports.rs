@@ -1166,37 +1166,63 @@ pub(crate) fn refuse(refusal: Robj, err: *mut rtemis_r8::abi::Error) -> rtemis_r
     rtemis_r8::abi::ERROR
 }
 
-/// The status of a body of R8 whose work `f` gives the result, a refusal, or
-/// R8's own error: the result in `*result`, which the routine protects as the
-/// body returns; the refusal in the slot (`refuse()`); and the text of an error,
-/// or of a panic, in the error report, which R raises as the compiled body's
-/// error. The body's frame is held for its refusals (`crate::caller::Frame`).
+/// `(own, f) -> Status`: the status of the body of R8's own typed function
+/// `own`, whose work `f` gives the result, a refusal, or R8's own error: the
+/// result in `*result`, which the routine protects as the body returns; the
+/// refusal in the slot (`refuse()`); the text of an error in the error report,
+/// which R raises as the compiled body's error; and for a panic, a defect of
+/// R8, the record of `internal` (`Check::Body`) for the generic of `own` or
+/// its name, which the report keeps for its carrier (`r8_compiled_record()`). The body's frame is held for its refusals
+/// (`crate::caller::Frame`). spec: R8/cleanup#the-catalog
 pub(crate) fn own_status(
+    own: &Own,
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
     f: impl FnOnce() -> Result<std::result::Result<Robj, Robj>>,
 ) -> rtemis_r8::abi::Status {
     let _frame = crate::caller::Frame::enter();
-    let (code, message) = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
         Ok(Ok(Ok(v))) => {
             unsafe { *result = v.get() as rtemis_r8::abi::Sexp };
-            return rtemis_r8::abi::OK;
+            rtemis_r8::abi::OK
         }
-        Ok(Ok(Err(refusal))) => return refuse(refusal, err),
-        Ok(Err(e)) => ("r8_error", e.to_string()),
-        Err(p) => (
-            "panic",
-            p.downcast_ref::<String>()
-                .cloned()
-                .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
-                .unwrap_or_else(|| "a panic without a message".to_string()),
-        ),
-    };
-    unsafe {
-        fill_text(&mut (*err).code, code);
-        fill_text(&mut (*err).message, &message);
+        Ok(Ok(Err(refusal))) => refuse(refusal, err),
+        Ok(Err(e)) => {
+            unsafe {
+                fill_text(&mut (*err).code, "r8_error");
+                fill_text(&mut (*err).message, &e.to_string());
+            }
+            rtemis_r8::abi::ERROR
+        }
+        Err(p) => {
+            let check = rtemis_r8::diagnostic::tables::Check::Body {
+                function: own.generic.unwrap_or(own.name).to_string(),
+                message: p
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+                    .unwrap_or_else(|| "a panic without a message".to_string()),
+            };
+            let s = rtemis_r8::problem::RSyntax;
+            let d = rtemis_r8::diagnostic::tables::Internal::record_of(&check, &s);
+            unsafe { (*err).fill_record(d, &s) };
+            rtemis_r8::abi::ERROR
+        }
     }
-    rtemis_r8::abi::ERROR
+}
+
+/// `report -> record`: the record of the error that a package's compiled
+/// code, or R8's own body, returned in `err` with `R8_ERROR`
+/// (`rtemis_r8::abi::Error::refusal()`): the record of R8's service or body
+/// that the report repeats, otherwise `compiled_error` of the report's code
+/// and message (`compiled_panic` of the code `panic`). The C carriers raise
+/// it (`r8_compiled_abort()`). The caller protects the object at once.
+/// spec: R8/cleanup#the-catalog
+#[unsafe(no_mangle)]
+pub extern "C" fn r8_compiled_record(err: *const rtemis_r8::abi::Error) -> extendr_ffi::SEXP {
+    let d = unsafe { (*err).refusal(&rtemis_r8::problem::RSyntax) };
+    let record: Robj = crate::diagnostic::record_r(&d).into();
+    unsafe { record.get() }
 }
 
 /// The refusal that a body of R8 left (`refuse()`), taken from the slot, or

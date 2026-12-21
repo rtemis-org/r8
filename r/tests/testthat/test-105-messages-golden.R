@@ -716,11 +716,15 @@ golden_recipes <- function() {
     s7_parent = structure(
       function() {
         s7 <- function(name) getExportedValue("S7", name)
+        # `package = NULL` names the classes as a script at top level does,
+        # whichever environment the test file runs in: S7 takes the top
+        # namespace of the calling frame by default, R8's under test_local().
         Metrics <- s7("new_class")(
           "Metrics",
+          package = NULL,
           properties = list(a = s7("class_double"))
         )
-        Classif <- s7("new_class")("Classif", parent = Metrics)
+        Classif <- s7("new_class")("Classif", parent = Metrics, package = NULL)
         f <- declare_in("host_s7", {
           new_function(
             "f",

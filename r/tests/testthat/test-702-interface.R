@@ -207,16 +207,24 @@ test_that("R8Api builds a value from fields and replaces the fields of one", {
   expect_true("enum KFold 3 KFold (k = 3, seed = 1) " %in% out, info = info)
   expect_true("r_stored pkgr::Split 3 TRUE " %in% out, info = info)
   expect_true(
-    "codes declaration_changed unknown_type type_name_invalid invalid_argument unknown_variant " %in%
+    "codes declaration_changed unknown_type type_name_invalid field_count_differs unknown_variant " %in%
       out,
     info = info
   )
   expect_true("replaced pkgr::Interval 1 9 cm 2 " %in% out, info = info)
   expect_true(
-    "rule invalid_value the rule `ordered` is violated " %in% out,
+    "rule value_problems `pkgr::Interval` has 1 cross-field rule violation; rule `ordered` [rule_violation]; Expected: lo <= hi; Received: lo = 1, hi = 0 " %in%
+      out,
     info = info
   )
-  expect_true(any(startsWith(out, "type invalid_value `/hi`")), info = info)
+  expect_true(
+    "type value_problems `pkgr::Interval` has 1 invalid field; `hi` [type_mismatch]; Expected: a number; Received: a character vector " %in%
+      out,
+    info = info
+  )
   expect_true(any(startsWith(out, "field unknown_field")), info = info)
-  expect_true("list invalid_argument invalid_argument " %in% out, info = info)
+  expect_true(
+    "list fields_not_named_list fields_not_named_list " %in% out,
+    info = info
+  )
 })
