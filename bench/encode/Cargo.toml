@@ -1,0 +1,13 @@
+[package]
+name = "r8-bench-encode"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+# Its own workspace root, inside the R8 checkout; bench/encode.sh builds it
+# against the crates of each commit it measures.
+[workspace]
+
+[dependencies]
+rtemis-r8 = { path = "../../rust/crates/rtemis-r8", features = ["macros"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
