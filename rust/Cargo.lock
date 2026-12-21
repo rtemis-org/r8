@@ -864,6 +864,7 @@ dependencies = [
  "libm",
  "regex",
  "rtemis-r8-macros",
+ "rtemis-r8-parser",
  "ryu-js",
  "schemars",
  "serde",
@@ -911,6 +912,10 @@ dependencies = [
  "serde_json",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "rtemis-r8-parser"
+version = "0.7.0"
 
 [[package]]
 name = "rustversion"

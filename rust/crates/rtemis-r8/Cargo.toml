@@ -33,6 +33,9 @@ macros = ["dep:rtemis-r8-macros"]
 resources = ["dep:libc"]
 
 [dependencies]
+# The parser of rule text, with the operators of the rule dialect, the bounds of
+# an expression, and the rules of names.
+rtemis-r8-parser = { path = "../rtemis-r8-parser", version = "0.7" }
 rtemis-r8-macros = { path = "../rtemis-r8-macros", version = "0.7", optional = true }
 schemars = { version = "1", optional = true }
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher"] }

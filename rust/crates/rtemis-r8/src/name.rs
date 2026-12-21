@@ -26,32 +26,7 @@ mod transliteration;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// R reserved words, as `?Reserved` lists them; each fails as `x$word` or as
-/// a formal argument.
-pub const R_RESERVED: &[&str] = &[
-    "if",
-    "else",
-    "repeat",
-    "while",
-    "function",
-    "for",
-    "in",
-    "next",
-    "break",
-    "TRUE",
-    "FALSE",
-    "NULL",
-    "Inf",
-    "NaN",
-    "NA",
-    "NA_integer_",
-    "NA_real_",
-    "NA_character_",
-    "NA_complex_",
-];
-
-/// Rust path keywords that have no raw-identifier form.
-pub const RUST_UNESCAPABLE: &[&str] = &["self", "Self", "super", "crate"];
+pub use rtemis_r8_parser::{R_RESERVED, RUST_UNESCAPABLE, is_column_name, is_identifier};
 
 /// Rust strict and reserved keywords of the 2024 edition.
 pub const RUST_KEYWORDS: &[&str] = &[
@@ -171,30 +146,6 @@ impl NameError {
     }
 }
 
-/// Whether `s` is the name of a declared or an extra column of a table: not
-/// empty, not beginning with `$`, which a document's members of its own take,
-/// and without a control character. A column is data addressed by its name, so
-/// the identifier rule of fields, variants, and types does not apply.
-pub fn is_column_name(s: &str) -> bool {
-    let b = s.as_bytes();
-    // A name of printable ASCII, the common case, is read in one pass.
-    let printable = b.iter().all(|c| (0x20..0x7F).contains(c));
-    !b.is_empty() && b[0] != b'$' && (printable || !has_control(b))
-}
-
-/// Whether the UTF-8 text `b` holds a control character, Unicode's category
-/// Cc as [`char::is_control`] gives it: a byte below 0x20, the byte 0x7F, or a
-/// character of U+0080 to U+009F, which UTF-8 encodes as 0xC2 and then a byte
-/// of 0x80 to 0x9F. In valid UTF-8, 0xC2 is a lead byte and never a
-/// continuation byte, so each such pair is one of these characters; a
-/// continuation byte of 0x80 to 0x9F after another lead byte, as in U+0880
-/// (0xE0 0xA2 0x80), is part of no control character.
-fn has_control(b: &[u8]) -> bool {
-    b.iter().enumerate().any(|(i, &c)| {
-        c < 0x20 || c == 0x7F || (c == 0xC2 && matches!(b.get(i + 1), Some(0x80..=0x9F)))
-    })
-}
-
 /// The message of a name `s` that is not a column name.
 pub fn column_name_text(s: &str) -> String {
     format!(
@@ -203,6 +154,9 @@ pub fn column_name_text(s: &str) -> String {
     )
 }
 
+// Rules 1 and 2 stand twice: here, for `Name`, and private in
+// `rtemis-r8-parser` (`src/name.rs`), for `is_identifier`; cleanup step 4's
+// P1b joins the two through the crate's predicate of a name (`is_name`).
 fn matches_pattern(s: &str) -> bool {
     let mut chars = s.chars();
     match chars.next() {
@@ -216,21 +170,6 @@ fn matches_pattern(s: &str) -> bool {
 /// word that Rust cannot escape.
 fn is_reserved(s: &str) -> bool {
     R_RESERVED.contains(&s) || RUST_UNESCAPABLE.contains(&s)
-}
-
-/// The words that r8's rule text reserves: a name among them is written in
-/// backticks.
-pub(crate) const R8_RESERVED: &[&str] = &["true", "false", "null", "if", "else", "in", "val"];
-
-/// `true` when `s` is an identifier of r8's rule text, which rule text writes
-/// without backticks: a name that satisfies rules 1 and 2 ([`Name::new`]) and
-/// is none of r8's reserved words (`R8_RESERVED`). Every other name of a
-/// field or a column is written in backticks. r8's parser and the host-neutral
-/// writer of rule text ([`crate::problem::Syntax::is_identifier`]) read this
-/// one predicate, so that a name has one spelling.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
-pub fn is_identifier(s: &str) -> bool {
-    matches_pattern(s) && !is_reserved(s) && !R8_RESERVED.contains(&s)
 }
 
 /// `true` when `s` is a reserved word of Rust, Python, or ECMAScript (rule 3).
@@ -490,51 +429,6 @@ pub fn is_syntactic_r_name(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The scan of bytes refuses the control characters that
-    /// `char::is_control` gives and accepts every other text: 0xC2 then 0x80
-    /// to 0x9F is a control character, the same continuation bytes after
-    /// another lead byte are not.
-    #[test]
-    fn a_column_name_holds_no_control_character_by_its_bytes() {
-        for c in ['\u{0}', '\u{1f}', '\u{7f}', '\u{80}', '\u{85}', '\u{9f}'] {
-            assert!(!is_column_name(&format!("a{c}b")), "{c:?}");
-        }
-        // U+00A0 (C2 A0), U+00C0 (C3 80), U+0100 (C4 80), U+0880 (E0 A2 80),
-        // U+1080 (E1 82 80), and U+10080 (F0 90 82 80).
-        for s in [
-            "\u{a0}",
-            "\u{c0}",
-            "\u{100}",
-            "\u{880}",
-            "\u{1080}",
-            "\u{10080}",
-            "\u{3b1}\u{3b2}",
-        ] {
-            assert!(is_column_name(s), "{s:?}");
-            assert!(!s.chars().any(char::is_control), "{s:?}");
-        }
-    }
-
-    /// Each ASCII character, alone, first, inside, and last in a name and
-    /// beside a letter of two bytes, is a column name exactly where the rule
-    /// stated by characters accepts it.
-    #[test]
-    fn each_ascii_character_is_read_as_the_rule_states() {
-        let rule =
-            |s: &str| !s.is_empty() && !s.starts_with('$') && !s.chars().any(char::is_control);
-        for c in (0u8..0x80).map(char::from) {
-            for s in [
-                c.to_string(),
-                format!("{c}ab"),
-                format!("a{c}b"),
-                format!("ab{c}"),
-                format!("\u{3b1}{c}"),
-            ] {
-                assert_eq!(is_column_name(&s), rule(&s), "{s:?}");
-            }
-        }
-    }
 
     #[test]
     fn host_identifiers_map_periods_and_replacement_methods() {

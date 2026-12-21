@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Checks that the R packages R8 and R8.io, their binding crates r8-r and r8-io-r,
-# and the workspace crates rtemis-r8, rtemis-r8-macros, rtemis-r8-api, and
-# rtemis-r8-io share one major and minor version, that the binding and the
+# and the workspace crates rtemis-r8, rtemis-r8-parser, rtemis-r8-macros,
+# rtemis-r8-api, and rtemis-r8-io share one major and minor version, that the binding and the
 # crates require that version of their dependencies, and that every statement
 # of the minimum Rust version names the workspace's `rust-version`. Patch
 # versions are independent. It reports whether the
-# tree is a release tree: the rtemis-r8 of the binding's Cargo.lock and of
-# r/src/rust/vendor.tar.xz is a crates.io release of that version. With
+# tree is a release tree: the rtemis-r8 and the rtemis-r8-parser of the
+# binding's Cargo.lock and of r/src/rust/vendor.tar.xz are crates.io releases
+# of that version. With
 # --release, it also fails when the tree is not a release tree. Run from the
 # repository root.
 set -euo pipefail
@@ -20,6 +21,7 @@ major_minor() { echo "$1" | cut -d. -f1,2; }
 
 workspace=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust/Cargo.toml | head -n 1)
 macros_req=$(sed -n 's/^rtemis-r8-macros = .*version = "\([^"]*\)".*/\1/p' rust/crates/rtemis-r8/Cargo.toml)
+parser_req=$(sed -n 's/^rtemis-r8-parser = .*version = "\([^"]*\)".*/\1/p' rust/crates/rtemis-r8/Cargo.toml)
 r_package=$(sed -n 's/^Version: *//p' r/DESCRIPTION)
 binding=$(sed -n "s/^version = '\(.*\)'$/\1/p" r/src/rust/Cargo.toml | head -n 1)
 # A requirement is written `rtemis-r8 = '0.6'`, or as a table with `version`
@@ -49,6 +51,7 @@ check() {
 
 echo "Major and minor version: $expected (rust/Cargo.toml, workspace)"
 check "rtemis-r8-macros requirement of rtemis-r8" "$macros_req"
+check "rtemis-r8-parser requirement of rtemis-r8" "$parser_req"
 check "R package R8 (r/DESCRIPTION)" "$r_package"
 check "binding crate r8-r" "$binding"
 check "binding requirement of rtemis-r8" "$binding_req"
@@ -82,14 +85,23 @@ same_msrv "R8 SystemRequirements" "$(grep -oE 'rustc >= [0-9.]+' r/DESCRIPTION |
 same_msrv "R8.io SystemRequirements" "$(grep -oE 'rustc >= [0-9.]+' r-io/DESCRIPTION | awk '{print $3}')"
 same_msrv "README.md" "$(sed -n 's/.*minimum Rust version is \([0-9.]*[0-9]\).*/\1/p' README.md)"
 
-# The rtemis-r8 that a build without R8_CRATES_PATH compiles: the binding's
-# lock entry, which names crates.io as its source, and the vendored copy.
-locked=$(awk '/^name = "rtemis-r8"$/{f=1; next} f && /^version = /{gsub(/"/, "", $3); v=$3} f && /^source = "registry/{print v; exit} /^\[\[package\]\]/{f=0}' r/src/rust/Cargo.lock)
-# A tree whose vendored crates hold no rtemis-r8 makes tar fail, which pipefail
-# would turn into the exit of the script.
-vendored=$({ tar -xJOf r/src/rust/vendor.tar.xz vendor/rtemis-r8/Cargo.toml 2>/dev/null || true; } | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1)
-echo "rtemis-r8 of a build from crates.io: ${locked:-none} (Cargo.lock), ${vendored:-none} (vendor.tar.xz)"
-if [[ -n "$locked" && "$locked" == "$vendored" && "$(major_minor "$locked")" == "$expected" ]]; then
+# The rtemis-r8 and the rtemis-r8-parser that a build without R8_CRATES_PATH
+# compiles: the binding's lock entries, which name crates.io as their source,
+# and the vendored copies.
+locked_of() { awk -v crate="$1" '$0 == "name = \"" crate "\"" {f=1; next} f && /^version = /{gsub(/"/, "", $3); v=$3} f && /^source = "registry/{print v; exit} /^\[\[package\]\]/{f=0}' r/src/rust/Cargo.lock; }
+# A tree whose vendored crates hold no such crate makes tar fail, which
+# pipefail would turn into the exit of the script.
+vendored_of() { { tar -xJOf r/src/rust/vendor.tar.xz "vendor/$1/Cargo.toml" 2>/dev/null || true; } | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1; }
+released=1
+for crate in rtemis-r8 rtemis-r8-parser; do
+  locked=$(locked_of "$crate")
+  vendored=$(vendored_of "$crate")
+  echo "$crate of a build from crates.io: ${locked:-none} (Cargo.lock), ${vendored:-none} (vendor.tar.xz)"
+  if [[ -z "$locked" || "$locked" != "$vendored" || "$(major_minor "$locked")" != "$expected" ]]; then
+    released=0
+  fi
+done
+if [[ $released -eq 1 ]]; then
   echo "Release tree: yes"
 else
   echo "Release tree: no (just update-crates in r/ locks and vendors the published release)"

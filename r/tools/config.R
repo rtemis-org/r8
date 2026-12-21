@@ -39,7 +39,8 @@ if (!is_not_cran) {
 
 # R8_CRATES_PATH, when set, points to the `crates` directory of an r8
 # checkout (for example /path/to/r8/crates). Cargo then builds `rtemis-r8` from
-# that source in place of the crates.io release named in Cargo.toml. The
+# that source in place of the crates.io release named in Cargo.toml, and its
+# path dependency `rtemis-r8-parser` from the same checkout. The
 # justfile sets it to the checkout that holds this package; CRAN builds leave
 # it unset.
 crates_path <- Sys.getenv("R8_CRATES_PATH")

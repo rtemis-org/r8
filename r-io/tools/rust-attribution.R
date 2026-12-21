@@ -31,6 +31,7 @@ crate_authors <- c(
   "portable-atomic-util" = "The portable-atomic-util contributors",
   "r-efi" = "Red Hat, Inc., Microsoft Corporation, David Rheinsberg",
   "rtemis-r8" = "E.D. Gennatas",
+  "rtemis-r8-parser" = "E.D. Gennatas",
   "rtemis-r8-io" = "E.D. Gennatas",
   "serde_json" = "The serde-rs contributors",
   "typenum" = "Paho Lurie-Gregg",

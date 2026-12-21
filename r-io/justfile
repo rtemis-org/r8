@@ -175,13 +175,13 @@ rust-check: _prune
 _rust-check-cargo:
     cd src/rust && export CARGO_TARGET_DIR="$R8_TARGET_DIR" RUSTUP_TOOLCHAIN="{{ lint_toolchain }}" && cargo fmt --check && cargo clippy --all-targets {{ cargo_config }} -- -D warnings && cargo test {{ cargo_config }}
 
-# Lock the crates.io releases of rtemis-r8 and rtemis-r8-io that Cargo.toml requires, vendor them, and check the package against them
+# Lock the crates.io releases of rtemis-r8, rtemis-r8-parser, and rtemis-r8-io that Cargo.toml requires, vendor them, and check the package against them
 update-crates:
-    @just _msg "─── Locking the crates.io releases of rtemis-r8 and rtemis-r8-io for {{ pkg }}... ───"
+    @just _msg "─── Locking the crates.io releases of rtemis-r8, rtemis-r8-parser, and rtemis-r8-io for {{ pkg }}... ───"
     # The lock of a patched build holds the crates without a source, which `-p`
     # does not match: `--workspace` adds the releases, and `-p` takes their
     # latest patch versions.
-    cd src/rust && cargo update --workspace && cargo update -p rtemis-r8 -p rtemis-r8-io
+    cd src/rust && cargo update --workspace && cargo update -p rtemis-r8 -p rtemis-r8-parser -p rtemis-r8-io
     R8_CRATES_PATH= just vendor
     R8_CRATES_PATH= just check-cran
     @just _msg "Done"

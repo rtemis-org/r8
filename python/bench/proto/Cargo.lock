@@ -321,6 +321,7 @@ dependencies = [
  "jiff-tzdb",
  "libm",
  "regex",
+ "rtemis-r8-parser",
  "ryu-js",
  "serde",
  "serde_json",
@@ -330,6 +331,10 @@ dependencies = [
  "unicode-segmentation",
  "unicode-width",
 ]
+
+[[package]]
+name = "rtemis-r8-parser"
+version = "0.7.0"
 
 [[package]]
 name = "ryu-js"

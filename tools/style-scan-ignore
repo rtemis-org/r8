@@ -1,2 +1,3 @@
 # Reviewed findings of style_scan.py: CATEGORY[:term] path[:line]  # reason
 INFORMAL rust/crates/rtemis-r8/src/diagnostic/messages/mod.rs  # reason: the macro name `messages!` in the doc comments of the module that declares it, which INFORMAL reads as an exclamation
+INFORMAL rust/crates/rtemis-r8-macros/src/lib.rs  # reason: the macro name `r8::exports!` in the doc comments of the crate that declares it, which INFORMAL reads as an exclamation

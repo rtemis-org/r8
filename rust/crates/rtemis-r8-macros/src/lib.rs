@@ -133,9 +133,10 @@ fn json_literal(e: &Expr) -> Result<String> {
 /// The operators of the rule dialect, by key, and the variants of
 /// `rtemis_r8::ir::Operator` they are: every operator of the core, in the
 /// order of its declaration, which a test of `rtemis-r8` checks against
-/// `Operator::ALL` (`ir/logic.rs`). `val`, a path, reads as `Logic::Path`; a
-/// key outside the list reads as `Logic::Other`, as the core's reader of
-/// documents reads it, and the compilation of the rule refuses it.
+/// `Operator::ALL` (`rtemis-r8-parser/src/operator.rs`). `val`, a path, reads
+/// as `Logic::Path`; a key outside the list reads as `Logic::Other`, as the
+/// core's reader of documents reads it, and the compilation of the rule
+/// refuses it.
 const OPERATORS: &[(&str, &str)] = &[
     ("===", "StrictEq"),
     ("!==", "StrictNe"),

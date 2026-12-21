@@ -76,17 +76,7 @@ use eval::{Absent, Env, Val};
 use crate::ir::{FieldDef, RuleDef};
 use crate::name::Name;
 
-/// The levels that a rule's expression nests at most: a call, an array, and
-/// a leaf are one level each. In JSON a level takes at most two containers
-/// (`{"op": [...]}`, `{"val": ["a"]}`), and the deepest envelope of an
-/// expression, a variant's computed field in a value document's `"$ir"`
-/// (the document, `$ir`, the IR document, `types`, the type, `variants`, the
-/// variant, `fields`, the field, and `resolve`), ten: 10 + 2 * 58 = 126,
-/// within the 127 containers that serde_json reads. The declaration's check (`too_deep`), r8's parser, the
-/// record's reader, and the compilers of filters and calculations read it.
-/// [`crate::validate::MAX_NESTING`] bounds a value and a field type.
-/// spec: R8/cleanup#the-depth-of-a-rule
-pub const MAX_EXPRESSION_DEPTH: u32 = 58;
+pub use rtemis_r8_parser::MAX_EXPRESSION_DEPTH;
 
 /// Whether `l` nests at most [`MAX_EXPRESSION_DEPTH`] levels.
 pub fn is_within_max_depth(l: &crate::ir::Logic) -> bool {

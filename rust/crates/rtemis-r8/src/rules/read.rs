@@ -37,9 +37,7 @@ pub const READ_CODES: [&str; 6] = [
     "rule_number",
 ];
 
-/// The least integer of R8, `-2147483647`: R's integers, whose `i32::MIN` is
-/// the missing value.
-pub const INTEGER_MIN: i32 = -i32::MAX;
+pub use rtemis_r8_parser::INTEGER_MIN;
 
 /// The expression of the document `tree`, read at the JSON Pointer `path`,
 /// or every refusal of a form outside the dialect, each at its JSON Pointer

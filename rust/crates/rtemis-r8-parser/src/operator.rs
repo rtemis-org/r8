@@ -1,0 +1,206 @@
+//! The operators of the rule dialect, each named in the IR's JSONLogic form
+//! by its key.
+//! spec: R8/class-system#rules
+
+macro_rules! operators {
+    ($($(#[$doc:meta])* $v:ident = $s:literal),* $(,)?) => {
+        /// An operator of the rule dialect, named in JSONLogic by its text.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[repr(u8)]
+        pub enum Operator {
+            $($(#[$doc])* $v),*
+        }
+
+        impl Operator {
+            /// Every operator of the dialect, in the order of its declaration.
+            pub const ALL: &'static [Operator] = &[$(Operator::$v),*];
+
+            /// The operator named `s`, if the dialect has one.
+            pub fn parse(s: &str) -> Option<Operator> {
+                match s {
+                    $($s => Some(Operator::$v),)*
+                    _ => None,
+                }
+            }
+
+            /// The operator's JSONLogic name.
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Operator::$v => $s),*
+                }
+            }
+        }
+    };
+}
+
+operators! {
+    /// `===`: strict equality.
+    StrictEq = "===",
+    /// `!==`: strict inequality.
+    StrictNe = "!==",
+    /// `==`: JSONLogic's loose equality, which R8 rules reject.
+    LooseEq = "==",
+    /// `!=`: JSONLogic's loose inequality, which R8 rules reject.
+    LooseNe = "!=",
+    /// `<`.
+    Lt = "<",
+    /// `<=`.
+    Le = "<=",
+    /// `>`.
+    Gt = ">",
+    /// `>=`.
+    Ge = ">=",
+    /// `!`: negation.
+    Not = "!",
+    /// `+`.
+    Add = "+",
+    /// `-`: subtraction or negation.
+    Sub = "-",
+    /// `*`.
+    Mul = "*",
+    /// `/`.
+    Div = "/",
+    /// `floor_mod`: the remainder of floored division, of the sign of the
+    /// divisor, as R's `%%` and Python's `%`: `floor_mod(-5, 3)` is 1.
+    /// JSONLogic's `%` is the truncated remainder of JavaScript, of the sign of
+    /// the dividend (`-5 % 3` is -2), and a rule that holds `%` is refused
+    /// with `rule_truncated_remainder` (`rules::compile`).
+    /// spec: R8/class-system#rules
+    FloorMod = "floor_mod",
+    /// `floor_div`: floored division, the greatest whole number at most the
+    /// quotient, as R's `%/%` and Python's `//`: `floor_div(-5, 3)` is -2. With
+    /// `floor_mod`, `x == floor_div(x, y) * y + floor_mod(x, y)`.
+    FloorDiv = "floor_div",
+    /// `min`.
+    Min = "min",
+    /// `max`.
+    Max = "max",
+    /// `in`: membership in an array or a string.
+    In = "in",
+    /// `cat`: string concatenation.
+    Cat = "cat",
+    /// `length`.
+    Length = "length",
+    /// `subset`.
+    Subset = "subset",
+    /// `non_increasing`.
+    NonIncreasing = "non_increasing",
+    /// `non_decreasing`.
+    NonDecreasing = "non_decreasing",
+    /// `floor`.
+    Floor = "floor",
+    /// `ceiling`.
+    Ceiling = "ceiling",
+    /// `round`.
+    Round = "round",
+    /// `nrow`.
+    Nrow = "nrow",
+    /// `ncol`.
+    Ncol = "ncol",
+    /// `dim`.
+    Dim = "dim",
+    /// `is_null`: a presence test.
+    IsNull = "is_null",
+    /// `is_variant`.
+    IsVariant = "is_variant",
+    /// `levels`.
+    Levels = "levels",
+    /// `all`.
+    All = "all",
+    /// `any`.
+    Any = "any",
+    /// `if`.
+    If = "if",
+    /// `and`.
+    And = "and",
+    /// `or`.
+    Or = "or",
+    /// `abs`: the absolute value of a number.
+    Abs = "abs",
+    /// `sum`: the double nearest the exact sum of numbers, ties to even; the
+    /// empty sum is 0.
+    Sum = "sum",
+    /// `nchar`: the number of Unicode code points of a string.
+    Nchar = "nchar",
+    /// `mean`: the exact sum of numbers, rounded, over their count.
+    Mean = "mean",
+    /// `pmin`: the least of the operands.
+    Pmin = "pmin",
+    /// `pmax`: the greatest of the operands.
+    Pmax = "pmax",
+    /// `sqrt`.
+    Sqrt = "sqrt",
+    /// `log`: the natural logarithm.
+    Log = "log",
+    /// `exp`.
+    Exp = "exp",
+    /// `is_na`: the value is missing, or is `NaN`.
+    IsNa = "is_na",
+    /// `^`: a power of a number.
+    Pow = "^",
+    /// `n`: the number of rows of a table, or of a group of its rows.
+    N = "n",
+    /// `count`: the number of rows of a table, or of a group, where a condition
+    /// is true.
+    Count = "count",
+    /// `median`: the middle number of a column, or the mean of the two middle
+    /// ones.
+    Median = "median",
+    /// `na_rm`: the cells of the operand of an aggregate that are not
+    /// missing, which R writes as the argument `na.rm = TRUE`.
+    NaRm = "na_rm",
+    /// `each`: a column of a selection of a table's columns, which a call over
+    /// a table expands into one expression for each selected column
+    /// (`rules::calc::expanded`); its operands are pairs of an argument's
+    /// name and its strings, `["names", ["alpha", "beta"], "base_type",
+    /// ["double"]]`, and none select every column.
+    Each = "each",
+    /// `call`: a call of a typed function, `["ns::f", "x", operand, "trim",
+    /// 0.2]`: the function's qualified name, then each argument given, by
+    /// its parameter's name. Only the expressions of table functions call one.
+    Call = "call",
+    /// `sd`: the sample standard deviation of the cells of a column, over
+    /// n − 1.
+    Sd = "sd",
+    /// `variance`: the sample variance of the cells of a column, over n − 1,
+    /// which R writes `var()`.
+    Variance = "variance",
+    /// `quantile`: the quantile of the cells of a column at a probability, by
+    /// the linear interpolation of the order statistics (R's type 7).
+    Quantile = "quantile",
+    /// `n_unique`: the number of distinct values of a column, its missing
+    /// cells one value.
+    NUnique = "n_unique",
+    /// `na_count`: the number of missing cells of a column.
+    NaCount = "na_count",
+    /// `first`: the cell of the first row of a table, or of a group of its
+    /// rows.
+    First = "first",
+    /// `last`: the cell of the last row of a table, or of a group of its rows.
+    Last = "last",
+    /// `log10`: the logarithm to base 10.
+    Log10 = "log10",
+    /// `log2`: the logarithm to base 2.
+    Log2 = "log2",
+    /// `log1p`: the natural logarithm of 1 plus a number.
+    Log1p = "log1p",
+    /// `sign`: -1, 0, or 1, as a number is negative, zero, or positive.
+    Sign = "sign",
+    /// `trunc`: a number rounded toward zero.
+    Trunc = "trunc",
+    /// `is_finite`: a number that is neither missing, `NaN`, nor infinite.
+    IsFinite = "is_finite",
+    /// `coalesce`: the first of its operands that is not missing.
+    Coalesce = "coalesce",
+    /// `in_bounds`: every position of a position or a vector of positions
+    /// names one of a count of elements.
+    /// spec: R8/class-system#positions-held-as-data
+    InBounds = "in_bounds",
+    /// `disjoint`: no element of the first vector is in the second.
+    Disjoint = "disjoint",
+    /// `as_integer`: a whole number within R's integers, as an integer.
+    /// spec: R8/raven#summaries
+    AsInteger = "as_integer",
+    /// `as_double`: a number as a double.
+    AsDouble = "as_double",
+}

@@ -5,7 +5,7 @@
 # NEWS.md the version's heading: the heading of the development version at the
 # top takes the version's name, and a NEWS.md without one gains the heading. The
 # binding's committed Cargo.lock and vendored crates keep the published
-# rtemis-r8 until `just update-crates` in r/. Run from the repository root.
+# rtemis-r8 and rtemis-r8-parser until `just update-crates` in r/. Run from the repository root.
 set -euo pipefail
 
 version=${1:?usage: tools/open-version.sh X.Y.Z}
@@ -19,6 +19,7 @@ mm=$(echo "$version" | cut -d. -f1,2)
 edit() { sed -i.bak "$1" "$2" && rm "$2.bak"; }
 
 edit "1,/^version = /s/^version = \".*\"$/version = \"$version\"/" rust/Cargo.toml
+edit "s/^\(rtemis-r8-parser = {.*version = \"\)[^\"]*\"/\1$mm\"/" rust/crates/rtemis-r8/Cargo.toml
 edit "s/^\(rtemis-r8-macros = {.*version = \"\)[^\"]*\"/\1$mm\"/" rust/crates/rtemis-r8/Cargo.toml
 edit "s/^\(rtemis-r8 = {.*version = \"\)[^\"]*\"/\1$mm\"/" rust/crates/rtemis-r8-api/Cargo.toml
 edit "s/^\(rtemis-r8-macros = {.*version = \"\)[^\"]*\"/\1$mm\"/" rust/crates/rtemis-r8-api/Cargo.toml
