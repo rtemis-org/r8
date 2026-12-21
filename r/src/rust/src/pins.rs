@@ -110,15 +110,14 @@ fn declaring_package(q: &QualifiedName) -> Option<String> {
 /// `package`.
 fn report(package: &str, q: &QualifiedName, found: &[Difference]) -> String {
     const SHOWN: usize = 4;
-    let mut lines: Vec<&str> = found
+    let mut lines: Vec<String> = found
         .iter()
         .take(SHOWN)
-        .map(|d| d.message.as_str())
+        .map(|d| d.message(&rtemis_r8::problem::RSyntax))
         .collect();
     let more = found.len().saturating_sub(SHOWN);
-    let rest = format!("and {more} more");
     if more > 0 {
-        lines.push(&rest);
+        lines.push(format!("and {more} more"));
     }
     let owner = match declaring_package(q) {
         Some(p) if p != package => format!("package '{p}'"),

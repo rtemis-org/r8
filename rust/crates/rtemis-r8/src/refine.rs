@@ -17,8 +17,10 @@ use crate::ir::{
     CharacterType, Column, ColumnDef, DoubleType, EnumDef, FieldDef, FieldType, IntegerType, Logic,
     RuleDef, StructDef, TypeDef, VariantKind,
 };
-use crate::name::QualifiedName;
+use crate::name::{Name, QualifiedName};
+use crate::problem::Syntax;
 use crate::rules::TypeLookup;
+use crate::rules::text::text_in;
 
 /// A difference for which the registered declaration of a type does not
 /// refine the compiled one.
@@ -28,9 +30,48 @@ pub struct Difference {
     pub code: &'static str,
     /// The type that differs: the one compared, or one that it holds.
     pub type_name: String,
-    /// What differs, such as "`x` is compiled as double \[0, Inf), and declared
-    /// as double".
-    pub message: String,
+    /// What differs, worded by [`Difference::message`].
+    what: What,
+}
+
+/// What differs: a sentence, or a rule that the compiled declaration holds
+/// and the registered one does not, whose text the host's syntax writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum What {
+    Sentence(String),
+    RuleRemoved {
+        id: Option<Name>,
+        invariant: Logic,
+        variant: Option<String>,
+    },
+}
+
+impl Difference {
+    /// What differs, in the syntax `s`, such as "`x` is compiled as double
+    /// \[0, Inf), and declared as double" or "the rule `x > 10L` is compiled,
+    /// and not declared": a rule without an ID by its invariant's text in
+    /// `s`.
+    /// spec: R8/class-system#reads-across-packages
+    pub fn message(&self, s: &dyn Syntax) -> String {
+        match &self.what {
+            What::Sentence(t) => t.clone(),
+            What::RuleRemoved {
+                id,
+                invariant,
+                variant,
+            } => {
+                let rule = match id {
+                    Some(id) => format!("rule `{id}`"),
+                    None => format!("rule `{}`", text_in(invariant, s)),
+                };
+                let scope = match variant {
+                    Some(v) => format!(" of the variant `{v}`"),
+                    None => String::new(),
+                };
+                format!("the {rule}{scope} is compiled, and not declared")
+            }
+        }
+    }
 }
 
 /// The differences for which the declaration of `ty` in `registered` does not
@@ -64,14 +105,6 @@ struct Comparison<'a> {
 /// them. spec: R8/class-system#identity-of-declarations
 fn requirement(r: &RuleDef) -> (&Logic, Option<&Logic>) {
     (&r.invariant, r.when.as_ref())
-}
-
-/// A rule as a message names it.
-fn rule_name(r: &RuleDef) -> String {
-    match &r.id {
-        Some(id) => format!("rule `{id}`"),
-        None => format!("rule `{}`", crate::rules::text::text(&r.invariant)),
-    }
 }
 
 /// Whether a lower bound is equal to, or above, the compiled one.
@@ -228,7 +261,7 @@ impl Comparison<'_> {
         self.out.push(Difference {
             code,
             type_name: of.to_string(),
-            message,
+            what: What::Sentence(message),
         });
     }
 
@@ -369,15 +402,15 @@ impl Comparison<'_> {
         let have: HashSet<(&Logic, Option<&Logic>)> = have.iter().map(requirement).collect();
         for w in want {
             if !have.contains(&requirement(w)) {
-                let scope = match at.strip_suffix('.') {
-                    Some(v) => format!(" of the variant `{v}`"),
-                    None => String::new(),
-                };
-                self.report(
-                    "rule_removed",
-                    of,
-                    format!("the {}{scope} is compiled, and not declared", rule_name(w)),
-                );
+                self.out.push(Difference {
+                    code: "rule_removed",
+                    type_name: of.to_string(),
+                    what: What::RuleRemoved {
+                        id: w.id.clone(),
+                        invariant: w.invariant.clone(),
+                        variant: at.strip_suffix('.').map(str::to_string),
+                    },
+                });
             }
         }
     }
@@ -523,5 +556,41 @@ impl Comparison<'_> {
             return Some("bound_loosened");
         }
         self.within(&have.field().ty, &want.field().ty)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::differences;
+    use crate::ir::IrDocument;
+    use crate::name::QualifiedName;
+    use crate::problem::{Neutral, RSyntax};
+    use crate::rules::{DocumentSet, NoLookup};
+
+    fn set(rules: &str) -> DocumentSet {
+        let text = format!(
+            r#"{{"$ir": 1, "namespace": "pa", "types": [{{"kind": "struct", "name": "S", "description": "", "version": 1, "fields": [{{"name": "n", "type": {{"kind": "integer"}}, "description": ""}}], "rules": [{rules}]}}]}}"#
+        );
+        DocumentSet::from(vec![IrDocument::from_json(&text, &NoLookup).unwrap()])
+    }
+
+    /// A removed rule without an ID is named by its invariant in each host's
+    /// syntax: R's integer constant with `L`, and r8's without.
+    #[test]
+    fn a_removed_rule_is_written_in_the_host_s_syntax() {
+        let compiled = set(r#"{"invariant": {"<": [{"val": ["n"]}, {"$integer": 10}]}}"#);
+        let registered = set("");
+        let ty = QualifiedName::parse("pa::S").unwrap();
+        let found = differences(&ty, &compiled, &registered);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].code, "rule_removed");
+        assert_eq!(
+            found[0].message(&RSyntax),
+            "the rule `n < 10L` is compiled, and not declared"
+        );
+        assert_eq!(
+            found[0].message(&Neutral),
+            "the rule `n < 10` is compiled, and not declared"
+        );
     }
 }

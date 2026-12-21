@@ -717,7 +717,7 @@ fn r8_register_exports(
     for (name, found) in crate::pins::changed_types(e.module, &namespace) {
         for d in found {
             changed_type.push(name.clone());
-            changed_message.push(d.message);
+            changed_message.push(d.message(&RSyntax));
         }
     }
     let mut c = compiled_entries()
