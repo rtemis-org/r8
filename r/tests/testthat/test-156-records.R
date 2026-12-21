@@ -116,7 +116,11 @@ test_that("a value where a type object is taken is a record of its kind", {
   expect_identical(e[["expected"]], "an R8 struct type object")
   expect_identical(
     e[["received"]],
-    list(kind = "value", class = "rec1::Point", text = "<rec1::Point> x = 1, y = 2")
+    list(
+      kind = "value",
+      class = "rec1::Point",
+      text = "<rec1::Point> x = 1, y = 2"
+    )
   )
   expect_identical(
     e[["suggestions"]][[1L]][["text"]],
