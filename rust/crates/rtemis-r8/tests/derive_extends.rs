@@ -436,3 +436,60 @@ fn a_newtype_variant_holds_a_child() {
             .is_some()
     );
 }
+
+#[path = "baseline/mod.rs"]
+mod baseline;
+
+#[test]
+fn the_baseline_holds() {
+    let mut b = baseline::Baseline::new("derive_extends");
+    let text = b.write("pane", &pane(), None).unwrap();
+    b.read::<Pane>("pane read", &text, None);
+    let mut wrong = pane();
+    wrong.window.base.lo = 9.0;
+    wrong.window.label = String::new();
+    wrong.number = 0;
+    b.write("pane invalid", &wrong, None);
+    wrong.number = 2;
+    b.write("pane rules", &wrong, None);
+    for (name, members) in [
+        ("window defaults", r#""label": "w""#),
+        ("window hi below lo", r#""label": "w", "lo": 3, "hi": 1"#),
+        ("window unit null", r#""label": "w", "unit": null"#),
+    ] {
+        b.read::<Window>(
+            name,
+            &format!(r#"{{"$type": "demo::Window", "$types": {{"demo::Window": 2}}, {members}}}"#),
+            None,
+        );
+    }
+    for (name, members) in [
+        ("pane defaults", r#""label": "w""#),
+        ("pane label repeated", r#""label": "w", "label": "x""#),
+        ("pane number 2.0", r#""label": "w", "number": 2.0"#),
+    ] {
+        b.read::<Pane>(
+            name,
+            &format!(r#"{{"$type": "demo::Pane", "$types": {{"demo::Pane": 1}}, {members}}}"#),
+            None,
+        );
+    }
+    let names = Names {
+        m: 1,
+        v: 2,
+        e: 3,
+        set: 4,
+        r#type: 5,
+    };
+    let text = b.write("names", &names, None).unwrap();
+    b.read::<Names>("names read", &text, None);
+    let fields = NamedVariants::Fields {
+        m: 1,
+        v: 2,
+        e: 3,
+        inner: 4,
+    };
+    let text = b.write("named variants", &fields, None).unwrap();
+    b.read::<NamedVariants>("named variants read", &text, None);
+    b.check();
+}

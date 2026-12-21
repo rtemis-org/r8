@@ -376,3 +376,132 @@ fn declarations_checked_once_write_and_read_documents() {
     // Declarations that do not hold the type's own are refused once.
     assert!(Axis::check_in(&rtemis_r8::compiled::Snapshot::default()).is_err());
 }
+
+#[path = "baseline/mod.rs"]
+mod baseline;
+
+/// The declarations of `Axis` with `other::Sheet`, a subtype of `Range` that
+/// holds a table, a matrix, and a sparse matrix.
+fn sheet_types() -> DocumentSet {
+    let TypeDef::Struct(parent) = Range::type_def() else {
+        panic!("a struct")
+    };
+    let mut sheet: StructDef = common::from_value(json!({
+        "name": "Sheet",
+        "version": 1,
+        "fields": [
+            {"name": "t", "type": {"kind": "table", "columns": [{"name": "x", "type": {"kind": "double"}}]}},
+            {"name": "m", "type": {"kind": "matrix", "element": {"kind": "double"}}},
+            {"name": "s", "type": {"kind": "sparse_matrix", "element": {"kind": "double"}}},
+        ],
+    }), &rtemis_r8::rules::NoLookup)
+    .unwrap();
+    rtemis_r8::ir::extend(&mut sheet, &Range::qualified_name(), &parent, &[]).unwrap();
+    let mut set = types::<Axis>();
+    set.put_type(&Name::new("other").unwrap(), TypeDef::Struct(sheet));
+    set
+}
+
+fn sheet_text(shape: &str) -> String {
+    let text = json!({
+        "$type": "demo::Axis",
+        "$types": {"demo::Axis": 1, "demo::Range": 1, "demo::Window": 1, "other::Sheet": 1},
+        "range": {"$type": "other::Sheet", "lo": 0, "hi": 4,
+            "t": {"$length": 2, "x": [1.5, 2]},
+            "m": {"data": [1, 2, 3, 4], "dimnames": [["a", "b"], null], "shape": "SHAPE"},
+            "s": {"data": [1.5, 3], "indices": [0, 1], "indptr": [0, 1, 2], "shape": [2, 2]}},
+        "others": [],
+        "named": {},
+    })
+    .to_string();
+    text.replace("\"SHAPE\"", shape)
+}
+
+#[test]
+fn the_baseline_holds() {
+    let mut b = baseline::Baseline::new("derive_open");
+    let axis_types = types::<Axis>();
+    b.read::<Axis>("axis", &axis_text(), Some(&axis_types));
+    b.read::<Axis>("axis without its types", &axis_text(), None);
+    b.read::<Axis>(
+        "axis without declarations",
+        &axis_text(),
+        Some(&DocumentSet::default()),
+    );
+    let x = Axis::from_document_in(&axis_text(), &axis_types).unwrap();
+    b.write("axis written without its types", &x, None);
+    let narrow = Axis {
+        range: x.range.with_range(Range { lo: 2.0, hi: 2.5 }),
+        ..x.clone()
+    };
+    b.write("axis narrow", &narrow, Some(&axis_types));
+    let mut changed = types::<Axis>();
+    let TypeDef::Struct(mut range) = Range::type_def() else {
+        panic!("a struct")
+    };
+    range.rules.clear();
+    changed.put_type(&Name::new("demo").unwrap(), TypeDef::Struct(range));
+    b.write("axis under a changed declaration", &x, Some(&changed));
+    let window = Window {
+        base: Range { lo: 1.0, hi: 2.0 },
+        label: "w".into(),
+    };
+    let made = Axis {
+        range: SubtypeOf::new(&window).unwrap(),
+        inset: None,
+        others: vec![SubtypeOf::new(&window.base).unwrap()],
+        named: BTreeMap::new(),
+    };
+    b.write("axis made in rust", &made, Some(&axis_types));
+    let nan = SubtypeOf::<Range>::new(&Range {
+        lo: f64::NAN,
+        hi: 1.0,
+    });
+    b.case(
+        "holder of nan",
+        format!("  {:?}", nan.map(|h| h.type_name().to_string())),
+    );
+    let sheets = sheet_types();
+    b.read::<Axis>("sheet", &sheet_text("[2, 2]"), Some(&sheets));
+    b.read::<Axis>(
+        "sheet shape of doubles",
+        &sheet_text("[2.0, 2.0]"),
+        Some(&sheets),
+    );
+    let drawings = drawing_types();
+    let drawing = json!({
+        "$type": "demo::Drawing",
+        "$types": {"demo::Drawing": 1, "demo::Range": 1, "demo::Window": 1, "other::Pane": 3},
+        "shape": {"$type": "demo::Range", "lo": 0, "hi": 1},
+        "models": [
+            {"algorithm": "WIN", "lo": 0, "hi": 1, "label": "a"},
+            {"algorithm": "other::Pane", "lo": 0, "hi": 1, "label": "b", "number": 1},
+        ],
+    })
+    .to_string();
+    b.read::<Drawing>("drawing", &drawing, Some(&drawings));
+    b.read::<Drawing>(
+        "drawing of an unknown tag",
+        &drawing.replace("\"WIN\"", "\"NONE\""),
+        Some(&drawings),
+    );
+    let colored = Drawing {
+        shape: ImplementorOf::new(&Color::Blue).unwrap(),
+        models: vec![],
+    };
+    b.write("drawing of a unit variant", &colored, Some(&drawings));
+    let inner = Drawing {
+        shape: ImplementorOf::new(&Drawing {
+            shape: ImplementorOf::new(&Color::Red).unwrap(),
+            models: vec![],
+        })
+        .unwrap(),
+        models: vec![],
+    };
+    b.write(
+        "drawing of a type that implements no trait",
+        &inner,
+        Some(&drawings),
+    );
+    b.check();
+}

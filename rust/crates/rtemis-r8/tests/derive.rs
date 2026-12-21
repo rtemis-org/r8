@@ -395,3 +395,184 @@ fn a_flag_of_another_storage_applies_to_its_own_kind() {
         })
     ));
 }
+
+#[path = "baseline/mod.rs"]
+mod baseline;
+
+/// Doubles that are not finite, and an option with a default.
+#[derive(R8, Debug, Clone, PartialEq)]
+#[r8(namespace = "demo", version = 1)]
+struct Odd {
+    #[r8(nan, infinite)]
+    a: f64,
+    b: f64,
+    #[r8(default = "[1.0]")]
+    w: Option<Vec<f64>>,
+}
+
+/// A chain of `n` values of `Every`, each holding the next.
+fn chain(n: usize, leaf: &Every) -> Every {
+    let mut x = leaf.clone();
+    for _ in 1..n {
+        x = Every {
+            inner: Some(Box::new(x)),
+            ..leaf.clone()
+        };
+    }
+    x
+}
+
+#[test]
+fn the_baseline_holds() {
+    let mut b = baseline::Baseline::new("derive");
+    let svm = |cost: f64, kernel: Kernel, mtry: Option<i32>| Svm {
+        cost,
+        kernel,
+        weights: Some(vec![1.0, 2.5]),
+        mtry,
+    };
+    let text = b
+        .write("svm", &svm(2.0, Kernel::Rbf { gamma: 0.5 }, None), None)
+        .unwrap();
+    b.read::<Svm>("svm read", &text, None);
+    b.write(
+        "svm gamma",
+        &svm(1.0, Kernel::Rbf { gamma: 20.0 }, None),
+        None,
+    );
+    b.write("svm cost", &svm(-1.0, Kernel::Linear, Some(0)), None);
+    b.write("svm na", &svm(1.0, Kernel::Linear, Some(i32::MIN)), None);
+    let svm_doc = |members: &str| {
+        format!(
+            r#"{{"$type": "rtemis::Svm", "$types": {{"rtemis::Kernel": 1, "rtemis::Svm": 1}}, {members}}}"#
+        )
+    };
+    for (name, members) in [
+        ("svm mtry 2.0", r#""cost": 2, "mtry": 2.0"#),
+        (
+            "svm members reordered",
+            r#""mtry": 3, "kernel": {"type": "Rbf", "gamma": 1}, "cost": 2"#,
+        ),
+        ("svm member repeated", r#""cost": 2, "cost": 3"#),
+        (
+            "svm type inside a member",
+            r#""kernel": {"$type": "rtemis::Kernel", "type": "Linear"}"#,
+        ),
+        ("svm nan cost", r#""cost": "NaN""#),
+    ] {
+        b.read::<Svm>(name, &svm_doc(members), None);
+    }
+    let leaf = Every {
+        flag: false,
+        small: 7,
+        big: 9_007_199_254_740_991,
+        word: "leaf".into(),
+        tags: vec!["a".into()],
+        counts: BTreeMap::from([("x".to_string(), 1), ("y".to_string(), 2)]),
+        shape: Figure::Square,
+        blob: Bytes(vec![0, 1, 2, 250]),
+        meta: json!({"any": [1, "two", 2.5, null, {"b": true}]}),
+        inner: None,
+    };
+    let text = b.write("every", &chain(2, &leaf), None).unwrap();
+    b.read::<Every>("every read", &text, None);
+    b.read::<Every>(
+        "every counts reordered",
+        &text.replace(r#""x":1,"y":2"#, r#""y":2,"x":1"#),
+        None,
+    );
+    b.write(
+        "every invalid",
+        &Every {
+            word: "Leaf".into(),
+            tags: vec![],
+            ..leaf.clone()
+        },
+        None,
+    );
+    let deepest = (1..200)
+        .take_while(|&n| chain(n, &leaf).to_document().is_ok())
+        .last()
+        .unwrap();
+    b.case("every deepest chain", format!("  {deepest}"));
+    b.write("every chain one deeper", &chain(deepest + 1, &leaf), None);
+    let rows = Rows::Ranged(Ranges { start: 5 });
+    let text = b.write("rows", &rows, None).unwrap();
+    b.read::<Rows>("rows read", &text, None);
+    b.write("rows invalid", &Rows::Ranged(Ranges { start: -1 }), None);
+    b.write(
+        "rows named",
+        &Rows::Named {
+            names: vec!["a".into()],
+        },
+        None,
+    );
+    b.write(
+        "admits",
+        &Admits {
+            count: 3,
+            amount: vec![1.0, 2.5],
+        },
+        None,
+    );
+    for (name, a, bb) in [
+        ("odd nan", f64::NAN, 1.0),
+        ("odd b nan", 1.0, f64::NAN),
+        ("odd inf", f64::INFINITY, -0.0),
+    ] {
+        b.write(name, &Odd { a, b: bb, w: None }, None);
+    }
+    let odd_doc = |members: &str| {
+        format!(r#"{{"$type": "demo::Odd", "$types": {{"demo::Odd": 1}}, {members}}}"#)
+    };
+    for (name, members) in [
+        ("odd read nan at a", r#""a": "NaN", "b": 1"#),
+        ("odd read nan at b", r#""a": 1, "b": "NaN""#),
+        ("odd read negative zero", r#""a": -0.0, "b": -0.0"#),
+        ("odd read w null", r#""a": 1, "b": 1, "w": null"#),
+        ("odd read w absent", r#""a": 1, "b": 1"#),
+    ] {
+        b.read::<Odd>(name, &odd_doc(members), None);
+    }
+    // The core's impls at their edges.
+    b.encode(i8::MIN);
+    b.encode(i16::MAX);
+    b.encode(i32::MIN);
+    b.encode(i32::MAX);
+    b.encode(u8::MAX);
+    b.encode(u16::MAX);
+    b.encode(u32::MAX);
+    b.encode(9_007_199_254_740_991_i64);
+    b.encode(9_007_199_254_740_992_i64);
+    b.encode(i64::MIN);
+    b.encode(9_007_199_254_740_992_u64);
+    b.encode(f32::MAX);
+    b.encode(-0.0_f64);
+    b.encode(f64::NAN);
+    b.encode(f64::INFINITY);
+    b.encode(true);
+    b.encode(String::from("a\u{0}b"));
+    b.encode(Bytes(vec![0, 255]));
+    b.encode(Vec::<f64>::new());
+    b.encode(vec![Some(1), None]);
+    b.encode(std::collections::HashMap::from([("b".to_string(), 1.5)]));
+    b.encode(BTreeMap::from([("b".to_string(), 1), ("a".to_string(), 2)]));
+    b.encode(json!({"z": 1, "a": [1.5, "x"]}));
+    for json in ["1.5", "-1", "9007199254740993", "1e300"] {
+        b.decode::<i64>(json);
+        b.decode::<u64>(json);
+        b.decode::<u32>(json);
+        b.decode::<i32>(json);
+    }
+    for json in ["16777217", "1e-50", "1e300", "\"NaN\""] {
+        b.decode::<f32>(json);
+        b.decode::<f64>(json);
+    }
+    b.decode::<u8>("256");
+    b.decode::<i8>("-129");
+    b.decode::<bool>("1");
+    b.decode::<Bytes>("\"AAH/\"");
+    b.decode::<Option<f64>>("null");
+    b.decode::<Option<serde_json::Value>>("null");
+    b.check();
+}

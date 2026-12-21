@@ -1,0 +1,208 @@
+== svm
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
+== svm read
+  value Svm { cost: 2.0, kernel: Rbf { gamma: 0.5 }, weights: Some([1.0, 2.5]), mtry: None }
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
+== svm gamma
+  error rule_violation at "" rule Some("RBF_GAMMA") index Some(0): gamma is at most 10.
+    sentence None
+    fix None
+    diagnosis Diagnosis { invariant: Some(Call { op: Le, args: [Path(FieldPath(["kernel", "gamma"])), Double(10.0)] }), when: None, fields: [([Field("kernel"), Field("gamma")], Number("20"))], operands: [], element: None }
+== svm cost
+  error below_min at "/cost" rule None index None: `/cost` must be above 0; found -1.
+    sentence Some("`/cost` must be above 0; found -1.")
+    fix None
+  error below_min at "/mtry" rule None index None: `/mtry` must be at least 1; found 0.
+    sentence Some("`/mtry` must be at least 1; found 0.")
+    fix None
+== svm na
+  error encode_failed at "" rule None index None: mtry: -2147483648 is R's NA_integer_ and has no R8 form
+    sentence None
+    fix None
+== svm mtry 2.0
+  value Svm { cost: 2.0, kernel: Linear, weights: None, mtry: Some(2) }
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"type":"Linear"},"weights":null,"mtry":2}
+== svm members reordered
+  value Svm { cost: 2.0, kernel: Rbf { gamma: 1.0 }, weights: None, mtry: Some(3) }
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"gamma":1,"type":"Rbf"},"weights":null,"mtry":3}
+== svm member repeated
+  error document_json at "" rule None index None: not a JSON document: the member `cost` repeats; the members of an object have distinct names at line 1 column 97
+    sentence None
+    fix None
+== svm type inside a member
+  error unknown_field at "/kernel/$type" rule None index None: `/kernel/$type` is not a field of `rtemis::Kernel@Linear`.
+    sentence Some("`/kernel/$type` is not a field of `rtemis::Kernel@Linear`.")
+    fix None
+== svm nan cost
+  error nan_value at "/cost" rule None index None: `/cost` must be a number; found NaN.
+    sentence Some("`/cost` must be a number; found NaN.")
+    fix None
+== every
+  document {"$type":"demo::Every","$types":{"demo::Every":2,"demo::Figure":1},"$declarations":{"demo::Every":"sha256:3db9e02dd4405dd8945b13e2388c2a0eb9c62254547e1aa6b03b8540566e32d3","demo::Figure":"sha256:0456fa5632e12d5f84fb2037dd9d345b65e1c9420ab9d6f2a884f1dd2d015be2"},"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":{"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":null}}
+== every read
+  value Every { flag: false, small: 7, big: 9007199254740991, word: "leaf", tags: ["a"], counts: {"x": 1, "y": 2}, shape: Square, blob: Bytes([0, 1, 2, 250]), meta: Object {"any": Array [Number(1), String("two"), Number(2.5), Null, Object {"b": Bool(true)}]}, inner: Some(Every { flag: false, small: 7, big: 9007199254740991, word: "leaf", tags: ["a"], counts: {"x": 1, "y": 2}, shape: Square, blob: Bytes([0, 1, 2, 250]), meta: Object {"any": Array [Number(1), String("two"), Number(2.5), Null, Object {"b": Bool(true)}]}, inner: None }) }
+  document {"$type":"demo::Every","$types":{"demo::Every":2,"demo::Figure":1},"$declarations":{"demo::Every":"sha256:3db9e02dd4405dd8945b13e2388c2a0eb9c62254547e1aa6b03b8540566e32d3","demo::Figure":"sha256:0456fa5632e12d5f84fb2037dd9d345b65e1c9420ab9d6f2a884f1dd2d015be2"},"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":{"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":null}}
+== every counts reordered
+  value Every { flag: false, small: 7, big: 9007199254740991, word: "leaf", tags: ["a"], counts: {"x": 1, "y": 2}, shape: Square, blob: Bytes([0, 1, 2, 250]), meta: Object {"any": Array [Number(1), String("two"), Number(2.5), Null, Object {"b": Bool(true)}]}, inner: Some(Every { flag: false, small: 7, big: 9007199254740991, word: "leaf", tags: ["a"], counts: {"x": 1, "y": 2}, shape: Square, blob: Bytes([0, 1, 2, 250]), meta: Object {"any": Array [Number(1), String("two"), Number(2.5), Null, Object {"b": Bool(true)}]}, inner: None }) }
+  document {"$type":"demo::Every","$types":{"demo::Every":2,"demo::Figure":1},"$declarations":{"demo::Every":"sha256:3db9e02dd4405dd8945b13e2388c2a0eb9c62254547e1aa6b03b8540566e32d3","demo::Figure":"sha256:0456fa5632e12d5f84fb2037dd9d345b65e1c9420ab9d6f2a884f1dd2d015be2"},"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":{"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":null}}
+== every invalid
+  error pattern_mismatch at "/word" rule None index None: `/word` must match "^[a-z]+$"; found "Leaf".
+    sentence Some("`/word` must match \"^[a-z]+$\"; found \"Leaf\".")
+    fix None
+  error length_below_min at "/tags" rule None index None: `/tags` must have length at least 1; found length 0.
+    sentence Some("`/tags` must have length at least 1; found length 0.")
+    fix None
+== every deepest chain
+  98
+== every chain one deeper
+  error too_deep at "/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/meta/any/4" rule None index None: `/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/meta/any/4`: a value nests at most 100 levels deep, so that every JSON parser reads its document; hold a longer chain in a type_vec().
+    sentence Some("`/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/meta/any/4`: a value nests at most 100 levels deep, so that every JSON parser reads its document; hold a longer chain in a type_vec().")
+    fix None
+== rows
+  document {"$type":"demo::Rows","$types":{"demo::Ranges":1,"demo::Rows":1},"$declarations":{"demo::Ranges":"sha256:0505c6a93c2e0acab524ef566e4c8e9d0d719473babaad92a4b3bb175b4ab416","demo::Rows":"sha256:62b5904511e294680cf2a5edb1e0ae2ff512804a34d97a009f1bef44f8a33390"},"start":5,"kind":"Ranged"}
+== rows read
+  value Ranged(Ranges { start: 5 })
+  document {"$type":"demo::Rows","$types":{"demo::Ranges":1,"demo::Rows":1},"$declarations":{"demo::Ranges":"sha256:0505c6a93c2e0acab524ef566e4c8e9d0d719473babaad92a4b3bb175b4ab416","demo::Rows":"sha256:62b5904511e294680cf2a5edb1e0ae2ff512804a34d97a009f1bef44f8a33390"},"start":5,"kind":"Ranged"}
+== rows invalid
+  error below_min at "/start" rule None index None: `/start` must be at least 0; found -1.
+    sentence Some("`/start` must be at least 0; found -1.")
+    fix None
+== rows named
+  document {"$type":"demo::Rows","$types":{"demo::Rows":1},"$declarations":{"demo::Rows":"sha256:62b5904511e294680cf2a5edb1e0ae2ff512804a34d97a009f1bef44f8a33390"},"names":["a"],"kind":"Named"}
+== admits
+  document {"$type":"demo::Admits","$types":{"demo::Admits":1},"$declarations":{"demo::Admits":"sha256:f2f951de1b5175410e05439291e3d412ba5269ee51cc79becdaeeec84acf6b07"},"count":3,"amount":[1,2.5]}
+== odd nan
+  error encode_failed at "" rule None index None: a: NaN is not finite
+    sentence None
+    fix None
+== odd b nan
+  error encode_failed at "" rule None index None: b: NaN is not finite
+    sentence None
+    fix None
+== odd inf
+  error encode_failed at "" rule None index None: a: inf is not finite
+    sentence None
+    fix None
+== odd read nan at a
+  error encode_failed at "" rule None index None: a: a number
+    sentence None
+    fix None
+== odd read nan at b
+  error nan_value at "/b" rule None index None: `/b` must be a number; found NaN.
+    sentence Some("`/b` must be a number; found NaN.")
+    fix None
+== odd read negative zero
+  value Odd { a: 0.0, b: 0.0, w: Some([1.0]) }
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:d1d8ba2560794fb56bfde7c4c8b993fc075e6019629c9778c67dd0734ceba779"},"a":0,"b":0,"w":[1]}
+== odd read w null
+  value Odd { a: 1.0, b: 1.0, w: None }
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:d1d8ba2560794fb56bfde7c4c8b993fc075e6019629c9778c67dd0734ceba779"},"a":1,"b":1,"w":null}
+== odd read w absent
+  value Odd { a: 1.0, b: 1.0, w: Some([1.0]) }
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:d1d8ba2560794fb56bfde7c4c8b993fc075e6019629c9778c67dd0734ceba779"},"a":1,"b":1,"w":[1]}
+== i8 -128
+  encode -128
+== i16 32767
+  encode 32767
+== i32 -2147483648
+  refused -2147483648 is R's NA_integer_ and has no R8 form
+== i32 2147483647
+  encode 2147483647
+== u8 255
+  encode 255
+== u16 65535
+  encode 65535
+== u32 4294967295
+  encode 4294967295.0
+== i64 9007199254740991
+  encode 9007199254740991.0
+== i64 9007199254740992
+  refused 9007199254740992 is beyond 2^53 - 1, the range a double holds exactly
+== i64 -9223372036854775808
+  panicked
+== u64 9007199254740992
+  refused 9007199254740992 is beyond 2^53 - 1, the range a double holds exactly
+== f32 3.4028235e38
+  encode 3.4028234663852886e+38
+== f64 -0.0
+  encode 0.0
+== f64 NaN
+  refused NaN is not finite
+== f64 inf
+  refused inf is not finite
+== bool true
+  encode true
+== alloc::string::String "a\0b"
+  refused a string holds U+0000, which R cannot represent
+== rtemis_r8::derive::Bytes Bytes([0, 255])
+  encode "AP8="
+== alloc::vec::Vec<f64> []
+  encode []
+== alloc::vec::Vec<core::option::Option<i32>> [Some(1), None]
+  encode [1,null]
+== std::collections::hash::map::HashMap<alloc::string::String, f64> {"b": 1.5}
+  encode {"b":1.5}
+== alloc::collections::btree::map::BTreeMap<alloc::string::String, i32> {"a": 2, "b": 1}
+  encode {"a":2,"b":1}
+== serde_json::value::Value Object {"z": Number(1), "a": Array [Number(1.5), String("x")]}
+  encode {"z":1,"a":[1.5,"x"]}
+== i64 from 1.5
+  decode 1
+== u64 from 1.5
+  decode 1
+== u32 from 1.5
+  decode 1
+== i32 from 1.5
+  decode 1
+== i64 from -1
+  decode -1
+== u64 from -1
+  decode 0
+== u32 from -1
+  refused number too small to fit in target type
+== i32 from -1
+  decode -1
+== i64 from 9007199254740993
+  decode 9007199254740992
+== u64 from 9007199254740993
+  decode 9007199254740992
+== u32 from 9007199254740993
+  refused number too large to fit in target type
+== i32 from 9007199254740993
+  refused number too large to fit in target type
+== i64 from 1e300
+  decode 9223372036854775807
+== u64 from 1e300
+  decode 18446744073709551615
+== u32 from 1e300
+  refused number too large to fit in target type
+== i32 from 1e300
+  refused number too large to fit in target type
+== f32 from 16777217
+  decode 16777216.0
+== f64 from 16777217
+  decode 16777217.0
+== f32 from 1e-50
+  decode 0.0
+== f64 from 1e-50
+  decode 1e-50
+== f32 from 1e300
+  decode inf
+== f64 from 1e300
+  decode 1e300
+== f32 from "NaN"
+  refused a number
+== f64 from "NaN"
+  refused a number
+== u8 from 256
+  refused number too large to fit in target type
+== i8 from -129
+  refused number too small to fit in target type
+== bool from 1
+  refused a logical
+== rtemis_r8::derive::Bytes from "AAH/"
+  decode Bytes([0, 1, 255])
+== core::option::Option<f64> from null
+  decode None
+== core::option::Option<serde_json::value::Value> from null
+  decode None

@@ -1,0 +1,49 @@
+== pane
+  document {"$type":"demo::Pane","$types":{"demo::Pane":1},"$declarations":{"demo::Pane":"sha256:ce1df8923500c775bc76234cc7a9fce0dbee802861d5ff6ca31a57fc7b444ec6"},"lo":1,"hi":4,"unit":null,"label":"w","number":3}
+== pane read
+  value Pane { window: Window { base: Range { lo: 1.0, hi: 4.0, unit: None }, label: "w" }, number: 3 }
+  document {"$type":"demo::Pane","$types":{"demo::Pane":1},"$declarations":{"demo::Pane":"sha256:ce1df8923500c775bc76234cc7a9fce0dbee802861d5ff6ca31a57fc7b444ec6"},"lo":1,"hi":4,"unit":null,"label":"w","number":3}
+== pane invalid
+  error below_min at "/number" rule None index None: `/number` must be at least 1; found 0.
+    sentence Some("`/number` must be at least 1; found 0.")
+    fix None
+== pane rules
+  error rule_violation at "" rule Some("ordered") index Some(0): 
+    sentence None
+    fix None
+    diagnosis Diagnosis { invariant: Some(Call { op: Le, args: [Path(FieldPath(["lo"])), Path(FieldPath(["hi"]))] }), when: None, fields: [([Field("lo")], Number("9")), ([Field("hi")], Sensitive)], operands: [], element: None }
+  error rule_violation at "" rule Some("labeled") index Some(1): 
+    sentence None
+    fix None
+    diagnosis Diagnosis { invariant: Some(Call { op: StrictNe, args: [Path(FieldPath(["label"])), String("")] }), when: None, fields: [([Field("label")], String { text: "", cut: false })], operands: [], element: None }
+== window defaults
+  value Window { base: Range { lo: 0.0, hi: 10.0, unit: Some("s") }, label: "w" }
+  document {"$type":"demo::Window","$types":{"demo::Window":2},"$declarations":{"demo::Window":"sha256:d670b50ae2e23b6eb812f0e930c9b635489f6384930d2b731ad5501d9becbaa3"},"lo":0,"hi":10,"unit":"s","label":"w"}
+== window hi below lo
+  error rule_violation at "" rule Some("ordered") index Some(0): 
+    sentence None
+    fix None
+    diagnosis Diagnosis { invariant: Some(Call { op: Le, args: [Path(FieldPath(["lo"])), Path(FieldPath(["hi"]))] }), when: None, fields: [([Field("lo")], Number("3")), ([Field("hi")], Sensitive)], operands: [], element: None }
+== window unit null
+  value Window { base: Range { lo: 0.0, hi: 10.0, unit: None }, label: "w" }
+  document {"$type":"demo::Window","$types":{"demo::Window":2},"$declarations":{"demo::Window":"sha256:d670b50ae2e23b6eb812f0e930c9b635489f6384930d2b731ad5501d9becbaa3"},"lo":0,"hi":10,"unit":null,"label":"w"}
+== pane defaults
+  value Pane { window: Window { base: Range { lo: 0.0, hi: 10.0, unit: None }, label: "w" }, number: 1 }
+  document {"$type":"demo::Pane","$types":{"demo::Pane":1},"$declarations":{"demo::Pane":"sha256:ce1df8923500c775bc76234cc7a9fce0dbee802861d5ff6ca31a57fc7b444ec6"},"lo":0,"hi":10,"unit":null,"label":"w","number":1}
+== pane label repeated
+  error document_json at "" rule None index None: not a JSON document: the member `label` repeats; the members of an object have distinct names at line 1 column 80
+    sentence None
+    fix None
+== pane number 2.0
+  value Pane { window: Window { base: Range { lo: 0.0, hi: 10.0, unit: None }, label: "w" }, number: 2 }
+  document {"$type":"demo::Pane","$types":{"demo::Pane":1},"$declarations":{"demo::Pane":"sha256:ce1df8923500c775bc76234cc7a9fce0dbee802861d5ff6ca31a57fc7b444ec6"},"lo":0,"hi":10,"unit":null,"label":"w","number":2}
+== names
+  document {"$type":"demo::Names","$types":{"demo::Names":1},"$declarations":{"demo::Names":"sha256:d71b8c3b8cb1c6fb4b0cfa4892f8f621c72078f126cbf54b675ddc1295c7c929"},"m":1,"v":2,"e":3,"set":4,"type":5}
+== names read
+  value Names { m: 1, v: 2, e: 3, set: 4, type: 5 }
+  document {"$type":"demo::Names","$types":{"demo::Names":1},"$declarations":{"demo::Names":"sha256:d71b8c3b8cb1c6fb4b0cfa4892f8f621c72078f126cbf54b675ddc1295c7c929"},"m":1,"v":2,"e":3,"set":4,"type":5}
+== named variants
+  document {"$type":"demo::NamedVariants","$types":{"demo::NamedVariants":1},"$declarations":{"demo::NamedVariants":"sha256:2e9861ec40f8e8485cdb2f02137887e73d8a95247ba035ba3ba7be04dc9beeb3"},"m":1,"v":2,"e":3,"inner":4,"type":"Fields"}
+== named variants read
+  value Fields { m: 1, v: 2, e: 3, inner: 4 }
+  document {"$type":"demo::NamedVariants","$types":{"demo::NamedVariants":1},"$declarations":{"demo::NamedVariants":"sha256:2e9861ec40f8e8485cdb2f02137887e73d8a95247ba035ba3ba7be04dc9beeb3"},"m":1,"v":2,"e":3,"inner":4,"type":"Fields"}
