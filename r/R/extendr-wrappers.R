@@ -634,8 +634,8 @@ r8_json_ir_problem <- function(text) .Call(wrap__r8_json_ir_problem, text)
 #' `columns` that it declares is refused. `columns` of `new_table_type()` and
 #' `fields` of `new_struct()` are named lists, and a type object given as
 #' either is refused with the argument that takes it: `like` for a table type,
-#' and `extends` for a struct. The core words each refusal
-#' (`rtemis_r8::diagnostic::messages::declaration`).
+#' and `extends` for a struct. The core decides and words each refusal, in
+#' its order (`rtemis_r8::ir::copy_refusal()`).
 #' spec: R8/class-system#declaring-types
 #'
 #' @param x A registered type object or a field type.

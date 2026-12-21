@@ -35,11 +35,11 @@ pub use check::{
 };
 pub(crate) use decl::params_scope;
 pub use decl::{
-    BaseElement, BaseShape, ClassSystem, Column, ColumnDef, EnumDef, FieldDef, FunctionDef,
-    HostDefault, ImplDef, ImplMethod, MethodDef, NullArgument, Param, ParamDef, RequiredField,
-    ReturnType, RuleDef, SelfMarker, StructDef, TableDef, TraitDef, TypeRef, Typed,
-    TypedImplMethod, VariantDef, VariantKind, field_default, like_columns, null_default,
-    same_rules,
+    BaseElement, BaseShape, ClassSystem, Column, ColumnDef, CopySource, EnumDef, FieldDef,
+    FunctionDef, HostDefault, ImplDef, ImplMethod, MethodDef, NullArgument, Param, ParamDef,
+    RequiredField, ReturnType, RuleDef, SelfMarker, StructDef, TableDef, TraitDef, TypeRef, Typed,
+    TypedImplMethod, VariantDef, VariantKind, copy_refusal, field_default, like_columns,
+    null_default, same_rules,
 };
 pub use document::{IR_VERSION, IrDocument, ReadError, TypeDef};
 pub use double::{ConstantError, Double};

@@ -8,8 +8,9 @@ use std::collections::BTreeMap;
 
 use rtemis_r8::ir::build::BuildError;
 use rtemis_r8::ir::{
-    ColumnDef, DeclError, EnumDef, FieldDef, FieldType, IR_VERSION, IrDocument, Literal,
-    RequiredField, Resolve, StructDef, TableDef, TypeDef, find_parent, like_columns, null_default,
+    ColumnDef, CopySource, DeclError, EnumDef, FieldDef, FieldType, IR_VERSION, IrDocument,
+    Literal, Logic, RequiredField, Resolve, RuleDef, StructDef, TableDef, TypeDef, copy_refusal,
+    find_parent, like_columns, null_default,
 };
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::{Neutral, RSyntax};
@@ -200,4 +201,84 @@ fn a_build_error_is_worded_in_the_syntax_of_the_host() {
             "`if` is a reserved word in R or Rust; choose another name".to_string()
         )
     );
+}
+
+/// The headline and code of `copy_refusal()` for `source` given as `arg` to
+/// the declaration of `N` with `columns`, or `None`.
+fn copy(
+    source: &CopySource<'_>,
+    arg: &str,
+    no_rules: bool,
+    no_open: bool,
+    columns: &[&str],
+) -> Option<(String, String)> {
+    copy_refusal(source, arg, no_rules, no_open, "N", columns, &RSyntax)
+        .map(|d| (d.code, d.headline))
+}
+
+/// `type_table()` of the columns `c` and `d`, open, with one rule.
+fn table_type() -> FieldType {
+    FieldType::Table {
+        columns: vec![ColumnDef::new(field("c")), ColumnDef::new(field("d"))].into(),
+        open: true,
+        rules: vec![RuleDef {
+            id: None,
+            invariant: Logic::Bool(true),
+            when: None,
+            description: None,
+            inherited_from: None,
+        }]
+        .into(),
+    }
+}
+
+#[test]
+fn a_copy_refuses_another_kind_first_then_rules_then_openness_then_columns_declared_twice() {
+    let doc = document();
+    let table = table_type();
+    let source = CopySource::field_type(&table);
+    // Every check fails: the kind of the argument refuses first.
+    let kind = copy(&source, "columns", true, true, &["c"]).expect("a refusal");
+    assert_eq!(kind.0, "copy_source_kind");
+    let rules = copy(&source, "like", true, true, &["c"]).expect("a refusal");
+    assert_eq!(rules.0, "copy_omits_rules");
+    let open = copy(&source, "like", false, true, &["c"]).expect("a refusal");
+    assert_eq!(open.0, "copy_omits_open");
+    let twice = copy(&source, "like", false, false, &["e", "d", "c"]).expect("a refusal");
+    assert_eq!(twice.0, "column_declared_twice");
+    assert!(
+        twice.1.find("`d`").expect("d") < twice.1.find("`c`").expect("c"),
+        "the names in the order of `columns`: {}",
+        twice.1
+    );
+    assert_eq!(copy(&source, "like", false, false, &["e"]), None);
+    assert_eq!(copy(&source, "like", false, false, &[]), None);
+
+    // A registered table without rules or openness; a struct, an enum, and a
+    // field type of another kind as `like`; a struct as `fields`.
+    let q = |s: &str| QualifiedName::parse(s).expect("a qualified name");
+    let (t, s, e) = (q("pkg::T"), q("pkg::S"), q("pkg::E"));
+    let registered = CopySource::registered(&t, &doc).expect("a type");
+    assert_eq!(copy(&registered, "like", true, true, &["x"]), None);
+    let twice = copy(&registered, "like", true, true, &["c"]).expect("a refusal");
+    assert_eq!(twice.0, "column_declared_twice");
+    assert!(twice.1.contains("`pkg::T`"), "{}", twice.1);
+    for (source, arg) in [
+        (CopySource::registered(&s, &doc).expect("a type"), "like"),
+        (CopySource::registered(&e, &doc).expect("a type"), "like"),
+        (CopySource::field_type(&FieldType::Logical), "like"),
+        (CopySource::registered(&s, &doc).expect("a type"), "fields"),
+        (registered, "columns"),
+    ] {
+        let refused = copy(&source, arg, true, true, &[]).expect("a refusal");
+        assert_eq!(refused.0, "copy_source_kind", "{}", refused.1);
+    }
+    assert!(CopySource::registered(&q("pkg::P"), &doc).is_none());
+    // A named field type is a field type of kind `named`, not the type it names.
+    let named_t = named("pkg::T");
+    let refused = copy(&CopySource::field_type(&named_t), "like", true, true, &[]);
+    assert_eq!(refused.map(|r| r.0).as_deref(), Some("copy_source_kind"));
+    // `like_columns()` reads the same source: a table field type's columns.
+    let columns = like_columns(Some(&table), &doc, "/columns").expect("a table");
+    assert_eq!(columns.len(), 2);
 }

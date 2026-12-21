@@ -1544,8 +1544,8 @@ fn r8_json_ir_problem(text: Robj) -> Robj {
 /// `columns` that it declares is refused. `columns` of `new_table_type()` and
 /// `fields` of `new_struct()` are named lists, and a type object given as
 /// either is refused with the argument that takes it: `like` for a table type,
-/// and `extends` for a struct. The core words each refusal
-/// (`rtemis_r8::diagnostic::messages::declaration`).
+/// and `extends` for a struct. The core decides and words each refusal, in
+/// its order (`rtemis_r8::ir::copy_refusal()`).
 /// spec: R8/class-system#declaring-types
 ///
 /// @param x A registered type object or a field type.
@@ -1572,93 +1572,29 @@ fn r8_copied_parts_problem(
     name: crate::utf8::Utf8,
     columns: Robj,
 ) -> Result<Robj> {
-    use rtemis_r8::diagnostic::Diagnostic;
-    use rtemis_r8::diagnostic::messages::Message;
-    use rtemis_r8::diagnostic::messages::declaration::{
-        ColumnDeclaredTwice, CopyOmitsOpen, CopyOmitsRules, CopySourceKind,
-    };
-    use rtemis_r8::ir::FieldType;
-    let name: &str = &name;
-    let name = name.to_string();
+    use rtemis_r8::ir::{CopySource, FieldType, copy_refusal};
     let xs = unsafe { x.get() };
-    // The qualified name of a registered type, the kind of the object, its
-    // number of rules, whether it is open, and the names of its columns.
-    let reg = registry().snapshot();
-    let (source, kind, rules, open, held): (Option<String>, &str, usize, bool, Vec<String>) =
-        if crate::rview::inherits(xs, "r8_type") {
-            let qname = crate::rview::attr_string(xs, crate::rview::sym_r8_name())
-                .map(|s| s.into_owned())
-                .unwrap_or_default();
-            let q = QualifiedName::parse(&qname).map_err(|e| fail(e.to_string()))?;
-            let Some(def) = rtemis_r8::rules::TypeLookup::find(&*reg, &q) else {
-                return Ok(unknown_type(&qname));
-            };
-            let (kind, rules, open, held) = match def {
-                TypeDef::Struct(s) => ("struct", s.rules.len(), false, Vec::new()),
-                TypeDef::Table(t) => (
-                    "table",
-                    t.rules.len(),
-                    t.open,
-                    t.columns.iter().map(|c| c.name.to_string()).collect(),
-                ),
-                TypeDef::Enum(_) => ("enum", 0, false, Vec::new()),
-            };
-            (Some(qname), kind, rules, open, held)
-        } else {
-            let ty: FieldType = crate::irde::from_r(xs)
-                .map_err(|e| fail(format!("the type does not read: {e}")))?;
-            let (rules, open, held) = match &ty {
-                FieldType::Table {
-                    rules,
-                    open,
-                    columns,
-                } => (
-                    rules.len(),
-                    *open,
-                    columns.iter().map(|c| c.name.to_string()).collect(),
-                ),
-                _ => (0, false, Vec::new()),
-            };
-            (None, ty.kind(), rules, open, held)
-        };
-    drop(reg);
-    let refused = |m: &dyn Message| -> Result<Robj> {
-        Ok(crate::table::refusal(&Diagnostic::message(m, &RSyntax)))
-    };
-    if arg != "like" || kind != "table" {
-        return refused(&CopySourceKind {
-            arg: arg.to_string(),
-            name,
-            source,
-            kind: kind.to_string(),
-        });
-    }
-    // The names of `columns` that `like` declares, in the order of `columns`.
     let given = crate::rview::strings(unsafe { columns.get() });
-    let index = rtemis_r8::name_index::NameIndex::new(held.len());
-    let twice: Vec<String> = given
-        .iter()
-        .flatten()
-        .filter(|n| index.find(n, |j| held[j].as_str()).first().is_some())
-        .map(|n| n.to_string())
-        .collect();
-    if rules > 0 && no_rules {
-        refused(&CopyOmitsRules {
-            name,
-            source,
-            rules: rules as i64,
-        })
-    } else if open && no_open {
-        refused(&CopyOmitsOpen { name, source })
-    } else if !twice.is_empty() {
-        refused(&ColumnDeclaredTwice {
-            name,
-            source,
-            columns: twice,
-        })
+    let given: Vec<&str> = given.iter().flatten().map(|n| &**n).collect();
+    let refusal = |source: &CopySource<'_>| {
+        copy_refusal(source, arg, no_rules, no_open, &name, &given, &RSyntax)
+    };
+    let refused = if crate::rview::inherits(xs, "r8_type") {
+        let qname = crate::rview::attr_string(xs, crate::rview::sym_r8_name())
+            .map(|s| s.into_owned())
+            .unwrap_or_default();
+        let q = QualifiedName::parse(&qname).map_err(|e| fail(e.to_string()))?;
+        let reg = registry().snapshot();
+        let Some(source) = CopySource::registered(&q, &*reg) else {
+            return Ok(unknown_type(&qname));
+        };
+        refusal(&source)
     } else {
-        Ok(Robj::from(()))
-    }
+        let ty: FieldType =
+            crate::irde::from_r(xs).map_err(|e| fail(format!("the type does not read: {e}")))?;
+        refusal(&CopySource::field_type(&ty))
+    };
+    Ok(refused.map_or_else(|| Robj::from(()), |d| crate::table::refusal(&d)))
 }
 
 /// The refusal of a type object given as `columns` of `type_table()`, which

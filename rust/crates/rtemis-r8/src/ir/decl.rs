@@ -138,8 +138,9 @@ impl ColumnDef {
 
 /// The columns of the table type that `like` of a table type names at
 /// `path`: a `type_table()` field type, or a registered table type by its
-/// name in `lookup`. A field type of another kind, a type of another kind,
-/// and `None`, an object that is no type, are refused (`field_type`).
+/// name in `lookup`, as [`CopySource`] reads each. A field type of another
+/// kind, a type of another kind, and `None`, an object that is no type, are
+/// refused (`field_type`).
 /// spec: R8/class-system#declaring-types-in-r
 pub fn like_columns(
     like: Option<&FieldType>,
@@ -147,15 +148,154 @@ pub fn like_columns(
     path: &str,
 ) -> Result<Vec<ColumnDef>, DeclError> {
     let given = match like {
-        Some(FieldType::Table { columns, .. }) => return Ok(columns.to_vec()),
-        Some(FieldType::Named { name }) => match lookup.find(name) {
-            Some(TypeDef::Table(t)) => return Ok(t.columns.to_vec()),
-            _ => LikeGiven::Type(name.to_string()),
+        Some(FieldType::Named { name }) => {
+            match CopySource::registered(name, lookup).and_then(|s| s.table_columns()) {
+                Some(columns) => return Ok(columns.to_vec()),
+                None => LikeGiven::Type(name.to_string()),
+            }
+        }
+        Some(ty) => match CopySource::field_type(ty).table_columns() {
+            Some(columns) => return Ok(columns.to_vec()),
+            None => LikeGiven::FieldType,
         },
-        Some(_) => LikeGiven::FieldType,
         None => LikeGiven::Other,
     };
     Err(DeclError::of_kind(path, K::LikeNotTable { given }))
+}
+
+/// The type object whose parts a declaration copies: `like` of
+/// `new_table_type()`, whose columns the new type takes first, or a type
+/// object given as `columns` of `new_table_type()` or `fields` of
+/// `new_struct()`. It holds the parts that [`copy_refusal`] reads: the
+/// object's kind, its rules, its openness, and its columns.
+/// spec: R8/class-system#declaring-types
+#[derive(Debug, Clone, Copy)]
+pub struct CopySource<'a> {
+    /// The registered type's qualified name; none for a field type.
+    name: Option<&'a QualifiedName>,
+    /// `table`, `struct`, `enum`, or the kind of a field type.
+    kind: &'static str,
+    /// The number of the table type's rules.
+    rules: usize,
+    /// The table type admits columns that it does not declare.
+    open: bool,
+    /// The table type's columns.
+    columns: &'a [ColumnDef],
+}
+
+impl<'a> CopySource<'a> {
+    /// `(qualified name, declarations) -> source`: the type `name` that
+    /// `lookup` declares, or `None` where it declares no such type.
+    pub fn registered(name: &'a QualifiedName, lookup: &'a dyn TypeLookup) -> Option<Self> {
+        let (kind, rules, open, columns): (_, _, _, &[ColumnDef]) = match lookup.find(name)? {
+            TypeDef::Struct(s) => ("struct", s.rules.len(), false, &[]),
+            TypeDef::Table(t) => ("table", t.rules.len(), t.open, &t.columns),
+            TypeDef::Enum(_) => ("enum", 0, false, &[]),
+        };
+        Some(CopySource {
+            name: Some(name),
+            kind,
+            rules,
+            open,
+            columns,
+        })
+    }
+
+    /// `field type -> source`: a field type, of its own kind
+    /// ([`FieldType::kind`]); a table type of `type_table()` holds its rules,
+    /// its openness, and its columns. A [`FieldType::Named`] is a field type
+    /// of kind `named` here: a registered type is read by [`Self::registered`].
+    pub fn field_type(ty: &'a FieldType) -> Self {
+        let (rules, open, columns): (_, _, &[ColumnDef]) = match ty {
+            FieldType::Table {
+                rules,
+                open,
+                columns,
+            } => (rules.len(), *open, columns),
+            _ => (0, false, &[]),
+        };
+        CopySource {
+            name: None,
+            kind: ty.kind(),
+            rules,
+            open,
+            columns,
+        }
+    }
+
+    /// The columns of a table type, or `None` for a source of another kind.
+    pub(crate) fn table_columns(&self) -> Option<&'a [ColumnDef]> {
+        (self.kind == "table").then_some(self.columns)
+    }
+}
+
+/// `(source, argument, call, syntax) -> refusal`: the refusal of the type
+/// object `source` given to the declaration of `name` in the argument `arg`
+/// (`like`, `columns`, or `fields`), or `None`. `no_rules` and `no_open` state
+/// that the call gives no `rules` and no `open`, and `columns` is the names of
+/// the call's `columns`. A copy of `like` takes a table type's columns alone,
+/// so the checks run in this order and the first that fails refuses:
+///
+/// 1. `copy_source_kind`: `source` given as `columns` or `fields`, which take
+///    a named list, or given as `like` and of another kind than a table.
+/// 2. `copy_omits_rules`: `like` holds rules and the call states none.
+/// 3. `copy_omits_open`: `like` is open and the call does not state `open`.
+/// 4. `column_declared_twice`: names of `columns` that `like` declares, in
+///    the order of `columns`.
+///
+/// spec: R8/class-system#declaring-types
+pub fn copy_refusal(
+    source: &CopySource<'_>,
+    arg: &str,
+    no_rules: bool,
+    no_open: bool,
+    name: &str,
+    columns: &[&str],
+    syntax: &dyn crate::problem::Syntax,
+) -> Option<crate::diagnostic::Diagnostic> {
+    use crate::diagnostic::Diagnostic;
+    use crate::diagnostic::messages::declaration::{
+        ColumnDeclaredTwice, CopyOmitsOpen, CopyOmitsRules, CopySourceKind,
+    };
+    let refused =
+        |m: &dyn crate::diagnostic::messages::Message| Some(Diagnostic::message(m, syntax));
+    let qualified = source.name.map(ToString::to_string);
+    let name = name.to_string();
+    let Some(held) = source.table_columns().filter(|_| arg == "like") else {
+        return refused(&CopySourceKind {
+            arg: arg.to_string(),
+            name,
+            source: qualified,
+            kind: source.kind.to_string(),
+        });
+    };
+    if source.rules > 0 && no_rules {
+        return refused(&CopyOmitsRules {
+            name,
+            source: qualified,
+            rules: source.rules as i64,
+        });
+    }
+    if source.open && no_open {
+        return refused(&CopyOmitsOpen {
+            name,
+            source: qualified,
+        });
+    }
+    let index = crate::name_index::NameIndex::new(held.len());
+    let twice: Vec<String> = columns
+        .iter()
+        .filter(|n| index.find(n, |j| held[j].name.as_str()).first().is_some())
+        .map(|n| n.to_string())
+        .collect();
+    if twice.is_empty() {
+        return None;
+    }
+    refused(&ColumnDeclaredTwice {
+        name,
+        source: qualified,
+        columns: twice,
+    })
 }
 
 /// A table's column as the code that reads tables sees it: a declared
