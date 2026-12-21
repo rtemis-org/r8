@@ -218,7 +218,7 @@ fn stored(l: &mut Literal, levels: u32) -> Result<(), LiteralError> {
                     return Err(Reason::RepeatedKey(w[0].0.clone()).into());
                 }
                 if w[0].0 > w[1].0 {
-                    return Err(Reason::KeyOrder {
+                    return Err(Reason::KeysOutOfOrder {
                         first: w[0].0.clone(),
                         second: w[1].0.clone(),
                     }

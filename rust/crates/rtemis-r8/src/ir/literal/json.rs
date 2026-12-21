@@ -45,7 +45,7 @@ impl Literal {
     /// The literal of `t`, a document's value of the named type `ty` declared
     /// in Rust, whose root is no level of nesting ([`Literal::of_named`]); a
     /// table or a sparse matrix within a held value is
-    /// [`Reason::HolderUnsupported`].
+    /// [`Reason::HolderMemberTypeUnsupported`].
     pub(crate) fn from_derived_document(
         t: &Tree,
         ty: &QualifiedName,

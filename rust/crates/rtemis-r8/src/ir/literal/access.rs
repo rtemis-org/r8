@@ -354,7 +354,7 @@ impl<'a> Access<'a> for LiteralRef<'a> {
             .unwrap_or_default()
     }
 
-    fn keeps_member_order(self) -> bool {
+    fn is_member_order_required(self) -> bool {
         true
     }
 

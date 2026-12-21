@@ -880,7 +880,7 @@ fn a_typed_literal_holds_each_member_once_in_declared_order() {
     assert_eq!(
         literal_errors::<Svm>(&Literal::Record(swapped.into())),
         [(
-            "member_order",
+            "member_out_of_order",
             "/cost".to_string(),
             "`/cost` follows the member `kernel`, which `rtemis::Svm` declares after it."
                 .to_string()

@@ -39,11 +39,11 @@
 == holder of nan
   Err("`/lo` must be a number; found NaN.")
 == sheet
-  error holder_unsupported at "/range/t" rule None index None: `/range/t`, within the member `t` of `other::Sheet`, is a value of `type_table()`, which a field of `subtype()` or `dyn()` of a type declared in Rust does not hold.
+  error holder_member_type_unsupported at "/range/t" rule None index None: `/range/t`, within the member `t` of `other::Sheet`, is a value of `type_table()`, which a field of `subtype()` or `dyn()` of a type declared in Rust does not hold.
     sentence Some("`/range/t`, within the member `t` of `other::Sheet`, is a value of `type_table()`, which a field of `subtype()` or `dyn()` of a type declared in Rust does not hold.")
     fix None
 == sheet shape of doubles
-  error holder_unsupported at "/range/t" rule None index None: `/range/t`, within the member `t` of `other::Sheet`, is a value of `type_table()`, which a field of `subtype()` or `dyn()` of a type declared in Rust does not hold.
+  error holder_member_type_unsupported at "/range/t" rule None index None: `/range/t`, within the member `t` of `other::Sheet`, is a value of `type_table()`, which a field of `subtype()` or `dyn()` of a type declared in Rust does not hold.
     sentence Some("`/range/t`, within the member `t` of `other::Sheet`, is a value of `type_table()`, which a field of `subtype()` or `dyn()` of a type declared in Rust does not hold.")
     fix None
 == drawing

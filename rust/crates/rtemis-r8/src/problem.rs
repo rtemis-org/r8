@@ -347,14 +347,14 @@ pub enum Problem {
     /// A member of a record of `of` that follows the member `after`, which
     /// `of` declares after it: a typed literal holds a record's members in
     /// declared order.
-    MemberOrder {
+    MemberOutOfOrder {
         /// The type's qualified name.
         of: String,
         /// The member before it, which `of` declares after it.
         after: String,
     },
     /// A member that a record of `of` holds twice.
-    MemberRepeated {
+    RepeatedMember {
         /// The type's qualified name.
         of: String,
     },
@@ -362,7 +362,7 @@ pub enum Problem {
     /// member `member` of a value of `of` that a holder of a type declared in
     /// Rust holds (`SubtypeOf`, `ImplementorOf`), whose typed form holds
     /// neither. spec: R8/class-system#types-declared-in-rust
-    HolderUnsupported {
+    HolderMemberTypeUnsupported {
         /// The qualified name of the held value's type.
         of: String,
         /// The member of `of` that holds the value.
@@ -969,9 +969,9 @@ impl Problem {
             | Problem::Attributes(_)
             | Problem::ValueAttributes { .. }
             | Problem::UnknownField { .. }
-            | Problem::MemberOrder { .. }
-            | Problem::MemberRepeated { .. }
-            | Problem::HolderUnsupported { .. }
+            | Problem::MemberOutOfOrder { .. }
+            | Problem::RepeatedMember { .. }
+            | Problem::HolderMemberTypeUnsupported { .. }
             | Problem::UnknownColumn { .. }
             | Problem::Repeats { .. }
             | Problem::UnknownType(_)
@@ -1088,9 +1088,9 @@ impl Problem {
             | Problem::Attributes(_)
             | Problem::ValueAttributes { .. }
             | Problem::UnknownField { .. }
-            | Problem::MemberOrder { .. }
-            | Problem::MemberRepeated { .. }
-            | Problem::HolderUnsupported { .. }
+            | Problem::MemberOutOfOrder { .. }
+            | Problem::RepeatedMember { .. }
+            | Problem::HolderMemberTypeUnsupported { .. }
             | Problem::UnknownColumn { .. }
             | Problem::Repeats { .. }
             | Problem::UnknownType(_)
@@ -1187,14 +1187,14 @@ impl Problem {
                 Problem::Repeats { first } => {
                     format!("{subject} repeats {}", s.path(first))
                 }
-                Problem::MemberOrder { of, after } => format!(
+                Problem::MemberOutOfOrder { of, after } => format!(
                     "{subject} follows the member {}, which `{of}` declares after it",
                     s.name(after)
                 ),
-                Problem::MemberRepeated { of } => {
+                Problem::RepeatedMember { of } => {
                     format!("{subject} appears twice in the value of `{of}`")
                 }
-                Problem::HolderUnsupported { of, member, ty } => format!(
+                Problem::HolderMemberTypeUnsupported { of, member, ty } => format!(
                     "{subject}, within the member {} of `{of}`, is a value of `{ty}`, which \
                      a field of `subtype()` or `dyn()` of a type declared in Rust does \
                      not hold",

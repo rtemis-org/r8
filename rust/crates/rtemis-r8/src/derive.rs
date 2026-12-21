@@ -618,14 +618,14 @@ pub fn extend<P: Extensible>(mut child: StructDef, changes: &[Inherited]) -> Typ
 }
 
 /// The error of `e`, a read document's value without a literal: a table or a
-/// sparse matrix in a held value is `holder_unsupported` at its place; any
-/// other problem is `encode_failed` ([`refusal::literal_failed`]).
+/// sparse matrix in a held value is `holder_member_type_unsupported` at its place; any
+/// other problem is `encode_failed` ([`refusal::literal_refusal`]).
 /// spec: R8/class-system#types-declared-in-rust
 fn read_error(e: &LiteralError) -> ValueError {
     use crate::ir::literal::{Reason, Step};
     use crate::problem::{Held, Problem, Segment};
-    let Reason::HolderUnsupported { of, member, ty } = &e.reason else {
-        return encode_error(refusal::literal_failed(e));
+    let Reason::HolderMemberTypeUnsupported { of, member, ty } = &e.reason else {
+        return encode_error(refusal::literal_refusal(e));
     };
     let segments = e
         .path
@@ -636,10 +636,10 @@ fn read_error(e: &LiteralError) -> ValueError {
         })
         .collect();
     let mut out = ValueError {
-        code: "holder_unsupported",
+        code: "holder_member_type_unsupported",
         path: e.pointer(),
         segments,
-        problem: Some(Problem::HolderUnsupported {
+        problem: Some(Problem::HolderMemberTypeUnsupported {
             of: of.to_string(),
             member: member.to_string(),
             ty: ty.to_string(),
@@ -690,14 +690,14 @@ macro_rules! integer {
             fn to_literal(&self) -> Result<Literal, String> {
                 let x = i64::from(*self);
                 if x == i64::from(i32::MIN) {
-                    return Err(refusal::na_integer());
+                    return Err(refusal::na_integer_refusal());
                 }
                 Ok(Literal::Integer(x as i32))
             }
             fn from_literal(l: &Literal) -> Result<Self, String> {
                 let x = number(l).ok_or("an integer")?;
                 if x == f64::from(i32::MIN) {
-                    return Err(refusal::na_integer());
+                    return Err(refusal::na_integer_refusal());
                 }
                 whole(x, stringify!($t))
             }
@@ -747,12 +747,14 @@ fn number(l: &Literal) -> Option<f64> {
 /// and within the type's range, each other number refused.
 fn whole<T: TryFrom<i64>>(x: f64, ty: &str) -> Result<T, String> {
     if !x.is_finite() || x.fract() != 0.0 {
-        return Err(refusal::not_whole(x, ty));
+        return Err(refusal::not_whole_refusal(x, ty));
     }
     if x.abs() > EXACT as f64 {
-        return Err(refusal::beyond_exact(&crate::problem::number_text(x)));
+        return Err(refusal::beyond_safe_integer_refusal(
+            &crate::problem::number_text(x),
+        ));
     }
-    T::try_from(x as i64).map_err(|_| refusal::out_of_range(x, ty))
+    T::try_from(x as i64).map_err(|_| refusal::integer_out_of_range_refusal(x, ty))
 }
 
 /// The double of an integer of magnitude `magnitude`, within 2^53 - 1.
@@ -760,7 +762,9 @@ fn exact(magnitude: u64, x: f64) -> Result<f64, String> {
     if magnitude <= EXACT as u64 {
         Ok(x)
     } else {
-        Err(refusal::beyond_exact(&magnitude_text(magnitude, x)))
+        Err(refusal::beyond_safe_integer_refusal(&magnitude_text(
+            magnitude, x,
+        )))
     }
 }
 
@@ -778,7 +782,7 @@ fn magnitude_text(magnitude: u64, x: f64) -> String {
 /// are numbers, which validation admits where the field's type does.
 fn real(x: f64) -> Result<f64, String> {
     if crate::access::is_na_real(x) {
-        return Err(refusal::na_real());
+        return Err(refusal::na_double_refusal());
     }
     Ok(if x == 0.0 { 0.0 } else { x })
 }
@@ -790,7 +794,7 @@ fn single(x: f64) -> Result<f32, String> {
     if x.is_nan() || f64::from(y) == x {
         Ok(y)
     } else {
-        Err(refusal::not_single(x))
+        Err(refusal::inexact_f32_refusal(x))
     }
 }
 
@@ -835,7 +839,7 @@ impl FieldValue for crate::semi_structured::SemiStructured {
         Ok(self.as_literal().clone())
     }
     fn from_literal(l: &Literal) -> Result<Self, String> {
-        Self::try_from(l.clone()).map_err(|e| refusal::literal_failed(&e))
+        Self::try_from(l.clone()).map_err(|e| refusal::literal_refusal(&e))
     }
 }
 
@@ -1116,17 +1120,17 @@ pub mod refusal {
     use crate::problem::number_text;
 
     /// The refusal of `i32::MIN`, R's `NA_integer_`.
-    pub fn na_integer() -> String {
+    pub fn na_integer_refusal() -> String {
         "-2147483648 is R's NA_integer_ and has no R8 form".to_string()
     }
 
     /// The refusal of an `f64` that holds R's `NA_real_`.
-    pub fn na_real() -> String {
+    pub fn na_double_refusal() -> String {
         "the value is R's NA_real_, which an `f64` does not hold; an `Option<f64>` holds a missing value as `None`".to_string()
     }
 
     /// The refusal of `x`, a number that is not whole, at the integer type `ty`.
-    pub fn not_whole(x: f64, ty: &str) -> String {
+    pub fn not_whole_refusal(x: f64, ty: &str) -> String {
         format!(
             "{} is not a whole number, which `{ty}` holds",
             number_text(x)
@@ -1134,17 +1138,17 @@ pub mod refusal {
     }
 
     /// The refusal of an integer whose text is `x`, beyond 2^53 - 1.
-    pub fn beyond_exact(x: &str) -> String {
+    pub fn beyond_safe_integer_refusal(x: &str) -> String {
         format!("{x} is beyond 2^53 - 1, the range a double holds exactly")
     }
 
     /// The refusal of `x`, a whole number outside the range of `ty`.
-    pub fn out_of_range(x: f64, ty: &str) -> String {
+    pub fn integer_out_of_range_refusal(x: f64, ty: &str) -> String {
         format!("{} is outside the range of `{ty}`", number_text(x))
     }
 
     /// The refusal of `x`, a double that `f32` does not hold exactly.
-    pub fn not_single(x: f64) -> String {
+    pub fn inexact_f32_refusal(x: f64) -> String {
         format!(
             "{} is a double that `f32` does not hold exactly",
             number_text(x)
@@ -1153,7 +1157,7 @@ pub mod refusal {
 
     /// The refusal of a literal, `e`: its message, after the place within
     /// the value where `e` names one.
-    pub fn literal_failed(e: &LiteralError) -> String {
+    pub fn literal_refusal(e: &LiteralError) -> String {
         let at = e.pointer();
         let message = e.message_in(&crate::problem::Neutral);
         if at.is_empty() {
@@ -1166,7 +1170,7 @@ pub mod refusal {
     /// The refusal of a value that validation refuses with `e`: its sentence
     /// in the neutral syntax, or its message, or, for a rule that words no
     /// message, the rule it breaks, after the place within the value.
-    pub fn invalid(e: &crate::validate::ValueError) -> String {
+    pub fn invalid_value_refusal(e: &crate::validate::ValueError) -> String {
         if let Some(s) = e.sentence(&crate::problem::Neutral) {
             return s;
         }
@@ -1183,7 +1187,7 @@ pub mod refusal {
 
     /// The refusal of the field `name`: `reason`, or, for a sensitive field,
     /// a sentence that withholds the value.
-    pub fn field_failed(name: &str, sensitive: bool, reason: &str) -> String {
+    pub fn field_refusal(name: &str, sensitive: bool, reason: &str) -> String {
         if sensitive {
             format!("{name}: the value is refused, and withheld since the field is sensitive")
         } else {
@@ -1194,7 +1198,7 @@ pub mod refusal {
     /// The refusal of `l`, a literal of another type than `ty`, a struct or
     /// an enum of `#[derive(R8)]`: a variant by its name, and another
     /// literal by its kind.
-    pub fn not_value_of(ty: &str, l: &crate::ir::Literal) -> String {
+    pub fn not_value_of_refusal(ty: &str, l: &crate::ir::Literal) -> String {
         match l {
             crate::ir::Literal::Variant { name, .. } => {
                 format!("the variant `{name}` is no value of `{ty}`")
@@ -1209,12 +1213,12 @@ pub mod refusal {
     }
 
     /// The refusal of `NA` in a buffer of logicals.
-    pub fn logical_missing() -> String {
+    pub fn na_logical_refusal() -> String {
         "NA has no form in a type_vec(type_logical())".to_string()
     }
 
     /// The refusal of a holder of a kept R value, of the type `name`.
-    pub fn stub_refusal(name: &str) -> String {
+    pub fn kept_value_refusal(name: &str) -> String {
         format!("the value of a `{name}` is an R value, whose document R reads and writes")
     }
 }

@@ -278,9 +278,9 @@ pub trait ElementType: Element {
     /// The buffer's field type.
     fn buffer_type() -> FieldType;
     /// The buffer as a literal of [`buffer_type`](ElementType::buffer_type).
-    fn to_literal_all(items: &[Self]) -> std::result::Result<Literal, String>;
+    fn slice_to_literal(items: &[Self]) -> std::result::Result<Literal, String>;
     /// The buffer from a literal of its type that validation accepted.
-    fn from_literal_all(l: &Literal) -> std::result::Result<Vec<Self>, String>;
+    fn vec_from_literal(l: &Literal) -> std::result::Result<Vec<Self>, String>;
 }
 
 macro_rules! vec_element {
@@ -289,14 +289,14 @@ macro_rules! vec_element {
             fn buffer_type() -> FieldType {
                 <Vec<$t> as FieldValue>::field_type()
             }
-            fn to_literal_all(items: &[Self]) -> std::result::Result<Literal, String> {
+            fn slice_to_literal(items: &[Self]) -> std::result::Result<Literal, String> {
                 items
                     .iter()
                     .map(FieldValue::to_literal)
                     .collect::<std::result::Result<Box<[_]>, _>>()
                     .map(Literal::List)
             }
-            fn from_literal_all(l: &Literal) -> std::result::Result<Vec<Self>, String> {
+            fn vec_from_literal(l: &Literal) -> std::result::Result<Vec<Self>, String> {
                 <Vec<$t> as FieldValue>::from_literal(l)
             }
         }
@@ -311,18 +311,18 @@ impl ElementType for Logical {
     }
     /// A list of logicals; `NA` is refused, since a `type_vec(type_logical())`
     /// holds none.
-    fn to_literal_all(items: &[Self]) -> std::result::Result<Literal, String> {
+    fn slice_to_literal(items: &[Self]) -> std::result::Result<Literal, String> {
         items
             .iter()
             .map(|l| {
                 l.get()
                     .map(Literal::Logical)
-                    .ok_or_else(refusal::logical_missing)
+                    .ok_or_else(refusal::na_logical_refusal)
             })
             .collect::<std::result::Result<Box<[_]>, _>>()
             .map(Literal::List)
     }
-    fn from_literal_all(l: &Literal) -> std::result::Result<Vec<Self>, String> {
+    fn vec_from_literal(l: &Literal) -> std::result::Result<Vec<Self>, String> {
         Ok(<Vec<bool> as FieldValue>::from_literal(l)?
             .into_iter()
             .map(Logical::from)
@@ -336,10 +336,10 @@ impl ElementType for u8 {
     }
     /// Raw bytes, as [`Bytes`] gives them, distinct from a `Vec<u8>`'s list
     /// of integers.
-    fn to_literal_all(items: &[Self]) -> std::result::Result<Literal, String> {
+    fn slice_to_literal(items: &[Self]) -> std::result::Result<Literal, String> {
         Ok(Literal::Raw(items.into()))
     }
-    fn from_literal_all(l: &Literal) -> std::result::Result<Vec<Self>, String> {
+    fn vec_from_literal(l: &Literal) -> std::result::Result<Vec<Self>, String> {
         Ok(<Bytes as FieldValue>::from_literal(l)?.0)
     }
 }
@@ -349,10 +349,10 @@ impl<T: ElementType> FieldValue for Buffer<T> {
         T::buffer_type()
     }
     fn to_literal(&self) -> std::result::Result<Literal, String> {
-        T::to_literal_all(self)
+        T::slice_to_literal(self)
     }
     fn from_literal(l: &Literal) -> std::result::Result<Self, String> {
-        T::from_literal_all(l).map(Buffer::from)
+        T::vec_from_literal(l).map(Buffer::from)
     }
 }
 
@@ -363,8 +363,8 @@ mod tests {
     /// The typed form of `items` reads back as the items. A `Buffer`'s
     /// `FieldValue` passes its elements to these functions.
     fn round_trips<T: ElementType + PartialEq + std::fmt::Debug>(items: Vec<T>) {
-        let l = T::to_literal_all(&items).unwrap();
-        assert_eq!(T::from_literal_all(&l).unwrap(), items);
+        let l = T::slice_to_literal(&items).unwrap();
+        assert_eq!(T::vec_from_literal(&l).unwrap(), items);
     }
 
     #[test]
@@ -375,14 +375,14 @@ mod tests {
         round_trips(vec![0u8, 255]);
         round_trips(Vec::<f64>::new());
         assert_eq!(
-            f64::to_literal_all(&[1.5]),
+            f64::slice_to_literal(&[1.5]),
             Ok(Literal::List(Box::new([Literal::Double(
                 rtemis_r8::ir::Double::value(1.5)
             )])))
         );
         // Bytes are raw, apart from a `Vec<u8>`'s list of integers.
         assert_eq!(
-            u8::to_literal_all(&[1, 2]),
+            u8::slice_to_literal(&[1, 2]),
             Ok(Literal::Raw(Box::new([1, 2])))
         );
         assert!(matches!(vec![1u8, 2].to_literal(), Ok(Literal::List(_))));
@@ -392,11 +392,11 @@ mod tests {
     fn a_logical_buffer_refuses_na() {
         let items = [Logical::from(true), Logical::NA];
         assert_eq!(
-            Logical::to_literal_all(&items).unwrap_err(),
-            refusal::logical_missing()
+            Logical::slice_to_literal(&items).unwrap_err(),
+            refusal::na_logical_refusal()
         );
         assert_eq!(
-            refusal::logical_missing(),
+            refusal::na_logical_refusal(),
             "NA has no form in a type_vec(type_logical())"
         );
     }

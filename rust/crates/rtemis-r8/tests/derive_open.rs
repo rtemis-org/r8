@@ -624,7 +624,7 @@ fn a_holder_refuses_a_table_or_a_sparse_matrix_it_holds() {
         }
         for (e, root) in read.iter().zip(["/others/0", "/shape"]) {
             assert_eq!(e.len(), 1);
-            assert_eq!(e[0].code, "holder_unsupported");
+            assert_eq!(e[0].code, "holder_member_type_unsupported");
             assert_eq!(e[0].path, format!("{root}{at}"));
             assert!(e[0].message.contains(ty), "{}", e[0].message);
         }

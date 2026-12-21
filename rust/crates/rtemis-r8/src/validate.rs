@@ -3715,7 +3715,7 @@ impl<'l> Validator<'l, '_> {
             // A typed literal holds the members in declared order, each
             // once: one pass in their order, with the furthest position
             // read so far and the positions read.
-            if v.keeps_member_order() {
+            if v.is_member_order_required() {
                 let mut seen = vec![false; fields.len()];
                 let mut furthest: Option<usize> = None;
                 for k in &members {
@@ -3724,7 +3724,7 @@ impl<'l> Validator<'l, '_> {
                         self.report(
                             "member_repeated",
                             &P::Key(path, k),
-                            Problem::MemberRepeated {
+                            Problem::RepeatedMember {
                                 of: owner.to_string(),
                             },
                             None,
@@ -3732,9 +3732,9 @@ impl<'l> Validator<'l, '_> {
                         );
                     } else if let Some(q) = furthest.filter(|&q| q > p) {
                         self.report(
-                            "member_order",
+                            "member_out_of_order",
                             &P::Key(path, k),
-                            Problem::MemberOrder {
+                            Problem::MemberOutOfOrder {
                                 of: owner.to_string(),
                                 after: fields[q].name.to_string(),
                             },

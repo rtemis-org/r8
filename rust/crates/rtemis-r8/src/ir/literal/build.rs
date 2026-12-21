@@ -51,7 +51,7 @@ impl Literal {
     /// nesting, as the validator counts levels, so that each value that
     /// validation accepts at the limit converts.
     /// With `holders`, a table or a sparse matrix within a value of
-    /// `subtype()` or `dyn()` is [`Reason::HolderUnsupported`], which names
+    /// `subtype()` or `dyn()` is [`Reason::HolderMemberTypeUnsupported`], which names
     /// the held value's type and its member.
     pub(crate) fn of_named<'a, A: Access<'a>>(
         node: A,
@@ -74,7 +74,7 @@ struct Builder<'l> {
     /// The levels of vectors, maps, and named types around the value read.
     depth: u32,
     /// Whether a table or a sparse matrix within a held value is
-    /// [`Reason::HolderUnsupported`].
+    /// [`Reason::HolderMemberTypeUnsupported`].
     holders: bool,
 }
 

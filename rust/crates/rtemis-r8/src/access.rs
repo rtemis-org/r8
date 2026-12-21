@@ -1521,12 +1521,12 @@ pub trait Access<'a>: Copy + 'a {
                 .zip(fields)
                 .all(|(k, f)| k == f.name.as_str())
     }
-    /// Whether the form holds a record's members in declared order, each
-    /// once, as a typed literal does ([`crate::ir::LiteralRef`]), so that
-    /// the validator refuses a member out of that order (`member_order`)
-    /// or repeated (`member_repeated`). A document's members and a host's
-    /// are read in any order.
-    fn keeps_member_order(self) -> bool {
+    /// Whether the form is required to hold a record's members in declared
+    /// order, each once, as a typed literal is ([`crate::ir::LiteralRef`]):
+    /// the validator refuses a member out of that order
+    /// (`member_out_of_order`) or given twice (`member_repeated`). A
+    /// document's members and a host's are read in any order.
+    fn is_member_order_required(self) -> bool {
         false
     }
     /// The variant of a value of the enum `name`.

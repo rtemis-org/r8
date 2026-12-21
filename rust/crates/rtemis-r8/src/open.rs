@@ -3,7 +3,7 @@
 //! implementor of a trait, `dyn(Trait)`. A holder keeps the whole value as
 //! typed literals, of a type that the crate does not know too. A holder
 //! holds no table and no sparse matrix: the read of a document refuses one
-//! within a held value as `holder_unsupported`.
+//! within a held value as `holder_member_type_unsupported`.
 //! spec: R8/class-system#types-declared-in-rust
 
 use std::fmt;
@@ -32,7 +32,7 @@ fn concrete(l: &Literal) -> Result<(&QualifiedName, &Literal), String> {
 /// The literal of `value`, validated against `T`'s own declaration: a
 /// holder's constructor refuses what a document of `T` refuses, such as a
 /// double that is not finite or a broken rule, with the first error
-/// ([`crate::derive::refusal::invalid`]). A holder within `value` can hold a type that `T`'s declarations
+/// ([`crate::derive::refusal::invalid_value_refusal`]). A holder within `value` can hold a type that `T`'s declarations
 /// do not reach, so `unknown_type` and `not_implementor` are left to the
 /// write of the document, under the declarations that hold its types.
 /// spec: R8/class-system#types-declared-in-rust
@@ -48,7 +48,7 @@ fn valid_literal<T: R8>(value: &T) -> Result<Literal, String> {
         |e: &crate::validate::ValueError| matches!(e.code, "unknown_type" | "not_implementor");
     match errors.into_iter().find(|e| !held(e)) {
         None => Ok(l),
-        Some(e) => Err(crate::derive::refusal::invalid(&e)),
+        Some(e) => Err(crate::derive::refusal::invalid_value_refusal(&e)),
     }
 }
 

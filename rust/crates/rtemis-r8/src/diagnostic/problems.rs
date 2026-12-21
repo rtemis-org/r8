@@ -351,15 +351,15 @@ impl Item {
                 item.nearest = e.nearest.as_ref().map(|n| s.name(n));
                 item.rename = true;
             }
-            Problem::MemberOrder { of, after } => {
+            Problem::MemberOutOfOrder { of, after } => {
                 item.expected = format!("the members of `{of}` in declared order");
                 item.received = Some(format!("{whole} after {}", s.name(after)));
             }
-            Problem::MemberRepeated { of } => {
+            Problem::RepeatedMember { of } => {
                 item.expected = format!("each member of `{of}` once");
                 item.received = Some(format!("{whole} twice"));
             }
-            Problem::HolderUnsupported { of, member, ty } => {
+            Problem::HolderMemberTypeUnsupported { of, member, ty } => {
                 item.expected = format!("a value of `{of}` without a table or a sparse matrix");
                 item.received = Some(format!(
                     "{whole}, of `{ty}`, within the member {}",

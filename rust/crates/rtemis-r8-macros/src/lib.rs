@@ -699,14 +699,14 @@ fn field_literals(
             __r8_m.push((
                 ::std::boxed::Box::from(#name),
                 ::rtemis_r8::derive::FieldValue::to_literal(#var)
-                    .map_err(|e| ::rtemis_r8::derive::refusal::field_failed(#name, #sensitive, &e))?,
+                    .map_err(|e| ::rtemis_r8::derive::refusal::field_refusal(#name, #sensitive, &e))?,
             ));
         });
         from.push(quote! {
             #ident: ::rtemis_r8::derive::FieldValue::from_literal(
                 ::rtemis_r8::derive::member(__r8_m, &mut __r8_c, #name),
             )
-            .map_err(|e| ::rtemis_r8::derive::refusal::field_failed(#name, #sensitive, &e))?
+            .map_err(|e| ::rtemis_r8::derive::refusal::field_refusal(#name, #sensitive, &e))?
         });
     }
     (to, from)
@@ -763,7 +763,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 fn from_literal(l: &::rtemis_r8::ir::Literal) -> ::std::result::Result<Self, ::std::string::String> {
                     match l {
                         ::rtemis_r8::ir::Literal::Record(m) => ::rtemis_r8::derive::StructMembers::from_members(m, &[]),
-                        other => ::std::result::Result::Err(::rtemis_r8::derive::refusal::not_value_of(#qualified, other)),
+                        other => ::std::result::Result::Err(::rtemis_r8::derive::refusal::not_value_of_refusal(#qualified, other)),
                     }
                 }
             };
@@ -995,7 +995,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                     fn from_literal(l: &::rtemis_r8::ir::Literal) -> ::std::result::Result<Self, ::std::string::String> {
                         match l {
                             #(#from_arms,)*
-                            other => ::std::result::Result::Err(::rtemis_r8::derive::refusal::not_value_of(#qualified, other)),
+                            other => ::std::result::Result::Err(::rtemis_r8::derive::refusal::not_value_of_refusal(#qualified, other)),
                         }
                     }
                 },

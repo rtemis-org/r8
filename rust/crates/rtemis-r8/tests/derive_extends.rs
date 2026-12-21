@@ -597,7 +597,7 @@ fn a_field_marked_sensitive_in_inherited_withholds_its_value_at_every_level() {
     use rtemis_r8::ir::{Double, Literal};
     let big = 1_i64 << 60;
     let quoted = "1152921504606846976";
-    let withheld = rtemis_r8::derive::refusal::field_failed("total", true, "");
+    let withheld = rtemis_r8::derive::refusal::field_refusal("total", true, "");
     let tally = Tally { total: big };
     let open = Open {
         base: tally.clone(),

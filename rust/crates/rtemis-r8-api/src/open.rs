@@ -363,7 +363,7 @@ impl<P: RustStored + Extensible> IntoR for SubtypeValue<P> {
 /// The refusal of a kept R value's forms in Rust, whose document R reads
 /// and writes.
 fn kept_in_r_error<T>(name: &str) -> std::result::Result<T, String> {
-    Err(rtemis_r8::derive::refusal::stub_refusal(name))
+    Err(rtemis_r8::derive::refusal::kept_value_refusal(name))
 }
 
 impl<P: RustStored + Extensible> FieldValue for SubtypeValue<P> {
