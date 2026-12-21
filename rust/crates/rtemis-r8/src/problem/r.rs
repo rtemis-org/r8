@@ -509,13 +509,39 @@ pub fn datetime_source(x: &str) -> String {
     }
 }
 
-/// `(literal, type) -> source`: one element of a scalar kind as R source:
-/// `TRUE` or `FALSE`, an integer with `L`, a double in the fewest digits that
-/// identify it with `NaN`, `Inf`, and `-Inf`, a position from 1 with `L`, and
-/// a string in R's print form; `None` for another kind.
-fn r_scalar(l: &crate::ir::Literal, ty: &crate::ir::FieldType) -> Option<String> {
+/// `type -> type`: `t` under its options, the type of the R form that holds
+/// a value of `t` or its missing value.
+fn bare(t: &crate::ir::FieldType) -> &crate::ir::FieldType {
+    match t {
+        crate::ir::FieldType::Option { inner } => bare(inner),
+        t => t,
+    }
+}
+
+/// `(literal, type, present) -> source`: one item of a vector of the scalar
+/// type `ty` as R source inside the vector: `TRUE` or `FALSE`, an integer
+/// with `L`, a double in the fewest digits that identify it with `NaN`,
+/// `Inf`, and `-Inf`, a position from 1 with `L`, a string in R's print form,
+/// and of a date, a date-time, or a civil date-time the string that its
+/// reader takes. A missing item is `NA` where the vector holds an item that
+/// is `present`, and the typed `NA` of the vector's storage otherwise, as
+/// R's `deparse()` writes it. `None` for an item of another kind.
+fn r_item(l: &crate::ir::Literal, ty: &crate::ir::FieldType, present: bool) -> Option<String> {
+    use crate::canonical::{civil_datetime_text, date_text, datetime_text};
     use crate::ir::{FieldType as T, Literal as L};
     Some(match (ty, l) {
+        (_, L::Null) if present => "NA".to_string(),
+        (T::Logical, L::Null) => "NA".to_string(),
+        (T::Integer(_) | T::Position, L::Null) => "NA_integer_".to_string(),
+        (T::Double(_), L::Null) => "NA_real_".to_string(),
+        (
+            T::Character(_)
+            | T::Date
+            | T::Posixct { .. }
+            | T::PosixctOpen { .. }
+            | T::CivilDatetime,
+            L::Null,
+        ) => "NA_character_".to_string(),
         (T::Logical, L::Logical(b)) => if *b { "TRUE" } else { "FALSE" }.to_string(),
         (T::Integer(_), L::Integer(i)) => format!("{i}L"),
         (T::Double(_), L::Double(x)) => match x.get() {
@@ -525,52 +551,165 @@ fn r_scalar(l: &crate::ir::Literal, ty: &crate::ir::FieldType) -> Option<String>
         },
         (T::Position, L::Integer(p)) => format!("{}L", i64::from(*p) + 1),
         (T::Character(_), L::Character(s)) => r_string(s),
+        (T::Date, L::Date(days)) => r_string(&date_text(i64::from(*days))),
+        (T::Posixct { .. } | T::PosixctOpen { .. }, L::Datetime { micros, .. }) => {
+            r_string(&datetime_source(&datetime_text(*micros)))
+        }
+        (T::CivilDatetime, L::CivilDatetime(micros)) => {
+            r_string(&datetime_source(&civil_datetime_text(*micros)))
+        }
         _ => return None,
     })
+}
+
+/// `(items, names, empty) -> source`: the item alone for one item without a
+/// name, `empty` for none, and `c(...)` otherwise, each named item
+/// `name = item`.
+fn r_combine(items: Vec<String>, names: Option<&[Option<&str>]>, empty: &str) -> String {
+    match (items.len(), names) {
+        (0, _) => empty.to_string(),
+        (1, None) => items.into_iter().next().unwrap_or_default(),
+        (_, None) => format!("c({})", items.join(", ")),
+        (_, Some(names)) => {
+            let items: Vec<String> = (items.into_iter().zip(names))
+                .map(|(item, n)| format!("{} = {item}", r_name(n.unwrap_or("NA"))))
+                .collect();
+            format!("c({})", items.join(", "))
+        }
+    }
+}
+
+/// `(items, zone) -> source`: the R source of a `POSIXct` vector of the
+/// date-times `items`, whose `tzone` is `zone` ([`posixct_source()`]): the
+/// zone's name, `""`, or no `tzone` (`None`). `None` where an item is no
+/// date-time. spec: R8/class-system#values-in-r
+pub fn datetimes_source(items: &[crate::ir::Literal], zone: Option<&str>) -> Option<String> {
+    let ty = crate::ir::FieldType::PosixctOpen {
+        round_to_microsecond: false,
+    };
+    let present = items.iter().any(|x| !matches!(x, crate::ir::Literal::Null));
+    let texts = (items.iter())
+        .map(|x| r_item(x, &ty, present))
+        .collect::<Option<Vec<_>>>()?;
+    Some(posixct_source(
+        &r_combine(texts, None, "character(0)"),
+        zone,
+    ))
+}
+
+/// `(items, element, names) -> source`: the R source of an atomic vector of
+/// the scalar type `element` (under its options) whose items are `items`,
+/// each named by `names` where it is given, which R reads back to the stored
+/// R form of the vector: `c(...)`, one item alone, or the empty vector of the
+/// storage (`logical(0)`, `integer(0)`, `numeric(0)`, `character(0)`); a
+/// date in `as.Date()`, a civil date-time in `r8as_civil()`, and a date-time
+/// in `as.POSIXct()` with the type's zone, or of `type_posixct_open()` the
+/// zone of its first item that states one, an unset zone `""`. `None` for
+/// another element type or an item of another kind.
+/// spec: R8/class-system#notation-of-a-type
+pub fn vector_source(
+    items: &[crate::ir::Literal],
+    element: &crate::ir::FieldType,
+    names: Option<&[Option<&str>]>,
+) -> Option<String> {
+    use crate::ir::{FieldType as T, Literal as L};
+    let element = bare(element);
+    if let T::Posixct { zone, .. } = element {
+        return datetimes_source(items, Some(zone.as_deref().unwrap_or("")));
+    }
+    if let T::PosixctOpen { .. } = element {
+        let zone = items.iter().find_map(|x| match x {
+            L::Datetime { zone, .. } => zone.as_deref(),
+            _ => None,
+        });
+        return datetimes_source(items, Some(zone.unwrap_or("")));
+    }
+    let present = items.iter().any(|x| !matches!(x, L::Null));
+    let texts = (items.iter())
+        .map(|x| r_item(x, element, present))
+        .collect::<Option<Vec<_>>>()?;
+    Some(match element {
+        T::Logical => r_combine(texts, names, "logical(0)"),
+        T::Integer(_) | T::Position => r_combine(texts, names, "integer(0)"),
+        T::Double(_) => r_combine(texts, names, "numeric(0)"),
+        T::Character(_) => r_combine(texts, names, "character(0)"),
+        T::Date => format!("as.Date({})", r_combine(texts, None, "character(0)")),
+        T::CivilDatetime => format!("r8as_civil({})", r_combine(texts, None, "character(0)")),
+        _ => return None,
+    })
+}
+
+/// `(cells, levels, ordered) -> source`: the R source of a factor whose
+/// cells are `cells`, each the level it names or [`Literal::Null`] for a
+/// missing cell, over the `levels` in order: `factor(cells, levels = )`,
+/// with `ordered = TRUE` for an ordered factor. `None` where a cell is no
+/// string. spec: R8/class-system#notation-of-a-type
+///
+/// [`Literal::Null`]: crate::ir::Literal::Null
+pub fn factor_source(
+    cells: &[crate::ir::Literal],
+    levels: &[Box<str>],
+    ordered: bool,
+) -> Option<String> {
+    use crate::ir::{CharacterType, FieldType as T, Literal as L};
+    let character = T::Character(CharacterType::default());
+    let levels: Vec<L> = levels.iter().map(|l| L::Character(l.clone())).collect();
+    Some(format!(
+        "factor({}, levels = {}{})",
+        vector_source(cells, &character, None)?,
+        vector_source(&levels, &character, None)?,
+        if ordered { ", ordered = TRUE" } else { "" }
+    ))
 }
 
 impl Syntax for RSyntax {
     fn path(&self, segments: &[Segment]) -> String {
         format!("`{}`", r_path(segments))
     }
-    /// R's source of a literal: a scalar (`TRUE`, `1L`, `0.5`, `"a"`), a
-    /// position from 1, `as.Date("...")`, `r8as_civil("...")`, the source of
-    /// a `POSIXct` with its zone ([`posixct_source()`]), and a vector of
-    /// scalars, one item alone and more in `c(...)`; `None` for an empty
-    /// vector and for another kind. spec: R8/class-system#notation-of-a-type
+    /// R's source of a literal, which R reads back to the stored R form of
+    /// the value (`r/src/rust/src/literal.rs`): a scalar (`TRUE`, `1L`,
+    /// `0.5`, `"a"`), a position from 1, `as.Date("...")`,
+    /// `r8as_civil("...")`, the source of a `POSIXct` with its zone
+    /// ([`posixct_source()`]), a vector of a scalar type
+    /// ([`vector_source()`]), a factor ([`factor_source()`]), and a vector
+    /// of another type as `list(...)` of its items; `None` for raw, a matrix,
+    /// an array, a map, a semi-structured value, a value of a named type,
+    /// and a vector that holds one. spec: R8/class-system#notation-of-a-type
     fn literal(&self, l: &crate::ir::Literal, ty: &crate::ir::FieldType) -> Option<String> {
-        use crate::canonical::{civil_datetime_text, date_text, datetime_text};
         use crate::ir::{FieldType as T, Literal as L};
-        let ty = match ty {
-            T::Option { inner } => &**inner,
-            t => t,
-        };
-        let datetime = |micros: i64| r_string(&datetime_source(&datetime_text(micros)));
+        let ty = bare(ty);
         match (ty, l) {
-            (T::Date, L::Date(days)) => Some(format!(
-                "as.Date({})",
-                r_string(&date_text(i64::from(*days)))
-            )),
-            (T::CivilDatetime, L::CivilDatetime(micros)) => Some(format!(
-                "r8as_civil({})",
-                r_string(&datetime_source(&civil_datetime_text(*micros)))
-            )),
-            (T::Posixct { zone, .. }, L::Datetime { micros, .. })
-            | (T::PosixctOpen { .. }, L::Datetime { micros, zone }) => Some(posixct_source(
-                &datetime(*micros),
-                Some(zone.as_deref().unwrap_or("")),
-            )),
-            (T::Vec { element, .. }, L::List(items)) if !items.is_empty() => {
-                let texts: Vec<String> = (items.iter())
-                    .map(|x| r_scalar(x, element))
-                    .collect::<Option<_>>()?;
-                Some(if texts.len() == 1 {
-                    texts.into_iter().next().unwrap_or_default()
-                } else {
-                    format!("c({})", texts.join(", "))
-                })
+            (T::Vec { element, .. }, L::List(items)) if bare(element).is_scalar() => {
+                vector_source(items, element, None)
             }
-            (kind, l) => r_scalar(l, kind),
+            (T::Vec { element, .. }, L::List(items)) => {
+                let texts = (items.iter())
+                    .map(|x| match x {
+                        L::Null => Some("NULL".to_string()),
+                        x => self.literal(x, element),
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                Some(format!("list({})", texts.join(", ")))
+            }
+            (
+                T::Factor {
+                    levels, ordered, ..
+                },
+                L::List(cells),
+            ) => factor_source(cells, levels, *ordered),
+            (T::FactorOpen { ordered, .. }, L::Factor { levels, codes }) => {
+                let cells: Vec<L> = (codes.iter())
+                    .map(|&c| match c {
+                        crate::access::MISSING_CODE => Some(L::Null),
+                        c => (usize::try_from(c).ok())
+                            .and_then(|c| levels.get(c.checked_sub(1)?))
+                            .map(|l| L::Character(l.clone())),
+                    })
+                    .collect::<Option<_>>()?;
+                factor_source(&cells, levels, *ordered)
+            }
+            (t, l) if t.is_scalar() => vector_source(std::slice::from_ref(l), t, None),
+            _ => None,
         }
     }
     fn lit(&self, x: &Lit) -> String {
@@ -1041,7 +1180,116 @@ mod tests {
                 vec_of(int.clone()),
                 Some("c(1L, 2L)"),
             ),
-            (L::List(vec![].into()), vec_of(int.clone()), None),
+            (
+                L::List(vec![].into()),
+                vec_of(int.clone()),
+                Some("integer(0)"),
+            ),
+            (
+                L::List(vec![].into()),
+                vec_of(T::Date),
+                Some("as.Date(character(0))"),
+            ),
+            (
+                L::List(vec![L::Date(0), L::Null].into()),
+                vec_of(T::Option {
+                    inner: Box::new(T::Date),
+                }),
+                Some("as.Date(c(\"1970-01-01\", NA))"),
+            ),
+            (
+                L::List(vec![L::Null].into()),
+                vec_of(T::Option {
+                    inner: Box::new(T::Double(DoubleType::default())),
+                }),
+                Some("NA_real_"),
+            ),
+            (
+                L::List(vec![L::Integer(1), L::Null].into()),
+                vec_of(T::Option {
+                    inner: Box::new(int.clone()),
+                }),
+                Some("c(1L, NA)"),
+            ),
+            (
+                L::List(vec![L::Null, L::Null].into()),
+                vec_of(T::Option {
+                    inner: Box::new(T::Character(CharacterType::default())),
+                }),
+                Some("c(NA_character_, NA_character_)"),
+            ),
+            (
+                L::List(vec![L::CivilDatetime(0)].into()),
+                vec_of(T::CivilDatetime),
+                Some("r8as_civil(\"1970-01-01 00:00:00\")"),
+            ),
+            (
+                L::List(
+                    vec![
+                        L::Datetime {
+                            micros: 0,
+                            zone: None,
+                        },
+                        L::Null,
+                    ]
+                    .into(),
+                ),
+                vec_of(T::Option {
+                    inner: Box::new(T::Posixct {
+                        zone: None,
+                        round_to_microsecond: false,
+                    }),
+                }),
+                Some(
+                    "structure(as.POSIXct(c(\"1970-01-01 00:00:00\", NA), tz = \"UTC\"), tzone = \"\")",
+                ),
+            ),
+            (
+                L::List(vec![L::Character("a".into()), L::Null].into()),
+                T::Factor {
+                    levels: vec!["a".into(), "b".into()].into(),
+                    ordered: true,
+                    missing: true,
+                },
+                Some("factor(c(\"a\", NA), levels = c(\"a\", \"b\"), ordered = TRUE)"),
+            ),
+            (
+                L::Factor {
+                    levels: vec!["x".into()].into(),
+                    codes: vec![1, crate::access::MISSING_CODE].into(),
+                },
+                T::FactorOpen {
+                    ordered: false,
+                    missing: true,
+                },
+                Some("factor(c(\"x\", NA), levels = \"x\")"),
+            ),
+            (
+                L::Factor {
+                    levels: vec!["x".into()].into(),
+                    codes: vec![2].into(),
+                },
+                T::FactorOpen {
+                    ordered: false,
+                    missing: false,
+                },
+                None,
+            ),
+            (
+                L::List(vec![L::List(vec![d(1.0), d(2.0)].into()), L::List(vec![].into())].into()),
+                vec_of(vec_of(T::Double(DoubleType::default()))),
+                Some("list(c(1, 2), numeric(0))"),
+            ),
+            (
+                L::List(vec![].into()),
+                vec_of(vec_of(int.clone())),
+                Some("list()"),
+            ),
+            (
+                L::List(vec![L::Raw(vec![1].into())].into()),
+                vec_of(T::Raw),
+                None,
+            ),
             (
                 L::Integer(1),
                 T::Option {
@@ -1055,6 +1303,20 @@ mod tests {
             assert_eq!(RSyntax.literal(&l, &ty).as_deref(), text, "{l:?}");
             assert_eq!(super::super::Neutral.literal(&l, &ty), None);
         }
+        let names = [Some("a"), Some("b c"), None];
+        assert_eq!(
+            vector_source(
+                &[d(1.0 / 3.0), L::Null, d(2.0)],
+                &T::Double(DoubleType::default()),
+                Some(&names)
+            )
+            .as_deref(),
+            Some("c(a = 0.3333333333333333, `b c` = NA, `NA` = 2)")
+        );
+        assert_eq!(
+            datetimes_source(&[L::Null], None).as_deref(),
+            Some("structure(as.POSIXct(NA_character_, tz = \"UTC\"), tzone = NULL)")
+        );
     }
     use crate::diagnostic::call::{CallExpr, call, hole, reference, splice, type_object};
 

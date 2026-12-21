@@ -12,12 +12,12 @@
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
 use extendr_ffi::SEXPTYPE;
-use rtemis_r8::ir::{FieldType, Logic, RuleDef};
+use rtemis_r8::ir::{FieldType, Literal, Logic, RuleDef};
 use rtemis_r8::layout::declaration::{
     self, DeclarationObject, FieldFill, ParamText, ParamsText, TypeText, VariantMember,
 };
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::problem::r::{RSyntax, datetime_source, posixct_source, r_name, r_string};
+use rtemis_r8::problem::r::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 
 use crate::rview::{
@@ -26,42 +26,6 @@ use crate::rview::{
 
 fn fail(message: impl Into<String>) -> Error {
     Error::Other(message.into())
-}
-
-/// R source of the items of a vector: the item alone for one item without a
-/// name, and `c(...)` otherwise, each named item `name = item`.
-fn vector_text(items: Vec<String>, names: Option<Vec<Option<String>>>) -> String {
-    let items: Vec<String> = match &names {
-        Some(names) => items
-            .into_iter()
-            .zip(names.iter())
-            .map(|(item, n)| {
-                let n = n.as_deref().unwrap_or("NA");
-                format!("{} = {item}", r_name(n))
-            })
-            .collect(),
-        None => items,
-    };
-    if items.len() == 1 && names.is_none() {
-        items.into_iter().next().unwrap_or_default()
-    } else {
-        format!("c({})", items.join(", "))
-    }
-}
-
-/// A double as R source: the fewest digits that identify it, in the core's
-/// one writer of numbers (`rtemis_r8::problem::number_text()`, ECMAScript's
-/// shortest form), and `NA`, `NaN`, `Inf`, or `-Inf`.
-fn double_text(x: f64) -> String {
-    if crate::rview::is_na_real(x) {
-        "NA".to_string()
-    } else if x.is_nan() {
-        "NaN".to_string()
-    } else if x.is_infinite() {
-        if x > 0.0 { "Inf" } else { "-Inf" }.to_string()
-    } else {
-        rtemis_r8::problem::number_text(x)
-    }
 }
 
 /// Whether `x` has no attribute but its names.
@@ -99,13 +63,94 @@ fn r8_not_value_text() -> String {
     rtemis_r8::diagnostic::messages::dispatch::not_a_value_print(&rtemis_r8::problem::r::RSyntax)
 }
 
-/// The R source of an R value, on one line and cut at 60 characters: the type
-/// and the variant of an R8 value; a date as `as.Date()`, a date-time as
-/// `as.POSIXct(tz = "UTC")`, a civil date-time as `r8as_civil()`, a double in
-/// the fewest digits that identify it, an integer with `L`, a string in R's
-/// print form (`r_string()`), each vector with its names. Another value is the
-/// text `deparsed`, which R's `deparse()` writes, cut; `NULL` where `deparsed`
-/// is `NULL`.
+/// `(x, i) -> literal`: element `i` of the logical, integer, double, or
+/// character vector `x`, `Literal::Null` for R's `NA`.
+fn item(xs: SEXP, i: usize) -> Literal {
+    match sexptype(xs) {
+        SEXPTYPE::LGLSXP => match crate::rview::int_elt(xs, i) {
+            i32::MIN => Literal::Null,
+            v => Literal::Logical(v != 0),
+        },
+        SEXPTYPE::INTSXP => match crate::rview::int_elt(xs, i) {
+            i32::MIN => Literal::Null,
+            v => Literal::Integer(v),
+        },
+        SEXPTYPE::REALSXP => match crate::rview::real_elt(xs, i) {
+            x if crate::rview::is_na_real(x) => Literal::Null,
+            x => Literal::Double(rtemis_r8::ir::Double::value(x)),
+        },
+        SEXPTYPE::STRSXP => {
+            string_elt(xs, i).map_or(Literal::Null, |s| Literal::Character(s.into()))
+        }
+        _ => Literal::Null,
+    }
+}
+
+/// `(x, of) -> literals`: the items of the vector `x`, each a number read
+/// by `of`, `Literal::Null` for one that is not finite.
+fn numbers(xs: SEXP, of: impl Fn(f64) -> Literal) -> Vec<Literal> {
+    (0..xlen(xs))
+        .map(|i| match crate::rview::number_elt(xs, i) {
+            Some(x) if x.is_finite() => of(x),
+            _ => Literal::Null,
+        })
+        .collect()
+}
+
+/// `x -> source`: the R source of a plain logical, integer, double, or
+/// character vector `x` with its names (`problem::r::vector_source()`);
+/// `None` for another value and for an empty vector with names.
+fn plain_text(xs: SEXP) -> Option<String> {
+    let ty = match sexptype(xs) {
+        SEXPTYPE::LGLSXP => FieldType::Logical,
+        SEXPTYPE::INTSXP => FieldType::Integer(Default::default()),
+        SEXPTYPE::REALSXP => FieldType::Double(Default::default()),
+        SEXPTYPE::STRSXP => FieldType::Character(Default::default()),
+        _ => return None,
+    };
+    let names = names_of(xs);
+    if !plain_vector(xs) || (xlen(xs) == 0 && names.is_some()) {
+        return None;
+    }
+    let items: Vec<Literal> = (0..xlen(xs)).map(|i| item(xs, i)).collect();
+    let names: Option<Vec<Option<&str>>> = names
+        .as_ref()
+        .map(|n| n.iter().map(|n| n.as_deref()).collect());
+    rtemis_r8::problem::r::vector_source(&items, &ty, names.as_deref())
+}
+
+/// `x -> source`: the R source of a factor `x` whose attributes are its
+/// levels and its class (`problem::r::factor_source()`); `None` for another
+/// value.
+fn factor_text(xs: SEXP) -> Option<String> {
+    let levels = crate::rview::attr(xs, crate::rview::sym_levels());
+    if sexptype(xs) != SEXPTYPE::INTSXP
+        || sexptype(levels) != SEXPTYPE::STRSXP
+        || crate::rview::attrib_count(xs) != 2
+    {
+        return None;
+    }
+    let levels: Vec<Box<str>> = (strings(levels).into_iter())
+        .map(|l| l.map(|l| l.into()))
+        .collect::<Option<_>>()?;
+    let cells: Vec<Literal> = (0..xlen(xs))
+        .map(|i| match crate::rview::int_elt(xs, i) {
+            i32::MIN => Some(Literal::Null),
+            c => (usize::try_from(c).ok())
+                .and_then(|c| levels.get(c.checked_sub(1)?))
+                .map(|l| Literal::Character(l.clone())),
+        })
+        .collect::<Option<_>>()?;
+    rtemis_r8::problem::r::factor_source(&cells, &levels, inherits(xs, "ordered"))
+}
+
+/// `(x, deparsed) -> text`: the R source of an R value, on one line and cut
+/// at 60 characters, written by the core's R literals: the type and the
+/// variant of an R8 value; a factor; a date, a date-time with its `tzone`,
+/// and a civil date-time; and a logical, integer, double, or character
+/// vector with its names (`problem::r::vector_source()`). Another value is
+/// the text `deparsed`, which R's `deparse()` writes, cut; `NULL` where
+/// `deparsed` is `NULL`. spec: R8/class-system#notation-of-a-type
 ///
 /// @param x The value.
 /// @param deparsed Optional Character: `deparse1(x)`.
@@ -114,8 +159,9 @@ fn r8_not_value_text() -> String {
 /// @noRd
 #[extendr]
 fn r8_default_text(x: Robj, deparsed: Robj) -> Robj {
+    use rtemis_r8::problem::r::{datetimes_source, vector_source};
     let xs = unsafe { x.get() };
-    let n = xlen(xs);
+    let numeric = matches!(sexptype(xs), SEXPTYPE::REALSXP | SEXPTYPE::INTSXP);
     let text = if let Some(t) = crate::value::type_name(xs) {
         let variant = crate::value::variant(xs);
         let named = xlen(crate::rview::attr(xs, crate::rview::sym_names())) > 0;
@@ -124,70 +170,24 @@ fn r8_default_text(x: Robj, deparsed: Robj) -> Robj {
             variant.map(|v| format!("@{v}")).unwrap_or_default(),
             if named { "(...)" } else { "" }
         ))
-    } else if inherits(xs, "Date")
-        && n > 0
-        && matches!(sexptype(xs), SEXPTYPE::REALSXP | SEXPTYPE::INTSXP)
-    {
-        let items: Vec<String> = (0..n)
-            .map(|i| match crate::rview::number_elt(xs, i) {
-                Some(d) if d.is_finite() => {
-                    r_string(&rtemis_r8::canonical::date_text(d.floor() as i64))
-                }
-                _ => "NA".to_string(),
-            })
-            .collect();
-        Some(format!("as.Date({})", vector_text(items, None)))
-    } else if inherits(xs, "POSIXct")
-        && n > 0
-        && matches!(sexptype(xs), SEXPTYPE::REALSXP | SEXPTYPE::INTSXP)
-    {
-        let items: Vec<String> = (0..n)
-            .map(|i| match crate::rview::number_elt(xs, i) {
-                Some(s) if s.is_finite() => r_string(&datetime_source(
-                    &rtemis_r8::canonical::datetime_text(rtemis_r8::access::micros_nearest(s)),
-                )),
-                _ => "NA".to_string(),
-            })
-            .collect();
+    } else if inherits(xs, "factor") {
+        factor_text(xs)
+    } else if inherits(xs, "Date") && numeric {
+        let items = numbers(xs, |d| Literal::Date(d.floor() as i32));
+        vector_source(&items, &FieldType::Date, None)
+    } else if inherits(xs, "POSIXct") && numeric {
+        let items = numbers(xs, |s| Literal::Datetime {
+            micros: rtemis_r8::access::micros_nearest(s),
+            zone: None,
+        });
         let tz = crate::rview::attr(xs, crate::rview::sym_tzone());
         let zone = (!is_null(tz)).then(|| crate::rview::host_zone(xs));
-        Some(posixct_source(
-            &vector_text(items, None),
-            zone.as_ref().map(|z| z.name().unwrap_or("")),
-        ))
-    } else if inherits(xs, "r8_civil_datetime")
-        && n > 0
-        && matches!(sexptype(xs), SEXPTYPE::REALSXP | SEXPTYPE::INTSXP)
-    {
-        let items: Vec<String> = (0..n)
-            .map(|i| match crate::rview::number_elt(xs, i) {
-                Some(m) if m.is_finite() => r_string(&rtemis_r8::civil::display(m as i64)),
-                _ => "NA".to_string(),
-            })
-            .collect();
-        Some(format!("r8as_civil({})", vector_text(items, None)))
-    } else if sexptype(xs) == SEXPTYPE::REALSXP && plain_vector(xs) && n > 0 {
-        let items = (0..n)
-            .map(|i| double_text(crate::rview::real_elt(xs, i)))
-            .collect();
-        Some(vector_text(items, names_of(xs)))
-    } else if sexptype(xs) == SEXPTYPE::INTSXP && plain_vector(xs) && n > 0 {
-        let items = (0..n)
-            .map(|i| match crate::rview::int_elt(xs, i) {
-                i32::MIN => "NA_integer_".to_string(),
-                v => format!("{v}L"),
-            })
-            .collect();
-        Some(vector_text(items, names_of(xs)))
-    } else if sexptype(xs) == SEXPTYPE::STRSXP && plain_vector(xs) && n > 0 {
-        let items = (0..n)
-            .map(|i| {
-                string_elt(xs, i).map_or_else(|| "NA_character_".to_string(), |s| r_string(&s))
-            })
-            .collect();
-        Some(vector_text(items, names_of(xs)))
+        datetimes_source(&items, zone.as_ref().map(|z| z.name().unwrap_or("")))
+    } else if inherits(xs, "r8_civil_datetime") && numeric {
+        let items = numbers(xs, |m| Literal::CivilDatetime(m as i64));
+        vector_source(&items, &FieldType::CivilDatetime, None)
     } else {
-        None
+        plain_text(xs)
     };
     match text {
         Some(t) => Robj::from(rtemis_r8::message::cut_text(&t, 60)),

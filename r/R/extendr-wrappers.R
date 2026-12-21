@@ -1437,13 +1437,13 @@ r8_date_literals <- function(x, datetime) .Call(wrap__r8_date_literals, x, datet
 #' @noRd
 r8_rule_operators <- function() .Call(wrap__r8_rule_operators)
 
-#' The R source of an R value, on one line and cut at 60 characters: the type
-#' and the variant of an R8 value; a date as `as.Date()`, a date-time as
-#' `as.POSIXct(tz = "UTC")`, a civil date-time as `r8as_civil()`, a double in
-#' the fewest digits that identify it, an integer with `L`, a string in R's
-#' print form (`r_string()`), each vector with its names. Another value is the
-#' text `deparsed`, which R's `deparse()` writes, cut; `NULL` where `deparsed`
-#' is `NULL`.
+#' `(x, deparsed) -> text`: the R source of an R value, on one line and cut
+#' at 60 characters, written by the core's R literals: the type and the
+#' variant of an R8 value; a factor; a date, a date-time with its `tzone`,
+#' and a civil date-time; and a logical, integer, double, or character
+#' vector with its names (`problem::r::vector_source()`). Another value is
+#' the text `deparsed`, which R's `deparse()` writes, cut; `NULL` where
+#' `deparsed` is `NULL`. spec: R8/class-system#notation-of-a-type
 #'
 #' @param x The value.
 #' @param deparsed Optional Character: `deparse1(x)`.

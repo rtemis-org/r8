@@ -330,6 +330,102 @@ test_that("a default prints in one exact R form in a field and in its type", {
   }
 })
 
+test_that("each default with an R form prints as R source that reads back", {
+  S <- declare_in("fmt_back", {
+    new_struct(
+      "S",
+      fields = list(
+        e_int = field(type_vec(type_integer()), default = integer(0)),
+        e_dbl = field(type_vec(type_double()), default = numeric(0)),
+        e_chr = field(type_vec(type_character()), default = character(0)),
+        e_lgl = field(type_vec(type_logical()), default = logical(0)),
+        e_date = field(type_vec(type_date()), default = as.Date(character(0))),
+        dates = field(
+          type_vec(type_option(type_date())),
+          default = as.Date(c("2024-01-01", NA))
+        ),
+        times = field(
+          type_vec(type_posixct(zone = "UTC")),
+          default = as.POSIXct("2024-01-01 10:00:00", tz = "UTC")
+        ),
+        civil = field(
+          type_vec(type_civil_datetime()),
+          default = r8as_civil("2024-01-01 10:00:00")
+        ),
+        fct = field(
+          type_factor(c("a", "b"), missing = TRUE),
+          default = factor(c("b", NA), levels = c("a", "b"))
+        ),
+        ord = field(
+          type_factor(c("lo", "hi"), ordered = TRUE),
+          default = factor("hi", levels = c("lo", "hi"), ordered = TRUE)
+        ),
+        open = field(
+          type_factor_open(),
+          default = factor(c("y", "x"), levels = c("x", "y"))
+        ),
+        ints = field(
+          type_vec(type_option(type_integer())),
+          default = c(1L, NA)
+        ),
+        dbl_na = field(
+          type_vec(type_option(type_double())),
+          default = NA_real_
+        ),
+        pos = field(type_vec(type_position()), default = c(1L, 3L)),
+        lists = field(
+          type_vec(type_vec(type_double())),
+          default = list(c(1, 2), numeric(0))
+        )
+      )
+    )
+  })
+  out <- format(S)[-1L]
+  texts <- sub(".*? = ", "", out, perl = TRUE)
+  names(texts) <- sub("^ *([a-z_]+):.*$", "\\1", out)
+  expect_identical(
+    unname(texts[c(
+      "e_int",
+      "e_date",
+      "dates",
+      "fct",
+      "ints",
+      "dbl_na",
+      "lists"
+    )]),
+    c(
+      "integer(0)",
+      "as.Date(character(0))",
+      "as.Date(c(\"2024-01-01\", NA))",
+      "factor(c(\"b\", NA), levels = c(\"a\", \"b\"))",
+      "c(1L, NA)",
+      "NA_real_",
+      "list(c(1, 2), numeric(0))"
+    )
+  )
+  # Each text, read by `str2lang()` and `eval()`, is the stored default.
+  value <- S()
+  for (name in names(texts)) {
+    expect_identical(eval(str2lang(texts[[name]])), value[[name]], label = name)
+  }
+  # The R default of a field object and of a parameter reads back the same
+  # way.
+  for (x in list(
+    c(a = 1 / 3, `b c` = NA),
+    NA_real_,
+    c(1L, NA),
+    c("a", NA),
+    c(TRUE, NA),
+    factor(c("b", NA), levels = c("a", "b")),
+    factor("hi", levels = c("lo", "hi"), ordered = TRUE),
+    as.Date(character(0)),
+    as.POSIXct("2024-01-01 10:00:00", tz = "UTC")
+  )) {
+    text <- default_text(x)
+    expect_identical(eval(str2lang(text)), x, label = text)
+  }
+})
+
 test_that("a matrix and an array of any element print as their shape", {
   # The field types of a dispatched position, which no field takes.
   expect_identical(format(type_matrix()), "<r8 field type> matrix")
