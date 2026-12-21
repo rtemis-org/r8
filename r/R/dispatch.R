@@ -591,12 +591,14 @@ as_host_class <- function(x) {
 #' @param x An object.
 #'
 #' @return Logical: `TRUE` for an R8 type object, a field type, a string,
-#'   an `r8_host_class`, and an S4 class object.
+#'   an `r8_host_class`, an S4 class object, and an object of S7's classes of
+#'   types (`S7_KINDS`), which `position_of()` reads or refuses.
+#'   spec: R8/class-system#host-classes
 #'
 #' @keywords internal
 #' @noRd
 is_position <- function(x) {
-  inherits(x, c("r8_type", "r8_field_type", "r8_host_class")) ||
+  inherits(x, c("r8_type", "r8_field_type", "r8_host_class", S7_KINDS)) ||
     (is.character(x) && length(x) == 1L) ||
     methods::is(x, "classRepresentation")
 } # /R8::is_position

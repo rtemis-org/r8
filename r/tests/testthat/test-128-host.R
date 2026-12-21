@@ -586,4 +586,18 @@ test_that("an S7 class is a host class of the system s7", {
   )
   expect_identical(d(m), "classif")
   expect_identical(d(Metrics(a = 1)), "metrics")
+  # An S7 class object names its host class at a position of implement().
+  e <- declare_in("host_s7", generic("e", params(x)))
+  declare_in(
+    "host_s7",
+    implement(e, Classif) <- function(x) "classif"
+  )
+  expect_identical(e(m), "classif")
+  expect_error(
+    declare_in(
+      "host_s7",
+      implement(e, s7("class_double")) <- function(x) "double"
+    ),
+    class = "r8_error_host_class_s7_invalid"
+  )
 })
