@@ -117,6 +117,16 @@ static const char *loocv_variant(const void *state) {
   return "Loocv";
 }
 
+// A codec's `from_reader` that reads the root node, an object, as a string,
+// and returns the reader's report unchanged.
+static R8Status string_from_reader(const R8Reader *reader, R8Node root, void **state,
+                                   R8Error *err) {
+  (void) state;
+  const char *utf8 = NULL;
+  size_t len = 0;
+  return reader->string(reader->context, root, &utf8, &len, err);
+}
+
 enum { MAX_IMPLS = 64, MAX_TYPES = 16 };
 
 // The exports table of r8pkgR with one change, by `kind`: 1 repeats an entry, 2
@@ -131,7 +141,8 @@ enum { MAX_IMPLS = 64, MAX_TYPES = 16 };
 // `get_field` does, 21 one whose `get_field` returns R8_ERROR, 22 one whose
 // `get_field` returns a protocol signal with R8_ERROR, and 23 and 24 codecs
 // of `pkgr::Resampler` whose `variant` names `Hexagon` and `Loocv` for every
-// state.
+// state, and 25 a codec of `pkgr::Signal` whose `from_reader` reads its root
+// node as a string.
 static SEXP abi_table(SEXP kind) {
   static R8ImplEntry impls[MAX_IMPLS];
   static R8Codec types[MAX_TYPES];
@@ -226,6 +237,9 @@ static SEXP abi_table(SEXP kind) {
     break;
   case 24:
     types[1].variant = loocv_variant;
+    break;
+  case 25:
+    types[0].from_reader = string_from_reader;
     break;
   default:
     break;

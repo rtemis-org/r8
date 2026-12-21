@@ -198,6 +198,21 @@ impl GivenName {
     }
 }
 
+impl GivenName {
+    /// `GivenName -> String`: why the value is not a qualified R8 name
+    /// ([`crate::name::QualifiedName::parse`]), as [`GivenName::why_not`]
+    /// writes the reason. spec: R8/class-system#c-interface
+    pub(crate) fn why_not_qualified(&self) -> String {
+        match &self.0 {
+            Some(s) => match crate::name::QualifiedName::parse(s) {
+                Ok(_) => String::new(),
+                Err(e) => format!(" ({e})"),
+            },
+            None => self.why_not(),
+        }
+    }
+}
+
 impl Fact for GivenName {
     fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
         src.one_string(name).map(GivenName)
@@ -859,7 +874,7 @@ mod tests {
                 "`{key}` is no record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 280);
+        assert_eq!(seen.len(), 285);
     }
 
     /// A document's unregistered types are worded by namespace, each in one

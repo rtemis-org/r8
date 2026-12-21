@@ -129,15 +129,99 @@ messages! {
 
     /// A service receives a null pointer for an argument that it reads.
     PointerNull = "pointer_null" {
-        /// The service, the member of `R8Api`.
+        /// The interface of the service.
+        interface: Interface,
+        /// The service, the member of the interface.
         service: String,
         /// The arguments, one of which is null.
         arguments: Vec<String>,
     }
     |m, s| {
         let names: Vec<String> = m.arguments.iter().map(|a| format!("`{a}`")).collect();
-        format!("`R8Api.{}` received a null pointer for {}.", m.service, or_list(&names))
+        format!(
+            "`{}.{}` received a null pointer for {}.",
+            m.interface,
+            m.service,
+            or_list(&names)
+        )
     };
+
+    /// A codec reads a node of a document through `R8Reader` as another
+    /// kind than the node's, or, where `whole`, reads a number that is no
+    /// whole number in the range of an R integer as an integer.
+    NodeKindMismatch = "node_kind_mismatch" {
+        /// The kind that the read requests.
+        requested: NodeKind,
+        /// Whether the read requests a whole number in the range of an R
+        /// integer, a requirement beside the kind `number`.
+        whole: bool,
+        /// The kind of the node, or of the item.
+        found: NodeKind,
+        /// The item of the array that a block read reads; `None` for the
+        /// node itself.
+        item: Option<u64>,
+    }
+    |m, s| {
+        let requested = if m.whole { "a whole number" } else { m.requested.phrase() };
+        let found = match (m.whole, m.found) {
+            (true, NodeKind::Number) => "a number outside R's integers or with a fraction",
+            (_, found) => found.phrase(),
+        };
+        match m.item {
+            Some(i) => format!(
+                "The codec reads item {} of an array as {requested}; the item is {found}.",
+                group_digits(i)
+            ),
+            None => format!("The codec reads a node as {requested}; the node is {found}."),
+        }
+    };
+
+    /// A block read through `R8Reader` extends past the end of the array.
+    NodeBlockOutOfRange = "node_block_out_of_range" {
+        /// The index of the block's first item, from 0.
+        start: u64,
+        /// The number of items that the block reads.
+        count: u64,
+        /// The number of items of the array.
+        length: u64,
+    }
+    |m, s| format!(
+        "The codec reads {} from index {} of an array of {}, past its end.",
+        crate::message::pluralize(m.count, "item", "items"),
+        group_digits(m.start),
+        crate::message::pluralize(m.length, "item", "items")
+    );
+
+    /// A member of `R8Reader` receives an absent node (`R8_NODE_ABSENT`), a
+    /// member or an item that the value does not hold.
+    NodeAbsent = "node_absent" {
+        /// The member of `R8Reader`.
+        member: String,
+    }
+    |m, s| format!(
+        "`R8Reader.{}` received an absent node, a member or an item that the value does not hold.",
+        m.member
+    );
+
+    /// `R8Reader.value` receives a kind that is no `R8_VALUE_*` constant.
+    ReaderValueKindInvalid = "reader_value_kind_invalid" {
+        /// The kind received.
+        kind: u64,
+    }
+    |m, s| format!(
+        "`R8Reader.value` received the kind {}, which is no `R8_VALUE_*` constant.",
+        m.kind
+    );
+
+    /// `R8Reader.value` receives a type name whose bytes are not UTF-8.
+    TypeNameNotUtf8 = "type_name_not_utf8" {
+        /// The offset of the first byte that begins no UTF-8 character.
+        offset: u64,
+    }
+    |m, s| format!(
+        "The type name given to `R8Reader.value` is not UTF-8 from its byte {}.",
+        group_digits(m.offset)
+    );
 
     /// The fields that `R8Api.value_of_fields` receives are not a list
     /// without attributes.
@@ -209,6 +293,87 @@ messages! {
     /// R8 holds no exports of the module that calls `R8Api.pin`.
     ModuleUnregistered = "module_unregistered" {}
     |m, s| "R8 holds no exports of the calling module: its package is unloaded, or registered again.".to_string();
+}
+
+/// The C interface of a service (`pointer_null`), the fact `interface`:
+/// `"R8Api"` or `"R8Reader"`, the names of `R8.h`.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Interface {
+    /// `R8Api`, the services that a package's compiled code calls.
+    Api,
+    /// `R8Reader`, the reader of a document that R8 lends a codec.
+    Reader,
+}
+
+impl std::fmt::Display for Interface {
+    /// The interface's name in `R8.h`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Interface::Api => "R8Api",
+            Interface::Reader => "R8Reader",
+        })
+    }
+}
+
+impl Fact for Interface {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        match src.string(name)?.as_str() {
+            "R8Api" => Ok(Interface::Api),
+            "R8Reader" => Ok(Interface::Reader),
+            _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
+        }
+    }
+}
+
+/// The kind of a node of a document that `R8Reader` reads
+/// (`node_kind_mismatch`), each an `R8_NODE_*` constant of `R8.h` but
+/// `R8_NODE_ABSENT`, whose node is `node_absent`; the facts `requested` and
+/// `found`: `"null"`, `"logical"`, `"number"`, `"string"`, `"array"`, or
+/// `"object"`.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NodeKind {
+    /// `R8_NODE_NULL`.
+    Null,
+    /// `R8_NODE_LOGICAL`.
+    Logical,
+    /// `R8_NODE_NUMBER`.
+    Number,
+    /// `R8_NODE_STRING`.
+    String,
+    /// `R8_NODE_ARRAY`.
+    Array,
+    /// `R8_NODE_OBJECT`.
+    Object,
+}
+
+impl NodeKind {
+    /// The kind in words, with its article.
+    pub fn phrase(self) -> &'static str {
+        match self {
+            NodeKind::Null => "null",
+            NodeKind::Logical => "a logical",
+            NodeKind::Number => "a number",
+            NodeKind::String => "a string",
+            NodeKind::Array => "an array",
+            NodeKind::Object => "an object",
+        }
+    }
+}
+
+impl Fact for NodeKind {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        match src.string(name)?.as_str() {
+            "null" => Ok(NodeKind::Null),
+            "logical" => Ok(NodeKind::Logical),
+            "number" => Ok(NodeKind::Number),
+            "string" => Ok(NodeKind::String),
+            "array" => Ok(NodeKind::Array),
+            "object" => Ok(NodeKind::Object),
+            _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
+        }
+    }
 }
 
 /// Where the codec of a Rust-stored enum gives a state of another variant
@@ -319,6 +484,7 @@ mod tests {
         );
         let d = Diagnostic::message(
             &PointerNull {
+                interface: Interface::Api,
                 service: "new_value".into(),
                 arguments: vec!["state".into(), "value".into()],
             },

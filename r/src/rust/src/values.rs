@@ -1956,7 +1956,7 @@ fn r8_value_from_document(
         let codec = crate::exports::codec(type_name).map_err(|e| fail(e.render(&RSyntax)))?;
         if let (Some(def), Some(vt)) = (lookup.find(&q), codec) {
             let values = Values { lookup };
-            let lent = rtemis_r8::reader::TreeReader::new(&values);
+            let lent = rtemis_r8::reader::TreeReader::new(&values, &RSyntax);
             let reader = lent.table();
             let state = match crate::rust_stored::from_reader(
                 vt,

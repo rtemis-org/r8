@@ -229,7 +229,8 @@ messages! {
     |m, s| format!(
         "A type name is an R8 name, such as {}{}.",
         string_literal(s, &m.example),
-        m.name.why_not()
+        // A qualified example states the reason of a qualified name.
+        if m.example.contains("::") { m.name.why_not_qualified() } else { m.name.why_not() }
     );
 
     /// A trait's name is not an R8 name.

@@ -693,10 +693,11 @@ pub(crate) fn value_refused(
 
 /// The refusal of a null pointer among `arguments` of the service `service`,
 /// the record of `pointer_null`.
-fn pointer_null(service: &str, arguments: &[&str]) -> Failed {
+fn pointer_null<A: AsRef<str>>(service: &str, arguments: &[A]) -> Failed {
     Failed::of(&PointerNull {
+        interface: rtemis_r8::diagnostic::messages::services::Interface::Api,
         service: service.to_string(),
-        arguments: arguments.iter().map(|a| a.to_string()).collect(),
+        arguments: arguments.iter().map(|a| a.as_ref().to_string()).collect(),
     })
 }
 
@@ -722,9 +723,8 @@ pub unsafe extern "C" fn r8_refuse_null(
     second: *const c_char,
     err: *mut Error,
 ) {
-    let arguments = [first, second].into_iter().filter_map(c_text).collect();
-    let service = c_text(service).unwrap_or_default();
-    Failed::of(&PointerNull { service, arguments }).fill(err);
+    let arguments: Vec<String> = [first, second].into_iter().filter_map(c_text).collect();
+    pointer_null(&c_text(service).unwrap_or_default(), &arguments).fill(err);
 }
 
 /// `(service, length, limit, err) -> ()`: fills `err` with the record of

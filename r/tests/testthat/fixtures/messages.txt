@@ -4052,6 +4052,31 @@ class: r8_error_pointer_null r8_internal_error r8_error error condition
 kind: internal
 `R8Api.new_value` received a null pointer for `type_name` or `fields`. [pointer_null]
 
+## node_kind_mismatch (error)
+class: r8_error_node_kind_mismatch r8_compiled_error r8_error error condition
+kind: compiled
+The codec reads item 3 of an array as a whole number; the item is a number outside R's integers or with a fraction. [node_kind_mismatch]
+
+## node_block_out_of_range (error)
+class: r8_error_node_block_out_of_range r8_compiled_error r8_error error condition
+kind: compiled
+The codec reads 4 items from index 2 of an array of 5 items, past its end. [node_block_out_of_range]
+
+## node_absent (error)
+class: r8_error_node_absent r8_compiled_error r8_error error condition
+kind: compiled
+`R8Reader.number` received an absent node, a member or an item that the value does not hold. [node_absent]
+
+## reader_value_kind_invalid (error)
+class: r8_error_reader_value_kind_invalid r8_compiled_error r8_error error condition
+kind: compiled
+`R8Reader.value` received the kind 7, which is no `R8_VALUE_*` constant. [reader_value_kind_invalid]
+
+## type_name_not_utf8 (error)
+class: r8_error_type_name_not_utf8 r8_compiled_error r8_error error condition
+kind: compiled
+The type name given to `R8Reader.value` is not UTF-8 from its byte 6. [type_name_not_utf8]
+
 ## protocol_code_unhandled (error)
 class: r8_error_protocol_code_unhandled r8_internal_error r8_error error condition
 kind: internal

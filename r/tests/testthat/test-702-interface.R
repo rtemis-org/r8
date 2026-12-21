@@ -97,6 +97,11 @@ scenario(
         "cat('wrapped', r8pkgAbi:::wrap_in_r8pkgR('pkgr::Resampler'), '\\n')",
         "invisible(register(24))",
         "cat('read', ''); variant(tryCatch(R8::r8from_json(Resampler, j), error = identity))",
+        "# The reader's refusal that a codec returns unchanged is R8's record of",
+        "# its code.",
+        "invisible(register(25))",
+        "e <- tryCatch(R8::r8from_json(Signal, R8::r8to_json(s)), error = identity)",
+        "cat('reader', inherits(e, 'r8_error_node_kind_mismatch'), e$code, conditionMessage(e), '\\n')",
         "# A jump that a package's own .Call() catches, in R code that a map's hook",
         "# runs inside R8's call, is the package's, and the map completes.",
         "slow <- R8::new_function('slow', function(x = R8::arg(R8::type_vec(R8::type_double()))) { Sys.sleep(0.05); sum(x) }, return_type = R8::type_double())",
@@ -167,6 +172,11 @@ scenario(
     )
     expect_true(
       "read TRUE codec_variant The codec of `pkgr::Resampler` read a state of the variant `Loocv` from a document of the variant `KFold`. [codec_variant] " %in%
+        out,
+      info = info
+    )
+    expect_true(
+      "reader TRUE node_kind_mismatch The codec reads a node as a string; the node is an object. [node_kind_mismatch] " %in%
         out,
       info = info
     )
