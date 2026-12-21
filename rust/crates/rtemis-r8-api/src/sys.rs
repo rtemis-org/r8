@@ -32,6 +32,7 @@ unsafe extern "C" {
     pub fn Rf_protect(x: SEXP) -> SEXP;
     pub fn Rf_unprotect(n: c_int);
     pub fn TYPEOF(x: SEXP) -> c_int;
+    pub(crate) fn Rf_type2char(t: c_int) -> *const c_char;
     pub fn Rf_xlength(x: SEXP) -> R_xlen_t;
     pub fn DATAPTR_OR_NULL(x: SEXP) -> *const c_void;
     pub fn REAL(x: SEXP) -> *mut c_double;
@@ -79,4 +80,16 @@ unsafe extern "C" {
     pub fn R_RegisterCCallable(package: *const c_char, name: *const c_char, f: *const c_void);
     pub fn REprintf(format: *const c_char, ...);
     pub fn MARK_NOT_MUTABLE(x: SEXP);
+}
+
+/// `t` -> R's name of the type `t`, as `typeof()` gives it, such as
+/// `"double"`.
+pub(crate) fn type_name(t: c_int) -> String {
+    let p = unsafe { Rf_type2char(t) };
+    if p.is_null() {
+        return String::new();
+    }
+    unsafe { std::ffi::CStr::from_ptr(p) }
+        .to_string_lossy()
+        .into_owned()
 }

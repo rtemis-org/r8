@@ -565,6 +565,11 @@ class: r8_error_r8_error r8_compiled_error r8_error error condition
 kind: compiled
 R8 stopped: reached a time limit of setTimeLimit() or setSessionTimeLimit() [r8_error]
 
+## compiled_error (error)
+class: r8_error_panic r8_panic r8_compiled_error r8_error error condition
+kind: panic
+the compiled code panicked without a message, which is a defect of its package [panic]
+
 ## condition_missing (error)
 class: r8_error_condition_missing r8_value_error r8_error error condition
 kind: value
@@ -4057,6 +4062,26 @@ class: r8_error_type_mismatch r8_type_error r8_error error condition
 kind: type
 `R8Api.value_state` received a value of `pkgr::Signal`; it lends the state of a `pkgr::Strip`. [type_mismatch]
 
+## type_mismatch (error)
+class: r8_error_type_mismatch r8_type_error r8_error error condition
+kind: type
+The object is a value of `pkgr::Signal`; the compiled code reads a value of `pkgr::Interval`. [type_mismatch]
+
+## type_mismatch (error)
+class: r8_error_type_mismatch r8_type_error r8_error error condition
+kind: type
+The object is not an R8 value. [type_mismatch]
+
+## type_mismatch (error)
+class: r8_error_type_mismatch r8_type_error r8_error error condition
+kind: type
+The compiled code reads an R vector of type `double`; it received an object of type `character`. [type_mismatch]
+
+## type_mismatch (error)
+class: r8_error_type_mismatch r8_type_error r8_error error condition
+kind: type
+The compiled code reads an R vector of type `double` and length 1; it received an object of type `double` and length 2. [type_mismatch]
+
 ## thread_not_main (error)
 class: r8_error_thread_not_main r8_compiled_error r8_error error condition
 kind: compiled
@@ -4096,6 +4121,11 @@ The fields given for `pkgr::Interval` are not a list without attributes; `R8Api.
 class: r8_error_field_count_differs r8_argument_error r8_value_error r8_error error condition
 kind: argument
 The list holds 3 fields; `pkgr::Wide` declares 1,200. [field_count_differs]
+
+## field_count_differs (error)
+class: r8_error_field_count_differs r8_argument_error r8_value_error r8_error error condition
+kind: argument
+The value of `pkgr::Wide` gives 3 fields; its `field_count()` is 2. [field_count_differs]
 
 ## fields_not_named_list (error)
 class: r8_error_fields_not_named_list r8_argument_error r8_value_error r8_error error condition

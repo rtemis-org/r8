@@ -137,6 +137,24 @@ impl Fact for u64 {
     }
 }
 
+/// A count or none: `None` where the host gives no number, such as R's
+/// `NULL`; more than one number is a [`FactError`].
+impl Fact for Option<u64> {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        match src.counts(name)?.as_slice() {
+            [] => Ok(None),
+            [n] => u64::try_from(*n)
+                .map(Some)
+                .map_err(|_| FactError::new(src.key(), name, FactProblem::NotCount)),
+            v => Err(FactError::new(
+                src.key(),
+                name,
+                FactProblem::Values(v.len() as u64),
+            )),
+        }
+    }
+}
+
 impl Fact for bool {
     fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
         src.flag(name)

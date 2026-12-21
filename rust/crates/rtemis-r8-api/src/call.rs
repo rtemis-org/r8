@@ -13,7 +13,13 @@ use std::sync::Mutex;
 
 use rtemis_r8::abi::{self, ERROR, OK, Status, UNWIND};
 use rtemis_r8::derive::Encode;
-use rtemis_r8::diagnostic::messages::api::{ArgumentCountDiffers, Callee, ValueWithoutVariant};
+use rtemis_r8::diagnostic::messages::api::{
+    ArgumentCountDiffers, Callee, ValueWithoutVariant, field_absent,
+};
+use rtemis_r8::diagnostic::messages::declaration::{ChangedValue, DeclarationChanged};
+use rtemis_r8::diagnostic::messages::services::{
+    FieldCountDiffers, FieldsOf, TypeMismatch, TypeRead,
+};
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::rules::DocumentSet;
@@ -235,16 +241,21 @@ impl<T> Receiver<'_, T> {
         match e.code.as_str() {
             abi::CODE_STATE_NOT_LENT => {}
             "type_mismatch" => {
-                return Err(Error::new(
-                    "type_mismatch",
-                    format!("`{name}` is not a `{}`", T::NAME),
-                ));
+                let held = unsafe { r_type(x) }.ok().map(|(t, _)| t);
+                let e = api::worded(&TypeMismatch {
+                    reads: TypeRead::Value,
+                    service: None,
+                    type_name: Some(T::NAME.to_string()),
+                    held,
+                    length: None,
+                });
+                return Err(api::argument_error(name, e));
             }
-            _ => return Err(Error::new(e.code, format!("`{name}`: {}", e.message))),
+            _ => return Err(api::argument_error(name, e)),
         }
         unsafe { T::from_value(x) }
             .map(Receiver::Built)
-            .map_err(|e| Error::new(e.code, format!("`{name}`: {}", e.message)))
+            .map_err(|e| api::argument_error(name, e))
     }
 }
 
@@ -314,13 +325,10 @@ pub unsafe fn fields_by_name(
     .map_err(Jumped::into_error)?;
     match missing.get() {
         None => Ok(out.into_iter().map(Cell::into_inner).collect()),
-        Some(i) => Err(Error::new(
-            "declaration_changed",
-            format!(
-                "the value has no field `{}`; it was made before its type was declared again",
-                wanted[i].to_string_lossy()
-            ),
-        )),
+        Some(i) => Err(api::worded(&DeclarationChanged {
+            subject: ChangedValue::Value,
+            message: field_absent(&wanted[i].to_string_lossy()),
+        })),
     }
 }
 
@@ -368,7 +376,13 @@ pub(crate) unsafe fn r_type(x: SEXP) -> Result<(String, Option<String>)> {
     };
     match text(name) {
         Some(name) => Ok((name, text(variant))),
-        None => Err(Error::new("type_mismatch", "the object is not an R8 value")),
+        None => Err(api::worded(&TypeMismatch {
+            reads: TypeRead::Value,
+            service: None,
+            type_name: None,
+            held: None,
+            length: None,
+        })),
     }
 }
 
@@ -706,17 +720,24 @@ pub(crate) fn field_list<T: RustStored>(value: Box<T>) -> Result<FieldList> {
         .map_err(Jumped::into_error)?;
     let list = unsafe { Token::keep(list) }?;
     let mut names = Vec::with_capacity(n);
+    // The fields beyond `field_count()` are counted for the error alone.
+    let mut given = 0usize;
     unsafe { &*value }.each_field(owner.get(), &mut |name, x| {
-        if names.len() == n {
-            return Err(Error::new(
-                "field_count_differs",
-                format!("the value gives more than its {n} fields"),
-            ));
+        given += 1;
+        if names.len() < n {
+            unsafe { sys::SET_VECTOR_ELT(list.get(), names.len() as isize, x) };
+            names.push(name);
         }
-        unsafe { sys::SET_VECTOR_ELT(list.get(), names.len() as isize, x) };
-        names.push(name);
         Ok(())
     })?;
+    if given > n {
+        return Err(api::worded(&FieldCountDiffers {
+            fields_of: FieldsOf::Value,
+            type_name: T::TYPE_NAME.to_string_lossy().into_owned(),
+            declared: n as i64,
+            given: given as i64,
+        }));
+    }
     Ok(FieldList { list, names })
 }
 

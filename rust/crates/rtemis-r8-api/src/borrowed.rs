@@ -8,6 +8,7 @@ use std::ffi::c_int;
 
 use rtemis_r8::derive::Encode;
 use rtemis_r8::diagnostic::messages::api::RegionIncomplete;
+use rtemis_r8::diagnostic::messages::services::{TypeMismatch, TypeRead};
 
 use crate::api::{self, Error, Result};
 use crate::buffer::Element;
@@ -63,13 +64,23 @@ impl<T> Slice<T> {
     }
 }
 
+/// `x`, `t` -> `type_mismatch` of the form `"vector"`: `x` is no R vector
+/// of the type `t`, which the core words with `x`'s type.
+/// spec: R8/cleanup#the-catalog
+pub(crate) fn vector_mismatch(x: SEXP, t: c_int) -> Error {
+    api::worded(&TypeMismatch {
+        reads: TypeRead::Vector,
+        service: None,
+        type_name: Some(sys::type_name(t)),
+        held: Some(sys::type_name(unsafe { sys::TYPEOF(x) })),
+        length: None,
+    })
+}
+
 /// The elements of the R vector `x` of `T`'s type.
 unsafe fn slice_of<T: Element>(x: SEXP, name: &str) -> Result<Slice<T>> {
     if unsafe { sys::TYPEOF(x) } != T::SEXPTYPE {
-        return Err(api::argument_error(
-            name,
-            Error::new("type_mismatch", "the R vector has another type"),
-        ));
+        return Err(api::argument_error(name, vector_mismatch(x, T::SEXPTYPE)));
     }
     let len = unsafe { sys::Rf_xlength(x) } as usize;
     if len == 0 {
@@ -170,11 +181,16 @@ impl Borrowed for str {
         ParamType::Typed(<String as Encode>::field_type())
     }
     unsafe fn hold(x: SEXP, name: &str) -> Result<Self::Holder> {
-        if unsafe { sys::TYPEOF(x) } != sys::STRSXP || unsafe { sys::Rf_xlength(x) } != 1 {
-            return Err(api::argument_error(
-                name,
-                Error::new("type_mismatch", "the argument is not one string"),
-            ));
+        let length = unsafe { sys::Rf_xlength(x) };
+        if unsafe { sys::TYPEOF(x) } != sys::STRSXP || length != 1 {
+            let e = api::worded(&TypeMismatch {
+                reads: TypeRead::Scalar,
+                service: None,
+                type_name: Some(sys::type_name(sys::STRSXP)),
+                held: Some(sys::type_name(unsafe { sys::TYPEOF(x) })),
+                length: Some(length as u64),
+            });
+            return Err(api::argument_error(name, e));
         }
         let c = unsafe { sys::STRING_ELT(x, 0) };
         if c == unsafe { sys::R_NaString } {

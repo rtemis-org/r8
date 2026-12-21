@@ -1814,6 +1814,67 @@ pub enum Check {
         /// The panic's message.
         message: String,
     },
+    /// The member `member` of R8's C interface, `R8Api`, which R8's table of
+    /// the ABI version of `rtemis-r8-api` holds.
+    #[doc(hidden)]
+    ApiMember {
+        /// The member's name.
+        member: String,
+    },
+    /// The member `member` of the reader of a document that R8 lends
+    /// `rtemis-r8-api`, which holds every member.
+    #[doc(hidden)]
+    ReaderMember {
+        /// The member's name.
+        member: String,
+    },
+    /// A text or a number that R8 gives `rtemis-r8-api`: a text written from
+    /// a Rust string, UTF-8, and, for a qualified name, without a NUL byte;
+    /// an integer of a document that R8 validated, a whole number in the
+    /// range of an R integer.
+    #[doc(hidden)]
+    Lent(Lent),
+    /// The fields that R8 passes the codec of the Rust-stored type
+    /// `type_name`, one for each field that the type declares.
+    #[doc(hidden)]
+    FieldsPassed {
+        /// The type's qualified name, and its variant after `@`.
+        type_name: String,
+        /// The fields that the type declares.
+        declared: usize,
+        /// The fields that R8 passed.
+        given: usize,
+    },
+}
+
+/// A text or a number that R8 gives `rtemis-r8-api` ([`Check::Lent`]).
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lent {
+    /// The name of a field, UTF-8.
+    FieldName,
+    /// The name of a variant, UTF-8.
+    VariantName,
+    /// A qualified type name, without a NUL byte.
+    TypeName,
+    /// A string of the reader of a document, UTF-8.
+    String,
+    /// An integer of the reader of a document: a whole number in the range of
+    /// an R integer.
+    Integer,
+}
+
+impl Lent {
+    /// The text or the number, as the headline of [`Internal`] names it.
+    fn noun(self) -> &'static str {
+        match self {
+            Lent::FieldName => "the name of a field",
+            Lent::VariantName => "the name of a variant",
+            Lent::TypeName => "a qualified type name",
+            Lent::String => "a string of the reader of a document",
+            Lent::Integer => "an integer of the reader of a document",
+        }
+    }
 }
 
 impl Check {
@@ -1863,6 +1924,14 @@ impl Check {
             Check::Service { .. } => "a service of its C interface".to_string(),
             Check::Body { function, .. } => {
                 format!("the body in Rust of `{}`", s.function(function))
+            }
+            Check::ApiMember { .. } => "its C interface, `R8Api`".to_string(),
+            Check::ReaderMember { .. } => "the reader of a document that it lends".to_string(),
+            Check::Lent(lent) => {
+                format!("{} that it gives a package's compiled code", lent.noun())
+            }
+            Check::FieldsPassed { type_name, .. } => {
+                format!("the fields that it passes the codec of `{type_name}`")
             }
         }
     }
@@ -1918,6 +1987,22 @@ impl Check {
             )),
             Check::Service { what } => Some(what.clone()),
             Check::Body { message, .. } => Some(message.clone()),
+            Check::ApiMember { member } => Some(format!(
+                "the table of the ABI version {} has no member `{member}`",
+                crate::abi::ABI_VERSION
+            )),
+            Check::ReaderMember { member } => Some(format!("the reader has no member `{member}`")),
+            Check::Lent(Lent::TypeName) => Some("the name holds a NUL byte".to_string()),
+            Check::Lent(Lent::Integer) => {
+                Some("the number is not a whole number in the range of an R integer".to_string())
+            }
+            Check::Lent(_) => Some("the text is not UTF-8".to_string()),
+            Check::FieldsPassed {
+                declared, given, ..
+            } => Some(format!(
+                "the codec takes {}, and received {given}",
+                pluralize(*declared as u64, "field", "fields")
+            )),
             _ => None,
         }
     }
@@ -2014,6 +2099,19 @@ impl Internal {
         }
     }
 
+    /// `check -> String`: the headline of [`Internal::record_of()`] with
+    /// its cause in one line, for a report that carries one line, such as the
+    /// error of `rtemis-r8-api` that a package's compiled code returns.
+    /// spec: R8/class-system#c-interface
+    #[doc(hidden)]
+    pub fn line_of(check: &Check, s: &dyn Syntax) -> String {
+        let headline = Internal::of(check, s).headline(s);
+        match check.cause(s) {
+            Some(cause) => format!("{}: {cause}.", headline.trim_end_matches('.')),
+            None => headline,
+        }
+    }
+
     /// The text of [`Internal::record_of()`], for a host whose path carries
     /// only text.
     pub fn text_of(check: &Check, s: &dyn Syntax) -> String {
@@ -2045,6 +2143,46 @@ impl Internal {
 mod tests {
     use super::*;
     use crate::problem::RSyntax;
+
+    /// The checks of `rtemis-r8-api` give one line: the headline and the
+    /// cause.
+    #[test]
+    fn the_checks_of_the_crate_give_one_line() {
+        let s = &RSyntax;
+        let line = |c: Check| Internal::line_of(&c, s);
+        assert_eq!(
+            line(Check::ApiMember {
+                member: "pin".into()
+            }),
+            "R8 failed while checking its C interface, `R8Api`: the table of the ABI version 1 has no member `pin`."
+        );
+        assert_eq!(
+            line(Check::ReaderMember {
+                member: "string".into()
+            }),
+            "R8 failed while checking the reader of a document that it lends: the reader has no member `string`."
+        );
+        assert_eq!(
+            line(Check::Lent(Lent::FieldName)),
+            "R8 failed while checking the name of a field that it gives a package's compiled code: the text is not UTF-8."
+        );
+        assert_eq!(
+            line(Check::Lent(Lent::TypeName)),
+            "R8 failed while checking a qualified type name that it gives a package's compiled code: the name holds a NUL byte."
+        );
+        assert_eq!(
+            line(Check::FieldsPassed {
+                type_name: "pkgr::Shape@Square".into(),
+                declared: 1,
+                given: 2
+            }),
+            "R8 failed while checking the fields that it passes the codec of `pkgr::Shape@Square`: the codec takes 1 field, and received 2."
+        );
+        assert_eq!(
+            line(Check::EachCall),
+            "R8 failed while checking the call that an `each()` value holds: the value holds no member `expr`."
+        );
+    }
 
     /// Each record of this module is an entry of the catalog of its kind.
     #[test]

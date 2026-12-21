@@ -3,10 +3,11 @@
 //! Rust-stored type is a field type, whose R value is a value of the type.
 
 use rtemis_r8::derive::{Bytes, Encode, refusal};
+use rtemis_r8::diagnostic::messages::services::{TypeMismatch, TypeRead};
 use rtemis_r8::ir::{FieldType, Literal};
 use serde_json::Value;
 
-use crate::api::{self, Error, Result};
+use crate::api::{self, Check, Error, Lent, Result};
 use crate::buffer::{Buffer, Element, Logical};
 use crate::call::{Receiver, rust_value};
 use crate::reader::{Node, Reader};
@@ -77,12 +78,19 @@ fn alloc<F: Fn() -> SEXP>(f: &F) -> Result<SEXP> {
     api::protect(f).map_err(api::Jumped::into_error)
 }
 
-fn scalar(x: SEXP, t: std::ffi::c_int, what: &str) -> Result<()> {
-    if unsafe { sys::TYPEOF(x) } != t || unsafe { sys::Rf_xlength(x) } != 1 {
-        return Err(Error::new(
-            "type_mismatch",
-            format!("expected {what} of length 1"),
-        ));
+/// `x`, `t` -> `()` where `x` is an R vector of the type `t` and length 1,
+/// otherwise `type_mismatch` of the form `"scalar"`, which the core words.
+/// spec: R8/cleanup#the-catalog
+fn scalar(x: SEXP, t: std::ffi::c_int) -> Result<()> {
+    let length = unsafe { sys::Rf_xlength(x) };
+    if unsafe { sys::TYPEOF(x) } != t || length != 1 {
+        return Err(api::worded(&TypeMismatch {
+            reads: TypeRead::Scalar,
+            service: None,
+            type_name: Some(sys::type_name(t)),
+            held: Some(sys::type_name(unsafe { sys::TYPEOF(x) })),
+            length: Some(length as u64),
+        }));
     }
     Ok(())
 }
@@ -93,7 +101,7 @@ impl Field for f64 {
         alloc(&|| unsafe { sys::Rf_ScalarReal(sys::R_NaReal) })
     }
     unsafe fn from_r(x: SEXP) -> Result<Self> {
-        scalar(x, sys::REALSXP, "a double")?;
+        scalar(x, sys::REALSXP)?;
         Ok(unsafe { sys::REAL_ELT(x, 0) })
     }
     fn from_node<'a>(r: &Reader<'a>, n: Node<'a>) -> Result<Self> {
@@ -111,7 +119,7 @@ impl Field for i32 {
         alloc(&|| unsafe { sys::Rf_ScalarInteger(sys::R_NaInt) })
     }
     unsafe fn from_r(x: SEXP) -> Result<Self> {
-        scalar(x, sys::INTSXP, "an integer")?;
+        scalar(x, sys::INTSXP)?;
         Ok(unsafe { sys::INTEGER_ELT(x, 0) })
     }
     fn from_node<'a>(r: &Reader<'a>, n: Node<'a>) -> Result<Self> {
@@ -122,10 +130,9 @@ impl Field for i32 {
         if x.fract() == 0.0 && (-2147483647.0..=2147483647.0).contains(&x) {
             Ok(x as i32)
         } else {
-            Err(Error::new(
-                "type_mismatch",
-                format!("{x} is not an integer"),
-            ))
+            // R8 validates the document against the field's type, whose
+            // integers are whole and in R's range.
+            Err(api::internal(Check::Lent(Lent::Integer)))
         }
     }
     fn to_r(&self, _owner: SEXP) -> Result<SEXP> {
@@ -140,7 +147,7 @@ impl Field for bool {
         alloc(&|| unsafe { sys::Rf_ScalarLogical(sys::R_NaInt) })
     }
     unsafe fn from_r(x: SEXP) -> Result<Self> {
-        scalar(x, sys::LGLSXP, "a logical")?;
+        scalar(x, sys::LGLSXP)?;
         Logical(unsafe { sys::LOGICAL_ELT(x, 0) })
             .get()
             .ok_or_else(|| Error::new("na_value", "the logical is NA"))
@@ -169,7 +176,7 @@ impl Field for String {
         })
     }
     unsafe fn from_r(x: SEXP) -> Result<Self> {
-        scalar(x, sys::STRSXP, "a string")?;
+        scalar(x, sys::STRSXP)?;
         let c = unsafe { sys::STRING_ELT(x, 0) };
         if c == unsafe { sys::R_NaString } {
             return Err(Error::new("na_value", "the string is NA"));

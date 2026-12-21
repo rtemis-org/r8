@@ -425,10 +425,13 @@ messages! {
         /// The code that the compiled code returned, `panic`.
         code: Option<String>,
     }
-    |m, s| format!(
-        "the compiled code panicked, which is a defect of its package: {}",
-        compiled_message(&m.message)
-    );
+    |m, s| match &m.message {
+        Some(message) => format!(
+            "the compiled code panicked, which is a defect of its package: {message}"
+        ),
+        None => "the compiled code panicked without a message, which is a defect of its package"
+            .to_string(),
+    };
 
     /// A package's compiled code returned one of R8's protocol signals
     /// ([`crate::abi::PROTOCOL_CODES`]) as its error: the signal directs the

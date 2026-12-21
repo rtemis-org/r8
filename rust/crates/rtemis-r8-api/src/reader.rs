@@ -8,7 +8,7 @@ use std::marker::PhantomData;
 
 use rtemis_r8::abi;
 
-use crate::api::{Error, Result, blank};
+use crate::api::{self, Check, Error, Lent, Result, blank};
 
 /// A part of the value a [`Reader`] lends, valid as long as the reader; only
 /// the reader makes one.
@@ -29,10 +29,9 @@ pub struct Reader<'a> {
 /// or of no reader: R8 lends a reader that holds every member.
 /// spec: R8/cleanup#the-catalog
 fn missing(what: &str) -> Error {
-    Error::new(
-        "internal",
-        format!("the reader that R8 lends has no `{what}`"),
-    )
+    api::internal(Check::ReaderMember {
+        member: what.to_string(),
+    })
 }
 
 impl<'a> Reader<'a> {
@@ -125,7 +124,8 @@ impl<'a> Reader<'a> {
         match unsafe { f(self.raw.context, n.raw, &mut p, &mut len, &mut e) } {
             abi::OK => {
                 let bytes = unsafe { std::slice::from_raw_parts(p.cast::<u8>(), len) };
-                std::str::from_utf8(bytes).map_err(|e| Error::new("not_utf8", e.to_string()))
+                // R8 writes each string of a document from a Rust string.
+                std::str::from_utf8(bytes).map_err(|_| api::internal(Check::Lent(Lent::String)))
             }
             status => Err(Error::from_abi(status, &e)),
         }

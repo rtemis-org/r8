@@ -1174,7 +1174,7 @@ fn rust_stored_enum_impl(
     let api = quote! { ::rtemis_r8_api };
     let of_kind = of_kind(&quote! { #api::RustStoredEnum });
     let unknown_field = quote! {
-        Err(#api::Error::new("unknown_field", format!("`{}` has no field `{}`", #qualified, name)))
+        Err(#api::api::unknown_field(#qualified, name))
     };
     let mut from = Vec::new();
     let mut variant = Vec::new();
@@ -1189,12 +1189,13 @@ fn rust_stored_enum_impl(
         let vid = &v.ident;
         let vname = vid.to_string();
         let vname_c = c_str(&vname);
+        let vqualified = format!("{qualified}@{vname}");
         match &v.fields {
             Fields::Unit => {
                 from.push(quote! {
                     #vname => {
                         if !fields.is_empty() {
-                            return Err(#api::Error::new("arity", format!("`{}@{}` has no fields, and R8 passed {}", #qualified, #vname, fields.len())));
+                            return Err(#api::api::fields_passed(#vqualified, 0, fields.len()));
                         }
                         Ok(Self::#vid)
                     }
@@ -1223,14 +1224,14 @@ fn rust_stored_enum_impl(
                     .map(|(j, ((i, t), name))| {
                         quote! {
                             #i: unsafe { <#t as #api::Field>::from_r(fields[#j]) }
-                                .map_err(|e| #api::Error::new(e.code, format!("field `{}`: {}", #name, e.message)))?
+                                .map_err(|e| #api::api::field_error(#name, e))?
                         }
                     })
                     .collect();
                 from.push(quote! {
                     #vname => {
                         if fields.len() != #n {
-                            return Err(#api::Error::new("arity", format!("`{}@{}` has {} fields, and R8 passed {}", #qualified, #vname, #n, fields.len())));
+                            return Err(#api::api::fields_passed(#vqualified, #n, fields.len()));
                         }
                         Ok(Self::#vid { #(#conv),* })
                     }
@@ -1243,7 +1244,7 @@ fn rust_stored_enum_impl(
                         let name_c = c_str(name);
                         quote! {
                             #i: <#t as #api::Field>::from_node(r, r.member(root, #name_c))
-                                .map_err(|e| #api::Error::new(e.code, format!("field `{}`: {}", #name, e.message)))?
+                                .map_err(|e| #api::api::field_error(#name, e))?
                         }
                     })
                     .collect();
@@ -1358,7 +1359,7 @@ fn rust_stored_enum_impl(
             unsafe fn from_variant(variant: &str, fields: &[#api::sys::SEXP]) -> #api::Result<Self> {
                 match variant {
                     #(#from,)*
-                    _ => Err(#api::Error::new("unknown_variant", format!("`{}` has no variant `{}`", #qualified, variant))),
+                    _ => Err(#api::api::unknown_variant(#qualified, variant)),
                 }
             }
             fn names(variant: &str, f: &mut dyn FnMut(&'static ::core::ffi::CStr)) {
@@ -1371,7 +1372,7 @@ fn rust_stored_enum_impl(
                 let variant = if #unit_only { r.string(root)? } else { r.string(r.member(root, #tag_c))? };
                 match variant {
                     #(#from_node,)*
-                    _ => Err(#api::Error::new("unknown_variant", format!("`{}` has no variant `{}`", #qualified, variant))),
+                    _ => Err(#api::api::unknown_variant(#qualified, variant)),
                 }
             }
             fn variant(&self) -> &'static ::core::ffi::CStr {
@@ -1461,7 +1462,7 @@ fn rust_stored_impl(
         .map(|(k, ((i, t), name))| {
             quote! {
                 #i: unsafe { <#t as #api::Field>::from_r(__r8_own[#k]) }
-                    .map_err(|e| #api::Error::new(e.code, format!("field `{}`: {}", #name, e.message)))?
+                    .map_err(|e| #api::api::field_error(#name, e))?
             }
         })
         .collect();
@@ -1473,7 +1474,7 @@ fn rust_stored_impl(
             let name_c = c_str(name);
             quote! {
                 #i: <#t as #api::Field>::from_node(r, r.member(root, #name_c))
-                    .map_err(|e| #api::Error::new(e.code, format!("field `{}`: {}", #name, e.message)))?
+                    .map_err(|e| #api::api::field_error(#name, e))?
             }
         })
         .collect();
@@ -1497,7 +1498,7 @@ fn rust_stored_impl(
         })
         .collect();
     let unknown = quote! {
-        Err(#api::Error::new("unknown_field", format!("`{}` has no field `{}`", #qualified, name)))
+        Err(#api::api::unknown_field(#qualified, name))
     };
     let (get_rest, with_rest) = match parent {
         None => (unknown.clone(), unknown),
@@ -1545,10 +1546,7 @@ fn rust_stored_impl(
             unsafe fn from_fields(fields: &[#api::sys::SEXP]) -> #api::Result<Self> {
                 let expected = <Self as #api::RustStoredStruct>::N_FIELDS;
                 if fields.len() != expected {
-                    return Err(#api::Error::new(
-                        "arity",
-                        format!("`{}` has {} fields, and R8 passed {}", #qualified, expected, fields.len()),
-                    ));
+                    return Err(#api::api::fields_passed(#qualified, expected, fields.len()));
                 }
                 let (__r8_inherited, __r8_own) = fields.split_at(expected - #n);
                 Ok(Self {

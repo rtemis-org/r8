@@ -11,11 +11,15 @@
 
 void r8_init_r8pkgR(void *dll);
 
-// The package's own `.Call()` entry (`src/rust/src/probe.rs`).
+// The package's own `.Call()` entries (`src/rust/src/probe.rs`).
 SEXP r8pkgr_variant(SEXP x);
+SEXP r8pkgr_double(SEXP x);
+SEXP r8pkgr_doubles(SEXP x);
 
 static const R_CallMethodDef call_methods[] = {
     {"r8pkgr_variant", (DL_FUNC) &r8pkgr_variant, 1},
+    {"r8pkgr_double", (DL_FUNC) &r8pkgr_double, 1},
+    {"r8pkgr_doubles", (DL_FUNC) &r8pkgr_doubles, 1},
     {NULL, NULL, 0},
 };
 

@@ -15,8 +15,8 @@ use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::messages::dispatch::compiled_refusal;
 use rtemis_r8::diagnostic::messages::r_package::CodecMissing;
 use rtemis_r8::diagnostic::messages::services::{
-    CodecStateBuildFailed, CodecVariant, FieldCountDiffers, FieldsNotList, HostCallFailed,
-    PointerNull, TypeMismatch, VariantMismatch, ViewLengthExceeded,
+    CodecStateBuildFailed, CodecVariant, FieldCountDiffers, FieldsNotList, FieldsOf,
+    HostCallFailed, PointerNull, TypeMismatch, TypeRead, VariantMismatch, ViewLengthExceeded,
 };
 use rtemis_r8::diagnostic::relations::Relation;
 use rtemis_r8::name::{NameError, QualifiedName};
@@ -1212,6 +1212,7 @@ pub(crate) fn value_of_fields(
     }
     if xlen(fields) != n {
         return Err(Failed::of(&FieldCountDiffers {
+            fields_of: FieldsOf::List,
             type_name: q.to_string(),
             declared: n as i64,
             given: xlen(fields) as i64,
@@ -1385,9 +1386,11 @@ fn lend(
             });
     if !is_one {
         return Err(Failed::of(&TypeMismatch {
-            service: service.to_string(),
-            type_name: name.into_owned(),
+            reads: TypeRead::State,
+            service: Some(service.to_string()),
+            type_name: Some(name.into_owned()),
             held: (!held.is_empty()).then(|| held.into_owned()),
+            length: None,
         }));
     }
     let refused = match crate::pins::check(module, &name) {

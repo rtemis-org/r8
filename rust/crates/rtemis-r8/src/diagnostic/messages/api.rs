@@ -86,6 +86,41 @@ messages! {
     |m, s| "R holds no C interface of R8 (`r8_api`), since R8 is not loaded. Add R8 to the Imports of the package's DESCRIPTION, so that R loads R8 before the package.".to_string();
 }
 
+/// A place in a call of a package's compiled code that an error of
+/// `rtemis-r8-api` names before its line ([`placed()`]): an argument or a
+/// field, by its name.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place<'a> {
+    /// The argument of this name.
+    Argument(&'a str),
+    /// The field of this name.
+    Field(&'a str),
+}
+
+/// `place, line -> String`: the line of an error that the core worded,
+/// prefixed by the argument or the field that gives it, as `rtemis-r8-api`
+/// reports the error of a package's argument or field.
+/// spec: R8/class-system#c-interface
+#[doc(hidden)]
+pub fn placed(place: Place<'_>, line: &str) -> String {
+    match place {
+        Place::Argument(name) => format!("`{name}`: {line}"),
+        Place::Field(name) => format!("field `{name}`: {line}"),
+    }
+}
+
+/// `field -> String`: the fact `message` of `declaration_changed` for a
+/// value that lacks the field `field` of the registered declaration of its
+/// type, which `rtemis-r8-api` finds as it reads the value's fields by name.
+/// spec: R8/class-system#c-interface
+#[doc(hidden)]
+pub fn field_absent(field: &str) -> String {
+    format!(
+        "made under another declaration of its type than the registered one: it holds no field `{field}`, which the registered one declares"
+    )
+}
+
 /// The read of a Rust-stored value that calls R (`thread_not_main`), the fact
 /// `read`: `"downcast_ref"`, `"replaced_holder"`, or `"new_holder"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -247,5 +282,29 @@ mod tests {
             assert_eq!((d.code.as_str(), d.kind), (code, Kind::Compiled));
             assert!(d.headline.starts_with(start), "{}", d.headline);
         }
+    }
+
+    /// An argument's or a field's error names its place before the core's
+    /// line, and a value without a field of its registered declaration
+    /// states the field.
+    #[test]
+    fn places_and_absent_fields_are_worded_by_the_core() {
+        let line = "The compiled code reads an R vector of type `double`; it received an object of type `character`.";
+        assert_eq!(placed(Place::Argument("x"), line), format!("`x`: {line}"));
+        assert_eq!(
+            placed(Place::Field("rows"), line),
+            format!("field `rows`: {line}")
+        );
+        let d = Diagnostic::message(
+            &super::super::declaration::DeclarationChanged {
+                subject: super::super::declaration::ChangedValue::Value,
+                message: field_absent("rows"),
+            },
+            &RSyntax,
+        );
+        assert_eq!(
+            d.headline,
+            "The value is made under another declaration of its type than the registered one: it holds no field `rows`, which the registered one declares."
+        );
     }
 }

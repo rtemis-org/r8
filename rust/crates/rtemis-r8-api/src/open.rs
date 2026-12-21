@@ -16,7 +16,7 @@ use rtemis_r8::ir::FieldType;
 use rtemis_r8::rules::DocumentSet;
 use serde_json::Value;
 
-use crate::api::{self, Error, Jumped, Result};
+use crate::api::{self, Check, Error, Jumped, Lent, Result};
 use crate::call::{FromR, IntoR, Receiver, field_list, r_type, rust_value};
 use crate::field::Field;
 use crate::keep::{self, Token};
@@ -287,7 +287,7 @@ fn new_r_value<T: RustStored>(value: T) -> Result<SEXP> {
 fn node_value<'a>(r: &Reader<'a>, n: Node<'a>, kind: u32, name: &str) -> Result<SEXP> {
     unsafe { keep::prepare() }?;
     // `name` is a qualified name that R8 registered, which holds no NUL byte.
-    let name = CString::new(name).map_err(|e| Error::new("internal", e.to_string()))?;
+    let name = CString::new(name).map_err(|_| api::internal(Check::Lent(Lent::TypeName)))?;
     r.value(n, kind, &name)
 }
 

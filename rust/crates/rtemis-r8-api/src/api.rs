@@ -7,8 +7,11 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 use rtemis_r8::abi::{self, ABI_VERSION, OK, Status, UNWIND};
 use rtemis_r8::diagnostic::abi::{AbiRefused, AbiTable};
 use rtemis_r8::diagnostic::messages::Message;
-use rtemis_r8::diagnostic::messages::api::ApiUnregistered;
-use rtemis_r8::diagnostic::{Condition, Diagnostic};
+use rtemis_r8::diagnostic::messages::api::{ApiUnregistered, Place, placed};
+use rtemis_r8::diagnostic::relations::Relation;
+use rtemis_r8::diagnostic::tables::Internal;
+pub(crate) use rtemis_r8::diagnostic::tables::{Check, Lent};
+use rtemis_r8::diagnostic::{Condition, Diagnostic, Object, Received, Refusal};
 use rtemis_r8::problem::r::RSyntax;
 
 use crate::sys::{self, SEXP};
@@ -92,9 +95,76 @@ pub(crate) fn abi_refused(table: AbiTable, found: usize) -> Error {
 }
 
 /// `name`, `e` -> the refusal `e` of the argument `name`: its code, and its
-/// message after the argument's name. spec: R8/cleanup#the-catalog
+/// message after the argument's name, as the core places it ([`placed()`]).
+/// spec: R8/cleanup#the-catalog
 pub(crate) fn argument_error(name: &str, e: Error) -> Error {
-    Error::new(e.code, format!("`{name}`: {}", e.message))
+    let message = placed(Place::Argument(name), &e.message);
+    Error::new(e.code, message)
+}
+
+/// `name`, `e` -> the refusal `e` of the field `name`, which the code that
+/// `#[derive(R8)]` generates returns: its code, and its message after the
+/// field's name, as the core places it ([`placed()`]).
+/// spec: R8/cleanup#the-catalog
+#[doc(hidden)]
+pub fn field_error(name: &str, e: Error) -> Error {
+    let message = placed(Place::Field(name), &e.message);
+    Error::new(e.code, message)
+}
+
+/// `type_name`, `name` -> `unknown_field`: `name` is no field of the
+/// Rust-stored type `type_name`, as the core words the relation
+/// ([`Relation::UnknownField`]), for the code that `#[derive(R8)]` generates.
+/// spec: R8/cleanup#the-catalog
+#[doc(hidden)]
+pub fn unknown_field(type_name: &str, name: &str) -> Error {
+    refusal(&Relation::UnknownField {
+        type_name: type_name.to_string(),
+        name: name.to_string(),
+        fields: Vec::new(),
+        received: Received::of(Object::Text),
+    })
+}
+
+/// `type_name`, `name` -> `unknown_variant`: `name` is no variant of the
+/// Rust-stored enum `type_name`, as the core words the relation
+/// ([`Relation::UnknownVariant`]), for the code that `#[derive(R8)]`
+/// generates. spec: R8/cleanup#the-catalog
+#[doc(hidden)]
+pub fn unknown_variant(type_name: &str, name: &str) -> Error {
+    refusal(&Relation::UnknownVariant {
+        type_name: type_name.to_string(),
+        name: name.to_string(),
+        variants: Vec::new(),
+        received: Received::of(Object::Text),
+    })
+}
+
+/// `type_name`, `declared`, `given` -> the error `internal` of a codec of
+/// `#[derive(R8)]` that R8 passes `given` fields, where the type
+/// `type_name` declares `declared`: R8 passes one for each declared field,
+/// so another number is a defect of R8. spec: R8/cleanup#the-catalog
+#[doc(hidden)]
+pub fn fields_passed(type_name: &str, declared: usize, given: usize) -> Error {
+    internal(Check::FieldsPassed {
+        type_name: type_name.to_string(),
+        declared,
+        given,
+    })
+}
+
+/// `r` -> the error of the refusal `r`, which the core words: its code and
+/// headline.
+fn refusal(r: &dyn Refusal) -> Error {
+    let d = Diagnostic::refusal(r, &RSyntax);
+    Error::new(d.code, d.headline)
+}
+
+/// `check` -> the error `internal` of the failed check `check` of R8's own,
+/// in the one line of the core ([`Internal::line_of()`]): a defect of R8.
+/// spec: R8/cleanup#the-catalog
+pub(crate) fn internal(check: Check) -> Error {
+    Error::new("internal", Internal::line_of(&check, &RSyntax))
 }
 
 /// `m` -> the error of the message `m` of the catalog, which the core words:
@@ -121,10 +191,9 @@ pub(crate) fn string_length_exceeded(bytes: usize) -> Error {
 /// checks, holds every member, so an absent one is a defect of R8.
 /// spec: R8/cleanup#the-catalog
 pub(crate) fn member_absent(member: &str) -> Error {
-    Error::new(
-        "internal",
-        format!("R8's API table of ABI version {ABI_VERSION} has no `{member}`"),
-    )
+    internal(Check::ApiMember {
+        member: member.to_string(),
+    })
 }
 
 /// R8's API table of ABI version `ABI_VERSION`, fetched on first use
@@ -208,10 +277,9 @@ impl Jumped {
     /// `R8_UNWIND`.
     pub(crate) fn into_error(self) -> Error {
         match self {
-            Jumped::Unwind(_) => Error::new(
-                abi::CODE_UNWIND,
-                "R raised a condition inside R8Api.protect",
-            ),
+            // R8 continues the jump by the status `R8_UNWIND` and reads no
+            // message.
+            Jumped::Unwind(_) => Error::new(abi::CODE_UNWIND, ""),
             Jumped::Error(e) => e,
         }
     }
@@ -290,6 +358,44 @@ mod tests {
                 .ends_with("reinstall the package against the installed R8")
         );
         assert_eq!(abi_refused(AbiTable::Reader, 8).code, "abi_size_differs");
-        assert_eq!(member_absent("pin").code, "internal");
+        let e = member_absent("pin");
+        assert_eq!(e.code, "internal");
+        assert_eq!(
+            e.message,
+            "R8 failed while checking its C interface, `R8Api`: the table of the ABI version 1 has no member `pin`."
+        );
+    }
+
+    /// The errors of the code that `#[derive(R8)]` generates are worded by
+    /// the core: a field's place, an unknown field or variant, and the
+    /// fields that R8 passes a codec, an error `internal`.
+    #[test]
+    fn the_derives_errors_are_worded_by_the_core() {
+        let e = field_error("rows", Error::new("pkgr_odd", "3 is odd"));
+        assert_eq!(
+            (e.code.as_str(), e.message.as_str()),
+            ("pkgr_odd", "field `rows`: 3 is odd")
+        );
+        let e = unknown_field("pkgr::Fold", "cols");
+        assert_eq!(
+            (e.code.as_str(), e.message.as_str()),
+            ("unknown_field", "`cols` is not a field of `pkgr::Fold`.")
+        );
+        let e = unknown_variant("pkgr::Shape", "Hexagon");
+        assert_eq!(
+            (e.code.as_str(), e.message.as_str()),
+            (
+                "unknown_variant",
+                "`Hexagon` is not a variant of `pkgr::Shape`."
+            )
+        );
+        let e = fields_passed("pkgr::Shape@Square", 1, 0);
+        assert_eq!(
+            (e.code.as_str(), e.message.as_str()),
+            (
+                "internal",
+                "R8 failed while checking the fields that it passes the codec of `pkgr::Shape@Square`: the codec takes 1 field, and received 0."
+            )
+        );
     }
 }

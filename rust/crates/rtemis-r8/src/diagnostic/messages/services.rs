@@ -64,27 +64,59 @@ messages! {
         }
     };
 
-    /// `R8Api.value_state` or `R8Api.upcast_state` receives an object other
-    /// than a value of the type whose state it lends: a value of another
-    /// type, or an object that is not an R8 value.
+    /// An object of another type than its receiver reads: `R8Api.value_state`
+    /// or `R8Api.upcast_state` receives an object other than a value of the
+    /// type whose state it lends, or a package's compiled code, through
+    /// `rtemis-r8-api`, receives an R8 value of another type or an R object
+    /// of another R type or length. `reads` gives the form of the facts.
     TypeMismatch = "type_mismatch" {
-        /// The service, the member of `R8Api`.
-        service: String,
-        /// The qualified name of the type whose state the service lends.
-        type_name: String = "type",
-        /// The type of the value received; `None` for an object that is not
-        /// an R8 value.
+        /// What the receiver reads.
+        reads: TypeRead,
+        /// The service, the member of `R8Api`, for `reads = "state"`.
+        service: Option<String>,
+        /// The type that the receiver reads: an R8 type's qualified name for
+        /// `"state"` and `"value"`, `None` where any R8 value is read; R's
+        /// type, as `typeof()` gives it, for `"vector"` and `"scalar"`.
+        type_name: Option<String> = "type",
+        /// The type of the object received: an R8 type's qualified name for
+        /// `"state"` and `"value"`, `None` for an object that is not an R8
+        /// value; R's type for `"vector"` and `"scalar"`.
         held: Option<String>,
+        /// The length of the R object received, for `"scalar"`.
+        length: Option<u64>,
     }
     |m, s| {
-        let received = match &m.held {
-            Some(h) => format!("a value of `{h}`"),
-            None => "an object that is not an R8 value".to_string(),
-        };
-        format!(
-            "`R8Api.{}` received {received}; it lends the state of a `{}`.",
-            m.service, m.type_name
-        )
+        let t = m.type_name.as_deref().unwrap_or_default();
+        let h = m.held.as_deref().unwrap_or_default();
+        match (m.reads, &m.held) {
+            (TypeRead::State, _) => {
+                let received = match &m.held {
+                    Some(h) => format!("a value of `{h}`"),
+                    None => "an object that is not an R8 value".to_string(),
+                };
+                format!(
+                    "`R8Api.{}` received {received}; it lends the state of a `{t}`.",
+                    m.service.as_deref().unwrap_or_default()
+                )
+            }
+            (TypeRead::Value, held) => {
+                let object = match held {
+                    Some(h) => format!("The object is a value of `{h}`"),
+                    None => "The object is not an R8 value".to_string(),
+                };
+                match &m.type_name {
+                    Some(t) => format!("{object}; the compiled code reads a value of `{t}`."),
+                    None => format!("{object}."),
+                }
+            }
+            (TypeRead::Vector, _) => format!(
+                "The compiled code reads an R vector of type `{t}`; it received an object of type `{h}`."
+            ),
+            (TypeRead::Scalar, _) => format!(
+                "The compiled code reads an R vector of type `{t}` and length 1; it received an object of type `{h}` and length {}.",
+                group_digits(m.length.unwrap_or_default())
+            ),
+        }
     };
 
     /// R raises an error inside a service, outside a scope that holds the
@@ -121,22 +153,34 @@ messages! {
         group_digits(m.count.unsigned_abs())
     );
 
-    /// The list of fields that `R8Api.value_of_fields` receives holds
-    /// another number of fields than the type declares.
+    /// The fields of a Rust-stored value number otherwise than its type
+    /// declares: the list that `R8Api.value_of_fields` receives, or the
+    /// fields that a value's codec gives `rtemis-r8-api` beyond its
+    /// `field_count()`.
     FieldCountDiffers = "field_count_differs" {
+        /// Where the fields come from.
+        fields_of: FieldsOf,
         /// The type's qualified name.
         type_name: String = "type",
         /// The number of fields that the type declares.
         declared: i64,
-        /// The number of fields that the list holds.
+        /// The number of fields that the list holds or the value gives.
         given: i64,
     }
-    |m, s| format!(
-        "The list holds {} fields; `{}` declares {}.",
-        group_digits(m.given.unsigned_abs()),
-        m.type_name,
-        group_digits(m.declared.unsigned_abs())
-    );
+    |m, s| match m.fields_of {
+        FieldsOf::List => format!(
+            "The list holds {} fields; `{}` declares {}.",
+            group_digits(m.given.unsigned_abs()),
+            m.type_name,
+            group_digits(m.declared.unsigned_abs())
+        ),
+        FieldsOf::Value => format!(
+            "The value of `{}` gives {} fields; its `field_count()` is {}.",
+            m.type_name,
+            group_digits(m.given.unsigned_abs()),
+            group_digits(m.declared.unsigned_abs())
+        ),
+    };
 
     /// A view service receives a length above the length of an R vector.
     ViewLengthExceeded = "view_length_exceeded" {
@@ -191,6 +235,56 @@ impl Fact for VariantMismatch {
     }
 }
 
+/// What the receiver of an object of another type reads (`type_mismatch`),
+/// the fact `reads`: `"state"`, `"value"`, `"vector"`, or `"scalar"`.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypeRead {
+    /// A service of `R8Api` lends the state of a value of an R8 type.
+    State,
+    /// A package's compiled code reads an R8 value, of a type where it names
+    /// one.
+    Value,
+    /// A package's compiled code reads an R vector of an R type.
+    Vector,
+    /// A package's compiled code reads an R vector of an R type and length 1.
+    Scalar,
+}
+
+impl Fact for TypeRead {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        match src.string(name)?.as_str() {
+            "state" => Ok(TypeRead::State),
+            "value" => Ok(TypeRead::Value),
+            "vector" => Ok(TypeRead::Vector),
+            "scalar" => Ok(TypeRead::Scalar),
+            _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
+        }
+    }
+}
+
+/// Where the fields of `field_count_differs` come from, the fact
+/// `fields_of`: `"list"`, the list that `R8Api.value_of_fields` receives, or
+/// `"value"`, the fields that a value's codec gives.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldsOf {
+    /// The list that `R8Api.value_of_fields` receives.
+    List,
+    /// The fields that a value's codec gives.
+    Value,
+}
+
+impl Fact for FieldsOf {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        match src.string(name)?.as_str() {
+            "list" => Ok(FieldsOf::List),
+            "value" => Ok(FieldsOf::Value),
+            _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
+        }
+    }
+}
+
 /// `variant -> phrase`: the variant `v` as "the variant `v`", and `None` as
 /// "no variant".
 fn variant_phrase(variant: &Option<String>) -> String {
@@ -237,6 +331,7 @@ mod tests {
         );
         let d = Diagnostic::message(
             &FieldCountDiffers {
+                fields_of: FieldsOf::List,
                 type_name: "pkgr::Wide".into(),
                 declared: 1200,
                 given: 3,
@@ -300,16 +395,19 @@ mod tests {
             codec(VariantMismatch::Undeclared, None, None).headline,
             "The codec of `geo::Shape` built a state of no variant."
         );
-        let lend = |held: Option<&str>| {
+        let mismatch = |reads, ty: Option<&str>, held: Option<&str>, length| {
             Diagnostic::message(
                 &TypeMismatch {
-                    service: "value_state".into(),
-                    type_name: "pkgr::Strip".into(),
+                    reads,
+                    service: (reads == TypeRead::State).then(|| "value_state".into()),
+                    type_name: ty.map(String::from),
                     held: held.map(String::from),
+                    length,
                 },
                 &RSyntax,
             )
         };
+        let lend = |held| mismatch(TypeRead::State, Some("pkgr::Strip"), held, None);
         let d = lend(Some("pkgr::Signal"));
         assert_eq!((d.code.as_str(), d.kind), ("type_mismatch", Kind::Type));
         assert_eq!(
@@ -319,6 +417,50 @@ mod tests {
         assert_eq!(
             lend(None).headline,
             "`R8Api.value_state` received an object that is not an R8 value; it lends the state of a `pkgr::Strip`."
+        );
+        let read = |reads, ty, held, length| mismatch(reads, ty, held, length).headline;
+        assert_eq!(
+            read(
+                TypeRead::Value,
+                Some("pkgr::Strip"),
+                Some("pkgr::Signal"),
+                None
+            ),
+            "The object is a value of `pkgr::Signal`; the compiled code reads a value of `pkgr::Strip`."
+        );
+        assert_eq!(
+            read(TypeRead::Value, Some("pkgr::Strip"), None, None),
+            "The object is not an R8 value; the compiled code reads a value of `pkgr::Strip`."
+        );
+        assert_eq!(
+            read(TypeRead::Value, None, None, None),
+            "The object is not an R8 value."
+        );
+        assert_eq!(
+            read(TypeRead::Vector, Some("double"), Some("character"), None),
+            "The compiled code reads an R vector of type `double`; it received an object of type `character`."
+        );
+        assert_eq!(
+            read(
+                TypeRead::Scalar,
+                Some("integer"),
+                Some("integer"),
+                Some(1200)
+            ),
+            "The compiled code reads an R vector of type `integer` and length 1; it received an object of type `integer` and length 1,200."
+        );
+        let d = Diagnostic::message(
+            &FieldCountDiffers {
+                fields_of: FieldsOf::Value,
+                type_name: "pkgr::Wide".into(),
+                declared: 2,
+                given: 3,
+            },
+            &RSyntax,
+        );
+        assert_eq!(
+            d.headline,
+            "The value of `pkgr::Wide` gives 3 fields; its `field_count()` is 2."
         );
         let kinds: Vec<(String, Kind)> = [
             Diagnostic::message(

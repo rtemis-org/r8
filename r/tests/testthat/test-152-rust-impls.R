@@ -153,7 +153,7 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
       "no <- function(y) grepl('`y` fails its declared type. [value_problems_argument]', msg(overlap(s, y)), fixed = TRUE)",
       "say('argument', overlap(s, Interval(lo = 1, hi = 9)), no(s), no(1), grepl('`y` is required. [value_problems_argument]', msg(overlap(s, NULL)), fixed = TRUE))",
       "say('format', format(s))",
-      "say('other', grepl('`x` is not a `pkgr::Interval`', msg(r8method(width, Interval)(Signal(name = 'a', values = 1))), fixed = TRUE))",
+      "say('other', grepl('`x`: The object is a value of `pkgr::Signal`; the compiled code reads a value of `pkgr::Interval`. [type_mismatch]', msg(r8method(width, Interval)(Signal(name = 'a', values = 1))), fixed = TRUE))",
       "u <- r8upcast(s, Interval); v <- r8upcast(s, Band)",
       "say('upcast', class(u)[1], stored(u, 'Interval'), u$hi, class(v)[1], stored(v, 'Band'), v$weights, v$label)",
       "say('convert', class(r8convert(s, Interval))[1], grepl('not an ancestor', msg(r8upcast(u, Band))))",
@@ -234,7 +234,9 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
       "m <- r8pkgAbi:::lend_message",
       "say('lend_message', m(1, 'pkgr::Strip'), '|', m(c1, 'pkgr::Strip'), '|', m(c1, 'pkgr::Interval', TRUE))",
       "variant <- function(x) .Call('r8pkgr_variant', x, PACKAGE = 'r8pkgR')",
-      "say('variant', variant(Resampler@KFold(k = 3L, seed = 1L)), '|', variant(c1))",
+      "say('variant', variant(Resampler@KFold(k = 3L, seed = 1L)), '|', variant(c1), '|', variant(1))",
+      "double <- function(x) .Call('r8pkgr_double', x, PACKAGE = 'r8pkgR'); doubles <- function(x) .Call('r8pkgr_doubles', x, PACKAGE = 'r8pkgR')",
+      "say('read', double(1), double(c(1, 2)), '|', double('a'), '|', doubles(c(1, 2)), doubles('a'))",
       "say('pin', r8pkgAbi:::pin(raw(4)))",
       "# A record of a function, after the types that it names, is refused whole.",
       "rec <- attr(new_function('pinned', function() NULL, return_type = Strip), 'r8_record')",
@@ -255,7 +257,16 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
   )
   expect_true("r_stored declaration_not_pinned " %in% out, info = info)
   expect_true(
-    "variant KFold | value_without_variant The value of `pkgr::Signal` names no variant; `r_variant()` reads the variant of a value of an enum. " %in%
+    "variant KFold | value_without_variant The value of `pkgr::Signal` names no variant; `r_variant()` reads the variant of a value of an enum. | type_mismatch The object is not an R8 value. " %in%
+      out,
+    info = info
+  )
+  expect_true(
+    paste(
+      "read read type_mismatch The compiled code reads an R vector of type `double` and length 1; it received an object of type `double` and length 2. |",
+      "type_mismatch The compiled code reads an R vector of type `double` and length 1; it received an object of type `character` and length 1. |",
+      "read type_mismatch `x`: The compiled code reads an R vector of type `double`; it received an object of type `character`. "
+    ) %in%
       out,
     info = info
   )

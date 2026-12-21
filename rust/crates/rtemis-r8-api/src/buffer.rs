@@ -262,7 +262,7 @@ impl<T: Element> Buffer<T> {
     /// On R's main thread, with a valid `x`.
     pub(crate) unsafe fn from_r(x: SEXP) -> Result<Self> {
         if unsafe { sys::TYPEOF(x) } != T::SEXPTYPE {
-            return Err(Error::new("type_mismatch", "the R vector has another type"));
+            return Err(crate::borrowed::vector_mismatch(x, T::SEXPTYPE));
         }
         let len = unsafe { sys::Rf_xlength(x) } as usize;
         let ptr = unsafe { sys::DATAPTR_OR_NULL(x) }.cast::<T>();
