@@ -2551,7 +2551,8 @@ r8_default_formal <- function(x, type) .Call(wrap__r8_default_formal, x, type)
 #' Checks the argument `x` that holds one value against its declared type, as
 #' a typed function's parameter is checked: the type of a key of R8's
 #' functions (`rtemis_r8::arguments::field_type()`), or a field type. The
-#' problems carry the suggestions of the site (`argument_suggestions()`).
+#' problems carry the suggestions of the site, which the core decides
+#' (`rtemis_r8::diagnostic::problems::argument_suggestions()`).
 #'
 #' @param x The argument.
 #' @param arg Character: The argument's name, or the option's, such as
