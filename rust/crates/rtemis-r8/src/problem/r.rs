@@ -474,6 +474,20 @@ impl Syntax for RSyntax {
     fn integer(&self, i: i32) -> String {
         format!("{i}L")
     }
+    fn double(&self, x: f64) -> String {
+        super::number_text(x)
+    }
+    fn string(&self, s: &str) -> String {
+        r_string(s)
+    }
+    /// A syntactic R name other than `...` and `..1`, `..2`, and so on, which
+    /// R reads as the arguments of a function's `...`.
+    fn is_identifier(&self, name: &str) -> bool {
+        let dots = name
+            .strip_prefix("..")
+            .is_some_and(|n| n == "." || (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())));
+        crate::name::is_syntactic_r_name(name) && !dots
+    }
     fn host(&self) -> &'static str {
         "R"
     }
@@ -650,7 +664,7 @@ impl Writer for RSyntax {
         format!(
             "as.difftime({}, units = {})",
             self.number(value),
-            self.string(units)
+            r_string(units)
         )
     }
     fn array(&self, items: &[CallExpr], line: bool) -> String {
@@ -680,7 +694,7 @@ impl Writer for RSyntax {
             .iter()
             .map(|(k, v)| {
                 if scalars {
-                    format!("{} = {}", self.string(k), self.written(v, line))
+                    format!("{} = {}", r_string(k), self.written(v, line))
                 } else {
                     format!("{} = {}", r_name(k), self.written(v, line))
                 }

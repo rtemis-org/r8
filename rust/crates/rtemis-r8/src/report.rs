@@ -944,9 +944,12 @@ mod text_tests {
                 ],
             ]
         );
-        // The neutral syntax writes a field's path as a JSON Pointer.
+        // The neutral syntax writes a field's path as a JSON Pointer, and a
+        // double with a fraction.
         let n = Texts::of(&found, &t.rules, &t.columns, &Neutral);
-        assert_eq!(lines(&n), lines(&r));
+        let mut want = lines(&r);
+        want[4][1] = "sbp / dbp > 1.0, when dbp > 60.0";
+        assert_eq!(lines(&n), want);
         assert_eq!(n.problems[1].found, "/dbp = 130, /sbp = 118");
         assert_eq!(
             n.problems[2].found,

@@ -773,6 +773,25 @@ pub trait Syntax: std::fmt::Debug {
     /// back as an integer, and `1` in the host-neutral syntax.
     /// spec: R8/raven#summaries
     fn integer(&self, i: i32) -> String;
+    /// The literal of the double `x` of an expression of the rule dialect,
+    /// which the host's reader of rule text reads back as the double: in the
+    /// host-neutral syntax always with a fraction or an exponent, `100.0`,
+    /// `3e9`, `1e21` ([`crate::rules::text`]); in R its shortest exact text,
+    /// `100`, which R reads as a double.
+    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+    fn double(&self, x: f64) -> String;
+    /// The literal of the string `s` of an expression of the rule dialect, in
+    /// double quotes with the host's escapes: in the host-neutral syntax `\n`,
+    /// `\r`, `\t`, `\\`, `\"`, `\0`, and `\u{...}`, the escapes of r8's text;
+    /// in R the escapes of R's `print()` ([`r::r_string`]).
+    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+    fn string(&self, s: &str) -> String;
+    /// `true` when the host's rule text writes `name`, a name of a field or a
+    /// column, without backticks: in the host-neutral syntax an identifier of
+    /// r8's text ([`crate::name::is_identifier`]), and in R a syntactic R
+    /// name, `Sepal.Length` included ([`crate::name::is_syntactic_r_name`]).
+    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+    fn is_identifier(&self, name: &str) -> bool;
     /// The host's language, as a sentence names it after `in`: `R` in R, and
     /// `the host's language` in the host-neutral syntax, so that a message
     /// of a function of the host, such as `calc_host_function`, names the
@@ -1282,6 +1301,15 @@ impl Syntax for Neutral {
     }
     fn integer(&self, i: i32) -> String {
         i.to_string()
+    }
+    fn double(&self, x: f64) -> String {
+        crate::rules::text::double(x)
+    }
+    fn string(&self, s: &str) -> String {
+        crate::rules::text::string(s)
+    }
+    fn is_identifier(&self, name: &str) -> bool {
+        crate::name::is_identifier(name)
     }
     fn host(&self) -> &'static str {
         "the host's language"

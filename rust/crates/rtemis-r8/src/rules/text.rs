@@ -9,14 +9,15 @@
 //! and in every other place as the function `na_rm(x)`, which every reader
 //! refuses; an expression without such a form, such as an operator that the
 //! dialect does not define, is its JSON text. A name of a field or a column that is not
-//! an identifier ([`crate::name::is_identifier`]), or that is one of r8's
-//! reserved words (`true`, `false`, `null`, `if`, `else`, `in`, and `val`), is
-//! written in backticks, with a backslash before each backtick and backslash
-//! inside it, as R reads it: `` `Sepal.Length` ``, `` `Age (years)` ``,
-//! `` `true` ``. A double is its shortest exact
-//! text, an integer literal the host's ([`Syntax::integer`]): `1L` in R, which
-//! R reads back as an integer, and `1` in the host-neutral syntax; a vector of
-//! constants is `c(...)`.
+//! an identifier of the host's rule text ([`Syntax::is_identifier`]) is written
+//! in backticks, with a backslash before each backtick and backslash inside
+//! it: in the host-neutral syntax `` `Sepal.Length` ``, `` `Age (years)` ``,
+//! and `` `true` `` ([`crate::name::is_identifier`]), and in R a name that R
+//! reads bare, such as `Sepal.Length`, bare. A double and a string are the
+//! host's literals ([`Syntax::double`], [`Syntax::string`]), and an integer
+//! literal the host's ([`Syntax::integer`]): `1L` in R, which R reads back as an
+//! integer, and `1` in the host-neutral syntax; a vector of constants is
+//! `c(...)`.
 //!
 //! Every host writes the text of a rule and of a computed expression with this
 //! writer and its own syntax ([`text_in`]), so that one rule has one text in
@@ -110,53 +111,55 @@ fn is_na_rm(e: &Logic) -> bool {
     matches!(e, Logic::Call { op: Operator::NaRm, args, .. } if !args.is_empty())
 }
 
-/// A name of a field or a column: as it is where it is a bare name
-/// ([`crate::name::is_bare_name`]), and in backticks otherwise, each backtick
-/// and backslash inside them after a backslash.
-fn name(s: &str) -> String {
-    if crate::name::is_bare_name(s) {
-        return s.to_string();
+/// The host-neutral literal of the double `x`, which r8's text reads back as
+/// the double: its shortest exact digits, always with a fraction or an
+/// exponent, so that no double reads as an integer. A whole number within
+/// the range of an integer takes `.0` (`100.0`, `-3.0`); a whole number
+/// beyond it is written by its digits and an exponent (`3e9`, `1.5e10`,
+/// `1e21`), since its digits alone are an integer outside that range; any
+/// other number is its text in ECMAScript's form (`0.05`, `1.5e-7`), an
+/// exponent written without `+`. `x` is finite, as every double of the IR
+/// is ([`crate::ir::Double::constant`]).
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+pub(crate) fn double(x: f64) -> String {
+    let t = crate::emit::number_text(x);
+    if t.contains(['.', 'e']) {
+        return t.replacen("e+", "e", 1);
     }
+    if x.abs() <= f64::from(i32::MAX) {
+        return format!("{t}.0");
+    }
+    let (sign, digits) = t.strip_prefix('-').map_or(("", t.as_str()), |d| ("-", d));
+    let significant = digits.trim_end_matches('0');
+    let (first, rest) = significant.split_at(1);
+    let point = if rest.is_empty() { "" } else { "." };
+    format!("{sign}{first}{point}{rest}e{}", digits.len() - 1)
+}
+
+/// The host-neutral literal of the string `s`, which r8's text reads back as
+/// `s`: in double quotes, with `"`, `\`, a newline, a carriage return, a tab,
+/// and U+0000 as `\"`, `\\`, `\n`, `\r`, `\t`, and `\0`, every other control
+/// character as `\u{...}` in lowercase hexadecimal digits (`\u{7f}`), and
+/// every other character as it is: the escapes that r8's text reads.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+pub(crate) fn string(s: &str) -> String {
+    use std::fmt::Write as _;
     let mut out = String::with_capacity(s.len() + 2);
-    out.push('`');
+    out.push('"');
     for c in s.chars() {
-        if c == '`' || c == '\\' {
-            out.push('\\');
-        }
-        out.push(c);
+        let _ = match c {
+            '"' => out.write_str("\\\""),
+            '\\' => out.write_str("\\\\"),
+            '\n' => out.write_str("\\n"),
+            '\r' => out.write_str("\\r"),
+            '\t' => out.write_str("\\t"),
+            '\0' => out.write_str("\\0"),
+            c if c.is_control() => write!(out, "\\u{{{:x}}}", u32::from(c)),
+            c => out.write_char(c),
+        };
     }
-    out.push('`');
+    out.push('"');
     out
-}
-
-/// A path as its names joined by `$`, `a$b`: a first name `.x`, the element
-/// of an enclosing `all()` or `any()`, as itself, and each other name by
-/// [`name`].
-fn path(p: &FieldPath) -> String {
-    let parts: Vec<String> = p
-        .names()
-        .iter()
-        .enumerate()
-        .map(|(i, n)| {
-            if i == 0 && &**n == ".x" {
-                n.to_string()
-            } else {
-                name(n)
-            }
-        })
-        .collect();
-    parts.join("$")
-}
-
-/// The text of a double, its shortest exact form.
-fn double(x: f64) -> String {
-    serde_json::Number::from_f64(x)
-        .map(|n| crate::canonical::canonical_text(&serde_json::Value::Number(n)))
-        .unwrap_or_else(|| x.to_string())
-}
-
-fn string(s: &str) -> String {
-    serde_json::to_string(s).unwrap_or_default()
 }
 
 /// The JSON text of an expression that has no form in the syntax of rules.
@@ -165,6 +168,44 @@ fn json(e: &Logic) -> String {
 }
 
 impl Writer<'_> {
+    /// A name of a field or a column: as it is where it is an identifier of
+    /// the host's rule text ([`Syntax::is_identifier`]), and in backticks
+    /// otherwise, each backtick and backslash inside them after a backslash.
+    fn name(&self, s: &str) -> String {
+        if self.s.is_identifier(s) {
+            return s.to_string();
+        }
+        let mut out = String::with_capacity(s.len() + 2);
+        out.push('`');
+        for c in s.chars() {
+            if c == '`' || c == '\\' {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+        out.push('`');
+        out
+    }
+
+    /// A path as its names joined by `$`, `a$b`: a first name `.x`, the
+    /// element of an enclosing `all()` or `any()`, as itself, and each other
+    /// name by [`Writer::name`].
+    fn path(&self, p: &FieldPath) -> String {
+        let parts: Vec<String> = p
+            .names()
+            .iter()
+            .enumerate()
+            .map(|(i, n)| {
+                if i == 0 && &**n == ".x" {
+                    n.to_string()
+                } else {
+                    self.name(n)
+                }
+            })
+            .collect();
+        parts.join("$")
+    }
+
     /// The text of `e` as the operand of an operator of precedence `outer`, in
     /// parentheses when it binds less tightly, or as tightly on the side that
     /// the operator does not group from (`right`) or on either side of a
@@ -189,7 +230,7 @@ impl Writer<'_> {
     fn number(&self, e: &Logic) -> Option<String> {
         match e {
             Logic::Integer(i) => Some(self.s.integer(*i)),
-            Logic::Double(d) => Some(double(d.get())),
+            Logic::Double(d) => Some(self.s.double(d.get())),
             _ => None,
         }
     }
@@ -211,12 +252,12 @@ impl Writer<'_> {
             Logic::Bool(true) => "TRUE".to_string(),
             Logic::Bool(false) => "FALSE".to_string(),
             Logic::Integer(_) | Logic::Double(_) => self.number(e).unwrap_or_default(),
-            Logic::String(s) => string(s),
+            Logic::String(s) => self.s.string(s),
             Logic::Array(items) => {
                 let parts: Vec<String> = items.iter().map(|x| self.write(x)).collect();
                 format!("c({})", parts.join(", "))
             }
-            Logic::Path(p) => path(p),
+            Logic::Path(p) => self.path(p),
             Logic::Call { op, args, .. } => {
                 let args = &**args;
                 match (op, args.len()) {
@@ -343,6 +384,7 @@ impl Writer<'_> {
 mod tests {
     use super::text;
     use crate::ir::Logic;
+    use crate::problem::{Neutral, Syntax};
 
     fn t(j: serde_json::Value) -> String {
         let e: Logic = serde_json::from_value(j).unwrap();
@@ -408,11 +450,11 @@ mod tests {
         );
         assert_eq!(
             t(json!({"*": [{"+": [{"val": ["a"]}, 1]}, 2]})),
-            "(a + 1) * 2"
+            "(a + 1.0) * 2.0"
         );
         assert_eq!(
             t(json!({"-": [{"val": ["a"]}, {"-": [{"val": ["b"]}, 1]}]})),
-            "a - (b - 1)"
+            "a - (b - 1.0)"
         );
         assert_eq!(
             t(json!({"!": [{"is_null": [{"val": ["x"]}]}]})),
@@ -428,9 +470,9 @@ mod tests {
             t(json!({"===": [{"!": [{"val": ["a"]}]}, {"val": ["b"]}]})),
             "(!a) == b"
         );
-        assert_eq!(t(json!({"!": [{"+": [{"val": ["a"]}, 1]}]})), "!(a + 1)");
+        assert_eq!(t(json!({"!": [{"+": [{"val": ["a"]}, 1]}]})), "!(a + 1.0)");
         assert_eq!(t(json!({"!": [{"!": [{"val": ["a"]}]}]})), "!!a");
-        assert_eq!(t(json!({"!": [{"^": [{"val": ["a"]}, 2]}]})), "!a^2");
+        assert_eq!(t(json!({"!": [{"^": [{"val": ["a"]}, 2]}]})), "!a^2.0");
         assert_eq!(
             t(json!({"and": [{"!": [{"val": ["a"]}]}, {"val": ["b"]}]})),
             "!a && b"
@@ -441,7 +483,7 @@ mod tests {
         );
         assert_eq!(
             t(json!({"<=": [{"val": ["kernel", "gamma"]}, 10]})),
-            "kernel$gamma <= 10"
+            "kernel$gamma <= 10.0"
         );
         assert_eq!(
             t(json!({"all": [{"val": ["v"]}, {">": [{"val": [".x"]}, 0.5]}]})),
@@ -455,31 +497,37 @@ mod tests {
             t(json!({"and": [{"or": [{"val": ["a"]}, {"val": ["b"]}]}, {"val": ["c"]}]})),
             "(a || b) && c"
         );
-        assert_eq!(t(json!({"if": [{"val": ["a"]}, 1, 2]})), "if (a) 1 else 2");
+        assert_eq!(
+            t(json!({"if": [{"val": ["a"]}, 1, 2]})),
+            "if (a) 1.0 else 2.0"
+        );
         assert_eq!(
             t(json!({"if": [{"val": ["a"]}, 1, {"val": ["c"]}, 2, 3]})),
-            "if (a) 1 else if (c) 2 else 3"
+            "if (a) 1.0 else if (c) 2.0 else 3.0"
         );
         assert_eq!(
             t(json!({"if": [{"val": ["a"]}, 1, {"if": [{"val": ["c"]}, 2, 3]}]})),
-            "if (a) 1 else (if (c) 2 else 3)"
+            "if (a) 1.0 else (if (c) 2.0 else 3.0)"
         );
         assert_eq!(
             t(json!({"+": [{"if": [{"val": ["a"]}, 1, 2]}, 1]})),
-            "(if (a) 1 else 2) + 1"
+            "(if (a) 1.0 else 2.0) + 1.0"
         );
         assert_eq!(
             t(json!({"+": [1, {"if": [{"val": ["a"]}, 1, 2]}]})),
-            "1 + (if (a) 1 else 2)"
+            "1.0 + (if (a) 1.0 else 2.0)"
         );
-        assert_eq!(t(json!({"if": [{"val": ["a"]}, 1]})), "if (a) 1");
+        assert_eq!(t(json!({"if": [{"val": ["a"]}, 1]})), "if (a) 1.0");
         assert_eq!(
             t(json!({"/": [{"val": ["w"]}, {"^": [{"val": ["h"]}, 2]}]})),
-            "w / h^2"
+            "w / h^2.0"
         );
-        assert_eq!(t(json!({"^": [{"^": [{"val": ["a"]}, 2]}, 3]})), "(a^2)^3");
-        assert_eq!(t(json!({"^": [{"-": [{"val": ["a"]}]}, 2]})), "(-a)^2");
-        assert_eq!(t(json!({"^": [-2, 2]})), "(-2)^2");
+        assert_eq!(
+            t(json!({"^": [{"^": [{"val": ["a"]}, 2]}, 3]})),
+            "(a^2.0)^3.0"
+        );
+        assert_eq!(t(json!({"^": [{"-": [{"val": ["a"]}]}, 2]})), "(-a)^2.0");
+        assert_eq!(t(json!({"^": [-2, 2]})), "(-2.0)^2.0");
         assert_eq!(t(json!({"-": [1.5]})), "-(1.5)");
         assert_eq!(t(json!({"-": [{"$integer": -1}]})), "-(-1)");
         assert_eq!(t(json!({"-": [{"-": [{"val": ["a"]}]}]})), "--a");
@@ -501,7 +549,7 @@ mod tests {
         );
         assert_eq!(
             t(json!({"<": [{"+": [{"val": ["a"]}, 1]}, {"val": ["c"]}]})),
-            "a + 1 < c"
+            "a + 1.0 < c"
         );
         assert_eq!(
             t(json!({"each": ["names", [], "base_type", ["double"]]})),
@@ -515,11 +563,11 @@ mod tests {
         assert_eq!(t(json!({"n": []})), "n()");
         assert_eq!(
             t(json!({"count": [{">": [{"val": ["x"]}, 0]}]})),
-            "count(x > 0)"
+            "count(x > 0.0)"
         );
         assert_eq!(
             t(json!({"if": [{"===": [{"val": ["d"]}, 0]}, null, {"val": ["d"]}]})),
-            "if (d == 0) NA else d"
+            "if (d == 0.0) NA else d"
         );
         assert_eq!(
             t(json!({"call": ["pkg::trimmed_mean", "x", {"each": []}, "trim", 0.2]})),
@@ -532,11 +580,11 @@ mod tests {
         use serde_json::json;
         assert_eq!(
             t(json!({">": [{"val": ["Sepal.Length"]}, 5]})),
-            "`Sepal.Length` > 5"
+            "`Sepal.Length` > 5.0"
         );
         assert_eq!(
             t(json!({">=": [{"val": ["Age (years)"]}, 18]})),
-            "`Age (years)` >= 18"
+            "`Age (years)` >= 18.0"
         );
         assert_eq!(t(json!({"val": ["a`b"]})), "`a\\`b`");
         assert_eq!(t(json!({"val": ["a\\b"]})), "`a\\\\b`");
@@ -549,7 +597,7 @@ mod tests {
         assert_eq!(t(json!({"val": ["kernel", "gamma"]})), "kernel$gamma");
         assert_eq!(
             t(json!({"all": [{"val": ["v"]}, {">": [{"val": [".x", "a b"]}, 0]}]})),
-            "all(v, .x$`a b` > 0)"
+            "all(v, .x$`a b` > 0.0)"
         );
         assert_eq!(t(json!({"val": [".x", "Sepal_Width"]})), ".x$Sepal_Width");
     }
@@ -559,12 +607,104 @@ mod tests {
         use serde_json::json;
         assert_eq!(
             t(json!({">": [{"/": [{"val": ["a"]}, 2]}, 100000.0]})),
-            "a / 2 > 100000"
+            "a / 2.0 > 100000.0"
         );
-        assert_eq!(t(json!({">=": [{"val": ["n"]}, 100]})), "n >= 100");
+        assert_eq!(t(json!({">=": [{"val": ["n"]}, 100]})), "n >= 100.0");
         assert_eq!(t(json!({"<": [{"val": ["p"]}, 0.05]})), "p < 0.05");
         assert_eq!(t(json!({"<": [{"val": ["p"]}, 1e-7]})), "p < 1e-7");
-        assert_eq!(t(json!({"<": [{"val": ["p"]}, 1e21]})), "p < 1e+21");
+        assert_eq!(t(json!({"<": [{"val": ["p"]}, 1e21]})), "p < 1e21");
+    }
+
+    /// A double of the host-neutral text has a fraction or an exponent, so
+    /// that r8's text reads it back as a double: `.0` within the range of an
+    /// integer, and an exponent beyond it, where the digits alone are an
+    /// integer out of range. R writes its shortest exact text, which R reads
+    /// as a double.
+    #[test]
+    fn a_neutral_double_has_a_fraction_or_an_exponent() {
+        use crate::problem::r::RSyntax;
+        for (x, neutral, r) in [
+            (100.0, "100.0", "100"),
+            (-3.0, "-3.0", "-3"),
+            (0.0, "0.0", "0"),
+            (2147483647.0, "2147483647.0", "2147483647"),
+            (2147483648.0, "2.147483648e9", "2147483648"),
+            (3e9, "3e9", "3000000000"),
+            (-1.5e10, "-1.5e10", "-15000000000"),
+            (1e21, "1e21", "1e+21"),
+            (1e300, "1e300", "1e+300"),
+            (0.05, "0.05", "0.05"),
+            (1.5e-7, "1.5e-7", "1.5e-7"),
+        ] {
+            assert_eq!(Neutral.double(x), neutral, "{x}");
+            assert_eq!(RSyntax.double(x), r, "{x}");
+            let e = Logic::Double(crate::ir::Double::constant(x).unwrap());
+            assert_eq!(text(&e), neutral);
+            let back = crate::rules::parse::parse(neutral).unwrap();
+            assert_eq!(back.logic(), &e, "{neutral}");
+        }
+    }
+
+    /// A string of the host-neutral text takes r8's escapes alone, and reads
+    /// back to itself; R's takes the escapes of R's `print()`.
+    #[test]
+    fn a_neutral_string_takes_the_escapes_of_r8s_text() {
+        use crate::problem::r::RSyntax;
+        for (s, neutral, r) in [
+            ("a\"b", r#""a\"b""#, r#""a\"b""#),
+            ("a\\b", r#""a\\b""#, r#""a\\b""#),
+            ("a\nb\rc\td", r#""a\nb\rc\td""#, r#""a\nb\rc\td""#),
+            ("\0", r#""\0""#, r#""\000""#),
+            (
+                "\u{1}\u{7f}\u{85}",
+                r#""\u{1}\u{7f}\u{85}""#,
+                r#""\u0001\u007f\u0085""#,
+            ),
+            ("\u{8}", r#""\u{8}""#, r#""\b""#),
+            ("\u{e9}t\u{e9}", "\"\u{e9}t\u{e9}\"", "\"\u{e9}t\u{e9}\""),
+        ] {
+            assert_eq!(Neutral.string(s), neutral, "{s:?}");
+            assert_eq!(RSyntax.string(s), r, "{s:?}");
+            let e = Logic::String(s.into());
+            let back = crate::rules::parse::parse(neutral).unwrap();
+            assert_eq!(back.logic(), &e, "{neutral}");
+        }
+    }
+
+    /// R writes bare every name that R reads bare, r8's reserved words and
+    /// `Sepal.Length` among them, and in backticks R's reserved words and the
+    /// names of the arguments of `...`.
+    #[test]
+    fn r_writes_bare_a_syntactic_r_name() {
+        use crate::problem::r::RSyntax;
+        let r = |j: serde_json::Value| {
+            let e: Logic = serde_json::from_value(j).unwrap();
+            super::text_in(&e, &RSyntax)
+        };
+        for name in ["Sepal.Length", "true", "val", "null", ".a", "value"] {
+            assert!(RSyntax.is_identifier(name), "{name}");
+            assert_eq!(
+                r(serde_json::json!({"val": ["a", name]})),
+                format!("a${name}")
+            );
+        }
+        for name in [
+            "if",
+            "in",
+            "TRUE",
+            "NA",
+            "...",
+            "..1",
+            "..12",
+            "Age (years)",
+            "1x",
+            "_x",
+            ".1",
+        ] {
+            assert!(!RSyntax.is_identifier(name), "{name}");
+        }
+        assert_eq!(r(serde_json::json!({"val": ["a", "..."]})), "a$`...`");
+        assert_eq!(r(serde_json::json!({"val": ["a b"]})), "`a b`");
     }
 
     /// An integer literal is the host's, so that R reads its text back to the

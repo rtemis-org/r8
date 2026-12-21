@@ -39,7 +39,7 @@
 5	rust/crates/rtemis-r8/src/ir/logic.rs
 3	rust/crates/rtemis-r8/src/ir/mod.rs
 5	rust/crates/rtemis-r8/src/ir/number.rs
-4	rust/crates/rtemis-r8/src/rules/text.rs
+1	rust/crates/rtemis-r8/src/rules/text.rs
 1	rust/crates/rtemis-r8/src/rules/ty.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 21	rust/crates/rtemis-r8/src/tree.rs
 1	rust/crates/rtemis-r8/src/validate.rs

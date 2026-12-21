@@ -2443,8 +2443,8 @@ mod tests {
             text(&rules, &options),
             vec![
                 "rule PRESSURES: dbp < sbp",
-                "rule: sbp > 0, when seen",
-                "rule: dbp > 0",
+                "rule: sbp > 0.0, when seen",
+                "rule: dbp > 0.0",
                 "\u{2026} 1 more rule",
             ]
         );

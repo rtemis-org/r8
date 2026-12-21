@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The text of a rule's or a computed column's expression, from the IR: binary operators spaced, a double in its shortest exact form, an integer literal in the host's syntax, vectors as `c(...)`, and a name that is not an identifier in backticks (`rtemis_r8::rules::text::text_in()`). `expect.text` is the host-neutral text; `expect.r`, where given, is R's, which writes an integer literal with the suffix `L`.",
+  "description": "The text of a rule's or a computed column's expression, from the IR: binary operators spaced, a double and a string as the host's literals, an integer literal in the host's syntax, vectors as `c(...)`, and a name that is not an identifier of the host's rule text in backticks (`rtemis_r8::rules::text::text_in()`). `expect.text` is the host-neutral text, which writes a double with a fraction or an exponent and a name outside r8's identifiers in backticks; `expect.r`, where given, is R's, which writes an integer literal with the suffix `L`, a double in its shortest exact form, and a syntactic R name bare.",
   "cases": [
     {
       "id": "binary-operators-spaced",
@@ -26,7 +26,7 @@
     },
     {
       "id": "division-and-a-large-number",
-      "description": "A whole number below 1e21 is written in full digits.",
+      "description": "A whole double within the range of an integer takes `.0` in the host-neutral text, and R writes its digits.",
       "op": "text",
       "input": {
         ">": [
@@ -44,7 +44,8 @@
         ]
       },
       "expect": {
-        "text": "a / 2 > 100000"
+        "text": "a / 2.0 > 100000.0",
+        "r": "a / 2 > 100000"
       }
     },
     {
@@ -119,7 +120,8 @@
         ]
       },
       "expect": {
-        "text": "p < 1e+21"
+        "text": "p < 1e21",
+        "r": "p < 1e+21"
       }
     },
     {
@@ -160,7 +162,8 @@
         ]
       },
       "expect": {
-        "text": "(a + 1) * 2"
+        "text": "(a + 1.0) * 2.0",
+        "r": "(a + 1) * 2"
       }
     },
     {
@@ -187,7 +190,8 @@
         ]
       },
       "expect": {
-        "text": "a - (b - 1)"
+        "text": "a - (b - 1.0)",
+        "r": "a - (b - 1)"
       }
     },
     {
@@ -214,7 +218,8 @@
         ]
       },
       "expect": {
-        "text": "w / h^2"
+        "text": "w / h^2.0",
+        "r": "w / h^2"
       }
     },
     {
@@ -234,7 +239,8 @@
         ]
       },
       "expect": {
-        "text": "(-a)^2"
+        "text": "(-a)^2.0",
+        "r": "(-a)^2"
       }
     },
     {
@@ -322,7 +328,8 @@
         ]
       },
       "expect": {
-        "text": "kernel$gamma <= 10"
+        "text": "kernel$gamma <= 10.0",
+        "r": "kernel$gamma <= 10"
       }
     },
     {
@@ -340,7 +347,8 @@
         ]
       },
       "expect": {
-        "text": "`Sepal.Length` > 5"
+        "text": "`Sepal.Length` > 5.0",
+        "r": "Sepal.Length > 5"
       }
     },
     {
@@ -358,7 +366,8 @@
         ]
       },
       "expect": {
-        "text": "`Age (years)` >= 18"
+        "text": "`Age (years)` >= 18.0",
+        "r": "`Age (years)` >= 18"
       }
     },
     {
@@ -376,7 +385,8 @@
         ]
       },
       "expect": {
-        "text": "`a\\`b` == 1"
+        "text": "`a\\`b` == 1.0",
+        "r": "`a\\`b` == 1"
       }
     },
     {
@@ -394,7 +404,8 @@
         ]
       },
       "expect": {
-        "text": "`a\\\\b` == 1"
+        "text": "`a\\\\b` == 1.0",
+        "r": "`a\\\\b` == 1"
       }
     },
     {
@@ -412,7 +423,8 @@
         ]
       },
       "expect": {
-        "text": "`if` == 1"
+        "text": "`if` == 1.0",
+        "r": "`if` == 1"
       }
     },
     {
@@ -430,7 +442,8 @@
         ]
       },
       "expect": {
-        "text": "`débit` > 0"
+        "text": "`débit` > 0.0",
+        "r": "`débit` > 0"
       }
     },
     {
@@ -485,7 +498,8 @@
         ]
       },
       "expect": {
-        "text": "any(v, .x$`a b` > 0)"
+        "text": "any(v, .x$`a b` > 0.0)",
+        "r": "any(v, .x$`a b` > 0)"
       }
     },
     {
@@ -530,7 +544,8 @@
         ]
       },
       "expect": {
-        "text": "if (d == 0) NA else d"
+        "text": "if (d == 0.0) NA else d",
+        "r": "if (d == 0) NA else d"
       }
     },
     {
@@ -586,7 +601,8 @@
         }]
       },
       "expect": {
-        "text": "count(x > 0)"
+        "text": "count(x > 0.0)",
+        "r": "count(x > 0)"
       }
     },
     {
@@ -657,7 +673,8 @@
         ]
       },
       "expect": {
-        "text": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_unique(g, na.rm = TRUE) < coalesce(z, 0)"
+        "text": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_unique(g, na.rm = TRUE) < coalesce(z, 0.0)",
+        "r": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_unique(g, na.rm = TRUE) < coalesce(z, 0)"
       }
     },
     {
@@ -813,7 +830,7 @@
     },
     {
       "id": "a-reserved-word-as-a-name",
-      "description": "A field or a column named by one of r8's reserved words, `true`, `false`, `null`, `if`, `else`, `in`, or `val`, is written in backticks, in every name of a path.",
+      "description": "A field or a column named by one of r8's reserved words, `true`, `false`, `null`, `if`, `else`, `in`, or `val`, is written in backticks in the host-neutral text, in every name of a path; R reads each bare.",
       "op": "text",
       "input": {
         "===": [
@@ -831,7 +848,46 @@
         ]
       },
       "expect": {
-        "text": "`true` == a$`val`"
+        "text": "`true` == a$`val`",
+        "r": "true == a$val"
+      }
+    },
+    {
+      "id": "double-beyond-the-integer-range",
+      "description": "A whole double beyond the range of an integer is its digits and an exponent in the host-neutral text, where its digits alone are an integer out of range; R writes its digits.",
+      "op": "text",
+      "input": {
+        ">": [
+          {
+            "val": [
+              "n"
+            ]
+          },
+          3000000000
+        ]
+      },
+      "expect": {
+        "text": "n > 3e9",
+        "r": "n > 3000000000"
+      }
+    },
+    {
+      "id": "string-with-control-characters",
+      "description": "A string takes r8's escapes in the host-neutral text, `\\t` and `\\u{...}` for another control character, and the escapes of R's `print()` in R.",
+      "op": "text",
+      "input": {
+        "===": [
+          {
+            "val": [
+              "s"
+            ]
+          },
+          "a\tb\u0001"
+        ]
+      },
+      "expect": {
+        "text": "s == \"a\\tb\\u{1}\"",
+        "r": "s == \"a\\tb\\001\""
       }
     }
   ]

@@ -266,8 +266,8 @@ test_that("a type object prints its fields, defaults, and rules", {
 
 test_that("a rule prints in the notation of rules of every host", {
   # Binary operators spaced, a double in its shortest exact form, an integer
-  # literal as R reads it back, and a name that is not an identifier in
-  # backticks.
+  # literal as R reads it back, and a name that R does not read bare in
+  # backticks: `Sepal.Length` bare, `Age (years)` in backticks.
   expect_identical(
     lines(rule(a / 2 > 1e5)),
     "<r8 rule> a / 2 > 100000"
@@ -276,7 +276,7 @@ test_that("a rule prints in the notation of rules of every host", {
   expect_identical(lines(rule(n >= 100)), "<r8 rule> n >= 100")
   expect_identical(
     lines(rule(`Sepal.Length` > 5 && `Age (years)` >= 18)),
-    "<r8 rule> `Sepal.Length` > 5 && `Age (years)` >= 18"
+    "<r8 rule> Sepal.Length > 5 && `Age (years)` >= 18"
   )
   expect_identical(lines(rule(`if` == 1)), "<r8 rule> `if` == 1")
   expect_identical(lines(calc(`a b` * 2)), "<r8 calc> `a b` * 2")

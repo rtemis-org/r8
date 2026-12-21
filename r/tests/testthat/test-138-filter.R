@@ -248,7 +248,7 @@ test_that("names of columns are whole, and `$` makes a path", {
   expect_identical(kept(x, rule(.x > 5)), 2L)
   expect_identical(
     format(rule(Petal.Width > 1)),
-    "<r8 rule> `Petal.Width` > 1"
+    "<r8 rule> Petal.Width > 1"
   )
   expect_identical(
     format(rule(`Age (years)` > 40)),

@@ -536,7 +536,9 @@ test_that("a minus of a number, a comparison of a comparison, and a reserved wor
     r8_logic(quote(x > -1L))
   ))
   reserved <- r8_logic(quote(true == a$val))
-  expect_identical(r8_rule_text(reserved), "`true` == a$`val`")
+  # R's text writes bare a name that R reads bare, r8's reserved words among
+  # them.
+  expect_identical(r8_rule_text(reserved), "true == a$val")
   expect_identical(r8_logic(str2lang(r8_rule_text(reserved))), reserved)
   each <- r8_logic(quote(each(names = c(), base_type = "double")))
   expect_identical(

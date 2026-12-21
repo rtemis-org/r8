@@ -212,23 +212,25 @@ fn matches_pattern(s: &str) -> bool {
     chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// `true` when `s` is an identifier, a name that satisfies rules 1 and 2
-/// ([`Name::new`]).
-pub fn is_identifier(s: &str) -> bool {
-    matches_pattern(s) && !R_RESERVED.contains(&s) && !RUST_UNESCAPABLE.contains(&s)
+/// `true` when `s` is one of the words of rule 2: an R reserved word, or a
+/// word that Rust cannot escape.
+fn is_reserved(s: &str) -> bool {
+    R_RESERVED.contains(&s) || RUST_UNESCAPABLE.contains(&s)
 }
 
 /// The words that r8's rule text reserves: a name among them is written in
 /// backticks.
 pub(crate) const R8_RESERVED: &[&str] = &["true", "false", "null", "if", "else", "in", "val"];
 
-/// `true` when rule text writes the name `s` of a field or a column bare: an
-/// identifier that is none of r8's reserved words ([`R8_RESERVED`]); every
-/// other name is written in backticks. r8's parser and the writer of rule text
-/// read this one predicate, so that a name has one spelling.
+/// `true` when `s` is an identifier of r8's rule text, which rule text writes
+/// without backticks: a name that satisfies rules 1 and 2 ([`Name::new`]) and
+/// is none of r8's reserved words ([`R8_RESERVED`]). Every other name of a
+/// field or a column is written in backticks. r8's parser and the host-neutral
+/// writer of rule text ([`crate::problem::Syntax::is_identifier`]) read this
+/// one predicate, so that a name has one spelling.
 /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
-pub(crate) fn is_bare_name(s: &str) -> bool {
-    is_identifier(s) && !R8_RESERVED.contains(&s)
+pub fn is_identifier(s: &str) -> bool {
+    matches_pattern(s) && !is_reserved(s) && !R8_RESERVED.contains(&s)
 }
 
 /// `true` when `s` is a reserved word of Rust, Python, or ECMAScript (rule 3).
@@ -247,7 +249,7 @@ impl Name {
         if !matches_pattern(&s) {
             return Err(NameError::Pattern(s));
         }
-        if !is_identifier(&s) {
+        if is_reserved(&s) {
             return Err(NameError::Reserved(s));
         }
         Ok(Name(s.into_boxed_str()))
@@ -586,8 +588,8 @@ mod tests {
     }
 
     #[test]
-    fn identifiers_follow_rules_one_and_two() {
-        for ok in ["age", "Sepal_Length", "x1", "lambda"] {
+    fn identifiers_follow_rules_one_and_two_outside_r8s_reserved_words() {
+        for ok in ["age", "Sepal_Length", "x1", "lambda", "value", "True", "na"] {
             assert!(is_identifier(ok), "{ok}");
         }
         for bad in [
@@ -601,6 +603,11 @@ mod tests {
             "TRUE",
             "self",
             "\u{e9}t\u{e9}",
+            "true",
+            "false",
+            "null",
+            "in",
+            "val",
         ] {
             assert!(!is_identifier(bad), "{bad}");
         }

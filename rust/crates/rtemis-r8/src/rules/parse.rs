@@ -12,7 +12,7 @@
 
 use crate::ir::build::call;
 use crate::ir::{Double, FieldPath, Logic, Operator};
-use crate::name::{Name, is_bare_name, nearest};
+use crate::name::{Name, is_identifier, nearest};
 use crate::rules::INTEGER_MIN;
 use crate::rules::fault::{Among, Fault, Part, Phrase, Shape, if_without_else, phrase};
 use crate::rules::lex::{Parse, ParseError, SourceSpan, Tok, lex, refusal, syntax};
@@ -632,7 +632,7 @@ fn number(text: &str, double: bool, negative: bool, at: SourceSpan) -> Parse<Bui
 /// Refuses a bare name that r8's text writes in backticks, and a name in
 /// backticks that it writes bare.
 fn bare_or_ticked(name: &str, ticked: bool, at: SourceSpan) -> Parse<()> {
-    let bare = is_bare_name(name);
+    let bare = is_identifier(name);
     if ticked && name == ".x" {
         return Err(refusal(
             "rule_syntax",
