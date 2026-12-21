@@ -302,13 +302,13 @@ pub fn convert<'t>(
             });
         }
     }
+    // The position of a name that a rule reads, through an index of `names`.
+    let in_names = NameIndex::new(names.len());
+    let place = |n: &str| in_names.find(n, |j| names[j]).first();
     let changed = |r: &RuleDef| {
-        rule_reads(r).iter().any(|n| {
-            names
-                .iter()
-                .position(|m| *m == n.as_str())
-                .is_some_and(|i| changes[i])
-        })
+        rule_reads(r)
+            .iter()
+            .any(|n| place(n).is_some_and(|i| changes[i]))
     };
 
     // The rules of the table beside those that the type declares.
@@ -386,7 +386,7 @@ pub fn convert<'t>(
             .chain(checked_own.iter().map(|&k| &meta.rules()[k]))
         {
             for n in rule_reads(r) {
-                match names.iter().position(|m| *m == n.as_str()) {
+                match place(&n) {
                     Some(i) => read[i] = true,
                     None => {
                         lacked.insert(n);

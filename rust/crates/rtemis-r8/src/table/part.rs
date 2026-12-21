@@ -1,7 +1,8 @@
 //! What a call checks of the columns that it changes, and of a column that
 //! takes a column that a table's type declares, beside their cells: the unit
 //! of the column ([`units_refusal`]; a check that reports gives
-//! [`crate::metadata::unit_problem`]), and the place of a violated rule among
+//! [`crate::metadata::unit_problem`]), the rules and the columns that a check of
+//! changed columns reads ([`scope`]), and the place of a violated rule among
 //! the table's rules where the call checks the rules that read its columns alone
 //! ([`number_rules`]).
 //!
@@ -14,6 +15,7 @@ use crate::ir::{ColumnDef, RuleDef};
 use crate::metadata::differing_units;
 use crate::name_index::NameIndex;
 use crate::problem::{Segment, pointer};
+use crate::rules::rule_reads;
 use crate::validate::ValueError;
 
 /// The refusal of the first of `columns`, each its name in the result and its
@@ -43,6 +45,48 @@ pub fn units_refusal<'n>(
                 type_name: type_name.to_string(),
             })
         })
+}
+
+/// The rules and the columns that a check of the changed columns of a table
+/// reads ([`scope`]).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Scope {
+    /// The positions of the rules to check, in their order.
+    pub rules: Vec<usize>,
+    /// The positions of the columns to check, in their order.
+    pub columns: Vec<usize>,
+}
+
+/// The scope of a check of the columns of a table, named `names`, of which
+/// `changed` marks those whose cells or types change, against the table's
+/// rules `rules`: each rule that reads a changed column, or every rule where
+/// `every_rule`, and the changed columns with each column that a checked rule
+/// reads. A checked rule that reads a name of no column takes every column, so
+/// that its problem names the columns of the table. Each name is found through
+/// an index, and each rule's names are read once.
+/// spec: R8/class-system#a-tables-own-rules
+pub fn scope(names: &[&str], changed: &[bool], rules: &[RuleDef], every_rule: bool) -> Scope {
+    let index = NameIndex::new(names.len());
+    let mut read = changed.to_vec();
+    let mut checked = Vec::new();
+    for (k, r) in rules.iter().enumerate() {
+        let at: Vec<Option<usize>> = (rule_reads(r).iter())
+            .map(|n| index.find(n, |j| names[j]).first())
+            .collect();
+        if every_rule || at.iter().any(|i| i.is_some_and(|i| changed[i])) {
+            for i in at {
+                match i {
+                    Some(i) => read[i] = true,
+                    None => read.fill(true),
+                }
+            }
+            checked.push(k);
+        }
+    }
+    Scope {
+        rules: checked,
+        columns: (0..names.len()).filter(|&i| read[i]).collect(),
+    }
 }
 
 /// Gives each problem of a rule in `errors` the rule's place among the rules of
@@ -98,7 +142,6 @@ mod tests {
     use crate::diagnostic::{Diagnostic, Refusal};
     use crate::metadata::unit_problem;
     use crate::problem::RSyntax;
-    use crate::rules::rule_reads;
 
     fn column(unit: Option<&str>) -> ColumnDef {
         let mut c =
@@ -264,6 +307,43 @@ mod tests {
         });
         let places: Vec<Option<usize>> = errors.iter().map(|e| e.rule_index).collect();
         assert_eq!(places, [Some(2), None, Some(5)]);
+    }
+
+    #[test]
+    fn a_check_of_changed_columns_reads_the_rules_that_read_them() {
+        let rule = |a: &str, b: &str| -> RuleDef {
+            serde_json::from_value(serde_json::json!(
+                {"invariant": {"<": [{"val": [a]}, {"val": [b]}]}}
+            ))
+            .expect("a rule")
+        };
+        // 20 columns, past the names that an index scans.
+        let names: Vec<String> = (0..20).map(|i| format!("c{i}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut changed = vec![false; 20];
+        changed[17] = true;
+        let rules = [rule("c1", "c2"), rule("c3", "c17"), rule("c19", "c4")];
+        let found = scope(&names, &changed, &rules, false);
+        assert_eq!(
+            found,
+            Scope {
+                rules: vec![1],
+                columns: vec![3, 17]
+            }
+        );
+        // Every rule where the call gives the rules.
+        let found = scope(&names, &changed, &rules, true);
+        assert_eq!(found.rules, [0, 1, 2]);
+        assert_eq!(found.columns, [1, 2, 3, 4, 17, 19]);
+        // A checked rule that reads a name of no column takes every column.
+        let rules = [rule("c17", "x")];
+        let found = scope(&names, &changed, &rules, false);
+        assert_eq!(found.columns, (0..20).collect::<Vec<_>>());
+        assert!(
+            scope(&names, &[false; 20], &rules, false)
+                .columns
+                .is_empty()
+        );
     }
 }
 

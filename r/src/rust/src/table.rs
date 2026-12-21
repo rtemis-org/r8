@@ -3080,33 +3080,18 @@ fn retyped_raven(
         }),
     )
     .with_rules(rules);
-    // The draft of the columns and the rules to check: every column where a
-    // rule reads a name that is none of them, whose problem names the columns
-    // of the table.
-    let place = |n: &str| names.iter().position(|m| *m == n);
-    let checked = |r: &&RuleDef| {
-        every_rule
-            || rtemis_r8::rules::rule_reads(r)
-                .iter()
-                .any(|n| place(n).is_some_and(|i| taken[i]))
-    };
-    let kept: Vec<RuleDef> = meta.rules().iter().filter(checked).cloned().collect();
-    let mut part = taken.clone();
-    for r in &kept {
-        for n in rtemis_r8::rules::rule_reads(r) {
-            match place(&n) {
-                Some(i) => part[i] = true,
-                None => part.fill(true),
-            }
-        }
-    }
-    let pick: Vec<usize> = (0..names.len()).filter(|&i| part[i]).collect();
+    // The draft of the columns and the rules to check.
+    let scope = rtemis_r8::table::part::scope(names, &taken, meta.rules(), every_rule);
+    let kept: Vec<RuleDef> = (scope.rules.iter())
+        .map(|&k| meta.rules()[k].clone())
+        .collect();
+    let pick = scope.columns;
     let draft = named_list(
         &pick.iter().map(|&i| cols[i]).collect::<Vec<_>>(),
         &pick.iter().map(|&i| names[i]).collect::<Vec<_>>(),
     );
     set_rows(unsafe { draft.get() }, h.rows);
-    let draft_meta = meta.gather(&pick).with_rules(kept);
+    let draft_meta = meta.gather(&pick).with_rules(kept.clone());
     // The columns of `h` are stored forms, so only the constraints of the
     // types given are checked.
     let options = rtemis_r8::validate::Options {
@@ -3126,7 +3111,7 @@ fn retyped_raven(
     });
     if !found.errors.is_empty() {
         number_rules(&mut found.errors, &def.rules, meta.rules(), &|r| {
-            checked(&r)
+            kept.contains(r)
         });
         return problems(&found.errors).map(Err);
     }
@@ -3272,14 +3257,6 @@ fn r8_table_schema(x: Robj) -> Result<Robj> {
     let mut out = crate::irser::to_r(&t).map_err(|e| fail(e.to_string()))?;
     out.set_class(["r8_field_type"])?;
     Ok(out)
-}
-
-/// The type that the vector `col`, named `k`, gives a raven's column given no
-/// type (`crate::rview::infer_column()`): a factor with every level of the
-/// column, also one that no row holds.
-fn extra_type(col: SEXP, k: &str) -> Result<FieldType> {
-    crate::rview::infer_column(col)
-        .ok_or_else(|| fail(format!("column `{k}` has no type of a column")))
 }
 
 /// The table value `x` in which each column that `facts` names has those facts
@@ -5043,8 +5020,8 @@ fn r8_column_types(columns: Robj) -> Robj {
     };
     (0..n)
         .map(|i| {
-            extra_type(unsafe { VECTOR_ELT(l, i as R_xlen_t) }, "")
-                .map_or_else(|_| Rstr::na(), |t| Rstr::from(notation(&t)))
+            crate::rview::infer_column(unsafe { VECTOR_ELT(l, i as R_xlen_t) })
+                .map_or_else(Rstr::na, |t| Rstr::from(notation(&t)))
         })
         .collect::<Strings>()
         .into()
