@@ -194,7 +194,7 @@ pub struct ColumnWritten {
 }
 
 /// The facts of a call that refused a value's problems.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Context {
     /// The site of the problems.
     pub site: Site,

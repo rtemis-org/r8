@@ -19,7 +19,10 @@ pub use record::{
     Attempt, ColumnWritten, Context, NoObjects, Objects, Site, Source, TypesArgument,
     assignment_text, given_context, given_suggestions, optional_flag, record, value_refusal,
 };
-pub use site::SiteSuggestion;
+pub use site::{
+    GivenArgument, SiteSuggestion, argument_suggestions, call_suggestions, columns_at,
+    rule_suggestions,
+};
 
 use crate::message::{group_digits, pluralize};
 use crate::problem::action::HostAction;

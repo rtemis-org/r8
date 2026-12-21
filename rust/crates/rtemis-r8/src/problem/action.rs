@@ -103,14 +103,14 @@ pub enum HostAction {
     /// w)` in R. spec: R8/cleanup#typed-messages
     FieldsByName,
     /// Give the names of the columns of the table `of` at the positions
-    /// `index`, as the host writes them, or at positions to fill where
-    /// `index` is `None`: `names(x)[1:2]` in R.
+    /// `index`, or at positions to fill where `index` is `None` or its text
+    /// takes more than 40 characters: `names(x)[1:2]` in R.
     /// spec: R8/cleanup#typed-messages
     ColumnNamesAt {
         /// The table's name in the call.
         of: String,
-        /// The positions as the host writes them.
-        index: Option<Box<str>>,
+        /// The positions, a number or a vector of numbers.
+        index: Option<Box<crate::diagnostic::call::CallExpr>>,
     },
 }
 
@@ -290,7 +290,10 @@ mod tests {
             HostAction::FieldsByName,
             HostAction::ColumnNamesAt {
                 of: "x".into(),
-                index: Some("2:3".into()),
+                index: Some(Box::new(crate::diagnostic::call::CallExpr::Vector(vec![
+                    crate::diagnostic::call::CallExpr::Integer(2),
+                    crate::diagnostic::call::CallExpr::Integer(3),
+                ]))),
             },
         ]
     }

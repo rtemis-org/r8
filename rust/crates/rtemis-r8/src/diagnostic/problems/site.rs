@@ -8,13 +8,16 @@
 use crate::diagnostic::Suggestion;
 use crate::diagnostic::call::{CallExpr, call, variable};
 use crate::diagnostic::messages::named_argument;
-use crate::problem::Syntax;
+use crate::ir::{CharacterType, FieldType};
+use crate::name::QualifiedName;
 use crate::problem::action::HostAction;
+use crate::problem::{Segment, Syntax};
+use crate::validate::ValueError;
 
 /// A suggestion of the site of a value's problems, with the facts that its
 /// words read, which the core words through the host's [`Syntax`].
 /// spec: R8/cleanup#typed-messages
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum SiteSuggestion {
     /// The option `r8.n_threads`, which sets the default threads of R8's
     /// functions, for a refused `n_threads`.
@@ -46,9 +49,9 @@ pub enum SiteSuggestion {
     ColumnNamesAt {
         /// The table's name in the call.
         of: String,
-        /// The positions as the host writes them, `None` where they take
-        /// more than 40 characters.
-        index: Option<Box<str>>,
+        /// The positions given ([`GivenArgument::positions`]), `None` where
+        /// the host read none.
+        index: Option<Box<CallExpr>>,
     },
     /// The parameter `parameter`, which names columns, given the names
     /// `names` of the columns at the positions it received.
@@ -154,6 +157,175 @@ impl SiteSuggestion {
     }
 }
 
+/// The facts of a refused argument that the suggestions of its site read,
+/// which a host reads from the value given after the refusal, so that a
+/// value that passes costs nothing.
+/// spec: R8/cleanup#typed-messages
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GivenArgument {
+    /// The value as a logical of one element, `None` for another value or a
+    /// missing element.
+    pub flag: Option<bool>,
+    /// Whether the value is a vector of numbers without a class.
+    pub numbers: bool,
+    /// The elements of a vector of numbers without a class, an integer as
+    /// [`CallExpr::Integer`] and a double as [`CallExpr::Double`], one element
+    /// alone and two or more in a [`CallExpr::Vector`]; `None` where an
+    /// element is missing or there are more than
+    /// [`GivenArgument::MOST_POSITIONS`].
+    pub positions: Option<CallExpr>,
+}
+
+impl GivenArgument {
+    /// The most elements of a vector of numbers that a host reads into
+    /// [`GivenArgument::positions`].
+    pub const MOST_POSITIONS: usize = 10_000;
+}
+
+/// The most positions for which [`columns_at()`] suggests the names of the
+/// columns.
+const MOST_COLUMNS_AT: usize = 8;
+
+/// `(key, argument, type, given, of) -> suggestions`: the suggestions of the
+/// site of the argument `argument` of R8's argument key `key`
+/// ([`crate::arguments::field_type()`], `""` for a declared type) whose type
+/// `ty` refuses the value `given`. For an option, named `r8.*`, the call that
+/// sets it to the first value of its type or, for the key `threads`, to its
+/// default; for the key `threads`, the option of the default threads; for
+/// `compression`, the string of a logical given; for `field_names`, the
+/// assignment by name; and for `column_names` given as numbers, the names of
+/// the columns of `of` (`x` where it is `None`) at those positions.
+/// spec: R8/cleanup#typed-messages
+pub fn argument_suggestions(
+    key: &str,
+    argument: &str,
+    ty: &FieldType,
+    given: &GivenArgument,
+    of: Option<&str>,
+) -> Vec<SiteSuggestion> {
+    if argument.starts_with("r8.") {
+        return match ty {
+            FieldType::Character(CharacterType {
+                values: Some(v), ..
+            }) if !v.is_empty() => vec![SiteSuggestion::OptionValue {
+                option: argument.to_string(),
+                value: v[0].to_string(),
+            }],
+            _ if key == "threads" => vec![SiteSuggestion::OptionDefault {
+                option: argument.to_string(),
+            }],
+            _ => Vec::new(),
+        };
+    }
+    match key {
+        "threads" => vec![SiteSuggestion::ThreadsOption],
+        "compression" => given
+            .flag
+            .map(|gzip| SiteSuggestion::Compression { gzip })
+            .into_iter()
+            .collect(),
+        "field_names" => vec![SiteSuggestion::FieldsByName],
+        "column_names" if given.numbers => vec![SiteSuggestion::ColumnNamesAt {
+            of: of.unwrap_or("x").to_string(),
+            index: given.positions.clone().map(Box::new),
+        }],
+        _ => Vec::new(),
+    }
+}
+
+/// `(function, errors, by_calc) -> suggestions`: the suggestions of a call of
+/// the typed function `function` whose arguments `errors` refuse, for a
+/// function of R8's own, of the namespace `R8`: the option of the default
+/// threads where a problem is of `n_threads`, and the call with the
+/// `calc()` in its list of entries where a problem is of `by` and `by`
+/// received a `calc()` (`by_calc`).
+/// spec: R8/cleanup#typed-messages
+pub fn call_suggestions(
+    function: &QualifiedName,
+    errors: &[ValueError],
+    by_calc: bool,
+) -> Vec<SiteSuggestion> {
+    if function.namespace.as_str() != "R8" {
+        return Vec::new();
+    }
+    let of = |name: &str| {
+        errors
+            .iter()
+            .any(|e| matches!(e.segments.first(), Some(Segment::Field(n)) if n == name))
+    };
+    let mut out = Vec::new();
+    if of("n_threads") {
+        out.push(SiteSuggestion::ThreadsOption);
+    }
+    if by_calc && of("by") {
+        out.push(SiteSuggestion::ByCalc {
+            function: function.to_string(),
+        });
+    }
+    out
+}
+
+/// `(parameter, positions, name_at) -> suggestion`: the names of the columns
+/// at the positions `positions` ([`GivenArgument::positions`]) given to the
+/// parameter `parameter`, which names the columns of a table, where there
+/// are from one to eight positions, each a whole number from 1 whose column
+/// `name_at` gives (`name_at(1)` is the first column's name); `None`
+/// otherwise.
+/// spec: R8/cleanup#typed-messages
+pub fn columns_at(
+    parameter: &str,
+    positions: &CallExpr,
+    name_at: &dyn Fn(usize) -> Option<String>,
+) -> Option<SiteSuggestion> {
+    let items = match positions {
+        CallExpr::Vector(items) => items.as_slice(),
+        one => std::slice::from_ref(one),
+    };
+    if !(1..=MOST_COLUMNS_AT).contains(&items.len()) {
+        return None;
+    }
+    let names = items
+        .iter()
+        .map(|p| match p {
+            CallExpr::Integer(i) if *i >= 1 => usize::try_from(*i).ok(),
+            CallExpr::Double(d) if d.fract() == 0.0 && *d >= 1.0 && *d <= u32::MAX as f64 => {
+                Some(*d as usize)
+            }
+            _ => None,
+        })
+        .map(|p| p.and_then(name_at))
+        .collect::<Option<Vec<String>>>()?;
+    Some(SiteSuggestion::ColumnsByName {
+        parameter: parameter.to_string(),
+        names,
+    })
+}
+
+/// `(function, errors, rownames_to) -> suggestions`: the suggestions of the
+/// rules over the arguments of `function` that `errors` break: for
+/// `rownames_both` of `R8::to_raven`, the call that keeps the row names in
+/// the column `rownames_to`, the string given to it.
+/// spec: R8/cleanup#typed-messages
+pub fn rule_suggestions(
+    function: &str,
+    errors: &[ValueError],
+    rownames_to: Option<&str>,
+) -> Vec<SiteSuggestion> {
+    errors
+        .iter()
+        .filter(|e| {
+            function == "R8::to_raven"
+                && e.rule
+                    .as_ref()
+                    .is_some_and(|id| id.as_str() == "rownames_both")
+        })
+        .filter_map(|_| rownames_to)
+        .map(|column| SiteSuggestion::RownamesTo {
+            column: column.to_string(),
+        })
+        .collect()
+}
+
 /// The suggestion of the action `a`, whose code the host alone has: the
 /// host's code followed by `gloss`, or `words` alone where the host has no
 /// code.
@@ -205,7 +377,10 @@ mod tests {
             (
                 SiteSuggestion::ColumnNamesAt {
                     of: "d".into(),
-                    index: Some("1:2".into()),
+                    index: Some(Box::new(CallExpr::Vector(vec![
+                        CallExpr::Integer(1),
+                        CallExpr::Integer(2),
+                    ]))),
                 },
                 "names(d)[1:2] gives the names of the columns at these positions",
             ),
@@ -257,5 +432,158 @@ mod tests {
             .text(&Neutral),
             "give the names of the columns at these positions"
         );
+    }
+
+    fn of(field: &str) -> ValueError {
+        ValueError {
+            segments: vec![Segment::Field(field.into())],
+            ..ValueError::default()
+        }
+    }
+
+    fn numbers(items: &[CallExpr]) -> GivenArgument {
+        GivenArgument {
+            numbers: true,
+            positions: Some(match items {
+                [one] => one.clone(),
+                _ => CallExpr::Vector(items.to_vec()),
+            }),
+            ..GivenArgument::default()
+        }
+    }
+
+    /// An argument's site suggests by its key and its value given: an option
+    /// its first value or its default, `compression` the string of a
+    /// logical, and `column_names` the names at the numbers given.
+    #[test]
+    fn an_argument_suggests_by_its_key_and_its_value() {
+        let text = FieldType::Character(CharacterType {
+            values: Some(vec!["platform".into(), "exact".into()].into()),
+            ..CharacterType::default()
+        });
+        let int = FieldType::Integer(crate::ir::IntegerType::default());
+        let none = GivenArgument::default();
+        let lines = |key: &str, arg: &str, ty: &FieldType, g: &GivenArgument| -> Vec<String> {
+            argument_suggestions(key, arg, ty, g, None)
+                .iter()
+                .map(|x| x.text(&RSyntax))
+                .collect()
+        };
+        assert_eq!(
+            lines("", "r8.math", &text, &none),
+            ["options(r8.math = \"platform\") sets the option"]
+        );
+        assert_eq!(
+            lines("threads", "r8.n_threads", &int, &none),
+            ["options(r8.n_threads = NULL) uses the default"]
+        );
+        assert!(lines("flag", "r8.verbose", &int, &none).is_empty());
+        assert_eq!(
+            lines("threads", "n_threads", &int, &none),
+            ["options(r8.n_threads = 2L) sets the default"]
+        );
+        let flag = |b| GivenArgument {
+            flag: Some(b),
+            ..GivenArgument::default()
+        };
+        assert_eq!(
+            lines("compression", "compression", &int, &flag(false)),
+            ["compression = \"none\" writes the file without one"]
+        );
+        assert!(lines("compression", "compression", &int, &none).is_empty());
+        assert_eq!(
+            lines("field_names", "names", &int, &none),
+            ["x[c(\"a\", \"b\")] <- list(v, w) replaces fields by name"]
+        );
+        assert!(lines("column_names", "columns", &int, &none).is_empty());
+        let at = |items: &[CallExpr]| {
+            argument_suggestions("column_names", "columns", &int, &numbers(items), Some("v"))
+                .iter()
+                .map(|x| x.text(&RSyntax))
+                .collect::<Vec<_>>()
+        };
+        let i = CallExpr::Integer;
+        let d = CallExpr::Double;
+        let gloss = " gives the names of the columns at these positions";
+        assert_eq!(at(&[i(5), i(6)]), [format!("names(v)[5:6]{gloss}")]);
+        assert_eq!(at(&[d(1.0), d(3.0)]), [format!("names(v)[c(1, 3)]{gloss}")]);
+        assert_eq!(at(&[i(4), i(2)]), [format!("names(v)[c(4L, 2L)]{gloss}")]);
+        assert_eq!(at(&[d(2.0)]), [format!("names(v)[2]{gloss}")]);
+        let many: Vec<CallExpr> = (0..12).map(|k| i(k * 3)).collect();
+        assert_eq!(at(&many), [format!("names(v)[i]{gloss}")]);
+        let missing = GivenArgument {
+            numbers: true,
+            ..GivenArgument::default()
+        };
+        assert_eq!(
+            argument_suggestions("column_names", "columns", &int, &missing, None)[0].text(&RSyntax),
+            format!("names(x)[i]{gloss}")
+        );
+    }
+
+    /// A call of R8's own function suggests the option of the threads and the
+    /// call of a `calc()` given to `by`; a function of another namespace
+    /// gets neither.
+    #[test]
+    fn a_call_of_r8s_own_function_suggests_by_its_parameters() {
+        let q = |s: &str| QualifiedName::parse(s).unwrap();
+        let errors = [of("n_threads"), of("by")];
+        assert_eq!(
+            call_suggestions(&q("R8::summarize"), &errors, true),
+            [
+                SiteSuggestion::ThreadsOption,
+                SiteSuggestion::ByCalc {
+                    function: "R8::summarize".into()
+                }
+            ]
+        );
+        assert_eq!(
+            call_suggestions(&q("R8::summarize"), &errors[1..], false),
+            []
+        );
+        assert_eq!(call_suggestions(&q("pk::summarize"), &errors, true), []);
+    }
+
+    /// The names of the columns at from one to eight whole positions within
+    /// the table, and none for another value.
+    #[test]
+    fn the_names_at_whole_positions_within_the_table() {
+        let names = ["a", "b", "c"];
+        let name_at = |p: usize| names.get(p - 1).map(|n| n.to_string());
+        let i = CallExpr::Integer;
+        let by_name = |p: &CallExpr| columns_at("columns", p, &name_at);
+        assert_eq!(
+            by_name(&CallExpr::Vector(vec![i(3), CallExpr::Double(1.0)])),
+            Some(SiteSuggestion::ColumnsByName {
+                parameter: "columns".into(),
+                names: vec!["c".into(), "a".into()],
+            })
+        );
+        assert_eq!(by_name(&CallExpr::Double(1.5)), None);
+        assert_eq!(by_name(&i(0)), None);
+        assert_eq!(by_name(&i(4)), None);
+        assert_eq!(by_name(&CallExpr::Vector(vec![i(1); 9])), None);
+        assert_eq!(by_name(&CallExpr::Vector(vec![])), None);
+    }
+
+    /// `rownames_both` of `R8::to_raven` suggests the call that keeps the row
+    /// names in the column given to `rownames_to`.
+    #[test]
+    fn a_rule_over_the_arguments_suggests_its_call() {
+        let both = ValueError {
+            rule: Some(crate::name::Name::new("rownames_both").unwrap()),
+            ..ValueError::default()
+        };
+        assert_eq!(
+            rule_suggestions("R8::to_raven", std::slice::from_ref(&both), Some("id")),
+            [SiteSuggestion::RownamesTo {
+                column: "id".into()
+            }]
+        );
+        assert_eq!(
+            rule_suggestions("R8::to_raven", std::slice::from_ref(&both), None),
+            []
+        );
+        assert_eq!(rule_suggestions("R8::other", &[both], Some("id")), []);
     }
 }

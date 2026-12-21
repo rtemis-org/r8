@@ -38,8 +38,11 @@ use extendr_ffi::{
     STRING_ELT, VECTOR_ELT,
 };
 use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::conversions::{Named, Subject};
-use rtemis_r8::diagnostic::problems::SiteSuggestion;
+use rtemis_r8::diagnostic::problems::{
+    GivenArgument, SiteSuggestion, argument_suggestions, rule_suggestions,
+};
 use rtemis_r8::ir::{
     DoubleType, FieldDef, FieldType, IntegerType, ParamDef, ReturnType, RuleDef, TypeRef,
 };
@@ -1176,8 +1179,7 @@ fn r8_check_args(key: Robj, values: Robj) -> Result<Robj> {
         match validated {
             Err(errors) => {
                 let mut found = columns_suggestions(&sig, unsafe { values.get() });
-                found.extend(threads_suggestion(unsafe { key.get() }, &errors));
-                found.extend(by_suggestion(
+                found.extend(call_suggestions(
                     unsafe { key.get() },
                     &sig,
                     unsafe { values.get() },
@@ -1624,7 +1626,8 @@ fn r8_default_formal(x: Robj, r#type: Robj) -> Result<Robj> {
 /// Checks the argument `x` that holds one value against its declared type, as
 /// a typed function's parameter is checked: the type of a key of R8's
 /// functions (`rtemis_r8::arguments::field_type()`), or a field type. The
-/// problems carry the suggestions of the site (`argument_suggestions()`).
+/// problems carry the suggestions of the site, which the core decides
+/// (`rtemis_r8::diagnostic::problems::argument_suggestions()`).
 ///
 /// @param x The argument.
 /// @param arg Character: The argument's name, or the option's, such as
@@ -1656,7 +1659,7 @@ fn r8_argument_value(x: Robj, arg: &str, key: Robj, facts: Robj) -> Result<Robj>
         let of = crate::rview::list_member(unsafe { facts.get() }, "of")
             .and_then(first_string)
             .map(|s| s.into_owned());
-        let found = argument_suggestions(&k, arg, &ty, xs, of.as_deref());
+        let found = argument_suggestions(&k, arg, &ty, &given_argument(xs), of.as_deref());
         return problems_with(&errors, found);
     }
     Ok(normalize(xs, &ty, &*docs)?.unwrap_or(x))
@@ -1665,7 +1668,8 @@ fn r8_argument_value(x: Robj, arg: &str, key: Robj, facts: Robj) -> Result<Robj>
 /// The refusal of the argument `arg` of a body in Rust, whose value `x` the
 /// type of the key `key` (`rtemis_r8::arguments::field_type()`) does not take:
 /// the problems, of class `r8_problems`, with the suggestions of the site
-/// (`argument_suggestions()`, with `of` the table's name in the call) and
+/// (`rtemis_r8::diagnostic::problems::argument_suggestions()`, with `of` the
+/// table's name in the call) and
 /// `argument`, the argument's name, from which R's `table_result()` raises
 /// `value_problems_argument`. `None` where the type takes `x`.
 pub(crate) fn argument_refusal(
@@ -1681,7 +1685,7 @@ pub(crate) fn argument_refusal(
     if errors.is_empty() {
         return Ok(None);
     }
-    let found = argument_suggestions(key, arg, &ty, x, of);
+    let found = argument_suggestions(key, arg, &ty, &given_argument(x), of);
     let errors = crate::caller::problems(&errors);
     let held = crate::value_errors::value_errors_with(&errors, found);
     let mut r: Robj = list!(errors = held, argument = arg).into();
@@ -1689,106 +1693,9 @@ pub(crate) fn argument_refusal(
     Ok(Some(r))
 }
 
-/// The positions `x`, a vector of numbers without attributes, as R code: a
-/// run of at least two integers that rise or fall by 1 as `5:6`, another
-/// integer as `5L`, a whole double as `deparse()` writes it, `2` or `1e+05`,
-/// another double in the shortest form that reads back as the same double, a
-/// missing element as `NA`, `NA_integer_` or `NA_real_` alone, and two
-/// elements or more in `c()`. `None` for another vector, and for more than 20
-/// elements that form no run.
-fn positions_text(x: SEXP) -> Option<String> {
-    use extendr_ffi::{INTEGER_ELT, REAL_ELT};
-    let n = xlen(x);
-    match sexptype(x) {
-        SEXPTYPE::INTSXP => {
-            let at = |k: usize| unsafe { INTEGER_ELT(x, k as isize) };
-            if n >= 2 && at(0) != i32::MIN {
-                let step = i64::from(at(1)) - i64::from(at(0));
-                let run = (step == 1 || step == -1)
-                    && (1..n).all(|k| {
-                        at(k) != i32::MIN && i64::from(at(k)) - i64::from(at(k - 1)) == step
-                    });
-                if run {
-                    return Some(format!("{}:{}", at(0), at(n - 1)));
-                }
-            }
-            if n > 20 {
-                return None;
-            }
-            let items: Vec<String> = (0..n)
-                .map(|k| match at(k) {
-                    i32::MIN if n == 1 => "NA_integer_".to_string(),
-                    i32::MIN => "NA".to_string(),
-                    i => format!("{i}L"),
-                })
-                .collect();
-            Some(listed(items, n, "integer(0)"))
-        }
-        SEXPTYPE::REALSXP => {
-            if n > 20 {
-                return None;
-            }
-            let items: Vec<String> = (0..n)
-                .map(|k| match unsafe { REAL_ELT(x, k as isize) } {
-                    v if n == 1 && crate::rview::is_na_real(v) => "NA_real_".to_string(),
-                    v => double_text(v),
-                })
-                .collect();
-            Some(listed(items, n, "numeric(0)"))
-        }
-        _ => None,
-    }
-}
-
-/// The elements `items` of a vector of `n` elements as R code: `empty` for
-/// none, the element alone for one, and `c()` of them otherwise.
-fn listed(items: Vec<String>, n: usize, empty: &str) -> String {
-    match n {
-        0 => empty.to_string(),
-        1 => items.into_iter().next().unwrap_or_default(),
-        _ => format!("c({})", items.join(", ")),
-    }
-}
-
-/// The double `v` as R code: `NA`, `NaN`, `Inf`, and `-Inf`; a whole number
-/// below 1e15 in magnitude as `deparse()` writes it, in fixed notation, or in
-/// scientific notation where that is shorter, as `1e+05`; and another number in
-/// the shortest form that reads back as the same double.
-fn double_text(v: f64) -> String {
-    if crate::rview::is_na_real(v) {
-        return "NA".to_string();
-    }
-    if v.is_nan() {
-        return "NaN".to_string();
-    }
-    if v.is_infinite() {
-        return if v > 0.0 { "Inf" } else { "-Inf" }.to_string();
-    }
-    if v.fract() != 0.0 || v.abs() >= 1e15 {
-        return format!("{v}");
-    }
-    let fixed = format!("{}", v as i64);
-    let (sign, digits) = fixed
-        .strip_prefix('-')
-        .map_or(("", fixed.as_str()), |d| ("-", d));
-    let mantissa = digits.trim_end_matches('0');
-    if mantissa.is_empty() {
-        return fixed;
-    }
-    let exponent = digits.len() - 1;
-    let sci = if mantissa.len() > 1 {
-        format!("{sign}{}.{}e+{exponent:02}", &mantissa[..1], &mantissa[1..])
-    } else {
-        format!("{sign}{mantissa}e+{exponent:02}")
-    };
-    if sci.len() < fixed.len() { sci } else { fixed }
-}
-
 /// The suggestions of the parameters that name the columns of another
-/// (`columns_of`) and received positions: each parameter with the names of the
-/// columns at those positions, as R writes them, `columns = c("a", "b")`,
-/// where every position is a whole number within the columns of the table and
-/// there are at most eight.
+/// (`columns_of`) and received positions: each parameter with the names of
+/// the columns at those positions ([`positions_suggestion()`]).
 fn columns_suggestions(sig: &Signature, list: SEXP) -> Vec<SiteSuggestion> {
     let mut out = Vec::new();
     for slot in &sig.slots {
@@ -1804,142 +1711,85 @@ fn columns_suggestions(sig: &Signature, list: SEXP) -> Vec<SiteSuggestion> {
     out
 }
 
-/// The suggestion of the option that sets the default threads, where the
-/// function of the key `key` is one of R8's and a problem of its arguments is of
-/// the parameter `n_threads`, which takes the threads of the work in Rust in
-/// every function of R8: [`SiteSuggestion::ThreadsOption`], as
-/// [`argument_suggestions()`] gives it for the key `threads`.
-fn threads_suggestion(key: SEXP, errors: &[ValueError]) -> Option<SiteSuggestion> {
-    let own = unsafe { CStr::from_ptr(R_CHAR(PRINTNAME(key))) }
-        .to_bytes()
-        .starts_with(b"R8::");
-    let threads = errors
-        .iter()
-        .any(|e| matches!(e.segments.first(), Some(Segment::Field(n)) if n == "n_threads"));
-    (own && threads).then_some(SiteSuggestion::ThreadsOption)
-}
-
-/// The suggestion of the call to write where the function of the key `key` is
-/// one of R8's and its parameter `by`, whose strings name the key columns,
-/// received a `calc()` value, among the forced parameters `list` of the
-/// signature `sig`, and a problem of its arguments is of `by`: the `calc()`
-/// in the list of entries before it, and the key columns by name.
-fn by_suggestion(
+/// The suggestions of a call of the typed function of the key `key` whose
+/// arguments `errors` refuses, among the forced parameters `list` of the
+/// signature `sig`, which the core decides from the function's qualified
+/// name and whether `by` received a `calc()` value
+/// ([`rtemis_r8::diagnostic::problems::call_suggestions()`]).
+fn call_suggestions(
     key: SEXP,
     sig: &Signature,
     list: SEXP,
     errors: &[ValueError],
-) -> Option<SiteSuggestion> {
+) -> Vec<SiteSuggestion> {
     let name = unsafe { CStr::from_ptr(R_CHAR(PRINTNAME(key))) }.to_string_lossy();
-    if !name.starts_with("R8::") {
-        return None;
-    }
-    let slot = sig.slots.iter().find(|s| &*s.name == "by")?;
-    let by = errors
-        .iter()
-        .any(|e| matches!(e.segments.first(), Some(Segment::Field(n)) if n == "by"));
-    let calc = crate::rview::inherits(unsafe { VECTOR_ELT(list, slot.at as isize) }, "r8_calc");
-    (by && calc).then(|| SiteSuggestion::ByCalc {
-        function: name.into_owned(),
-    })
+    let Ok(function) = QualifiedName::parse(&name) else {
+        return Vec::new();
+    };
+    let by_calc = (sig.slots.iter().find(|s| &*s.name == "by")).is_some_and(|s| {
+        crate::rview::inherits(unsafe { VECTOR_ELT(list, s.at as isize) }, "r8_calc")
+    });
+    rtemis_r8::diagnostic::problems::call_suggestions(&function, errors, by_calc)
 }
 
 /// The suggestion for the parameter `name`, whose strings name the columns of
-/// the table `table` (`columns_of`), where it received the positions `x`: the
-/// names of the columns at those positions, as R writes them, `columns =
-/// c("a", "b")`, where every position is a whole number within the columns
-/// of the table and there are at most eight; `None` otherwise.
+/// the table `table` (`columns_of`), where it received the positions `x`,
+/// which the core decides ([`rtemis_r8::diagnostic::problems::columns_at()`])
+/// over the names of `table`; `None` where `x` holds no positions.
 pub(crate) fn positions_suggestion(name: &str, x: SEXP, table: SEXP) -> Option<SiteSuggestion> {
+    let positions = given_argument(x).positions?;
     let names = attr(table, sym_names());
-    if sexptype(names) != SEXPTYPE::STRSXP || attrib_count(x) != 0 {
+    if sexptype(names) != SEXPTYPE::STRSXP {
         return None;
     }
-    let n = xlen(x);
-    if !(1..=8).contains(&n) {
-        return None;
-    }
-    // Read element by element, which serves an ALTREP vector such as `1:2`.
-    let positions: Option<Vec<usize>> = match sexptype(x) {
-        SEXPTYPE::INTSXP => (0..n)
-            .map(|k| unsafe { extendr_ffi::INTEGER_ELT(x, k as isize) })
-            .map(|p| (p > 0).then_some(p as usize))
-            .collect(),
-        SEXPTYPE::REALSXP => (0..n)
-            .map(|k| unsafe { extendr_ffi::REAL_ELT(x, k as isize) })
-            .map(|p| (p.fract() == 0.0 && p >= 1.0).then_some(p as usize))
-            .collect(),
-        _ => None,
+    let name_at = |p: usize| {
+        (p <= xlen(names))
+            .then(|| string_elt(names, p - 1))
+            .flatten()
+            .map(|c| c.into_owned())
     };
-    let columns: Vec<String> = positions?
-        .iter()
-        .map(|&p| {
-            (p <= xlen(names))
-                .then(|| string_elt(names, p - 1))
-                .flatten()
-                .map(|c| c.into_owned())
-        })
-        .collect::<Option<_>>()?;
-    Some(SiteSuggestion::ColumnsByName {
-        parameter: name.to_string(),
-        names: columns,
-    })
+    rtemis_r8::diagnostic::problems::columns_at(name, &positions, &name_at)
 }
 
-/// The suggestions of the site of an argument `arg` of the key `key` and the
-/// type `ty` that refuses its value `x`, which the core words: for an
-/// option, the call that sets it to its first value or to the default; for
-/// `n_threads`, the option that sets the default; for `compression`, the
-/// string of `TRUE` or `FALSE`; for `field_names`, the assignment by name; and
-/// for `column_names` given as positions, the names at those positions, from
-/// `of`, the table's name in the call, `x` where it is `None`, and the
-/// positions as R code (`positions_text()`), `i` where they take more than 40
-/// characters.
-fn argument_suggestions(
-    key: &str,
-    arg: &str,
-    ty: &FieldType,
-    x: SEXP,
-    of: Option<&str>,
-) -> Vec<SiteSuggestion> {
-    use rtemis_r8::ir::CharacterType;
-    if arg.starts_with("r8.") {
-        return match ty {
-            FieldType::Character(CharacterType {
-                values: Some(v), ..
-            }) if !v.is_empty() => vec![SiteSuggestion::OptionValue {
-                option: arg.to_string(),
-                value: v[0].to_string(),
-            }],
-            _ if key == "threads" => vec![SiteSuggestion::OptionDefault {
-                option: arg.to_string(),
-            }],
-            _ => Vec::new(),
-        };
-    }
-    let flag = || {
-        (sexptype(x) == SEXPTYPE::LGLSXP && xlen(x) == 1)
-            .then(|| unsafe { *extendr_ffi::LOGICAL(x) })
-    };
-    match key {
-        "threads" => vec![SiteSuggestion::ThreadsOption],
-        "compression" => match flag() {
-            Some(1) => vec![SiteSuggestion::Compression { gzip: true }],
-            Some(0) => vec![SiteSuggestion::Compression { gzip: false }],
-            _ => Vec::new(),
-        },
-        "field_names" => vec![SiteSuggestion::FieldsByName],
-        "column_names"
-            if matches!(sexptype(x), SEXPTYPE::INTSXP | SEXPTYPE::REALSXP)
-                && unsafe { extendr_ffi::Rf_isObject(x) } == extendr_ffi::Rboolean::FALSE =>
-        {
-            vec![SiteSuggestion::ColumnNamesAt {
-                of: of.unwrap_or("x").to_string(),
-                index: positions_text(x)
-                    .filter(|i| i.chars().count() <= 40)
-                    .map(String::into_boxed_str),
-            }]
+/// The facts of the argument `x` that the suggestions of its site read: a
+/// logical of one element, and the elements of a vector of numbers without
+/// a class, read element by element, which serves an ALTREP vector such as
+/// `1:2`.
+fn given_argument(x: SEXP) -> GivenArgument {
+    use extendr_ffi::{INTEGER_ELT, REAL_ELT};
+    let n = xlen(x);
+    let flag = (sexptype(x) == SEXPTYPE::LGLSXP && n == 1)
+        .then(|| unsafe { *extendr_ffi::LOGICAL(x) })
+        .and_then(|b| (b != i32::MIN).then_some(b != 0));
+    let plain = unsafe { extendr_ffi::Rf_isObject(x) } == extendr_ffi::Rboolean::FALSE;
+    let numbers = plain && matches!(sexptype(x), SEXPTYPE::INTSXP | SEXPTYPE::REALSXP);
+    let elements: Option<Vec<CallExpr>> = (numbers && n <= GivenArgument::MOST_POSITIONS)
+        .then(|| {
+            (0..n)
+                .map(|k| match sexptype(x) {
+                    SEXPTYPE::INTSXP => match unsafe { INTEGER_ELT(x, k as isize) } {
+                        i32::MIN => None,
+                        i => Some(CallExpr::Integer(i64::from(i))),
+                    },
+                    _ => match unsafe { REAL_ELT(x, k as isize) } {
+                        v if crate::rview::is_na_real(v) => None,
+                        v => Some(CallExpr::Double(v)),
+                    },
+                })
+                .collect()
+        })
+        .flatten();
+    let positions = elements.map(|mut e| {
+        if e.len() == 1 {
+            e.remove(0)
+        } else {
+            CallExpr::Vector(e)
         }
-        _ => Vec::new(),
+    });
+    GivenArgument {
+        flag,
+        numbers,
+        positions,
     }
 }
 
@@ -1967,20 +1817,9 @@ fn r8_argument_rules(fun: &str, values: List) -> Result<Robj> {
     if errors.is_empty() {
         return Ok(().into());
     }
-    let mut found = Vec::new();
-    for e in &errors {
-        if fun == "R8::to_raven"
-            && e.rule
-                .as_ref()
-                .is_some_and(|id| id.as_str() == "rownames_both")
-            && let Some(to) =
-                crate::rview::list_member(vs, "rownames_to").and_then(crate::rview::first_string)
-        {
-            found.push(SiteSuggestion::RownamesTo {
-                column: to.into_owned(),
-            });
-        }
-    }
+    let rownames_to =
+        crate::rview::list_member(vs, "rownames_to").and_then(crate::rview::first_string);
+    let found = rule_suggestions(fun, &errors, rownames_to.as_deref());
     problems_with(&errors, found)
 }
 
@@ -2398,7 +2237,7 @@ extendr_module! {
 
 #[cfg(test)]
 mod tests {
-    use super::{FieldType, classed_element, double_text, position_text};
+    use super::{FieldType, classed_element, position_text};
 
     /// Each classed kind's `type_vec()` form names the position whose key
     /// `classed_element()` reads, and every S3 class of a field type of R's
@@ -2434,33 +2273,5 @@ mod tests {
         );
         assert_eq!(position_text("vector of double"), "vector of double");
         assert_eq!(position_text("data.frame"), "data.frame");
-    }
-
-    /// A double as R's `deparse()` writes it, the notation of a whole number
-    /// included: fixed, or scientific where that is shorter.
-    #[test]
-    fn a_double_reads_as_deparse_writes_it() {
-        let cases = [
-            (0.0, "0"),
-            (2.0, "2"),
-            (-1.0, "-1"),
-            (10000.0, "10000"),
-            (100000.0, "1e+05"),
-            (-100000.0, "-1e+05"),
-            (120000.0, "120000"),
-            (123456.0, "123456"),
-            (1e6, "1e+06"),
-            (1200000.0, "1200000"),
-            (25000000.0, "2.5e+07"),
-            (3e10, "3e+10"),
-            (1e14, "1e+14"),
-            (1.5, "1.5"),
-            (f64::NAN, "NaN"),
-            (f64::INFINITY, "Inf"),
-            (f64::NEG_INFINITY, "-Inf"),
-        ];
-        for (v, text) in cases {
-            assert_eq!(double_text(v), text, "{v}");
-        }
     }
 }

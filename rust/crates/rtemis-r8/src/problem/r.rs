@@ -475,6 +475,9 @@ impl Syntax for RSyntax {
             }
             A::FieldsByName => Some("x[c(\"a\", \"b\")] <- list(v, w)".to_string()),
             A::ColumnNamesAt { of, index } => {
+                let index = (index.as_deref())
+                    .map(|i| self.call(i))
+                    .filter(|i| i.chars().count() <= 40);
                 Some(format!("names({of})[{}]", index.as_deref().unwrap_or("i")))
             }
         }
