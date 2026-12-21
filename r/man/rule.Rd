@@ -170,6 +170,7 @@ the R functions of the same name, or exist in rules only:\tabular{ll}{
    \code{non_decreasing(x)}, \code{non_increasing(x)} \tab The vector \code{x} is in order. \cr
    \code{&}, \verb{\|} \tab The same as \code{&&} and \verb{\|\|}. \cr
    \code{==} \tab Strict equality: values of different types are never equal. \cr
+   \code{{ expr }} \tab The same as \code{expr}: braces hold one expression, and \code{{}} or braces of two or more expressions are refused. \cr
    \code{val(expr)} \tab The value of the R expression \code{expr}, a constant. \cr
    \code{each(...)} \tab The columns that a selection gives, in an expression of \code{\link[=calc]{calc()}}: one result column for each. \cr
    \code{n()}, \code{count(cond)} \tab The rows of a table or of a group, and those where \code{cond} is true. \cr
