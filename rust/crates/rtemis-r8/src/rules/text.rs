@@ -28,7 +28,7 @@
 //! ([`text`]). spec: R8/raven#summaries
 
 use crate::ir::{FieldPath, Logic, Operator};
-use crate::problem::{Neutral, Syntax};
+use crate::problem::{Neutral, Notation, Syntax};
 use crate::rules::spelling::{self, Form};
 
 /// The text of `e` in the host-neutral syntax.
@@ -38,33 +38,36 @@ pub fn text(e: &Logic) -> String {
 
 /// The text of `e` in the syntax `s`.
 pub fn text_in(e: &Logic, s: &dyn Syntax) -> String {
-    Writer { s }.write(e)
+    Writer {
+        s,
+        notation: s.notation(),
+    }
+    .write(e)
 }
 
-/// The writer of the text of an expression in a host's syntax.
+/// The writer of the text of an expression in a host's syntax and its
+/// notation ([`Syntax::notation`]).
 struct Writer<'s> {
     s: &'s dyn Syntax,
+    notation: Notation,
 }
 
-/// The precedence of the comparisons, which take no comparison as an operand
+/// The precedence of R's comparisons, which take no comparison as an operand
 /// without parentheses on either side: R's parser refuses `a < b < c`.
 const COMPARISON: u8 = 4;
 
-/// The precedence that the operand of `!` takes without parentheses, that of
-/// R's prefix `-`: R reads `!a == b` as `!(a == b)` and r8 as `(!a) == b`, so
-/// `!` before an operation looser than `^` writes it in parentheses,
-/// `!(a == b)`, a text that both read alike; `!!a` takes none.
+/// The precedence that the operand of `!` takes without parentheses in R,
+/// that of R's prefix `-`: R reads `!a == b` as `!(a == b)` and r8 as
+/// `(!a) == b`, so `!` before an operation looser than `^` writes it in
+/// parentheses, `!(a == b)`, a text that both read alike; `!!a` takes none.
 /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 const NOT_OPERAND: u8 = 8;
 
-/// The binding strength of an infix or prefix operator, after R's
+/// The binding strength of an infix or prefix operator in R, after R's
 /// `?Syntax`: a larger value binds more tightly.
 fn precedence(op: Operator, unary: bool) -> Option<u8> {
     Some(match op {
         Operator::Pow => 9,
-        // An `if` as an operand takes parentheses: R reads `if (a) b else c + 1`
-        // as `if (a) b else (c + 1)`.
-        Operator::If => 0,
         Operator::Sub if unary => 8,
         Operator::In => 7,
         Operator::FloorMod | Operator::FloorDiv => 7,
@@ -83,23 +86,50 @@ fn precedence(op: Operator, unary: bool) -> Option<u8> {
     })
 }
 
-/// The infix spelling of a binary operator ([`spelling::SPELLINGS`]).
-fn infix(op: Operator) -> Option<&'static str> {
-    spelling::r_spelling(op, Form::Infix)
+/// Whether R's text writes `inner`, an operator of one operand where
+/// `unary`, in parentheses as an operand of `outer`, of the form `form`, on
+/// the right where `right`. The base of `^` takes a precedence above `^`'s
+/// own and its exponent `^`'s own, since `^` groups from the right; the
+/// operand of a prefix operator stands on no side.
+fn is_r_parentheses_required(
+    outer: Operator,
+    form: Form,
+    inner: Operator,
+    unary: bool,
+    right: bool,
+) -> bool {
+    let (outer, right) = match (outer, form, right) {
+        (Operator::Pow, _, false) => (10, false),
+        (Operator::Pow, _, true) => (9, false),
+        (Operator::Not, _, _) => (NOT_OPERAND, false),
+        (op, Form::Prefix, _) => (precedence(op, true).unwrap_or(0), false),
+        (op, _, right) => (precedence(op, false).unwrap_or(0), right),
+    };
+    precedence(inner, unary)
+        .is_some_and(|p| p < outer || (p == outer && (right || outer == COMPARISON)))
 }
 
-/// The name that a rule calls a function of the dialect by
-/// ([`spelling::SPELLINGS`]).
-pub(crate) fn function(op: Operator) -> Option<&'static str> {
-    spelling::r_spelling(op, Form::Function)
+/// The form in which r8's text writes `op` of `n` operands as an operand of
+/// another operator: prefix or infix, or `None` for a call, which takes no
+/// parentheses.
+fn r8_form(op: Operator, n: usize) -> Option<Form> {
+    match n {
+        1 => rtemis_r8_parser::r8_spelling(op, Form::Prefix).map(|_| Form::Prefix),
+        2 => rtemis_r8_parser::r8_spelling(op, Form::Infix).map(|_| Form::Infix),
+        _ => None,
+    }
 }
 
 /// The name of the operator `op` in prose, in the syntax `s`, as rule text
 /// writes it: an infix or prefix operator bare (`==`, `!`), a function with
 /// `()` (`nchar()`, `each()`), and `if` as itself; an operator that rule text
 /// does not write by name, such as `val`, by its key in the document form.
-pub fn operator_in(op: Operator, _s: &dyn Syntax) -> String {
-    match (infix(op), function(op), op) {
+pub fn operator_in(op: Operator, s: &dyn Syntax) -> String {
+    match (
+        s.spelling(op, Form::Infix),
+        s.spelling(op, Form::Function),
+        op,
+    ) {
         (Some(i), _, _) => i.to_string(),
         (_, Some(f), _) => format!("{f}()"),
         (_, _, Operator::Not) => "!".to_string(),
@@ -190,9 +220,9 @@ impl Writer<'_> {
         out
     }
 
-    /// A path as its names joined by `$`, `a$b`: a first name `.x`, the
-    /// element of an enclosing `all()` or `any()`, as itself, and each other
-    /// name by [`Writer::name`].
+    /// A path as its names joined by the notation's separator, `a.b` in r8
+    /// and `a$b` in R: a first name `.x`, the element of an enclosing `all()`
+    /// or `any()`, as itself, and each other name by [`Writer::name`].
     fn path(&self, p: &FieldPath) -> String {
         let parts: Vec<String> = p
             .names()
@@ -206,27 +236,38 @@ impl Writer<'_> {
                 }
             })
             .collect();
-        parts.join("$")
+        parts.join(match self.notation {
+            Notation::R8 => ".",
+            Notation::R => "$",
+        })
     }
 
-    /// The text of `e` as the operand of an operator of precedence `outer`, in
-    /// parentheses when it binds less tightly, or as tightly on the side that
-    /// the operator does not group from (`right`) or on either side of a
-    /// comparison.
-    fn operand(&self, e: &Logic, outer: u8, right: bool) -> String {
-        let inner = match e {
+    /// The text of `e` as an operand of `outer`, an operator of the form
+    /// `form`, on the right where `right`: in parentheses where the
+    /// notation's reader reads the operand back only so
+    /// ([`rtemis_r8_parser::is_r8_parentheses_required`],
+    /// [`is_r_parentheses_required`]). An `if` as an operand takes them in
+    /// both, since a bare `if` takes every operator after it into its last
+    /// value.
+    fn operand(&self, e: &Logic, outer: Operator, form: Form, right: bool) -> String {
+        let grouped = match e {
+            Logic::Call {
+                op: Operator::If, ..
+            } => true,
             Logic::Call { op, args, .. } if !spelling::is_variadic_call(*op, args.len()) => {
-                precedence(*op, args.len() == 1)
+                match self.notation {
+                    Notation::R8 => r8_form(*op, args.len()).is_some_and(|inner| {
+                        rtemis_r8_parser::is_r8_parentheses_required(outer, form, *op, inner, right)
+                    }),
+                    Notation::R => {
+                        is_r_parentheses_required(outer, form, *op, args.len() == 1, right)
+                    }
+                }
             }
-            _ => None,
+            _ => false,
         };
         let t = self.write(e);
-        match inner {
-            Some(p) if p < outer || (p == outer && (right || outer == COMPARISON)) => {
-                format!("({t})")
-            }
-            _ => t,
-        }
+        if grouped { format!("({t})") } else { t }
     }
 
     /// The text of a numeric constant: an integer literal in the host's
@@ -240,9 +281,10 @@ impl Writer<'_> {
         }
     }
 
-    /// The text of a value of an `if`: in parentheses where it is an `if`,
-    /// which R would read as the next `else if`.
-    fn branch(&self, e: &Logic) -> String {
+    /// The text of `e` in parentheses where it is an `if`: in r8 a condition
+    /// of an `if`, which r8's parser reads only so, and in R a value of an
+    /// `if`, which R would read as the next `else if`.
+    fn grouped_if(&self, e: &Logic) -> String {
         match e {
             Logic::Call {
                 op: Operator::If, ..
@@ -251,16 +293,58 @@ impl Writer<'_> {
         }
     }
 
+    /// Each condition and value of an `if`, `else if` between them, then the
+    /// final value after `else`: the IR's flat form. In r8 each value is in
+    /// braces, `if a { 1 } else if b { 2 } else { 3 }`, and a final value that
+    /// is an `if` is the nested form, `else { if b { 2 } else { 3 } }`; in R,
+    /// `if (a) 1 else if (b) 2 else 3`, and the nested form takes parentheses,
+    /// `else (if (b) 2 else 3)`.
+    fn if_else(&self, args: &[Logic]) -> String {
+        let mut t = String::new();
+        for (i, pair) in args.chunks(2).enumerate() {
+            if i > 0 {
+                t.push_str(" else ");
+            }
+            let part = match (self.notation, pair) {
+                (Notation::R8, [condition, value]) => format!(
+                    "if {} {{ {} }}",
+                    self.grouped_if(condition),
+                    self.write(value)
+                ),
+                (Notation::R8, [last]) => format!("{{ {} }}", self.write(last)),
+                (Notation::R, [condition, value]) => {
+                    format!("if ({}) {}", self.write(condition), self.grouped_if(value))
+                }
+                (Notation::R, [last]) => self.grouped_if(last),
+                (_, _) => String::new(),
+            };
+            t.push_str(&part);
+        }
+        t
+    }
+
     fn write(&self, e: &Logic) -> String {
         match e {
-            Logic::Null => "NA".to_string(),
-            Logic::Bool(true) => "TRUE".to_string(),
-            Logic::Bool(false) => "FALSE".to_string(),
+            Logic::Null => match self.notation {
+                Notation::R8 => "null",
+                Notation::R => "NA",
+            }
+            .to_string(),
+            Logic::Bool(b) => match (self.notation, b) {
+                (Notation::R8, true) => "true",
+                (Notation::R8, false) => "false",
+                (Notation::R, true) => "TRUE",
+                (Notation::R, false) => "FALSE",
+            }
+            .to_string(),
             Logic::Integer(_) | Logic::Double(_) => self.number(e).unwrap_or_default(),
             Logic::String(s) => self.s.string(s),
             Logic::Array(items) => {
                 let parts: Vec<String> = items.iter().map(|x| self.write(x)).collect();
-                format!("c({})", parts.join(", "))
+                match self.notation {
+                    Notation::R8 => format!("[{}]", parts.join(", ")),
+                    Notation::R => format!("c({})", parts.join(", ")),
+                }
             }
             Logic::Path(p) => self.path(p),
             Logic::Call { op, args, .. } => {
@@ -270,16 +354,17 @@ impl Writer<'_> {
                         x @ Logic::Call {
                             op: Operator::Not, ..
                         } => format!("!{}", self.write(x)),
-                        x => format!("!{}", self.operand(x, NOT_OPERAND, false)),
+                        x => format!("!{}", self.operand(x, *op, Form::Prefix, false)),
                     },
                     // `^` groups from the right: `a^b^c` is `a^(b^c)`.
                     (Operator::Pow, 2) => {
-                        // R reads `-2^2` as `-(2^2)`.
+                        // R and r8 read `-2^2` as `-(2^2)`.
                         let base = match self.number(&args[0]) {
                             Some(n) if n.starts_with('-') => format!("({n})"),
-                            _ => self.operand(&args[0], 10, false),
+                            _ => self.operand(&args[0], *op, Form::Infix, false),
                         };
-                        format!("{base}^{}", self.operand(&args[1], 9, false))
+                        let exponent = self.operand(&args[1], *op, Form::Infix, true);
+                        format!("{base}^{exponent}")
                     }
                     // An aggregate of the cells that are not missing: `na_rm`
                     // as the sole operand of an aggregate that takes it.
@@ -288,9 +373,13 @@ impl Writer<'_> {
                             unreachable!()
                         };
                         let operands: Vec<String> = inner.iter().map(|x| self.write(x)).collect();
+                        let na_rm = match self.notation {
+                            Notation::R8 => "na_rm = true",
+                            Notation::R => "na.rm = TRUE",
+                        };
                         format!(
-                            "{}({}, na.rm = TRUE)",
-                            function(*op).unwrap_or_default(),
+                            "{}({}, {na_rm})",
+                            self.s.spelling(*op, Form::Function).unwrap_or_default(),
                             operands.join(", ")
                         )
                     }
@@ -305,7 +394,7 @@ impl Writer<'_> {
                     // negative literal, and `-(1)` the minus of `1`.
                     (Operator::Sub, 1) => match self.number(&args[0]) {
                         Some(n) => format!("-({n})"),
-                        None => format!("-{}", self.operand(&args[0], 8, false)),
+                        None => format!("-{}", self.operand(&args[0], *op, Form::Prefix, false)),
                     },
                     // A typed function: its qualified name, then its arguments by
                     // name.
@@ -342,27 +431,7 @@ impl Writer<'_> {
                         }
                         format!("each({})", parts.join(", "))
                     }
-                    // Each condition and value, `else if` between them, then
-                    // the final value after `else`: the IR's flat form. A value
-                    // that is an `if` takes parentheses, the nested form.
-                    (Operator::If, n) if n >= 2 => {
-                        let mut t = String::new();
-                        for (i, pair) in args.chunks(2).enumerate() {
-                            if i > 0 {
-                                t.push_str(" else ");
-                            }
-                            match pair {
-                                [condition, value] => t.push_str(&format!(
-                                    "if ({}) {}",
-                                    self.write(condition),
-                                    self.branch(value)
-                                )),
-                                [last] => t.push_str(&self.branch(last)),
-                                _ => {}
-                            }
-                        }
-                        t
-                    }
+                    (Operator::If, n) if n >= 2 => self.if_else(args),
                     // `and`, `or`, `+`, or `*` of another count of operands
                     // than two: a function of the host's name, `and(a, b, c)`
                     // and R's `` `&&`(a, b, c) ``, which takes no parentheses
@@ -375,15 +444,12 @@ impl Writer<'_> {
                             parts.join(", ")
                         )
                     }
-                    (op, 2) if infix(*op).is_some() => {
-                        let p = precedence(*op, false).unwrap_or(0);
-                        format!(
-                            "{} {} {}",
-                            self.operand(&args[0], p, false),
-                            self.s.spelling(*op, Form::Infix).unwrap_or_default(),
-                            self.operand(&args[1], p, true)
-                        )
-                    }
+                    (op, 2) if self.s.spelling(*op, Form::Infix).is_some() => format!(
+                        "{} {} {}",
+                        self.operand(&args[0], *op, Form::Infix, false),
+                        self.s.spelling(*op, Form::Infix).unwrap_or_default(),
+                        self.operand(&args[1], *op, Form::Infix, true)
+                    ),
                     (op, _) => match self.s.spelling(*op, Form::Function) {
                         Some(name) => {
                             let parts: Vec<String> = args.iter().map(|x| self.write(x)).collect();

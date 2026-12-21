@@ -806,6 +806,12 @@ pub trait Syntax: std::fmt::Debug {
         op: crate::ir::Operator,
         form: crate::rules::spelling::Form,
     ) -> Option<&'static str>;
+    /// The notation of the host's rule text, which gives the forms that are
+    /// not one operator's spelling: its constants, arrays, paths, `if`, the
+    /// argument `na_rm`, and the parentheses of an operand
+    /// ([`crate::rules::text::text_in`]).
+    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+    fn notation(&self) -> Notation;
     /// The host's language, as a sentence names it after `in`: `R` in R, and
     /// `the host's language` in the host-neutral syntax, so that a message
     /// of a function of the host, such as `calc_host_function`, names the
@@ -832,6 +838,25 @@ pub trait Syntax: std::fmt::Debug {
         let _ = (l, ty);
         None
     }
+}
+
+/// The notation of a host's rule text ([`Syntax::notation`]), which the
+/// writer of rule text matches exhaustively, so that each notation decides
+/// each form.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Notation {
+    /// r8's text, which r8's parser reads back to the same tree
+    /// ([`crate::rules::parse::parse`]): `true`, `false`, `null`, `[a, b]`,
+    /// `a.b`, `if a { b } else { c }`, `sum(x, na_rm = true)`, and the
+    /// parentheses of r8's precedence
+    /// ([`rtemis_r8_parser::is_r8_parentheses_required`]).
+    R8,
+    /// R's code, which R's reader of rules reads back to the same tree:
+    /// `TRUE`, `FALSE`, `NA`, `c(a, b)`, `a$b`, `if (a) b else c`,
+    /// `sum(x, na.rm = TRUE)`, and the parentheses of R's precedence
+    /// (`?Syntax`).
+    R,
 }
 
 /// The Arrow type that a reader through Arrow gives a Parquet column that R8
@@ -1344,6 +1369,9 @@ impl Syntax for Neutral {
             return rtemis_r8_parser::r8_spelling(op, form);
         }
         r_spelling(op, form)
+    }
+    fn notation(&self) -> Notation {
+        Notation::R
     }
     fn host(&self) -> &'static str {
         "the host's language"
