@@ -262,6 +262,69 @@ fn rule_texts(rules: &[RuleDef], syntax: &dyn Syntax) -> Vec<(Option<String>, St
         .collect()
 }
 
+/// The levels that a bind gives a factor column of values whose levels are
+/// `levels`, each level a text or `None` for `NA`, in the order of R's `c()` of
+/// factors: the first value's levels in their order, then each level of a later
+/// value that is not yet among them, in that value's order; with, for each
+/// value, the map of its codes to the combined levels (`maps[k][c - 1]` is the
+/// new code of the code `c`, from 1), or `None` where each code keeps its
+/// value, as the first value's codes always do. An `NA` level maps to
+/// `missing`. spec: R8/raven#operations
+pub fn combined_levels(levels: &[Vec<Option<String>>], missing: i32) -> CombinedLevels {
+    let mut all: Vec<String> = Vec::new();
+    let mut index: std::collections::HashMap<&str, i32> = std::collections::HashMap::new();
+    for l in levels.iter().flatten().flatten() {
+        if !index.contains_key(l.as_str()) {
+            index.insert(l, all.len() as i32 + 1);
+            all.push(l.clone());
+        }
+    }
+    let maps = levels
+        .iter()
+        .map(|part| {
+            let map: Vec<i32> = part
+                .iter()
+                .map(|l| {
+                    l.as_deref()
+                        .and_then(|l| index.get(l))
+                        .copied()
+                        .unwrap_or(missing)
+                })
+                .collect();
+            let same = map.iter().enumerate().all(|(k, &c)| c == k as i32 + 1);
+            (!same).then_some(map)
+        })
+        .collect();
+    CombinedLevels { levels: all, maps }
+}
+
+/// The combined levels of a factor column of a bind, and the map of each
+/// value's codes ([`combined_levels`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CombinedLevels {
+    /// The levels of the result, in order.
+    pub levels: Vec<String>,
+    /// For each value, the new code of each of its codes, or `None` where its
+    /// codes keep their values.
+    pub maps: Vec<Option<Vec<i32>>>,
+}
+
+/// Writes into `to` each code of `from` through `map` ([`CombinedLevels`]'s
+/// map of one value): `missing` stays `missing`, and a code outside the map
+/// becomes `missing`. spec: R8/raven#operations
+pub fn map_codes(from: &[i32], to: &mut [i32], map: &[i32], missing: i32) {
+    for (t, &c) in to.iter_mut().zip(from) {
+        *t = match c {
+            c if c == missing => missing,
+            c => usize::try_from(c - 1)
+                .ok()
+                .and_then(|k| map.get(k))
+                .copied()
+                .unwrap_or(missing),
+        };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -703,5 +766,30 @@ mod tests {
                 .map_err(|e| matches!(*e, TableRefusal::BindRules { .. })),
             Err(true)
         );
+    }
+
+    #[test]
+    fn combined_levels_follow_cs_order_and_map_each_later_values_codes() {
+        let l = |v: &[Option<&str>]| v.iter().map(|x| x.map(str::to_string)).collect::<Vec<_>>();
+        let combined = combined_levels(
+            &[
+                l(&[Some("a"), Some("b")]),
+                l(&[Some("a"), Some("b")]),
+                l(&[Some("c"), Some("a")]),
+                l(&[None, Some("b")]),
+            ],
+            i32::MIN,
+        );
+        assert_eq!(combined.levels, ["a", "b", "c"]);
+        // The first value's codes and those of a value of the same levels keep
+        // their values; the others map.
+        assert_eq!(
+            combined.maps,
+            [None, None, Some(vec![3, 1]), Some(vec![i32::MIN, 2])]
+        );
+        let mut to = [0; 5];
+        map_codes(&[1, 2, i32::MIN, 3, 0], &mut to, &[3, 1], i32::MIN);
+        // A missing code, and a code outside the map, are missing.
+        assert_eq!(to, [3, 1, i32::MIN, i32::MIN, i32::MIN]);
     }
 }

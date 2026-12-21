@@ -364,7 +364,8 @@ pub(crate) fn is_na_real(x: f64) -> bool {
     rtemis_r8::access::is_na_real(x)
 }
 
-const NA_INT: i32 = i32::MIN;
+/// R's missing integer, `NA_integer_`, and the code of a factor's missing cell.
+pub(crate) const NA_INT: i32 = i32::MIN;
 
 /// The `n` elements at `p`, the data of an R vector; the empty slice for
 /// `n` of 0, whose data pointer R sets to an address that no slice takes, since

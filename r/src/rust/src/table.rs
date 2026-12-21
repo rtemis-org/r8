@@ -41,6 +41,7 @@ use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::assign::{
     AssignCall, GivenColumn, Part as AssignPart, Source, assign, dry_run,
 };
+use rtemis_r8::table::bind::CombinedLevels;
 use rtemis_r8::table::columns::{COLUMN_NAMES, ColumnRow, DESCRIPTION, columns, columns_type};
 use rtemis_r8::table::extract::{ExtractCall, KeptColumn, Rows, extract, kept_columns};
 use rtemis_r8::table::facts::Facts;
@@ -3402,8 +3403,9 @@ fn unique_problems(
 /// and facts, and the same storage, stored types, levels, and zones, since each
 /// column of the result is one column of one type; these cost per column, not
 /// per cell. It gives the columns of an unordered `type_factor_open()` whose
-/// levels differ, which take the combined levels ([`combined_levels()`]), and
-/// each table's codes are mapped to them. It checks no values but those of a
+/// levels differ, which take the combined levels
+/// ([`rtemis_r8::table::bind::combined_levels`]), and `append()` maps each
+/// table's codes to them as it copies them. It checks no values but those of a
 /// unique column, the one constraint that values valid in each table can break
 /// together. spec: R8/raven#operations
 fn bind_rows(xs: &List) -> Result<Robj> {
@@ -3471,21 +3473,23 @@ fn bind_rows(xs: &List) -> Result<Robj> {
         Ok(w) => w,
         Err(refused) => return Ok(refused),
     };
-    let out = append(&parts, rows, writes);
-    let columns: Vec<SEXP> = (0..parts.len())
-        .map(|i| unsafe { VECTOR_ELT(out.get(), i as R_xlen_t) })
-        .collect();
+    // The combined levels of each column whose levels differ, and the map of
+    // each value's codes, which `append()` applies as it copies them.
+    let mut combined: Vec<Option<CombinedLevels>> = vec![None; parts.len()];
     for &i in &combine {
         let levels: Vec<Vec<Option<String>>> = held
             .iter()
             .map(|h| attr_text(h.column(i), crate::rview::sym_levels()))
             .collect();
-        remap_codes(
-            columns[i],
+        combined[i] = Some(rtemis_r8::table::bind::combined_levels(
             &levels,
-            &held.iter().map(|h| h.rows as usize).collect::<Vec<_>>(),
-        );
+            crate::rview::NA_INT,
+        ));
     }
+    let out = append(&parts, rows, writes, &combined);
+    let columns: Vec<SEXP> = (0..parts.len())
+        .map(|i| unsafe { VECTOR_ELT(out.get(), i as R_xlen_t) })
+        .collect();
     let names: Vec<&str> = first.names.iter().map(|s| &**s).collect();
     // The values of each table are valid for the type, and binding keeps each
     // value and each row as it is, so the type's rules over rows hold: a row
@@ -3527,65 +3531,6 @@ fn same_strings(a: SEXP, b: SEXP) -> bool {
         })
 }
 
-/// The levels that a bind gives a factor column of tables whose levels are
-/// `levels`, in the order of R's `c()` of factors: the first table's levels in
-/// their order, then each level of a later table that is not yet among them, in
-/// that table's order. spec: R8/raven#operations
-fn combined_levels(levels: &[Vec<Option<String>>]) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-    for l in levels.iter().flatten().flatten() {
-        if seen.insert(l.clone()) {
-            out.push(l.clone());
-        }
-    }
-    out
-}
-
-/// Sets the combined levels on the bound factor column `col`, whose parts are
-/// the tables' columns of the levels `levels` and of `rows` rows, one after
-/// another, and maps each part's codes to the combined levels. The first
-/// table's levels begin the combined levels, so its codes stay as they are;
-/// a part whose levels are the combined levels' first ones also stays.
-fn remap_codes(col: SEXP, levels: &[Vec<Option<String>>], rows: &[usize]) {
-    let all = combined_levels(levels);
-    let index: std::collections::HashMap<&str, i32> = all
-        .iter()
-        .enumerate()
-        .map(|(k, l)| (l.as_str(), k as i32 + 1))
-        .collect();
-    let x = col;
-    let codes = unsafe { crate::rview::slice_mut(INTEGER(x), xlen(x)) };
-    let mut at = 0usize;
-    for (part, &m) in levels.iter().zip(rows) {
-        let map: Vec<i32> = part
-            .iter()
-            .map(|l| {
-                l.as_deref()
-                    .and_then(|l| index.get(l))
-                    .copied()
-                    .unwrap_or(i32::MIN)
-            })
-            .collect();
-        let same = map.iter().enumerate().all(|(k, &c)| c == k as i32 + 1);
-        if !same {
-            for c in &mut codes[at..at + m] {
-                if *c != i32::MIN {
-                    *c = usize::try_from(*c - 1)
-                        .ok()
-                        .and_then(|k| map.get(k))
-                        .copied()
-                        .unwrap_or(i32::MIN);
-                }
-            }
-        }
-        at += m;
-    }
-    let names: Vec<&str> = all.iter().map(String::as_str).collect();
-    let levels = character(&names);
-    unsafe { extendr_ffi::Rf_setAttrib(x, crate::rview::sym_levels(), levels.get()) };
-}
-
 /// The strings of the attribute `name`, a symbol, of `x`, `None` for `NA`.
 fn attr_text(x: SEXP, name: SEXP) -> Vec<Option<String>> {
     let a = attr(x, name);
@@ -3600,6 +3545,9 @@ fn attr_text(x: SEXP, name: SEXP) -> Vec<Option<String>> {
 enum Part {
     Doubles(*const f64, *mut f64, usize),
     Integers(*const i32, *mut i32, usize),
+    /// A part of a factor's codes, copied through the map of its codes to the
+    /// combined levels, and the map's length.
+    Codes(*const i32, *mut i32, usize, *const i32, usize),
 }
 
 // SAFETY: a thread reads a part that no thread writes, and writes a range of a new
@@ -3611,7 +3559,7 @@ impl Part {
     /// The elements of the part.
     fn len(&self) -> usize {
         match *self {
-            Part::Doubles(_, _, m) | Part::Integers(_, _, m) => m,
+            Part::Doubles(_, _, m) | Part::Integers(_, _, m) | Part::Codes(_, _, m, _, _) => m,
         }
     }
 }
@@ -3628,14 +3576,21 @@ const BLOCK: usize = 1024;
 /// the character vectors, read through their arrays of string pointers and
 /// written in the form `writes` (`crate::strings`); an ALTREP part, whose
 /// array reading would materialize, is read element by element and written
-/// through `SET_STRING_ELT()`.
-fn append(columns: &[Vec<SEXP>], n: usize, writes: StringWrites) -> Robj {
+/// through `SET_STRING_ELT()`. A column of `combined` levels takes them, and
+/// each part of its codes that maps elsewhere is copied through its map
+/// (`rtemis_r8::table::bind::map_codes()`). spec: R8/raven#operations
+fn append(
+    columns: &[Vec<SEXP>],
+    n: usize,
+    writes: StringWrites,
+    combined: &[Option<CombinedLevels>],
+) -> Robj {
     let mut out = NewColumns::with_capacity(columns.len());
     let mut parts: Vec<Part> = Vec::new();
     // Parts of character vectors held in memory: the strings, the new vector,
     // and the place in it.
     let mut texts: Vec<(&[Str], SEXP, usize)> = Vec::new();
-    for column in columns {
+    for (column, combined) in columns.iter().zip(combined) {
         let t = sexptype(column[0]);
         // A call counts the columns of texts where it writes a string.
         if t == SEXPTYPE::STRSXP && n > 0 {
@@ -3647,8 +3602,9 @@ fn append(columns: &[Vec<SEXP>], n: usize, writes: StringWrites) -> Robj {
         unsafe {
             let v = out.alloc(t, n);
             let mut at = 0usize;
-            for &x in column {
+            for (k, &x) in column.iter().enumerate() {
                 let m = xlen(x);
+                let map = combined.as_ref().and_then(|c| c.maps[k].as_deref());
                 // A part of no rows copies nothing; the data pointer of an
                 // empty vector is not aligned, which a copy's checks refuse.
                 if m == 0 {
@@ -3663,9 +3619,16 @@ fn append(columns: &[Vec<SEXP>], n: usize, writes: StringWrites) -> Robj {
                     SEXPTYPE::REALSXP if !p.is_null() => {
                         parts.push(Part::Doubles(p.cast(), REAL(v).add(at), m));
                     }
-                    SEXPTYPE::INTSXP if !p.is_null() => {
-                        parts.push(Part::Integers(p.cast(), INTEGER(v).add(at), m));
-                    }
+                    SEXPTYPE::INTSXP if !p.is_null() => match map {
+                        Some(map) => parts.push(Part::Codes(
+                            p.cast(),
+                            INTEGER(v).add(at),
+                            m,
+                            map.as_ptr(),
+                            map.len(),
+                        )),
+                        None => parts.push(Part::Integers(p.cast(), INTEGER(v).add(at), m)),
+                    },
                     SEXPTYPE::LGLSXP if !p.is_null() => {
                         parts.push(Part::Integers(p.cast(), LOGICAL(v).add(at), m));
                     }
@@ -3676,6 +3639,11 @@ fn append(columns: &[Vec<SEXP>], n: usize, writes: StringWrites) -> Robj {
                     // answers without materializing it.
                     SEXPTYPE::REALSXP | SEXPTYPE::INTSXP | SEXPTYPE::LGLSXP => {
                         copy_region(x, v, t, 0, m, at);
+                        if let Some(map) = map {
+                            let to = crate::rview::slice_mut(INTEGER(v).add(at), m);
+                            let from = to.to_vec();
+                            rtemis_r8::table::bind::map_codes(&from, to, map, crate::rview::NA_INT);
+                        }
                     }
                     _ => {
                         for k in 0..m {
@@ -3689,6 +3657,11 @@ fn append(columns: &[Vec<SEXP>], n: usize, writes: StringWrites) -> Robj {
                 at += m;
             }
             SHALLOW_DUPLICATE_ATTRIB(v, column[0]);
+            if let Some(c) = combined {
+                let names: Vec<&str> = c.levels.iter().map(String::as_str).collect();
+                let levels = character(&names);
+                extendr_ffi::Rf_setAttrib(v, crate::rview::sym_levels(), levels.get());
+            }
         }
     }
     let copy = |ps: &[Part]| {
@@ -3707,6 +3680,12 @@ fn append(columns: &[Vec<SEXP>], n: usize, writes: StringWrites) -> Robj {
                 match p {
                     Part::Doubles(from, to, m) => std::ptr::copy_nonoverlapping(from, to, m),
                     Part::Integers(from, to, m) => std::ptr::copy_nonoverlapping(from, to, m),
+                    Part::Codes(from, to, m, map, k) => rtemis_r8::table::bind::map_codes(
+                        std::slice::from_raw_parts(from, m),
+                        std::slice::from_raw_parts_mut(to, m),
+                        std::slice::from_raw_parts(map, k),
+                        crate::rview::NA_INT,
+                    ),
                 }
             }
         }
