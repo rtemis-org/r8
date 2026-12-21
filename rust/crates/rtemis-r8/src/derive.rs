@@ -1,6 +1,8 @@
 //! Support for `#[derive(R8)]`: Rust types as R8 types.
 //!
-//! [`Encode`] gives a Rust type its R8 field type and its JSON form. It is
+//! [`Encode`] gives a Rust type its R8 field type, its JSON form, and its
+//! typed form, a [`Literal`] of its field type (`to_literal`, `from_literal`).
+//! It is
 //! implemented for `bool`; `i8`, `i16`, `i32`, `u8`, and `u16` (integer);
 //! `u32`, `f32`, `f64`, `i64`, and `u64` (double); `String`; `Vec<T>`;
 //! `Option<T>`; `HashMap<String, T>` and `BTreeMap<String, T>`;
@@ -44,6 +46,17 @@ pub trait Encode: Sized {
     fn encode(&self) -> Result<Value, String>;
     /// A value from its JSON form, which validation has accepted.
     fn decode(v: &Value) -> Result<Self, String>;
+    /// The value as a literal of [`field_type`](Encode::field_type); an `Err`
+    /// for a value outside R8's domain. A type that implements no typed form
+    /// gives the `Err` of [`refusal::no_typed_form`].
+    fn to_literal(&self) -> Result<Literal, String> {
+        Err(refusal::no_typed_form(std::any::type_name::<Self>()))
+    }
+    /// The value of a literal of [`field_type`](Encode::field_type) that
+    /// validation accepted.
+    fn from_literal(_l: &Literal) -> Result<Self, String> {
+        Err(refusal::no_typed_form(std::any::type_name::<Self>()))
+    }
     /// Adds the declarations of the named types this type reaches.
     fn register(_set: &mut DocumentSet) {}
 }
@@ -620,6 +633,15 @@ impl Encode for Bytes {
         }
         Ok(Bytes(out))
     }
+    fn to_literal(&self) -> Result<Literal, String> {
+        Ok(Literal::Raw(self.0.clone().into_boxed_slice()))
+    }
+    fn from_literal(l: &Literal) -> Result<Self, String> {
+        match l {
+            Literal::Raw(b) => Ok(Bytes(b.to_vec())),
+            _ => Err("bytes".to_string()),
+        }
+    }
 }
 
 macro_rules! integer {
@@ -639,6 +661,20 @@ macro_rules! integer {
                 let x = v.as_f64().ok_or("an integer")?;
                 <$t>::try_from(x as i64).map_err(|e| e.to_string())
             }
+            fn to_literal(&self) -> Result<Literal, String> {
+                let x = i64::from(*self);
+                if x == i64::from(i32::MIN) {
+                    return Err(refusal::na_integer());
+                }
+                Ok(Literal::Integer(x as i32))
+            }
+            fn from_literal(l: &Literal) -> Result<Self, String> {
+                let x = number(l).ok_or("an integer")?;
+                if x == f64::from(i32::MIN) {
+                    return Err(refusal::na_integer());
+                }
+                whole(x, stringify!($t))
+            }
         }
     )*};
 }
@@ -648,7 +684,7 @@ integer!(i8, i16, i32, u8, u16);
 const EXACT: i64 = 9_007_199_254_740_991;
 
 macro_rules! double {
-    ($($t:ty => $to:expr, $from:expr);*) => {$(
+    ($($t:ty => $to:expr, $from:expr, $lit:expr, $unlit:expr);*) => {$(
         impl Encode for $t {
             fn field_type() -> FieldType {
                 FieldType::Double(Default::default())
@@ -665,18 +701,90 @@ macro_rules! double {
                 let f: fn(f64) -> Result<$t, String> = $from;
                 f(x)
             }
+            fn to_literal(&self) -> Result<Literal, String> {
+                let f: fn(&$t) -> Result<f64, String> = $lit;
+                f(self).map(|x| Literal::Double(crate::ir::Double::value(x)))
+            }
+            fn from_literal(l: &Literal) -> Result<Self, String> {
+                let f: fn(f64) -> Result<$t, String> = $unlit;
+                f(number(l).ok_or("a number")?)
+            }
         }
     )*};
 }
 double!(
-    f64 => |x| Ok(if *x == 0.0 { 0.0 } else { *x }), Ok;
-    f32 => |x| Ok(if *x == 0.0 { 0.0 } else { f64::from(*x) }), |x| Ok(x as f32);
-    u32 => |x| Ok(f64::from(*x)), |x| u32::try_from(x as i64).map_err(|e| e.to_string());
+    f64 => |x| Ok(if *x == 0.0 { 0.0 } else { *x }), Ok, |x| real(*x), Ok;
+    f32 => |x| Ok(if *x == 0.0 { 0.0 } else { f64::from(*x) }), |x| Ok(x as f32),
+           |x| real(f64::from(*x)), single;
+    u32 => |x| Ok(f64::from(*x)), |x| u32::try_from(x as i64).map_err(|e| e.to_string()),
+           |x| Ok(f64::from(*x)), |x| whole(x, "u32");
     i64 => |x| if x.abs() <= EXACT { Ok(*x as f64) } else { Err(format!("{x} is beyond 2^53 - 1, the range a double holds exactly")) },
-           |x| Ok(x as i64);
+           |x| Ok(x as i64),
+           |x| exact(x.unsigned_abs(), *x as f64), |x| whole(x, "i64");
     u64 => |x| if *x <= EXACT as u64 { Ok(*x as f64) } else { Err(format!("{x} is beyond 2^53 - 1, the range a double holds exactly")) },
-           |x| Ok(x as u64)
+           |x| Ok(x as u64),
+           |x| exact(*x, *x as f64), |x| whole(x, "u64")
 );
+
+/// The number of an integer or a double literal.
+fn number(l: &Literal) -> Option<f64> {
+    match l {
+        Literal::Integer(i) => Some(f64::from(*i)),
+        Literal::Double(d) => Some(d.get()),
+        _ => None,
+    }
+}
+
+/// `x` as a value of the integer type `ty`: a whole number within 2^53 - 1
+/// and within the type's range, each other number refused.
+fn whole<T: TryFrom<i64>>(x: f64, ty: &str) -> Result<T, String> {
+    if !x.is_finite() || x.fract() != 0.0 {
+        return Err(refusal::not_whole(x, ty));
+    }
+    if x.abs() > EXACT as f64 {
+        return Err(refusal::beyond_exact(&crate::problem::number_text(x)));
+    }
+    T::try_from(x as i64).map_err(|_| refusal::out_of_range(x, ty))
+}
+
+/// The double of an integer of magnitude `magnitude`, within 2^53 - 1.
+fn exact(magnitude: u64, x: f64) -> Result<f64, String> {
+    if magnitude <= EXACT as u64 {
+        Ok(x)
+    } else {
+        Err(refusal::beyond_exact(&magnitude_text(magnitude, x)))
+    }
+}
+
+/// The text of the integer of magnitude `magnitude` and the sign of `x`.
+fn magnitude_text(magnitude: u64, x: f64) -> String {
+    if x < 0.0 {
+        format!("-{magnitude}")
+    } else {
+        magnitude.to_string()
+    }
+}
+
+/// A double's literal: Rust's `-0.0` as `0.0`, and R's `NA_real_` refused,
+/// so that a missing value is `Option`'s `None` alone. A NaN and an infinity
+/// are numbers, which validation admits where the field's type does.
+fn real(x: f64) -> Result<f64, String> {
+    if crate::access::is_na_real(x) {
+        return Err(refusal::na_real());
+    }
+    Ok(if x == 0.0 { 0.0 } else { x })
+}
+
+/// `x` as an `f32`: a NaN, an infinity, and a double that `f32` holds
+/// exactly; each other double refused.
+fn single(x: f64) -> Result<f32, String> {
+    let y = x as f32;
+    if x.is_nan() || f64::from(y) == x {
+        Ok(y)
+    } else {
+        Err(refusal::not_single(x))
+    }
+}
 
 impl Encode for bool {
     fn field_type() -> FieldType {
@@ -687,6 +795,15 @@ impl Encode for bool {
     }
     fn decode(v: &Value) -> Result<Self, String> {
         v.as_bool().ok_or_else(|| "a logical".to_string())
+    }
+    fn to_literal(&self) -> Result<Literal, String> {
+        Ok(Literal::Logical(*self))
+    }
+    fn from_literal(l: &Literal) -> Result<Self, String> {
+        match l {
+            Literal::Logical(b) => Ok(*b),
+            _ => Err("a logical".to_string()),
+        }
     }
 }
 
@@ -704,6 +821,18 @@ impl Encode for String {
         v.as_str()
             .map(str::to_string)
             .ok_or_else(|| "a string".to_string())
+    }
+    fn to_literal(&self) -> Result<Literal, String> {
+        if self.contains('\0') {
+            return Err("a string holds U+0000, which R cannot represent".to_string());
+        }
+        Ok(Literal::Character(self.as_str().into()))
+    }
+    fn from_literal(l: &Literal) -> Result<Self, String> {
+        match l {
+            Literal::Character(s) => Ok(s.to_string()),
+            _ => Err("a string".to_string()),
+        }
     }
 }
 
@@ -741,6 +870,18 @@ impl<T: Encode> Encode for Vec<T> {
             .map(T::decode)
             .collect()
     }
+    fn to_literal(&self) -> Result<Literal, String> {
+        self.iter()
+            .map(Encode::to_literal)
+            .collect::<Result<Box<[_]>, _>>()
+            .map(Literal::List)
+    }
+    fn from_literal(l: &Literal) -> Result<Self, String> {
+        match l {
+            Literal::List(xs) => xs.iter().map(T::from_literal).collect(),
+            _ => Err("a sequence".to_string()),
+        }
+    }
     fn register(set: &mut DocumentSet) {
         T::register(set);
     }
@@ -763,6 +904,18 @@ impl<T: Encode> Encode for Option<T> {
             Ok(None)
         } else {
             T::decode(v).map(Some)
+        }
+    }
+    fn to_literal(&self) -> Result<Literal, String> {
+        match self {
+            Some(x) => x.to_literal(),
+            None => Ok(Literal::Null),
+        }
+    }
+    fn from_literal(l: &Literal) -> Result<Self, String> {
+        match l {
+            Literal::Null => Ok(None),
+            _ => T::from_literal(l).map(Some),
         }
     }
     fn register(set: &mut DocumentSet) {
@@ -791,6 +944,24 @@ macro_rules! map {
                     .iter()
                     .map(|(k, x)| T::decode(x).map(|t| (k.clone(), t)))
                     .collect()
+            }
+            fn to_literal(&self) -> Result<Literal, String> {
+                // `String`'s order is the code-point order of a map's keys.
+                let mut keys: Vec<&String> = self.keys().collect();
+                keys.sort();
+                keys.into_iter()
+                    .map(|k| Ok((k.as_str().into(), self[k].to_literal()?)))
+                    .collect::<Result<Box<[_]>, String>>()
+                    .map(Literal::Map)
+            }
+            fn from_literal(l: &Literal) -> Result<Self, String> {
+                match l {
+                    Literal::Map(m) => m
+                        .iter()
+                        .map(|(k, x)| T::from_literal(x).map(|t| (k.to_string(), t)))
+                        .collect(),
+                    _ => Err("a map".to_string()),
+                }
             }
             fn register(set: &mut DocumentSet) {
                 T::register(set);
@@ -985,4 +1156,78 @@ pub fn named_type(name: &str) -> FieldType {
 #[doc(hidden)]
 pub fn name(s: &str) -> Name {
     Name::new(s).expect("the derive checks names")
+}
+
+/// The sentences of a refused typed form, which the derive's generated code,
+/// `rtemis-r8-api`, and the core's impls of [`Encode`] give, so that the core
+/// words each.
+/// spec: R8/cleanup/log/design-2026-12-20-encode.md, "The design", errors
+pub mod refusal {
+    use crate::problem::number_text;
+
+    /// The refusal of a type that implements no typed form.
+    pub fn no_typed_form(ty: &str) -> String {
+        format!("`{ty}` implements no typed form (`to_literal`, `from_literal`)")
+    }
+
+    /// The refusal of `i32::MIN`, R's `NA_integer_`.
+    pub fn na_integer() -> String {
+        "-2147483648 is R's NA_integer_ and has no R8 form".to_string()
+    }
+
+    /// The refusal of an `f64` that holds R's `NA_real_`.
+    pub fn na_real() -> String {
+        "the value is R's NA_real_, which an `f64` does not hold; an `Option<f64>` holds a missing value as `None`".to_string()
+    }
+
+    /// The refusal of `x`, a number that is not whole, at the integer type `ty`.
+    pub fn not_whole(x: f64, ty: &str) -> String {
+        format!(
+            "{} is not a whole number, which `{ty}` holds",
+            number_text(x)
+        )
+    }
+
+    /// The refusal of an integer whose text is `x`, beyond 2^53 - 1.
+    pub fn beyond_exact(x: &str) -> String {
+        format!("{x} is beyond 2^53 - 1, the range a double holds exactly")
+    }
+
+    /// The refusal of `x`, a whole number outside the range of `ty`.
+    pub fn out_of_range(x: f64, ty: &str) -> String {
+        format!("{} is outside the range of `{ty}`", number_text(x))
+    }
+
+    /// The refusal of `x`, a double that `f32` does not hold exactly.
+    pub fn not_single(x: f64) -> String {
+        format!(
+            "{} is a double that `f32` does not hold exactly",
+            number_text(x)
+        )
+    }
+
+    /// The refusal of the field `name`: `reason`, or, for a sensitive field,
+    /// a sentence that withholds the value.
+    pub fn field_failed(name: &str, sensitive: bool, reason: &str) -> String {
+        if sensitive {
+            format!("{name}: the value is refused, and withheld since the field is sensitive")
+        } else {
+            format!("{name}: {reason}")
+        }
+    }
+
+    /// The refusal of the newtype variant `variant`, whose value is no record.
+    pub fn variant_wraps_struct(variant: &str) -> String {
+        format!("variant `{variant}` wraps a struct")
+    }
+
+    /// The refusal of `NA` in a buffer of logicals.
+    pub fn logical_missing() -> String {
+        "NA has no form in a type_vec(type_logical())".to_string()
+    }
+
+    /// The refusal of a holder of a kept R value, of the type `name`.
+    pub fn stub_refusal(name: &str) -> String {
+        format!("the value of a `{name}` is an R value, whose document R reads and writes")
+    }
 }

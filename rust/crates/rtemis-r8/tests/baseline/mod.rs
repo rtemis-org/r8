@@ -27,14 +27,21 @@ pub fn errors(e: &[ValueError]) -> String {
     let mut s = String::new();
     for e in e {
         let rule = e.rule.as_ref().map(|r| r.to_string());
+        // A message is written after a space, so that an empty one ends the
+        // line with no trailing space.
+        let message = if e.message.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", e.message)
+        };
         writeln!(
             s,
-            "  error {} at {:?} rule {:?} index {:?}: {}\n    sentence {:?}\n    fix {:?}",
+            "  error {} at {:?} rule {:?} index {:?}:{}\n    sentence {:?}\n    fix {:?}",
             e.code,
             e.path,
             rule,
             e.rule_index,
-            e.message,
+            message,
             e.sentence(&neutral),
             e.fix(&neutral)
         )

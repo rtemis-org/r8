@@ -447,8 +447,7 @@ impl Encoder<'_> {
             | FieldType::CivilDatetime => self.scalar(x, ft, path),
             FieldType::Raw => match x.as_raw_slice() {
                 Some(b) if self.plain(x, &[], path) => {
-                    rtemis_r8::derive::Encode::encode(&rtemis_r8::derive::Bytes(b.to_vec()))
-                        .unwrap_or(Value::Null)
+                    Value::from(rtemis_r8::access::base64_encode(b))
                 }
                 Some(_) => Value::Null,
                 None => self.mismatch(path, ValueKind::Raw),

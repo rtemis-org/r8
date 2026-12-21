@@ -33,7 +33,7 @@
 613	host:r/R:wording  # raised 2026-12-19: The closings that R passes to a record count against R's wording until step 7
 107	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
-33830	host:r/src/rust/src:lines  # raised 2026-12-20: The raise of 14b-3, a service's refusal reaches R as its record; raised 2026-12-20: a rule without a compiled form is refused; raised 2026-12-20: The raise of 14b-4a, view.c's refusals worded by the core
+33829	host:r/src/rust/src:lines  # raised 2026-12-20: The raise of 14b-3, a service's refusal reaches R as its record; raised 2026-12-20: a rule without a compiled form is refused; raised 2026-12-20: The raise of 14b-4a, view.c's refusals worded by the core
 89	host:r/src/rust/src:raises
 794	host:r/src/rust/src:wording
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes

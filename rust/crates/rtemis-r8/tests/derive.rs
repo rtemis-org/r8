@@ -576,3 +576,152 @@ fn the_baseline_holds() {
     b.decode::<Option<serde_json::Value>>("null");
     b.check();
 }
+
+/// The typed form of `x` equals the literal of its JSON form, and reads back
+/// as `x`; or both forms refuse `x` with one sentence.
+fn same_forms<T: Encode + std::fmt::Debug + PartialEq>(x: T) {
+    use rtemis_r8::ir::Literal;
+    match (x.encode(), x.to_literal()) {
+        (Ok(v), Ok(l)) => {
+            let of = Literal::of(
+                rtemis_r8::access::Json::new(&v),
+                &T::field_type(),
+                &rtemis_r8::rules::NoLookup,
+            )
+            .unwrap();
+            assert_eq!(of, l, "{x:?}");
+            assert_eq!(T::from_literal(&l).unwrap(), x);
+        }
+        (Err(a), Err(b)) => assert_eq!(a, b, "{x:?}"),
+        (a, b) => panic!("{x:?}: the JSON form {a:?}, the typed form {b:?}"),
+    }
+}
+
+#[test]
+fn the_typed_form_of_each_core_type_is_its_json_form() {
+    same_forms(i8::MIN);
+    same_forms(i16::MAX);
+    same_forms(i32::MIN);
+    same_forms(i32::MAX);
+    same_forms(u8::MAX);
+    same_forms(u16::MAX);
+    same_forms(u32::MAX);
+    same_forms(9_007_199_254_740_991_i64);
+    same_forms(-9_007_199_254_740_991_i64);
+    same_forms(9_007_199_254_740_992_i64);
+    same_forms(9_007_199_254_740_992_u64);
+    same_forms(f32::MAX);
+    same_forms(0.1_f32);
+    same_forms(-0.0_f64);
+    same_forms(2.5_f64);
+    same_forms(true);
+    same_forms(String::from("é"));
+    same_forms(String::from("a\u{0}b"));
+    same_forms(Bytes(vec![0, 255]));
+    same_forms(Vec::<f64>::new());
+    same_forms(vec![Some(1), None]);
+    same_forms(std::collections::HashMap::from([
+        ("b".to_string(), 1.5),
+        ("é".to_string(), 2.0),
+        ("a".to_string(), 3.0),
+    ]));
+    same_forms(BTreeMap::from([("b".to_string(), 1), ("a".to_string(), 2)]));
+    same_forms(Some(vec![Bytes(vec![1])]));
+}
+
+#[test]
+fn the_typed_form_refuses_what_its_type_does_not_hold() {
+    use rtemis_r8::ir::{Double, Literal};
+    let d = |x: f64| Literal::Double(Double::value(x));
+    let err = |r: Result<String, String>| r.unwrap_err();
+    // A number that is not whole, beyond 2^53 - 1, or outside the type.
+    assert_eq!(
+        err(i64::from_literal(&d(1.5)).map(|x| x.to_string())),
+        "1.5 is not a whole number, which `i64` holds"
+    );
+    assert_eq!(
+        err(i32::from_literal(&d(1.5)).map(|x| x.to_string())),
+        "1.5 is not a whole number, which `i32` holds"
+    );
+    assert_eq!(
+        err(u64::from_literal(&d(-1.0)).map(|x| x.to_string())),
+        "-1 is outside the range of `u64`"
+    );
+    assert_eq!(
+        err(u32::from_literal(&d(4294967296.0)).map(|x| x.to_string())),
+        "4294967296 is outside the range of `u32`"
+    );
+    assert_eq!(
+        err(u8::from_literal(&Literal::Integer(256)).map(|x| x.to_string())),
+        "256 is outside the range of `u8`"
+    );
+    assert_eq!(
+        err(i8::from_literal(&Literal::Integer(-129)).map(|x| x.to_string())),
+        "-129 is outside the range of `i8`"
+    );
+    assert_eq!(
+        err(i64::from_literal(&d(1e300)).map(|x| x.to_string())),
+        "1e+300 is beyond 2^53 - 1, the range a double holds exactly"
+    );
+    assert_eq!(
+        err(i64::from_literal(&d(f64::NAN)).map(|x| x.to_string())),
+        "NaN is not a whole number, which `i64` holds"
+    );
+    assert_eq!(
+        err(i32::from_literal(&d(-2147483648.0)).map(|x| x.to_string())),
+        "-2147483648 is R's NA_integer_ and has no R8 form"
+    );
+    assert_eq!(
+        i64::from_literal(&d(-9_007_199_254_740_991.0)),
+        Ok(-9_007_199_254_740_991)
+    );
+    assert_eq!(i32::from_literal(&d(3.0)), Ok(3));
+    // `i64::MIN` is refused, with its own text.
+    assert_eq!(
+        i64::MIN.to_literal().unwrap_err(),
+        "-9223372036854775808 is beyond 2^53 - 1, the range a double holds exactly"
+    );
+    // A double that `f32` does not hold exactly.
+    for (x, text) in [
+        (16_777_217.0, "16777217"),
+        (1e-50, "1e-50"),
+        (1e300, "1e+300"),
+    ] {
+        assert_eq!(
+            f32::from_literal(&d(x)).unwrap_err(),
+            format!("{text} is a double that `f32` does not hold exactly")
+        );
+    }
+    assert_eq!(f32::from_literal(&d(0.5)), Ok(0.5));
+    assert_eq!(
+        f32::from_literal(&d(f64::NEG_INFINITY)),
+        Ok(f32::NEG_INFINITY)
+    );
+    assert!(f32::from_literal(&d(f64::NAN)).unwrap().is_nan());
+    // A double that is not finite is a number of its type's literal, which
+    // validation admits where the field's type does.
+    assert_eq!(f64::INFINITY.to_literal(), Ok(d(f64::INFINITY)));
+    assert_eq!(f64::NAN.to_literal(), Ok(d(f64::NAN)));
+    // R's `NA_real_` is no `f64`; `-0.0` is written as `0.0`.
+    let na = f64::from_bits(0x7FF0_0000_0000_07A2);
+    assert!(
+        na.to_literal()
+            .unwrap_err()
+            .starts_with("the value is R's NA_real_")
+    );
+    assert_eq!(
+        (-0.0_f64).to_literal().map(|l| format!("{l:?}")),
+        Ok(format!("{:?}", d(0.0)))
+    );
+    // A missing value is `Option`'s `None` alone.
+    assert_eq!(
+        f64::from_literal(&Literal::Null),
+        Err("a number".to_string())
+    );
+    assert_eq!(Option::<f64>::from_literal(&Literal::Null), Ok(None));
+    // A type without a typed form names itself.
+    assert_eq!(
+        json!(1).to_literal().unwrap_err(),
+        "`serde_json::value::Value` implements no typed form (`to_literal`, `from_literal`)"
+    );
+}

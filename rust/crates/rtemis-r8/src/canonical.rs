@@ -801,8 +801,10 @@ fn collect_contained_types_in_named<'a, A: Access<'a>>(
     match def {
         TypeDef::Struct(s) => {
             out.insert(name.to_string(), s.version);
-            for f in &s.fields {
-                collect_contained_types(v.member(f.name.as_str()), &f.ty, lookup, out);
+            // By position first: a form that holds members in declared order
+            // reads each without a search by name.
+            for (i, f) in s.fields.iter().enumerate() {
+                collect_contained_types(v.member_at(i, f.name.as_str()), &f.ty, lookup, out);
             }
         }
         TypeDef::Enum(e) => {
@@ -826,8 +828,8 @@ fn collect_contained_types_in_named<'a, A: Access<'a>>(
                 },
                 _ => &[],
             };
-            for f in fields {
-                collect_contained_types(v.member(f.name.as_str()), &f.ty, lookup, out);
+            for (i, f) in fields.iter().enumerate() {
+                collect_contained_types(v.member_at(i, f.name.as_str()), &f.ty, lookup, out);
             }
         }
         TypeDef::Table(t) => {

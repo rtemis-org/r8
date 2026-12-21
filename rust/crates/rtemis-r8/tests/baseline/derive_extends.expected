@@ -8,11 +8,11 @@
     sentence Some("`/number` must be at least 1; found 0.")
     fix None
 == pane rules
-  error rule_violation at "" rule Some("ordered") index Some(0): 
+  error rule_violation at "" rule Some("ordered") index Some(0):
     sentence None
     fix None
     diagnosis Diagnosis { invariant: Some(Call { op: Le, args: [Path(FieldPath(["lo"])), Path(FieldPath(["hi"]))] }), when: None, fields: [([Field("lo")], Number("9")), ([Field("hi")], Sensitive)], operands: [], element: None }
-  error rule_violation at "" rule Some("labeled") index Some(1): 
+  error rule_violation at "" rule Some("labeled") index Some(1):
     sentence None
     fix None
     diagnosis Diagnosis { invariant: Some(Call { op: StrictNe, args: [Path(FieldPath(["label"])), String("")] }), when: None, fields: [([Field("label")], String { text: "", cut: false })], operands: [], element: None }
@@ -20,7 +20,7 @@
   value Window { base: Range { lo: 0.0, hi: 10.0, unit: Some("s") }, label: "w" }
   document {"$type":"demo::Window","$types":{"demo::Window":2},"$declarations":{"demo::Window":"sha256:d670b50ae2e23b6eb812f0e930c9b635489f6384930d2b731ad5501d9becbaa3"},"lo":0,"hi":10,"unit":"s","label":"w"}
 == window hi below lo
-  error rule_violation at "" rule Some("ordered") index Some(0): 
+  error rule_violation at "" rule Some("ordered") index Some(0):
     sentence None
     fix None
     diagnosis Diagnosis { invariant: Some(Call { op: Le, args: [Path(FieldPath(["lo"])), Path(FieldPath(["hi"]))] }), when: None, fields: [([Field("lo")], Number("3")), ([Field("hi")], Sensitive)], operands: [], element: None }

@@ -862,9 +862,13 @@ impl<'l, S: Sink> Emitter<'l, S> {
         let cells: HashMap<&str, A> = t.columns.iter().map(|(k, c)| (k.as_ref(), *c)).collect();
         // The columns in the order of the value, each with its type.
         let mut cols: Vec<(Cow<'a, str>, A, FieldType)> = Vec::new();
+        let index = crate::name_index::NameIndex::new(columns.len());
         for (name, c) in &t.columns {
-            if let Some(d) = columns.iter().find(|d| d.field().name.as_str() == name) {
-                cols.push((name.clone(), *c, d.field().ty.clone()));
+            if let Some(i) = index
+                .find(name, |i| columns[i].field().name.as_str())
+                .first()
+            {
+                cols.push((name.clone(), *c, columns[i].field().ty.clone()));
             }
         }
         for (name, ft, _) in &extras {

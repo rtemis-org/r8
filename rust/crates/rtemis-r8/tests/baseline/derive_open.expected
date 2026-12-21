@@ -26,7 +26,7 @@
     sentence Some("`/others/1` has the type `other::Pane`, which is not registered.")
     fix None
 == axis narrow
-  error rule_violation at "/range" rule Some("wide") index Some(1): 
+  error rule_violation at "/range" rule Some("wide") index Some(1):
     sentence None
     fix None
     diagnosis Diagnosis { invariant: Some(Call { op: Ge, args: [Call { op: Sub, args: [Path(FieldPath(["hi"])), Path(FieldPath(["lo"]))] }, Double(1.0)] }), when: None, fields: [([Field("hi")], Number("2.5")), ([Field("lo")], Number("2"))], operands: [([0], Number("0.5"))], element: None }

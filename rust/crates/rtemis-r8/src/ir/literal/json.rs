@@ -349,12 +349,15 @@ impl Writer<'_> {
         fields: &[FieldDef],
         m: &Members,
     ) -> Result<Vec<(Box<str>, Tree)>, LiteralError> {
+        // One index for the record, so that a record of many fields finds
+        // each member's field without a scan of the fields.
+        let index = crate::name_index::NameIndex::new(fields.len());
         m.iter()
             .map(|(k, x)| {
-                let Some(f) = fields.iter().find(|f| f.name.as_str() == &**k) else {
+                let Some(i) = index.find(k, |i| fields[i].name.as_str()).first() else {
                     return Err(Reason::UnknownMember(k.clone()).into());
                 };
-                Ok((k.clone(), self.member(x, &f.ty, k)?))
+                Ok((k.clone(), self.member(x, &fields[i].ty, k)?))
             })
             .collect()
     }
