@@ -29,6 +29,7 @@ use rtemis_r8::diagnostic::codecs::VariantMismatch;
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::name_index::NameIndex;
 use rtemis_r8::problem::r::{r_path, r_string, shown_value};
 use rtemis_r8::problem::{Problem, RSyntax, ValueKind};
 use rtemis_r8::report::field_text;
@@ -735,17 +736,32 @@ impl Encoder<'_> {
         // otherwise that of its vector. spec: R8/class-system#table-metadata
         let meta =
             crate::value::table_metadata(unsafe { x.get() }).filter(|m| m.len() == names.len());
+        // Each name is found through an index of the value's names and of the
+        // declared names; a declared column at its own position by one
+        // comparison.
+        let in_names = NameIndex::new(names.len());
+        let in_columns = NameIndex::new(columns.len());
         let stored = |name: &str| {
             let m = meta?;
-            let i = names.iter().position(|n| n == name)?;
+            let i = in_names.find(name, |j| names[j].as_str()).first()?;
             m.stored_type(i).cloned()
         };
         let mut m = Map::new();
         m.insert("$length".into(), Value::from(n));
         let mut extra_types = Map::new();
-        for (name, col) in names.iter().map(String::as_str).zip(list.values()) {
+        for (i, (name, col)) in names
+            .iter()
+            .map(String::as_str)
+            .zip(list.values())
+            .enumerate()
+        {
             let p = format!("{path}/{}", esc(name));
-            let declared = columns.iter().find(|c| c.field().name.as_str() == name);
+            let declared_at = |j: usize| columns[j].field().name.as_str();
+            let declared = if i < columns.len() && declared_at(i) == name {
+                Some(&columns[i])
+            } else {
+                (in_columns.find(name, declared_at).first()).map(|j| &columns[j])
+            };
             let ft = match declared {
                 Some(c) => c.field().ty.clone(),
                 None if open => match stored(name).or_else(|| infer_column(&col)) {

@@ -1634,7 +1634,9 @@ pub struct TypedColumn<'a, A> {
 
 /// The columns of a table in the order of the value, each with its effective
 /// type and its facts; a column whose type does not read is left out. Empty
-/// where the table does not read.
+/// where the table does not read. Each column finds its declaration at its own
+/// position by one comparison, and otherwise through an index of the declared
+/// names.
 pub fn typed_columns<'a, A: Access<'a>, C: crate::ir::Column>(
     columns: &[C],
     open: bool,
@@ -1647,11 +1649,11 @@ pub fn typed_columns<'a, A: Access<'a>, C: crate::ir::Column>(
         return Vec::new();
     };
     let mut out = Vec::with_capacity(t.columns.len());
+    let index = crate::name_index::NameIndex::new(columns.len());
     for (i, (name, cells)) in t.columns.iter().enumerate() {
-        let declared = columns
-            .iter()
-            .find(|c| c.field().name.as_str() == name.as_ref())
-            .map(|c| &c.field().ty);
+        let declared =
+            crate::name_index::find_at(&index, i, name, |j| columns[j].field().name.as_str())
+                .map(|j| &columns[j].field().ty);
         let Ok(ty) = column_type(&meta, i, name, declared, v, *cells) else {
             continue;
         };
