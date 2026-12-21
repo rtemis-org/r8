@@ -90,7 +90,9 @@ undocumented_params <- function(f) {
 read_call <- function(fs, json, load) {
   json <- document_text(json)
   load_packages(load)
-  r8_read_call(json, names(fs))
+  res <- r8_read_call(json, names(fs))
+  unwrap(res[["refused"]])
+  res
 } # /R8::read_call
 
 

@@ -173,6 +173,8 @@ r8_function_undocumented_params <- function(name) .Call(wrap__r8_function_undocu
 #'   may name.
 #' @return List: `errors`, the problems, and `unchecked`, the rules that the
 #'   check did not decide (`rule_unchecked`), for a call that does not hold;
+#'   `refused`, the refusal of a Rust-stored argument's codec, of the class
+#'   `r8_refused`, which the caller raises (`unwrap()`);
 #'   or `function`, the qualified name, `arguments`, the arguments given in
 #'   their stored R form, by name, `unchecked`, `name`, the symbol under which
 #'   a frame binds the function, and `call`, the call of that symbol with the
@@ -2454,8 +2456,9 @@ r8_literal_text <- function(kind, text) .Call(wrap__r8_literal_text, kind, text)
 #' @param key The method's key, a symbol.
 #' @param values List: The values of the forced parameters.
 #' @return `NULL` when every value is in its stored form; a list, per
-#'   parameter the value in its stored form or `NULL`; or the problems, of
-#'   class `r8_problems`.
+#'   parameter the value in its stored form or `NULL`; the problems, of
+#'   class `r8_problems`; or the refusal of a codec of a parameter's default,
+#'   of class `r8_refused`, which the caller raises (`unwrap()`).
 #' @keywords internal
 #' @noRd
 r8_check_args <- function(key, values) .Call(wrap__r8_check_args, key, values)

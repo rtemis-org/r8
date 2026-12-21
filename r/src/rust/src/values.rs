@@ -1039,8 +1039,31 @@ fn infer_column(col: &Robj) -> Option<FieldType> {
 
 // ------------------------------------------------------------------ decode
 
+/// The decoder of a document's values into their stored R forms, by the
+/// declarations of `lookup`. spec: R8/class-system#c-interface
 pub(crate) struct Decoder<'a> {
     pub(crate) lookup: &'a dyn TypeLookup,
+    /// The record of a Rust-stored value's codec that refused, kept where the
+    /// decoder's error unwinds, for the entry point to raise
+    /// ([`Decoder::refusal`]).
+    refused: std::cell::RefCell<Option<Box<rtemis_r8::diagnostic::Diagnostic>>>,
+}
+
+impl<'a> Decoder<'a> {
+    /// `lookup -> Decoder`: a decoder by the declarations of `lookup`.
+    pub(crate) fn new(lookup: &'a dyn TypeLookup) -> Decoder<'a> {
+        Decoder {
+            lookup,
+            refused: Default::default(),
+        }
+    }
+
+    /// `decoder -> record`: takes the record of the codec that refused a value
+    /// that the decoder built, where the decoder's error is that refusal, and
+    /// leaves none; the caller raises it.
+    pub(crate) fn take_refusal(&self) -> Option<Box<rtemis_r8::diagnostic::Diagnostic>> {
+        self.refused.borrow_mut().take()
+    }
 }
 
 fn na_logical() -> Rbool {
@@ -1195,7 +1218,10 @@ impl Decoder<'_> {
         self.atomic(items(seq), element)
     }
 
-    fn value<'a, N: Node<'a>>(&self, v: N, ft: &FieldType) -> Result<Robj> {
+    /// `(node, type) -> R value`: the stored R form of `v`, a value of the
+    /// field type `ft` in its JSON form, such as an argument of a call
+    /// document.
+    pub(crate) fn value<'a, N: Node<'a>>(&self, v: N, ft: &FieldType) -> Result<Robj> {
         match ft {
             FieldType::Option { inner, .. } => {
                 if v.is_null() {
@@ -1604,7 +1630,11 @@ impl Decoder<'_> {
             None => crate::rust_stored::from_fields(vt, fields),
             Some(v) => crate::rust_stored::from_variant(vt, v, fields),
         }
-        .map_err(|d| fail(d.render(&RSyntax)))?;
+        .map_err(|d| {
+            let e = fail(d.render(&RSyntax));
+            *self.refused.borrow_mut() = Some(d);
+            e
+        })?;
         Ok(unsafe { Robj::from_sexp(crate::rust_stored::wrap(vt, state, id)) })
     }
 }
@@ -1621,9 +1651,7 @@ impl rtemis_r8::reader::HostValues for Values<'_> {
         ty: &FieldType,
     ) -> std::result::Result<rtemis_r8::abi::Sexp, rtemis_r8::reader::HostFailure> {
         use rtemis_r8::reader::HostFailure;
-        let decoder = Decoder {
-            lookup: self.lookup,
-        };
+        let decoder = Decoder::new(self.lookup);
         let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             crate::rust_stored::catch_jump(|| {
                 decoder.value(rtemis_r8::tree::TreeRef::new(node), ty)
@@ -1656,16 +1684,6 @@ impl rtemis_r8::reader::HostValues for Values<'_> {
 }
 
 // ------------------------------------------------------------- entry points
-
-/// The stored R form of a field's value given in its JSON form, such as an
-/// argument of a call document.
-pub(crate) fn decode_field<'a, N: Node<'a>>(
-    v: N,
-    ft: &FieldType,
-    lookup: &dyn TypeLookup,
-) -> Result<Robj> {
-    Decoder { lookup }.value(v, ft)
-}
 
 /// A diagnosis as an R list: `invariant` and `when`, the rule's expressions
 /// as the lists `rule()` builds; `fields`, one line per field read
@@ -1957,9 +1975,16 @@ fn r8_value_from_document(
             let value = unsafe { Robj::from_sexp(crate::rust_stored::wrap(vt, state, id)) };
             return Ok(list!(value = value));
         }
-        Ok(list!(
-            value = Decoder { lookup: &*docs }.named_type(v, &q, None)?
-        ))
+        // A Rust-stored value inside it whose codec refuses: the codec's
+        // refusal, which R raises.
+        let decoder = Decoder::new(&*docs);
+        match decoder.named_type(v, &q, None) {
+            Ok(value) => Ok(list!(value = value)),
+            Err(e) => match decoder.take_refusal() {
+                Some(d) => Ok(list!(refused = crate::table::refusal(&d))),
+                None => Err(e),
+            },
+        }
     })
 }
 

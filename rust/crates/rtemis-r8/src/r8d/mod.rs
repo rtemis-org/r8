@@ -189,6 +189,10 @@ pub enum R8dError {
     HostOnly(Vec<String>),
     /// The host could not build the value read: the code and the reason.
     Build(&'static str, String),
+    /// A package's codec refused the value read: the code of the codec's
+    /// refusal and its sentence, the headline of its record, raised as
+    /// `compiled_error` of that code ([`FileRefused::record`]).
+    Compiled(String, String),
     /// A date-time of the place named, such as `` column `at` ``, holds a
     /// zone that the bundled IANA database does not name (`zone_unknown`), as
     /// a file that a newer database wrote can.
@@ -270,6 +274,7 @@ impl R8dError {
             R8dError::Cell(c) => c.code,
             R8dError::HostOnly(_) => "r8d_host_only",
             R8dError::Build(code, _) => code,
+            R8dError::Compiled(..) => "compiled_error",
             R8dError::Zone(..) => "zone_unknown",
             R8dError::NotDescriptor(_) => "descriptor_magic",
             R8dError::Differs(_, Differ::Rows { .. }) => "descriptor_rows",
@@ -330,7 +335,9 @@ impl R8dError {
                     if places.len() == 1 { "field" } else { "fields" }
                 )
             }
-            R8dError::Build(_, why) => format!("The value of {file} is not read: {why}."),
+            R8dError::Build(_, why) | R8dError::Compiled(_, why) => {
+                format!("The value of {file} is not read: {why}.")
+            }
             R8dError::Zone(place, zone) => format!(
                 "The value of {file} is not read: {place} holds the zone {}, which {} does not name.",
                 s.lit(&crate::problem::Lit::Str(zone.clone())),
@@ -399,9 +406,18 @@ impl<'a> FileRefused<'a> {
     /// headline names the file in every case. A code that the catalog lacks
     /// gives the record of the code `internal` of
     /// [`MessageRefusal::Key`](crate::diagnostic::messages::MessageRefusal::Key).
+    /// A codec's refusal ([`R8dError::Compiled`]) is the record of
+    /// `compiled_error` whose code is the codec's, as R8 raises it from
+    /// construction (`diagnostic::messages::dispatch::compiled_refusal()`),
+    /// with the file in its headline.
     /// spec: R8/r8d#files-in-r
     pub fn record(&self, s: &dyn crate::problem::Syntax) -> crate::diagnostic::Diagnostic {
         use crate::diagnostic::{Condition, Diagnostic, catalog, messages::MessageRefusal};
+        if let R8dError::Compiled(code, why) = self.error {
+            let mut d = crate::diagnostic::messages::dispatch::compiled_refusal(code, why, s);
+            d.headline = self.error.text(&self.file, s);
+            return d;
+        }
         match catalog::record_entry(&self.code()) {
             Some(e) => Diagnostic::condition_of(self, e.kind, s),
             None => MessageRefusal::Key(self.code()).record(s),
@@ -1373,5 +1389,22 @@ mod tests {
         );
         assert_eq!((d.code.as_str(), d.kind), ("internal", Kind::Internal));
         assert!(d.headline.contains("`no_such_code`"), "{}", d.headline);
+        // A codec's refusal is `compiled_error` of the codec's code, and the
+        // headline names the file.
+        let compiled = R8dError::Compiled("pkgr_odd".into(), "3 is odd".into());
+        let d = record(&compiled, "`v.r8d`", false);
+        let mut expected = crate::diagnostic::messages::dispatch::compiled_refusal(
+            "pkgr_odd", "3 is odd", &Neutral,
+        );
+        expected.headline = "The value of `v.r8d` is not read: 3 is odd.".to_string();
+        assert_eq!(d, expected);
+        // The sentence of a panic is stated once.
+        let panic = R8dError::Compiled(
+            "panic".into(),
+            "the compiled code panicked, which is a defect of its package: boom".into(),
+        );
+        let d = record(&panic, "`v.r8d`", false);
+        assert_eq!(d.code, "panic");
+        assert_eq!(d.headline.matches("panicked").count(), 1, "{}", d.headline);
     }
 }

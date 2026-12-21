@@ -31,6 +31,8 @@ use std::sync::atomic::Ordering;
 use crate::checks::check_field_access;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
+
+use crate::literal::DecodeError;
 use extendr_ffi::{
     INTEGER, LENGTH, LOGICAL, PRINTNAME, R_CHAR, R_NaString, REAL, Rf_install, SEXP, SEXPTYPE,
     STRING_ELT, VECTOR_ELT,
@@ -1155,8 +1157,9 @@ pub unsafe extern "C" fn r8_signature_note(key: SEXP, at: c_int, tuple: SEXP, va
 /// @param key The method's key, a symbol.
 /// @param values List: The values of the forced parameters.
 /// @return `NULL` when every value is in its stored form; a list, per
-///   parameter the value in its stored form or `NULL`; or the problems, of
-///   class `r8_problems`.
+///   parameter the value in its stored form or `NULL`; the problems, of
+///   class `r8_problems`; or the refusal of a codec of a parameter's default,
+///   of class `r8_refused`, which the caller raises (`unwrap()`).
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1164,7 +1167,12 @@ fn r8_check_args(key: Robj, values: Robj) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { values.get() }, || {
         let sig = signature(unsafe { key.get() }).ok_or_else(no_signature)?;
         let docs = crate::declare::registry().snapshot();
-        match validate_arguments(&sig, unsafe { values.get() }, &docs)? {
+        let validated = match validate_arguments(&sig, unsafe { values.get() }, &docs) {
+            Ok(v) => v,
+            Err(DecodeError::Codec(d)) => return Ok(crate::table::refusal(&d)),
+            Err(DecodeError::Error(e)) => return Err(e),
+        };
+        match validated {
             Err(errors) => {
                 let mut found = columns_suggestions(&sig, unsafe { values.get() });
                 found.extend(threads_suggestion(unsafe { key.get() }, &errors));
@@ -1253,12 +1261,16 @@ type Validated = (Vec<Option<Robj>>, Vec<Change>);
 /// The validation of the values of the forced parameters, `list`, whose tests
 /// did not pass: the errors, or for each forced parameter its value in its
 /// stored form where that differs from the value given, and the changes that
-/// the stored forms make.
+/// the stored forms make. A parameter's default that a Rust-stored type's
+/// codec refuses gives the codec's record ([`DecodeError::Codec`]); such a
+/// default is a struct, which a declaration's IR holds and `arg()` does not
+/// write, since `arg()` takes a constant or `NULL`.
+/// spec: R8/class-system#c-interface
 fn validate_arguments(
     sig: &Signature,
     list: SEXP,
     docs: &Snapshot,
-) -> Result<std::result::Result<Validated, Vec<ValueError>>> {
+) -> std::result::Result<std::result::Result<Validated, Vec<ValueError>>, DecodeError> {
     let checked: Vec<(&Slot, SEXP)> = sig
         .slots
         .iter()

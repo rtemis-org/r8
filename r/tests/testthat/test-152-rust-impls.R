@@ -503,6 +503,29 @@ test_that("a codec's refusal reaches the user as compiled_error of the codec's c
       "say('read', code(r8from_json(Count, j)))",
       "b <- r_stored(Batch(n = 2L, label = 'b'), fields = list(n = 3L, label = 'b'))",
       "say('upcast', code(r8upcast(b, Count)))",
+      "options(r8.namespace = 'refused')",
+      "Bag <- new_struct('Bag', fields = list(c = Count))",
+      "jb <- sub(':2}', ':3}', gsub(' ', '', r8to_json(Bag(c = c2))), fixed = TRUE)",
+      "say('nested', code(r8from_json(Bag, jb)))",
+      "f <- new_function('f', function(c = arg(Count)) c$n)",
+      "say('call', code(r8call_from_json(list(f), '{\"$function\": \"refused::f\", \"arguments\": {\"c\": {\"n\": 3}}}')))",
+      "p <- tempfile(fileext = '.r8d')",
+      "r8write(r_stored(Count(n = 2L), fields = list(n = 3L)), p)",
+      "e <- tryCatch(r8read(p), error = identity)",
+      "say('file', inherits(e, 'r8_compiled_error'), e$code, grepl(basename(p), conditionMessage(e), fixed = TRUE), grepl('3 is odd', conditionMessage(e), fixed = TRUE))",
+      "Bin <- new_struct('Bin', fields = list(c = field(Count, default = json_ir('{\"n\": 3}')), k = type_integer()))",
+      "say('default', code(Bin(k = 1L)))",
+      "bin <- Bin(c = c2, k = 1L)",
+      "say('default_write', code(bin$c <- NULL), bin$c$n)",
+      # `arg()` takes a constant or `NULL`; a parameter whose default is a
+      # struct comes from the IR of another host, which `r8_declare_function()`
+      # registers here.
+      "g <- new_function('g', function(c = arg(Count, NULL, description = 'A count.')) c$n)",
+      "ir <- R8:::r8_function_ir('refused::g')",
+      "ir$params[[1]]$decided_default <- NULL",
+      "ir$params[[1]]$default <- R8:::r8_type_ir('refused::Bin')$fields[[1]]$default",
+      "invisible(R8:::r8_declare_function(ir, 'refused'))",
+      "say('parameter', code(g()), g(c = c2))",
       "say('service_even', pair_count(Tile(lo = 0, number = 2L))$n)",
       "e <- tryCatch(pair_count(Tile(lo = 0, number = 3L)), error = identity)",
       "say('service', inherits(e, 'r8_compiled_error'), e$code, grepl('3 is odd [pkgr_odd]', conditionMessage(e), fixed = TRUE))"
@@ -519,6 +542,18 @@ test_that("a codec's refusal reaches the user as compiled_error of the codec's c
   # The upcast of an R-stored `pkgr::Batch` builds its `pkgr::Count` through
   # the codec of `Count`.
   expect_true("upcast TRUE pkgr_odd TRUE " %in% out, info = info)
+  # A Rust-stored value inside an R-stored value of a document, a Rust-stored
+  # argument of a call document, and a value read from a `.r8d` file, whose
+  # message names the file.
+  expect_true("nested TRUE pkgr_odd TRUE " %in% out, info = info)
+  expect_true("call TRUE pkgr_odd TRUE " %in% out, info = info)
+  expect_true("file TRUE pkgr_odd TRUE TRUE " %in% out, info = info)
+  # A declared default that the codec refuses: a field's, at construction and
+  # when `NULL` is written to the field, and a parameter's, at a call that
+  # omits the argument; a value given passes.
+  expect_true("default TRUE pkgr_odd TRUE " %in% out, info = info)
+  expect_true("default_write TRUE pkgr_odd TRUE 2 " %in% out, info = info)
+  expect_true("parameter TRUE pkgr_odd TRUE 2 " %in% out, info = info)
   # A value that another package's code returns is built by R8's service
   # `value_of_fields`, which fills `codec` with the codec's text and code
   # (cleanup 14b-3 gives it the entry `codec_state_build_failed`).

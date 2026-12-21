@@ -15,15 +15,58 @@ use rtemis_r8::rules::TypeLookup;
 
 use crate::values::{Decoder, fail, unwrap_option};
 
-/// The stored R form of the literal `l` of the field type `ft`, its named
-/// types read from `lookup`.
-pub(crate) fn decode(l: &Literal, ft: &FieldType, lookup: &dyn TypeLookup) -> Result<Robj> {
-    Literals { lookup }.value(l, ft)
+/// `(literal, type) -> R value`: the stored R form of the literal `l` of the
+/// field type `ft`, its named types read from `lookup`; a Rust-stored value
+/// that its codec refuses gives the codec's record
+/// ([`DecodeError::Codec`]). spec: R8/class-system#c-interface
+pub(crate) fn decode(
+    l: &Literal,
+    ft: &FieldType,
+    lookup: &dyn TypeLookup,
+) -> std::result::Result<Robj, DecodeError> {
+    let literals = Literals {
+        lookup,
+        decoder: Decoder::new(lookup),
+    };
+    literals
+        .value(l, ft)
+        .map_err(|e| match literals.decoder.take_refusal() {
+            Some(d) => DecodeError::Codec(d),
+            None => DecodeError::Error(e),
+        })
 }
 
-/// The decoder of literals, over the declarations of `lookup`.
+/// Why a literal is not decoded: the codec of a Rust-stored value in it
+/// refused the value, with the codec's record, which the caller raises; or
+/// another error.
+pub(crate) enum DecodeError {
+    /// The record of the codec's refusal.
+    Codec(Box<rtemis_r8::diagnostic::Diagnostic>),
+    /// Another error.
+    Error(Error),
+}
+
+impl From<Error> for DecodeError {
+    fn from(e: Error) -> DecodeError {
+        DecodeError::Error(e)
+    }
+}
+
+impl From<DecodeError> for Error {
+    /// The error as text, for a caller that raises no record.
+    fn from(n: DecodeError) -> Error {
+        match n {
+            DecodeError::Codec(d) => fail(d.render(&rtemis_r8::problem::RSyntax)),
+            DecodeError::Error(e) => e,
+        }
+    }
+}
+
+/// The decoder of literals, over the declarations of `lookup`; `decoder`
+/// builds the named values and keeps a codec's refusal.
 struct Literals<'a> {
     lookup: &'a dyn TypeLookup,
+    decoder: Decoder<'a>,
 }
 
 /// The error of a literal of another arm than its type holds.
@@ -304,12 +347,9 @@ impl Literals<'_> {
                 )
                 .collect::<Result<Vec<_>>>()
         };
-        let decoder = Decoder {
-            lookup: self.lookup,
-        };
         match (def, l) {
             (TypeDef::Struct(s), Literal::Record(members)) => {
-                decoder.of_fields(name, fields_of(&s.fields, members)?, None)
+                (self.decoder).of_fields(name, fields_of(&s.fields, members)?, None)
             }
             (TypeDef::Enum(e), Literal::Variant { name: v, value }) => {
                 let kind = e.variants.iter().find(|x| *x.name.as_str() == **v);
@@ -321,7 +361,7 @@ impl Literals<'_> {
                     },
                     _ => &[],
                 };
-                decoder.of_fields(name, fields_of(fields, value.members())?, Some(v))
+                (self.decoder).of_fields(name, fields_of(fields, value.members())?, Some(v))
             }
             (_, other) => Err(kind(other, &FieldType::Named { name: name.clone() })),
         }

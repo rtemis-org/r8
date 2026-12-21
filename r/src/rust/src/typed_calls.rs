@@ -968,7 +968,7 @@ impl RFunctions<'_> {
                         return Ok(Native::Absent);
                     };
                     let v = crate::literal::decode(d, ty, self.docs)
-                        .map_err(|e| fail(0, e.to_string()))?;
+                        .map_err(|e| fail(0, Error::from(e).to_string()))?;
                     unsafe { SET_VECTOR_ELT(fixed, i as R_xlen_t, v.get()) };
                     Given::Fixed
                 }

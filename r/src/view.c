@@ -1996,6 +1996,9 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find, R8Taken *t
       if (is_problems(checked)) {
         r8_abort3("argument_abort", PROTECT(Rf_ScalarString(PRINTNAME(key))), checked, env,
                   r8_namespace(dispatch));
+      } else if (Rf_inherits(checked, "r8_refused")) {
+        // A parameter's default that its codec refuses, which `unwrap()` raises.
+        Rf_eval(PROTECT(Rf_lang2(Rf_install("unwrap"), checked)), r8_namespace(dispatch));
       }
       if (TYPEOF(checked) == VECSXP && XLENGTH(checked) == n) {
         for (int i = 0; i < n; i++) {

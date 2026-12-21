@@ -840,7 +840,7 @@ impl Build for RBuild<'_> {
                             None => crate::rust_stored::from_fields(vt, fields),
                             Some(v) => crate::rust_stored::from_variant(vt, v, fields),
                         }
-                        .map_err(|d| R8dError::build(d.render(&RSyntax)))?;
+                        .map_err(|d| R8dError::Compiled(d.code.clone(), d.headline.clone()))?;
                         crate::rust_stored::wrap(vt, state, id)
                     }
                 }

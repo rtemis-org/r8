@@ -100,7 +100,7 @@ pub(crate) fn default_r(
     ft: &FieldType,
     lookup: &dyn TypeLookup,
     field: (&QualifiedName, &str, usize),
-) -> Result<SEXP> {
+) -> std::result::Result<SEXP, crate::literal::DecodeError> {
     static CACHE: OnceLock<Mutex<(u64, Defaults)>> = OnceLock::new();
     let (q, variant, k) = field;
     let m = CACHE.get_or_init(|| Mutex::new((0, HashMap::new())));
@@ -1172,7 +1172,17 @@ fn build(
                 x
             } else if is_null(x) {
                 match &f.default {
-                    Some(d) => default_r(d, &f.ty, lookup, (q, variant.unwrap_or(""), k))?,
+                    Some(d) => match default_r(d, &f.ty, lookup, (q, variant.unwrap_or(""), k)) {
+                        Ok(s) => s,
+                        // A default that a Rust-stored type's codec refuses:
+                        // the codec's refusal, which R raises (`unwrap()`).
+                        Err(crate::literal::DecodeError::Codec(d)) => {
+                            Rf_unprotect(1);
+                            drop(created);
+                            return Ok(crate::table::refusal(&d));
+                        }
+                        Err(e) => return Err(e.into()),
+                    },
                     None => {
                         let r = null_of(&f.ty);
                         let s = r.get();
@@ -1426,6 +1436,9 @@ fn formal_defaults(
                 // Bitwise doubles and missing values, and the environments
                 // of closures compared.
                 const STRICT: c_int = 1 | 2 | 16;
+                // A default that does not decode, a codec's refusal included,
+                // compares as no default: the comparison reports nothing, and
+                // the construction that reads the default raises its refusal.
                 let declared = match &field.default {
                     Some(d) => default_r(d, &field.ty, lookup, (q, variant, k))
                         .ok()
@@ -1881,7 +1894,11 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
             (vs, false)
         } else if let Some(d) = &f.default {
             let at = (&q, variant.as_deref().unwrap_or(""), k);
-            (default_r(d, &f.ty, lookup, at)?, true)
+            match default_r(d, &f.ty, lookup, at) {
+                Ok(s) => (s, true),
+                Err(crate::literal::DecodeError::Codec(d)) => return Ok(Replaced::Refused(d)),
+                Err(e) => return Err(e.into()),
+            }
         } else {
             (nil(), false)
         };

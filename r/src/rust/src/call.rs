@@ -9,7 +9,7 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::tree::TreeRef;
 
 use crate::value_errors::value_errors;
-use crate::values::decode_field;
+use crate::values::Decoder;
 
 fn fail(message: impl Into<String>) -> Error {
     Error::Other(message.into())
@@ -97,6 +97,8 @@ fn call_of(head: &str, names: &[&str]) -> Result<Robj> {
 ///   may name.
 /// @return List: `errors`, the problems, and `unchecked`, the rules that the
 ///   check did not decide (`rule_unchecked`), for a call that does not hold;
+///   `refused`, the refusal of a Rust-stored argument's codec, of the class
+///   `r8_refused`, which the caller raises (`unwrap()`);
 ///   or `function`, the qualified name, `arguments`, the arguments given in
 ///   their stored R form, by name, `unchecked`, `name`, the symbol under which
 ///   a frame binds the function, and `call`, the call of that symbol with the
@@ -131,6 +133,7 @@ fn r8_read_call(text: crate::utf8::Utf8, admitted: crate::utf8::Utf8s) -> Result
             .ok_or_else(|| fail("the function is not registered"))?;
         let mut names = Vec::with_capacity(call.arguments.len());
         let mut values = Vec::with_capacity(call.arguments.len());
+        let decoder = Decoder::new(&*docs);
         for (k, v) in &call.arguments {
             let ty = def
                 .params
@@ -138,7 +141,15 @@ fn r8_read_call(text: crate::utf8::Utf8, admitted: crate::utf8::Utf8s) -> Result
                 .find(|p| p.name() == k)
                 .and_then(|p| p.ty())
                 .ok_or_else(|| fail(format!("`{k}` is not a typed parameter")))?;
-            values.push(decode_field(TreeRef::new(v), ty, &*docs)?);
+            // A Rust-stored argument whose codec refuses: the codec's refusal,
+            // which R raises.
+            match decoder.value(TreeRef::new(v), ty) {
+                Ok(x) => values.push(x),
+                Err(e) => match decoder.take_refusal() {
+                    Some(d) => return Ok(list!(refused = crate::table::refusal(&d))),
+                    None => return Err(e),
+                },
+            }
             names.push(k.as_str());
         }
         // The function's name, unless a parameter or R's syntax takes it.
