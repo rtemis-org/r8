@@ -538,3 +538,73 @@ fn a_none_field_is_a_null_member_and_an_omitted_one_reads_as_none() {
     assert_eq!(Window::from_literal(&Literal::Record(m.clone())), Ok(w));
     assert_eq!(Pane::from_literal(&Literal::Record(m)), Ok(p));
 }
+
+/// A count, whose refusals quote the value.
+#[derive(R8, Debug, Clone, PartialEq)]
+#[r8(namespace = "demo", version = 1, extensible)]
+pub struct Tally {
+    pub total: i64,
+}
+
+/// A count that it marks sensitive.
+#[derive(R8, Debug, Clone, PartialEq)]
+#[r8(namespace = "demo", version = 1, extensible)]
+pub struct Secret {
+    #[r8(extends, inherited(total(sensitive)))]
+    pub base: Tally,
+}
+
+/// A secret count, two levels below the count.
+#[derive(R8, Debug, Clone, PartialEq)]
+#[r8(namespace = "demo", version = 1)]
+pub struct Deeper {
+    #[r8(extends)]
+    pub secret: Secret,
+    pub n: i32,
+}
+
+/// A count that it does not mark.
+#[derive(R8, Debug, Clone, PartialEq)]
+#[r8(namespace = "demo", version = 1, extensible)]
+pub struct Open {
+    #[r8(extends)]
+    pub base: Tally,
+}
+
+/// A count that it marks sensitive two levels below it.
+#[derive(R8, Debug, Clone, PartialEq)]
+#[r8(namespace = "demo", version = 1)]
+pub struct Marked {
+    #[r8(extends, inherited(total(sensitive)))]
+    pub open: Open,
+}
+
+#[test]
+fn a_field_marked_sensitive_in_inherited_withholds_its_value_at_every_level() {
+    use rtemis_r8::ir::{Double, Literal};
+    let big = 1_i64 << 60;
+    let quoted = "1152921504606846976";
+    let withheld = rtemis_r8::derive::refusal::field_failed("total", true, "");
+    let tally = Tally { total: big };
+    let open = Open {
+        base: tally.clone(),
+    };
+    assert!(tally.to_literal().unwrap_err().contains(quoted));
+    assert!(open.to_literal().unwrap_err().contains(quoted));
+    let secret = Secret {
+        base: tally.clone(),
+    };
+    assert_eq!(secret.to_literal(), Err(withheld.clone()));
+    let deeper = Deeper { secret, n: 1 };
+    assert_eq!(deeper.to_literal(), Err(withheld.clone()));
+    assert_eq!(Marked { open }.to_literal(), Err(withheld.clone()));
+    // A read withholds the value as well.
+    let half = Literal::Record(Box::new([(
+        "total".into(),
+        Literal::Double(Double::value(1.5)),
+    )]));
+    assert!(Tally::from_literal(&half).unwrap_err().contains("1.5"));
+    assert!(Open::from_literal(&half).unwrap_err().contains("1.5"));
+    assert_eq!(Secret::from_literal(&half), Err(withheld.clone()));
+    assert_eq!(Marked::from_literal(&half), Err(withheld));
+}

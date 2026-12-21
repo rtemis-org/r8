@@ -17,6 +17,8 @@ pub struct Parent<'a> {
     pub ty: &'a syn::Type,
     /// The construction of each `rtemis_r8::derive::Inherited`.
     pub changes: Vec<Tokens>,
+    /// The names of the inherited fields that the struct marks sensitive.
+    pub sensitive: Vec<String>,
 }
 
 /// Whether a field carries `#[r8(extends)]`.
@@ -71,6 +73,7 @@ pub fn none(fields: &[&syn::Field]) -> Result<()> {
 
 fn parent(field: &syn::Field) -> Result<Parent<'_>> {
     let mut changes = Vec::new();
+    let mut sensitive = Vec::new();
     for a in field.attrs.iter().filter(|a| a.path().is_ident("r8")) {
         a.parse_nested_meta(|meta| {
             if meta.path.is_ident("extends") {
@@ -78,7 +81,9 @@ fn parent(field: &syn::Field) -> Result<Parent<'_>> {
             }
             if meta.path.is_ident("inherited") {
                 return meta.parse_nested_meta(|m| {
-                    changes.push(change(&m)?);
+                    let (c, s) = change(&m)?;
+                    changes.push(c);
+                    sensitive.extend(s);
                     Ok(())
                 });
             }
@@ -91,14 +96,15 @@ fn parent(field: &syn::Field) -> Result<Parent<'_>> {
         ident: field.ident.as_ref().expect("named fields"),
         ty: &field.ty,
         changes,
+        sensitive,
     })
 }
 
 /// One change to an inherited field, `name(default = "<JSON>", sensitive,
 /// description = "...")`, as the construction of an
-/// `rtemis_r8::derive::Inherited`; the default `null` removes the
-/// inherited one.
-fn change(meta: &syn::meta::ParseNestedMeta) -> Result<Tokens> {
+/// `rtemis_r8::derive::Inherited`, and the field's name where the change
+/// marks it sensitive; the default `null` removes the inherited one.
+fn change(meta: &syn::meta::ParseNestedMeta) -> Result<(Tokens, Option<String>)> {
     let name = match meta.path.get_ident() {
         Some(i) => field_name(i),
         None => return Err(meta.error("the name of an inherited field")),
@@ -133,14 +139,15 @@ fn change(meta: &syn::meta::ParseNestedMeta) -> Result<Tokens> {
         }
         Ok(())
     })?;
-    Ok(quote! {
+    let change = quote! {
         ::rtemis_r8::derive::Inherited {
             name: ::rtemis_r8::derive::name(#name),
             default: #default,
             sensitive: #sensitive,
             description: #text,
         }
-    })
+    };
+    Ok((change, sensitive.then_some(name)))
 }
 
 /// The path of the interface trait of the struct that `ty` names: its path

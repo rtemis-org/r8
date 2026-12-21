@@ -336,11 +336,15 @@ pub trait Extensible: R8 + Clone + Subtype<Self> + StructMembers {}
 pub trait StructMembers: Sized {
     /// The members of the value's record, each field's literal, in declared
     /// order; a struct that extends another starts from its base's members.
-    fn members_to_literal(&self) -> Result<Vec<(Box<str>, Literal)>, String>;
+    /// A refusal withholds the value of a sensitive field: one that the
+    /// struct marks, or one that `sensitive` names, which a struct that
+    /// extends it marks in `inherited(...)`.
+    fn members_to_literal(&self, sensitive: &[&str]) -> Result<Vec<(Box<str>, Literal)>, String>;
     /// The value of the members `m`, which validation accepted, read in
     /// declared order; a member that the struct does not declare, such as a
-    /// member of a struct that extends it, is skipped.
-    fn from_members(m: &[(Box<str>, Literal)]) -> Result<Self, String>;
+    /// member of a struct that extends it, is skipped. A refusal withholds
+    /// the value of a sensitive field, as in `members_to_literal()`.
+    fn from_members(m: &[(Box<str>, Literal)], sensitive: &[&str]) -> Result<Self, String>;
 }
 
 /// The literal of the member `name` of `m`, searched from `*cursor` on, past
@@ -1224,7 +1228,7 @@ pub fn name(s: &str) -> Name {
 /// The sentences of a refused typed form, which the derive's generated code,
 /// `rtemis-r8-api`, and the core's impls of [`Encode`] give, so that the core
 /// words each.
-/// spec: R8/cleanup/log/design-2026-12-20-encode.md, "The design", errors
+/// spec: R8/class-system#types-declared-in-rust
 pub mod refusal {
     use crate::ir::LiteralError;
     use crate::problem::number_text;
