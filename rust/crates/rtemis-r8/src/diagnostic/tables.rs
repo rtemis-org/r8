@@ -19,8 +19,11 @@ use super::{
     Suggestion,
 };
 use crate::index::IndexFault;
+use crate::ir::FieldType;
+use crate::ir::notation::notation;
 use crate::message::{group_digits, pluralize};
-use crate::problem::Syntax;
+use crate::name::QualifiedName;
+use crate::problem::{Lit, Syntax};
 use crate::rules::{OperandFault, RowsNotEvaluated, RuleError, TableNotRead, Undefined};
 
 /// The parts of a table that an index asks for.
@@ -1834,6 +1837,10 @@ pub enum Check {
     /// range of an R integer.
     #[doc(hidden)]
     Lent(Lent),
+    /// A value of a document or a literal that the same call has checked,
+    /// which a decoder reads in another form than the check accepts
+    /// ([`DecodeFault`]).
+    Decoded(DecodeFault),
     /// The fields that R8 passes the codec of the Rust-stored type
     /// `type_name`, one for each field that the type declares.
     #[doc(hidden)]
@@ -1873,6 +1880,72 @@ impl Lent {
             Lent::TypeName => "a qualified type name",
             Lent::String => "a string of the reader of a document",
             Lent::Integer => "an integer of the reader of a document",
+        }
+    }
+}
+
+/// The form of a checked value that a decoder does not read
+/// ([`Check::Decoded`]). spec: R8/cleanup#typed-messages
+#[derive(Debug, Clone, PartialEq)]
+pub enum DecodeFault {
+    /// A value of `type_subtype(of)` that holds no text in `$type`.
+    SubtypeTypeAbsent {
+        /// The type whose subtypes the field holds.
+        of: QualifiedName,
+    },
+    /// A value of `type_subtype(of)` whose `$type`, `given`, is no
+    /// qualified type name.
+    SubtypeTypeInvalid {
+        /// The type whose subtypes the field holds.
+        of: QualifiedName,
+        /// The text of `$type`.
+        given: String,
+    },
+    /// A factor's object that holds no member `levels`.
+    FactorLevelsAbsent,
+    /// A factor's object that holds no member `codes`.
+    FactorCodesAbsent,
+    /// A factor that is neither an object of `levels` and `codes` nor, for a
+    /// factor of declared levels, an array of its labels.
+    FactorForm,
+    /// An array that a decoder reads as an atomic vector of the element type
+    /// that it holds, which no atomic vector stores.
+    NotAtomic(FieldType),
+}
+
+impl DecodeFault {
+    /// `of`, `given` -> the fault of a value of `type_subtype(of)` whose
+    /// `$type` is `given`: [`DecodeFault::SubtypeTypeAbsent`] where it holds no
+    /// text, [`DecodeFault::SubtypeTypeInvalid`] otherwise.
+    pub fn subtype(of: &QualifiedName, given: Option<&str>) -> DecodeFault {
+        match given {
+            None => DecodeFault::SubtypeTypeAbsent { of: of.clone() },
+            Some(given) => DecodeFault::SubtypeTypeInvalid {
+                of: of.clone(),
+                given: given.to_string(),
+            },
+        }
+    }
+
+    /// `fault -> String`: the cause of [`Check::Decoded`], in the syntax `s`.
+    pub fn text(&self, s: &dyn Syntax) -> String {
+        match self {
+            DecodeFault::SubtypeTypeAbsent { of } => {
+                format!("the value of a subtype of `{of}` holds no text in `$type`")
+            }
+            DecodeFault::SubtypeTypeInvalid { of, given } => format!(
+                "the value of a subtype of `{of}` holds {} in `$type`, which is no qualified type name",
+                s.lit(&Lit::Str(given.clone()))
+            ),
+            DecodeFault::FactorLevelsAbsent => "the factor holds no member `levels`".to_string(),
+            DecodeFault::FactorCodesAbsent => "the factor holds no member `codes`".to_string(),
+            DecodeFault::FactorForm => "the factor is neither an object of `levels` and `codes` \
+                 nor, for a factor of declared levels, an array of its labels"
+                .to_string(),
+            DecodeFault::NotAtomic(element) => format!(
+                "the decoder reads an array of {} as an atomic vector, which stores no such element",
+                notation(element)
+            ),
         }
     }
 }
@@ -1933,6 +2006,7 @@ impl Check {
             Check::FieldsPassed { type_name, .. } => {
                 format!("the fields that it passes the codec of `{type_name}`")
             }
+            Check::Decoded(_) => "a value that the call decodes after its check".to_string(),
         }
     }
 
@@ -1987,6 +2061,7 @@ impl Check {
             )),
             Check::Service { what } => Some(what.clone()),
             Check::Body { message, .. } => Some(message.clone()),
+            Check::Decoded(fault) => Some(fault.text(s)),
             Check::ApiMember { member } => Some(format!(
                 "the table of the ABI version {} has no member `{member}`",
                 crate::abi::ABI_VERSION
@@ -2182,6 +2257,53 @@ mod tests {
             line(Check::EachCall),
             "R8 failed while checking the call that an `each()` value holds: the value holds no member `expr`."
         );
+    }
+
+    /// Each form of a checked value that a decoder does not read gives its
+    /// cause under one headline.
+    #[test]
+    fn each_decode_fault_gives_its_cause() {
+        let s = &RSyntax;
+        let shape = QualifiedName::parse("geo::Shape").unwrap();
+        let d = Internal::record_of(&Check::Decoded(DecodeFault::FactorForm), s);
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking a value that the call decodes after its check."
+        );
+        assert_eq!(d.code, "internal");
+        let line = |f: DecodeFault| Internal::line_of(&Check::Decoded(f), s);
+        let head = "R8 failed while checking a value that the call decodes after its check: ";
+        let cases = [
+            (
+                DecodeFault::subtype(&shape, None),
+                "the value of a subtype of `geo::Shape` holds no text in `$type`.",
+            ),
+            (
+                DecodeFault::subtype(&shape, Some("geo:")),
+                "the value of a subtype of `geo::Shape` holds \"geo:\" in `$type`, which is no qualified type name.",
+            ),
+            (
+                DecodeFault::FactorLevelsAbsent,
+                "the factor holds no member `levels`.",
+            ),
+            (
+                DecodeFault::FactorCodesAbsent,
+                "the factor holds no member `codes`.",
+            ),
+            (
+                DecodeFault::FactorForm,
+                "the factor is neither an object of `levels` and `codes` nor, for a factor of declared levels, an array of its labels.",
+            ),
+            (
+                DecodeFault::NotAtomic(FieldType::Named {
+                    name: QualifiedName::parse("geo::Point").unwrap(),
+                }),
+                "the decoder reads an array of `geo::Point` as an atomic vector, which stores no such element.",
+            ),
+        ];
+        for (fault, cause) in cases {
+            assert_eq!(line(fault), format!("{head}{cause}"));
+        }
     }
 
     /// Each record of this module is an entry of the catalog of its kind.

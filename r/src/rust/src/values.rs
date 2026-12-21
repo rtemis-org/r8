@@ -27,6 +27,7 @@ use rtemis_r8::canonical::{
 };
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::messages::services::{CodecVariant, VariantMismatch};
+use rtemis_r8::diagnostic::tables::{Check, DecodeFault, Internal};
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::name_index::NameIndex;
@@ -48,9 +49,13 @@ pub(crate) fn fail(message: impl std::fmt::Display) -> Error {
 /// from a document the same call checked, as the core words it; it reaches R
 /// as an error of its text.
 pub(crate) fn document_type_missing(name: &QualifiedName) -> Error {
-    fail(rtemis_r8::diagnostic::tables::Internal::document_type_text(
-        name, &RSyntax,
-    ))
+    fail(Internal::document_type_text(name, &RSyntax))
+}
+
+/// `fault -> Error`: R8's failure `internal` of a checked value that its
+/// decoder does not read, as the core words it. spec: R8/cleanup#typed-messages
+fn decode_fault(fault: DecodeFault) -> Error {
+    fail(Internal::text_of(&Check::Decoded(fault), &RSyntax))
 }
 
 fn esc(s: &str) -> String {
@@ -1193,7 +1198,7 @@ impl Decoder<'_> {
                 r.set_class(["r8_civil_datetime"])?;
                 r
             }
-            _ => return Err(fail("not a scalar type")),
+            _ => return Err(decode_fault(DecodeFault::NotAtomic(inner.clone()))),
         })
     }
 
@@ -1330,12 +1335,10 @@ impl Decoder<'_> {
                 let (ty, _) = self.lookup.implementor(r#trait, &member).map_err(fail)?;
                 self.named_type(v, &ty, None)
             }
-            FieldType::Subtype { .. } => {
-                let ty = v
-                    .get("$type")
-                    .and_then(|t| t.as_str())
-                    .and_then(|t| QualifiedName::parse(t).ok())
-                    .ok_or_else(|| fail("a `type_dyn()` value names its type in `$type`"))?;
+            FieldType::Subtype { of } => {
+                let given = v.get("$type").and_then(|t| t.as_str());
+                let named = given.and_then(|t| QualifiedName::parse(t).ok());
+                let ty = named.ok_or_else(|| decode_fault(DecodeFault::subtype(of, given)))?;
                 self.named_type(v, &ty, None)
             }
         }
@@ -1349,8 +1352,9 @@ impl Decoder<'_> {
     ) -> Result<Robj> {
         let (lv, codes): (Vec<String>, Vec<Rint>) = match (v.object_len(), levels) {
             (Some(_), _) => {
-                let lv = v.get("levels").ok_or_else(|| fail("a factor's levels"))?;
-                let codes = v.get("codes").ok_or_else(|| fail("a factor's codes"))?;
+                let member = |k: &str, fault| v.get(k).ok_or_else(|| decode_fault(fault));
+                let lv = member("levels", DecodeFault::FactorLevelsAbsent)?;
+                let codes = member("codes", DecodeFault::FactorCodesAbsent)?;
                 (
                     items(lv)
                         .map(|l| l.as_str().unwrap_or_default().to_string())
@@ -1377,7 +1381,7 @@ impl Decoder<'_> {
                     })
                     .collect(),
             ),
-            _ => return Err(fail("a factor's JSON form")),
+            _ => return Err(decode_fault(DecodeFault::FactorForm)),
         };
         let mut r: Robj = Integers::from_values(codes).into();
         r.set_attrib("levels", lv)?;
@@ -1664,7 +1668,6 @@ impl rtemis_r8::reader::HostValues for Values<'_> {
         ty: &FieldType,
     ) -> std::result::Result<rtemis_r8::abi::Sexp, rtemis_r8::reader::HostFailure> {
         use crate::rust_stored::{Failed, blank, catch_jump, jumped, report};
-        use rtemis_r8::diagnostic::tables::{Check::Service, Internal};
         let decoder = Decoder::new(self.lookup);
         let mut out: rtemis_r8::abi::Sexp = std::ptr::null_mut();
         let mut failure = Box::new(blank());
@@ -1683,7 +1686,7 @@ impl rtemis_r8::reader::HostValues for Values<'_> {
                     .map_err(|e| match decoder.take_refusal() {
                         Some(d) => Failed::Record(d),
                         None => Internal::record_of(
-                            &Service {
+                            &Check::Service {
                                 what: e.to_string(),
                             },
                             &RSyntax,
