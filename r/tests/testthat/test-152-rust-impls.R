@@ -390,6 +390,8 @@ test_that("compiled impls dispatch on several arguments, replace, and convert", 
       "say('convert', format(r8convert(g, Interval)), format(Interval@from(g)), class(x)[1], x$name, x$values)",
       "say('child', format(r8convert(s, Signal)), cls(r8convert(i, Signal)))",
       "say('empty', grepl('[no_values]', msg(r8convert(Signal(name = 'e', values = numeric()), Interval)), fixed = TRUE))",
+      # A compiled impl's line, and the core's where the impl gives `None`.
+      "say('line', format_line(i), '|', startsWith(format_line(g), '<pkgr::Signal> name = \"g\"'), '|', R8:::obj_sum.r8_value(i), '|', startsWith(R8:::obj_sum.r8_value(g), 'pkgr::Signal name'))",
       "m <- mirai::mirai({ library(r8pkgS); list(r8pkgR::meets(t, i, 1), r8pkgR::meets(i, t, 1), format(R8::r8convert(g, r8pkgR::Interval))) }, t = t, i = r8pkgR::Interval(lo = 1, hi = 2), g = g)[]",
       "say('mirai', unlist(m))"
     )
@@ -419,6 +421,8 @@ test_that("compiled impls dispatch on several arguments, replace, and convert", 
     "r_stored interval 2 band b 1 | interval 1 interval 1 1 " %in% out,
     info = info
   )
+  # Interval's impl gives its line; Signal's `None` takes the core's.
+  expect_true("line 1..9 | TRUE | 1..9 | TRUE " %in% out, info = info)
   expect_true("method TRUE interval 2 interval 1 3 " %in% out, info = info)
   expect_true("ambiguities 0 " %in% out, info = info)
   expect_true(

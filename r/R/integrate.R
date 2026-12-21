@@ -171,12 +171,8 @@ repr_text.r8_text <- function(obj, ...) {
 obj_sum.r8_value <- function(x) {
   # pillar writes the summary inside angle brackets, so the core's line
   # writes its header without them; the impl of `format_line` of the
-  # value's type, where one exists, gives the line as it returns it.
-  key <- paste("R8::Display", "format_line", value_type(x), sep = "|")
-  line <- if (is.null(.r8_impls[[key]]) || !is.null(r8_value_other(x))) {
+  # value's type, where one gives a line, gives it as it returns it.
+  line <- impl_line(x) %||%
     core_line(x, getOption("width", 80L), header_brackets = FALSE)
-  } else {
-    format_line(x)
-  }
   structure(line, short = core_line(x, 0L, header_brackets = FALSE))
 } # /R8::obj_sum.r8_value

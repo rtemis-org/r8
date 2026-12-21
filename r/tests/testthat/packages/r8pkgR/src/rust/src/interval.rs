@@ -153,6 +153,11 @@ impl r8::Display for Interval {
     fn format(&self, _dots: Dots) -> String {
         format!("[{}, {}]", self.lo, self.hi)
     }
+
+    /// The one-line text; `pkgr::Signal` takes R8's line, the default.
+    fn format_line(&self, _dots: Dots) -> Option<String> {
+        Some(format!("{}..{}", self.lo, self.hi))
+    }
 }
 
 /// How two values meet. The result names the impl and the values that it read.

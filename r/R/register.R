@@ -634,5 +634,8 @@ register_compiled_method <- function(trait_name, tuple, method, pkg) {
     put_impl("R8::From", sub("^[^,]*,", "", tuple), sub(",.*$", "", tuple), fn)
     return(invisible(NULL))
   }
+  # A compiled impl of `format_line` returns `NULL` for Rust's `None`, which
+  # takes the core's line (`line_method()`, `impl_line()`).
+  attr(fn, "r8_compiled") <- TRUE
   register_method(t, method, tuple, fn)
 } # /R8::register_compiled_method

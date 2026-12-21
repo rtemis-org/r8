@@ -352,6 +352,11 @@ test_that("an impl of format_line returns one string without a line break", {
     implement(format_line, Fit) <- function(x, ...) NA_character_
   })
   expect_error(format_line(f), class = "r8_error_format_line_result")
+  # `NULL` takes the core's line only from a compiled impl.
+  declare_in("fl3", {
+    implement(format_line, Fit) <- function(x, ...) NULL
+  })
+  expect_error(format_line(f), class = "r8_error_format_line_result")
 })
 
 test_that("implement() declares format_line after format, and keeps each method", {

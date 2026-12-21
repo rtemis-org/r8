@@ -330,16 +330,18 @@ impl_types <- function(prefix) {
 
 
 # %% display_impl ----
-#' The `format` function of a type's `Display` impl
+#' A method of a type's `Display` impl
 #'
 #' @param x An R8 value.
+#' @param method Character: `"format"` or `"format_line"`.
 #'
-#' @return Function, or `NULL` when the type has no `Display` impl.
+#' @return Function, or `NULL` when the type has no `Display` impl of
+#'   `method`.
 #'
 #' @keywords internal
 #' @noRd
-display_impl <- function(x) {
-  .r8_impls[[paste("R8::Display", "format", value_type(x), sep = "|")]]
+display_impl <- function(x, method = "format") {
+  .r8_impls[[paste("R8::Display", method, value_type(x), sep = "|")]]
 } # /R8::display_impl
 
 
@@ -577,13 +579,14 @@ r8inspect <- function(x, ..., head = 8L) {
 #' @param line Logical: If `TRUE`, the text of its impl of `format_line`.
 #'
 #' @return List: The parts of an `r8_text` object; for `line`, Character: one
-#'   string without a line break.
+#'   string without a line break, or `NULL` for the core's line
+#'   (`impl_line()`).
 #'
 #' @keywords internal
 #' @noRd
 display_parts <- function(v, line = FALSE) {
   if (line) {
-    return(format_line(v))
+    return(impl_line(v))
   }
   text_parts(as_r8_text(display_impl(v)(v)))
 } # /R8::display_parts
@@ -679,7 +682,8 @@ core_line <- function(x, width, header_brackets = TRUE) {
 #' The S3 method of an impl of `format_line`
 #'
 #' Checks that the impl's text is one string without a line break; a value
-#' made under another declaration of its type takes `format_line.default()`.
+#' made under another declaration of its type, and a compiled impl's `NULL`
+#' (Rust's `None`), take `format_line.default()`.
 #'
 #' @param f Function: The impl's `format_line` method.
 #'
@@ -689,14 +693,44 @@ core_line <- function(x, width, header_brackets = TRUE) {
 #' @noRd
 line_method <- function(f) {
   force(f)
+  compiled <- isTRUE(attr(f, "r8_compiled"))
   function(x, ...) {
     value <- is_value(x)
     if (value && !is.null(r8_value_other(x))) {
       return(format_line.default(x))
     }
-    one_line_of(f(x, ...), if (value) value_type(x) else class(x)[[1L]])
+    text <- f(x, ...)
+    if (compiled && is.null(text)) {
+      return(format_line.default(x))
+    }
+    one_line_of(text, if (value) value_type(x) else class(x)[[1L]])
   }
 } # /R8::line_method
+
+
+# %% impl_line ----
+#' The line of a value's impl of `format_line`
+#'
+#' @param v An R8 value.
+#'
+#' @return Character: The impl's line, checked by `one_line_of()`; `NULL` for
+#'   the core's line, where the type has no impl, the value was made under
+#'   another declaration of its type, or a compiled impl returns `NULL`
+#'   (Rust's `None`).
+#'
+#' @keywords internal
+#' @noRd
+impl_line <- function(v) {
+  f <- display_impl(v, "format_line")
+  if (is.null(f) || !is.null(r8_value_other(v))) {
+    return(NULL)
+  }
+  text <- f(v)
+  if (is.null(text) && isTRUE(attr(f, "r8_compiled"))) {
+    return(NULL)
+  }
+  one_line_of(text, value_type(v))
+} # /R8::impl_line
 
 
 # %% one_line_of ----
