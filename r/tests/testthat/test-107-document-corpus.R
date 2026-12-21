@@ -18,7 +18,11 @@ test_that("R reads each document of the corpus to its value or its refusal", {
     suite <- suites[[file]]
     for (doc in suite[["ir"]]) {
       for (t in doc[["types"]]) {
-        expect_length(r8_declare_type(t, doc[["namespace"]])[["code"]], 0L)
+        expect_null(r8_declare_type(
+          t,
+          doc[["namespace"]],
+          paste0(doc[["namespace"]], "::", t[["name"]])
+        ))
       }
     }
     for (case in suite[["cases"]]) {

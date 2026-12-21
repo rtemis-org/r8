@@ -938,8 +938,8 @@ impl DocumentSet {
 
     /// Takes back the most recent [`put_type`](Self::put_type): restores the
     /// declaration it replaced, or removes the type it added, and the document
-    /// it created.
-    pub fn undo_put(&mut self, placed: Placed) {
+    /// it created; the declaration that the put placed.
+    pub fn undo_put(&mut self, placed: Placed) -> TypeDef {
         let Placed {
             document: d,
             index: t,
@@ -974,6 +974,7 @@ impl DocumentSet {
         if new_document && self.docs[d].types.is_empty() {
             self.remove_document_if_empty(d);
         }
+        current
     }
 
     /// The position of the document of `ns`, created empty when the set has
@@ -1019,21 +1020,21 @@ impl DocumentSet {
         }
     }
 
-    /// Undoes a `put_function()`.
-    pub fn undo_put_function(&mut self, placed: PlacedFunction) {
+    /// Undoes a `put_function()`; the function that the put placed.
+    pub fn undo_put_function(&mut self, placed: PlacedFunction) -> crate::ir::FunctionDef {
         let PlacedFunction {
             document: d,
             index,
             previous,
         } = placed;
         let functions = &mut self.docs[d].functions;
-        match previous {
-            Some(p) => functions[index] = p,
-            None => {
-                functions.pop();
-            }
-        }
+        let placed = match previous {
+            Some(p) => std::mem::replace(&mut functions[index], p),
+            // The put pushed the function last, at `index`.
+            None => functions.remove(index),
+        };
         self.remove_document_if_empty(d);
+        placed
     }
 
     /// The impls of the document at `d`, to add or replace an impl.

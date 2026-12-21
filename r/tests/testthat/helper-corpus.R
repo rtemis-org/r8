@@ -64,12 +64,12 @@ corpus_declare <- function(ir) {
   versions <- list()
   for (t in ir[["types"]]) {
     if (!identical(ns, "R8")) {
-      expect_length(r8_declare_type(t, ns)[["code"]], 0L)
+      expect_null(r8_declare_type(t, ns, paste0(ns, "::", t[["name"]])))
     }
     versions[[paste0(ns, "::", t[["name"]])]] <- t[["version"]]
   }
   for (f in ir[["functions"]]) {
-    expect_length(r8_declare_function(f, ns)[["code"]], 0L)
+    expect_null(r8_declare_function(f, ns, paste0(ns, "::", f[["name"]])))
   }
   versions
 }

@@ -721,29 +721,6 @@ type_diagnostic_problems <- NULL
 } # /R8::.received_json
 
 
-# %% logic_at ----
-#' The subexpression at a JSON Pointer
-#'
-#' @param x A JSONLogic expression, as the lists `rule()` builds.
-#' @param pointer Character: A JSON Pointer into `x`, such as `"/<=/0"`.
-#'
-#' @return The subexpression.
-#'
-#' @keywords internal
-#' @noRd
-logic_at <- function(x, pointer) {
-  for (seg in strsplit(sub("^/", "", pointer), "/", fixed = TRUE)[[1L]]) {
-    seg <- gsub("~1", "/", gsub("~0", "~", seg, fixed = TRUE), fixed = TRUE)
-    x <- if (grepl("^[0-9]+$", seg) && is.null(names(x))) {
-      x[[as.integer(seg) + 1L]]
-    } else {
-      x[[seg]]
-    }
-  }
-  x
-} # /R8::logic_at
-
-
 # %% value_abort ----
 #' Signal a value's problems
 #'

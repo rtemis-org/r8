@@ -250,34 +250,51 @@ fn r8_canonical_json(json: crate::utf8::Utf8) -> Result<String> {
 
 /// Checks a type declaration in its namespace and registers it.
 ///
-/// Returns a list with the code, path, and message of each problem; an empty
-/// list means the declaration passed and is registered.
-///
 /// @param ir List: The type's declaration, as the declaration functions build
 ///   it, read by the IR types' derives (`irde`).
 /// @param namespace Character: The namespace.
-/// @return List: The problems, as character vectors `code`, `path`, `message`;
-///   or the `r8_refused` list of the registry's refusal.
+/// @param qname Character: The type's qualified name.
+/// @return `NULL` for a declaration that passed and is registered; the
+///   `r8_refused` list of `declaration_failed` for its problems, or of the
+///   registry's refusal.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_declare_type(ir: Robj, namespace: crate::utf8::Utf8) -> Result<List> {
-    with_declaration(&ir, |def: TypeDef| {
-        Ok(declare_type(def, &namespace)?.map_or_else(|r| r, |(p, _)| p))
+fn r8_declare_type(ir: Robj, namespace: crate::utf8::Utf8, qname: &str) -> Result<Robj> {
+    with_declaration(&ir, qname, |def: TypeDef| {
+        Ok(declare_type(def, &namespace)?.map_or_else(Robj::from, |(r, _)| r))
     })
 }
 
-/// Declares by `declare` the declaration that the R object `ir` holds, read
-/// against the registry's snapshot; a declaration that does not read, its
-/// structure (`declaration_not_read`), its defaults, or its rules, gives the list of
-/// its problems, as a declaration's check reports its own.
+/// Declares by `declare` the declaration `qname` that the R object `ir`
+/// holds, read against the registry's snapshot. A declaration that does not
+/// read, its structure (`declaration_not_read`) or its defaults, gives the
+/// refusal `declaration_failed` of its problems; a rule that does not read
+/// reads as `null`, so no problem shows an expression.
 /// spec: R8/class-system#rules
 fn with_declaration<T: rtemis_r8::ir::Mirrored>(
     ir: &Robj,
-    declare: impl FnOnce(T) -> Result<List>,
-) -> Result<List> {
+    qname: &str,
+    declare: impl FnOnce(T) -> Result<Robj>,
+) -> Result<Robj> {
     crate::irde::declaration_or_problems(unsafe { ir.get() }, &*registry().snapshot())
-        .map_or_else(|problems| Ok(problems_list(&problems)), declare)
+        .map_or_else(|p| Ok(declaration_refused(qname, &p)), declare)
+}
+
+/// The refusal `declaration_failed` of the declaration `qname` for
+/// `problems`, none of which shows an expression, as `refused_or_null()`
+/// gives it.
+pub(crate) fn declaration_refused(qname: &str, problems: &[rtemis_r8::ir::DeclError]) -> Robj {
+    refused_or_null(rtemis_r8::ir::declaration_refusal(
+        qname, problems, None, &RSyntax,
+    ))
+}
+
+/// The `r8_refused` list of the refusal `d`, such as `declaration_failed`
+/// worded in R's syntax, which R's `unwrap()` raises; `NULL` for none.
+/// spec: R8/class-system#rules
+pub(crate) fn refused_or_null(d: Option<rtemis_r8::diagnostic::Diagnostic>) -> Robj {
+    d.map_or_else(|| Robj::from(()), |d| crate::table::refusal(&d))
 }
 
 /// A declaration's outcome, or the `r8_refused` list of the registry's
@@ -300,16 +317,17 @@ macro_rules! ok_or_return {
 pub(crate) use ok_or_return;
 
 /// Checks the type declaration `def` in its namespace and registers it, as
-/// `r8_declare_type()` does; the problems, and the qualified names of the
-/// structs the declaration leaves stale.
-pub(crate) fn declare_type(def: TypeDef, namespace: &str) -> Registered<(List, Vec<String>)> {
+/// `r8_declare_type()` does; the refusal of its problems
+/// ([`refused_or_null`]), and the qualified names of the structs the
+/// declaration leaves stale.
+pub(crate) fn declare_type(def: TypeDef, namespace: &str) -> Registered<(Robj, Vec<String>)> {
     let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
     let out = ok_or_return!(registry().declare_type(&ns, def), |e| Err(refused(e)));
     if out.changed {
         crate::construct::record_registry_change();
     }
     let stale = out.stale.iter().map(|q| q.to_string()).collect();
-    Ok(Ok((problems_list(&out.problems), stale)))
+    Ok(Ok((refused_or_null(out.refusal(&RSyntax)), stale)))
 }
 
 /// The JSON Schema (draft 2020-12) of the values of the registered type
@@ -383,71 +401,53 @@ fn r8_type_document(name: crate::utf8::Utf8) -> Result<Robj> {
     Ok(doc.to_json(&*reg).map_err(|e| fail(e.to_string()))?.into())
 }
 
-/// A declaration's problems as character vectors, with paths relative to the
-/// declaration: each one's code, path, and message in R's syntax, and the
-/// name that a rule reads and that is no field in scope, no typed parameter,
-/// or no column of the table, `""` for another problem, which
-/// `declaration_failed()` suggests as `val(name)`.
-pub(crate) fn problems_list(problems: &[rtemis_r8::ir::DeclError]) -> List {
-    let code: Vec<String> = problems.iter().map(|e| e.code.to_string()).collect();
-    let path: Vec<String> = problems.iter().map(|e| e.path.clone()).collect();
-    let message: Vec<String> = problems.iter().map(|e| e.message_in(&RSyntax)).collect();
-    let variable: Vec<&str> = problems
-        .iter()
-        .map(|e| e.fault().and_then(|f| f.variable()).unwrap_or(""))
-        .collect();
-    list!(
-        code = code,
-        path = path,
-        message = message,
-        variable = variable
-    )
-}
-
 /// Checks a trait declaration in its namespace and registers it.
 ///
 /// @param ir List: The trait's declaration, as `new_trait()` builds it.
 /// @param namespace Character: The namespace.
-/// @return List: The problems, as character vectors `code`, `path`, `message`;
-///   or the `r8_refused` list of the registry's refusal.
+/// @param qname Character: The trait's qualified name.
+/// @return `NULL` for a trait that passed and is registered; the
+///   `r8_refused` list of `declaration_failed` for its problems, or of the
+///   registry's refusal.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_declare_trait(ir: Robj, namespace: crate::utf8::Utf8) -> Result<List> {
-    with_declaration(&ir, |def: rtemis_r8::ir::TraitDef| {
+fn r8_declare_trait(ir: Robj, namespace: crate::utf8::Utf8, qname: &str) -> Result<Robj> {
+    with_declaration(&ir, qname, |def: rtemis_r8::ir::TraitDef| {
         declare_trait(def, &namespace)
     })
 }
 
 /// Checks the trait declaration `def` in its namespace and registers it, as
 /// `r8_declare_trait()` does.
-pub(crate) fn declare_trait(def: rtemis_r8::ir::TraitDef, namespace: &str) -> Result<List> {
+pub(crate) fn declare_trait(def: rtemis_r8::ir::TraitDef, namespace: &str) -> Result<Robj> {
     let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
     let out = ok_or_return!(registry().declare_trait(&ns, def), refused);
     if out.changed {
         crate::construct::record_registry_change();
     }
-    Ok(problems_list(&out.problems))
+    Ok(refused_or_null(out.refusal(&RSyntax)))
 }
 
 /// Checks a function declaration in its namespace and registers it.
 ///
 /// @param ir List: The function's declaration, as `new_function()` builds it.
 /// @param namespace Character: The namespace of the declaring code.
-/// @return List: `code`, `path`, and `message` of each problem; or the
-///   `r8_refused` list of the registry's refusal.
+/// @param qname Character: The function's qualified name.
+/// @return `NULL` for a function that passed and is registered; the
+///   `r8_refused` list of `declaration_failed` for its problems, each in a
+///   rule showing its expression, or of the registry's refusal.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_declare_function(ir: Robj, namespace: crate::utf8::Utf8) -> Result<List> {
-    let namespace: &str = &namespace;
-    with_declaration(&ir, |def: rtemis_r8::ir::FunctionDef| {
-        let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
+fn r8_declare_function(ir: Robj, namespace: crate::utf8::Utf8, qname: &str) -> Result<Robj> {
+    with_declaration(&ir, qname, |def: rtemis_r8::ir::FunctionDef| {
+        let ns = Name::new(&*namespace).map_err(|e| fail(e.to_string()))?;
         let out = ok_or_return!(registry().declare_function(&ns, def), refused);
         if out.changed {
             crate::construct::record_registry_change();
         }
-        Ok(problems_list(&out.problems))
+        Ok(refused_or_null(out.refusal(&RSyntax)))
     })
 }
 
@@ -1287,11 +1287,13 @@ fn r8_is_registered(name: crate::utf8::Utf8) -> bool {
 /// @param check Logical: Check each declaration; `FALSE` at package load,
 ///   where `check_namespaces()` checks the package's namespaces whole after
 ///   every declaration is registered.
-/// @return List: `name`, `code`, `path`, and `message` of each problem; for a
-///   record that does not read, the refusal of the core's record
-///   (`r8_refused`), whose code is `record_format`, `record_writer_version`, or
-///   `record_damaged` (`RecordHolder::record()`); for the registry's refusal,
-///   its `r8_refused` list. spec: R8/class-system#declaration-record
+/// @return `NULL` for records that passed and are registered; the
+///   `r8_refused` list of `declaration_failed` for their problems, under the
+///   name of the first declaration with a problem; for a record that does not
+///   read, the refusal of the core's record (`r8_refused`), whose code is
+///   `record_format`, `record_writer_version`, or `record_damaged`
+///   (`RecordHolder::record()`); for the registry's refusal, its `r8_refused`
+///   list. spec: R8/class-system#declaration-record
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1335,14 +1337,9 @@ fn r8_declare_records(records: List, source: crate::utf8::Utf8, check: bool) -> 
     if c {
         crate::construct::record_registry_change();
     }
-    let (mut name, mut code, mut path, mut message) = (vec![], vec![], vec![], vec![]);
-    for p in problems {
-        name.push(p.name);
-        code.push(p.problem.code.to_string());
-        message.push(p.problem.message_in(&RSyntax));
-        path.push(p.problem.path);
-    }
-    Ok(list!(name = name, code = code, path = path, message = message).into())
+    let qname = problems.first().map(|p| p.name.clone()).unwrap_or_default();
+    let problems: Vec<_> = problems.into_iter().map(|p| p.problem).collect();
+    Ok(declaration_refused(&qname, &problems))
 }
 
 /// The registered declaration of the trait `name`, `namespace::Trait`.

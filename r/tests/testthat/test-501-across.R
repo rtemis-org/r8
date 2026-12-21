@@ -29,7 +29,7 @@ scenario(
         # would: Panel is stale, and r8pkgA's load warns of it.
         "ir <- R8:::r8_type_ir('pkga::Rect')",
         "ir$fields <- c(ir$fields, list(list(name = 'd', type = list(kind = 'double'))))",
-        "invisible(R8:::r8_declare_type(ir, 'pkga'))",
+        "invisible(R8:::r8_declare_type(ir, 'pkga', 'pkga::Rect'))",
         "w <- tryCatch(R8:::stale_elsewhere('r8pkgA'), warning = function(w) w)",
         "cat('warning', inherits(w, 'r8_stale_warning'), grepl('pkgb::Panel', conditionMessage(w)), '\\n')",
         "e <- tryCatch(Panel(w = 3, h = 2, label = 'p'), error = function(e) conditionMessage(e))",

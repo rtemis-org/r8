@@ -55,6 +55,34 @@ pub struct Outcome {
     /// when its parent is stale, and its descendants that disagree with
     /// their parents.
     pub stale: Vec<QualifiedName>,
+    /// The type, trait, or function refused for its problems, `None` for a
+    /// declaration without problems.
+    pub refused: Option<Refused>,
+}
+
+/// A declaration refused for its problems: its qualified name and the rules
+/// that move out of it, from which [`Outcome::refusal`] shows the expression
+/// at a problem's path. A declaration without problems keeps its rules.
+/// spec: R8/class-system#rules
+#[derive(Debug)]
+pub struct Refused {
+    /// The declaration's qualified name.
+    pub name: QualifiedName,
+    /// Its rules, and those of its variants; none for a trait.
+    pub rules: crate::ir::RulesOf,
+}
+
+impl Outcome {
+    /// The refusal `declaration_failed` of a declaration refused for its
+    /// problems, each worded in `syntax` ([`crate::ir::declaration_refusal`]);
+    /// `None` for a declaration without problems.
+    pub fn refusal(
+        &self,
+        syntax: &dyn crate::problem::Syntax,
+    ) -> Option<crate::diagnostic::Diagnostic> {
+        let r = self.refused.as_ref()?;
+        crate::ir::declaration_refusal(&r.name.to_string(), &self.problems, Some(&r.rules), syntax)
+    }
 }
 
 /// A problem of the registry itself.
@@ -185,14 +213,16 @@ impl State {
                     changed: true,
                     problems: p,
                     stale,
+                    refused: None,
                 })
             }
             Ok(p) => {
-                docs.undo_put(placed);
+                let rules = docs.undo_put(placed).into();
                 Ok(Outcome {
                     changed: false,
                     problems: relative(p, &format!("/types/{index}")),
                     stale: Vec::new(),
+                    refused: Some(Refused { name: q, rules }),
                 })
             }
             Err(e) => {
@@ -235,6 +265,7 @@ impl State {
                     changed: true,
                     problems: p,
                     stale: Vec::new(),
+                    refused: None,
                 })
             }
             Ok(p) => {
@@ -243,6 +274,10 @@ impl State {
                     changed: false,
                     problems: relative(p, &format!("/traits/{index}")),
                     stale: Vec::new(),
+                    refused: Some(Refused {
+                        name: tq,
+                        rules: crate::ir::RulesOf::default(),
+                    }),
                 })
             }
             Err(e) => {
@@ -283,14 +318,23 @@ impl State {
                     changed: true,
                     problems: p,
                     stale: Vec::new(),
+                    refused: None,
                 })
             }
             Ok(p) => {
-                docs.undo_put_function(placed);
+                let def = docs.undo_put_function(placed);
+                let name = QualifiedName {
+                    namespace: ns.clone(),
+                    name: def.name.clone(),
+                };
                 Ok(Outcome {
                     changed: false,
                     problems: relative(p, &format!("/functions/{index}")),
                     stale: Vec::new(),
+                    refused: Some(Refused {
+                        name,
+                        rules: def.into(),
+                    }),
                 })
             }
             Err(e) => {
@@ -343,6 +387,7 @@ impl State {
                     changed: true,
                     problems: p,
                     stale: Vec::new(),
+                    refused: None,
                 })
             }
             other => {
@@ -354,6 +399,7 @@ impl State {
                     changed: false,
                     problems: p,
                     stale: Vec::new(),
+                    refused: None,
                 })
             }
         }

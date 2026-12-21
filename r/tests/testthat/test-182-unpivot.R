@@ -106,7 +106,7 @@ test_that("R unpivots the tables of the corpus as the crate unpivots them", {
   suite <- corpus_suites(dir)[["unpivot.json"]]
   ns <- suite[["ir"]][["namespace"]]
   for (t in suite[["ir"]][["types"]]) {
-    expect_length(r8_declare_type(t, ns)[["code"]], 0L)
+    expect_null(r8_declare_type(t, ns, paste0(ns, "::", t[["name"]])))
   }
   versions <- list()
   for (t in suite[["ir"]][["types"]]) {

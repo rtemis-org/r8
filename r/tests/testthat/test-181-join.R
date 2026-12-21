@@ -116,7 +116,7 @@ test_that("R joins the tables of the corpus as the crate joins them", {
       ns <- suite[["ir"]][["namespace"]]
       versions <- list()
       for (t in suite[["ir"]][["types"]]) {
-        expect_length(r8_declare_type(t, ns)[["code"]], 0L)
+        expect_null(r8_declare_type(t, ns, paste0(ns, "::", t[["name"]])))
         versions[[paste0(ns, "::", t[["name"]])]] <- t[["version"]]
       }
       # The case's table as a document of its type.

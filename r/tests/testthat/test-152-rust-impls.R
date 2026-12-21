@@ -589,13 +589,13 @@ test_that("a codec's refusal reaches the user as compiled_error of the codec's c
       "ir <- R8:::r8_function_ir('refused::g')",
       "ir$params[[1]]$decided_default <- NULL",
       "ir$params[[1]]$default <- R8:::r8_type_ir('refused::Bin')$fields[[1]]$default",
-      "invisible(R8:::r8_declare_function(ir, 'refused'))",
+      "invisible(R8:::r8_declare_function(ir, 'refused', 'refused::g'))",
       "say('parameter', code(g()), g(c = c2))",
       # A body in Rust whose parameter's default, from the function's IR, the
       # codec refuses, in an expression of `calc()`.
       "ir <- R8:::r8_function_ir('pkgr::count_n')",
       "ir$params[[1]]$default <- R8:::r8_type_ir('refused::Bin')$fields[[1]]$default",
-      "invisible(R8:::r8_declare_function(ir, 'pkgr'))",
+      "invisible(R8:::r8_declare_function(ir, 'pkgr', 'pkgr::count_n'))",
       "x <- Raven(g = c('a', 'b'))",
       "e <- tryCatch(r8summarize(x, list(n = calc(count_n())), by = 'g'), error = identity)",
       "say('body_default', class(e)[1], code(stop(e$parent)), count_n(c = c2))",

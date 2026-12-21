@@ -543,11 +543,13 @@ r8_is_registered <- function(name) .Call(wrap__r8_is_registered, name)
 #' @param check Logical: Check each declaration; `FALSE` at package load,
 #'   where `check_namespaces()` checks the package's namespaces whole after
 #'   every declaration is registered.
-#' @return List: `name`, `code`, `path`, and `message` of each problem; for a
-#'   record that does not read, the refusal of the core's record
-#'   (`r8_refused`), whose code is `record_format`, `record_writer_version`, or
-#'   `record_damaged` (`RecordHolder::record()`); for the registry's refusal,
-#'   its `r8_refused` list. spec: R8/class-system#declaration-record
+#' @return `NULL` for records that passed and are registered; the
+#'   `r8_refused` list of `declaration_failed` for their problems, under the
+#'   name of the first declaration with a problem; for a record that does not
+#'   read, the refusal of the core's record (`r8_refused`), whose code is
+#'   `record_format`, `record_writer_version`, or `record_damaged`
+#'   (`RecordHolder::record()`); for the registry's refusal, its `r8_refused`
+#'   list. spec: R8/class-system#declaration-record
 #' @keywords internal
 #' @noRd
 r8_declare_records <- function(records, source, check) .Call(wrap__r8_declare_records, records, source, check)
@@ -810,21 +812,25 @@ r8_dispatch_ambiguities <- function(trait_name) .Call(wrap__r8_dispatch_ambiguit
 #'
 #' @param ir List: The trait's declaration, as `new_trait()` builds it.
 #' @param namespace Character: The namespace.
-#' @return List: The problems, as character vectors `code`, `path`, `message`;
-#'   or the `r8_refused` list of the registry's refusal.
+#' @param qname Character: The trait's qualified name.
+#' @return `NULL` for a trait that passed and is registered; the
+#'   `r8_refused` list of `declaration_failed` for its problems, or of the
+#'   registry's refusal.
 #' @keywords internal
 #' @noRd
-r8_declare_trait <- function(ir, namespace) .Call(wrap__r8_declare_trait, ir, namespace)
+r8_declare_trait <- function(ir, namespace, qname) .Call(wrap__r8_declare_trait, ir, namespace, qname)
 
 #' Checks a function declaration in its namespace and registers it.
 #'
 #' @param ir List: The function's declaration, as `new_function()` builds it.
 #' @param namespace Character: The namespace of the declaring code.
-#' @return List: `code`, `path`, and `message` of each problem; or the
-#'   `r8_refused` list of the registry's refusal.
+#' @param qname Character: The function's qualified name.
+#' @return `NULL` for a function that passed and is registered; the
+#'   `r8_refused` list of `declaration_failed` for its problems, each in a
+#'   rule showing its expression, or of the registry's refusal.
 #' @keywords internal
 #' @noRd
-r8_declare_function <- function(ir, namespace) .Call(wrap__r8_declare_function, ir, namespace)
+r8_declare_function <- function(ir, namespace, qname) .Call(wrap__r8_declare_function, ir, namespace, qname)
 
 #' The declaration record of a registered function, with the types that it
 #' names.
@@ -950,17 +956,16 @@ r8_logic_json <- function(x) .Call(wrap__r8_logic_json, x)
 
 #' Checks a type declaration in its namespace and registers it.
 #'
-#' Returns a list with the code, path, and message of each problem; an empty
-#' list means the declaration passed and is registered.
-#'
 #' @param ir List: The type's declaration, as the declaration functions build
 #'   it, read by the IR types' derives (`irde`).
 #' @param namespace Character: The namespace.
-#' @return List: The problems, as character vectors `code`, `path`, `message`;
-#'   or the `r8_refused` list of the registry's refusal.
+#' @param qname Character: The type's qualified name.
+#' @return `NULL` for a declaration that passed and is registered; the
+#'   `r8_refused` list of `declaration_failed` for its problems, or of the
+#'   registry's refusal.
 #' @keywords internal
 #' @noRd
-r8_declare_type <- function(ir, namespace) .Call(wrap__r8_declare_type, ir, namespace)
+r8_declare_type <- function(ir, namespace, qname) .Call(wrap__r8_declare_type, ir, namespace, qname)
 
 #' The qualified names of the stale structs: those whose inherited fields or
 #' rules disagree with their parent's, or whose parent is stale.
@@ -2248,18 +2253,22 @@ r8_list_columns <- function(x, argument) .Call(wrap__r8_list_columns, x, argumen
 #' @param dispatch Character: The names of the dispatched parameters.
 #' @param at Character: The path of the parameters in the declaration's IR,
 #'   at which a problem of a parameter is reported.
-#' @return List: The IR parameters, or the problem of one that does not read,
-#'   of class `r8_declaration_problems`.
+#' @param qname Character: The declaration that the refusal of a parameter
+#'   names.
+#' @return List: The IR parameters, or the refusal `declaration_failed` of a
+#'   parameter that does not read (`r8_refused`).
 #' @keywords internal
 #' @noRd
-r8_params_ir <- function(names, types, constants, texts, descriptions, columns_of, dispatch, at) .Call(wrap__r8_params_ir, names, types, constants, texts, descriptions, columns_of, dispatch, at)
+r8_params_ir <- function(names, types, constants, texts, descriptions, columns_of, dispatch, at, qname) .Call(wrap__r8_params_ir, names, types, constants, texts, descriptions, columns_of, dispatch, at, qname)
 
 #' The required fields of `new_trait(required_fields = )`: each a field type,
 #' an R8 type object, or `field(type, description = )`; a default, a fill
-#' policy, `sensitive`, a unit, and extensions belong to a struct's field.
+#' policy, `sensitive`, a unit, and extensions belong to a struct's field. A
+#' field that does not read is the refusal `declaration_failed` of the trait
+#' `qname`.
 #' @keywords internal
 #' @noRd
-r8_required_fields <- function(required_fields) .Call(wrap__r8_required_fields, required_fields)
+r8_required_fields <- function(required_fields, qname) .Call(wrap__r8_required_fields, required_fields, qname)
 
 #' Declares a struct or an enum from the user's objects: claims the
 #' namespace, reads the declaration, checks it, registers it, and writes its
@@ -2278,16 +2287,21 @@ r8_required_fields <- function(required_fields) .Call(wrap__r8_required_fields, 
 #'   `""`.
 #' @param defaults List: The child's defaults of inherited fields, by name.
 #' @param parent_formals List: The parent constructor's formals.
+#' @param qname Character: The type's qualified name.
 #' @return List: `owner`, the package that owns the namespace when it is not
-#'   `package`, otherwise `""`; `problems`, as character vectors `code`,
-#'   `path`, and `message`; `record`, the record when the declaration
-#'   registers, otherwise `NULL`; and `required`, the names of a struct's
-#'   required fields; or the `r8_refused` list of the registry's refusal.
+#'   `package`, otherwise `""`; `refusal`, the `r8_refused` list of
+#'   `declaration_failed` for the declaration's problems, each in a rule
+#'   showing its expression, otherwise `NULL`; `record`, the record when the
+#'   declaration registers, otherwise `NULL`; and `required`, the names of a
+#'   struct's required fields; or the `r8_refused` list of the registry's
+#'   refusal.
 #' @keywords internal
 #' @noRd
-r8_declare <- function(kind, name, description, version, tag, members, rules, namespace, package, parent, defaults, parent_formals) .Call(wrap__r8_declare, kind, name, description, version, tag, members, rules, namespace, package, parent, defaults, parent_formals)
+r8_declare <- function(kind, name, description, version, tag, members, rules, namespace, package, parent, defaults, parent_formals, qname) .Call(wrap__r8_declare, kind, name, description, version, tag, members, rules, namespace, package, parent, defaults, parent_formals, qname)
 
-#' `type_table(columns = , open = , rules = )`, its columns as fields.
+#' `type_table(columns = , open = , rules = )`, its columns as fields; a
+#' declaration that does not read is the refusal `declaration_failed` of
+#' `type_table()`.
 #' @keywords internal
 #' @noRd
 r8_ft_table <- function(columns, open, rules) .Call(wrap__r8_ft_table, columns, open, rules)

@@ -861,9 +861,11 @@ test_that("a declaration's lists of no IR form, or with json_ir() text in a rule
     version = 1L,
     fields = list(list(name = "a", type = list(kind = "quaternion")))
   )
-  p <- r8_declare_type(quaternion, "rdq")
-  expect_identical(p[["code"]], "declaration_not_read")
+  p <- r8_declare_type(quaternion, "rdq", "rdq::Q")
+  expect_s3_class(p, "r8_refused")
+  expect_identical(p[["record"]][["code"]], "declaration_failed")
   expect_match(p[["message"]], "quaternion", fixed = TRUE)
+  expect_match(p[["message"]], "[declaration_not_read]", fixed = TRUE)
   # A json_ir() text where no declared type decides a number's kind, such as
   # a rule's constant, is refused at its path: the reader of a type's form
   # would read it in R's kinds.
@@ -876,9 +878,12 @@ test_that("a declaration's lists of no IR form, or with json_ir() text in a rule
       invariant = list("<" = list(list(val = list("a")), json_ir("10")))
     ))
   )
-  p <- r8_declare_type(ruled, "rdq")
-  expect_identical(p[["code"]], "declaration_not_read")
-  expect_identical(p[["path"]], "/rules/0/invariant/</1")
+  p <- r8_declare_type(ruled, "rdq", "rdq::R")
+  expect_match(
+    p[["message"]],
+    "[declaration_not_read at /rules/0/invariant/</1]",
+    fixed = TRUE
+  )
 })
 
 test_that("a default of an R8 type takes a value with fields, in construction and in a JSON read", {
@@ -1150,8 +1155,19 @@ test_that("a json_ir() text in a rule read on its own is refused at its place", 
       invariant = list("<" = list(list(val = list("a")), json_ir("10")))
     ))
   )
-  expect_s3_class(p, "r8_declaration_problems")
-  expect_identical(p[["code"]], "declaration_not_read")
-  expect_identical(p[["path"]], "/rules/0/invariant/</1")
-  expect_false(grepl("[declaration_not_read", p[["message"]], fixed = TRUE))
+  expect_s3_class(p, "r8_refused")
+  expect_identical(p[["record"]][["code"]], "declaration_failed")
+  # The code shows once, after the problem's sentence, with its path.
+  expect_identical(
+    lengths(regmatches(
+      p[["message"]],
+      gregexpr("[declaration_not_read", p[["message"]], fixed = TRUE)
+    )),
+    1L
+  )
+  expect_match(
+    p[["message"]],
+    "[declaration_not_read at /rules/0/invariant/</1]",
+    fixed = TRUE
+  )
 })

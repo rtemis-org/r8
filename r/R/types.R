@@ -16,16 +16,14 @@
 #'   arguments that fail their declared types or the rules over them
 #'   (`r8_problems`), the record of any other refusal, such as an argument of
 #'   the wrong kind, a pattern that does not compile, or a fault of a rule's
-#'   expression (`r8_refused`), or the problem of a declaration that does not
-#'   read (`r8_declaration_problems`).
-#' @param qname Character: The declaration that a problem of a declaration
-#'   names.
+#'   expression, or the refusal `declaration_failed` of a declaration that
+#'   does not read (`r8_refused`).
 #'
 #' @return `x`; otherwise raises the refusal.
 #'
 #' @keywords internal
 #' @noRd
-type_result <- function(x, qname = "type_table()") {
+type_result <- function(x) {
   if (inherits(x, "r8_problems")) {
     value_abort(
       x[["errors"]],
@@ -34,10 +32,6 @@ type_result <- function(x, qname = "type_table()") {
     )
   }
   unwrap(x)
-  if (inherits(x, "r8_declaration_problems")) {
-    declaration_failed(qname, unclass(x))
-  }
-  x
 } # /R8::type_result
 
 # %% check_flag ----

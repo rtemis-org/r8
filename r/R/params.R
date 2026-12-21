@@ -476,9 +476,9 @@ params_ir <- function(p, dispatch, qname, at) {
       descriptions,
       columns_of,
       dispatch,
-      at
-    ),
-    qname
+      at,
+      qname
+    )
   )
 } # /R8::params_ir
 

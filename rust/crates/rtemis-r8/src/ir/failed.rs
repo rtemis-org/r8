@@ -4,7 +4,8 @@
 //! spec: R8/class-system#rules
 
 use super::check::DeclError;
-use super::decl::{RuleDef, VariantDef, VariantKind};
+use super::decl::{FunctionDef, RuleDef, VariantDef, VariantKind};
+use super::document::TypeDef;
 use super::logic::Logic;
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic::messages::declaration::DeclarationFailed;
@@ -12,19 +13,49 @@ use crate::problem::Syntax;
 
 /// The rules of a declaration, from which a problem at a rule's path shows
 /// the expression there: the declaration's own rules, at `/rules/<i>`, and
-/// those of its variants, at `/variants/<v>/rules/<i>`.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct RulesOf<'a> {
+/// those of its variants, at `/variants/<v>/rules/<i>`. A refused
+/// declaration's rules move into it ([`crate::registry::Refused`]),
+/// so that a declaration without problems keeps its rules alone.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RulesOf {
     /// The rules of the declaration: a struct, a table, or a function.
-    pub rules: &'a [RuleDef],
+    pub rules: Vec<RuleDef>,
     /// The variants of an enum; a struct variant holds rules.
-    pub variants: &'a [VariantDef],
+    pub variants: Vec<VariantDef>,
+}
+
+impl From<TypeDef> for RulesOf {
+    fn from(def: TypeDef) -> RulesOf {
+        match def {
+            TypeDef::Struct(s) => RulesOf {
+                rules: s.rules,
+                variants: Vec::new(),
+            },
+            TypeDef::Table(t) => RulesOf {
+                rules: t.rules,
+                variants: Vec::new(),
+            },
+            TypeDef::Enum(e) => RulesOf {
+                rules: Vec::new(),
+                variants: e.variants,
+            },
+        }
+    }
+}
+
+impl From<FunctionDef> for RulesOf {
+    fn from(def: FunctionDef) -> RulesOf {
+        RulesOf {
+            rules: def.rules,
+            variants: Vec::new(),
+        }
+    }
 }
 
 /// `(name, problems, rules, syntax) -> refusal`: the refusal
 /// `declaration_failed` of the declaration `qname` for its typed
 /// `problems`, each worded in `syntax` ([`DeclError::message_in`]), with its
-/// code and its path. A problem at a rule's path in `rules` shows the
+/// code and its path; `None` for no problems. A problem at a rule's path in `rules` shows the
 /// expression there, and a name that a rule reads and that is no field in
 /// scope, no typed parameter, or no column of the table
 /// ([`crate::rules::Fault::variable`]) adds the call `val(name)`. Without
@@ -33,9 +64,12 @@ pub struct RulesOf<'a> {
 pub fn declaration_refusal(
     qname: &str,
     problems: &[DeclError],
-    rules: Option<&RulesOf<'_>>,
+    rules: Option<&RulesOf>,
     syntax: &dyn Syntax,
-) -> Diagnostic {
+) -> Option<Diagnostic> {
+    if problems.is_empty() {
+        return None;
+    }
     let m = DeclarationFailed {
         qname: qname.to_string(),
         messages: problems.iter().map(|e| e.message_in(syntax)).collect(),
@@ -56,7 +90,7 @@ pub fn declaration_refusal(
             })
             .collect(),
     };
-    Diagnostic::message(&m, syntax)
+    Some(Diagnostic::message(&m, syntax))
 }
 
 /// `(path, rules, syntax) -> text`: the expression of a rule that a
@@ -66,7 +100,7 @@ pub fn declaration_refusal(
 /// after an operand's position, names the operation that reads the field;
 /// a path that ends at an operator, or at another member that is no
 /// position, names the operation that holds it.
-fn expression_at(path: &str, rules: &RulesOf<'_>, syntax: &dyn Syntax) -> String {
+fn expression_at(path: &str, rules: &RulesOf, syntax: &dyn Syntax) -> String {
     let Some((rule, mut segments)) = rule_at(path, rules) else {
         return String::new();
     };
@@ -96,7 +130,7 @@ fn expression_at(path: &str, rules: &RulesOf<'_>, syntax: &dyn Syntax) -> String
 
 /// The rule that `path` names in `rules`, and the segments of the path from
 /// its member `invariant` or `when` on; `None` for a path in no rule.
-fn rule_at<'r, 'p>(path: &'p str, rules: &RulesOf<'r>) -> Option<(&'r RuleDef, Vec<&'p str>)> {
+fn rule_at<'r, 'p>(path: &'p str, rules: &'r RulesOf) -> Option<(&'r RuleDef, Vec<&'p str>)> {
     let segments: Vec<&str> = path.strip_prefix('/')?.split('/').collect();
     let index = |s: &str| s.parse::<usize>().ok();
     let (own, rest): (&[RuleDef], &[&str]) = match segments.as_slice() {
@@ -104,7 +138,7 @@ fn rule_at<'r, 'p>(path: &'p str, rules: &RulesOf<'r>) -> Option<(&'r RuleDef, V
             VariantKind::Struct { rules, .. } => (rules, rest),
             _ => return None,
         },
-        rest => (rules.rules, rest),
+        rest => (&rules.rules, rest),
     };
     match rest {
         ["rules", i, part, ..] if *part == "invariant" || *part == "when" => {
@@ -176,7 +210,7 @@ mod tests {
         )]
     }
 
-    fn at(path: &str, rules: &RulesOf<'_>) -> String {
+    fn at(path: &str, rules: &RulesOf) -> String {
         expression_at(path, rules, &RSyntax)
     }
 
@@ -188,8 +222,8 @@ mod tests {
     fn a_path_shows_the_operation_at_an_operator_and_the_operation_that_reads_a_field() {
         let rs = rules();
         let r = RulesOf {
-            rules: &rs,
-            variants: &[],
+            rules: rs.clone(),
+            ..RulesOf::default()
         };
         let whole = crate::rules::text::text_in(&rs[0].invariant, &RSyntax);
         let second = "b < c";
@@ -223,8 +257,8 @@ mod tests {
             None,
         )];
         let r = RulesOf {
-            rules: &eq,
-            variants: &[],
+            rules: eq.clone(),
+            ..RulesOf::default()
         };
         assert_eq!(at("/rules/0/invariant/===", &r), "k == \"B\"");
         assert_eq!(at("/rules/0/when", &r), "");
@@ -249,12 +283,48 @@ mod tests {
             },
         ];
         let r = RulesOf {
-            rules: &[],
-            variants: &variants,
+            variants: variants.into(),
+            ..RulesOf::default()
         };
         assert_eq!(at("/variants/1/rules/0/invariant/and/1/<", &r), "b < c");
         assert_eq!(at("/variants/0/rules/0/invariant", &r), "");
         assert_eq!(at("/rules/0/invariant", &r), "");
+    }
+
+    /// A type refused for its problems gives its rules back in the registry's
+    /// outcome, from which the refusal shows the expression at each problem's
+    /// path; a type without problems is registered with its rules, and the
+    /// outcome holds none.
+    #[test]
+    fn a_refused_type_gives_back_its_rules_for_the_refusal() {
+        let def = |name: &str, rules: Vec<RuleDef>| {
+            TypeDef::Struct(crate::ir::StructDef {
+                name: Name::new(name).expect("a name"),
+                description: String::new(),
+                version: 1,
+                fields: Vec::new(),
+                extends: None,
+                rules,
+                extensions: Default::default(),
+            })
+        };
+        let registry = crate::registry::Registry::new();
+        let ns = Name::new("pkg").expect("a name");
+        let out = registry
+            .declare_type(&ns, def("S", rules()))
+            .expect("a check");
+        assert!(!out.problems.is_empty());
+        let refused = out.refused.as_ref().expect("the refused type");
+        assert_eq!(refused.name.to_string(), "pkg::S");
+        assert_eq!(refused.rules.rules, rules());
+        let d = out.refusal(&RSyntax).expect("the refusal");
+        let text = d.headline + &d.detail.unwrap_or_default();
+        assert!(text.contains("Declaration of `pkg::S` failed"), "{text}");
+        assert!(text.contains("\n  in `"), "{text}");
+        let out = registry
+            .declare_type(&ns, def("T", Vec::new()))
+            .expect("a check");
+        assert!(out.refused.is_none() && out.refusal(&RSyntax).is_none());
     }
 
     /// Each problem is one line of its message in the host's syntax, its
@@ -264,8 +334,8 @@ mod tests {
     fn the_refusal_lists_each_typed_problem_with_its_expression() {
         let rs = rules();
         let r = RulesOf {
-            rules: &rs,
-            variants: &[],
+            rules: rs.clone(),
+            ..RulesOf::default()
         };
         let problems = [
             DeclError::not_read("at line 1"),
@@ -274,7 +344,7 @@ mod tests {
                 crate::ir::decl_error::DeclErrorKind::DuplicateRuleId { id: "R".into() },
             ),
         ];
-        let d = declaration_refusal("pkg::S", &problems, Some(&r), &RSyntax);
+        let d = declaration_refusal("pkg::S", &problems, Some(&r), &RSyntax).expect("a refusal");
         assert_eq!(d.code, "declaration_failed");
         let text = d.headline.clone() + &d.detail.clone().unwrap_or_default();
         assert!(text.contains("Declaration of `pkg::S` failed"), "{text}");
@@ -283,7 +353,7 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("\n  in `b < c`"), "{text}");
-        let d = declaration_refusal("pkg::S", &problems, None, &RSyntax);
+        let d = declaration_refusal("pkg::S", &problems, None, &RSyntax).expect("a refusal");
         let text = d.headline + &d.detail.unwrap_or_default();
         assert!(!text.contains("  in `"), "{text}");
     }

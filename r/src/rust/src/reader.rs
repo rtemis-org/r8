@@ -337,12 +337,6 @@ fn variants(x: SEXP, lookup: &impl TypeLookup) -> Read<Vec<VariantDef>> {
     Ok(out)
 }
 
-/// The problem of a declaration that does not read, in the form of the
-/// declaration check's problems.
-fn problems_of(p: &DeclError) -> List {
-    crate::declare::problems_list(std::slice::from_ref(p))
-}
-
 /// Declares a struct or an enum from the user's objects: claims the
 /// namespace, reads the declaration, checks it, registers it, and writes its
 /// record.
@@ -360,11 +354,14 @@ fn problems_of(p: &DeclError) -> List {
 ///   `""`.
 /// @param defaults List: The child's defaults of inherited fields, by name.
 /// @param parent_formals List: The parent constructor's formals.
+/// @param qname Character: The type's qualified name.
 /// @return List: `owner`, the package that owns the namespace when it is not
-///   `package`, otherwise `""`; `problems`, as character vectors `code`,
-///   `path`, and `message`; `record`, the record when the declaration
-///   registers, otherwise `NULL`; and `required`, the names of a struct's
-///   required fields; or the `r8_refused` list of the registry's refusal.
+///   `package`, otherwise `""`; `refusal`, the `r8_refused` list of
+///   `declaration_failed` for the declaration's problems, each in a rule
+///   showing its expression, otherwise `NULL`; `record`, the record when the
+///   declaration registers, otherwise `NULL`; and `required`, the names of a
+///   struct's required fields; or the `r8_refused` list of the registry's
+///   refusal.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -382,6 +379,7 @@ fn r8_declare(
     parent: crate::utf8::Utf8,
     defaults: Robj,
     parent_formals: Robj,
+    qname: &str,
 ) -> extendr_api::Result<List> {
     let kind: &str = &kind;
     let name: &str = &name;
@@ -456,7 +454,7 @@ fn r8_declare(
         Ok(Err(errors)) => {
             return Ok(list!(
                 owner = "",
-                problems = crate::declare::problems_list(&errors),
+                refusal = crate::declare::declaration_refused(qname, &errors),
                 record = (),
                 formals = (),
                 required = Vec::<bool>::new()
@@ -465,7 +463,7 @@ fn r8_declare(
         Err(p) => {
             return Ok(list!(
                 owner = "",
-                problems = problems_of(&p),
+                refusal = declaration_problem(&p, qname),
                 record = (),
                 formals = (),
                 required = Vec::<bool>::new()
@@ -487,8 +485,8 @@ fn r8_declare(
         name: def.name().clone(),
     };
     let declared = crate::declare::declare_type(def, namespace)?;
-    let (problems, stale) = crate::declare::ok_or_return!(declared, |r| r);
-    let failed = problems.index("code").map(|c| c.len() > 0).unwrap_or(false);
+    let (refusal, stale) = crate::declare::ok_or_return!(declared, |r| r);
+    let failed = !refusal.is_null();
     let record = if failed {
         Robj::from(())
     } else {
@@ -496,7 +494,7 @@ fn r8_declare(
     };
     Ok(list!(
         owner = "",
-        problems = problems,
+        refusal = refusal,
         record = record,
         formals = formals,
         required = required,
@@ -617,7 +615,9 @@ fn extend(
     Ok(rtemis_r8::ir::extend(&mut s, &pq, p, &changes).map(|()| s))
 }
 
-/// `type_table(columns = , open = , rules = )`, its columns as fields.
+/// `type_table(columns = , open = , rules = )`, its columns as fields; a
+/// declaration that does not read is the refusal `declaration_failed` of
+/// `type_table()`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -638,7 +638,7 @@ fn r8_ft_table(columns: Robj, open: Robj, rules: Robj) -> extendr_api::Result<Ro
             out.set_class(["r8_field_type"])?;
             out
         }
-        Err(p) => declaration_problem(&p)?,
+        Err(p) => declaration_problem(&p, "type_table()"),
     })
 }
 
@@ -662,11 +662,13 @@ fn r8_default_canonical(x: Robj, r#type: Robj) -> extendr_api::Result<String> {
 
 /// The required fields of `new_trait(required_fields = )`: each a field type,
 /// an R8 type object, or `field(type, description = )`; a default, a fill
-/// policy, `sensitive`, a unit, and extensions belong to a struct's field.
+/// policy, `sensitive`, a unit, and extensions belong to a struct's field. A
+/// field that does not read is the refusal `declaration_failed` of the trait
+/// `qname`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_required_fields(required_fields: Robj) -> extendr_api::Result<Robj> {
+fn r8_required_fields(required_fields: Robj, qname: &str) -> extendr_api::Result<Robj> {
     let snapshot = crate::declare::snapshot()?;
     let built = (|| -> Read<Vec<rtemis_r8::ir::RequiredField>> {
         let fs = fields(
@@ -684,17 +686,15 @@ fn r8_required_fields(required_fields: Robj) -> extendr_api::Result<Robj> {
     Ok(match built {
         Ok(r) => crate::irser::declarations_to_r(&r, &*snapshot)
             .map_err(|e| extendr_api::Error::Other(e.to_string()))?,
-        Err(p) => declaration_problem(&p)?,
+        Err(p) => declaration_problem(&p, qname),
     })
 }
 
-/// The problem `p` of a declaration that does not read, as
-/// `declaration_failed()` in R takes it: the declaration check's problems
-/// ([`problems_of`]), of class `r8_declaration_problems`.
-fn declaration_problem(p: &DeclError) -> extendr_api::Result<Robj> {
-    let mut r: Robj = problems_of(p).into();
-    r.set_class(["r8_declaration_problems"])?;
-    Ok(r)
+/// The refusal `declaration_failed` of the declaration `qname` for the
+/// problem `p` of a part that does not read, which R's `unwrap()` raises
+/// ([`crate::declare::declaration_refused`]).
+fn declaration_problem(p: &DeclError, qname: &str) -> Robj {
+    crate::declare::declaration_refused(qname, std::slice::from_ref(p))
 }
 
 /// Whether a call of R holds a default of type `ty` as a literal: a value of
@@ -721,8 +721,10 @@ fn has_literal(ty: &FieldType, default: SEXP) -> bool {
 /// @param dispatch Character: The names of the dispatched parameters.
 /// @param at Character: The path of the parameters in the declaration's IR,
 ///   at which a problem of a parameter is reported.
-/// @return List: The IR parameters, or the problem of one that does not read,
-///   of class `r8_declaration_problems`.
+/// @param qname Character: The declaration that the refusal of a parameter
+///   names.
+/// @return List: The IR parameters, or the refusal `declaration_failed` of a
+///   parameter that does not read (`r8_refused`).
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -736,6 +738,7 @@ fn r8_params_ir(
     columns_of: crate::utf8::Utf8s,
     dispatch: crate::utf8::Utf8s,
     at: &str,
+    qname: &str,
 ) -> extendr_api::Result<Robj> {
     let names: Vec<String> = names.to_vec();
     let texts: Vec<String> = texts.to_vec();
@@ -821,7 +824,7 @@ fn r8_params_ir(
     Ok(match built {
         Ok(p) => crate::irser::declarations_to_r(&p, lookup)
             .map_err(|e| extendr_api::Error::Other(e.to_string()))?,
-        Err(p) => declaration_problem(&p)?,
+        Err(p) => declaration_problem(&p, qname),
     })
 }
 

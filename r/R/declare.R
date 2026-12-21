@@ -447,18 +447,13 @@ declare <- function(
     package,
     if (is.null(extends)) "" else attr(extends, "r8_name"),
     defaults,
-    if (is.null(extends)) list() else as.list(formals(extends))
+    if (is.null(extends)) list() else as.list(formals(extends)),
+    qname
   ))
   if (nzchar(out[["owner"]])) {
     namespace_abort(namespace, package, out[["owner"]])
   }
-  if (length(out[["problems"]][["code"]]) > 0L) {
-    declaration_failed(
-      qname,
-      out[["problems"]],
-      list(rules = rules, members = members)
-    )
-  }
+  unwrap(out[["refusal"]])
   clear_variants()
   clear_dispatch()
   stale <- out[["stale"]]
@@ -534,10 +529,7 @@ register_records <- function(records, source = "", check = TRUE) {
   if (length(records) == 0L) {
     return(invisible(NULL))
   }
-  problems <- unwrap(r8_declare_records(records, source, check))
-  if (length(problems[["code"]]) > 0L) {
-    declaration_failed(problems[["name"]][[1L]], problems)
-  }
+  unwrap(r8_declare_records(records, source, check))
   clear_variants()
   clear_ancestry()
   invisible(NULL)
@@ -572,81 +564,6 @@ ensure_registered <- function(type) {
   register_records(list(record))
   invisible(r8_is_registered(qname))
 } # /R8::ensure_registered
-
-
-# %% declaration_failed ----
-#' Signal the problems of a failed declaration
-#'
-#' @param qname Character: The qualified name of the declaration.
-#' @param problems List: `code`, `path`, and `message` of each problem, and
-#'   optionally `variable`, the name that a rule reads and that is no field in
-#'   scope, no typed parameter, or no column of the table, `""` for another
-#'   problem.
-#' @param decl Optional list: The declaration's `rules` and `members`, from
-#'   which a problem in a rule shows the R expression at its path.
-#'
-#' @return Does not return; signals `r8_declaration_error`.
-#'
-#' @keywords internal
-#' @noRd
-declaration_failed <- function(qname, problems, decl = NULL) {
-  r8_fail(
-    "declaration_failed",
-    qname = qname,
-    messages = problems[["message"]],
-    codes = problems[["code"]],
-    paths = problems[["path"]],
-    wheres = vapply(problems[["path"]], problem_expr, "", decl = decl),
-    variables = problems[["variable"]] %||%
-      character(length(problems[["path"]]))
-  )
-} # /R8::declaration_failed
-
-
-# %% problem_expr ----
-#' The R expression at the path of a problem in a rule
-#'
-#' @param path Character: The problem's JSON Pointer into the declaration,
-#'   such as `/rules/0/invariant/>/0` or `/variants/1/rules/0/when`.
-#' @param decl Optional list: The declaration's `rules` and `members`.
-#'
-#' @return Character: The R expression at the path, or `""` for a path
-#'   outside a rule's expression and for no declaration.
-#'
-#' @keywords internal
-#' @noRd
-problem_expr <- function(path, decl) {
-  m <- regmatches(
-    path,
-    regexec(
-      "^(?:/variants/([0-9]+))?/rules/([0-9]+)(/(?:invariant|when)(?:/.*)?)$",
-      path,
-      perl = TRUE
-    )
-  )[[1L]]
-  if (length(m) == 0L || is.null(decl)) {
-    return("")
-  }
-  rules <- if (nzchar(m[[2L]])) {
-    decl[["members"]][[as.integer(m[[2L]]) + 1L]][["rules"]]
-  } else {
-    decl[["rules"]]
-  }
-  r <- rules[[as.integer(m[[3L]]) + 1L]]
-  # A path ending at an operator names the operation: its operands' list
-  # sits under the operator's key.
-  pointer <- m[[4L]]
-  # A field shows with the operation that reads it.
-  if (grepl("/[0-9]+/val$", pointer)) {
-    pointer <- sub("/[^/]+/[0-9]+/val$", "", pointer)
-  }
-  last <- sub("^.*/", "", pointer)
-  if (!grepl("^[0-9]+$", last) && !last %in% c("invariant", "when")) {
-    pointer <- sub("/[^/]*$", "", pointer)
-  }
-  x <- tryCatch(logic_at(r, pointer), error = function(e) NULL)
-  if (is.null(x)) "" else r8_rule_text(x)
-} # /R8::problem_expr
 
 
 # %% clear_variants ----

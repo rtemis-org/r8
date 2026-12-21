@@ -153,10 +153,7 @@ new_function <- function(
   if (identical(typed, "strict")) {
     ir[["typed"]] <- "strict"
   }
-  problems <- unwrap(r8_declare_function(ir, namespace))
-  if (length(problems[["code"]]) > 0L) {
-    declaration_failed(qname, problems, list(rules = ir[["rules"]]))
-  }
+  unwrap(r8_declare_function(ir, namespace, qname))
   check_base_names(environment(fn), name)
   f <- make_function(qname, fn, with_stored_defaults(p), ir, rust = in_rust)
   record <- r8_function_record(qname)

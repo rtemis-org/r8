@@ -225,7 +225,7 @@ test_that("R's functions give the tables and the refusals of the corpus", {
         }))
         # R declares its own namespace when it loads.
         if (!identical(ns, "R8")) {
-          expect_length(r8_declare_type(t, ns)[["code"]], 0L)
+          expect_null(r8_declare_type(t, ns, paste0(ns, "::", t[["name"]])))
         }
       }
     }
@@ -476,7 +476,11 @@ test_that("r8columns() gives the rows of R8::Columns of the corpus", {
       versions[[paste0(doc[["namespace"]], "::", t[["name"]])]] <- t[[
         "version"
       ]]
-      expect_length(r8_declare_type(t, doc[["namespace"]])[["code"]], 0L)
+      expect_null(r8_declare_type(
+        t,
+        doc[["namespace"]],
+        paste0(doc[["namespace"]], "::", t[["name"]])
+      ))
     }
   }
   texts <- c(
@@ -529,7 +533,11 @@ test_that("r8schema() gives the type of the corpus's tables", {
       versions[[paste0(doc[["namespace"]], "::", t[["name"]])]] <- t[[
         "version"
       ]]
-      expect_length(r8_declare_type(t, doc[["namespace"]])[["code"]], 0L)
+      expect_null(r8_declare_type(
+        t,
+        doc[["namespace"]],
+        paste0(doc[["namespace"]], "::", t[["name"]])
+      ))
     }
   }
   for (case in suite[["cases"]]) {

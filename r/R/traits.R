@@ -1292,8 +1292,7 @@ build_trait <- function(
   if (length(required_fields) > 0L) {
     check_members(required_fields, "required_fields", qname)
     ir[["required_fields"]] <- type_result(
-      r8_required_fields(required_fields),
-      qname
+      r8_required_fields(required_fields, qname)
     )
   }
   if (!is.null(tag)) {
@@ -1363,10 +1362,7 @@ register_trait <- function(trait, namespace) {
   if (!is.null(t[["record"]])) {
     register_records(list(t[["record"]]))
   } else {
-    problems <- unwrap(r8_declare_trait(t[["ir"]], namespace))
-    if (length(problems[["code"]]) > 0L) {
-      declaration_failed(t[["name"]], problems)
-    }
+    unwrap(r8_declare_trait(t[["ir"]], namespace, t[["name"]]))
   }
   assign(t[["name"]], trait, envir = .r8_traits)
   for (m in names(t[["defaults"]])) {
