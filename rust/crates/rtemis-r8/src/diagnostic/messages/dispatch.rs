@@ -430,6 +430,21 @@ messages! {
         compiled_message(&m.message)
     );
 
+    /// A package's compiled code returned one of R8's protocol signals
+    /// ([`crate::abi::PROTOCOL_CODES`]) as its error: the signal directs the
+    /// next call of the code that receives it, which returned it instead.
+    ProtocolCodeUnhandled = "protocol_code_unhandled" {
+        /// The protocol signal.
+        code: String,
+        /// The compiled code's message, where it gives one.
+        message: Option<String>,
+    }
+    |m, s| format!(
+        "The compiled code returned `{}`, a protocol signal of R8's C interface, as its error: {}.",
+        m.code,
+        compiled_message(&m.message).trim_end_matches('.')
+    );
+
     /// A value's update is refused.
     UpdateRefused = "update_refused" {
         /// Why, as the core words it.
@@ -465,10 +480,12 @@ pub(super) fn compiled_code(key: &str, src: &dyn FactSource) -> Result<String, F
 }
 
 /// `(code, message) -> Diagnostic`: the record of an error that a package's
-/// compiled code returned with `code` and `message`, as R's
-/// `compiled_abort()` raises it: `compiled_panic` of the code `panic` for
-/// `panic`, and otherwise `compiled_error` of the code `code`, or of the code
-/// `compiled_error` where `code` is empty.
+/// compiled code returned with `code` and `message`, as `view.c`'s
+/// `r8_compiled_abort()` raises it: `protocol_code_unhandled` for a protocol
+/// signal of R8's C interface ([`crate::abi::PROTOCOL_CODES`]),
+/// `compiled_panic` of the code `panic` for `panic`, and otherwise
+/// `compiled_error` of the code `code`, or of the code `compiled_error` where
+/// `code` is empty.
 ///
 /// spec: R8/cleanup#the-catalog
 pub fn compiled_refusal(
@@ -477,6 +494,10 @@ pub fn compiled_refusal(
     s: &dyn Syntax,
 ) -> crate::diagnostic::Diagnostic {
     let message = (!message.is_empty()).then(|| message.to_string());
+    if crate::abi::PROTOCOL_CODES.contains(&code) {
+        let code = code.to_string();
+        return crate::diagnostic::Diagnostic::message(&ProtocolCodeUnhandled { code, message }, s);
+    }
     let code = (!code.is_empty()).then(|| code.to_string());
     let mut d = if code.as_deref() == Some("panic") {
         crate::diagnostic::Diagnostic::message(

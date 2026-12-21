@@ -507,6 +507,8 @@ test_that("a codec's refusal reaches the user as compiled_error of the codec's c
       "Bag <- new_struct('Bag', fields = list(c = Count))",
       "jb <- sub(':2}', ':3}', gsub(' ', '', r8to_json(Bag(c = c2))), fixed = TRUE)",
       "say('nested', code(r8from_json(Bag, jb)))",
+      "jt <- sub('\"n\":2', '\"n\":3', gsub(' ', '', r8to_json(Tally(count = c2))), fixed = TRUE)",
+      "say('reader', code(r8from_json(Tally, jt)))",
       "f <- new_function('f', function(c = arg(Count)) c$n)",
       "say('call', code(r8call_from_json(list(f), '{\"$function\": \"refused::f\", \"arguments\": {\"c\": {\"n\": 3}}}')))",
       "p <- tempfile(fileext = '.r8d')",
@@ -555,6 +557,8 @@ test_that("a codec's refusal reaches the user as compiled_error of the codec's c
   # message names the file.
   expect_true("nested TRUE pkgr_odd TRUE " %in% out, info = info)
   expect_true("call TRUE pkgr_odd TRUE " %in% out, info = info)
+  # A Rust-stored value that a codec reads through R8's values of the host.
+  expect_true("reader TRUE pkgr_odd TRUE " %in% out, info = info)
   expect_true("file TRUE pkgr_odd TRUE TRUE " %in% out, info = info)
   # A declared default that the codec refuses: a field's, at construction and
   # when `NULL` is written to the field, and a parameter's, at a call that

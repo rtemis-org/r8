@@ -129,7 +129,8 @@ impl Error {
     /// `R8Error -> Diagnostic`: the refusal that a package's code returned in
     /// the report: the record of R8's service that the report repeats
     /// ([`take_if_matches()`]), or the record of `compiled_error` of its code
-    /// (or `compiled_panic` of the code `panic`), which construction, a
+    /// (`compiled_panic` of the code `panic`, `protocol_code_unhandled` of a
+    /// protocol signal), which construction, a
     /// write, a read, and `r8upcast()` raise. Each part is read up to its
     /// NUL, and a byte that is not UTF-8 reads as U+FFFD.
     ///
@@ -835,6 +836,36 @@ mod tests {
         );
         e.fill("", "");
         assert_eq!(e.refusal(&Neutral), compiled_refusal("", "", &Neutral));
+    }
+
+    /// A protocol signal that the compiled code returns as its error is the
+    /// record of `protocol_code_unhandled`, of kind `Internal`, for each
+    /// signal; another code keeps `compiled_error`.
+    #[test]
+    fn a_protocol_signal_returned_as_an_error_is_unhandled() {
+        use crate::diagnostic::Kind;
+        use crate::diagnostic::messages::dispatch::compiled_refusal;
+        use crate::problem::RSyntax;
+        for code in super::PROTOCOL_CODES {
+            let d = compiled_refusal(code, "the state is not this module's", &RSyntax);
+            assert_eq!(
+                (d.code.as_str(), d.kind),
+                ("protocol_code_unhandled", Kind::Internal)
+            );
+            assert_eq!(
+                d.headline,
+                format!(
+                    "The compiled code returned `{code}`, a protocol signal of R8's C interface, as its error: the state is not this module's."
+                )
+            );
+        }
+        let d = compiled_refusal(super::CODE_UNWIND, "", &RSyntax);
+        assert_eq!(
+            d.headline,
+            "The compiled code returned `unwind`, a protocol signal of R8's C interface, as its error: the compiled code returned an error without a message."
+        );
+        let d = compiled_refusal("unwound", "x", &RSyntax);
+        assert_eq!((d.code.as_str(), d.kind), ("unwound", Kind::Compiled));
     }
 
     /// A service's record is raised where the package returns its report

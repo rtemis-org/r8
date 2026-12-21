@@ -4042,6 +4042,11 @@ class: r8_error_pointer_null r8_internal_error r8_error error condition
 kind: internal
 `R8Api.new_value` received a null pointer for `type_name` or `fields`. [pointer_null]
 
+## protocol_code_unhandled (error)
+class: r8_error_protocol_code_unhandled r8_internal_error r8_error error condition
+kind: internal
+The compiled code returned `state_not_lent`, a protocol signal of R8's C interface, as its error: the state of the `pkgr::Signal` is not this module's to read. [protocol_code_unhandled]
+
 ## fields_not_list (error)
 class: r8_error_fields_not_list r8_argument_error r8_value_error r8_error error condition
 kind: argument

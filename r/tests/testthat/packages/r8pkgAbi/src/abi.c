@@ -91,6 +91,19 @@ static R8Status failing_get_field(const void *state, SEXP owner, const char *fie
   return R8_ERROR;
 }
 
+// A codec's `get_field` that returns R8's protocol signal `state_not_lent`
+// with R8_ERROR, a signal that its caller handles.
+static R8Status signaling_get_field(const void *state, SEXP owner, const char *field,
+                                    SEXP *value, R8Error *err) {
+  (void) state;
+  (void) owner;
+  (void) field;
+  (void) value;
+  snprintf(err->message, sizeof(err->message), "the state is not this module's to read");
+  snprintf(err->code, sizeof(err->code), "%s", R8_CODE_STATE_NOT_LENT);
+  return R8_ERROR;
+}
+
 enum { MAX_IMPLS = 64, MAX_TYPES = 16 };
 
 // The exports table of r8pkgR with one change, by `kind`: 1 repeats an entry, 2
@@ -102,7 +115,8 @@ enum { MAX_IMPLS = 64, MAX_TYPES = 16 };
 // codec without a declaration, 17 an impl function that raises an R error, 18
 // an impl function that calls R8's API while R8 holds a jump, 19 a codec of
 // `pkgr::Signal` whose `from_fields` raises an R error, 20 one whose
-// `get_field` does, and 21 one whose `get_field` returns R8_ERROR.
+// `get_field` does, 21 one whose `get_field` returns R8_ERROR, and 22 one
+// whose `get_field` returns a protocol signal with R8_ERROR.
 static SEXP abi_table(SEXP kind) {
   static R8ImplEntry impls[MAX_IMPLS];
   static R8Codec types[MAX_TYPES];
@@ -188,6 +202,9 @@ static SEXP abi_table(SEXP kind) {
     break;
   case 21:
     types[0].get_field = failing_get_field;
+    break;
+  case 22:
+    types[0].get_field = signaling_get_field;
     break;
   default:
     break;

@@ -410,6 +410,25 @@ Batch <- R8::new_struct(
   storage = "rust"
 )
 
+#' Tally
+#'
+#' A tally of one count of any subtype.
+#'
+#' The struct `pkgr::Tally`, declared in Rust.
+#'
+#' @param count The count.
+#' @return A `pkgr::Tally` value.
+#' @export
+Tally <- R8::new_struct(
+  "Tally",
+  fields = list(
+    count = R8::field(R8::type_subtype(Count), description = "The count.")
+  ),
+  description = "A tally of one count of any subtype.",
+  version = 1L,
+  storage = "rust"
+)
+
 #' shifted
 #'
 #' Moves a value.

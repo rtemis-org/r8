@@ -576,6 +576,7 @@ pub static ENTRIES: &[Entry] = &[
     record("codec_state_build_failed", Compiled, Severity::Error),
     record("host_call_failed", Called, Severity::Error),
     record("pointer_null", Internal, Severity::Error),
+    record("protocol_code_unhandled", Internal, Severity::Error),
     record("fields_not_list", Argument, Severity::Error),
     record("field_count_differs", Argument, Severity::Error),
     record("fields_not_named_list", Argument, Severity::Error),

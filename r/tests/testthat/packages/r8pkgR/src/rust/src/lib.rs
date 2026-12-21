@@ -14,7 +14,7 @@ pub mod interval;
 pub mod levels;
 pub mod open;
 
-use even::{Batch, Count};
+use even::{Batch, Count, Tally};
 use interval::*;
 use open::*;
 use rtemis_r8::R8;
@@ -185,7 +185,7 @@ impl r8::Display for Resampler {
 r8::exports! {
     package = "r8pkgR",
     namespace = "pkgr",
-    types = [Signal, Resampler, Probe, Interval, Band, Strip, Square, Panel, Count, Batch],
+    types = [Signal, Resampler, Probe, Interval, Band, Strip, Square, Panel, Count, Batch, Tally],
     traits = [
         Shifted, Meets, WithLabel, Figure, Contents, Moved, Banded, HeldRange, Refit,
     ],

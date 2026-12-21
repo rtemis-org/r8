@@ -1666,6 +1666,7 @@ impl rtemis_r8::reader::HostValues for Values<'_> {
         ty: &FieldType,
     ) -> std::result::Result<rtemis_r8::abi::Sexp, rtemis_r8::reader::HostFailure> {
         use crate::rust_stored::{Failed, blank, catch_jump, jumped, report};
+        use rtemis_r8::diagnostic::tables::{Check::Service, Internal};
         let decoder = Decoder::new(self.lookup);
         let mut out: rtemis_r8::abi::Sexp = std::ptr::null_mut();
         let mut failure = Box::new(blank());
@@ -1678,7 +1679,19 @@ impl rtemis_r8::reader::HostValues for Values<'_> {
                     // A jump that no scope holds is the record of
                     // `host_call_failed`; no test reaches it.
                     .ok_or_else(|| jumped("R raised an error while reading the value"))?
-                    .map_err(|e| Failed::from(("value", e.to_string())))?;
+                    // The record of a Rust-stored value's codec inside the
+                    // node, which refused; otherwise `internal`, since the
+                    // decoder reads a node of a tree that R8 validated.
+                    .map_err(|e| match decoder.take_refusal() {
+                        Some(d) => Failed::Record(d),
+                        None => Internal::record_of(
+                            &Service {
+                                what: e.to_string(),
+                            },
+                            &RSyntax,
+                        )
+                        .into(),
+                    })?;
                 out = unsafe { v.get() }.cast();
                 Ok(())
             }),
