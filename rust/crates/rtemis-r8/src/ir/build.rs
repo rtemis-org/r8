@@ -204,67 +204,6 @@ impl From<ReadFault> for BuildError {
     }
 }
 
-/// The functions of the dialect as R's `rule()` reads them, by their names in
-/// R, which a rule of R that calls another function is told it may use
-/// ([`BuildError::UnknownFunction`]). The binding's test holds them equal to
-/// the functions of its table of R's words.
-pub const R_RULE_FUNCTIONS: [&str; 49] = [
-    "is.na",
-    "is.null",
-    "is_variant",
-    "length",
-    "nchar",
-    "paste0",
-    "nrow",
-    "ncol",
-    "dim",
-    "levels",
-    "abs",
-    "sqrt",
-    "log",
-    "exp",
-    "log10",
-    "log2",
-    "log1p",
-    "sign",
-    "trunc",
-    "is.finite",
-    "coalesce",
-    "as_integer",
-    "as_double",
-    "floor",
-    "ceiling",
-    "round",
-    "min",
-    "max",
-    "pmin",
-    "pmax",
-    "sum",
-    "mean",
-    "median",
-    "sd",
-    "var",
-    "quantile",
-    "n_unique",
-    "na_count",
-    "first",
-    "last",
-    "n",
-    "count",
-    "all",
-    "any",
-    "subset",
-    "non_increasing",
-    "non_decreasing",
-    "in_bounds",
-    "disjoint",
-];
-
-/// The aggregates of rules that take `na.rm` and no other argument.
-const NA_RM_AGGREGATES: [&str; 11] = [
-    "mean", "sum", "median", "min", "max", "count", "sd", "var", "n_unique", "first", "last",
-];
-
 /// The text of each error, with R8's functions, logical values, and strings
 /// written by the host's syntax. The messages of R's reader of rules (a
 /// constant, `c()`, `NA`, `na.rm`, an index, the callee of a call) are about
@@ -370,8 +309,11 @@ impl Message for BuildError {
                 let nearest = nearest
                     .as_ref()
                     .map_or_else(String::new, |n| format!("; the nearest is `{n}()`"));
-                let functions: Vec<String> =
-                    R_RULE_FUNCTIONS.iter().map(|f| format!("{f}()")).collect();
+                let functions: Vec<String> = crate::rules::spelling::SPELLINGS
+                    .iter()
+                    .filter(|x| x.form == crate::rules::spelling::Form::Function)
+                    .map(|x| format!("{}()", x.r))
+                    .collect();
                 format!(
                     "`{name}()` is not a function of R8 rules{nearest}. Rules use comparisons, \
                      arithmetic, logical operators, %in%, if, {}, NA, val() for a constant from R, \
@@ -393,7 +335,9 @@ impl Message for BuildError {
                     format!(
                         "`quantile()` of rules takes `probs` and `na.rm` and no argument `{argument}`: one probability, by the linear interpolation of R's type 7."
                     )
-                } else if NA_RM_AGGREGATES.contains(&function.as_str()) {
+                } else if crate::rules::spelling::r_operator(function)
+                    .is_some_and(crate::rules::spelling::takes_na_rm)
+                {
                     format!("`{function}()` of rules takes `na.rm` and no argument `{argument}`.")
                 } else {
                     format!("`{function}()` of rules takes no argument `{argument}`.")

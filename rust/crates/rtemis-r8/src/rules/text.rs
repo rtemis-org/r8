@@ -20,6 +20,7 @@
 
 use crate::ir::{FieldPath, Logic, Operator};
 use crate::problem::{Neutral, Syntax};
+use crate::rules::spelling::{self, Form};
 
 /// The text of `e` in the host-neutral syntax.
 pub fn text(e: &Logic) -> String {
@@ -59,83 +60,15 @@ fn precedence(op: Operator, unary: bool) -> Option<u8> {
     })
 }
 
-/// The infix spelling of a binary operator.
+/// The infix spelling of a binary operator ([`spelling::SPELLINGS`]).
 fn infix(op: Operator) -> Option<&'static str> {
-    Some(match op {
-        Operator::StrictEq => "==",
-        Operator::StrictNe => "!=",
-        Operator::Lt => "<",
-        Operator::Le => "<=",
-        Operator::Gt => ">",
-        Operator::Ge => ">=",
-        Operator::Add => "+",
-        Operator::Sub => "-",
-        Operator::Mul => "*",
-        Operator::Div => "/",
-        Operator::FloorMod => "%%",
-        Operator::FloorDiv => "%/%",
-        Operator::And => "&&",
-        Operator::Or => "||",
-        Operator::In => "%in%",
-        Operator::Pow => "^",
-        _ => return None,
-    })
+    spelling::r_spelling(op, Form::Infix)
 }
 
-/// The name that a rule calls a function of the dialect by.
+/// The name that a rule calls a function of the dialect by
+/// ([`spelling::SPELLINGS`]).
 pub(crate) fn function(op: Operator) -> Option<&'static str> {
-    Some(match op {
-        Operator::Cat => "paste0",
-        Operator::IsNull => "is.null",
-        Operator::IsNa => "is.na",
-        Operator::IsVariant => "is_variant",
-        Operator::Length => "length",
-        Operator::Nrow => "nrow",
-        Operator::Ncol => "ncol",
-        Operator::Dim => "dim",
-        Operator::Levels => "levels",
-        Operator::Floor => "floor",
-        Operator::Ceiling => "ceiling",
-        Operator::Round => "round",
-        Operator::Min => "min",
-        Operator::Max => "max",
-        Operator::Abs => "abs",
-        Operator::Sqrt => "sqrt",
-        Operator::Log => "log",
-        Operator::Exp => "exp",
-        Operator::Sum => "sum",
-        Operator::Mean => "mean",
-        Operator::Pmin => "pmin",
-        Operator::Pmax => "pmax",
-        Operator::Nchar => "nchar",
-        Operator::All => "all",
-        Operator::Any => "any",
-        Operator::Subset => "subset",
-        Operator::InBounds => "in_bounds",
-        Operator::Disjoint => "disjoint",
-        Operator::NonIncreasing => "non_increasing",
-        Operator::NonDecreasing => "non_decreasing",
-        Operator::N => "n",
-        Operator::Count => "count",
-        Operator::Median => "median",
-        Operator::Sd => "sd",
-        Operator::Variance => "var",
-        Operator::Quantile => "quantile",
-        Operator::NUnique => "n_unique",
-        Operator::NaCount => "na_count",
-        Operator::First => "first",
-        Operator::Last => "last",
-        Operator::Log10 => "log10",
-        Operator::Log2 => "log2",
-        Operator::Log1p => "log1p",
-        Operator::Sign => "sign",
-        Operator::Trunc => "trunc",
-        Operator::IsFinite => "is.finite",
-        Operator::Coalesce => "coalesce",
-        Operator::AsInteger => "as_integer",
-        Operator::AsDouble => "as_double",
-        _ => return None,
-    })
+    spelling::r_spelling(op, Form::Function)
 }
 
 /// The name of the operator `op` in prose, in the syntax `s`, as rule text

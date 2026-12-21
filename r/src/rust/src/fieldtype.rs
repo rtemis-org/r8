@@ -19,6 +19,7 @@ use extendr_ffi::{CAR, CDR, INTEGER, LOGICAL, PRINTNAME, R_CHAR, REAL, SEXP, SEX
 use rtemis_r8::ir::build::{self, Bounds, BuildError};
 use rtemis_r8::ir::{FieldType, Logic, Operator};
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::rules::spelling::{SPELLINGS, r_operator, takes_na_rm};
 
 use crate::rview::{attr_string, inherits, is_null, sexptype, string_elt, sym_r8_name, xlen};
 
@@ -1019,18 +1020,18 @@ fn r8_logic(expr: Robj) -> extendr_api::Result<Robj> {
     }
 }
 
-/// The words of the dialect that R writes beside the functions of
-/// [`OPERATORS`]: R's `rule_word_names()` reads them, and [`in_dialect()`]
+/// The words of the dialect that R writes beside the spellings of
+/// [`SPELLINGS`]: R's `rule_word_names()` reads them, and [`in_dialect()`]
 /// reads a callee of one of them as the dialect's.
 const WORDS: [&str; 14] = [
     "int64", "json_ir", "(", "{", "c", "if", "[[", "[", "$", "val", "each", "quote", ".r8_call",
     ".r8_each",
 ];
 
-/// Whether `name` is a word of the dialect, a function of [`OPERATORS`] or
+/// Whether `name` is a word of the dialect, a spelling of [`SPELLINGS`] or
 /// one of [`WORDS`].
 fn is_word(name: &str) -> bool {
-    OPERATORS.iter().any(|(r, _)| *r == name) || WORDS.contains(&name)
+    r_operator(name).is_some() || WORDS.contains(&name)
 }
 
 /// The names of the dialect's functions as R writes them, each word that R's
@@ -1039,9 +1040,9 @@ fn is_word(name: &str) -> bool {
 /// @noRd
 #[extendr]
 fn r8_rule_words() -> Vec<String> {
-    OPERATORS
+    SPELLINGS
         .iter()
-        .map(|(r, _)| r.to_string())
+        .map(|x| x.r.to_string())
         .chain(WORDS.iter().map(|w| w.to_string()))
         .collect()
 }
@@ -1240,99 +1241,14 @@ fn r8_date_literals(x: Vec<f64>, datetime: bool) -> Vec<String> {
         .collect()
 }
 
-/// The R functions and operators of a rule and the operators of the dialect
-/// they write, in the order `r8_rule_operators()` returns them.
-const OPERATORS: &[(&str, Operator)] = &[
-    ("==", Operator::StrictEq),
-    ("!=", Operator::StrictNe),
-    ("<", Operator::Lt),
-    ("<=", Operator::Le),
-    (">", Operator::Gt),
-    (">=", Operator::Ge),
-    ("+", Operator::Add),
-    ("-", Operator::Sub),
-    ("*", Operator::Mul),
-    ("/", Operator::Div),
-    ("%%", Operator::FloorMod),
-    ("%/%", Operator::FloorDiv),
-    ("^", Operator::Pow),
-    ("&&", Operator::And),
-    ("&", Operator::And),
-    ("||", Operator::Or),
-    ("|", Operator::Or),
-    ("!", Operator::Not),
-    ("%in%", Operator::In),
-    ("paste0", Operator::Cat),
-    ("is.null", Operator::IsNull),
-    ("is_variant", Operator::IsVariant),
-    ("length", Operator::Length),
-    ("nrow", Operator::Nrow),
-    ("ncol", Operator::Ncol),
-    ("dim", Operator::Dim),
-    ("levels", Operator::Levels),
-    ("floor", Operator::Floor),
-    ("ceiling", Operator::Ceiling),
-    ("round", Operator::Round),
-    ("min", Operator::Min),
-    ("max", Operator::Max),
-    ("abs", Operator::Abs),
-    ("sqrt", Operator::Sqrt),
-    ("log", Operator::Log),
-    ("exp", Operator::Exp),
-    ("sum", Operator::Sum),
-    ("mean", Operator::Mean),
-    ("median", Operator::Median),
-    ("n", Operator::N),
-    ("count", Operator::Count),
-    ("pmin", Operator::Pmin),
-    ("pmax", Operator::Pmax),
-    ("is.na", Operator::IsNa),
-    ("nchar", Operator::Nchar),
-    ("all", Operator::All),
-    ("any", Operator::Any),
-    ("subset", Operator::Subset),
-    ("in_bounds", Operator::InBounds),
-    ("disjoint", Operator::Disjoint),
-    ("non_increasing", Operator::NonIncreasing),
-    ("non_decreasing", Operator::NonDecreasing),
-    ("sd", Operator::Sd),
-    ("var", Operator::Variance),
-    ("quantile", Operator::Quantile),
-    ("n_unique", Operator::NUnique),
-    ("na_count", Operator::NaCount),
-    ("first", Operator::First),
-    ("last", Operator::Last),
-    ("log10", Operator::Log10),
-    ("log2", Operator::Log2),
-    ("log1p", Operator::Log1p),
-    ("sign", Operator::Sign),
-    ("trunc", Operator::Trunc),
-    ("is.finite", Operator::IsFinite),
-    ("coalesce", Operator::Coalesce),
-    ("as_integer", Operator::AsInteger),
-    ("as_double", Operator::AsDouble),
-];
-
-fn operator(name: &str) -> Option<Operator> {
-    OPERATORS
-        .iter()
-        .find(|(r, _)| *r == name)
-        .map(|&(_, op)| op)
-}
-
 /// The R spelling of each operator of the dialect: the dialect operators,
 /// named by the R function or operator that writes them.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_rule_operators() -> Robj {
-    let mut out = Robj::from(
-        OPERATORS
-            .iter()
-            .map(|(_, op)| op.as_str())
-            .collect::<Vec<_>>(),
-    );
-    let _ = out.set_names(OPERATORS.iter().map(|(r, _)| *r).collect::<Vec<_>>());
+    let mut out = Robj::from(SPELLINGS.iter().map(|x| x.op.as_str()).collect::<Vec<_>>());
+    let _ = out.set_names(SPELLINGS.iter().map(|x| x.r).collect::<Vec<_>>());
     out
 }
 
@@ -1340,9 +1256,9 @@ fn r8_rule_operators() -> Robj {
 fn nearest_function(name: &str) -> Option<String> {
     rtemis_r8::name::nearest(
         name,
-        OPERATORS
+        SPELLINGS
             .iter()
-            .map(|(r, _)| *r)
+            .map(|x| x.r)
             .chain(["if", "is_variant", "val", "c"])
             .filter(|r| {
                 r.chars()
@@ -1675,7 +1591,7 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
             }
             Ok(build::call(Operator::Each, operands))
         }
-        _ => match operator(&rule_function) {
+        _ => match r_operator(&rule_function) {
             Some(op) => {
                 let names = arg_names(x);
                 let mut operands = Vec::with_capacity(a.len());
@@ -1686,23 +1602,7 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                         "probs" if op == Operator::Quantile && operands.len() == 1 => {
                             operands.push(logic(*v)?)
                         }
-                        "na.rm"
-                            if matches!(
-                                op,
-                                Operator::Sum
-                                    | Operator::Mean
-                                    | Operator::Median
-                                    | Operator::Min
-                                    | Operator::Max
-                                    | Operator::Count
-                                    | Operator::Sd
-                                    | Operator::Variance
-                                    | Operator::Quantile
-                                    | Operator::NUnique
-                                    | Operator::First
-                                    | Operator::Last
-                            ) =>
-                        {
+                        "na.rm" if takes_na_rm(op) => {
                             skip = match literal(*v) {
                                 Some(Ok(Logic::Bool(b))) => b,
                                 _ => return Err(BuildError::NaRm { rule_function }),
@@ -1766,28 +1666,4 @@ extendr_module! {
     fn r8_calcs_fast;
     fn r8_date_literals;
     fn r8_rule_operators;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::OPERATORS;
-
-    /// The message of a call of another function in a rule lists every
-    /// function of the table of R's words ([`OPERATORS`]): the names that R
-    /// calls as functions, other than the operators.
-    #[test]
-    fn the_message_of_an_unknown_rule_function_lists_every_function() {
-        let mut table: Vec<&str> = OPERATORS
-            .iter()
-            .map(|(r, _)| *r)
-            .filter(|r| {
-                r.chars()
-                    .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
-            })
-            .collect();
-        table.sort_unstable();
-        let mut listed = rtemis_r8::ir::build::R_RULE_FUNCTIONS.to_vec();
-        listed.sort_unstable();
-        assert_eq!(listed, table);
-    }
 }
