@@ -41,6 +41,12 @@ impl Encode for Even {
     fn decode(v: &Value) -> Result<Self, String> {
         i32::decode(v).map(Even)
     }
+    fn to_literal(&self) -> Result<rtemis_r8::ir::Literal, String> {
+        self.0.to_literal()
+    }
+    fn from_literal(l: &rtemis_r8::ir::Literal) -> Result<Self, String> {
+        i32::from_literal(l).map(Even)
+    }
 }
 
 impl r8::Field for Even {

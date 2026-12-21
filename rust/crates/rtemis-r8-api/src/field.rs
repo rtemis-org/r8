@@ -2,8 +2,8 @@
 //! and to R, and the memory Rust owns for it; and `Encode` for [`Buffer`], its declaration and JSON form. A
 //! Rust-stored type is a field type, whose R value is a value of the type.
 
-use rtemis_r8::derive::{Bytes, Encode};
-use rtemis_r8::ir::FieldType;
+use rtemis_r8::derive::{Bytes, Encode, refusal};
+use rtemis_r8::ir::{FieldType, Literal};
 use serde_json::Value;
 
 use crate::api::{self, Error, Result};
@@ -267,8 +267,8 @@ impl<T: RustStored + Clone> Field for T {
     }
 }
 
-/// The declaration and JSON form of a [`Buffer`]'s elements, which `Encode`
-/// for the buffer uses for documents.
+/// The declaration, JSON form, and typed form of a [`Buffer`]'s elements,
+/// which `Encode` for the buffer uses for documents.
 pub trait ElementType: Element {
     /// The buffer's field type.
     fn buffer_type() -> FieldType;
@@ -276,6 +276,10 @@ pub trait ElementType: Element {
     fn encode_all(items: &[Self]) -> std::result::Result<Value, String>;
     /// The buffer from its JSON form.
     fn decode_all(v: &Value) -> std::result::Result<Vec<Self>, String>;
+    /// The buffer as a literal of [`buffer_type`](ElementType::buffer_type).
+    fn to_literal_all(items: &[Self]) -> std::result::Result<Literal, String>;
+    /// The buffer from a literal of its type that validation accepted.
+    fn from_literal_all(l: &Literal) -> std::result::Result<Vec<Self>, String>;
 }
 
 macro_rules! vec_element {
@@ -289,6 +293,16 @@ macro_rules! vec_element {
             }
             fn decode_all(v: &Value) -> std::result::Result<Vec<Self>, String> {
                 <Vec<$t> as Encode>::decode(v)
+            }
+            fn to_literal_all(items: &[Self]) -> std::result::Result<Literal, String> {
+                items
+                    .iter()
+                    .map(Encode::to_literal)
+                    .collect::<std::result::Result<Box<[_]>, _>>()
+                    .map(Literal::List)
+            }
+            fn from_literal_all(l: &Literal) -> std::result::Result<Vec<Self>, String> {
+                <Vec<$t> as Encode>::from_literal(l)
             }
         }
     };
@@ -306,13 +320,32 @@ impl ElementType for Logical {
             .map(|l| {
                 l.get()
                     .map(Value::Bool)
-                    .ok_or_else(|| "NA has no form in a type_vec(type_logical())".to_string())
+                    .ok_or_else(refusal::logical_missing)
             })
             .collect::<std::result::Result<Vec<_>, _>>()
             .map(Value::Array)
     }
     fn decode_all(v: &Value) -> std::result::Result<Vec<Self>, String> {
         Ok(<Vec<bool> as Encode>::decode(v)?
+            .into_iter()
+            .map(Logical::from)
+            .collect())
+    }
+    /// A list of logicals; `NA` is refused, since a `type_vec(type_logical())`
+    /// holds none.
+    fn to_literal_all(items: &[Self]) -> std::result::Result<Literal, String> {
+        items
+            .iter()
+            .map(|l| {
+                l.get()
+                    .map(Literal::Logical)
+                    .ok_or_else(refusal::logical_missing)
+            })
+            .collect::<std::result::Result<Box<[_]>, _>>()
+            .map(Literal::List)
+    }
+    fn from_literal_all(l: &Literal) -> std::result::Result<Vec<Self>, String> {
+        Ok(<Vec<bool> as Encode>::from_literal(l)?
             .into_iter()
             .map(Logical::from)
             .collect())
@@ -329,6 +362,14 @@ impl ElementType for u8 {
     fn decode_all(v: &Value) -> std::result::Result<Vec<Self>, String> {
         Ok(<Bytes as Encode>::decode(v)?.0)
     }
+    /// Raw bytes, as [`Bytes`] gives them, distinct from a `Vec<u8>`'s list
+    /// of integers.
+    fn to_literal_all(items: &[Self]) -> std::result::Result<Literal, String> {
+        Ok(Literal::Raw(items.into()))
+    }
+    fn from_literal_all(l: &Literal) -> std::result::Result<Vec<Self>, String> {
+        Ok(<Bytes as Encode>::from_literal(l)?.0)
+    }
 }
 
 impl<T: ElementType> Encode for Buffer<T> {
@@ -340,5 +381,62 @@ impl<T: ElementType> Encode for Buffer<T> {
     }
     fn decode(v: &Value) -> std::result::Result<Self, String> {
         T::decode_all(v).map(Buffer::from)
+    }
+    fn to_literal(&self) -> std::result::Result<Literal, String> {
+        T::to_literal_all(self)
+    }
+    fn from_literal(l: &Literal) -> std::result::Result<Self, String> {
+        T::from_literal_all(l).map(Buffer::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtemis_r8::access::Json;
+    use rtemis_r8::rules::NoLookup;
+
+    use super::*;
+
+    /// The typed form of `items` equals the literal of their JSON form, and
+    /// reads back as the items. A `Buffer`'s `Encode` passes its elements
+    /// to these functions.
+    fn same_forms<T: ElementType + PartialEq + std::fmt::Debug>(items: Vec<T>) {
+        let json = T::encode_all(&items).unwrap();
+        let l = T::to_literal_all(&items).unwrap();
+        let of = Literal::of(Json::new(&json), &T::buffer_type(), &NoLookup).unwrap();
+        assert_eq!(l, of);
+        assert_eq!(T::from_literal_all(&l).unwrap(), items);
+    }
+
+    #[test]
+    fn a_buffer_s_typed_form_is_its_json_form() {
+        same_forms(vec![1.5, -0.25, 3.0]);
+        same_forms(vec![i32::MAX, -i32::MAX, 0]);
+        same_forms(vec![Logical::from(true), Logical::from(false)]);
+        same_forms(vec![0u8, 255]);
+        same_forms(Vec::<f64>::new());
+        // Bytes are raw, apart from a `Vec<u8>`'s list of integers.
+        assert_eq!(
+            u8::to_literal_all(&[1, 2]),
+            Ok(Literal::Raw(Box::new([1, 2])))
+        );
+        assert!(matches!(vec![1u8, 2].to_literal(), Ok(Literal::List(_))));
+    }
+
+    #[test]
+    fn a_logical_buffer_refuses_na_in_both_forms() {
+        let items = [Logical::from(true), Logical::NA];
+        assert_eq!(
+            Logical::encode_all(&items).unwrap_err(),
+            refusal::logical_missing()
+        );
+        assert_eq!(
+            Logical::to_literal_all(&items).unwrap_err(),
+            refusal::logical_missing()
+        );
+        assert_eq!(
+            refusal::logical_missing(),
+            "NA has no form in a type_vec(type_logical())"
+        );
     }
 }

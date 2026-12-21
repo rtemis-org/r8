@@ -361,11 +361,10 @@ impl<P: RustStored + Extensible> IntoR for SubtypeValue<P> {
     }
 }
 
-/// The reason that a kept R value has no JSON form in Rust.
+/// The refusal of a kept R value's forms in Rust, whose document R reads
+/// and writes.
 fn kept_in_r_error<T>(name: &str) -> std::result::Result<T, String> {
-    Err(format!(
-        "the value of a `{name}` is an R value, whose document R reads and writes"
-    ))
+    Err(rtemis_r8::derive::refusal::stub_refusal(name))
 }
 
 impl<P: RustStored + Extensible> Encode for SubtypeValue<P> {
@@ -378,6 +377,12 @@ impl<P: RustStored + Extensible> Encode for SubtypeValue<P> {
         kept_in_r_error("SubtypeValue")
     }
     fn decode(_v: &Value) -> std::result::Result<Self, String> {
+        kept_in_r_error("SubtypeValue")
+    }
+    fn to_literal(&self) -> std::result::Result<rtemis_r8::ir::Literal, String> {
+        kept_in_r_error("SubtypeValue")
+    }
+    fn from_literal(_l: &rtemis_r8::ir::Literal) -> std::result::Result<Self, String> {
         kept_in_r_error("SubtypeValue")
     }
     fn register(set: &mut DocumentSet) {
@@ -477,6 +482,12 @@ impl<D: TraitObject + ?Sized> Encode for ImplementorValue<D> {
         kept_in_r_error("ImplementorValue")
     }
     fn decode(_v: &Value) -> std::result::Result<Self, String> {
+        kept_in_r_error("ImplementorValue")
+    }
+    fn to_literal(&self) -> std::result::Result<rtemis_r8::ir::Literal, String> {
+        kept_in_r_error("ImplementorValue")
+    }
+    fn from_literal(_l: &rtemis_r8::ir::Literal) -> std::result::Result<Self, String> {
         kept_in_r_error("ImplementorValue")
     }
 }
