@@ -1088,8 +1088,6 @@ fn table<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> Result<Option<Robj
     }
 }
 
-use crate::value_errors::value_errors;
-
 /// Assembles a value of the type `q` from validated fields: each field in
 /// declaration order, in its stored form, an absent field with a default
 /// given its default.
@@ -1583,8 +1581,19 @@ fn r8_construct_fields(
 /// value carries; the problems are of class `r8_value_errors`
 /// (`value_errors()`).
 pub(crate) fn problems(errors: &[ValueError]) -> Result<Robj> {
+    problems_with(errors, Vec::new())
+}
+
+/// `(errors, closing) -> Robj`: the problems `errors` as [`problems()`]
+/// gives them, holding the suggestions of their site `closing`
+/// (`crate::value_errors::value_errors_with()`). spec: R8/cleanup#typed-messages
+pub(crate) fn problems_with(
+    errors: &[ValueError],
+    closing: Vec<rtemis_r8::diagnostic::problems::SiteSuggestion>,
+) -> Result<Robj> {
     let errors = crate::caller::problems(errors);
-    let mut r: Robj = list!(errors = value_errors(&errors)).into();
+    let held = crate::value_errors::value_errors_with(&errors, closing);
+    let mut r: Robj = list!(errors = held).into();
     r.set_class(["r8_problems"])?;
     Ok(r)
 }

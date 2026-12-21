@@ -39,6 +39,7 @@ use extendr_ffi::{
 };
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::conversions::{Named, Subject};
+use rtemis_r8::diagnostic::problems::SiteSuggestion;
 use rtemis_r8::ir::{
     DoubleType, FieldDef, FieldType, IntegerType, ParamDef, ReturnType, RuleDef, TypeRef,
 };
@@ -47,7 +48,7 @@ use rtemis_r8::problem::Segment;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::validate::{Change, Checked, ErrorList, ValueError};
 
-use crate::construct::{GENERATION, normalize, problems, with_cache};
+use crate::construct::{GENERATION, normalize, problems, problems_with, with_cache};
 
 #[allow(improper_ctypes)]
 unsafe extern "C" {
@@ -1182,7 +1183,7 @@ fn r8_check_args(key: Robj, values: Robj) -> Result<Robj> {
                     unsafe { values.get() },
                     &errors,
                 ));
-                with_suggestions(problems(&errors)?, found)
+                problems_with(&errors, found)
             }
             Ok((out, changes)) => {
                 crate::conversion::note(
@@ -1633,7 +1634,7 @@ fn r8_default_formal(x: Robj, r#type: Robj) -> Result<Robj> {
 /// @param facts Optional list: The facts of the suggestions of the site: `of`,
 ///   the table's name in the call, for the key `"column_names"`.
 /// @return The value in its stored form, or the problems, of class
-///   `r8_problems`, with `suggestions`.
+///   `r8_problems`, whose problems hold the suggestions of the site.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1656,7 +1657,7 @@ fn r8_argument_value(x: Robj, arg: &str, key: Robj, facts: Robj) -> Result<Robj>
             .and_then(first_string)
             .map(|s| s.into_owned());
         let found = argument_suggestions(&k, arg, &ty, xs, of.as_deref());
-        return with_suggestions(problems(&errors)?, found);
+        return problems_with(&errors, found);
     }
     Ok(normalize(xs, &ty, &*docs)?.unwrap_or(x))
 }
@@ -1681,19 +1682,9 @@ pub(crate) fn argument_refusal(
         return Ok(None);
     }
     let found = argument_suggestions(key, arg, &ty, x, of);
-    let mut r = with_suggestions(problems(&errors)?, found)?;
-    let mut l = r
-        .as_list()
-        .ok_or_else(|| Error::Other("the problems are not a list".into()))?;
-    let mut names: Vec<String> = l
-        .names()
-        .map(|n| n.map(String::from).collect())
-        .unwrap_or_default();
-    let mut values: Vec<Robj> = l.values().collect();
-    names.push("argument".into());
-    values.push(Robj::from(arg));
-    l = List::from_names_and_values(names, values)?;
-    r = l.into();
+    let errors = crate::caller::problems(&errors);
+    let held = crate::value_errors::value_errors_with(&errors, found);
+    let mut r: Robj = list!(errors = held, argument = arg).into();
     r.set_class(["r8_problems"])?;
     Ok(Some(r))
 }
@@ -1798,7 +1789,7 @@ fn double_text(v: f64) -> String {
 /// columns at those positions, as R writes them, `columns = c("a", "b")`,
 /// where every position is a whole number within the columns of the table and
 /// there are at most eight.
-fn columns_suggestions(sig: &Signature, list: SEXP) -> Vec<String> {
+fn columns_suggestions(sig: &Signature, list: SEXP) -> Vec<SiteSuggestion> {
     let mut out = Vec::new();
     for slot in &sig.slots {
         let Some(t) = slot.columns_of else { continue };
@@ -1816,28 +1807,29 @@ fn columns_suggestions(sig: &Signature, list: SEXP) -> Vec<String> {
 /// The suggestion of the option that sets the default threads, where the
 /// function of the key `key` is one of R8's and a problem of its arguments is of
 /// the parameter `n_threads`, which takes the threads of the work in Rust in
-/// every function of R8: [`THREADS_SUGGESTION`], as [`argument_suggestions()`]
-/// gives it for the key `threads`.
-fn threads_suggestion(key: SEXP, errors: &[ValueError]) -> Option<String> {
+/// every function of R8: [`SiteSuggestion::ThreadsOption`], as
+/// [`argument_suggestions()`] gives it for the key `threads`.
+fn threads_suggestion(key: SEXP, errors: &[ValueError]) -> Option<SiteSuggestion> {
     let own = unsafe { CStr::from_ptr(R_CHAR(PRINTNAME(key))) }
         .to_bytes()
         .starts_with(b"R8::");
     let threads = errors
         .iter()
         .any(|e| matches!(e.segments.first(), Some(Segment::Field(n)) if n == "n_threads"));
-    (own && threads).then(|| THREADS_SUGGESTION.to_string())
+    (own && threads).then_some(SiteSuggestion::ThreadsOption)
 }
-
-/// The suggestion of a value of `n_threads` that the threads refuse: the
-/// option that sets the default.
-const THREADS_SUGGESTION: &str = "options(r8.n_threads = 2L) sets the default";
 
 /// The suggestion of the call to write where the function of the key `key` is
 /// one of R8's and its parameter `by`, whose strings name the key columns,
 /// received a `calc()` value, among the forced parameters `list` of the
 /// signature `sig`, and a problem of its arguments is of `by`: the `calc()`
 /// in the list of entries before it, and the key columns by name.
-fn by_suggestion(key: SEXP, sig: &Signature, list: SEXP, errors: &[ValueError]) -> Option<String> {
+fn by_suggestion(
+    key: SEXP,
+    sig: &Signature,
+    list: SEXP,
+    errors: &[ValueError],
+) -> Option<SiteSuggestion> {
     let name = unsafe { CStr::from_ptr(R_CHAR(PRINTNAME(key))) }.to_string_lossy();
     if !name.starts_with("R8::") {
         return None;
@@ -1847,11 +1839,8 @@ fn by_suggestion(key: SEXP, sig: &Signature, list: SEXP, errors: &[ValueError]) 
         .iter()
         .any(|e| matches!(e.segments.first(), Some(Segment::Field(n)) if n == "by"));
     let calc = crate::rview::inherits(unsafe { VECTOR_ELT(list, slot.at as isize) }, "r8_calc");
-    (by && calc).then(|| {
-        format!(
-            "{}(x, calcs(n = n()), by = \"ward\") gives the calc() in the list of entries and the key columns by name",
-            rtemis_r8::problem::r::r_function(&name)
-        )
+    (by && calc).then(|| SiteSuggestion::ByCalc {
+        function: name.into_owned(),
     })
 }
 
@@ -1860,9 +1849,7 @@ fn by_suggestion(key: SEXP, sig: &Signature, list: SEXP, errors: &[ValueError]) 
 /// names of the columns at those positions, as R writes them, `columns =
 /// c("a", "b")`, where every position is a whole number within the columns
 /// of the table and there are at most eight; `None` otherwise.
-pub(crate) fn positions_suggestion(name: &str, x: SEXP, table: SEXP) -> Option<String> {
-    use rtemis_r8::diagnostic::call::Writer;
-    let s = &rtemis_r8::problem::RSyntax;
+pub(crate) fn positions_suggestion(name: &str, x: SEXP, table: SEXP) -> Option<SiteSuggestion> {
     let names = attr(table, sym_names());
     if sexptype(names) != SEXPTYPE::STRSXP || attrib_count(x) != 0 {
         return None;
@@ -1883,43 +1870,23 @@ pub(crate) fn positions_suggestion(name: &str, x: SEXP, table: SEXP) -> Option<S
             .collect(),
         _ => None,
     };
-    let columns: Vec<rtemis_r8::diagnostic::call::CallExpr> = positions?
+    let columns: Vec<String> = positions?
         .iter()
         .map(|&p| {
             (p <= xlen(names))
                 .then(|| string_elt(names, p - 1))
                 .flatten()
-                .map(|c| c.into_owned().into())
+                .map(|c| c.into_owned())
         })
         .collect::<Option<_>>()?;
-    Some(format!(
-        "{} = {} names the columns at these positions",
-        s.symbol(name),
-        s.array(&columns, false)
-    ))
-}
-
-/// The problems `res` with the suggestions `found` as the member
-/// `suggestions`.
-fn with_suggestions(res: Robj, found: Vec<String>) -> Result<Robj> {
-    let mut l = res
-        .as_list()
-        .ok_or_else(|| Error::Other("the problems are not a list".into()))?;
-    let mut names: Vec<String> = l
-        .names()
-        .map(|n| n.map(String::from).collect())
-        .unwrap_or_default();
-    let mut values: Vec<Robj> = l.values().collect();
-    names.push("suggestions".into());
-    values.push(Robj::from(found));
-    l = List::from_names_and_values(names, values)?;
-    let mut r: Robj = l.into();
-    r.set_class(["r8_problems"])?;
-    Ok(r)
+    Some(SiteSuggestion::ColumnsByName {
+        parameter: name.to_string(),
+        names: columns,
+    })
 }
 
 /// The suggestions of the site of an argument `arg` of the key `key` and the
-/// type `ty` that refuses its value `x`, each beginning with its action: for an
+/// type `ty` that refuses its value `x`, which the core words: for an
 /// option, the call that sets it to its first value or to the default; for
 /// `n_threads`, the option that sets the default; for `compression`, the
 /// string of `TRUE` or `FALSE`; for `field_names`, the assignment by name; and
@@ -1933,17 +1900,19 @@ fn argument_suggestions(
     ty: &FieldType,
     x: SEXP,
     of: Option<&str>,
-) -> Vec<String> {
+) -> Vec<SiteSuggestion> {
     use rtemis_r8::ir::CharacterType;
     if arg.starts_with("r8.") {
         return match ty {
             FieldType::Character(CharacterType {
                 values: Some(v), ..
-            }) if !v.is_empty() => {
-                let value = rtemis_r8::problem::r::r_string(&v[0]);
-                vec![format!("options({arg} = {value}) sets the option")]
-            }
-            _ if key == "threads" => vec![format!("options({arg} = NULL) uses the default")],
+            }) if !v.is_empty() => vec![SiteSuggestion::OptionValue {
+                option: arg.to_string(),
+                value: v[0].to_string(),
+            }],
+            _ if key == "threads" => vec![SiteSuggestion::OptionDefault {
+                option: arg.to_string(),
+            }],
             _ => Vec::new(),
         };
     }
@@ -1952,25 +1921,23 @@ fn argument_suggestions(
             .then(|| unsafe { *extendr_ffi::LOGICAL(x) })
     };
     match key {
-        "threads" => vec![THREADS_SUGGESTION.to_string()],
+        "threads" => vec![SiteSuggestion::ThreadsOption],
         "compression" => match flag() {
-            Some(1) => vec!["compression = \"gzip\" compresses the file".to_string()],
-            Some(0) => vec!["compression = \"none\" writes the file without one".to_string()],
+            Some(1) => vec![SiteSuggestion::Compression { gzip: true }],
+            Some(0) => vec![SiteSuggestion::Compression { gzip: false }],
             _ => Vec::new(),
         },
-        "field_names" => {
-            vec!["x[c(\"a\", \"b\")] <- list(v, w) replaces fields by name".to_string()]
-        }
+        "field_names" => vec![SiteSuggestion::FieldsByName],
         "column_names"
             if matches!(sexptype(x), SEXPTYPE::INTSXP | SEXPTYPE::REALSXP)
                 && unsafe { extendr_ffi::Rf_isObject(x) } == extendr_ffi::Rboolean::FALSE =>
         {
-            let index = positions_text(x).filter(|i| i.chars().count() <= 40);
-            vec![format!(
-                "names({})[{}] gives the names of the columns at these positions",
-                of.unwrap_or("x"),
-                index.as_deref().unwrap_or("i")
-            )]
+            vec![SiteSuggestion::ColumnNamesAt {
+                of: of.unwrap_or("x").to_string(),
+                index: positions_text(x)
+                    .filter(|i| i.chars().count() <= 40)
+                    .map(String::into_boxed_str),
+            }]
         }
         _ => Vec::new(),
     }
@@ -1986,7 +1953,7 @@ fn argument_suggestions(
 ///   `"R8::to_raven"`.
 /// @param values List: The arguments that the rules read, by name.
 /// @return `NULL` where every rule holds, or the problems, of class
-///   `r8_problems`, with `suggestions`.
+///   `r8_problems`, whose problems hold the suggestions of the site.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -2009,15 +1976,12 @@ fn r8_argument_rules(fun: &str, values: List) -> Result<Robj> {
             && let Some(to) =
                 crate::rview::list_member(vs, "rownames_to").and_then(crate::rview::first_string)
         {
-            use rtemis_r8::problem::{RSyntax, Syntax};
-            found.push(format!(
-                "r8to_raven(x, rownames_to = {}) keeps the row names in the column {}",
-                rtemis_r8::problem::r::r_string(&to),
-                RSyntax.name(&to)
-            ));
+            found.push(SiteSuggestion::RownamesTo {
+                column: to.into_owned(),
+            });
         }
     }
-    with_suggestions(problems(&errors)?, found)
+    problems_with(&errors, found)
 }
 
 /// The notation of a field type (`rtemis_r8::ir::notation`).

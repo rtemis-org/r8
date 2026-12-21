@@ -16,23 +16,44 @@ use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::Received;
 use rtemis_r8::diagnostic::given::{GivenFactor, GivenFacts};
-use rtemis_r8::diagnostic::problems::{Objects, given_context, optional_flag};
+use rtemis_r8::diagnostic::problems::{Objects, SiteSuggestion, given_context, optional_flag};
 use rtemis_r8::diagnostic::tables::{Check, Internal};
 use rtemis_r8::problem::r::r_path;
 use rtemis_r8::problem::{Neutral, RSyntax, Segment};
 use rtemis_r8::validate::ValueError;
 
 /// The problems that one call of the binding found, in the order the core
-/// gives them.
+/// gives them, and the suggestions of their site, which the record states
+/// after those that the problems decide.
 #[derive(Debug)]
-pub(crate) struct ValueErrors(pub(crate) Vec<ValueError>);
+pub(crate) struct ValueErrors {
+    errors: Vec<ValueError>,
+    closing: Vec<SiteSuggestion>,
+}
 
 /// The problems `errors` as R holds them, an external pointer of class
 /// `r8_value_errors`.
 pub(crate) fn value_errors(errors: &[ValueError]) -> Robj {
-    let mut r: Robj = ExternalPtr::new(ValueErrors(errors.to_vec())).into();
+    value_errors_with(errors, Vec::new())
+}
+
+/// `(errors, closing) -> Robj`: the problems `errors` with the suggestions
+/// of their site `closing` ([`site_suggestions_of()`]), as R holds them.
+/// spec: R8/cleanup#typed-messages
+pub(crate) fn value_errors_with(errors: &[ValueError], closing: Vec<SiteSuggestion>) -> Robj {
+    let held = ValueErrors {
+        errors: errors.to_vec(),
+        closing,
+    };
+    let mut r: Robj = ExternalPtr::new(held).into();
     let _ = r.set_class(["r8_value_errors"]);
     r
+}
+
+/// `Robj -> Vec<SiteSuggestion>`: the suggestions of the site that `x`, of
+/// [`value_errors_with()`], holds; none for any other object.
+pub(crate) fn site_suggestions_of(x: &Robj) -> Vec<SiteSuggestion> {
+    <&ExternalPtr<ValueErrors>>::try_from(x).map_or_else(|_| Vec::new(), |p| p.closing.clone())
 }
 
 /// The problems that `x`, of `value_errors()`, holds. `NULL` holds none, and
@@ -44,7 +65,7 @@ pub(crate) fn value_errors(errors: &[ValueError]) -> Robj {
 /// of its text.
 pub(crate) fn value_errors_of(x: &Robj) -> std::result::Result<&[ValueError], Box<Diagnostic>> {
     match <&ExternalPtr<ValueErrors>>::try_from(x) {
-        Ok(p) => Ok(&p.0),
+        Ok(p) => Ok(&p.errors),
         Err(_) if x.is_null() || x.inherits("r8_value_errors") => Ok(&[]),
         Err(_) => Err(Box::new(Internal::record_of(&Check::ValueErrors, &RSyntax))),
     }

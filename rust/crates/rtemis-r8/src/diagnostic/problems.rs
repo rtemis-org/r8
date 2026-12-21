@@ -13,11 +13,13 @@
 //! spec: R8/class-system#the-messages-of-r8s-errors-in-r
 
 mod record;
+mod site;
 
 pub use record::{
     Attempt, ColumnWritten, Context, NoObjects, Objects, Provider, Site, Source, TypesArgument,
     assignment_text, given_context, given_suggestions, optional_flag, record, value_refusal,
 };
+pub use site::SiteSuggestion;
 
 use crate::message::{group_digits, pluralize};
 use crate::problem::action::HostAction;

@@ -1016,8 +1016,8 @@ fn r8_method_missing_refusal(
                     extendr_ffi::VECTOR_ELT(values.get(), j as isize),
                 )
             };
-            if let Some(text) = crate::signature::positions_suggestion(p.name(), x, table) {
-                positions.push(Suggestion::words(text));
+            if let Some(site) = crate::signature::positions_suggestion(p.name(), x, table) {
+                positions.push(site.suggestion(&rtemis_r8::problem::RSyntax));
             }
         }
         d.suggestions.splice(0..0, positions);

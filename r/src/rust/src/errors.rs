@@ -330,7 +330,11 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         Ok(errors) => errors,
         Err(d) => return Ok(*d),
     };
-    let context = Context::of_facts(site, f)?;
+    let mut context = Context::of_facts(site, f)?;
+    // The suggestions of the site that the binding found with the problems
+    // come before the texts that R passes.
+    let held_closing = crate::value_errors::site_suggestions_of(&held);
+    context.closing.splice(0..0, held_closing);
     let docs = crate::declare::registry().snapshot();
     let lookup: &dyn TypeLookup = &*docs;
     Ok(record(

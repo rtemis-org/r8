@@ -8,6 +8,7 @@
 //!
 //! spec: R8/cleanup#typed-messages
 
+use super::SiteSuggestion;
 use super::{
     Item, arguments_headline, detail, group, headline, of_result, options_headline,
     replace_rules_suggestion, result_headline, suggestions,
@@ -222,9 +223,8 @@ pub struct Context {
     pub flags: Option<TypesArgument>,
     /// The column that an assignment replaces.
     pub column: Option<ColumnWritten>,
-    /// The suggestions of the site, each beginning with its action, after
-    /// those that the problems decide.
-    pub closing: Vec<String>,
+    /// The suggestions of the site, after those that the problems decide.
+    pub closing: Vec<SiteSuggestion>,
     /// Whether the values that rules read are withheld, as
     /// `options(r8.show_values = FALSE)` asks.
     pub hide_values: bool,
@@ -323,7 +323,8 @@ impl Context {
     /// without `type_name`, whose label is otherwise its type and variant
     /// (`T@v`); `assign_op` with `assign_names`, or else `tuple`
     /// ([`Provider`]); `type_name` and `variant`; `flags`
-    /// (`"raven"` or `"calc"`); `column` with `column_of`; `closing`;
+    /// (`"raven"` or `"calc"`); `column` with `column_of`; `closing`, the
+    /// texts of a package of R8's runtime ([`SiteSuggestion::Text`]);
     /// `hide_values`; and the facts of [`given_context()`].
     pub fn of_facts(site: Site, src: &dyn FactSource) -> Result<Context, FactError> {
         let type_name = text(src, "type_name")?;
@@ -364,6 +365,7 @@ impl Context {
                 .unwrap_or_default()
                 .into_iter()
                 .flatten()
+                .map(SiteSuggestion::Text)
                 .collect(),
             hide_values: optional_flag(src, "hide_values")?,
             given: given_context(src)?,
@@ -470,7 +472,7 @@ pub fn record(
         .chain(column_lines)
         .chain(admits)
         .chain(declaration_hint(errors))
-        .chain(context.closing.iter().cloned())
+        .chain(context.closing.iter().map(|c| c.text(s)))
     {
         if !t.is_empty() && !texts.contains(&t) {
             texts.push(t);
@@ -906,7 +908,7 @@ mod tests {
             name: "a".into(),
             of: "demo::T".into(),
         });
-        c.closing = vec!["the site's closing".into()];
+        c.closing = vec![SiteSuggestion::Text("the site's closing".into())];
         let two = [
             problem("a", "type_mismatch", "m"),
             problem("b", "type_mismatch", "m"),

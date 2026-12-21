@@ -252,8 +252,8 @@ refuse_argument <- function(arg, x, expected) {
 #' The core's validator checks `x` against the declared type of the key `key`
 #' (`r8_argument_value()`), as it checks a typed function's parameter; a value
 #' that the type does not take is refused with the record of a call's
-#' arguments, with the suggestions of the site that the binding words for the
-#' key. A caller passes here a value that its own test refused.
+#' arguments, with the suggestions of the site that the binding finds for the
+#' key and the core words. A caller passes here a value that its own test refused.
 #'
 #' @param x The argument.
 #' @param arg Character: The argument's name.
@@ -282,8 +282,8 @@ argument_value <- function(x, arg, key, facts = NULL, hints = NULL) {
 #' Refuse an argument whose value is not of its declared type
 #'
 #' @param arg Character: The argument's name.
-#' @param res The problems, of class `r8_problems`, with `suggestions`, as
-#'   `r8_argument_value()` gives them.
+#' @param res The problems, of class `r8_problems`, which hold the suggestions
+#'   of the site, as `r8_argument_value()` gives them.
 #' @param hints Optional character: Suggestions of a package of R8's runtime,
 #'   each beginning with its action, after those of `res`.
 #'
@@ -297,7 +297,7 @@ refuse_argument_problems <- function(arg, res, hints = NULL) {
   value_abort(
     res[["errors"]],
     key = "value_problems_argument",
-    closing = c(res[["suggestions"]], hints),
+    closing = hints,
     input_hints = FALSE
   )
 } # /R8::refuse_argument_problems
@@ -329,7 +329,6 @@ option_value <- function(name, key, value = getOption(name)) {
   value_abort(
     res[["errors"]],
     key = "value_problems_option",
-    closing = res[["suggestions"]],
     input_hints = FALSE
   )
 } # /R8::option_value
@@ -341,8 +340,8 @@ option_value <- function(name, key, value = getOption(name)) {
 #' The core checks the arguments `values` against the rules that the function
 #' declares over its arguments (`r8_argument_rules()`), as a typed function's
 #' rules over its parameters; a rule that they break is refused with the record
-#' of a call's arguments, with the suggestions that the binding words for the
-#' rule. A caller passes arguments that its own test refused.
+#' of a call's arguments, with the suggestions that the binding finds for the
+#' rule and the core words. A caller passes arguments that its own test refused.
 #'
 #' @param fun Character: The function's qualified name, such as
 #'   `"R8::to_raven"`.
@@ -358,8 +357,7 @@ argument_rules <- function(fun, values) {
   if (inherits(res, "r8_problems")) {
     value_abort(
       res[["errors"]],
-      key = "value_problems_argument",
-      closing = res[["suggestions"]]
+      key = "value_problems_argument"
     )
   }
   invisible(NULL)
@@ -788,8 +786,10 @@ logic_at <- function(x, pointer) {
 #'   `"value_problems_argument"` for the arguments of a call,
 #'   `"value_problems_option"` for options, and `"value_problems_result"` for a
 #'   result.
-#' @param closing Optional character: Suggestions of the site, each beginning
-#'   with its action, after those that the problems decide.
+#' @param closing Optional character: Suggestions of a package of R8's
+#'   runtime, each beginning with its action, after those that the problems
+#'   decide and those of the site that `errors` holds
+#'   (`rtemis_r8::diagnostic::problems::SiteSuggestion`).
 #' @param flags Optional character \{"raven", "calc"\}: Where a table's extra
 #'   columns of doubles took a type that refuses non-finite values, which a
 #'   closing admits: `r8to_raven(x, types = )` or `calc(type = )`.

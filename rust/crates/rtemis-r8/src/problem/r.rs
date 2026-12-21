@@ -473,6 +473,10 @@ impl Syntax for RSyntax {
                     format!("x[{names}]")
                 })
             }
+            A::FieldsByName => Some("x[c(\"a\", \"b\")] <- list(v, w)".to_string()),
+            A::ColumnNamesAt { of, index } => {
+                Some(format!("names({of})[{}]", index.as_deref().unwrap_or("i")))
+            }
         }
     }
     /// `1L`, which R reads back as an integer.

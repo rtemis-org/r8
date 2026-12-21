@@ -1357,7 +1357,9 @@ impl Syntax for Neutral {
             | A::NanToNa
             | A::OneZone
             | A::RoundMicroseconds
-            | A::IndexByNames { .. } => None,
+            | A::IndexByNames { .. }
+            | A::FieldsByName
+            | A::ColumnNamesAt { .. } => None,
         }
     }
 }

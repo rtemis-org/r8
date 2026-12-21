@@ -2524,7 +2524,7 @@ r8_default_formal <- function(x, type) .Call(wrap__r8_default_formal, x, type)
 #' @param facts Optional list: The facts of the suggestions of the site: `of`,
 #'   the table's name in the call, for the key `"column_names"`.
 #' @return The value in its stored form, or the problems, of class
-#'   `r8_problems`, with `suggestions`.
+#'   `r8_problems`, whose problems hold the suggestions of the site.
 #' @keywords internal
 #' @noRd
 r8_argument_value <- function(x, arg, key, facts) .Call(wrap__r8_argument_value, x, arg, key, facts)
@@ -2539,7 +2539,7 @@ r8_argument_value <- function(x, arg, key, facts) .Call(wrap__r8_argument_value,
 #'   `"R8::to_raven"`.
 #' @param values List: The arguments that the rules read, by name.
 #' @return `NULL` where every rule holds, or the problems, of class
-#'   `r8_problems`, with `suggestions`.
+#'   `r8_problems`, whose problems hold the suggestions of the site.
 #' @keywords internal
 #' @noRd
 r8_argument_rules <- function(fun, values) .Call(wrap__r8_argument_rules, fun, values)
