@@ -129,9 +129,9 @@ messages! {
 
     /// A service receives a null pointer for an argument that it reads.
     PointerNull = "pointer_null" {
-        /// The interface of the service.
-        interface: Interface,
-        /// The service, the member of the interface.
+        /// The C table of functions that holds the service.
+        table: FunctionTable,
+        /// The service, the member of the table.
         service: String,
         /// The arguments, one of which is null.
         arguments: Vec<String>,
@@ -140,7 +140,7 @@ messages! {
         let names: Vec<String> = m.arguments.iter().map(|a| format!("`{a}`")).collect();
         format!(
             "`{}.{}` received a null pointer for {}.",
-            m.interface,
+            m.table,
             m.service,
             or_list(&names)
         )
@@ -295,32 +295,32 @@ messages! {
     |m, s| "R8 holds no exports of the calling module: its package is unloaded, or registered again.".to_string();
 }
 
-/// The C interface of a service (`pointer_null`), the fact `interface`:
-/// `"R8Api"` or `"R8Reader"`, the names of `R8.h`.
+/// The C table of functions that holds a service (`pointer_null`), the fact
+/// `table`: `"R8Api"` or `"R8Reader"`, the structs of `R8.h`.
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Interface {
+pub enum FunctionTable {
     /// `R8Api`, the services that a package's compiled code calls.
     Api,
     /// `R8Reader`, the reader of a document that R8 lends a codec.
     Reader,
 }
 
-impl std::fmt::Display for Interface {
-    /// The interface's name in `R8.h`.
+impl std::fmt::Display for FunctionTable {
+    /// The struct's name in `R8.h`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Interface::Api => "R8Api",
-            Interface::Reader => "R8Reader",
+            FunctionTable::Api => "R8Api",
+            FunctionTable::Reader => "R8Reader",
         })
     }
 }
 
-impl Fact for Interface {
+impl Fact for FunctionTable {
     fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
         match src.string(name)?.as_str() {
-            "R8Api" => Ok(Interface::Api),
-            "R8Reader" => Ok(Interface::Reader),
+            "R8Api" => Ok(FunctionTable::Api),
+            "R8Reader" => Ok(FunctionTable::Reader),
             _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
         }
     }
@@ -484,7 +484,7 @@ mod tests {
         );
         let d = Diagnostic::message(
             &PointerNull {
-                interface: Interface::Api,
+                table: FunctionTable::Api,
                 service: "new_value".into(),
                 arguments: vec!["state".into(), "value".into()],
             },

@@ -24,7 +24,7 @@ use crate::abi::{self, Error, Node, Reader, Sexp, Status};
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic::messages::declaration::TypeNameInvalid;
 use crate::diagnostic::messages::services::{
-    Interface, NodeAbsent, NodeBlockOutOfRange, NodeKind, NodeKindMismatch, PointerNull,
+    FunctionTable, NodeAbsent, NodeBlockOutOfRange, NodeKind, NodeKindMismatch, PointerNull,
     ReaderValueKindInvalid, TypeNameNotUtf8,
 };
 use crate::diagnostic::messages::{GivenName, Message};
@@ -480,7 +480,7 @@ unsafe extern "C" fn host_value(
     .collect();
     if !null.is_empty() {
         let m = PointerNull {
-            interface: Interface::Reader,
+            table: FunctionTable::Reader,
             service: "value".to_string(),
             arguments: null,
         };

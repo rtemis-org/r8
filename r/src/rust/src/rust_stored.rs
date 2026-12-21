@@ -695,7 +695,7 @@ pub(crate) fn value_refused(
 /// the record of `pointer_null`.
 fn pointer_null<A: AsRef<str>>(service: &str, arguments: &[A]) -> Failed {
     Failed::of(&PointerNull {
-        interface: rtemis_r8::diagnostic::messages::services::Interface::Api,
+        table: rtemis_r8::diagnostic::messages::services::FunctionTable::Api,
         service: service.to_string(),
         arguments: arguments.iter().map(|a| a.as_ref().to_string()).collect(),
     })
