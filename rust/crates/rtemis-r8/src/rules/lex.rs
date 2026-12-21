@@ -3,10 +3,8 @@
 //! string, a name in backticks, or a character outside the text's tokens.
 //! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
-use crate::rules::fault::{Fault, Part, Phrase, Shape, phrase};
-
-/// The escapes of a string.
-const ESCAPES: &str = r#"\n \r \t \\ \" \0 \u{...}"#;
+use crate::ir::Operator;
+use crate::rules::error::{ParseError, ParseErrorKind, TokenFound};
 
 /// A half-open range of byte offsets into the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,19 +25,8 @@ impl SourceSpan {
     }
 }
 
-/// A refusal of the text: its code, its place, and what it gets wrong.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ParseError {
-    /// The code, such as `rule_syntax` or `rule_na_rm`.
-    pub code: &'static str,
-    /// The place in the text.
-    pub at: SourceSpan,
-    /// What the text gets wrong.
-    pub fault: Box<Fault>,
-}
-
 /// A result of the lexer or the parser.
-pub(super) type Parse<T> = Result<T, Box<ParseError>>;
+pub(super) type Parse<T> = Result<T, ParseError>;
 
 /// A token of the text.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,14 +46,14 @@ pub(super) enum Tok {
 }
 
 impl Tok {
-    /// The token as a message names it.
-    pub(super) fn part(&self) -> Part {
+    /// The token as a refusal names it.
+    pub(super) fn found(&self) -> TokenFound {
         match self {
-            Tok::Num(..) => Part::Words("a number"),
-            Tok::Str(_) => Part::Words("a string"),
-            Tok::Name(n) | Tok::Ticked(n) => Part::Name(n.clone()),
-            Tok::Punct(p) => Part::Token(p),
-            Tok::End => Part::Words("the end of the text"),
+            Tok::Num(..) => TokenFound::Number,
+            Tok::Str(_) => TokenFound::String,
+            Tok::Name(n) | Tok::Ticked(n) => TokenFound::Name(n.as_str().into()),
+            Tok::Punct(p) => TokenFound::Punctuation(p),
+            Tok::End => TokenFound::EndOfText,
         }
     }
 
@@ -95,11 +82,7 @@ fn span(start: usize, end: usize) -> SourceSpan {
 pub(super) fn lex(text: &str) -> Parse<Vec<(Tok, SourceSpan)>> {
     if u32::try_from(text.len()).is_err() {
         let at = SourceSpan { start: 0, end: 0 };
-        return Err(syntax(
-            at,
-            "a text of at most 4,294,967,295 bytes",
-            Part::Words("a longer text"),
-        ));
+        return Err(ParseError::new(ParseErrorKind::TextTooLong, at));
     }
     let b = text.as_bytes();
     let mut out = Vec::new();
@@ -121,22 +104,14 @@ pub(super) fn lex(text: &str) -> Parse<Vec<(Tok, SourceSpan)>> {
             };
             digits(&mut i);
             if c == b'0' && i - start > 1 {
-                return Err(syntax(
-                    span(start, i),
-                    "a number without a leading zero",
-                    Part::Words("a leading zero"),
-                ));
+                return Err(refusal(ParseErrorKind::LeadingZero, start, i));
             }
             let mut double = false;
             if i < b.len() && b[i] == b'.' {
                 i += 1;
                 double = true;
                 if !digits(&mut i) {
-                    return Err(syntax(
-                        span(start, i),
-                        "digits after the decimal point",
-                        Part::Words("none"),
-                    ));
+                    return Err(refusal(ParseErrorKind::FractionDigitsMissing, start, i));
                 }
             }
             if i < b.len() && matches!(b[i], b'e' | b'E') {
@@ -146,19 +121,11 @@ pub(super) fn lex(text: &str) -> Parse<Vec<(Tok, SourceSpan)>> {
                     i += 1;
                 }
                 if !digits(&mut i) {
-                    return Err(syntax(
-                        span(start, i),
-                        "digits in the exponent",
-                        Part::Words("none"),
-                    ));
+                    return Err(refusal(ParseErrorKind::ExponentDigitsMissing, start, i));
                 }
             }
             if i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_' || b[i] == b'.') {
-                return Err(syntax(
-                    span(start, i + 1),
-                    "a number in decimal digits",
-                    Part::Words("a number joined to other characters"),
-                ));
+                return Err(refusal(ParseErrorKind::NumberSuffixed, start, i + 1));
             }
             Tok::Num(text[start..i].to_string(), double)
         } else if c.is_ascii_alphabetic() || c == b'_' {
@@ -175,38 +142,18 @@ pub(super) fn lex(text: &str) -> Parse<Vec<(Tok, SourceSpan)>> {
                 Tok::Ticked(s)
             }
         } else if c == b'.' && b.get(i + 1).is_some_and(u8::is_ascii_digit) {
-            return Err(syntax(
-                span(start, i + 1),
-                "a number that starts with a digit",
-                Part::Token("."),
-            ));
+            return Err(refusal(ParseErrorKind::LeadingDigitMissing, start, i + 1));
         } else if let Some(p) = PUNCT.iter().find(|p| text[i..].starts_with(**p)) {
             i += p.len();
             Tok::Punct(p)
         } else {
             let ch = text[i..].chars().next().map_or(1, char::len_utf8);
-            let at = span(start, i + ch);
-            return Err(match c {
-                b'&' | b'|' => {
-                    let (one, two) = if c == b'&' { ("&", "&&") } else { ("|", "||") };
-                    refusal(
-                        "rule_syntax",
-                        at,
-                        Fault::wrong(
-                            Shape::Form,
-                            "the text",
-                            "takes",
-                            phrase![Part::Token(two), " for ", Part::Token(one)],
-                        )
-                        .hint(phrase!["write ", Part::Token(two)]),
-                    )
-                }
-                _ => syntax(
-                    at,
-                    "an operand, an operator, or a bracket",
-                    Part::Words("another character"),
-                ),
-            });
+            let kind = match c {
+                b'&' => ParseErrorKind::LogicalOperatorIncomplete { op: Operator::And },
+                b'|' => ParseErrorKind::LogicalOperatorIncomplete { op: Operator::Or },
+                _ => ParseErrorKind::CharacterUnexpected,
+            };
+            return Err(refusal(kind, start, i + ch));
         };
         out.push((tok, span(start, i)));
     }
@@ -222,13 +169,7 @@ fn quoted(text: &str, start: usize) -> Parse<(String, usize)> {
     let mut chars = text[start + 1..]
         .char_indices()
         .map(|(k, c)| (start + 1 + k, c));
-    let bad = |at: usize, len: usize, expected: Phrase| {
-        syntax(
-            span(at, at + len),
-            expected,
-            Part::Words("another character"),
-        )
-    };
+    let bad = |kind: ParseErrorKind, at: usize, len: usize| refusal(kind, at, at + len);
     while let Some((k, c)) = chars.next() {
         match c {
             c if c == quote => return Ok((out, k + 1)),
@@ -252,15 +193,7 @@ fn quoted(text: &str, start: usize) -> Parse<(String, usize)> {
                             })
                             .and_then(char::from_u32);
                         let (Some(c), Some(close)) = (scalar, close) else {
-                            return Err(bad(
-                                k,
-                                2,
-                                phrase![
-                                    "an escape ",
-                                    Part::Token("\\u{...}"),
-                                    " of a Unicode scalar value"
-                                ],
-                            ));
+                            return Err(bad(ParseErrorKind::UnicodeEscapeInvalid, k, 2));
                         };
                         for _ in 0..=close {
                             chars.next();
@@ -268,42 +201,29 @@ fn quoted(text: &str, start: usize) -> Parse<(String, usize)> {
                         c
                     }
                     _ => {
-                        return Err(bad(
-                            k,
-                            1 + e.len_utf8(),
-                            phrase!["one of the escapes ", Part::Token(ESCAPES)],
-                        ));
+                        let in_name = quote == '`';
+                        let kind = ParseErrorKind::EscapeInvalid { in_name };
+                        return Err(bad(kind, k, 1 + e.len_utf8()));
                     }
                 };
                 out.push(one);
             }
-            c if c.is_control() => return Err(bad(k, c.len_utf8(), "a printing character".into())),
+            c if c.is_control() => {
+                return Err(bad(
+                    ParseErrorKind::ControlCharacterUnescaped,
+                    k,
+                    c.len_utf8(),
+                ));
+            }
             c => out.push(c),
         }
     }
-    Err(syntax(
-        span(start, text.len()),
-        "a closing quote",
-        Part::Words("the end of the text"),
-    ))
+    Err(refusal(ParseErrorKind::QuoteUnclosed, start, text.len()))
 }
 
-/// A refusal of the text's form under `rule_syntax`.
-pub(super) fn syntax(at: SourceSpan, expected: impl Into<Phrase>, found: Part) -> Box<ParseError> {
-    refusal(
-        "rule_syntax",
-        at,
-        Fault::wrong(Shape::Form, "the text", "takes", expected).found(found),
-    )
-}
-
-/// A refusal of the text under `code`.
-pub(super) fn refusal(code: &'static str, at: SourceSpan, fault: Fault) -> Box<ParseError> {
-    Box::new(ParseError {
-        code,
-        at,
-        fault: Box::new(fault),
-    })
+/// The refusal `kind` of the bytes from `start` to `end`.
+fn refusal(kind: ParseErrorKind, start: usize, end: usize) -> ParseError {
+    ParseError::new(kind, span(start, end))
 }
 
 #[cfg(test)]
@@ -315,7 +235,7 @@ mod tests {
     }
 
     fn refuses(text: &str) -> SourceSpan {
-        let e = lex(text).expect_err(text);
+        let e = crate::rules::parse_fault::word(&lex(text).expect_err(text));
         assert_eq!(e.code, "rule_syntax", "{text}: {:?}", e.fault);
         assert!(!e.fault.sentence(&crate::problem::Neutral).is_empty());
         e.at
@@ -339,7 +259,7 @@ mod tests {
         );
         assert!(out[0].0.is("a1") && out[1].0.is("<=") && !out[3].0.is("p q"));
         assert_eq!(out[0].1.to(out[1].1), span(0, 5));
-        assert_eq!(out[3].0.part(), Part::Name("p q".into()));
+        assert_eq!(out[3].0.found(), TokenFound::Name("p q".into()));
         assert_eq!(
             toks("10 1E2 a::b"),
             vec![
@@ -393,7 +313,7 @@ mod tests {
 
     #[test]
     fn a_single_ampersand_suggests_the_double() {
-        let e = lex("a & b").expect_err("&");
+        let e = crate::rules::parse_fault::word(&lex("a & b").expect_err("&"));
         let hint = e.fault.hint_text(&crate::problem::Neutral).expect("a hint");
         assert!(hint.contains("&&"), "{hint}");
     }

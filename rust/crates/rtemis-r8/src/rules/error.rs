@@ -1,0 +1,436 @@
+//! The refusals of r8's rule text: each a typed kind with its facts and the
+//! place in the text, without words. `rules::parse_fault` words each kind.
+//! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+
+use std::fmt;
+
+use crate::ir::Operator;
+use crate::rules::expr::ParsedExpr;
+use crate::rules::lex::SourceSpan;
+use rtemis_r8_parser::NameErrorKind;
+
+/// A refusal of a rule text: what the text gets wrong, and its place.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParseError {
+    kind: Box<ParseErrorKind>,
+    span: SourceSpan,
+}
+
+impl ParseError {
+    /// The refusal `kind` at `span`.
+    pub(crate) fn new(kind: ParseErrorKind, span: SourceSpan) -> ParseError {
+        ParseError {
+            kind: Box::new(kind),
+            span,
+        }
+    }
+
+    /// What the text gets wrong.
+    pub fn kind(&self) -> &ParseErrorKind {
+        &self.kind
+    }
+
+    /// The place in the text.
+    pub fn span(&self) -> SourceSpan {
+        self.span
+    }
+}
+
+/// Writes the code and the byte range, `rule_syntax at bytes 4..5`.
+impl fmt::Display for ParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} at bytes {}..{}",
+            self.kind.code(),
+            self.span.start,
+            self.span.end
+        )
+    }
+}
+
+impl std::error::Error for ParseError {}
+
+/// A token that the parser found where it expected another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TokenFound {
+    /// A number.
+    Number,
+    /// A string.
+    String,
+    /// A bare name or a name in backticks.
+    Name(Box<str>),
+    /// An operator or a bracket.
+    Punctuation(&'static str),
+    /// The end of the text.
+    EndOfText,
+}
+
+/// What the parser expected where it refuses a token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Expected {
+    /// An operator or the end of the text, after a whole expression.
+    OperatorOrEnd,
+    /// `)` after the inside of parentheses.
+    ClosingParenthesis,
+    /// `x` after a path's first `.`.
+    XAfterDot,
+    /// A name after a `.` of a path.
+    NameAfterDot,
+    /// `,` or `)` after an argument.
+    CommaOrClosingParenthesis,
+    /// `,` or `]` after an item of an array.
+    CommaOrClosingBracket,
+    /// An item after a `,`.
+    ItemAfterComma,
+    /// `{` after the condition of an `if`.
+    OpeningBraceAfterCondition,
+    /// `}` after a branch's value.
+    ClosingBrace,
+    /// `{` or `if` after `else`.
+    OpeningBraceOrIfAfterElse,
+    /// The name of a typed function after `pkg::`.
+    TypedFunctionName,
+    /// `(` after the name of a typed function.
+    OpeningParenthesisAfterTypedFunction,
+    /// An operand.
+    Operand,
+}
+
+/// What a rule text gets wrong, with its facts. [`ParseErrorKind::code`]
+/// gives the code of the catalog.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ParseErrorKind {
+    /// The text is longer than 4,294,967,295 bytes.
+    TextTooLong,
+    /// A number starts with `0` and another digit: `01`.
+    LeadingZero,
+    /// A decimal point has no digit after it: `1.`.
+    FractionDigitsMissing,
+    /// An exponent has no digit: `1e`.
+    ExponentDigitsMissing,
+    /// A number is followed directly by a letter, `_`, or `.`: `1a`.
+    NumberSuffixed,
+    /// A number starts with its decimal point: `.5`.
+    LeadingDigitMissing,
+    /// The first character of `&&` or `||` stands alone: `a & b`.
+    LogicalOperatorIncomplete {
+        /// `&&` or `||`.
+        op: Operator,
+    },
+    /// A character that starts no token: `a # b`.
+    CharacterUnexpected,
+    /// A backslash and a character that is no escape, in a string or, where
+    /// `in_name`, in a name in backticks.
+    EscapeInvalid {
+        /// Whether the escape is in a name in backticks.
+        in_name: bool,
+    },
+    /// `\u{...}` that names no Unicode scalar value.
+    UnicodeEscapeInvalid,
+    /// A control character in a string or a name in backticks, other than by
+    /// an escape.
+    ControlCharacterUnescaped,
+    /// A string or a name in backticks has no closing quote.
+    QuoteUnclosed,
+    /// A token other than the one the grammar takes.
+    Unexpected {
+        /// What the grammar takes.
+        expected: Expected,
+        /// The token found.
+        found: TokenFound,
+    },
+    /// An `if` as an operand, without parentheses, and the token after it,
+    /// where the `if` is a whole expression followed by an operator.
+    IfOperandUnparenthesized {
+        /// The token after the `if`.
+        found: Option<TokenFound>,
+    },
+    /// A prefix `+`: `+1`.
+    PrefixPlus,
+    /// A comparison as the left operand of another, `a < b < c`.
+    ComparisonChained {
+        /// The first comparison, `a < b`.
+        first: ParsedExpr,
+        /// The second comparison's operator.
+        next_op: Operator,
+    },
+    /// `!x` as the left operand of arithmetic, a comparison, or `in`, which
+    /// R reads with `!` around the whole operation.
+    NegationAmbiguous {
+        /// The negation, `!x`.
+        negation: ParsedExpr,
+        /// The operator after it.
+        op: Operator,
+        /// The operator's right operand.
+        right: ParsedExpr,
+    },
+    /// An `if` without its final `else`.
+    IfWithoutElse {
+        /// Each condition and its value.
+        branches: Vec<(ParsedExpr, ParsedExpr)>,
+    },
+    /// The tree nests deeper than `MAX_EXPRESSION_DEPTH` levels.
+    TooDeep,
+    /// The parser's recursion exceeds twice `MAX_EXPRESSION_DEPTH`, as in
+    /// nested parentheses around a shallow tree.
+    RecursionLimitExceeded,
+    /// `val()`, an outside value, which r8's text writes as a constant.
+    ValCall,
+    /// A function of no operator of the dialect.
+    FunctionUnknown {
+        /// The function's name.
+        name: Box<str>,
+    },
+    /// `na_rm()` written as a function.
+    NaRmAsFunction {
+        /// Its arguments.
+        args: Vec<ParsedExpr>,
+    },
+    /// An argument by position after `na_rm`.
+    NaRmNotLast {
+        /// The aggregate.
+        op: Operator,
+    },
+    /// `na_rm` given twice.
+    NaRmRepeated {
+        /// The aggregate.
+        op: Operator,
+    },
+    /// `na_rm` given to an operator that takes none.
+    NaRmNotAllowed {
+        /// The operator.
+        op: Operator,
+    },
+    /// `na_rm` with another value than `true`.
+    NaRmNotTrue {
+        /// The aggregate.
+        op: Operator,
+        /// The value given.
+        value: ParsedExpr,
+        /// The operands before it, for the call without `na_rm` where the
+        /// value is `false`.
+        operands: Vec<ParsedExpr>,
+    },
+    /// An argument by name other than `na_rm` in a call of the dialect.
+    ArgumentNameNotAllowed {
+        /// The argument's name.
+        name: Box<str>,
+    },
+    /// A variadic operator called as a function of two operands, which the
+    /// text writes as infix: `and(a, b)`.
+    InfixRequired {
+        /// The operator.
+        op: Operator,
+        /// The two operands.
+        args: [ParsedExpr; 2],
+    },
+    /// A name of `each()` by position after an argument by name.
+    EachPositionalAfterKey,
+    /// A name of `each()` by position that is no string.
+    EachNameNotString,
+    /// An argument of `each()` by an unknown name.
+    EachKeyUnknown {
+        /// The name.
+        key: Box<str>,
+    },
+    /// An argument of `each()` out of the order of its keys.
+    EachKeyOutOfOrder {
+        /// The key.
+        key: Box<str>,
+    },
+    /// `names = [...]` of `each()` with items, which the text writes by
+    /// position.
+    EachNamesAsArray,
+    /// A key of `each()` given an array of one item, which the text writes
+    /// without brackets.
+    EachSingletonArray {
+        /// The key.
+        key: Box<str>,
+    },
+    /// An argument of a typed function's call by position.
+    TypedCallArgumentPositional,
+    /// A namespace, a function, or a parameter of a typed function's call
+    /// that is no name.
+    TypedCallNameInvalid {
+        /// The name.
+        name: Box<str>,
+        /// The rule of a name it breaks.
+        reason: NameErrorKind,
+    },
+    /// An integer outside `INTEGER_MIN..=i32::MAX`.
+    IntegerOutOfRange,
+    /// `-0` or `-0.0`.
+    NegativeZero {
+        /// Whether the zero is a double.
+        is_double: bool,
+    },
+    /// A double that is not finite: `1e999`.
+    DoubleNotFinite,
+    /// A name in backticks that the text writes bare, `.x` included.
+    NameBackticksUnnecessary {
+        /// The name.
+        name: Box<str>,
+    },
+    /// A bare name that the text writes in backticks.
+    NameBackticksRequired {
+        /// The name.
+        name: Box<str>,
+    },
+    /// A name of a path that is no column name.
+    PathNameInvalid {
+        /// The name.
+        name: Box<str>,
+    },
+}
+
+impl ParseErrorKind {
+    /// The code of the catalog that names the refusal.
+    pub fn code(&self) -> &'static str {
+        use ParseErrorKind as K;
+        match self {
+            K::ComparisonChained { .. } => "rule_comparison_chained",
+            K::NegationAmbiguous { .. } => "rule_negation_ambiguous",
+            K::IfWithoutElse { .. } => "rule_if_without_else",
+            K::TooDeep | K::RecursionLimitExceeded => "too_deep",
+            K::ValCall => "val_in_text",
+            K::FunctionUnknown { .. } => "rule_operator",
+            K::NaRmAsFunction { .. }
+            | K::NaRmNotLast { .. }
+            | K::NaRmRepeated { .. }
+            | K::NaRmNotAllowed { .. }
+            | K::NaRmNotTrue { .. } => "rule_na_rm",
+            K::TypedCallArgumentPositional | K::TypedCallNameInvalid { .. } => "rule_call",
+            K::IntegerOutOfRange | K::NegativeZero { .. } | K::DoubleNotFinite => "rule_number",
+            K::PathNameInvalid { .. } => "rule_path",
+            K::TextTooLong
+            | K::LeadingZero
+            | K::FractionDigitsMissing
+            | K::ExponentDigitsMissing
+            | K::NumberSuffixed
+            | K::LeadingDigitMissing
+            | K::LogicalOperatorIncomplete { .. }
+            | K::CharacterUnexpected
+            | K::EscapeInvalid { .. }
+            | K::UnicodeEscapeInvalid
+            | K::ControlCharacterUnescaped
+            | K::QuoteUnclosed
+            | K::Unexpected { .. }
+            | K::IfOperandUnparenthesized { .. }
+            | K::PrefixPlus
+            | K::ArgumentNameNotAllowed { .. }
+            | K::InfixRequired { .. }
+            | K::EachPositionalAfterKey
+            | K::EachNameNotString
+            | K::EachKeyUnknown { .. }
+            | K::EachKeyOutOfOrder { .. }
+            | K::EachNamesAsArray
+            | K::EachSingletonArray { .. }
+            | K::NameBackticksUnnecessary { .. }
+            | K::NameBackticksRequired { .. } => "rule_syntax",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rules::parse::parse_expr;
+    use ParseErrorKind as K;
+
+    /// A refused text, the test of its kind, and a text beside it that
+    /// parses.
+    type Case = (&'static str, fn(&ParseErrorKind) -> bool, &'static str);
+
+    /// One refused text for each kind, and one for each `Expected`.
+    #[rustfmt::skip]
+    fn cases() -> Vec<Case> {
+        vec![
+            ("01", |k| *k == K::LeadingZero, "1"),
+            ("1.", |k| *k == K::FractionDigitsMissing, "1.0"),
+            ("1e", |k| *k == K::ExponentDigitsMissing, "1e2"),
+            ("1a", |k| *k == K::NumberSuffixed, "1 * a"),
+            (".5", |k| *k == K::LeadingDigitMissing, "0.5"),
+            ("a & b", |k| matches!(k, K::LogicalOperatorIncomplete { op: Operator::And }), "a && b"),
+            ("a | b", |k| matches!(k, K::LogicalOperatorIncomplete { op: Operator::Or }), "a || b"),
+            ("a # b", |k| *k == K::CharacterUnexpected, "a"),
+            ("\"\\q\"", |k| *k == K::EscapeInvalid { in_name: false }, "\"\\n\""),
+            ("`a\\q`", |k| *k == K::EscapeInvalid { in_name: true }, "`a\\``"),
+            ("\"\\u{zz}\"", |k| *k == K::UnicodeEscapeInvalid, "\"\\u{e9}\""),
+            ("\"a\u{1}\"", |k| *k == K::ControlCharacterUnescaped, "\"a\\u{1}\""),
+            ("\"abc", |k| *k == K::QuoteUnclosed, "\"abc\""),
+            ("a b", |k| matches!(k, K::Unexpected { expected: Expected::OperatorOrEnd, found: TokenFound::Name(n) } if &**n == "b"), "a + b"),
+            ("(a", |k| matches!(k, K::Unexpected { expected: Expected::ClosingParenthesis, found: TokenFound::EndOfText }), "(a)"),
+            (".y", |k| matches!(k, K::Unexpected { expected: Expected::XAfterDot, .. }), ".x"),
+            ("a.(", |k| matches!(k, K::Unexpected { expected: Expected::NameAfterDot, found: TokenFound::Punctuation("(") }), "a.b"),
+            ("f(a b", |k| matches!(k, K::Unexpected { expected: Expected::CommaOrClosingParenthesis, .. }), "abs(a)"),
+            ("[1, 2", |k| matches!(k, K::Unexpected { expected: Expected::CommaOrClosingBracket, .. }), "[1, 2]"),
+            ("[1,]", |k| matches!(k, K::Unexpected { expected: Expected::ItemAfterComma, found: TokenFound::Punctuation("]") }), "[1]"),
+            ("if a b", |k| matches!(k, K::Unexpected { expected: Expected::OpeningBraceAfterCondition, .. }), "if a { b } else { c }"),
+            ("if a { b c", |k| matches!(k, K::Unexpected { expected: Expected::ClosingBrace, .. }), "if a { b } else { c }"),
+            ("if a { b } else c", |k| matches!(k, K::Unexpected { expected: Expected::OpeningBraceOrIfAfterElse, .. }), "if a { b } else { c }"),
+            ("p::1", |k| matches!(k, K::Unexpected { expected: Expected::TypedFunctionName, found: TokenFound::Number }), "p::f()"),
+            ("p::f", |k| matches!(k, K::Unexpected { expected: Expected::OpeningParenthesisAfterTypedFunction, .. }), "p::f()"),
+            (")", |k| matches!(k, K::Unexpected { expected: Expected::Operand, found: TokenFound::Punctuation(")") }), "1"),
+            ("abs(\"a\" b", |k| matches!(k, K::Unexpected { found: TokenFound::Name(_), .. }), "abs(\"a\")"),
+            ("[\"a\" \"b\"]", |k| matches!(k, K::Unexpected { found: TokenFound::String, .. }), "[\"a\", \"b\"]"),
+            ("if a { b } else { c } + 1", |k| matches!(k, K::IfOperandUnparenthesized { found: Some(TokenFound::Punctuation("+")) }), "(if a { b } else { c }) + 1"),
+            ("1 + if a { b } else { c }", |k| matches!(k, K::IfOperandUnparenthesized { found: None }), "1 + (if a { b } else { c })"),
+            ("+1", |k| *k == K::PrefixPlus, "1"),
+            ("a < b < c", |k| matches!(k, K::ComparisonChained { next_op: Operator::Lt, .. }), "a < b && b < c"),
+            ("!a == b", |k| matches!(k, K::NegationAmbiguous { op: Operator::StrictEq, .. }), "!(a == b)"),
+            ("if a { b } else if c { d }", |k| matches!(k, K::IfWithoutElse { branches } if branches.len() == 2), "if a { b } else if c { d } else { e }"),
+            ("val(x)", |k| *k == K::ValCall, "x"),
+            ("summ(x)", |k| matches!(k, K::FunctionUnknown { name } if &**name == "summ"), "sum(x)"),
+            ("na_rm(x, 1)", |k| matches!(k, K::NaRmAsFunction { args } if args.len() == 2), "sum(x, na_rm = true)"),
+            ("sum(x, na_rm = true, y)", |k| matches!(k, K::NaRmNotLast { op: Operator::Sum }), "sum(x, y, na_rm = true)"),
+            ("sum(x, na_rm = true, na_rm = true)", |k| matches!(k, K::NaRmRepeated { op: Operator::Sum }), "sum(x, na_rm = true)"),
+            ("abs(x, na_rm = true)", |k| matches!(k, K::NaRmNotAllowed { op: Operator::Abs }), "abs(x)"),
+            ("sum(x, na_rm = false)", |k| matches!(k, K::NaRmNotTrue { op: Operator::Sum, operands, .. } if operands.len() == 1), "sum(x)"),
+            ("sum(x, y = 1)", |k| matches!(k, K::ArgumentNameNotAllowed { name } if &**name == "y"), "sum(x)"),
+            ("and(a, b)", |k| matches!(k, K::InfixRequired { op: Operator::And, .. }), "a && b"),
+            ("each(base_type = \"x\", \"a\")", |k| *k == K::EachPositionalAfterKey, "each(\"a\", base_type = \"x\")"),
+            ("each(1)", |k| *k == K::EachNameNotString, "each(\"a\")"),
+            ("each(foo = 1)", |k| matches!(k, K::EachKeyUnknown { key } if &**key == "foo"), "each()"),
+            ("each(exclude = \"a\", base_type = \"b\")", |k| matches!(k, K::EachKeyOutOfOrder { key } if &**key == "base_type"), "each(base_type = \"b\", exclude = \"a\")"),
+            ("each(names = [\"a\"])", |k| *k == K::EachNamesAsArray, "each(\"a\")"),
+            ("each(names = [\"a\", \"b\"])", |k| *k == K::EachNamesAsArray, "each(\"a\", \"b\")"),
+            ("each(exclude = [\"a\"])", |k| matches!(k, K::EachSingletonArray { key } if &**key == "exclude"), "each(exclude = \"a\")"),
+            ("p::f(1)", |k| *k == K::TypedCallArgumentPositional, "p::f(p = 1)"),
+            ("p::f(if = 1)", |k| matches!(k, K::TypedCallNameInvalid { reason: NameErrorKind::Reserved, .. }), "p::f(p = 1)"),
+            ("p::f(_a = 1)", |k| matches!(k, K::TypedCallNameInvalid { reason: NameErrorKind::Pattern, .. }), "p::f(a = 1)"),
+            ("3000000000", |k| *k == K::IntegerOutOfRange, "2147483647"),
+            ("-2147483648", |k| *k == K::IntegerOutOfRange, "-2147483647"),
+            ("-0", |k| *k == K::NegativeZero { is_double: false }, "0"),
+            ("-0.0", |k| *k == K::NegativeZero { is_double: true }, "0.0"),
+            ("1e999", |k| *k == K::DoubleNotFinite, "1e300"),
+            ("`a`", |k| matches!(k, K::NameBackticksUnnecessary { name } if &**name == "a"), "a"),
+            ("`.x`", |k| matches!(k, K::NameBackticksUnnecessary { name } if &**name == ".x"), ".x"),
+            ("else", |k| matches!(k, K::NameBackticksRequired { name } if &**name == "else"), "`else`"),
+            ("`$a`", |k| matches!(k, K::PathNameInvalid { name } if &**name == "$a"), "`a$`"),
+        ]
+    }
+
+    /// Asserts that `text` is refused with a kind that `is` accepts, worded
+    /// under the kind's code, and that `accepted` parses.
+    fn refuses(text: &str, is: fn(&ParseErrorKind) -> bool, accepted: &str) {
+        let e = parse_expr(text).expect_err(text);
+        assert!(is(e.kind()), "{text}: {:?}", e.kind());
+        let worded = crate::rules::parse_fault::word(&e);
+        assert_eq!(worded.code, e.kind().code(), "{text}");
+        assert!(parse_expr(accepted).is_ok(), "{accepted}");
+    }
+
+    /// Each refusal of the lexer and the parser gives its kind and the kind's
+    /// code, and the text beside it that the kind does not refuse parses.
+    #[test]
+    fn each_refusal_gives_its_kind() {
+        for (text, is, accepted) in cases() {
+            refuses(text, is, accepted);
+        }
+        let deep_parens = format!("{}a{}", "(".repeat(130), ")".repeat(130));
+        refuses(&deep_parens, |k| *k == K::RecursionLimitExceeded, "(((a)))");
+        let deep_calls = format!("{}a{}", "abs(".repeat(60), ")".repeat(60));
+        refuses(&deep_calls, |k| *k == K::TooDeep, "abs(abs(a))");
+    }
+}

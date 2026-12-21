@@ -29,6 +29,8 @@ mod compile;
 mod declared;
 mod diagnose;
 pub mod each;
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod error;
 mod eval;
 mod eval_error;
 mod exact;
@@ -43,6 +45,8 @@ pub(crate) mod lex;
 pub mod parallel;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod parse;
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod parse_fault;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod parsed;
 pub mod read;

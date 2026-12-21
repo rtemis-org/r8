@@ -4,35 +4,36 @@
 //!
 //! The conversion checks each double by `Double::constant` and each path by
 //! `FieldPath::new`, and refuses a node that fails at the node's place, with
-//! the parser's codes. A tree of r8's parser passes both checks, since the
+//! the parser's kinds. A tree of r8's parser passes both checks, since the
 //! parser applies the same predicates.
 //! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use crate::ir::{Double, FieldPath, Logic};
+use crate::name::is_column_name;
+use crate::rules::error::{ParseError, ParseErrorKind};
 use crate::rules::expr::{ParsedExpr, ParsedExprKind};
-use crate::rules::fault::Fault;
-use crate::rules::lex::{ParseError, refusal};
-use crate::rules::parse::double_not_finite;
 
 /// The IR's tree of `e`, or the refusal of its first node that the IR does
 /// not hold.
-pub(crate) fn logic(e: &ParsedExpr) -> Result<Logic, Box<ParseError>> {
+pub(crate) fn logic(e: &ParsedExpr) -> Result<Logic, ParseError> {
     let all = |items: &[ParsedExpr]| items.iter().map(logic).collect::<Result<_, _>>();
     Ok(match e.kind() {
         ParsedExprKind::Null => Logic::Null,
         ParsedExprKind::Bool(b) => Logic::Bool(*b),
         ParsedExprKind::Integer(i) => Logic::Integer(*i),
-        ParsedExprKind::Double(x) => {
-            Logic::Double(Double::constant(*x).map_err(|_| double_not_finite(e.span()))?)
-        }
+        ParsedExprKind::Double(x) => Logic::Double(
+            Double::constant(*x)
+                .map_err(|_| ParseError::new(ParseErrorKind::DoubleNotFinite, e.span()))?,
+        ),
         ParsedExprKind::String(s) => Logic::String(s.clone()),
         ParsedExprKind::Array(items) => Logic::Array(all(items)?),
         ParsedExprKind::Path(names) => {
             let names: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
-            Logic::Path(
-                FieldPath::new(&names)
-                    .map_err(|f| refusal("rule_path", e.span(), Fault::Read(f)))?,
-            )
+            Logic::Path(FieldPath::new(&names).map_err(|_| {
+                let bad = names.iter().find(|n| !is_column_name(n));
+                let name = bad.copied().unwrap_or_default().into();
+                ParseError::new(ParseErrorKind::PathNameInvalid { name }, e.span())
+            })?)
         }
         ParsedExprKind::Call { op, args } => Logic::Call {
             op: *op,
