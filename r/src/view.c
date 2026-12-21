@@ -240,6 +240,12 @@ static void set_error(R8Error *err, const char *code, const char *message) {
   }
 }
 
+// The refusals of the services of this file, records that the core words and
+// that R8 keeps until the package returns the report (rust_stored.rs).
+void r8_refuse_null(const char *service, const char *first, const char *second, R8Error *err);
+void r8_refuse_view_length(const char *service, size_t length, size_t limit, R8Error *err);
+void r8_refuse_host_call(const char *message, R8Error *err);
+
 // R8Api.protect: runs a callback under R_UnwindProtect, whose cleanup
 // jumps back here when R jumps, so the callback's caller sees R8_UNWIND
 // instead of the jump. A frame of R8 that continues a jump once the code that
@@ -333,7 +339,7 @@ static void protected_cleanup(void *p, Rboolean jump) {
 static R8Status protect_on(ProtectMode mode, SEXP (*fn)(void *data), void *data,
                            SEXP *value, R8Error *err) {
   if (fn == NULL || value == NULL) {
-    set_error(err, "invalid_argument", "`fn` or `value` is NULL");
+    r8_refuse_null("protect", "fn", "value", err);
     return R8_ERROR;
   }
   if (held) {
@@ -528,18 +534,20 @@ static SEXP view_body(void *p) {
   return ans;
 }
 
-static R8Status make_view(R_altrep_class_t cls, SEXP owner, const void *data,
-                          size_t n, SEXP *value, R8Error *err) {
+// A view of `n` items of `data` for the service `service`, the member of
+// R8Api that the package called.
+static R8Status make_view(const char *service, R_altrep_class_t cls, SEXP owner,
+                          const void *data, size_t n, SEXP *value, R8Error *err) {
   if (value == NULL) {
-    set_error(err, "invalid_argument", "`value` is NULL");
+    r8_refuse_null(service, "value", NULL, err);
     return R8_ERROR;
   }
   if (data == NULL && n > 0) {
-    set_error(err, "invalid_argument", "`data` is NULL and `n` is positive");
+    r8_refuse_null(service, "data", NULL, err);
     return R8_ERROR;
   }
   if ((double) n > (double) R_XLEN_T_MAX) {
-    set_error(err, "too_long", "`n` exceeds the length of an R vector");
+    r8_refuse_view_length(service, n, (size_t) R_XLEN_T_MAX, err);
     return R8_ERROR;
   }
   // The allocations run under api_protect(), so a failed allocation returns an
@@ -548,8 +556,10 @@ static R8Status make_view(R_altrep_class_t cls, SEXP owner, const void *data,
   R8Status status = api_protect(view_body, &a, value, err);
   // A held jump returns R8_UNWIND, and the frame of R8 that called the
   // package's code continues it.
+  // No test reaches this branch: R refuses to allocate three small objects
+  // only when its memory is exhausted.
   if (status == R8_UNWIND && !held) {
-    set_error(err, "host_error", "R could not allocate the view");
+    r8_refuse_host_call("R could not allocate the view", err);
     return R8_ERROR;
   }
   return status;
@@ -557,22 +567,22 @@ static R8Status make_view(R_altrep_class_t cls, SEXP owner, const void *data,
 
 static R8Status view_doubles(SEXP owner, const double *data, size_t n, SEXP *value,
                              R8Error *err) {
-  return make_view(view_double, owner, data, n, value, err);
+  return make_view("view_doubles", view_double, owner, data, n, value, err);
 }
 
 static R8Status view_integers(SEXP owner, const int32_t *data, size_t n, SEXP *value,
                               R8Error *err) {
-  return make_view(view_integer, owner, data, n, value, err);
+  return make_view("view_integers", view_integer, owner, data, n, value, err);
 }
 
 static R8Status view_logicals(SEXP owner, const int32_t *data, size_t n, SEXP *value,
                               R8Error *err) {
-  return make_view(view_logical, owner, data, n, value, err);
+  return make_view("view_logicals", view_logical, owner, data, n, value, err);
 }
 
 static R8Status view_bytes(SEXP owner, const uint8_t *data, size_t n, SEXP *value,
                            R8Error *err) {
-  return make_view(view_raw, owner, data, n, value, err);
+  return make_view("view_bytes", view_raw, owner, data, n, value, err);
 }
 
 // The value functions of R8Api, implemented in the Rust code (values of
@@ -643,7 +653,8 @@ void r8_register_api(void) {
 
 // R8Api.protect for R8's own Rust code (rust_stored.rs), whose callers report
 // R8_UNWIND as an error, since R8's API functions never jump: `unwind` where
-// the jump is held, and `host_error` where it was dropped.
+// the jump is held, and the record of `host_call_failed` where it was
+// dropped.
 R8Status r8_protect(SEXP (*fn)(void *data), void *data, SEXP *value, R8Error *err) {
   return api_protect(fn, data, value, err);
 }

@@ -4057,6 +4057,11 @@ class: r8_error_fields_not_named_list r8_argument_error r8_value_error r8_error 
 kind: argument
 The fields given to `R8Api.with_fields` are not a named list. [fields_not_named_list]
 
+## view_length_exceeded (error)
+class: r8_error_view_length_exceeded r8_argument_error r8_value_error r8_error error condition
+kind: argument
+`R8Api.view_doubles` received the length 4,503,599,627,370,497; an R vector holds at most 4,503,599,627,370,496 elements. [view_length_exceeded]
+
 ## record_entry_not_type (error)
 class: r8_error_record_entry_not_type r8_declaration_error r8_error error condition
 kind: declaration

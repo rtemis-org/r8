@@ -272,6 +272,28 @@ static SEXP abi_pin(SEXP record) {
   return Rf_mkString(status == R8_OK ? "" : err.code);
 }
 
+// The code and the message of each refusal of R8Api.protect and
+// R8Api.view_doubles for a null pointer or a length above R's: protect with
+// no function; a view with no `value`; a view with no `data` of 3 items; and
+// a view of R_XLEN_T_MAX + 1 items.
+static SEXP abi_refusals(void) {
+  const R8Api *api = R8_api();
+  static const double data[1] = {0};
+  R8Error err[4] = {{{0}, {0}}, {{0}, {0}}, {{0}, {0}}, {{0}, {0}}};
+  SEXP value = R_NilValue;
+  api->protect(NULL, NULL, &value, &err[0]);
+  api->view_doubles(R_NilValue, data, 1, NULL, &err[1]);
+  api->view_doubles(R_NilValue, NULL, 3, &value, &err[2]);
+  api->view_doubles(R_NilValue, data, (size_t) R_XLEN_T_MAX + 1, &value, &err[3]);
+  SEXP out = PROTECT(Rf_allocVector(STRSXP, 8));
+  for (int i = 0; i < 4; i++) {
+    SET_STRING_ELT(out, 2 * i, Rf_mkChar(err[i].code));
+    SET_STRING_ELT(out, 2 * i + 1, Rf_mkChar(err[i].message));
+  }
+  UNPROTECT(1);
+  return out;
+}
+
 // Writes the first string of `value` into the character vector `x` in place,
 // as a package's C code may do to a vector that it is given.
 static SEXP abi_set_first(SEXP x, SEXP value) {
@@ -289,6 +311,7 @@ static const R_CallMethodDef call_methods[] = {
     {"abi_with_fields", (DL_FUNC) &abi_with_fields, 2},
     {"abi_pin", (DL_FUNC) &abi_pin, 1},
     {"abi_set_first", (DL_FUNC) &abi_set_first, 2},
+    {"abi_refusals", (DL_FUNC) &abi_refusals, 0},
     {NULL, NULL, 0},
 };
 

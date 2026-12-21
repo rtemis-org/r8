@@ -80,6 +80,22 @@ messages! {
         group_digits(m.declared.unsigned_abs())
     );
 
+    /// A view service receives a length above the length of an R vector.
+    ViewLengthExceeded = "view_length_exceeded" {
+        /// The service, the member of `R8Api`.
+        service: String,
+        /// The length that the service receives.
+        length: u64,
+        /// The length of the longest R vector.
+        limit: u64,
+    }
+    |m, s| format!(
+        "`R8Api.{}` received the length {}; an R vector holds at most {} elements.",
+        m.service,
+        group_digits(m.length),
+        group_digits(m.limit)
+    );
+
     /// The fields that `R8Api.with_fields` receives are not a named list.
     FieldsNotNamedList = "fields_not_named_list" {}
     |m, s| "The fields given to `R8Api.with_fields` are not a named list.".to_string();
@@ -143,6 +159,22 @@ mod tests {
         assert_eq!(
             d.headline,
             "The list holds 3 fields; `pkgr::Wide` declares 1,200."
+        );
+        let d = Diagnostic::message(
+            &ViewLengthExceeded {
+                service: "view_doubles".into(),
+                length: 4_503_599_627_370_497,
+                limit: 4_503_599_627_370_496,
+            },
+            &RSyntax,
+        );
+        assert_eq!(
+            (d.code.as_str(), d.kind),
+            ("view_length_exceeded", Kind::Argument)
+        );
+        assert_eq!(
+            d.headline,
+            "`R8Api.view_doubles` received the length 4,503,599,627,370,497; an R vector holds at most 4,503,599,627,370,496 elements."
         );
         let kinds: Vec<(String, Kind)> = [
             Diagnostic::message(

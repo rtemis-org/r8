@@ -37,3 +37,7 @@ pin <- function(record) .Call(abi_pin, record)
 
 # `x` after the first string of `value` is written into it in place.
 set_first <- function(x, value) .Call(abi_set_first, x, value)
+
+# The code and the message of each refusal of R8Api.protect and
+# R8Api.view_doubles for a null pointer or a length above R's, in pairs.
+refusals <- function() .Call(abi_refusals)

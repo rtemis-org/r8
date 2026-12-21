@@ -26,17 +26,18 @@ use crate::name::QualifiedName;
 use crate::tree::Tree;
 
 /// Why the host gives no value of a node: the status that `R8Reader.value`
-/// returns, with a code and a message.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// returns, with the report that the host fills and the reader gives the
+/// codec.
 pub struct HostFailure {
     /// [`abi::UNWIND`] where R jumped and the host holds the jump, which R8
     /// continues once the codec has returned, as the `R8Api` functions report
     /// it; [`abi::ERROR`] otherwise.
     pub status: Status,
-    /// The code: `unwind` with [`abi::UNWIND`].
-    pub code: &'static str,
-    /// The message.
-    pub message: String,
+    /// The report: the code `unwind` with [`abi::UNWIND`], or the record of
+    /// the host's refusal, which the host fills through
+    /// [`Error::fill_record()`] and keeps until the codec returns the report
+    /// ([`abi::take_if_matches()`]).
+    pub report: Box<Error>,
 }
 
 /// The values of the host that reads the tree.
@@ -113,15 +114,10 @@ fn is_na(x: f64) -> bool {
 /// Fills `err`, when it is writable, with `code` and `message` through
 /// [`Error::fill()`], and returns [`abi::ERROR`].
 fn fail(err: *mut Error, code: &str, message: &str) -> Status {
-    fail_with(err, abi::ERROR, code, message)
-}
-
-/// Fills `err` as [`fail()`] does, and returns `status`.
-fn fail_with(err: *mut Error, status: Status, code: &str, message: &str) -> Status {
     if let Some(e) = unsafe { err.as_mut() } {
         e.fill(code, message);
     }
-    status
+    abi::ERROR
 }
 
 unsafe extern "C" fn kind(_: *mut c_void, n: Node) -> u32 {
@@ -407,13 +403,29 @@ unsafe extern "C" fn host_value(
             unsafe { *out = v };
             abi::OK
         }
-        Err(f) => fail_with(err, f.status, f.code, &f.message),
+        Err(f) => {
+            if let Some(e) = unsafe { err.as_mut() } {
+                *e = *f.report;
+            }
+            f.status
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The failure of the status `status` whose report holds `code` and
+    /// `message`.
+    fn failure(status: Status, code: &str, message: &str) -> HostFailure {
+        let mut report = Box::new(Error {
+            code: [0; 64],
+            message: [0; 1024],
+        });
+        report.fill(code, message);
+        HostFailure { status, report }
+    }
 
     /// A host whose value of a node is its address, for `subtype(demo::A)`,
     /// and that holds a jump of R for `demo::Jump`.
@@ -425,16 +437,10 @@ mod tests {
                 FieldType::Subtype { of } if of.to_string() == "demo::A" => {
                     Ok((node as *const Tree).cast_mut().cast())
                 }
-                FieldType::Named { name } if name.to_string() == "demo::Jump" => Err(HostFailure {
-                    status: abi::UNWIND,
-                    code: abi::CODE_UNWIND,
-                    message: "R jumped".to_string(),
-                }),
-                other => Err(HostFailure {
-                    status: abi::ERROR,
-                    code: "other_type",
-                    message: format!("{other:?}"),
-                }),
+                FieldType::Named { name } if name.to_string() == "demo::Jump" => {
+                    Err(failure(abi::UNWIND, abi::CODE_UNWIND, "R jumped"))
+                }
+                other => Err(failure(abi::ERROR, "other_type", &format!("{other:?}"))),
             }
         }
     }

@@ -127,6 +127,14 @@ impl Fact for i64 {
     }
 }
 
+/// A count: a whole number of 0 or more.
+impl Fact for u64 {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        u64::try_from(src.count(name)?)
+            .map_err(|_| FactError::new(src.key(), name, FactProblem::NotCount))
+    }
+}
+
 impl Fact for bool {
     fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
         src.flag(name)
@@ -830,7 +838,7 @@ mod tests {
                 "`{key}` is no record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 269);
+        assert_eq!(seen.len(), 270);
     }
 
     /// A document's unregistered types are worded by namespace, each in one

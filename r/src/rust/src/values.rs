@@ -1666,35 +1666,31 @@ impl rtemis_r8::reader::HostValues for Values<'_> {
         node: &rtemis_r8::tree::Tree,
         ty: &FieldType,
     ) -> std::result::Result<rtemis_r8::abi::Sexp, rtemis_r8::reader::HostFailure> {
-        use rtemis_r8::reader::HostFailure;
+        use crate::rust_stored::{Failed, blank, catch_jump, jumped, report};
         let decoder = Decoder::new(self.lookup);
-        let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            crate::rust_stored::catch_jump(|| {
-                decoder.value(rtemis_r8::tree::TreeRef::new(node), ty)
+        let mut out: rtemis_r8::abi::Sexp = std::ptr::null_mut();
+        let mut failure = Box::new(blank());
+        // A panic of R8's decoder is the record of `internal`.
+        let status = report(
+            &mut *failure,
+            "R8 panicked while reading the value",
+            std::panic::AssertUnwindSafe(|| {
+                let v = catch_jump(|| decoder.value(rtemis_r8::tree::TreeRef::new(node), ty))
+                    // A jump that no scope holds is the record of
+                    // `host_call_failed`; no test reaches it.
+                    .ok_or_else(|| jumped("R raised an error while reading the value"))?
+                    .map_err(|e| Failed::from(("value", e.to_string())))?;
+                out = unsafe { v.get() }.cast();
+                Ok(())
+            }),
+        );
+        if status == rtemis_r8::abi::OK {
+            Ok(out)
+        } else {
+            Err(rtemis_r8::reader::HostFailure {
+                status,
+                report: failure,
             })
-        }));
-        let error = |code, message: String| HostFailure {
-            status: rtemis_r8::abi::ERROR,
-            code,
-            message,
-        };
-        match read {
-            Ok(Some(Ok(x))) => Ok(unsafe { x.get() }.cast()),
-            Ok(Some(Err(e))) => Err(error("value", e.to_string())),
-            Ok(None) => {
-                let (code, message) =
-                    crate::rust_stored::jump_report("R raised an error while reading the value");
-                Err(HostFailure {
-                    status: if crate::rust_stored::is_jump_held() {
-                        rtemis_r8::abi::UNWIND
-                    } else {
-                        rtemis_r8::abi::ERROR
-                    },
-                    code,
-                    message,
-                })
-            }
-            Err(_) => Err(error("panic", "R8 panicked while reading the value".into())),
         }
     }
 }

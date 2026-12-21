@@ -17,6 +17,7 @@ use rtemis_r8::diagnostic::messages::dispatch::compiled_refusal;
 use rtemis_r8::diagnostic::messages::r_package::CodecMissing;
 use rtemis_r8::diagnostic::messages::services::{
     CodecStateBuildFailed, FieldCountDiffers, FieldsNotList, HostCallFailed, PointerNull,
+    ViewLengthExceeded,
 };
 use rtemis_r8::diagnostic::relations::Relation;
 use rtemis_r8::name::{NameError, QualifiedName};
@@ -432,28 +433,21 @@ pub(crate) fn unscoped<T>(f: impl FnOnce() -> T) -> T {
     out.unwrap_or_else(|p| std::panic::resume_unwind(p))
 }
 
-/// The code and text of a protection of R8's own code that R jumped out of:
-/// `unwind` where the jump is held, which the frame that opened the scope
-/// continues, and `host_error` with `text` where the jump was dropped,
-/// outside a scope.
-pub(crate) fn jump_report(text: &str) -> (&'static str, String) {
+/// The failure of a protection of R8's own code that R jumped out of: the
+/// protocol signal `unwind` where the jump is held, which the frame that
+/// opened the scope continues, and the record of `host_call_failed` with
+/// `text` where the jump was dropped, outside a scope.
+pub(crate) fn jumped(text: &str) -> Failed {
     if is_jump_held() {
         (
             abi::CODE_UNWIND,
             "R jumped; R8 continues the jump once the compiled code returns".to_string(),
         )
+            .into()
     } else {
-        ("host_error", text.to_string())
-    }
-}
-
-/// The failure of a service that R jumped out of, as [`jump_report()`]
-/// states it: the protocol signal `unwind`, or the record of
-/// `host_call_failed`.
-pub(crate) fn jumped(text: &str) -> Failed {
-    match jump_report(text) {
-        (abi::CODE_UNWIND, message) => (abi::CODE_UNWIND, message).into(),
-        (_, message) => Failed::of(&HostCallFailed { message }),
+        Failed::of(&HostCallFailed {
+            message: text.to_string(),
+        })
     }
 }
 
@@ -712,6 +706,67 @@ fn c_text(p: *const c_char) -> Option<String> {
     (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned())
 }
 
+/// `(service, first, second, err) -> ()`: fills `err` with the record of
+/// `pointer_null` for a service of R8's C code (`view.c`), which received a
+/// null pointer for the argument `first`, or for `second`, where it is not
+/// NULL.
+/// spec: R8/class-system#c-interface
+///
+/// # Safety
+///
+/// `service` and `first` are NUL-terminated, `second` NUL-terminated or
+/// NULL; `err` is writable or NULL; called on R's main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_refuse_null(
+    service: *const c_char,
+    first: *const c_char,
+    second: *const c_char,
+    err: *mut Error,
+) {
+    let arguments = [first, second].into_iter().filter_map(c_text).collect();
+    let service = c_text(service).unwrap_or_default();
+    Failed::of(&PointerNull { service, arguments }).fill(err);
+}
+
+/// `(service, length, limit, err) -> ()`: fills `err` with the record of
+/// `view_length_exceeded` for a view service of R8's C code (`view.c`),
+/// which received `length` above `limit`, R's `R_XLEN_T_MAX`.
+/// spec: R8/class-system#c-interface
+///
+/// # Safety
+///
+/// `service` is NUL-terminated; `err` is writable or NULL; called on R's
+/// main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_refuse_view_length(
+    service: *const c_char,
+    length: usize,
+    limit: usize,
+    err: *mut Error,
+) {
+    Failed::of(&ViewLengthExceeded {
+        service: c_text(service).unwrap_or_default(),
+        length: length as u64,
+        limit: limit as u64,
+    })
+    .fill(err);
+}
+
+/// `(message, err) -> ()`: fills `err` with the record of `host_call_failed`
+/// for a service of R8's C code (`view.c`), whose call of R failed as
+/// `message` states.
+/// spec: R8/class-system#c-interface
+///
+/// # Safety
+///
+/// `message` is NUL-terminated; `err` is writable or NULL; called on R's
+/// main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_refuse_host_call(message: *const c_char, err: *mut Error) {
+    let message = c_text(message).unwrap_or_default();
+    Failed::of(&HostCallFailed { message }).fill(err);
+}
+
 /// Whether a codec table is an enum's: it sets both enum members.
 pub(crate) fn is_enum_codec(vt: *const Codec) -> bool {
     let codec = unsafe { &*vt };
@@ -830,7 +885,7 @@ pub unsafe extern "C" fn r8_api_new_value(
 /// R8's panic the record of `internal` that `on_panic` states. The failure
 /// `unwind` returns `R8_UNWIND`. Only a failure fills `err`, so a call that
 /// succeeds keeps no record ([`abi::take_if_matches()`]).
-fn report(
+pub(crate) fn report(
     err: *mut Error,
     on_panic: &str,
     f: impl FnOnce() -> Result<(), Failed> + std::panic::UnwindSafe,

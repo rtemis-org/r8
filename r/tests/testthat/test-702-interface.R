@@ -228,3 +228,31 @@ test_that("R8Api builds a value from fields and replaces the fields of one", {
     info = info
   )
 })
+
+test_that("R8Api's protection and views refuse a null pointer and a length above R's", {
+  skip_if(
+    !nzchar(Sys.getenv("R8_PACKAGE_TESTS")),
+    "set R8_PACKAGE_TESTS to install the test packages"
+  )
+  lib <- install_test_packages()
+  out <- run_r(
+    lib,
+    c(
+      "suppressPackageStartupMessages(library(R8))",
+      "writeLines(paste('refusal', r8pkgAbi:::refusals()))"
+    )
+  )
+  expect_identical(
+    sub("^refusal ", "", out[startsWith(out, "refusal ")]),
+    c(
+      "pointer_null",
+      "`R8Api.protect` received a null pointer for `fn` or `value`",
+      "pointer_null",
+      "`R8Api.view_doubles` received a null pointer for `value`",
+      "pointer_null",
+      "`R8Api.view_doubles` received a null pointer for `data`",
+      "view_length_exceeded",
+      "`R8Api.view_doubles` received the length 4,503,599,627,370,497; an R vector holds at most 4,503,599,627,370,496 elements"
+    )
+  )
+})

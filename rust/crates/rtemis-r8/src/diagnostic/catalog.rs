@@ -579,6 +579,7 @@ pub static ENTRIES: &[Entry] = &[
     record("fields_not_list", Argument, Severity::Error),
     record("field_count_differs", Argument, Severity::Error),
     record("fields_not_named_list", Argument, Severity::Error),
+    record("view_length_exceeded", Argument, Severity::Error),
     record("record_entry_not_type", Declaration, Severity::Error),
     record("module_unregistered", Declaration, Severity::Error),
     record("calc_host_function", Declaration, Severity::Error),
