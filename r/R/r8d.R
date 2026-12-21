@@ -123,9 +123,9 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
   ))
   if (inherits(res, "r8_problems")) {
     value_abort(
-      "Cannot read",
-      file,
       res[["errors"]],
+      file,
+      attempt = "read",
       key = "value_problems_file",
       input_hints = FALSE
     )
@@ -329,9 +329,9 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
   unwrap(res)
   if (inherits(res, "r8_problems")) {
     value_abort(
-      "Cannot read",
-      file,
       res[["errors"]],
+      file,
+      attempt = "read",
       key = "value_problems_file",
       input_hints = FALSE
     )

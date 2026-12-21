@@ -28,8 +28,6 @@
 type_result <- function(x, qname = "type_table()") {
   if (inherits(x, "r8_problems")) {
     value_abort(
-      "Invalid",
-      "R8::type",
       x[["errors"]],
       key = "value_problems_argument",
       input_hints = FALSE

@@ -15,18 +15,15 @@
 #'
 #' @param res The binding's result: the vector, a refusal of class
 #'   `r8_refused`, or problems of class `r8_problems`.
-#' @param label Character: The function, by its qualified name.
 #'
 #' @return `res`, where it is no refusal.
 #'
 #' @keywords internal
 #' @noRd
-civil_result <- function(res, label) {
+civil_result <- function(res) {
   unwrap(res)
   if (inherits(res, "r8_problems")) {
     value_abort(
-      "Invalid",
-      label,
       res[["errors"]],
       key = "value_problems_argument",
       input_hints = FALSE
@@ -117,7 +114,7 @@ r8as_civil <- function(x, ..., zone = NULL) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  civil_result(r8_as_civil(x, zone), "R8::as_civil")
+  civil_result(r8_as_civil(x, zone))
 } # /R8::r8as_civil
 
 
@@ -145,7 +142,7 @@ r8as_civil <- function(x, ..., zone = NULL) {
 #'
 #' @export
 r8as_instant <- function(x, zone) {
-  civil_result(r8_as_instant(x, zone), "R8::as_instant")
+  civil_result(r8_as_instant(x, zone))
 } # /R8::r8as_instant
 
 
@@ -175,7 +172,7 @@ r8as_instant <- function(x, zone) {
 #'
 #' @export
 r8with_zone <- function(x, zone) {
-  civil_result(r8_with_zone(x, zone), "R8::with_zone")
+  civil_result(r8_with_zone(x, zone))
 } # /R8::r8with_zone
 
 

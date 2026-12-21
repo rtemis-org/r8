@@ -3479,8 +3479,6 @@ map_signature <- function(f, args) {
   res <- r8_check_constants(as.name(name), args)
   if (inherits(res, "r8_problems")) {
     value_abort(
-      "Invalid",
-      name,
       res[["errors"]],
       key = "value_problems_argument",
       fun = name

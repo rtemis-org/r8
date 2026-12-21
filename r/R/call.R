@@ -198,13 +198,7 @@ r8call_from_json <- function(functions, json, ..., load = NULL) {
     undocumented_abort(res[["errors"]], fs)
     # The function checks a rule that the document could not decide when it
     # runs, which `res[["unchecked"]]` holds.
-    q <- if (length(fs) == 1L) names(fs) else "call"
-    value_abort(
-      "Invalid arguments of",
-      paste0(sub("^.*::", "", q), "()"),
-      res[["errors"]],
-      key = "value_problems_argument"
-    )
+    value_abort(res[["errors"]], key = "value_problems_argument")
   }
   # The call names its arguments by symbols bound in its own environment, so
   # sys.call() and match.call() in the body show the call, not the values.
@@ -282,8 +276,6 @@ r8call_to_json <- function(...) {
   res <- r8_write_call(q, args)
   if (!is.null(res[["errors"]])) {
     value_abort(
-      "Invalid arguments of",
-      paste0(sub("^.*::", "", q), "()"),
       res[["errors"]],
       inputs = args,
       key = "value_problems_argument"

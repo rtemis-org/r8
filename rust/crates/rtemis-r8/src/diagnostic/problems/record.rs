@@ -82,8 +82,103 @@ pub enum Source {
         /// The names that the assignment replaces.
         names: Vec<String>,
     },
-    /// A place that the host words, such as a file.
-    Text(String),
+    /// The impl whose method gave a result.
+    Provider(Provider),
+}
+
+/// The impl whose method gave a typed function's result, which the headline
+/// of `value_problems_result` names after the function.
+/// spec: R8/cleanup#typed-messages
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Provider {
+    /// The impl for the types `tuple`, one for each dispatched position.
+    Impl {
+        /// The impl's types, by position.
+        tuple: Vec<String>,
+    },
+    /// The trait's default implementation of the method.
+    TraitDefault,
+}
+
+impl Provider {
+    /// `fact tuple -> Provider`: the provider that the fact `tuple` of `src`
+    /// names: the impl for its types, the trait's default implementation
+    /// where it holds none, and `None` where the host leaves it out, as for
+    /// the result of a function.
+    fn of_facts(src: &dyn FactSource) -> Result<Option<Provider>, FactError> {
+        Ok(absent(src.strings("tuple"))?.map(|tuple| {
+            if tuple.is_empty() {
+                Provider::TraitDefault
+            } else {
+                Provider::Impl { tuple }
+            }
+        }))
+    }
+
+    /// `Provider -> String`: the provider as the headline names it, after
+    /// "from": `` its method for `a` ``, `` its method for (`a`, `b`) ``, or
+    /// the trait's default implementation.
+    fn text(&self) -> String {
+        match self {
+            Provider::TraitDefault => "the trait's default implementation".to_string(),
+            Provider::Impl { tuple } => {
+                let types: Vec<String> = tuple.iter().map(|t| format!("`{t}`")).collect();
+                match types.as_slice() {
+                    [one] => format!("its method for {one}"),
+                    _ => format!("its method for ({})", types.join(", ")),
+                }
+            }
+        }
+    }
+}
+
+/// The operation that a call attempted on a value whose problems it refuses,
+/// which opens the headline of a value or a file: a check opens none
+/// (`` `T` has 2 invalid fields. ``), and the others state the operation that
+/// failed (`` Cannot read `f`: 2 invalid fields. ``). spec: R8/cleanup#typed-messages
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Attempt {
+    /// A check of the value, such as construction.
+    #[default]
+    Check,
+    /// A read of a value from a file or a document.
+    Read,
+    /// A write of the value to a document.
+    Write,
+    /// An update of the value to its type's current declaration.
+    Update,
+    /// The computation of the value's computed fields.
+    Resolve,
+}
+
+impl Attempt {
+    /// `Attempt -> Option<&str>`: the words that open the headline, `None`
+    /// for a check.
+    pub fn opening(self) -> Option<&'static str> {
+        match self {
+            Attempt::Check => None,
+            Attempt::Read => Some("Cannot read"),
+            Attempt::Write => Some("Cannot write"),
+            Attempt::Update => Some("Cannot update to"),
+            Attempt::Resolve => Some("Cannot resolve"),
+        }
+    }
+
+    /// `fact attempt -> Attempt`: the attempt that the fact `attempt` of
+    /// `src` names (`"read"`, `"write"`, `"update"`, or `"resolve"`), a
+    /// check where the host leaves it out.
+    fn of_facts(src: &dyn FactSource) -> Result<Attempt, FactError> {
+        Ok(match text(src, "attempt")?.as_deref() {
+            None => Attempt::Check,
+            Some("read") => Attempt::Read,
+            Some("write") => Attempt::Write,
+            Some("update") => Attempt::Update,
+            Some("resolve") => Attempt::Resolve,
+            Some(_) => {
+                return Err(FactError::new(src.key(), "attempt", FactProblem::Unknown));
+            }
+        })
+    }
 }
 
 /// The flags that a closing names, where a table's extra columns of doubles
@@ -111,11 +206,11 @@ pub struct ColumnWritten {
 pub struct Context {
     /// The site of the problems.
     pub site: Site,
-    /// The failed operation, such as `Invalid`, which a headline of a value
-    /// leaves out.
-    pub what: String,
-    /// The type, or the type and its variant, as the headline names it;
-    /// empty for the arguments of a call and for options.
+    /// The operation that the call attempted, which opens the headline of a
+    /// value or a file.
+    pub attempt: Attempt,
+    /// The value, the file, or the function as the headline names it; empty
+    /// for the arguments of a call and for options.
     pub label: String,
     /// Where the problems come from.
     pub source: Option<Source>,
@@ -147,7 +242,7 @@ impl Context {
     pub fn of(site: Site, label: &str) -> Context {
         Context {
             site,
-            what: "Invalid".to_string(),
+            attempt: Attempt::Check,
             label: label.to_string(),
             source: None,
             type_name: None,
@@ -223,22 +318,29 @@ pub fn given_context(src: &dyn FactSource) -> Result<Option<GivenContext>, FactE
 }
 
 impl Context {
-    /// The context of the site `site` from the facts of `src`: `what`;
-    /// `label`, which a value, a file, and a result require; `assign_op` with
-    /// `assign_names`, or else `source`; `type_name` and `variant`; `flags`
+    /// The context of the site `site` from the facts of `src`: `attempt`
+    /// ([`Attempt`]); `label`, which a file and a result require, and a value
+    /// without `type_name`, whose label is otherwise its type and variant
+    /// (`T@v`); `assign_op` with `assign_names`, or else `tuple`
+    /// ([`Provider`]); `type_name` and `variant`; `flags`
     /// (`"raven"` or `"calc"`); `column` with `column_of`; `closing`;
     /// `hide_values`; and the facts of [`given_context()`].
     pub fn of_facts(site: Site, src: &dyn FactSource) -> Result<Context, FactError> {
-        let label = match site {
-            Site::Value | Site::File | Site::Result => src.string("label")?,
-            Site::Argument | Site::Option => String::new(),
+        let type_name = text(src, "type_name")?;
+        let variant = text(src, "variant")?.unwrap_or_default();
+        let label = match (site, text(src, "label")?, &type_name) {
+            (Site::Argument | Site::Option, ..) => String::new(),
+            (_, Some(label), _) => label,
+            (Site::Value, None, Some(t)) if variant.is_empty() => t.clone(),
+            (Site::Value, None, Some(t)) => format!("{t}@{variant}"),
+            _ => return Err(FactError::new(src.key(), "label", FactProblem::Missing)),
         };
         let source = match text(src, "assign_op")? {
             Some(op) => Some(Source::Assignment {
                 op,
                 names: src.strings("assign_names")?,
             }),
-            None => text(src, "source")?.map(Source::Text),
+            None => Provider::of_facts(src)?.map(Source::Provider),
         };
         let column = match (text(src, "column")?, text(src, "column_of")?) {
             (Some(name), Some(of)) => Some(ColumnWritten { name, of }),
@@ -246,11 +348,11 @@ impl Context {
         };
         Ok(Context {
             site,
-            what: src.string("what")?,
+            attempt: Attempt::of_facts(src)?,
             label,
             source,
-            type_name: text(src, "type_name")?,
-            variant: text(src, "variant")?.unwrap_or_default(),
+            type_name,
+            variant,
             flags: match text(src, "flags")?.as_deref() {
                 None => None,
                 Some("raven") => Some(TypesArgument::Raven),
@@ -319,19 +421,16 @@ pub fn record(
     let groups = group(&items);
     let from = context.source.as_ref().map(|source| match source {
         Source::Assignment { op, names } => format!("`{}`", assignment_text(op, names, s)),
-        Source::Text(t) => t.clone(),
+        Source::Provider(p) => p.text(),
     });
     let label = format!("`{}`", context.label);
     let head = match context.site {
         Site::Argument => arguments_headline(&items, s),
         Site::Option => options_headline(&items),
         Site::Result => result_headline(&label, from.as_deref()),
-        Site::Value | Site::File => headline(
-            (context.what != "Invalid").then_some(context.what.as_str()),
-            &label,
-            from.as_deref(),
-            &items,
-        ),
+        Site::Value | Site::File => {
+            headline(context.attempt.opening(), &label, from.as_deref(), &items)
+        }
     };
     let mut lines = detail(&groups);
     let skipped = fields_blocking_rules(
@@ -722,6 +821,51 @@ mod tests {
                 ),
             ]
             .map(|(c, h)| (c.to_string(), h.to_string()))
+        );
+        // An attempt other than a check opens the headline of a value and of
+        // a file; the provider of a result follows the function.
+        let mut c = context(Site::File);
+        c.attempt = Attempt::Read;
+        let d = record(&e, &c, &NONE, &NoLookup, &RSyntax);
+        assert_eq!(d.headline, "Cannot read `demo::T`: 1 invalid field.");
+        let openings = [
+            Attempt::Check,
+            Attempt::Read,
+            Attempt::Write,
+            Attempt::Update,
+            Attempt::Resolve,
+        ]
+        .map(Attempt::opening);
+        assert_eq!(
+            openings,
+            [
+                None,
+                Some("Cannot read"),
+                Some("Cannot write"),
+                Some("Cannot update to"),
+                Some("Cannot resolve")
+            ]
+        );
+        let mut c = context(Site::Result);
+        let mut from = |p: Provider| {
+            c.source = Some(Source::Provider(p));
+            record(&e, &c, &NONE, &NoLookup, &RSyntax).headline
+        };
+        assert_eq!(
+            [
+                from(Provider::TraitDefault),
+                from(Provider::Impl {
+                    tuple: vec!["demo::A".into()]
+                }),
+                from(Provider::Impl {
+                    tuple: vec!["demo::A".into(), "demo::B".into()]
+                }),
+            ],
+            [
+                "The result of `demo::T` from the trait's default implementation fails its return type.",
+                "The result of `demo::T` from its method for `demo::A` fails its return type.",
+                "The result of `demo::T` from its method for (`demo::A`, `demo::B`) fails its return type.",
+            ]
         );
         for site in Site::ALL {
             assert_eq!(Site::of_code(site.code()), Some(site));

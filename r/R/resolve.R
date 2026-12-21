@@ -87,7 +87,7 @@ r8resolve <- function(x, ..., context = list(), verbosity = 1L) {
   }
   res <- r8_resolve_value(fields, value_type(x))
   if (!is.null(res[["errors"]])) {
-    value_abort("Cannot resolve", value_type(x), res[["errors"]])
+    value_abort(res[["errors"]], value_type(x), attempt = "resolve")
   }
   .Call(.r8_c_inform, verbosity)
   res[["value"]]

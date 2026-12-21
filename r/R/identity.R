@@ -35,7 +35,7 @@ r8hash <- function(x) {
   }
   res <- r8_value_hash(x, threads_of(NULL))
   if (is.list(res)) {
-    value_abort("Invalid", value_type(x), res[["errors"]])
+    value_abort(res[["errors"]], value_type(x))
   }
   res
 } # /R8::r8hash

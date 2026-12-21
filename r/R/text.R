@@ -882,8 +882,6 @@ r8theme <- function(...) {
   res <- unwrap(r8_theme_check(overrides))
   if (inherits(res, "r8_problems")) {
     value_abort(
-      "Invalid",
-      "R8::theme",
       res[["errors"]],
       key = "value_problems_argument"
     )

@@ -176,9 +176,8 @@ r8validate <- function(x, ..., type = NULL, rules = NULL, complete = FALSE) {
     res <- r8_check_object(x, table[["columns"]], held[["type"]], name)
     if (!is.null(res)) {
       value_abort(
-        "Invalid",
-        name,
         res[["errors"]],
+        name,
         inputs = stats::setNames(list(x), name)
       )
     }
@@ -189,7 +188,7 @@ r8validate <- function(x, ..., type = NULL, rules = NULL, complete = FALSE) {
   }
   res <- r8_value_check(x)
   if (!is.null(res)) {
-    value_abort("Invalid", value_type(x), res[["errors"]])
+    value_abort(res[["errors"]], value_type(x))
   }
   if (complete) {
     pending <- pending_fields(x)

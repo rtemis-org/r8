@@ -197,7 +197,7 @@ r8update <- function(x, ..., verbosity = 1L) {
     r8_fail("update_refused", message = res[["message"]])
   }
   if (!is.null(res[["errors"]])) {
-    value_abort("Cannot update to", res[["of"]], res[["errors"]])
+    value_abort(res[["errors"]], res[["of"]], attempt = "update")
   }
   if (!is.null(res[["differences"]])) {
     message(r8_condition(res[["differences"]]))
@@ -295,8 +295,6 @@ refuse_argument_problems <- function(arg, res, hints = NULL) {
   # The type is R8's own: the hints of the inputs, which change a declared
   # type, do not apply.
   value_abort(
-    "Invalid",
-    arg,
     res[["errors"]],
     key = "value_problems_argument",
     closing = c(res[["suggestions"]], hints),
@@ -329,8 +327,6 @@ option_value <- function(name, key, value = getOption(name)) {
     return(res)
   }
   value_abort(
-    "Invalid",
-    name,
     res[["errors"]],
     key = "value_problems_option",
     closing = res[["suggestions"]],
@@ -361,8 +357,6 @@ argument_rules <- function(fun, values) {
   res <- r8_argument_rules(fun, values)
   if (inherits(res, "r8_problems")) {
     value_abort(
-      "Invalid",
-      fun,
       res[["errors"]],
       key = "value_problems_argument",
       closing = res[["suggestions"]]
@@ -762,11 +756,16 @@ logic_at <- function(x, pointer) {
 #' (`rtemis_r8::diagnostic::given`), the rules that invalid fields kept from
 #' running, and the closings that the problems decide.
 #'
-#' @param what Character: The failed operation, such as `"Invalid"`.
-#' @param label Character: The type, or the type and variant.
 #' @param errors The problems, of class `r8_value_errors`, as the binding
 #'   gives them (`value_errors()` in `r/src/rust/src/value_errors.rs`), which R
 #'   passes unread.
+#' @param label Optional character: What the headline names: the value, the
+#'   file, or the function of a result. A value without one is named by
+#'   `type_name` and `variant`; the arguments of a call and options take none.
+#' @param attempt Optional character \{"read", "write", "update",
+#'   "resolve"\}: The operation that failed, which opens the headline of a
+#'   value or a file; `NULL` for a check (`Attempt` in
+#'   `rust/crates/rtemis-r8/src/diagnostic/problems/record.rs`).
 #' @param inputs Optional named list: The R objects given for the fields,
 #'   whose conversions the hints suggest; or the frame of a typed call, from
 #'   which the binding reads the arguments that hold a problem, every other
@@ -782,8 +781,9 @@ logic_at <- function(x, pointer) {
 #' @param type_name Optional character: The qualified type, whose rules a
 #'   line reports as not evaluated when fields are invalid.
 #' @param variant Character: The enum variant, or `""`.
-#' @param source Optional character: Where the value comes from, after the
-#'   label.
+#' @param tuple Optional character: The types of the impl whose method gave a
+#'   result, by position; `character()` for the trait's default
+#'   implementation, and `NULL` for the result of a function.
 #' @param key Character: The key of the error: `"value_problems"` for a value,
 #'   `"value_problems_argument"` for the arguments of a call,
 #'   `"value_problems_option"` for options, and `"value_problems_result"` for a
@@ -814,16 +814,16 @@ logic_at <- function(x, pointer) {
 #' @keywords internal
 #' @noRd
 value_abort <- function(
-  what,
-  label,
   errors,
+  label = NULL,
+  attempt = NULL,
   inputs = NULL,
   table = FALSE,
   assign_op = NULL,
   assign_names = NULL,
   type_name = NULL,
   variant = "",
-  source = NULL,
+  tuple = NULL,
   key = "value_problems",
   closing = NULL,
   flags = NULL,
@@ -835,11 +835,10 @@ value_abort <- function(
   own_type = FALSE
 ) {
   facts <- list(
-    what = what,
+    attempt = attempt,
     label = label,
     assign_op = assign_op,
     assign_names = assign_names,
-    source = source,
     errors = errors,
     inputs = inputs,
     hide_values = isFALSE(getOption("r8.show_values")),
@@ -855,6 +854,9 @@ value_abort <- function(
     closing = closing,
     `function` = fun
   )
+  # A method's result names its impl, the trait's default implementation
+  # included, so the fact is present only for a method.
+  facts[["tuple"]] <- tuple
   problems <- r8_value_errors_frame(errors, facts)
   r8_raise(r8_message(key, facts, "error"), data = list(problems = problems))
 } # /R8::value_abort
@@ -916,10 +918,7 @@ construct_error <- function(
   fun = NULL,
   conform = FALSE
 ) {
-  label <- if (nzchar(variant)) paste0(type_name, "@", variant) else type_name
   value_abort(
-    "Invalid",
-    label,
     res[["errors"]],
     inputs = inputs,
     table = table,
@@ -1556,7 +1555,7 @@ unlist.r8_value <- function(x, recursive = TRUE, use.names = TRUE) {
 value_attributes_abort <- function(x) {
   res <- .Call(wrap__r8_value_attributes, x, value_type(x))
   if (inherits(res, "r8_problems")) {
-    value_abort("Invalid", value_type(x), res[["errors"]])
+    value_abort(res[["errors"]], value_type(x))
   }
   invisible(NULL)
 } # /R8::value_attributes_abort
@@ -1617,7 +1616,7 @@ r8to_json <- function(x, ..., declarations = FALSE) {
   }
   res <- r8_value_to_document(x, declarations)
   if (!is.null(res[["errors"]])) {
-    value_abort("Cannot write", value_type(x), res[["errors"]])
+    value_abort(res[["errors"]], value_type(x), attempt = "write")
   }
   res[["json"]]
 } # /R8::r8to_json
@@ -1689,11 +1688,7 @@ r8from_json <- function(
     if (length(res[["unregistered"]]) > 0L) {
       unknown_types_fail(res[["unregistered"]])
     }
-    value_abort(
-      "Cannot read",
-      attr(type, "r8_name"),
-      res[["errors"]]
-    )
+    value_abort(res[["errors"]], attr(type, "r8_name"), attempt = "read")
   }
   res[["value"]]
 } # /R8::r8from_json

@@ -1757,12 +1757,7 @@ mod tests {
                 );
             }
         }
-        let flags = |v: &'static str| {
-            Context::of_facts(
-                Site::Argument,
-                &given(&[("what", &["Invalid"]), ("flags", &[v])]),
-            )
-        };
+        let flags = |v: &'static str| Context::of_facts(Site::Argument, &given(&[("flags", &[v])]));
         assert_eq!(
             flags("calc").map(|c| c.flags),
             Ok(Some(TypesArgument::Calc))
@@ -1779,6 +1774,46 @@ mod tests {
         assert_eq!(
             e.to_string(),
             "the fact `flags` of the message `value_problems` is none of the values that the message names"
+        );
+        // The attempt, the provider, and the label of a value read from the
+        // facts; a value without a label takes its type and variant.
+        use crate::diagnostic::problems::{Attempt, Provider, Source};
+        let value = |facts: &[(&'static str, &[&'static str])]| {
+            Context::of_facts(Site::Value, &given(facts))
+        };
+        let c = value(&[("type_name", &["demo::T"]), ("variant", &["v"])]).unwrap();
+        assert_eq!(
+            (c.attempt, c.label.as_str(), c.source),
+            (Attempt::Check, "demo::T@v", None)
+        );
+        let c = value(&[("label", &["f"]), ("attempt", &["read"])]).unwrap();
+        assert_eq!((c.attempt, c.label.as_str()), (Attempt::Read, "f"));
+        let e = value(&[("label", &["f"]), ("attempt", &["open"])]).unwrap_err();
+        assert_eq!(
+            (e.fact.as_str(), e.problem),
+            ("attempt", FactProblem::Unknown)
+        );
+        let e = value(&[]).unwrap_err();
+        assert_eq!(
+            (e.fact.as_str(), e.problem),
+            ("label", FactProblem::Missing)
+        );
+        let result = |tuple: &'static [&'static str]| {
+            Context::of_facts(
+                Site::Result,
+                &given(&[("label", &["g()"]), ("tuple", tuple)]),
+            )
+            .map(|c| c.source)
+        };
+        assert_eq!(
+            result(&["demo::A", "demo::B"]),
+            Ok(Some(Source::Provider(Provider::Impl {
+                tuple: vec!["demo::A".into(), "demo::B".into()]
+            })))
+        );
+        assert_eq!(
+            result(&[]),
+            Ok(Some(Source::Provider(Provider::TraitDefault)))
         );
         assert_eq!(
             flag_of("value_problems", "table", Some(None))

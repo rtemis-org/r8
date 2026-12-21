@@ -86,8 +86,6 @@ unregistered_function_abort <- function(key) {
 #' @noRd
 argument_abort <- function(key, res, env) {
   value_abort(
-    "Invalid arguments of",
-    paste0(key_method(key), "()"),
     res[["errors"]],
     inputs = env,
     key = "value_problems_argument",
@@ -100,34 +98,13 @@ argument_abort <- function(key, res, env) {
 } # /R8::argument_abort
 
 
-# %% provider_text ----
-#' The source of a result, for messages
-#'
-#' @param tuple Character: The tuple key of the impl, `""` for the trait's
-#'   default implementation.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-provider_text <- function(tuple) {
-  if (!nzchar(tuple)) {
-    return("the trait's default implementation")
-  }
-  positions <- strsplit(tuple, ",", fixed = TRUE)[[1L]]
-  text <- paste0("`", positions, "`", collapse = ", ")
-  paste0(
-    "its method for ",
-    if (length(positions) > 1L) paste0("(", text, ")") else text
-  )
-} # /R8::provider_text
-
-
 # %% result_abort ----
 #' Signal the problems of a method's result
 #'
-#' @param key Character: `"Trait|method"`.
-#' @param tuple Character: The tuple key of the impl.
+#' @param key Character: `"Trait|method"` for a method, or the function's
+#'   qualified name.
+#' @param tuple Character: The tuple key of the impl, its types joined by
+#'   commas, `""` for the trait's default implementation; read for a method.
 #' @param res The problems, of class `r8_problems`.
 #'
 #' @return Does not return; signals `r8_result_error`.
@@ -136,10 +113,11 @@ provider_text <- function(tuple) {
 #' @noRd
 result_abort <- function(key, tuple, res) {
   value_abort(
-    "Invalid result of",
-    paste0(key_method(key), "()"),
     res[["errors"]],
-    source = if (grepl("|", key, fixed = TRUE)) provider_text(tuple),
+    paste0(key_method(key), "()"),
+    tuple = if (grepl("|", key, fixed = TRUE)) {
+      strsplit(tuple, ",", fixed = TRUE)[[1L]]
+    },
     key = "value_problems_result",
     fun = key
   )
