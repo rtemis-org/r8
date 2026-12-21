@@ -1,7 +1,8 @@
 //! r8's parser of rule text: a parser by precedence (Pratt) over the tokens
-//! of `rules::lex` that builds the IR's [`Logic`] directly and stops at the
-//! first refusal, each refusal with its code, its place in the text, and its
-//! typed [`Fault`].
+//! of `rules::lex` that builds a [`ParsedExpr`], the IR's tree with the place
+//! of each node in the text, and stops at the first refusal, each refusal with
+//! its code, its place in the text, and its typed [`Fault`]. [`parse`] gives
+//! the IR's [`Logic`] of the tree (`rules::parsed`).
 //!
 //! The text has one spelling of each tree: two texts of one IR differ only in
 //! whitespace, in redundant parentheses, and in the digits of a number. The
@@ -16,8 +17,10 @@ use crate::ir::{Double, FieldPath, Logic, Operator};
 use crate::name::{Name, is_identifier, nearest};
 use crate::rules::INTEGER_MIN;
 use crate::rules::MAX_EXPRESSION_DEPTH;
+use crate::rules::expr::{ParsedExpr, ParsedExprKind};
 use crate::rules::fault::{Among, Fault, Part, Phrase, Shape, if_without_else, phrase};
 use crate::rules::lex::{Parse, ParseError, SourceSpan, Tok, lex, refusal, syntax};
+use crate::rules::parsed::logic;
 use crate::rules::spelling::{
     R8_COMPARISON, R8_INFIX, R8_PREFIX, is_variadic, r8_function, r8_function_name, takes_na_rm,
 };
@@ -55,22 +58,41 @@ impl ParsedLogic {
 
 /// The tree of the rule text `text`, or its first refusal.
 pub fn parse(text: &str) -> Result<ParsedLogic, Box<ParseError>> {
+    let expr = parse_expr(text)?;
+    Ok(ParsedLogic {
+        logic: logic(&expr)?,
+    })
+}
+
+/// The tree of the rule text `text`, each node with its place, or its first
+/// refusal.
+pub(crate) fn parse_expr(text: &str) -> Result<ParsedExpr, Box<ParseError>> {
     let mut p = Parser {
         toks: lex(text)?,
         pos: 0,
         recursion: 0,
     };
-    let (logic, _) = p.full()?;
+    let (expr, _) = p.full()?;
     let (tok, at) = p.peek();
     if *tok != Tok::End {
         return Err(syntax(at, "an operator or the end of the text", tok.part()));
     }
     debug_assert_eq!(p.toks.last().map(|t| t.1.end as usize), Some(text.len()));
-    Ok(ParsedLogic { logic })
+    Ok(expr)
 }
 
 /// A tree and its depth, in the levels of [`MAX_EXPRESSION_DEPTH`].
-type Built = (Logic, u32);
+type Built = (ParsedExpr, u32);
+
+/// The leaf of `kind` at `span`, one level deep.
+fn leaf(kind: ParsedExprKind, span: SourceSpan) -> Built {
+    (ParsedExpr::new(kind, span), 1)
+}
+
+/// The IR's trees of `items`, for the examples of a refusal.
+fn logics<'a>(items: impl IntoIterator<Item = &'a ParsedExpr>) -> Parse<Vec<Logic>> {
+    items.into_iter().map(logic).collect()
+}
 
 /// An argument of a call: its name, if named, its value, and its place.
 struct Arg {
@@ -116,14 +138,24 @@ impl Parser {
         self.toks[self.pos.saturating_sub(1)].1
     }
 
-    /// The node `op` of `args`, refused where it nests deeper than
-    /// [`MAX_EXPRESSION_DEPTH`].
-    fn node(&self, op: Operator, args: Vec<Built>, at: SourceSpan) -> Parse<Built> {
+    /// The node `op` of `args` at `span`, refused at `at` where it nests
+    /// deeper than [`MAX_EXPRESSION_DEPTH`].
+    fn node(
+        &self,
+        op: Operator,
+        args: Vec<Built>,
+        span: SourceSpan,
+        at: SourceSpan,
+    ) -> Parse<Built> {
         let depth = 1 + args.iter().map(|a| a.1).max().unwrap_or(0);
         if depth > MAX_EXPRESSION_DEPTH {
             return Err(too_deep(at));
         }
-        Ok((call(op, args.into_iter().map(|a| a.0).collect()), depth))
+        let args = args.into_iter().map(|a| a.0).collect();
+        Ok((
+            ParsedExpr::new(ParsedExprKind::Call { op, args }, span),
+            depth,
+        ))
     }
 
     /// An expression where an `if` stands bare: the whole text, an argument,
@@ -174,18 +206,25 @@ impl Parser {
             self.next();
             let right = self.expr(if op == Operator::Pow { prec } else { prec + 1 })?;
             if negation && (R8_COMPARISON..R8_PREFIX).contains(&prec) {
-                return Err(negation_ambiguous(start.to(at), left.0, sym, op, right.0));
+                return Err(negation_ambiguous(
+                    start.to(at),
+                    logic(&left.0)?,
+                    sym,
+                    op,
+                    logic(&right.0)?,
+                ));
             }
             negation = false;
             let compared = (prec == R8_COMPARISON).then(|| right.0.clone());
-            left = self.node(op, vec![left, right], start.to(at))?;
+            let span = start.to(self.previous_end());
+            left = self.node(op, vec![left, right], span, start.to(at))?;
             let (next, next_at) = self.peek();
             if let Some(&(_, op2, _)) = R8_INFIX
                 .iter()
                 .find(|(s, _, p)| *p == R8_COMPARISON && next.is(s))
                 && let Some(b) = compared
             {
-                return Err(chained(next_at, left.0.clone(), op2, b));
+                return Err(chained(next_at, logic(&left.0)?, op2, logic(&b)?));
             }
         }
         self.recursion -= 1;
@@ -196,7 +235,7 @@ impl Parser {
         let (tok, at) = self.next();
         match tok {
             Tok::Num(text, double) => number(&text, double, false, at),
-            Tok::Str(s) => Ok((Logic::String(s.into()), 1)),
+            Tok::Str(s) => Ok(leaf(ParsedExprKind::String(s.into()), at)),
             Tok::Punct("-") | Tok::Punct("!") => {
                 let negative = tok.is("-");
                 if negative
@@ -212,7 +251,7 @@ impl Parser {
                 } else {
                     Operator::Not
                 };
-                self.node(op, vec![x], at)
+                self.node(op, vec![x], at.to(self.previous_end()), at)
             }
             Tok::Punct("+") => Err(refusal(
                 "rule_syntax",
@@ -232,11 +271,14 @@ impl Parser {
             }
             Tok::Punct("[") => {
                 let items = self.list("]")?;
-                self.node_array(items.into_iter().map(|a| a.value).collect(), at)
+                let span = at.to(self.previous_end());
+                self.node_array(items.into_iter().map(|a| a.value).collect(), span, at)
             }
             Tok::Punct(".") => self.path(String::from("."), at),
-            Tok::Name(n) if n == "true" || n == "false" => Ok((Logic::Bool(n == "true"), 1)),
-            Tok::Name(n) if n == "null" => Ok((Logic::Null, 1)),
+            Tok::Name(n) if n == "true" || n == "false" => {
+                Ok(leaf(ParsedExprKind::Bool(n == "true"), at))
+            }
+            Tok::Name(n) if n == "null" => Ok(leaf(ParsedExprKind::Null, at)),
             Tok::Name(n) if n == "val" && self.peek().0.is("(") => Err(refusal(
                 "val_in_text",
                 at,
@@ -264,23 +306,23 @@ impl Parser {
         }
     }
 
-    fn node_array(&self, items: Vec<Built>, at: SourceSpan) -> Parse<Built> {
+    /// The array of `items` at `span`, refused at `at` where it nests deeper
+    /// than [`MAX_EXPRESSION_DEPTH`].
+    fn node_array(&self, items: Vec<Built>, span: SourceSpan, at: SourceSpan) -> Parse<Built> {
         let depth = 1 + items.iter().map(|a| a.1).max().unwrap_or(0);
         if depth > MAX_EXPRESSION_DEPTH {
             return Err(too_deep(at));
         }
-        Ok((
-            Logic::Array(items.into_iter().map(|a| a.0).collect()),
-            depth,
-        ))
+        let items = items.into_iter().map(|a| a.0).collect();
+        Ok((ParsedExpr::new(ParsedExprKind::Array(items), span), depth))
     }
 
     /// A path whose first name is `first`: `.x` after a `.`, or a name.
     fn path(&mut self, first: String, at: SourceSpan) -> Parse<Built> {
-        let mut names = vec![first];
-        if names[0] == "." {
+        let mut names = vec![(first, at)];
+        if names[0].0 == "." {
             match self.next() {
-                (Tok::Name(x), _) if x == "x" => names[0] = String::from(".x"),
+                (Tok::Name(x), s) if x == "x" => names[0] = (String::from(".x"), at.to(s)),
                 (t, s) => return Err(syntax(s, Part::Token(".x"), t.part())),
             }
         }
@@ -290,7 +332,7 @@ impl Parser {
             match t {
                 Tok::Name(n) | Tok::Ticked(n) => {
                     bare_or_ticked(&n, matches!(self.toks[self.pos - 1].0, Tok::Ticked(_)), s)?;
-                    names.push(n);
+                    names.push((n, s));
                 }
                 t => {
                     return Err(syntax(
@@ -302,9 +344,10 @@ impl Parser {
             }
         }
         let at = at.to(self.previous_end());
-        FieldPath::new(&names)
-            .map(|p| (Logic::Path(p), 1))
-            .map_err(|f| refusal("rule_path", at, Fault::Read(f)))
+        let texts: Vec<&str> = names.iter().map(|(n, _)| n.as_str()).collect();
+        FieldPath::new(&texts).map_err(|f| refusal("rule_path", at, Fault::Read(f)))?;
+        let names = names.into_iter().map(|(n, s)| (n.into(), s)).collect();
+        Ok(leaf(ParsedExprKind::Path(names), at))
     }
 
     /// The items of a bracket up to `close`, each named or not.
@@ -352,7 +395,8 @@ impl Parser {
             self.expect("}", Part::Token("}"))?;
             if !self.peek().0.is("else") {
                 let at = start.to(self.previous_end());
-                let refs: Vec<&Logic> = args.iter().map(|a| &a.0).collect();
+                let trees = logics(args.iter().map(|a| &a.0))?;
+                let refs: Vec<&Logic> = trees.iter().collect();
                 return Err(refusal("rule_if_without_else", at, if_without_else(&refs)));
             }
             self.next();
@@ -372,7 +416,8 @@ impl Parser {
             )?;
             args.push(self.full()?);
             self.expect("}", Part::Token("}"))?;
-            return self.node(Operator::If, args, start.to(self.previous_end()));
+            let whole = start.to(self.previous_end());
+            return self.node(Operator::If, args, whole, whole);
         }
     }
 
@@ -386,7 +431,7 @@ impl Parser {
             return self.each(args, whole);
         }
         if name == "na_rm" {
-            let positional: Vec<Logic> = args.into_iter().map(|a| a.value.0).collect();
+            let positional = logics(args.iter().map(|a| &a.value.0))?;
             let example = call(Operator::Sum, vec![call(Operator::NaRm, positional)]);
             return Err(refusal(
                 "rule_na_rm",
@@ -432,12 +477,13 @@ impl Parser {
                         ),
                     ));
                 }
-                Some("na_rm") => match a.value.0 {
-                    Logic::Bool(true) => na_rm = Some(a.at),
+                Some("na_rm") => match a.value.0.kind() {
+                    ParsedExprKind::Bool(true) => na_rm = Some(a.at),
                     other => {
-                        let without = call(op, positional.iter().map(|x| x.0.clone()).collect());
-                        let hint = matches!(other, Logic::Bool(false))
+                        let without = call(op, logics(positional.iter().map(|x| &x.0))?);
+                        let hint = matches!(other, ParsedExprKind::Bool(false))
                             .then(|| phrase!["write ", Part::Expr(Box::new(without))]);
+                        let other = logic(&a.value.0)?;
                         return Err(na_rm_refusal(
                             a.at,
                             op,
@@ -462,7 +508,7 @@ impl Parser {
         }
         // `and(a, b)` and the like: a second spelling of the infix form.
         if na_rm.is_none() && positional.len() == 2 && is_variadic(op) {
-            let infix = call(op, positional.into_iter().map(|x| x.0).collect());
+            let infix = call(op, logics(positional.iter().map(|x| &x.0))?);
             return Err(syntax(
                 whole,
                 phrase![
@@ -473,10 +519,10 @@ impl Parser {
             ));
         }
         if let Some(at) = na_rm {
-            let inner = self.node(Operator::NaRm, positional, at)?;
-            self.node(op, vec![inner], whole)
+            let inner = self.node(Operator::NaRm, positional, at, at)?;
+            self.node(op, vec![inner], whole, whole)
         } else {
-            self.node(op, positional, whole)
+            self.node(op, positional, whole, whole)
         }
     }
 
@@ -494,8 +540,8 @@ impl Parser {
                         Part::Words("a name after them"),
                     ));
                 }
-                None => match a.value.0 {
-                    Logic::String(_) => names.push(a.value),
+                None => match a.value.0.kind() {
+                    ParsedExprKind::String(_) => names.push(a.value),
                     _ => {
                         return Err(syntax(
                             a.at,
@@ -525,8 +571,8 @@ impl Parser {
                         ));
                     }
                     last = k.max(1);
-                    let values = match a.value {
-                        (Logic::Array(items), _)
+                    let values = match a.value.0.kind() {
+                        ParsedExprKind::Array(items)
                             if items.len() == 1 || (k == 0 && !items.is_empty()) =>
                         {
                             return Err(syntax(
@@ -535,20 +581,29 @@ impl Parser {
                                 Part::Words("a list of one item"),
                             ));
                         }
-                        (Logic::Array(items), d) => (Logic::Array(items), d),
-                        (x, d) => (Logic::Array(Box::new([x])), d + 1),
+                        ParsedExprKind::Array(_) => a.value,
+                        _ => {
+                            let (x, d) = a.value;
+                            let span = x.span();
+                            (
+                                ParsedExpr::new(ParsedExprKind::Array(Box::new([x])), span),
+                                d + 1,
+                            )
+                        }
                     };
-                    pairs.extend([(Logic::String(EACH_KEYS[k].into()), 1), values]);
+                    let key = ParsedExprKind::String(EACH_KEYS[k].into());
+                    pairs.extend([leaf(key, a.at), values]);
                 }
             }
         }
         let mut all = Vec::new();
         if !names.is_empty() {
-            all.push((Logic::String("names".into()), 1));
-            all.push(self.node_array(names, whole)?);
+            let span = names[0].0.span().to(names[names.len() - 1].0.span());
+            all.push(leaf(ParsedExprKind::String("names".into()), span));
+            all.push(self.node_array(names, span, whole)?);
         }
         all.extend(pairs);
-        self.node(Operator::Each, all, whole)
+        self.node(Operator::Each, all, whole, whole)
     }
 
     /// A typed function's call, `pkg::f(p = v, ...)`.
@@ -580,7 +635,8 @@ impl Parser {
         };
         named(&namespace, at)?;
         named(&f, f_at)?;
-        let mut out = vec![(Logic::String(format!("{namespace}::{f}").into()), 1)];
+        let function = ParsedExprKind::String(format!("{namespace}::{f}").into());
+        let mut out = vec![leaf(function, at.to(f_at))];
         for a in args {
             let Some(p) = a.name else {
                 return Err(refusal(
@@ -595,9 +651,9 @@ impl Parser {
                 ));
             };
             named(&p, a.at)?;
-            out.extend([(Logic::String(p.into()), 1), a.value]);
+            out.extend([leaf(ParsedExprKind::String(p.into()), a.at), a.value]);
         }
-        self.node(Operator::Call, out, whole)
+        self.node(Operator::Call, out, whole, whole)
     }
 }
 
@@ -631,14 +687,8 @@ fn number(text: &str, double: bool, negative: bool, at: SourceSpan) -> Parse<Bui
             return Err(zero("0.0"));
         }
         return Double::constant(x)
-            .map(|d| (Logic::Double(d), 1))
-            .map_err(|_| {
-                refusal(
-                    "rule_number",
-                    at,
-                    Fault::wrong(Shape::Form, "a double", "is", "finite"),
-                )
-            });
+            .map(|d| leaf(ParsedExprKind::Double(d.get()), at))
+            .map_err(|_| double_not_finite(at));
     }
     let n: i64 = text.parse().map_err(|_| range())?;
     let n = if negative { -n } else { n };
@@ -646,9 +696,18 @@ fn number(text: &str, double: bool, negative: bool, at: SourceSpan) -> Parse<Bui
         return Err(zero("0"));
     }
     match i32::try_from(n) {
-        Ok(i) if i >= INTEGER_MIN => Ok((Logic::Integer(i), 1)),
+        Ok(i) if i >= INTEGER_MIN => Ok(leaf(ParsedExprKind::Integer(i), at)),
         _ => Err(range()),
     }
+}
+
+/// The refusal of a double that is not finite, at `at`.
+pub(super) fn double_not_finite(at: SourceSpan) -> Box<ParseError> {
+    refusal(
+        "rule_number",
+        at,
+        Fault::wrong(Shape::Form, "a double", "is", "finite"),
+    )
 }
 
 /// Refuses a bare name that r8's text writes in backticks, and a name in

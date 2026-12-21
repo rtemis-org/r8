@@ -32,6 +32,8 @@ pub mod each;
 mod eval;
 mod eval_error;
 mod exact;
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod expr;
 mod extremes;
 pub mod fault;
 mod kernel;
@@ -41,6 +43,8 @@ pub(crate) mod lex;
 pub mod parallel;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod parse;
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod parsed;
 pub mod read;
 mod rows;
 pub mod spelling;
