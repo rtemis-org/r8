@@ -23,7 +23,7 @@ use rtemis_r8::diagnostic::relations::Relation;
 use rtemis_r8::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use rtemis_r8::diagnostic::tables::{
     Altered, Check, ExpressionNoValue, IndexRefusal, Internal, ObjectAltered, Part as IndexPart,
-    TableRefusal, Taking, expression_problems,
+    Taking, expression_problems,
 };
 use rtemis_r8::index::IndexFault;
 use rtemis_r8::ir::notation::notation;
@@ -43,7 +43,7 @@ use rtemis_r8::table::assign::{
 };
 use rtemis_r8::table::columns::{COLUMN_NAMES, ColumnRow, DESCRIPTION, columns, columns_type};
 use rtemis_r8::table::extract::{ExtractCall, KeptColumn, Rows, extract, kept_columns};
-use rtemis_r8::table::facts::{Fact, Facts};
+use rtemis_r8::table::facts::Facts;
 use rtemis_r8::table::part::{number_rules, units_refusal};
 use rtemis_r8::table::rename::RenameRefusal;
 use rtemis_r8::table::sort;
@@ -3396,27 +3396,6 @@ fn unique_problems(
     (!errors.is_empty()).then(|| problems(&errors))
 }
 
-/// Each rule of `rules` as a refusal of a bind lists it: its ID, and its
-/// condition as the text of the rule dialect, after the condition under which
-/// it applies.
-fn rule_texts(rules: &[rtemis_r8::ir::RuleDef]) -> Vec<(Option<String>, String)> {
-    rules
-        .iter()
-        .map(|r| {
-            let text =
-                rtemis_r8::rules::text::text_in(&r.invariant, &rtemis_r8::problem::r::RSyntax);
-            let text = match &r.when {
-                Some(w) => format!(
-                    "{text}, where {}",
-                    rtemis_r8::rules::text::text_in(w, &rtemis_r8::problem::r::RSyntax)
-                ),
-                None => text,
-            };
-            (r.id.as_ref().map(|n| n.as_str().to_string()), text)
-        })
-        .collect()
-}
-
 /// The rows of the table values `xs`. The core checks
 /// ([`rtemis_r8::table::bind::bind_refusal`]), per table and per column, that
 /// the tables have one type, the same columns in one order, the same own rules
@@ -3462,39 +3441,6 @@ fn bind_rows(xs: &List) -> Result<Robj> {
         let x = held[k].column(i);
         inherits(x, "POSIXct").then(|| crate::rview::host_zone(x))
     };
-    // The own rules and the facts of each value, checked at the core's seam.
-    let seam = |k: usize| -> Option<TableRefusal> {
-        let h = &held[k];
-        // One list of the tables' own rules, which each table's rows
-        // satisfy, each rule compared by `==` over its typed IR.
-        // spec: R8/class-system#a-tables-own-rules
-        if !rtemis_r8::ir::same_rules(h.meta.rules(), first.meta.rules()) {
-            return Some(TableRefusal::BindRules {
-                k: k as u64 + 1,
-                first: rule_texts(first.meta.rules()),
-                found: rule_texts(h.meta.rules()),
-            });
-        }
-        // The facts of each column.
-        first.names.iter().enumerate().find_map(|(i, n)| {
-            let (a, b) = (first.meta.facts(i), h.meta.facts(i));
-            let (fact, a, b) = (a != b)
-                .then(|| {
-                    Fact::ALL.into_iter().find_map(|fact| {
-                        let (a, b) = (a.and_then(|f| fact.of(f)), b.and_then(|f| fact.of(f)));
-                        (a != b).then_some((fact, a, b))
-                    })
-                })
-                .flatten()?;
-            Some(TableRefusal::BindFact {
-                k: k as u64 + 1,
-                column: n.to_string(),
-                fact: fact.name().to_string(),
-                first: a.map(str::to_string),
-                found: b.map(str::to_string),
-            })
-        })
-    };
     let values: Vec<(&QualifiedName, &TableMetadata)> =
         held.iter().map(|h| (&h.q, &*h.meta)).collect();
     // The positions of the columns whose levels a bind combines, in order of
@@ -3509,22 +3455,14 @@ fn bind_rows(xs: &List) -> Result<Robj> {
         zone,
         |k, i| crate::rview::infer_column(held[k].column(i)),
         |k| received_of(unsafe { objects[k].get() }),
-        seam,
+        |k| held[k].rows,
+        MAX_ROWS,
         &s,
     ) {
         Ok(combine) => combine,
         Err(r) => return Ok(refusal(&Diagnostic::refusal(&*r, &s))),
     };
     let rows: usize = held.iter().map(|h| h.rows as usize).sum();
-    if rows as u64 > MAX_ROWS {
-        return Ok(refusal(&Diagnostic::refusal(
-            &TableRefusal::BindRows {
-                rows: rows as u64,
-                limit: MAX_ROWS,
-            },
-            &s,
-        )));
-    }
     let parts: Vec<Vec<SEXP>> = (0..first.names.len())
         .map(|i| held.iter().map(|h| h.column(i)).collect())
         .collect();

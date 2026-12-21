@@ -1,10 +1,11 @@
 //! The check of the table values that a bind joins by rows: one type, the same
-//! columns in one order, and each column of one storage, one stored type, one
-//! set of levels, and one zone, so that each column of the result is one
-//! column of one type; the columns of an unordered open factor take the
-//! combined levels instead. The checks cost per value and per column, not per
-//! cell, and the host reads its own objects for the comparisons of its storage
-//! and its levels.
+//! columns in one order, the same own rules, the same facts of each column,
+//! each column of one storage, one stored type, one set of levels, and one
+//! zone, so that each column of the result is one column of one type, and the
+//! rows together within the host's limit; the columns of an unordered open
+//! factor take the combined levels instead. The checks cost per value and per
+//! column, not per cell, and the host reads its own objects for the
+//! comparisons of its storage and its levels.
 //!
 //! spec: R8/raven#operations
 
@@ -14,13 +15,15 @@ use crate::access::HostZone;
 use crate::diagnostic::Received;
 use crate::diagnostic::call::field_type;
 use crate::diagnostic::tables::TableRefusal;
-use crate::ir::{ColumnDef, FieldType, TableDef};
+use crate::ir::{ColumnDef, FieldType, RuleDef, TableDef};
 use crate::message::group_digits;
 use crate::metadata::TableMetadata;
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
 use crate::problem::{Lit, Syntax};
 use crate::rules::Shown;
+use crate::rules::text::text_in;
+use crate::table::facts::Fact;
 
 /// The most levels that the refusal of differing levels lists of each value.
 const LISTED_LEVELS: usize = 8;
@@ -34,7 +37,10 @@ const LISTED_LEVELS: usize = 8;
 ///
 /// For each value after the first, in order: its type (`BindType`); its
 /// columns (`BindColumns`), which `same(k, None)` compares with the first
-/// value's; then, for each column `i`: its storage (`BindColumn` of a type),
+/// value's; its own rules, compared by `==` over their typed IR
+/// ([`crate::ir::same_rules`]; `BindRules`, each value's rules written in
+/// `syntax`); the facts of each column, the first column and the first fact
+/// that differ (`BindFact`); then, for each column `i`: its storage (`BindColumn` of a type),
 /// which `same(k, Some(i))` compares; its levels, which `same_levels(k, i)`
 /// compares, where a column that the type declares, or that the first value
 /// stores, as an unordered `type_factor_open()`, alone or within
@@ -46,11 +52,10 @@ const LISTED_LEVELS: usize = 8;
 /// each value's type of the column in `syntax`: the declared type, else the
 /// stored type, else `held_type(k, i)`, the type that the core infers from the
 /// host's column ([`crate::access::infer_column_type`]), else "another type".
-/// `received(k)` describes the value `k` as the host holds it.
-///
-/// `seam(k)`, after the columns, is a temporary seam: the host's checks of
-/// own rules and facts, which run at their place until the core checks them
-/// (rust-tables, slice 5.4b1-iii, which deletes the seam).
+/// `received(k)` describes the value `k` as the host holds it. After every
+/// value, the rows of the values together, each value's `rows(k)`, are at
+/// most `limit`, the most rows of a table of the host, such as R's greatest
+/// integer, in which a data frame counts its rows (`BindRows`).
 /// spec: R8/raven#operations
 #[allow(clippy::too_many_arguments)]
 pub fn bind_refusal<'z, N: AsRef<str>>(
@@ -63,7 +68,8 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
     zone: impl Fn(usize, usize) -> Option<HostZone<'z>>,
     held_type: impl Fn(usize, usize) -> Option<FieldType>,
     received: impl Fn(usize) -> Received,
-    mut seam: impl FnMut(usize) -> Option<TableRefusal>,
+    rows: impl Fn(usize) -> u64,
+    limit: u64,
     syntax: &dyn Syntax,
 ) -> Result<Vec<usize>, Box<TableRefusal>> {
     let Some(&(first, first_meta)) = values.first() else {
@@ -154,7 +160,16 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
                 received: received(k),
             }));
         }
-        if let Some(r) = seam(k) {
+        // One list of the tables' own rules, which each table's rows
+        // satisfy. spec: R8/class-system#a-tables-own-rules
+        if !crate::ir::same_rules(meta.rules(), first_meta.rules()) {
+            return Err(Box::new(TableRefusal::BindRules {
+                k: k as u64 + 1,
+                first: rule_texts(first_meta.rules(), syntax),
+                found: rule_texts(meta.rules(), syntax),
+            }));
+        }
+        if let Some(r) = differing_fact(k, first_meta, meta, names) {
             return Err(Box::new(r));
         }
         for i in 0..names.len() {
@@ -193,7 +208,58 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
             }
         }
     }
-    Ok(combine)
+    // The rows together, which a sum past `u64` also exceeds.
+    let together = (0..values.len()).try_fold(0u64, |n, k| n.checked_add(rows(k)));
+    match together {
+        Some(n) if n <= limit => Ok(combine),
+        n => Err(Box::new(TableRefusal::BindRows {
+            rows: n.unwrap_or(u64::MAX),
+            limit,
+        })),
+    }
+}
+
+/// The refusal of the first column, and its first fact ([`Fact::ALL`]), whose
+/// fact in `meta`, the metadata of value `k`, differs from the first value's.
+fn differing_fact<N: AsRef<str>>(
+    k: usize,
+    first: &TableMetadata,
+    meta: &TableMetadata,
+    names: &[N],
+) -> Option<TableRefusal> {
+    names.iter().enumerate().find_map(|(i, n)| {
+        let (a, b) = (first.facts(i), meta.facts(i));
+        if a == b {
+            return None;
+        }
+        Fact::ALL.into_iter().find_map(|fact| {
+            let (a, b) = (a.and_then(|f| fact.of(f)), b.and_then(|f| fact.of(f)));
+            (a != b).then(|| TableRefusal::BindFact {
+                k: k as u64 + 1,
+                column: n.as_ref().to_string(),
+                fact: fact.name().to_string(),
+                first: a.map(str::to_string),
+                found: b.map(str::to_string),
+            })
+        })
+    })
+}
+
+/// Each rule of `rules` as a refusal of a bind lists it: its ID, and its
+/// condition as the text of the rule dialect in `syntax`, followed by the
+/// condition under which it applies (`x > 0L, where y == 1L`).
+fn rule_texts(rules: &[RuleDef], syntax: &dyn Syntax) -> Vec<(Option<String>, String)> {
+    rules
+        .iter()
+        .map(|r| {
+            let text = text_in(&r.invariant, syntax);
+            let text = match &r.when {
+                Some(w) => format!("{text}, where {}", text_in(w, syntax)),
+                None => text,
+            };
+            (r.id.as_ref().map(|n| n.as_str().to_string()), text)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -201,7 +267,7 @@ mod tests {
     use super::*;
     use crate::access::ColumnFacts;
     use crate::diagnostic::Object;
-    use crate::ir::{DoubleType, FieldDef, IntegerType};
+    use crate::ir::{DoubleType, FieldDef, FieldPath, IntegerType, Logic, Operator};
     use crate::metadata::Part;
     use crate::name::Name;
     use crate::problem::r::RSyntax;
@@ -229,6 +295,29 @@ mod tests {
         QualifiedName::parse(s).expect("a name")
     }
 
+    /// The rule `a < b`, of the ID `id`, which applies where `b < a` with
+    /// `when`.
+    fn less(id: Option<&str>, when: bool) -> RuleDef {
+        let at = |c: &str| Logic::Path(FieldPath::new(&[c]).expect("a path"));
+        let lt = |a: &str, b: &str| Logic::Call {
+            op: Operator::Lt,
+            args: [at(a), at(b)].into(),
+        };
+        RuleDef {
+            id: id.map(|id| Name::new(id).expect("a name")),
+            invariant: lt("a", "b"),
+            when: when.then(|| lt("b", "a")),
+            description: None,
+            inherited_from: None,
+        }
+    }
+
+    /// The metadata of columns `a` and `b` with the facts `facts`.
+    fn with_facts(facts: [ColumnFacts; 2]) -> TableMetadata {
+        let parts = facts.into_iter().map(|f| Part::new(None, f)).collect();
+        TableMetadata::empty(0).compose(parts)
+    }
+
     /// The metadata of the stored types `types`.
     fn stored(types: &[Option<FieldType>]) -> TableMetadata {
         let parts = types
@@ -252,8 +341,8 @@ mod tests {
     /// The refusal of `values` of the type `def`, with columns `a` and `b`,
     /// where `same` compares the host's names and storage, each column holds
     /// one set of levels and no zone, column `b` reads as a double in the
-    /// first value and as no column type in the others, and the seam refuses
-    /// nothing.
+    /// first value and as no column type in the others, and each value holds
+    /// one row.
     fn refusal(
         def: &TableDef,
         values: &[(&QualifiedName, &TableMetadata)],
@@ -269,7 +358,8 @@ mod tests {
             |_, _| None,
             |k, _| (k == 0).then(double),
             |_| Received::of(Object::Value),
-            |_| None,
+            |_| 1,
+            u64::MAX,
             &RSyntax,
         )
         .err()
@@ -293,7 +383,8 @@ mod tests {
             |k, i| (i == 0).then(|| zones.get(k).cloned()).flatten(),
             |_, _| None,
             |_| Received::of(Object::Value),
-            |_| None,
+            |_| 1,
+            u64::MAX,
             &RSyntax,
         )
     }
@@ -474,13 +565,66 @@ mod tests {
     }
 
     #[test]
-    fn the_seam_refuses_after_the_columns_and_before_each_column() {
+    fn other_own_rules_are_refused_with_each_values_rules_in_the_syntax() {
         let r = q("pkg::Raven");
-        let (a, b) = (stored(&[None, None]), stored(&[None, Some(double())]));
-        let at = std::cell::RefCell::new(Vec::new());
-        let refused = bind_refusal(
+        let none = stored(&[None, None]);
+        let ruled =
+            stored(&[None, None]).with_rules(vec![less(Some("A"), true), less(None, false)]);
+        let Some(TableRefusal::BindRules { k, first, found }) =
+            refusal(&raven(), &[(&r, &ruled), (&r, &none)], |_, _| true)
+        else {
+            panic!("a refusal of the rules");
+        };
+        // Each rule's ID and its condition, as R's binding writes it, with
+        // the condition under which it applies.
+        let a = (Some("A".to_string()), "a < b, where b < a".to_string());
+        assert_eq!(
+            (k, first, found),
+            (2, vec![a, (None, "a < b".to_string())], vec![])
+        );
+        // One rule list in two values binds.
+        assert_eq!(
+            refusal(&raven(), &[(&r, &ruled), (&r, &ruled)], |_, _| true),
+            None
+        );
+    }
+
+    #[test]
+    fn a_differing_fact_names_the_first_column_and_fact_that_differ() {
+        let r = q("pkg::Raven");
+        let facts = |unit: &str, description: &str| ColumnFacts {
+            unit: Some(unit.to_string()),
+            description: Some(description.to_string()),
+            ..ColumnFacts::default()
+        };
+        let a = with_facts([ColumnFacts::default(), facts("kg", "weight")]);
+        let b = with_facts([ColumnFacts::default(), facts("g", "mass")]);
+        let Some(TableRefusal::BindFact {
+            k,
+            column,
+            fact,
+            first,
+            found,
+        }) = refusal(&raven(), &[(&r, &a), (&r, &b)], |_, _| true)
+        else {
+            panic!("a refusal of a fact");
+        };
+        assert_eq!((k, column.as_str(), fact.as_str()), (2, "b", "unit"));
+        assert_eq!(
+            (first.as_deref(), found.as_deref()),
+            (Some("kg"), Some("g"))
+        );
+    }
+
+    /// The result of `values` of `rows` rows each, under the limit `limit`.
+    fn by_rows(
+        values: &[(&QualifiedName, &TableMetadata)],
+        rows: u64,
+        limit: u64,
+    ) -> Result<Vec<usize>, Box<TableRefusal>> {
+        bind_refusal(
             &raven(),
-            &[(&r, &a), (&r, &a), (&r, &b)],
+            values,
             &["a", "b"],
             |_, _| true,
             |_, _| true,
@@ -488,18 +632,76 @@ mod tests {
             |_, _| None,
             |_, _| None,
             |_| Received::of(Object::Value),
-            |k| {
-                at.borrow_mut().push(k);
-                (k == 2).then_some(TableRefusal::BindRows { rows: 0, limit: 0 })
-            },
+            |_| rows,
+            limit,
             &RSyntax,
+        )
+    }
+
+    #[test]
+    fn rows_together_past_the_hosts_limit_are_refused() {
+        let (r, m) = (q("pkg::Raven"), stored(&[None, None]));
+        let values = [(&r, &m), (&r, &m)];
+        assert_eq!(by_rows(&values, 5, 10), Ok(Vec::new()));
+        assert_eq!(
+            by_rows(&values, 5, 9).map_err(|r| *r),
+            Err(TableRefusal::BindRows { rows: 10, limit: 9 })
         );
-        // The seam of the third value refuses before the check of its stored
-        // type.
-        assert!(matches!(
-            refused.map_err(|r| *r),
-            Err(TableRefusal::BindRows { .. })
-        ));
-        assert_eq!(*at.borrow(), [1, 2]);
+        // A sum past `u64` is past every limit.
+        assert_eq!(
+            by_rows(&values, u64::MAX, u64::MAX).map_err(|r| *r),
+            Err(TableRefusal::BindRows {
+                rows: u64::MAX,
+                limit: u64::MAX
+            })
+        );
+    }
+
+    #[test]
+    fn the_first_difference_refuses_in_the_order_of_the_checks() {
+        let r = q("pkg::Raven");
+        let plain = stored(&[None, Some(double())]);
+        let ruled = stored(&[None, None]).with_rules(vec![less(None, false)]);
+        let faced = with_facts([
+            ColumnFacts {
+                unit: Some("kg".to_string()),
+                ..ColumnFacts::default()
+            },
+            ColumnFacts::default(),
+        ])
+        .with_rules(vec![less(None, false)]);
+        let code = |values: &[(&QualifiedName, &TableMetadata)], same: bool| {
+            refusal(&raven(), values, move |_, i| same || i.is_some()).map(|r| match r {
+                TableRefusal::BindColumns { .. } => "columns",
+                TableRefusal::BindRules { .. } => "rules",
+                TableRefusal::BindFact { .. } => "fact",
+                TableRefusal::BindColumn { .. } => "column",
+                _ => "other",
+            })
+        };
+        // The columns before the rules, the rules before the facts, and the
+        // facts before each column's stored type; then the rows.
+        assert_eq!(code(&[(&r, &plain), (&r, &ruled)], false), Some("columns"));
+        assert_eq!(code(&[(&r, &plain), (&r, &faced)], true), Some("rules"));
+        assert_eq!(code(&[(&r, &ruled), (&r, &faced)], true), Some("fact"));
+        assert_eq!(code(&[(&r, &plain), (&r, &ruled)], true), Some("rules"));
+        assert_eq!(
+            code(
+                &[
+                    (&r, &ruled),
+                    (
+                        &r,
+                        &stored(&[None, Some(double())]).with_rules(vec![less(None, false)])
+                    )
+                ],
+                true
+            ),
+            Some("column")
+        );
+        assert_eq!(
+            by_rows(&[(&r, &plain), (&r, &ruled)], 5, 9)
+                .map_err(|e| matches!(*e, TableRefusal::BindRules { .. })),
+            Err(true)
+        );
     }
 }

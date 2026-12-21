@@ -744,7 +744,9 @@ test_that("rbind() binds values of one table", {
   # The first difference refuses: the own rules before a column's type, and
   # a column's type before the levels of a later column.
   ruled <- r8to_raven(data.frame(x = 1L), rules = list(rule(x > 0L)))
-  refuses(rbind(Raven(x = 1), ruled), "bind_rules")
+  e <- refuses(rbind(Raven(x = 1), ruled), "bind_rules")
+  # The core writes each value's rules in R's syntax.
+  expect_match(conditionMessage(e), "rule 1: x > 0L", fixed = TRUE)
   e <- refuses(
     rbind(Raven(x = 1, f = factor("a")), Raven(x = 1L, f = factor("b"))),
     "bind_column"

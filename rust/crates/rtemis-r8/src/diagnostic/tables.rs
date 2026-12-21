@@ -862,7 +862,10 @@ fn rules_text(rules: &[(Option<String>, String)], s: &dyn Syntax) -> String {
         })
         .collect();
     if rules.len() > SHOWN {
-        items.push(format!("{} more", rules.len() - SHOWN));
+        items.push(format!(
+            "{} more",
+            group_digits((rules.len() - SHOWN) as u64)
+        ));
     }
     items.join("; ")
 }
