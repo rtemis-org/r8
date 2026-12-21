@@ -108,7 +108,11 @@ test_that("the roclet r8rd() documents the methods a package implements in Rust"
     )
   )
   info <- paste(out, collapse = "\n")
-  expect_true("signal 4 TRUE " %in% out, info = info)
+  # Signal's impl of `R8::Display` registers `format` and the provided
+  # `format_line`, whose compiled row `#[r8::methods]` emits for every
+  # implementor, since Rust gives no sign of an impl that keeps a provided
+  # method; the roclet documents each registered row.
+  expect_true("signal 5 TRUE " %in% out, info = info)
   expect_false(any(startsWith(out, "\u2716")), info = info)
   expect_true("resampler TRUE TRUE " %in% out, info = info)
   expect_true("positions TRUE TRUE TRUE " %in% out, info = info)
