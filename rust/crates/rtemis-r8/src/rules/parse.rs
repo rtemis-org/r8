@@ -12,16 +12,29 @@
 
 use crate::ir::build::call;
 use crate::ir::{Double, FieldPath, Logic, Operator};
-use crate::name::is_identifier;
+use crate::name::{Name, is_identifier, nearest};
 use crate::rules::INTEGER_MIN;
-use crate::rules::fault::{Fault, Part, Phrase, Shape, if_without_else, phrase};
+use crate::rules::fault::{Among, Fault, Part, Phrase, Shape, if_without_else, phrase};
 use crate::rules::lex::{Parse, ParseError, SourceSpan, Tok, lex, refusal, syntax};
-use crate::rules::spelling::{R8_COMPARISON, R8_INFIX, R8_PREFIX};
+use crate::rules::spelling::{R8_COMPARISON, R8_INFIX, R8_PREFIX, r8_function, takes_na_rm};
 use crate::validate::MAX_NESTING;
 
 /// The words that r8's text reserves: a name among them is written in
 /// backticks.
 const RESERVED: &[&str] = &["true", "false", "null", "if", "else", "in", "val"];
+
+/// The order of the arguments of `each()`.
+const EACH_ORDER: &str = "names, base_type, starts_with, ends_with, matches, exclude";
+
+/// The keys of `each()` after its names, in the order of the IR's pairs.
+const EACH_KEYS: &[&str] = &[
+    "names",
+    "base_type",
+    "starts_with",
+    "ends_with",
+    "matches",
+    "exclude",
+];
 
 /// The tree that a text spells.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,6 +72,13 @@ pub fn parse(text: &str) -> Result<ParsedLogic, Box<ParseError>> {
 
 /// A tree and its depth, in the levels of [`MAX_NESTING`].
 type Built = (Logic, u32);
+
+/// An argument of a call: its name, if named, its value, and its place.
+struct Arg {
+    name: Option<String>,
+    value: Built,
+    at: SourceSpan,
+}
 
 struct Parser {
     toks: Vec<(Tok, SourceSpan)>,
@@ -199,7 +219,7 @@ impl Parser {
             }
             Tok::Punct("[") => {
                 let items = self.list("]")?;
-                self.node_array(items, at)
+                self.node_array(items.into_iter().map(|a| a.value).collect(), at)
             }
             Tok::Punct(".") => self.path(String::from("."), at),
             Tok::Name(n) if n == "true" || n == "false" => Ok((Logic::Bool(n == "true"), 1)),
@@ -221,6 +241,8 @@ impl Parser {
                 Fault::wrong(Shape::Form, if_operand(), "takes", "parentheses")
                     .hint(phrase!["write ", Part::Token("(if a { b } else { c })")]),
             )),
+            Tok::Name(n) if self.peek().0.is("::") => self.typed_call(n, at),
+            Tok::Name(n) if self.peek().0.is("(") => self.function(n, at),
             Tok::Name(n) | Tok::Ticked(n) => {
                 bare_or_ticked(&n, matches!(self.toks[self.pos - 1].0, Tok::Ticked(_)), at)?;
                 self.path(n, at)
@@ -272,11 +294,25 @@ impl Parser {
             .map_err(|f| refusal("rule_path", at, Fault::Read(f)))
     }
 
-    /// The items of a bracket up to `close`.
-    fn list(&mut self, close: &'static str) -> Parse<Vec<Built>> {
+    /// The items of a bracket up to `close`, each named or not.
+    fn list(&mut self, close: &'static str) -> Parse<Vec<Arg>> {
         let mut out = Vec::new();
         while !self.peek().0.is(close) {
-            out.push(self.full()?);
+            let start = self.peek().1;
+            let name = match (self.peek().0.clone(), self.peek2().is("=")) {
+                (Tok::Name(n), true) if close == ")" => {
+                    self.next();
+                    self.next();
+                    Some(n)
+                }
+                _ => None,
+            };
+            let value = self.full()?;
+            out.push(Arg {
+                name,
+                value,
+                at: start.to(self.previous_end()),
+            });
             if !self.peek().0.is(",") {
                 break;
             }
@@ -325,6 +361,218 @@ impl Parser {
             self.expect("}", Part::Token("}"))?;
             return self.node(Operator::If, args, start.to(self.previous_end()));
         }
+    }
+
+    /// A call of the dialect's function `name`, `each()`, or the refused
+    /// `na_rm()`.
+    fn function(&mut self, name: String, at: SourceSpan) -> Parse<Built> {
+        self.next();
+        let args = self.list(")")?;
+        let whole = at.to(self.previous_end());
+        if name == "each" {
+            return self.each(args, whole);
+        }
+        if name == "na_rm" {
+            let positional: Vec<Logic> = args.into_iter().map(|a| a.value.0).collect();
+            let example = call(Operator::Sum, vec![call(Operator::NaRm, positional)]);
+            return Err(refusal(
+                "rule_na_rm",
+                whole,
+                Fault::wrong(
+                    Shape::Form,
+                    Part::Token("na_rm"),
+                    "is",
+                    "the last argument of an aggregate",
+                )
+                .hint(phrase!["write ", Part::Expr(Box::new(example))]),
+            ));
+        }
+        let Some(op) = r8_function(&name) else {
+            return Err(refusal("rule_operator", at, unknown_function(&name)));
+        };
+        let mut positional = Vec::new();
+        let mut na_rm: Option<SourceSpan> = None;
+        for a in args {
+            match a.name.as_deref() {
+                None if na_rm.is_some() => {
+                    return Err(na_rm_refusal(
+                        na_rm.unwrap_or(a.at),
+                        op,
+                        "is",
+                        "the last argument",
+                        None,
+                    ));
+                }
+                None => positional.push(a.value),
+                Some("na_rm") if na_rm.is_some() => {
+                    return Err(na_rm_refusal(a.at, op, "is", "given once", None));
+                }
+                Some("na_rm") if !takes_na_rm(op) => {
+                    return Err(refusal(
+                        "rule_na_rm",
+                        a.at,
+                        Fault::wrong(
+                            Shape::Form,
+                            op,
+                            "takes",
+                            phrase!["no ", Part::Token("na_rm")],
+                        ),
+                    ));
+                }
+                Some("na_rm") => match a.value.0 {
+                    Logic::Bool(true) => na_rm = Some(a.at),
+                    other => {
+                        let without = call(op, positional.iter().map(|x| x.0.clone()).collect());
+                        let hint = matches!(other, Logic::Bool(false))
+                            .then(|| phrase!["write ", Part::Expr(Box::new(without))]);
+                        return Err(na_rm_refusal(
+                            a.at,
+                            op,
+                            "takes",
+                            Part::Token("true"),
+                            Some((other, hint)),
+                        ));
+                    }
+                },
+                Some(_) => {
+                    return Err(syntax(
+                        a.at,
+                        phrase![
+                            "arguments by position, and ",
+                            Part::Token("na_rm = true"),
+                            " last"
+                        ],
+                        Part::Words("an argument by name"),
+                    ));
+                }
+            }
+        }
+        if let Some(at) = na_rm {
+            let inner = self.node(Operator::NaRm, positional, at)?;
+            self.node(op, vec![inner], whole)
+        } else {
+            self.node(op, positional, whole)
+        }
+    }
+
+    /// `each(...)`: its names, then each named key in the IR's order.
+    fn each(&mut self, args: Vec<Arg>, whole: SourceSpan) -> Parse<Built> {
+        let mut names = Vec::new();
+        let mut pairs: Vec<Built> = Vec::new();
+        let mut last = 0;
+        for a in args {
+            match a.name {
+                None if last > 0 => {
+                    return Err(syntax(
+                        a.at,
+                        "the names before the arguments by name",
+                        Part::Words("a name after them"),
+                    ));
+                }
+                None => match a.value.0 {
+                    Logic::String(_) => names.push(a.value),
+                    _ => {
+                        return Err(syntax(
+                            a.at,
+                            "a string, the name of a column",
+                            Part::Words("another operand"),
+                        ));
+                    }
+                },
+                Some(key) => {
+                    let Some(k) = EACH_KEYS.iter().position(|x| *x == key) else {
+                        return Err(syntax(
+                            a.at,
+                            phrase!["a key of ", Operator::Each, ": ", Part::Token(EACH_ORDER)],
+                            Part::Name(key),
+                        ));
+                    };
+                    if k < last || (k == 0 && !names.is_empty()) {
+                        return Err(syntax(
+                            a.at,
+                            phrase![
+                                "the arguments of ",
+                                Operator::Each,
+                                " in the order ",
+                                Part::Token(EACH_ORDER)
+                            ],
+                            Part::Name(key),
+                        ));
+                    }
+                    last = k.max(1);
+                    let values = match a.value {
+                        (Logic::Array(items), _)
+                            if items.len() == 1 || (k == 0 && !items.is_empty()) =>
+                        {
+                            return Err(syntax(
+                                a.at,
+                                "one string without brackets, and a list of names by position",
+                                Part::Words("a list of one item"),
+                            ));
+                        }
+                        (Logic::Array(items), d) => (Logic::Array(items), d),
+                        (x, d) => (Logic::Array(Box::new([x])), d + 1),
+                    };
+                    pairs.extend([(Logic::String(EACH_KEYS[k].into()), 1), values]);
+                }
+            }
+        }
+        let mut all = Vec::new();
+        if !names.is_empty() {
+            all.push((Logic::String("names".into()), 1));
+            all.push(self.node_array(names, whole)?);
+        }
+        all.extend(pairs);
+        self.node(Operator::Each, all, whole)
+    }
+
+    /// A typed function's call, `pkg::f(p = v, ...)`.
+    fn typed_call(&mut self, namespace: String, at: SourceSpan) -> Parse<Built> {
+        self.next();
+        let (tok, f_at) = self.next();
+        let Tok::Name(f) = tok else {
+            return Err(syntax(f_at, "the name of a typed function", tok.part()));
+        };
+        self.expect(
+            "(",
+            phrase![Part::Token("("), " after the name of a typed function"],
+        )?;
+        let args = self.list(")")?;
+        let whole = at.to(self.previous_end());
+        let named = |n: &str, at: SourceSpan| {
+            Name::new(n).map_err(|_| {
+                refusal(
+                    "rule_call",
+                    at,
+                    Fault::wrong(
+                        Shape::Form,
+                        Part::Name(n.to_string()),
+                        "is",
+                        "a name of letters, digits, and underscores that starts with a letter",
+                    ),
+                )
+            })
+        };
+        named(&namespace, at)?;
+        named(&f, f_at)?;
+        let mut out = vec![(Logic::String(format!("{namespace}::{f}").into()), 1)];
+        for a in args {
+            let Some(p) = a.name else {
+                return Err(refusal(
+                    "rule_call",
+                    a.at,
+                    Fault::wrong(
+                        Shape::Form,
+                        "a typed function's call",
+                        "takes",
+                        "each argument by the name of its parameter",
+                    ),
+                ));
+            };
+            named(&p, a.at)?;
+            out.extend([(Logic::String(p.into()), 1), a.value]);
+        }
+        self.node(Operator::Call, out, whole)
     }
 }
 
@@ -410,6 +658,40 @@ fn bare_or_ticked(name: &str, ticked: bool, at: SourceSpan) -> Parse<()> {
         ));
     }
     Ok(())
+}
+
+fn unknown_function(name: &str) -> Fault {
+    let known: Vec<&str> = Operator::ALL
+        .iter()
+        .map(|op| op.as_str())
+        .filter(|s| r8_function(s).is_some())
+        .collect();
+    Fault::Unknown {
+        name: name.to_string(),
+        among: Among::Operators,
+        known: known.iter().take(8).map(|s| s.to_string()).collect(),
+        total: known.len(),
+        nearest: nearest(name, known.iter().copied()).map(str::to_string),
+    }
+}
+
+fn na_rm_refusal(
+    at: SourceSpan,
+    op: Operator,
+    verb: &'static str,
+    expected: impl Into<Phrase>,
+    found: Option<(Logic, Option<Phrase>)>,
+) -> Box<ParseError> {
+    let mut fault = Fault::wrong(
+        Shape::Form,
+        phrase![Part::Token("na_rm"), " of ", op],
+        verb,
+        expected,
+    );
+    if let Some((x, hint)) = found {
+        fault = fault.found(Part::Expr(Box::new(x))).hint_of(hint);
+    }
+    refusal("rule_na_rm", at, fault)
 }
 
 /// `a < b < c`, refused with `a < b && b < c` as its suggestion.
@@ -570,6 +852,38 @@ mod tests {
     }
 
     #[test]
+    fn reads_calls() {
+        reads(
+            "floor_div(a, 2)",
+            json!({"floor_div": [{"val": ["a"]}, i(2)]}),
+        );
+        reads("n()", json!({"n": []}));
+        reads("is_null(x)", json!({"is_null": [{"val": ["x"]}]}));
+        reads(
+            "sum(x, na_rm = true)",
+            json!({"sum": [{"na_rm": [{"val": ["x"]}]}]}),
+        );
+        reads(
+            "quantile(x, 0.9, na_rm = true)",
+            json!({"quantile": [{"na_rm": [{"val": ["x"]}, 0.9]}]}),
+        );
+        reads(
+            "abs(x, y)",
+            json!({"abs": [{"val": ["x"]}, {"val": ["y"]}]}),
+        );
+        reads(
+            "pkg::f(p = 1, q = a)",
+            json!({"call": ["pkg::f", "p", i(1), "q", {"val": ["a"]}]}),
+        );
+        reads("each()", json!({"each": []}));
+        reads(
+            r#"each("alpha", "beta", base_type = "double", exclude = ["a", "b"])"#,
+            json!({"each": ["names", ["alpha", "beta"], "base_type", ["double"], "exclude", ["a", "b"]]}),
+        );
+        reads("each(names = [])", json!({"each": ["names", []]}));
+    }
+
+    #[test]
     fn reads_if_flat_nested_and_bare() {
         let v = |s: &str| json!({"val": [s]});
         let (a, b, c, d, e) = (v("a"), v("b"), v("c"), v("d"), v("e"));
@@ -585,6 +899,10 @@ mod tests {
         reads(
             "1 + (if a { b } else { c })",
             json!({"+": [i(1), {"if": [a, b, c]}]}),
+        );
+        reads(
+            "max(if a { b } else { c }, 1)",
+            json!({"max": [{"if": [a, b, c]}, i(1)]}),
         );
     }
 
@@ -604,6 +922,7 @@ mod tests {
             "a &&",
             "(a",
             "[1,]",
+            "f(1,)",
             "`a`",
             "`.x`",
             "TRUE",
@@ -611,6 +930,11 @@ mod tests {
             "a.",
             "if a { b } else { c } + 1",
             "1 + if a { b } else { c }",
+            "each(\"a\", base_type = [\"x\"])",
+            "each(exclude = \"a\", base_type = \"b\")",
+            "each(base_type = \"b\", \"a\")",
+            "sum(x, y = 1)",
+            "pkg::f(1)",
         ] {
             let e = parse(t).expect_err(t);
             let code = e.code;
@@ -652,8 +976,43 @@ mod tests {
             refuses("val(x) > 1", "val_in_text"),
             SourceSpan { start: 0, end: 3 }
         );
+        assert_eq!(
+            refuses("cost < sums(x)", "rule_operator"),
+            SourceSpan { start: 7, end: 11 }
+        );
         refuses("if a { b }", "rule_if_without_else");
         refuses("if a { b } else if c { d }", "rule_if_without_else");
+        refuses("sum(x, na_rm = false)", "rule_na_rm");
+        refuses("sum(x, na_rm = 1)", "rule_na_rm");
+        refuses("sum(x, na_rm = true, na_rm = true)", "rule_na_rm");
+        refuses("sum(na_rm = true, x)", "rule_na_rm");
+        refuses("abs(x, na_rm = true)", "rule_na_rm");
+        refuses("na_rm(x)", "rule_na_rm");
+        refuses("my_pkg::f(`p q` = 1)", "rule_syntax");
+    }
+
+    #[test]
+    fn the_unknown_function_names_the_nearest() {
+        let e = parse("sums(x)").expect_err("unknown");
+        assert!(
+            matches!(&*e.fault, Fault::Unknown { nearest: Some(n), .. } if n == "sum"),
+            "{:?}",
+            e.fault
+        );
+    }
+
+    #[test]
+    fn na_rm_false_suggests_the_aggregate_without_it() {
+        let e = parse("sum(x, na_rm = false)").expect_err("false");
+        let hint = e.fault.hint_text(&crate::problem::Neutral).expect("a hint");
+        assert!(hint.contains("sum(x)"), "{hint}");
+    }
+
+    #[test]
+    fn a_call_is_one_level_of_the_depth() {
+        let nested = |n: usize| format!("{}x{}", "abs(".repeat(n), ")".repeat(n));
+        assert!(parse(&nested(MAX_NESTING as usize - 1)).is_ok());
+        refuses(&nested(MAX_NESTING as usize), "too_deep");
     }
 
     #[test]

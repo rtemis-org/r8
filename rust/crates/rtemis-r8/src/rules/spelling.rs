@@ -7,8 +7,9 @@
 //! message, and reading. `&` and `|` are R's elementwise spellings of `and`
 //! and `or`, which R's reader reads and the writer does not write. The
 //! aggregates that take `na_rm` are [`takes_na_rm`]'s.
-//! r8's text spells its binary operators by `R8_INFIX`, which r8's parser
-//! (`rules::parse`) reads.
+//! r8's text spells a function by its key in the IR (`r8_function()`) and
+//! its binary operators by `R8_INFIX`, which r8's parser (`rules::parse`)
+//! reads.
 //! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use crate::ir::Operator;
@@ -133,6 +134,16 @@ pub fn r_spelling(op: Operator, form: Form) -> Option<&'static str> {
         .iter()
         .find(|x| x.op == op && x.form == form)
         .map(|x| x.r)
+}
+
+/// The operator that r8's text calls by the function `name`: each operator
+/// that R writes as a function, and `floor_div`, by its key in the IR (`cat`,
+/// `is_null`, `variance`).
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn r8_function(name: &str) -> Option<Operator> {
+    let op = Operator::parse(name)?;
+    (op == Operator::FloorDiv || SPELLINGS.iter().any(|x| x.op == op && x.form == Function))
+        .then_some(op)
 }
 
 /// r8's binary operators, each with its precedence, from `||`, the loosest,
