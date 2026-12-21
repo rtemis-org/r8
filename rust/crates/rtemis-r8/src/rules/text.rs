@@ -6,9 +6,11 @@
 //! the names that rules call them, fields with `$`, and constants as literals;
 //! an expression without such a form, such as an operator that the dialect
 //! does not define, is its JSON text. A name of a field or a column that is not
-//! an identifier ([`crate::name::is_identifier`]) is written in backticks, with
-//! a backslash before each backtick and backslash inside it, as R reads it:
-//! `` `Sepal.Length` ``, `` `Age (years)` ``. A double is its shortest exact
+//! an identifier ([`crate::name::is_identifier`]), or that is one of r8's
+//! reserved words (`true`, `false`, `null`, `if`, `else`, `in`, and `val`), is
+//! written in backticks, with a backslash before each backtick and backslash
+//! inside it, as R reads it: `` `Sepal.Length` ``, `` `Age (years)` ``,
+//! `` `true` ``. A double is its shortest exact
 //! text, an integer literal the host's ([`Syntax::integer`]): `1L` in R, which
 //! R reads back as an integer, and `1` in the host-neutral syntax; a vector of
 //! constants is `c(...)`.
@@ -98,11 +100,11 @@ fn is_na_rm(e: &Logic) -> bool {
     matches!(e, Logic::Call { op: Operator::NaRm, args, .. } if !args.is_empty())
 }
 
-/// A name of a field or a column: as it is where it is an identifier, and in
-/// backticks otherwise, each backtick and backslash inside them after a
-/// backslash.
+/// A name of a field or a column: as it is where it is a bare name
+/// ([`crate::name::is_bare_name`]), and in backticks otherwise, each backtick
+/// and backslash inside them after a backslash.
 fn name(s: &str) -> String {
-    if crate::name::is_identifier(s) {
+    if crate::name::is_bare_name(s) {
         return s.to_string();
     }
     let mut out = String::with_capacity(s.len() + 2);
@@ -453,6 +455,11 @@ mod tests {
         assert_eq!(t(json!({"val": ["a`b"]})), "`a\\`b`");
         assert_eq!(t(json!({"val": ["a\\b"]})), "`a\\\\b`");
         assert_eq!(t(json!({"val": ["if"]})), "`if`");
+        for word in ["true", "false", "null", "val", "in"] {
+            assert_eq!(t(json!({"val": [word]})), format!("`{word}`"));
+            assert_eq!(t(json!({"val": ["a", word]})), format!("a$`{word}`"));
+        }
+        assert_eq!(t(json!({"val": ["value"]})), "value");
         assert_eq!(t(json!({"val": ["kernel", "gamma"]})), "kernel$gamma");
         assert_eq!(
             t(json!({"all": [{"val": ["v"]}, {">": [{"val": [".x", "a b"]}, 0]}]})),

@@ -524,7 +524,7 @@ test_that("a comparison with a missing constant is refused, in R and in JSONLogi
   expect_true(inherits(S(seed = 1L, n = 1L), "r8_value"))
 })
 
-test_that("a minus of a number and a comparison of a comparison print in parentheses", {
+test_that("a minus of a number, a comparison of a comparison, and a reserved word print in their one spelling", {
   # spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
   for (text in c("x > -(1L)", "x > -(-1L)", "(a < b) == c", "c == (a < b)")) {
     e <- r8_logic(str2lang(text))
@@ -535,6 +535,9 @@ test_that("a minus of a number and a comparison of a comparison print in parenth
     r8_logic(quote(x > -(1L))),
     r8_logic(quote(x > -1L))
   ))
+  reserved <- r8_logic(quote(true == a$val))
+  expect_identical(r8_rule_text(reserved), "`true` == a$`val`")
+  expect_identical(r8_logic(str2lang(r8_rule_text(reserved))), reserved)
   each <- r8_logic(quote(each(names = c(), base_type = "double")))
   expect_identical(
     r8_rule_text(each),

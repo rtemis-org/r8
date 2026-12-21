@@ -213,11 +213,22 @@ fn matches_pattern(s: &str) -> bool {
 }
 
 /// `true` when `s` is an identifier, a name that satisfies rules 1 and 2
-/// ([`Name::new`]): the text of a rule writes an identifier as it is, and any
-/// other name of a column or a field in backticks
-/// ([`crate::rules::text::text`]).
+/// ([`Name::new`]).
 pub fn is_identifier(s: &str) -> bool {
     matches_pattern(s) && !R_RESERVED.contains(&s) && !RUST_UNESCAPABLE.contains(&s)
+}
+
+/// The words that r8's rule text reserves: a name among them is written in
+/// backticks.
+pub(crate) const R8_RESERVED: &[&str] = &["true", "false", "null", "if", "else", "in", "val"];
+
+/// `true` when rule text writes the name `s` of a field or a column bare: an
+/// identifier that is none of r8's reserved words ([`R8_RESERVED`]); every
+/// other name is written in backticks. r8's parser and the writer of rule text
+/// read this one predicate, so that a name has one spelling.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+pub(crate) fn is_bare_name(s: &str) -> bool {
+    is_identifier(s) && !R8_RESERVED.contains(&s)
 }
 
 /// `true` when `s` is a reserved word of Rust, Python, or ECMAScript (rule 3).

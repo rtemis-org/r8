@@ -810,6 +810,29 @@
       "expect": {
         "text": "each(names = c(), base_type = \"double\")"
       }
+    },
+    {
+      "id": "a-reserved-word-as-a-name",
+      "description": "A field or a column named by one of r8's reserved words, `true`, `false`, `null`, `if`, `else`, `in`, or `val`, is written in backticks, in every name of a path.",
+      "op": "text",
+      "input": {
+        "===": [
+          {
+            "val": [
+              "true"
+            ]
+          },
+          {
+            "val": [
+              "a",
+              "val"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "`true` == a$`val`"
+      }
     }
   ]
 }

@@ -12,16 +12,12 @@
 
 use crate::ir::build::call;
 use crate::ir::{Double, FieldPath, Logic, Operator};
-use crate::name::{Name, is_identifier, nearest};
+use crate::name::{Name, is_bare_name, nearest};
 use crate::rules::INTEGER_MIN;
 use crate::rules::fault::{Among, Fault, Part, Phrase, Shape, if_without_else, phrase};
 use crate::rules::lex::{Parse, ParseError, SourceSpan, Tok, lex, refusal, syntax};
 use crate::rules::spelling::{R8_COMPARISON, R8_INFIX, R8_PREFIX, r8_function, takes_na_rm};
 use crate::validate::MAX_NESTING;
-
-/// The words that r8's text reserves: a name among them is written in
-/// backticks.
-const RESERVED: &[&str] = &["true", "false", "null", "if", "else", "in", "val"];
 
 /// The order of the arguments of `each()`.
 const EACH_ORDER: &str = "names, base_type, starts_with, ends_with, matches, exclude";
@@ -629,7 +625,7 @@ fn number(text: &str, double: bool, negative: bool, at: SourceSpan) -> Parse<Bui
 /// Refuses a bare name that r8's text writes in backticks, and a name in
 /// backticks that it writes bare.
 fn bare_or_ticked(name: &str, ticked: bool, at: SourceSpan) -> Parse<()> {
-    let bare = is_identifier(name) && !RESERVED.contains(&name);
+    let bare = is_bare_name(name);
     if ticked && name == ".x" {
         return Err(refusal(
             "rule_syntax",
