@@ -36,6 +36,8 @@ mod extremes;
 pub mod fault;
 mod kernel;
 pub mod key_cells;
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod lex;
 pub mod parallel;
 pub mod read;
 mod rows;
