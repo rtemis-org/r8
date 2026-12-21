@@ -2158,7 +2158,16 @@ impl Compiler<'_> {
             Operator::InBounds => return self.in_bounds(args, path),
             Operator::Disjoint => return self.disjoint(args, path),
             Operator::If => {
-                if !self.arity(op, args, 3..=usize::MAX, path) || args.len().is_multiple_of(2) {
+                // An even count of operands has no final value; fewer than two
+                // has no condition and value. Each raises one condition.
+                if args.len() >= 2 && args.len().is_multiple_of(2) {
+                    return self.error(
+                        "rule_if_without_else",
+                        path,
+                        super::fault::if_without_else(args),
+                    );
+                }
+                if args.len() < 2 {
                     return self.error(
                         "rule_arity",
                         path,

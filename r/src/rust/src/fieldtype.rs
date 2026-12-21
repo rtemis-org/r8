@@ -1437,6 +1437,14 @@ fn path(x: SEXP) -> Option<Vec<String>> {
     }
 }
 
+/// Whether `x` is a call of `if` by its bare name.
+fn is_if_call(x: SEXP) -> bool {
+    sexptype(x) == SEXPTYPE::LANGSXP && {
+        let head = unsafe { CAR(x) };
+        sexptype(head) == SEXPTYPE::SYMSXP && symbol_name(head) == "if"
+    }
+}
+
 /// The dialect expression of an R expression of a rule.
 pub(crate) fn logic(x: SEXP) -> Built<Logic> {
     if is_null(x) {
@@ -1502,10 +1510,25 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                 })
                 .collect::<Built<Vec<_>>>()?,
         ),
-        "if" => Ok(build::call(
-            Operator::If,
-            a.iter().map(|&v| logic(v)).collect::<Built<Vec<_>>>()?,
-        )),
+        // `if (a) b else if (c) d else e` is the IR's flat form,
+        // `{"if": [a, b, c, d, e]}`: an `if` after `else` adds its operands to
+        // the outer one. A parenthesized `if` after `else` is a call of `(`,
+        // the nested form. spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+        "if" => {
+            let mut operands = Vec::with_capacity(a.len());
+            let mut rest = a;
+            while let [condition, value, otherwise] = rest.as_slice()
+                && is_if_call(*otherwise)
+            {
+                operands.push(logic(*condition)?);
+                operands.push(logic(*value)?);
+                rest = args(*otherwise);
+            }
+            for &v in &rest {
+                operands.push(logic(v)?);
+            }
+            Ok(build::call(Operator::If, operands))
+        }
         "is_variant" => match a.as_slice() {
             [v, name] => build::is_variant(
                 logic(*v)?,
@@ -1596,6 +1619,7 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                 let names = arg_names(x);
                 let mut operands = Vec::with_capacity(a.len());
                 let mut skip = false;
+                let mut na_rm_given = false;
                 for (v, n) in a.iter().zip(&names) {
                     match n.as_str() {
                         "" => operands.push(logic(*v)?),
@@ -1603,6 +1627,13 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                             operands.push(logic(*v)?)
                         }
                         "na.rm" if takes_na_rm(op) => {
+                            // A rule takes one `na.rm`; a second is refused.
+                            if std::mem::replace(&mut na_rm_given, true) {
+                                return Err(BuildError::RuleArgument {
+                                    rule_function,
+                                    argument: "na.rm".to_string(),
+                                });
+                            }
                             skip = match literal(*v) {
                                 Some(Ok(Logic::Bool(b))) => b,
                                 _ => return Err(BuildError::NaRm { rule_function }),

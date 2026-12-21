@@ -331,7 +331,9 @@ impl Message for BuildError {
                 rule_function: function,
                 argument,
             } => {
-                if function == "quantile" {
+                if argument == "na.rm" {
+                    format!("`{function}()` of rules takes `na.rm` once.")
+                } else if function == "quantile" {
                     format!(
                         "`quantile()` of rules takes `probs` and `na.rm` and no argument `{argument}`: one probability, by the linear interpolation of R's type 7."
                     )

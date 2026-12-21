@@ -28,12 +28,12 @@
 29	host:r-io/src/rust/src:wording  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
 293	host:r/R:codes  # raised 2026-12-19: r8from_json()'s refusal of unregistered types names its code in R
 135	host:r/R:descriptions  # raised 2026-12-19: The raises of the message `rule_aggregate_na`
-13467	host:r/R:lines  # raised 2026-12-20: The raise of 14b-2c, a codec's refusal of a nested value, a file, or a default reaches R as its record
+13452	host:r/R:lines  # raised 2026-12-20: The raise of 14b-2c, a codec's refusal of a nested value, a file, or a default reaches R as its record
 15	host:r/R:raises
 613	host:r/R:wording  # raised 2026-12-19: The closings that R passes to a record count against R's wording until step 7
 107	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
-33785	host:r/src/rust/src:lines  # raised 2026-12-20: The raise of 14b-3, a service's refusal reaches R as its record; raised 2026-12-20: a rule without a compiled form is refused
+33809	host:r/src/rust/src:lines  # raised 2026-12-20: The raise of 14b-3, a service's refusal reaches R as its record; raised 2026-12-20: a rule without a compiled form is refused
 89	host:r/src/rust/src:raises
 794	host:r/src/rust/src:wording
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes

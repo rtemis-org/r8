@@ -160,6 +160,45 @@ impl Example {
     }
 }
 
+/// The fault of an `if` of an even count of operands, which has no final
+/// value: the hint gives a rule's forms, `rule(b, when = a)` for one condition
+/// and the `if` with `TRUE` as its final value, and a calculation's, the `if`
+/// with `NA`, since the compiler does not know which of the two the expression
+/// is. spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+pub(crate) fn if_without_else(args: &[&Logic]) -> Fault {
+    let with_final = |last: Logic| {
+        Part::Expr(Box::new(op(
+            Operator::If,
+            args.iter().map(|x| (*x).clone()).chain([last]).collect(),
+        )))
+    };
+    let mut hint = vec![Part::Words("write ")];
+    if let [condition, value] = args {
+        hint.push(Part::Call(Box::new(call(
+            "R8::rule",
+            &[
+                ("", CallExpr::Expression((*value).clone())),
+                ("when", CallExpr::Expression((*condition).clone())),
+            ],
+        ))));
+        hint.push(Part::Words(" or "));
+    }
+    hint.extend([
+        with_final(Logic::Bool(true)),
+        Part::Words(" in a rule and "),
+        with_final(Logic::Null),
+        Part::Words(" in a calculation"),
+    ]);
+    Fault::wrong(
+        Shape::Arity,
+        Operator::If,
+        "takes",
+        "a final value after its conditions and values",
+    )
+    .found(Part::Count(args.len(), "operand", "operands"))
+    .hint(Phrase(hint))
+}
+
 /// An operand of an operation in a document's own form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DocOperand {
@@ -216,6 +255,8 @@ pub enum Part {
     Expr(Box<Logic>),
     /// An example of the dialect.
     Example(Example),
+    /// A call of R8, as the host writes it: `rule(b, when = a)`.
+    Call(Box<CallExpr>),
     /// A token of the dialect with one spelling: `.x`, `na.rm = TRUE`, `NA`.
     Token(&'static str),
     /// A name of a field, a column, a parameter, or an entry.
@@ -329,6 +370,7 @@ impl Part {
             Part::Op(op) => ticked(out, &super::text::operator_in(*op, s)),
             Part::Expr(e) => ticked(out, &super::text::text_in(e, s)),
             Part::Example(x) => ticked(out, &x.text(s)),
+            Part::Call(c) => ticked(out, &s.call(c)),
             Part::Token(t) => ticked(out, t),
             Part::Name(n) => out.push_str(&s.name(n)),
             Part::TypeName(q) => ticked(out, q),

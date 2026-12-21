@@ -964,7 +964,7 @@ calc <- function(expr, ..., type = NULL, names = NULL) {
   if (is.call(e) && identical(e[[1L]], as.name("quote"))) {
     e <- e[[2L]]
   }
-  calc_value(e, env, type, names)
+  calc_value(e, env, type = type, names = names)
 } # /R8::calc
 
 
@@ -973,6 +973,7 @@ calc <- function(expr, ..., type = NULL, names = NULL) {
 #'
 #' @param e The unevaluated expression.
 #' @param env Environment: Where `calc()` or `calcs()` is called.
+#' @param given Logical: Whether `e` is a call of `val()` given to `calcs()`.
 #' @param type Optional `r8_field_type`: The column type, `calc(type = )`.
 #' @param names Optional Character: The names, `calc(names = )`.
 #'
@@ -980,7 +981,7 @@ calc <- function(expr, ..., type = NULL, names = NULL) {
 #'
 #' @keywords internal
 #' @noRd
-calc_value <- function(e, env, type = NULL, names = NULL) {
+calc_value <- function(e, env, given = FALSE, type = NULL, names = NULL) {
   if (!is.null(type) && !r8_is_column_type(type)) {
     refuse_argument("type", type, "column_type")
   }
@@ -991,7 +992,7 @@ calc_value <- function(e, env, type = NULL, names = NULL) {
     names <- argument_value(names, "names", "strings")
   }
   calls <- new.env(parent = emptyenv())
-  e <- rule_expr(e, env, calls)
+  e <- if (given) val_value(e, env, TRUE) else rule_expr(e, env, calls)
   out <- unwrap(r8_rule(e, NULL, NULL, NULL))
   out <- list(
     expr = out[["invariant"]],
@@ -1073,28 +1074,21 @@ calcs <- function(...) {
     ) {
       r8_fail("calcs_splice", text = deparsed(e))
     }
-    if (
-      is.call(e) &&
-        is_rule_fn(e[[1L]], "val") &&
-        length(e) == 2L &&
-        inherits(
-          tryCatch(eval(e[[2L]], env), error = function(cnd) NULL),
-          "r8_calc"
-        )
-    ) {
-      r8_fail("calcs_stored", text = deparsed(e), name = deparsed(e[[2L]]))
-    }
+    given <- is.call(e) && is_rule_fn(e[[1L]], "val")
     if (is.name(e) && inherits(get0(as.character(e), envir = env), "r8_calc")) {
       r8_fail("calcs_stored", text = deparsed(e), name = deparsed(e))
     }
     if (tags[[i]] == "type" || tags[[i]] == "names") {
-      value <- tryCatch(calc_value(e, env), error = function(cnd) cnd)
-      if (inherits(value, "condition")) {
-        r8_fail("calcs_option", name = tags[[i]], text = deparsed(e))
+      # A value that fails to read is refused as an option of calcs(), and a
+      # stored calculation as itself.
+      option <- function(cnd) {
+        if (!inherits(cnd, "r8_error_calcs_stored")) {
+          r8_fail("calcs_option", name = tags[[i]], text = deparsed(e))
+        }
       }
-      out[[i]] <- value
+      out[[i]] <- withCallingHandlers(calc_value(e, env, given), error = option)
     } else {
-      out[[i]] <- calc_value(e, env)
+      out[[i]] <- calc_value(e, env, given)
     }
   }
   if (any(nzchar(tags))) {
@@ -1157,26 +1151,25 @@ is_rule_fn <- function(head, name) {
 #'
 #' @param e The `val()` call.
 #' @param env Environment: Where `rule()` is called.
+#' @param calcs Logical: Whether `e` is given to `calcs()`, which refuses a
+#'   stored calculation.
 #'
 #' @return One constant, or a call to `c()` of constants.
 #'
 #' @keywords internal
 #' @noRd
-val_value <- function(e, env) {
+val_value <- function(e, env, calcs = FALSE) {
   text <- paste(deparse(e), collapse = " ")
   if (length(e) != 2L || (!is.null(names(e)) && nzchar(names(e)[[2L]]))) {
-    r8_fail(
-      "val_arguments",
-      text = text
-    )
+    r8_fail("val_arguments", text = text)
   }
   if (contains_val(e[[2L]])) {
-    r8_fail(
-      "val_nested",
-      text = text
-    )
+    r8_fail("val_nested", text = text)
   }
   v <- eval(e[[2L]], env)
+  if (calcs && inherits(v, "r8_calc")) {
+    r8_fail("calcs_stored", text = deparsed(e), name = deparsed(e[[2L]]))
+  }
   if (inherits(v, "r8_each")) {
     return(each_call(v))
   }
@@ -1199,10 +1192,7 @@ val_value <- function(e, env) {
     !anyNA(v) &&
     (!is.double(v) || all(is.finite(v)))
   if (!ok) {
-    r8_fail(
-      "val_not_constant",
-      text = text
-    )
+    r8_fail("val_not_constant", text = text)
   }
   v <- as.vector(v)
   if (length(v) == 1L) {

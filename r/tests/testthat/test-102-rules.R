@@ -523,3 +523,70 @@ test_that("a comparison with a missing constant is refused, in R and in JSONLogi
   )
   expect_true(inherits(S(seed = 1L, n = 1L), "r8_value"))
 })
+
+test_that("else if is the flat form of if, and a parenthesized if after else the nested one", {
+  # spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+  flat <- r8_logic(quote(
+    if (a > 0) {
+      1
+    } else if (a < 0) {
+      -1
+    } else {
+      0
+    }
+  ))
+  expect_length(flat[["if"]], 5L)
+  nested <- r8_logic(quote(if (a > 0) 1 else (if (a < 0) -1 else 0)))
+  expect_length(nested[["if"]], 3L)
+  expect_named(nested[["if"]][[3L]], "if")
+  expect_identical(
+    r8_rule_text(flat),
+    "if (a > 0) 1 else if (a < 0) -1 else 0"
+  )
+  expect_identical(
+    r8_rule_text(nested),
+    "if (a > 0) 1 else (if (a < 0) -1 else 0)"
+  )
+  expect_identical(r8_logic(parse(text = r8_rule_text(flat))[[1L]]), flat)
+  expect_identical(r8_logic(parse(text = r8_rule_text(nested))[[1L]]), nested)
+})
+
+test_that("an if without else is one problem of its declaration, with a rule's forms", {
+  declare_in("rulesifelse", {
+    e <- tryCatch(
+      new_struct(
+        "S",
+        fields = list(a = type_double()),
+        rules = list(rule(if (a > 0) a < 10, description = "m", id = "IF"))
+      ),
+      error = identity
+    )
+    expect_s3_class(e, "r8_error_declaration_failed")
+    msg <- conditionMessage(e)
+    expect_match(msg, "rule_if_without_else", fixed = TRUE)
+    expect_false(grepl("rule_arity", msg, fixed = TRUE))
+    expect_match(msg, "rule(a < 10, when = a > 0)", fixed = TRUE)
+  })
+})
+
+test_that("an aggregate takes na.rm once", {
+  expect_error(
+    rule(sum(x, na.rm = TRUE, na.rm = FALSE) > 0),
+    "`sum()` of rules takes `na.rm` once.",
+    fixed = TRUE,
+    class = "r8_error_unknown_rule_argument"
+  )
+})
+
+test_that("calcs() evaluates the argument of val() once", {
+  n <- 0L
+  f <- function() {
+    n <<- n + 1L
+    2
+  }
+  out <- calcs(x = val(f()))
+  expect_identical(n, 1L)
+  expect_s3_class(out[["x"]], "r8_calc")
+  stored <- calc(a + 1)
+  expect_error(calcs(x = val(stored)), class = "r8_error_calcs_stored")
+})

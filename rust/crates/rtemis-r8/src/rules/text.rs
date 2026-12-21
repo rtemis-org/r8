@@ -42,6 +42,9 @@ struct Writer<'s> {
 fn precedence(op: Operator, unary: bool) -> Option<u8> {
     Some(match op {
         Operator::Pow => 9,
+        // An `if` as an operand takes parentheses: R reads `if (a) b else c + 1`
+        // as `if (a) b else (c + 1)`.
+        Operator::If => 0,
         Operator::Sub if unary => 8,
         Operator::In => 7,
         Operator::FloorMod | Operator::FloorDiv => 7,
@@ -172,6 +175,17 @@ impl Writer<'_> {
         }
     }
 
+    /// The text of a value of an `if`: in parentheses where it is an `if`,
+    /// which R would read as the next `else if`.
+    fn branch(&self, e: &Logic) -> String {
+        match e {
+            Logic::Call {
+                op: Operator::If, ..
+            } => format!("({})", self.write(e)),
+            _ => self.write(e),
+        }
+    }
+
     fn write(&self, e: &Logic) -> String {
         match e {
             Logic::Null => "NA".to_string(),
@@ -244,11 +258,24 @@ impl Writer<'_> {
                         }
                         format!("each({})", parts.join(", "))
                     }
-                    (Operator::If, 2 | 3) => {
-                        let mut t =
-                            format!("if ({}) {}", self.write(&args[0]), self.write(&args[1]));
-                        if let Some(no) = args.get(2) {
-                            t.push_str(&format!(" else {}", self.write(no)));
+                    // Each condition and value, `else if` between them, then
+                    // the final value after `else`: the IR's flat form. A value
+                    // that is an `if` takes parentheses, the nested form.
+                    (Operator::If, n) if n >= 2 => {
+                        let mut t = String::new();
+                        for (i, pair) in args.chunks(2).enumerate() {
+                            if i > 0 {
+                                t.push_str(" else ");
+                            }
+                            match pair {
+                                [condition, value] => t.push_str(&format!(
+                                    "if ({}) {}",
+                                    self.write(condition),
+                                    self.branch(value)
+                                )),
+                                [last] => t.push_str(&self.branch(last)),
+                                _ => {}
+                            }
                         }
                         t
                     }
@@ -328,6 +355,23 @@ mod tests {
             "(a || b) && c"
         );
         assert_eq!(t(json!({"if": [{"val": ["a"]}, 1, 2]})), "if (a) 1 else 2");
+        assert_eq!(
+            t(json!({"if": [{"val": ["a"]}, 1, {"val": ["c"]}, 2, 3]})),
+            "if (a) 1 else if (c) 2 else 3"
+        );
+        assert_eq!(
+            t(json!({"if": [{"val": ["a"]}, 1, {"if": [{"val": ["c"]}, 2, 3]}]})),
+            "if (a) 1 else (if (c) 2 else 3)"
+        );
+        assert_eq!(
+            t(json!({"+": [{"if": [{"val": ["a"]}, 1, 2]}, 1]})),
+            "(if (a) 1 else 2) + 1"
+        );
+        assert_eq!(
+            t(json!({"+": [1, {"if": [{"val": ["a"]}, 1, 2]}]})),
+            "1 + (if (a) 1 else 2)"
+        );
+        assert_eq!(t(json!({"if": [{"val": ["a"]}, 1]})), "if (a) 1");
         assert_eq!(
             t(json!({"/": [{"val": ["w"]}, {"^": [{"val": ["h"]}, 2]}]})),
             "w / h^2"

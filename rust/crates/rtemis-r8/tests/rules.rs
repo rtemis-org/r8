@@ -531,3 +531,44 @@ fn a_computed_field_has_one_problem_for_each_fault() {
         ));
     }
 }
+
+/// An `if` of an even count of operands has no final value and raises one
+/// condition, `rule_if_without_else`, whose hint gives a rule's and a
+/// calculation's forms; an `if` of one operand raises one `rule_arity`.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+#[test]
+fn an_if_without_else_raises_one_condition_with_its_forms() {
+    let doc = svm_doc();
+    let condition = json!({">": [{"val": ["cost"]}, 0]});
+    let value = json!({"<": [{"val": ["cost"]}, 10]});
+    let e = refused(&doc, 1, json!({"invariant": {"if": [condition, value]}}));
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert_eq!(
+        (e[0].code, e[0].path.as_str()),
+        ("rule_if_without_else", "/invariant/if")
+    );
+    let r = rtemis_r8::problem::r::RSyntax;
+    assert_eq!(
+        e[0].fault.sentence(&r),
+        "`if` takes a final value after its conditions and values, found 2 operands; \
+         write `rule(cost < 10, when = cost > 0)` or `if (cost > 0) cost < 10 else TRUE` \
+         in a rule and `if (cost > 0) cost < 10 else NA` in a calculation"
+    );
+    let e = refused(
+        &doc,
+        1,
+        json!({"invariant": {"if": [condition, value, condition, value]}}),
+    );
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert_eq!(e[0].code, "rule_if_without_else");
+    assert_eq!(
+        e[0].fault.hint_text(&r).as_deref(),
+        Some(
+            "write `if (cost > 0) cost < 10 else if (cost > 0) cost < 10 else TRUE` in a rule \
+             and `if (cost > 0) cost < 10 else if (cost > 0) cost < 10 else NA` in a calculation"
+        )
+    );
+    let e = refused(&doc, 1, json!({"invariant": {"if": [condition]}}));
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert_eq!(e[0].code, "rule_arity");
+}
