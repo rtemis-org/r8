@@ -351,6 +351,14 @@ impl Item {
                 item.nearest = e.nearest.as_ref().map(|n| s.name(n));
                 item.rename = true;
             }
+            Problem::MemberOrder { of, after } => {
+                item.expected = format!("the members of `{of}` in declared order");
+                item.received = Some(format!("{whole} after {}", s.name(after)));
+            }
+            Problem::MemberRepeated { of } => {
+                item.expected = format!("each member of `{of}` once");
+                item.received = Some(format!("{whole} twice"));
+            }
             Problem::UnknownColumn { names } => {
                 item.expected = if names.is_empty() {
                     "a column of the table".to_string()

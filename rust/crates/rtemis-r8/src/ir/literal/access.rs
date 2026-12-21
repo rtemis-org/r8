@@ -3,12 +3,12 @@
 
 use std::borrow::Cow;
 
-use super::Literal;
+use super::{Literal, VariantValue};
 use crate::access::{
     Access, Codes, Dense, Factor, Form, HostZone, MISSING_CODE, Names, Read, SemiNode, Sparse,
     Table, Unnamed,
 };
-use crate::ir::{EnumDef, FieldType};
+use crate::ir::{EnumDef, FieldType, VariantKind};
 use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
 use crate::problem::{ValueForm, ValueKind};
@@ -354,9 +354,41 @@ impl<'a> Access<'a> for LiteralRef<'a> {
             .unwrap_or_default()
     }
 
-    fn variant(self, name: &QualifiedName, _def: &EnumDef) -> Read<Cow<'a, str>> {
+    fn keeps_member_order(self) -> bool {
+        true
+    }
+
+    /// The variant of a [`Literal::Variant`], whose payload is of its
+    /// declared kind: a unit variant holds no member, a struct variant its
+    /// fields, and a newtype variant its struct's. A variant that `def` does
+    /// not declare is the validator's to refuse.
+    fn variant(self, name: &QualifiedName, def: &EnumDef) -> Read<Cow<'a, str>> {
         match self.inner() {
-            Some(Literal::Variant { name: v, .. }) => Ok(Cow::Borrowed(v)),
+            Some(Literal::Variant { name: v, value }) => {
+                let declared = def.variants.iter().find(|d| d.name.as_str() == &**v);
+                if let Some(d) = declared {
+                    let kind = |k: &VariantKind| match k {
+                        VariantKind::Unit => "unit",
+                        VariantKind::Struct { .. } => "struct",
+                        VariantKind::Newtype { .. } => "newtype",
+                    };
+                    let held = match value {
+                        VariantValue::Unit => "unit",
+                        VariantValue::Struct(_) => "struct",
+                        VariantValue::Newtype(_) => "newtype",
+                    };
+                    if kind(&d.kind) != held {
+                        return Err(Form::new(
+                            "type_mismatch",
+                            format!(
+                                "the variant `{v}` of `{name}` is a {} variant, and the value holds the payload of a {held} variant",
+                                kind(&d.kind)
+                            ),
+                        ));
+                    }
+                }
+                Ok(Cow::Borrowed(v))
+            }
             _ => Err(Form::problem(
                 "type_mismatch",
                 crate::problem::Problem::ValueOf {

@@ -1504,6 +1504,14 @@ pub trait Access<'a>: Copy + 'a {
                 .zip(fields)
                 .all(|(k, f)| k == f.name.as_str())
     }
+    /// Whether the form holds a record's members in declared order, each
+    /// once, as a typed literal does ([`crate::ir::LiteralRef`]), so that
+    /// the validator refuses a member out of that order (`member_order`)
+    /// or repeated (`member_repeated`). A document's members and a host's
+    /// are read in any order.
+    fn keeps_member_order(self) -> bool {
+        false
+    }
     /// The variant of a value of the enum `name`.
     fn variant(self, name: &QualifiedName, def: &EnumDef) -> Read<Cow<'a, str>>;
     /// The concrete type of a `dyn(trait)` value, and the member of the

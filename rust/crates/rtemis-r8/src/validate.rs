@@ -3672,17 +3672,19 @@ impl<'l> Validator<'l, '_> {
         allowed: &[&str],
     ) {
         if !v.members_in_order(fields) {
-            let is_field = |k: &str| match compiled {
-                Some(o) => o.position(k).is_some(),
-                None => fields.iter().any(|f| f.name.as_str() == k),
+            let index = crate::name_index::NameIndex::new(fields.len());
+            let position = |k: &str| match compiled {
+                Some(o) => o.position(k),
+                None => index.find(k, |i| fields[i].name.as_str()).first(),
             };
-            for k in v.members() {
-                if !allowed.contains(&k.as_ref()) && !is_field(&k) {
+            let members = v.members();
+            for k in &members {
+                if !allowed.contains(&k.as_ref()) && position(k).is_none() {
                     if self.options.drop_members {
-                        self.change("members_dropped", &P::Key(path, &k), Converted::Member);
+                        self.change("members_dropped", &P::Key(path, k), Converted::Member);
                         continue;
                     }
-                    let nearest = crate::name::nearest(&k, fields.iter().map(|f| f.name.as_str()))
+                    let nearest = crate::name::nearest(k, fields.iter().map(|f| f.name.as_str()))
                         .map(str::to_string);
                     let names = if fields.len() <= crate::problem::LISTED_NAMES {
                         fields.iter().map(|f| f.name.to_string()).collect()
@@ -3691,7 +3693,7 @@ impl<'l> Validator<'l, '_> {
                     };
                     self.report(
                         "unknown_field",
-                        &P::Key(path, &k),
+                        &P::Key(path, k),
                         Problem::UnknownField {
                             of: owner.to_string(),
                             names,
@@ -3699,6 +3701,39 @@ impl<'l> Validator<'l, '_> {
                         None,
                         nearest,
                     );
+                }
+            }
+            // A typed literal holds the members in declared order, each
+            // once: one pass in their order, with the furthest position
+            // read so far and the positions read.
+            if v.keeps_member_order() {
+                let mut seen = vec![false; fields.len()];
+                let mut furthest: Option<usize> = None;
+                for k in &members {
+                    let Some(p) = position(k) else { continue };
+                    if std::mem::replace(&mut seen[p], true) {
+                        self.report(
+                            "member_repeated",
+                            &P::Key(path, k),
+                            Problem::MemberRepeated {
+                                of: owner.to_string(),
+                            },
+                            None,
+                            None,
+                        );
+                    } else if let Some(q) = furthest.filter(|&q| q > p) {
+                        self.report(
+                            "member_order",
+                            &P::Key(path, k),
+                            Problem::MemberOrder {
+                                of: owner.to_string(),
+                                after: fields[q].name.to_string(),
+                            },
+                            None,
+                            None,
+                        );
+                    }
+                    furthest = Some(furthest.map_or(p, |q| q.max(p)));
                 }
             }
         }

@@ -173,7 +173,7 @@ struct Every {
     counts: BTreeMap<String, i32>,
     shape: Figure,
     blob: Bytes,
-    meta: serde_json::Value,
+    meta: rtemis_r8::semi_structured::SemiStructured,
     inner: Option<Box<Every>>,
 }
 
@@ -186,6 +186,12 @@ impl Encode for Box<Every> {
     }
     fn decode(v: &serde_json::Value) -> Result<Self, String> {
         Every::decode(v).map(Box::new)
+    }
+    fn to_literal(&self) -> Result<rtemis_r8::ir::Literal, String> {
+        self.as_ref().to_literal()
+    }
+    fn from_literal(l: &rtemis_r8::ir::Literal) -> Result<Self, String> {
+        Every::from_literal(l).map(Box::new)
     }
     fn register(set: &mut rtemis_r8::rules::DocumentSet) {
         Every::register(set);
@@ -203,7 +209,8 @@ fn every_encoding_round_trips_including_a_recursive_type() {
         counts: BTreeMap::from([("x".to_string(), 1)]),
         shape: Figure::Square,
         blob: Bytes(vec![0, 1, 2, 250]),
-        meta: json!({"any": [1, "two"]}),
+        meta: rtemis_r8::semi_structured::SemiStructured::decode(&json!({"any": [1, "two"]}))
+            .unwrap(),
         inner: None,
     };
     let root = Every {
@@ -471,7 +478,10 @@ fn the_baseline_holds() {
         counts: BTreeMap::from([("x".to_string(), 1), ("y".to_string(), 2)]),
         shape: Figure::Square,
         blob: Bytes(vec![0, 1, 2, 250]),
-        meta: json!({"any": [1, "two", 2.5, null, {"b": true}]}),
+        meta: rtemis_r8::semi_structured::SemiStructured::decode(
+            &json!({"any": [1, "two", 2.5, null, {"b": true}]}),
+        )
+        .unwrap(),
         inner: None,
     };
     let text = b.write("every", &chain(2, &leaf), None).unwrap();
@@ -781,5 +791,108 @@ fn a_semi_structured_value_reads_and_writes_its_stored_form() {
     assert_eq!(
         Some(SemiStructured::try_from(Literal::Null).unwrap()).to_literal(),
         Ok(Literal::Null)
+    );
+}
+
+/// The errors of the typed literal `l` of `T`, by code, path, and sentence.
+fn literal_errors<T: rtemis_r8::derive::R8>(
+    l: &rtemis_r8::ir::Literal,
+) -> Vec<(&'static str, String, String)> {
+    rtemis_r8::validate::validate_field_access(
+        rtemis_r8::ir::LiteralRef::new(l),
+        &T::field_type(),
+        &T::declarations(),
+        &mut rtemis_r8::validate::RuleCache::new(),
+    )
+    .into_iter()
+    .map(|e| {
+        let sentence = e.sentence(&rtemis_r8::problem::Neutral).unwrap_or_default();
+        (e.code, e.path, sentence)
+    })
+    .collect()
+}
+
+#[test]
+fn a_typed_literal_holds_each_member_once_in_declared_order() {
+    use rtemis_r8::ir::Literal;
+    let svm = Svm {
+        cost: 2.0,
+        kernel: Kernel::Linear,
+        weights: None,
+        mtry: Some(3),
+    };
+    let Ok(Literal::Record(m)) = svm.to_literal() else {
+        panic!("a struct's literal is a record")
+    };
+    let names: Vec<&str> = m.iter().map(|(k, _)| &**k).collect();
+    assert_eq!(names, ["cost", "kernel", "weights", "mtry"]);
+    assert_eq!(m[2].1, Literal::Null, "a `None` field is a member");
+    assert!(literal_errors::<Svm>(&Literal::Record(m.clone())).is_empty());
+    // A member omitted keeps the others in order.
+    let omitted: Vec<_> = m
+        .iter()
+        .filter(|(k, _)| &**k != "kernel")
+        .cloned()
+        .collect();
+    assert!(literal_errors::<Svm>(&Literal::Record(omitted.into())).is_empty());
+    // Out of order: the member that follows one declared after it.
+    let mut swapped = m.to_vec();
+    swapped.swap(0, 1);
+    assert_eq!(
+        literal_errors::<Svm>(&Literal::Record(swapped.into())),
+        [(
+            "member_order",
+            "/cost".to_string(),
+            "`/cost` follows the member `kernel`, which `rtemis::Svm` declares after it."
+                .to_string()
+        )]
+    );
+    // Repeated, apart: the second.
+    let mut twice = m.to_vec();
+    twice.push(m[0].clone());
+    assert_eq!(
+        literal_errors::<Svm>(&Literal::Record(twice.into())),
+        [(
+            "member_repeated",
+            "/cost".to_string(),
+            "`/cost` appears twice in the value of `rtemis::Svm`.".to_string()
+        )]
+    );
+    // A document's members read in any order: the baseline's case
+    // "svm members reordered".
+}
+
+#[test]
+fn a_variant_holds_the_payload_of_its_kind() {
+    use rtemis_r8::ir::{Literal, VariantValue};
+    let r = Rows::Ranged(Ranges { start: 5 });
+    let l = r.to_literal().unwrap();
+    let Literal::Variant {
+        name,
+        value: VariantValue::Newtype(m),
+    } = &l
+    else {
+        panic!("a newtype variant's literal: {l:?}")
+    };
+    assert!(literal_errors::<Rows>(&l).is_empty());
+    assert_eq!(Rows::from_literal(&l), Ok(r));
+    let as_struct = Literal::Variant {
+        name: name.clone(),
+        value: VariantValue::Struct(m.clone()),
+    };
+    assert_eq!(
+        literal_errors::<Rows>(&as_struct)
+            .into_iter()
+            .map(|(c, p, _)| (c, p))
+            .collect::<Vec<_>>(),
+        [("type_mismatch", String::new())]
+    );
+    assert_eq!(
+        Rows::from_literal(&as_struct),
+        Err("the variant `Ranged` is no value of `demo::Rows`".to_string())
+    );
+    assert_eq!(
+        Rows::from_literal(&Literal::Null),
+        Err("null is no value of `demo::Rows`".to_string())
     );
 }

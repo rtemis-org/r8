@@ -578,7 +578,8 @@ fn constraint(
 }
 
 /// The construction of one field's `rtemis_r8::ir::FieldDef`.
-fn field_def(field: &syn::Field) -> Result<Tokens> {
+/// The `FieldDef` of a named field, and whether the field is sensitive.
+fn field_def(field: &syn::Field) -> Result<(Tokens, bool)> {
     let ident = field.ident.as_ref().expect("named fields");
     let name = field_name(ident);
     if !valid_name(&name) {
@@ -632,7 +633,7 @@ fn field_def(field: &syn::Field) -> Result<Tokens> {
         })?;
     }
     let desc = description(&field.attrs);
-    Ok(quote! {{
+    let def = quote! {{
         let __r8_ty = ::rtemis_r8::derive::constrain(
             <#ty as ::rtemis_r8::derive::Encode>::field_type(),
             ::rtemis_r8::derive::Constraints {
@@ -653,7 +654,8 @@ fn field_def(field: &syn::Field) -> Result<Tokens> {
             inherited_from: ::std::option::Option::None,
             extensions: ::std::option::Option::None,
         }
-    }})
+    }};
+    Ok((def, sensitive))
 }
 
 fn fields_of(fields: &Fields) -> Result<Vec<&syn::Field>> {
@@ -688,6 +690,35 @@ fn field_json(fields: &[&syn::Field]) -> (Vec<Tokens>, Vec<Tokens>, Vec<Tokens>)
     (encode, decode, register)
 }
 
+/// The typed form of named fields: each field bound to its
+/// `binding_ident()` identifier is pushed onto `__r8_m`, the members of the
+/// literal, and read from `__r8_m` with the cursor `__r8_c` in declared
+/// order. A field's refusal names the field, and withholds the value of a
+/// sensitive one.
+fn field_literals(fields: &[&syn::Field], sensitive: &[bool]) -> (Vec<Tokens>, Vec<Tokens>) {
+    let mut encode = Vec::new();
+    let mut decode = Vec::new();
+    for (f, sensitive) in fields.iter().zip(sensitive) {
+        let ident = f.ident.as_ref().unwrap();
+        let name = field_name(ident);
+        let var = binding_ident(ident);
+        encode.push(quote! {
+            __r8_m.push((
+                ::std::boxed::Box::from(#name),
+                ::rtemis_r8::derive::Encode::to_literal(#var)
+                    .map_err(|e| ::rtemis_r8::derive::refusal::field_failed(#name, #sensitive, &e))?,
+            ));
+        });
+        decode.push(quote! {
+            #ident: ::rtemis_r8::derive::Encode::from_literal(
+                ::rtemis_r8::derive::member(__r8_m, &mut __r8_c, #name),
+            )
+            .map_err(|e| ::rtemis_r8::derive::refusal::field_failed(#name, #sensitive, &e))?
+        });
+    }
+    (encode, decode)
+}
+
 fn expand(input: &DeriveInput) -> Result<Tokens> {
     let attrs = type_attrs(&input.attrs)?;
     let ident = &input.ident;
@@ -707,14 +738,17 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             "an R8 type has no generic parameters",
         ));
     }
-    let (def, encode, decode, register) = match &input.data {
+    let (def, encode, decode, register, typed, members) = match &input.data {
         Data::Struct(s) => {
             let (parent, fields) = extends::split(&fields_of(&s.fields)?)?;
-            let defs = fields
+            let (defs, sensitive): (Vec<_>, Vec<_>) = fields
                 .iter()
                 .map(|f| field_def(f))
-                .collect::<Result<Vec<_>>>()?;
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .unzip();
             let (enc, dec, reg) = field_json(&fields);
+            let (lit_enc, lit_dec) = field_literals(&fields, &sensitive);
             let idents: Vec<_> = fields.iter().map(|f| f.ident.as_ref().unwrap()).collect();
             let vars: Vec<_> = idents.iter().map(|i| binding_ident(i)).collect();
             let def = quote! {
@@ -728,6 +762,57 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                     extensions: ::std::collections::BTreeMap::new(),
                 }
             };
+            let typed = quote! {
+                fn to_literal(&self) -> ::std::result::Result<::rtemis_r8::ir::Literal, ::std::string::String> {
+                    ::rtemis_r8::derive::StructMembers::members_to_literal(self)
+                        .map(|m| ::rtemis_r8::ir::Literal::Record(m.into_boxed_slice()))
+                }
+                fn from_literal(l: &::rtemis_r8::ir::Literal) -> ::std::result::Result<Self, ::std::string::String> {
+                    match l {
+                        ::rtemis_r8::ir::Literal::Record(m) => ::rtemis_r8::derive::StructMembers::from_members(m),
+                        other => ::std::result::Result::Err(::rtemis_r8::derive::refusal::not_value_of(#qualified, other)),
+                    }
+                }
+            };
+            let n = fields.len();
+            let (start, base_from, binding) = match &parent {
+                None => (
+                    quote! { ::std::vec::Vec::with_capacity(#n) },
+                    quote! {},
+                    quote! { let Self { #(#idents: #vars),* } = self; },
+                ),
+                Some(p) => {
+                    let (base, ty) = (p.ident, p.ty);
+                    (
+                        quote! { <#ty as ::rtemis_r8::derive::StructMembers>::members_to_literal(__r8_base)? },
+                        quote! { #base: <#ty as ::rtemis_r8::derive::StructMembers>::from_members(__r8_m)?, },
+                        quote! { let Self { #base: __r8_base, #(#idents: #vars),* } = self; },
+                    )
+                }
+            };
+            let members = quote! {
+                impl ::rtemis_r8::derive::StructMembers for #ident {
+                    #[allow(unused_mut)]
+                    fn members_to_literal(
+                        &self,
+                    ) -> ::std::result::Result<
+                        ::std::vec::Vec<(::std::boxed::Box<str>, ::rtemis_r8::ir::Literal)>,
+                        ::std::string::String,
+                    > {
+                        #binding
+                        let mut __r8_m = #start;
+                        #(#lit_enc)*
+                        ::std::result::Result::Ok(__r8_m)
+                    }
+                    #[allow(unused_mut, unused_variables)]
+                    fn from_members(
+                        __r8_m: &[(::std::boxed::Box<str>, ::rtemis_r8::ir::Literal)],
+                    ) -> ::std::result::Result<Self, ::std::string::String> {
+                        let mut __r8_c = 0usize;
+                        ::std::result::Result::Ok(Self { #base_from #(#lit_dec),* })
+                    }
+                }
+            };
             match &parent {
                 None => (
                     quote! { ::rtemis_r8::ir::TypeDef::Struct(#def) },
@@ -739,6 +824,8 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                     },
                     quote! { Ok(Self { #(#dec),* }) },
                     quote! { #(#reg)* },
+                    typed,
+                    members,
                 ),
                 Some(p) => {
                     let (base, ty, changes) = (p.ident, p.ty, &p.changes);
@@ -762,6 +849,8 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                             <#ty as ::rtemis_r8::derive::Encode>::register(set);
                             #(#reg)*
                         },
+                        typed,
+                        members,
                     )
                 }
             }
@@ -772,6 +861,8 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             let mut variant_defs = Vec::new();
             let mut enc_arms = Vec::new();
             let mut dec_arms = Vec::new();
+            let mut to_arms = Vec::new();
+            let mut from_arms = Vec::new();
             let mut reg = Vec::new();
             for v in &e.variants {
                 let vid = &v.ident;
@@ -794,15 +885,30 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                             enc_arms.push(quote! { Self::#vid => Ok(::rtemis_r8::derive::serde_json::json!({#tag: #vname})) });
                         }
                         dec_arms.push(quote! { Some(#vname) => Ok(Self::#vid) });
+                        to_arms.push(quote! {
+                            Self::#vid => ::rtemis_r8::ir::Literal::Variant {
+                                name: ::std::boxed::Box::from(#vname),
+                                value: ::rtemis_r8::ir::VariantValue::Unit,
+                            }
+                        });
+                        from_arms.push(quote! {
+                            ::rtemis_r8::ir::Literal::Variant {
+                                name,
+                                value: ::rtemis_r8::ir::VariantValue::Unit,
+                            } if &**name == #vname => ::std::result::Result::Ok(Self::#vid)
+                        });
                     }
                     Fields::Named(_) => {
                         let fields = fields_of(&v.fields)?;
                         extends::none(&fields)?;
-                        let defs = fields
+                        let (defs, sensitive): (Vec<_>, Vec<_>) = fields
                             .iter()
                             .map(|f| field_def(f))
-                            .collect::<Result<Vec<_>>>()?;
+                            .collect::<Result<Vec<_>>>()?
+                            .into_iter()
+                            .unzip();
                         let (enc, dec, r) = field_json(&fields);
+                        let (lit_enc, lit_dec) = field_literals(&fields, &sensitive);
                         let idents: Vec<_> =
                             fields.iter().map(|f| f.ident.as_ref().unwrap()).collect();
                         let vars: Vec<_> = idents.iter().map(|i| binding_ident(i)).collect();
@@ -825,6 +931,26 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                             }
                         });
                         dec_arms.push(quote! { Some(#vname) => Ok(Self::#vid { #(#dec),* }) });
+                        let n = fields.len();
+                        to_arms.push(quote! {
+                            Self::#vid { #(#idents: #vars),* } => {
+                                let mut __r8_m = ::std::vec::Vec::with_capacity(#n);
+                                #(#lit_enc)*
+                                ::rtemis_r8::ir::Literal::Variant {
+                                    name: ::std::boxed::Box::from(#vname),
+                                    value: ::rtemis_r8::ir::VariantValue::Struct(__r8_m.into_boxed_slice()),
+                                }
+                            }
+                        });
+                        from_arms.push(quote! {
+                            ::rtemis_r8::ir::Literal::Variant {
+                                name,
+                                value: ::rtemis_r8::ir::VariantValue::Struct(__r8_m),
+                            } if &**name == #vname => {
+                                let mut __r8_c = 0usize;
+                                ::std::result::Result::Ok(Self::#vid { #(#lit_dec),* })
+                            }
+                        });
                         reg.extend(r);
                     }
                     Fields::Unnamed(u) if u.unnamed.len() == 1 => {
@@ -855,6 +981,23 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                             }
                         });
                         dec_arms.push(quote! { Some(#vname) => Ok(Self::#vid(::rtemis_r8::derive::Encode::decode(v)?)) });
+                        to_arms.push(quote! {
+                            Self::#vid(#x) => ::rtemis_r8::ir::Literal::Variant {
+                                name: ::std::boxed::Box::from(#vname),
+                                value: ::rtemis_r8::ir::VariantValue::Newtype(
+                                    <#inner as ::rtemis_r8::derive::StructMembers>::members_to_literal(#x)?
+                                        .into_boxed_slice(),
+                                ),
+                            }
+                        });
+                        from_arms.push(quote! {
+                            ::rtemis_r8::ir::Literal::Variant {
+                                name,
+                                value: ::rtemis_r8::ir::VariantValue::Newtype(m),
+                            } if &**name == #vname => ::std::result::Result::Ok(Self::#vid(
+                                <#inner as ::rtemis_r8::derive::StructMembers>::from_members(m)?,
+                            ))
+                        });
                         reg.push(
                             quote! { <#inner as ::rtemis_r8::derive::Encode>::register(set); },
                         );
@@ -893,6 +1036,18 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 quote! { match self { #(#enc_arms),* } },
                 decode,
                 quote! { #(#reg)* },
+                quote! {
+                    fn to_literal(&self) -> ::std::result::Result<::rtemis_r8::ir::Literal, ::std::string::String> {
+                        ::std::result::Result::Ok(match self { #(#to_arms),* })
+                    }
+                    fn from_literal(l: &::rtemis_r8::ir::Literal) -> ::std::result::Result<Self, ::std::string::String> {
+                        match l {
+                            #(#from_arms,)*
+                            other => ::std::result::Result::Err(::rtemis_r8::derive::refusal::not_value_of(#qualified, other)),
+                        }
+                    }
+                },
+                quote! {},
             )
         }
         Data::Union(u) => {
@@ -942,6 +1097,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
     Ok(quote! {
         #rust_stored
         #inheritance
+        #members
         impl ::rtemis_r8::derive::Encode for #ident {
             fn field_type() -> ::rtemis_r8::ir::FieldType {
                 ::rtemis_r8::derive::named_type(#qualified)
@@ -952,6 +1108,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             fn decode(v: &::rtemis_r8::derive::serde_json::Value) -> ::std::result::Result<Self, ::std::string::String> {
                 #decode
             }
+            #typed
             fn register(set: &mut ::rtemis_r8::rules::DocumentSet) {
                 if ::rtemis_r8::derive::register_def(set, #qualified, <Self as ::rtemis_r8::derive::R8>::type_def) {
                     #register

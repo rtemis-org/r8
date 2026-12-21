@@ -344,6 +344,20 @@ pub enum Problem {
         /// The fields, when few.
         names: Vec<String>,
     },
+    /// A member of a record of `of` that follows the member `after`, which
+    /// `of` declares after it: a typed literal holds a record's members in
+    /// declared order.
+    MemberOrder {
+        /// The type's qualified name.
+        of: String,
+        /// The member before it, which `of` declares after it.
+        after: String,
+    },
+    /// A member that a record of `of` holds twice.
+    MemberRepeated {
+        /// The type's qualified name.
+        of: String,
+    },
     /// A name that is not a column of the table.
     UnknownColumn {
         /// The columns, when few.
@@ -942,6 +956,8 @@ impl Problem {
             | Problem::Attributes(_)
             | Problem::ValueAttributes { .. }
             | Problem::UnknownField { .. }
+            | Problem::MemberOrder { .. }
+            | Problem::MemberRepeated { .. }
             | Problem::UnknownColumn { .. }
             | Problem::Repeats { .. }
             | Problem::UnknownType(_)
@@ -1058,6 +1074,8 @@ impl Problem {
             | Problem::Attributes(_)
             | Problem::ValueAttributes { .. }
             | Problem::UnknownField { .. }
+            | Problem::MemberOrder { .. }
+            | Problem::MemberRepeated { .. }
             | Problem::UnknownColumn { .. }
             | Problem::Repeats { .. }
             | Problem::UnknownType(_)
@@ -1153,6 +1171,13 @@ impl Problem {
                 }
                 Problem::Repeats { first } => {
                     format!("{subject} repeats {}", s.path(first))
+                }
+                Problem::MemberOrder { of, after } => format!(
+                    "{subject} follows the member {}, which `{of}` declares after it",
+                    s.name(after)
+                ),
+                Problem::MemberRepeated { of } => {
+                    format!("{subject} appears twice in the value of `{of}`")
                 }
                 Problem::Attributes(found) | Problem::ValueAttributes { found, .. } => {
                     format!(

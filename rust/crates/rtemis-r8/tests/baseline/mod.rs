@@ -79,6 +79,10 @@ impl Baseline {
             Some(t) => value.to_document_in(t),
             None => value.to_document(),
         };
+        match types {
+            Some(t) => typed(name, value, t),
+            None => typed(name, value, &T::declarations()),
+        }
         match written {
             Ok(text) => {
                 self.case(name, format!("  document {text}"));
@@ -100,6 +104,10 @@ impl Baseline {
         };
         let outcome = match read {
             Ok(v) => {
+                match types {
+                    Some(t) => typed(name, &v, t),
+                    None => typed(name, &v, &T::declarations()),
+                }
                 let back = match types {
                     Some(t) => v.to_document_in(t),
                     None => v.to_document(),
@@ -170,4 +178,53 @@ impl Baseline {
             );
         }
     }
+}
+
+/// Checks the typed form of `value` against its JSON form under `types`:
+/// where the JSON form writes, the typed form is the literal of the JSON
+/// form, reads back to itself, and validates with the same errors, by code
+/// and path. A type without a typed form, such as a holder, is skipped.
+fn typed<T: R8>(name: &str, value: &T, types: &dyn TypeLookup) {
+    use rtemis_r8::access::Json;
+    use rtemis_r8::ir::{Literal, LiteralRef};
+    use rtemis_r8::validate::{RuleCache, validate_field_access};
+    let Ok(json) = value.encode() else { return };
+    let l = match value.to_literal() {
+        Ok(l) => l,
+        Err(e) if e.contains("implements no typed form") => return,
+        Err(e) => panic!("{name}: the JSON form writes, and the typed form refuses: {e}"),
+    };
+    let ty = T::field_type();
+    // A JSON form that has no literal, such as one too deep, is one that
+    // validation refuses; the typed form's validation refuses it as well.
+    if let Ok(of) = Literal::of(Json::new(&json), &ty, types) {
+        assert_eq!(
+            l, of,
+            "{name}: the typed form differs from the JSON form's literal"
+        );
+        let back = T::from_literal(&l).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(
+            back.to_literal().as_ref(),
+            Ok(&l),
+            "{name}: the literal reads back"
+        );
+    }
+    let places = |e: Vec<ValueError>| -> Vec<(&'static str, String)> {
+        e.into_iter().map(|e| (e.code, e.path)).collect()
+    };
+    assert_eq!(
+        places(validate_field_access(
+            LiteralRef::new(&l),
+            &ty,
+            types,
+            &mut RuleCache::new()
+        )),
+        places(validate_field_access(
+            Json::new(&json),
+            &ty,
+            types,
+            &mut RuleCache::new()
+        )),
+        "{name}: the typed form validates as the JSON form"
+    );
 }

@@ -322,7 +322,42 @@ assert_eq!((w.lo(), w.hi(), w.label.as_str()), (&1.0, &5.0, "w"));
     label = "a struct that others extend is required here",
     note = "a struct that others extend is declared with `#[r8(extensible)]`"
 )]
-pub trait Extensible: R8 + Clone + Subtype<Self> {}
+pub trait Extensible: R8 + Clone + Subtype<Self> + StructMembers {}
+
+/// The members of the literal of a struct of `#[derive(R8)]`, which the
+/// derive implements for each struct: an extended struct reads and writes
+/// its base's members through it, and a newtype variant its struct's.
+/// spec: R8/class-system#types-declared-in-rust
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is no struct of `#[derive(R8)]`",
+    label = "a newtype variant wraps a struct of `#[derive(R8)]`"
+)]
+pub trait StructMembers: Sized {
+    /// The members of the value's record, each field's literal, in declared
+    /// order; a struct that extends another starts from its base's members.
+    fn members_to_literal(&self) -> Result<Vec<(Box<str>, Literal)>, String>;
+    /// The value of the members `m`, which validation accepted, read in
+    /// declared order; a member that the struct does not declare, such as a
+    /// member of a struct that extends it, is skipped.
+    fn from_members(m: &[(Box<str>, Literal)]) -> Result<Self, String>;
+}
+
+/// The literal of the member `name` of `m`, searched from `*cursor` on, past
+/// which the search moves: the derive reads a struct's fields in declared
+/// order, so each search starts where the last ended. `Literal::Null` where
+/// no member after the cursor is `name`.
+#[doc(hidden)]
+pub fn member<'m>(m: &'m [(Box<str>, Literal)], cursor: &mut usize, name: &str) -> &'m Literal {
+    static NULL: Literal = Literal::Null;
+    for (i, (k, x)) in m.iter().enumerate().skip(*cursor) {
+        if &**k == name {
+            *cursor = i + 1;
+            return x;
+        }
+    }
+    &NULL
+}
 
 /// Declarations that the derive refuses when the crate compiles.
 ///
@@ -1254,6 +1289,18 @@ pub mod refusal {
             format!("{name}: the value is refused, and withheld since the field is sensitive")
         } else {
             format!("{name}: {reason}")
+        }
+    }
+
+    /// The refusal of `l`, a literal of another type than `ty`, a struct or
+    /// an enum of `#[derive(R8)]`: a variant by its name, and another
+    /// literal by its kind.
+    pub fn not_value_of(ty: &str, l: &crate::ir::Literal) -> String {
+        match l {
+            crate::ir::Literal::Variant { name, .. } => {
+                format!("the variant `{name}` is no value of `{ty}`")
+            }
+            other => format!("{} is no value of `{ty}`", other.kind()),
         }
     }
 
