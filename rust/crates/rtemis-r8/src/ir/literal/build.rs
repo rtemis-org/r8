@@ -46,21 +46,6 @@ impl Literal {
         .value(ft, node)
     }
 
-    /// [`Literal::of`], where a table or a sparse matrix within a value of
-    /// `subtype()` or `dyn()` is [`Reason::HolderUnsupported`].
-    pub(crate) fn of_held<'a, A: Access<'a>>(
-        node: A,
-        ft: &FieldType,
-        lookup: &dyn TypeLookup,
-    ) -> Result<Literal, LiteralError> {
-        Builder {
-            lookup,
-            depth: 0,
-            holders: true,
-        }
-        .value(ft, node)
-    }
-
     /// [`Literal::of`] of `node`, a value of the named type `ty` given whole,
     /// as a document holds it: the named type at the root is no level of
     /// nesting, as the validator counts levels, so that each value that
@@ -421,16 +406,32 @@ impl Builder<'_> {
         v: A,
         allowed: &[&str],
     ) -> Result<Members, LiteralError> {
+        // Out of declared order, the position among the members of each
+        // field present, found once through an index of the fields' names.
+        let mut entries: Option<Vec<Option<usize>>> = None;
         if !v.members_in_order(fields) {
-            for k in v.members() {
-                if !allowed.contains(&k.as_ref()) && !fields.iter().any(|f| f.name.as_str() == k) {
-                    return Err(Reason::UnknownMember(k.into()).into());
+            let index = crate::name_index::NameIndex::new(fields.len());
+            let at = entries.insert(vec![None; fields.len()]);
+            for (e, k) in v.members().iter().enumerate() {
+                match index.find(k, |i| fields[i].name.as_str()).first() {
+                    Some(p) => {
+                        at[p].get_or_insert(e);
+                    }
+                    None if allowed.contains(&k.as_ref()) => {}
+                    None => return Err(Reason::UnknownMember(k.as_ref().into()).into()),
                 }
             }
         }
         let mut out = Vec::with_capacity(fields.len());
         for (i, f) in fields.iter().enumerate() {
-            let x = v.member_at(i, f.name.as_str());
+            let name = f.name.as_str();
+            let x = match &entries {
+                None => v.member_at(i, name),
+                Some(at) => match at[i] {
+                    Some(e) => v.member_at_entry(e, name),
+                    None => v.member(name),
+                },
+            };
             if x.is_omitted() {
                 continue;
             }

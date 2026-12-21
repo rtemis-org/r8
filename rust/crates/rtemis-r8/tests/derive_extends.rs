@@ -5,7 +5,7 @@
 #![cfg(feature = "macros")]
 
 use rtemis_r8::R8;
-use rtemis_r8::derive::{Encode, R8 as _, Subtype};
+use rtemis_r8::derive::{FieldValue, R8 as _, Subtype};
 use rtemis_r8::ir::{
     FieldDef, InheritedChange, Literal, StructDef, TypeDef, check_document, extend,
 };
@@ -173,12 +173,22 @@ fn a_childs_declarations_hold_its_ancestors_and_pass_the_checks() {
     }
 }
 
+/// The members of the document of `x`, without its envelope.
+fn body<T: rtemis_r8::derive::R8>(x: &T) -> serde_json::Value {
+    let mut v: serde_json::Value = serde_json::from_str(&x.to_document().unwrap()).unwrap();
+    let m = v.as_object_mut().unwrap();
+    for k in ["$type", "$types", "$declarations"] {
+        m.shift_remove(k);
+    }
+    v
+}
+
 #[test]
-fn a_child_encodes_as_one_object_and_reads_with_its_own_defaults() {
+fn a_child_writes_one_object_and_reads_with_its_own_defaults() {
     let p = pane();
     assert_eq!(
-        p.encode().unwrap(),
-        json!({"lo": 1.0, "hi": 4.0, "unit": null, "label": "w", "number": 3})
+        body(&p),
+        json!({"lo": 1, "hi": 4, "unit": null, "label": "w", "number": 3})
     );
     let text = p.to_document().unwrap();
     assert!(
@@ -403,10 +413,10 @@ fn a_field_takes_any_name() {
         r#type: 5,
     };
     assert_eq!(
-        x.encode().unwrap(),
+        body(&x),
         json!({"m": 1, "v": 2, "e": 3, "set": 4, "type": 5})
     );
-    assert_eq!(Names::decode(&x.encode().unwrap()).unwrap(), x);
+    assert_eq!(Names::from_document(&x.to_document().unwrap()).unwrap(), x);
     assert_eq!(*NamesLike::r#type(&x), 5);
     let y = NamedVariants::Fields {
         m: 1,
@@ -414,7 +424,10 @@ fn a_field_takes_any_name() {
         e: 3,
         inner: 4,
     };
-    assert_eq!(NamedVariants::decode(&y.encode().unwrap()).unwrap(), y);
+    assert_eq!(
+        NamedVariants::from_document(&y.to_document().unwrap()).unwrap(),
+        y
+    );
 }
 
 #[test]
@@ -426,10 +439,10 @@ fn a_newtype_variant_holds_a_child() {
     }
     let f = Figure::Flat(pane().window);
     assert_eq!(
-        f.encode().unwrap(),
-        json!({"lo": 1.0, "hi": 4.0, "unit": null, "label": "w", "type": "Flat"})
+        body(&f),
+        json!({"lo": 1, "hi": 4, "unit": null, "label": "w", "type": "Flat"})
     );
-    assert_eq!(Figure::decode(&f.encode().unwrap()).unwrap(), f);
+    assert_eq!(Figure::from_document(&f.to_document().unwrap()).unwrap(), f);
     let set = Figure::declarations();
     assert!(
         set.find(&QualifiedName::parse("demo::Range").unwrap())

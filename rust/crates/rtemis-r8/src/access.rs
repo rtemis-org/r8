@@ -1500,6 +1500,13 @@ pub trait Access<'a>: Copy + 'a {
     fn member_at(self, _index: usize, name: &str) -> Self {
         self.member(name)
     }
+    /// The member `name`, which the form holds at `entry` among its members
+    /// ([`Access::members`]); a form that reads a member by its position
+    /// reads it there, so that a record of many members read out of
+    /// declared order takes one lookup a member.
+    fn member_at_entry(self, _entry: usize, name: &str) -> Self {
+        self.member(name)
+    }
     /// The names of the members present, for the check of unknown members.
     fn members(self) -> Vec<Cow<'a, str>>;
     /// Whether the members present are the first of `fields`, by name and
@@ -2102,6 +2109,12 @@ pub trait Node<'a>: Copy + std::fmt::Debug + 'a {
     fn get(self, key: &str) -> Option<Self>;
     /// An object's members, in order; `None` for any other node.
     fn entries(self) -> Option<Vec<(&'a str, Self)>>;
+    /// An object's member at position `i`, with its name; `None` for a
+    /// node that reads no member by its position, whose members are read by
+    /// name ([`Node::get`]).
+    fn get_index(self, _i: usize) -> Option<(&'a str, Self)> {
+        None
+    }
     /// An object's number of members; `None` for any other node.
     fn object_len(self) -> Option<usize>;
     /// The node's kind, for a message: "null", "a number", and so on.
@@ -3103,6 +3116,20 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
                 Some(x) => JsonOf::V(x),
                 None => JsonOf::Missing,
             },
+        }
+    }
+
+    fn member_at(self, index: usize, name: &str) -> Self {
+        self.member_at_entry(index, name)
+    }
+
+    fn member_at_entry(self, entry: usize, name: &str) -> Self {
+        match self {
+            JsonOf::V(v) => match v.get_index(entry) {
+                Some((k, x)) if k == name => JsonOf::V(x),
+                _ => self.member(name),
+            },
+            _ => self.member(name),
         }
     }
 

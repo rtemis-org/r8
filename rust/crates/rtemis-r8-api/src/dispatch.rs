@@ -4,7 +4,7 @@
 use std::ffi::CStr;
 use std::ops::Deref;
 
-use rtemis_r8::derive::Encode;
+use rtemis_r8::derive::FieldValue;
 use rtemis_r8::rules::DocumentSet;
 
 use crate::api::Result;
@@ -51,7 +51,7 @@ impl<T: RustStored> Position for T {
     const ENTRY: PositionEntry = PositionEntry::Type(T::TYPE_NAME);
 
     fn register(set: &mut DocumentSet) {
-        <T as Encode>::register(set);
+        <T as FieldValue>::register(set);
     }
 
     type Arg<'a> = Receiver<'a, T>;

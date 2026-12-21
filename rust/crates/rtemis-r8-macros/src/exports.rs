@@ -166,7 +166,7 @@ pub fn expand(a: &Args) -> Result<Tokens> {
                 // The listed types and every type that they and the listed
                 // traits reach, such as the struct of a newtype variant.
                 |_set| {
-                    #(<#types as #api::rtemis_r8::derive::Encode>::register(_set);)*
+                    #(<#types as #api::rtemis_r8::derive::FieldValue>::register(_set);)*
                     #((#traits.register)(_set);)*
                 },
                 &[#(#traits.def),*],

@@ -4,13 +4,13 @@
 //! `from_document_in()`) and checked once (`check_in()`).
 //! `rtemis_r8_api::Buffer<f64>` is measured through R, which resolves the data
 //! symbols of `rtemis-r8-api`, such as `R_NilValue`, when it loads the code.
-//! spec: R8/cleanup/log/design-2026-12-20-encode.md, "The oracle", item 7
+//! spec: R8/cleanup#the-cost-program-of-fieldvalue
 
 use std::sync::Arc;
 
 use rtemis_r8::R8;
 use rtemis_r8::compiled::Snapshot;
-use rtemis_r8::derive::{Bytes, Encode, R8 as Derived, SubtypeOf};
+use rtemis_r8::derive::{Bytes, FieldValue, R8 as Derived, SubtypeOf};
 use rtemis_r8::ir::{FieldType, Mirrored, StructDef, TypeDef};
 use rtemis_r8::name::Name;
 use rtemis_r8::rules::{DocumentSet, NoLookup};
@@ -59,15 +59,9 @@ pub struct Node {
     pub inner: Option<Box<Node>>,
 }
 
-impl Encode for Box<Node> {
+impl FieldValue for Box<Node> {
     fn field_type() -> FieldType {
         Node::field_type()
-    }
-    fn encode(&self) -> Result<Value, String> {
-        self.as_ref().encode()
-    }
-    fn decode(v: &Value) -> Result<Self, String> {
-        Node::decode(v).map(Box::new)
     }
     fn to_literal(&self) -> Result<rtemis_r8::ir::Literal, String> {
         self.as_ref().to_literal()

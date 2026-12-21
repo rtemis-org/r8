@@ -1,28 +1,25 @@
 //! Support for `#[derive(R8)]`: Rust types as R8 types.
 //!
-//! [`Encode`] gives a Rust type its R8 field type, its JSON form, and its
-//! typed form, a [`Literal`] of its field type (`to_literal`, `from_literal`).
-//! It is
+//! [`FieldValue`] gives a Rust type its R8 field type and its typed form, a
+//! [`Literal`] of its field type (`to_literal`, `from_literal`). It is
 //! implemented for `bool`; `i8`, `i16`, `i32`, `u8`, and `u16` (integer);
 //! `u32`, `f32`, `f64`, `i64`, and `u64` (double); `String`; `Vec<T>`;
 //! `Option<T>`; `HashMap<String, T>` and `BTreeMap<String, T>`;
-//! `serde_json::Value` (`type_semi_structured()`); and [`Bytes`] (`type_raw()`).
+//! [`SemiStructured`](crate::semi_structured::SemiStructured)
+//! (`type_semi_structured()`); and [`Bytes`] (`type_raw()`).
 //! `usize` has no implementation, so a field of that type does not compile.
-//! The derive implements [`Encode`] and [`R8`] for a struct or an enum.
+//! The derive implements [`FieldValue`] and [`R8`] for a struct or an enum.
 //!
-//! A derived type validates and encodes through the same checks as a type
-//! declared in R: [`R8::to_document`] validates the encoded value, rules
-//! included, and writes a document; [`R8::from_document`] reads and validates
-//! a document, then decodes it. A struct extends another by embedding it
+//! A derived type validates through the same checks as a type declared in R:
+//! [`R8::to_document`] validates the value's literal, rules included, and
+//! writes a document; [`R8::from_document`] reads and validates a document,
+//! then builds the value from its literal. A struct extends another by embedding it
 //! ([`Extensible`], [`Subtype`]). A field of any struct that extends another
 //! is a [`SubtypeOf`], and one of any implementor of a trait an
 //! [`ImplementorOf`].
 
 use std::collections::{BTreeMap, HashMap};
 
-use serde_json::Value;
-
-use crate::canonical::{read_document, to_document};
 use crate::compiled::Snapshot;
 use crate::identity::{Digest, declaration_hash};
 use crate::ir::{FieldType, InheritedChange, Literal, LiteralError, StructDef, TypeDef};
@@ -33,38 +30,25 @@ use crate::validate::ValueError;
 
 #[doc(hidden)]
 pub use crate::open::implementor_type;
-#[doc(hidden)]
-pub use crate::open::typed::{TypedImplementorOf, TypedSubtypeOf};
 pub use crate::open::{ImplementorOf, SubtypeOf, TraitObject};
-#[doc(hidden)]
-pub use serde_json;
 
-/// A Rust type with an R8 field type and a JSON form.
-pub trait Encode: Sized {
+/// A Rust type with an R8 field type and a typed form.
+pub trait FieldValue: Sized {
     /// The R8 field type of the Rust type.
     fn field_type() -> FieldType;
-    /// The JSON form of a value; an `Err` for a value outside the R8 domain,
-    /// such as `i32::MIN`, which R reads as `NA`.
-    fn encode(&self) -> Result<Value, String>;
-    /// A value from its JSON form, which validation has accepted.
-    fn decode(v: &Value) -> Result<Self, String>;
-    /// The value as a literal of [`field_type`](Encode::field_type); an `Err`
-    /// for a value outside R8's domain. A type that implements no typed form
-    /// gives the `Err` of [`refusal::no_typed_form`].
-    fn to_literal(&self) -> Result<Literal, String> {
-        Err(refusal::no_typed_form(std::any::type_name::<Self>()))
-    }
-    /// The value of a literal of [`field_type`](Encode::field_type) that
+    /// The value as a literal of [`field_type`](FieldValue::field_type); an `Err`
+    /// for a value outside R8's domain, such as `i32::MIN`, which R reads as
+    /// `NA`.
+    fn to_literal(&self) -> Result<Literal, String>;
+    /// The value of a literal of [`field_type`](FieldValue::field_type) that
     /// validation accepted.
-    fn from_literal(_l: &Literal) -> Result<Self, String> {
-        Err(refusal::no_typed_form(std::any::type_name::<Self>()))
-    }
+    fn from_literal(l: &Literal) -> Result<Self, String>;
     /// Adds the declarations of the named types this type reaches.
     fn register(_set: &mut DocumentSet) {}
 }
 
 /// A struct or enum declared in Rust with `#[derive(R8)]`.
-pub trait R8: Encode {
+pub trait R8: FieldValue {
     /// The qualified name, `namespace::Type`.
     const NAME: &'static str;
 
@@ -79,7 +63,7 @@ pub trait R8: Encode {
     /// The declarations of the type and every named type it reaches.
     fn declarations() -> DocumentSet {
         let mut set = DocumentSet::default();
-        <Self as Encode>::register(&mut set);
+        <Self as FieldValue>::register(&mut set);
         set
     }
 
@@ -150,111 +134,30 @@ impl<T: R8> Checked<'_, T> {
 
     /// [`R8::to_document_in`] without the check of the declarations.
     pub fn to_document(&self, value: &T) -> Result<String, Vec<ValueError>> {
-        let mut v = value.encode().map_err(|e| vec![encode_error(e)])?;
-        let name = T::qualified_name();
-        crate::open::name_tags(&mut v, &name, self.types);
-        let errors = crate::validate::validate(&v, &name, self.types);
-        if !errors.is_empty() {
-            return Err(errors);
-        }
-        let hash = |q: &QualifiedName| self.hash(q);
-        Ok(crate::canonical::document_with(
-            crate::access::Json::new(&v),
-            &name,
-            self.types,
-            false,
-            &hash,
-        ))
-    }
-
-    /// [`R8::from_document_in`] without the check of the declarations.
-    pub fn from_document(&self, text: &str) -> Result<T, Vec<ValueError>> {
-        let name = T::qualified_name();
-        let hash = |q: &QualifiedName| self.hash(q);
-        let options = crate::canonical::ReadOptions {
-            any_declaration: false,
-            hash: &hash,
-        };
-        let mut v = crate::canonical::read_document_with(
-            text,
-            &name,
-            self.types,
-            &mut crate::validate::RuleCache::new(),
-            options,
-        )?;
-        crate::open::name_types(&mut v, &name, self.types);
-        crate::open::reading(self.types, || T::decode(&v)).map_err(|e| vec![encode_error(e)])
-    }
-
-    /// [`write_literal_in`] without the check of the declarations, with the
-    /// declaration hashes kept.
-    #[doc(hidden)]
-    pub fn write_literal(&self, value: &T) -> Result<String, Vec<ValueError>> {
         let hash = |q: &QualifiedName| self.hash(q);
         write_typed(value, self.types, &hash)
     }
 
-    /// [`read_literal_in`] without the check of the declarations, with the
-    /// declaration hashes kept.
-    #[doc(hidden)]
-    pub fn read_literal(&self, text: &str) -> Result<T, Vec<ValueError>> {
+    /// [`R8::from_document_in`] without the check of the declarations.
+    pub fn from_document(&self, text: &str) -> Result<T, Vec<ValueError>> {
         let hash = |q: &QualifiedName| self.hash(q);
         read_typed(text, self.types, &hash)
     }
 }
 
+/// `(value, types) -> document`: the value's literal, validated under the
+/// declarations `types`, then written as a document.
+/// spec: R8/class-system#types-declared-in-rust
 fn write<T: R8>(value: &T, types: &dyn TypeLookup) -> Result<String, Vec<ValueError>> {
-    let mut v = value.encode().map_err(|e| vec![encode_error(e)])?;
-    let name = T::qualified_name();
-    crate::open::name_tags(&mut v, &name, types);
-    to_document(&v, &name, types)
-}
-
-fn read<T: R8>(text: &str, types: &dyn TypeLookup) -> Result<T, Vec<ValueError>> {
-    let name = T::qualified_name();
-    let mut v = read_document(text, &name, types)?;
-    crate::open::name_types(&mut v, &name, types);
-    crate::open::reading(types, || T::decode(&v)).map_err(|e| vec![encode_error(e)])
-}
-
-/// `value -> document`: [`R8::to_document`] through the typed form: the
-/// value's literal is validated under the type's declarations, then written
-/// as a document. spec: R8/class-system#types-declared-in-rust
-#[doc(hidden)]
-pub fn write_literal<T: R8>(value: &T) -> Result<String, Vec<ValueError>> {
-    let types = T::declarations();
-    let hash = |q: &QualifiedName| crate::identity::value_declaration_hash(q, &types);
-    write_typed(value, &types, &hash)
-}
-
-/// `(value, types) -> document`: [`write_literal`] under the declarations of
-/// `types`, checked as [`R8::to_document_in`] checks them.
-#[doc(hidden)]
-pub fn write_literal_in<T: R8>(
-    value: &T,
-    types: &dyn TypeLookup,
-) -> Result<String, Vec<ValueError>> {
-    same_declarations::<T>(types)?;
     let hash = |q: &QualifiedName| crate::identity::value_declaration_hash(q, types);
     write_typed(value, types, &hash)
 }
 
-/// `document -> value`: [`R8::from_document`] through the typed form: the
-/// document read and validated into a tree, with each absent field that has
-/// a default given its default, then the literal of the tree and its value.
+/// `(document, types) -> value`: the document read and validated into a
+/// tree under the declarations `types`, with each absent field that has a
+/// default given its default, then the literal of the tree and its value.
 /// spec: R8/class-system#types-declared-in-rust
-#[doc(hidden)]
-pub fn read_literal<T: R8>(text: &str) -> Result<T, Vec<ValueError>> {
-    let types = T::declarations();
-    let hash = |q: &QualifiedName| crate::identity::value_declaration_hash(q, &types);
-    read_typed(text, &types, &hash)
-}
-
-/// `(document, types) -> value`: [`read_literal`] under the declarations of
-/// `types`, checked as [`R8::from_document_in`] checks them.
-#[doc(hidden)]
-pub fn read_literal_in<T: R8>(text: &str, types: &dyn TypeLookup) -> Result<T, Vec<ValueError>> {
-    same_declarations::<T>(types)?;
+fn read<T: R8>(text: &str, types: &dyn TypeLookup) -> Result<T, Vec<ValueError>> {
     let hash = |q: &QualifiedName| crate::identity::value_declaration_hash(q, types);
     read_typed(text, types, &hash)
 }
@@ -714,23 +617,11 @@ pub fn extend<P: Extensible>(mut child: StructDef, changes: &[Inherited]) -> Typ
     TypeDef::Struct(child)
 }
 
-/// The members of the JSON form of an embedded parent, which the child's
-/// object continues.
-#[doc(hidden)]
-pub fn inherited_members<P: Extensible>(
-    base: &P,
-) -> Result<serde_json::Map<String, Value>, String> {
-    match base.encode()? {
-        Value::Object(m) => Ok(m),
-        _ => Err(format!("`{}` is not an object", P::NAME)),
-    }
-}
-
 /// The error of `e`, a read document's value without a literal: a table or a
 /// sparse matrix in a held value is `holder_unsupported` at its place; any
 /// other problem is `encode_failed` ([`refusal::literal_failed`]).
 /// spec: R8/class-system#types-declared-in-rust
-pub(crate) fn read_error(e: &LiteralError) -> ValueError {
+fn read_error(e: &LiteralError) -> ValueError {
     use crate::ir::literal::{Reason, Step};
     use crate::problem::{Held, Problem, Segment};
     let Reason::HolderUnsupported { of, member, ty } = &e.reason else {
@@ -759,7 +650,7 @@ pub(crate) fn read_error(e: &LiteralError) -> ValueError {
     out
 }
 
-pub(crate) fn encode_error(message: String) -> ValueError {
+fn encode_error(message: String) -> ValueError {
     ValueError {
         code: "encode_failed",
         path: String::new(),
@@ -775,49 +666,9 @@ pub(crate) fn encode_error(message: String) -> ValueError {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Bytes(pub Vec<u8>);
 
-const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-impl Encode for Bytes {
+impl FieldValue for Bytes {
     fn field_type() -> FieldType {
         FieldType::Raw
-    }
-    fn encode(&self) -> Result<Value, String> {
-        let mut out = String::new();
-        for chunk in self.0.chunks(3) {
-            let b = [
-                chunk[0],
-                *chunk.get(1).unwrap_or(&0),
-                *chunk.get(2).unwrap_or(&0),
-            ];
-            let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-            for i in 0..4 {
-                if i <= chunk.len() {
-                    out.push(B64[((n >> (18 - 6 * i)) & 63) as usize] as char);
-                } else {
-                    out.push('=');
-                }
-            }
-        }
-        Ok(Value::from(out))
-    }
-    fn decode(v: &Value) -> Result<Self, String> {
-        let s = v.as_str().ok_or("bytes are a base64 string")?;
-        let val = |c: u8| B64.iter().position(|&x| x == c).map(|p| p as u32);
-        let mut out = Vec::new();
-        for chunk in s.as_bytes().chunks(4) {
-            let mut n = 0u32;
-            let mut len: usize = 0;
-            for (i, &c) in chunk.iter().enumerate() {
-                if c != b'=' {
-                    n |= val(c).ok_or("invalid base64")? << (18 - 6 * i);
-                    len += 1;
-                }
-            }
-            for i in 0..len.saturating_sub(1) {
-                out.push((n >> (16 - 8 * i)) as u8);
-            }
-        }
-        Ok(Bytes(out))
     }
     fn to_literal(&self) -> Result<Literal, String> {
         Ok(Literal::Raw(self.0.clone().into_boxed_slice()))
@@ -832,20 +683,9 @@ impl Encode for Bytes {
 
 macro_rules! integer {
     ($($t:ty),*) => {$(
-        impl Encode for $t {
+        impl FieldValue for $t {
             fn field_type() -> FieldType {
                 FieldType::Integer(Default::default())
-            }
-            fn encode(&self) -> Result<Value, String> {
-                let x = i64::from(*self);
-                if x == i64::from(i32::MIN) {
-                    return Err("-2147483648 is R's NA_integer_ and has no R8 form".to_string());
-                }
-                Ok(Value::from(x))
-            }
-            fn decode(v: &Value) -> Result<Self, String> {
-                let x = v.as_f64().ok_or("an integer")?;
-                <$t>::try_from(x as i64).map_err(|e| e.to_string())
             }
             fn to_literal(&self) -> Result<Literal, String> {
                 let x = i64::from(*self);
@@ -870,22 +710,10 @@ integer!(i8, i16, i32, u8, u16);
 const EXACT: i64 = 9_007_199_254_740_991;
 
 macro_rules! double {
-    ($($t:ty => $to:expr, $from:expr, $lit:expr, $unlit:expr);*) => {$(
-        impl Encode for $t {
+    ($($t:ty => $lit:expr, $unlit:expr);*) => {$(
+        impl FieldValue for $t {
             fn field_type() -> FieldType {
                 FieldType::Double(Default::default())
-            }
-            fn encode(&self) -> Result<Value, String> {
-                let f: fn(&$t) -> Result<f64, String> = $to;
-                let x = f(self)?;
-                serde_json::Number::from_f64(x)
-                    .map(Value::Number)
-                    .ok_or_else(|| format!("{x} is not finite"))
-            }
-            fn decode(v: &Value) -> Result<Self, String> {
-                let x = v.as_f64().ok_or("a number")?;
-                let f: fn(f64) -> Result<$t, String> = $from;
-                f(x)
             }
             fn to_literal(&self) -> Result<Literal, String> {
                 let f: fn(&$t) -> Result<f64, String> = $lit;
@@ -899,17 +727,11 @@ macro_rules! double {
     )*};
 }
 double!(
-    f64 => |x| Ok(if *x == 0.0 { 0.0 } else { *x }), Ok, |x| real(*x), Ok;
-    f32 => |x| Ok(if *x == 0.0 { 0.0 } else { f64::from(*x) }), |x| Ok(x as f32),
-           |x| real(f64::from(*x)), single;
-    u32 => |x| Ok(f64::from(*x)), |x| u32::try_from(x as i64).map_err(|e| e.to_string()),
-           |x| Ok(f64::from(*x)), |x| whole(x, "u32");
-    i64 => |x| if x.abs() <= EXACT { Ok(*x as f64) } else { Err(format!("{x} is beyond 2^53 - 1, the range a double holds exactly")) },
-           |x| Ok(x as i64),
-           |x| exact(x.unsigned_abs(), *x as f64), |x| whole(x, "i64");
-    u64 => |x| if *x <= EXACT as u64 { Ok(*x as f64) } else { Err(format!("{x} is beyond 2^53 - 1, the range a double holds exactly")) },
-           |x| Ok(x as u64),
-           |x| exact(*x, *x as f64), |x| whole(x, "u64")
+    f64 => |x| real(*x), Ok;
+    f32 => |x| real(f64::from(*x)), single;
+    u32 => |x| Ok(f64::from(*x)), |x| whole(x, "u32");
+    i64 => |x| exact(x.unsigned_abs(), *x as f64), |x| whole(x, "i64");
+    u64 => |x| exact(*x, *x as f64), |x| whole(x, "u64")
 );
 
 /// The number of an integer or a double literal.
@@ -972,15 +794,9 @@ fn single(x: f64) -> Result<f32, String> {
     }
 }
 
-impl Encode for bool {
+impl FieldValue for bool {
     fn field_type() -> FieldType {
         FieldType::Logical
-    }
-    fn encode(&self) -> Result<Value, String> {
-        Ok(Value::Bool(*self))
-    }
-    fn decode(v: &Value) -> Result<Self, String> {
-        v.as_bool().ok_or_else(|| "a logical".to_string())
     }
     fn to_literal(&self) -> Result<Literal, String> {
         Ok(Literal::Logical(*self))
@@ -993,20 +809,9 @@ impl Encode for bool {
     }
 }
 
-impl Encode for String {
+impl FieldValue for String {
     fn field_type() -> FieldType {
         FieldType::Character(Default::default())
-    }
-    fn encode(&self) -> Result<Value, String> {
-        if self.contains('\0') {
-            return Err("a string holds U+0000, which R cannot represent".to_string());
-        }
-        Ok(Value::from(self.as_str()))
-    }
-    fn decode(v: &Value) -> Result<Self, String> {
-        v.as_str()
-            .map(str::to_string)
-            .ok_or_else(|| "a string".to_string())
     }
     fn to_literal(&self) -> Result<Literal, String> {
         if self.contains('\0') {
@@ -1022,37 +827,9 @@ impl Encode for String {
     }
 }
 
-impl Encode for Value {
+impl FieldValue for crate::semi_structured::SemiStructured {
     fn field_type() -> FieldType {
         FieldType::SemiStructured
-    }
-    fn encode(&self) -> Result<Value, String> {
-        Ok(self.clone())
-    }
-    fn decode(v: &Value) -> Result<Self, String> {
-        Ok(v.clone())
-    }
-}
-
-impl Encode for crate::semi_structured::SemiStructured {
-    fn field_type() -> FieldType {
-        FieldType::SemiStructured
-    }
-    fn encode(&self) -> Result<Value, String> {
-        let t = self
-            .as_literal()
-            .to_tree(&FieldType::SemiStructured, &NoLookup)
-            .map_err(|e| refusal::literal_failed(&e))?;
-        serde_json::to_value(&t).map_err(|e| e.to_string())
-    }
-    fn decode(v: &Value) -> Result<Self, String> {
-        Literal::of(
-            crate::access::Json::new(v),
-            &FieldType::SemiStructured,
-            &NoLookup,
-        )
-        .and_then(Self::try_from)
-        .map_err(|e| refusal::literal_failed(&e))
     }
     fn to_literal(&self) -> Result<Literal, String> {
         Ok(self.as_literal().clone())
@@ -1062,7 +839,7 @@ impl Encode for crate::semi_structured::SemiStructured {
     }
 }
 
-impl<T: Encode> Encode for Vec<T> {
+impl<T: FieldValue> FieldValue for Vec<T> {
     fn field_type() -> FieldType {
         FieldType::Vec {
             element: Box::new(T::field_type()),
@@ -1071,22 +848,9 @@ impl<T: Encode> Encode for Vec<T> {
             unique: false,
         }
     }
-    fn encode(&self) -> Result<Value, String> {
-        self.iter()
-            .map(Encode::encode)
-            .collect::<Result<Vec<_>, _>>()
-            .map(Value::Array)
-    }
-    fn decode(v: &Value) -> Result<Self, String> {
-        v.as_array()
-            .ok_or("an array")?
-            .iter()
-            .map(T::decode)
-            .collect()
-    }
     fn to_literal(&self) -> Result<Literal, String> {
         self.iter()
-            .map(Encode::to_literal)
+            .map(FieldValue::to_literal)
             .collect::<Result<Box<[_]>, _>>()
             .map(Literal::List)
     }
@@ -1101,23 +865,10 @@ impl<T: Encode> Encode for Vec<T> {
     }
 }
 
-impl<T: Encode> Encode for Option<T> {
+impl<T: FieldValue> FieldValue for Option<T> {
     fn field_type() -> FieldType {
         FieldType::Option {
             inner: Box::new(T::field_type()),
-        }
-    }
-    fn encode(&self) -> Result<Value, String> {
-        match self {
-            Some(x) => x.encode(),
-            None => Ok(Value::Null),
-        }
-    }
-    fn decode(v: &Value) -> Result<Self, String> {
-        if v.is_null() {
-            Ok(None)
-        } else {
-            T::decode(v).map(Some)
         }
     }
     fn to_literal(&self) -> Result<Literal, String> {
@@ -1139,25 +890,9 @@ impl<T: Encode> Encode for Option<T> {
 
 macro_rules! map {
     ($($m:ident),*) => {$(
-        impl<T: Encode> Encode for $m<String, T> {
+        impl<T: FieldValue> FieldValue for $m<String, T> {
             fn field_type() -> FieldType {
                 FieldType::BtreeMap { value: Box::new(T::field_type()), keys: Default::default() }
-            }
-            fn encode(&self) -> Result<Value, String> {
-                let mut m = serde_json::Map::new();
-                let mut keys: Vec<&String> = self.keys().collect();
-                keys.sort();
-                for k in keys {
-                    m.insert(k.clone(), self[k].encode()?);
-                }
-                Ok(Value::Object(m))
-            }
-            fn decode(v: &Value) -> Result<Self, String> {
-                v.as_object()
-                    .ok_or("an object")?
-                    .iter()
-                    .map(|(k, x)| T::decode(x).map(|t| (k.clone(), t)))
-                    .collect()
             }
             fn to_literal(&self) -> Result<Literal, String> {
                 // `String`'s order is the code-point order of a map's keys.
@@ -1373,17 +1108,12 @@ pub fn name(s: &str) -> Name {
 }
 
 /// The sentences of a refused typed form, which the derive's generated code,
-/// `rtemis-r8-api`, and the core's impls of [`Encode`] give, so that the core
+/// `rtemis-r8-api`, and the core's impls of [`FieldValue`] give, so that the core
 /// words each.
 /// spec: R8/class-system#types-declared-in-rust
 pub mod refusal {
     use crate::ir::LiteralError;
     use crate::problem::number_text;
-
-    /// The refusal of a type that implements no typed form.
-    pub fn no_typed_form(ty: &str) -> String {
-        format!("`{ty}` implements no typed form (`to_literal`, `from_literal`)")
-    }
 
     /// The refusal of `i32::MIN`, R's `NA_integer_`.
     pub fn na_integer() -> String {
@@ -1430,6 +1160,24 @@ pub mod refusal {
             message
         } else {
             format!("at `{at}`: {message}")
+        }
+    }
+
+    /// The refusal of a value that validation refuses with `e`: its sentence
+    /// in the neutral syntax, or its message, or, for a rule that words no
+    /// message, the rule it breaks, after the place within the value.
+    pub fn invalid(e: &crate::validate::ValueError) -> String {
+        if let Some(s) = e.sentence(&crate::problem::Neutral) {
+            return s;
+        }
+        let message = match &e.rule {
+            Some(rule) if e.message.is_empty() => format!("the value breaks the rule `{rule}`"),
+            _ => e.message.clone(),
+        };
+        if e.path.is_empty() {
+            message
+        } else {
+            format!("at `{}`: {message}", e.path)
         }
     }
 

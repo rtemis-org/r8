@@ -4,7 +4,7 @@
 //! and [`TraitDecl`], the declaration of a trait in Rust.
 //! spec: R8/class-system#signatures-of-impls-in-rust
 
-use rtemis_r8::derive::{Constraints, Encode, constrain, literal_of};
+use rtemis_r8::derive::{Constraints, FieldValue, constrain, literal_of};
 use rtemis_r8::ir::{
     FieldType, FunctionDef, MethodDef, Param, ParamDef, RequiredField, ReturnType, SelfMarker,
     TraitDef,
@@ -170,7 +170,7 @@ pub fn function(
 
 /// The field that an accessor marked `#[r8(field)]` gives.
 #[doc(hidden)]
-pub fn required_field<T: Encode>(name: &str, description: &str) -> RequiredField {
+pub fn required_field<T: FieldValue>(name: &str, description: &str) -> RequiredField {
     RequiredField {
         name: Name::new(name).expect("the macro checks the name"),
         ty: T::field_type(),

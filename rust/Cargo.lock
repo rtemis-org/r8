@@ -889,7 +889,6 @@ version = "0.7.0"
 dependencies = [
  "rtemis-r8",
  "rtemis-r8-macros",
- "serde_json",
 ]
 
 [[package]]

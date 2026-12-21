@@ -164,6 +164,12 @@ impl<'a> Node<'a> for TreeRef<'a> {
             _ => None,
         }
     }
+    fn get_index(self, i: usize) -> Option<(&'a str, Self)> {
+        match self.node()? {
+            Tree::Object(m) => m.get(i).map(|(k, v)| (&**k, TreeRef::Node(v))),
+            _ => None,
+        }
+    }
     fn object_len(self) -> Option<usize> {
         match self.node()? {
             Tree::Object(m) => Some(m.len()),

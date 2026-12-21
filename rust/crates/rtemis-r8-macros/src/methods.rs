@@ -745,7 +745,7 @@ fn method(of: &Trait, f: &syn::TraitItemFn, attrs: &MethodAttrs) -> Result<Metho
                 }
                 let elem = &r.elem;
                 let of_t = of_implementor(elem.to_token_stream(), &implementor);
-                let field = quote! { <#elem as #api::rtemis_r8::derive::Encode>::field_type() };
+                let field = quote! { <#elem as #api::rtemis_r8::derive::FieldValue>::field_type() };
                 if optional {
                     convert.push(quote! {
                         let #arg = unsafe { #api::call::optional_arg::<#of_t>(__r8_args[#index], #name) }?;
@@ -758,7 +758,7 @@ fn method(of: &Trait, f: &syn::TraitItemFn, attrs: &MethodAttrs) -> Result<Metho
                                 inner: ::std::boxed::Box::new(#field),
                             }),
                             #facts,
-                            <#elem as #api::rtemis_r8::derive::Encode>::register,
+                            <#elem as #api::rtemis_r8::derive::FieldValue>::register,
                         )
                     });
                 } else {
@@ -767,11 +767,11 @@ fn method(of: &Trait, f: &syn::TraitItemFn, attrs: &MethodAttrs) -> Result<Metho
                     });
                     args.push(quote! { &*#arg });
                     params.push(quote! {
-                        #sign::param(#name, #api::ParamType::Typed(#field), #facts, <#elem as #api::rtemis_r8::derive::Encode>::register)
+                        #sign::param(#name, #api::ParamType::Typed(#field), #facts, <#elem as #api::rtemis_r8::derive::FieldValue>::register)
                     });
                 }
                 register.push(quote! {
-                    <#elem as #api::rtemis_r8::derive::Encode>::register(__r8_set);
+                    <#elem as #api::rtemis_r8::derive::FieldValue>::register(__r8_set);
                 });
             }
             Type::ImplTrait(_) => {

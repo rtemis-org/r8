@@ -12,7 +12,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
 
 use rtemis_r8::abi::{self, ERROR, OK, Status, UNWIND};
-use rtemis_r8::derive::Encode;
+use rtemis_r8::derive::FieldValue;
 use rtemis_r8::diagnostic::messages::api::{
     ArgumentCountDiffers, Callee, ValueWithoutVariant, field_absent,
 };
@@ -56,7 +56,7 @@ macro_rules! from_field {
     ($($t:ty),*) => {$(
         impl FromR for $t {
             fn param_type() -> ParamType {
-                ParamType::Typed(<$t as Encode>::field_type())
+                ParamType::Typed(<$t as FieldValue>::field_type())
             }
             unsafe fn from_arg(x: SEXP, name: &str) -> Result<Self> {
                 unsafe { <$t as Field>::from_r(x) }.map_err(|e| api::argument_error(name, e))
@@ -68,7 +68,7 @@ from_field!(bool, i32, String);
 
 impl FromR for f64 {
     fn param_type() -> ParamType {
-        ParamType::Typed(<f64 as Encode>::field_type())
+        ParamType::Typed(<f64 as FieldValue>::field_type())
     }
     unsafe fn from_arg(x: SEXP, name: &str) -> Result<Self> {
         // An integer argument reads as a double, as R's arithmetic does.
@@ -412,7 +412,7 @@ fn alloc<F: Fn() -> SEXP>(f: &F) -> std::result::Result<SEXP, Jumped> {
 
 impl IntoR for f64 {
     fn return_type() -> Option<FieldType> {
-        Some(<f64 as Encode>::field_type())
+        Some(<f64 as FieldValue>::field_type())
     }
     fn into_r(self) -> std::result::Result<SEXP, Jumped> {
         alloc(&|| unsafe { sys::Rf_ScalarReal(self) })
@@ -421,7 +421,7 @@ impl IntoR for f64 {
 
 impl IntoR for i32 {
     fn return_type() -> Option<FieldType> {
-        Some(<i32 as Encode>::field_type())
+        Some(<i32 as FieldValue>::field_type())
     }
     fn into_r(self) -> std::result::Result<SEXP, Jumped> {
         alloc(&|| unsafe { sys::Rf_ScalarInteger(self) })
@@ -442,7 +442,7 @@ impl IntoR for Option<std::cmp::Ordering> {
 
 impl IntoR for bool {
     fn return_type() -> Option<FieldType> {
-        Some(<bool as Encode>::field_type())
+        Some(<bool as FieldValue>::field_type())
     }
     fn into_r(self) -> std::result::Result<SEXP, Jumped> {
         alloc(&|| unsafe { sys::Rf_ScalarLogical(i32::from(self)) })
@@ -451,7 +451,7 @@ impl IntoR for bool {
 
 impl IntoR for String {
     fn return_type() -> Option<FieldType> {
-        Some(<String as Encode>::field_type())
+        Some(<String as FieldValue>::field_type())
     }
     fn into_r(self) -> std::result::Result<SEXP, Jumped> {
         self.as_str().into_r()
@@ -460,7 +460,7 @@ impl IntoR for String {
 
 impl IntoR for &str {
     fn return_type() -> Option<FieldType> {
-        Some(<String as Encode>::field_type())
+        Some(<String as FieldValue>::field_type())
     }
     fn into_r(self) -> std::result::Result<SEXP, Jumped> {
         let n = i32::try_from(self.len())
@@ -600,7 +600,7 @@ impl<T: RustStored> IntoR for T {
         Some(T::field_type())
     }
     fn register(set: &mut DocumentSet) {
-        <T as Encode>::register(set);
+        <T as FieldValue>::register(set);
     }
     fn into_r(self) -> std::result::Result<SEXP, Jumped> {
         rust_value(self)

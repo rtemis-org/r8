@@ -135,7 +135,7 @@ pub fn expand(args: &Args, mut item: syn::ItemFn) -> Result<Tokens> {
                     ));
                 }
                 let elem = unbound(r.elem.to_token_stream());
-                let field = quote! { <#elem as #api::rtemis_r8::derive::Encode>::field_type() };
+                let field = quote! { <#elem as #api::rtemis_r8::derive::FieldValue>::field_type() };
                 if optional {
                     convert.push(quote! {
                         let #arg = unsafe { #api::call::optional_arg::<#elem>(__r8_args[#k], #name) }?;
@@ -148,7 +148,7 @@ pub fn expand(args: &Args, mut item: syn::ItemFn) -> Result<Tokens> {
                                 inner: ::std::boxed::Box::new(#field),
                             }),
                             #facts,
-                            <#elem as #api::rtemis_r8::derive::Encode>::register,
+                            <#elem as #api::rtemis_r8::derive::FieldValue>::register,
                         )
                     });
                 } else {
@@ -157,11 +157,11 @@ pub fn expand(args: &Args, mut item: syn::ItemFn) -> Result<Tokens> {
                     });
                     call_args.push(quote! { &*#arg });
                     params.push(quote! {
-                        #sign::param(#name, #api::ParamType::Typed(#field), #facts, <#elem as #api::rtemis_r8::derive::Encode>::register)
+                        #sign::param(#name, #api::ParamType::Typed(#field), #facts, <#elem as #api::rtemis_r8::derive::FieldValue>::register)
                     });
                 }
                 register.push(quote! {
-                    <#elem as #api::rtemis_r8::derive::Encode>::register(__r8_set);
+                    <#elem as #api::rtemis_r8::derive::FieldValue>::register(__r8_set);
                 });
             }
             Type::ImplTrait(_) => {

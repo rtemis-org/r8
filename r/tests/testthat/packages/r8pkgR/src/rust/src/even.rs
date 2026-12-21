@@ -6,8 +6,7 @@
 //! reads its `Count` through R8's values of the host.
 
 use rtemis_r8::R8;
-use rtemis_r8::derive::Encode;
-use rtemis_r8::derive::serde_json::Value;
+use rtemis_r8::derive::FieldValue;
 use rtemis_r8::ir::FieldType;
 use rtemis_r8_api as r8;
 use rtemis_r8_api::SubtypeValue;
@@ -31,15 +30,9 @@ impl Even {
     }
 }
 
-impl Encode for Even {
+impl FieldValue for Even {
     fn field_type() -> FieldType {
-        <i32 as Encode>::field_type()
-    }
-    fn encode(&self) -> Result<Value, String> {
-        self.0.encode()
-    }
-    fn decode(v: &Value) -> Result<Self, String> {
-        i32::decode(v).map(Even)
+        <i32 as FieldValue>::field_type()
     }
     fn to_literal(&self) -> Result<rtemis_r8::ir::Literal, String> {
         self.0.to_literal()

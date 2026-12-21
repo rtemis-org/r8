@@ -23,14 +23,11 @@
 1	r/src/rust/src/oracle.rs
 1	r/src/rust/src/reader.rs
 62	r/src/rust/src/values.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
-3	rust/crates/rtemis-r8-api/src/field.rs
-1	rust/crates/rtemis-r8-api/src/open.rs
-18	rust/crates/rtemis-r8-macros/src/lib.rs
+8	rust/crates/rtemis-r8-macros/src/lib.rs
 1	rust/crates/rtemis-r8-macros/src/methods.rs
 14	rust/crates/rtemis-r8/src/access.rs
 25	rust/crates/rtemis-r8/src/call.rs
 14	rust/crates/rtemis-r8/src/canonical.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
-12	rust/crates/rtemis-r8/src/derive.rs  # raised 2026-12-20: SemiStructured writes its JSON form until part 4 of step 6 deletes the JSON methods
 23	rust/crates/rtemis-r8/src/diagnostic/call.rs  # raised 2026-12-19: A call document structures a member and a variable of the caller's code
 16	rust/crates/rtemis-r8/src/diagnostic/mod.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 21	rust/crates/rtemis-r8/src/emit.rs
@@ -42,7 +39,6 @@
 5	rust/crates/rtemis-r8/src/ir/logic.rs
 3	rust/crates/rtemis-r8/src/ir/mod.rs
 5	rust/crates/rtemis-r8/src/ir/number.rs
-16	rust/crates/rtemis-r8/src/open.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 4	rust/crates/rtemis-r8/src/rules/text.rs
 1	rust/crates/rtemis-r8/src/rules/ty.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 21	rust/crates/rtemis-r8/src/tree.rs

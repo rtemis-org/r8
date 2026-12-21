@@ -10,11 +10,10 @@ use std::marker::PhantomData;
 use std::sync::{Arc, OnceLock};
 
 use rtemis_r8::abi::{self, OK};
-use rtemis_r8::derive::{Encode, Extensible, Subtype, TraitObject, implementor_type};
+use rtemis_r8::derive::{Extensible, FieldValue, Subtype, TraitObject, implementor_type};
 use rtemis_r8::diagnostic::messages::api::{OffThreadRead, ThreadNotMain};
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::rules::DocumentSet;
-use serde_json::Value;
 
 use crate::api::{self, Check, Error, Jumped, Lent, Result};
 use crate::call::{FromR, IntoR, Receiver, field_list, r_type, rust_value};
@@ -339,7 +338,7 @@ impl<P: RustStored + Extensible> Field for SubtypeValue<P> {
 
 impl<P: RustStored + Extensible> FromR for SubtypeValue<P> {
     fn param_type() -> ParamType {
-        ParamType::Typed(<Self as Encode>::field_type())
+        ParamType::Typed(<Self as FieldValue>::field_type())
     }
     fn register(set: &mut DocumentSet) {
         P::register(set);
@@ -351,7 +350,7 @@ impl<P: RustStored + Extensible> FromR for SubtypeValue<P> {
 
 impl<P: RustStored + Extensible> IntoR for SubtypeValue<P> {
     fn return_type() -> Option<FieldType> {
-        Some(<Self as Encode>::field_type())
+        Some(<Self as FieldValue>::field_type())
     }
     fn register(set: &mut DocumentSet) {
         P::register(set);
@@ -367,17 +366,11 @@ fn kept_in_r_error<T>(name: &str) -> std::result::Result<T, String> {
     Err(rtemis_r8::derive::refusal::stub_refusal(name))
 }
 
-impl<P: RustStored + Extensible> Encode for SubtypeValue<P> {
+impl<P: RustStored + Extensible> FieldValue for SubtypeValue<P> {
     fn field_type() -> FieldType {
         FieldType::Subtype {
             of: P::qualified_name(),
         }
-    }
-    fn encode(&self) -> std::result::Result<Value, String> {
-        kept_in_r_error("SubtypeValue")
-    }
-    fn decode(_v: &Value) -> std::result::Result<Self, String> {
-        kept_in_r_error("SubtypeValue")
     }
     fn to_literal(&self) -> std::result::Result<rtemis_r8::ir::Literal, String> {
         kept_in_r_error("SubtypeValue")
@@ -474,15 +467,9 @@ impl<D: TraitObject + ?Sized> IntoR for ImplementorValue<D> {
     }
 }
 
-impl<D: TraitObject + ?Sized> Encode for ImplementorValue<D> {
+impl<D: TraitObject + ?Sized> FieldValue for ImplementorValue<D> {
     fn field_type() -> FieldType {
         implementor_type::<D>()
-    }
-    fn encode(&self) -> std::result::Result<Value, String> {
-        kept_in_r_error("ImplementorValue")
-    }
-    fn decode(_v: &Value) -> std::result::Result<Self, String> {
-        kept_in_r_error("ImplementorValue")
     }
     fn to_literal(&self) -> std::result::Result<rtemis_r8::ir::Literal, String> {
         kept_in_r_error("ImplementorValue")

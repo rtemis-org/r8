@@ -6,7 +6,7 @@
 
 use std::ffi::c_int;
 
-use rtemis_r8::derive::Encode;
+use rtemis_r8::derive::FieldValue;
 use rtemis_r8::diagnostic::messages::api::RegionIncomplete;
 use rtemis_r8::diagnostic::messages::services::{TypeMismatch, TypeRead};
 
@@ -178,7 +178,7 @@ unsafe extern "C" {
 impl Borrowed for str {
     type Holder = Text;
     fn param_type() -> ParamType {
-        ParamType::Typed(<String as Encode>::field_type())
+        ParamType::Typed(<String as FieldValue>::field_type())
     }
     unsafe fn hold(x: SEXP, name: &str) -> Result<Self::Holder> {
         let length = unsafe { sys::Rf_xlength(x) };

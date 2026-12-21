@@ -11,7 +11,7 @@
 # repository root, under `caffeinate -i` on macOS:
 #   sh bench/encode.sh [commit ...]
 # with RUNS (9) and ROUNDS (2) in the environment.
-# spec: R8/cleanup/log/design-2026-12-20-encode.md, "The oracle", item 7
+# spec: R8/cleanup#the-cost-program-of-fieldvalue
 
 set -eu
 

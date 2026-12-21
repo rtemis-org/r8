@@ -925,9 +925,20 @@ fn fill_named_type(t: &mut Tree, name: &QualifiedName, lookup: &dyn TypeLookup) 
     let Some(members) = t.members_mut() else {
         return;
     };
+    // The member of each field: at the field's position where the members
+    // keep declared order, and otherwise through an index of their names,
+    // which a document holds once each.
+    let index = crate::name_index::NameIndex::new(members.len());
+    let positions: Vec<Option<usize>> = fields
+        .iter()
+        .enumerate()
+        .map(|(i, f)| match members.get(i) {
+            Some((k, _)) if **k == *f.name.as_str() => Some(i),
+            _ => index.find(f.name.as_str(), |j| &*members[j].0).first(),
+        })
+        .collect();
     let mut added: Vec<(Box<str>, Tree)> = Vec::new();
-    for f in fields {
-        let at = members.iter().rposition(|(k, _)| &**k == f.name.as_str());
+    for (f, at) in fields.iter().zip(positions) {
         match at {
             Some(i) => fill_defaults(&mut members[i].1, &f.ty, lookup),
             None => {

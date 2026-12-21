@@ -3671,6 +3671,9 @@ impl<'l> Validator<'l, '_> {
         path: &P,
         allowed: &[&str],
     ) {
+        // Out of declared order, the position among the members of each
+        // field present.
+        let mut entries: Option<Vec<Option<usize>>> = None;
         if !v.members_in_order(fields) {
             let index = crate::name_index::NameIndex::new(fields.len());
             let position = |k: &str| match compiled {
@@ -3678,6 +3681,12 @@ impl<'l> Validator<'l, '_> {
                 None => index.find(k, |i| fields[i].name.as_str()).first(),
             };
             let members = v.members();
+            let at = entries.insert(vec![None; fields.len()]);
+            for (e, k) in members.iter().enumerate() {
+                if let Some(p) = position(k) {
+                    at[p].get_or_insert(e);
+                }
+            }
             for k in &members {
                 if !allowed.contains(&k.as_ref()) && position(k).is_none() {
                     if self.options.drop_members {
@@ -3762,7 +3771,13 @@ impl<'l> Validator<'l, '_> {
                 by_default.get_or_insert_with(|| vec![false; fields.len()])[index] = true;
                 continue;
             }
-            let x = v.member_at(index, f.name.as_str());
+            let x = match &entries {
+                None => v.member_at(index, f.name.as_str()),
+                Some(at) => match at[index] {
+                    Some(e) => v.member_at_entry(e, f.name.as_str()),
+                    None => v.member(f.name.as_str()),
+                },
+            };
             if x.is_omitted() {
                 if !may_default {
                     self.report(

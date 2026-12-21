@@ -6,9 +6,9 @@
 use std::collections::BTreeMap;
 
 use rtemis_r8::R8;
-use rtemis_r8::canonical::{normalize, to_document as write_doc};
-use rtemis_r8::derive::{Bytes, Encode, R8 as _};
-use rtemis_r8::ir::{IrDocument, TypeDef};
+use rtemis_r8::canonical::to_document as write_doc;
+use rtemis_r8::derive::{Bytes, FieldValue, R8 as _};
+use rtemis_r8::ir::{FieldType, IrDocument, TypeDef};
 use rtemis_r8::name::Name;
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use serde_json::json;
@@ -77,30 +77,22 @@ fn the_derived_declarations_equal_the_fixture() {
 }
 
 #[test]
-fn values_encode_to_the_json_form_and_round_trip() {
+fn values_write_the_document_of_the_fixture_and_round_trip() {
     let svm = Svm {
         cost: 2.0,
         kernel: Kernel::Rbf { gamma: 0.5 },
         weights: Some(vec![1.0, 2.5]),
         mtry: None,
     };
-    let v = svm.encode().unwrap();
-    assert_eq!(
-        v,
-        json!({"cost": 2.0, "kernel": {"gamma": 0.5, "type": "Rbf"}, "weights": [1.0, 2.5], "mtry": null})
-    );
+    let v = json!({"cost": 2.0, "kernel": {"gamma": 0.5, "type": "Rbf"}, "weights": [1.0, 2.5], "mtry": null});
     let text = svm.to_document().unwrap();
     // The document a derived value writes equals the one `canonical::to_document` writes
-    // from the same JSON against the fixture's declarations.
+    // from the value's JSON form against the fixture's declarations.
     assert_eq!(
         text,
         write_doc(&v, &Svm::qualified_name(), &fixture()).unwrap()
     );
     assert_eq!(Svm::from_document(&text).unwrap(), svm);
-    assert_eq!(
-        Svm::decode(&normalize(&v, &Svm::qualified_name(), &fixture()).unwrap()).unwrap(),
-        svm
-    );
 }
 
 #[test]
@@ -178,15 +170,9 @@ struct Every {
     inner: Option<Box<Every>>,
 }
 
-impl Encode for Box<Every> {
+impl FieldValue for Box<Every> {
     fn field_type() -> rtemis_r8::ir::FieldType {
         Every::field_type()
-    }
-    fn encode(&self) -> Result<serde_json::Value, String> {
-        self.as_ref().encode()
-    }
-    fn decode(v: &serde_json::Value) -> Result<Self, String> {
-        Every::decode(v).map(Box::new)
     }
     fn to_literal(&self) -> Result<rtemis_r8::ir::Literal, String> {
         self.as_ref().to_literal()
@@ -210,8 +196,7 @@ fn every_encoding_round_trips_including_a_recursive_type() {
         counts: BTreeMap::from([("x".to_string(), 1)]),
         shape: Figure::Square,
         blob: Bytes(vec![0, 1, 2, 250]),
-        meta: rtemis_r8::semi_structured::SemiStructured::decode(&json!({"any": [1, "two"]}))
-            .unwrap(),
+        meta: semi(&json!({"any": [1, "two"]})).unwrap(),
         inner: None,
     };
     let root = Every {
@@ -268,7 +253,6 @@ enum Rows {
 #[test]
 fn a_newtype_variant_is_flattened_with_the_tag() {
     let r = Rows::Ranged(Ranges { start: 5 });
-    assert_eq!(r.encode().unwrap(), json!({"start": 5, "kind": "Ranged"}));
     let text = r.to_document().unwrap();
     assert_eq!(
         text,
@@ -430,12 +414,10 @@ fn chain(n: usize, leaf: &Every) -> Every {
     x
 }
 
-/// The paths of the typed form write and read a document at the depth limit
-/// as the paths of the JSON form do, and refuse one level beyond it with the
-/// same errors.
+/// A document at the depth limit writes and reads back, and one level beyond
+/// it is refused as `too_deep` on the write and on the read.
 #[test]
-fn the_typed_paths_keep_the_depth_limit() {
-    use rtemis_r8::derive::{read_literal, write_literal};
+fn the_paths_keep_the_depth_limit() {
     let leaf = Every {
         flag: false,
         small: 7,
@@ -445,8 +427,7 @@ fn the_typed_paths_keep_the_depth_limit() {
         counts: BTreeMap::from([("x".to_string(), 1)]),
         shape: Figure::Square,
         blob: Bytes(vec![0, 250]),
-        meta: rtemis_r8::semi_structured::SemiStructured::decode(&json!({"any": [1, "two"]}))
-            .unwrap(),
+        meta: semi(&json!({"any": [1, "two"]})).unwrap(),
         inner: None,
     };
     let deepest = (1..200)
@@ -455,13 +436,9 @@ fn the_typed_paths_keep_the_depth_limit() {
         .unwrap();
     let x = chain(deepest, &leaf);
     let text = x.to_document().unwrap();
-    assert_eq!(write_literal(&x), Ok(text.clone()));
-    assert_eq!(read_literal::<Every>(&text), Every::from_document(&text));
-    assert_eq!(read_literal::<Every>(&text), Ok(x));
-    assert_eq!(
-        write_literal(&chain(deepest + 1, &leaf)),
-        chain(deepest + 1, &leaf).to_document()
-    );
+    assert_eq!(Every::from_document(&text), Ok(x));
+    let written = chain(deepest + 1, &leaf).to_document().unwrap_err();
+    assert_eq!(written[0].code, "too_deep");
     // The document one level deeper: the innermost `null` replaced by a leaf.
     let one = chain(1, &leaf).to_document().unwrap();
     let body = format!("{{{}", &one[one.find(r#""flag""#).unwrap()..]);
@@ -473,7 +450,6 @@ fn the_typed_paths_keep_the_depth_limit() {
     );
     let refused = Every::from_document(&deeper).unwrap_err();
     assert_eq!(refused[0].code, "too_deep");
-    assert_eq!(read_literal::<Every>(&deeper), Err(refused));
 }
 
 #[test]
@@ -547,10 +523,7 @@ fn the_baseline_holds() {
         counts: BTreeMap::from([("x".to_string(), 1), ("y".to_string(), 2)]),
         shape: Figure::Square,
         blob: Bytes(vec![0, 1, 2, 250]),
-        meta: rtemis_r8::semi_structured::SemiStructured::decode(
-            &json!({"any": [1, "two", 2.5, null, {"b": true}]}),
-        )
-        .unwrap(),
+        meta: semi(&json!({"any": [1, "two", 2.5, null, {"b": true}]})).unwrap(),
         inner: None,
     };
     let text = b.write("every", &chain(2, &leaf), None).unwrap();
@@ -636,7 +609,7 @@ fn the_baseline_holds() {
     b.encode(vec![Some(1), None]);
     b.encode(std::collections::HashMap::from([("b".to_string(), 1.5)]));
     b.encode(BTreeMap::from([("b".to_string(), 1), ("a".to_string(), 2)]));
-    b.encode(json!({"z": 1, "a": [1.5, "x"]}));
+    b.encode(semi(&json!({"z": 1, "a": [1.5, "x"]})).unwrap());
     for json in ["1.5", "-1", "9007199254740993", "1e300"] {
         b.decode::<i64>(json);
         b.decode::<u64>(json);
@@ -652,32 +625,35 @@ fn the_baseline_holds() {
     b.decode::<bool>("1");
     b.decode::<Bytes>("\"AAH/\"");
     b.decode::<Option<f64>>("null");
-    b.decode::<Option<serde_json::Value>>("null");
+    b.decode::<Option<rtemis_r8::semi_structured::SemiStructured>>("null");
     b.check();
 }
 
-/// The typed form of `x` equals the literal of its JSON form, and reads back
-/// as `x`; or both forms refuse `x` with one sentence.
-fn same_forms<T: Encode + std::fmt::Debug + PartialEq>(x: T) {
-    use rtemis_r8::ir::Literal;
-    match (x.encode(), x.to_literal()) {
-        (Ok(v), Ok(l)) => {
-            let of = Literal::of(
-                rtemis_r8::access::Json::new(&v),
-                &T::field_type(),
-                &rtemis_r8::rules::NoLookup,
-            )
-            .unwrap();
-            assert_eq!(of, l, "{x:?}");
-            assert_eq!(T::from_literal(&l).unwrap(), x);
-        }
-        (Err(a), Err(b)) => assert_eq!(a, b, "{x:?}"),
-        (a, b) => panic!("{x:?}: the JSON form {a:?}, the typed form {b:?}"),
+/// The typed form of `x` reads back as `x`, or refuses `x`.
+fn same_forms<T: FieldValue + std::fmt::Debug + PartialEq>(x: T) {
+    if let Ok(l) = x.to_literal() {
+        assert_eq!(T::from_literal(&l).unwrap(), x);
     }
 }
 
+/// The value of `type_semi_structured()` that `v`, its form in a document,
+/// holds.
+fn semi(v: &serde_json::Value) -> Result<rtemis_r8::semi_structured::SemiStructured, String> {
+    let tree: rtemis_r8::tree::Tree =
+        serde_json::from_value(v.clone()).map_err(|e| e.to_string())?;
+    rtemis_r8::ir::Literal::from_tree(
+        &tree,
+        &FieldType::SemiStructured,
+        &rtemis_r8::rules::NoLookup,
+    )
+    .map_err(|e| e.to_string())
+    .and_then(|l| {
+        rtemis_r8::semi_structured::SemiStructured::try_from(l).map_err(|e| e.to_string())
+    })
+}
+
 #[test]
-fn the_typed_form_of_each_core_type_is_its_json_form() {
+fn the_typed_form_of_each_core_type_reads_back() {
     same_forms(i8::MIN);
     same_forms(i16::MAX);
     same_forms(i32::MIN);
@@ -798,11 +774,6 @@ fn the_typed_form_refuses_what_its_type_does_not_hold() {
         Err("a number".to_string())
     );
     assert_eq!(Option::<f64>::from_literal(&Literal::Null), Ok(None));
-    // A type without a typed form names itself.
-    assert_eq!(
-        json!(1).to_literal().unwrap_err(),
-        "`serde_json::value::Value` implements no typed form (`to_literal`, `from_literal`)"
-    );
 }
 
 #[test]
@@ -830,14 +801,17 @@ fn a_semi_structured_value_reads_and_writes_its_stored_form() {
     // An integer writes as `{"$integer": n}`, and a plain number reads as a
     // double.
     let one = SemiStructured::try_from(Literal::Integer(1)).unwrap();
-    assert_eq!(one.encode(), Ok(json!({"$integer": 1})));
     assert_eq!(
-        SemiStructured::decode(&json!(1)).unwrap().as_literal(),
-        &d(1.0)
+        one.as_literal()
+            .to_tree(&FieldType::SemiStructured, &rtemis_r8::rules::NoLookup)
+            .unwrap()
+            .to_value(),
+        json!({"$integer": 1})
     );
+    assert_eq!(semi(&json!(1)).unwrap().as_literal(), &d(1.0));
     // A document's names are put into code-point order; a literal's are
     // checked as given.
-    let read = SemiStructured::decode(&json!({"b": 1, "a": 2})).unwrap();
+    let read = semi(&json!({"b": 1, "a": 2})).unwrap();
     assert_eq!(read.as_literal(), &map(vec![("a", d(2.0)), ("b", d(1.0))]));
     assert_eq!(
         SemiStructured::from_literal(&map(vec![("b", d(1.0)), ("a", d(2.0))])).unwrap_err(),
@@ -849,10 +823,6 @@ fn a_semi_structured_value_reads_and_writes_its_stored_form() {
         "at `/0`: -2147483648 lies outside R8's integers, -2147483647 to 2147483647"
     );
     // A document's `null` at an `Option` is `None`, as for every type.
-    assert_eq!(
-        Option::<SemiStructured>::decode(&serde_json::Value::Null),
-        Ok(None)
-    );
     assert_eq!(
         Option::<SemiStructured>::from_literal(&Literal::Null),
         Ok(None)

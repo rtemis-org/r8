@@ -1,11 +1,10 @@
 //! `Field`: a field type of a Rust-stored struct, with its conversions from
-//! and to R, and the memory Rust owns for it; and `Encode` for [`Buffer`], its declaration and JSON form. A
+//! and to R, and the memory Rust owns for it; and `FieldValue` for [`Buffer`], its declaration and typed form. A
 //! Rust-stored type is a field type, whose R value is a value of the type.
 
-use rtemis_r8::derive::{Bytes, Encode, refusal};
+use rtemis_r8::derive::{Bytes, FieldValue, refusal};
 use rtemis_r8::diagnostic::messages::services::{TypeMismatch, TypeRead};
 use rtemis_r8::ir::{FieldType, Literal};
-use serde_json::Value;
 
 use crate::api::{self, Check, Error, Lent, Result};
 use crate::buffer::{Buffer, Element, Logical};
@@ -273,15 +272,11 @@ impl<T: RustStored + Clone> Field for T {
     }
 }
 
-/// The declaration, JSON form, and typed form of a [`Buffer`]'s elements,
-/// which `Encode` for the buffer uses for documents.
+/// The declaration and the typed form of a [`Buffer`]'s elements,
+/// which `FieldValue` for the buffer uses for documents.
 pub trait ElementType: Element {
     /// The buffer's field type.
     fn buffer_type() -> FieldType;
-    /// The buffer's JSON form.
-    fn encode_all(items: &[Self]) -> std::result::Result<Value, String>;
-    /// The buffer from its JSON form.
-    fn decode_all(v: &Value) -> std::result::Result<Vec<Self>, String>;
     /// The buffer as a literal of [`buffer_type`](ElementType::buffer_type).
     fn to_literal_all(items: &[Self]) -> std::result::Result<Literal, String>;
     /// The buffer from a literal of its type that validation accepted.
@@ -292,23 +287,17 @@ macro_rules! vec_element {
     ($t:ty) => {
         impl ElementType for $t {
             fn buffer_type() -> FieldType {
-                <Vec<$t> as Encode>::field_type()
-            }
-            fn encode_all(items: &[Self]) -> std::result::Result<Value, String> {
-                items.to_vec().encode()
-            }
-            fn decode_all(v: &Value) -> std::result::Result<Vec<Self>, String> {
-                <Vec<$t> as Encode>::decode(v)
+                <Vec<$t> as FieldValue>::field_type()
             }
             fn to_literal_all(items: &[Self]) -> std::result::Result<Literal, String> {
                 items
                     .iter()
-                    .map(Encode::to_literal)
+                    .map(FieldValue::to_literal)
                     .collect::<std::result::Result<Box<[_]>, _>>()
                     .map(Literal::List)
             }
             fn from_literal_all(l: &Literal) -> std::result::Result<Vec<Self>, String> {
-                <Vec<$t> as Encode>::from_literal(l)
+                <Vec<$t> as FieldValue>::from_literal(l)
             }
         }
     };
@@ -318,24 +307,7 @@ vec_element!(i32);
 
 impl ElementType for Logical {
     fn buffer_type() -> FieldType {
-        <Vec<bool> as Encode>::field_type()
-    }
-    fn encode_all(items: &[Self]) -> std::result::Result<Value, String> {
-        items
-            .iter()
-            .map(|l| {
-                l.get()
-                    .map(Value::Bool)
-                    .ok_or_else(refusal::logical_missing)
-            })
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map(Value::Array)
-    }
-    fn decode_all(v: &Value) -> std::result::Result<Vec<Self>, String> {
-        Ok(<Vec<bool> as Encode>::decode(v)?
-            .into_iter()
-            .map(Logical::from)
-            .collect())
+        <Vec<bool> as FieldValue>::field_type()
     }
     /// A list of logicals; `NA` is refused, since a `type_vec(type_logical())`
     /// holds none.
@@ -351,7 +323,7 @@ impl ElementType for Logical {
             .map(Literal::List)
     }
     fn from_literal_all(l: &Literal) -> std::result::Result<Vec<Self>, String> {
-        Ok(<Vec<bool> as Encode>::from_literal(l)?
+        Ok(<Vec<bool> as FieldValue>::from_literal(l)?
             .into_iter()
             .map(Logical::from)
             .collect())
@@ -360,13 +332,7 @@ impl ElementType for Logical {
 
 impl ElementType for u8 {
     fn buffer_type() -> FieldType {
-        <Bytes as Encode>::field_type()
-    }
-    fn encode_all(items: &[Self]) -> std::result::Result<Value, String> {
-        Bytes(items.to_vec()).encode()
-    }
-    fn decode_all(v: &Value) -> std::result::Result<Vec<Self>, String> {
-        Ok(<Bytes as Encode>::decode(v)?.0)
+        <Bytes as FieldValue>::field_type()
     }
     /// Raw bytes, as [`Bytes`] gives them, distinct from a `Vec<u8>`'s list
     /// of integers.
@@ -374,19 +340,13 @@ impl ElementType for u8 {
         Ok(Literal::Raw(items.into()))
     }
     fn from_literal_all(l: &Literal) -> std::result::Result<Vec<Self>, String> {
-        Ok(<Bytes as Encode>::from_literal(l)?.0)
+        Ok(<Bytes as FieldValue>::from_literal(l)?.0)
     }
 }
 
-impl<T: ElementType> Encode for Buffer<T> {
+impl<T: ElementType> FieldValue for Buffer<T> {
     fn field_type() -> FieldType {
         T::buffer_type()
-    }
-    fn encode(&self) -> std::result::Result<Value, String> {
-        T::encode_all(self)
-    }
-    fn decode(v: &Value) -> std::result::Result<Self, String> {
-        T::decode_all(v).map(Buffer::from)
     }
     fn to_literal(&self) -> std::result::Result<Literal, String> {
         T::to_literal_all(self)
@@ -398,29 +358,28 @@ impl<T: ElementType> Encode for Buffer<T> {
 
 #[cfg(test)]
 mod tests {
-    use rtemis_r8::access::Json;
-    use rtemis_r8::rules::NoLookup;
-
     use super::*;
 
-    /// The typed form of `items` equals the literal of their JSON form, and
-    /// reads back as the items. A `Buffer`'s `Encode` passes its elements
-    /// to these functions.
-    fn same_forms<T: ElementType + PartialEq + std::fmt::Debug>(items: Vec<T>) {
-        let json = T::encode_all(&items).unwrap();
+    /// The typed form of `items` reads back as the items. A `Buffer`'s
+    /// `FieldValue` passes its elements to these functions.
+    fn round_trips<T: ElementType + PartialEq + std::fmt::Debug>(items: Vec<T>) {
         let l = T::to_literal_all(&items).unwrap();
-        let of = Literal::of(Json::new(&json), &T::buffer_type(), &NoLookup).unwrap();
-        assert_eq!(l, of);
         assert_eq!(T::from_literal_all(&l).unwrap(), items);
     }
 
     #[test]
-    fn a_buffer_s_typed_form_is_its_json_form() {
-        same_forms(vec![1.5, -0.25, 3.0]);
-        same_forms(vec![i32::MAX, -i32::MAX, 0]);
-        same_forms(vec![Logical::from(true), Logical::from(false)]);
-        same_forms(vec![0u8, 255]);
-        same_forms(Vec::<f64>::new());
+    fn a_buffer_s_typed_form_reads_back() {
+        round_trips(vec![1.5, -0.25, 3.0]);
+        round_trips(vec![i32::MAX, -i32::MAX, 0]);
+        round_trips(vec![Logical::from(true), Logical::from(false)]);
+        round_trips(vec![0u8, 255]);
+        round_trips(Vec::<f64>::new());
+        assert_eq!(
+            f64::to_literal_all(&[1.5]),
+            Ok(Literal::List(Box::new([Literal::Double(
+                rtemis_r8::ir::Double::value(1.5)
+            )])))
+        );
         // Bytes are raw, apart from a `Vec<u8>`'s list of integers.
         assert_eq!(
             u8::to_literal_all(&[1, 2]),
@@ -430,12 +389,8 @@ mod tests {
     }
 
     #[test]
-    fn a_logical_buffer_refuses_na_in_both_forms() {
+    fn a_logical_buffer_refuses_na() {
         let items = [Logical::from(true), Logical::NA];
-        assert_eq!(
-            Logical::encode_all(&items).unwrap_err(),
-            refusal::logical_missing()
-        );
         assert_eq!(
             Logical::to_literal_all(&items).unwrap_err(),
             refusal::logical_missing()

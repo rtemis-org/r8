@@ -9,10 +9,7 @@ mod common;
 use std::collections::BTreeMap;
 
 use rtemis_r8::R8;
-use rtemis_r8::derive::{
-    Encode, ImplementorOf, R8 as _, Subtype, SubtypeOf, TraitObject, TypedImplementorOf,
-    TypedSubtypeOf,
-};
+use rtemis_r8::derive::{FieldValue, ImplementorOf, R8 as _, Subtype, SubtypeOf, TraitObject};
 use rtemis_r8::ir::{FieldType, IrDocument, StructDef, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::rules::DocumentSet;
@@ -164,10 +161,12 @@ fn a_holder_has_the_interface_of_its_struct() {
     // Another value of an ancestor keeps the value's type and other fields.
     let moved = x.range.with_range(Range { lo: 2.0, hi: 9.0 });
     assert_eq!(moved.type_name().to_string(), "other::Pane");
-    assert_eq!(
-        moved.encode().unwrap(),
-        json!({"$type": "other::Pane", "lo": 2.0, "hi": 9.0, "label": "p", "number": 2})
-    );
+    let l = moved.to_literal().unwrap();
+    let ft = SubtypeOf::<Range>::field_type();
+    assert!(same_json(
+        &l.to_tree(&ft, &types).unwrap().to_value(),
+        &json!({"$type": "other::Pane", "lo": 2.0, "hi": 9.0, "label": "p", "number": 2})
+    ));
     // The rule of the unknown type is checked where the document is written.
     let narrow = Axis {
         range: x.range.with_range(Range { lo: 2.0, hi: 2.5 }),
@@ -176,6 +175,48 @@ fn a_holder_has_the_interface_of_its_struct() {
     let errors = narrow.to_document_in(&types).unwrap_err();
     assert_eq!(codes(&errors), ["rule_violation"]);
     assert_eq!(errors[0].path, "/range");
+}
+
+/// A subtype of `Range` with a bound.
+#[derive(R8, Debug, Clone, PartialEq)]
+#[r8(namespace = "demo", version = 1)]
+pub struct Gauge {
+    #[r8(extends)]
+    pub base: Range,
+    #[r8(min = 0)]
+    pub width: f64,
+}
+
+#[test]
+fn a_holder_refuses_at_construction_what_a_document_refuses() {
+    let gauge = |lo: f64, hi: f64, width: f64| Gauge {
+        base: Range { lo, hi },
+        width,
+    };
+    let made = |g: &Gauge| {
+        [
+            SubtypeOf::<Range>::new(g).map(|_| ()),
+            ImplementorOf::<dyn Shape>::new(g).map(|_| ()),
+        ]
+    };
+    assert_eq!(made(&gauge(0.0, 1.0, 2.0)), [Ok(()), Ok(())]);
+    // A broken rule, a bound, and a double that is not finite at a field
+    // that does not admit it.
+    for (g, refused) in [
+        (gauge(2.0, 1.0, 2.0), "the value breaks the rule `ordered`"),
+        (
+            gauge(0.0, 1.0, -1.0),
+            "`/width` must be at least 0; found -1.",
+        ),
+        (
+            gauge(f64::NAN, 1.0, 2.0),
+            "`/lo` must be a number; found NaN.",
+        ),
+    ] {
+        for m in made(&g) {
+            assert_eq!(m, Err(refused.to_string()));
+        }
+    }
 }
 
 #[test]
@@ -380,43 +421,18 @@ fn declarations_checked_once_write_and_read_documents() {
     assert!(Axis::check_in(&rtemis_r8::compiled::Snapshot::default()).is_err());
 }
 
-/// Checks the typed holder of `h` under `types` against `h`: the same type,
-/// value of `P`, and form in a document, `doc`; a literal that reads back to
-/// the holder and that validation accepts.
-fn same_subtype<P>(h: &SubtypeOf<P>, doc: &Value, types: &DocumentSet) -> TypedSubtypeOf<P>
-where
-    P: rtemis_r8::derive::Extensible + PartialEq + std::fmt::Debug,
-{
-    let t = TypedSubtypeOf::from_holder(h, types).unwrap();
-    assert_eq!(t.type_name(), h.type_name());
-    assert_eq!(Subtype::<P>::upcast(&t), Subtype::<P>::upcast(h));
-    let l = t.to_literal().unwrap();
-    let ft = TypedSubtypeOf::<P>::field_type();
-    assert!(same_json(&l.to_tree(&ft, types).unwrap().to_value(), doc));
-    assert_eq!(TypedSubtypeOf::<P>::from_literal(&l).unwrap(), t);
-    assert!(valid(&l, &ft, types));
-    t
-}
-
-/// [`same_subtype`] of a holder of an implementor of `D`.
-fn same_implementor<D>(
-    h: &ImplementorOf<D>,
+/// Checks the holder `h` under `types`: its literal writes `doc`, its form
+/// in a document, reads back to the holder, and validates.
+fn same_holder<H: FieldValue + PartialEq + std::fmt::Debug>(
+    h: &H,
     doc: &Value,
     types: &DocumentSet,
-) -> TypedImplementorOf<D>
-where
-    D: TraitObject + ?Sized,
-{
-    let t = TypedImplementorOf::from_holder(h, types).unwrap();
-    assert_eq!(t.type_name(), h.type_name());
-    let l = t.to_literal().unwrap();
-    let ft = TypedImplementorOf::<D>::field_type();
+) {
+    let l = h.to_literal().unwrap();
+    let ft = H::field_type();
     assert!(same_json(&l.to_tree(&ft, types).unwrap().to_value(), doc));
-    assert_eq!(TypedImplementorOf::<D>::from_literal(&l).unwrap(), t);
+    assert_eq!(&H::from_literal(&l).unwrap(), h);
     assert!(valid(&l, &ft, types));
-    assert_eq!(t.downcast::<Window>(), h.downcast::<Window>());
-    assert_eq!(t.downcast::<Color>(), h.downcast::<Color>());
-    t
 }
 
 /// Whether `a` and `b` are the same JSON value, numbers by their value: a
@@ -453,7 +469,7 @@ fn document_of<T: rtemis_r8::derive::R8>(x: &T, types: &DocumentSet) -> Value {
 }
 
 #[test]
-fn a_typed_subtype_holder_holds_what_the_holder_of_the_json_form_holds() {
+fn a_subtype_holder_reads_back_its_literal() {
     let types = types::<Axis>();
     let window = Window {
         base: Range { lo: 1.0, hi: 2.0 },
@@ -468,36 +484,26 @@ fn a_typed_subtype_holder_holds_what_the_holder_of_the_json_form_holds() {
     };
     for x in [&read, &made] {
         let doc = document_of(x, &types);
-        let range = same_subtype(&x.range, &doc["range"], &types);
-        assert_eq!(range.downcast::<Window>(), x.range.downcast::<Window>());
-        assert_eq!(range.downcast::<Pane>(), x.range.downcast::<Pane>());
+        same_holder(&x.range, &doc["range"], &types);
         if let Some(inset) = &x.inset {
-            same_subtype(inset, &doc["inset"], &types);
+            same_holder(inset, &doc["inset"], &types);
         }
         for (i, h) in x.others.iter().enumerate() {
-            same_subtype(h, &doc["others"][i], &types);
+            same_holder(h, &doc["others"][i], &types);
         }
         for (k, h) in &x.named {
-            same_subtype(h, &doc["named"][k], &types);
+            same_holder(h, &doc["named"][k], &types);
         }
-        let r = Range { lo: 0.5, hi: 3.0 };
-        assert_eq!(
-            range.with_upcast(r.clone()).to_literal(),
-            TypedSubtypeOf::from_holder(&x.range.with_upcast(r), &types)
-                .unwrap()
-                .to_literal()
-        );
-        assert_eq!(range.clone(), range);
+        let moved = Axis {
+            range: x.range.with_upcast(Range { lo: 0.5, hi: 3.0 }),
+            ..x.clone()
+        };
+        same_holder(&moved.range, &document_of(&moved, &types)["range"], &types);
     }
-    // A holder made in Rust equals the one converted from the JSON form.
-    assert_eq!(
-        TypedSubtypeOf::<Range>::new(&window).unwrap(),
-        TypedSubtypeOf::from_holder(&SubtypeOf::new(&window).unwrap(), &types).unwrap()
-    );
 }
 
 #[test]
-fn a_typed_implementor_holder_holds_what_the_holder_of_the_json_form_holds() {
+fn an_implementor_holder_reads_back_its_literal() {
     let types = drawing_types();
     let text = json!({
         "$type": "demo::Drawing",
@@ -520,16 +526,12 @@ fn a_typed_implementor_holder_holds_what_the_holder_of_the_json_form_holds() {
     };
     for x in [&read, &made] {
         let doc = document_of(x, &types);
-        let shape = same_implementor(&x.shape, &doc["shape"], &types);
-        assert_eq!(shape.clone(), shape);
+        same_holder(&x.shape, &doc["shape"], &types);
+        assert_eq!(x.shape.clone(), x.shape);
         for (i, h) in x.models.iter().enumerate() {
-            same_implementor(h, &doc["models"][i], &types);
+            same_holder(h, &doc["models"][i], &types);
         }
     }
-    assert_eq!(
-        TypedImplementorOf::<dyn Model>::new(&window).unwrap(),
-        TypedImplementorOf::from_holder(&made.models[0], &types).unwrap()
-    );
 }
 
 /// The declarations of `Axis` and `Drawing`, with `other::Sheet` of the
@@ -563,8 +565,7 @@ fn sheet_of(fields: Value) -> DocumentSet {
 }
 
 #[test]
-fn a_typed_holder_refuses_a_table_or_a_sparse_matrix_it_holds() {
-    use rtemis_r8::derive::read_literal_in;
+fn a_holder_refuses_a_table_or_a_sparse_matrix_it_holds() {
     let table = json!({"$length": 2, "x": [1.5, 2]});
     let sparse = json!({"data": [1.5, 3], "indices": [0, 1], "indptr": [0, 1, 2], "shape": [2, 2]});
     let matrix = json!({"data": [1, 2, 3, 4], "dimnames": [["a", "b"], null], "shape": [2, 2]});
@@ -609,27 +610,15 @@ fn a_typed_holder_refuses_a_table_or_a_sparse_matrix_it_holds() {
         let drawing = json!({"$type": "demo::Drawing", "$types": versions,
             "shape": sheet, "models": []})
         .to_string();
-        let x = Axis::from_document_in(&axis, &types).unwrap();
-        let y = Drawing::from_document_in(&drawing, &types).unwrap();
-        let held = [
-            TypedSubtypeOf::from_holder(&x.others[0], &types).map(|_| ()),
-            TypedImplementorOf::from_holder(&y.shape, &types).map(|_| ()),
-        ];
+        let x = Axis::from_document_in(&axis, &types);
+        let y = Drawing::from_document_in(&drawing, &types);
         let Some((at, ty)) = refused else {
-            assert_eq!(held, [Ok(()), Ok(())]);
+            let (x, y) = (x.unwrap(), y.unwrap());
+            assert_eq!(x.to_document_in(&types).map(|_| ()), Ok(()));
+            assert_eq!(y.to_document_in(&types).map(|_| ()), Ok(()));
             continue;
         };
-        for e in held {
-            let e = e.unwrap_err();
-            assert_eq!(e.len(), 1);
-            let e = &e[0];
-            assert_eq!((e.code, e.path.as_str()), ("holder_unsupported", at));
-            assert!(e.message.contains(ty), "{}", e.message);
-        }
-        let read = [
-            read_literal_in::<Axis>(&axis, &types).unwrap_err(),
-            read_literal_in::<Drawing>(&drawing, &types).unwrap_err(),
-        ];
+        let read = [x.unwrap_err(), y.unwrap_err()];
         if at == "/t" {
             messages.push(read[0][0].message.clone());
         }
@@ -637,6 +626,7 @@ fn a_typed_holder_refuses_a_table_or_a_sparse_matrix_it_holds() {
             assert_eq!(e.len(), 1);
             assert_eq!(e[0].code, "holder_unsupported");
             assert_eq!(e[0].path, format!("{root}{at}"));
+            assert!(e[0].message.contains(ty), "{}", e[0].message);
         }
     }
     assert_eq!(
