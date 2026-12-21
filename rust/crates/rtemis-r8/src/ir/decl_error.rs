@@ -263,8 +263,10 @@ pub(crate) enum DeclErrorKind {
     EnumEmpty { name: String },
     /// The variant name that converts to the enum through its `From` impls.
     NameReserved { r#enum: String },
-    /// A field type or an expression nested deeper than [`MAX_NESTING`].
+    /// A field type nested deeper than [`MAX_NESTING`].
     TooDeep,
+    /// An expression nested deeper than [`crate::rules::MAX_EXPRESSION_DEPTH`].
+    ExpressionTooDeep,
     /// Two rules of one ID.
     DuplicateRuleId { id: String },
     /// A rule without an ID that repeats an earlier one.
@@ -369,7 +371,7 @@ impl DeclErrorKind {
             K::DuplicateGeneric { .. } => "duplicate_generic",
             K::EnumEmpty { .. } => "enum_empty",
             K::NameReserved { .. } => "name_reserved",
-            K::TooDeep => "too_deep",
+            K::TooDeep | K::ExpressionTooDeep => "too_deep",
             K::DuplicateRuleId { .. } | K::RuleRepeated => "duplicate_rule",
             K::RuleDescriptionEmpty => "rule_description_empty",
             K::ParamDefault { .. } => "param_default",
@@ -382,8 +384,9 @@ impl DeclErrorKind {
 
     /// The sentence of the problem in the syntax `s`. Every variant writes
     /// the host-neutral sentence; `ParamHostDefault` names the language of
-    /// the default's host.
-    pub(crate) fn sentence(&self, _s: &dyn Syntax) -> String {
+    /// the default's host, and `ExpressionTooDeep` writes the functions of
+    /// any count of operands in `s`'s spelling.
+    pub(crate) fn sentence(&self, s: &dyn Syntax) -> String {
         use DeclErrorKind as K;
         match self {
             K::NameHostKeyword { item, name } => format!(
@@ -641,8 +644,22 @@ impl DeclErrorKind {
                 "variant name `{RESERVED_VARIANT}` is reserved: `{enum}@{RESERVED_VARIANT}` converts to the enum through its `From` impls"
             ),
             K::TooDeep => format!(
-                "a field type and an expression nest at most {MAX_NESTING} levels deep"
+                "a field type nests at most {} levels deep",
+                crate::message::group_digits(u64::from(MAX_NESTING))
             ),
+            K::ExpressionTooDeep => {
+                use crate::ir::Operator as O;
+                use crate::rules::spelling::Form;
+                let f = |op| format!("{}(...)", s.spelling(op, Form::Function).unwrap_or("?"));
+                format!(
+                    "an expression nests at most {} levels, a call, an array, and a value one level each; {}, {}, {}, and {} take any count of operands in one level",
+                    crate::message::group_digits(u64::from(crate::rules::MAX_EXPRESSION_DEPTH)),
+                    f(O::And),
+                    f(O::Or),
+                    f(O::Add),
+                    f(O::Mul)
+                )
+            }
             K::DuplicateRuleId { id } => format!("duplicate rule ID `{id}`"),
             K::RuleRepeated => "the rule repeats an earlier rule without an ID".to_string(),
             K::RuleDescriptionEmpty => "the rule's description is blank".to_string(),

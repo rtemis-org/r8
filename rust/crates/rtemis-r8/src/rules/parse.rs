@@ -7,19 +7,20 @@
 //! whitespace, in redundant parentheses, and in the digits of a number. The
 //! parser builds a call at any count of arguments, and the compiler refuses a
 //! wrong count. The depth of the tree is bounded as the declaration's check
-//! bounds it ([`MAX_NESTING`] levels of calls and arrays, a leaf one level).
+//! bounds it ([`MAX_EXPRESSION_DEPTH`] levels of calls and arrays, a leaf one level),
+//! and the recursion of the parser counts each expression and each `if`.
 //! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use crate::ir::build::call;
 use crate::ir::{Double, FieldPath, Logic, Operator};
 use crate::name::{Name, is_identifier, nearest};
 use crate::rules::INTEGER_MIN;
+use crate::rules::MAX_EXPRESSION_DEPTH;
 use crate::rules::fault::{Among, Fault, Part, Phrase, Shape, if_without_else, phrase};
 use crate::rules::lex::{Parse, ParseError, SourceSpan, Tok, lex, refusal, syntax};
 use crate::rules::spelling::{
     R8_COMPARISON, R8_INFIX, R8_PREFIX, is_variadic, r8_function, r8_function_name, takes_na_rm,
 };
-use crate::validate::MAX_NESTING;
 
 /// The order of the arguments of `each()`.
 const EACH_ORDER: &str = "names, base_type, starts_with, ends_with, matches, exclude";
@@ -68,7 +69,7 @@ pub fn parse(text: &str) -> Result<ParsedLogic, Box<ParseError>> {
     Ok(ParsedLogic { logic })
 }
 
-/// A tree and its depth, in the levels of [`MAX_NESTING`].
+/// A tree and its depth, in the levels of [`MAX_EXPRESSION_DEPTH`].
 type Built = (Logic, u32);
 
 /// An argument of a call: its name, if named, its value, and its place.
@@ -116,10 +117,10 @@ impl Parser {
     }
 
     /// The node `op` of `args`, refused where it nests deeper than
-    /// [`MAX_NESTING`].
+    /// [`MAX_EXPRESSION_DEPTH`].
     fn node(&self, op: Operator, args: Vec<Built>, at: SourceSpan) -> Parse<Built> {
         let depth = 1 + args.iter().map(|a| a.1).max().unwrap_or(0);
-        if depth > MAX_NESTING {
+        if depth > MAX_EXPRESSION_DEPTH {
             return Err(too_deep(at));
         }
         Ok((call(op, args.into_iter().map(|a| a.0).collect()), depth))
@@ -131,7 +132,14 @@ impl Parser {
         if !self.peek().0.is("if") {
             return self.expr(1);
         }
-        let built = self.if_else()?;
+        // An `if` in a branch recurses here without `expr()`, so it counts.
+        self.recursion += 1;
+        if self.recursion > 2 * MAX_EXPRESSION_DEPTH {
+            return Err(too_deep(self.peek().1));
+        }
+        let built = self.if_else();
+        self.recursion -= 1;
+        let built = built?;
         let (tok, at) = self.peek();
         if !(matches!(tok, Tok::End) || [")", "]", "}", ","].iter().any(|p| tok.is(p))) {
             return Err(refusal(
@@ -147,7 +155,7 @@ impl Parser {
 
     fn expr(&mut self, min: u8) -> Parse<Built> {
         self.recursion += 1;
-        if self.recursion > 2 * MAX_NESTING {
+        if self.recursion > 2 * MAX_EXPRESSION_DEPTH {
             return Err(too_deep(self.peek().1));
         }
         let start = self.peek().1;
@@ -258,7 +266,7 @@ impl Parser {
 
     fn node_array(&self, items: Vec<Built>, at: SourceSpan) -> Parse<Built> {
         let depth = 1 + items.iter().map(|a| a.1).max().unwrap_or(0);
-        if depth > MAX_NESTING {
+        if depth > MAX_EXPRESSION_DEPTH {
             return Err(too_deep(at));
         }
         Ok((
@@ -780,25 +788,7 @@ fn if_operand() -> Phrase {
 }
 
 fn too_deep(at: SourceSpan) -> Box<ParseError> {
-    refusal(
-        "too_deep",
-        at,
-        Fault::wrong(
-            Shape::Form,
-            "an expression",
-            "nests",
-            phrase![
-                "at most ",
-                Part::Count(MAX_NESTING as usize, "level", "levels")
-            ],
-        )
-        .hint(phrase![
-            "write a long chain of ",
-            Part::Token("||"),
-            " over one field as ",
-            Part::Token("x in [1, 2, 3]")
-        ]),
-    )
+    refusal("too_deep", at, crate::rules::too_deep_fault())
 }
 
 #[cfg(test)]
@@ -1189,23 +1179,32 @@ mod tests {
     #[test]
     fn a_call_is_one_level_of_the_depth() {
         let nested = |n: usize| format!("{}x{}", "abs(".repeat(n), ")".repeat(n));
-        assert!(parse(&nested(MAX_NESTING as usize - 1)).is_ok());
-        refuses(&nested(MAX_NESTING as usize), "too_deep");
+        assert!(parse(&nested(MAX_EXPRESSION_DEPTH as usize - 1)).is_ok());
+        refuses(&nested(MAX_EXPRESSION_DEPTH as usize), "too_deep");
     }
 
     #[test]
     fn the_depth_is_the_declaration_s_bound() {
         let nested = |n: usize| format!("{}x{}", "[".repeat(n), "]".repeat(n));
-        assert!(parse(&nested(MAX_NESTING as usize - 1)).is_ok());
-        refuses(&nested(MAX_NESTING as usize), "too_deep");
+        assert!(parse(&nested(MAX_EXPRESSION_DEPTH as usize - 1)).is_ok());
+        refuses(&nested(MAX_EXPRESSION_DEPTH as usize), "too_deep");
         let chain = |n: usize| vec!["x == 1"; n].join(" || ");
-        assert!(parse(&chain(MAX_NESTING as usize - 2)).is_ok());
-        refuses(&chain(MAX_NESTING as usize), "too_deep");
+        assert!(parse(&chain(MAX_EXPRESSION_DEPTH as usize - 2)).is_ok());
+        refuses(&chain(MAX_EXPRESSION_DEPTH as usize), "too_deep");
         refuses(
             &format!("{}x{}", "(".repeat(100_000), ")".repeat(100_000)),
             "too_deep",
         );
         refuses(&vec!["x"; 100_000].join(" + "), "too_deep");
+    }
+
+    #[test]
+    fn an_if_in_a_branch_counts_its_depth_and_its_recursion() {
+        let nested = |n: usize| format!("{}x{}", "if a { ".repeat(n), " } else { 0 }".repeat(n));
+        let n = MAX_EXPRESSION_DEPTH as usize - 1;
+        assert!(parse(&nested(n)).is_ok());
+        refuses(&nested(n + 1), "too_deep");
+        refuses(&nested(100_000), "too_deep");
     }
 
     #[test]
@@ -1224,10 +1223,12 @@ mod tests {
             }
             fits(l, levels)
         };
-        for n in [1, 2, 50, 98, 99] {
+        // `n` arrays around a path are `n + 1` levels.
+        let deepest = MAX_EXPRESSION_DEPTH as usize - 1;
+        for n in [1, 2, 30, deepest - 1, deepest] {
             let t = format!("{}x{}", "[".repeat(n), "]".repeat(n));
             let l = parse(&t).expect("fits").into_logic();
-            assert!(check(&l, MAX_NESTING), "{n}");
+            assert!(check(&l, MAX_EXPRESSION_DEPTH), "{n}");
         }
     }
 }

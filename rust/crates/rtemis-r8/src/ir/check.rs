@@ -101,11 +101,14 @@ impl DeclError {
     }
 
     /// The message in the syntax `s`: the fault's sentence for a rule's
-    /// expression, and the host-neutral message otherwise.
+    /// expression, the kind's sentence in `s` for a typed problem, such as
+    /// R's `` `&&`(...) `` where the host-neutral text writes `and(...)`,
+    /// and the host-neutral message otherwise.
     pub fn message_in(&self, s: &dyn crate::problem::Syntax) -> String {
-        match &self.fault {
-            Some(f) => f.sentence(s),
-            None => self.message.clone(),
+        match (&self.fault, &self.kind) {
+            (Some(f), _) => f.sentence(s),
+            (None, Some(k)) => k.sentence(s),
+            (None, None) => self.message.clone(),
         }
     }
 }
@@ -146,7 +149,7 @@ pub fn problem_lines(errors: &[DeclError], s: &dyn crate::problem::Syntax) -> St
 
 /// The problems of the rules `rules` as a set, each with the position of its
 /// rule and at its place under `path`: an invariant or a condition that nests
-/// deeper than [`MAX_NESTING`], which ends the check; two rules of one ID; a
+/// deeper than [`crate::rules::MAX_EXPRESSION_DEPTH`], which ends the check; two rules of one ID; a
 /// rule without an ID that repeats an earlier one; and a blank description. The
 /// rules of a declaration and the rules of a table value share it.
 /// spec: R8/class-system#declaration-checks
@@ -156,8 +159,8 @@ pub fn rule_set(rules: &[RuleDef], path: &str) -> Vec<(usize, DeclError)> {
         |i: usize, at: String, kind: DeclErrorKind| out.push((i, DeclError::of_kind(at, kind)));
     for (i, r) in rules.iter().enumerate() {
         for (l, name) in [(Some(&r.invariant), "invariant"), (r.when.as_ref(), "when")] {
-            if l.is_some_and(|l| !logic_fits(l, MAX_NESTING)) {
-                report(i, format!("{path}/{i}/{name}"), K::TooDeep);
+            if l.is_some_and(|l| !crate::rules::is_within_max_depth(l)) {
+                report(i, format!("{path}/{i}/{name}"), K::ExpressionTooDeep);
                 return out;
             }
         }
@@ -422,6 +425,8 @@ impl Checker<'_> {
                                 field: f.name.to_string(),
                             },
                         );
+                    } else if !crate::rules::is_within_max_depth(expr) {
+                        self.report(&format!("{fpath}/resolve/expr"), K::ExpressionTooDeep);
                     } else if let Err(errors) = check_computed(expr, fields, self.doc, f) {
                         for e in errors {
                             let path = format!("{fpath}/resolve/expr{}", e.path);
@@ -1699,8 +1704,8 @@ impl Checker<'_> {
     }
 }
 
-/// `too_deep` at `path`: a field type or an expression that nests deeper
-/// than [`MAX_NESTING`] levels.
+/// `too_deep` at `path`: a field type that nests deeper than
+/// [`MAX_NESTING`] levels.
 pub(crate) fn too_deep_error(path: &str) -> DeclError {
     DeclError::of_kind(path, K::TooDeep)
 }
@@ -1757,18 +1762,6 @@ pub(crate) fn type_fits(ft: &FieldType, levels: u32) -> bool {
             type_fits(value, inner)
         }
         FieldType::Table { columns, .. } => columns.iter().all(|c| type_fits(&c.field.ty, inner)),
-        _ => true,
-    }
-}
-
-/// Whether an expression nests at most `levels` deep.
-fn logic_fits(l: &crate::ir::Logic, levels: u32) -> bool {
-    use crate::ir::Logic;
-    let Some(inner) = levels.checked_sub(1) else {
-        return false;
-    };
-    match l {
-        Logic::Array(a) | Logic::Call { args: a, .. } => a.iter().all(|x| logic_fits(x, inner)),
         _ => true,
     }
 }

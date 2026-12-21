@@ -339,3 +339,43 @@ scenario(
     )
   }
 )
+
+scenario(
+  "F73",
+  "a rule that nests too deep is an error",
+  situation = "A user, or a program that writes rules, chains a test of one field into a rule of many levels: a call inside a call, or `||` after `||`.",
+  risk = "The rule is accepted, and a document that holds it exceeds the nesting that a JSON reader takes, so the type's own document cannot be read.",
+  result = "A rule of 58 levels is declared. A rule of 59 is refused with `too_deep`, which states the bound and that the calls `` `&&`(...) ``, `` `||`(...) ``, `` `+`(...) ``, and `` `*`(...) `` take any count of operands in one level.",
+  code = {
+    nested_rule <- function(levels) {
+      e <- quote(a)
+      for (i in seq_len(levels - 2L)) {
+        e <- call("abs", e)
+      }
+      eval(bquote(rule(.(call(">", e, 0)), description = "m", id = "DEEP")))
+    }
+    S <- declare_in(
+      "f73",
+      new_struct(
+        "S",
+        fields = list(a = type_double()),
+        rules = list(nested_rule(58L))
+      )
+    )
+    expect_identical(r8validate(S(a = 1)), S(a = 1))
+    e <- expect_error(
+      declare_in(
+        "f73",
+        new_struct(
+          "T",
+          fields = list(a = type_double()),
+          rules = list(nested_rule(59L))
+        )
+      ),
+      class = "r8_error_declaration_failed"
+    )
+    expect_match(conditionMessage(e), "too_deep", fixed = TRUE)
+    expect_match(conditionMessage(e), "at most 58 levels", fixed = TRUE)
+    expect_match(conditionMessage(e), "`&&`(...), `||`(...)", fixed = TRUE)
+  }
+)

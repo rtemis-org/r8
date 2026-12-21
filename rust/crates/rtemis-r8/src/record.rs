@@ -140,6 +140,9 @@ pub enum RecordError {
     Name(String),
     /// A tree nests deeper than the limit.
     Depth,
+    /// An expression nests deeper than [`crate::rules::MAX_EXPRESSION_DEPTH`], which
+    /// the declaration's check refuses.
+    ExpressionDepth,
     /// An object or a map repeats a key, or a map's keys are out of order.
     Key(String),
     /// A number of a `type_semi_structured()` value in a `.r8d` file in another form
@@ -192,6 +195,11 @@ impl fmt::Display for RecordError {
             RecordError::Utf8 => f.write_str("the record holds a string that is not UTF-8"),
             RecordError::Name(s) => write!(f, "the record holds an invalid name `{s}`"),
             RecordError::Depth => write!(f, "the record nests deeper than {MAX_DEPTH} levels"),
+            RecordError::ExpressionDepth => write!(
+                f,
+                "the record holds an expression that nests deeper than {} levels",
+                crate::rules::MAX_EXPRESSION_DEPTH
+            ),
             RecordError::Key(k) => write!(f, "the record repeats or misorders the key `{k}`"),
             RecordError::Number(x) => {
                 write!(f, "the record holds the number {x} in a second encoding")
@@ -263,6 +271,7 @@ impl RecordError {
                 | RecordError::Utf8
                 | RecordError::Name(_)
                 | RecordError::Depth
+                | RecordError::ExpressionDepth
                 | RecordError::Key(_)
                 | RecordError::Number(_)
                 | RecordError::Trailing
@@ -1664,7 +1673,20 @@ pub(crate) fn r_literal(r: &mut R) -> Res<crate::ir::Literal> {
     })
 }
 
+/// An expression of at most [`crate::rules::MAX_EXPRESSION_DEPTH`] levels, the bound
+/// of the declaration's check.
+/// spec: R8/cleanup#the-depth-of-a-rule
 fn r_logic(r: &mut R) -> Res<Logic> {
+    let l = r_logic_tree(r)?;
+    if crate::rules::is_within_max_depth(&l) {
+        Ok(l)
+    } else {
+        Err(RecordError::ExpressionDepth)
+    }
+}
+
+/// An expression, its nesting bounded by the record's `MAX_DEPTH`.
+fn r_logic_tree(r: &mut R) -> Res<Logic> {
     r.deeper(|r| {
         Ok(match r.u8()? {
             0 => Logic::Null,
@@ -1678,7 +1700,7 @@ fn r_logic(r: &mut R) -> Res<Logic> {
                 crate::ir::Double::constant(r.f64()?).map_err(|_| RecordError::Tag("double", 4))?,
             ),
             5 => Logic::String(r.str()?.into()),
-            6 => Logic::Array(r.seq(1, r_logic)?.into_boxed_slice()),
+            6 => Logic::Array(r.seq(1, r_logic_tree)?.into_boxed_slice()),
             // A path: its count of names, then each name.
             7 => {
                 let names = r.seq(1, |r| r.str())?;
@@ -1690,7 +1712,7 @@ fn r_logic(r: &mut R) -> Res<Logic> {
             }
             8 => Logic::Call {
                 op: operator_of(r.u8()?)?,
-                args: r.seq(1, r_logic)?.into_boxed_slice(),
+                args: r.seq(1, r_logic_tree)?.into_boxed_slice(),
             },
             t => return Err(RecordError::Tag("expression", t)),
         })

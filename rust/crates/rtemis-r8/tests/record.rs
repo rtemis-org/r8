@@ -938,6 +938,40 @@ fn deep_nesting_is_refused() {
 }
 
 #[test]
+fn an_expression_deeper_than_the_bound_of_a_rule_is_refused() {
+    // spec: R8/cleanup#the-depth-of-a-rule
+    let record_of = |levels: u32| {
+        let mut e = json!({"val": ["x"]});
+        for _ in 1..levels {
+            e = json!({"abs": [e]});
+        }
+        let t = TypeDef::Struct(StructDef {
+            name: name("Deep"),
+            description: String::new(),
+            version: 1,
+            fields: vec![bare_field("x", FieldType::Logical)],
+            extends: None,
+            rules: vec![RuleDef {
+                id: None,
+                invariant: serde_json::from_value(e).unwrap(),
+                when: None,
+                description: None,
+                inherited_from: None,
+            }],
+            extensions: Default::default(),
+        });
+        let ns = name("ns");
+        record::encode([(&ns, DeclarationRef::Type(&t))])
+    };
+    let max = rtemis_r8::rules::MAX_EXPRESSION_DEPTH;
+    assert!(record::decode(&record_of(max)).is_ok());
+    assert_eq!(
+        record::decode(&record_of(max + 1)),
+        Err(RecordError::ExpressionDepth)
+    );
+}
+
+#[test]
 fn the_declarations_of_a_value_read_back_from_their_record() {
     use rtemis_r8::canonical::declaration_record;
     use rtemis_r8::update::read_declaration_record;

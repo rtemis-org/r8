@@ -76,6 +76,63 @@ use eval::{Absent, Env, Val};
 use crate::ir::{FieldDef, RuleDef};
 use crate::name::Name;
 
+/// The levels that a rule's expression nests at most: a call, an array, and
+/// a leaf are one level each. In JSON a level takes at most two containers
+/// (`{"op": [...]}`, `{"val": ["a"]}`), and the deepest envelope of an
+/// expression, a variant's computed field in a value document's `"$ir"`
+/// (the document, `$ir`, the IR document, `types`, the type, `variants`, the
+/// variant, `fields`, the field, and `resolve`), ten: 10 + 2 * 58 = 126,
+/// within the 127 containers that serde_json reads. The declaration's check (`too_deep`), r8's parser, the
+/// record's reader, and the compilers of filters and calculations read it.
+/// [`crate::validate::MAX_NESTING`] bounds a value and a field type.
+/// spec: R8/cleanup#the-depth-of-a-rule
+pub const MAX_EXPRESSION_DEPTH: u32 = 58;
+
+/// Whether `l` nests at most [`MAX_EXPRESSION_DEPTH`] levels.
+pub fn is_within_max_depth(l: &crate::ir::Logic) -> bool {
+    fn fits(l: &crate::ir::Logic, levels: u32) -> bool {
+        use crate::ir::Logic;
+        let Some(inner) = levels.checked_sub(1) else {
+            return false;
+        };
+        match l {
+            Logic::Array(a) | Logic::Call { args: a, .. } => a.iter().all(|x| fits(x, inner)),
+            _ => true,
+        }
+    }
+    fits(l, MAX_EXPRESSION_DEPTH)
+}
+
+/// The fault of an expression deeper than [`MAX_EXPRESSION_DEPTH`], which r8's parser
+/// and the compilers of filters and calculations raise as `too_deep`, with
+/// the calls that take any count of operands in one level.
+pub(crate) fn too_deep_fault() -> Fault {
+    use fault::{Part, Shape, phrase};
+    Fault::wrong(
+        Shape::Form,
+        "an expression",
+        "nests",
+        phrase![
+            "at most ",
+            Part::Count(MAX_EXPRESSION_DEPTH as usize, "level", "levels")
+        ],
+    )
+    .hint(phrase![
+        "write a long chain as one call of any count of operands, ",
+        Part::Token("and(a, b, c)"),
+        ", ",
+        Part::Token("or()"),
+        ", ",
+        Part::Token("add()"),
+        ", or ",
+        Part::Token("mul()"),
+        ", and a chain of ",
+        Part::Token("||"),
+        " over one field as ",
+        Part::Token("x in [1, 2, 3]")
+    ])
+}
+
 /// A rule compiled against its scope.
 #[derive(Debug, Clone)]
 pub struct CompiledRule {

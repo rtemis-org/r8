@@ -667,6 +667,17 @@ impl Compiler<'_> {
         (Expr::Lit(Scalar::Null), Ty::Any)
     }
 
+    /// The whole expression `logic` at `path`, refused as `too_deep` where it
+    /// nests deeper than [`super::MAX_EXPRESSION_DEPTH`], before its recursion.
+    /// spec: R8/cleanup#the-depth-of-a-rule
+    fn whole(&mut self, logic: &Logic, path: &str) -> (Expr, Ty) {
+        if super::is_within_max_depth(logic) {
+            self.compile(logic, path)
+        } else {
+            self.error("too_deep", path, super::too_deep_fault())
+        }
+    }
+
     fn compile(&mut self, logic: &Logic, path: &str) -> (Expr, Ty) {
         match logic {
             Logic::Bool(b) => (Expr::Lit(Scalar::Bool(*b)), Ty::Bool),
@@ -2951,7 +2962,7 @@ pub fn compile(
     logical: Option<Phrase>,
 ) -> Result<Expr, Vec<RuleError>> {
     let mut c = compiler(Names::Fields(fields), lookup);
-    let (expr, ty) = c.compile(logic, "");
+    let (expr, ty) = c.whole(logic, "");
     if let Some(what) = logical {
         c.expect_bool(&ty, "", what);
     }
@@ -2992,10 +3003,10 @@ pub fn compile_rows(
         },
         lookup,
     );
-    let (expr, ty) = c.compile(invariant, "/invariant");
+    let (expr, ty) = c.whole(invariant, "/invariant");
     c.expect_bool(&ty, "/invariant", "a rule's invariant");
     let when = when.map(|w| {
-        let (e, ty) = c.compile(w, "/when");
+        let (e, ty) = c.whole(w, "/when");
         c.expect_bool(&ty, "/when", when_condition());
         e
     });
@@ -3044,7 +3055,7 @@ pub fn compile_calc(
         lookup,
     );
     c.calls = true;
-    let (expr, ty) = c.compile(logic, "");
+    let (expr, ty) = c.whole(logic, "");
     if c.errors.is_empty() {
         if summary && reads_cell_outside(&expr) {
             c.error(
@@ -3122,7 +3133,7 @@ pub fn compile_computed(
     target: &Ty,
 ) -> Result<Expr, Vec<RuleError>> {
     let mut c = compiler(Names::Fields(fields), lookup);
-    let (expr, ty) = c.compile(logic, "");
+    let (expr, ty) = c.whole(logic, "");
     if let Ty::Number { .. } = target {
         c.expect_number(&ty, "", "a computed numeric field");
         if let (Some(x), Some(y)) = (unit_of(target), unit_of(&ty))
