@@ -26,6 +26,7 @@ mod transliteration;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use rtemis_r8_parser::{NameErrorKind, check_name};
 pub use rtemis_r8_parser::{R_RESERVED, RUST_UNESCAPABLE, is_column_name, is_identifier};
 
 /// Rust strict and reserved keywords of the 2024 edition.
@@ -154,24 +155,6 @@ pub fn column_name_text(s: &str) -> String {
     )
 }
 
-// Rules 1 and 2 stand twice: here, for `Name`, and private in
-// `rtemis-r8-parser` (`src/name.rs`), for `is_identifier`; cleanup step 4's
-// P1b joins the two through the crate's predicate of a name (`is_name`).
-fn matches_pattern(s: &str) -> bool {
-    let mut chars = s.chars();
-    match chars.next() {
-        Some(c) if c.is_ascii_alphabetic() => {}
-        _ => return false,
-    }
-    chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-/// `true` when `s` is one of the words of rule 2: an R reserved word, or a
-/// word that Rust cannot escape.
-fn is_reserved(s: &str) -> bool {
-    R_RESERVED.contains(&s) || RUST_UNESCAPABLE.contains(&s)
-}
-
 /// `true` when `s` is a reserved word of Rust, Python, or ECMAScript (rule 3).
 pub fn is_host_keyword(s: &str) -> bool {
     RUST_KEYWORDS.contains(&s) || PYTHON_KEYWORDS.contains(&s) || ECMASCRIPT_RESERVED.contains(&s)
@@ -185,13 +168,11 @@ impl Name {
     /// Checks `s` against rules 1 and 2.
     pub fn new(s: impl Into<String>) -> Result<Self, NameError> {
         let s = s.into();
-        if !matches_pattern(&s) {
-            return Err(NameError::Pattern(s));
+        match check_name(&s) {
+            Ok(()) => Ok(Name(s.into_boxed_str())),
+            Err(NameErrorKind::Pattern) => Err(NameError::Pattern(s)),
+            Err(NameErrorKind::Reserved) => Err(NameError::Reserved(s)),
         }
-        if is_reserved(&s) {
-            return Err(NameError::Reserved(s));
-        }
-        Ok(Name(s.into_boxed_str()))
     }
 
     /// Checks `s` as the name of a column of a table ([`is_column_name`]).

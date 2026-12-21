@@ -2,10 +2,10 @@
 //! and those that Rust cannot escape, the predicate of a name that rule text
 //! writes bare, and the predicate of a column's name.
 //!
-//! A name of a field, a variant, or a type follows `rtemis_r8::name`'s rules:
-//! (1) it matches `[A-Za-z][A-Za-z0-9_]*`, and (2) it is not an R reserved
-//! word ([`R_RESERVED`]) and not a word that Rust cannot escape
-//! ([`RUST_UNESCAPABLE`]).
+//! A name of a field, a variant, or a type follows rules 1 and 2, which
+//! [`check_name`] checks: (1) it matches `[A-Za-z][A-Za-z0-9_]*`, and (2) it is
+//! not an R reserved word ([`R_RESERVED`]) and not a word that Rust cannot
+//! escape ([`RUST_UNESCAPABLE`]).
 //! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 /// R reserved words, as `?Reserved` lists them; each fails as `x$word` or as
@@ -39,9 +39,29 @@ pub const RUST_UNESCAPABLE: &[&str] = &["self", "Self", "super", "crate"];
 /// backticks.
 const R8_RESERVED: &[&str] = &["true", "false", "null", "if", "else", "in", "val"];
 
-// Rules 1 and 2 stand twice: here, for `is_identifier`, and private in
-// `rtemis-r8`'s `name.rs`, for `Name`; cleanup step 4's P1b joins the two
-// through this crate's predicate of a name (`is_name`).
+/// The rule of [`check_name`] that a name breaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NameErrorKind {
+    /// Rule 1: the name does not match `[A-Za-z][A-Za-z0-9_]*`.
+    Pattern,
+    /// Rule 2: the name is an R reserved word ([`R_RESERVED`]) or a word that
+    /// Rust cannot escape ([`RUST_UNESCAPABLE`]).
+    Reserved,
+}
+
+/// Checks `name` against rules 1 and 2 of a name of a field, a variant, or a
+/// type, in that order, and gives the rule it breaks. `rtemis_r8::name::Name`
+/// and [`is_identifier`] read this one check.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+pub fn check_name(name: &str) -> Result<(), NameErrorKind> {
+    if !matches_pattern(name) {
+        return Err(NameErrorKind::Pattern);
+    }
+    if R_RESERVED.contains(&name) || RUST_UNESCAPABLE.contains(&name) {
+        return Err(NameErrorKind::Reserved);
+    }
+    Ok(())
+}
 
 /// Rule 1: `s` matches `[A-Za-z][A-Za-z0-9_]*`.
 fn matches_pattern(s: &str) -> bool {
@@ -53,12 +73,6 @@ fn matches_pattern(s: &str) -> bool {
     chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// `true` when `s` is one of the words of rule 2: an R reserved word, or a
-/// word that Rust cannot escape.
-fn is_reserved(s: &str) -> bool {
-    R_RESERVED.contains(&s) || RUST_UNESCAPABLE.contains(&s)
-}
-
 /// `true` when `s` is an identifier of r8's rule text, which rule text writes
 /// without backticks: a name that satisfies rules 1 and 2 of `rtemis_r8::name` and
 /// is none of r8's reserved words (`R8_RESERVED`). Every other name of a
@@ -67,7 +81,7 @@ fn is_reserved(s: &str) -> bool {
 /// one predicate, so that a name has one spelling.
 /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 pub fn is_identifier(s: &str) -> bool {
-    matches_pattern(s) && !is_reserved(s) && !R8_RESERVED.contains(&s)
+    check_name(s).is_ok() && !R8_RESERVED.contains(&s)
 }
 
 /// Whether `s` is the name of a declared or an extra column of a table: not
@@ -140,6 +154,23 @@ mod tests {
             ] {
                 assert_eq!(is_column_name(&s), rule(&s), "{s:?}");
             }
+        }
+    }
+
+    /// Each name breaks the first rule it fails, rule 1 before rule 2, and a
+    /// name that follows both is accepted.
+    #[test]
+    fn check_name_gives_the_rule_a_name_breaks() {
+        for ok in ["a", "x1", "kernel_width", "True", "true", "val", "Self_"] {
+            assert_eq!(check_name(ok), Ok(()), "{ok}");
+        }
+        for no in ["", "1a", "_a", "a.b", "a b", "\u{3b1}", "a-b"] {
+            assert_eq!(check_name(no), Err(NameErrorKind::Pattern), "{no}");
+        }
+        for no in [
+            "if", "TRUE", "NA", "NA_real_", "function", "self", "Self", "super", "crate",
+        ] {
+            assert_eq!(check_name(no), Err(NameErrorKind::Reserved), "{no}");
         }
     }
 

@@ -5,14 +5,16 @@
 //! The crate holds the operators of the rule dialect ([`Operator`]), which
 //! `rtemis-r8` re-exports as `rtemis_r8::ir::Operator`; the bounds of a rule's
 //! expression ([`MAX_EXPRESSION_DEPTH`] and [`INTEGER_MIN`]); and the rules
-//! of names ([`is_identifier`] and [`is_column_name`]). It depends on the
+//! of names ([`check_name`], [`is_identifier`], and [`is_column_name`]). It depends on the
 //! standard library alone.
 //! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 mod name;
 mod operator;
 
-pub use name::{R_RESERVED, RUST_UNESCAPABLE, is_column_name, is_identifier};
+pub use name::{
+    NameErrorKind, R_RESERVED, RUST_UNESCAPABLE, check_name, is_column_name, is_identifier,
+};
 pub use operator::Operator;
 
 /// The levels that a rule's expression nests at most: a call, an array, and
