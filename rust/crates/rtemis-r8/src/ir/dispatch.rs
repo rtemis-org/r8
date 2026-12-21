@@ -16,6 +16,7 @@
 
 use super::check::DeclError;
 use super::decl::{BaseShape, ClassSystem, ImplDef, RequiredField, ReturnType, TraitDef, TypeRef};
+use super::decl_error::{DeclErrorKind as K, Unfit};
 use super::types::FieldType;
 use crate::name::{Name, QualifiedName};
 use crate::rules::{DocumentSet, TypeLookup};
@@ -46,39 +47,38 @@ pub fn same_tuple(a: &ImplDef, b: &ImplDef) -> bool {
 /// `dyn(R8::Table)` admits the values of tables alone. The checks that read the
 /// trait run when `lookup` holds it.
 pub fn check_impl(lookup: &dyn TypeLookup, ns: &Name, imp: &ImplDef, path: &str) -> Vec<DeclError> {
-    let tuple = || tuple_text(std::iter::once(&imp.target).chain(&imp.type_args));
+    let tuple = || {
+        std::iter::once(&imp.target)
+            .chain(&imp.type_args)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
     if is_table_trait(&imp.r#trait) {
         let own = ns.as_str() == "R8"
             && imp.type_args.is_empty()
             && matches!(&imp.target, TypeRef::Named { name } if name.namespace.as_str() == "R8" && name.name.as_str() == "Raven");
         if !own {
-            return vec![DeclError {
-                code: "impl_sealed",
-                path: path.to_string(),
-                message: format!(
-                    "`{TABLE}` is implemented by R8 alone, for every table type through `{RAVEN}`; this impl of the namespace `{ns}` is for ({})",
-                    tuple()
-                ),
-                fault: None,
-                kind: None,
-            }];
+            return vec![DeclError::of_kind(
+                path,
+                K::ImplSealed {
+                    namespace: ns.to_string(),
+                    tuple: tuple(),
+                },
+            )];
         }
     }
     let mut out = check_impl_arity(lookup, imp, path);
     out.extend(check_required(lookup, imp, path));
     out.extend(check_signatures(lookup, imp, path));
     if imp.r#trait.namespace != *ns && !names_own_type(ns, imp) {
-        out.push(DeclError {
-            code: "impl_orphan",
-            path: path.to_string(),
-            message: format!(
-                "an impl of `{}` outside its namespace names a type of the declaring namespace `{ns}` in one of its positions, after types only (Rust's orphan rule); this impl is for ({})",
-                imp.r#trait,
-                tuple()
-            ),
-            fault: None,
-            kind: None,
-        });
+        out.push(DeclError::of_kind(
+            path,
+            K::ImplOrphan {
+                r#trait: imp.r#trait.to_string(),
+                namespace: ns.to_string(),
+                tuple: tuple(),
+            },
+        ));
     }
     out
 }
@@ -136,40 +136,33 @@ pub fn check_required(lookup: &dyn TypeLookup, imp: &ImplDef, path: &str) -> Vec
         _ => None,
     };
     let Some((name, fields)) = fields else {
-        return vec![DeclError {
-            code: "required_field_target",
-            path: format!("{path}/target"),
-            message: format!(
-                "`{}` requires fields, which a struct holds; its impl for {} names no struct",
-                imp.r#trait, imp.target
-            ),
-            fault: None,
-            kind: None,
-        }];
+        return vec![DeclError::of_kind(
+            format!("{path}/target"),
+            K::RequiredFieldTarget {
+                r#trait: imp.r#trait.to_string(),
+                target: imp.target.clone(),
+            },
+        )];
     };
     let mut out = Vec::new();
     for r in &required {
         match fields.iter().find(|f| f.name == r.name) {
-            None => out.push(DeclError {
-                code: "required_field_missing",
-                path: format!("{path}/target"),
-                message: format!(
-                    "`{}` requires the field `{}`, which `{name}` does not have",
-                    imp.r#trait, r.name
-                ),
-                fault: None,
-                kind: None,
-            }),
-            Some(f) if !super::fit::fits(lookup, &f.ty, &r.ty) => out.push(DeclError {
-                code: "required_field_type",
-                path: format!("{path}/target"),
-                message: format!(
-                    "`{}` requires the field `{}` of a type that fits the required one; the field of `{name}` is of another type",
-                    imp.r#trait, r.name
-                ),
-                fault: None,
-                kind: None,
-            }),
+            None => out.push(DeclError::of_kind(
+                format!("{path}/target"),
+                K::RequiredFieldMissing {
+                    r#trait: imp.r#trait.to_string(),
+                    field: r.name.to_string(),
+                    target: name.to_string(),
+                },
+            )),
+            Some(f) if !super::fit::fits(lookup, &f.ty, &r.ty) => out.push(DeclError::of_kind(
+                format!("{path}/target"),
+                K::RequiredFieldType {
+                    r#trait: imp.r#trait.to_string(),
+                    field: r.name.to_string(),
+                    target: name.to_string(),
+                },
+            )),
             Some(_) => {}
         }
     }
@@ -195,22 +188,20 @@ pub fn check_signatures(lookup: &dyn TypeLookup, imp: &ImplDef, path: &str) -> V
                 continue;
             };
             if !admits(lookup, t, p) {
-                out.push(DeclError {
-                    code: "dispatch_param_type",
-                    path: if k == 0 {
-                        format!("{path}/target")
-                    } else {
-                        format!("{path}/type_args/{}", k - 1)
+                let at = if k == 0 {
+                    format!("{path}/target")
+                } else {
+                    format!("{path}/type_args/{}", k - 1)
+                };
+                out.push(DeclError::of_kind(
+                    at,
+                    K::ImplParamType {
+                        param: m.params[i].name().to_string(),
+                        r#trait: imp.r#trait.to_string(),
+                        method: m.name.to_string(),
+                        position: (*p).clone(),
                     },
-                    message: format!(
-                        "the parameter `{}` of `{}@{}` admits no value of {p}",
-                        m.params[i].name(),
-                        imp.r#trait,
-                        m.name
-                    ),
-                    fault: None,
-                    kind: None,
-                });
+                ));
             }
         }
     }
@@ -222,25 +213,23 @@ pub fn check_signatures(lookup: &dyn TypeLookup, imp: &ImplDef, path: &str) -> V
             continue;
         };
         let unfit = match &m.return_type {
-            _ if m.name.is_replacement() => {
-                Some("replaces its value, whose type is `Self`".to_string())
+            _ if m.name.is_replacement() => Some(Unfit::Replaces),
+            None => Some(Unfit::Undeclared),
+            Some(ReturnType::SelfType(_)) => Some(Unfit::ReturnsSelf),
+            Some(ReturnType::Type(want)) => {
+                (!super::fit::fits(lookup, have, want)).then_some(Unfit::NotFitting)
             }
-            None => Some("declares no return type to narrow".to_string()),
-            Some(ReturnType::SelfType(_)) => Some("returns `Self`".to_string()),
-            Some(ReturnType::Type(want)) => (!super::fit::fits(lookup, have, want))
-                .then(|| "declares a return type that this one does not fit".to_string()),
         };
         if let Some(why) = unfit {
-            out.push(DeclError {
-                code: "return_type_unfit",
-                path: format!("{path}/methods/{j}/return_type"),
-                message: format!(
-                    "the method `{}` of the impl of `{}` for {} declares a return type; `{}@{}` {why}",
-                    m.name, imp.r#trait, imp.target, imp.r#trait, m.name
-                ),
-                fault: None,
-                kind: None,
-            });
+            out.push(DeclError::of_kind(
+                format!("{path}/methods/{j}/return_type"),
+                K::ReturnTypeUnfit {
+                    method: m.name.to_string(),
+                    r#trait: imp.r#trait.to_string(),
+                    target: imp.target.clone(),
+                    why,
+                },
+            ));
         }
     }
     out
@@ -278,47 +267,36 @@ fn check_arity(tr: &TraitDef, imp: &ImplDef, path: &str) -> Vec<DeclError> {
     let arity = tr.dispatch_arity();
     let expected = arity - 1 + usize::from(tr.extra_type_params);
     if imp.type_args.len() != expected {
-        out.push(DeclError {
-            code: "impl_arity",
-            path: format!("{path}/type_args"),
-            message: format!(
-                "an impl of `{}` gives {} types after its target; the trait dispatches on {arity} parameters and has {} type parameters",
-                imp.r#trait,
-                imp.type_args.len(),
-                tr.extra_type_params
-            ),
-            fault: None,
-            kind: None,
-        });
+        out.push(DeclError::of_kind(
+            format!("{path}/type_args"),
+            K::ImplArity {
+                r#trait: imp.r#trait.to_string(),
+                given: imp.type_args.len(),
+                arity,
+                type_params: tr.extra_type_params,
+            },
+        ));
         return out;
     }
     if positions(imp, arity)
         .iter()
         .all(|p| matches!(p, TypeRef::Any))
     {
-        out.push(DeclError {
-            code: "impl_all_any",
-            path: path.to_string(),
-            message: format!(
-                "an impl of `{}` names a type in at least one position",
-                imp.r#trait
-            ),
-            fault: None,
-            kind: None,
-        });
+        out.push(DeclError::of_kind(
+            path,
+            K::ImplAllAny {
+                r#trait: imp.r#trait.to_string(),
+            },
+        ));
     }
     for (k, p) in imp.type_args.iter().enumerate().skip(arity - 1) {
         if matches!(p, TypeRef::Any) {
-            out.push(DeclError {
-                code: "impl_type_param",
-                path: format!("{path}/type_args/{k}"),
-                message: format!(
-                    "a type parameter of `{}` is a type or a class, not any",
-                    imp.r#trait
-                ),
-                fault: None,
-                kind: None,
-            });
+            out.push(DeclError::of_kind(
+                format!("{path}/type_args/{k}"),
+                K::ImplTypeParam {
+                    r#trait: imp.r#trait.to_string(),
+                },
+            ));
         }
     }
     out
@@ -373,17 +351,18 @@ pub fn duplicate_impls(docs: &DocumentSet, ns: &Name, imp: &ImplDef, path: &str)
     docs.documents()
         .iter()
         .filter(|d| d.namespace != *ns && d.impls.iter().any(|i| same_tuple(i, imp)))
-        .map(|d| DeclError {
-            code: "duplicate_impl",
-            path: path.to_string(),
-            message: format!(
-                "the impl of `{}` for ({}) is also declared in the namespace `{}`; a trait has one impl per tuple of types",
-                imp.r#trait,
-                tuple_text(std::iter::once(&imp.target).chain(&imp.type_args)),
-                d.namespace
-            ),
-            fault: None,
-            kind: None,
+        .map(|d| {
+            DeclError::of_kind(
+                path,
+                K::DuplicateImpl {
+                    r#trait: imp.r#trait.to_string(),
+                    tuple: std::iter::once(&imp.target)
+                        .chain(&imp.type_args)
+                        .cloned()
+                        .collect(),
+                    namespace: d.namespace.to_string(),
+                },
+            )
         })
         .collect()
 }

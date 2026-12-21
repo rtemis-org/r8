@@ -74,6 +74,29 @@ impl std::fmt::Display for Owner {
     }
 }
 
+/// Why an impl's method may not declare its return type: the trait's
+/// method replaces its value, declares no return type, returns `Self`, or
+/// declares one that the impl's does not fit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unfit {
+    Replaces,
+    Undeclared,
+    ReturnsSelf,
+    NotFitting,
+}
+
+impl Unfit {
+    /// The clause after the trait's method.
+    fn clause(self) -> &'static str {
+        match self {
+            Unfit::Replaces => "replaces its value, whose type is `Self`",
+            Unfit::Undeclared => "declares no return type to narrow",
+            Unfit::ReturnsSelf => "returns `Self`",
+            Unfit::NotFitting => "declares a return type that this one does not fit",
+        }
+    }
+}
+
 /// A problem of a declaration, with its facts. The code of each variant is
 /// [`DeclErrorKind::code`], and its sentence [`DeclErrorKind::sentence`].
 #[derive(Debug, Clone, PartialEq)]
@@ -286,6 +309,85 @@ pub(crate) enum DeclErrorKind {
         second: Vec<TypeRef>,
         meet: Vec<TypeRef>,
     },
+    /// An impl of `R8::Table` other than R8's own.
+    ImplSealed {
+        namespace: String,
+        tuple: Vec<TypeRef>,
+    },
+    /// An impl outside its trait's namespace that names no type of its own
+    /// namespace after types only.
+    ImplOrphan {
+        r#trait: String,
+        namespace: String,
+        tuple: Vec<TypeRef>,
+    },
+    /// An impl of a trait that requires fields, for a target that is no
+    /// struct.
+    RequiredFieldTarget { r#trait: String, target: TypeRef },
+    /// A required field that the impl's target does not have.
+    RequiredFieldMissing {
+        r#trait: String,
+        field: String,
+        target: String,
+    },
+    /// A required field of another type than the requirement's.
+    RequiredFieldType {
+        r#trait: String,
+        field: String,
+        target: String,
+    },
+    /// A position of an impl that its method's dispatched parameter does not
+    /// admit.
+    ImplParamType {
+        param: String,
+        r#trait: String,
+        method: String,
+        position: TypeRef,
+    },
+    /// An impl's method with a return type that its trait's method does not
+    /// let it declare.
+    ReturnTypeUnfit {
+        method: String,
+        r#trait: String,
+        target: TypeRef,
+        why: Unfit,
+    },
+    /// An impl of another count of types than its trait takes.
+    ImplArity {
+        r#trait: String,
+        given: usize,
+        arity: usize,
+        type_params: u8,
+    },
+    /// An impl of any in every position.
+    ImplAllAny { r#trait: String },
+    /// Any as a type parameter of an impl.
+    ImplTypeParam { r#trait: String },
+    /// An impl of one trait and tuple that another namespace declares.
+    DuplicateImpl {
+        r#trait: String,
+        tuple: Vec<TypeRef>,
+        namespace: String,
+    },
+    /// A tag value on an impl of a trait without a tag member.
+    TagWithoutMember { r#trait: String, target: String },
+    /// A tag value outside the name grammar.
+    TagValueInvalid { value: String, target: String },
+    /// An implementor whose `member` (a field, a variant field, a possible
+    /// column, or its own tag) is named as the trait's tag member.
+    ImplementorFieldIsTag {
+        ty: String,
+        member: &'static str,
+        tag: String,
+        r#trait: String,
+    },
+    /// Two implementors that write one tag value.
+    DuplicateTag {
+        ty: String,
+        other: String,
+        value: String,
+        r#trait: String,
+    },
     /// A declaration that does not read, with the reader's reason.
     NotRead { why: String },
     /// A JSON text of the IR where no declared type decides a number's kind.
@@ -378,6 +480,21 @@ impl DeclErrorKind {
             K::DefaultInvalid { .. } => "default_invalid",
             K::ExtensionValueInvalid { .. } => "extension_value_invalid",
             K::DispatchAmbiguous { .. } => "dispatch_ambiguous",
+            K::ImplSealed { .. } => "impl_sealed",
+            K::ImplOrphan { .. } => "impl_orphan",
+            K::RequiredFieldTarget { .. } => "required_field_target",
+            K::RequiredFieldMissing { .. } => "required_field_missing",
+            K::RequiredFieldType { .. } => "required_field_type",
+            K::ImplParamType { .. } => "dispatch_param_type",
+            K::ReturnTypeUnfit { .. } => "return_type_unfit",
+            K::ImplArity { .. } => "impl_arity",
+            K::ImplAllAny { .. } => "impl_all_any",
+            K::ImplTypeParam { .. } => "impl_type_param",
+            K::DuplicateImpl { .. } => "duplicate_impl",
+            K::TagWithoutMember { .. } => "tag_without_member",
+            K::TagValueInvalid { .. } => "tag_value_invalid",
+            K::ImplementorFieldIsTag { .. } => "field_is_tag",
+            K::DuplicateTag { .. } => "duplicate_tag",
             K::NotRead { .. } | K::JsonTextUntyped => "declaration_not_read",
         }
     }
@@ -684,6 +801,94 @@ impl DeclErrorKind {
                 tuple_text(meet),
                 tuple_text(meet)
             ),
+            K::ImplSealed { namespace, tuple } => format!(
+                "`{}` is implemented by R8 alone, for every table type through `{}`; this impl of the namespace `{namespace}` is for ({})",
+                super::dispatch::TABLE,
+                super::dispatch::RAVEN,
+                tuple_text(tuple)
+            ),
+            K::ImplOrphan {
+                r#trait,
+                namespace,
+                tuple,
+            } => format!(
+                "an impl of `{trait}` outside its namespace names a type of the declaring namespace `{namespace}` in one of its positions, after types only (Rust's orphan rule); this impl is for ({})",
+                tuple_text(tuple)
+            ),
+            K::RequiredFieldTarget { r#trait, target } => format!(
+                "`{trait}` requires fields, which a struct holds; its impl for {target} names no struct"
+            ),
+            K::RequiredFieldMissing {
+                r#trait,
+                field,
+                target,
+            } => format!("`{trait}` requires the field `{field}`, which `{target}` does not have"),
+            K::RequiredFieldType {
+                r#trait,
+                field,
+                target,
+            } => format!(
+                "`{trait}` requires the field `{field}` of a type that fits the required one; the field of `{target}` is of another type"
+            ),
+            K::ImplParamType {
+                param,
+                r#trait,
+                method,
+                position,
+            } => format!("the parameter `{param}` of `{trait}@{method}` admits no value of {position}"),
+            K::ReturnTypeUnfit {
+                method,
+                r#trait,
+                target,
+                why,
+            } => format!(
+                "the method `{method}` of the impl of `{trait}` for {target} declares a return type; `{trait}@{method}` {}",
+                why.clause()
+            ),
+            K::ImplArity {
+                r#trait,
+                given,
+                arity,
+                type_params,
+            } => format!(
+                "an impl of `{trait}` gives {given} types after its target; the trait dispatches on {arity} parameters and has {type_params} type parameters"
+            ),
+            K::ImplAllAny { r#trait } => {
+                format!("an impl of `{trait}` names a type in at least one position")
+            }
+            K::ImplTypeParam { r#trait } => {
+                format!("a type parameter of `{trait}` is a type or a class, not any")
+            }
+            K::DuplicateImpl {
+                r#trait,
+                tuple,
+                namespace,
+            } => format!(
+                "the impl of `{trait}` for ({}) is also declared in the namespace `{namespace}`; a trait has one impl per tuple of types",
+                tuple_text(tuple)
+            ),
+            K::TagWithoutMember { r#trait, target } => format!(
+                "the impl of `{trait}` for `{target}` gives a tag value, but `{trait}` has no tag member"
+            ),
+            K::TagValueInvalid { value, target } => format!(
+                "tag value `{value}` of `{target}` is not a name: a letter, then letters, digits, and underscores"
+            ),
+            K::ImplementorFieldIsTag {
+                ty,
+                member,
+                tag,
+                r#trait,
+            } => format!(
+                "`{ty}` has {member} named `{tag}`, the tag member of `{trait}`, which a `type_dyn({trait})` value would write twice"
+            ),
+            K::DuplicateTag {
+                ty,
+                other,
+                value,
+                r#trait,
+            } => format!(
+                "`{ty}` and `{other}` write the tag value `{value}` for `{trait}`; give one of them another `tag_value`"
+            ),
             K::NotRead { why } => format!("the declaration does not read: {why}"),
             K::JsonTextUntyped => "a JSON text of the IR reads in a declaration only where a declared type decides each number's kind, as in a default".to_string(),
         }
@@ -706,5 +911,161 @@ fn host_default(param: &str, host: &str, text: &str) -> String {
             "parameter `{param}` has a default written in {} `{host}`, `{text}`; the default of a typed parameter is a value of its type, or one that the function decides (`decided_default`), whose rule its description states",
             crate::problem::Neutral.host(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::name::QualifiedName;
+    use crate::problem::Neutral;
+
+    /// Each kind of the IR's other modules gives its code and the sentence
+    /// that its site writes, word for word.
+    #[test]
+    fn the_kinds_of_the_other_modules_of_the_ir_state_their_sentences() {
+        use DeclErrorKind as K;
+        let named = |q: &str| TypeRef::Named {
+            name: QualifiedName::parse(q).unwrap(),
+        };
+        let s = |x: &str| x.to_string();
+        let cases: Vec<(K, &str, &str)> = vec![
+            (
+                K::ImplSealed {
+                    namespace: s("pkg"),
+                    tuple: vec![named("pkg::A")],
+                },
+                "impl_sealed",
+                "`R8::Table` is implemented by R8 alone, for every table type through `R8::Raven`; this impl of the namespace `pkg` is for (pkg::A)",
+            ),
+            (
+                K::ImplOrphan {
+                    r#trait: s("lib::T"),
+                    namespace: s("pkg"),
+                    tuple: vec![named("lib::A"), TypeRef::Any],
+                },
+                "impl_orphan",
+                "an impl of `lib::T` outside its namespace names a type of the declaring namespace `pkg` in one of its positions, after types only (Rust's orphan rule); this impl is for (lib::A, any)",
+            ),
+            (
+                K::RequiredFieldTarget {
+                    r#trait: s("pkg::T"),
+                    target: TypeRef::Any,
+                },
+                "required_field_target",
+                "`pkg::T` requires fields, which a struct holds; its impl for any names no struct",
+            ),
+            (
+                K::RequiredFieldMissing {
+                    r#trait: s("pkg::T"),
+                    field: s("x"),
+                    target: s("pkg::A"),
+                },
+                "required_field_missing",
+                "`pkg::T` requires the field `x`, which `pkg::A` does not have",
+            ),
+            (
+                K::RequiredFieldType {
+                    r#trait: s("pkg::T"),
+                    field: s("x"),
+                    target: s("pkg::A"),
+                },
+                "required_field_type",
+                "`pkg::T` requires the field `x` of a type that fits the required one; the field of `pkg::A` is of another type",
+            ),
+            (
+                K::ImplParamType {
+                    param: s("y"),
+                    r#trait: s("pkg::T"),
+                    method: s("f"),
+                    position: named("pkg::B"),
+                },
+                "dispatch_param_type",
+                "the parameter `y` of `pkg::T@f` admits no value of pkg::B",
+            ),
+            (
+                K::ReturnTypeUnfit {
+                    method: s("f"),
+                    r#trait: s("pkg::T"),
+                    target: named("pkg::A"),
+                    why: Unfit::ReturnsSelf,
+                },
+                "return_type_unfit",
+                "the method `f` of the impl of `pkg::T` for pkg::A declares a return type; `pkg::T@f` returns `Self`",
+            ),
+            (
+                K::ImplArity {
+                    r#trait: s("pkg::T"),
+                    given: 0,
+                    arity: 2,
+                    type_params: 1,
+                },
+                "impl_arity",
+                "an impl of `pkg::T` gives 0 types after its target; the trait dispatches on 2 parameters and has 1 type parameters",
+            ),
+            (
+                K::ImplAllAny {
+                    r#trait: s("pkg::T"),
+                },
+                "impl_all_any",
+                "an impl of `pkg::T` names a type in at least one position",
+            ),
+            (
+                K::ImplTypeParam {
+                    r#trait: s("pkg::T"),
+                },
+                "impl_type_param",
+                "a type parameter of `pkg::T` is a type or a class, not any",
+            ),
+            (
+                K::DuplicateImpl {
+                    r#trait: s("pkg::T"),
+                    tuple: vec![named("pkg::A")],
+                    namespace: s("other"),
+                },
+                "duplicate_impl",
+                "the impl of `pkg::T` for (pkg::A) is also declared in the namespace `other`; a trait has one impl per tuple of types",
+            ),
+            (
+                K::TagWithoutMember {
+                    r#trait: s("pkg::T"),
+                    target: s("pkg::A"),
+                },
+                "tag_without_member",
+                "the impl of `pkg::T` for `pkg::A` gives a tag value, but `pkg::T` has no tag member",
+            ),
+            (
+                K::TagValueInvalid {
+                    value: s("1a"),
+                    target: s("pkg::A"),
+                },
+                "tag_value_invalid",
+                "tag value `1a` of `pkg::A` is not a name: a letter, then letters, digits, and underscores",
+            ),
+            (
+                K::ImplementorFieldIsTag {
+                    ty: s("pkg::A"),
+                    member: "a field",
+                    tag: s("kind"),
+                    r#trait: s("pkg::T"),
+                },
+                "field_is_tag",
+                "`pkg::A` has a field named `kind`, the tag member of `pkg::T`, which a `type_dyn(pkg::T)` value would write twice",
+            ),
+            (
+                K::DuplicateTag {
+                    ty: s("pkg::A"),
+                    other: s("pkg::B"),
+                    value: s("a"),
+                    r#trait: s("pkg::T"),
+                },
+                "duplicate_tag",
+                "`pkg::A` and `pkg::B` write the tag value `a` for `pkg::T`; give one of them another `tag_value`",
+            ),
+        ];
+        for (kind, code, sentence) in cases {
+            assert_eq!(kind.code(), code, "{kind:?}");
+            assert_eq!(kind.sentence(&Neutral), sentence, "{kind:?}");
+        }
     }
 }
