@@ -263,6 +263,20 @@ pub enum Reason {
     /// built.
     /// spec: R8/class-system#typed-literals
     NoLiteral(&'static str),
+    /// A value of a table or a sparse matrix, whose type's notation is
+    /// `ty`, within the member `member` of a value of `of` that a holder of a
+    /// type declared in Rust holds: the reason that the read of a document of
+    /// a type of `#[derive(R8)]` gives in place of [`Reason::NoLiteral`]
+    /// there.
+    /// spec: R8/class-system#types-declared-in-rust
+    HolderUnsupported {
+        /// The held value's type.
+        of: QualifiedName,
+        /// The member of `of` that holds the value.
+        member: Box<str>,
+        /// The notation of the value's type.
+        ty: &'static str,
+    },
     /// A literal of another kind than its type's: the kind of the type, and
     /// the literal's kind.
     Kind {
@@ -297,6 +311,26 @@ impl LiteralError {
     pub(crate) fn within(mut self, step: Step) -> Self {
         self.path.insert(0, step);
         self
+    }
+
+    /// The problem of a value of `of` that a holder holds: a table or a
+    /// sparse matrix within a member of `of` is
+    /// [`Reason::HolderUnsupported`]; any other problem is unchanged.
+    pub(crate) fn held_in(self, of: &QualifiedName) -> Self {
+        match (&self.reason, self.path.first()) {
+            (
+                Reason::NoLiteral(ty @ ("type_table()" | "type_sparse_matrix()")),
+                Some(Step::Member(member)),
+            ) => LiteralError {
+                reason: Reason::HolderUnsupported {
+                    of: of.clone(),
+                    member: member.clone(),
+                    ty,
+                },
+                path: self.path,
+            },
+            _ => self,
+        }
     }
 }
 
@@ -401,6 +435,11 @@ impl std::fmt::Display for Reason {
                      is built or the function is called"
                 )
             }
+            Reason::HolderUnsupported { of, member, ty } => write!(
+                f,
+                "within the member `{member}` of `{of}`, a value of `{ty}`, which a field of \
+                 `subtype()` or `dyn()` of a type declared in Rust does not hold"
+            ),
             Reason::Kind { expected, found } => write!(f, "expected {expected}, found {found}"),
         }
     }

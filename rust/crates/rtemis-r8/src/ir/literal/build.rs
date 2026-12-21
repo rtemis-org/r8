@@ -38,19 +38,48 @@ impl Literal {
         ft: &FieldType,
         lookup: &dyn TypeLookup,
     ) -> Result<Literal, LiteralError> {
-        Builder { lookup, depth: 0 }.value(ft, node)
+        Builder {
+            lookup,
+            depth: 0,
+            holders: false,
+        }
+        .value(ft, node)
+    }
+
+    /// [`Literal::of`], where a table or a sparse matrix within a value of
+    /// `subtype()` or `dyn()` is [`Reason::HolderUnsupported`].
+    pub(crate) fn of_held<'a, A: Access<'a>>(
+        node: A,
+        ft: &FieldType,
+        lookup: &dyn TypeLookup,
+    ) -> Result<Literal, LiteralError> {
+        Builder {
+            lookup,
+            depth: 0,
+            holders: true,
+        }
+        .value(ft, node)
     }
 
     /// [`Literal::of`] of `node`, a value of the named type `ty` given whole,
     /// as a document holds it: the named type at the root is no level of
     /// nesting, as the validator counts levels, so that each value that
     /// validation accepts at the limit converts.
+    /// With `holders`, a table or a sparse matrix within a value of
+    /// `subtype()` or `dyn()` is [`Reason::HolderUnsupported`], which names
+    /// the held value's type and its member.
     pub(crate) fn of_named<'a, A: Access<'a>>(
         node: A,
         ty: &QualifiedName,
         lookup: &dyn TypeLookup,
+        holders: bool,
     ) -> Result<Literal, LiteralError> {
-        Builder { lookup, depth: 0 }.named(ty, node, None)
+        Builder {
+            lookup,
+            depth: 0,
+            holders,
+        }
+        .named(ty, node, None)
     }
 }
 
@@ -59,6 +88,9 @@ struct Builder<'l> {
     lookup: &'l dyn TypeLookup,
     /// The levels of vectors, maps, and named types around the value read.
     depth: u32,
+    /// Whether a table or a sparse matrix within a held value is
+    /// [`Reason::HolderUnsupported`].
+    holders: bool,
 }
 
 /// A whole number of R8's integer domain as an integer literal.
@@ -186,7 +218,10 @@ impl Builder<'_> {
                 self.nested(
                     |b| match concrete(v, ft, lookup).expect("a dynamic field type") {
                         Ok((ty, member)) => {
-                            let value = b.named(&ty, v, member.as_deref())?;
+                            let held = b.holders;
+                            let value = b
+                                .named(&ty, v, member.as_deref())
+                                .map_err(|e| if held { e.held_in(&ty) } else { e })?;
                             Ok(Literal::Concrete {
                                 ty,
                                 value: Box::new(value),

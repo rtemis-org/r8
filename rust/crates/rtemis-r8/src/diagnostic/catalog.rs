@@ -445,6 +445,7 @@ pub static ENTRIES: &[Entry] = &[
     record("unknown_field", Value, Severity::Error),
     record("member_order", Value, Severity::Error),
     record("member_repeated", Value, Severity::Error),
+    record("holder_unsupported", Value, Severity::Error),
     record("values_count", Value, Severity::Error),
     record("values_names", Value, Severity::Error),
     record("from_impl_result", Result, Severity::Error),

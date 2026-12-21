@@ -9,7 +9,10 @@ mod common;
 use std::collections::BTreeMap;
 
 use rtemis_r8::R8;
-use rtemis_r8::derive::{Encode, ImplementorOf, R8 as _, Subtype, SubtypeOf, TraitObject};
+use rtemis_r8::derive::{
+    Encode, ImplementorOf, R8 as _, Subtype, SubtypeOf, TraitObject, TypedImplementorOf,
+    TypedSubtypeOf,
+};
 use rtemis_r8::ir::{FieldType, IrDocument, StructDef, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::rules::DocumentSet;
@@ -375,6 +378,273 @@ fn declarations_checked_once_write_and_read_documents() {
     assert_eq!(checked.from_document(&text).unwrap(), x);
     // Declarations that do not hold the type's own are refused once.
     assert!(Axis::check_in(&rtemis_r8::compiled::Snapshot::default()).is_err());
+}
+
+/// Checks the typed holder of `h` under `types` against `h`: the same type,
+/// value of `P`, and form in a document, `doc`; a literal that reads back to
+/// the holder and that validation accepts.
+fn same_subtype<P>(h: &SubtypeOf<P>, doc: &Value, types: &DocumentSet) -> TypedSubtypeOf<P>
+where
+    P: rtemis_r8::derive::Extensible + PartialEq + std::fmt::Debug,
+{
+    let t = TypedSubtypeOf::from_holder(h, types).unwrap();
+    assert_eq!(t.type_name(), h.type_name());
+    assert_eq!(Subtype::<P>::upcast(&t), Subtype::<P>::upcast(h));
+    let l = t.to_literal().unwrap();
+    let ft = TypedSubtypeOf::<P>::field_type();
+    assert!(same_json(&l.to_tree(&ft, types).unwrap().to_value(), doc));
+    assert_eq!(TypedSubtypeOf::<P>::from_literal(&l).unwrap(), t);
+    assert!(valid(&l, &ft, types));
+    t
+}
+
+/// [`same_subtype`] of a holder of an implementor of `D`.
+fn same_implementor<D>(
+    h: &ImplementorOf<D>,
+    doc: &Value,
+    types: &DocumentSet,
+) -> TypedImplementorOf<D>
+where
+    D: TraitObject + ?Sized,
+{
+    let t = TypedImplementorOf::from_holder(h, types).unwrap();
+    assert_eq!(t.type_name(), h.type_name());
+    let l = t.to_literal().unwrap();
+    let ft = TypedImplementorOf::<D>::field_type();
+    assert!(same_json(&l.to_tree(&ft, types).unwrap().to_value(), doc));
+    assert_eq!(TypedImplementorOf::<D>::from_literal(&l).unwrap(), t);
+    assert!(valid(&l, &ft, types));
+    assert_eq!(t.downcast::<Window>(), h.downcast::<Window>());
+    assert_eq!(t.downcast::<Color>(), h.downcast::<Color>());
+    t
+}
+
+/// Whether `a` and `b` are the same JSON value, numbers by their value: a
+/// tree writes a double `1.0` where a document's text reads `1`.
+fn same_json(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same_json(x, y))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(k, v)| y.get(k).is_some_and(|w| same_json(v, w)))
+        }
+        _ => a == b,
+    }
+}
+
+/// Whether validation accepts the literal `l` of `ft`.
+fn valid(l: &rtemis_r8::ir::Literal, ft: &FieldType, types: &DocumentSet) -> bool {
+    rtemis_r8::validate::validate_field_access(
+        rtemis_r8::ir::LiteralRef::new(l),
+        ft,
+        types,
+        &mut rtemis_r8::validate::RuleCache::new(),
+    )
+    .is_empty()
+}
+
+/// The value that a document of `x` holds under `types`, as JSON.
+fn document_of<T: rtemis_r8::derive::R8>(x: &T, types: &DocumentSet) -> Value {
+    serde_json::from_str(&x.to_document_in(types).unwrap()).unwrap()
+}
+
+#[test]
+fn a_typed_subtype_holder_holds_what_the_holder_of_the_json_form_holds() {
+    let types = types::<Axis>();
+    let window = Window {
+        base: Range { lo: 1.0, hi: 2.0 },
+        label: "w".into(),
+    };
+    let read = Axis::from_document_in(&axis_text(), &types).unwrap();
+    let made = Axis {
+        range: SubtypeOf::new(&window).unwrap(),
+        inset: Some(SubtypeOf::new(&window).unwrap()),
+        others: vec![SubtypeOf::new(&window.base).unwrap()],
+        named: BTreeMap::from([("w".to_string(), SubtypeOf::new(&window).unwrap())]),
+    };
+    for x in [&read, &made] {
+        let doc = document_of(x, &types);
+        let range = same_subtype(&x.range, &doc["range"], &types);
+        assert_eq!(range.downcast::<Window>(), x.range.downcast::<Window>());
+        assert_eq!(range.downcast::<Pane>(), x.range.downcast::<Pane>());
+        if let Some(inset) = &x.inset {
+            same_subtype(inset, &doc["inset"], &types);
+        }
+        for (i, h) in x.others.iter().enumerate() {
+            same_subtype(h, &doc["others"][i], &types);
+        }
+        for (k, h) in &x.named {
+            same_subtype(h, &doc["named"][k], &types);
+        }
+        let r = Range { lo: 0.5, hi: 3.0 };
+        assert_eq!(
+            range.with_upcast(r.clone()).to_literal(),
+            TypedSubtypeOf::from_holder(&x.range.with_upcast(r), &types)
+                .unwrap()
+                .to_literal()
+        );
+        assert_eq!(range.clone(), range);
+    }
+    // A holder made in Rust equals the one converted from the JSON form.
+    assert_eq!(
+        TypedSubtypeOf::<Range>::new(&window).unwrap(),
+        TypedSubtypeOf::from_holder(&SubtypeOf::new(&window).unwrap(), &types).unwrap()
+    );
+}
+
+#[test]
+fn a_typed_implementor_holder_holds_what_the_holder_of_the_json_form_holds() {
+    let types = drawing_types();
+    let text = json!({
+        "$type": "demo::Drawing",
+        "$types": {"demo::Drawing": 1, "demo::Range": 1, "demo::Window": 1, "other::Pane": 3},
+        "shape": {"$type": "demo::Range", "lo": 0, "hi": 1},
+        "models": [
+            {"algorithm": "WIN", "lo": 0, "hi": 1, "label": "a"},
+            {"algorithm": "other::Pane", "lo": 0, "hi": 1, "label": "b", "number": 1},
+        ],
+    })
+    .to_string();
+    let window = Window {
+        base: Range { lo: 1.0, hi: 2.0 },
+        label: "w".into(),
+    };
+    let read = Drawing::from_document_in(&text, &types).unwrap();
+    let made = Drawing {
+        shape: ImplementorOf::new(&Color::Blue).unwrap(),
+        models: vec![ImplementorOf::new(&window).unwrap()],
+    };
+    for x in [&read, &made] {
+        let doc = document_of(x, &types);
+        let shape = same_implementor(&x.shape, &doc["shape"], &types);
+        assert_eq!(shape.clone(), shape);
+        for (i, h) in x.models.iter().enumerate() {
+            same_implementor(h, &doc["models"][i], &types);
+        }
+    }
+    assert_eq!(
+        TypedImplementorOf::<dyn Model>::new(&window).unwrap(),
+        TypedImplementorOf::from_holder(&made.models[0], &types).unwrap()
+    );
+}
+
+/// The declarations of `Axis` and `Drawing`, with `other::Sheet` of the
+/// fields `fields`, a subtype of `Range` and an implementor of `demo::Shape`.
+fn sheet_of(fields: Value) -> DocumentSet {
+    let TypeDef::Struct(parent) = Range::type_def() else {
+        panic!("a struct")
+    };
+    let mut sheet: StructDef = common::from_value(
+        json!({"name": "Sheet", "version": 1, "fields": fields}),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap();
+    rtemis_r8::ir::extend(&mut sheet, &Range::qualified_name(), &parent, &[]).unwrap();
+    let mut set = drawing_types();
+    Axis::register(&mut set);
+    set.put_type(&Name::new("other").unwrap(), TypeDef::Struct(sheet));
+    let more: IrDocument = common::from_value(
+        json!({
+            "$ir": 1,
+            "namespace": "demo",
+            "impls": [{"trait": "demo::Shape",
+                "target": {"kind": "named", "name": "other::Sheet"}, "methods": ["area"]}],
+        }),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap();
+    let d = set.document_position(&more.namespace);
+    set.impls_mut(d).extend(more.impls);
+    set
+}
+
+#[test]
+fn a_typed_holder_refuses_a_table_or_a_sparse_matrix_it_holds() {
+    use rtemis_r8::derive::read_literal_in;
+    let table = json!({"$length": 2, "x": [1.5, 2]});
+    let sparse = json!({"data": [1.5, 3], "indices": [0, 1], "indptr": [0, 1, 2], "shape": [2, 2]});
+    let matrix = json!({"data": [1, 2, 3, 4], "dimnames": [["a", "b"], null], "shape": [2, 2]});
+    let column = json!([{"name": "x", "type": {"kind": "double"}}]);
+    let cases = [
+        (
+            json!({"name": "t", "type": {"kind": "table", "columns": column}}),
+            json!({"t": table}),
+            Some(("/t", "type_table()")),
+        ),
+        (
+            json!({"name": "s", "type": {"kind": "sparse_matrix", "element": {"kind": "double"}}}),
+            json!({"s": sparse}),
+            Some(("/s", "type_sparse_matrix()")),
+        ),
+        (
+            json!({"name": "ts", "type": {"kind": "vec",
+                "element": {"kind": "table", "columns": column}}}),
+            json!({"ts": [table]}),
+            Some(("/ts/0", "type_table()")),
+        ),
+        (
+            json!({"name": "m", "type": {"kind": "matrix", "element": {"kind": "double"}}}),
+            json!({"m": matrix}),
+            None,
+        ),
+    ];
+    let mut messages = Vec::new();
+    for (field, members, refused) in cases {
+        let types = sheet_of(json!([field]));
+        let mut sheet = json!({"$type": "other::Sheet", "lo": 0, "hi": 4});
+        sheet
+            .as_object_mut()
+            .unwrap()
+            .extend(members.as_object().unwrap().clone());
+        let versions =
+            json!({"demo::Axis": 1, "demo::Drawing": 1, "demo::Range": 1, "other::Sheet": 1});
+        let axis = json!({"$type": "demo::Axis", "$types": versions,
+            "range": {"$type": "demo::Range", "lo": 0, "hi": 1},
+            "others": [sheet], "named": {}})
+        .to_string();
+        let drawing = json!({"$type": "demo::Drawing", "$types": versions,
+            "shape": sheet, "models": []})
+        .to_string();
+        let x = Axis::from_document_in(&axis, &types).unwrap();
+        let y = Drawing::from_document_in(&drawing, &types).unwrap();
+        let held = [
+            TypedSubtypeOf::from_holder(&x.others[0], &types).map(|_| ()),
+            TypedImplementorOf::from_holder(&y.shape, &types).map(|_| ()),
+        ];
+        let Some((at, ty)) = refused else {
+            assert_eq!(held, [Ok(()), Ok(())]);
+            continue;
+        };
+        for e in held {
+            let e = e.unwrap_err();
+            assert_eq!(e.len(), 1);
+            let e = &e[0];
+            assert_eq!((e.code, e.path.as_str()), ("holder_unsupported", at));
+            assert!(e.message.contains(ty), "{}", e.message);
+        }
+        let read = [
+            read_literal_in::<Axis>(&axis, &types).unwrap_err(),
+            read_literal_in::<Drawing>(&drawing, &types).unwrap_err(),
+        ];
+        if at == "/t" {
+            messages.push(read[0][0].message.clone());
+        }
+        for (e, root) in read.iter().zip(["/others/0", "/shape"]) {
+            assert_eq!(e.len(), 1);
+            assert_eq!(e[0].code, "holder_unsupported");
+            assert_eq!(e[0].path, format!("{root}{at}"));
+        }
+    }
+    assert_eq!(
+        messages,
+        [
+            "`/others/0/t`, within the member `t` of `other::Sheet`, is a value of `type_table()`, which a field of `subtype()` or `dyn()` of a type declared in Rust does not hold."
+        ]
+    );
 }
 
 #[path = "baseline/mod.rs"]

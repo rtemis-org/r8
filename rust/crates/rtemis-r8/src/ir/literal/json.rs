@@ -42,14 +42,16 @@ impl Literal {
         Literal::of(JsonOf::of(TreeRef::new(t)), ft, lookup)
     }
 
-    /// The literal of `t`, a document's value of the named type `ty`, whose
-    /// root is no level of nesting ([`Literal::of_named`]).
-    pub(crate) fn from_document_tree(
+    /// The literal of `t`, a document's value of the named type `ty` declared
+    /// in Rust, whose root is no level of nesting ([`Literal::of_named`]); a
+    /// table or a sparse matrix within a held value is
+    /// [`Reason::HolderUnsupported`].
+    pub(crate) fn from_derived_document(
         t: &Tree,
         ty: &QualifiedName,
         lookup: &dyn TypeLookup,
     ) -> Result<Literal, LiteralError> {
-        Literal::of_named(JsonOf::of(TreeRef::new(t)), ty, lookup)
+        Literal::of_named(JsonOf::of(TreeRef::new(t)), ty, lookup, true)
     }
 }
 

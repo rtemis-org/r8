@@ -358,6 +358,19 @@ pub enum Problem {
         /// The type's qualified name.
         of: String,
     },
+    /// A value of a table or a sparse matrix, the type `ty`, within the
+    /// member `member` of a value of `of` that a holder of a type declared in
+    /// Rust holds (`SubtypeOf`, `ImplementorOf`), whose typed form holds
+    /// neither. spec: R8/class-system#types-declared-in-rust
+    HolderUnsupported {
+        /// The qualified name of the held value's type.
+        of: String,
+        /// The member of `of` that holds the value.
+        member: String,
+        /// The notation of the value's type, `type_table()` or
+        /// `type_sparse_matrix()`.
+        ty: String,
+    },
     /// A name that is not a column of the table.
     UnknownColumn {
         /// The columns, when few.
@@ -958,6 +971,7 @@ impl Problem {
             | Problem::UnknownField { .. }
             | Problem::MemberOrder { .. }
             | Problem::MemberRepeated { .. }
+            | Problem::HolderUnsupported { .. }
             | Problem::UnknownColumn { .. }
             | Problem::Repeats { .. }
             | Problem::UnknownType(_)
@@ -1076,6 +1090,7 @@ impl Problem {
             | Problem::UnknownField { .. }
             | Problem::MemberOrder { .. }
             | Problem::MemberRepeated { .. }
+            | Problem::HolderUnsupported { .. }
             | Problem::UnknownColumn { .. }
             | Problem::Repeats { .. }
             | Problem::UnknownType(_)
@@ -1179,6 +1194,12 @@ impl Problem {
                 Problem::MemberRepeated { of } => {
                     format!("{subject} appears twice in the value of `{of}`")
                 }
+                Problem::HolderUnsupported { of, member, ty } => format!(
+                    "{subject}, within the member {} of `{of}`, is a value of `{ty}`, which \
+                     a field of `subtype()` or `dyn()` of a type declared in Rust does \
+                     not hold",
+                    s.name(member)
+                ),
                 Problem::Attributes(found) | Problem::ValueAttributes { found, .. } => {
                     format!(
                         "{subject} carries {}, which its type does not hold",

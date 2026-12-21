@@ -33,6 +33,8 @@ use crate::validate::ValueError;
 
 #[doc(hidden)]
 pub use crate::open::implementor_type;
+#[doc(hidden)]
+pub use crate::open::typed::{TypedImplementorOf, TypedSubtypeOf};
 pub use crate::open::{ImplementorOf, SubtypeOf, TraitObject};
 #[doc(hidden)]
 pub use serde_json;
@@ -306,8 +308,8 @@ fn read_typed<T: R8>(
         &mut crate::validate::RuleCache::new(),
         options,
     )?;
-    let l = Literal::from_document_tree(&tree, &name, types)
-        .map_err(|e| vec![encode_error(refusal::literal_failed(&e))])?;
+    let l =
+        Literal::from_derived_document(&tree, &name, types).map_err(|e| vec![read_error(&e)])?;
     crate::open::reading(types, || T::from_literal(&l)).map_err(|e| vec![encode_error(e)])
 }
 
@@ -724,7 +726,40 @@ pub fn inherited_members<P: Extensible>(
     }
 }
 
-fn encode_error(message: String) -> ValueError {
+/// The error of `e`, a read document's value without a literal: a table or a
+/// sparse matrix in a held value is `holder_unsupported` at its place; any
+/// other problem is `encode_failed` ([`refusal::literal_failed`]).
+/// spec: R8/class-system#types-declared-in-rust
+pub(crate) fn read_error(e: &LiteralError) -> ValueError {
+    use crate::ir::literal::{Reason, Step};
+    use crate::problem::{Held, Problem, Segment};
+    let Reason::HolderUnsupported { of, member, ty } = &e.reason else {
+        return encode_error(refusal::literal_failed(e));
+    };
+    let segments = e
+        .path
+        .iter()
+        .map(|s| match s {
+            Step::Member(m) => Segment::Field(m.to_string()),
+            Step::Item(i) => Segment::Element(*i as u64, Held::Boxed),
+        })
+        .collect();
+    let mut out = ValueError {
+        code: "holder_unsupported",
+        path: e.pointer(),
+        segments,
+        problem: Some(Problem::HolderUnsupported {
+            of: of.to_string(),
+            member: member.to_string(),
+            ty: ty.to_string(),
+        }),
+        ..Default::default()
+    };
+    out.message = out.sentence(&crate::problem::Neutral).unwrap_or_default();
+    out
+}
+
+pub(crate) fn encode_error(message: String) -> ValueError {
     ValueError {
         code: "encode_failed",
         path: String::new(),

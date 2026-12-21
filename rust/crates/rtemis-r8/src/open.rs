@@ -12,6 +12,8 @@
 use std::fmt;
 use std::marker::PhantomData;
 
+pub(crate) mod typed;
+
 use serde_json::{Map, Value};
 
 use crate::derive::{Encode, Extensible, R8, Subtype, inherited_members};

@@ -359,6 +359,13 @@ impl Item {
                 item.expected = format!("each member of `{of}` once");
                 item.received = Some(format!("{whole} twice"));
             }
+            Problem::HolderUnsupported { of, member, ty } => {
+                item.expected = format!("a value of `{of}` without a table or a sparse matrix");
+                item.received = Some(format!(
+                    "{whole}, of `{ty}`, within the member {}",
+                    s.name(member)
+                ));
+            }
             Problem::UnknownColumn { names } => {
                 item.expected = if names.is_empty() {
                     "a column of the table".to_string()
