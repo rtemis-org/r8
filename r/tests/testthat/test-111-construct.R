@@ -601,3 +601,45 @@ test_that("an array without declared dimensions takes any number of them", {
     expect_true(r8equal(r8from_json(A, r8to_json(x)), x))
   }
 })
+
+test_that("construction protects each vector it builds, under gctorture()", {
+  # atomic(), factor(), stored_form(), and build_atomic() return an
+  # unprotected vector, which each caller protects before its next
+  # allocation; gctorture() collects at every allocation.
+  skip_unless_gctorture()
+  G <- declare_in(
+    "gctorture",
+    new_struct(
+      "Stored",
+      fields = list(
+        v = type_vec(type_double()),
+        f = type_factor(levels = c("lo", "hi")),
+        t = type_table(
+          columns = list(
+            x = type_double(),
+            g = type_factor(levels = c("a", "b"))
+          )
+        )
+      )
+    )
+  )
+  gctorture(TRUE)
+  on.exit(gctorture(FALSE))
+  stored <- G(
+    v = c(1, 2),
+    f = factor("hi", levels = c("lo", "hi")),
+    t = data.frame(x = c(1, 2), g = factor(c("a", "b")))
+  )
+  changed <- converted(G(
+    v = 1:2,
+    f = "hi",
+    t = data.frame(x = 1:2, g = c("a", "b"))
+  ))
+  gctorture(FALSE)
+  for (x in list(stored, changed)) {
+    expect_identical(x$v, c(1, 2))
+    expect_identical(x$f, factor("hi", levels = c("lo", "hi")))
+    expect_identical(x$t$x, c(1, 2))
+    expect_identical(x$t$g, factor(c("a", "b")))
+  }
+})

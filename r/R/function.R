@@ -665,7 +665,8 @@ block_assigned_names <- function(b) {
 #' `assign()`, `delayedAssign()`, `makeActiveBinding()`, `rm()`, `remove()`,
 #' `list2env()`, `eval()`, `evalq()`, `sys.function()`, and `environment()` can
 #' bind a name of the frame to a promise or an active binding, or reach the
-#' frame to do so.
+#' frame to do so. A qualified call, such as `base::assign()`, is read by the
+#' name of its function.
 #'
 #' @param e Language object: The body, or a part of it.
 #'
@@ -678,6 +679,9 @@ binds_names <- function(e) {
     return(FALSE)
   }
   head <- e[[1L]]
+  if (is.call(head) && length(head) == 3L && is.name(head[[1L]])) {
+    head <- if (as.character(head[[1L]]) %in% c("::", ":::")) head[[3L]]
+  }
   if (is.name(head)) {
     fn <- as.character(head)
     if (fn %in% c("quote", "~")) {

@@ -2887,13 +2887,10 @@ r8_value_from_document <- function(text, type_name, any) .Call(wrap__r8_value_fr
 #' @export
 r8runtime_version <- function() .Call(wrap__r8runtime_version)
 
-#' The text that R prints when R8 is attached: a line of the package's
-#' version, that of its Rust core, and the threads of its table functions,
-#' which the option `r8.n_threads` sets; a build without checks of values
-#' (the feature `unchecked`, for the table benchmark) says so, since it reads
-#' only values that are valid for their types. Where the setting
-#' `string_writes` is `"direct"`, a second line states it and the risk of
-#' direct stores (`crate::strings::startup_line()`), which no call states.
+#' The text that R prints when R8 is attached: the core's line
+#' (`rtemis_r8::message::startup_text()`) and, where the setting
+#' `string_writes` is `"direct"`, a second line that states it and the risk
+#' of direct stores (`crate::strings::startup_line()`), which no call states.
 #'
 #' @param package Character: The package's version.
 #' @param threads Integer: The threads of a table function.

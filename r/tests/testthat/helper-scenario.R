@@ -51,6 +51,13 @@ skip_unless_packages <- function() {
   )
 }
 
+# Skips a test under gctorture(TRUE), which takes minutes, unless
+# R8_GCTORTURE is set (`just test-gctorture` in r/).
+skip_unless_gctorture <- function() {
+  skip_on_cran()
+  skip_if(!nzchar(Sys.getenv("R8_GCTORTURE")), "set R8_GCTORTURE to run it")
+}
+
 # The groups of the scenarios, in the order of the paper.
 SCENARIO_GROUPS <- c(
   A = "One session: a user declares a type again at the console",

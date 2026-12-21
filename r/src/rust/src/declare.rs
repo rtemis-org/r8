@@ -1590,8 +1590,9 @@ fn r8_copied_parts_problem(
                 .map(|s| s.into_owned())
                 .unwrap_or_default();
             let q = QualifiedName::parse(&qname).map_err(|e| fail(e.to_string()))?;
-            let def = rtemis_r8::rules::TypeLookup::find(&*reg, &q)
-                .ok_or_else(|| fail(format!("`{qname}` is not registered")))?;
+            let Some(def) = rtemis_r8::rules::TypeLookup::find(&*reg, &q) else {
+                return Ok(unknown_type(&qname));
+            };
             let (kind, rules, open, held) = match def {
                 TypeDef::Struct(s) => ("struct", s.rules.len(), false, Vec::new()),
                 TypeDef::Table(t) => (

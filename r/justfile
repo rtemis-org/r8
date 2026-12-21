@@ -124,6 +124,11 @@ test-packages: install
     @just _msg "─── Running the package tests for {{ pkg }}... ───"
     R8_PACKAGE_TESTS=true {{ rscript }} -e "testthat::test_local(filter = '^(15|[2-7])', stop_on_failure = TRUE)"
 
+# Install R8, then run the tests of protection under gctorture(TRUE), which take minutes
+test-gctorture: install
+    @just _msg "─── Running the tests of {{ pkg }} under gctorture()... ───"
+    R8_GCTORTURE=true {{ rscript }} -e "testthat::test_local(filter = '^111', stop_on_failure = TRUE)"
+
 # Write tests/scenarios.md, the list of the tests and the scenarios, from the test files
 scenarios *paths:
     {{ rscript }} tools/scenarios.R {{ paths }}

@@ -991,8 +991,7 @@ static int count_unheard(SEXP env, SEXP ns) {
 // routines. At `verbosity` 0 the messages are dropped, neither signaled nor
 // counted. Each caller first asks whether the call has messages
 // (`r8_conversion_pending()`), so that a call without them, R8's common case,
-// finds neither the namespace, which `R_FindNamespace()` finds by R code, nor
-// the verbosity.
+// forces no verbosity.
 // spec: R8/class-system#validation
 static void r8_inform_pending(SEXP ns, int verbosity) {
   if (verbosity == 0) {
@@ -1136,8 +1135,8 @@ static SEXP r8_c_leave(SEXP state) {
 
 // Raises the message of the changes that the calling function of R8 made, at
 // its `verbosity`, read as `r8_c_enter()` reads it (`r8_inform_pending()`).
-// A call without changes, R8's common case, returns before the namespace is
-// found (`R_FindNamespace()` evaluates R code).
+// A call without changes, R8's common case, returns before it reads the
+// verbosity.
 // spec: R8/class-system#validation
 static SEXP r8_c_inform(SEXP verbosity) {
   R8_INFORM(r8_namespace(R_NilValue), checked_verbosity(verbosity));
@@ -1371,17 +1370,16 @@ static SEXP quoted(SEXP x) {
   return TYPEOF(x) == SYMSXP || TYPEOF(x) == LANGSXP ? Rf_lang2(Rf_install("quote"), x) : x;
 }
 
-// R8's namespace, the parent of `.r8_dispatch`, which a reload replaces; a
-// typed function passes no dispatch cache, and its errors find the namespace
-// by name.
+// R8's namespace, which `.onLoad` stores at each load (`r8_c_namespace()`),
+// so that C reads it without evaluating R code; NULL until the first load.
+static SEXP r8_ns = NULL;
+
+// R8's namespace: the parent of `.r8_dispatch`, which a reload replaces, and
+// otherwise the namespace that `.onLoad` stored, since a typed function passes
+// no dispatch cache.
+// spec: R8/class-system#c-interface
 static SEXP r8_namespace(SEXP dispatch) {
-  if (TYPEOF(dispatch) != ENVSXP) {
-    // The namespace registry holds the namespace.
-    SEXP ns = R_FindNamespace(PROTECT(Rf_mkString("R8")));
-    UNPROTECT(1);
-    return ns;
-  }
-  return R_ParentEnv(dispatch);
+  return TYPEOF(dispatch) == ENVSXP ? R_ParentEnv(dispatch) : r8_ns;
 }
 
 // The impl of the trait method `key`, a symbol "Trait|method", for the
@@ -2400,9 +2398,8 @@ static SEXP r8_replaced(SEXP x, SEXP out, SEXP key) {
   if (same_type(x, out)) {
     return out;
   }
-  SEXP ns = PROTECT(R_FindNamespace(PROTECT(Rf_mkString("R8"))));
-  r8_abort3("replacement_abort", PROTECT(Rf_ScalarString(PRINTNAME(key))), x, out, ns);
-  UNPROTECT(3);
+  r8_abort3("replacement_abort", PROTECT(Rf_ScalarString(PRINTNAME(key))), x, out, r8_ns);
+  UNPROTECT(1);
   return out;
 }
 
@@ -2412,9 +2409,7 @@ static SEXP r8_replaced(SEXP x, SEXP out, SEXP key) {
 static SEXP r8_variant(SEXP x) {
   SEXP v = r8_c_variant(x);
   if (v == R_NilValue) {
-    SEXP ns = PROTECT(R_FindNamespace(PROTECT(Rf_mkString("R8"))));
-    r8_abort3("variant_abort", x, R_NilValue, R_NilValue, ns);
-    UNPROTECT(2);
+    r8_abort3("variant_abort", x, R_NilValue, R_NilValue, r8_ns);
     return R_NilValue;
   }
   return v;
@@ -2451,11 +2446,10 @@ static SEXP r8_is_variant(SEXP x, SEXP variant, SEXP variants) {
       }
     }
   }
-  SEXP ns = PROTECT(R_FindNamespace(PROTECT(Rf_mkString("R8"))));
   SEXP call =
     PROTECT(Rf_lang3(Rf_install("other_variant"), PROTECT(quoted(x)), PROTECT(quoted(variant))));
-  SEXP out = Rf_eval(call, ns);
-  UNPROTECT(5);
+  SEXP out = Rf_eval(call, r8_ns);
+  UNPROTECT(3);
   return out;
 }
 
@@ -2465,10 +2459,22 @@ static SEXP r8_is_variant(SEXP x, SEXP variant, SEXP variants) {
 static SEXP r8_require(SEXP x) {
   SEXP id = r8_value_id(x);
   if (id != R_NilValue && !r8_identity_current(id)) {
-    SEXP ns = PROTECT(R_FindNamespace(PROTECT(Rf_mkString("R8"))));
-    r8_abort3("other_abort", x, R_NilValue, R_NilValue, ns);
-    UNPROTECT(2);
+    r8_abort3("other_abort", x, R_NilValue, R_NilValue, r8_ns);
   }
+  return R_NilValue;
+}
+
+// Stores R8's namespace `ns` for C's calls of R8's R functions: `.onLoad`
+// calls it at each load, and the namespace stays preserved until the next.
+static SEXP r8_c_namespace(SEXP ns) {
+  if (TYPEOF(ns) != ENVSXP) {
+    r8_fail_arguments(__func__);
+  }
+  if (r8_ns != NULL) {
+    R_ReleaseObject(r8_ns);
+  }
+  R_PreserveObject(ns);
+  r8_ns = ns;
   return R_NilValue;
 }
 
@@ -2476,12 +2482,12 @@ static SEXP r8_require(SEXP x) {
 // list(invoke, exports, construct, find, replaced, find2, find3, call,
 // result, upcast, variant, is_variant, type, variant_of, is_value, names,
 // require, get, fields, check, native, value, heard, enter, leave, inform,
-// companion, set, set_cells).
+// companion, set, set_cells, get_cells, namespace).
 // R8's `.Call` routines are the Rust code's, registered by extendr; these
 // continue a jump, call R_GetCCallable(), evaluate R code, or read the fields
 // of Rust-stored values from C frames.
 SEXP r8_native_symbols(void) {
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 30));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 31));
   SET_VECTOR_ELT(out, 0, native_symbol((DL_FUNC) r8_invoke));
   SET_VECTOR_ELT(out, 1, native_symbol((DL_FUNC) r8_package_exports));
   SET_VECTOR_ELT(out, 2, native_symbol((DL_FUNC) r8_construct_frame));
@@ -2512,7 +2518,8 @@ SEXP r8_native_symbols(void) {
   SET_VECTOR_ELT(out, 27, native_symbol((DL_FUNC) r8_c_set));
   SET_VECTOR_ELT(out, 28, native_symbol((DL_FUNC) r8_c_set_cells));
   SET_VECTOR_ELT(out, 29, native_symbol((DL_FUNC) r8_c_get_cells));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 30));
+  SET_VECTOR_ELT(out, 30, native_symbol((DL_FUNC) r8_c_namespace));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 31));
   SET_STRING_ELT(names, 0, Rf_mkChar("invoke"));
   SET_STRING_ELT(names, 1, Rf_mkChar("exports"));
   SET_STRING_ELT(names, 2, Rf_mkChar("construct"));
@@ -2543,6 +2550,7 @@ SEXP r8_native_symbols(void) {
   SET_STRING_ELT(names, 27, Rf_mkChar("set"));
   SET_STRING_ELT(names, 28, Rf_mkChar("set_cells"));
   SET_STRING_ELT(names, 29, Rf_mkChar("get_cells"));
+  SET_STRING_ELT(names, 30, Rf_mkChar("namespace"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(2);
   return out;

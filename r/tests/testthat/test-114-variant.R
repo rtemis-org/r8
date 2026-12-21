@@ -103,6 +103,15 @@ test_that("r8variant_name() refuses a struct value and any other object", {
   }
 })
 
+test_that("C's calls of R8's R functions read R8's namespace without a lookup", {
+  # A `getNamespace` of the global environment answers R's lookups by name;
+  # the namespace that `.onLoad` stored answers C's.
+  assign("getNamespace", function(...) stop("masked"), envir = globalenv())
+  on.exit(rm("getNamespace", envir = globalenv()))
+  expect_error(r8variant_name(1), class = "r8_error_not_enum_value")
+  expect_error(r8is_variant(1, "KFold"), class = "r8_error_not_enum_value")
+})
+
 test_that("r8is_variant() tests one variant that the enum declares", {
   Resampler <- resampler("variant3")
   cv <- Resampler@KFold()

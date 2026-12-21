@@ -840,6 +840,7 @@ declare_tabular_trait <- function(ns) {
 # %% .onLoad ----
 .onLoad <- function(libname, pkgname) {
   list2env(r8_native_symbols(), envir = .r8_native)
+  .Call(.r8_native[["namespace"]], topenv())
   # The environment variables of R8's settings, whose values every later call
   # takes.
   r8_read_environment()

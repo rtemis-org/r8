@@ -170,24 +170,11 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
                         made.extend(changes);
                         splice(col, unsafe { stored.get() }, &at)
                     }
-                    _ => {
-                        return Ok(refusal(&Diagnostic::condition(
-                            &Internal::of(
-                                &Check::CellsStored {
-                                    column: k.to_string(),
-                                },
-                                &RSyntax,
-                            ),
-                            &RSyntax,
-                        )));
-                    }
+                    _ => return Ok(cells_stored_refusal(k)),
                 }
             }
-            None => {
-                return Err(extendr_api::Error::Other(format!(
-                    "the type of the column `{k}` does not read"
-                )));
-            }
+            // A column whose type does not read has no stored form of cells.
+            None => return Ok(cells_stored_refusal(k)),
         };
         new.push(spliced);
     }
@@ -431,4 +418,16 @@ fn own(x: SEXP) -> Robj {
 extendr_module! {
     mod cells;
     fn r8_set_cells;
+}
+
+/// R8's internal error of the check of the stored form of the cells written
+/// to the column `k` (`Check::CellsStored`), which the core words.
+fn cells_stored_refusal(k: &str) -> Robj {
+    let check = Check::CellsStored {
+        column: k.to_string(),
+    };
+    refusal(&Diagnostic::condition(
+        &Internal::of(&check, &RSyntax),
+        &RSyntax,
+    ))
 }

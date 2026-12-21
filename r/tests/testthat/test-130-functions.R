@@ -247,6 +247,11 @@ test_that("a typed function's result has the visibility of the plain function's"
       y <- 1
       delayedAssign("y", invisible(x))
       y
+    }),
+    delayed_qualified = quote({
+      y <- 1
+      base::delayedAssign("y", invisible(x))
+      y
     })
   )
   fns <- declare_in("fn_visible", {

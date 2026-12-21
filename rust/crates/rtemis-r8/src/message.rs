@@ -285,6 +285,34 @@ pub fn line_text(timestamp: &str, text: &str, caller: Option<&str>, host: &str) 
     }
 }
 
+/// The line that R prints when R8 is attached: the package's version
+/// `package`, the core's version, and the `threads` of the table functions
+/// with the option that sets them: `R8 0.7.0 (rtemis-r8 0.7.0); 8 threads
+/// available (option r8.n_threads)`. A build without checks of values
+/// (`unchecked`, the binding's feature for the table benchmark) says so,
+/// since it holds only values that are valid for their types.
+pub fn startup_text(package: &str, threads: u64, unchecked: bool) -> String {
+    let option = crate::settings::setting("n_threads")
+        .and_then(|s| {
+            s.r_sources.iter().find_map(|src| match src {
+                crate::settings::Source::Option(name) => Some(*name),
+                _ => None,
+            })
+        })
+        .unwrap_or_default();
+    let mut text = format!(
+        "R8 {package} (rtemis-r8 {}); {} available (option {option})",
+        crate::VERSION,
+        pluralize(threads, "thread", "threads")
+    );
+    if unchecked {
+        text.push_str(
+            "; this build checks no values (feature `unchecked`), for benchmarks: it holds only values that are valid for their types",
+        );
+    }
+    text
+}
+
 /// `n` with its noun, the digits grouped by thousands: `1,000,000 calls`.
 pub fn pluralize(n: u64, one: &str, many: &str) -> String {
     format!("{} {}", group_digits(n), if n == 1 { one } else { many })
@@ -355,6 +383,20 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn startup_text_states_the_versions_and_the_threads() {
+        let v = crate::VERSION;
+        assert_eq!(
+            startup_text("0.7.0", 1, false),
+            format!("R8 0.7.0 (rtemis-r8 {v}); 1 thread available (option r8.n_threads)")
+        );
+        assert!(
+            startup_text("0.7.0", 8, true).starts_with(&format!(
+                "R8 0.7.0 (rtemis-r8 {v}); 8 threads available (option r8.n_threads); this build checks no values"
+            ))
+        );
     }
 
     #[test]
