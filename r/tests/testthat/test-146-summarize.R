@@ -110,9 +110,16 @@ test_that("R summarizes and maps the tables of the corpus as the crate does", {
         }
         if (!is.null(want[["selections"]])) {
           d <- eval(as.call(list(quote(r8dry_run), call)))
+          # R's text of a selection where it differs from the host-neutral
+          # text (`r`): a vector is `c(...)` in R and `[...]` in r8.
+          in_r <- lapply(want[["selections"]], function(s) {
+            s[["each"]] <- s[["r"]] %||% s[["each"]]
+            s[["r"]] <- NULL
+            s
+          })
           expect_identical(
             corpus_json(corpus_selections(d[["selections"]])),
-            corpus_json(want[["selections"]]),
+            corpus_json(in_r),
             info = id
           )
         }

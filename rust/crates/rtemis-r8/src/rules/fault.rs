@@ -847,7 +847,7 @@ mod tests {
         .hint(phrase![Operator::IsNa, " tests a missing cell"]);
         assert_eq!(
             f.sentence(&Neutral),
-            "`==` compares two numbers; `is.na()` tests a missing cell"
+            "`==` compares two numbers; `is_na()` tests a missing cell"
         );
     }
 

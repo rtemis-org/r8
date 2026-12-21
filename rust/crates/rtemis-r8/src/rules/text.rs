@@ -1,31 +1,43 @@
 //! The text of an expression of the rule dialect, in the syntax that rules
-//! are written in: `lo <= hi`, `length(x) == length(y)`, `kernel$gamma <= 10`.
+//! are written in: `lo <= hi`, `length(x) == length(y)`, `kernel.gamma <= 10.0`
+//! in r8's text, and `kernel$gamma <= 10` in R's.
 //!
-//! [`text`] writes operators infix with R's precedence and parentheses where
-//! the precedence needs them, binary operators between spaces, functions by
-//! the names that rules call them, fields with `$`, and constants as literals;
-//! `na_rm` as the sole operand of an aggregate that takes it
-//! ([`spelling::is_na_rm_allowed`]) as the named argument, `mean(x, na.rm = TRUE)`,
-//! and in every other place as the function `na_rm(x)`, which every reader
-//! refuses; an expression without such a form, such as an operator that the
-//! dialect does not define, is its JSON text; an `and`, an `or`, a `+`, or a `*` of
-//! another count of operands than two is a function of the host's name
-//! ([`Syntax::spelling`]), `and(a, b, c)` in the host-neutral syntax and
-//! `` `&&`(a, b, c) `` in R. A name of a field or a column that is not
-//! an identifier of the host's rule text ([`Syntax::is_identifier`]) is written
+//! [`text_in`] writes binary operators infix between spaces, functions by
+//! the host's names ([`Syntax::spelling`]), and constants as the host's
+//! literals ([`Syntax::integer`], [`Syntax::double`], [`Syntax::string`]):
+//! `1` and `1.0` in the host-neutral syntax, and `1L` and `1` in R, which
+//! each reads back as an integer and a double. The notation of the host
+//! ([`Syntax::notation`]) gives the other forms, matched exhaustively:
+//!
+//! - r8's text ([`Notation::R8`]), the host-neutral syntax, which r8's parser
+//!   reads back to the same tree: `true`, `false`, and `null`; `[a, b]`;
+//!   `a.b`; `if a { b } else if c { d } else { e }`, with the nested form
+//!   `else { if c { d } else { e } }`; `sum(x, na_rm = true)`; and the
+//!   parentheses that r8's precedence needs
+//!   ([`rtemis_r8_parser::is_r8_parentheses_required`]), `(a in b) + c`.
+//! - R's code ([`Notation::R`]): `TRUE`, `FALSE`, and `NA`; `c(a, b)`; `a$b`;
+//!   `if (a) b else if (c) d else e`, with the nested form
+//!   `else (if (c) d else e)`; `sum(x, na.rm = TRUE)`; and the parentheses of
+//!   R's precedence (`?Syntax`), `a %in% b + c`.
+//!
+//! `na_rm` in every place other than the sole operand of an aggregate that
+//! takes it ([`spelling::is_na_rm_allowed`]) is the function `na_rm(x)`,
+//! which every reader refuses; an expression without such a form, such as an
+//! operator that the dialect does not define, is its JSON text; an `and`, an
+//! `or`, a `+`, or a `*` of another count of operands than two is a function
+//! of the host's name, `and(a, b, c)` in the host-neutral syntax and
+//! `` `&&`(a, b, c) `` in R. A name of a field or a column that is not an
+//! identifier of the host's rule text ([`Syntax::is_identifier`]) is written
 //! in backticks, with a backslash before each backtick and backslash inside
 //! it: in the host-neutral syntax `` `Sepal.Length` ``, `` `Age (years)` ``,
 //! and `` `true` `` ([`crate::name::is_identifier`]), and in R a name that R
-//! reads bare, such as `Sepal.Length`, bare. A double and a string are the
-//! host's literals ([`Syntax::double`], [`Syntax::string`]), and an integer
-//! literal the host's ([`Syntax::integer`]): `1L` in R, which R reads back as an
-//! integer, and `1` in the host-neutral syntax; a vector of constants is
-//! `c(...)`.
+//! reads bare, such as `Sepal.Length`, bare.
 //!
 //! Every host writes the text of a rule and of a computed expression with this
 //! writer and its own syntax ([`text_in`]), so that one rule has one text in
 //! every print and message of a host; a document holds the host-neutral text
 //! ([`text`]). spec: R8/raven#summaries
+//! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use crate::ir::{FieldPath, Logic, Operator};
 use crate::problem::{Neutral, Notation, Syntax};
@@ -475,8 +487,8 @@ mod tests {
     }
 
     /// `na_rm` as the sole operand of an aggregate that takes it is the
-    /// named argument, and in every other place the function `na_rm()`, in
-    /// both syntaxes.
+    /// named argument, `na_rm = true` in r8 and `na.rm = TRUE` in R, and in
+    /// every other place the function `na_rm()`, in both syntaxes.
     #[test]
     fn writes_na_rm_as_an_argument_of_an_aggregate_alone() {
         use crate::problem::r::RSyntax;
@@ -488,13 +500,19 @@ mod tests {
         let same = |j: serde_json::Value, want: &str| {
             assert_eq!(both(j), (want.to_string(), want.to_string()));
         };
-        same(
-            json!({"quantile": [{"na_rm": [{"val": ["x"]}, 0.9]}]}),
-            "quantile(x, 0.9, na.rm = TRUE)",
+        assert_eq!(
+            both(json!({"quantile": [{"na_rm": [{"val": ["x"]}, 0.9]}]})),
+            (
+                "quantile(x, 0.9, na_rm = true)".to_string(),
+                "quantile(x, 0.9, na.rm = TRUE)".to_string()
+            )
         );
-        same(
-            json!({"min": [{"na_rm": [{"val": ["a"]}, {"val": ["b"]}]}]}),
-            "min(a, b, na.rm = TRUE)",
+        assert_eq!(
+            both(json!({"min": [{"na_rm": [{"val": ["a"]}, {"val": ["b"]}]}]})),
+            (
+                "min(a, b, na_rm = true)".to_string(),
+                "min(a, b, na.rm = TRUE)".to_string()
+            )
         );
         same(
             json!({"abs": [{"na_rm": [{"val": ["x"]}]}]}),
@@ -541,7 +559,7 @@ mod tests {
         );
         assert_eq!(
             t(json!({"!": [{"is_null": [{"val": ["x"]}]}]})),
-            "!is.null(x)"
+            "!is_null(x)"
         );
         // `!` before an operation looser than `^` groups it, and `!` as the
         // left operand of one is grouped, so that R and r8 read the text alike.
@@ -562,11 +580,11 @@ mod tests {
         );
         assert_eq!(
             t(json!({"in": [{"val": ["k"]}, ["a", "b"]]})),
-            "k %in% c(\"a\", \"b\")"
+            "k in [\"a\", \"b\"]"
         );
         assert_eq!(
             t(json!({"<=": [{"val": ["kernel", "gamma"]}, 10]})),
-            "kernel$gamma <= 10.0"
+            "kernel.gamma <= 10.0"
         );
         assert_eq!(
             t(json!({"all": [{"val": ["v"]}, {">": [{"val": [".x"]}, 0.5]}]})),
@@ -582,25 +600,25 @@ mod tests {
         );
         assert_eq!(
             t(json!({"if": [{"val": ["a"]}, 1, 2]})),
-            "if (a) 1.0 else 2.0"
+            "if a { 1.0 } else { 2.0 }"
         );
         assert_eq!(
             t(json!({"if": [{"val": ["a"]}, 1, {"val": ["c"]}, 2, 3]})),
-            "if (a) 1.0 else if (c) 2.0 else 3.0"
+            "if a { 1.0 } else if c { 2.0 } else { 3.0 }"
         );
         assert_eq!(
             t(json!({"if": [{"val": ["a"]}, 1, {"if": [{"val": ["c"]}, 2, 3]}]})),
-            "if (a) 1.0 else (if (c) 2.0 else 3.0)"
+            "if a { 1.0 } else { if c { 2.0 } else { 3.0 } }"
         );
         assert_eq!(
             t(json!({"+": [{"if": [{"val": ["a"]}, 1, 2]}, 1]})),
-            "(if (a) 1.0 else 2.0) + 1.0"
+            "(if a { 1.0 } else { 2.0 }) + 1.0"
         );
         assert_eq!(
             t(json!({"+": [1, {"if": [{"val": ["a"]}, 1, 2]}]})),
-            "1.0 + (if (a) 1.0 else 2.0)"
+            "1.0 + (if a { 1.0 } else { 2.0 })"
         );
-        assert_eq!(t(json!({"if": [{"val": ["a"]}, 1]})), "if (a) 1.0");
+        assert_eq!(t(json!({"if": [{"val": ["a"]}, 1]})), "if a { 1.0 }");
         assert_eq!(
             t(json!({"/": [{"val": ["w"]}, {"^": [{"val": ["h"]}, 2]}]})),
             "w / h^2.0"
@@ -636,12 +654,12 @@ mod tests {
         );
         assert_eq!(
             t(json!({"each": ["names", [], "base_type", ["double"]]})),
-            "each(names = c(), base_type = \"double\")"
+            "each(names = [], base_type = \"double\")"
         );
-        assert_eq!(t(json!({"each": ["names", []]})), "each(names = c())");
+        assert_eq!(t(json!({"each": ["names", []]})), "each(names = [])");
         assert_eq!(
             t(json!({"mean": [{"na_rm": [{"val": ["sbp"]}]}]})),
-            "mean(sbp, na.rm = TRUE)"
+            "mean(sbp, na_rm = true)"
         );
         assert_eq!(t(json!({"n": []})), "n()");
         assert_eq!(
@@ -650,7 +668,7 @@ mod tests {
         );
         assert_eq!(
             t(json!({"if": [{"===": [{"val": ["d"]}, 0]}, null, {"val": ["d"]}]})),
-            "if (d == 0.0) NA else d"
+            "if d == 0.0 { null } else { d }"
         );
         assert_eq!(
             t(json!({"call": ["pkg::trimmed_mean", "x", {"each": []}, "trim", 0.2]})),
@@ -674,15 +692,15 @@ mod tests {
         assert_eq!(t(json!({"val": ["if"]})), "`if`");
         for word in ["true", "false", "null", "val", "in"] {
             assert_eq!(t(json!({"val": [word]})), format!("`{word}`"));
-            assert_eq!(t(json!({"val": ["a", word]})), format!("a$`{word}`"));
+            assert_eq!(t(json!({"val": ["a", word]})), format!("a.`{word}`"));
         }
         assert_eq!(t(json!({"val": ["value"]})), "value");
-        assert_eq!(t(json!({"val": ["kernel", "gamma"]})), "kernel$gamma");
+        assert_eq!(t(json!({"val": ["kernel", "gamma"]})), "kernel.gamma");
         assert_eq!(
             t(json!({"all": [{"val": ["v"]}, {">": [{"val": [".x", "a b"]}, 0]}]})),
-            "all(v, .x$`a b` > 0.0)"
+            "all(v, .x.`a b` > 0.0)"
         );
-        assert_eq!(t(json!({"val": [".x", "Sepal_Width"]})), ".x$Sepal_Width");
+        assert_eq!(t(json!({"val": [".x", "Sepal_Width"]})), ".x.Sepal_Width");
     }
 
     #[test]
@@ -848,5 +866,102 @@ mod tests {
             "a > 3000000000"
         );
         assert_eq!(t(json!({"+": [{"val": ["a"]}, int(1)]})), "a + 1");
+    }
+
+    /// Each form that r8's notation and R's write apart: the host-neutral
+    /// text reads back through r8's parser to the tree that it writes, and R
+    /// writes the tree in R's notation.
+    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+    #[test]
+    fn r8_and_r_write_each_form_in_their_notation() {
+        use crate::problem::r::RSyntax;
+        for (neutral, r) in [
+            ("x in [1, 2]", "x %in% c(1L, 2L)"),
+            ("a % b", "a %% b"),
+            ("floor_div(a, b)", "a %/% b"),
+            ("is_null(a) || is_na(b)", "is.null(a) || is.na(b)"),
+            ("cat(a, b) == \"ab\"", "paste0(a, b) == \"ab\""),
+            ("variance(a) > 0.0", "var(a) > 0"),
+            ("is_finite(a)", "is.finite(a)"),
+            ("a == true && b != false", "a == TRUE && b != FALSE"),
+            ("sum(x, na_rm = true) > 0", "sum(x, na.rm = TRUE) > 0L"),
+            ("if a { b } else { c }", "if (a) b else c"),
+            (
+                "if a { null } else if b { 1 } else { if c { 2 } else { 3 } }",
+                "if (a) NA else if (b) 1L else (if (c) 2L else 3L)",
+            ),
+            ("(if a { 1 } else { 2 }) + 1", "(if (a) 1L else 2L) + 1L"),
+            (
+                "if (if a { b } else { c }) { 1 } else { 2 }",
+                "if (if (a) b else c) 1L else 2L",
+            ),
+            ("a.b.`c d` > 1", "a$b$`c d` > 1L"),
+            ("each(names = [])", "each(names = c())"),
+            ("(a in b) + c", "a %in% b + c"),
+            ("c == !a", "c == (!a)"),
+            ("(!a) + b", "(!a) + b"),
+            ("-a^2", "-a^2L"),
+            ("(-a)^2", "(-a)^2L"),
+        ] {
+            let tree = crate::rules::parse::parse(neutral)
+                .unwrap_or_else(|f| panic!("{neutral}: {f:?}"))
+                .logic()
+                .clone();
+            assert_eq!(text(&tree), neutral);
+            assert_eq!(super::text_in(&tree, &RSyntax), r, "{neutral}");
+        }
+    }
+
+    /// Every operator of r8's text over every other on each side, and an
+    /// `if`, a call, a variadic `and()`, and a negative literal in each
+    /// place, of an operator, of a call, and of an `if`, reads back from its
+    /// host-neutral text through r8's parser to the same tree.
+    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+    #[test]
+    fn every_pair_written_in_r8s_notation_reads_back() {
+        use crate::ir::Operator as O;
+        use crate::ir::build::{call, path};
+        use crate::rules::spelling::Form;
+        let leaf = |n: &str| path(&[n]).unwrap();
+        let mut ops: Vec<(O, usize)> = O::ALL
+            .iter()
+            .filter(|op| rtemis_r8_parser::r8_spelling(**op, Form::Infix).is_some())
+            .map(|op| (*op, 2))
+            .collect();
+        ops.extend([(O::Sub, 1), (O::Not, 1)]);
+        let mut inners: Vec<Logic> = ops
+            .iter()
+            .map(|(op, n)| call(*op, [leaf("a"), leaf("b")][..*n].to_vec()))
+            .collect();
+        inners.extend([
+            call(O::If, vec![leaf("a"), leaf("b"), leaf("c")]),
+            call(
+                O::If,
+                vec![leaf("a"), leaf("b"), leaf("c"), leaf("d"), leaf("e")],
+            ),
+            call(O::Abs, vec![leaf("a")]),
+            call(O::FloorDiv, vec![leaf("a"), leaf("b")]),
+            call(O::And, vec![leaf("a"), leaf("b"), leaf("c")]),
+            Logic::Integer(-1),
+            Logic::Double(crate::ir::Double::constant(-1.5).unwrap()),
+        ]);
+        let mut outers = ops.clone();
+        outers.extend([(O::Abs, 1), (O::If, 3)]);
+        let mut checked = 0;
+        for (outer, n) in &outers {
+            for inner in &inners {
+                for side in 0..*n {
+                    let mut args = vec![leaf("c"); *n];
+                    args[side] = inner.clone();
+                    let e = call(*outer, args);
+                    let t = text(&e);
+                    let back =
+                        crate::rules::parse::parse(&t).unwrap_or_else(|f| panic!("{t}: {f:?}"));
+                    assert_eq!(back.logic(), &e, "{t}");
+                    checked += 1;
+                }
+            }
+        }
+        assert_eq!(checked, (inners.len()) * (15 * 2 + 2 + 1 + 3));
     }
 }

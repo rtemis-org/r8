@@ -794,12 +794,12 @@ pub trait Syntax: std::fmt::Debug {
     fn is_identifier(&self, name: &str) -> bool;
     /// The host's spelling of the operator `op` of the rule dialect in the
     /// form `form`, which the writer of rule text writes; `None` where the
-    /// host writes `op` in no such form. Both syntaxes write R's spellings
-    /// ([`crate::rules::spelling::r_spelling`]), and an operator of
-    /// `rules::spelling::VARIADIC` as a function, of another count of
-    /// operands than two, by r8's name in the host-neutral syntax
-    /// ([`rtemis_r8_parser::r8_spelling`]), `and(a, b, c)`, and by R's own in
-    /// R, `` `&&`(a, b, c) ``.
+    /// host writes `op` in no such form. The host-neutral syntax writes r8's
+    /// spellings ([`rtemis_r8_parser::r8_spelling`]), `in`, `%`,
+    /// `floor_div()`, `is_na()`, and `and(a, b, c)`; R writes R's
+    /// ([`crate::rules::spelling::r_spelling`]), `%in%`, `%%`, `%/%`,
+    /// `is.na()`, and an operator of `rules::spelling::VARIADIC` of another
+    /// count of operands than two by R's own name, `` `&&`(a, b, c) ``.
     /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
     fn spelling(
         &self,
@@ -847,7 +847,7 @@ pub trait Syntax: std::fmt::Debug {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Notation {
     /// r8's text, which r8's parser reads back to the same tree
-    /// ([`crate::rules::parse::parse`]): `true`, `false`, `null`, `[a, b]`,
+    /// ([`rtemis_r8_parser::parse`]): `true`, `false`, `null`, `[a, b]`,
     /// `a.b`, `if a { b } else { c }`, `sum(x, na_rm = true)`, and the
     /// parentheses of r8's precedence
     /// ([`rtemis_r8_parser::is_r8_parentheses_required`]).
@@ -1292,8 +1292,9 @@ impl Problem {
 }
 
 /// The host-neutral syntax, for logs and for hosts without a syntax of their
-/// own: a path is a JSON Pointer, a literal or a value is JSON, and a call is
-/// a typed call of the shell. R's syntax is [`RSyntax`].
+/// own: a path is a JSON Pointer, a literal or a value is JSON, a call is a
+/// typed call of the shell, and a rule is r8's text ([`Notation::R8`]). R's
+/// syntax is [`RSyntax`].
 #[derive(Debug)]
 pub struct Neutral;
 
@@ -1364,14 +1365,11 @@ impl Syntax for Neutral {
         op: crate::ir::Operator,
         form: crate::rules::spelling::Form,
     ) -> Option<&'static str> {
-        use crate::rules::spelling::{Form, is_variadic, r_spelling};
-        if form == Form::Function && is_variadic(op) {
-            return rtemis_r8_parser::r8_spelling(op, form);
-        }
-        r_spelling(op, form)
+        rtemis_r8_parser::r8_spelling(op, form)
     }
+    /// r8's notation, which r8's parser reads back.
     fn notation(&self) -> Notation {
-        Notation::R
+        Notation::R8
     }
     fn host(&self) -> &'static str {
         "the host's language"

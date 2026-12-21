@@ -6060,6 +6060,9 @@
           "each": {
             "type": "string"
           },
+          "r": {
+            "type": "string"
+          },
           "selected": {
             "type": "array",
             "items": {

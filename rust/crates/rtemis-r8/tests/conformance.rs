@@ -1197,19 +1197,26 @@ impl CaseEntries {
     }
 }
 
-/// The selections of an expansion, as a case states them.
+/// The selections of an expansion, as a case states them: each one's
+/// host-neutral text, and R's where it differs (`r`).
 fn selections_json(x: &rtemis_r8::rules::calc::Expansion) -> Value {
     x.selections
         .iter()
         .map(|s| {
-            serde_json::json!({
+            let text = rtemis_r8::rules::text::text(&s.each);
+            let r = rtemis_r8::rules::text::text_in(&s.each, &rtemis_r8::problem::r::RSyntax);
+            let mut out = serde_json::json!({
                 "entry": s.entry,
-                "each": rtemis_r8::rules::text::text(&s.each),
+                "each": text,
                 "selected": s.columns.iter().filter(|c| c.left_out.is_none())
                     .map(|c| c.column.clone()).collect::<Vec<_>>(),
                 "left_out": s.columns.iter().filter_map(|c| c.left_out
                     .map(|w| serde_json::json!([c.column, w.as_str()]))).collect::<Vec<_>>(),
-            })
+            });
+            if r != text {
+                out["r"] = Value::String(r);
+            }
+            out
         })
         .collect()
 }

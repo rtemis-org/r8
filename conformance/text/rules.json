@@ -288,7 +288,8 @@
         }]
       },
       "expect": {
-        "text": "!is.null(x)"
+        "text": "!is_null(x)",
+        "r": "!is.null(x)"
       }
     },
     {
@@ -309,7 +310,8 @@
         ]
       },
       "expect": {
-        "text": "k %in% c(\"a\", \"b\")"
+        "text": "k in [\"a\", \"b\"]",
+        "r": "k %in% c(\"a\", \"b\")"
       }
     },
     {
@@ -328,7 +330,7 @@
         ]
       },
       "expect": {
-        "text": "kernel$gamma <= 10.0",
+        "text": "kernel.gamma <= 10.0",
         "r": "kernel$gamma <= 10"
       }
     },
@@ -498,7 +500,7 @@
         ]
       },
       "expect": {
-        "text": "any(v, .x$`a b` > 0.0)",
+        "text": "any(v, .x.`a b` > 0.0)",
         "r": "any(v, .x$`a b` > 0)"
       }
     },
@@ -516,7 +518,8 @@
         }]
       },
       "expect": {
-        "text": "mean(sbp, na.rm = TRUE)"
+        "text": "mean(sbp, na_rm = true)",
+        "r": "mean(sbp, na.rm = TRUE)"
       }
     },
     {
@@ -544,7 +547,7 @@
         ]
       },
       "expect": {
-        "text": "if (d == 0.0) NA else d",
+        "text": "if d == 0.0 { null } else { d }",
         "r": "if (d == 0) NA else d"
       }
     },
@@ -581,7 +584,8 @@
         ]
       },
       "expect": {
-        "text": "flag == TRUE"
+        "text": "flag == true",
+        "r": "flag == TRUE"
       }
     },
     {
@@ -673,7 +677,7 @@
         ]
       },
       "expect": {
-        "text": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_unique(g, na.rm = TRUE) < coalesce(z, 0.0)",
+        "text": "variance(x) > quantile(x, 0.9, na_rm = true) && is_finite(y) && n_unique(g, na_rm = true) < coalesce(z, 0.0)",
         "r": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_unique(g, na.rm = TRUE) < coalesce(z, 0)"
       }
     },
@@ -720,7 +724,8 @@
         ]
       },
       "expect": {
-        "text": "mean(each(\"alpha\", \"beta\", base_type = \"double\")) + sum(each(starts_with = c(\"x_\", \"y_\"), exclude = \"x_id\"))"
+        "text": "mean(each(\"alpha\", \"beta\", base_type = \"double\")) + sum(each(starts_with = [\"x_\", \"y_\"], exclude = \"x_id\"))",
+        "r": "mean(each(\"alpha\", \"beta\", base_type = \"double\")) + sum(each(starts_with = c(\"x_\", \"y_\"), exclude = \"x_id\"))"
       }
     },
     {
@@ -825,7 +830,8 @@
         ]
       },
       "expect": {
-        "text": "each(names = c(), base_type = \"double\")"
+        "text": "each(names = [], base_type = \"double\")",
+        "r": "each(names = c(), base_type = \"double\")"
       }
     },
     {
@@ -848,7 +854,7 @@
         ]
       },
       "expect": {
-        "text": "`true` == a$`val`",
+        "text": "`true` == a.`val`",
         "r": "true == a$val"
       }
     },

@@ -2962,7 +2962,8 @@
         "selections": [
           {
             "entry": 0,
-            "each": "each(base_type = \"double\", starts_with = c(\"w\", \"h\"))",
+            "each": "each(base_type = \"double\", starts_with = [\"w\", \"h\"])",
+            "r": "each(base_type = \"double\", starts_with = c(\"w\", \"h\"))",
             "selected": [
               "weight",
               "height"
