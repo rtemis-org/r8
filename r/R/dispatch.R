@@ -138,7 +138,9 @@ check_dispatch <- function(dispatch, args, label, replacement = FALSE) {
       max_dispatch = MAX_DISPATCH
     )
   }
-  if (replacement && length(dispatch) > 1L) {
+  # R calls a replacement as `f<-`(x, value = v), so it dispatches on its
+  # first argument alone.
+  if (replacement && !identical(dispatch, args[[1L]])) {
     r8_fail(
       "replacement_generic_dispatch",
       label = label

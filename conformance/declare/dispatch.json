@@ -386,6 +386,43 @@
       }
     },
     {
+      "id": "dispatch-replacement-not-first",
+      "description": "A replacement method that dispatches on a parameter other than its first.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "traits": [
+          {
+            "name": "Set",
+            "description": "",
+            "methods": [
+              {
+                "name": "f<-",
+                "description": "",
+                "params": [
+                  "x",
+                  {
+                    "name": "y",
+                    "dispatch": true
+                  },
+                  "value"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "dispatch_replacement",
+            "path": "/traits/0/methods/0/params"
+          }
+        ]
+      }
+    },
+    {
       "id": "dispatch-tag",
       "description": "A trait that dispatches on two arguments and has a tag member.",
       "op": "declare",

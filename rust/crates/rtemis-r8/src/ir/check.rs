@@ -896,7 +896,9 @@ impl Checker<'_> {
                 format!("replacement method `{}` takes `value` as its last parameter, as R passes it by that name", m.name),
             );
         }
-        if m.name.is_replacement() && m.dispatch_positions().len() > 1 {
+        // R calls a replacement as `f<-`(x, value = v): it dispatches on its
+        // first parameter alone.
+        if m.name.is_replacement() && m.dispatch_positions() != [0] {
             self.report(
                 "dispatch_replacement",
                 &format!("{path}/params"),

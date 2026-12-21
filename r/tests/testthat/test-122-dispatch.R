@@ -229,6 +229,10 @@ test_that("dispatch arguments are checked at declaration", {
       class = "r8_error_replacement_generic_dispatch"
     )
     expect_error(
+      generic("lab<-", params(x, y, value), dispatch = "y"),
+      class = "r8_error_replacement_generic_dispatch"
+    )
+    expect_error(
       new_trait(
         "S",
         methods = list(
