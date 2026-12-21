@@ -224,6 +224,21 @@ test_that("params() refuses a type outside arg() and arg() outside a parameter",
     new_trait("Fits", methods = list(fits = trait_method(params(x))))
   )
   refused(params(x, n = type_integer()), "param_default_is_type")
+  refused(params(x, n = type_position()), "param_default_is_type")
+  refused(params(x, n = type_civil_datetime()), "param_default_is_type")
+  refused(params(x, n = type_r_double()), "param_default_is_type")
+  # Every exported constructor of a field type is a type at a default.
+  # NAMESPACE lists the exports: load_all() exports every function.
+  namespace <- readLines(system.file("NAMESPACE", package = "R8"))
+  exported <- sub(
+    "^export\\((.*)\\)$",
+    "\\1",
+    grep("^export\\(type_", namespace, value = TRUE)
+  )
+  expect_setequal(
+    setdiff(TYPE_CONSTRUCTORS, c("host_class", "field")),
+    exported
+  )
   refused(params(x, n = Prob), "param_default_is_type")
   refused(params(x, n = Point), "param_default_is_type")
   refused(params(x, n = R8::type_vec(Prob)), "param_default_is_type")

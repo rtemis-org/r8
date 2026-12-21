@@ -198,16 +198,19 @@ is_arg <- function(f) {
 } # /R8::is_arg
 
 
-# The functions that make a field type, and `field()`.
+# The functions that make a field type, and `field()`: every exported
+# `type_*()` function and `host_class()`, which `test-125-params.R` checks.
 TYPE_CONSTRUCTORS <- c(
   "type_logical",
   "type_integer",
+  "type_position",
   "type_double",
   "type_character",
   "type_raw",
   "type_date",
   "type_posixct",
   "type_posixct_open",
+  "type_civil_datetime",
   "type_factor",
   "type_factor_open",
   "type_semi_structured",
@@ -221,6 +224,11 @@ TYPE_CONSTRUCTORS <- c(
   "type_index_map",
   "type_dyn",
   "type_subtype",
+  "type_r_logical",
+  "type_r_integer",
+  "type_r_double",
+  "type_r_character",
+  "type_r_date",
   "host_class",
   "field"
 )
