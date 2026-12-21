@@ -516,7 +516,7 @@ pub(crate) fn for_ints(x: SEXP, start: usize, end: usize, mut f: impl FnMut(usiz
 /// `type_mismatch`: the R object is not of the kind `want` that the field
 /// holds, named by R's class of an object of the kind.
 pub(crate) fn mismatch(want: ValueKind) -> Form {
-    Form::problem("type_mismatch", r_kind_of(want), None)
+    Form::type_mismatch(r_kind_of(want), None)
 }
 
 /// The form of an R object, which names each kind by R's class.
@@ -994,8 +994,7 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
         },
         _ => ValueKind::Atomic,
     };
-    Err(Form::problem(
-        "type_mismatch",
+    Err(Form::type_mismatch(
         r_kind_of(want),
         Some(Shown::Kind(r_kind(x))),
     ))
@@ -1097,8 +1096,7 @@ fn tzone_form(x: SEXP) -> Read<()> {
     if one {
         return Ok(());
     }
-    Err(Form::problem(
-        "type_mismatch",
+    Err(Form::type_mismatch(
         r_kind_of(ValueKind::ZoneAttribute),
         Some(Shown::Kind(
             match (sexptype(tz) == SEXPTYPE::STRSXP, xlen(tz)) {
@@ -1323,18 +1321,14 @@ pub(crate) fn not_named_type_error(x: Option<SEXP>, name: &QualifiedName) -> For
         relation,
     };
     let Some(x) = x else {
-        return Form::problem("type_mismatch", value_of(None), None);
+        return Form::type_mismatch(value_of(None), None);
     };
     match relation(x, name) {
         Some(r) if crate::value::other(x).is_some() => {
             Form::problem("declaration_changed", value_of(Some(r)), None)
         }
-        Some(r) => Form::problem("type_mismatch", value_of(Some(r)), None),
-        None => Form::problem(
-            "type_mismatch",
-            value_of(None),
-            Some(Shown::Kind(found_object(x))),
-        ),
+        Some(r) => Form::type_mismatch(value_of(Some(r)), None),
+        None => Form::type_mismatch(value_of(None), Some(Shown::Kind(found_object(x)))),
     }
 }
 
@@ -1770,8 +1764,7 @@ impl<'a> Access<'a> for RView<'a> {
     fn host_class(self, host: &str, class: &str) -> Read<()> {
         match self.sexp() {
             Some(x) if host == "r" && is_host_class(x, class) => Ok(()),
-            _ => Err(Form::problem(
-                "type_mismatch",
+            _ => Err(Form::type_mismatch(
                 Problem::HostClass(class.to_string()),
                 Some(Shown::Kind(self.description())),
             )),
@@ -2211,16 +2204,14 @@ impl<'a> Access<'a> for RView<'a> {
             return texts_as_factor(x);
         }
         if sexptype(x) != SEXPTYPE::INTSXP || !inherits(x, "factor") {
-            return Err(Form::problem(
-                "type_mismatch",
+            return Err(Form::type_mismatch(
                 r_kind_of(ValueKind::Factor { ordered: None }),
                 Some(Shown::Kind(r_kind(x))),
             ));
         }
         if inherits(x, "ordered") != ordered {
             let kind = |o: bool| ValueKind::Factor { ordered: Some(o) };
-            return Err(Form::problem(
-                "type_mismatch",
+            return Err(Form::type_mismatch(
                 r_kind_of(kind(ordered)),
                 Some(Shown::Kind(kind(!ordered).noun(R).into_owned())),
             ));

@@ -11,13 +11,12 @@ use extendr_api::prelude::*;
 use extendr_ffi::{R_xlen_t, SEXPTYPE, VECTOR_ELT};
 use rtemis_r8::abi::{self, Codec, ERROR, Error, OK, Sexp, Status, UNWIND};
 use rtemis_r8::diagnostic::Diagnostic;
-use rtemis_r8::diagnostic::codecs::VariantMismatch;
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::messages::dispatch::compiled_refusal;
 use rtemis_r8::diagnostic::messages::r_package::CodecMissing;
 use rtemis_r8::diagnostic::messages::services::{
-    CodecStateBuildFailed, FieldCountDiffers, FieldsNotList, HostCallFailed, PointerNull,
-    ViewLengthExceeded,
+    CodecStateBuildFailed, CodecVariant, FieldCountDiffers, FieldsNotList, HostCallFailed,
+    PointerNull, TypeMismatch, VariantMismatch, ViewLengthExceeded,
 };
 use rtemis_r8::diagnostic::relations::Relation;
 use rtemis_r8::name::{NameError, QualifiedName};
@@ -840,7 +839,8 @@ pub(crate) fn from_variant(
 }
 
 /// Checks that a new state of an enum's codec has the variant `expected`;
-/// on a mismatch, drops the state and returns the error `codec_variant`.
+/// on a mismatch, drops the state and returns the record of `codec_variant`
+/// in the form `built`. spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
 pub(crate) fn check_variant(
     vt: *const Codec,
     state: *mut c_void,
@@ -853,8 +853,13 @@ pub(crate) fn check_variant(
     if let Some(d) = unsafe { (*vt).drop } {
         unsafe { d(state) };
     }
-    let (code, message) = VariantMismatch::Built(found.as_deref(), expected).fault();
-    Err(Box::new(compiled_refusal(code, &message, &RSyntax)))
+    let m = CodecVariant {
+        form: VariantMismatch::Built,
+        type_name: c_text(unsafe { (*vt).type_name }).unwrap_or_default(),
+        state: found,
+        expected: Some(expected.to_string()),
+    };
+    Err(Box::new(Diagnostic::message(&m, &RSyntax)))
 }
 
 /// `R8Api.new_value`: wraps a state of a registered Rust-stored struct or
@@ -947,7 +952,14 @@ fn new_value(
     let jumped = || jumped("R could not allocate the value");
     let id = catch_jump(|| crate::value::identity(&q, variant.as_deref(), lookup))
         .ok_or_else(jumped)?
-        .map_err(|_| VariantMismatch::Undeclared(&q, variant.as_deref()).fault())?;
+        .map_err(|_| {
+            Failed::of(&CodecVariant {
+                form: VariantMismatch::Undeclared,
+                type_name: name.clone(),
+                state: variant.clone(),
+                expected: None,
+            })
+        })?;
     // The value takes the state only when the wrapper returns.
     let out = catch_jump(|| wrap(vt, state, id)).ok_or_else(jumped)?;
     // The caller drops the state of a value that fails or panics, so the
@@ -1312,8 +1324,8 @@ pub unsafe extern "C" fn r8_api_upcast_state(
 /// value has the same module and, for another type, embeds the state of
 /// `type_name`. `state_not_lent` reports any other value of the type, or of a
 /// registered subtype with `upcast`, whose fields the module may read, and
-/// `pins::check()`'s codes one whose fields it may not; `type_mismatch` any
-/// other object. The state of a value read
+/// `pins::check()`'s codes one whose fields it may not; the record of
+/// `type_mismatch` any other object. The state of a value read
 /// before its codec was registered is built first; a value whose state cannot
 /// be built is the codec's error.
 fn lend(
@@ -1323,12 +1335,12 @@ fn lend(
     state: *mut *const c_void,
     upcast: bool,
 ) -> Result<(), Failed> {
+    let service = if upcast {
+        "upcast_state"
+    } else {
+        "value_state"
+    };
     if state.is_null() || type_name.is_null() {
-        let service = if upcast {
-            "upcast_state"
-        } else {
-            "value_state"
-        };
         return Err(pointer_null(service, &["type_name", "state"]));
     }
     let x: SEXP = value.cast();
@@ -1371,24 +1383,19 @@ fn lend(
                 }
                 _ => false,
             });
-    let refused: (std::borrow::Cow<'static, str>, String) = if is_one {
-        match crate::pins::check(module, &name) {
-            Ok(()) => (
-                abi::CODE_STATE_NOT_LENT.into(),
-                format!("the state of the `{held}` is not this module's to read"),
-            ),
-            Err((code, message)) => (code.into(), message),
-        }
-    } else if held.is_empty() {
-        (
-            "type_mismatch".into(),
-            format!("the object is not a `{name}`"),
-        )
-    } else {
-        (
-            "type_mismatch".into(),
-            format!("the value is a `{held}`, not a `{name}`"),
-        )
+    if !is_one {
+        return Err(Failed::of(&TypeMismatch {
+            service: service.to_string(),
+            type_name: name.into_owned(),
+            held: (!held.is_empty()).then(|| held.into_owned()),
+        }));
+    }
+    let refused = match crate::pins::check(module, &name) {
+        Ok(()) => (
+            abi::CODE_STATE_NOT_LENT,
+            format!("the state of the `{held}` is not this module's to read"),
+        ),
+        Err(refused) => refused,
     };
     Err(refused.into())
 }

@@ -4032,6 +4032,11 @@ class: r8_error_codec_state_build_failed r8_compiled_error r8_error error condit
 kind: compiled
 The codec of `pkgr::Count` refuses its fields: `n` of `pkgr::Count` is even, and 3 is odd [pkgr_odd]. [codec_state_build_failed]
 
+## codec_variant (error)
+class: r8_error_codec_variant r8_compiled_error r8_error error condition
+kind: compiled
+The codec of `pkgr::Resampler` built a state of the variant `Hexagon` for the variant `KFold`. [codec_variant]
+
 ## host_call_failed (error)
 class: r8_error_host_call_failed r8_called_error r8_error error condition
 kind: called
@@ -4046,6 +4051,11 @@ kind: internal
 class: r8_error_protocol_code_unhandled r8_internal_error r8_error error condition
 kind: internal
 The compiled code returned `state_not_lent`, a protocol signal of R8's C interface, as its error: the state of the `pkgr::Signal` is not this module's to read. [protocol_code_unhandled]
+
+## type_mismatch (error)
+class: r8_error_type_mismatch r8_type_error r8_error error condition
+kind: type
+`R8Api.value_state` received a value of `pkgr::Signal`; it lends the state of a `pkgr::Strip`. [type_mismatch]
 
 ## fields_not_list (error)
 class: r8_error_fields_not_list r8_argument_error r8_value_error r8_error error condition

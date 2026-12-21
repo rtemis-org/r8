@@ -68,7 +68,7 @@ pub fn fraction(part: f64, whole: f64) -> r8::Result<f64> {
 }
 
 /// An error of the package whose code is that of a jump of R, `unwind`,
-/// without a jump: R raises it as the package's error.
+/// without a jump: R raises it as `protocol_code_unhandled`.
 #[r8::function]
 pub fn unwound() -> r8::Result<f64> {
     Err(r8::Error::new("unwind", "no jump of R was caught"))

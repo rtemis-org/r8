@@ -25,8 +25,8 @@ use rtemis_r8::canonical::{
     civil_datetime_micros, civil_datetime_text, date_days, date_text, datetime_micros,
     datetime_text,
 };
-use rtemis_r8::diagnostic::codecs::VariantMismatch;
 use rtemis_r8::diagnostic::messages::Message;
+use rtemis_r8::diagnostic::messages::services::{CodecVariant, VariantMismatch};
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::name_index::NameIndex;
@@ -1968,10 +1968,24 @@ fn r8_value_from_document(
                 Err(d) => return Ok(list!(refused = crate::table::refusal(&d))),
             };
             let variant = crate::rust_stored::state_variant(vt, state);
-            let drop_state = || {
+            // The codec's state of another variant than the enum declares, or
+            // than the document names: the record of `codec_variant`, which R
+            // raises, after the state is dropped.
+            let refused = |form, expected: Option<&str>| {
                 if let Some(d) = unsafe { (*vt).drop } {
                     unsafe { d(state) };
                 }
+                let m = CodecVariant {
+                    form,
+                    type_name: q.to_string(),
+                    state: variant.clone(),
+                    expected: expected.map(String::from),
+                };
+                let d = rtemis_r8::diagnostic::Diagnostic::message(&m, &RSyntax);
+                Ok(list!(refused = crate::table::refusal(&d)))
+            };
+            let Ok(id) = crate::value::identity(&q, variant.as_deref(), lookup) else {
+                return refused(VariantMismatch::Undeclared, None);
             };
             if let TypeDef::Enum(e) = def {
                 let read = match &tree {
@@ -1982,20 +1996,9 @@ fn r8_value_from_document(
                     },
                 };
                 if read != variant.as_deref() {
-                    drop_state();
-                    let fault = VariantMismatch::Read {
-                        type_name: &q,
-                        state: variant.as_deref(),
-                        document: read,
-                    };
-                    return Err(fail(fault.text()));
+                    return refused(VariantMismatch::Read, read);
                 }
             }
-            let Ok(id) = crate::value::identity(&q, variant.as_deref(), lookup) else {
-                drop_state();
-                let fault = VariantMismatch::Undeclared(&q, variant.as_deref());
-                return Err(fail(fault.text()));
-            };
             let value = unsafe { Robj::from_sexp(crate::rust_stored::wrap(vt, state, id)) };
             return Ok(list!(value = value));
         }

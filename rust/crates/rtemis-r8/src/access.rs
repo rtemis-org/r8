@@ -270,11 +270,21 @@ impl Form {
         form: Option<crate::problem::ValueForm>,
         found: crate::rules::Shown,
     ) -> Self {
-        Form::problem(
-            "type_mismatch",
+        Form::type_mismatch(
             crate::problem::Problem::Kind { kind: want, form },
             Some(found),
         )
+    }
+
+    /// `(expected, found) -> Form`: the problem `type_mismatch`, a value that
+    /// is not what `expected` states, such as a kind ([`Form::mismatch`]), a
+    /// value of a named type, or a host's class; `found` names the value
+    /// found. spec: R8/cleanup#typed-messages
+    pub fn type_mismatch(
+        expected: crate::problem::Problem,
+        found: Option<crate::rules::Shown>,
+    ) -> Self {
+        Form::problem("type_mismatch", expected, found)
     }
 }
 

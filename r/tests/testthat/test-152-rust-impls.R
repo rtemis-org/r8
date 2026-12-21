@@ -231,6 +231,8 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
       "say('exact', lend(s, 'pkgr::Strip'), lend(s, 'pkgr::Band'), lend(c1, 'pkgr::Strip'), lend(1, 'pkgr::Strip'))",
       "say('upcast', lend(s, 'pkgr::Band', TRUE), lend(s, 'pkgr::Interval', TRUE), lend(s, 'pkgr::Signal', TRUE))",
       "say('r_stored', lend(r_stored(c1), 'pkgr::Signal'))",
+      "m <- r8pkgAbi:::lend_message",
+      "say('lend_message', m(1, 'pkgr::Strip'), '|', m(c1, 'pkgr::Strip'), '|', m(c1, 'pkgr::Interval', TRUE))",
       "say('pin', r8pkgAbi:::pin(raw(4)))",
       "# A record of a function, after the types that it names, is refused whole.",
       "rec <- attr(new_function('pinned', function() NULL, return_type = Strip), 'r8_record')",
@@ -250,6 +252,15 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
     info = info
   )
   expect_true("r_stored declaration_not_pinned " %in% out, info = info)
+  expect_true(
+    paste(
+      "lend_message `R8Api.value_state` received an object that is not an R8 value; it lends the state of a `pkgr::Strip` |",
+      "`R8Api.value_state` received a value of `pkgr::Signal`; it lends the state of a `pkgr::Strip` |",
+      "`R8Api.upcast_state` received a value of `pkgr::Signal`; it lends the state of a `pkgr::Interval` "
+    ) %in%
+      out,
+    info = info
+  )
   expect_true("wrap codec_other_module codec_missing " %in% out, info = info)
   expect_true("pin record_format " %in% out, info = info)
   expect_true("mixed record_entry_not_type " %in% out, info = info)

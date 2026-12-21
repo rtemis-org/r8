@@ -16,11 +16,20 @@ held_calls <- function() .Call(abi_held_calls)
 
 # The code that R8Api.value_state, or upcast_state with `upcast`, reports for
 # this package's read of `x` as a value of `type`; "" when it lends the state.
-lend <- function(x, type, upcast = FALSE) .Call(abi_lend, x, type, upcast)
+lend <- function(x, type, upcast = FALSE) .Call(abi_lend, x, type, upcast)[[1L]]
+
+# The message of the refusal that `lend()` reports; "" when it lends the state.
+lend_message <- function(x, type, upcast = FALSE) {
+  .Call(abi_lend, x, type, upcast)[[2L]]
+}
 
 # The code that R8Api.new_value reports for a state of this package wrapped
 # as a value of `type`.
 wrap <- function(type) .Call(abi_wrap, type)
+
+# The code and the message that R8Api.new_value reports for a state wrapped
+# as a value of `type` under the module of r8pkgR.
+wrap_in_r8pkgR <- function(type) .Call(abi_wrap_in_r8pkgR, type)
 
 # The value that R8Api.value_of_fields builds from the list `fields`, or the
 # code that it reports.

@@ -104,6 +104,19 @@ static R8Status signaling_get_field(const void *state, SEXP owner, const char *f
   return R8_ERROR;
 }
 
+// Enum codecs' `variant` functions that name one variant for every state:
+// `Hexagon`, which `pkgr::Resampler` does not declare, and `Loocv`, which it
+// declares.
+static const char *hexagon_variant(const void *state) {
+  (void) state;
+  return "Hexagon";
+}
+
+static const char *loocv_variant(const void *state) {
+  (void) state;
+  return "Loocv";
+}
+
 enum { MAX_IMPLS = 64, MAX_TYPES = 16 };
 
 // The exports table of r8pkgR with one change, by `kind`: 1 repeats an entry, 2
@@ -115,8 +128,10 @@ enum { MAX_IMPLS = 64, MAX_TYPES = 16 };
 // codec without a declaration, 17 an impl function that raises an R error, 18
 // an impl function that calls R8's API while R8 holds a jump, 19 a codec of
 // `pkgr::Signal` whose `from_fields` raises an R error, 20 one whose
-// `get_field` does, 21 one whose `get_field` returns R8_ERROR, and 22 one
-// whose `get_field` returns a protocol signal with R8_ERROR.
+// `get_field` does, 21 one whose `get_field` returns R8_ERROR, 22 one whose
+// `get_field` returns a protocol signal with R8_ERROR, and 23 and 24 codecs
+// of `pkgr::Resampler` whose `variant` names `Hexagon` and `Loocv` for every
+// state.
 static SEXP abi_table(SEXP kind) {
   static R8ImplEntry impls[MAX_IMPLS];
   static R8Codec types[MAX_TYPES];
@@ -206,6 +221,12 @@ static SEXP abi_table(SEXP kind) {
   case 22:
     types[0].get_field = signaling_get_field;
     break;
+  case 23:
+    types[1].variant = hexagon_variant;
+    break;
+  case 24:
+    types[1].variant = loocv_variant;
+    break;
   default:
     break;
   }
@@ -234,6 +255,8 @@ static SEXP abi_held_calls(void) {
   return out;
 }
 
+// The code and the message that R8Api.value_state, or upcast_state with
+// `upcast`, reports; two empty strings where it lends the state.
 static SEXP abi_lend(SEXP x, SEXP type, SEXP upcast) {
   const R8Api *api = R8_api();
   const void *state = NULL;
@@ -242,7 +265,11 @@ static SEXP abi_lend(SEXP x, SEXP type, SEXP upcast) {
   R8Status status = Rf_asLogical(upcast) == 1
                         ? api->upcast_state(x, name, &abi_module, &state, &err)
                         : api->value_state(x, name, &abi_module, &state, &err);
-  return Rf_mkString(status == R8_OK ? "" : err.code);
+  SEXP out = PROTECT(Rf_allocVector(STRSXP, 2));
+  SET_STRING_ELT(out, 0, Rf_mkChar(status == R8_OK ? "" : err.code));
+  SET_STRING_ELT(out, 1, Rf_mkChar(status == R8_OK ? "" : err.message));
+  UNPROTECT(1);
+  return out;
 }
 
 static SEXP abi_wrap(SEXP type) {
@@ -253,6 +280,23 @@ static SEXP abi_wrap(SEXP type) {
   R8Status status =
       R8_api()->new_value(CHAR(STRING_ELT(type, 0)), &abi_module, &state, &value, &err);
   return Rf_mkString(status == R8_OK ? "" : err.code);
+}
+
+// The code and the message that R8Api.new_value reports for a state wrapped
+// as a value of `type` under the module of r8pkgR, whose codecs build the
+// states of its types; R8 refuses the state, which stays the caller's.
+static SEXP abi_wrap_in_r8pkgR(SEXP type) {
+  static char state = 0;
+  R8ExportsFn fn = (R8ExportsFn) (void (*)(void)) R_GetCCallable("r8pkgR", "r8_exports");
+  SEXP value = R_NilValue;
+  R8Error err = {{0}, {0}};
+  R8Status status =
+      R8_api()->new_value(CHAR(STRING_ELT(type, 0)), fn()->module, &state, &value, &err);
+  SEXP out = PROTECT(Rf_allocVector(STRSXP, 2));
+  SET_STRING_ELT(out, 0, Rf_mkChar(status == R8_OK ? "" : err.code));
+  SET_STRING_ELT(out, 1, Rf_mkChar(status == R8_OK ? "" : err.message));
+  UNPROTECT(1);
+  return out;
 }
 
 static SEXP abi_of_fields(SEXP type, SEXP variant, SEXP hash, SEXP fields) {
@@ -324,6 +368,7 @@ static const R_CallMethodDef call_methods[] = {
     {"abi_held_calls", (DL_FUNC) &abi_held_calls, 0},
     {"abi_lend", (DL_FUNC) &abi_lend, 3},
     {"abi_wrap", (DL_FUNC) &abi_wrap, 1},
+    {"abi_wrap_in_r8pkgR", (DL_FUNC) &abi_wrap_in_r8pkgR, 1},
     {"abi_of_fields", (DL_FUNC) &abi_of_fields, 4},
     {"abi_with_fields", (DL_FUNC) &abi_with_fields, 2},
     {"abi_pin", (DL_FUNC) &abi_pin, 1},

@@ -71,7 +71,6 @@
 pub mod abi;
 pub mod call;
 pub mod catalog;
-pub mod codecs;
 pub mod conversions;
 pub mod dispatch;
 pub mod facts;

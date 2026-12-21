@@ -6,7 +6,7 @@
 //!
 //! spec: R8/class-system#c-interface, R8/cleanup#the-catalog
 
-use super::messages;
+use super::{Fact, FactError, FactProblem, FactSource, messages};
 use crate::message::group_digits;
 use crate::problem::or_list;
 
@@ -28,6 +28,64 @@ messages! {
         m.message.trim_end_matches('.'),
         m.code
     );
+
+    /// The codec of a Rust-stored enum gives a state whose variant differs
+    /// from the one that R8 builds or reads, or that the enum does not
+    /// declare. A variant that the codec names none of is `None`.
+    CodecVariant = "codec_variant" {
+        /// Where the codec gives the state.
+        form: VariantMismatch,
+        /// The enum's qualified name.
+        type_name: String = "type",
+        /// The variant of the state.
+        state: Option<String>,
+        /// The variant that R8 builds, or that the document names; `None`
+        /// for the form `undeclared`.
+        expected: Option<String>,
+    }
+    |m, s| {
+        let q = &m.type_name;
+        let state = variant_phrase(&m.state);
+        match m.form {
+            VariantMismatch::Built => format!(
+                "The codec of `{q}` built a state of {state} for {}.",
+                variant_phrase(&m.expected)
+            ),
+            VariantMismatch::Read => format!(
+                "The codec of `{q}` read a state of {state} from a document of {}.",
+                variant_phrase(&m.expected)
+            ),
+            VariantMismatch::Undeclared => match &m.state {
+                Some(v) => format!(
+                    "The codec of `{q}` built a state of the variant `{v}`, which `{q}` does not declare."
+                ),
+                None => format!("The codec of `{q}` built a state of no variant."),
+            },
+        }
+    };
+
+    /// `R8Api.value_state` or `R8Api.upcast_state` receives an object other
+    /// than a value of the type whose state it lends: a value of another
+    /// type, or an object that is not an R8 value.
+    TypeMismatch = "type_mismatch" {
+        /// The service, the member of `R8Api`.
+        service: String,
+        /// The qualified name of the type whose state the service lends.
+        type_name: String = "type",
+        /// The type of the value received; `None` for an object that is not
+        /// an R8 value.
+        held: Option<String>,
+    }
+    |m, s| {
+        let received = match &m.held {
+            Some(h) => format!("a value of `{h}`"),
+            None => "an object that is not an R8 value".to_string(),
+        };
+        format!(
+            "`R8Api.{}` received {received}; it lends the state of a `{}`.",
+            m.service, m.type_name
+        )
+    };
 
     /// R raises an error inside a service, outside a scope that holds the
     /// jump.
@@ -109,6 +167,39 @@ messages! {
     |m, s| "R8 holds no exports of the calling module: its package is unloaded, or registered again.".to_string();
 }
 
+/// Where the codec of a Rust-stored enum gives a state of another variant
+/// (`codec_variant`), the fact `form`: `"built"`, `"read"`, or
+/// `"undeclared"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VariantMismatch {
+    /// The codec built a state of one variant for another.
+    Built,
+    /// The codec read a state of one variant from a document of another.
+    Read,
+    /// The codec built a state of a variant that the enum does not declare.
+    Undeclared,
+}
+
+impl Fact for VariantMismatch {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        match src.string(name)?.as_str() {
+            "built" => Ok(VariantMismatch::Built),
+            "read" => Ok(VariantMismatch::Read),
+            "undeclared" => Ok(VariantMismatch::Undeclared),
+            _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
+        }
+    }
+}
+
+/// `variant -> phrase`: the variant `v` as "the variant `v`", and `None` as
+/// "no variant".
+fn variant_phrase(variant: &Option<String>) -> String {
+    match variant {
+        Some(v) => format!("the variant `{v}`"),
+        None => "no variant".to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,6 +266,59 @@ mod tests {
         assert_eq!(
             d.headline,
             "`R8Api.view_doubles` received the length 4,503,599,627,370,497; an R vector holds at most 4,503,599,627,370,496 elements."
+        );
+        let codec = |form, state: Option<&str>, expected: Option<&str>| {
+            Diagnostic::message(
+                &CodecVariant {
+                    form,
+                    type_name: "geo::Shape".into(),
+                    state: state.map(String::from),
+                    expected: expected.map(String::from),
+                },
+                &RSyntax,
+            )
+        };
+        let d = codec(VariantMismatch::Built, Some("Circle"), Some("Square"));
+        assert_eq!((d.code.as_str(), d.kind), ("codec_variant", Kind::Compiled));
+        assert_eq!(
+            d.headline,
+            "The codec of `geo::Shape` built a state of the variant `Circle` for the variant `Square`."
+        );
+        assert_eq!(
+            codec(VariantMismatch::Built, None, Some("Square")).headline,
+            "The codec of `geo::Shape` built a state of no variant for the variant `Square`."
+        );
+        assert_eq!(
+            codec(VariantMismatch::Read, Some("Circle"), Some("Square")).headline,
+            "The codec of `geo::Shape` read a state of the variant `Circle` from a document of the variant `Square`."
+        );
+        assert_eq!(
+            codec(VariantMismatch::Undeclared, Some("Hexagon"), None).headline,
+            "The codec of `geo::Shape` built a state of the variant `Hexagon`, which `geo::Shape` does not declare."
+        );
+        assert_eq!(
+            codec(VariantMismatch::Undeclared, None, None).headline,
+            "The codec of `geo::Shape` built a state of no variant."
+        );
+        let lend = |held: Option<&str>| {
+            Diagnostic::message(
+                &TypeMismatch {
+                    service: "value_state".into(),
+                    type_name: "pkgr::Strip".into(),
+                    held: held.map(String::from),
+                },
+                &RSyntax,
+            )
+        };
+        let d = lend(Some("pkgr::Signal"));
+        assert_eq!((d.code.as_str(), d.kind), ("type_mismatch", Kind::Type));
+        assert_eq!(
+            d.headline,
+            "`R8Api.value_state` received a value of `pkgr::Signal`; it lends the state of a `pkgr::Strip`."
+        );
+        assert_eq!(
+            lend(None).headline,
+            "`R8Api.value_state` received an object that is not an R8 value; it lends the state of a `pkgr::Strip`."
         );
         let kinds: Vec<(String, Kind)> = [
             Diagnostic::message(

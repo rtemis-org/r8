@@ -85,6 +85,18 @@ scenario(
         "t <- Signal(name = 'b', values = 1)",
         "e <- tryCatch(t$name, error = identity)",
         "cat('signal', inherits(e, 'r8_internal_error'), e$code, conditionMessage(e), '\\n')",
+        "# A codec of an enum whose `variant` names another variant than the state",
+        "# holds is refused where R8 builds a state, reads one from a document, and",
+        "# wraps one: a variant that the enum does not declare, then one that it",
+        "# declares.",
+        "j <- R8::r8to_json(Resampler@KFold(k = 5L, seed = 1L))",
+        "variant <- function(e) cat(inherits(e, 'r8_compiled_error'), e$code, conditionMessage(e), '\\n')",
+        "invisible(register(23))",
+        "cat('built', ''); variant(tryCatch(Resampler@KFold(k = 5L, seed = 1L), error = identity))",
+        "cat('undeclared', ''); variant(tryCatch(R8::r8from_json(Resampler, j), error = identity))",
+        "cat('wrapped', r8pkgAbi:::wrap_in_r8pkgR('pkgr::Resampler'), '\\n')",
+        "invisible(register(24))",
+        "cat('read', ''); variant(tryCatch(R8::r8from_json(Resampler, j), error = identity))",
         "# A jump that a package's own .Call() catches, in R code that a map's hook",
         "# runs inside R8's call, is the package's, and the map completes.",
         "slow <- R8::new_function('slow', function(x = R8::arg(R8::type_vec(R8::type_double()))) { Sys.sleep(0.05); sum(x) }, return_type = R8::type_double())",
@@ -140,6 +152,26 @@ scenario(
     )
     expect_true(
       "signal TRUE protocol_code_unhandled The compiled code returned `state_not_lent`, a protocol signal of R8's C interface, as its error: the state is not this module's to read. [protocol_code_unhandled] " %in%
+        out,
+      info = info
+    )
+    expect_true(
+      "built TRUE codec_variant The codec of `pkgr::Resampler` built a state of the variant `Hexagon` for the variant `KFold`. [codec_variant] " %in%
+        out,
+      info = info
+    )
+    expect_true(
+      "undeclared TRUE codec_variant The codec of `pkgr::Resampler` built a state of the variant `Hexagon`, which `pkgr::Resampler` does not declare. [codec_variant] " %in%
+        out,
+      info = info
+    )
+    expect_true(
+      "read TRUE codec_variant The codec of `pkgr::Resampler` read a state of the variant `Loocv` from a document of the variant `KFold`. [codec_variant] " %in%
+        out,
+      info = info
+    )
+    expect_true(
+      "wrapped codec_variant The codec of `pkgr::Resampler` built a state of the variant `Hexagon`, which `pkgr::Resampler` does not declare " %in%
         out,
       info = info
     )
