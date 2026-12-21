@@ -4147,3 +4147,8 @@ class: r8_error_module_unregistered r8_declaration_error r8_error error conditio
 kind: declaration
 R8 holds no exports of the calling module: its package is unloaded, or registered again. [module_unregistered]
 
+## trait_generic_s4 (error)
+class: r8_error_trait_generic_s4 r8_declaration_error r8_error error condition
+kind: declaration
+`methods::show` is an S4 generic, which dispatches no S3 method; a trait's method takes the name of an S3 generic, of an S4 generic made from one, or of no function, such as `show_of`. [trait_generic_s4]
+
