@@ -12,6 +12,7 @@ pub mod build;
 mod check;
 mod decl;
 mod decl_error;
+pub(crate) use decl_error::{DeclErrorKind, DefaultsOf};
 pub mod dispatch;
 mod document;
 mod double;

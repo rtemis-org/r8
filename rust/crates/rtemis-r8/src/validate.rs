@@ -3469,19 +3469,14 @@ impl<'l> Validator<'l, '_> {
                 _ => false,
             };
             if let Some(t) = types.iter().find(|t| repeats(t)) {
-                let message = match &t.id {
-                    Some(id) => format!("rule ID `{id}` is the ID of a rule of the table's type"),
-                    None => "the rule repeats a rule of the table's type without an ID".to_string(),
-                };
                 set.push((
                     k,
-                    crate::ir::DeclError {
-                        code: "duplicate_rule",
-                        path: String::new(),
-                        message,
-                        fault: None,
-                        kind: None,
-                    },
+                    crate::ir::DeclError::of_kind(
+                        String::new(),
+                        crate::ir::DeclErrorKind::TableRuleRepeated {
+                            id: t.id.as_ref().map(ToString::to_string),
+                        },
+                    ),
                 ));
             }
         }

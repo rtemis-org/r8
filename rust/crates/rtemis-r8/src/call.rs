@@ -548,25 +548,14 @@ pub fn check_param_defaults(
     crate::ir::rules_over_defaults(rules, &scope, view, &unset, lookup)
         .into_iter()
         .map(|v| {
-            let names: Vec<String> = v.read.iter().map(|n| format!("`{n}`")).collect();
-            let names = crate::problem::series(&names, "and");
-            let consequence = if v.read.is_empty() {
-                "so every call fails".to_string()
-            } else {
-                let defaults = if v.read.len() == 1 {
-                    "a default that satisfies"
-                } else {
-                    "defaults that satisfy"
-                };
-                format!("so a call that omits {names} fails; give {names} {defaults} the rule")
-            };
-            crate::ir::DeclError {
-                code: "default_violates_rule",
-                path: format!("{path}/rules/{}", v.index),
-                message: format!("{}, {consequence}", v.sentence),
-                fault: None,
-                kind: None,
-            }
+            crate::ir::DeclError::of_kind(
+                format!("{path}/rules/{}", v.index),
+                crate::ir::DeclErrorKind::DefaultViolatesRule {
+                    sentence: v.sentence,
+                    read: v.read,
+                    of: crate::ir::DefaultsOf::Call,
+                },
+            )
         })
         .collect()
 }

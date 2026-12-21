@@ -74,6 +74,20 @@ impl std::fmt::Display for Owner {
     }
 }
 
+/// Where a member marked inherited stands out of order.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum OrderCause {
+    /// A field of a child declaration given as inherited.
+    ChildField { field: String },
+    /// A rule of a child declaration given as inherited, by its position.
+    ChildRule { index: usize },
+    /// An inherited member of a struct without `extends`; `what` is
+    /// `fields` or `rules`.
+    NoParent { name: String, what: &'static str },
+    /// An inherited member after one of the struct's own.
+    AfterOwn { name: String, what: &'static str },
+}
+
 /// Why an impl's method may not declare its return type: the trait's
 /// method replaces its value, declares no return type, returns `Self`, or
 /// declares one that the impl's does not fit.
@@ -95,6 +109,19 @@ impl Unfit {
             Unfit::NotFitting => "declares a return type that this one does not fit",
         }
     }
+}
+
+/// Whose defaults violate a rule: a struct's fields, by the struct's
+/// qualified name, its constructor's name, and whether it has a required
+/// field, or a function's parameters.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum DefaultsOf {
+    Struct {
+        name: String,
+        constructor: String,
+        required: bool,
+    },
+    Call,
 }
 
 /// A problem of a declaration, with its facts. The code of each variant is
@@ -369,6 +396,45 @@ pub(crate) enum DeclErrorKind {
         tuple: Vec<TypeRef>,
         namespace: String,
     },
+    /// A field of a child declaration that its parent declares.
+    FieldInherited { field: String, parent: String },
+    /// A field named twice among a child's changed defaults.
+    DefaultNamedTwice { field: String },
+    /// A member marked inherited out of order.
+    ExtendsOrder(OrderCause),
+    /// A rule of a child declaration whose ID its parent's rule holds.
+    RuleInherited { id: String, parent: String },
+    /// A changed default of a field that the parent does not declare, with
+    /// the parent's fields.
+    InheritedUnknown {
+        field: String,
+        parent: String,
+        fields: Vec<String>,
+    },
+    /// The removal of the default of a field that is no option.
+    DefaultRemoved { field: String },
+    /// `extends` naming an enum, or a table (`table`).
+    ExtendsNotStruct { parent: String, table: bool },
+    /// `extends` naming no registered type.
+    ExtendsUnknown { parent: String, name: String },
+    /// A chain of parents that returns to the struct.
+    ExtendsCycle { name: String, parent: String },
+    /// A child built against another declaration of its parent.
+    ExtendsStale { name: String, parent: String },
+    /// Inherited fields that differ from the parent's.
+    ExtendsFieldChanged { name: String, parent: String },
+    /// Inherited rules that differ from the parent's.
+    ExtendsRuleChanged { name: String, parent: String },
+    /// A default that holds a value leaving the same field to its default,
+    /// without end.
+    DefaultRecursive { field: String, name: String },
+    /// A rule that the defaults violate: the violation's sentence, the names
+    /// that the rule reads, and whose defaults they are.
+    DefaultViolatesRule {
+        sentence: String,
+        read: Vec<String>,
+        of: DefaultsOf,
+    },
     /// A tag value on an impl of a trait without a tag member.
     TagWithoutMember { r#trait: String, target: String },
     /// A tag value outside the name grammar.
@@ -388,8 +454,14 @@ pub(crate) enum DeclErrorKind {
         value: String,
         r#trait: String,
     },
+    /// A table's own rule that repeats a rule of its type, by ID (`id`) or
+    /// without one.
+    TableRuleRepeated { id: Option<String> },
     /// A declaration that does not read, with the reader's reason.
     NotRead { why: String },
+    /// A host's extensions that do not read, with the reason in the host's
+    /// syntax.
+    ExtensionsNotRead { why: String },
     /// A JSON text of the IR where no declared type decides a number's kind.
     JsonTextUntyped,
 }
@@ -491,11 +563,26 @@ impl DeclErrorKind {
             K::ImplAllAny { .. } => "impl_all_any",
             K::ImplTypeParam { .. } => "impl_type_param",
             K::DuplicateImpl { .. } => "duplicate_impl",
+            K::FieldInherited { .. } | K::DefaultNamedTwice { .. } => "duplicate_field",
+            K::ExtendsOrder(_) => "extends_order",
+            K::RuleInherited { .. } | K::TableRuleRepeated { .. } => "duplicate_rule",
+            K::InheritedUnknown { .. } => "inherited_unknown",
+            K::DefaultRemoved { .. } => "default_removed",
+            K::ExtendsNotStruct { .. } => "extends_not_struct",
+            K::ExtendsUnknown { .. } => "extends_unknown",
+            K::ExtendsCycle { .. } => "extends_cycle",
+            K::ExtendsStale { .. } => "extends_stale",
+            K::ExtendsFieldChanged { .. } => "extends_field_changed",
+            K::ExtendsRuleChanged { .. } => "extends_rule_changed",
+            K::DefaultRecursive { .. } => "default_recursive",
+            K::DefaultViolatesRule { .. } => "default_violates_rule",
             K::TagWithoutMember { .. } => "tag_without_member",
             K::TagValueInvalid { .. } => "tag_value_invalid",
             K::ImplementorFieldIsTag { .. } => "field_is_tag",
             K::DuplicateTag { .. } => "duplicate_tag",
-            K::NotRead { .. } | K::JsonTextUntyped => "declaration_not_read",
+            K::NotRead { .. } | K::ExtensionsNotRead { .. } | K::JsonTextUntyped => {
+                "declaration_not_read"
+            }
         }
     }
 
@@ -867,6 +954,71 @@ impl DeclErrorKind {
                 "the impl of `{trait}` for ({}) is also declared in the namespace `{namespace}`; a trait has one impl per tuple of types",
                 tuple_text(tuple)
             ),
+            K::FieldInherited { field, parent } => format!(
+                "field `{field}` is inherited from `{parent}`; change its default with `defaults =`"
+            ),
+            K::DefaultNamedTwice { field } => format!("`{field}` is named twice"),
+            K::ExtendsOrder(cause) => match cause {
+                OrderCause::ChildField { field } => {
+                    format!("field `{field}` of a child declaration is its own")
+                }
+                OrderCause::ChildRule { index } => {
+                    format!("rule {index} of a child declaration is its own")
+                }
+                OrderCause::NoParent { name, what } => {
+                    format!("`{name}` extends no struct; its {what} are its own")
+                }
+                OrderCause::AfterOwn { name, what } => {
+                    format!("the inherited {what} of `{name}` precede its own")
+                }
+            },
+            K::RuleInherited { id, parent } => format!(
+                "rule `{id}` is inherited from `{parent}`; a child adds rules and replaces none"
+            ),
+            K::InheritedUnknown {
+                field,
+                parent,
+                fields,
+            } => format!(
+                "`{field}` is not a field of `{parent}`, whose fields are {}",
+                if fields.is_empty() {
+                    "none".to_string()
+                } else {
+                    fields
+                        .iter()
+                        .map(|f| format!("`{f}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                }
+            ),
+            K::DefaultRemoved { field } => format!(
+                "`{field}` is not a `type_option()` field; a child removes the default of a `type_option()` field only"
+            ),
+            K::ExtendsNotStruct { parent, table } => format!(
+                "`{parent}` is {}; `extends` names a struct",
+                if *table { "a table" } else { "an enum" }
+            ),
+            K::ExtendsUnknown { parent, name } => format!(
+                "`{parent}` is not a registered type; declare it, or load the package that declares it, before `{name}`"
+            ),
+            K::ExtendsCycle { name, parent } => {
+                format!("`{name}` extends `{parent}`, which extends `{name}`")
+            }
+            K::ExtendsStale { name, parent } => format!(
+                "`{name}` was built against another declaration of `{parent}`; reinstall the package that declares `{name}`"
+            ),
+            K::ExtendsFieldChanged { name, parent } => format!(
+                "the inherited fields of `{name}` differ from the fields of `{parent}`; a child changes an inherited field's default, description, or `sensitive` only"
+            ),
+            K::ExtendsRuleChanged { name, parent } => format!(
+                "the inherited rules of `{name}` differ from the rules of `{parent}`; a child adds rules and changes none"
+            ),
+            K::DefaultRecursive { field, name } => format!(
+                "the default of `{field}` holds a value of `{name}` that leaves `{field}` to its default, without end; give it in the default, or declare the field without one"
+            ),
+            K::DefaultViolatesRule { sentence, read, of } => {
+                default_violation(sentence, read, of)
+            }
             K::TagWithoutMember { r#trait, target } => format!(
                 "the impl of `{trait}` for `{target}` gives a tag value, but `{trait}` has no tag member"
             ),
@@ -889,8 +1041,54 @@ impl DeclErrorKind {
             } => format!(
                 "`{ty}` and `{other}` write the tag value `{value}` for `{trait}`; give one of them another `tag_value`"
             ),
+            K::TableRuleRepeated { id } => match id {
+                Some(id) => format!("rule ID `{id}` is the ID of a rule of the table's type"),
+                None => "the rule repeats a rule of the table's type without an ID".to_string(),
+            },
             K::NotRead { why } => format!("the declaration does not read: {why}"),
+            K::ExtensionsNotRead { why } => why.clone(),
             K::JsonTextUntyped => "a JSON text of the IR reads in a declaration only where a declared type decides each number's kind, as in a default".to_string(),
+        }
+    }
+}
+
+/// The sentence of a rule that the defaults `of` violate: the violation's
+/// `sentence`, then what fails, and the defaults to give the names `read`.
+fn default_violation(sentence: &str, read: &[String], of: &DefaultsOf) -> String {
+    let names: Vec<String> = read.iter().map(|n| format!("`{n}`")).collect();
+    let names = crate::problem::series(&names, "and");
+    match of {
+        DefaultsOf::Struct {
+            name,
+            constructor,
+            required,
+        } => {
+            let consequence = if read.is_empty() {
+                format!("so every value of `{name}` fails")
+            } else if !required {
+                format!("so `{constructor}()` fails")
+            } else {
+                format!("so a value that leaves {names} to the defaults fails")
+            };
+            let fix = match read.len() {
+                0 => String::new(),
+                1 => format!("; give {names} a default that satisfies the rule"),
+                _ => format!("; give {names} defaults that satisfy the rule"),
+            };
+            format!("{sentence}, {consequence}{fix}")
+        }
+        DefaultsOf::Call => {
+            let consequence = if read.is_empty() {
+                "so every call fails".to_string()
+            } else {
+                let defaults = if read.len() == 1 {
+                    "a default that satisfies"
+                } else {
+                    "defaults that satisfy"
+                };
+                format!("so a call that omits {names} fails; give {names} {defaults} the rule")
+            };
+            format!("{sentence}, {consequence}")
         }
     }
 }
@@ -1027,6 +1225,197 @@ mod tests {
                 "the impl of `pkg::T` for (pkg::A) is also declared in the namespace `other`; a trait has one impl per tuple of types",
             ),
             (
+                K::FieldInherited {
+                    field: s("x"),
+                    parent: s("pkg::P"),
+                },
+                "duplicate_field",
+                "field `x` is inherited from `pkg::P`; change its default with `defaults =`",
+            ),
+            (
+                K::DefaultNamedTwice { field: s("x") },
+                "duplicate_field",
+                "`x` is named twice",
+            ),
+            (
+                K::ExtendsOrder(OrderCause::ChildField { field: s("x") }),
+                "extends_order",
+                "field `x` of a child declaration is its own",
+            ),
+            (
+                K::ExtendsOrder(OrderCause::ChildRule { index: 2 }),
+                "extends_order",
+                "rule 2 of a child declaration is its own",
+            ),
+            (
+                K::ExtendsOrder(OrderCause::NoParent {
+                    name: s("S"),
+                    what: "rules",
+                }),
+                "extends_order",
+                "`S` extends no struct; its rules are its own",
+            ),
+            (
+                K::ExtendsOrder(OrderCause::AfterOwn {
+                    name: s("S"),
+                    what: "fields",
+                }),
+                "extends_order",
+                "the inherited fields of `S` precede its own",
+            ),
+            (
+                K::RuleInherited {
+                    id: s("R"),
+                    parent: s("pkg::P"),
+                },
+                "duplicate_rule",
+                "rule `R` is inherited from `pkg::P`; a child adds rules and replaces none",
+            ),
+            (
+                K::InheritedUnknown {
+                    field: s("z"),
+                    parent: s("pkg::P"),
+                    fields: vec![s("x"), s("y")],
+                },
+                "inherited_unknown",
+                "`z` is not a field of `pkg::P`, whose fields are `x`, `y`",
+            ),
+            (
+                K::InheritedUnknown {
+                    field: s("z"),
+                    parent: s("pkg::P"),
+                    fields: vec![],
+                },
+                "inherited_unknown",
+                "`z` is not a field of `pkg::P`, whose fields are none",
+            ),
+            (
+                K::DefaultRemoved { field: s("x") },
+                "default_removed",
+                "`x` is not a `type_option()` field; a child removes the default of a `type_option()` field only",
+            ),
+            (
+                K::ExtendsNotStruct {
+                    parent: s("pkg::E"),
+                    table: false,
+                },
+                "extends_not_struct",
+                "`pkg::E` is an enum; `extends` names a struct",
+            ),
+            (
+                K::ExtendsNotStruct {
+                    parent: s("pkg::T"),
+                    table: true,
+                },
+                "extends_not_struct",
+                "`pkg::T` is a table; `extends` names a struct",
+            ),
+            (
+                K::ExtendsUnknown {
+                    parent: s("pkg::P"),
+                    name: s("pkg::C"),
+                },
+                "extends_unknown",
+                "`pkg::P` is not a registered type; declare it, or load the package that declares it, before `pkg::C`",
+            ),
+            (
+                K::ExtendsCycle {
+                    name: s("pkg::C"),
+                    parent: s("pkg::P"),
+                },
+                "extends_cycle",
+                "`pkg::C` extends `pkg::P`, which extends `pkg::C`",
+            ),
+            (
+                K::ExtendsStale {
+                    name: s("pkg::C"),
+                    parent: s("pkg::P"),
+                },
+                "extends_stale",
+                "`pkg::C` was built against another declaration of `pkg::P`; reinstall the package that declares `pkg::C`",
+            ),
+            (
+                K::ExtendsFieldChanged {
+                    name: s("pkg::C"),
+                    parent: s("pkg::P"),
+                },
+                "extends_field_changed",
+                "the inherited fields of `pkg::C` differ from the fields of `pkg::P`; a child changes an inherited field's default, description, or `sensitive` only",
+            ),
+            (
+                K::ExtendsRuleChanged {
+                    name: s("pkg::C"),
+                    parent: s("pkg::P"),
+                },
+                "extends_rule_changed",
+                "the inherited rules of `pkg::C` differ from the rules of `pkg::P`; a child adds rules and changes none",
+            ),
+            (
+                K::DefaultRecursive {
+                    field: s("x"),
+                    name: s("pkg::S"),
+                },
+                "default_recursive",
+                "the default of `x` holds a value of `pkg::S` that leaves `x` to its default, without end; give it in the default, or declare the field without one",
+            ),
+            (
+                K::DefaultViolatesRule {
+                    sentence: s("the defaults violate rule 0"),
+                    read: vec![s("a"), s("b")],
+                    of: DefaultsOf::Struct {
+                        name: s("pkg::S"),
+                        constructor: s("S"),
+                        required: true,
+                    },
+                },
+                "default_violates_rule",
+                "the defaults violate rule 0, so a value that leaves `a` and `b` to the defaults fails; give `a` and `b` defaults that satisfy the rule",
+            ),
+            (
+                K::DefaultViolatesRule {
+                    sentence: s("the defaults violate rule 0"),
+                    read: vec![s("a")],
+                    of: DefaultsOf::Struct {
+                        name: s("pkg::S"),
+                        constructor: s("S"),
+                        required: false,
+                    },
+                },
+                "default_violates_rule",
+                "the defaults violate rule 0, so `S()` fails; give `a` a default that satisfies the rule",
+            ),
+            (
+                K::DefaultViolatesRule {
+                    sentence: s("the defaults violate rule 0"),
+                    read: vec![],
+                    of: DefaultsOf::Struct {
+                        name: s("pkg::S"),
+                        constructor: s("S"),
+                        required: true,
+                    },
+                },
+                "default_violates_rule",
+                "the defaults violate rule 0, so every value of `pkg::S` fails",
+            ),
+            (
+                K::DefaultViolatesRule {
+                    sentence: s("the defaults violate rule 1"),
+                    read: vec![s("n")],
+                    of: DefaultsOf::Call,
+                },
+                "default_violates_rule",
+                "the defaults violate rule 1, so a call that omits `n` fails; give `n` a default that satisfies the rule",
+            ),
+            (
+                K::DefaultViolatesRule {
+                    sentence: s("the defaults violate rule 1"),
+                    read: vec![],
+                    of: DefaultsOf::Call,
+                },
+                "default_violates_rule",
+                "the defaults violate rule 1, so every call fails",
+            ),
+            (
                 K::TagWithoutMember {
                     r#trait: s("pkg::T"),
                     target: s("pkg::A"),
@@ -1061,6 +1450,23 @@ mod tests {
                 },
                 "duplicate_tag",
                 "`pkg::A` and `pkg::B` write the tag value `a` for `pkg::T`; give one of them another `tag_value`",
+            ),
+            (
+                K::TableRuleRepeated { id: Some(s("R")) },
+                "duplicate_rule",
+                "rule ID `R` is the ID of a rule of the table's type",
+            ),
+            (
+                K::TableRuleRepeated { id: None },
+                "duplicate_rule",
+                "the rule repeats a rule of the table's type without an ID",
+            ),
+            (
+                K::ExtensionsNotRead {
+                    why: s("the extensions are not a named list"),
+                },
+                "declaration_not_read",
+                "the extensions are not a named list",
             ),
         ];
         for (kind, code, sentence) in cases {
