@@ -54,8 +54,8 @@ format-check:
     fi
     @just _msg "Done"
 
-# Compile, regenerate R/extendr-wrappers.R, and run roxygen2. NOT_CRAN=true
-# selects the development build, which runs the `document` binary.
+# NOT_CRAN=true selects the development build, which runs the `document` binary.
+# Compile, regenerate R/extendr-wrappers.R, and run roxygen2
 document: format
     @just _msg "─── Documenting {{ pkg }} package... ───"
     NOT_CRAN=true {{ rscript }} tools/document.R
@@ -93,8 +93,8 @@ spell-update:
     {{ rscript }} -e "spelling::update_wordlist(confirm = FALSE)"
     @just _msg "Done"
 
-# Document, build the source tarball in a temporary directory, install it, and
-# remove the directory
+# Builds the source tarball in a temporary directory and removes the directory.
+# Document, build, and install the package
 install: _prune document
     @just _msg "─── Installing {{ pkg }} package... ───"
     tmp="$(mktemp -d)" && cd "$tmp" && {{ r }} CMD build --no-build-vignettes --no-manual "{{ justfile_directory() }}" && {{ r }} CMD INSTALL {{ tarball_glob }}; status=$?; rm -rf "$tmp"; exit $status
