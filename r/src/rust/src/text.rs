@@ -388,8 +388,10 @@ fn read_under<T>(other: bool, mut f: impl FnMut() -> T) -> Result<T> {
 /// R object -> its one-line text, plain: for an R8 value, the header and
 /// the first fields of `rtemis_r8::layout::layout_line_with()`, where a
 /// nested value of a type in `line_types` shows the text of
-/// `display(v, TRUE)`; for another object, the first line of its layout as a
-/// field without a name (`integer[3] 1 2 3`), with at most `LISTED` items.
+/// `display(v, TRUE)`; for a declaration whose print has one line, that line
+/// uncut (`crate::format::declaration_line()`); for another object, the first
+/// line of its layout as a field without a name (`integer[3] 1 2 3`), with at
+/// most `LISTED` items.
 /// spec: R8/class-system#one-line-text
 ///
 /// @param x An R object.
@@ -440,6 +442,8 @@ fn r8_format_line(
             .plain()
         };
         read_under(other, line)?
+    } else if let Some(line) = crate::format::declaration_line(xs) {
+        line
     } else {
         let docs = crate::declare::snapshot()?;
         let lookup: &dyn TypeLookup = &*docs;

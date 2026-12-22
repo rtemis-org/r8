@@ -594,8 +594,11 @@ display_parts <- function(v, line = FALSE) {
 #' `name = value`, at most five, then the number of fields left
 #' (`<demo::Fit> model = "GBM", auc = 0.81, and 2 more`), cut at the width of
 #' the console; a field whose value is an R8 value writes that value's text on
-#' one line in parentheses. Another object writes its class or type, its
-#' length, and its first elements (`integer[3] 1 2 3`).
+#' one line in parentheses. A field type, a host class, a rule, or an
+#' expression of `calc()` or `each()` whose print has one line writes that line
+#' (`<r8 rule ORDER> lo <= hi`), which the width of the console does not cut.
+#' Another object writes its class or type, its length, and its first elements
+#' (`integer[3] 1 2 3`).
 #'
 #' `format_line()` is the provided method `format_line` of the standard trait
 #' [Display][standard_traits]: a type that implements `Display` may implement

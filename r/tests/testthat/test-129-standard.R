@@ -329,6 +329,56 @@ test_that("format_line() gives the text of any object on one line", {
   )
 })
 
+test_that("format_line() gives the print of a declaration that has one line", {
+  expect_identical(
+    format_line(rule(lo <= hi, id = "ORDER")),
+    "<r8 rule ORDER> lo <= hi"
+  )
+  expect_identical(
+    format_line(type_double(min = 0)),
+    "<r8 field type> double [0, Inf)"
+  )
+  # A host class is a field type too, and keeps its own print.
+  one_line <- list(
+    rule(lo <= hi),
+    type_vec(type_integer(min = 1L), min_length = 1L),
+    type_factor(levels = c("a\nb", "c"), na = TRUE),
+    type_matrix(),
+    host_class("tbl_df", package = "tibble"),
+    calc(mean(x)),
+    each(starts_with = "a")
+  )
+  for (x in one_line) {
+    expect_identical(format_line(x), format(x))
+  }
+})
+
+test_that("format_line() writes the whole line of a declaration in a narrow console", {
+  long <- rule(first_long_name + second_long_name <= third_long_name)
+  text <- format(long)
+  op <- options(width = 20L)
+  on.exit(options(op))
+  expect_gt(nchar(text), 20L)
+  expect_identical(format_line(long), text)
+})
+
+test_that("format_line() gives one line for a declaration of several lines or that does not read", {
+  several <- list(
+    rule(lo <= hi, description = "lo is at most hi."),
+    type_table(columns = list(x = type_double()))
+  )
+  broken <- list(
+    structure(list(), class = "r8_rule"),
+    structure(1, class = "r8_calc"),
+    structure(list(kind = "none"), class = "r8_field_type")
+  )
+  for (x in c(several, broken)) {
+    text <- format_line(x)
+    expect_length(text, 1L)
+    expect_false(grepl("\n", text, fixed = TRUE))
+  }
+})
+
 test_that("an impl of format_line gives the one-line text of its type's values", {
   Fit <- fit_line("fl2")
   Run <- declare_in(

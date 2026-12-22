@@ -508,6 +508,34 @@ fn r8_format_lines(kind: &str, facts: List) -> Result<Vec<String>> {
     Ok(declaration::object_lines(&object, &RSyntax))
 }
 
+/// The one line of the print of a declaration object whose members alone make
+/// its text: a field type, a host class, a rule, or an expression of `calc()`
+/// or `each()`. `None` for another object, for one that does not read, and
+/// for a print of several lines, such as that of a rule with a description.
+/// spec: R8/class-system#one-line-text
+pub(crate) fn declaration_line(x: SEXP) -> Option<String> {
+    // A host class is a field type too, so its class is read first.
+    let kind = [
+        ("r8_host_class", "host_class"),
+        ("r8_field_type", "field_type"),
+        ("r8_rule", "rule"),
+        ("r8_calc", "calc"),
+        ("r8_each", "each"),
+    ]
+    .into_iter()
+    .find_map(|(class, kind)| inherits(x, class).then_some(kind))?;
+    let object = unsafe { Robj::from_sexp(x) };
+    let lines = if kind == "field_type" {
+        r8_field_type_lines(object)
+    } else {
+        object_of(kind, &Facts(object)).map(|o| declaration::object_lines(&o, &RSyntax))
+    };
+    match lines.ok()?.as_slice() {
+        [line] if !line.contains(['\n', '\r']) => Some(line.clone()),
+        _ => None,
+    }
+}
+
 extendr_module! {
     mod format;
     fn r8_default_text;
