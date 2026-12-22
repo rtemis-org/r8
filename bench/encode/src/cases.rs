@@ -66,7 +66,7 @@ impl FieldValue for Box<Node> {
     fn to_literal(&self) -> Result<rtemis_r8::ir::Literal, String> {
         self.as_ref().to_literal()
     }
-    fn from_literal(l: &rtemis_r8::ir::Literal) -> Result<Self, String> {
+    fn from_literal(l: rtemis_r8::ir::Literal) -> Result<Self, String> {
         Node::from_literal(l).map(Box::new)
     }
     fn register(set: &mut rtemis_r8::rules::DocumentSet) {

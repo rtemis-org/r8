@@ -705,7 +705,7 @@ fn field_literals(
         });
         from.push(quote! {
             #ident: ::rtemis_r8::derive::FieldValue::from_literal(
-                ::rtemis_r8::derive::member(__r8_m, &mut __r8_c, #name),
+                ::rtemis_r8::derive::member(&mut *__r8_m, &mut __r8_c, #name),
             )
             .map_err(|e| ::rtemis_r8::derive::refusal::field_refusal(#name, #sensitive, &e))?
         });
@@ -761,10 +761,10 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                     ::rtemis_r8::derive::StructMembers::members_to_literal(self, &[])
                         .map(|m| ::rtemis_r8::ir::Literal::Record(m.into_boxed_slice()))
                 }
-                fn from_literal(l: &::rtemis_r8::ir::Literal) -> ::std::result::Result<Self, ::std::string::String> {
+                fn from_literal(l: ::rtemis_r8::ir::Literal) -> ::std::result::Result<Self, ::std::string::String> {
                     match l {
-                        ::rtemis_r8::ir::Literal::Record(m) => ::rtemis_r8::derive::StructMembers::from_members(m, &[]),
-                        other => ::std::result::Result::Err(::rtemis_r8::derive::refusal::not_value_of_refusal(#qualified, other)),
+                        ::rtemis_r8::ir::Literal::Record(mut m) => ::rtemis_r8::derive::StructMembers::from_members(&mut m, &[]),
+                        other => ::std::result::Result::Err(::rtemis_r8::derive::refusal::not_value_of_refusal(#qualified, &other)),
                     }
                 }
             };
@@ -800,7 +800,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                     let (base, ty) = (p.ident, p.ty);
                     (
                         quote! { <#ty as ::rtemis_r8::derive::StructMembers>::members_to_literal(__r8_base, __r8_marked)? },
-                        quote! { #base: <#ty as ::rtemis_r8::derive::StructMembers>::from_members(__r8_m, __r8_marked)?, },
+                        quote! { #base: <#ty as ::rtemis_r8::derive::StructMembers>::from_members(&mut *__r8_m, __r8_marked)?, },
                         quote! { let Self { #base: __r8_base, #(#idents: #vars),* } = self; },
                     )
                 }
@@ -823,7 +823,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                     }
                     #[allow(unused_mut, unused_variables)]
                     fn from_members(
-                        __r8_m: &[(::std::boxed::Box<str>, ::rtemis_r8::ir::Literal)],
+                        __r8_m: &mut [(::std::boxed::Box<str>, ::rtemis_r8::ir::Literal)],
                         __r8_s: &[&str],
                     ) -> ::std::result::Result<Self, ::std::string::String> {
                         #marks
@@ -886,7 +886,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                             ::rtemis_r8::ir::Literal::Variant {
                                 name,
                                 value: ::rtemis_r8::ir::VariantValue::Unit,
-                            } if &**name == #vname => ::std::result::Result::Ok(Self::#vid)
+                            } if &*name == #vname => ::std::result::Result::Ok(Self::#vid)
                         });
                     }
                     Fields::Named(_) => {
@@ -928,8 +928,8 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                         from_arms.push(quote! {
                             ::rtemis_r8::ir::Literal::Variant {
                                 name,
-                                value: ::rtemis_r8::ir::VariantValue::Struct(__r8_m),
-                            } if &**name == #vname => {
+                                value: ::rtemis_r8::ir::VariantValue::Struct(mut __r8_m),
+                            } if &*name == #vname => {
                                 let mut __r8_c = 0usize;
                                 ::std::result::Result::Ok(Self::#vid { #(#lit_dec),* })
                             }
@@ -963,9 +963,9 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                         from_arms.push(quote! {
                             ::rtemis_r8::ir::Literal::Variant {
                                 name,
-                                value: ::rtemis_r8::ir::VariantValue::Newtype(m),
-                            } if &**name == #vname => ::std::result::Result::Ok(Self::#vid(
-                                <#inner as ::rtemis_r8::derive::StructMembers>::from_members(m, &[])?,
+                                value: ::rtemis_r8::ir::VariantValue::Newtype(mut m),
+                            } if &*name == #vname => ::std::result::Result::Ok(Self::#vid(
+                                <#inner as ::rtemis_r8::derive::StructMembers>::from_members(&mut m, &[])?,
                             ))
                         });
                         reg.push(
@@ -993,10 +993,10 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                     fn to_literal(&self) -> ::std::result::Result<::rtemis_r8::ir::Literal, ::std::string::String> {
                         ::std::result::Result::Ok(match self { #(#to_arms),* })
                     }
-                    fn from_literal(l: &::rtemis_r8::ir::Literal) -> ::std::result::Result<Self, ::std::string::String> {
+                    fn from_literal(l: ::rtemis_r8::ir::Literal) -> ::std::result::Result<Self, ::std::string::String> {
                         match l {
                             #(#from_arms,)*
-                            other => ::std::result::Result::Err(::rtemis_r8::derive::refusal::not_value_of_refusal(#qualified, other)),
+                            other => ::std::result::Result::Err(::rtemis_r8::derive::refusal::not_value_of_refusal(#qualified, &other)),
                         }
                     }
                 },

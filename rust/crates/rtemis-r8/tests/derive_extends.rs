@@ -529,14 +529,14 @@ fn a_none_field_is_a_null_member_and_an_omitted_one_reads_as_none() {
     );
     assert_eq!(m[2].1, Literal::Null);
     assert_eq!(
-        Window::from_literal(&Literal::Record(m.clone())),
+        Window::from_literal(Literal::Record(m.clone())),
         Ok(w.clone())
     );
     // `from_literal()` reads an omitted member as null; the read of a
     // document fills the default first.
     let omitted: Vec<_> = m.iter().filter(|(k, _)| &**k != "unit").cloned().collect();
     assert_eq!(
-        Window::from_literal(&Literal::Record(omitted.into())),
+        Window::from_literal(Literal::Record(omitted.into())),
         Ok(w.clone())
     );
     // A base reads its members from the members of a struct that extends it.
@@ -548,8 +548,8 @@ fn a_none_field_is_a_null_member_and_an_omitted_one_reads_as_none() {
         panic!("a struct's literal is a record")
     };
     assert_eq!(m.last().map(|(k, _)| &**k), Some("number"));
-    assert_eq!(Window::from_literal(&Literal::Record(m.clone())), Ok(w));
-    assert_eq!(Pane::from_literal(&Literal::Record(m)), Ok(p));
+    assert_eq!(Window::from_literal(Literal::Record(m.clone())), Ok(w));
+    assert_eq!(Pane::from_literal(Literal::Record(m)), Ok(p));
 }
 
 /// A count, whose refusals quote the value.
@@ -616,8 +616,16 @@ fn a_field_marked_sensitive_in_inherited_withholds_its_value_at_every_level() {
         "total".into(),
         Literal::Double(Double::value(1.5)),
     )]));
-    assert!(Tally::from_literal(&half).unwrap_err().contains("1.5"));
-    assert!(Open::from_literal(&half).unwrap_err().contains("1.5"));
-    assert_eq!(Secret::from_literal(&half), Err(withheld.clone()));
-    assert_eq!(Marked::from_literal(&half), Err(withheld));
+    assert!(
+        Tally::from_literal(half.clone())
+            .unwrap_err()
+            .contains("1.5")
+    );
+    assert!(
+        Open::from_literal(half.clone())
+            .unwrap_err()
+            .contains("1.5")
+    );
+    assert_eq!(Secret::from_literal(half.clone()), Err(withheld.clone()));
+    assert_eq!(Marked::from_literal(half), Err(withheld));
 }

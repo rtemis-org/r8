@@ -161,7 +161,7 @@ impl Baseline {
             &rtemis_r8::rules::NoLookup,
         )
         .map_err(|e| e.to_string())
-        .and_then(|l| T::from_literal(&l));
+        .and_then(|l| T::from_literal(l));
         let outcome = match outcome {
             Ok(x) => format!("  read {x:?}"),
             Err(e) => format!("  refused {e}"),

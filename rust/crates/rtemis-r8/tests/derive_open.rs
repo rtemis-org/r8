@@ -431,7 +431,7 @@ fn same_holder<H: FieldValue + PartialEq + std::fmt::Debug>(
     let l = h.to_literal().unwrap();
     let ft = H::field_type();
     assert!(same_json(&l.to_tree(&ft, types).unwrap().to_value(), doc));
-    assert_eq!(&H::from_literal(&l).unwrap(), h);
+    assert_eq!(&H::from_literal(l.clone()).unwrap(), h);
     assert!(valid(&l, &ft, types));
 }
 

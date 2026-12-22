@@ -225,18 +225,24 @@ impl<P: Extensible> SubtypeOf<P> {
     /// The holder of `l`, a literal of `subtype(P)` that validation
     /// accepted; inside a read, with the declaration of its type that the
     /// read holds.
-    fn of_literal(l: &Literal) -> Result<Self, String> {
-        let (ty, value) = concrete(l)?;
-        let Literal::Record(members) = value else {
+    fn of_literal(l: Literal) -> Result<Self, String> {
+        concrete(&l)?;
+        let Literal::Concrete { ty, value } = l else {
+            unreachable!("concrete() admits a value of a named type alone")
+        };
+        let Literal::Record(mut members) = *value else {
             return Err(format!("the value of `{ty}` is not a record"));
         };
-        let base = P::from_members(members, &[])?;
-        let rest = rest_of(&base, members.to_vec())?;
+        let base = P::from_members(&mut members, &[])?;
+        // The members that the base took hold `Literal::Null`, and `rest_of()`
+        // removes them by name.
+        let rest = rest_of(&base, members.into_vec())?;
+        let declaration = read_declaration(&ty);
         Ok(SubtypeOf {
-            name: ty.clone(),
+            name: ty,
             base,
             rest,
-            declaration: read_declaration(ty),
+            declaration,
         })
     }
 
@@ -260,7 +266,7 @@ impl<P: Extensible> SubtypeOf<P> {
         let Literal::Concrete { value, .. } = self.literal()? else {
             unreachable!("to_literal() gives a value of a named type")
         };
-        T::from_literal(&value).map(Some)
+        T::from_literal(*value).map(Some)
     }
 }
 
@@ -370,7 +376,8 @@ impl<D: TraitObject + ?Sized> ImplementorOf<D> {
         if ty.to_string() != T::NAME {
             return Ok(None);
         }
-        T::from_literal(value).map(Some)
+        // `self` keeps its value, so the read takes a copy.
+        T::from_literal(value.clone()).map(Some)
     }
 }
 
@@ -383,7 +390,7 @@ impl<P: Extensible> FieldValue for SubtypeOf<P> {
     fn to_literal(&self) -> Result<Literal, String> {
         self.literal()
     }
-    fn from_literal(l: &Literal) -> Result<Self, String> {
+    fn from_literal(l: Literal) -> Result<Self, String> {
         Self::of_literal(l)
     }
     fn register(set: &mut DocumentSet) {
@@ -398,9 +405,9 @@ impl<D: TraitObject + ?Sized> FieldValue for ImplementorOf<D> {
     fn to_literal(&self) -> Result<Literal, String> {
         Ok(self.held.clone())
     }
-    fn from_literal(l: &Literal) -> Result<Self, String> {
-        concrete(l)?;
-        Ok(Self::of(l.clone()))
+    fn from_literal(l: Literal) -> Result<Self, String> {
+        concrete(&l)?;
+        Ok(Self::of(l))
     }
 }
 

@@ -283,7 +283,7 @@ pub trait ElementType: Element {
     /// The buffer as a literal of [`buffer_type`](ElementType::buffer_type).
     fn slice_to_literal(items: &[Self]) -> std::result::Result<Literal, String>;
     /// The buffer from a literal of its type that validation accepted.
-    fn vec_from_literal(l: &Literal) -> std::result::Result<Vec<Self>, String>;
+    fn vec_from_literal(l: Literal) -> std::result::Result<Vec<Self>, String>;
 }
 
 macro_rules! vec_element {
@@ -299,7 +299,7 @@ macro_rules! vec_element {
                     .collect::<std::result::Result<Box<[_]>, _>>()
                     .map(Literal::List)
             }
-            fn vec_from_literal(l: &Literal) -> std::result::Result<Vec<Self>, String> {
+            fn vec_from_literal(l: Literal) -> std::result::Result<Vec<Self>, String> {
                 <Vec<$t> as FieldValue>::from_literal(l)
             }
         }
@@ -325,7 +325,7 @@ impl ElementType for Logical {
             .collect::<std::result::Result<Box<[_]>, _>>()
             .map(Literal::List)
     }
-    fn vec_from_literal(l: &Literal) -> std::result::Result<Vec<Self>, String> {
+    fn vec_from_literal(l: Literal) -> std::result::Result<Vec<Self>, String> {
         Ok(<Vec<bool> as FieldValue>::from_literal(l)?
             .into_iter()
             .map(Logical::from)
@@ -342,7 +342,7 @@ impl ElementType for u8 {
     fn slice_to_literal(items: &[Self]) -> std::result::Result<Literal, String> {
         Ok(Literal::Raw(items.into()))
     }
-    fn vec_from_literal(l: &Literal) -> std::result::Result<Vec<Self>, String> {
+    fn vec_from_literal(l: Literal) -> std::result::Result<Vec<Self>, String> {
         Ok(<Bytes as FieldValue>::from_literal(l)?.0)
     }
 }
@@ -354,7 +354,7 @@ impl<T: ElementType> FieldValue for Buffer<T> {
     fn to_literal(&self) -> std::result::Result<Literal, String> {
         T::slice_to_literal(self)
     }
-    fn from_literal(l: &Literal) -> std::result::Result<Self, String> {
+    fn from_literal(l: Literal) -> std::result::Result<Self, String> {
         T::vec_from_literal(l).map(Buffer::from)
     }
 }
@@ -399,7 +399,7 @@ mod tests {
     /// `FieldValue` passes its elements to these functions.
     fn round_trips<T: ElementType + PartialEq + std::fmt::Debug>(items: Vec<T>) {
         let l = T::slice_to_literal(&items).unwrap();
-        assert_eq!(T::vec_from_literal(&l).unwrap(), items);
+        assert_eq!(T::vec_from_literal(l).unwrap(), items);
     }
 
     #[test]

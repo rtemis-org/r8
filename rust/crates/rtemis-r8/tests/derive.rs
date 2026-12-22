@@ -177,7 +177,7 @@ impl FieldValue for Box<Every> {
     fn to_literal(&self) -> Result<rtemis_r8::ir::Literal, String> {
         self.as_ref().to_literal()
     }
-    fn from_literal(l: &rtemis_r8::ir::Literal) -> Result<Self, String> {
+    fn from_literal(l: rtemis_r8::ir::Literal) -> Result<Self, String> {
         Every::from_literal(l).map(Box::new)
     }
     fn register(set: &mut rtemis_r8::rules::DocumentSet) {
@@ -632,7 +632,7 @@ fn the_baseline_holds() {
 /// The typed form of `x` reads back as `x`, or refuses `x`.
 fn same_forms<T: FieldValue + std::fmt::Debug + PartialEq>(x: T) {
     if let Ok(l) = x.to_literal() {
-        assert_eq!(T::from_literal(&l).unwrap(), x);
+        assert_eq!(T::from_literal(l).unwrap(), x);
     }
 }
 
@@ -691,46 +691,46 @@ fn the_typed_form_refuses_what_its_type_does_not_hold() {
     let err = |r: Result<String, String>| r.unwrap_err();
     // A number that is not whole, beyond 2^53 - 1, or outside the type.
     assert_eq!(
-        err(i64::from_literal(&d(1.5)).map(|x| x.to_string())),
+        err(i64::from_literal(d(1.5)).map(|x| x.to_string())),
         "1.5 is not a whole number, which `i64` holds"
     );
     assert_eq!(
-        err(i32::from_literal(&d(1.5)).map(|x| x.to_string())),
+        err(i32::from_literal(d(1.5)).map(|x| x.to_string())),
         "1.5 is not a whole number, which `i32` holds"
     );
     assert_eq!(
-        err(u64::from_literal(&d(-1.0)).map(|x| x.to_string())),
+        err(u64::from_literal(d(-1.0)).map(|x| x.to_string())),
         "-1 is outside the range of `u64`"
     );
     assert_eq!(
-        err(u32::from_literal(&d(4294967296.0)).map(|x| x.to_string())),
+        err(u32::from_literal(d(4294967296.0)).map(|x| x.to_string())),
         "4294967296 is outside the range of `u32`"
     );
     assert_eq!(
-        err(u8::from_literal(&Literal::Integer(256)).map(|x| x.to_string())),
+        err(u8::from_literal(Literal::Integer(256)).map(|x| x.to_string())),
         "256 is outside the range of `u8`"
     );
     assert_eq!(
-        err(i8::from_literal(&Literal::Integer(-129)).map(|x| x.to_string())),
+        err(i8::from_literal(Literal::Integer(-129)).map(|x| x.to_string())),
         "-129 is outside the range of `i8`"
     );
     assert_eq!(
-        err(i64::from_literal(&d(1e300)).map(|x| x.to_string())),
+        err(i64::from_literal(d(1e300)).map(|x| x.to_string())),
         "1e+300 is beyond 2^53 - 1, the range a double holds exactly"
     );
     assert_eq!(
-        err(i64::from_literal(&d(f64::NAN)).map(|x| x.to_string())),
+        err(i64::from_literal(d(f64::NAN)).map(|x| x.to_string())),
         "NaN is not a whole number, which `i64` holds"
     );
     assert_eq!(
-        err(i32::from_literal(&d(-2147483648.0)).map(|x| x.to_string())),
+        err(i32::from_literal(d(-2147483648.0)).map(|x| x.to_string())),
         "-2147483648 is R's NA_integer_ and has no R8 form"
     );
     assert_eq!(
-        i64::from_literal(&d(-9_007_199_254_740_991.0)),
+        i64::from_literal(d(-9_007_199_254_740_991.0)),
         Ok(-9_007_199_254_740_991)
     );
-    assert_eq!(i32::from_literal(&d(3.0)), Ok(3));
+    assert_eq!(i32::from_literal(d(3.0)), Ok(3));
     // `i64::MIN` is refused, with its own text.
     assert_eq!(
         i64::MIN.to_literal().unwrap_err(),
@@ -743,16 +743,16 @@ fn the_typed_form_refuses_what_its_type_does_not_hold() {
         (1e300, "1e+300"),
     ] {
         assert_eq!(
-            f32::from_literal(&d(x)).unwrap_err(),
+            f32::from_literal(d(x)).unwrap_err(),
             format!("{text} is a double that `f32` does not hold exactly")
         );
     }
-    assert_eq!(f32::from_literal(&d(0.5)), Ok(0.5));
+    assert_eq!(f32::from_literal(d(0.5)), Ok(0.5));
     assert_eq!(
-        f32::from_literal(&d(f64::NEG_INFINITY)),
+        f32::from_literal(d(f64::NEG_INFINITY)),
         Ok(f32::NEG_INFINITY)
     );
-    assert!(f32::from_literal(&d(f64::NAN)).unwrap().is_nan());
+    assert!(f32::from_literal(d(f64::NAN)).unwrap().is_nan());
     // A double that is not finite is a number of its type's literal, which
     // validation admits where the field's type does.
     assert_eq!(f64::INFINITY.to_literal(), Ok(d(f64::INFINITY)));
@@ -770,10 +770,10 @@ fn the_typed_form_refuses_what_its_type_does_not_hold() {
     );
     // A missing value is `Option`'s `None` alone.
     assert_eq!(
-        f64::from_literal(&Literal::Null),
+        f64::from_literal(Literal::Null),
         Err("a number".to_string())
     );
-    assert_eq!(Option::<f64>::from_literal(&Literal::Null), Ok(None));
+    assert_eq!(Option::<f64>::from_literal(Literal::Null), Ok(None));
 }
 
 #[test]
@@ -814,17 +814,17 @@ fn a_semi_structured_value_reads_and_writes_its_stored_form() {
     let read = semi(&json!({"b": 1, "a": 2})).unwrap();
     assert_eq!(read.as_literal(), &map(vec![("a", d(2.0)), ("b", d(1.0))]));
     assert_eq!(
-        SemiStructured::from_literal(&map(vec![("b", d(1.0)), ("a", d(2.0))])).unwrap_err(),
+        SemiStructured::from_literal(map(vec![("b", d(1.0)), ("a", d(2.0))])).unwrap_err(),
         "the key `a` follows `b`, which it precedes in code-point order"
     );
     assert_eq!(
-        SemiStructured::from_literal(&Literal::List(Box::new([Literal::Integer(i32::MIN)])))
+        SemiStructured::from_literal(Literal::List(Box::new([Literal::Integer(i32::MIN)])))
             .unwrap_err(),
         "at `/0`: -2147483648 lies outside R8's integers, -2147483647 to 2147483647"
     );
     // A document's `null` at an `Option` is `None`, as for every type.
     assert_eq!(
-        Option::<SemiStructured>::from_literal(&Literal::Null),
+        Option::<SemiStructured>::from_literal(Literal::Null),
         Ok(None)
     );
     assert_eq!(
@@ -914,7 +914,7 @@ fn a_variant_holds_the_payload_of_its_kind() {
         panic!("a newtype variant's literal: {l:?}")
     };
     assert!(literal_errors::<Rows>(&l).is_empty());
-    assert_eq!(Rows::from_literal(&l), Ok(r));
+    assert_eq!(Rows::from_literal(l.clone()), Ok(r));
     let as_struct = Literal::Variant {
         name: name.clone(),
         value: VariantValue::Struct(m.clone()),
@@ -927,11 +927,11 @@ fn a_variant_holds_the_payload_of_its_kind() {
         [("type_mismatch", String::new())]
     );
     assert_eq!(
-        Rows::from_literal(&as_struct),
+        Rows::from_literal(as_struct),
         Err("the variant `Ranged` is no value of `demo::Rows`".to_string())
     );
     assert_eq!(
-        Rows::from_literal(&Literal::Null),
+        Rows::from_literal(Literal::Null),
         Err("null is no value of `demo::Rows`".to_string())
     );
 }

@@ -375,7 +375,7 @@ impl<P: RustStored + Extensible> FieldValue for SubtypeValue<P> {
     fn to_literal(&self) -> std::result::Result<rtemis_r8::ir::Literal, String> {
         kept_in_r_error("SubtypeValue")
     }
-    fn from_literal(_l: &rtemis_r8::ir::Literal) -> std::result::Result<Self, String> {
+    fn from_literal(_l: rtemis_r8::ir::Literal) -> std::result::Result<Self, String> {
         kept_in_r_error("SubtypeValue")
     }
     fn register(set: &mut DocumentSet) {
@@ -474,7 +474,7 @@ impl<D: TraitObject + ?Sized> FieldValue for ImplementorValue<D> {
     fn to_literal(&self) -> std::result::Result<rtemis_r8::ir::Literal, String> {
         kept_in_r_error("ImplementorValue")
     }
-    fn from_literal(_l: &rtemis_r8::ir::Literal) -> std::result::Result<Self, String> {
+    fn from_literal(_l: rtemis_r8::ir::Literal) -> std::result::Result<Self, String> {
         kept_in_r_error("ImplementorValue")
     }
 }

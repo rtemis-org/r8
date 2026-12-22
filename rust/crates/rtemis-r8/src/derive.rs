@@ -41,8 +41,9 @@ pub trait FieldValue: Sized {
     /// `NA`.
     fn to_literal(&self) -> Result<Literal, String>;
     /// The value of a literal of [`field_type`](FieldValue::field_type) that
-    /// validation accepted.
-    fn from_literal(l: &Literal) -> Result<Self, String>;
+    /// validation accepted. The value takes the literal's parts, so that a
+    /// text moves into a `String` without a copy.
+    fn from_literal(l: Literal) -> Result<Self, String>;
     /// Adds the declarations of the named types this type reaches.
     fn register(_set: &mut DocumentSet) {}
 }
@@ -216,7 +217,7 @@ fn read_typed<T: R8>(
     // The tree is dropped before the value is made, so that the read holds
     // two forms of the value at once, the literal and the value.
     drop(tree);
-    crate::open::reading(types, || T::from_literal(&l)).map_err(|e| vec![encode_error(e)])
+    crate::open::reading(types, || T::from_literal(l)).map_err(|e| vec![encode_error(e)])
 }
 
 /// Checks that `types` declares `T` and the named types it reaches as `T`
@@ -362,25 +363,26 @@ pub trait StructMembers: Sized {
     fn members_to_literal(&self, sensitive: &[&str]) -> Result<Vec<(Box<str>, Literal)>, String>;
     /// The value of the members `m`, which validation accepted, read in
     /// declared order; a member that the struct does not declare, such as a
-    /// member of a struct that extends it, is skipped. A refusal withholds
-    /// the value of a sensitive field, as in `members_to_literal()`.
-    fn from_members(m: &[(Box<str>, Literal)], sensitive: &[&str]) -> Result<Self, String>;
+    /// member of a struct that extends it, is skipped and stays in `m`. Each
+    /// member read is taken from `m` (`member()`). A refusal withholds the
+    /// value of a sensitive field, as in `members_to_literal()`.
+    fn from_members(m: &mut [(Box<str>, Literal)], sensitive: &[&str]) -> Result<Self, String>;
 }
 
 /// The literal of the member `name` of `m`, searched from `*cursor` on, past
 /// which the search moves: the derive reads a struct's fields in declared
-/// order, so each search starts where the last ended. `Literal::Null` where
-/// no member after the cursor is `name`.
+/// order, so each search starts where the last ended. The literal is taken,
+/// and `Literal::Null` left in its place, since each field is read once.
+/// `Literal::Null` where no member after the cursor is `name`.
 #[doc(hidden)]
-pub fn member<'m>(m: &'m [(Box<str>, Literal)], cursor: &mut usize, name: &str) -> &'m Literal {
-    static NULL: Literal = Literal::Null;
-    for (i, (k, x)) in m.iter().enumerate().skip(*cursor) {
+pub fn member(m: &mut [(Box<str>, Literal)], cursor: &mut usize, name: &str) -> Literal {
+    for (i, (k, x)) in m.iter_mut().enumerate().skip(*cursor) {
         if &**k == name {
             *cursor = i + 1;
-            return x;
+            return std::mem::replace(x, Literal::Null);
         }
     }
-    &NULL
+    Literal::Null
 }
 
 /// Declarations that the derive refuses when the crate compiles.
@@ -676,9 +678,9 @@ impl FieldValue for Bytes {
     fn to_literal(&self) -> Result<Literal, String> {
         Ok(Literal::Raw(self.0.clone().into_boxed_slice()))
     }
-    fn from_literal(l: &Literal) -> Result<Self, String> {
+    fn from_literal(l: Literal) -> Result<Self, String> {
         match l {
-            Literal::Raw(b) => Ok(Bytes(b.to_vec())),
+            Literal::Raw(b) => Ok(Bytes(b.into_vec())),
             _ => Err("bytes".to_string()),
         }
     }
@@ -697,8 +699,8 @@ macro_rules! integer {
                 }
                 Ok(Literal::Integer(x as i32))
             }
-            fn from_literal(l: &Literal) -> Result<Self, String> {
-                let x = number(l).ok_or("an integer")?;
+            fn from_literal(l: Literal) -> Result<Self, String> {
+                let x = number(&l).ok_or("an integer")?;
                 if x == f64::from(i32::MIN) {
                     return Err(refusal::na_integer_refusal());
                 }
@@ -722,9 +724,9 @@ macro_rules! double {
                 let f: fn(&$t) -> Result<f64, String> = $lit;
                 f(self).map(|x| Literal::Double(crate::ir::Double::value(x)))
             }
-            fn from_literal(l: &Literal) -> Result<Self, String> {
+            fn from_literal(l: Literal) -> Result<Self, String> {
                 let f: fn(f64) -> Result<$t, String> = $unlit;
-                f(number(l).ok_or("a number")?)
+                f(number(&l).ok_or("a number")?)
             }
         }
     )*};
@@ -808,9 +810,9 @@ impl FieldValue for bool {
     fn to_literal(&self) -> Result<Literal, String> {
         Ok(Literal::Logical(*self))
     }
-    fn from_literal(l: &Literal) -> Result<Self, String> {
+    fn from_literal(l: Literal) -> Result<Self, String> {
         match l {
-            Literal::Logical(b) => Ok(*b),
+            Literal::Logical(b) => Ok(b),
             _ => Err("a logical".to_string()),
         }
     }
@@ -826,11 +828,11 @@ impl FieldValue for String {
         }
         Ok(Literal::Character(self.as_str().into()))
     }
-    fn from_literal(l: &Literal) -> Result<Self, String> {
+    fn from_literal(l: Literal) -> Result<Self, String> {
         match l {
-            // `String::from(&str)` copies the bytes; `to_string()` on a
-            // `Box<str>` writes them through `Display` into a growing buffer.
-            Literal::Character(s) => Ok(String::from(&**s)),
+            // `into_string()` moves the bytes of the `Box<str>` into the
+            // `String`, without a copy.
+            Literal::Character(s) => Ok(s.into_string()),
             _ => Err("a string".to_string()),
         }
     }
@@ -843,8 +845,8 @@ impl FieldValue for crate::semi_structured::SemiStructured {
     fn to_literal(&self) -> Result<Literal, String> {
         Ok(self.as_literal().clone())
     }
-    fn from_literal(l: &Literal) -> Result<Self, String> {
-        Self::try_from(l.clone()).map_err(|e| refusal::literal_refusal(&e))
+    fn from_literal(l: Literal) -> Result<Self, String> {
+        Self::try_from(l).map_err(|e| refusal::literal_refusal(&e))
     }
 }
 
@@ -863,9 +865,9 @@ impl<T: FieldValue> FieldValue for Vec<T> {
             .collect::<Result<Box<[_]>, _>>()
             .map(Literal::List)
     }
-    fn from_literal(l: &Literal) -> Result<Self, String> {
+    fn from_literal(l: Literal) -> Result<Self, String> {
         match l {
-            Literal::List(xs) => xs.iter().map(T::from_literal).collect(),
+            Literal::List(xs) => xs.into_iter().map(T::from_literal).collect(),
             _ => Err("a sequence".to_string()),
         }
     }
@@ -886,10 +888,10 @@ impl<T: FieldValue> FieldValue for Option<T> {
             None => Ok(Literal::Null),
         }
     }
-    fn from_literal(l: &Literal) -> Result<Self, String> {
+    fn from_literal(l: Literal) -> Result<Self, String> {
         match l {
             Literal::Null => Ok(None),
-            _ => T::from_literal(l).map(Some),
+            other => T::from_literal(other).map(Some),
         }
     }
     fn register(set: &mut DocumentSet) {
@@ -912,11 +914,11 @@ macro_rules! map {
                     .collect::<Result<Box<[_]>, String>>()
                     .map(Literal::Map)
             }
-            fn from_literal(l: &Literal) -> Result<Self, String> {
+            fn from_literal(l: Literal) -> Result<Self, String> {
                 match l {
                     Literal::Map(m) => m
-                        .iter()
-                        .map(|(k, x)| T::from_literal(x).map(|t| (k.to_string(), t)))
+                        .into_iter()
+                        .map(|(k, x)| T::from_literal(x).map(|t| (k.into_string(), t)))
                         .collect(),
                     _ => Err("a map".to_string()),
                 }
