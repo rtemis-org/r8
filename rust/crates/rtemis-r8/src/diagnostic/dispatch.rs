@@ -79,7 +79,7 @@ pub fn with_from_sources(
 pub fn conversions(trait_name: &str, args: &[Arg], argument: &str) -> Vec<Suggestion> {
     let list = matches!(
         args.first(),
-        Some(Arg::Base { storage, dims: 0 }) if storage == "list"
+        Some(Arg::Base { storage, dims: 0, .. }) if storage == "list"
     );
     if trait_name == TABULAR && list {
         vec![Suggestion::call(
@@ -272,10 +272,12 @@ mod tests {
             .collect();
         let args = [
             Arg::Base {
+                host: "r".into(),
                 storage: "list".into(),
                 dims: 0,
             },
             Arg::Base {
+                host: "r".into(),
                 storage: "function".into(),
                 dims: 0,
             },
@@ -323,8 +325,14 @@ mod tests {
             .map(|(_, i)| i)
             .collect();
         let args = [
-            Arg::Classes(vec!["list".into()]),
-            Arg::Classes(vec!["function".into()]),
+            Arg::Classes {
+                host: "r".into(),
+                classes: vec!["list".into()],
+            },
+            Arg::Classes {
+                host: "r".into(),
+                classes: vec!["function".into()],
+            },
         ];
         method_missing_refusal(&docs, &t, "m", &impls, &args, &RSyntax).render(&RSyntax)
     }

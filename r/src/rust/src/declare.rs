@@ -572,6 +572,7 @@ fn base_arg(facts: &Robj) -> rtemis_r8::ir::dispatch::Arg {
         .unwrap_or(0);
     match type_of {
         Some(t) => Arg::Base {
+            host: "r".to_string(),
             storage: storage_of(&t).to_string(),
             dims,
         },
@@ -685,8 +686,9 @@ fn dispatch_args(types: &Robj, chains: &List) -> Result<Vec<rtemis_r8::ir::dispa
         .zip(chains.values())
         .map(|(s, chain)| match s {
             None if chain.is_list() => base_arg(&chain),
-            None => crate::utf8::all(&chain).map_or(Arg::Other, |c| {
-                Arg::Classes(c.into_iter().flatten().collect())
+            None => crate::utf8::all(&chain).map_or(Arg::Other, |c| Arg::Classes {
+                host: "r".to_string(),
+                classes: c.into_iter().flatten().collect(),
             }),
             Some(s) => QualifiedName::parse(&s).map_or(Arg::Other, Arg::Type),
         })

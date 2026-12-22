@@ -227,16 +227,18 @@ fn run_dispatch(
         Some(match a {
             Value::String(s) => Arg::Type(QualifiedName::parse(s).ok()?),
             Value::Object(o) if o.contains_key("base") => Arg::Base {
+                host: "r".to_string(),
                 storage: o["base"]["storage"].as_str()?.to_string(),
                 dims: o["base"]["dims"].as_u64()? as usize,
             },
-            Value::Object(o) => Arg::Classes(
-                o["classes"]
+            Value::Object(o) => Arg::Classes {
+                host: "r".to_string(),
+                classes: o["classes"]
                     .as_array()?
                     .iter()
                     .map(|c| c.as_str().map(str::to_string))
                     .collect::<Option<_>>()?,
-            ),
+            },
             _ => Arg::Other,
         })
     };

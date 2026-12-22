@@ -993,6 +993,31 @@ pub enum ClassSystem {
     S7,
 }
 
+impl ClassSystem {
+    /// Every class system, in the order of this enum.
+    pub const ALL: [ClassSystem; 4] = [
+        ClassSystem::S3,
+        ClassSystem::S4,
+        ClassSystem::Implicit,
+        ClassSystem::S7,
+    ];
+
+    /// The class system's name, as the IR writes it: `s3`.
+    pub fn name(self) -> &'static str {
+        match self {
+            ClassSystem::S3 => "s3",
+            ClassSystem::S4 => "s4",
+            ClassSystem::Implicit => "implicit",
+            ClassSystem::S7 => "s7",
+        }
+    }
+
+    /// The class system of the name `name` ([`ClassSystem::name`]).
+    pub fn from_name(name: &str) -> Option<ClassSystem> {
+        ClassSystem::ALL.into_iter().find(|s| s.name() == name)
+    }
+}
+
 /// A type an impl names: its target, or one of its type arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1104,6 +1129,13 @@ impl BaseShape {
             BaseShape::Matrix => "matrix",
             BaseShape::Array => "array",
         }
+    }
+
+    /// The shape of the name `name` ([`BaseShape::name`]).
+    pub fn from_name(name: &str) -> Option<BaseShape> {
+        [BaseShape::Vector, BaseShape::Matrix, BaseShape::Array]
+            .into_iter()
+            .find(|s| s.name() == name)
     }
 
     /// The shape of an object whose `dim` has `dims` elements.

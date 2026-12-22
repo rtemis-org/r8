@@ -5,7 +5,7 @@
 
 mod common;
 
-use rtemis_r8::ir::dispatch::{Arg, Selection, impls_by_namespace, positions, select};
+use rtemis_r8::ir::dispatch::{Arg, Selection, ambiguities, impls_by_namespace, positions, select};
 use rtemis_r8::ir::{ImplDef, TraitDef, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::registry::Registry;
@@ -502,4 +502,70 @@ fn a_host_class_that_a_field_type_states_is_refused_in_every_position_of_a_docum
         .unwrap()
         .message_in(&rtemis_r8::problem::Neutral);
     assert!(message.contains("type_vec(type_double())"), "{message}");
+}
+
+#[test]
+fn an_impl_of_a_class_of_one_host_applies_to_no_object_of_another() {
+    let host_class = |host: &str, system: &str, class: &str| -> ImplDef {
+        common::from_value(
+            json!({"trait": "core::Combine", "target": {"kind": "host_class", "host": host,
+            "class": class, "system": system}, "type_args": [{"kind": "any"}], "methods": []}),
+            &rtemis_r8::rules::NoLookup,
+        )
+        .unwrap()
+    };
+    let impls = [
+        host_class("r", "s3", "Table"),
+        host_class("python", "s3", "Table"),
+        host_class("r", "implicit", "list"),
+        host_class("python", "implicit", "list"),
+    ];
+    let impls: Vec<&ImplDef> = impls.iter().collect();
+    let docs = registry().snapshot();
+    let call = |a: Arg| select(&*docs, &impls, 2, &[a, Arg::Other], None);
+    let classes = |host: &str| Arg::Classes {
+        host: host.into(),
+        classes: vec!["Table".into()],
+    };
+    let list = |host: &str| Arg::Base {
+        host: host.into(),
+        storage: "list".into(),
+        dims: 0,
+    };
+    assert_eq!(call(classes("r")), Selection::Impl(0));
+    assert_eq!(call(classes("python")), Selection::Impl(1));
+    assert_eq!(call(list("r")), Selection::Impl(2));
+    assert_eq!(call(list("python")), Selection::Impl(3));
+    assert_eq!(call(classes("other")), Selection::None);
+    // No pair of them is ambiguous.
+    assert!(ambiguities(&*docs, &impls, 2, &|_, _| true).is_empty());
+}
+
+#[test]
+fn a_snapshot_lists_the_impls_of_a_trait_of_its_own_declarations() {
+    let r = registry();
+    let tr = q("core::Combine");
+    assert_eq!(r.snapshot().trait_impls(&tr).count(), 0);
+    let before = r.save();
+    for (ns, t, o) in [
+        ("core", "core::A", "core::B"),
+        ("core", "core::A1", "core::B"),
+        ("pa", "pa::A3", "core::B"),
+    ] {
+        let out = r.declare_impl(&name(ns), imp(t, o)).unwrap();
+        assert!(codes(&out).is_empty(), "{:?}", out.problems);
+    }
+    let docs = r.snapshot();
+    let listed: Vec<_> = docs.trait_impls(&tr).collect();
+    assert_eq!(listed, impls_by_namespace(&docs, &tr));
+    assert_eq!(listed.len(), 3);
+    assert_eq!(docs.trait_impls(&q("core::Absent")).count(), 0);
+    // A copy that takes another declaration lists it, and a restore brings
+    // back the list of the saved declarations.
+    r.declare_impl(&name("core"), imp("core::A", "core::B1"))
+        .unwrap();
+    assert_eq!(docs.trait_impls(&tr).count(), 3);
+    assert_eq!(r.snapshot().trait_impls(&tr).count(), 4);
+    r.restore(before).unwrap();
+    assert_eq!(r.snapshot().trait_impls(&tr).count(), 0);
 }

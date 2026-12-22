@@ -416,16 +416,18 @@ fn order(lookup: &dyn TypeLookup, a: &TypeRef, b: &TypeRef) -> Order {
         }
         (
             HostClass {
+                host: hx,
                 class: x,
                 system: sx,
                 ..
             },
             HostClass {
+                host: hy,
                 class: y,
                 system: sy,
                 ..
             },
-        ) if x == y && sx == sy => Order::Equal,
+        ) if hx == hy && x == y && sx == sy => Order::Equal,
         _ => Order::Apart,
     }
 }
@@ -731,12 +733,20 @@ pub fn base_keys(storage: &str, dims: usize) -> Vec<String> {
 pub enum Arg {
     /// A value of an R8 type.
     Type(QualifiedName),
-    /// An object of a host class, its class vector in the host's order.
-    Classes(Vec<String>),
+    /// An object of a class of a host.
+    Classes {
+        /// The host, as [`TypeRef::HostClass`] names it, such as `"r"`.
+        host: String,
+        /// The object's classes, the most specific first: R's class vector,
+        /// or the method resolution order of a Python class.
+        classes: Vec<String>,
+    },
     /// An object of the host without a class: the name of its storage, as
     /// the host's implicit class names it (`double`, `list`, `function`), and
     /// the number of elements of its `dim`.
     Base {
+        /// The host, whose implicit classes the object has.
+        host: String,
         /// The storage's name.
         storage: String,
         /// The number of elements of the object's `dim`; 0 without one.
@@ -744,6 +754,12 @@ pub enum Arg {
     },
     /// A value that no position names but any, such as `NULL`.
     Other,
+    /// An object with the class of an R8 value that is no R8 value, which a
+    /// call refuses.
+    Altered,
+    /// A value made under another declaration of its type than the
+    /// registered one, which a call refuses.
+    OtherDeclaration(QualifiedName),
 }
 
 /// The impl that dispatch selects for a call.
@@ -776,9 +792,10 @@ pub const TABLE: &str = "R8::Table";
 /// whose class vector names an R8 type is not a value of that type.
 enum Chain {
     Type(Vec<QualifiedName>),
-    Host(Vec<String>),
-    /// An object of a base kind: its storage and its shape.
-    Base(String, BaseShape),
+    /// An object's host and its classes.
+    Host(String, Vec<String>),
+    /// An object of a base kind: its host, its storage, and its shape.
+    Base(String, String, BaseShape),
     None,
 }
 
@@ -799,9 +816,13 @@ fn chain(lookup: &dyn TypeLookup, a: &Arg) -> Chain {
                     .collect(),
             )
         }
-        Arg::Classes(c) => Chain::Host(c.clone()),
-        Arg::Base { storage, dims } => Chain::Base(storage.clone(), BaseShape::of_dims(*dims)),
-        Arg::Other => Chain::None,
+        Arg::Classes { host, classes } => Chain::Host(host.clone(), classes.clone()),
+        Arg::Base {
+            host,
+            storage,
+            dims,
+        } => Chain::Base(host.clone(), storage.clone(), BaseShape::of_dims(*dims)),
+        Arg::Other | Arg::Altered | Arg::OtherDeclaration(_) => Chain::None,
     }
 }
 
@@ -831,14 +852,14 @@ pub fn applying(
 /// an object's base kind (`vector of double`, `function`), or `another object`.
 pub fn arg_text(a: &Arg) -> String {
     match a {
-        Arg::Type(t) => t.to_string(),
-        Arg::Classes(c) => c.first().cloned().unwrap_or_default(),
-        Arg::Base { storage, dims } => base_keys(storage, *dims)
+        Arg::Type(t) | Arg::OtherDeclaration(t) => t.to_string(),
+        Arg::Classes { classes, .. } => classes.first().cloned().unwrap_or_default(),
+        Arg::Base { storage, dims, .. } => base_keys(storage, *dims)
             .into_iter()
             .next()
             .unwrap_or_default()
             .replace('"', ""),
-        Arg::Other => "another object".to_string(),
+        Arg::Other | Arg::Altered => "another object".to_string(),
     }
 }
 
@@ -849,18 +870,22 @@ fn rank(p: &TypeRef, chain: &Chain) -> Option<usize> {
     match (p, chain) {
         (TypeRef::Any, _) => Some(usize::MAX),
         (TypeRef::Named { name }, Chain::Type(c)) => c.iter().position(|x| x == name),
-        (TypeRef::HostClass { class, .. }, Chain::Host(c)) => c.iter().position(|x| x == class),
+        (TypeRef::HostClass { host, class, .. }, Chain::Host(h, c)) if host == h => {
+            c.iter().position(|x| x == class)
+        }
         // An implicit class names one base kind without `dim`, such as
         // `list` or `function`.
         (
             TypeRef::HostClass {
+                host,
                 class,
                 system: ClassSystem::Implicit,
                 ..
             },
-            Chain::Base(storage, BaseShape::Vector),
-        ) => (class == storage).then_some(0),
-        (TypeRef::Base { shape, element }, Chain::Base(storage, s)) if shape == s => {
+            Chain::Base(h, storage, BaseShape::Vector),
+        ) if host == h => (class == storage).then_some(0),
+        // A base kind is a field type's, which every host has.
+        (TypeRef::Base { shape, element }, Chain::Base(_, storage, s)) if shape == s => {
             match element {
                 Some(e) => (e.name() == storage).then_some(0),
                 None => Some(1),
@@ -882,31 +907,44 @@ pub fn select(
     args: &[Arg],
     above: Option<usize>,
 ) -> Selection {
-    let mut chains: Vec<Chain> = Vec::with_capacity(args.len());
     for a in args {
         if let Arg::Type(t) = a
             && lookup.is_stale(t)
         {
             return Selection::Stale(t.clone());
         }
-        chains.push(chain(lookup, a));
     }
-    let ranks: Vec<Option<Vec<usize>>> = impls
+    let tuples: Vec<Vec<&TypeRef>> = impls.iter().map(|i| positions(i, arity)).collect();
+    most_specific(&ranks(lookup, &tuples, args), above)
+}
+
+/// For each of `tuples`, the types of an impl's positions, the rank of each
+/// for its argument of `args`, lower where it is more specific; `None` for a
+/// tuple that does not apply to the arguments.
+pub(crate) fn ranks(
+    lookup: &dyn TypeLookup,
+    tuples: &[Vec<&TypeRef>],
+    args: &[Arg],
+) -> Vec<Option<Vec<usize>>> {
+    let chains: Vec<Chain> = args.iter().map(|a| chain(lookup, a)).collect();
+    tuples
         .iter()
-        .map(|imp| {
-            let ps = positions(imp, arity);
-            if ps.len() != arity || chains.len() != arity {
+        .map(|ps| {
+            if ps.len() != chains.len() {
                 return None;
             }
-            ps.iter()
-                .zip(&chains)
-                .map(|(p, c)| rank(p, c))
-                .collect::<Option<Vec<usize>>>()
+            ps.iter().zip(&chains).map(|(p, c)| rank(p, c)).collect()
         })
-        .collect();
+        .collect()
+}
+
+/// The impl whose ranks ([`ranks`]) are the lowest in every position, among
+/// those that apply and, with `above`, that are less specific than the impl
+/// at that index, which applies.
+pub(crate) fn most_specific(ranks: &[Option<Vec<usize>>], above: Option<usize>) -> Selection {
     let at_most = |a: &[usize], b: &[usize]| a.iter().zip(b).all(|(x, y)| x <= y);
     let floor = above.and_then(|k| ranks[k].clone());
-    let candidates: Vec<usize> = (0..impls.len())
+    let candidates: Vec<usize> = (0..ranks.len())
         .filter(|&k| match (&ranks[k], &floor) {
             (None, _) => false,
             (Some(_), None) => true,

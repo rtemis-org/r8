@@ -15,7 +15,7 @@
 use std::sync::{Arc, OnceLock};
 
 use crate::ir::{FieldDef, FieldType, ImplDef, RuleDef, TraitDef, TypeDef, VariantKind};
-use crate::name::QualifiedName;
+use crate::name::{Name, QualifiedName};
 use crate::rules::{CompiledRule, DocumentSet, RowRule, TypeLookup};
 use crate::validate::ValueError;
 
@@ -292,17 +292,24 @@ impl CompiledTypes {
     }
 }
 
-/// The declarations of one state and their compiled types. It reads as the
+/// For each trait, the positions of its impls, `(document, impl)`, in the
+/// order of the documents.
+type ImplIndex = std::collections::HashMap<QualifiedName, Vec<(u32, u32)>>;
+
+/// The declarations of one state, their compiled types, and the index of
+/// their impls by trait, made on its first use. It reads as the
 /// [`DocumentSet`] it holds, and as a [`TypeLookup`] whose
 /// [`TypeLookup::compiled`] gives each type compiled once.
 #[derive(Debug, Default)]
 pub struct Snapshot {
     documents: Arc<DocumentSet>,
     compiled: CompiledTypes,
+    impls: OnceLock<ImplIndex>,
 }
 
 impl Clone for Snapshot {
-    /// The same declarations, with a set of compiled types that starts empty.
+    /// The same declarations, with no type compiled and no index of the
+    /// impls yet.
     fn clone(&self) -> Self {
         Snapshot::new(Arc::clone(&self.documents))
     }
@@ -314,6 +321,7 @@ impl Snapshot {
         Snapshot {
             documents,
             compiled: CompiledTypes::default(),
+            impls: OnceLock::new(),
         }
     }
 
@@ -322,12 +330,44 @@ impl Snapshot {
         &self.documents
     }
 
-    /// The declarations, to change: the set of compiled types starts empty,
-    /// and the declarations are copied first where another snapshot shares
+    /// The declarations, to change: the set of compiled types and the index
+    /// of the impls start empty, and the declarations are copied first where another snapshot shares
     /// them.
     pub fn documents_mut(&mut self) -> &mut DocumentSet {
         self.compiled = CompiledTypes::default();
+        self.impls = OnceLock::new();
         Arc::make_mut(&mut self.documents)
+    }
+
+    /// The impls of the trait `tr`, each with the namespace that declares
+    /// it, in the order of the documents, as
+    /// [`crate::ir::dispatch::impls_by_namespace`] gives them. The first
+    /// call after a change of the declarations indexes the impls of every
+    /// trait, and a later one reads the impls of `tr` alone.
+    /// spec: R8/class-system#multiple-dispatch
+    pub fn trait_impls(&self, tr: &QualifiedName) -> impl Iterator<Item = (&Name, &ImplDef)> {
+        let index = self.impls.get_or_init(|| {
+            let mut index = ImplIndex::new();
+            for (d, doc) in (0u32..).zip(self.documents.documents()) {
+                for (i, imp) in (0u32..).zip(&doc.impls) {
+                    match index.get_mut(&imp.r#trait) {
+                        Some(at) => at.push((d, i)),
+                        None => {
+                            index.insert(imp.r#trait.clone(), vec![(d, i)]);
+                        }
+                    }
+                }
+            }
+            index
+        });
+        index
+            .get(tr)
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .map(|&(d, i)| {
+                let doc = &self.documents.documents()[d as usize];
+                (&doc.namespace, &doc.impls[i as usize])
+            })
     }
 }
 
