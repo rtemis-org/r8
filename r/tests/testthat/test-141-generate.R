@@ -651,22 +651,21 @@ test_that("R reads each number of the generator's corpus back to its double", {
   # exponent lies within ±22, R's hexadecimal form of every other finite
   # double, the subnormals as `0x0.<digits>p-1022`, and `-0`. The core's
   # test `writes_doubles_that_read_back` checks the text of each of its own
-  # cases.
+  # cases. The test compares the bits of R's value as the same 16 digits,
+  # which tell `-0` from `0`.
   # spec: R8/cleanup#the-r-source-that-the-core-writes
   corpus <- utils::read.delim(
     test_path("fixtures", "r-double.tsv"),
     colClasses = "character"
   )
   expect_gt(nrow(corpus), 100L)
-  double_of <- function(bits) {
-    bytes <- strtoi(substring(bits, seq(1L, 15L, 2L), seq(2L, 16L, 2L)), 16L)
-    readBin(as.raw(bytes), "double", endian = "big")
+  bits_of <- function(x) {
+    paste(format(writeBin(x, raw(), endian = "big")), collapse = "")
   }
   for (i in seq_len(nrow(corpus))) {
     expect_identical(
-      eval(str2lang(corpus$text[[i]]), baseenv()),
-      double_of(corpus$bits[[i]]),
-      num.eq = FALSE,
+      bits_of(eval(str2lang(corpus$text[[i]]), baseenv())),
+      corpus$bits[[i]],
       info = corpus$text[[i]]
     )
   }
