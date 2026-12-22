@@ -2032,6 +2032,8 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
         drop(created);
         return Ok(Replaced::Value(value, made));
     }
+    use crate::rust_stored::{Failed, ValueRefused};
+    let codec = crate::exports::codec(&type_name).map_err(|e| fail(e.render(&RSyntax)))?;
     let n = xlen(xs);
     let out = unsafe {
         let out = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t));
@@ -2042,12 +2044,23 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
         for &(k, s) in &stored {
             SET_VECTOR_ELT(out, k as R_xlen_t, s);
         }
-        let r = own(crate::value::new(out, id));
+        // The codec of a Rust-stored type builds the value, as at its
+        // construction: a value in R's form is of a session without the codec.
+        // spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
+        let r = if codec.is_none() {
+            Ok(own(crate::value::new(out, id)))
+        } else {
+            crate::rust_stored::value_of_fields(&q, variant.as_deref(), out, lookup, false).map(own)
+        };
         Rf_unprotect(1);
         r
     };
     drop(created);
-    Ok(Replaced::Value(out, made))
+    Ok(match out {
+        Ok(v) => Replaced::Value(v, made),
+        Err(ValueRefused::Codec(d) | ValueRefused::R8(Failed::Record(d))) => Replaced::Refused(d),
+        Err(ValueRefused::R8(f)) => return Err(fail(f.text())),
+    })
 }
 
 /// The ancestors of the registered type `type_name` through `extends`, the

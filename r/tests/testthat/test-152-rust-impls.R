@@ -583,6 +583,10 @@ test_that("a codec's refusal reaches the user as compiled_error of the codec's c
       "say('construct', code(Count(n = 3L)))",
       "say('write', code(c2$n <- 3L), c2$n)",
       "say('several', code(c2['n'] <- list(3L)), c2$n)",
+      "w <- r_stored(c2)",
+      "say('r_write', code(w$n <- 3L), code(w['n'] <- list(3L)), w$n)",
+      "w$n <- 4L",
+      "say('r_written', w$n, r8equal(w, Count(n = 4L)), grepl('r8 rust-stored', utils::capture.output(.Internal(inspect(w, 0)))[1]))",
       "j <- sub(':2}', ':3}', gsub(' ', '', r8to_json(c2)), fixed = TRUE)",
       "say('read', code(r8from_json(Count, j)))",
       "b <- r_stored(Batch(n = 2L, label = 'b'), fields = list(n = 3L, label = 'b'))",
@@ -632,6 +636,13 @@ test_that("a codec's refusal reaches the user as compiled_error of the codec's c
   expect_true("construct TRUE pkgr_odd TRUE " %in% out, info = info)
   expect_true("write TRUE pkgr_odd TRUE 2 " %in% out, info = info)
   expect_true("several TRUE pkgr_odd TRUE 2 " %in% out, info = info)
+  # A write on a value in R's form, as a session without the codec made it,
+  # builds the new value through the codec.
+  expect_true(
+    "r_write TRUE pkgr_odd TRUE TRUE pkgr_odd TRUE 2 " %in% out,
+    info = info
+  )
+  expect_true("r_written 4 TRUE TRUE " %in% out, info = info)
   expect_true("read TRUE pkgr_odd TRUE " %in% out, info = info)
   # The upcast of an R-stored `pkgr::Batch` builds its `pkgr::Count` through
   # the codec of `Count`.
