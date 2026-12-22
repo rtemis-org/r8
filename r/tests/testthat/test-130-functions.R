@@ -935,6 +935,42 @@ test_that("a rule reads the column names of a table parameter", {
   expect_error(f(x, "d"), "is_subsequence", fixed = TRUE)
 })
 
+test_that("a rule reads a data frame given to type_dyn(Tabular) as a table", {
+  f <- declare_in("fn_tabular", {
+    new_function(
+      "f",
+      function(x = arg(type_dyn(Tabular)), id = arg(type_character(), "id")) {
+        TRUE
+      },
+      rules = list(
+        rule(nrow(x) >= 2L),
+        rule(ncol(x) <= 3L),
+        rule(id %in% colnames(x))
+      )
+    )
+  })
+  x <- data.frame(id = 1:3, dose = c(1, NA, 2))
+  tables <- list(x, r8to_raven(x, verbosity = 0))
+  if (requireNamespace("tibble", quietly = TRUE)) {
+    tables <- c(tables, list(tibble::as_tibble(x)))
+  }
+  if (requireNamespace("data.table", quietly = TRUE)) {
+    tables <- c(tables, list(data.table::as.data.table(x)))
+  }
+  for (x in tables) {
+    expect_true(f(x))
+    expect_true(f(x, "dose"))
+    e <- expect_error(
+      f(x[1, ]),
+      "nrow(x) >= 2L",
+      fixed = TRUE,
+      class = "r8_error_value_problems_argument"
+    )
+    expect_match(conditionMessage(e), "dim(x) = 1 x 2", fixed = TRUE)
+    expect_error(f(x, "age"), "id %in% colnames(x)", fixed = TRUE)
+  }
+})
+
 test_that("a bare name of a column in a columns_of argument raises R8's hint", {
   # Reading a promise's expression is API from R 4.6.
   skip_if(getRversion() < "4.6.0", "R before 4.6")

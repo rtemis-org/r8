@@ -1465,6 +1465,15 @@ pub trait Access<'a>: Copy + 'a {
     /// [`Form`] error's suffix is relative to the entry.
     fn each_entry(self, f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>));
 
+    /// Whether the value is a table of the host that states no R8 type, such as
+    /// R's data frame, which a `dyn()` value can be: a rule reads it as an open
+    /// table without declared columns ([`Access::table`]). `false` for a host
+    /// whose every `dyn()` value states its type, as a document's does.
+    /// spec: R8/class-system#rules
+    fn is_untyped_table(self) -> bool {
+        false
+    }
+
     /// A factor; `declared` holds the levels its type declares, and
     /// `ordered` whether it is an ordered factor.
     fn factor(self, declared: Option<&[Box<str>]>, ordered: bool) -> Read<Factor<'a, Self>>;

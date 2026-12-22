@@ -47,7 +47,7 @@ use crate::canonical::{
     datetime_text,
 };
 use crate::emit::number_text;
-use crate::ir::{FieldDef, FieldType, Operator, TypeDef, VariantKind};
+use crate::ir::{ColumnDef, FieldDef, FieldType, Operator, TypeDef, VariantKind};
 use crate::name::QualifiedName;
 
 /// An expression read an absent value.
@@ -1213,7 +1213,8 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
 
     /// The dimensions of `a`, a matrix, an array, or a table of the type
     /// `ft`, and whether it is a table: a value of a table type, and one of
-    /// `dyn()` that is a table, included; `None` for a value of another type.
+    /// `dyn()` that is a table, a data frame of the host included; `None` for a
+    /// value of another type.
     /// spec: R8/class-system#rules
     pub fn shape(&self, a: A, ft: &FieldType) -> Option<Read<(Vec<u64>, bool)>> {
         Some(self.extent(a, ft)?.map(|x| x.shape()))
@@ -1233,6 +1234,9 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             FieldType::SparseMatrix { element, .. } => a.sparse(element).map(Extent::Sparse),
             FieldType::Table { columns, open, .. } => a.table(columns, *open).map(Extent::Table),
             FieldType::TableOf { of } => a.table(fields(of)?, false).map(Extent::Table),
+            FieldType::Dyn { .. } if a.is_untyped_table() => {
+                a.table::<ColumnDef>(&[], true).map(Extent::Table)
+            }
             ft => match self.lookup.find(&*self.type_name(a, ft)?)? {
                 TypeDef::Table(t) => a.table(&t.columns, t.open).map(Extent::Table),
                 _ => return None,

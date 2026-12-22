@@ -133,6 +133,7 @@
 #' | `subset(x, y)` | Every element of the vector `x` is an element of `y`. |
 #' | `is_subsequence(x, y)` | The vector `x` is `y` with elements left out and the order kept: `is_subsequence(colnames(x), colnames(y))`. |
 #' | `colnames(x)`, `rownames(x)` | The column names of a table or a matrix, and the row names of a matrix. A matrix without them has a missing value there, as an absent field is, so that a comparison of them holds; `!is.null(rownames(x))` requires them. |
+#' | `nrow(x)`, `ncol(x)`, `colnames(x)` | A parameter of `type_dyn(Tabular)` reads its data frame, tibble, or R8 table alike. |
 #' | `disjoint(x, y)` | No element of the vector `x` is an element of `y`, a vector of the same element type. |
 #' | `in_bounds(p, n)` | Each position of `p`, a [type_position()] or a vector of them, names one of `n` elements: from 1 to `n` in R. |
 #' | `non_decreasing(x)`, `non_increasing(x)` | The vector `x` is in order. |

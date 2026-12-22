@@ -168,6 +168,7 @@ the R functions of the same name, or exist in rules only:\tabular{ll}{
    \code{subset(x, y)} \tab Every element of the vector \code{x} is an element of \code{y}. \cr
    \code{is_subsequence(x, y)} \tab The vector \code{x} is \code{y} with elements left out and the order kept: \code{is_subsequence(colnames(x), colnames(y))}. \cr
    \code{colnames(x)}, \code{rownames(x)} \tab The column names of a table or a matrix, and the row names of a matrix. A matrix without them has a missing value there, as an absent field is, so that a comparison of them holds; \code{!is.null(rownames(x))} requires them. \cr
+   \code{nrow(x)}, \code{ncol(x)}, \code{colnames(x)} \tab A parameter of \code{type_dyn(Tabular)} reads its data frame, tibble, or R8 table alike. \cr
    \code{disjoint(x, y)} \tab No element of the vector \code{x} is an element of \code{y}, a vector of the same element type. \cr
    \code{in_bounds(p, n)} \tab Each position of \code{p}, a \code{\link[=type_position]{type_position()}} or a vector of them, names one of \code{n} elements: from 1 to \code{n} in R. \cr
    \code{non_decreasing(x)}, \code{non_increasing(x)} \tab The vector \code{x} is in order. \cr

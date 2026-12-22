@@ -2500,6 +2500,12 @@ impl<'a> Access<'a> for RView<'a> {
         Ok(Table::new(rows, columns, Vec::new()))
     }
 
+    fn is_untyped_table(self) -> bool {
+        self.sexp().is_some_and(|x| {
+            sexptype(x) == SEXPTYPE::VECSXP && !is_table_value(x) && inherits(x, "data.frame")
+        })
+    }
+
     fn column_names(self) -> Option<Names<Self>> {
         let names = attr(self.sexp()?, sym_names());
         (sexptype(names) == SEXPTYPE::STRSXP).then(|| Names {
