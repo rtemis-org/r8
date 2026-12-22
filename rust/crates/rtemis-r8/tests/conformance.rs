@@ -213,8 +213,7 @@ fn run_declare(input: &Value, expect: &Value) -> Option<String> {
     }
 }
 
-/// The kind of a dispatched argument, as a case of `dispatch` or `resolve`
-/// writes it.
+/// The kind of a dispatched argument, as a case of `resolve` writes it.
 fn dispatched(a: &Value) -> Option<Arg> {
     let host = || {
         a["host"]
@@ -366,57 +365,6 @@ fn run_upcast(ir: Option<&DocumentSet>, ty: &Value, input: &Value, want: &Value)
         Err(r) => refusal_value(&r),
     };
     (got != *want).then(|| format!("upcast {got}, expected {want}"))
-}
-
-/// Runs one `dispatch` case: selects the impl for a call of the trait `type`, whose
-/// arguments' types are `input`, among the impls of the suite's IR.
-fn run_dispatch(
-    ir: Option<&DocumentSet>,
-    trait_name: &Value,
-    input: &Value,
-    expect: &Value,
-) -> Option<String> {
-    use rtemis_r8::ir::dispatch::{Selection, impls_by_namespace, positions, select};
-    use rtemis_r8::rules::TypeLookup;
-    let Some(docs) = ir else {
-        return Some("a `dispatch` case needs the suite's `ir`".into());
-    };
-    let tr = need!(type_name(trait_name), "`type`");
-    let Some(t) = docs.trait_of(&tr) else {
-        return Some(format!("`{tr}` is not declared in the suite's `ir`"));
-    };
-    let arity = t.dispatch_arity();
-    let args: Option<Vec<Arg>> = need!(input.as_array(), "`input`")
-        .iter()
-        .map(dispatched)
-        .collect();
-    let args = need!(
-        args.ok_or_else(|| Why("does not read".to_string())),
-        "an argument of `input`"
-    );
-    let found = impls_by_namespace(docs, &tr);
-    let impls: Vec<&rtemis_r8::ir::ImplDef> = found.iter().map(|(_, i)| *i).collect();
-    let tuple = |k: usize| -> Value {
-        positions(impls[k], arity)
-            .iter()
-            .map(|p| Value::String(p.to_string()))
-            .collect()
-    };
-    let got = match select(docs, &impls, arity, &args, None) {
-        Selection::Impl(k) => serde_json::json!({ "impl": tuple(k) }),
-        Selection::None => serde_json::json!({ "none": true }),
-        Selection::Ambiguous(a, b) => {
-            let mut pair = vec![tuple(a), tuple(b)];
-            pair.sort_by_key(ToString::to_string);
-            serde_json::json!({ "ambiguous": pair })
-        }
-        Selection::Stale(q) => serde_json::json!({ "stale": q.to_string() }),
-    };
-    let mut want = expect.clone();
-    if let Some(Value::Array(pair)) = want.get_mut("ambiguous") {
-        pair.sort_by_key(ToString::to_string);
-    }
-    (got != want).then(|| format!("selected {got}, expected {want}"))
 }
 
 /// Runs one `decode` case against the suite's IR document.
@@ -720,9 +668,6 @@ fn conformance_corpus() {
                 "decode" => run_decode(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
                 "document_read" => run_document_read(ir.as_ref(), case),
                 "conform" => run_conform(ir.as_ref(), case),
-                "dispatch" => {
-                    run_dispatch(ir.as_ref(), &case["type"], &case["input"], &case["expect"])
-                }
                 "resolve" => {
                     run_resolve(ir.as_ref(), &case["type"], &case["input"], &case["expect"])
                 }

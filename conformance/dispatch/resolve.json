@@ -513,6 +513,512 @@
           ]
         }
       ]
+    },
+    {
+      "$ir": 1,
+      "namespace": "pick",
+      "types": [
+        {
+          "kind": "struct",
+          "name": "A",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "a",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "A1",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "a",
+              "type": {
+                "kind": "double"
+              },
+              "description": "",
+              "inherited_from": "pick::A"
+            },
+            {
+              "name": "a1",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ],
+          "extends": "pick::A"
+        },
+        {
+          "kind": "struct",
+          "name": "A2",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "a",
+              "type": {
+                "kind": "double"
+              },
+              "description": "",
+              "inherited_from": "pick::A"
+            },
+            {
+              "name": "a1",
+              "type": {
+                "kind": "double"
+              },
+              "description": "",
+              "inherited_from": "pick::A1"
+            },
+            {
+              "name": "a2",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ],
+          "extends": "pick::A1"
+        },
+        {
+          "kind": "struct",
+          "name": "B",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "b",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "B1",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "b",
+              "type": {
+                "kind": "double"
+              },
+              "description": "",
+              "inherited_from": "pick::B"
+            },
+            {
+              "name": "b1",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ],
+          "extends": "pick::B"
+        },
+        {
+          "kind": "struct",
+          "name": "C",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "c",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "traits": [
+        {
+          "name": "Combine",
+          "description": "",
+          "methods": [
+            {
+              "name": "combine",
+              "description": "",
+              "params": [
+                {
+                  "name": "x",
+                  "dispatch": true
+                },
+                {
+                  "name": "y",
+                  "dispatch": true
+                },
+                "..."
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Describe",
+          "description": "",
+          "methods": [
+            {
+              "name": "describe",
+              "description": "",
+              "params": [
+                "x"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Place",
+          "description": "",
+          "methods": [
+            {
+              "name": "place",
+              "description": "",
+              "params": [
+                {
+                  "name": "x",
+                  "dispatch": true
+                },
+                "at",
+                {
+                  "name": "z",
+                  "dispatch": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Shape",
+          "description": "",
+          "methods": [
+            {
+              "name": "shape",
+              "description": "",
+              "params": [
+                "x"
+              ]
+            }
+          ]
+        }
+      ],
+      "impls": [
+        {
+          "trait": "pick::Combine",
+          "type_args": [
+            {
+              "kind": "named",
+              "name": "pick::B"
+            }
+          ],
+          "target": {
+            "kind": "named",
+            "name": "pick::A"
+          },
+          "methods": [
+            "combine"
+          ]
+        },
+        {
+          "trait": "pick::Combine",
+          "type_args": [
+            {
+              "kind": "named",
+              "name": "pick::B"
+            }
+          ],
+          "target": {
+            "kind": "named",
+            "name": "pick::A1"
+          },
+          "methods": [
+            "combine"
+          ]
+        },
+        {
+          "trait": "pick::Combine",
+          "type_args": [
+            {
+              "kind": "named",
+              "name": "pick::B1"
+            }
+          ],
+          "target": {
+            "kind": "named",
+            "name": "pick::A"
+          },
+          "methods": [
+            "combine"
+          ]
+        },
+        {
+          "trait": "pick::Combine",
+          "type_args": [
+            {
+              "kind": "named",
+              "name": "pick::B1"
+            }
+          ],
+          "target": {
+            "kind": "named",
+            "name": "pick::A1"
+          },
+          "methods": [
+            "combine"
+          ]
+        },
+        {
+          "trait": "pick::Combine",
+          "type_args": [
+            {
+              "kind": "any"
+            }
+          ],
+          "target": {
+            "kind": "named",
+            "name": "pick::C"
+          },
+          "methods": [
+            "combine"
+          ]
+        },
+        {
+          "trait": "pick::Describe",
+          "target": {
+            "kind": "named",
+            "name": "pick::A"
+          },
+          "methods": [
+            "describe"
+          ]
+        },
+        {
+          "trait": "pick::Describe",
+          "target": {
+            "kind": "named",
+            "name": "pick::A2"
+          },
+          "methods": [
+            "describe"
+          ]
+        },
+        {
+          "trait": "pick::Describe",
+          "target": {
+            "kind": "host_class",
+            "host": "r",
+            "class": "data.frame",
+            "system": "s3"
+          },
+          "methods": [
+            "describe"
+          ]
+        },
+        {
+          "trait": "pick::Place",
+          "type_args": [
+            {
+              "kind": "named",
+              "name": "pick::C"
+            }
+          ],
+          "target": {
+            "kind": "named",
+            "name": "pick::A"
+          },
+          "methods": [
+            "place"
+          ]
+        },
+        {
+          "trait": "pick::Combine",
+          "type_args": [
+            {
+              "kind": "host_class",
+              "host": "r",
+              "class": "data.frame",
+              "system": "s3"
+            }
+          ],
+          "target": {
+            "kind": "named",
+            "name": "pick::C"
+          },
+          "methods": [
+            "combine"
+          ]
+        },
+        {
+          "trait": "pick::Combine",
+          "type_args": [
+            {
+              "kind": "named",
+              "name": "pick::B"
+            }
+          ],
+          "target": {
+            "kind": "host_class",
+            "host": "r",
+            "class": "data.frame",
+            "system": "s3"
+          },
+          "methods": [
+            "combine"
+          ]
+        },
+        {
+          "trait": "pick::Shape",
+          "target": {
+            "kind": "base",
+            "shape": "vector",
+            "element": "double"
+          },
+          "methods": [
+            "shape"
+          ]
+        },
+        {
+          "trait": "pick::Shape",
+          "target": {
+            "kind": "base",
+            "shape": "matrix",
+            "element": "double"
+          },
+          "methods": [
+            "shape"
+          ]
+        },
+        {
+          "trait": "pick::Shape",
+          "target": {
+            "kind": "base",
+            "shape": "matrix"
+          },
+          "methods": [
+            "shape"
+          ]
+        },
+        {
+          "trait": "pick::Shape",
+          "target": {
+            "kind": "host_class",
+            "host": "r",
+            "class": "list",
+            "system": "implicit"
+          },
+          "methods": [
+            "shape"
+          ]
+        }
+      ]
+    },
+    {
+      "$ir": 1,
+      "namespace": "qa",
+      "types": [
+        {
+          "kind": "struct",
+          "name": "A3",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "a",
+              "type": {
+                "kind": "double"
+              },
+              "description": "",
+              "inherited_from": "pick::A"
+            },
+            {
+              "name": "a3",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ],
+          "extends": "pick::A"
+        }
+      ],
+      "impls": [
+        {
+          "trait": "pick::Combine",
+          "type_args": [
+            {
+              "kind": "named",
+              "name": "pick::B"
+            }
+          ],
+          "target": {
+            "kind": "named",
+            "name": "qa::A3"
+          },
+          "methods": [
+            "combine"
+          ]
+        }
+      ]
+    },
+    {
+      "$ir": 1,
+      "namespace": "qb",
+      "types": [
+        {
+          "kind": "struct",
+          "name": "B3",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "b",
+              "type": {
+                "kind": "double"
+              },
+              "description": "",
+              "inherited_from": "pick::B"
+            },
+            {
+              "name": "b3",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ],
+          "extends": "pick::B"
+        }
+      ],
+      "impls": [
+        {
+          "trait": "pick::Combine",
+          "type_args": [
+            {
+              "kind": "named",
+              "name": "qb::B3"
+            }
+          ],
+          "target": {
+            "kind": "named",
+            "name": "pick::A"
+          },
+          "methods": [
+            "combine"
+          ]
+        }
+      ]
     }
   ],
   "cases": [
@@ -1132,6 +1638,663 @@
       },
       "expect": {
         "refusal": "method_missing"
+      }
+    },
+    {
+      "id": "exact-tuple",
+      "description": "Each argument of a type an impl names.",
+      "op": "resolve",
+      "type": "pick::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "pick::A",
+          "pick::B"
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "pick::A"
+          },
+          {
+            "kind": "named",
+            "name": "pick::B"
+          }
+        ]
+      }
+    },
+    {
+      "id": "more-specific-first",
+      "description": "A child in the first position.",
+      "op": "resolve",
+      "type": "pick::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "pick::A1",
+          "pick::B"
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "pick::A1"
+          },
+          {
+            "kind": "named",
+            "name": "pick::B"
+          }
+        ]
+      }
+    },
+    {
+      "id": "through-ancestors",
+      "description": "Children in both positions, served by the meet of their parents.",
+      "op": "resolve",
+      "type": "pick::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "pick::A2",
+          "pick::B1"
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "pick::A1"
+          },
+          {
+            "kind": "named",
+            "name": "pick::B1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "grandchild-first",
+      "description": "A grandchild in the first position.",
+      "op": "resolve",
+      "type": "pick::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "pick::A2",
+          "pick::B"
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "pick::A1"
+          },
+          {
+            "kind": "named",
+            "name": "pick::B"
+          }
+        ]
+      }
+    },
+    {
+      "id": "any-position",
+      "description": "A position any matches a value of another type, and a host-class position matches no value of an R8 type.",
+      "op": "resolve",
+      "type": "pick::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "pick::C",
+          "pick::A"
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "pick::C"
+          },
+          {
+            "kind": "any"
+          }
+        ]
+      }
+    },
+    {
+      "id": "any-position-null",
+      "description": "A position any matches a value no type names.",
+      "op": "resolve",
+      "type": "pick::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "pick::C",
+          null
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "pick::C"
+          },
+          {
+            "kind": "any"
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-impl",
+      "description": "No impl applies: the call has no method.",
+      "op": "resolve",
+      "type": "pick::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "pick::B",
+          "pick::A"
+        ]
+      },
+      "expect": {
+        "refusal": "method_missing"
+      }
+    },
+    {
+      "id": "single-dispatch-ancestor",
+      "description": "A child served by its parent's impl.",
+      "op": "resolve",
+      "type": "pick::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          "pick::A1"
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "pick::A"
+          }
+        ]
+      }
+    },
+    {
+      "id": "single-dispatch-own",
+      "description": "A grandchild with its own impl.",
+      "op": "resolve",
+      "type": "pick::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          "pick::A2"
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "pick::A2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "tuple-host-class",
+      "description": "An object whose class vector holds a class an impl names.",
+      "op": "resolve",
+      "type": "pick::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          {
+            "classes": [
+              "tbl_df",
+              "tbl",
+              "data.frame"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "host_class",
+            "host": "r",
+            "class": "data.frame",
+            "system": "s3"
+          }
+        ]
+      }
+    },
+    {
+      "id": "host-class-none",
+      "description": "An object of no class an impl names.",
+      "op": "resolve",
+      "type": "pick::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          {
+            "classes": [
+              "matrix",
+              "array"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "refusal": "method_missing"
+      }
+    },
+    {
+      "id": "non-prefix-positions",
+      "description": "A trait that dispatches on its first and third arguments.",
+      "op": "resolve",
+      "type": "pick::Place",
+      "input": {
+        "method": "place",
+        "args": [
+          "pick::A2",
+          "pick::C"
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "pick::A"
+          },
+          {
+            "kind": "named",
+            "name": "pick::C"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ambiguous-across-namespaces",
+      "description": "Impls of two namespaces, each more specific in one position.",
+      "op": "resolve",
+      "type": "pick::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "qa::A3",
+          "qb::B3"
+        ]
+      },
+      "expect": {
+        "refusal": "dispatch_ambiguous",
+        "impls": [
+          [
+            {
+              "kind": "named",
+              "name": "qa::A3"
+            },
+            {
+              "kind": "named",
+              "name": "pick::B"
+            }
+          ],
+          [
+            {
+              "kind": "named",
+              "name": "pick::A"
+            },
+            {
+              "kind": "named",
+              "name": "qb::B3"
+            }
+          ]
+        ],
+        "meet": [
+          {
+            "kind": "named",
+            "name": "qa::A3"
+          },
+          {
+            "kind": "named",
+            "name": "qb::B3"
+          }
+        ]
+      }
+    },
+    {
+      "id": "other-namespace-impl",
+      "description": "An impl of another namespace for its own child type.",
+      "op": "resolve",
+      "type": "pick::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "qa::A3",
+          "pick::B"
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "qa::A3"
+          },
+          {
+            "kind": "named",
+            "name": "pick::B"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ambiguous-with-trait-namespace",
+      "description": "An impl of another namespace and one of the trait's, each more specific in one position.",
+      "op": "resolve",
+      "type": "pick::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "qa::A3",
+          "pick::B1"
+        ]
+      },
+      "expect": {
+        "refusal": "dispatch_ambiguous",
+        "impls": [
+          [
+            {
+              "kind": "named",
+              "name": "pick::A"
+            },
+            {
+              "kind": "named",
+              "name": "pick::B1"
+            }
+          ],
+          [
+            {
+              "kind": "named",
+              "name": "qa::A3"
+            },
+            {
+              "kind": "named",
+              "name": "pick::B"
+            }
+          ]
+        ],
+        "meet": [
+          {
+            "kind": "named",
+            "name": "qa::A3"
+          },
+          {
+            "kind": "named",
+            "name": "pick::B1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "host-class-second",
+      "description": "A host class in the second position, more specific than any.",
+      "op": "resolve",
+      "type": "pick::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "pick::C",
+          {
+            "classes": [
+              "tbl_df",
+              "tbl",
+              "data.frame"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "pick::C"
+          },
+          {
+            "kind": "host_class",
+            "host": "r",
+            "class": "data.frame",
+            "system": "s3"
+          }
+        ]
+      }
+    },
+    {
+      "id": "host-class-second-other",
+      "description": "An object of another class in the second position: any.",
+      "op": "resolve",
+      "type": "pick::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "pick::C",
+          {
+            "classes": [
+              "matrix",
+              "array",
+              "double",
+              "numeric"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "pick::C"
+          },
+          {
+            "kind": "any"
+          }
+        ]
+      }
+    },
+    {
+      "id": "host-class-first",
+      "description": "A host class in the first position and an R8 type's child in the second.",
+      "op": "resolve",
+      "type": "pick::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          {
+            "classes": [
+              "data.frame"
+            ]
+          },
+          "pick::B1"
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "host_class",
+            "host": "r",
+            "class": "data.frame",
+            "system": "s3"
+          },
+          {
+            "kind": "named",
+            "name": "pick::B"
+          }
+        ]
+      }
+    },
+    {
+      "id": "forged-class",
+      "description": "An object whose class vector names an R8 type is not a value of that type.",
+      "op": "resolve",
+      "type": "pick::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          {
+            "classes": [
+              "pick::A",
+              "r8_value"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "refusal": "method_missing"
+      }
+    },
+    {
+      "id": "base-vector-exact",
+      "description": "A vector of doubles matches the position of its kind.",
+      "op": "resolve",
+      "type": "pick::Shape",
+      "input": {
+        "method": "shape",
+        "args": [
+          {
+            "base": {
+              "storage": "double",
+              "dims": 0
+            }
+          }
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "base",
+            "shape": "vector",
+            "element": "double"
+          }
+        ]
+      }
+    },
+    {
+      "id": "base-matrix-exact",
+      "description": "A matrix of doubles matches a matrix of doubles before a matrix of any element.",
+      "op": "resolve",
+      "type": "pick::Shape",
+      "input": {
+        "method": "shape",
+        "args": [
+          {
+            "base": {
+              "storage": "double",
+              "dims": 2
+            }
+          }
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "base",
+            "shape": "matrix",
+            "element": "double"
+          }
+        ]
+      }
+    },
+    {
+      "id": "base-matrix-any",
+      "description": "A matrix of integers matches a matrix of any element.",
+      "op": "resolve",
+      "type": "pick::Shape",
+      "input": {
+        "method": "shape",
+        "args": [
+          {
+            "base": {
+              "storage": "integer",
+              "dims": 2
+            }
+          }
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "base",
+            "shape": "matrix"
+          }
+        ]
+      }
+    },
+    {
+      "id": "base-array-not-matrix",
+      "description": "An array matches no matrix position and no vector position.",
+      "op": "resolve",
+      "type": "pick::Shape",
+      "input": {
+        "method": "shape",
+        "args": [
+          {
+            "base": {
+              "storage": "double",
+              "dims": 3
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refusal": "method_missing"
+      }
+    },
+    {
+      "id": "base-vector-other-element",
+      "description": "A vector of integers matches no vector of doubles.",
+      "op": "resolve",
+      "type": "pick::Shape",
+      "input": {
+        "method": "shape",
+        "args": [
+          {
+            "base": {
+              "storage": "integer",
+              "dims": 0
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refusal": "method_missing"
+      }
+    },
+    {
+      "id": "base-implicit-class",
+      "description": "An implicit class matches an object of its kind without dim.",
+      "op": "resolve",
+      "type": "pick::Shape",
+      "input": {
+        "method": "shape",
+        "args": [
+          {
+            "base": {
+              "storage": "list",
+              "dims": 0
+            }
+          }
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "host_class",
+            "host": "r",
+            "class": "list",
+            "system": "implicit"
+          }
+        ]
       }
     },
     {
