@@ -1035,18 +1035,15 @@ impl Diagnostic {
     }
 
     /// The record of its JSON object ([`Diagnostic::to_json`]), or `None`
-    /// where it does not read. A suggestion's `call` is a call document, or a
+    /// where it does not read, a severity other than those that
+    /// [`Severity::name`] writes included. A suggestion's `call` is a call document, or a
     /// string, the line of the host that wrote the record, as
     /// `R8::Diagnostic` holds it, which every syntax writes as it stands
     /// ([`call::CallExpr::Source`]); a call document that does not read
     /// ([`call::DocumentFault`]) makes the record `None`.
     pub fn from_json(v: &Value) -> Option<Diagnostic> {
         let text = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
-        let severity = match v.get("severity")?.as_str()? {
-            "warning" => Severity::Warning,
-            "info" => Severity::Info,
-            _ => Severity::Error,
-        };
+        let severity = Severity::from_name(v.get("severity")?.as_str()?)?;
         Some(Diagnostic {
             code: text("code")?,
             kind: Kind::from_name(v.get("kind")?.as_str()?)?,
@@ -1481,7 +1478,20 @@ mod tests {
                 headline: "`n` fails its declared type.".into(),
             }),
         };
-        assert_eq!(Diagnostic::from_json(&d.to_json(&Neutral)), Some(d));
+        assert_eq!(Diagnostic::from_json(&d.to_json(&Neutral)), Some(d.clone()));
+        // Each severity reads as written; an unknown severity, which read as
+        // an error, makes the record `None`.
+        for severity in [Severity::Error, Severity::Warning, Severity::Info] {
+            let mut v = d.to_json(&Neutral);
+            v["severity"] = severity.name().into();
+            assert_eq!(
+                Diagnostic::from_json(&v).map(|r| r.severity),
+                Some(severity)
+            );
+        }
+        let mut v = d.to_json(&Neutral);
+        v["severity"] = "fatal".into();
+        assert_eq!(Diagnostic::from_json(&v), None);
     }
 
     /// A suggestion of an action of a host reads back as its words in the

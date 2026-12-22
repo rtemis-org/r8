@@ -388,6 +388,25 @@ test_that("a suggestion writes the call with the caller's expressions of its arg
     paste(1:60, collapse = ", ")
   )
   expect_identical(refused(eval(str2lang(long))), admits("x", "tys$site"))
+  # Code that R writes on more than one line, such as a `{` of two statements,
+  # keeps the parameter's name, as does code of more than 500 characters: a
+  # suggestion writes only code that parses, on one line.
+  expect_identical(
+    refused(r8set(
+      {
+        d <- dat
+        d
+      },
+      list(site = site),
+      types = tys
+    )),
+    admits("x", "tys$site")
+  )
+  wide <- sprintf(
+    "r8set(r8to_raven(data.frame(id = 1:3, note = \"%s\")), list(site = site), types = tys)",
+    strrep("a", 600L)
+  )
+  expect_identical(refused(eval(str2lang(wide))), admits("x", "tys$site"))
   # do.call() gives values, not expressions: the parameter's name and the type.
   expect_identical(
     refused(do.call(r8set, list(dat, list(site = site), types = tys))),
@@ -732,7 +751,7 @@ test_that("a message that the core refuses is an internal error naming the refus
     "the catalog holds no message of the key `no_such_message`",
     "the message `compiled_error` is an error, which the host raises as a warning",
     "the fact `fields` of the message `unknown_column` holds values other than strings",
-    "the fact `plan` of the message `internal_companion` is a value other than one `TRUE` or `FALSE`"
+    "the fact `plan` of the message `internal_companion` is not one logical value"
   )
   for (i in seq_along(refused)) {
     r <- refused[[i]]
@@ -793,7 +812,7 @@ test_that("the problems of a value read from another object are an internal fail
   # refused.
   expect_error(
     .Call(R8:::wrap__r8_value_errors_frame, NULL, list(input_hints = NA)),
-    "the fact `input_hints` of the message `r8_value_errors_frame` is a value other than one `TRUE` or `FALSE`",
+    "the fact `input_hints` of the message `r8_value_errors_frame` is not one logical value",
     fixed = TRUE
   )
 })

@@ -122,10 +122,23 @@ fn expression(x: SEXP) -> Option<CallExpr> {
                 _ => {
                     let mut n = Vec::new();
                     lengths(x, &mut n);
-                    caller_code(&crate::fieldtype::deparse(x), &n)
+                    caller_code(&one_line(x)?, &n)
                 }
             }
         }
+        _ => None,
+    }
+}
+
+/// The R expression `x` -> its code where R writes it on one line,
+/// `deparse(x, 500L)`, whose second argument is `width.cutoff`; `None` where
+/// it spans more, such as a `{` of two statements, whose lines joined on one
+/// would not parse. `x` is quoted, so that R does not evaluate it.
+fn one_line(x: SEXP) -> Option<String> {
+    let quoted = lang!("quote", Robj::from_sexp(x));
+    let lines = call!("deparse", quoted, 500i32).ok()?;
+    match lines.as_str_vector()?.as_slice() {
+        [line] => Some(line.to_string()),
         _ => None,
     }
 }

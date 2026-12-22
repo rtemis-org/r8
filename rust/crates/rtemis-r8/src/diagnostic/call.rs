@@ -1061,13 +1061,20 @@ pub fn suggested(e: CallExpr) -> Option<CallExpr> {
     (leaves(&e) <= crate::problem::SUGGESTED).then_some(e)
 }
 
+/// The most characters of the caller's code that a suggestion writes
+/// ([`caller_code`]), the width at which R's `deparse1()` writes one line.
+const CALLER_CHARACTERS: usize = 500;
+
 /// `text` and `lengths`, the caller's code and the length of each value it
 /// writes -> its [`CallExpr::Source`], or `None` where the values number more
-/// than [`crate::problem::SUGGESTED`], so that a suggestion keeps the
+/// than [`crate::problem::SUGGESTED`] or the code holds more than
+/// [`CALLER_CHARACTERS`] characters, so that a suggestion keeps the
 /// parameter's name in place of code it would not write in full.
 /// spec: R8/cleanup#the-calls-of-suggestions
 pub fn caller_code(text: &str, lengths: &[usize]) -> Option<CallExpr> {
-    (lengths.iter().sum::<usize>() <= crate::problem::SUGGESTED).then(|| source(text))
+    (lengths.iter().sum::<usize>() <= crate::problem::SUGGESTED
+        && text.chars().count() <= CALLER_CHARACTERS)
+        .then(|| source(text))
 }
 
 /// The items of a vector that a writer writes, each by `write`: every item of
@@ -1213,6 +1220,11 @@ mod tests {
         let at = |n: usize| caller_code("c(...)", &vec![1; n]);
         assert_eq!(at(50), Some(source("c(...)")));
         assert_eq!(at(51), None);
+        // One value of 500 characters is code, and of 501 none, where the
+        // values alone admitted it.
+        let long = |n: usize| format!("\"{}\"", "a".repeat(n - 2));
+        assert_eq!(caller_code(&long(500), &[1]), Some(source(&long(500))));
+        assert_eq!(caller_code(&long(501), &[1]), None);
     }
 
     /// A member of the caller's value is written in each syntax, reads back

@@ -338,7 +338,7 @@ impl fmt::Display for FactError {
             ),
             FactProblem::NotLogical => write!(
                 f,
-                "the fact `{fact}` of the message `{key}` is a value other than one `TRUE` or `FALSE`"
+                "the fact `{fact}` of the message `{key}` is not one logical value"
             ),
             FactProblem::Lengths {
                 found,
@@ -1776,7 +1776,7 @@ mod tests {
             flag_of("value_problems", "table", Some(None))
                 .unwrap_err()
                 .to_string(),
-            "the fact `table` of the message `value_problems` is a value other than one `TRUE` or `FALSE`"
+            "the fact `table` of the message `value_problems` is not one logical value"
         );
     }
 }
