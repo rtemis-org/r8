@@ -4,8 +4,8 @@
 //! internal, and R8's tests alone call them: a test runs against any build of
 //! R8, a build for CRAN included.
 
-use extendr_api::prelude::*;
 use extendr_api::Result;
+use extendr_api::prelude::*;
 use rtemis_r8::canonical::canonical_text;
 use rtemis_r8::ir::build::BuildError;
 use rtemis_r8::ir::json::forms::DocumentForm;
