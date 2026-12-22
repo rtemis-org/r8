@@ -81,6 +81,20 @@ test_that("types and impls in Rust register, dispatch, persist, and cross worker
     )
   )
   expect_true("current" %in% out, info = paste(out, collapse = "\n"))
+  # A constant that R's source cannot spell refuses the generation before it
+  # reads the document: the refusal of the core's check for a document whose
+  # rule holds a nested array (`ir::check_r_source()`), raised by R.
+  out <- run_r(
+    lib,
+    c(
+      sprintf("p <- %s", deparse(normalizePath(pkg))),
+      "facts <- list(q = 'r8pkgR::Interval', at = '/rules/0/invariant/in/1', constant = '[[1, 2], 3]', cause = 'an array that holds an array')",
+      "refused <- structure(list(record = R8:::r8_message('rule_constant_unspellable', facts, 'error')), class = 'r8_refused')",
+      "e <- testthat::with_mocked_bindings(tryCatch(R8::r8document_rust(path = p, check = TRUE), error = identity), r8_exports_unspellable = function(ptr, ns) refused, .package = 'R8')",
+      "cat('unspellable', inherits(e, 'r8_error_rule_constant_unspellable'), '\\n')"
+    )
+  )
+  expect_true("unspellable TRUE " %in% out, info = paste(out, collapse = "\n"))
   copy <- tempfile("r8pkgR")
   dir.create(file.path(copy, "R"), recursive = TRUE)
   dir.create(file.path(copy, "src"))

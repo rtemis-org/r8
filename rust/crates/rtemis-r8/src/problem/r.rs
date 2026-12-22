@@ -23,6 +23,7 @@ use super::kind::ValueKind;
 use super::{Held, Lit, Segment, Syntax};
 use crate::diagnostic::call::{CallExpr, Writer, is_scalar};
 use crate::duration::DurationUnit;
+use crate::ir::Logic;
 use crate::rules::Shown;
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -129,6 +130,85 @@ pub fn r_member_object(object: CallExpr, head: Option<&str>) -> CallExpr {
     match (object, head) {
         (CallExpr::Source(code), Some(h)) if looser(h) => CallExpr::Source(format!("({code})")),
         (object, _) => object,
+    }
+}
+
+/// What R's source cannot spell of a constant of a rule's expression, which
+/// the generation of R's source refuses (`rule_constant_unspellable`,
+/// [`crate::ir::check_r_source`]).
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unspellable {
+    /// An array that holds an array: R's `c()` of vectors is one flat vector.
+    NestedArray,
+    /// An array that holds `null`: R's `c(1, NA)` is refused as a rule's
+    /// constant (`rule_array_na`).
+    NullInArray,
+    /// A string that holds U+0000, which no R string holds.
+    NulInString,
+}
+
+impl Unspellable {
+    /// The noun of the constant in a message.
+    pub(crate) fn noun(self) -> &'static str {
+        match self {
+            Unspellable::NestedArray => "an array that holds an array",
+            Unspellable::NullInArray => "an array that holds `null`",
+            Unspellable::NulInString => "a string that holds U+0000",
+        }
+    }
+}
+
+/// The refusal of the string `s` where it holds U+0000, which no R string
+/// holds: the sentence that a writer of R's objects gives in place of the
+/// string, since R's `mkChar()` raises an R error for it. `None` for every
+/// other string.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+pub fn r_string_refusal(s: &str) -> Option<String> {
+    s.contains('\0').then(|| {
+        format!(
+            "{} is {}, which no R string holds",
+            crate::rules::text::text_in(&Logic::String(s.into()), &super::Neutral),
+            Unspellable::NulInString.noun()
+        )
+    })
+}
+
+/// The first constant of `e`, in the order of its operands, that R's source
+/// cannot spell: its JSON Pointer below `e`, the constant, and what R cannot
+/// spell of it. An array is the constant of an array or a `null` that it
+/// holds, and a string is its own.
+pub(crate) fn unspellable(e: &Logic) -> Option<(String, &Logic, Unspellable)> {
+    let is_nul = |s: &str| s.contains('\0');
+    match e {
+        Logic::String(s) if is_nul(s) => Some((String::new(), e, Unspellable::NulInString)),
+        Logic::Array(items) => {
+            if let Some(cause) = items.iter().find_map(|item| match item {
+                Logic::Array(_) => Some(Unspellable::NestedArray),
+                Logic::Null => Some(Unspellable::NullInArray),
+                _ => None,
+            }) {
+                return Some((String::new(), e, cause));
+            }
+            items.iter().enumerate().find_map(|(i, item)| {
+                unspellable(item).map(|(at, c, cause)| (format!("/{i}{at}"), c, cause))
+            })
+        }
+        Logic::Call { op, args } => args.iter().enumerate().find_map(|(i, a)| {
+            unspellable(a).map(|(at, c, cause)| {
+                (
+                    format!("/{}/{i}{at}", super::pointer_token(op.as_str())),
+                    c,
+                    cause,
+                )
+            })
+        }),
+        Logic::Null
+        | Logic::Bool(_)
+        | Logic::Integer(_)
+        | Logic::Double(_)
+        | Logic::String(_)
+        | Logic::Path(_) => None,
     }
 }
 
@@ -1336,5 +1416,16 @@ mod tests {
         );
         assert_eq!(s.call(&reference("if")), "`if`");
         assert_eq!(s.call(&"\u{1}\u{2fffe}".into()), "\"\\u0001\\U{02fffe}\"");
+    }
+
+    /// A string that holds U+0000 is refused with the core's sentence, the
+    /// string in r8's notation; every other string passes.
+    #[test]
+    fn a_string_that_holds_u0000_is_refused() {
+        assert_eq!(
+            r_string_refusal("a\0b").as_deref(),
+            Some("\"a\\0b\" is a string that holds U+0000, which no R string holds")
+        );
+        assert_eq!(r_string_refusal("a\u{1}b"), None);
     }
 }

@@ -152,6 +152,23 @@ messages! {
         m.field
     );
 
+    /// A rule or a computed expression of the compiled exports holds a
+    /// constant that R's source cannot spell ([`crate::ir::check_r_source`]).
+    RuleConstantUnspellable = "rule_constant_unspellable" {
+        /// The type's qualified name.
+        q: String,
+        /// The constant's JSON Pointer into the type's declaration.
+        at: String,
+        /// The constant in r8's rule text.
+        constant: String,
+        /// What R's source cannot spell of the constant.
+        cause: String,
+    }
+    |m, s| format!(
+        "The expression of `{}` at `{}` holds the constant `{}`, {}, which R's source cannot spell; the declaration reads in r8's text and from its record.",
+        m.q, m.at, m.constant, m.cause
+    );
+
     /// `r8document_rust()` runs in a session that has the package loaded.
     PackageLoaded = "package_loaded" {
         /// The package.

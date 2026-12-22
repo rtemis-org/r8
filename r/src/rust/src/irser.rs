@@ -96,6 +96,16 @@ fn charsxp(s: &str) -> SEXP {
     unsafe { Rf_mkCharLenCE(s.as_ptr().cast(), s.len() as i32, cetype_t::CE_UTF8) }
 }
 
+/// `s`, refused where it holds U+0000 with the core's sentence
+/// (`r_string_refusal()`): R's `Rf_mkCharLenCE()` raises an R error for it,
+/// which would unwind over this serializer's frames.
+fn r_text(s: &str) -> std::result::Result<&str, Error> {
+    match rtemis_r8::problem::r::r_string_refusal(s) {
+        Some(refusal) => Err(Error(refusal)),
+        None => Ok(s),
+    }
+}
+
 fn string(s: &str) -> SEXP {
     unsafe {
         let out = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, 1));
@@ -321,10 +331,10 @@ impl ser::Serializer for Ser {
         Ok(real(v))
     }
     fn serialize_char(self, v: char) -> Out {
-        Ok(string(&v.to_string()))
+        Ok(string(r_text(&v.to_string())?))
     }
     fn serialize_str(self, v: &str) -> Out {
-        Ok(string(v))
+        Ok(string(r_text(v)?))
     }
     fn serialize_bytes(self, v: &[u8]) -> Out {
         unsafe {
@@ -451,7 +461,7 @@ impl ser::Serializer for KeyText {
     type SerializeStructVariant = ser::Impossible<String, Error>;
 
     fn serialize_str(self, v: &str) -> std::result::Result<String, Error> {
-        Ok(v.to_string())
+        Ok(r_text(v)?.to_string())
     }
     fn serialize_unit_variant(
         self,
@@ -621,5 +631,21 @@ impl ser::SerializeStructVariant for ListW {
     }
     fn end(self) -> Out {
         self.finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::r_text;
+
+    /// A string that holds U+0000 is refused, before R's `mkChar()`, with the
+    /// core's sentence; every other string passes.
+    #[test]
+    fn a_string_that_holds_u0000_is_refused_before_r() {
+        assert_eq!(
+            r_text("a\0b").map_err(|e| e.to_string()),
+            Err("\"a\\0b\" is a string that holds U+0000, which no R string holds".to_string())
+        );
+        assert_eq!(r_text("a\u{1}b").map_err(|e| e.to_string()), Ok("a\u{1}b"));
     }
 }

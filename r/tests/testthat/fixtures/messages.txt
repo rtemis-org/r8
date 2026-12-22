@@ -2619,6 +2619,11 @@ class: r8_error_rule_constant_infinite r8_declaration_error r8_error error condi
 kind: declaration
 A number in a rule is finite. [rule_constant_infinite]
 
+## rule_constant_unspellable (error)
+class: r8_error_rule_constant_unspellable r8_declaration_error r8_error error condition
+kind: declaration
+The expression of `ns::S` at `/rules/1/invariant/in/1` holds the constant `[["x"], "y"]`, an array that holds an array, which R's source cannot spell; the declaration reads in r8's text and from its record. [rule_constant_unspellable]
+
 ## rule_description_invalid (error)
 class: r8_error_rule_description_invalid r8_declaration_error r8_error error condition
 kind: declaration

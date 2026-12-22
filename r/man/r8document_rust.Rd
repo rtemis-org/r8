@@ -49,6 +49,11 @@ declaration hash of every type with the exports' hash, so it runs in an R
 session of its own, without the package loaded:
 \verb{Rscript -e "R8::r8document_rust()"}, after \code{pkgbuild::compile_dll()}
 and before roxygen.
+
+A rule or a computed expression whose constant R's source cannot spell, an
+array that holds an array or a missing value, or a string that holds U+0000, is
+refused (\code{rule_constant_unspellable}); such a declaration reads in r8's rule
+text and from its record.
 }
 \examples{
 \dontrun{

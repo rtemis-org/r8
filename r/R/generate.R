@@ -38,6 +38,11 @@
 #' `Rscript -e "R8::r8document_rust()"`, after `pkgbuild::compile_dll()`
 #' and before roxygen.
 #'
+#' A rule or a computed expression whose constant R's source cannot spell, an
+#' array that holds an array or a missing value, or a string that holds U+0000, is
+#' refused (`rule_constant_unspellable`); such a declaration reads in r8's rule
+#' text and from its record.
+#'
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -102,6 +107,7 @@ r8document_rust <- function(..., path = ".", check = FALSE) {
       pkg = pkg
     )
   }
+  unwrap(r8_exports_unspellable(ptr, namespace))
   doc <- r8_exports_document(ptr, namespace)
   .r8_render_refs[["map"]] <- c(
     foreign_refs(doc, path),

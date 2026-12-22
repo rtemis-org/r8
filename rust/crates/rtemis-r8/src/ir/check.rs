@@ -282,6 +282,10 @@ struct Checker<'a> {
     /// The document's types by name, for `check_defaults()`; `None` where
     /// the caller runs it with its own lookup, or not at all.
     defaults: Option<Indexed<'a>>,
+    /// The constants that R's source cannot spell, each with its path, its
+    /// text in r8's notation, and its cause, where the traversal is that of
+    /// [`check_r_source`]; `None` for a declaration's check.
+    unspellable: Option<Vec<(String, String, crate::problem::r::Unspellable)>>,
 }
 
 /// A document's types indexed by name: the lookup of `check_defaults()` over
@@ -337,6 +341,17 @@ impl crate::rules::TypeLookup for Indexed<'_> {
 }
 
 impl Checker<'_> {
+    /// In the traversal of [`check_r_source`], records the first constant of
+    /// the expression `e` at `path` that R's source cannot spell.
+    fn r_source(&mut self, e: &crate::ir::Logic, path: &str) {
+        if let Some(found) = &mut self.unspellable
+            && let Some((below, constant, cause)) = crate::problem::r::unspellable(e)
+        {
+            let text = crate::rules::text::text_in(constant, &crate::problem::Neutral);
+            found.push((format!("{path}{below}"), text, cause));
+        }
+    }
+
     fn report(&mut self, path: &str, kind: DeclErrorKind) {
         self.errors.push(DeclError::of_kind(path, kind));
     }
@@ -482,6 +497,7 @@ impl Checker<'_> {
                         },
                     );
                 } else if let Resolve::Computed { expr } = r {
+                    self.r_source(expr, &format!("{fpath}/resolve/expr"));
                     if matches!(&f.ty, FieldType::Option { inner } if matches!(**inner, FieldType::HostClass { .. }))
                     {
                         self.report(
@@ -540,6 +556,12 @@ impl Checker<'_> {
     /// ([`rule_set`]), and an invariant and condition that compile against the
     /// scope, which `of` names.
     fn rules(&mut self, rules: &[RuleDef], scope: &[FieldDef], of: Scope, path: &str) {
+        for (i, r) in rules.iter().enumerate() {
+            self.r_source(&r.invariant, &format!("{path}/{i}/invariant"));
+            if let Some(when) = &r.when {
+                self.r_source(when, &format!("{path}/{i}/when"));
+            }
+        }
         let set = rule_set(rules, path);
         let deep = set.iter().any(|(_, e)| e.code == "too_deep");
         self.errors.extend(set.into_iter().map(|(_, e)| e));
@@ -1598,6 +1620,7 @@ pub fn check_column_type(ty: &FieldType) -> Vec<DeclError> {
         doc: &doc,
         errors: Vec::new(),
         defaults: None,
+        unspellable: None,
     };
     c.field_type(ty, "", false);
     c.errors
@@ -1845,6 +1868,7 @@ pub fn check_type(doc: &IrDocument, index: usize) -> Vec<DeclError> {
         doc,
         errors: Vec::new(),
         defaults: None,
+        unspellable: None,
     };
     c.type_name(index);
     let path = format!("/types/{index}");
@@ -1871,9 +1895,45 @@ pub fn check_function(doc: &IrDocument, index: usize) -> Vec<DeclError> {
         doc,
         errors: Vec::new(),
         defaults: None,
+        unspellable: None,
     };
     c.function_def(index);
     c.errors
+}
+
+/// The refusal `rule_constant_unspellable` of each constant of the rules and
+/// the computed expressions of `doc`'s types that R's source cannot spell: an
+/// array that holds an array or `null`, and a string that holds U+0000. The
+/// traversal is the declaration's check's, and its problems are left out.
+/// `r8document_rust()` raises the first before it writes R's source; the
+/// declaration reads in r8's text and from its record.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+pub fn check_r_source(
+    doc: &IrDocument,
+) -> Vec<crate::diagnostic::messages::r_package::RuleConstantUnspellable> {
+    let mut out = Vec::new();
+    for (i, t) in doc.types.iter().enumerate() {
+        let mut c = Checker {
+            doc,
+            errors: Vec::new(),
+            defaults: None,
+            unspellable: Some(Vec::new()),
+        };
+        let path = format!("/types/{i}");
+        c.type_def(t, &path);
+        let q = format!("{}::{}", doc.namespace, t.name());
+        for (at, constant, cause) in c.unspellable.into_iter().flatten() {
+            out.push(
+                crate::diagnostic::messages::r_package::RuleConstantUnspellable {
+                    q: q.clone(),
+                    at: at.strip_prefix(&path).unwrap_or(&at).to_string(),
+                    constant,
+                    cause: cause.noun().to_string(),
+                },
+            );
+        }
+    }
+    out
 }
 
 /// Checks one IR document and returns every problem found, in document
@@ -1895,6 +1955,7 @@ fn check_whole(doc: &IrDocument, defaults: bool) -> Vec<DeclError> {
         doc,
         errors: Vec::new(),
         defaults: defaults.then(|| Indexed::new(doc)),
+        unspellable: None,
     };
     c.names();
     for (i, t) in doc.types.iter().enumerate() {
@@ -2045,6 +2106,7 @@ pub fn check_trait(doc: &IrDocument, index: usize) -> Vec<DeclError> {
         doc,
         errors: Vec::new(),
         defaults: None,
+        unspellable: None,
     };
     let path = format!("/traits/{index}");
     c.trait_name(index);
@@ -2099,5 +2161,78 @@ mod tests {
         let errors = check_document(&doc);
         let got: Vec<(&str, &str)> = errors.iter().map(|e| (e.code, e.path.as_str())).collect();
         assert_eq!(got, [("resolve_position", "/types/0/columns/0/resolve")]);
+    }
+
+    /// `check_r_source()` refuses each constant that R's source cannot spell,
+    /// in a computed expression, a struct's rule and its condition, a table's
+    /// rule, and a variant's rule, at its place below its type, and accepts the constants
+    /// beside them that R spells; the declaration's check accepts them all.
+    #[test]
+    fn the_constants_that_r_cannot_spell_are_refused_at_their_places() {
+        let text = r#"{"$ir": 1, "namespace": "ns", "types": [
+            {"kind": "struct", "name": "S", "version": 1, "fields": [
+                {"name": "a", "type": {"kind": "character"}},
+                {"name": "b", "type": {"kind": "option", "inner": {"kind": "character"}},
+                 "resolve": {"policy": "computed",
+                   "expr": {"cat": [{"val": ["a"]}, "-", "x\u0000"]}}}],
+             "rules": [
+                {"invariant": {"in": [{"val": ["a"]}, ["x", "y"]]}},
+                {"invariant": {"in": [{"val": ["a"]}, [["x"], "y"]]},
+                 "when": {"in": [{"val": ["a"]}, ["x", null]]}}]},
+            {"kind": "table", "name": "T", "version": 1,
+             "columns": [{"name": "a", "type": {"kind": "integer"}}],
+             "rules": [
+                {"invariant": {"in": [{"val": ["a"]}, [{"$integer": 1}, null]]}},
+                {"invariant": {"in": [{"val": ["a"]}, [{"$integer": 1}, {"$integer": 2}]]}}]},
+            {"kind": "enum", "name": "E", "version": 1, "variants": [
+                {"name": "V", "kind": "struct",
+                 "fields": [{"name": "a", "type": {"kind": "character"}}],
+                 "rules": [
+                    {"invariant": {"===": [{"val": ["a"]}, "a"]}},
+                    {"invariant": {"!==": [{"val": ["a"]}, "a\u0000b"]}}]}]}]}"#;
+        let doc = IrDocument::from_json(text, &crate::rules::NoLookup).expect("a document");
+        assert_eq!(check_document(&doc), []);
+        let got: Vec<[String; 4]> = check_r_source(&doc)
+            .into_iter()
+            .map(|m| [m.q, m.at, m.constant, m.cause])
+            .collect();
+        let row = |q: &str, at: &str, constant: &str, cause: &str| {
+            [q, at, constant, cause].map(str::to_string)
+        };
+        assert_eq!(
+            got,
+            [
+                row(
+                    "ns::S",
+                    "/fields/1/resolve/expr/cat/2",
+                    r#""x\0""#,
+                    "a string that holds U+0000"
+                ),
+                row(
+                    "ns::S",
+                    "/rules/1/invariant/in/1",
+                    r#"[["x"], "y"]"#,
+                    "an array that holds an array"
+                ),
+                row(
+                    "ns::S",
+                    "/rules/1/when/in/1",
+                    r#"["x", null]"#,
+                    "an array that holds `null`"
+                ),
+                row(
+                    "ns::T",
+                    "/rules/0/invariant/in/1",
+                    "[1, null]",
+                    "an array that holds `null`"
+                ),
+                row(
+                    "ns::E",
+                    "/variants/0/rules/1/invariant/!==/1",
+                    r#""a\0b""#,
+                    "a string that holds U+0000"
+                ),
+            ]
+        );
     }
 }

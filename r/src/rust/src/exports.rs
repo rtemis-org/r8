@@ -506,6 +506,44 @@ fn r8_impl_signatures_refused(
     Ok(crate::table::refusal(&d))
 }
 
+/// The refusal `rule_constant_unspellable` of the first constant of the rules
+/// and computed expressions of an exports table's types that R's source
+/// cannot spell (`rtemis_r8::ir::check_r_source()`), which `r8document_rust()`
+/// raises through `unwrap()` before it reads the document.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+///
+/// @param ptr The external pointer that `r8_exports` returned.
+/// @param ns Character: The package's namespace.
+/// @return An object of class `r8_refused`, or `NULL` where R's source spells
+///   every constant.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_exports_unspellable(ptr: Robj, ns: crate::utf8::Utf8) -> Result<Robj> {
+    let doc = record_document(&ptr, &ns, false)?;
+    let first = rtemis_r8::ir::check_r_source(&doc).into_iter().next();
+    Ok(crate::declare::refused_or_null(first.map(|m| {
+        rtemis_r8::diagnostic::Diagnostic::message(&m, &RSyntax)
+    })))
+}
+
+/// The IR document of the types of the record of the exports table `ptr`,
+/// whose package declares into the namespace `ns`, and of its traits where
+/// `traits`.
+fn record_document(ptr: &Robj, ns: &str, traits: bool) -> Result<IrDocument> {
+    let Declarations {
+        types, traits: t, ..
+    } = record_declarations(&exports_of(ptr)?, ns)?;
+    Ok(IrDocument {
+        ir_version: rtemis_r8::ir::IR_VERSION,
+        namespace: Name::new(ns).map_err(|e| fail(e.to_string()))?,
+        types,
+        traits: if traits { t } else { Vec::new() },
+        impls: Vec::new(),
+        functions: Vec::new(),
+    })
+}
+
 /// The IR document of the declarations of an exports table's record,
 /// as the R lists the declaration functions build.
 ///
@@ -516,17 +554,7 @@ fn r8_impl_signatures_refused(
 /// @noRd
 #[extendr]
 fn r8_exports_document(ptr: Robj, ns: crate::utf8::Utf8) -> Result<Robj> {
-    let ns: &str = &ns;
-    let e = &exports_of(&ptr)?;
-    let Declarations { types, traits, .. } = record_declarations(e, ns)?;
-    let doc = IrDocument {
-        ir_version: rtemis_r8::ir::IR_VERSION,
-        namespace: Name::new(ns).map_err(|e| fail(e.to_string()))?,
-        types,
-        traits,
-        impls: Vec::new(),
-        functions: Vec::new(),
-    };
+    let doc = record_document(&ptr, &ns, true)?;
     // Each default written against the record's types, then the registry's.
     let reg = crate::declare::snapshot()?;
     crate::irser::declaration_to_r(&doc, &*reg).map_err(|e| fail(e.to_string()))
@@ -1360,6 +1388,7 @@ extendr_module! {
     fn r8_register_functions;
     fn r8_rust_signature_text;
     fn r8_clear_external_ptrs;
+    fn r8_exports_unspellable;
     fn r8_exports_document;
     fn r8_exports_compare;
     fn r8_exports_traits;

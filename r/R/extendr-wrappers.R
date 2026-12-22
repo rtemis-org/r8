@@ -1168,6 +1168,20 @@ r8_rust_signature_text <- function(qname) .Call(wrap__r8_rust_signature_text, qn
 #' @noRd
 r8_clear_external_ptrs <- function(ptrs) .Call(wrap__r8_clear_external_ptrs, ptrs)
 
+#' The refusal `rule_constant_unspellable` of the first constant of the rules
+#' and computed expressions of an exports table's types that R's source
+#' cannot spell (`rtemis_r8::ir::check_r_source()`), which `r8document_rust()`
+#' raises through `unwrap()` before it reads the document.
+#' spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+#'
+#' @param ptr The external pointer that `r8_exports` returned.
+#' @param ns Character: The package's namespace.
+#' @return An object of class `r8_refused`, or `NULL` where R's source spells
+#'   every constant.
+#' @keywords internal
+#' @noRd
+r8_exports_unspellable <- function(ptr, ns) .Call(wrap__r8_exports_unspellable, ptr, ns)
+
 #' The IR document of the declarations of an exports table's record,
 #' as the R lists the declaration functions build.
 #'

@@ -289,6 +289,7 @@ pub static ENTRIES: &[Entry] = &[
     record("rule_compares_na", Declaration, Severity::Error),
     record("rule_constant_infinite", Declaration, Severity::Error),
     record("rule_constant_invalid", Declaration, Severity::Error),
+    record("rule_constant_unspellable", Declaration, Severity::Error),
     record("rule_expression_failed", Declaration, Severity::Error),
     record("rule_id_invalid", Declaration, Severity::Error),
     record("rule_indexes_field", Declaration, Severity::Error),
