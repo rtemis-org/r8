@@ -22,6 +22,7 @@
 ^tools/scenarios\.R$
 ^tools/load-time\.R$
 ^tools/rust-attribution\.R$
+^tools/trim-vendor\.R$
 ^tools/notices$
 ^src/\.cargo$
 ^src/rust/vendor$

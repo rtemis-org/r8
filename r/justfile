@@ -6,6 +6,9 @@ pkg := `awk '/^Package:/{print $2; exit}' DESCRIPTION`
 r := env("R", "R")
 rscript := env("RSCRIPT", "Rscript")
 tarball_glob := pkg + "_*.tar.gz"
+# The largest source package that `build` accepts, in bytes: CRAN's limit is
+# 10,000,000.
+tarball_limit := "9500000"
 # The crates of this checkout; tools/config.R and `rust-check` patch the crates.io
 # releases with them. Every recipe exports it to the build.
 export R8_CRATES_PATH := env("R8_CRATES_PATH", canonicalize(justfile_directory() / ".." / "rust" / "crates"))
@@ -134,10 +137,11 @@ scenarios *paths:
     {{ rscript }} tools/scenarios.R {{ paths }}
     @just _msg "Done"
 
-# Build the source tarball
+# Build the source tarball, and fail where it is larger than `tarball_limit`
 build: clean
     @just _msg "─── Building {{ pkg }} package... ───"
     {{ r }} CMD build .
+    @size=$(wc -c < {{ tarball_glob }} | tr -d ' '); echo "The source package holds $size B; its limit is {{ tarball_limit }} B."; [ "$size" -le {{ tarball_limit }} ]
     @just _msg "Done"
 
 # Run R CMD check on the built tarball (pass extra flags, e.g. `just check --as-cran`), with the check of each condition that R8 signals (tests/testthat/helper-conditions.R), as CI runs it, which an empty R8_CHECK_CONDITIONS turns off
@@ -209,7 +213,7 @@ update-crates:
     R8_CRATES_PATH= R8_ORACLE= just check-cran
     @just _msg "Done"
 
-# Vendor Rust crates into src/rust/vendor.tar.xz, and write LICENSE.note and inst/AUTHORS
+# Vendor Rust crates into src/rust/vendor.tar.xz, without their tests, benchmarks, and examples, and write LICENSE.note and inst/AUTHORS
 vendor:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -233,6 +237,7 @@ vendor:
     # compiles every `*.c` of a directory, as that of zstd-sys does, compiles on
     # Linux. The check lists the archive with R's own tar, which shows such files.
     COPYFILE_DISABLE=1 {{ rscript }} -e "rextendr::vendor_crates(overwrite = TRUE, clean = TRUE)"
+    {{ rscript }} tools/trim-vendor.R
     {{ rscript }} -e "n <- utils::untar('src/rust/vendor.tar.xz', list = TRUE, tar = 'internal'); bad <- grep('(^|/)[.]_', n, value = TRUE); if (length(bad) > 0L) stop(length(bad), ' AppleDouble files in src/rust/vendor.tar.xz, such as ', bad[[1L]])"
     {{ rscript }} tools/rust-attribution.R
     just _msg "Done"
