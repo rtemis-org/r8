@@ -4236,6 +4236,243 @@
       }
     },
     {
+      "id": "two-selections-of-one-column",
+      "description": "Two different selections of one column each are refused, since the first written would name the result until the other selects several columns.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "d",
+            "expr": {
+              "-": [
+                {
+                  "mean": [
+                    {
+                      "each": [
+                        "names",
+                        [
+                          "weight"
+                        ]
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "mean": [
+                    {
+                      "each": [
+                        "names",
+                        [
+                          "age"
+                        ]
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "each_two",
+            "path": "/-/1/mean/0/each"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-unnamed-selection-with-another-column",
+      "description": "An unnamed entry whose expression reads a column beside the selected one is refused, as one that reads two columns is.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "expr": {
+              "mean": [
+                {
+                  "-": [
+                    {
+                      "each": [
+                        "names",
+                        [
+                          "weight",
+                          "height"
+                        ]
+                      ]
+                    },
+                    {
+                      "val": [
+                        "age"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "calc_name",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
       "id": "an-unnamed-entry-of-an-operator",
       "description": "An unnamed entry whose outermost operation is no function is refused.",
       "op": "summarize",

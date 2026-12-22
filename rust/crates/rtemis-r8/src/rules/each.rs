@@ -546,6 +546,36 @@ fn expand_entry(
             .hint("write each selection in an entry of its own"),
         )]);
     }
+    // Of two selections of one column each, the first written would name the
+    // result, until the other selects several: the name would depend on the
+    // data.
+    if several.is_empty()
+        && entry.names.is_none()
+        && let [a, b, ..] = &distinct[..]
+    {
+        return Err(vec![RuleError::new(
+            "each_two",
+            b.path.clone(),
+            Fault::wrong(
+                Shape::Form,
+                "an expression",
+                "names its columns by",
+                "one selection",
+            )
+            .found(phrase![
+                expr(a.call),
+                " and ",
+                expr(b.call),
+                ", of one column each",
+            ])
+            .hint(phrase![
+                "state the column's name with ",
+                name("names"),
+                " of ",
+                Part::Function("R8::calc"),
+            ]),
+        )]);
+    }
     // The selection that the expression expands over.
     let over = several
         .first()
@@ -587,7 +617,7 @@ fn expand_entry(
             .collect(),
         None => vec![entry.expr.clone()],
     };
-    let names = names_of(entry, over.is_some(), &columns_of, naming)?;
+    let names = names_of(entry, over.is_some(), &columns_of, &exprs, naming)?;
     let from = columns_of
         .iter()
         .map(|c| Some(c.to_string()))
@@ -608,11 +638,13 @@ fn expand_entry(
 }
 
 /// The names of the columns of an entry: `selected` holds the columns of its
-/// selection, where `each` states that it holds `each()`.
+/// selection, where `each` states that it holds `each()`, and `exprs` the
+/// expression of each column.
 fn names_of(
     entry: &Entry<'_>,
     each: bool,
     selected: &[&str],
+    exprs: &[Logic],
     naming: Naming,
 ) -> Result<Vec<String>, Vec<RuleError>> {
     let wanted = if each { selected.len() } else { 1 };
@@ -713,6 +745,34 @@ fn names_of(
         );
     };
     if each {
+        // `before_mean` is the mean of `before`: an expression that reads
+        // another column as well computes something else, which its entry
+        // names.
+        let other = exprs.iter().zip(selected).find_map(|(e, c)| {
+            super::reads(e)
+                .into_iter()
+                .find(|r| r != c)
+                .map(|r| [c.to_string(), r])
+        });
+        if let Some(read) = other {
+            let named: Vec<String> = selected.iter().map(|c| format!("{c}_change")).collect();
+            return fail(
+                "calc_name",
+                Fault::wrong(
+                    Shape::Form,
+                    "an entry without a name",
+                    "reads",
+                    phrase!["the columns of ", Operator::Each, " alone"],
+                )
+                .found(names(read.iter().map(String::as_str), "and"))
+                .hint(phrase![
+                    "name the entry; the name ",
+                    name("change"),
+                    " gives ",
+                    names(named.iter().map(String::as_str), "and"),
+                ]),
+            );
+        }
         return Ok(selected.iter().map(|c| format!("{c}_{f}")).collect());
     }
     match super::reads(entry.expr).as_slice() {

@@ -709,10 +709,13 @@ typed_call <- function(e, f, env, calls) {
 #' Identical `each()` calls in one expression are the same column:
 #' `calc(sd(each(xs)) / mean(each(xs)))`. An expression expands over the
 #' `each()` that selects several columns; two different selections of several
-#' columns in one expression are refused. An unnamed entry is named
-#' `<column>_<function>` after its outermost function, `alpha_mean` for
-#' `calc(mean(each(xs)))`; a named entry `<column>_<name>`; `calc(names = )`
-#' gives the exact names. [r8map()] keeps each column's name.
+#' columns in one expression are refused, as are two different selections of one
+#' column each unless `calc(names = )` names the result. An unnamed entry is
+#' named `<column>_<function>` after its outermost function, `alpha_mean` for
+#' `calc(mean(each(xs)))`, where it reads the selected column alone; one that
+#' reads another column too, such as `mean(each(xs) - baseline)`, is refused. A
+#' named entry is `<column>_<name>`, and `calc(names = )` gives the exact names.
+#' [r8map()] keeps each column's name.
 #'
 #' @param ... Character: The names of columns, each a column of the table, in
 #'   the order of the result.

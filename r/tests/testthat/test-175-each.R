@@ -211,6 +211,46 @@ test_that("a name that does not fit is refused", {
   )
 })
 
+test_that("a computed column's name does not depend on what a selection finds", {
+  x <- wards()
+  xs <- c("alpha", "beta")
+  # Two selections of one column each.
+  one <- quote(calc(mean(each("beds")) - mean(each(matches = "^alpha$"))))
+  expect_identical(
+    entry_code(r8summarize(x, list(d = eval(one)))),
+    "each_two"
+  )
+  expect_identical(
+    r8summarize(
+      x,
+      list(calc(
+        mean(each("beds")) - mean(each(matches = "^alpha$")),
+        names = "d"
+      ))
+    )$d,
+    2
+  )
+  # An unnamed calculation that reads another column.
+  e <- refuses(
+    r8summarize(x, calcs(mean(each(xs) - beds))),
+    "entry_problems"
+  )
+  expect_match(conditionMessage(e), "[calc_name]", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "`alpha_change` and `beta_change`",
+    fixed = TRUE
+  )
+  s <- r8summarize(x, calcs(change = mean(each(xs) - beds)))
+  expect_identical(names(s), c("alpha_change", "beta_change"))
+  expect_identical(s$alpha_change, mean(x$alpha - x$beds))
+  # A constant beside the selected column keeps the automatic name.
+  expect_identical(
+    names(r8summarize(x, calcs(mean(each(xs) * 2)))),
+    c("alpha_mean", "beta_mean")
+  )
+})
+
 test_that("calcs() is identical to a list of calc() values", {
   expect_identical(
     calcs(n = n(), mean(sbp)),
