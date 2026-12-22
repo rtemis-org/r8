@@ -173,12 +173,15 @@ fn r8_check_method(call: Robj) -> extendr_api::Result<Robj> {
     Ok(refusal.unwrap_or_else(|| ().into()))
 }
 
-/// `(built trait, name, package) -> what R binds`: registers the trait `qname`
-/// that a builder gives, with the claim of its namespace for `package`.
+/// `(built trait, name, package, snapshot) -> what R binds`: registers the trait
+/// `qname` that a builder gives, with the claim of its namespace for `package`.
+/// It takes the builder's snapshot, since the registry copies its documents
+/// where a snapshot holds them.
 fn declared(
     built: BuiltDeclaration<TraitDef>,
     qname: &QualifiedName,
     package: Option<String>,
+    snapshot: std::sync::Arc<rtemis_r8::compiled::Snapshot>,
 ) -> extendr_api::Result<Robj> {
     let (mapped, dispatch): (Vec<bool>, Vec<Robj>) = (built.instructions.into_iter())
         .map(|i| match i {
@@ -188,6 +191,7 @@ fn declared(
         })
         .unzip();
     let package = package.unwrap_or_default();
+    drop(snapshot);
     let refusal = crate::declare::declare_trait_for(&qname.namespace, &package, built.decl)?;
     if !is_null(unsafe { refusal.get() }) {
         return Ok(refusal);
@@ -260,7 +264,7 @@ fn r8_new_trait(call: Robj) -> extendr_api::Result<Robj> {
         ..RulesOf::default()
     };
     match trait_def(spec, Observed::R, &*snapshot) {
-        Ok(built) => declared(built, &qname, package),
+        Ok(built) => declared(built, &qname, package, snapshot),
         Err(refusals) => Ok(refused_parts(
             &qname.to_string(),
             &parts,
@@ -301,7 +305,7 @@ fn r8_new_generic(call: Robj) -> extendr_api::Result<Robj> {
         masked: one_string(of("masked")),
     };
     match generic_def(spec, Observed::R, &*snapshot) {
-        Ok(built) => declared(built, &qname, package),
+        Ok(built) => declared(built, &qname, package, snapshot),
         Err(refusals) => Ok(refused_call(&qname.to_string(), &refusals, &raised)),
     }
 }

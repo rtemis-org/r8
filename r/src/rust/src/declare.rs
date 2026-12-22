@@ -67,8 +67,10 @@ fn with_declaration<T: rtemis_r8::ir::Mirrored>(
     qname: &str,
     declare: impl FnOnce(T) -> Result<Robj>,
 ) -> Result<Robj> {
-    crate::irde::declaration_or_problems(unsafe { ir.get() }, &*registry().snapshot())
-        .map_or_else(|p| Ok(declaration_refused(qname, &p)), declare)
+    // The registry copies its documents where a snapshot holds them, so the
+    // snapshot ends before `declare` runs.
+    let read = crate::irde::declaration_or_problems(unsafe { ir.get() }, &*registry().snapshot());
+    read.map_or_else(|p| Ok(declaration_refused(qname, &p)), declare)
 }
 
 /// The refusal `declaration_failed` of the declaration `qname` for

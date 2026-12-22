@@ -197,6 +197,8 @@ fn r8_new_impl(call: Robj, observe: Robj) -> extendr_api::Result<Robj> {
         adopted = adopted.clone(),
         s4_classes = List::from_values(s4)
     );
+    // The registry copies its documents where a snapshot holds them.
+    drop(snapshot);
     let refusal = crate::declare::declare_impl_for(&namespace, &package, built.decl)?;
     if !is_null(unsafe { refusal.get() }) {
         return Ok(refusal);
