@@ -8,7 +8,11 @@
 # `r8map(v, calc(...), by = "g")` over 10 columns of 10^6 rows at 100, 10^4,
 # and 10^5 groups, so that 10^3, 10^5, and 10^6 calls of the function run;
 # `r8map(v, spread, by = "g")`, the plain form of the map ("plain"), and the
-# same with a progress hook that does nothing ("hooked").
+# same with a progress hook that does nothing ("hooked"). The map over items
+# (`items()`) times the check of a call and its calls of a typed function
+# over a list and a vector: `spread()` and `spread_r()` over a list of 20
+# vectors, `scaled()` with a constant over 200 doubles, and over none, which
+# times the check alone.
 # Times are medians of `reps` runs, in ms, one run for the body in R, and
 # medians of bench::mark() in microseconds at the size of rtemis's tuner. Run
 # against installed release builds of R8 and r8pkgR:
@@ -29,6 +33,11 @@ op <- options(r8.namespace = "bench")
 spread_r <- new_function(
   "spread_r",
   function(x = arg(type_vec(type_double()))) max(x) - min(x),
+  return_type = type_double()
+)
+scaled <- new_function(
+  "scaled",
+  function(x = arg(type_double()), by = arg(type_double())) x * by,
   return_type = type_double()
 )
 options(op)
@@ -72,8 +81,25 @@ tuner <- function() {
   )
   b <- bench::mark(
     rust = r8map(v, calc(spread(each())), by = "combo"),
+    plain = r8map(v, spread, by = "combo"),
     r = r8map(v, calc(spread_r(each())), by = "combo"),
     dialect = r8map(v, calc(max(each()) - min(each())), by = "combo"),
+    check = FALSE,
+    min_iterations = 200L
+  )
+  data.frame(expression = as.character(b$expression), median_us = round(as.numeric(b$median) * 1e6, 1))
+}
+
+# A map over items: 20 vectors of 10 doubles, and 200 doubles.
+items <- function() {
+  set.seed(5L)
+  vectors <- split(runif(200L), rep(1:20, each = 10L))
+  x <- runif(200L)
+  b <- bench::mark(
+    items_rust = r8map(vectors, spread),
+    items_r = r8map(vectors, spread_r),
+    items_args = r8map(x, scaled, args = list(by = 2)),
+    items_none = r8map(double(), scaled, args = list(by = 2)),
     check = FALSE,
     min_iterations = 200L
   )
@@ -85,6 +111,8 @@ main <- function() {
   print(do.call(rbind, lapply(c(1e2L, 1e4L, 1e5L), \(g) by_groups(1e6L, g))), row.names = FALSE)
   cat("\n")
   print(tuner(), row.names = FALSE)
+  cat("\n")
+  print(items(), row.names = FALSE)
 }
 
 if (sys.nframe() == 0L) main()
