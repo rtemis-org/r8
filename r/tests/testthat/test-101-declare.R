@@ -1238,3 +1238,53 @@ test_that("a count beyond R's integers declares, prints, and travels", {
   expect_match(r8to_json(x), "\"s\":3000000000", fixed = TRUE)
   expect_error(Large(a = 3e9), "LARGE")
 })
+
+test_that("logical(0) is the empty vector of every atomic type", {
+  # R writes `logical(0)` for an empty vector whose type it does not know,
+  # such as the result of `sapply()` over no element.
+  declared <- declare_in("empty_logical", {
+    Held <- new_struct(
+      "Held",
+      fields = list(
+        v = type_vec(type_double()),
+        s = type_vec(type_character()),
+        m = type_matrix(type = type_double())
+      )
+    )
+    Cells <- new_table_type(
+      "Cells",
+      columns = list(
+        d = type_double(),
+        s = type_character(),
+        n = type_integer(na = TRUE)
+      )
+    )
+    Mapped <- new_struct(
+      "Mapped",
+      fields = list(m = type_btree_map(type_double()))
+    )
+    first <- new_function(
+      "first",
+      function(x = arg(type_vec(type_character()))) x
+    )
+    environment()
+  })
+  held <- declared$Held(
+    v = logical(0),
+    s = logical(0),
+    m = matrix(logical(0), 0L, 0L)
+  )
+  expect_identical(held$v, double())
+  expect_identical(held$s, character())
+  expect_identical(held$m, matrix(double(), 0L, 0L))
+  cells <- declared$Cells(d = logical(0), s = logical(0), n = logical(0))
+  expect_identical(cells$d, double())
+  expect_identical(cells$s, character())
+  expect_identical(cells$n, integer())
+  expect_identical(declared$first(logical(0)), character())
+  # A map's empty form is `list()`, since a vector without names is no map.
+  expect_error(
+    declared$Mapped(m = logical(0)),
+    class = "r8_error_value_problems"
+  )
+})
