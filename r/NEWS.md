@@ -374,6 +374,13 @@
 - A file whose name ends in no format of R8 is refused with the function that reads or writes it: `r8read()` or `r8write()` for `.r8d`, `r8read_rds()` or `r8write_rds()` for `.rds`, and `format = "csv"` otherwise (`format_unknown`).
 - The error of the cells of a file that do not read describes the file on its line `Received:` by its name, rows, and columns.
 - `verbosity` of `r8read_table()` and `r8set_types()` is `type_integer(min = 0L, whole_doubles = TRUE)`: `verbosity = 2` is stored as an integer without a message.
+- `r8set_types()` keeps the zone of a `POSIXct` column: a declared type of another zone, or of an unset one, is refused as `r8to_raven()` refuses it (`zone_mismatch`), `type_posixct_open()` takes the zone, and `type_date()` reads midnight in the column's own zone. A date-time whose zone is unset reads as no date.
+- `r8set_types()` keeps the types, with their constraints, and the rules of an R8 table's columns that the call leaves as they are.
+- `r8set_types()` and `r8infer()` refuse a `POSIXct` below the microsecond (`not_microsecond`) and a `Date` between two days, as `r8to_raven()` does; a type with `round_to_microsecond = TRUE` rounds the former.
+- A raven that `r8read_table()` reads with a `type_table()` keeps the rules of the type as its own; a rule over an optional column that the file lacks is left, with the message `rules_dropped`.
+- A civil date-time of a Parquet file or of a table in memory that is read as text is `2024-01-31 10:00:00`, the text that `r8write_table()` writes, and `recode_in` names it so.
+- A date-time with an offset outside the range of `type_posixct()`, such as `9999-12-31T00:00:00Z`, reads as text without a type, and does not read as a declared date-time; `na_strings_in = list(at = "9999-12-31T00:00:00Z")` makes the cell missing, also in a Parquet file.
+- `r8write_table(x, file, verbosity = 0)` signals no condition for the conversion of a data frame.
 - A declared date-time column reads with the zone of its type: its stated zone, or `""` for `type_posixct()` and `type_posixct_open()`; `r8infer()` and `r8set_types()` keep the zone of a date-time of a table in memory, and the report states the zone of each date-time column that it reads.
 - `time_zone` is `NULL` by default: a date-time without an offset, a CSV text or a Parquet TIMESTAMP not adjusted to UTC, reads as a civil date-time, `type_civil_datetime()`, and `time_zone = "X"` reads it as the instant in zone X, refusing a reading that X skips or repeats.
 - A date-time with an offset or `Z`, and a Parquet TIMESTAMP adjusted to UTC, reads as an instant whose zone is unset; an inferred column that reads a date-time without an offset under `time_zone` has that zone.
