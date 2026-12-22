@@ -737,12 +737,16 @@ fn each_refusal_has_a_code_of_the_catalog_and_suggestions_in_their_form() {
             value: None,
             label: String::new(),
             why: NameProblem::Invalid,
+            names_from: "test".into(),
+            sensitive: false,
         },
         PivotRefusal::Name {
             name: "id".into(),
             value: None,
             label: "id".into(),
             why: NameProblem::InBy,
+            names_from: "test".into(),
+            sensitive: false,
         },
         PivotRefusal::CellsRepeated {
             cells: 1,
@@ -756,6 +760,7 @@ fn each_refusal_has_a_code_of_the_catalog_and_suggestions_in_their_form() {
             column: "ldl".into(),
             ty: "double".into(),
             why: "a text".into(),
+            sensitive: false,
         },
         PivotRefusal::Rows { rows: 1 << 31 },
         PivotRefusal::Memory {

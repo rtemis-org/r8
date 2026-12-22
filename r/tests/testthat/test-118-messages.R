@@ -269,6 +269,52 @@ test_that("a table's sensitive column is withheld in a join, a pivot, a group, a
   expect_match(summary(x[0L, ])[1L, 1L], "<sensitive>", fixed = TRUE)
 })
 
+test_that("options(r8.show_values = FALSE) hides the cells in the refusal of a table", {
+  x <- Raven(k = c("zq1", "zq1"), g = c("zq2", "zq2"), v = c(1, 2))
+  y <- function(k) Raven(k = c(k, k), w = c(1, 2))
+  spans <- Raven(k = "zq1", from = 7341, to = 7340)
+  f <- function(..., ordered = TRUE) {
+    r8to_raven(data.frame(f = factor(c(...), c(...), ordered = ordered)))
+  }
+  two <- r8to_raven(data.frame(
+    a = factor("zq1", ordered = TRUE),
+    b = factor("zq2", ordered = TRUE)
+  ))
+  refusals <- list(
+    join_relationship = \() {
+      r8join(x, y("zq1"), by = "k", relationship = "one_to_one")
+    },
+    join_must_match = \() r8join(x, y("zq2"), by = "k", must_match = "x"),
+    join_outer_levels = \() r8join(f("zq1"), f("zq2"), by = "f", how = "full"),
+    join_endpoints_inverted = \() {
+      r8join_overlap(spans, spans, "[]", by = "k", endpoints = c("from", "to"))
+    },
+    pivot_cells_repeated = \() r8pivot(x, "k", values_from = "v", by = "g"),
+    pivot_name = \() {
+      r8pivot(r8set(x, list(zq1 = 1:2)), "k", values_from = "v", by = "zq1")
+    },
+    unpivot_levels = \() r8unpivot(two, c("a", "b")),
+    bind_column = \() rbind(f("zq1"), f("zq2")),
+    expression_no_value = \() {
+      r8summarize(x, list(r = calc(1 / (sum(v) - 3))), by = "k")
+    }
+  )
+  text <- function(refuse) {
+    conditionMessage(tryCatch(refuse(), error = identity))
+  }
+  content <- "zq[12]\"|734[01]"
+  for (code in names(refusals)) {
+    shown <- text(refusals[[code]])
+    expect_match(shown, code, fixed = TRUE)
+    expect_match(shown, content)
+    op <- options(r8.show_values = FALSE)
+    hidden <- text(refusals[[code]])
+    options(op)
+    expect_match(hidden, code, fixed = TRUE)
+    expect_no_match(hidden, content)
+  }
+})
+
 # What holds in 0.7.0: step 5 of rust-tables refuses the loss of a mark. The whole
 # refusal hides the cells, those that a rule of the table's own reads included.
 test_that("a table with a sensitive column shows no cell in the refusal of its conversion", {

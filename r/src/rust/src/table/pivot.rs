@@ -25,7 +25,6 @@ use rtemis_r8::diagnostic::conversions::{Named, Subject};
 use rtemis_r8::ir::TypeDef;
 use rtemis_r8::plan::Status;
 use rtemis_r8::plan::trace::{finish, stamp, stamp_core};
-use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::calc::Outcome;
 use rtemis_r8::settings::StringWrites;
@@ -330,7 +329,7 @@ impl Call {
 
 /// The diagnostic of the refusal `e` of a pivot, of the function `R8::pivot`.
 fn pivot_diagnostic(e: &PivotRefusal) -> Diagnostic {
-    let mut d = Diagnostic::refusal(e, &RSyntax);
+    let mut d = Diagnostic::refusal(e, &crate::rview::refusal_syntax());
     d.function = Some("R8::pivot".to_string());
     d
 }

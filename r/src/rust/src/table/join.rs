@@ -19,7 +19,6 @@ use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::ir::TypeDef;
 use rtemis_r8::plan::Status;
 use rtemis_r8::plan::trace::{finish, stamp, stamp_core};
-use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::table::extract::{ExtractCall, RavenUnregistered, Rows};
 use rtemis_r8::table::gather::Fill;
@@ -713,7 +712,7 @@ fn join_refused(e: &JoinRefusal, function: &str) -> Robj {
 
 /// The diagnostic of the refusal `e` of a join of the function `function`.
 fn join_diagnostic(e: &JoinRefusal, function: &str) -> Diagnostic {
-    let mut d = Diagnostic::refusal(e, &RSyntax);
+    let mut d = Diagnostic::refusal(e, &crate::rview::refusal_syntax());
     d.function = Some(function.to_string());
     d
 }

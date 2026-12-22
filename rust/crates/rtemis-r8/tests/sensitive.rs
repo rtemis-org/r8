@@ -590,6 +590,43 @@ fn the_levels_in_the_refusal_of_a_table_are_a_count_where_values_are_withheld() 
     }
 }
 
+/// A column that a pivot makes is named by a cell: where values are withheld, its
+/// refusal names the column of the cells in place of the name.
+#[test]
+fn the_name_that_a_pivot_makes_from_a_cell_is_withheld_with_it() {
+    use rtemis_r8::diagnostic::{Diagnostic, Refusal};
+    use rtemis_r8::table::reshape::pivot::{NameProblem, PivotRefusal};
+    let secret = || "SECRET-10".to_string();
+    for (sensitive, hidden) in [(false, false), (false, true), (true, false)] {
+        let name = |why| PivotRefusal::Name {
+            name: secret(),
+            value: None,
+            label: secret(),
+            why,
+            names_from: "test".to_string(),
+            sensitive,
+        };
+        let refusals = [
+            name(NameProblem::Invalid),
+            name(NameProblem::InBy),
+            name(NameProblem::Repeated),
+            PivotRefusal::Fill {
+                column: secret(),
+                ty: "double".to_string(),
+                why: "a text".to_string(),
+                sensitive,
+            },
+        ];
+        let syntax = &RSyntax;
+        let syntax = ValuesHidden { syntax, hidden };
+        for r in &refusals {
+            let text = Diagnostic::refusal(r as &dyn Refusal, &syntax).render(&syntax);
+            let shown = !(sensitive || hidden);
+            assert_eq!(text.contains("SECRET"), shown, "{text}");
+        }
+    }
+}
+
 /// The levels that a factor holds beyond its type's come from the data: they are
 /// withheld in a `sensitive` field, and their number stands in their place where
 /// values are hidden.

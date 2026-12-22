@@ -1327,6 +1327,8 @@ fn check<'a, A: Access<'a>>(
         value: (v_count > 1).then(|| values.name(v).to_string()),
         label: names.labels[j].clone(),
         why,
+        names_from: call.names_from.to_string(),
+        sensitive: cols.keys[0].sensitive,
     };
     for (name, v, j) in &new_names {
         if !crate::name::is_column_name(name) {
@@ -1497,6 +1499,7 @@ fn check<'a, A: Access<'a>>(
                     column: name.clone(),
                     ty: notation(&t),
                     why: e.message.clone(),
+                    sensitive: cols.keys[0].sensitive,
                 }
                 .into());
             }

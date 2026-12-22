@@ -25,7 +25,6 @@ use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::ir::TypeDef;
 use rtemis_r8::plan::Status;
 use rtemis_r8::plan::trace::{finish, stamp, stamp_core};
-use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::table::extract::RavenUnregistered;
 use rtemis_r8::table::reshape::unpivot::plan::failed_plan;
@@ -593,7 +592,7 @@ fn selections_list(considering: &[Considering]) -> Robj {
 /// The diagnostic of the refusal `e` of an unpivot, of the function
 /// `R8::unpivot`.
 fn unpivot_diagnostic(e: &UnpivotRefusal) -> Diagnostic {
-    let mut d = Diagnostic::refusal(e, &RSyntax);
+    let mut d = Diagnostic::refusal(e, &crate::rview::refusal_syntax());
     d.function = Some("R8::unpivot".to_string());
     d
 }

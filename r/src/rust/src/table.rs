@@ -3405,7 +3405,7 @@ fn unique_problems(
 /// unique column, the one constraint that values valid in each table can break
 /// together. spec: R8/raven#operations
 fn bind_rows(xs: &List) -> Result<Robj> {
-    let s = RSyntax;
+    let s = crate::rview::refusal_syntax();
     let mut held = Vec::with_capacity(xs.len());
     let objects: Vec<Robj> = xs.values().collect();
     for x in &objects {
@@ -3794,7 +3794,8 @@ fn computed_vector(c: &rtemis_r8::rules::calc::Computed) -> Robj {
 /// spec: R8/raven#summaries
 pub(crate) fn group_shown(x: SEXP, by: &[&str], row: usize) -> Option<String> {
     let h = Held::from_value(x).ok()?;
-    rtemis_r8::rules::key_cells::group_shown(RView::Whole(x), h.def(), by, row, &RSyntax)
+    let s = crate::rview::refusal_syntax();
+    rtemis_r8::rules::key_cells::group_shown(RView::Whole(x), h.def(), by, row, &s)
 }
 
 /// The refusal of expressions of `names` that compute no column

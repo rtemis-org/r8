@@ -16,7 +16,7 @@ use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::memory::MemoryRefusal;
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
-use crate::problem::{Lit, Position, Syntax};
+use crate::problem::{Lit, Position, Syntax, hides_content};
 use crate::rules::{Shown, TableNotRead};
 use crate::table::join::MAX_ROWS;
 
@@ -116,6 +116,10 @@ pub enum PivotRefusal {
         label: String,
         /// Why it is refused.
         why: NameProblem,
+        /// The names column, whose value the name holds.
+        names_from: String,
+        /// The type of the table marks the names column `sensitive`.
+        sensitive: bool,
     },
     /// Cells that two rows or more give, with `values_from`.
     CellsRepeated {
@@ -143,6 +147,8 @@ pub enum PivotRefusal {
         ty: String,
         /// The validator's message.
         why: String,
+        /// The type of the table marks the names column `sensitive`.
+        sensitive: bool,
     },
     /// More rows of `x` than [`MAX_ROWS`].
     Rows {
@@ -312,6 +318,27 @@ impl Refusal for PivotRefusal {
                 s.name(names_from),
                 pluralize(*names, "value", "values")
             ),
+            // The name holds a cell, so that the column of the cell stands for it
+            // where values are withheld.
+            PivotRefusal::Name {
+                why,
+                names_from,
+                sensitive,
+                ..
+            } if *sensitive || hides_content(s) => {
+                let from = format!("made from a value of {}", s.name(names_from));
+                match why {
+                    NameProblem::Invalid => {
+                        format!("A new column takes a name {from}, which is no column name.")
+                    }
+                    NameProblem::InBy => {
+                        format!("A new column takes a name {from}, which an id column holds.")
+                    }
+                    NameProblem::Repeated => {
+                        format!("Two new columns take one name {from}.")
+                    }
+                }
+            }
             PivotRefusal::Name { name, why, .. } => match why {
                 NameProblem::Invalid => format!(
                     "A new column takes the name {}, which is no column name.",
@@ -329,10 +356,16 @@ impl Refusal for PivotRefusal {
                 "{} given by more than one row.",
                 pluralize(*cells, "cell of the result is", "cells of the result are")
             ),
-            PivotRefusal::Fill { column, .. } => format!(
-                "{} is not a value of the new column {}.",
+            PivotRefusal::Fill {
+                column, sensitive, ..
+            } => format!(
+                "{} is not a value of {}.",
                 s.name("fill"),
-                s.name(column)
+                if *sensitive || hides_content(s) {
+                    "a new column".to_string()
+                } else {
+                    format!("the new column {}", s.name(column))
+                }
             ),
             PivotRefusal::Rows { rows } => {
                 format!("{} has {} rows.", s.name("x"), group_digits(*rows))
@@ -412,6 +445,14 @@ impl Refusal for PivotRefusal {
             PivotRefusal::Columns { columns, .. } => {
                 text(pluralize(*columns, "new column", "new columns"))
             }
+            PivotRefusal::Name {
+                names_from,
+                sensitive,
+                ..
+            } if *sensitive || hides_content(s) => text(format!(
+                "a name made from a value of {}",
+                syntax.name(names_from)
+            )),
             PivotRefusal::Name {
                 name, value, label, ..
             } => text(match value {
