@@ -2972,7 +2972,9 @@ r8_value_to_document <- function(x, declarations) .Call(wrap__r8_value_to_docume
 #'   is read as one of these.
 #' @return List: `list(value = <R8 value>)`; `list(errors = <problems>,
 #'   unregistered = <the qualified names of the types that the document names
-#'   and the registry does not hold, each once, in the problems' order>)`; or
+#'   and the registry does not hold, each once, in the problems' order>,
+#'   namespaces = <their namespaces as `QualifiedName` reads them, each once,
+#'   in that order>)`; or
 #'   `list(refused = <r8_refused>)`, the refusal of a Rust-stored type's codec.
 #' @keywords internal
 #' @noRd

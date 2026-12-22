@@ -1063,7 +1063,7 @@ pub(crate) struct Decoder<'a> {
     pub(crate) lookup: &'a dyn TypeLookup,
     /// The record of a Rust-stored value's codec that refused, kept where the
     /// decoder's error unwinds, for the entry point to raise
-    /// ([`Decoder::refusal`]).
+    /// ([`Decoder::take_refusal`]).
     refused: std::cell::RefCell<Option<Box<rtemis_r8::diagnostic::Diagnostic>>>,
 }
 
@@ -1081,6 +1081,15 @@ impl<'a> Decoder<'a> {
     /// leaves none; the caller raises it.
     pub(crate) fn take_refusal(&self) -> Option<Box<rtemis_r8::diagnostic::Diagnostic>> {
         self.refused.borrow_mut().take()
+    }
+}
+
+/// A debug build checks that every refusal a decoder kept was taken: a caller
+/// that leaves one raises the decoder's error in place of the codec's record.
+/// The check is skipped while the thread panics, so that it never aborts.
+impl Drop for Decoder<'_> {
+    fn drop(&mut self) {
+        debug_assert!(std::thread::panicking() || self.refused.get_mut().is_none());
     }
 }
 
@@ -1905,7 +1914,9 @@ fn r8_value_to_document(x: Robj, declarations: bool) -> Result<List> {
 ///   is read as one of these.
 /// @return List: `list(value = <R8 value>)`; `list(errors = <problems>,
 ///   unregistered = <the qualified names of the types that the document names
-///   and the registry does not hold, each once, in the problems' order>)`; or
+///   and the registry does not hold, each once, in the problems' order>,
+///   namespaces = <their namespaces as `QualifiedName` reads them, each once,
+///   in that order>)`; or
 ///   `list(refused = <r8_refused>)`, the refusal of a Rust-stored type's codec.
 /// @keywords internal
 /// @noRd
@@ -1933,7 +1944,18 @@ fn r8_value_from_document(
             Ok(t) => t,
             Err(e) => {
                 let unknown = ValueError::unregistered_types(&e);
-                return Ok(list!(errors = value_errors(&e), unregistered = unknown));
+                let mut namespaces: Vec<String> = Vec::new();
+                for q in &unknown {
+                    let ns = QualifiedName::parse(q).map_or(q.clone(), |n| n.namespace.to_string());
+                    if !namespaces.contains(&ns) {
+                        namespaces.push(ns);
+                    }
+                }
+                return Ok(list!(
+                    errors = value_errors(&e),
+                    unregistered = unknown,
+                    namespaces = namespaces
+                ));
             }
         };
         let v = rtemis_r8::tree::TreeRef::new(&tree);

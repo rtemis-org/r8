@@ -8,7 +8,7 @@
 //! frame, such as an R function that a rule calls, keeps the parameters'
 //! names.
 //!
-//! spec: R8/cleanup#typed-messages
+//! spec: R8/cleanup#the-calls-of-suggestions
 
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -38,7 +38,7 @@ thread_local! {
 /// still runs. Where the collector has freed the ended frame and R gives its
 /// address to a new frame, a refusal written outside a body in that new frame
 /// reads that frame's own arguments.
-/// spec: R8/cleanup#typed-messages
+/// spec: R8/cleanup#the-calls-of-suggestions
 pub(crate) struct Frame(SEXP);
 
 impl Frame {
@@ -63,7 +63,7 @@ fn current() -> Option<SEXP> {
 /// `name`, a parameter of the function whose body runs -> the caller's
 /// expression of its argument as [`expression()`] reads it, or `None` where
 /// no body runs in the current frame, `name` is no parameter, or its argument
-/// is missing. spec: R8/cleanup#typed-messages
+/// is missing. spec: R8/cleanup#the-calls-of-suggestions
 pub(crate) fn argument(name: &str) -> Option<CallExpr> {
     language(name).and_then(|e| expression(unsafe { e.get() }))
 }

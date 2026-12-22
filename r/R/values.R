@@ -1666,7 +1666,7 @@ r8from_json <- function(
   unwrap(res[["refused"]])
   if (!is.null(res[["errors"]])) {
     if (length(res[["unregistered"]]) > 0L) {
-      unknown_types_fail(res[["unregistered"]])
+      unknown_types_fail(res[["unregistered"]], res[["namespaces"]])
     }
     value_abort(res[["errors"]], attr(type, "r8_name"), attempt = "read")
   }
@@ -1734,14 +1734,15 @@ load_packages <- function(load) {
 #' imports R8). The core words the refusal `document_types_unregistered`.
 #'
 #' @param types Character: The qualified names of the unregistered types.
+#' @param namespaces Character: Their namespaces, each once, in the order of
+#'   `types`, as the core reads them.
 #'
 #' @return Does not return; raises `r8_error_document_types_unregistered`, an
 #'   `r8_value_error`.
 #'
 #' @keywords internal
 #' @noRd
-unknown_types_fail <- function(types) {
-  namespaces <- unique(sub("::.*$", "", types))
+unknown_types_fail <- function(types, namespaces) {
   owners <- vapply(namespaces, r8_namespace_owner, "", USE.NAMES = FALSE)
   versions <- vapply(
     owners,

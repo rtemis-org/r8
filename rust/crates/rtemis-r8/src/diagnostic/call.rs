@@ -947,7 +947,7 @@ impl CallExpr {
     /// failed call by its parameter's name -> the call with each reference to
     /// an argument written as the caller wrote it: `r8set(dat, ...)` for
     /// `r8set(x, ...)`. A reference to an argument for which `caller` gives
-    /// `None` stays its parameter's name. spec: R8/cleanup#typed-messages
+    /// `None` stays its parameter's name. spec: R8/cleanup#the-calls-of-suggestions
     pub fn with_arguments(mut self, caller: &dyn Fn(&str) -> Option<CallExpr>) -> CallExpr {
         self.substitute(caller);
         self
@@ -1065,7 +1065,7 @@ pub fn suggested(e: CallExpr) -> Option<CallExpr> {
 /// writes -> its [`CallExpr::Source`], or `None` where the values number more
 /// than [`crate::problem::SUGGESTED`], so that a suggestion keeps the
 /// parameter's name in place of code it would not write in full.
-/// spec: R8/cleanup#typed-messages
+/// spec: R8/cleanup#the-calls-of-suggestions
 pub fn caller_code(text: &str, lengths: &[usize]) -> Option<CallExpr> {
     (lengths.iter().sum::<usize>() <= crate::problem::SUGGESTED).then(|| source(text))
 }

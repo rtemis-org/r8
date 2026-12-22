@@ -895,8 +895,7 @@ pub trait Condition {
     fn severity(&self) -> Severity;
     /// The sentence that names the failure and its subject.
     fn headline(&self, s: &dyn Syntax) -> String;
-    /// The lines after the headline that state a possible cause, where the
-    /// facts give one.
+    /// The lines after the headline, where the facts give them.
     fn detail(&self, _s: &dyn Syntax) -> Option<String> {
         None
     }
@@ -1183,7 +1182,13 @@ impl Diagnostic {
     /// the text of the first; a further line of one suggestion is indented two
     /// spaces more.
     pub fn render(&self, s: &dyn Syntax) -> String {
-        let mut out = format!("{} [{}]", self.headline, self.code);
+        format!("{} [{}]{}", self.headline, self.code, self.render_rest(s))
+    }
+
+    /// The lines of the message's text in the syntax `s` after the headline
+    /// and its code ([`Diagnostic::render`]), each after a line break.
+    fn render_rest(&self, s: &dyn Syntax) -> String {
+        let mut out = String::new();
         if let Some(d) = &self.detail {
             out.push('\n');
             out.push_str(d);
@@ -1224,9 +1229,7 @@ impl Diagnostic {
     /// `"; "`. A package that rewrites the report's message keeps every
     /// problem of the record. spec: R8/cleanup#the-catalog
     pub(crate) fn record_line(&self, s: &dyn Syntax) -> String {
-        let rendered = self.render(s);
-        let first = format!("{} [{}]", self.headline, self.code);
-        let rest = rendered.strip_prefix(&first).unwrap_or_default();
+        let rest = self.render_rest(s);
         std::iter::once(self.headline.trim_end_matches('.'))
             .chain(
                 rest.lines()
@@ -1308,6 +1311,17 @@ mod tests {
         assert_eq!(
             bare("internal", Kind::Internal, Severity::Error).record_line(&Neutral),
             "A record"
+        );
+        // A suggestion of two lines gives two parts, and `;` ends none.
+        d.detail = None;
+        d.suggestions = vec![
+            Suggestion::words("swap `lo` and `hi`"),
+            Suggestion::words("give `lo`\nbelow `hi`"),
+        ];
+        assert_eq!(
+            d.record_line(&Neutral),
+            "`pkgr::Interval` has 1 cross-field rule violation; Suggestion: swap `lo` and `hi`; \
+             give `lo`; below `hi`"
         );
     }
 

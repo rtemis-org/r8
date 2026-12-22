@@ -203,7 +203,10 @@ impl schemars::JsonSchema for IntegerType {
 
 /// Constraints of `type_double()`. A number is finite, unless `infinite`
 /// admits the infinities, which the bounds hold for; `NaN` lies outside the
-/// bounds and the admitted values, and `nan` admits it.
+/// bounds and the admitted values, and `nan` admits it. A bound and an
+/// admitted value are the `f64` as given, `-0.0` included: `==` and the
+/// identity's hash take `-0.0` as `0.0`, and the declaration record keeps its
+/// bits.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DoubleType {
     /// The lower bound.
