@@ -653,6 +653,39 @@ position_of <- function(type) {
 } # /R8::position_of
 
 
+# %% observed_position ----
+#' What R observes of an object that names a dispatched position
+#'
+#' `object -> list, as the core reads it: the object, or the facts of an S4
+#' class`. A type declared outside a package is registered on its first use.
+#' spec: R8/class-system#host-classes
+#'
+#' @param x An object, as `position_of()` takes it.
+#'
+#' @return List, as the core reads it (`r8_positions()`): `s4`, for the class
+#'   object of an S4 class, a list of `class`, its name; `package`; and
+#'   `old_class`, whether `methods::setOldClass()` registered it; or
+#'   `object`, another object as given.
+#'
+#' @keywords internal
+#' @noRd
+observed_position <- function(x) {
+  if (methods::is(x, "classRepresentation")) {
+    return(list(
+      s4 = list(
+        class = x@className,
+        package = x@package,
+        old_class = methods::extends(x, "oldClass")
+      )
+    ))
+  }
+  if (inherits(x, "r8_type")) {
+    ensure_registered(x)
+  }
+  list(object = x)
+} # /R8::observed_position
+
+
 # %% is_host_key ----
 #' Whether a position key names a host class
 #'

@@ -2056,6 +2056,35 @@ r8_message_styled <- function(message, severity, style) .Call(wrap__r8_message_s
 #' @noRd
 r8_read_params <- function(x, env, reader) .Call(wrap__r8_read_params, x, env, reader)
 
+#' The host class that a call of `host_class()` names
+#' (`rtemis_r8::ir::build::checked_host_class()`).
+#' spec: R8/class-system#host-classes
+#'
+#' @param class The class, as given: a string, or an S7 class object, which
+#'   states its own package and system.
+#' @param package The package, as given.
+#' @param system Optional Character: The class system, where the call states
+#'   one.
+#' @return List: The members of an `r8_host_class`; or the `r8_refused` list
+#'   of the refusal.
+#' @keywords internal
+#' @noRd
+r8_checked_host_class <- function(class, package, system) .Call(wrap__r8_checked_host_class, class, package, system)
+
+#' The dispatched positions that the types of an impl name
+#' (`rtemis_r8::ir::build::positions()`).
+#' spec: R8/class-system#multiple-dispatch
+#'
+#' @param types List: The types, each as `observed_position()` gives it, with
+#'   a name or without one.
+#' @param dispatch Character: The dispatched argument names.
+#' @param label Character: The generic or trait, for messages.
+#' @return List: `key`, the key of each position, and `ir`, the IR of each; or
+#'   the `r8_refused` list of the refusal.
+#' @keywords internal
+#' @noRd
+r8_positions <- function(types, dispatch, label) .Call(wrap__r8_positions, types, dispatch, label)
+
 #' Opens a map over the items of a list or a vector, whose calls R makes: the
 #' option `r8.progress`, read once, and the map's place among the open maps
 #' (`Open`).

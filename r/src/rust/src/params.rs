@@ -596,7 +596,7 @@ impl Argument<'_> {
             Ok(x) => x,
             Err(condition) => return TypeSpec::Failed { condition },
         };
-        if FINISHED_CLASSES.iter().any(|c| inherits(x, c)) {
+        if inherits(x, "r8_type") || crate::position::is_s7(x) {
             let finished = self.r.run("finish", &[x]);
             if inherits(finished, "condition") {
                 return type_spec(finished, &self.path, self.raised, self.type_of);
@@ -641,16 +641,6 @@ impl Argument<'_> {
         }
     }
 }
-
-/// The classes of a type that `finish()` of `param_reader()` completes: the
-/// classes of S7, and an R8 type object.
-const FINISHED_CLASSES: [&str; 5] = [
-    "S7_class",
-    "S7_union",
-    "S7_base_class",
-    "S7_S3_class",
-    "r8_type",
-];
 
 /// Whether a default is visibly a type: a call of a type constructor, or the
 /// name of a type, a field type, or a trait.

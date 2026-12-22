@@ -37,6 +37,7 @@ mod message;
 mod oracle;
 mod params;
 mod pins;
+mod position;
 mod progress;
 mod r8d;
 mod reader;
@@ -80,6 +81,7 @@ extendr_module! {
     use load;
     use message;
     use params;
+    use position;
     use progress;
     use r8d;
     use rust_stored;
@@ -120,6 +122,7 @@ extendr_module! {
     use load;
     use message;
     use params;
+    use position;
     use progress;
     use r8d;
     use rust_stored;

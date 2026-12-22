@@ -590,7 +590,7 @@ fn trait_impls(
 /// A position as R8's R code keys it: a qualified type name, `any`, or a
 /// host class's name in double quotes, `"data.frame"`, which no type name
 /// and no `any` can equal.
-fn position_string(p: &rtemis_r8::ir::TypeRef) -> String {
+pub(crate) fn position_string(p: &rtemis_r8::ir::TypeRef) -> String {
     match p {
         rtemis_r8::ir::TypeRef::HostClass { class, .. } => format!("\"{class}\""),
         other => other.to_string(),
@@ -744,19 +744,10 @@ fn base_arg(facts: &Robj) -> rtemis_r8::ir::dispatch::Arg {
 /// @noRd
 #[extendr]
 fn r8_position_of_field_type(x: Robj) -> Result<Robj> {
+    use rtemis_r8::ir::TypeRef;
     use rtemis_r8::ir::dispatch::NoPosition;
-    use rtemis_r8::ir::{BaseShape, TypeRef};
     let xs = unsafe { x.get() };
-    let kind = crate::rview::list_member(xs, "kind")
-        .and_then(|k| crate::rview::first_string(k).map(|s| s.into_owned()))
-        .unwrap_or_default();
-    let has = |m: &str| crate::rview::list_member(xs, m).is_some_and(|v| !crate::rview::is_null(v));
-    let any_element = match kind.as_str() {
-        "matrix" if !has("element") && !has("nrow") && !has("ncol") => Some(BaseShape::Matrix),
-        "array" if !has("element") && !has("dim") => Some(BaseShape::Array),
-        _ => None,
-    };
-    let position = match any_element {
+    let position = match crate::position::any_element(xs) {
         Some(shape) => Ok(TypeRef::Base {
             shape,
             element: None,
@@ -780,10 +771,7 @@ fn r8_position_of_field_type(x: Robj) -> Result<Robj> {
         }
         Err(NoPosition::Other) => return Ok(Robj::from(())),
     };
-    let key = match &p {
-        TypeRef::HostClass { class, .. } => format!("\"{class}\""),
-        other => other.to_string(),
-    };
+    let key = position_string(&p);
     let ir = crate::irser::to_r(&p).map_err(|e| fail(e.to_string()))?;
     Ok(list!(key = key, ir = ir).into())
 }
