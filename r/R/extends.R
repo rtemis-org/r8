@@ -369,7 +369,7 @@ chosen_impl <- function(trait_name, method, dispatch, values, chosen) {
       "impl_missing",
       trait_name = trait_name,
       positions = positions,
-      classes = if (!s3) r8_classes_named(key)
+      classes = if (!s3) r8_classes_named(key, NULL)
     )
   }
   for (i in seq_along(positions)) {

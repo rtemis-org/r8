@@ -397,3 +397,88 @@ scenario(
     )
   }
 )
+
+scenario(
+  "E25",
+  "a package is updated and its Rust code drops a method that has a default",
+  situation = "The Rust code of pa 1.0.0 implements three methods of a trait, one of them a method of base R's rev(). pa 2.0.0 implements one, and the trait has a default for the others. The user installs pa 2.0.0 and loads it in the same session.",
+  risk = "The dropped methods still run the code of pa 1.0.0, or call code that is gone.",
+  result = "The dropped methods run the trait's defaults, and the method that stays runs the new code.",
+  how = "installed",
+  code = {
+    skip_unless_packages()
+    skip_if_not_installed("pkgbuild")
+    library_of <- function(names) {
+      path <- write_package(
+        tempfile("src"),
+        "pa",
+        c(
+          "Weighed <- R8::new_trait('Weighed', methods = list(",
+          "  kept = R8::trait_method(R8::params(x)),",
+          "  dropped = R8::trait_method(R8::params(x), default_impl = function(x) 'default'),",
+          "  rev = R8::trait_method(R8::params(x), default_impl = function(x) 'default')",
+          "))"
+        ),
+        c("Point", "Weighed")
+      )
+      fns <- sprintf("fn %s(&self) -> f64", names)
+      write_rust(
+        path,
+        c(
+          "use rtemis_r8::R8;",
+          "use rtemis_r8_api as r8;",
+          "/// A point.",
+          "#[derive(R8, Clone)]",
+          "#[r8(namespace = \"pa\", version = 1, storage = \"rust\")]",
+          "pub struct Point { pub x: f64 }",
+          "/// Weights.",
+          "#[r8::methods(trait = \"pa::Weighed\")]",
+          sprintf("pub trait Weighed { %s }", paste0(fns, ";", collapse = " ")),
+          sprintf(
+            "impl Weighed for Point { %s }",
+            paste(
+              fns,
+              sprintf("{ self.x * %d.0 }", length(names)),
+              collapse = " "
+            )
+          ),
+          "r8::exports! { package = \"pa\", namespace = \"pa\", types = [Point], impls = [Point: Weighed] }"
+        )
+      )
+      generate_types(path)
+      install_version(path)
+    }
+    first <- library_of(c("kept", "dropped", "rev"))
+    second <- library_of("kept")
+    calls <- function(label) {
+      c(
+        "p <- pa::Point(x = 2)",
+        sprintf("say('%s kept', pa::Weighed@kept(p))", label),
+        sprintf("say('%s dropped', pa::Weighed@dropped(p))", label),
+        sprintf("say('%s rev', rev(p))", label)
+      )
+    }
+    out <- said(
+      first,
+      c(
+        "invisible(loadNamespace('pa'))",
+        calls("first"),
+        "unloadNamespace('pa')",
+        sprintf(
+          "invisible(loadNamespace('pa', lib.loc = %s))",
+          deparse(second)
+        ),
+        calls("second")
+      )
+    )
+    expect_said(
+      out,
+      `first kept` = "^6$",
+      `first dropped` = "^6$",
+      `first rev` = "^6$",
+      `second kept` = "^2$",
+      `second dropped` = "^default$",
+      `second rev` = "^default$"
+    )
+  }
+)

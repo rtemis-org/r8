@@ -753,7 +753,9 @@ cache_impl <- function(key, args, impl) {
 #'
 #' The functions replace those of an earlier declaration of the impl. The
 #' cached dispatch of a method that the impl omits goes too: a call may have
-#' cached the function of an ancestor, which the impl precedes.
+#' cached the function of an ancestor, which the impl precedes. An impl of
+#' `R8::From` drops the methods reached through one (`.r8_via_from`), whose
+#' cached function holds the conversion.
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param key Character: The impl's key (`r8_impl_key()`).
@@ -773,6 +775,12 @@ put_impl <- function(trait_name, key, fns, methods = names(fns)) {
   for (m in methods) {
     drop_dispatch(trait_name, m)
   }
+  if (identical(trait_name, "R8::From")) {
+    rm(
+      list = intersect(names(.r8_via_from), names(.r8_dispatch)),
+      envir = .r8_dispatch
+    )
+  }
   invisible(fns)
 } # /R8::put_impl
 
@@ -782,13 +790,17 @@ put_impl <- function(trait_name, key, fns, methods = names(fns)) {
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param method Character: The method name.
-#' @param type Character: The qualified type name.
+#' @param type Optional Character: The qualified type name, `NULL` for an
+#'   object with the class of an R8 value that is none (`value_type()`).
 #'
 #' @return The function, or `NULL`.
 #'
 #' @keywords internal
 #' @noRd
 named_impl_fn <- function(trait_name, method, type) {
+  if (is.null(type)) {
+    return(NULL)
+  }
   key <- r8_impl_key(trait_name, list(list(kind = "named", name = type)))
   .r8_impls[[key]][[method]]
 } # /R8::named_impl_fn
@@ -1092,10 +1104,11 @@ via_from <- function(trait_name, method, args, key) {
   if (is.null(target) || length(args) != 1L) {
     return(NULL)
   }
-  from <- from_impl(args[[1L]], target)
-  if (is.null(from)) {
+  source_key <- from_key(args[[1L]], target)
+  if (is.null(source_key)) {
     return(NULL)
   }
+  from <- .r8_impls[[source_key]][["from"]]
   impl <- named_impl_fn(trait_name, method, target)
   function(x, ...) {
     a <- list(...)
@@ -1453,7 +1466,8 @@ register_trait <- function(trait, namespace) {
       # The S3 methods of the classes whose impls omit the method follow the
       # trait's declaration.
       for (type_name in r8_impl_types(t[["name"]], m, FALSE)) {
-        register_class_method(t, m, type_name, omitted_method(t, m))
+        fn <- omitted_method(t, m, type_name)
+        register_class_method(t, m, type_name, fn)
       }
     }
   }
@@ -1876,20 +1890,38 @@ register_impl <- function(entry) {
 # %% omitted_method ----
 #' The S3 method of a class whose impl omits a method of its trait
 #'
-#' The trait's default implementation, since `UseMethod()` would call the
-#' method of an ancestor or of an earlier declaration of the impl. Without a
-#' default, which a trait declared again may leave out, the S3 method refuses
-#' the call as the trait's own dispatch does (`missing_method()`).
+#' An S3 class is a name alone, which the classes of several packages may have:
+#' the method of another impl on a class of the name, where one defines it, is
+#' the S3 method; of several, the one registered last stays, as in S3.
+#' Otherwise it is the trait's default implementation, since
+#' `UseMethod()` would call the method of an ancestor or of an earlier
+#' declaration of the impl. Without a default, which a trait declared again may
+#' leave out, the S3 method refuses the call as the trait's own dispatch does
+#' (`missing_method()`).
 #'
 #' @param t List: The trait, unclassed.
 #' @param m Character: The method.
+#' @param type_name Character: The position, for the S3 class.
 #'
-#' @return Function, stamped as the trait's default implementation.
+#' @return Function, stamped with its provider.
 #'
 #' @keywords internal
 #' @noRd
-omitted_method <- function(t, m) {
-  default_impl(t[["name"]], m) %||% missing_method(t, m)
+omitted_method <- function(t, m, type_name) {
+  fn <- NULL
+  keys <- r8_impls_defining(t[["name"]], m, type_name)
+  if (length(keys) > 0L) {
+    registered <- utils::getS3method(
+      m,
+      host_key_class(type_name),
+      optional = TRUE,
+      envir = s3_envir(t[["generics"]][[m]])
+    )
+    provider <- attr(registered, "r8_provider") %||% ""
+    held <- match(provider[3L], keys, length(keys))
+    fn <- .r8_impls[[keys[[held]]]][[m]]
+  }
+  fn %||% default_impl(t[["name"]], m) %||% missing_method(t, m)
 } # /R8::omitted_method
 
 
@@ -1915,7 +1947,7 @@ install_impl <- function(t, key, type_name, fns, adopted = character()) {
   fns <- put_impl(t[["name"]], key, fns, names(generics))
   for (m in setdiff(names(generics), adopted)) {
     if (!inherits(generics[[m]], "r8_generic")) {
-      fn <- fns[[m]] %||% omitted_method(t, m)
+      fn <- fns[[m]] %||% omitted_method(t, m, type_name)
       register_class_method(t, m, type_name, fn)
     }
   }

@@ -420,17 +420,21 @@ impl Snapshot {
             .and_then(|(_, i)| i.methods.iter().find(|m| m.name().as_str() == method))
     }
 
-    /// `key -> calls of host_class()`: the classes, of the positions of the
-    /// impls of the key's trait, that differ from the key's in their package
-    /// or class system alone, for the refusal of a key that no impl has.
+    /// `(key, method) -> calls of host_class()`: the classes, of the positions
+    /// of the impls of the key's trait, that differ from the key's in their
+    /// package or class system alone, for the refusal of a key that no impl
+    /// has; with `method`, those of the impls that define it.
     /// spec: R8/class-system#host-classes
-    pub fn classes_named(&self, key: &ImplKey) -> Vec<CallExpr> {
+    pub fn classes_named(&self, key: &ImplKey, method: Option<&str>) -> Vec<CallExpr> {
         let class_of = |t: &TypeRef| match t {
             TypeRef::HostClass { class, .. } => Some(class.clone()),
             _ => None,
         };
         let mut out = Vec::new();
         for (_, i) in self.trait_impls(&key.r#trait) {
+            if method.is_some_and(|m| !i.methods.iter().any(|d| d.name().as_str() == m)) {
+                continue;
+            }
             let found = ImplKey::from(i);
             let pairs: Vec<_> = found.types().zip(key.types()).collect();
             if found.type_args.len() != key.type_args.len()

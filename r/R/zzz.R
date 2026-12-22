@@ -449,13 +449,15 @@ r8convert <- function(
   if (target %in% ancestors) {
     return(r8upcast(x, type))
   }
-  sources <- from_sources(x, ancestors)
-  found <- r8_from_key(target, sources)
-  if (!is.null(found)) {
-    s <- found[[2L]]
-    fn <- .r8_impls[[found[[1L]]]][["from"]]
+  key <- from_key(x, target)
+  if (!is.null(key)) {
+    fn <- .r8_impls[[key]][["from"]]
     out <- from_call(fn, x, verbosity, reorder_levels, round_to_microsecond)
     if (!is_value(out) || !identical(value_type(out), target)) {
+      s <- r8_key_positions(key)[[2L]]
+      if (is_host_key(s)) {
+        s <- host_key_class(s)
+      }
       r8_fail(
         "from_impl_result",
         source = if (grepl("::", s, fixed = TRUE)) {
@@ -500,18 +502,18 @@ r8convert <- function(
   r8_fail(
     "from_impl_missing",
     target = target,
-    sources = sources
+    sources = from_sources(x, ancestors)
   )
 } # /R8::r8convert
 
 
 # %% from_sources ----
-#' The sources of the `From` impls that convert a value
+#' The sources of the `From` impls that could convert a value, for a refusal
 #'
-#' The keys under which `r8convert()` looks for an impl of `From(source)`, in
-#' order: an R8 value's type, then its ancestors, nearest first; an object's
-#' class vector, as `.class2()` gives it, with an S4 object's superclasses; or
-#' the base keys of an object without a class (`r8_base_keys()`).
+#' In the order in which `r8convert()` prefers them: an R8 value's type, then
+#' its ancestors, nearest first; an object's class vector, as `.class2()` gives
+#' it, with an S4 object's superclasses; or the base keys of an object without a
+#' class (`r8_base_keys()`).
 #'
 #' @param x Any object.
 #' @param ancestors Character: The ancestors of the type of the R8 value `x`.
@@ -531,26 +533,26 @@ from_sources <- function(x, ancestors = character()) {
 } # /R8::from_sources
 
 
-# %% from_impl ----
+# %% from_key ----
 #' The impl of `From` that converts a value to a type
 #'
 #' @param x Any object.
 #' @param target Character: The qualified name of the type.
 #'
-#' @return The impl's function, or `NULL` where no source of `x`
-#'   (`from_sources()`) has one.
+#' @return Character: The impl's key, or `NULL` where none converts `x`. Two
+#'   impls that `x` fits equally, on classes of one name in two packages, raise
+#'   `r8_dispatch_error`.
 #'
 #' @keywords internal
 #' @noRd
-from_impl <- function(x, target) {
-  ancestors <- if (is_value(x) && is.null(value_variant(x))) {
-    r8ancestors(x)
-  } else {
-    character()
+from_key <- function(x, target) {
+  a <- dispatch_args(list(x))
+  r <- r8_from_key(target, a[["types"]], a[["chains"]])
+  if (is.list(r)) {
+    refuse_ambiguous(r, "R8::From", "from", a[["types"]], FALSE)
   }
-  found <- r8_from_key(target, from_sources(x, ancestors))
-  if (!is.null(found)) .r8_impls[[found[[1L]]]][["from"]]
-} # /R8::from_impl
+  r
+} # /R8::from_key
 
 
 # %% from_call ----

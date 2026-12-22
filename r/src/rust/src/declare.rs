@@ -583,45 +583,63 @@ fn r8_impl_key(trait_name: crate::utf8::Utf8, types: Robj) -> Result<String> {
 /// a key that no impl has.
 ///
 /// @param key Character: The text of the impl's key.
+/// @param method Optional Character: The method that the impls of the classes
+///   define.
 /// @return Character: The calls of `host_class()` that name them.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_classes_named(key: crate::utf8::Utf8) -> Result<Vec<String>> {
+fn r8_classes_named(key: crate::utf8::Utf8, method: Robj) -> Result<Vec<String>> {
     use rtemis_r8::problem::Syntax;
-    let found = snapshot()?.classes_named(&impl_key(&key)?);
+    let method = crate::utf8::one(&method);
+    let found = snapshot()?.classes_named(&impl_key(&key)?, method.as_deref());
     Ok(found.iter().map(|c| RSyntax.call(c)).collect())
 }
 
-/// The impl of `R8::From` of the first of several sources that has one.
+/// The impl of `R8::From` that converts an object to a type
+/// (`Snapshot::convert_source()`).
 ///
 /// @param target Character: The qualified name of the type to convert to.
-/// @param sources Character: Qualified type names, class names, and base
-///   kinds.
-/// @return Character: the impl's key and its source; `NULL` for none.
+/// @param types,chains What `dispatch_args()` gives for the object.
+/// @return Character: the impl's key; `NULL` for none; otherwise a list:
+///   `kind` (`"ambiguous"`), `tuple` and `other` (the sources of two impls
+///   that the object fits equally), and `meet` (one of them).
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_from_key(target: crate::utf8::Utf8, sources: Vec<String>) -> Result<Robj> {
-    use rtemis_r8::ir::TypeRef;
+fn r8_from_key(target: crate::utf8::Utf8, types: Robj, chains: List) -> Result<Robj> {
+    use rtemis_r8::ir::{ImplKey, TypeRef, dispatch::Arg};
+    use rtemis_r8::resolution::DispatchRefusal;
     let target = QualifiedName::parse(&target).map_err(|e| fail(e.to_string()))?;
-    let from = QualifiedName::parse(rtemis_r8::diagnostic::dispatch::FROM)
-        .map_err(|e| fail(e.to_string()))?;
-    let docs = snapshot()?;
-    let impls: Vec<_> = docs
-        .trait_impls(&from)
-        .filter(|(_, i)| matches!(&i.target, TypeRef::Named { name } if *name == target))
-        .filter_map(|(_, i)| Some((i.type_args.first()?.to_string(), i)))
-        .collect();
-    let found = sources.into_iter().find_map(|s| {
-        impls
-            .iter()
-            .find(|(name, _)| *name == s)
-            .map(|(_, i)| (*i, s))
-    });
-    Ok(match found {
-        Some((i, source)) => vec![rtemis_r8::ir::ImplKey::from(i).text(), source].into(),
-        None => ().into(),
+    let args = dispatch_args(&types, &chains)?;
+    let arg = args.first().unwrap_or(&Arg::Other);
+    let source = |k: &ImplKey| -> Vec<String> {
+        k.type_args
+            .first()
+            .map(position_string)
+            .into_iter()
+            .collect()
+    };
+    Ok(match snapshot()?.convert_source(&target, arg) {
+        // An impl of `From(Raven)` converts a raven, and no value of another
+        // table type (slice Re of cleanup step 7 settles the chain of a table).
+        Ok(Some(k))
+            if matches!((arg, k.type_args.first()), (Arg::Type(t), Some(TypeRef::Named { name }))
+                if name != t && name.to_string() == rtemis_r8::ir::dispatch::RAVEN) =>
+        {
+            ().into()
+        }
+        Ok(Some(k)) => k.text().into(),
+        Ok(None) => ().into(),
+        Err(DispatchRefusal::Ambiguous(a)) => list!(
+            kind = "ambiguous",
+            tuple = source(&a.first),
+            other = source(&a.second),
+            meet = source(&a.first)
+        )
+        .into(),
+        // `r8ancestors()` or the selection of a method refused a stale type.
+        Err(e) => return Err(fail(e.code())),
     })
 }
 
@@ -937,12 +955,15 @@ fn r8_dispatch_select(
             .collect();
     let args = dispatch_args(&types, &chains)?;
     let above = match crate::utf8::one(&above) {
-        Some(key) => Some(
-            impls
-                .iter()
-                .position(|i| rtemis_r8::ir::ImplKey::from(*i).text() == key)
-                .ok_or_else(|| fail("the running impl is not registered"))?,
-        ),
+        Some(key) => {
+            let key = impl_key(&key)?;
+            Some(
+                impls
+                    .iter()
+                    .position(|i| key.names(i))
+                    .ok_or_else(|| fail("the running impl is not registered"))?,
+            )
+        }
         None => None,
     };
     let none: Vec<String> = Vec::new();
@@ -1029,6 +1050,32 @@ fn r8_impl_types(
         .trait_impls(&tr)
         .filter(|(_, i)| i.methods.iter().any(|m| m.name().as_str() == method) == defines)
         .map(|(_, i)| position_string(&i.target))
+        .collect())
+}
+
+/// The impls of a trait that define a method for a position, one for each
+/// package that has a class of its name.
+///
+/// @param trait_name,method Character: The trait's qualified name and the
+///   method.
+/// @param position Character: The class's name in double quotes, or a
+///   qualified type name.
+/// @return Character: The impls' keys, in the order of the declarations.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_impls_defining(
+    trait_name: crate::utf8::Utf8,
+    method: crate::utf8::Utf8,
+    position: crate::utf8::Utf8,
+) -> Result<Vec<String>> {
+    let (method, position): (&str, &str) = (&method, &position);
+    let tr = QualifiedName::parse(&trait_name).map_err(|e| fail(e.to_string()))?;
+    Ok(snapshot()?
+        .trait_impls(&tr)
+        .filter(|(_, i)| i.methods.iter().any(|m| m.name().as_str() == method))
+        .filter(|(_, i)| position_string(&i.target) == position)
+        .map(|(_, i)| rtemis_r8::ir::ImplKey::from(i).text())
         .collect())
 }
 
@@ -1571,6 +1618,7 @@ extendr_module! {
     fn r8_base_keys;
     fn r8_field_type_classes;
     fn r8_dispatch_ambiguities;
+    fn r8_impls_defining;
     fn r8_impl_types;
     fn r8_declare_trait;
     fn r8_declare_function;

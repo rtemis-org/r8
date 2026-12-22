@@ -819,16 +819,7 @@ select_tuple <- function(trait_name, method, args, above = NULL) {
   }
   switch(
     r[["kind"]],
-    ambiguous = r8_fail(
-      "dispatch_ambiguous",
-      trait_name = trait_name,
-      method = method,
-      types = types,
-      above = !is.null(above),
-      tuple = r[["tuple"]],
-      other = r[["other"]],
-      meet = r[["meet"]]
-    ),
+    ambiguous = refuse_ambiguous(r, trait_name, method, types, !is.null(above)),
     stale = stale_abort(
       r[["stale"]],
       ancestry(r[["stale"]])[["parent"]],
@@ -836,6 +827,34 @@ select_tuple <- function(trait_name, method, args, above = NULL) {
     )
   )
 } # /R8::select_tuple
+
+
+# %% refuse_ambiguous ----
+#' Refuse a call whose arguments fit two impls equally
+#'
+#' @param r List: `tuple`, `other`, and `meet`, as `r8_dispatch_select()` and
+#'   `r8_from_key()` give them.
+#' @param trait_name,method Character: The trait's qualified name and the
+#'   method.
+#' @param types Character: The R8 type of each argument, or `NA`.
+#' @param above Logical: Whether the call continues after a running impl.
+#'
+#' @return Raises `r8_dispatch_error`.
+#'
+#' @keywords internal
+#' @noRd
+refuse_ambiguous <- function(r, trait_name, method, types, above) {
+  r8_fail(
+    "dispatch_ambiguous",
+    trait_name = trait_name,
+    method = method,
+    types = types,
+    above = above,
+    tuple = r[["tuple"]],
+    other = r[["other"]],
+    meet = r[["meet"]]
+  )
+} # /R8::refuse_ambiguous
 
 
 # %% r8ambiguities ----

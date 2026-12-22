@@ -875,20 +875,24 @@ r8_impl_key <- function(trait_name, types) .Call(wrap__r8_impl_key, trait_name, 
 #' a key that no impl has.
 #'
 #' @param key Character: The text of the impl's key.
+#' @param method Optional Character: The method that the impls of the classes
+#'   define.
 #' @return Character: The calls of `host_class()` that name them.
 #' @keywords internal
 #' @noRd
-r8_classes_named <- function(key) .Call(wrap__r8_classes_named, key)
+r8_classes_named <- function(key, method) .Call(wrap__r8_classes_named, key, method)
 
-#' The impl of `R8::From` of the first of several sources that has one.
+#' The impl of `R8::From` that converts an object to a type
+#' (`Snapshot::convert_source()`).
 #'
 #' @param target Character: The qualified name of the type to convert to.
-#' @param sources Character: Qualified type names, class names, and base
-#'   kinds.
-#' @return Character: the impl's key and its source; `NULL` for none.
+#' @param types,chains What `dispatch_args()` gives for the object.
+#' @return Character: the impl's key; `NULL` for none; otherwise a list:
+#'   `kind` (`"ambiguous"`), `tuple` and `other` (the sources of two impls
+#'   that the object fits equally), and `meet` (one of them).
 #' @keywords internal
 #' @noRd
-r8_from_key <- function(target, sources) .Call(wrap__r8_from_key, target, sources)
+r8_from_key <- function(target, types, chains) .Call(wrap__r8_from_key, target, types, chains)
 
 #' The positions of the impl that a key names.
 #'
@@ -929,6 +933,18 @@ r8_field_type_classes <- function() .Call(wrap__r8_field_type_classes)
 #' @keywords internal
 #' @noRd
 r8_dispatch_ambiguities <- function(trait_name) .Call(wrap__r8_dispatch_ambiguities, trait_name)
+
+#' The impls of a trait that define a method for a position, one for each
+#' package that has a class of its name.
+#'
+#' @param trait_name,method Character: The trait's qualified name and the
+#'   method.
+#' @param position Character: The class's name in double quotes, or a
+#'   qualified type name.
+#' @return Character: The impls' keys, in the order of the declarations.
+#' @keywords internal
+#' @noRd
+r8_impls_defining <- function(trait_name, method, position) .Call(wrap__r8_impls_defining, trait_name, method, position)
 
 #' The types whose impl of a trait defines a method, or omits it.
 #'

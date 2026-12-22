@@ -8,7 +8,7 @@
 .r8_compiled_methods <- new.env(parent = emptyenv())
 
 # By package, the external pointers to compiled functions that the closures
-# of its compiled methods hold (`register_compiled_method()`), cleared when the
+# of its compiled methods hold (`compiled_method()`), cleared when the
 # package has registered again (`end_load()`) or unloads
 # (`clear_compiled_functions()`).
 .r8_compiled_ptrs <- new.env(parent = emptyenv())
@@ -493,13 +493,23 @@ register_exports <- function(pkg, entries = list()) {
     )
     assign(pkg, TRUE, envir = .r8_unload_hooks)
   }
-  for (i in seq_along(fns[["method"]])) {
-    register_compiled_method(
-      fns[["trait_name"]][[i]],
-      fns[["key"]][[i]],
-      fns[["method"]][[i]],
-      pkg
-    )
+  # The exports give one row for each function, and an impl is installed whole.
+  for (key in unique(fns[["key"]])) {
+    rows <- which(fns[["key"]] == key)
+    trait_name <- fns[["trait_name"]][[rows[[1L]]]]
+    methods <- fns[["method"]][rows]
+    impl <- lapply(methods, compiled_method, trait_name, key, pkg)
+    names(impl) <- methods
+    if (identical(trait_name, "R8::From")) {
+      put_impl("R8::From", key, impl)
+    } else {
+      install_impl(
+        unclass(.r8_traits[[trait_name]]),
+        key,
+        key_text(key),
+        impl
+      )
+    }
   }
   list(n = length(fns[["method"]]), changed = fns[["changed"]])
 } # /R8::register_exports
@@ -706,23 +716,21 @@ check_exports <- function(pkg, ptr, ns, rust_stored) {
 } # /R8::check_exports
 
 
-# %% register_compiled_method ----
+# %% compiled_method ----
 #' The R method of an impl function
 #'
 #' A function with the formals of the trait's method that passes its
-#' arguments, in the declared order, to the impl function; it is registered
-#' as the trait's method for the positions, as `impl()` registers an R method,
-#' and for `R8::From` as the conversion of its source to its type.
+#' arguments, in the declared order, to the impl function.
 #'
-#' @param trait_name,key,method Character: The impl's trait, the text of its
-#'   key, and the method.
+#' @param method Character: The method.
+#' @param trait_name,key Character: The impl's trait and the text of its key.
 #' @param pkg Character: The package whose exports hold the function.
 #'
-#' @return `NULL`, invisibly.
+#' @return Function.
 #'
 #' @keywords internal
 #' @noRd
-register_compiled_method <- function(trait_name, key, method, pkg) {
+compiled_method <- function(method, trait_name, key, pkg) {
   trait <- .r8_traits[[trait_name]]
   if (is.null(trait)) {
     r8_fail(
@@ -759,15 +767,8 @@ register_compiled_method <- function(trait_name, key, method, pkg) {
     ),
     envir = asNamespace("R8")
   )
-  fns <- .r8_impls[[key]] %||% list()
-  if (identical(trait_name, "R8::From")) {
-    fns[[method]] <- fn
-    put_impl("R8::From", key, fns)
-    return(invisible(NULL))
-  }
   # A compiled impl of `format_line` returns `NULL` for Rust's `None`, which
   # takes the core's line (`line_method()`, `impl_line()`).
   attr(fn, "r8_compiled") <- TRUE
-  fns[[method]] <- fn
-  install_impl(t, key, key_text(key), fns)
-} # /R8::register_compiled_method
+  fn
+} # /R8::compiled_method

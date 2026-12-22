@@ -622,17 +622,25 @@ fn a_key_without_an_impl_gives_the_declared_classes_of_its_name() {
         ("class:p/track", "core::B"),
         ("class:s/frame", "core::B1"),
     ] {
-        let out = r.declare_impl(&name("core"), imp(target, other)).unwrap();
+        let mut i = imp(target, other);
+        if target == "class:p/frame" {
+            i.methods = vec![rtemis_r8::name::MethodName::new("combine").unwrap().into()];
+        }
+        let out = r.declare_impl(&name("core"), i).unwrap();
         assert!(codes(&out).is_empty(), "{:?}", out.problems);
     }
     let docs = r.snapshot();
-    let named = |target: &str| docs.classes_named(&ImplKey::from(&imp(target, "core::B")));
+    let key = |target: &str| ImplKey::from(&imp(target, "core::B"));
+    let named = |target: &str| docs.classes_named(&key(target), None);
     let text = |s: &str| CallExpr::Text(s.to_string());
     let class = |package: &str| {
         let arguments = [("", text("frame")), ("package", text(package))];
         call("R8::host_class", &arguments)
     };
     assert_eq!(named("class:frame"), [class("p"), class("q")]);
+    // The class of `q` omits the method.
+    let defining = docs.classes_named(&key("class:frame"), Some("combine"));
+    assert_eq!(defining, [class("p")]);
     // A package that no impl has, and names that no class has.
     assert_eq!(named("class:z/frame"), [class("p"), class("q")]);
     assert!(named("class:other").is_empty());

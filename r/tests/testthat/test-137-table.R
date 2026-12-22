@@ -238,6 +238,25 @@ test_that("Tabular gives the columns of a class that another package implements"
   expect_identical(do.call(Raven, list(a = 1:2)), Raven(a = 1:2))
 })
 
+test_that("r8to_raven() converts by the impl of From that is declared last", {
+  declare_in("tbfrom", {
+    From137 <- From(host_class("tbfrom137", package = "tbfrom"))
+    converts <- function(value) {
+      impl(
+        From137,
+        target = Raven,
+        methods = list(from = function(x) Raven(a = value))
+      )
+    }
+    x <- structure(list(), class = "tbfrom137")
+    converts(1L)
+    expect_identical(r8to_raven(x), Raven(a = 1L))
+    converts(2L)
+    expect_identical(r8to_raven(x), Raven(a = 2L))
+    expect_identical(r8convert(x, Raven), Raven(a = 2L))
+  })
+})
+
 test_that("r8to_raven() of a named list makes the columns of a raven", {
   # The list's vectors are the columns, as Raven() takes them by name: R8's
   # impl of From("list") for Raven, which r8convert() calls as well.

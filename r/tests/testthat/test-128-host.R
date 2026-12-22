@@ -686,3 +686,104 @@ test_that("r8next_impl() continues an impl on a class whose name holds a comma",
     expect_identical(pair(a, structure(1, class = "hcb")), "any +")
   })
 })
+
+test_that("two packages' classes of one name keep their methods, and a call that fits both is refused", {
+  declare_in("hck3", {
+    x <- structure(1, class = "hcframe3")
+    p <- host_class("hcframe3", package = "hckp")
+    q <- host_class("hcframe3", package = "hckq")
+    # An exact lookup of a conversion, and a value that fits two.
+    Target <- new_struct("Target", fields = list(from = type_character()))
+    as_target <- r8converter(Target)
+    implement(as_target, p) <- function(x) Target(from = "p")
+    expect_identical(r8convert(x, Target)$from, "p")
+    implement(as_target, q) <- function(x) Target(from = "q")
+    e <- expect_error(
+      r8convert(x, Target),
+      class = "r8_error_dispatch_ambiguous"
+    )
+    expect_match(conditionMessage(e), "hcframe3")
+    expect_identical(r8method(as_target, p)(x)$from, "p")
+    e <- expect_error(
+      r8method(as_target, "hcframe3"),
+      class = "r8_error_from_impl_missing"
+    )
+    expect_match(conditionMessage(e), "package = \"hckq\"", fixed = TRUE)
+
+    # The refusal names the class whose impl defines the method.
+    sized <- function(default) {
+      new_trait(
+        "Sized",
+        methods = list(
+          name = trait_method(params(x)),
+          size = trait_method(params(x), default_impl = function(x) default),
+          rev = trait_method(params(x), default_impl = function(x) default)
+        )
+      )
+    }
+    Sized <- sized("default")
+    named <- list(name = function(x) "named")
+    whole <- function(text) {
+      c(named, size = function(x) text, rev = function(x) text)
+    }
+    impl(Sized, target = p, methods = whole("p"))
+    impl(Sized, target = q, methods = named)
+    e <- expect_error(
+      r8method(Sized@size, "hcframe3"),
+      class = "r8_error_generic_method_missing"
+    )
+    expect_match(conditionMessage(e), "hckp")
+    expect_no_match(conditionMessage(e), "hckq")
+
+    # A default takes the place of no class's own S3 method.
+    expect_identical(rev(x), "p")
+    Sized <- sized("other default")
+    expect_identical(rev(x), "p")
+    impl(Sized, target = q, methods = whole("q"))
+    expect_identical(rev(x), "q")
+    # The impl that omits the method leaves the other's.
+    impl(Sized, target = p, methods = named)
+    expect_identical(rev(x), "q")
+    # Of two others, the one registered last stays.
+    r <- host_class("hcframe3", package = "hckr")
+    impl(Sized, target = r, methods = whole("r"))
+    impl(Sized, target = q, methods = whole("q again"))
+    impl(Sized, target = p, methods = named)
+    expect_identical(rev(x), "q again")
+    impl(Sized, target = q, methods = named)
+    impl(Sized, target = r, methods = named)
+    expect_identical(rev(x), "other default")
+  })
+})
+
+test_that("a method's own return type is that of its class, of two packages or of a name with a comma", {
+  declare_in("hck4", {
+    Model <- new_struct("Model", fields = list(rss = type_double()))
+    One <- new_struct("One", extends = Model)
+    Two <- new_struct("Two", extends = Model)
+    A <- new_struct("A")
+    B <- new_struct("B")
+    fit <- generic(
+      "fit",
+      params(x, y, out),
+      dispatch = c("x", "y"),
+      return_type = type_subtype(Model)
+    )
+    p <- host_class("hcframe4", package = "hckp")
+    q <- host_class("hcframe4", package = "hckq")
+    implement(fit, p, A, return_type = One) <- function(x, y, out) out
+    implement(fit, q, B, return_type = Two) <- function(x, y, out) out
+    implement(fit, "hc,4", A, return_type = One) <- function(x, y, out) out
+    x <- structure(1, class = "hcframe4")
+    comma <- structure(1, class = "hc,4")
+    one <- One(rss = 1)
+    two <- Two(rss = 2)
+    expect_identical(fit(x, A(), one), one)
+    expect_identical(fit(x, B(), two), two)
+    expect_identical(fit(comma, A(), one), one)
+    refused <- "r8_error_value_problems_result"
+    expect_error(fit(x, A(), two), class = refused)
+    expect_error(fit(x, B(), one), class = refused)
+    expect_error(fit(comma, A(), two), class = refused)
+  })
+})
