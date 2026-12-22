@@ -459,7 +459,12 @@ test_that("r8set_types() converts a factor as r8to_raven() converts it", {
   # Texts, and a factor whose labels the call re-codes, take the type's levels.
   type <- list(f = type_factor(c("b", "a"), na = TRUE))
   for (x in list(raw, data.frame(f = c("a", "b")))) {
-    y <- r8set_types(x, types = type, na_strings_in = list(f = "b"), verbosity = 0L)
+    y <- r8set_types(
+      x,
+      types = type,
+      na_strings_in = list(f = "b"),
+      verbosity = 0L
+    )
     expect_identical(y$f, factor(c("a", NA), levels = c("b", "a")))
   }
   y <- r8set_types(
@@ -486,7 +491,12 @@ test_that("a refusal of r8set_types() names it", {
 
 test_that("r8set_types() keeps the types and the rules of the columns that it leaves", {
   x <- r8to_raven(
-    data.frame(age = c(40L, 52L), n = c("1", "2"), k = c(50L, 60L), s = c("a", "b")),
+    data.frame(
+      age = c(40L, 52L),
+      n = c("1", "2"),
+      k = c(50L, 60L),
+      s = c("a", "b")
+    ),
     types = list(
       age = type_integer(min = 0L),
       s = type_character(pattern = "^[a-z]$")
@@ -571,7 +581,10 @@ test_that("a date-time below the microsecond is refused by r8set_types(), as r8t
   )
   expect_identical(
     e$problems$code,
-    tryCatch(r8to_raven(data.frame(d = .Date(1.5))), error = identity)$problems$code
+    tryCatch(
+      r8to_raven(data.frame(d = .Date(1.5))),
+      error = identity
+    )$problems$code
   )
   # r8infer() stores no value, and gives the type with its zone.
   rep <- r8infer(raw)

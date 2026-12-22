@@ -396,7 +396,10 @@ linear_holder <- function(ns, extra = list()) {
       "Model",
       methods = list(label = trait_method(params(x)))
     )
-    Linear <- new_struct("Linear", fields = c(list(slope = type_double()), extra))
+    Linear <- new_struct(
+      "Linear",
+      fields = c(list(slope = type_double()), extra)
+    )
     impl(Model, target = Linear, methods = list(label = function(x) "linear"))
     Holder <- new_struct(
       "Holder",
@@ -435,8 +438,16 @@ test_that("the message of a read names each concrete type whose declaration diff
   linear_holder("r8d_concrete")
   m <- expect_message(r8read(file), class = "r8_info_file_read")
   text <- conditionMessage(m)
-  expect_match(text, "another declaration of `r8d_concrete::Linear`", fixed = TRUE)
-  expect_no_match(text, "another declaration of `r8d_concrete::Holder`", fixed = TRUE)
+  expect_match(
+    text,
+    "another declaration of `r8d_concrete::Linear`",
+    fixed = TRUE
+  )
+  expect_no_match(
+    text,
+    "another declaration of `r8d_concrete::Holder`",
+    fixed = TRUE
+  )
   # Two values of one declaration are one line.
   expect_length(gregexpr("another declaration", text, fixed = TRUE)[[1L]], 1L)
 })
