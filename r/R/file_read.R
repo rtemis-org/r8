@@ -34,8 +34,11 @@
 #' levels, which admits no value, and is an error that names the column. A declared
 #' date-time column has the zone of its type, and `""` for an unset or an open zone,
 #' whatever `time_zone` is.
-#' A raven read with an [type_table()] stores the type of each declared column,
-#' and each column has the unit and the description that its `column()` states.
+#' A raven read with a [type_table()] stores the type of each declared column,
+#' and each column has the unit and the description that its `column()` states. It
+#' keeps the rules of the type as its own ([r8rules()]), so that each later write
+#' satisfies them; a rule that reads an optional column that the file lacks is left,
+#' which a message states (`rules_dropped`).
 #'
 #' @section Without a type:
 #' With `infer_types = "strict"`, a column has the first of these types that every
@@ -401,6 +404,7 @@ r8read_table <- function(
   }
   if (!is.null(type) && !nominal) {
     r8validate(out, type = type)
+    out <- keep_type_rules(out, r8rules(type), verbosity)
   }
   if (!is.null(read[["of"]])) {
     out <- r8set(out, of = read[["of"]])
@@ -637,6 +641,41 @@ raven_of_read <- function(columns, types = NULL, verbosity = 1L, facts = NULL) {
   }
   out
 } # /raven_of_read
+
+
+# %% keep_type_rules ----
+#' A raven of a read with the rules of its type
+#'
+#' [r8validate()] checks the rules before; none is evaluated here. A rule that
+#' reads an optional column that the file lacks is left, with [r8to_raven()]'s
+#' message (`rules_dropped`). spec: R8/io#the-package
+#'
+#' @param x A [Raven] that satisfies `rules`.
+#' @param rules List of [rule()]: The rules of the type.
+#' @param verbosity Integer: 0 writes no message.
+#'
+#' @return A [Raven].
+#'
+#' @keywords internal
+#' @noRd
+keep_type_rules <- function(x, rules, verbosity) {
+  if (length(rules) == 0L) {
+    return(x)
+  }
+  mode <- .Call(
+    .r8_c_enter,
+    verbosity,
+    FALSE, # explicit
+    FALSE, # reorder_levels
+    FALSE, # round_to_microsecond
+    FALSE, # remove_attributes
+    FALSE # drop_members
+  )
+  on.exit(.Call(.r8_c_leave, mode), add = TRUE)
+  out <- r8_raven_with_rules(x, rules, "R8::read_table")
+  .Call(.r8_c_inform, verbosity)
+  out
+} # /keep_type_rules
 
 
 # %% r8check_file ----

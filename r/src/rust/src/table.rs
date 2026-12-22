@@ -3045,6 +3045,34 @@ fn r8_table_to_raven(x: Robj, types: Robj, rules: Robj) -> Result<Robj> {
     Ok(out)
 }
 
+/// The raven `x`, whose rows satisfy the table type that states `rules`, with
+/// those rules as its own, except each that reads an optional column that `x`
+/// lacks, which the message of the call `caller` names (`rules_dropped`). No
+/// row is read. spec: R8/class-system#a-tables-own-rules
+///
+/// @param x A raven without rules.
+/// @param rules List: `rule()` values, as `r8rules()` gives those of a table
+///   type.
+/// @param caller Character: The qualified name of the call.
+/// @return A value of `R8::Raven`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_raven_with_rules(x: Robj, rules: Robj, caller: &str) -> Result<Robj> {
+    let h = Held::of(unsafe { x.get() }).map_err(fail)?;
+    let rules = crate::reader::rules(unsafe { rules.get() }, "/rules")
+        .map_err(|p| fail(p.message_in(&RSyntax)))?;
+    let (meta, dropped) = TableMetadata::clone(&h.meta)
+        .with_rules(rules.clone())
+        .split_rules(|n| h.names.iter().any(|m| **m == *n));
+    let cols: Vec<SEXP> = (0..h.names.len()).map(|i| h.column(i)).collect();
+    let out = unsafe { value_of(&h.q, &cols, h.names_of, meta, &*h.docs, h.rows)? };
+    if !dropped.is_empty() {
+        crate::conversion::note_rules(RulesDropped::of(caller, &rules, dropped, Lacking::Table));
+    }
+    Ok(out)
+}
+
 /// The raven `def` of the columns of `h`, named `names`, whose metadata as a
 /// raven is `meta`, with the types `types` of the columns that it names and,
 /// where given, the rules `rules`; or the problems of one. Only what the call
@@ -5069,6 +5097,7 @@ extendr_module! {
     fn r8_table_sensitive;
     fn r8_table_rules;
     fn r8_table_to_raven;
+    fn r8_raven_with_rules;
     fn r8_table_copy;
     fn r8_table_set_facts;
     fn r8_table_sort;

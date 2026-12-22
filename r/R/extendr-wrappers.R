@@ -2168,6 +2168,20 @@ r8_table_rules <- function(x) .Call(wrap__r8_table_rules, x)
 #' @noRd
 r8_table_to_raven <- function(x, types, rules) .Call(wrap__r8_table_to_raven, x, types, rules)
 
+#' The raven `x`, whose rows satisfy the table type that states `rules`, with
+#' those rules as its own, except each that reads an optional column that `x`
+#' lacks, which the message of the call `caller` names (`rules_dropped`). No
+#' row is read. spec: R8/class-system#a-tables-own-rules
+#'
+#' @param x A raven without rules.
+#' @param rules List: `rule()` values, as `r8rules()` gives those of a table
+#'   type.
+#' @param caller Character: The qualified name of the call.
+#' @return A value of `R8::Raven`.
+#' @keywords internal
+#' @noRd
+r8_raven_with_rules <- function(x, rules, caller) .Call(wrap__r8_raven_with_rules, x, rules, caller)
+
 #' Each column of the table value `x` as a vector of its own: a copy of the
 #' table's vector, with its attributes, which no other object shares and which
 #' R holds in memory, so that base R's loops over elements read it directly.

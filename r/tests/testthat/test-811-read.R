@@ -815,6 +815,36 @@ test_that("a date-time keeps its zone, and the report states it", {
   same_type(rep$types$at, type_posixct(zone = "Asia/Tokyo"))
 })
 
+test_that("a raven read with a type_table() keeps the rules of the type", {
+  t <- type_table(
+    columns = list(
+      sbp = type_integer(),
+      dbp = type_integer(),
+      w = column(type_double(), required = FALSE)
+    ),
+    rules = list(ORDER = rule(dbp < sbp), rule(w > 0))
+  )
+  f <- file_of("sbp,dbp,w", "120,80,1.5")
+  x <- r8read_table(f, type = t, verbosity = 0L)
+  expect_identical(r8rules(x), r8rules(t))
+  expect_error(x$dbp <- 130L, class = "r8_value_error")
+  expect_error(x$w <- -1, class = "r8_value_error")
+  # A rule over an optional column that the file lacks is left, with a message.
+  f <- file_of("sbp,dbp", "120,80")
+  expect_message(
+    x <- r8read_table(f, type = t),
+    "rules_dropped",
+    fixed = TRUE
+  )
+  expect_identical(r8rules(x), r8rules(t)["ORDER"])
+  expect_no_message(r8read_table(f, type = t, verbosity = 0L))
+  # A file that violates a rule does not read.
+  expect_error(
+    r8read_table(file_of("sbp,dbp", "80,120"), type = t, verbosity = 0L),
+    class = "r8_value_error"
+  )
+})
+
 test_that("r8set_types() stores the types of the columns it names", {
   raw <- data.frame(n = c("1", "2"), s = c("a", "b"))
   types <- list(n = type_integer(min = 0L))
