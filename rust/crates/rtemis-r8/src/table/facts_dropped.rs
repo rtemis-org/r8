@@ -85,22 +85,16 @@ impl FactsDropped {
                 format!("  {}: {}", s.name(name), facts.join("; "))
             })
             .collect();
+        let headline = format!(
+            "The write of whole columns drops what the table states of {}.",
+            pluralize(self.columns.len() as u64, "column", "columns")
+        );
         Some(
             Diagnostic {
-                code: "facts_dropped".to_string(),
-                kind: Kind::Types,
-                severity: Severity::Info,
                 function: self.function.clone(),
-                headline: format!(
-                    "The write of whole columns drops what the table states of {}.",
-                    pluralize(self.columns.len() as u64, "column", "columns")
-                ),
                 detail: Some(lines.join("\n")),
-                expected: None,
-                received: None,
                 suggestions: self.suggestions(s),
-                problems: Vec::new(),
-                cause: None,
+                ..Diagnostic::new("facts_dropped", Kind::Types, Severity::Info, headline)
             }
             .checked(),
         )

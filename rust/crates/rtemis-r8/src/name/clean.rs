@@ -1048,17 +1048,10 @@ impl Cleaning {
             ));
         }
         Some(Diagnostic {
-            code: "names_cleaned".to_string(),
-            kind: Kind::Conversion,
-            severity: Severity::Info,
             function: Some(function.to_string()),
-            headline,
             detail: Some(lines.join("\n")),
-            expected: None,
-            received: None,
             suggestions,
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new("names_cleaned", Kind::Conversion, Severity::Info, headline)
         })
     }
 }

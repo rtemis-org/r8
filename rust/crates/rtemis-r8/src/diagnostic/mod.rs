@@ -829,6 +829,29 @@ pub trait Condition {
 }
 
 impl Diagnostic {
+    /// `(code, kind, severity, headline) -> record`: a record that holds its
+    /// headline alone, which the record of a message completes.
+    pub fn new(
+        code: impl Into<String>,
+        kind: Kind,
+        severity: Severity,
+        headline: impl Into<String>,
+    ) -> Diagnostic {
+        Diagnostic {
+            code: code.into(),
+            kind,
+            severity,
+            function: None,
+            headline: headline.into(),
+            detail: None,
+            expected: None,
+            received: None,
+            suggestions: Vec::new(),
+            problems: Vec::new(),
+            cause: None,
+        }
+    }
+
     /// The record of an argument error or a value error.
     pub fn refusal(f: &dyn Refusal, s: &dyn Syntax) -> Diagnostic {
         Diagnostic::refusal_of(f, f.kind().into(), s)
@@ -839,17 +862,11 @@ impl Diagnostic {
     /// an argument of a declaration ([`facts::WrongKind::record`]).
     pub(crate) fn refusal_of(f: &dyn Refusal, kind: Kind, s: &dyn Syntax) -> Diagnostic {
         Diagnostic {
-            code: f.code(),
-            kind,
-            severity: Severity::Error,
             function: f.function(),
-            headline: f.headline(s),
-            detail: None,
             expected: Some(f.expected(s)),
             received: Some(f.received(s)),
             suggestions: f.suggestions(s),
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new(f.code(), kind, Severity::Error, f.headline(s))
         }
         .checked()
     }
@@ -865,17 +882,10 @@ impl Diagnostic {
     /// ([`crate::r8d::FileRefused::record`]).
     pub(crate) fn condition_of(f: &dyn Condition, kind: Kind, s: &dyn Syntax) -> Diagnostic {
         Diagnostic {
-            code: f.code(),
-            kind,
-            severity: f.severity(),
             function: f.function(),
-            headline: f.headline(s),
             detail: f.detail(s),
-            expected: None,
-            received: None,
             suggestions: f.suggestions(s),
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new(f.code(), kind, f.severity(), f.headline(s))
         }
         .checked()
     }
@@ -976,17 +986,9 @@ impl Diagnostic {
             ),
         };
         Some(Diagnostic {
-            code: code.to_string(),
-            kind,
-            severity: Severity::Info,
             function: function_name,
-            headline,
             detail,
-            expected: None,
-            received: None,
-            suggestions: Vec::new(),
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new(code.to_string(), kind, Severity::Info, headline)
         })
     }
 
@@ -1096,19 +1098,7 @@ mod tests {
 
     /// A record of the code `code` with no part but its kind and severity.
     fn bare(code: &str, kind: Kind, severity: Severity) -> Diagnostic {
-        Diagnostic {
-            code: code.into(),
-            kind,
-            severity,
-            function: None,
-            headline: "A record.".into(),
-            detail: None,
-            expected: None,
-            received: None,
-            suggestions: Vec::new(),
-            problems: Vec::new(),
-            cause: None,
-        }
+        Diagnostic::new(code, kind, severity, "A record.")
     }
 
     /// A record passes the check where the catalog gives its code the same
@@ -1179,12 +1169,7 @@ mod tests {
     #[test]
     fn renders_a_headline_and_aligned_lines() {
         let d = Diagnostic {
-            code: "raven_one_table".into(),
-            kind: Kind::Value,
-            severity: Severity::Error,
             function: Some("R8::Raven".into()),
-            headline: "One argument is a table, not a column.".into(),
-            detail: None,
             expected: Some("columns by name".into()),
             received: Some(Received {
                 class: Some("data.frame".into()),
@@ -1193,8 +1178,12 @@ mod tests {
                 ..Received::of(Object::Table)
             }),
             suggestions: vec![Suggestion::words("convert the table")],
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new(
+                "raven_one_table",
+                Kind::Value,
+                Severity::Error,
+                "One argument is a table, not a column.",
+            )
         };
         assert_eq!(
             d.render(&Neutral),
@@ -1208,17 +1197,13 @@ mod tests {
     #[test]
     fn a_record_keeps_the_first_function_it_names() {
         let d = Diagnostic {
-            code: "method_default".into(),
-            kind: Kind::Declaration,
-            severity: Severity::Error,
-            function: None,
-            headline: "The method gives `n` a default.".into(),
             detail: Some("- more".into()),
-            expected: None,
-            received: None,
-            suggestions: Vec::new(),
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new(
+                "method_default",
+                Kind::Declaration,
+                Severity::Error,
+                "The method gives `n` a default.",
+            )
         };
         let d = d.with_function(Some("demo::f".into()));
         assert_eq!(d.function.as_deref(), Some("demo::f"));

@@ -315,23 +315,20 @@ impl MemoryShare {
     /// ```
     pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
         Diagnostic {
-            code: "memory_share".to_string(),
-            kind: Kind::Cost,
-            severity: Severity::Info,
             function: Some(self.function.clone()),
-            headline: format!(
-                "`{}` allocates about {}, {}% of the {}.",
-                s.call(&call(&self.function, &[])),
-                format_size(self.need.total()),
-                self.percent(),
-                self.limit.text(s)
-            ),
             detail: Some(format!("  {}.", self.need.parts_text())),
-            expected: None,
-            received: None,
-            suggestions: Vec::new(),
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new(
+                "memory_share",
+                Kind::Cost,
+                Severity::Info,
+                format!(
+                    "`{}` allocates about {}, {}% of the {}.",
+                    s.call(&call(&self.function, &[])),
+                    format_size(self.need.total()),
+                    self.percent(),
+                    self.limit.text(s)
+                ),
+            )
         }
         .checked()
     }

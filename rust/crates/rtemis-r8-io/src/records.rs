@@ -546,11 +546,6 @@ pub fn read_refusal(
 pub fn unread_record(text: &str, received: Received, report: &str) -> Diagnostic {
     let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
     Diagnostic {
-        code: "cells_unread".to_string(),
-        kind: rtemis_r8::diagnostic::Kind::Value,
-        severity: Severity::Error,
-        function: None,
-        headline: format!("{first}."),
         detail: (!rest.is_empty()).then(|| {
             rest.lines()
                 .map(|l| format!("  {l}"))
@@ -563,8 +558,12 @@ pub fn unread_record(text: &str, received: Received, report: &str) -> Diagnostic
             .then(|| Suggestion::words(report.trim_end_matches('.')))
             .into_iter()
             .collect(),
-        problems: Vec::new(),
-        cause: None,
+        ..Diagnostic::new(
+            "cells_unread",
+            rtemis_r8::diagnostic::Kind::Value,
+            Severity::Error,
+            format!("{first}."),
+        )
     }
     .checked()
 }
@@ -633,21 +632,7 @@ pub fn columns_unread_record(
         .collect();
     let any_kept = read > 0 || left_out.len() < unread.len();
     Diagnostic {
-        code: "file_unreadable".to_string(),
-        kind: rtemis_r8::diagnostic::Kind::File,
-        severity: Severity::Error,
-        function: None,
-        headline: format!(
-            "`{file}` holds {} that R8 does not read, and {} that it reads.",
-            pluralize(unread.len() as u64, "column", "columns"),
-            match read {
-                0 => "none".to_string(),
-                n => n.to_string(),
-            }
-        ),
         detail: Some(lines.join("\n")),
-        expected: None,
-        received: None,
         suggestions: any_kept
             .then(|| {
                 Suggestion::action(HostAction::ParquetReadExcept {
@@ -657,8 +642,19 @@ pub fn columns_unread_record(
             })
             .into_iter()
             .collect(),
-        problems: Vec::new(),
-        cause: None,
+        ..Diagnostic::new(
+            "file_unreadable",
+            rtemis_r8::diagnostic::Kind::File,
+            Severity::Error,
+            format!(
+                "`{file}` holds {} that R8 does not read, and {} that it reads.",
+                pluralize(unread.len() as u64, "column", "columns"),
+                match read {
+                    0 => "none".to_string(),
+                    n => n.to_string(),
+                }
+            ),
+        )
     }
     .checked()
 }

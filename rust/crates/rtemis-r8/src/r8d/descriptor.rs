@@ -965,20 +965,17 @@ fn key_diagnostic(
         ));
     }
     Some(Diagnostic::checked(Diagnostic {
-        code: "descriptor_large".to_string(),
-        kind: Kind::Cost,
-        severity: Severity::Info,
         function: Some(caller.to_string()),
-        headline: format!(
-            "The descriptor in the key `r8` of `{label}` is {}{of}: every reader of a Parquet file reads its key-value metadata when it opens the file{refused}.",
-            format_size(size)
-        ),
-        detail: None,
-        expected: None,
-        received: None,
         suggestions,
-        problems: Vec::new(),
-        cause: None,
+        ..Diagnostic::new(
+            "descriptor_large",
+            Kind::Cost,
+            Severity::Info,
+            format!(
+                "The descriptor in the key `r8` of `{label}` is {}{of}: every reader of a Parquet file reads its key-value metadata when it opens the file{refused}.",
+                format_size(size)
+            ),
+        )
     }))
 }
 

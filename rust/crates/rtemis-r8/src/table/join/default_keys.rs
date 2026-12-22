@@ -62,14 +62,8 @@ impl DefaultKeys {
             s.name("x")
         );
         Diagnostic {
-            code: "join_by_default".to_string(),
-            kind: Kind::Default,
-            severity: Severity::Info,
             function: Some(self.function.clone()),
-            headline,
             detail: Some(detail),
-            expected: None,
-            received: None,
             suggestions: vec![Suggestion::call(
                 self.given.call(&[]),
                 if one {
@@ -78,8 +72,7 @@ impl DefaultKeys {
                     "states the keys"
                 },
             )],
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new("join_by_default", Kind::Default, Severity::Info, headline)
         }
     }
 }

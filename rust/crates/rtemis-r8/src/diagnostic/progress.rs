@@ -66,17 +66,13 @@ impl Progress {
     /// the function as it prints the line.
     pub fn record(self, text: String, function: Option<&str>) -> Diagnostic {
         Diagnostic {
-            code: self.code().to_string(),
-            kind: Kind::Progress,
-            severity: Severity::Info,
             function: function.map(str::to_string),
-            headline: text,
-            detail: None,
-            expected: None,
-            received: None,
-            suggestions: Vec::new(),
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new(
+                self.code().to_string(),
+                Kind::Progress,
+                Severity::Info,
+                text,
+            )
         }
     }
 }

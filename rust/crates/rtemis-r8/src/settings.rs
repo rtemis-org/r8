@@ -542,24 +542,21 @@ pub fn message_noted(
         .map(|line| format!("\n  {line}"))
         .collect();
     Diagnostic {
-        code: "setting_value".to_string(),
-        kind: Kind::Setting,
-        severity: Severity::Info,
         function: Some("R8::r8setting".to_string()),
-        headline: format!(
-            "`{}` is {}, from {from}.",
-            setting.key,
-            setting.value_text(value, source)
-        ),
         detail: Some(format!(
             "  Sources, in order: {}.\n  {reads}{notes}",
             setting.r_rule()
         )),
-        expected: None,
-        received: None,
-        suggestions: Vec::new(),
-        problems: Vec::new(),
-        cause: None,
+        ..Diagnostic::new(
+            "setting_value",
+            Kind::Setting,
+            Severity::Info,
+            format!(
+                "`{}` is {}, from {from}.",
+                setting.key,
+                setting.value_text(value, source)
+            ),
+        )
     }
     .checked()
 }

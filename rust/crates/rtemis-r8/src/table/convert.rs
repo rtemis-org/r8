@@ -201,14 +201,7 @@ impl Replaced {
             what.push(pluralize(rules, "rule", "rules"));
         }
         Some(Diagnostic::checked(Diagnostic {
-            code: "convert_replaced".to_string(),
-            kind: Kind::Types,
-            severity: Severity::Info,
             function: Some(FUNCTION.to_string()),
-            headline: format!(
-                "{of} replaces what the table states of {}.",
-                what.join(" and ")
-            ),
             detail: Some(
                 lines
                     .iter()
@@ -216,11 +209,15 @@ impl Replaced {
                     .collect::<Vec<_>>()
                     .join("\n"),
             ),
-            expected: None,
-            received: None,
-            suggestions: Vec::new(),
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new(
+                "convert_replaced",
+                Kind::Types,
+                Severity::Info,
+                format!(
+                    "{of} replaces what the table states of {}.",
+                    what.join(" and ")
+                ),
+            )
         }))
     }
 }

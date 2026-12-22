@@ -640,17 +640,8 @@ impl Conversions {
 /// `conversion`.
 fn message(code: &str, headline: String, lines: Vec<String>) -> Diagnostic {
     Diagnostic {
-        code: code.to_string(),
-        kind: Kind::Conversion,
-        severity: Severity::Info,
-        function: None,
-        headline,
         detail: Some(lines.join("\n")),
-        expected: None,
-        received: None,
-        suggestions: Vec::new(),
-        problems: Vec::new(),
-        cause: None,
+        ..Diagnostic::new(code.to_string(), Kind::Conversion, Severity::Info, headline)
     }
     .checked()
 }

@@ -133,17 +133,9 @@ impl PivotTypes {
             s.name("fill")
         ));
         Some(Diagnostic::checked(Diagnostic {
-            code: "pivot_types".to_string(),
-            kind: Kind::Types,
-            severity: Severity::Info,
             function: Some(self.function.clone()),
-            headline,
             detail: Some(detail.join("\n")),
-            expected: None,
-            received: None,
-            suggestions: Vec::new(),
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new("pivot_types", Kind::Types, Severity::Info, headline)
         }))
     }
 }
@@ -227,14 +219,8 @@ impl PivotByDefault {
         }
         args.push(("by", names_value(&self.by)));
         Diagnostic {
-            code: "pivot_by_default".to_string(),
-            kind: Kind::Default,
-            severity: Severity::Info,
             function: Some(self.function.clone()),
-            headline,
             detail: Some(detail),
-            expected: None,
-            received: None,
             suggestions: vec![Suggestion::call(
                 call("R8::pivot", &args),
                 if one {
@@ -243,8 +229,7 @@ impl PivotByDefault {
                     "states the id columns"
                 },
             )],
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new("pivot_by_default", Kind::Default, Severity::Info, headline)
         }
         .checked()
     }

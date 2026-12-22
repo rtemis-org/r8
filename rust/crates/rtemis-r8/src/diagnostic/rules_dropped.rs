@@ -254,17 +254,9 @@ fn message(
     detail: Option<String>,
 ) -> Diagnostic {
     Diagnostic {
-        code: code.to_string(),
-        kind: Kind::Rules,
-        severity: Severity::Info,
         function,
-        headline,
         detail,
-        expected: None,
-        received: None,
-        suggestions: Vec::new(),
-        problems: Vec::new(),
-        cause: None,
+        ..Diagnostic::new(code.to_string(), Kind::Rules, Severity::Info, headline)
     }
     .checked()
 }

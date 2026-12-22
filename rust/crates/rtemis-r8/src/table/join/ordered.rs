@@ -596,25 +596,18 @@ impl MissingEndpoints {
             rows.push(others(rest as usize));
         }
         Diagnostic {
-            code: Self::CODE.to_string(),
-            kind: Kind::Cost,
-            severity: Severity::Info,
             function: Some(self.function.clone()),
-            headline,
             detail: Some(format!(
                 "  {}: {}",
                 if self.count == 1 { "row" } else { "rows" },
                 and_list(&rows)
             )),
-            expected: None,
-            received: None,
             suggestions: vec![Suggestion::words(format!(
                 "give each interval both its {} and its {}, or drop these rows before the join",
                 s.name(&self.columns[0]),
                 s.name(&self.columns[1]),
             ))],
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new(Self::CODE, Kind::Cost, Severity::Info, headline)
         }
     }
 }
@@ -774,21 +767,19 @@ impl SortMemory {
             ),
         }));
         Diagnostic {
-            code: Self::CODE.to_string(),
-            kind: Kind::Cost,
-            severity: Severity::Info,
             function: Some(self.function.clone()),
-            headline: format!(
-                "The {} join {}.",
-                if self.overlap { "overlap" } else { "as-of" },
-                paths.join(", and ")
-            ),
             detail: Some(detail.join("\n")),
-            expected: None,
-            received: None,
             suggestions,
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new(
+                Self::CODE,
+                Kind::Cost,
+                Severity::Info,
+                format!(
+                    "The {} join {}.",
+                    if self.overlap { "overlap" } else { "as-of" },
+                    paths.join(", and ")
+                ),
+            )
         }
     }
 }

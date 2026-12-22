@@ -139,17 +139,10 @@ impl AggregatesNa {
             ),
         };
         Diagnostic {
-            code: Self::CODE.to_string(),
-            kind: Kind::Cost,
-            severity: Severity::Info,
             function: Some(self.function.clone()),
-            headline,
             detail,
-            expected: None,
-            received: None,
             suggestions: vec![Suggestion::words(suggestion)],
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new(Self::CODE, Kind::Cost, Severity::Info, headline)
         }
     }
 }

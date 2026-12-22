@@ -152,14 +152,8 @@ impl JoinTypes {
             ),
         };
         Some(Diagnostic {
-            code: "join_types".to_string(),
-            kind: Kind::Types,
-            severity: Severity::Info,
             function: Some(self.function.clone()),
-            headline,
             detail: Some(detail.join("\n")),
-            expected: None,
-            received: None,
             suggestions: vec![
                 Suggestion::call(
                     self.given
@@ -171,8 +165,7 @@ impl JoinTypes {
                     "keeps the rows that match, and the types",
                 ),
             ],
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new("join_types", Kind::Types, Severity::Info, headline)
         })
     }
 }

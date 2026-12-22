@@ -637,17 +637,9 @@ impl Diagnostic {
             None => (text, None),
         };
         Diagnostic {
-            code: code.to_string(),
-            kind,
-            severity,
-            function: None,
-            headline,
             detail,
-            expected: None,
-            received: None,
             suggestions: m.suggestions(),
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new(code.to_string(), kind, severity, headline)
         }
     }
 }

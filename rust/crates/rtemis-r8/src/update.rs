@@ -738,17 +738,8 @@ impl Updated {
             .map(|c| format!("  `{}`: {} [{}]", c.type_name, c.message, c.code))
             .collect();
         Some(Diagnostic::checked(Diagnostic {
-            code: "updated".to_string(),
-            kind: Kind::OtherDeclaration,
-            severity: Severity::Info,
-            function: None,
-            headline,
             detail: (!lines.is_empty()).then(|| lines.join("\n")),
-            expected: None,
-            received: None,
-            suggestions: Vec::new(),
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new("updated", Kind::OtherDeclaration, Severity::Info, headline)
         }))
     }
 }

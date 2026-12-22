@@ -345,21 +345,15 @@ pub fn method_missing_refusal(
             .filter(|(class, ..)| named.iter().any(|t| is_r_class(t, class)))
             .map(|&(_, function, gloss)| Suggestion::call(super::call::call(function, &[]), gloss)),
     );
+    let headline = format!("No method of `{method}()` serves ({call}).");
     Diagnostic {
-        code: "method_missing".to_string(),
-        kind: Kind::Dispatch,
-        severity: Severity::Error,
-        function: None,
-        headline: format!("No method of `{method}()` serves ({call})."),
-        detail: None,
         expected: Some(expected),
         received: Some(Received {
             text: Some(call),
             ..Received::of(Object::Other)
         }),
         suggestions,
-        problems: Vec::new(),
-        cause: None,
+        ..Diagnostic::new("method_missing", Kind::Dispatch, Severity::Error, headline)
     }
     .checked()
 }

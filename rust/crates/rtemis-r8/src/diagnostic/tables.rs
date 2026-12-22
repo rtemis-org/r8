@@ -484,17 +484,9 @@ pub fn entry_problems(
     };
     let groups = group(&items);
     Diagnostic {
-        code: "entry_problems".to_string(),
-        kind: Kind::Argument,
-        severity: Severity::Error,
-        function: None,
-        headline,
         detail: Some(detail(&groups)).filter(|d| !d.is_empty()),
-        expected: None,
-        received: None,
         suggestions,
-        problems: Vec::new(),
-        cause: None,
+        ..Diagnostic::new("entry_problems", Kind::Argument, Severity::Error, headline)
     }
 }
 
@@ -584,17 +576,14 @@ pub fn expression_problems(
     };
     let groups = group(&items);
     Diagnostic {
-        code: "expression_problems".to_string(),
-        kind: Kind::Argument,
-        severity: Severity::Error,
-        function: None,
-        headline,
         detail: Some(detail(&groups)).filter(|d| !d.is_empty()),
-        expected: None,
-        received: None,
         suggestions,
-        problems: Vec::new(),
-        cause: None,
+        ..Diagnostic::new(
+            "expression_problems",
+            Kind::Argument,
+            Severity::Error,
+            headline,
+        )
     }
 }
 

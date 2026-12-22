@@ -78,17 +78,8 @@ impl TypeChanged {
             self.type_name
         );
         Diagnostic {
-            code: "type_changed".to_string(),
-            kind: Kind::Types,
-            severity: Severity::Info,
             function: Some(self.function.clone()),
-            headline,
-            detail: None,
-            expected: None,
-            received: None,
-            suggestions: Vec::new(),
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new("type_changed", Kind::Types, Severity::Info, headline)
         }
         .checked()
     }

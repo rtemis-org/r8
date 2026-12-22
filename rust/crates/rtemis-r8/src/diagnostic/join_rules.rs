@@ -154,14 +154,8 @@ impl JoinRules {
             .flatten()
             .collect();
         Some(Diagnostic::checked(Diagnostic {
-            code: "join_rules".to_string(),
-            kind: Kind::Rules,
-            severity: Severity::Info,
             function: Some(self.function.clone()),
-            headline,
             detail: Some(detail.join("\n")),
-            expected: None,
-            received: None,
             suggestions: vec![
                 Suggestion::call(call("R8::rules", &[]), "lists the result's rules"),
                 Suggestion::call(
@@ -172,8 +166,7 @@ impl JoinRules {
                     "sets the result's rules, checked on every row",
                 ),
             ],
-            problems: Vec::new(),
-            cause: None,
+            ..Diagnostic::new("join_rules", Kind::Rules, Severity::Info, headline)
         }))
     }
 }
