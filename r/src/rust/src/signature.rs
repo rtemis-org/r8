@@ -1082,6 +1082,56 @@ pub(crate) fn check_value_with(
     c
 }
 
+/// The changes that the stored forms of the arguments of a call of a typed
+/// function make, for a routine that checks the arguments without the call
+/// (`r8_write_call()`), in the order in which the call notes them: those that
+/// the validator decides, then those of the scalars that a test converts.
+/// spec: R8/class-system#typed-functions
+pub(crate) struct ArgumentChanges {
+    key: SEXP,
+    sig: Option<Rc<Signature>>,
+    validated: Vec<Change>,
+    converted: Vec<Change>,
+}
+
+impl ArgumentChanges {
+    /// No change of a call of the function of the qualified name `name`.
+    pub(crate) fn new(name: &str) -> ArgumentChanges {
+        let key = crate::rview::symbol_of(name);
+        ArgumentChanges {
+            key,
+            sig: signature(key),
+            validated: Vec::new(),
+            converted: Vec::new(),
+        }
+    }
+
+    /// The errors of the argument `x` of the parameter `name` of type `ty`;
+    /// the changes of its stored form join the others.
+    pub(crate) fn check(
+        &mut self,
+        x: SEXP,
+        ty: &FieldType,
+        docs: &Snapshot,
+        name: &str,
+    ) -> Vec<ValueError> {
+        let c = check_value(x, ty, docs, Some(name));
+        let slot = (self.sig.as_ref()).and_then(|s| s.slots.iter().find(|s| &*s.name == name));
+        match slot.map(|s| s.run(x)) {
+            Some(TO_INTEGER | TO_DOUBLE) => self.converted.extend(c.changes),
+            _ => self.validated.extend(c.changes),
+        }
+        c.errors
+    }
+
+    /// Notes the changes for the message of the running call, as the call of
+    /// the function notes them.
+    pub(crate) fn note(mut self) {
+        self.validated.append(&mut self.converted);
+        crate::conversion::note(Subject::given_values(key_label(self.key)), self.validated);
+    }
+}
+
 /// Whether `x`, an object of no R8 type, is of a host class with an impl of the
 /// trait of a parameter of type `type_dyn()`, or `type_option()` of one: such a
 /// parameter takes it through the impl, as a field of `type_dyn()` does not.

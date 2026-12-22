@@ -199,7 +199,9 @@ r8_read_call <- function(text, admitted) .Call(wrap__r8_read_call, text, admitte
 #' The document of a call of a registered function with the arguments
 #' `values`, written from the R objects in place
 #' (`rtemis_r8::call::write_call()`) and checked as `r8_read_call()` checks a
-#' document.
+#' document. The changes that the arguments' stored forms make are noted as
+#' the call of the function notes them (`ArgumentChanges`), and the R caller
+#' raises their message.
 #'
 #' @param name Character: The function's qualified name.
 #' @param values List: The arguments, by parameter name.

@@ -217,6 +217,14 @@ r8call_from_json <- function(functions, json, ..., load = NULL) {
 #' each named type that the arguments contain. The arguments are matched to the
 #' parameters as R matches a call, and only the arguments given are written.
 #'
+#' An argument in another storage than its parameter's, such as an integer for a
+#' double, is written in its stored form, and the function signals the message
+#' of the class `r8_conversion` that the call of `f` signals for the arguments
+#' given, at the value of the parameter `verbosity` of `f`, as the call takes
+#' it: `verbosity = 0`, given or by default, silences it. A function without
+#' that parameter signals it at 1. The changes of defaults and of the result are
+#' signaled by the call alone, since the document holds neither.
+#'
 #' @param ... The typed function of [new_function()], unnamed and first, then the
 #'   arguments, as the call of the function takes them.
 #'
@@ -281,6 +289,11 @@ r8call_to_json <- function(...) {
       key = "value_problems_argument"
     )
   }
+  # The value of the parameter `verbosity` in the call: the argument, or the
+  # default, a constant or `NULL`, which a call reads as 1.
+  # spec: R8/class-system#typed-functions
+  verbosity <- args[["verbosity"]] %||% formals(f)[["verbosity"]] %||% 1L
+  .Call(.r8_c_inform, verbosity)
   structure(res[["json"]], class = "json")
 } # /R8::r8call_to_json
 

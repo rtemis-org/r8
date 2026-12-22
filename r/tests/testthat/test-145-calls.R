@@ -300,12 +300,12 @@ test_that("r8call_to_json() writes a document that reads back", {
     )
   })
   expect_identical(
-    unclass(r8call_to_json(
+    unclass(converted(r8call_to_json(
       limits,
       Limits(lo = 1, hi = NA_real_),
       of = c(b = 1, a = 2),
       side = "right"
-    )),
+    ))),
     paste0(
       '{"$function":"call5::limits","$types":{"call5::Limits":1},',
       '"arguments":{"of":{"a":2,"b":1},"side":["right"],"x":{"hi":null,"lo":1}}}'
@@ -347,6 +347,61 @@ test_that("r8call_to_json() writes a document that reads back", {
     "`sum` is a function, not a typed function.",
     fixed = TRUE
   )
+})
+
+test_that("r8call_to_json() signals the message of the call that it writes", {
+  # A function whose parameter `verbosity` has the default `default`.
+  verbose <- function(name, default) {
+    fn <- eval(bquote(function(
+      v = arg(type_vec(type_double())),
+      n = arg(type_integer()),
+      w = arg(type_btree_map(type_double()), NULL, description = "Weights."),
+      verbosity = arg(
+        type_integer(min = 0L, whole_doubles = TRUE),
+        .(default),
+        description = "The verbosity."
+      )
+    ) {
+      NULL
+    }))
+    declare_in("call8", new_function(name, fn))
+  }
+  # One message, whose record is that of the call for the same arguments, a
+  # scalar that a test converts and values that the validator decides.
+  same <- function(f, ...) {
+    called <- signaled(f(...))
+    written <- signaled(r8call_to_json(f, ...))
+    expect_identical(written, called)
+    length(written)
+  }
+  f <- verbose("f", 1L)
+  expect_identical(same(f, 1:3, 2), 1L)
+  expect_identical(same(f, n = 2, w = c(b = 2, a = 1), v = 1:3), 1L)
+  expect_identical(same(f, c(1, 2), 2L), 0L)
+  # The parameter `verbosity` of the function: given, a default
+  # of 0, and a default that the function decides, which is 1.
+  expect_identical(same(f, 1:3, 2, verbosity = 0), 0L)
+  expect_identical(same(f, 1:3, 2, verbosity = 2L), 1L)
+  expect_identical(same(verbose("quiet", 0L), 1:3, 2), 0L)
+  expect_identical(same(verbose("decides", NULL), 1:3, 2), 1L)
+  # A function without the parameter signals its changes.
+  g <- declare_in("call8", {
+    new_function("g", function(x = arg(type_double())) x)
+  })
+  expect_identical(same(g, 1L), 1L)
+  # A refused call signals nothing, and leaves nothing for the next one.
+  said <- signaled({
+    expect_error(
+      r8call_to_json(f, 1:3, 2.5),
+      class = "r8_error_value_problems_argument"
+    )
+    r8call_to_json(g, 1)
+  })
+  expect_length(said, 0L)
+  # A document holds stored forms: neither reader signals a message.
+  doc <- '{"$function":"call8::g","arguments":{"x":1}}'
+  expect_length(signaled(r8check_call(list(g), doc)), 0L)
+  expect_length(signaled(r8call_from_json(list(g), doc)), 0L)
 })
 
 test_that("the roclet writes a described parameter's @param", {

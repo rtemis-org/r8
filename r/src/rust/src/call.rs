@@ -174,7 +174,9 @@ fn r8_read_call(text: crate::utf8::Utf8, admitted: crate::utf8::Utf8s) -> Result
 /// The document of a call of a registered function with the arguments
 /// `values`, written from the R objects in place
 /// (`rtemis_r8::call::write_call()`) and checked as `r8_read_call()` checks a
-/// document.
+/// document. The changes that the arguments' stored forms make are noted as
+/// the call of the function notes them (`ArgumentChanges`), and the R caller
+/// raises their message.
 ///
 /// @param name Character: The function's qualified name.
 /// @param values List: The arguments, by parameter name.
@@ -190,6 +192,7 @@ fn r8_write_call(name: crate::utf8::Utf8, values: List) -> Result<List> {
         .ok_or_else(|| fail(format!("`{name}` is not a registered function")))?;
     let mut args = Vec::with_capacity(values.len());
     let mut errors = Vec::new();
+    let mut changes = crate::signature::ArgumentChanges::new(name);
     for (k, x) in values.iter() {
         match def
             .params
@@ -200,7 +203,7 @@ fn r8_write_call(name: crate::utf8::Utf8, values: List) -> Result<List> {
             Some(ty) => {
                 // The R value is validated first, so that a problem names its
                 // parameter as a call's would; the core writes valid values.
-                let found = crate::signature::errors_of(unsafe { x.get() }, ty, &docs, Some(k));
+                let found = changes.check(unsafe { x.get() }, ty, &docs, k);
                 if !found.is_empty() {
                     errors.extend(found.into_iter().map(|mut e| {
                         e.path = format!("/arguments{}", e.path);
@@ -221,7 +224,10 @@ fn r8_write_call(name: crate::utf8::Utf8, values: List) -> Result<List> {
         rtemis_r8::call::read_call(&text, std::slice::from_ref(&q), &*docs, cache)
     });
     Ok(match read {
-        Ok(_) => list!(json = text),
+        Ok(_) => {
+            changes.note();
+            list!(json = text)
+        }
         Err(errors) => list!(errors = value_errors(&errors)),
     })
 }
