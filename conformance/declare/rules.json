@@ -7781,6 +7781,30 @@
           }
         ]
       }
+    },
+    {
+      "id": "table-type-column-unknown",
+      "description": "A path names a column of a declared table type.",
+      "op": "declare",
+      "input": {
+        "$ir": 1, "namespace": "ns",
+        "types": [
+          {
+            "kind": "table", "name": "Visits", "version": 1, "open": false,
+            "columns": [ { "name": "id", "type": { "kind": "character" } } ]
+          },
+          {
+            "kind": "struct", "name": "T", "version": 1,
+            "fields": [ { "name": "x", "type": { "kind": "named", "name": "ns::Visits" } } ],
+            "rules": [
+              { "id": "R", "invariant": { "===": [ { "n_unique": [ { "val": ["x", "ids"] } ] }, 1 ] }, "description": "Message." }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [ { "code": "rule_field", "path": "/types/1/rules/0/invariant/===/0/n_unique/0/val" } ]
+      }
     }
   ]
 }

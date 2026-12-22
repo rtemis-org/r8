@@ -14,7 +14,7 @@ use super::diagnose::Shown;
 use super::text::operator_in;
 use crate::access::Form;
 use crate::ir::Operator;
-use crate::problem::Syntax;
+use crate::problem::{Segment, Syntax};
 
 /// Why an expression has no value: the same cause in a rule of a value, in a
 /// row of a table, and in a computed column.
@@ -241,6 +241,13 @@ pub enum EvalError {
     /// A value whose host form does not read as its type: the problem of its
     /// form.
     Read(Form),
+    /// A column that no type declares and the table does not have.
+    NoColumn {
+        /// The path of the table; empty where it is an element's.
+        table: Vec<Segment>,
+        /// The column.
+        column: String,
+    },
     /// The value of a computed field of another kind than a scalar or an
     /// array of scalars.
     Computed {
@@ -312,6 +319,15 @@ impl EvalError {
             EvalError::UnknownEnum => {
                 "the variant of an enum outside the lookup cannot be read".to_string()
             }
+            EvalError::NoColumn { table, column } => format!(
+                "{} has no column {}",
+                if table.is_empty() {
+                    "the table".to_string()
+                } else {
+                    format!("`{}`", crate::diagnostic::problems::plain(&s.path(table)))
+                },
+                s.name(column)
+            ),
             EvalError::Probability(found) => format!(
                 "the probability of {} is a number from 0 to 1, found {}",
                 op(Operator::Quantile),
@@ -360,6 +376,7 @@ impl EvalError {
             EvalError::Unordered
             | EvalError::NoVariantMember(_)
             | EvalError::UnknownEnum
+            | EvalError::NoColumn { .. }
             | EvalError::NoValue { .. }
             | EvalError::Undefined(_)
             | EvalError::Misplaced(_)

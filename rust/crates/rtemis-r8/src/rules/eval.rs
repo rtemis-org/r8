@@ -47,7 +47,7 @@ use crate::canonical::{
     datetime_text,
 };
 use crate::emit::number_text;
-use crate::ir::{ColumnDef, FieldDef, FieldType, Operator, TypeDef, VariantKind};
+use crate::ir::{ColumnDef, FieldDef, FieldType, Operator, TableDef, TypeDef, VariantKind};
 use crate::name::QualifiedName;
 use crate::name_index::{NameIndex, find_at};
 
@@ -706,32 +706,73 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         }
     }
 
-    /// The type of the cells of the column `name` of a table of the type
-    /// `ty`, whose handle is `table`: the type that the table's type declares
-    /// for the column, and for another column of an open table, the type of
-    /// its kind, from the host form of its cells.
-    fn column_type(
+    /// The type that the table's type `ty` declares for the column `name` of
+    /// `table`; `None` for a column that it does not declare.
+    fn declared_column(
         &self,
         ty: Option<&'l FieldType>,
         table: A,
         name: &str,
-        cells: A,
     ) -> Option<&'l FieldType> {
-        let declared = match ty.map(unwrap_option) {
-            Some(FieldType::Table { columns, .. }) => columns
-                .iter()
-                .find(|c| c.field.name.as_str() == name)
-                .map(|c| &c.field.ty),
-            Some(FieldType::TableOf { of }) => match self.lookup.find(of)? {
+        let of = |columns: &'l [ColumnDef]| {
+            let c = columns.iter().find(|c| c.field.name.as_str() == name);
+            c.map(|c| &c.field.ty)
+        };
+        match ty.map(unwrap_option)? {
+            FieldType::Table { columns, .. } => of(columns),
+            FieldType::TableOf { of } => match self.lookup.find(of)? {
                 TypeDef::Struct(s) => field_named(&s.fields, None, name).map(|f| &f.ty),
                 _ => None,
             },
-            _ => return None,
-        };
-        declared.or_else(|| match table.column_kind(name, cells).ok()? {
+            FieldType::Dyn { .. } if table.is_untyped_table() => None,
+            ft => of(&self.table_def(table, ft)?.columns),
+        }
+    }
+
+    /// The table type of `a`, a value of the type `ft`: a declared table type,
+    /// or the one that a value of `dyn()` states.
+    fn table_def(&self, a: A, ft: &FieldType) -> Option<&'l TableDef> {
+        let lookup = self.lookup;
+        match lookup.find(&*self.type_name(a, ft)?)? {
+            TypeDef::Table(t) => Some(t),
+            _ => None,
+        }
+    }
+
+    /// The cells of the column `name` of the table at `path`, of the type `ty`,
+    /// read by the type that the table's type declares for the column, and for
+    /// another column of an open table by the type of its kind, from the host
+    /// form of its cells. A declared column that the table leaves out is
+    /// absent, and a column that no type declares is there or is refused
+    /// ([`EvalError::NoColumn`]), so that no rule holds for the lack of the
+    /// column that it reads.
+    /// spec: R8/class-system#rules
+    fn column(
+        &self,
+        ty: Option<&'l FieldType>,
+        table: A,
+        name: &str,
+        path: &[Step],
+    ) -> Evaluated<'l, A> {
+        let declared = self.declared_column(ty, table, name);
+        let cells = table.member(name);
+        if cells.is_absent() {
+            if declared.is_some() {
+                return Ok(Err(Absent));
+            }
+            return Err(Box::new(EvalError::NoColumn {
+                table: super::var_segments(path).unwrap_or_default(),
+                column: name.to_string(),
+            }));
+        }
+        let kind = || match table.column_kind(name, cells).ok()? {
             crate::metadata::ColumnKind::Factor { ordered } => Some(&FACTOR_OPEN[ordered as usize]),
             kind => kind.default_of(),
-        })
+        };
+        Ok(Ok(match declared.or_else(kind) {
+            Some(t) if !unwrap_option(t).is_factor() => Val::Cells(cells, t),
+            t => Val::R(cells, t),
+        }))
     }
 
     fn var(&self, root: Root, steps: &[Step]) -> Evaluated<'l, A> {
@@ -751,23 +792,24 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         // `NA` at one value of an option of a scalar type.
         let absent =
             |cur: A, ty: Option<&FieldType>| ty.map_or(cur.is_absent(), |t| absent_at(cur, t));
-        for s in steps {
+        for (i, s) in steps.iter().enumerate() {
+            // The path of the value that holds `s`; an element's is not told.
+            let above = if root == Root::Data { &steps[..i] } else { &[] };
             if absent(cur, ty) {
                 return Ok(Err(Absent));
             }
             match s {
                 // A column is the last step of a path: its cells are an
                 // array, which has no member.
-                Step::Column(k) => {
-                    let cells = cur.member(k);
-                    let cells_ty = self.column_type(ty, cur, k, cells);
-                    if cells.is_absent() {
-                        return Ok(Err(Absent));
-                    }
-                    return Ok(Ok(match cells_ty {
-                        Some(t) if !unwrap_option(t).is_factor() => Val::Cells(cells, t),
-                        t => Val::R(cells, t),
-                    }));
+                Step::Column(k) => return self.column(ty, cur, k, above),
+                // A value of `dyn()` states whether it is a table.
+                Step::Field(k, _)
+                    if ty.is_some_and(|ft| {
+                        matches!(unwrap_option(ft), FieldType::Dyn { .. })
+                            && (cur.is_untyped_table() || self.table_def(cur, ft).is_some())
+                    }) =>
+                {
+                    return self.column(ty, cur, k, above);
                 }
                 Step::Field(k, _) | Step::Key(k) => {
                     let at = match s {
@@ -866,7 +908,11 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 Ok(v) => present(Scalar::Bool(is_nan(&self.scalar(v)?))),
                 Err(Absent) => present(Scalar::Bool(false)),
             },
-            Expr::IsNull(inner) => present(Scalar::Bool(self.eval(inner)?.is_err())),
+            // `is.null()` asks whether an open table has the column.
+            Expr::IsNull(inner) => present(Scalar::Bool(match self.eval(inner) {
+                Err(e) if matches!(*e, EvalError::NoColumn { .. }) => true,
+                v => v?.is_err(),
+            })),
             Expr::IsVariant {
                 value,
                 variant,
@@ -1320,10 +1366,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 _ => return None,
             },
             FieldType::Dyn { .. } if a.is_untyped_table() => read::<A, ColumnDef>(a, &[], true),
-            ft => match self.lookup.find(&*self.type_name(a, ft)?)? {
-                TypeDef::Table(t) => read(a, &t.columns, t.open),
-                _ => return None,
-            },
+            ft => {
+                let t = self.table_def(a, ft)?;
+                read(a, &t.columns, t.open)
+            }
         })
     }
 
@@ -1353,10 +1399,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             FieldType::Dyn { .. } if a.is_untyped_table() => {
                 a.table::<ColumnDef>(&[], true).map(Extent::Table)
             }
-            ft => match self.lookup.find(&*self.type_name(a, ft)?)? {
-                TypeDef::Table(t) => a.table(&t.columns, t.open).map(Extent::Table),
-                _ => return None,
-            },
+            ft => {
+                let t = self.table_def(a, ft)?;
+                a.table(&t.columns, t.open).map(Extent::Table)
+            }
         })
     }
 

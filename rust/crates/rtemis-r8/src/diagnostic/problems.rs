@@ -461,7 +461,7 @@ impl Item {
 }
 
 /// A path written as code, without its quotes.
-fn plain(path: &str) -> &str {
+pub(crate) fn plain(path: &str) -> &str {
     path.trim_matches('`')
 }
 

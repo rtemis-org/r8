@@ -14,7 +14,7 @@ use super::ty::{Members, Ty, TypeLookup, VariantFields, members};
 use super::zones::{Decides, Supply, Zone, zone_of};
 use crate::access::{valid_date, valid_posixct};
 use crate::canonical::{date_days, datetime_micros};
-use crate::ir::{FieldDef, FieldPath, FieldType, Logic, Operator, ReturnType};
+use crate::ir::{FieldDef, FieldPath, FieldType, Logic, Operator, ReturnType, TypeDef};
 use crate::name::QualifiedName;
 
 /// A problem in a rule expression, located by a JSON Pointer into the
@@ -1971,7 +1971,17 @@ impl Compiler<'_> {
                 Some((s, (**value).clone()))
             }
             Ty::Named(q) => match members(self.lookup, q) {
-                None => member(Ty::Any),
+                // A declared table type reads as a table of its columns.
+                None => match self.lookup.find(q) {
+                    Some(TypeDef::Table(t)) => {
+                        let table = Ty::Table {
+                            columns: t.columns.iter().map(|c| c.field.clone()).collect(),
+                            open: t.open,
+                        };
+                        self.step(&table, seg, path)
+                    }
+                    _ => member(Ty::Any),
+                },
                 Some(Members::Struct(fields)) => {
                     match fields.iter().position(|f| f.name.as_str() == seg) {
                         Some(at) => {
@@ -2327,6 +2337,9 @@ impl Compiler<'_> {
                 let declared = match &t {
                     Ty::Factor { levels } => levels.clone(),
                     Ty::Any => None,
+                    // A column that an open table does not declare, which
+                    // its evaluation finds a factor or refuses.
+                    Ty::Array(e) if **e == Ty::Any => None,
                     other => {
                         return self.error(
                             "rule_type",

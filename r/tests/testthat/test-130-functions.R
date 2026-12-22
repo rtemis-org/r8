@@ -1165,6 +1165,93 @@ test_that("a rule reads a data frame given to type_dyn(Tabular) as a table", {
   }
 })
 
+test_that("a rule reads the columns of a table, declared or not", {
+  columns <- list(
+    SAME = rule(ids == x$id),
+    LENGTH = rule(length(x$id) <= 3L),
+    SUM = rule(sum(x$n) > 0),
+    SUBSET = rule(subset(x$id, c("a", "b", "c", "d"))),
+    UNIQUE = rule(n_unique(x$id) == length(x$id)),
+    ARMS = rule(levels(x$arm) == c("u", "v")),
+    ARM = rule("u" %in% x$arm)
+  )
+  ids <- type_vec(type_character())
+  arms <- c("u", "v")
+  good <- data.frame(id = c("a", "b"), n = c(1, 2), arm = factor(arms))
+  bad <- data.frame(
+    id = c("a", "e", "e", "a"),
+    n = c(0, 0, 0, 0),
+    arm = factor(rep("v", 4L), levels = arms)
+  )
+  # The rules that fail for a table without `n`, and with other values.
+  fails <- function(e, code) {
+    e <- expect_error(e, class = "r8_value_error")
+    e$problems$rule[e$problems$code == code]
+  }
+  declare_in("fn_columns", {
+    Visits <- new_table_type(
+      "Visits",
+      columns = list(
+        id = type_character(),
+        n = type_double(),
+        arm = type_factor(arms)
+      )
+    )
+    types <- list(Declared = Visits, Open = Raven, Given = type_dyn(Table))
+    for (name in names(types)) {
+      type <- types[[name]]
+      as_table <- if (name == "Declared") {
+        function(x) do.call(Visits, as.list(x))
+      } else {
+        function(x) r8to_raven(x, verbosity = 0)
+      }
+      make <- new_struct(
+        name,
+        fields = list(ids = ids, x = type),
+        rules = columns
+      )
+      call <- new_function(
+        paste0("f_", name),
+        function(ids = arg(ids), x = arg(type)) TRUE,
+        rules = columns
+      )
+      for (f in list(make, call)) {
+        expect_no_error(f(ids = c("a", "b"), x = as_table(good)))
+        expect_identical(
+          fails(f(ids = c("a", "b"), x = as_table(bad)), "rule_violation"),
+          c("SAME", "LENGTH", "SUM", "SUBSET", "UNIQUE", "ARM")
+        )
+        if (name != "Declared") {
+          expect_error(
+            f(ids = c("a", "b"), x = as_table(good[c("id", "arm")])),
+            "`x` has no column `n`",
+            fixed = TRUE
+          )
+        }
+      }
+    }
+    expect_error(
+      new_struct(
+        "Bad",
+        fields = list(x = Visits),
+        rules = list(rule(x$no == 1))
+      ),
+      class = "r8_error_declaration_failed"
+    )
+  })
+  # A data frame given to `type_dyn(Tabular)` is a table of no declared column.
+  mean_of <- declare_in("fn_columns", {
+    new_function(
+      "mean_of",
+      function(x = arg(type_dyn(Tabular))) TRUE,
+      rules = list(rule(is.null(x$n) || sum(x$n) > 0))
+    )
+  })
+  expect_true(mean_of(good))
+  expect_true(mean_of(good["id"]))
+  expect_error(mean_of(bad), "sum(x$n) > 0", fixed = TRUE)
+})
+
 test_that("a rule compares the column types of two tables", {
   same <- declare_in("fn_types", {
     new_function(

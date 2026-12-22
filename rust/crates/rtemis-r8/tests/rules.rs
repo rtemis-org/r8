@@ -952,3 +952,33 @@ fn the_types_of_columns_are_compared_by_equality_alone() {
     let of = json!({"column_types": [{"val": ["m"]}]});
     assert!(!compiles(json!({"===": [of, of]})));
 }
+
+/// A rule over a column that no type declares and the table does not have is
+/// refused by the names of the table and of the column, in each host's words;
+/// the diagnosis shows the column as absent.
+/// spec: R8/class-system#rules
+#[test]
+fn a_column_that_a_table_does_not_have_is_refused_by_its_name() {
+    use rtemis_r8::problem::{Neutral, RSyntax, Syntax};
+    use rtemis_r8::rules::Shown;
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../conformance/decode/columns.json"
+    ))
+    .unwrap();
+    let suite: Value = serde_json::from_str(&text).unwrap();
+    let doc =
+        IrDocument::from_json(&suite["ir"][0].to_string(), &rtemis_r8::rules::NoLookup).unwrap();
+    let docs = rtemis_r8::rules::DocumentSet::from(vec![doc.clone()]);
+    let fields = &struct_of(&doc, "Undeclared").fields;
+    let rule = rule_of(&doc, "Undeclared", "SUM");
+    let value = json!({"ids": [], "x": {"$length": 1, "id": ["a"],
+        "$columns": {"id": {"kind": "character"}}}});
+    let value = rtemis_r8::access::Json::new(&value);
+    let e = rule.check_access(value, fields, &docs).unwrap_err();
+    for (s, table) in [(&Neutral as &dyn Syntax, "/x"), (&RSyntax, "x")] {
+        assert_eq!(e.sentence(s), format!("`{table}` has no column `n`"));
+    }
+    let shown = rule.diagnose_access(value, fields, &docs, &[]);
+    assert_eq!(shown.fields[0].1, Shown::Absent);
+}

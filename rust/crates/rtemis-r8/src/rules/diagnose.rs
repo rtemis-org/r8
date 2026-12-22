@@ -560,6 +560,7 @@ impl CompiledRule {
                 match env.eval(&var) {
                     Ok(Ok(v)) => shown_val(&env, v),
                     Ok(Err(_)) => Shown::Absent,
+                    Err(e) if matches!(*e, super::EvalError::NoColumn { .. }) => Shown::Absent,
                     Err(_) => Shown::Other,
                 }
             };
