@@ -808,6 +808,8 @@ pub static RECORD_KEYS: &[(&str, &[&str])] = &[
     ("internal_unwound", &["internal"]),
     ("internal_state", &["internal"]),
     ("internal_companion", &["internal"]),
+    ("internal_companion_returned", &["internal"]),
+    ("internal_companion_language", &["internal"]),
     ("object_altered_serialized", &["object_altered"]),
     ("too_deep", &["too_deep"]),
     (

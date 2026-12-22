@@ -1743,7 +1743,7 @@ declare_own <- function(ns) {
 companion <- function(f, body, which) {
   in_rust <- identical(attr(f, "r8_body"), "rust")
   if (in_rust != identical(body, quote(rust()))) {
-    stop("a companion's body is rust() where its function's body is in Rust")
+    r8_fail("internal_companion_language", qname = attr(f, "r8_function"))
   }
   # The body of `f` is `{ check; body }`, or the call of the routine `native`,
   # under the refusal of `...` where `f` has one (`make_function()`).
@@ -1854,7 +1854,11 @@ companion_run <- function(e, env, which) {
     r8_explained = identity
   )
   if (is.null(ended)) {
-    stop("the companion of `", as.character(head), "()` returned no condition")
+    r8_fail(
+      "internal_companion_returned",
+      qname = as.character(head),
+      plan = which == "explain"
+    )
   }
   ended
 } # /R8::companion_run

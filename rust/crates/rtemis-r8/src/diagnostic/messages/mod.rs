@@ -1252,6 +1252,27 @@ mod tests {
             Some("`pkgr::readings()` has no body in Rust of its plan")
         );
         let d = read(
+            "internal_companion_returned",
+            HashMap::from([("qname", vec!["r8filter"]), ("plan", vec!["FALSE"])]),
+        )
+        .expect("its facts");
+        assert_eq!(
+            (d.headline.as_str(), d.cause.map(|c| c.headline).as_deref()),
+            (
+                "R8 failed while checking the dry run of `r8filter()`.",
+                Some("the companion returned no condition")
+            )
+        );
+        let d = read(
+            "internal_companion_language",
+            HashMap::from([("qname", vec!["R8::filter"])]),
+        )
+        .expect("its facts");
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking the companion of `r8filter()`."
+        );
+        let d = read(
             "internal_result",
             HashMap::from([("qname", vec!["demo::clip"]), ("cause", vec!["no value"])]),
         )

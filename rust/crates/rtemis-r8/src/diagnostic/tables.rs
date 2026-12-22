@@ -1716,6 +1716,23 @@ pub enum Check {
         /// dry run's.
         plan: bool,
     },
+    /// The call of the companion of the function `function` for
+    /// `r8explain()` or `r8dry_run()`, which ends by the condition that holds
+    /// the plan or the changes, and which returned.
+    CompanionReturned {
+        /// The function's qualified name.
+        function: String,
+        /// Whether the companion is the plan's, `r8explain()`'s; otherwise
+        /// the dry run's.
+        plan: bool,
+    },
+    /// The body of a companion of the function `function`, declared in R for
+    /// a function whose body is in Rust, or in Rust for one whose body is in
+    /// R.
+    CompanionLanguage {
+        /// The function's qualified name.
+        function: String,
+    },
     /// The problems of a value that a host's binding holds between the call
     /// that finds them and the record that words them, read from an object
     /// that holds none, such as R's object of another class than
@@ -1957,6 +1974,16 @@ impl Check {
                 companion_name(*plan),
                 s.function(function)
             ),
+            Check::CompanionReturned { function, plan } => {
+                format!(
+                    "the {} of `{}`",
+                    companion_name(*plan),
+                    s.function(function)
+                )
+            }
+            Check::CompanionLanguage { function } => {
+                format!("the companion of `{}`", s.function(function))
+            }
             Check::ValueErrors => "the problems of a value that its binding holds".to_string(),
             Check::RegistryOrder => "the order of the registry's saved states".to_string(),
             Check::DeclarationCheck => "a declaration before the registry holds it".to_string(),
@@ -2042,6 +2069,13 @@ impl Check {
                 s.function(function),
                 companion_name(*plan)
             )),
+            Check::CompanionReturned { .. } => {
+                Some("the companion returned no condition".to_string())
+            }
+            Check::CompanionLanguage { .. } => Some(
+                "a companion's body is in Rust where its function's body is, and only there"
+                    .to_string(),
+            ),
             Check::Service { what } => Some(what.clone()),
             Check::Body { message, .. } => Some(message.clone()),
             Check::Decoded(fault) => Some(fault.text(s)),
@@ -2086,13 +2120,15 @@ fn companion_name(plan: bool) -> &'static str {
 
 /// The keys of the failures of R8's own checks that a host reports with
 /// facts, each a record of the code `internal` ([`internal_from_facts()`]).
-pub const INTERNAL_KEYS: [&str; 6] = [
+pub const INTERNAL_KEYS: [&str; 8] = [
     "internal_result",
     "internal_c_arguments",
     "internal_status",
     "internal_unwound",
     "internal_state",
     "internal_companion",
+    "internal_companion_returned",
+    "internal_companion_language",
 ];
 
 /// The record of the failure of the key `key`, one of [`INTERNAL_KEYS`],
@@ -2101,8 +2137,9 @@ pub const INTERNAL_KEYS: [&str; 6] = [
 /// its result's check, as the host words it (`internal_result`);
 /// `c_function`, the name of the C function (`internal_c_arguments`);
 /// `status`, a whole number (`internal_status`); none (`internal_unwound`);
-/// `type_name`, the type's qualified name (`internal_state`); and `qname`
-/// and the flag `plan` (`internal_companion`).
+/// `type_name`, the type's qualified name (`internal_state`); `qname` and the
+/// flag `plan` (`internal_companion`, `internal_companion_returned`); and
+/// `qname` (`internal_companion_language`).
 pub fn internal_from_facts(
     key: &str,
     src: &dyn FactSource,
@@ -2123,6 +2160,13 @@ pub fn internal_from_facts(
             "internal_unwound" => Check::Unwound,
             "internal_state" => Check::State {
                 type_name: src.string("type_name")?,
+            },
+            "internal_companion_returned" => Check::CompanionReturned {
+                function: src.string("qname")?,
+                plan: src.flag("plan")?,
+            },
+            "internal_companion_language" => Check::CompanionLanguage {
+                function: src.string("qname")?,
             },
             _ => Check::Companion {
                 function: src.string("qname")?,

@@ -1319,6 +1319,24 @@ test_that("a message that the core refuses is an internal error naming the refus
   expect_identical(e[["code"]], "internal")
 })
 
+test_that("the failure of a companion of R8's functions names the function", {
+  text <- function(key, ...) {
+    r <- r8_message(key, list(...), "error")
+    expect_identical(r[["code"]], "internal")
+    r[["message"]]
+  }
+  expect_match(
+    text("internal_companion_returned", qname = "r8filter", plan = FALSE),
+    "R8 failed while checking the dry run of `r8filter()`.",
+    fixed = TRUE
+  )
+  expect_match(
+    text("internal_companion_language", qname = "R8::filter"),
+    "R8 failed while checking the companion of `r8filter()`.",
+    fixed = TRUE
+  )
+})
+
 test_that("a failure of R8's C code is the core's internal record", {
   e <- expect_error(
     .Call(R8:::.r8_c_fields, 1, NULL),
