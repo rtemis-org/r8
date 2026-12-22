@@ -76,7 +76,16 @@ impl Kind {
     /// The type of a computed column of the kind: the default type of the
     /// kind as a column of a table ([`ColumnKind::default_type`]).
     pub fn column_type(self) -> FieldType {
-        let kind = match self {
+        self.column_kind().default_type().expect(
+            "every kind but a factor has a default type, and no computed column is a factor",
+        )
+    }
+
+    /// The kind of a table's column of the kind, whose
+    /// [`ColumnKind::base_type`] names it: `"posixct"` for
+    /// [`Kind::DateTime`].
+    pub fn column_kind(self) -> ColumnKind {
+        match self {
             Kind::Logical => ColumnKind::Logical,
             Kind::Integer => ColumnKind::Integer,
             Kind::Double => ColumnKind::Double,
@@ -84,10 +93,7 @@ impl Kind {
             Kind::Date => ColumnKind::Date,
             Kind::DateTime => ColumnKind::DateTime,
             Kind::Civil => ColumnKind::CivilDatetime,
-        };
-        kind.default_type().expect(
-            "every kind but a factor has a default type, and no computed column is a factor",
-        )
+        }
     }
 
     /// The kind with its article, for a message: "a civil date-time".

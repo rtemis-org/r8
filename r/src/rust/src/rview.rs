@@ -857,7 +857,7 @@ fn table_attributes(x: SEXP) -> rtemis_r8::access::HostAttributes {
 }
 
 /// The symbol of the name `n`.
-fn symbol_of(n: &str) -> SEXP {
+pub(crate) fn symbol_of(n: &str) -> SEXP {
     let c = std::ffi::CString::new(n).unwrap_or_default();
     unsafe { extendr_ffi::Rf_install(c.as_ptr()) }
 }

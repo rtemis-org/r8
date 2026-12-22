@@ -136,6 +136,12 @@ test_that("the arguments of a map are checked before its calls", {
     v
   }))
   refuses(r8map(1:2 + 0, untyped), "not_mappable_function")
+  # The function is refused before its arguments.
+  refuses(r8map(1:2 + 0, untyped, args = list(1)), "not_mappable_function")
+  refuses(
+    r8map(folds, fold_auc, args = list(data = scores, data = scores)),
+    "name_repeated"
+  )
   refuses(r8map(folds, function(f) 1), "method_missing")
   refuses(r8map(folds, calc(mean(each()))), "method_missing")
 })

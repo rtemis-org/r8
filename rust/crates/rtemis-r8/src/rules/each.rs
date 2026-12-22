@@ -32,10 +32,12 @@ use std::collections::HashSet;
 
 use regex::Regex;
 
+use super::calc::Kind;
 use super::fault::{Example, Part, Phrase, count, expr, name, names, phrase, strings};
 use super::read::{PathFound, ReadFault};
 use super::{Among, Fault, RuleError, Shape};
-use crate::diagnostic::relations::MapNeed;
+use crate::diagnostic::Received;
+use crate::diagnostic::relations::{MapNeed, Relation};
 use crate::ir::{FieldPath, FieldType, FunctionDef, Logic, Operator, ReturnType};
 use crate::metadata::ColumnKind;
 use crate::name_index::NameIndex;
@@ -206,57 +208,178 @@ pub struct NotMappable {
     pub returns: Option<String>,
 }
 
+impl NotMappable {
+    /// The refusal `not_mappable_function` of the typed function `function`,
+    /// received as `received`.
+    pub fn relation(self, function: String, received: Received) -> Relation {
+        Relation::NotMappable {
+            function,
+            need: self.need,
+            item: None,
+            returns: self.returns,
+            received,
+        }
+    }
+}
+
+/// The signature of a typed function that a map calls on each item of a
+/// list, a vector, or a table's columns ([`map_signature`]), borrowed from its
+/// declaration.
+/// spec: R8/raven#summaries
+#[derive(Debug, Clone, PartialEq)]
+pub struct MapSignature<'d> {
+    /// The first parameter, which takes each item.
+    pub item: &'d str,
+    /// The other parameters, in declared order, which a map over items takes
+    /// from `args`.
+    pub others: Vec<&'d str>,
+    /// The declared return type.
+    pub returns: &'d ReturnType,
+}
+
+impl MapSignature<'_> {
+    /// The kind of the vector that collects the results of a map over items,
+    /// by the declared return type through `option()`: a scalar's kind; or
+    /// `None`, a list of the values, for any other type, `Self` included.
+    pub fn kind(&self) -> Option<Kind> {
+        let ReturnType::Type(t) = self.returns else {
+            return None;
+        };
+        let inner = match t.as_ref() {
+            FieldType::Option { inner } => inner.as_ref(),
+            t => t,
+        };
+        Some(match inner {
+            FieldType::Logical => Kind::Logical,
+            FieldType::Integer(_) => Kind::Integer,
+            FieldType::Double(_) => Kind::Double,
+            FieldType::Character(_) => Kind::Character,
+            FieldType::Date => Kind::Date,
+            FieldType::Posixct { .. } => Kind::DateTime,
+            FieldType::CivilDatetime => Kind::Civil,
+            _ => return None,
+        })
+    }
+}
+
+/// The signature of the typed function whose declaration is `def` for a map;
+/// refuses, in this order, a function without a declaration or whose first
+/// parameter declares no type ([`MapNeed::ItemType`]), and one without a
+/// return type ([`MapNeed::ReturnType`]).
+/// spec: R8/raven#summaries
+pub fn map_signature(def: Option<&FunctionDef>) -> Result<MapSignature<'_>, NotMappable> {
+    let refuse = |need| NotMappable {
+        need,
+        returns: None,
+    };
+    let def = def.ok_or(refuse(MapNeed::ItemType))?;
+    let item = def
+        .params
+        .first()
+        .filter(|p| p.ty().is_some())
+        .ok_or(refuse(MapNeed::ItemType))?;
+    let returns = def
+        .return_type
+        .as_ref()
+        .ok_or(refuse(MapNeed::ReturnType))?;
+    Ok(MapSignature {
+        item: item.name(),
+        others: def.params[1..].iter().map(|p| p.name()).collect(),
+        returns,
+    })
+}
+
+/// What a map over items refuses in the names of its constant arguments
+/// `args` ([`items_arguments`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArgumentsRefusal {
+    /// A name given twice (`name_repeated`).
+    Repeated(String),
+    /// The parameter that takes each item (`not_mappable_function`,
+    /// [`MapNeed::ItemNotInArgs`]).
+    Item,
+    /// A name of no parameter after the first (`unknown_parameter`).
+    Unknown(String),
+}
+
+/// Checks the names `keys` of the constant arguments of a map over items of
+/// the function of `sig`; refuses, in this order, the first name given twice,
+/// the parameter that takes each item, and the first name of no other
+/// parameter.
+/// spec: R8/raven#summaries
+pub fn items_arguments(sig: &MapSignature<'_>, keys: &[&str]) -> Result<(), ArgumentsRefusal> {
+    let earlier = crate::name_index::earlier(keys.len(), |i| keys[i]);
+    if let Some(i) = earlier.iter().position(Option::is_some) {
+        return Err(ArgumentsRefusal::Repeated(keys[i].to_string()));
+    }
+    if keys.contains(&sig.item) {
+        return Err(ArgumentsRefusal::Item);
+    }
+    match keys.iter().find(|k| !sig.others.contains(k)) {
+        Some(k) => Err(ArgumentsRefusal::Unknown(k.to_string())),
+        None => Ok(()),
+    }
+}
+
+impl ArgumentsRefusal {
+    /// The refusal of the map of the typed function `function`, whose
+    /// signature is `sig`: `name_received` describes a refused name as the
+    /// host received it, and `function_received` the function.
+    pub fn relation(
+        self,
+        function: String,
+        sig: &MapSignature<'_>,
+        name_received: impl FnOnce(&str) -> Received,
+        function_received: impl FnOnce() -> Received,
+    ) -> Relation {
+        match self {
+            ArgumentsRefusal::Repeated(name) => Relation::NameRepeated {
+                argument: "args".to_string(),
+                received: name_received(&name),
+                name,
+            },
+            ArgumentsRefusal::Item => Relation::NotMappable {
+                function,
+                need: MapNeed::ItemNotInArgs,
+                item: Some(sig.item.to_string()),
+                returns: None,
+                received: function_received(),
+            },
+            ArgumentsRefusal::Unknown(name) => Relation::UnknownParameter {
+                function,
+                parameters: sig.others.iter().map(|p| p.to_string()).collect(),
+                received: name_received(&name),
+                name,
+            },
+        }
+    }
+}
+
 /// The entry of the map of the typed function `name`, whose declaration is
 /// `def`, over a table's columns (`r8map(x, f)`): the call `name(item =
 /// each())`, whose first parameter, `item`, takes each selected column. The
-/// map refuses, in this order, a function without a declaration or whose first
-/// parameter declares no type ([`MapNeed::ItemType`]), one without a return
-/// type ([`MapNeed::ReturnType`]), and one whose return type is `Self` or no
-/// scalar of a column, of `option()` or not ([`MapNeed::ScalarReturn`]).
+/// map refuses what [`map_signature`] refuses, then a function whose return
+/// type is `Self` or no scalar of a column, of `option()` or not
+/// ([`MapNeed::ScalarReturn`]).
 /// spec: R8/raven#summaries
 pub fn map_entry(name: &str, def: Option<&FunctionDef>) -> Result<Logic, NotMappable> {
-    let refuse = |need, returns| NotMappable { need, returns };
-    let Some(item) = def
-        .and_then(|d| d.params.first())
-        .filter(|p| p.ty().is_some())
-    else {
-        return Err(refuse(MapNeed::ItemType, None));
+    let sig = map_signature(def)?;
+    let scalar = |returns| NotMappable {
+        need: MapNeed::ScalarReturn,
+        returns: Some(returns),
     };
-    let returns = match def.and_then(|d| d.return_type.as_ref()) {
-        Some(ReturnType::Type(t)) => t.as_ref(),
-        Some(ReturnType::SelfType(_)) => {
-            return Err(refuse(
-                MapNeed::ScalarReturn,
-                Some("its own type".to_string()),
-            ));
-        }
-        None => return Err(refuse(MapNeed::ReturnType, None)),
+    let ReturnType::Type(returns) = sig.returns else {
+        return Err(scalar("its own type".to_string()));
     };
-    let inner = match returns {
-        FieldType::Option { inner } => inner.as_ref(),
-        t => t,
-    };
-    let scalar = matches!(
-        inner,
-        FieldType::Logical
-            | FieldType::Integer(_)
-            | FieldType::Double(_)
-            | FieldType::Character(_)
-            | FieldType::Date
-            | FieldType::Posixct { .. }
-            | FieldType::CivilDatetime
-    );
-    if !scalar {
-        return Err(refuse(
-            MapNeed::ScalarReturn,
-            Some(crate::ir::notation::notation(returns)),
-        ));
+    if sig.kind().is_none() {
+        return Err(scalar(crate::ir::notation::notation(returns)));
     }
+    let item = sig.item;
     Ok(Logic::Call {
         op: Operator::Call,
         args: vec![
             Logic::String(name.into()),
-            Logic::String(item.name().into()),
+            Logic::String(item.into()),
             Logic::Call {
                 op: Operator::Each,
                 args: Vec::new().into(),
@@ -1234,9 +1357,6 @@ mod tests {
     /// the order that the declaration is read.
     #[test]
     fn a_map_calls_a_function_of_a_typed_item_and_a_scalar_result() {
-        let function = |v: serde_json::Value| -> FunctionDef {
-            crate::ir::json::test_support::from_value(v, &crate::rules::NoLookup).unwrap()
-        };
         let need = |def: Option<&FunctionDef>| map_entry("demo::f", def).map_err(|e| e.need);
         let scalar = function(json!({
             "name": "f",
@@ -1270,5 +1390,94 @@ mod tests {
         let refused = map_entry("demo::f", Some(&own)).unwrap_err();
         assert_eq!(refused.need, MapNeed::ScalarReturn);
         assert_eq!(refused.returns.as_deref(), Some("its own type"));
+    }
+
+    fn function(v: serde_json::Value) -> FunctionDef {
+        crate::ir::json::test_support::from_value(v, &crate::rules::NoLookup).unwrap()
+    }
+
+    /// A map over items takes the function's item, its other parameters, and
+    /// the container of its results by the return type through `option()`;
+    /// any other return type, `Self` included, collects into a list.
+    #[test]
+    fn a_map_signature_names_the_item_the_others_and_the_kind_of_its_results() {
+        let returning = |t: serde_json::Value| {
+            function(json!({
+                "name": "f",
+                "params": [{"name": "x", "type": {"kind": "double"}}, "k", "w"],
+                "return_type": t,
+            }))
+        };
+        let def = returning(json!({"kind": "option", "inner": {"kind": "date"}}));
+        let sig = map_signature(Some(&def)).unwrap();
+        assert_eq!(
+            (sig.item, sig.others.as_slice()),
+            ("x", ["k", "w"].as_slice())
+        );
+        assert_eq!(sig.kind(), Some(Kind::Date));
+        for (t, kind) in [
+            (json!({"kind": "logical"}), Some(Kind::Logical)),
+            (json!({"kind": "integer"}), Some(Kind::Integer)),
+            (json!({"kind": "double"}), Some(Kind::Double)),
+            (json!({"kind": "character"}), Some(Kind::Character)),
+            (json!({"kind": "posixct"}), Some(Kind::DateTime)),
+            (json!({"kind": "civil_datetime"}), Some(Kind::Civil)),
+            (json!({"kind": "vec", "element": {"kind": "double"}}), None),
+            (json!("Self"), None),
+        ] {
+            let def = returning(t);
+            assert_eq!(map_signature(Some(&def)).unwrap().kind(), kind);
+        }
+        let need = |def: Option<&FunctionDef>| map_signature(def).map(|_| ()).map_err(|e| e.need);
+        assert_eq!(need(None), Err(MapNeed::ItemType));
+        let untyped =
+            function(json!({"name": "f", "params": ["x"], "return_type": {"kind": "double"}}));
+        assert_eq!(need(Some(&untyped)), Err(MapNeed::ItemType));
+        let none = function(json!({"name": "f", "params": [], "return_type": {"kind": "double"}}));
+        assert_eq!(need(Some(&none)), Err(MapNeed::ItemType));
+        let no_return =
+            function(json!({"name": "f", "params": [{"name": "x", "type": {"kind": "double"}}]}));
+        assert_eq!(need(Some(&no_return)), Err(MapNeed::ReturnType));
+    }
+
+    /// The names of a map's constant arguments are refused in order: a name
+    /// given twice, the item's parameter, then a name of no other parameter.
+    #[test]
+    fn the_arguments_of_a_map_over_items_are_checked_in_order() {
+        let def = function(json!({
+            "name": "f",
+            "params": [{"name": "x", "type": {"kind": "double"}}, "k", "w"],
+            "return_type": {"kind": "double"},
+        }));
+        let sig = map_signature(Some(&def)).unwrap();
+        assert_eq!(items_arguments(&sig, &[]), Ok(()));
+        assert_eq!(items_arguments(&sig, &["w", "k"]), Ok(()));
+        assert_eq!(
+            items_arguments(&sig, &["z", "k", "x", "k"]),
+            Err(ArgumentsRefusal::Repeated("k".to_string()))
+        );
+        assert_eq!(
+            items_arguments(&sig, &["z", "x"]),
+            Err(ArgumentsRefusal::Item)
+        );
+        assert_eq!(
+            items_arguments(&sig, &["k", "z", "y"]),
+            Err(ArgumentsRefusal::Unknown("z".to_string()))
+        );
+        use crate::diagnostic::{Object, Refusal};
+        let relation = |keys: &[&str]| {
+            let e = items_arguments(&sig, keys).unwrap_err();
+            let received = || Received::of(Object::Value);
+            e.relation("f".to_string(), &sig, |_| received(), received)
+        };
+        assert_eq!(relation(&["k", "k"]).code(), "name_repeated");
+        assert!(matches!(
+            relation(&["x"]),
+            Relation::NotMappable { need: MapNeed::ItemNotInArgs, item: Some(i), .. } if i == "x"
+        ));
+        assert!(matches!(
+            relation(&["z"]),
+            Relation::UnknownParameter { name, parameters, .. } if name == "z" && parameters == ["k", "w"]
+        ));
     }
 }

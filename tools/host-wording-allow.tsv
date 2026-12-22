@@ -21,10 +21,10 @@
 0	host:r-io/src/rust/src:descriptions
 5	host:r-io/src/rust/src:raises
 29	host:r-io/src/rust/src:wording  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
-283	host:r/R:codes  # raised 2026-12-21: B-fix D1, an S4 generic whose dispatch reaches no S3 method is refused (trait_generic_s4)
+276	host:r/R:codes  # raised 2026-12-21: B-fix D1, an S4 generic whose dispatch reaches no S3 method is refused (trait_generic_s4)
 136	host:r/R:descriptions  # raised 2026-12-21: format_line slice 3, the description of Display's format_line
 14	host:r/R:raises
-463	host:r/R:wording  # raised 2026-12-21: B-fix D1, the raise of trait_generic_s4
+456	host:r/R:wording  # raised 2026-12-21: B-fix D1, the raise of trait_generic_s4
 106	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
 86	host:r/src/rust/src:raises
@@ -80,7 +80,7 @@
 33	r/R/rules.R
 1	r/R/settings.R
 6	r/R/settings.R:descriptions
-53	r/R/table.R
+46	r/R/table.R
 56	r/R/table.R:descriptions
 10	r/R/text.R
 1	r/R/text.R:descriptions

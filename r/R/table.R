@@ -3409,88 +3409,35 @@ progress_console <- function() {
 
 
 # %% map_signature ----
-#' The checked signature of a typed function that a map calls
+#' The checked signature of a typed function that a map over items calls
 #'
+#' The binding checks the call in one pass and states each refusal
+#' (`r8_map_signature()`): `by`, the threads, the function, the names of
+#' `args`, and the constants, which pass the types of their parameters before
+#' the first call, so that an input without items checks them too.
+#'
+#' @param x A list or an atomic vector.
 #' @param f A typed function.
+#' @param by The argument `by`, which a map over items refuses.
 #' @param args Optional named list: The constant arguments of every call.
+#' @param n_threads The argument `n_threads`.
 #'
 #' @return A list of `name`, the function's name, `item`, the name of the
-#'   parameter that takes each item, `returns`, the declared return type, and
-#'   `args`.
+#'   parameter that takes each item, and `kind`, the kind of the vector that
+#'   collects the results, `"list"` for a list.
 #'
 #' @keywords internal
 #' @noRd
-map_signature <- function(f, args) {
-  name <- attr(f, "r8_function", exact = TRUE) %||% "f"
-  ir <- r8_function_ir(name)
-  params <- ir[["params"]]
-  if (length(params) == 0L || is.null(params[[1L]][["type"]])) {
-    r8_fail(
-      "not_mappable_function",
-      typed = name,
-      need = "item_type",
-      received = f
-    )
-  }
-  if (is.null(ir[["return_type"]])) {
-    r8_fail(
-      "not_mappable_function",
-      typed = name,
-      need = "return_type",
-      received = f
-    )
-  }
-  item <- params[[1L]][["name"]]
-  others <- vapply(params[-1L], `[[`, "", "name")
-  args <- args %||% list()
-  keys <- names(args) %||% character()
-  if (
-    !is.list(args) ||
-      is.object(args) ||
-      length(keys) != length(args) ||
-      anyNA(keys) ||
-      !all(nzchar(keys))
-  ) {
-    refuse_argument("args", args, "args")
-  }
-  if (anyDuplicated(keys) > 0L) {
-    r8_fail(
-      "name_repeated",
-      argument = "args",
-      name = keys[[anyDuplicated(keys)]],
-      received = keys[[anyDuplicated(keys)]]
-    )
-  }
-  if (item %in% keys) {
-    r8_fail(
-      "not_mappable_function",
-      typed = name,
-      need = "item_not_in_args",
-      item = item,
-      received = f
-    )
-  }
-  unknown <- keys[!keys %in% others]
-  if (length(unknown) > 0L) {
-    r8_fail(
-      "unknown_parameter",
-      typed = name,
-      name = unknown[[1L]],
-      parameters = others,
-      received = unknown[[1L]]
-    )
-  }
-  # Each constant passes the type of its parameter before the first call, so
-  # that an input without items checks them too.
-  res <- r8_check_constants(as.name(name), args)
-  if (inherits(res, "r8_problems")) {
+map_signature <- function(x, f, by, args, n_threads) {
+  res <- r8_map_signature(x, f, by, n_threads, args)
+  if (inherits(res, "r8_problems") && !is.null(res[["function"]])) {
     value_abort(
       res[["errors"]],
       key = "value_problems_argument",
-      fun = name
+      fun = res[["function"]]
     )
   }
-  list(name = name, item = item, returns = ir[["return_type"]], args = args)
+  table_result(res, NULL)
 } # /R8::map_signature
 
 
@@ -3505,12 +3452,8 @@ map_signature <- function(f, args) {
 #' @keywords internal
 #' @noRd
 map_items <- function(x, f, by, args, n_threads, verbosity) {
-  if (!is.null(by)) {
-    r8_fail("by_of_items", received = x)
-  }
-  # A body in R runs on R's thread.
-  threads_of(n_threads)
-  sig <- map_signature(f, args)
+  # A body in R runs on R's thread: the threads are checked, and unused.
+  sig <- map_signature(x, f, by, args, n_threads)
   hook <- map_hook()
   run <- r8_items_plan(
     sig[["name"]],
@@ -3533,17 +3476,12 @@ map_items <- function(x, f, by, args, n_threads, verbosity) {
   if (!is.null(run)) {
     on.exit(plan_end("aborted"), add = TRUE)
   }
-  constants <- sig[["args"]]
-  call_f <- if (length(constants) == 0L) {
+  call_f <- if (length(args) == 0L) {
     f
   } else {
-    function(item) do.call(f, c(list(item), constants))
+    function(item) do.call(f, c(list(item), args))
   }
-  returns <- sig[["returns"]]
-  if (identical(returns[["kind"]], "option")) {
-    returns <- returns[["inner"]]
-  }
-  kind <- returns[["kind"]]
+  kind <- sig[["kind"]]
   scalar <- list(
     logical = NA,
     integer = NA_integer_,
@@ -3641,11 +3579,7 @@ map_items_dry_run <- function(x, f, by, args, n_threads, verbosity) {
 #' @keywords internal
 #' @noRd
 map_items_explain <- function(x, f, by, args, n_threads, verbosity) {
-  if (!is.null(by)) {
-    r8_fail("by_of_items", received = x)
-  }
-  threads_of(n_threads)
-  sig <- map_signature(f, args)
+  sig <- map_signature(x, f, by, args, n_threads)
   signal_explained(
     r8_list_plan("R8::map", sig[["name"]], length(x)),
     functions = stats::setNames(list(f), sig[["name"]])

@@ -2179,6 +2179,36 @@ r8_text_hash <- function(text) .Call(wrap__r8_text_hash, text)
 #' @noRd
 r8_set_cells <- function(x, i, j, value, written) .Call(wrap__r8_set_cells, x, i, j, value, written)
 
+#' The checked signature of the typed function `f` of a map over the items
+#' of `x`, a list or an atomic vector, or its refusal, in this order: a `by`
+#' that is not `NULL` (`by_of_items`); the option `r8.math` and `n_threads`
+#' (`super::call_threads()`); a function that the map cannot call
+#' (`not_mappable_function`, `rtemis_r8::rules::each::map_signature()`), of
+#' the declaration that `with_declaration()` finds; `args` that is not a
+#' list whose names are all given and nonempty (`args`); a name of `args`
+#' given twice (`name_repeated`), the parameter of the items
+#' (`not_mappable_function`), or a name of no other parameter
+#' (`unknown_parameter`), as `rtemis_r8::rules::each::items_arguments()`
+#' orders them; and a constant that the type of its parameter does not take,
+#' checked also where `x` holds no item.
+#' spec: R8/raven#summaries
+#'
+#' @param x The list or the atomic vector.
+#' @param f The typed function.
+#' @param by The argument `by`.
+#' @param n_threads The argument `n_threads`.
+#' @param args Optional named list: The constant arguments of every call.
+#' @return List: `name`, the function's qualified name; `item`, the name of
+#'   the parameter that takes each item; and `kind`, the kind of the vector
+#'   that collects the results, one of `"logical"`, `"integer"`, `"double"`,
+#'   `"character"`, `"date"`, `"posixct"`, `"civil_datetime"`, and `"list"`.
+#'   Otherwise the refusal, of class `r8_refused` or `r8_problems`, which R's
+#'   `table_result()` raises; or the problems of the constants, of class
+#'   `r8_problems` with the element `function`, the function's name.
+#' @keywords internal
+#' @noRd
+r8_map_signature <- function(x, f, by, n_threads, args) .Call(wrap__r8_map_signature, x, f, by, n_threads, args)
+
 #' The name of the column at the position `i` among the columns `names`, for
 #' `x[[i]]` of a table, or the refusal of the position.
 #'
@@ -2556,18 +2586,6 @@ r8_check_args <- function(key, values) .Call(wrap__r8_check_args, key, values)
 #' @keywords internal
 #' @noRd
 r8_argument_missing <- function(key, name) .Call(wrap__r8_argument_missing, key, name)
-
-#' Validates the constants of a map, each against the type of its parameter
-#' alone, before the first call; a rule of the function, which may read the
-#' item, is checked at each call.
-#'
-#' @param key The function's key, a symbol.
-#' @param values List: The constants, by the names of their parameters.
-#' @return `NULL` when every constant passes, or the problems, of class
-#'   `r8_problems`.
-#' @keywords internal
-#' @noRd
-r8_check_constants <- function(key, values) .Call(wrap__r8_check_constants, key, values)
 
 #' Validates a result that the test did not pass.
 #'

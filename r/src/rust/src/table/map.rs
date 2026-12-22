@@ -386,43 +386,142 @@ impl Call {
     }
 }
 
-/// The entry `f(each())` of the map of the typed function `f` over a table's
-/// columns, with its qualified name and the list of `f` by that name; or the
-/// refusal `not_mappable_function` of a function that the map cannot call
-/// (`rtemis_r8::rules::each::map_entry()`). A function from another session
-/// that carries its record, whose declaration the session lacks, is registered
-/// first.
-#[allow(clippy::type_complexity)]
-fn typed_entry(f: SEXP) -> Result<std::result::Result<(CalcEntries, String, Robj), Robj>> {
-    use rtemis_r8::diagnostic::relations::Relation;
-    let fobj = unsafe { Robj::from_sexp(f) };
-    let name = fobj
+/// The qualified name of the typed function `f`, its attribute `r8_function`,
+/// or `"f"` for a function without one, and `g` of its declaration, `None`
+/// where the session declares no function of the name. A function from
+/// another session that carries its record, whose declaration the session
+/// lacks, is registered first.
+fn with_declaration<T>(
+    f: &Robj,
+    g: impl FnOnce(String, Option<&rtemis_r8::ir::FunctionDef>) -> Result<T>,
+) -> Result<T> {
+    let name = f
         .get_attrib("r8_function")
         .and_then(|n| n.as_str().map(str::to_string))
         .unwrap_or_else(|| "f".to_string());
-    register_carried(&[(name.clone(), fobj.clone())])?;
+    register_carried(&[(name.clone(), f.clone())])?;
     let docs = crate::declare::registry().snapshot();
     let def = rtemis_r8::name::QualifiedName::parse(&name)
         .ok()
-        .and_then(|q| rtemis_r8::rules::TypeLookup::function_of(&*docs, &q).cloned());
-    match rtemis_r8::rules::each::map_entry(&name, def.as_ref()) {
-        Ok(expr) => {
-            let functions: Robj = List::from_pairs([(name.as_str(), fobj)]).into();
-            Ok(Ok((CalcEntries::of_logic(expr), name, functions)))
-        }
-        Err(e) => Ok(Err(super::refusal(
-            &rtemis_r8::diagnostic::Diagnostic::refusal(
-                &Relation::NotMappable {
-                    function: name,
-                    need: e.need,
-                    item: None,
-                    returns: e.returns,
-                    received: crate::diagnostic::received_of(f),
-                },
-                &rtemis_r8::problem::RSyntax,
-            ),
-        ))),
+        .and_then(|q| rtemis_r8::rules::TypeLookup::function_of(&*docs, &q));
+    g(name, def)
+}
+
+/// The refusal of the relation `r`, which R's `table_result()` raises.
+fn relation_refusal(r: &rtemis_r8::diagnostic::relations::Relation) -> Robj {
+    super::refusal(&rtemis_r8::diagnostic::Diagnostic::refusal(
+        r,
+        &rtemis_r8::problem::RSyntax,
+    ))
+}
+
+/// The entry `f(each())` of the map of the typed function `f` over a table's
+/// columns, with its qualified name and the list of `f` by that name; or the
+/// refusal `not_mappable_function` of a function that the map cannot call
+/// (`rtemis_r8::rules::each::map_entry()`), of the declaration that
+/// [`with_declaration()`] finds.
+#[allow(clippy::type_complexity)]
+fn typed_entry(f: SEXP) -> Result<std::result::Result<(CalcEntries, String, Robj), Robj>> {
+    let fobj = unsafe { Robj::from_sexp(f) };
+    with_declaration(&fobj, |name, def| {
+        Ok(match rtemis_r8::rules::each::map_entry(&name, def) {
+            Ok(expr) => {
+                let functions: Robj = List::from_pairs([(name.as_str(), fobj.clone())]).into();
+                Ok((CalcEntries::of_logic(expr), name, functions))
+            }
+            Err(e) => Err(relation_refusal(
+                &e.relation(name, crate::diagnostic::received_of(f)),
+            )),
+        })
+    })
+}
+
+/// The checked signature of the typed function `f` of a map over the items
+/// of `x`, a list or an atomic vector, or its refusal, in this order: a `by`
+/// that is not `NULL` (`by_of_items`); the option `r8.math` and `n_threads`
+/// (`super::call_threads()`); a function that the map cannot call
+/// (`not_mappable_function`, `rtemis_r8::rules::each::map_signature()`), of
+/// the declaration that `with_declaration()` finds; `args` that is not a
+/// list whose names are all given and nonempty (`args`); a name of `args`
+/// given twice (`name_repeated`), the parameter of the items
+/// (`not_mappable_function`), or a name of no other parameter
+/// (`unknown_parameter`), as `rtemis_r8::rules::each::items_arguments()`
+/// orders them; and a constant that the type of its parameter does not take,
+/// checked also where `x` holds no item.
+/// spec: R8/raven#summaries
+///
+/// @param x The list or the atomic vector.
+/// @param f The typed function.
+/// @param by The argument `by`.
+/// @param n_threads The argument `n_threads`.
+/// @param args Optional named list: The constant arguments of every call.
+/// @return List: `name`, the function's qualified name; `item`, the name of
+///   the parameter that takes each item; and `kind`, the kind of the vector
+///   that collects the results, one of `"logical"`, `"integer"`, `"double"`,
+///   `"character"`, `"date"`, `"posixct"`, `"civil_datetime"`, and `"list"`.
+///   Otherwise the refusal, of class `r8_refused` or `r8_problems`, which R's
+///   `table_result()` raises; or the problems of the constants, of class
+///   `r8_problems` with the element `function`, the function's name.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_map_signature(x: Robj, f: Robj, by: Robj, n_threads: Robj, args: Robj) -> Result<Robj> {
+    use rtemis_r8::diagnostic::relations::Relation;
+    use rtemis_r8::rules::each::{items_arguments, map_signature};
+    let received = |x: &Robj| crate::diagnostic::received_of(unsafe { x.get() });
+    if !by.is_null() {
+        let r = Relation::ByOfItems {
+            received: received(&x),
+        };
+        return Ok(relation_refusal(&r));
     }
+    if let Err(refused) = call_threads(unsafe { n_threads.get() })? {
+        return Ok(refused);
+    }
+    let a = unsafe { args.get() };
+    let names = crate::rview::strings(crate::rview::attr(a, crate::rview::sym_names()));
+    let values = if is_null(a) {
+        Some(List::new(0))
+    } else {
+        args.as_list().filter(|l| {
+            !args.is_object()
+                && names.len() == l.len()
+                && names
+                    .iter()
+                    .all(|n| n.as_ref().is_some_and(|n| !n.is_empty()))
+        })
+    };
+    with_declaration(&f, |name, def| {
+        let sig = match map_signature(def) {
+            Ok(sig) => sig,
+            Err(e) => return Ok(relation_refusal(&e.relation(name, received(&f)))),
+        };
+        let Some(values) = values else {
+            let wrong = rtemis_r8::diagnostic::facts::WrongKind {
+                argument: "args".to_string(),
+                takes: rtemis_r8::diagnostic::facts::Takes::Args,
+                received: received(&args),
+            };
+            return Ok(super::refusal(&wrong.record(&rtemis_r8::problem::RSyntax)));
+        };
+        let keys: Vec<&str> = names.iter().flatten().map(|n| &**n).collect();
+        if let Err(e) = items_arguments(&sig, &keys) {
+            let r = e.relation(name, &sig, |k| received(&Robj::from(k)), || received(&f));
+            return Ok(relation_refusal(&r));
+        }
+        let kind = sig.kind().map_or("list", |k| k.column_kind().base_type());
+        let item = sig.item.to_string();
+        if let Some(problems) = crate::signature::constants_problems(&name, &values)? {
+            let function = Robj::from(name.as_str());
+            return Ok(with_members(problems, &[("function", function)]));
+        }
+        Ok(list!(name = name, item = item, kind = kind).into())
+    })
+}
+
+extendr_module! {
+    mod map;
+    fn r8_map_signature;
 }
 
 /// The call of `map_columns()` of the checked arguments `argv`, `n` of them in

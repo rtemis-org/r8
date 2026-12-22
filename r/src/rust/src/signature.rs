@@ -1228,19 +1228,13 @@ fn r8_argument_missing(key: Robj, name: &str) -> Result<List> {
     Ok(crate::diagnostic::record_r(&d))
 }
 
-/// Validates the constants of a map, each against the type of its parameter
-/// alone, before the first call; a rule of the function, which may read the
-/// item, is checked at each call.
-///
-/// @param key The function's key, a symbol.
-/// @param values List: The constants, by the names of their parameters.
-/// @return `NULL` when every constant passes, or the problems, of class
-///   `r8_problems`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_check_constants(key: Robj, values: List) -> Result<Robj> {
-    let sig = signature(unsafe { key.get() }).ok_or_else(no_signature)?;
+/// The problems of the constants `values`, a list by the names of their
+/// parameters, of a map of the typed function `name`, each validated against
+/// the type of its parameter alone before the first call; `None` where every
+/// constant passes. A rule of the function, which may read the item, is
+/// checked at each call.
+pub(crate) fn constants_problems(name: &str, values: &List) -> Result<Option<Robj>> {
+    let sig = signature(crate::rview::symbol_of(name)).ok_or_else(no_signature)?;
     let docs = crate::declare::registry().snapshot();
     let mut errors = Vec::new();
     for (name, v) in values.iter() {
@@ -1249,9 +1243,9 @@ fn r8_check_constants(key: Robj, values: List) -> Result<Robj> {
         }
     }
     if errors.is_empty() {
-        Ok(().into())
+        Ok(None)
     } else {
-        problems(&errors)
+        problems(&errors).map(Some)
     }
 }
 
@@ -2228,7 +2222,6 @@ extendr_module! {
     fn r8_literal_text;
     fn r8_check_args;
     fn r8_argument_missing;
-    fn r8_check_constants;
     fn r8_check_result;
     fn r8_default_formal;
     fn r8_argument_value;

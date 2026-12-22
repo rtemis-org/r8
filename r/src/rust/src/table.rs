@@ -5031,6 +5031,7 @@ fn r8_column_types(columns: Robj) -> Robj {
 extendr_module! {
     mod table;
     use cells;
+    use map;
     use column;
     use changes;
     use list;
