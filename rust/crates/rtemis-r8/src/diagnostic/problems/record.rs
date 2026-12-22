@@ -18,10 +18,10 @@ use crate::diagnostic::given::{
     GivenContext, GivenFacts, flags_closing, is_time_nan, suggestions_of_given,
 };
 use crate::diagnostic::messages::{FactError, FactProblem, FactSource};
-use crate::diagnostic::{Diagnostic, ProblemRow, Received, Suggestion, catalog};
+use crate::diagnostic::{Diagnostic, Received, Suggestion, catalog};
 use crate::ir::{TypeDef, VariantKind};
 use crate::name::QualifiedName;
-use crate::problem::{Lit, Neutral, Segment, Syntax, ValuesHidden};
+use crate::problem::{Lit, Segment, Syntax, ValuesHidden};
 use crate::rules::TypeLookup;
 use crate::validate::ValueError;
 
@@ -398,10 +398,6 @@ pub fn record(
 ) -> Diagnostic {
     let hidden = context.hide_values;
     let s: &dyn Syntax = &ValuesHidden { syntax: s, hidden };
-    let neutral = ValuesHidden {
-        syntax: &Neutral,
-        hidden,
-    };
     let mut items: Vec<Item> = errors.iter().map(|e| Item::of(e, s)).collect();
     let wrong = wrong_kind(context.site, &items, errors, objects);
     if context.site == Site::Result {
@@ -466,24 +462,9 @@ pub fn record(
             texts.push(t);
         }
     }
-    let problems = errors
-        .iter()
-        .map(|e| ProblemRow {
-            code: e.code.to_string(),
-            path: e.path_in(&neutral),
-            rule: e.rule.as_ref().map(|r| r.to_string()),
-            // The rule's position among its scope's rules, from 1, as
-            // `r8rules()` indexes it. spec: R8/class-system#positions
-            rule_index: e.rule_index.map(|i| i as u64 + 1),
-            message: e.sentence(&neutral).unwrap_or_else(|| e.message.clone()),
-            suggestion: e.nearest_shown(&neutral).map(str::to_string),
-        })
-        .collect();
     // spec: R8/class-system#r8s-own-typed-functions
     if let Some(w) = &wrong {
-        let mut d = w.record(s);
-        d.problems = problems;
-        return d;
+        return w.record(s);
     }
     let entry = catalog::record_entry(context.site.code())
         .expect("every site's code is an entry of the catalog");
@@ -506,7 +487,6 @@ pub fn record(
                     .flatten(),
             )
             .collect(),
-        problems,
         cause: None,
     }
 }
@@ -1067,7 +1047,6 @@ mod tests {
         );
         assert_eq!(d.code, "not_r8_table");
         assert_eq!(d.headline, "`x` is a list, not an R8 table.");
-        assert_eq!(d.problems.len(), 1);
         // Without a description, or at another site, the record is the site's.
         let d = record(std::slice::from_ref(&e), &c, &NONE, &NoLookup, &RSyntax);
         assert_eq!(d.code, "value_problems_argument");

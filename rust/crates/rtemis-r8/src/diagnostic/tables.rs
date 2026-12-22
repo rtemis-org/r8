@@ -493,7 +493,6 @@ pub fn entry_problems(
         expected: None,
         received: None,
         suggestions,
-        problems: Vec::new(),
         cause: None,
     }
 }
@@ -593,7 +592,6 @@ pub fn expression_problems(
         expected: None,
         received: None,
         suggestions,
-        problems: Vec::new(),
         cause: None,
     }
 }

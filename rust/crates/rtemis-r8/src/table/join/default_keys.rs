@@ -78,7 +78,6 @@ impl DefaultKeys {
                     "states the keys"
                 },
             )],
-            problems: Vec::new(),
             cause: None,
         }
     }

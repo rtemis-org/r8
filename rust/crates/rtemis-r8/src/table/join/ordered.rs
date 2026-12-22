@@ -613,7 +613,6 @@ impl MissingEndpoints {
                 s.name(&self.columns[0]),
                 s.name(&self.columns[1]),
             ))],
-            problems: Vec::new(),
             cause: None,
         }
     }
@@ -787,7 +786,6 @@ impl SortMemory {
             expected: None,
             received: None,
             suggestions,
-            problems: Vec::new(),
             cause: None,
         }
     }

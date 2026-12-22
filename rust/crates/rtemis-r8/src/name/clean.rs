@@ -1057,7 +1057,6 @@ impl Cleaning {
             expected: None,
             received: None,
             suggestions,
-            problems: Vec::new(),
             cause: None,
         })
     }

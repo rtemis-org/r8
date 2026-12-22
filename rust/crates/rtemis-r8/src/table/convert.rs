@@ -224,7 +224,6 @@ impl Replaced {
             expected: None,
             received: None,
             suggestions: Vec::new(),
-            problems: Vec::new(),
             cause: None,
         }))
     }

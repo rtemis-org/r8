@@ -172,7 +172,6 @@ impl JoinRules {
                     "sets the result's rules, checked on every row",
                 ),
             ],
-            problems: Vec::new(),
             cause: None,
         }))
     }

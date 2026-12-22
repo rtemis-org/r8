@@ -408,25 +408,6 @@ impl Cause {
     }
 }
 
-/// A problem of a value, as a record holds it: its code, its
-/// place as a JSON Pointer, the rule that it breaks by its ID and position, its
-/// sentence under the neutral syntax, and the nearest allowed value or name.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ProblemRow {
-    /// The problem's code, such as `below_min`.
-    pub code: String,
-    /// The place, a JSON Pointer such as `/w/1`.
-    pub path: String,
-    /// The ID of the rule that the value breaks.
-    pub rule: Option<String>,
-    /// The position of that rule among the type's rules, from 0.
-    pub rule_index: Option<u64>,
-    /// The sentence of the problem under the neutral syntax.
-    pub message: String,
-    /// The nearest allowed value or name.
-    pub suggestion: Option<String>,
-}
-
 /// What a host object is, from the closed set of kinds that a host's
 /// describer gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -759,8 +740,6 @@ pub struct Diagnostic {
     pub received: Option<Received>,
     /// The actions that the runtime computes, each a line.
     pub suggestions: Vec<Suggestion>,
-    /// The problems of a value.
-    pub problems: Vec<ProblemRow>,
     /// The error that caused an error of a called function.
     pub cause: Option<Cause>,
 }
@@ -835,7 +814,6 @@ impl Diagnostic {
             expected: Some(f.expected(s)),
             received: Some(f.received(s)),
             suggestions: f.suggestions(s),
-            problems: Vec::new(),
             cause: None,
         }
         .checked()
@@ -861,7 +839,6 @@ impl Diagnostic {
             expected: None,
             received: None,
             suggestions: f.suggestions(s),
-            problems: Vec::new(),
             cause: None,
         }
         .checked()
@@ -972,7 +949,6 @@ impl Diagnostic {
             expected: None,
             received: None,
             suggestions: Vec::new(),
-            problems: Vec::new(),
             cause: None,
         })
     }
@@ -1093,7 +1069,6 @@ mod tests {
             expected: None,
             received: None,
             suggestions: Vec::new(),
-            problems: Vec::new(),
             cause: None,
         }
     }
@@ -1180,7 +1155,6 @@ mod tests {
                 ..Received::of(Object::Table)
             }),
             suggestions: vec![Suggestion::words("convert the table")],
-            problems: Vec::new(),
             cause: None,
         };
         assert_eq!(
@@ -1204,7 +1178,6 @@ mod tests {
             expected: None,
             received: None,
             suggestions: Vec::new(),
-            problems: Vec::new(),
             cause: None,
         };
         let d = d.with_function(Some("demo::f".into()));
