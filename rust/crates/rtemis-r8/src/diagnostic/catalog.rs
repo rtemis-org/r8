@@ -209,6 +209,7 @@ pub static ENTRIES: &[Entry] = &[
     ),
     record("exports_unregistered", Declaration, Severity::Error),
     record("extends_invalid", Declaration, Severity::Error),
+    record("extension_not_writable", Declaration, Severity::Error),
     record("field_type_not_renderable", Declaration, Severity::Error),
     record("flag_invalid", Declaration, Severity::Error),
     record("from_impl_missing", Dispatch, Severity::Error),

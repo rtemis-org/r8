@@ -224,6 +224,27 @@ messages! {
         )
     };
 
+    /// An extension of a field of a declaration that R's generator writes has
+    /// no R literal ([`crate::ir::source::r::field_source`]).
+    /// spec: R8/cleanup#the-r-source-that-the-core-writes
+    ExtensionNotWritable = "extension_not_writable" {
+        /// The qualified name of the type, where the caller names one.
+        q: Option<String>,
+        /// The name of the field, where the caller names one.
+        name: Option<String>,
+        /// The extension's key.
+        key: String,
+    }
+    |m, s| {
+        let subject = match (&m.name, &m.q) {
+            (Some(n), Some(q)) => format!("The extension `{}` of `{n}` of `{q}`", m.key),
+            (Some(n), None) => format!("The extension `{}` of `{n}`", m.key),
+            (None, Some(q)) => format!("The extension `{}` of `{q}`", m.key),
+            (None, None) => format!("The extension `{}`", m.key),
+        };
+        format!("{subject} has no R literal; the declaration reads from its record.")
+    };
+
     /// `r8document_rust()` runs in a session that has the package loaded.
     PackageLoaded = "package_loaded" {
         /// The package.
