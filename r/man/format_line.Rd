@@ -40,18 +40,18 @@ type shows the text above, and calls no impl.
 }
 \examples{
 op <- options(r8.namespace = "demo")
-Fit <- new_struct("Fit", fields = list(
-  model = type_string(),
+ModelScore <- new_struct("ModelScore", fields = list(
+  model = type_character(),
   auc = type_double()
 ))
-format_line(Fit(model = "GBM", auc = 0.81))
-implement(format, Fit) <- function(x, ...) {
+format_line(ModelScore(model = "GBM", auc = 0.81))
+implement(format, ModelScore) <- function(x, ...) {
   sprintf("\%s, AUC \%.2f", x$model, x$auc)
 }
-implement(format_line, Fit) <- function(x, ...) {
+implement(format_line, ModelScore) <- function(x, ...) {
   sprintf("\%s (AUC \%.2f)", x$model, x$auc)
 }
-format_line(Fit(model = "GBM", auc = 0.81))
+format_line(ModelScore(model = "GBM", auc = 0.81))
 format_line(1:3)
 options(op)
 }
