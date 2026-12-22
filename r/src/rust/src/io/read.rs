@@ -52,8 +52,9 @@ impl Declared {
 }
 
 /// How the columns of a header are read, or what is refused. A declared
-/// date-time column has the zone of its type; another has the zone that the
-/// read gives it ([`Read::zone_of`]).
+/// date-time column has the zone of its type, which `read_vectors()` replaces
+/// for a date-time of R by its own; another has the zone that the read gives it
+/// ([`Read::zone_of`]).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn column_specs(
     header: &[String],
@@ -494,11 +495,17 @@ fn read_vectors(
             &keep_text_in,
             open
         ));
-        // A factor that no type declares keeps its levels and its ordered flag,
-        // a date-time its zone, and a civil date-time its kind, which
-        // `time_zone` does not change; a column of text reads as a file's
-        // cells. spec: R8/io#stored-cells
+        // Every column of date-times keeps its zone: a declared
+        // type of another zone refuses it (`zone_mismatch`), an open one takes
+        // its zone, and a date is its midnight there. A factor that no type
+        // declares keeps its levels and its ordered flag, and a civil
+        // date-time its kind, which `time_zone` does not change; a column of
+        // text reads as a file's cells. spec: R8/io#stored-cells
         for (spec, v) in specs.iter_mut().zip(&vectors) {
+            if v.form == Form::DateTime {
+                spec.zone = v.zone.clone();
+                spec.date_zone = v.zone.clone();
+            }
             if spec.declared {
                 continue;
             }
@@ -509,7 +516,6 @@ fn read_vectors(
                         ordered: v.ordered,
                     }
                 }
-                Form::DateTime => spec.zone = v.zone.clone(),
                 Form::Civil => spec.kind = Kind::Civil,
                 Form::Text => spec.infer_texts = true,
                 _ => {}

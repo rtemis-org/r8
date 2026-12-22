@@ -364,6 +364,61 @@ test_that("r8set_types() converts columns by their types, or infers them", {
   )
 })
 
+test_that("r8set_types() keeps the instants and the zone of a column of date-times", {
+  at <- as.POSIXct(
+    c("2026-01-30 19:00", "2026-01-31 00:00", NA),
+    tz = "America/New_York"
+  )
+  raw <- data.frame(at = at)
+  set <- function(type, x = raw) {
+    r8set_types(x, types = list(at = type), verbosity = 0L)$at
+  }
+  # A type of another zone, or of an unset one, refuses it, as r8to_raven() does.
+  for (type in list(
+    type_posixct(zone = "UTC", na = TRUE),
+    type_posixct(na = TRUE)
+  )) {
+    e <- expect_error(set(type), class = "r8_value_error")
+    expect_identical(e$problems$code, "zone_mismatch")
+    e <- expect_error(
+      r8to_raven(raw, types = list(at = type)),
+      class = "r8_value_error"
+    )
+    expect_identical(e$problems$code, "zone_mismatch")
+  }
+  expect_identical(set(type_posixct_open(na = TRUE)), at)
+  expect_identical(
+    set(type_posixct(zone = "America/New_York", na = TRUE)),
+    at
+  )
+  # A date is the midnight of the column's own zone: 7 pm on January 30 in New
+  # York is January 31 in UTC alone.
+  expect_identical(
+    set(type_date(na = TRUE), raw[2:3, , drop = FALSE]),
+    as.Date(c("2026-01-31", NA))
+  )
+  expect_error(
+    set(type_date(na = TRUE)),
+    class = "r8_error_cells_unread"
+  )
+  expect_identical(
+    set(type_date(), data.frame(at = .POSIXct(0, tz = "UTC"))),
+    as.Date("1970-01-01")
+  )
+  # The midnight of an unset zone is that of the session.
+  expect_error(
+    set(type_date(), data.frame(at = .POSIXct(0))),
+    class = "r8_error_cells_unread"
+  )
+  # A text of a column of date-times reads in the zone of its type.
+  x <- r8set_types(
+    data.frame(at = "2026-01-31T00:00:00Z"),
+    types = list(at = type_posixct(zone = "America/New_York")),
+    verbosity = 0L
+  )
+  expect_identical(attr(x$at, "tzone"), "America/New_York")
+})
+
 test_that("r8set_types() refuses a data frame with row names, as R8 does", {
   x <- data.frame(n = c("1", "2"), row.names = c("a", "b"))
   refuses_file(

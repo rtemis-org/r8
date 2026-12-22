@@ -267,6 +267,12 @@ pub struct ColumnSpec {
     /// without an offset, and unset otherwise. The zone of a text without an
     /// offset is [`ReadOptions::zone`]. spec: R8/io#the-crate
     pub zone: Option<String>,
+    /// The zone in which the column's stored instants show the midnight that a
+    /// column of dates reads as a date: `UTC` by default, the zone of a file's
+    /// instants, and for a host's date-times the zone that they state. A
+    /// date-time whose zone is unset (`None`) shows no midnight and reads as no
+    /// date. spec: R8/io#stored-cells
+    pub date_zone: Option<String>,
 }
 
 impl ColumnSpec {
@@ -285,12 +291,19 @@ impl ColumnSpec {
             keep_text: false,
             infer_texts: false,
             zone: None,
+            date_zone: Some("UTC".to_string()),
         }
     }
 
     /// With the zone that a column of date-times states.
     pub fn zone(mut self, zone: Option<String>) -> Self {
         self.zone = zone;
+        self
+    }
+
+    /// With the zone in which a stored instant reads as a date.
+    pub fn date_zone(mut self, zone: Option<String>) -> Self {
+        self.date_zone = zone;
         self
     }
 
@@ -782,16 +795,17 @@ impl Column {
     }
 
     /// Adds a typed value where it is one of the column's kind exactly: a whole
-    /// double as an integer, an integer that a double holds exactly as a double, a date-time at
-    /// midnight as a date, a clock reading as a civil date-time, or as the
-    /// instant at which the clocks of `zone` show it, any value as its text;
-    /// `false` otherwise. `clocked` is set where a clock reading reads as an
-    /// instant.
+    /// double as an integer, an integer that a double holds exactly as a double, a
+    /// date-time at midnight in `date_zone` as a date, a clock reading at midnight
+    /// as a date, a clock reading as a civil date-time, or as the instant at
+    /// which the clocks of `zone` show it, any value as its text; `false`
+    /// otherwise. `clocked` is set where a clock reading reads as an instant.
     fn push_stored(
         &mut self,
         s: &Stored<'_>,
         levels: &HashMap<&str, i32>,
         zone: Option<&Zone>,
+        date_zone: Option<&Zone>,
         clocked: &mut bool,
     ) -> bool {
         const DAY: i64 = 86_400_000_000;
@@ -809,9 +823,17 @@ impl Column {
                 x.push(*v as f64);
             }
             (Column::Date(x), Stored::Date(d)) => x.push(*d),
-            (Column::Date(x), Stored::DateTime(m) | Stored::Clock(m)) if m % DAY == 0 => {
-                match i32::try_from(m / DAY) {
-                    Ok(d) if d != MISSING_INTEGER => x.push(d),
+            (Column::Date(x), Stored::DateTime(_) | Stored::Clock(_)) => {
+                let reading = match s {
+                    Stored::DateTime(m) => date_zone.and_then(|z| z.civil(*m).ok()),
+                    Stored::Clock(m) => Some(*m),
+                    _ => None,
+                };
+                let day = reading
+                    .filter(|m| m % DAY == 0)
+                    .and_then(|m| i32::try_from(m / DAY).ok());
+                match day {
+                    Some(d) if d != MISSING_INTEGER => x.push(d),
                     _ => return false,
                 }
             }
@@ -1356,6 +1378,9 @@ struct Reading<'s> {
     spec: &'s ColumnSpec,
     /// The zone of the date-times without an offset ([`ReadOptions::zone`]).
     zone: Option<&'s Zone>,
+    /// The zone in which a stored instant reads as a date
+    /// ([`ColumnSpec::date_zone`]), resolved for a column of dates.
+    date_zone: Option<Zone>,
     /// Whether a text without an offset or a clock reading was read as an
     /// instant.
     clocked: bool,
@@ -1456,6 +1481,10 @@ impl<'s> Reading<'s> {
         Ok(Reading {
             spec,
             zone,
+            date_zone: match &spec.kind {
+                Kind::Date => (spec.date_zone.as_deref()).and_then(|z| Zone::from_name(z).ok()),
+                _ => None,
+            },
             clocked: false,
             limits_read: spec.effective_limits(),
             na_quoted: options.na_quoted,
@@ -1779,10 +1808,13 @@ impl<'s> Reading<'s> {
             self.cells.push_missing();
             return self.keep(false, &s.text().unwrap_or_default());
         }
-        if self
-            .cells
-            .push_stored(s, &self.levels, self.zone, &mut self.clocked)
-        {
+        if self.cells.push_stored(
+            s,
+            &self.levels,
+            self.zone,
+            self.date_zone.as_ref(),
+            &mut self.clocked,
+        ) {
             return self.keep(true, "");
         }
         let t = s.text().unwrap_or_default();

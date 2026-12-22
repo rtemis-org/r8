@@ -162,8 +162,11 @@ r8infer <- function(
 #' its type: a column of text read as a file's column of that declared type is read,
 #' a column of the type kept, and a column of another type converted where its values
 #' are of the type exactly (a whole double as an integer, an integer that a double
-#' holds exactly as a double, a date-time at midnight as a date, and any value as
-#' text). With
+#' holds exactly as a double, a date-time at midnight in its own zone as a date, and
+#' any value as text). A column of date-times keeps its instants and its zone, as
+#' [r8to_raven()] keeps them: a type of another zone refuses it (`zone_mismatch`),
+#' and [type_posixct_open()] takes its zone. A date-time whose zone is unset reads
+#' as no date, since its midnight depends on the session. With
 #' `infer_types` of `"smart"` or `"strict"`, the other columns of text are inferred,
 #' as [r8read_table()] infers them, so that `r8set_types(x, infer_types = "smart")`
 #' decides and converts in one call. The other columns stay as they are. A text that

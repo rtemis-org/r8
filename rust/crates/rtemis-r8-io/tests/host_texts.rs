@@ -177,3 +177,30 @@ fn the_inference_of_a_hosts_texts_is_stated() {
         ["integer: `n`; text: `id`."]
     );
 }
+
+#[test]
+fn a_stored_instant_reads_as_the_date_of_its_zones_midnight() {
+    // 2026-01-31 00:00 in New York, and 2026-01-31 00:00 in UTC.
+    let (new_york, utc) = (1_769_835_600_000_000, 1_769_817_600_000_000);
+    let read_in = |m: i64, spec: ColumnSpec| {
+        let read = read_stored(
+            &[spec],
+            1,
+            |_| [Stored::DateTime(m)].into_iter(),
+            |_| Kind::DateTime,
+            &ReadOptions::default(),
+        );
+        read.unread.is_empty().then(|| read.columns[0].clone())
+    };
+    let day = Some(Column::Date(vec![20_484]));
+    let date = || ColumnSpec::new(Kind::Date);
+    let zone = |z: &str| date().date_zone(Some(z.to_string()));
+    // A file's instants are in UTC.
+    assert_eq!(read_in(utc, date()), day);
+    assert_eq!(read_in(new_york, date()), None);
+    assert_eq!(read_in(new_york, zone("America/New_York")), day);
+    assert_eq!(read_in(utc, zone("America/New_York")), None);
+    // An unset zone, and one that the database does not hold, show no midnight.
+    assert_eq!(read_in(utc, date().date_zone(None)), None);
+    assert_eq!(read_in(utc, zone("Foo/Bar")), None);
+}

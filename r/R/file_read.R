@@ -117,7 +117,7 @@
 #'
 #' With a type, a stored value is read where it is of the declared type exactly: a
 #' whole double as an integer, an integer within 2^53 as a double, a date-time at
-#' midnight as a date, and any value as text. Another value does not read, and is
+#' midnight in UTC as a date, and any value as text. Another value does not read, and is
 #' reported by its text as a CSV holds it, which `recode_in` and `na_strings` name:
 #' `recode_in = list(n = c("2.5" = 2L))`. A string is a quoted text of a CSV.
 #'
