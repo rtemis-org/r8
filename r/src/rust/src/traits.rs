@@ -31,7 +31,7 @@ use crate::rview::{RView, inherits, is_null, sexptype, strings, xlen};
 /// where it is a logical vector that holds the formal, since the list may be
 /// one that R code built.
 /// spec: R8/class-system#traits-equality-and-conformance-in-r
-fn impl_function(x: SEXP) -> ImplFunction {
+pub(crate) fn impl_function(x: SEXP) -> ImplFunction {
     let formals = member(x, "formals");
     if is_null(formals) {
         return ImplFunction::Other;

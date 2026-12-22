@@ -1225,6 +1225,13 @@ pub struct ImplDef {
     pub methods: Vec<ImplMethod>,
 }
 
+impl ImplDef {
+    /// The impl as a refusal names it, `impl demo::Fit for demo::Linear`.
+    pub fn title(&self) -> String {
+        format!("impl {} for {}", self.r#trait, self.target)
+    }
+}
+
 /// A method an impl defines: its name, or an object that also gives the
 /// type of the value this impl's method returns, which fits the trait
 /// method's return type.

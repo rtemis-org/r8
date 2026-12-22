@@ -507,6 +507,24 @@ pub(crate) fn declare_impl(def: rtemis_r8::ir::ImplDef, namespace: &str) -> Regi
     Ok(Ok(()))
 }
 
+/// `(namespace, package, declaration) -> refusal or NULL`: registers the impl
+/// `def` declared for `package`, `""` outside a package, with the claim of its
+/// namespace ([`rtemis_r8::registry::Registry::declare_impl_for`]).
+/// spec: R8/class-system#registry
+pub(crate) fn declare_impl_for(
+    namespace: &Name,
+    package: &str,
+    def: rtemis_r8::ir::ImplDef,
+) -> Result<Robj> {
+    let title = def.title();
+    let declared = registry().declare_impl_for(namespace, package, def);
+    let out = ok_or_return!(declared, refused);
+    if out.changed {
+        record_dispatch_change();
+    }
+    Ok(declaration_refused(&title, &out.problems))
+}
+
 /// Claims a namespace for the package that declares into it.
 ///
 /// The first package to declare into a namespace owns it; a declaration by

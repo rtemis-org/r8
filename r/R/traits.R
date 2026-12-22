@@ -363,6 +363,156 @@ trait_call <- function(name, methods, description, tag, required_fields, env) {
 } # /R8::trait_call
 
 
+# %% impl_call ----
+#' What R observes of a call that declares an impl
+#'
+#' The core refuses the namespace before this evaluates another argument, as
+#' `trait_call()` states.
+#'
+#' @param trait List: The trait, unclassed: its `name` and `generics`, and for
+#'   `From(source)` its `source_given`.
+#' @param types Function: Gives the types of the call, as the core reads them:
+#'   `impl_targets()` those of `impl()`, `list(types = )` those of a call of
+#'   `implement()` for a generic, each as `observed_position()` gives it, and
+#'   `list(converter = , label = )` the type of a converter, as
+#'   `observed_position()` gives it, and the converter's name.
+#' @param methods Named list: One function or `impl_method()` per method.
+#' @param tag_value Optional Character: The tag value.
+#' @param env Environment: Where the impl is declared.
+#'
+#' @return List, as the core's builder of impls reads it (`r8_new_impl()`):
+#'   `trait_name`; `source`, that of a conversion; `given`, the types;
+#'   `methods`, for each a list of `impl` (`observed_impl()`) and
+#'   `return_type`, or `NULL` for an object that is no list; `tag_value`;
+#'   `mapped`, the methods that map an existing generic; and `namespace`
+#'   (`observed_namespace()`).
+#'
+#' @keywords internal
+#' @noRd
+impl_call <- function(trait, types, methods, tag_value, env) {
+  namespace <- observed_namespace(env)
+  unwrap(r8_check_declared("method", NULL, namespace))
+  list(
+    trait_name = trait[["name"]],
+    source = trait[["source_given"]],
+    given = types(),
+    methods = if (is.list(methods)) {
+      lapply(methods, function(m) {
+        typed <- inherits(m, "r8_impl_method")
+        list(
+          impl = observed_impl(if (typed) m[["fn"]] else m),
+          return_type = if (typed) m[["return_type"]]
+        )
+      })
+    },
+    tag_value = tag_value,
+    mapped = mapped_methods(trait),
+    namespace = namespace
+  )
+} # /R8::impl_call
+
+
+# %% impl_targets ----
+#' What R observes of the types of a call of `impl()`
+#'
+#' @param target,targets The arguments of [impl()], as given.
+#'
+#' @return List, as the core reads it: `target`, what `observed_position()`
+#'   gives, or `NULL` for one not given; and `targets`, a list of `list`, the
+#'   types by their arguments, `NULL` for an object that is no plain list, or
+#'   `NULL` for one not given.
+#'
+#' @keywords internal
+#' @noRd
+impl_targets <- function(target, targets) {
+  list(
+    target = if (!is.null(target)) observed_position(target),
+    targets = if (!is.null(targets)) {
+      list(
+        list = if (is.list(targets) && !is.object(targets)) {
+          lapply(targets, observed_position)
+        }
+      )
+    }
+  )
+} # /R8::impl_targets
+
+
+# %% mapped_methods ----
+#' The methods of a trait that map an existing generic
+#'
+#' @param trait List: The trait, unclassed.
+#'
+#' @return Character: Their names.
+#'
+#' @keywords internal
+#' @noRd
+mapped_methods <- function(trait) {
+  own <- vapply(trait[["generics"]], inherits, NA, "r8_generic")
+  names(trait[["generics"]])[!own] %||% character()
+} # /R8::mapped_methods
+
+
+# %% impl_observer ----
+#' What R observes of the impl that a call names
+#'
+#' The core calls the function once it has the types of the impl, while it
+#' reads one state of the registry: the function declares nothing and calls no
+#' function of the caller.
+#'
+#' @param trait List: The trait, unclassed.
+#' @param namespace Character: The namespace of the declaration.
+#' @param merge Logical: If `TRUE`, the impl keeps the methods that earlier
+#'   calls in the namespace gave it, as `implement()` declares one method of an
+#'   impl at a time.
+#'
+#' @return Function of `key`, the text of the impl's key; `class`, the class of
+#'   another class system that the impl names, or `NULL`; and `s4`, the IR of
+#'   each S4 class among its types. It gives a list: `held`, the functions of
+#'   earlier calls (`observed_impl()`); `class_methods`, for each method that
+#'   maps a generic for which the class has one, `s4`, whether the generic is
+#'   one of S4, and `package`, that of the class's method; and `undefined`, the
+#'   first S4 class that its package does not define (`lacks_s4_class()`); or
+#'   the condition that R raised.
+#'
+#' @keywords internal
+#' @noRd
+impl_observer <- function(trait, namespace, merge) {
+  class_method <- function(m, class) {
+    generic <- trait[["generics"]][[m]]
+    if (is_s4_generic(generic)) {
+      return(list(s4 = TRUE))
+    }
+    fn <- existing_method(generic, m, class)
+    if (!is.null(fn)) {
+      env <- environment(fn)
+      list(
+        s4 = FALSE,
+        package = if (!is.null(env)) environmentName(topenv(env))
+      )
+    }
+  }
+  observe <- function(key, class, s4) {
+    held <- if (merge) .r8_impl_methods[[key]]
+    if (!identical(held[["namespace"]], namespace)) {
+      held <- NULL
+    }
+    mapped <- if (!is.null(class)) mapped_methods(trait)
+    has <- lapply(mapped, class_method, class)
+    names(has) <- mapped
+    lacks <- function(p) lacks_s4_class(p[["class"]], p[["package"]])
+    list(
+      held = lapply(held[["fns"]], observed_impl),
+      class_methods = Filter(Negate(is.null), has),
+      undefined = Find(lacks, s4)
+    )
+  }
+  function(key, class, s4) {
+    tryCatch(observe(key, class, s4), error = identity, interrupt = identity)
+  }
+} # /R8::impl_observer
+
+
 # %% existing_generic ----
 #' The existing function of a name in the base packages or the imports
 #'
@@ -2110,15 +2260,7 @@ trait_method_ir <- function(t, m) {
 #' @keywords internal
 #' @noRd
 check_s4_class <- function(class, package) {
-  if (!isNamespaceLoaded(package)) {
-    return(invisible(NULL))
-  }
-  def <- methods::getClassDef(structure(class, package = package))
-  if (
-    is.null(def) ||
-      !identical(def@package, package) ||
-      methods::extends(def, "oldClass")
-  ) {
+  if (lacks_s4_class(class, package)) {
     r8_fail(
       "host_class_s4_unknown",
       package = package,
@@ -2127,6 +2269,28 @@ check_s4_class <- function(class, package) {
   }
   invisible(NULL)
 } # /R8::check_s4_class
+
+
+# %% lacks_s4_class ----
+#' Whether a loaded package defines no S4 class of a name
+#'
+#' @param class,package As `check_s4_class()` takes them.
+#'
+#' @return Logical: `TRUE` for a package that defines no S4 class of the name,
+#'   or defines it as an S3 class registered with S4; `FALSE` for a package
+#'   that is not loaded.
+#'
+#' @keywords internal
+#' @noRd
+lacks_s4_class <- function(class, package) {
+  if (!isNamespaceLoaded(package)) {
+    return(FALSE)
+  }
+  def <- methods::getClassDef(structure(class, package = package))
+  is.null(def) ||
+    !identical(def@package, package) ||
+    methods::extends(def, "oldClass")
+} # /R8::lacks_s4_class
 
 
 # %% existing_method ----

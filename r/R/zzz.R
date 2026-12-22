@@ -251,7 +251,8 @@ From <- function(source) {
         host_class = p[["class"]],
         pos[["key"]]
       ),
-      source_ir = p
+      source_ir = p,
+      source_given = observed_position(source)
     ),
     class = c("r8_from_trait", "r8_trait")
   )

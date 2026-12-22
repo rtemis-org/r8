@@ -680,3 +680,263 @@ test_that("each standard trait is declared as its documentation states", {
     )
   }
 })
+
+# The objects that the calls of the tests of impls name, in the namespace `ns`.
+impl_parts <- function(ns) {
+  declare_in(ns, {
+    A <- new_struct("A", fields = list(a = type_double()))
+    B <- new_struct("B", fields = list(b = type_double()), extends = A)
+    list(
+      A = A,
+      B = B,
+      One = new_trait(
+        "One",
+        methods = list(
+          fit = trait_method(
+            params(x, n = arg(type_integer(), default = 1L)),
+            return_type = type_subtype(A)
+          ),
+          label = trait_method(params(x), default_impl = function(x) "one")
+        )
+      ),
+      Two = new_trait(
+        "Two",
+        methods = list(
+          join = trait_method(params(x, y), dispatch = c("x", "y"))
+        )
+      ),
+      Summ = new_trait(
+        "Summ",
+        methods = list(
+          summary = trait_method(params(object, "...")),
+          label = trait_method(params(x))
+        )
+      ),
+      describe = generic("describe", params(x)),
+      combine = generic("combine", params(x, y), dispatch = c("x", "y")),
+      as_a = r8converter(A)
+    )
+  })
+}
+
+test_that("the core declares the impl of a call of impl() as R does", {
+  fit <- quote(function(x, n = 1L) x)
+  calls <- list(
+    bquote(impl(One, target = A, methods = list(fit = .(fit)))),
+    bquote(impl(
+      One,
+      target = A,
+      methods = list(
+        label = function(x) "A",
+        fit = impl_method(.(fit), return_type = B)
+      )
+    )),
+    bquote(impl(One, target = "lm", methods = list(fit = .(fit)))),
+    bquote(impl(
+      One,
+      target = host_class("frame", package = "pkg"),
+      methods = list(fit = .(fit))
+    )),
+    bquote(impl(
+      One,
+      target = host_class("dgCMatrix", package = "Matrix", system = "s4"),
+      methods = list(fit = .(fit))
+    )),
+    bquote(impl(
+      One,
+      target = type_vec(type_double()),
+      methods = list(fit = .(fit))
+    )),
+    bquote(impl(One, target = type_matrix(), methods = list(fit = .(fit)))),
+    quote(impl(
+      Two,
+      targets = list(x = A, y = B),
+      methods = list(join = function(x, y) 1)
+    )),
+    quote(impl(
+      Two,
+      targets = list(y = "lm"),
+      methods = list(join = function(x, y) 1)
+    )),
+    quote(impl(
+      Two,
+      targets = list(y = A, x = "lm"),
+      methods = list(join = function(x, y) 1)
+    )),
+    # `summary.lm()` is the class's own method.
+    quote(impl(Summ, target = "lm", methods = list(label = function(x) "lm"))),
+    # R calls the method of its generic, whose default is the method's own.
+    quote(impl(
+      Summ,
+      target = A,
+      methods = list(
+        summary = function(object, ...) "A",
+        label = function(x) "A"
+      )
+    )),
+    quote(impl(From("lm"), target = A, methods = list(from = function(x) x))),
+    quote(impl(From(A), target = B, methods = list(from = function(x) x))),
+    quote(impl(
+      From(type_vec(type_character())),
+      target = A,
+      methods = list(from = function(x) x)
+    )),
+    quote(impl(
+      From(host_class("dgCMatrix", package = "Matrix", system = "s4")),
+      target = A,
+      methods = list(from = function(x) x)
+    ))
+  )
+  expect_impls_alike("coreimpls", impl_parts("coreimpls"), calls)
+})
+
+test_that("the core declares the impl of a call of implement() as R does", {
+  parts <- impl_parts("coreimpls2")
+  parts[["fit"]] <- parts[["One"]]@fit
+  parts[["label"]] <- parts[["One"]]@label
+  parts[["A2"]] <- impl_parts("coreimpls3")[["A"]]
+  calls <- alist(
+    implement(describe, A) <- function(x) "A",
+    implement(describe, "lm") <- function(x) "lm",
+    implement(describe, type_vec(type_integer())) <- function(x) "integer",
+    implement(combine, A, B) <- function(x, y) 1,
+    implement(combine, y = B) <- function(x, y) 1,
+    implement(combine, "lm") <- function(x, y) 1,
+    implement(combine, y = A, x = B) <- function(x, y) 1,
+    # A second method keeps the first, with its return type.
+    implement(fit, B, return_type = B) <- function(x, n = 1L) x,
+    implement(label, B) <- function(x) "B",
+    implement(fit, B) <- function(x, n = 1L) x,
+    implement(format, A) <- function(x, ...) "A",
+    implement(format_line, A) <- function(x, ...) "A",
+    implement(dim, A) <- function(x) c(1L, 1L),
+    implement(as_a, "lm") <- function(x) A(a = 1),
+    implement(as_a, type_vec(type_character())) <- function(x) A(a = 1),
+    implement(as_a, A2) <- function(x) A(a = 1)
+  )
+  expect_impls_alike("coreimpls2", parts, calls)
+})
+
+test_that("the core refuses a call that declares an impl as R does", {
+  parts <- impl_parts("coreimpls4")
+  parts[["fit"]] <- parts[["One"]]@fit
+  parts[["label"]] <- parts[["One"]]@label
+  parts[["Other"]] <- impl_parts("coreimpls5")[["A"]]
+  calls <- alist(
+    impl_target_invalid = impl(One, methods = list()),
+    impl_target_invalid = impl(One, target = 1),
+    impl_targets_for_one = impl(One, targets = list(x = A)),
+    impl_target_for_several = impl(Two, target = A),
+    impl_targets_invalid = impl(Two, targets = list(A, B)),
+    impl_targets_invalid = impl(Two, targets = list()),
+    impl_targets_invalid = impl(Two, targets = "lm"),
+    impl_targets_invalid = impl(Two),
+    dispatched_position_scalar = impl(One, target = type_double()),
+    impl_argument_not_dispatched = impl(Two, targets = list(z = A)),
+    unknown_impl_method = impl(One, target = A, methods = list(fits = 1)),
+    impl_method_missing = impl(One, target = A, methods = list()),
+    impl_method_missing = impl(
+      Two,
+      targets = list(x = "lm", y = B),
+      methods = list()
+    ),
+    method_formals = impl(
+      One,
+      target = A,
+      methods = list(fit = function(z) z)
+    ),
+    method_not_function = impl(One, target = A, methods = list(fit = 1)),
+    method_default = impl(
+      One,
+      target = A,
+      methods = list(fit = function(x, n = 2L) x)
+    ),
+    host_method_exists = impl(
+      Summ,
+      target = "lm",
+      methods = list(
+        summary = function(object, ...) 1,
+        label = function(x) "lm"
+      )
+    ),
+    host_class_s4_unknown = impl(
+      Two,
+      targets = list(
+        x = host_class("noSuchClass", package = "methods", system = "s4")
+      ),
+      methods = list(join = function(x, y) 1)
+    ),
+    from_reserved = impl(
+      From(B),
+      target = A,
+      methods = list(from = function(x) x)
+    ),
+    impl_argument_not_dispatched = implement(combine, z = A) <- function(x, y) {
+      1
+    },
+    method_formals = implement(label, A) <- function(y) y,
+    # A method alone leaves out one without a default.
+    impl_method_missing = implement(label, A) <- function(x) "A",
+    method_formals = implement(as_a, "lm") <- function(y) y,
+    converter_source_invalid = implement(as_a, 1) <- function(x) x
+  )
+  expect_impls_alike("coreimpls4", parts, calls)
+  # The registry refuses these, which the core passes to it as R does.
+  calls <- alist(
+    declaration_failed = impl(
+      One,
+      target = A,
+      methods = list(
+        fit = impl_method(function(x, n = 1L) x, return_type = type_double())
+      )
+    ),
+    declaration_failed = implement(format, Other) <- function(x, ...) "other"
+  )
+  expect_impls_alike("coreimpls4", parts, calls)
+})
+
+test_that("the core refuses what R's own code words otherwise", {
+  parts <- impl_parts("coreimpls6")
+  refused <- function(call) {
+    env <- list2env(c(parts, declarers_in_core(identity)), parent = globalenv())
+    paste(refusal_of(declare_in("coreimpls6", eval(call, env))), collapse = " ")
+  }
+  expect_match(
+    refused(quote(impl(One, target = NA_character_))),
+    "r8_error_impl_target_invalid"
+  )
+  tagged <- quote(impl(
+    One,
+    target = A,
+    methods = list(fit = function(x, n = 1L) x),
+    tag_value = 1
+  ))
+  expect_match(refused(tagged), "the tag value is one string", fixed = TRUE)
+  default <- refused(quote(implement(as_a, "lm") <- function(x = 1) x))
+  expect_match(default, "r8_error_method_default")
+  expect_match(default, "r8converter(A)", fixed = TRUE)
+})
+
+test_that("a condition that R raises while it observes an impl is raised", {
+  parts <- impl_parts("coreimpls7")
+  testthat::local_mocked_bindings(
+    existing_method = function(...) stop("no table of methods"),
+    .package = "R8"
+  )
+  calls <- declarers_in_core(identity)
+  expect_error(
+    declare_in(
+      "coreimpls7",
+      calls[["impl"]](
+        parts[["Summ"]],
+        target = "lm",
+        methods = list(label = function(x) "lm")
+      )
+    ),
+    "no table of methods",
+    fixed = TRUE
+  )
+  expect_false(
+    "lm" %in% r8_impls_defining("coreimpls7::Summ", "label", "\"lm\"")
+  )
+})

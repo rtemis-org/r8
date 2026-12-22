@@ -104,6 +104,29 @@ fn a_refused_declaration_claims_no_namespace() {
 }
 
 #[test]
+fn an_impl_claims_its_namespace_where_it_is_declared() {
+    let r = Registry::new();
+    let traits = package(&algo("Algo"), &impl_json("pa::Algo", "pa::A"));
+    let mut doc = IrDocument::from_json(&traits, &rtemis_r8::rules::NoLookup).unwrap();
+    for t in doc.types {
+        r.declare_type(&doc.namespace, t).unwrap();
+    }
+    r.declare_trait(&doc.namespace, doc.traits.remove(0))
+        .unwrap();
+    let def = || doc.impls[0].clone();
+    assert_eq!(def().title(), "impl pa::Algo for pa::A");
+    // The trait and the type are of `pa`.
+    let other = Name::new("other").unwrap();
+    let orphan = r.declare_impl_for(&other, "pkgA", def()).unwrap();
+    assert_eq!(orphan.problems[0].code, "impl_orphan");
+    assert_eq!(r.owner("other"), None);
+    let own = r.declare_impl_for(&doc.namespace, "pkgA", def()).unwrap();
+    assert!(own.changed && own.problems.is_empty());
+    assert_eq!(r.owner("pa").as_deref(), Some("pkgA"));
+    assert!(r.declare_impl_for(&doc.namespace, "pkgB", def()).is_err());
+}
+
+#[test]
 fn code_outside_a_package_leaves_a_namespace_to_a_package() {
     let r = Registry::new();
     r.declare_type_for(&ns(), "", ty(GOOD)).unwrap();

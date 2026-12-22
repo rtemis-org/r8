@@ -1668,6 +1668,24 @@ r8_field_type_lines <- function(type) .Call(wrap__r8_field_type_lines, type)
 #' @noRd
 r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, facts)
 
+#' `call -> what R binds`: declares the impl of a call of `impl()` or
+#' `implement()` (`rtemis_r8::ir::build::impl_def()`) and registers it with the
+#' claim of its namespace.
+#' spec: R8/class-system#traits-equality-and-conformance-in-r
+#'
+#' @param call List: The call, as `impl_call()` observes it.
+#' @param observe Function: What `impl_observer()` gives, called once, after
+#'   the core accepts the impl's types.
+#' @return List: `trait_name`; `key`, the text of the impl's key; `positions`,
+#'   the key of each of its dispatched positions; `namespace`;
+#'   `record`, the declaration record; `kept`, the methods whose functions R
+#'   holds from earlier calls; `adopted`, those that the class has; and
+#'   `s4_classes`, the IR of each S4 class that it names; or the `r8_refused`
+#'   list of the refusal, or the condition that R raised in `observe`.
+#' @keywords internal
+#' @noRd
+r8_new_impl <- function(call, observe) .Call(wrap__r8_new_impl, call, observe)
+
 #' Reads a Parquet file.
 #'
 #' @param file Character or external pointer: The path of the file, or the file

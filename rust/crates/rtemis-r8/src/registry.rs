@@ -806,6 +806,20 @@ impl Registry {
         self.state().put_impl(ns, def)
     }
 
+    /// `(namespace, package, declaration) -> outcome`: as
+    /// [`Registry::declare_impl`], with the claim of the namespace for
+    /// `package`, as [`Registry::declare_type_for`] states it.
+    /// spec: R8/class-system#registry
+    pub fn declare_impl_for(
+        &self,
+        ns: &Name,
+        package: &str,
+        def: ImplDef,
+    ) -> Result<Outcome, RegistryError> {
+        self.state()
+            .declare_for(ns, package, |s| s.put_impl(ns, def))
+    }
+
     /// Declares the entries of declaration records in order, under one
     /// lock: each through its check, or, with `check` false, without it, as
     /// at a package's load, after which `check_namespaces()` checks the
@@ -835,7 +849,7 @@ impl Registry {
                     (name, state.put_trait(&ns, t)?)
                 }
                 Declaration::Impl(i) => {
-                    let name = format!("impl {} for {}", i.r#trait, i.target);
+                    let name = i.title();
                     (name, state.put_impl(&ns, i)?)
                 }
                 Declaration::Function(f) => {

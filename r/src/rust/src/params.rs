@@ -76,7 +76,7 @@ fn is_constant(x: SEXP) -> bool {
 /// The call `f(args)`, protected by the `Robj`: an argument that is a call or
 /// a symbol is passed as `quote(arg)`, so that the helper receives the
 /// expression and not its value.
-fn call(f: SEXP, args: &[SEXP]) -> Robj {
+pub(crate) fn call(f: SEXP, args: &[SEXP]) -> Robj {
     unsafe {
         let quote = Rf_install(c"quote".as_ptr());
         let mut tail = nil();
