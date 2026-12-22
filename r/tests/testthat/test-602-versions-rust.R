@@ -147,14 +147,14 @@ scenario(
 scenario(
   "E20",
   "a package with Rust code is updated and adds a field, a bound, and a rule",
-  situation = "pa 2.0.0 adds an optional field to its type, a bound to y, and a rule between x and y. pb is not installed again.",
+  situation = "pa 2.0.0 adds a field with a default to its type, a bound to y, and a rule between x and y. pb is not installed again.",
   risk = "pb is refused although every value that it meets is one that it was written for.",
   result = "pb works as before.",
   how = "installed",
   code = {
     rust_first()
     pa <- pa_rust_library(pa_rust(
-      "pub z: Option<f64>, #[r8(min = 0)] pub x: f64, #[r8(min = 0)] pub y: f64",
+      "#[r8(default = None)] pub z: Option<f64>, #[r8(min = 0)] pub x: f64, #[r8(min = 0)] pub y: f64",
       "#[r8(rule(id = \"order\", invariant = \"x >= y\"))]"
     ))
     expect_said(
@@ -288,7 +288,7 @@ scenario(
         "a <- 'a'; v <- c(1, 5)",
         "say('r_stored', peak(g, s(name = a, values = v)))",
         "# Refinements of the compiled declaration.",
-        "signal(of(note = type_character(na = TRUE), seed = type_integer()))",
+        "signal(of(note = field(type_character(na = TRUE), default = NA), seed = type_integer()))",
         "say('added', says(peak(g, s(name = a, values = v, note = NULL, seed = 1L))))",
         "say('earlier', says(peak(g, x)))",
         "signal(rev(of()))",

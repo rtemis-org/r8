@@ -26,6 +26,7 @@
                 "kind": "character"
               }
             },
+            "default": null,
             "description": ""
           }
         ]

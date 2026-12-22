@@ -47,7 +47,7 @@
     {
       "description": "A matrix with a missing cell, an infinity, and dimnames; a date and a date-time.",
       "expect": {
-        "hash": "sha256:b9551e99bbf2f13e70e610ccf1fffedfaf06e19a8caf4a5f8b6b5cf5c442d3da"
+        "hash": "sha256:9a09aa59d80bb129fd31b84853a4f8957f0027cb7b800832527d5f0eb397ed8b"
       },
       "id": "matrix-dates",
       "input": {
@@ -432,6 +432,7 @@
                   "kind": "character"
                 }
               },
+              "default": null,
               "description": ""
             }
           ]

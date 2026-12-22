@@ -154,8 +154,8 @@ fn field_def(
     }
     let ty = field_type(member(x, "type")).map_err(|e| DeclError::of_build(type_path, e))?;
     let d = member(x, "default");
-    // The null of an option is no default: an omitted member of the field
-    // takes its missing value.
+    // `NA` is the default of a field of an option of a scalar type, and a
+    // `NULL` is no default (`rtemis_r8::ir::field_default()`).
     let default = if is_true(member(x, "has_default")) && !is_null(d) {
         let d = default_value(d, &ty, lookup, &format!("{path}/default"), n.as_str())?;
         rtemis_r8::ir::field_default(Some(Box::new(d)), &ty)
@@ -485,8 +485,10 @@ fn r8_declare(
 /// fields are required. A required field has no default argument; a field
 /// with a default takes it in its stored form, so that a construction that
 /// takes the default converts nothing (a whole double of an integer field is
-/// the integer, a text that names a level of a factor field the factor); any
-/// other field takes `NULL`. An inherited field takes the child's default from
+/// the integer, a text that names a level of a factor field the factor); a
+/// field of a scalar type whose default is `NA`, or that `compute` or
+/// `context` fills, shows its missing value ([`missing_shown()`]); any other
+/// field takes `NULL`. An inherited field takes the child's default from
 /// `defaults`, or else the parent constructor's formal. Each default has been
 /// checked against its type by [`fields()`].
 /// spec: R8/class-system#validation
@@ -510,6 +512,10 @@ fn struct_formals(
         required.push(r);
         let value = if r {
             unsafe { extendr_ffi::R_MissingArg }
+        } else if let Some(r) = missing_shown(f) {
+            let s = unsafe { r.get() };
+            made.push(r);
+            s
         } else if f.inherited_from.is_some() {
             match given.iter().find(|(k, _)| k == n) {
                 Some((_, d)) => *d,
@@ -534,21 +540,51 @@ fn struct_formals(
                     _ => d,
                 }
             } else {
-                match &f.ty {
-                    // An option of a scalar type shows its missing value.
-                    FieldType::Option { inner, .. } if inner.is_scalar() => {
-                        let r = crate::construct::missing_formal(inner);
-                        let s = unsafe { r.get() };
-                        made.push(r);
-                        s
-                    }
-                    _ => crate::rview::nil(),
-                }
+                crate::rview::nil()
             }
         };
         b.object(n, value);
     }
     (b.list(), required)
+}
+
+/// The formal of a field of an option of a scalar type that is not required
+/// and has no default other than its missing value: that value as R writes it
+/// in a signature, such as `NA_real_`. `None` for another field.
+fn missing_shown(f: &FieldDef) -> Option<Robj> {
+    use rtemis_r8::ir::Literal;
+    match (&f.ty, f.default.as_deref()) {
+        (FieldType::Option { inner }, None | Some(Literal::Null))
+            if inner.is_scalar() && !f.is_required() =>
+        {
+            Some(crate::construct::missing_formal(inner))
+        }
+        _ => None,
+    }
+}
+
+/// `fields -> formals`: the formals of a variant's constructor. A required
+/// field has no default argument, a field whose omitted value is `NA` shows it
+/// ([`missing_shown()`]), and any other field takes `NULL`, which construction
+/// reads as the field's default, or as its null where it has none.
+/// spec: R8/class-system#validation
+pub(crate) fn variant_formals(fields: &[FieldDef]) -> Robj {
+    let mut b = crate::irser::Builder::with_capacity(fields.len());
+    // The formals made here, kept until the list holds them.
+    let mut made: Vec<Robj> = Vec::new();
+    for f in fields {
+        let value = if f.is_required() {
+            unsafe { extendr_ffi::R_MissingArg }
+        } else if let Some(r) = missing_shown(f) {
+            let s = unsafe { r.get() };
+            made.push(r);
+            s
+        } else {
+            crate::rview::nil()
+        };
+        b.object(f.name.as_str(), value);
+    }
+    b.list()
 }
 
 /// The child `s`, which holds the fields and rules it adds, lowered onto

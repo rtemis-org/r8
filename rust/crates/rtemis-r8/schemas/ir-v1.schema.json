@@ -272,7 +272,7 @@
           "description": "The field's type."
         },
         "default": {
-          "description": "The field's default in the document form of its type, its numbers\nkept as written; `null` is a member present, the null of an option,\nwhich the reader holds as no default."
+          "description": "The field's default in the document form of its type, its numbers\nkept as written; `null` is a member present, the null of an option,\nwhich the reader holds as the default of an option of a scalar type\nand as no default of an option of another type."
         },
         "description": {
           "type": "string",

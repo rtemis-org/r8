@@ -319,7 +319,7 @@ test_that("a field, a vector, and an option keep civil date-times as given", {
       fields = list(
         t = type_civil_datetime(),
         v = type_vec(type_civil_datetime(na = TRUE)),
-        o = type_civil_datetime(na = TRUE)
+        o = field(type_civil_datetime(na = TRUE), default = NA)
       )
     )
   })
@@ -352,7 +352,7 @@ test_that("a civil field refuses an instant, a fraction of a microsecond, and a 
       "S",
       fields = list(
         t = type_civil_datetime(),
-        p = type_posixct(na = TRUE)
+        p = field(type_posixct(na = TRUE), default = NA)
       )
     )
   })

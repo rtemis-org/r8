@@ -19,6 +19,7 @@
                 "kind": "double"
               }
             },
+            "default": null,
             "description": ""
           },
           {

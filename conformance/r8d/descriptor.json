@@ -221,6 +221,7 @@
                 "kind": "character"
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -231,6 +232,7 @@
                 "kind": "integer"
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -506,6 +508,7 @@
                 "kind": "integer"
               }
             },
+            "default": null,
             "description": ""
           }
         ]

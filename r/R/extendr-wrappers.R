@@ -569,15 +569,17 @@ r8_ir_same <- function(original, written) .Call(wrap__r8_ir_same, original, writ
 #' @noRd
 r8_call_text <- function(json, syntax) .Call(wrap__r8_call_text, json, syntax)
 
-#' The default of a constructor's formal of a field of the type `type`
-#' without a default: R's form of the missing value of an option of a scalar
-#' type, such as `NA_real_` or `as.Date(NA)`, and `NULL` for another type.
+#' The formals of the constructor of a struct or a newtype variant
+#' (`variant_formals()` in `reader.rs`), from the declaration of the enum in
+#' the registry.
 #'
-#' @param type List: The IR of a field type.
-#' @return The formal's default.
+#' @param name Character: The qualified name of a registered enum.
+#' @param variant Character: The name of a struct or a newtype variant of it.
+#' @return Named list: The formals, one for each field of the variant, or of
+#'   the struct of a newtype variant.
 #' @keywords internal
 #' @noRd
-r8_missing_formal <- function(type) .Call(wrap__r8_missing_formal, type)
+r8_variant_formals <- function(name, variant) .Call(wrap__r8_variant_formals, name, variant)
 
 #' Saves the registry's documents and namespace owners, which
 #' `r8_registry_restore()` brings back and `r8_registry_release()`

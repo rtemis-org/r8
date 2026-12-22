@@ -376,7 +376,7 @@ scenario(
         "Dose",
         fields = list(
           at = type_posixct(zone = "Asia/Tokyo"),
-          logged = type_posixct_open(na = TRUE)
+          logged = field(type_posixct_open(na = TRUE), default = NA)
         )
       )
     })

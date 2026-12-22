@@ -175,9 +175,9 @@ test_that("a field write runs the rules whose invariant or condition reads the f
       "Fit",
       fields = list(
         n_trees = type_integer(min = 1L),
-        stop_at = type_integer(min = 1L, na = TRUE),
+        stop_at = field(type_integer(min = 1L, na = TRUE), default = NA),
         verbose = type_logical(),
-        log_file = type_character(na = TRUE)
+        log_file = field(type_character(na = TRUE), default = NA)
       ),
       rules = list(
         rule(
@@ -634,7 +634,7 @@ test_that("a constructor forces its arguments in order and reports a missing one
       "T",
       fields = list(
         a = type_integer(),
-        b = type_integer(na = TRUE),
+        b = field(type_integer(na = TRUE), default = NA),
         c = field(type_double(), default = 0.5)
       )
     )
@@ -661,7 +661,10 @@ test_that("a constructor forces its arguments in order and reports a missing one
       "E",
       variants = list(
         V = variant(
-          fields = list(x = type_double(), y = type_double(na = TRUE))
+          fields = list(
+            x = type_double(),
+            y = field(type_double(na = TRUE), default = NA)
+          )
         )
       )
     )

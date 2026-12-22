@@ -16,13 +16,13 @@ missing_types <- function(ns) {
     Visit <- new_struct(
       "Visit",
       fields = list(
-        seen = type_logical(na = TRUE),
-        n = type_integer(na = TRUE),
-        dose = type_double(na = TRUE),
-        site = type_character(na = TRUE),
-        day = type_date(na = TRUE),
-        at = type_posixct(zone = "UTC", na = TRUE),
-        local = type_civil_datetime(na = TRUE)
+        seen = field(type_logical(na = TRUE), default = NA),
+        n = field(type_integer(na = TRUE), default = NA),
+        dose = field(type_double(na = TRUE), default = NA),
+        site = field(type_character(na = TRUE), default = NA),
+        day = field(type_date(na = TRUE), default = NA),
+        at = field(type_posixct(zone = "UTC", na = TRUE), default = NA),
+        local = field(type_civil_datetime(na = TRUE), default = NA)
       )
     )
     Doses <- new_struct(
@@ -60,7 +60,7 @@ typed_missing <- list(
   local = structure(NA_real_, class = "r8_civil_datetime")
 )
 
-test_that("an omitted field, NULL, NA, and the typed NA are one missing value", {
+test_that("an omitted field of the default NA, NULL, NA, and the typed NA are one missing value", {
   t <- missing_types("miss1")
   fields <- names(typed_missing)
   omitted <- t$Visit()
@@ -77,6 +77,88 @@ test_that("an omitted field, NULL, NA, and the typed NA are one missing value", 
     expect_identical(r8hash(v), r8hash(omitted))
   }
   expect_no_message(t$Visit(dose = NA, day = NA))
+})
+
+test_that("a field that admits NA is given unless it has a default, compute, or context", {
+  t <- declare_in("miss1b", {
+    Dose <- new_struct(
+      "Dose",
+      fields = list(
+        mg = type_double(na = TRUE),
+        site = field(type_character(na = TRUE), default = NA),
+        g = field(type_double(na = TRUE), compute = calc(mg / 1000)),
+        seed = field(type_integer(na = TRUE), context = TRUE),
+        weights = optional(type_vec(type_double()))
+      )
+    )
+    Route <- new_enum(
+      "Route",
+      variants = list(
+        Oral = variant(
+          fields = list(
+            mg = type_double(na = TRUE),
+            day = field(type_date(na = TRUE), default = NA)
+          )
+        )
+      )
+    )
+    environment()
+  })
+  # The omitted field and `NULL`, which is no value of its type, are refused.
+  for (given in list(list(), list(mg = NULL))) {
+    e <- refuses(do.call(t$Dose, given), "value_problems")
+    expect_identical(e$problems$code, "missing_field")
+    expect_identical(e$problems$path, "/mg")
+    e <- refuses(do.call(t$Route@Oral, given), "value_problems")
+    expect_identical(e$problems$code, "missing_field")
+  }
+  x <- t$Dose(mg = NA)
+  expect_identical(
+    as.list(x),
+    list(
+      mg = NA_real_,
+      site = NA_character_,
+      g = NA_real_,
+      seed = NA_integer_,
+      weights = NULL
+    )
+  )
+  o <- t$Route@Oral(mg = NA)
+  expect_identical(c(o$mg, as.numeric(o$day)), c(NA_real_, NA_real_))
+  # The formals show which field a call gives.
+  empty <- quote(expr = )
+  expect_identical(formals(t$Dose)$mg, empty)
+  expect_identical(formals(t$Dose)$site, NA_character_)
+  expect_identical(formals(t$Dose)$g, NA_real_)
+  expect_null(formals(t$Dose)$weights)
+  expect_identical(formals(t$Route@Oral)$mg, empty)
+  expect_identical(formals(t$Route@Oral)$day, quote(as.Date(NA)))
+  # A document that R8 writes states the member; one that omits it is refused.
+  json <- r8to_json(x)
+  expect_true(r8equal(r8from_json(t$Dose, json), x))
+  short <- sub('"mg":null,', "", json, fixed = TRUE)
+  expect_false(identical(short, json))
+  e <- expect_error(r8from_json(t$Dose, short), class = "r8_value_error")
+  expect_identical(e$problems$code, "missing_field")
+  short <- sub('"site":null,', "", json, fixed = TRUE)
+  expect_true(r8equal(r8from_json(t$Dose, short), x))
+  expect_match(r8to_json_schema(t$Dose), '"required":["mg"]', fixed = TRUE)
+  file <- tempfile(fileext = ".r8d")
+  on.exit(unlink(file))
+  r8write(x, file, verbosity = 0L)
+  expect_identical(r8read(file, verbosity = 0L), x)
+})
+
+test_that("a child gives a default to a field that its parent requires", {
+  t <- declare_in("miss1c", {
+    Dose <- new_struct("Dose", fields = list(mg = type_double(na = TRUE)))
+    Unknown <- new_struct("Unknown", extends = Dose, defaults = list(mg = NA))
+    Fixed <- new_struct("Fixed", extends = Dose, defaults = list(mg = 5))
+    environment()
+  })
+  refuses(t$Dose(), "value_problems")
+  expect_identical(t$Unknown()$mg, NA_real_)
+  expect_identical(t$Fixed()$mg, 5)
 })
 
 test_that("a constructor's formals show the typed missing value", {
@@ -218,7 +300,6 @@ test_that("rules read the missing value as null and as NA", {
     )
   })
   expect_identical(S(x = NA, n = 1)$x, NA_real_)
-  expect_identical(S(n = 1)$x, NA_real_)
   expect_identical(S(x = 2, n = 0)$x, 2)
   e <- refuses(S(x = NA, n = 0), "value_problems")
   expect_match(conditionMessage(e), "rule `null`", fixed = TRUE)
@@ -406,7 +487,7 @@ scenario(
   "NA is the missing value of every type that admits one",
   situation = "A user records a visit whose date and dose are not known, writing `Visit(day = NA, dose = NA)` for fields declared `type_date(na = TRUE)` and `type_double(na = TRUE)`, as R code writes a missing value of any type.",
   risk = "The value is refused because `NA` is a logical, or it is stored as a logical that a later comparison, document, or file reads as another type than the declared one.",
-  result = "The value stores `as.Date(NA)` and `NA_real_`, equals and hashes as the value built from the typed `NA` or with the fields omitted, writes `null` in its document, and reads back typed from the document and from a `.r8d` file; `NA` given for a field whose type has no `na = TRUE` is refused with the suggestion to admit a missing value.",
+  result = "The value stores `as.Date(NA)` and `NA_real_`, equals and hashes as the value built from the typed `NA`, and as the value that omits the fields where their default is `NA`, writes `null` in its document, and reads back typed from the document and from a `.r8d` file; `NA` given for a field whose type has no `na = TRUE` is refused with the suggestion to admit a missing value.",
   code = {
     t <- missing_types("missF35")
     v <- t$Visit(day = NA, dose = NA)

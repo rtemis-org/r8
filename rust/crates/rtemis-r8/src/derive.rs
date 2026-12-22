@@ -534,8 +534,10 @@ struct RefusedByTheDerive;
 
 /// The default of the field `field` of type `ty`, from `#[r8(default =
 /// expr)]`: `value`, an expression of the field's Rust type that rustc
-/// checks, as its literal ([`FieldValue::to_literal`]); none for the null of
-/// an option ([`crate::ir::field_default`]). The expression runs each time
+/// checks, as its literal ([`FieldValue::to_literal`]). `None` for an
+/// `Option` of a scalar type is the default `NA`, without which the field is
+/// required, and for an `Option` of another type no default
+/// ([`crate::ir::field_default`]). The expression runs each time
 /// the declaration builds.
 ///
 /// # Panics
@@ -558,8 +560,8 @@ pub fn default_literal<T: FieldValue>(
 /// from `#[r8(extends, inherited(field(default = expr)))]`: `value`, of the
 /// type of the parent's accessor `field`, the method of `P`'s interface
 /// trait that rustc finds, so that an unknown name and a value of another
-/// type are compile errors. The null of an option removes the inherited
-/// default ([`crate::ir::extend`]).
+/// type are compile errors. `None` for an `Option` is the field's null, as in
+/// [`default_literal`].
 ///
 /// # Panics
 ///

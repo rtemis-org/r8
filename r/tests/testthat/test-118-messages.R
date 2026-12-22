@@ -950,7 +950,7 @@ test_that("the problems of one kind in a vector are one group", {
       fields = list(
         x = type_vec(type_double(min = 0)),
         y = type_vec(type_double()),
-        z = type_double(na = TRUE)
+        z = field(type_double(na = TRUE), default = NA)
       )
     )
   })

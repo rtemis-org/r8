@@ -49,8 +49,8 @@ scenario(
 
 scenario(
   "E2",
-  "a package is updated and adds an optional field to a type",
-  situation = "pa 2.0.0 adds a field that admits an absent value to its type. pb is not installed again, and the user reads a saved value and a document.",
+  "a package is updated and adds a field with a default to a type",
+  situation = "pa 2.0.0 adds a field that admits `NA`, its default, to its type. pb is not installed again, and the user reads a saved value and a document.",
   risk = "Code of pb that does not know the field fails.",
   result = "pb loads and works, and a document that holds its declarations is read. A value saved before has no such field: reading it is an error that says so, and r8update() gives the value with the field's missing value, `NA`.",
   how = "installed",
@@ -74,7 +74,7 @@ scenario(
       document = "^TRUE$",
       short = "^error: .*declaration_changed",
       holder = "^3$",
-      saved = "^error: .*`z` was added as an optional field; r8update\\(\\) gives",
+      saved = "^error: .*`z` was added with a default; r8update\\(\\) gives",
       field = "^error: `z` is not a field of `pa::Point`. \\[unknown_field\\] +Expected: +one of the fields `x` or `y`",
       updated = "^ *3 103 +1$"
     )

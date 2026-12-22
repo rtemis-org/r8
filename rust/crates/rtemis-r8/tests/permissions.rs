@@ -19,7 +19,7 @@ fn docs() -> DocumentSet {
             {"kind": "struct", "name": "Visit", "description": "", "version": 1,
              "fields": [{"name": "x", "type": {"kind": "double"}, "description": ""},
                         {"name": "site", "type": {"kind": "option", "inner": {"kind": "character"}},
-                         "description": ""}]}
+                         "default": null, "description": ""}]}
         ],
         "traits": [], "impls": []
     });

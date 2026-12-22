@@ -253,7 +253,7 @@ fn a_field_holds_its_default_as_the_literal_of_its_type() {
 }
 
 #[test]
-fn the_null_default_of_an_option_is_no_default_and_elsewhere_a_null() {
+fn the_null_default_is_held_at_an_option_of_a_scalar_type_and_dropped_at_another_option() {
     let field = |ty: Value| {
         doc(
             "n",
@@ -268,15 +268,29 @@ fn the_null_default_of_an_option_is_no_default_and_elsewhere_a_null() {
         };
         s.fields[0].default.clone()
     };
-    let option = field(json!({"kind": "option", "inner": {"kind": "double"}}));
+    let written = |text: &str| {
+        let d = IrDocument::from_json(text, &NoLookup).unwrap();
+        d.to_json(&NoLookup).unwrap()
+    };
+    // At an option of a scalar type, the declaration with the default and the
+    // one without it are two forms, and the text keeps the default.
+    let scalar = field(json!({"kind": "option", "inner": {"kind": "double"}}));
+    assert_eq!(default(&scalar).as_deref(), Some(&Literal::Null));
+    assert!(written(&scalar).contains(r#""default":null"#));
+    assert_eq!(default(&written(&scalar)), default(&scalar));
+    let hash = |text: &str| {
+        let d = IrDocument::from_json(text, &NoLookup).unwrap();
+        let q = crate::name::QualifiedName::parse("n::S").unwrap();
+        crate::identity::declaration_hash(&q, &d)
+    };
+    let stated = scalar.replace(r#","default":null"#, "");
+    assert_ne!(stated, scalar);
+    assert_ne!(hash(&stated), hash(&scalar));
+    // At an option of another type, an omitted member is its null.
+    let vec = json!({"kind": "vec", "element": {"kind": "double"}});
+    let option = field(json!({"kind": "option", "inner": vec}));
     assert_eq!(default(&option), None);
-    assert!(
-        !IrDocument::from_json(&option, &NoLookup)
-            .unwrap()
-            .to_json(&NoLookup)
-            .unwrap()
-            .contains("default")
-    );
+    assert!(!written(&option).contains("default"));
     // At a type other than an option, `null` is held, and the declaration
     // check refuses it.
     let double = field(json!({"kind": "double"}));

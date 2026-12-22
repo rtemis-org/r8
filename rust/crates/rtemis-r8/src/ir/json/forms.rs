@@ -149,7 +149,8 @@ pub struct FieldForm {
     pub ty: FieldTypeForm,
     /// The field's default in the document form of its type, its numbers
     /// kept as written; `null` is a member present, the null of an option,
-    /// which the reader holds as no default.
+    /// which the reader holds as the default of an option of a scalar type
+    /// and as no default of an option of another type.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

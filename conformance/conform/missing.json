@@ -19,6 +19,7 @@
                 "kind": "logical"
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -29,6 +30,7 @@
                 "kind": "integer"
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -39,6 +41,7 @@
                 "kind": "double"
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -49,6 +52,7 @@
                 "kind": "character"
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -59,6 +63,7 @@
                 "kind": "date"
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -70,6 +75,7 @@
                 "zone": "UTC"
               }
             },
+            "default": null,
             "description": ""
           },
           {

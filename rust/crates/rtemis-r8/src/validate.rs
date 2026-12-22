@@ -3860,7 +3860,7 @@ impl<'l> Validator<'l, '_> {
                 continue;
             }
             let option = matches!(f.ty, FieldType::Option { .. });
-            let may_default = option || f.default.is_some();
+            let may_default = !f.is_required();
             if may_default && given.is_some_and(|g| !g.get(index).copied().unwrap_or(true)) {
                 if let Some(o) = compiled {
                     self.replay(o.default_faults(index), path);
@@ -4523,21 +4523,18 @@ pub(crate) fn defaults_found(
             }
         })
         .collect();
-    let may_default = |p: &u32| {
-        let f = &fields[*p as usize];
-        f.default.is_some() || matches!(f.ty, FieldType::Option { .. })
-    };
+    let may_default = |p: &u32| !fields[*p as usize].is_required();
     // The defaults as one record, each filled at every depth, in declared
-    // order; an option without a default holds its missing value, and a
-    // required field is omitted.
+    // order; a field without a default that a value may omit holds its null,
+    // and a required field is omitted.
     let record = crate::ir::Literal::Record(
         fields
             .iter()
             .filter_map(|f| {
                 let mut l = match &f.default {
                     Some(d) => (**d).clone(),
-                    None if matches!(f.ty, FieldType::Option { .. }) => crate::ir::Literal::Null,
-                    None => return None,
+                    None if f.is_required() => return None,
+                    None => crate::ir::Literal::Null,
                 };
                 l.fill_defaults(&f.ty, lookup);
                 Some((Box::from(f.name.as_str()), l))

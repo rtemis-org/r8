@@ -168,6 +168,12 @@ const KIND_DEFAULT = {
   civil_datetime: { kind: "civil_datetime" },
 };
 
+// The kinds of one value, at which the null of an option is `NA`, a default.
+const SCALAR = new Set([
+  "logical", "integer", "position", "double", "character", "date", "posixct",
+  "posixct_open", "civil_datetime",
+]);
+
 // The type of each column of a table: the declared one, or the one listed in
 // `$columns`.
 const columnType = (columns, v, name) => columns.find((c) => c.name === name)?.type ?? v.$columns?.[name] ?? { kind: "semi_structured" };
@@ -393,12 +399,14 @@ class Form extends Bytes {
     throw new Error(`no reference form of the declaration kind ${t.kind}`);
   }
 
-  // A field: a `null` default of an option is no default.
+  // A field: a `null` default of an option is a default where the option's type
+  // holds one value, and no default at any other option.
   field(f) {
     this.str(f.name);
     this.fieldType(f.type);
     if (this.keeps()) {
-      if (f.default === undefined || (f.default === null && f.type.kind === "option")) this.u8(0);
+      const none = f.default === null && f.type.kind === "option" && !SCALAR.has(f.type.inner.kind);
+      if (f.default === undefined || none) this.u8(0);
       else { this.u8(1); this.literal(f.type, f.default); }
       this.flag(f.sensitive);
     }

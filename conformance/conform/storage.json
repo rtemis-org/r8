@@ -19,6 +19,7 @@
                 "kind": "integer"
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -42,6 +43,7 @@
                 "kind": "double"
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -65,6 +67,7 @@
                 "kind": "date"
               }
             },
+            "default": null,
             "description": ""
           },
           {

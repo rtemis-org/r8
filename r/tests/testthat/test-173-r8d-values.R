@@ -105,7 +105,7 @@ every_field <- function(e) {
     figs = list(e$Figure@Square, e$Figure@Boxed(a = 1), e$Figure@Circle(r = 0)),
     inner = e$Inner(a = 1),
     inners = list(e$Inner(a = 1), e$Inner(a = 2)),
-    opt = NULL,
+    opt = NA,
     tb = data.frame(id = c("a", "b"), n = c(1L, NA), score = c(0.5, 0.9))
   )
 }
@@ -262,7 +262,7 @@ scenario(
 scenario(
   "C11",
   "a struct written under an earlier declaration reads as a value made under it",
-  situation = "A user writes a value of a package's struct with `r8write()`; the package then adds an optional field to the struct, and the user reads the file.",
+  situation = "A user writes a value of a package's struct with `r8write()`; the package then adds a field with a default to the struct, and the user reads the file.",
   risk = "The fields are read under the new declaration, which they were not written under, and a value without the new field passes as one of the new struct.",
   result = "The value is made under the declaration that the file holds, as `readRDS()` gives a saved value; the message of the read says so, and `r8update()` converts it.",
   code = {
@@ -278,10 +278,12 @@ scenario(
     file <- tempfile(fileext = ".r8d")
     on.exit(unlink(file), add = TRUE)
     r8write(Fit(coef = c(1, 2)), file, verbosity = 0L)
-    declare_fit(list(note = type_character(na = TRUE)))
+    declare_fit(list(
+      note = field(type_character(na = TRUE), default = NA)
+    ))
     expect_message(
       v <- r8read(file),
-      "`note` was added as an optional field; r8update() gives its value under the registered one",
+      "`note` was added with a default; r8update() gives its value under the registered one",
       fixed = TRUE
     )
     u <- r8update(v)

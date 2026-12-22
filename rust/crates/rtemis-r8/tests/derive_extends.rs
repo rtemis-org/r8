@@ -124,7 +124,7 @@ fn a_derived_child_is_the_lowering_of_its_own_members() {
         &mut lowered,
         &Window::qualified_name(),
         &window,
-        &[change("unit", Some(None))],
+        &[change("unit", Some(Some(Literal::Null)))],
     )
     .unwrap();
     assert_eq!(pane, lowered);
@@ -149,7 +149,7 @@ fn a_derived_child_is_the_lowering_of_its_own_members() {
     let field =
         |n: &str| -> &FieldDef { pane.fields.iter().find(|f| f.name.as_str() == n).unwrap() };
     assert_eq!(field("lo").default.as_deref(), Some(&Literal::double(0.0)));
-    assert_eq!(field("unit").default, None);
+    assert_eq!(field("unit").default.as_deref(), Some(&Literal::Null));
     assert!(field("hi").sensitive);
     assert_eq!(&*field("hi").description, "The upper end of the window.");
     assert_eq!(pane.rules.len(), 2);
@@ -206,7 +206,7 @@ fn a_child_writes_one_object_and_reads_with_its_own_defaults() {
             unit: Some("s".into())
         }
     );
-    // Pane removed the default of `unit`.
+    // Pane's default of `unit` is null.
     let p = Pane::from_document(
         r#"{"$type": "demo::Pane", "$types": {"demo::Pane": 1}, "label": "w"}"#,
     )

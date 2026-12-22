@@ -555,6 +555,7 @@ compiled_blocks <- function(blocks, env, base_path) {
 enum_block <- function(block) {
   type <- block$object$value
   name <- block$object$alias
+  qname <- attr(type, "r8_name")
   variants <- type_ir(type)[["variants"]]
   lines <- vapply(
     variants,
@@ -563,7 +564,7 @@ enum_block <- function(block) {
       text <- switch(
         v[["kind"]],
         unit = item,
-        struct = call_text(item, ctor_formals(v[["fields"]])),
+        struct = call_text(item, r8_variant_formals(qname, v[["name"]])),
         newtype = call_text(item, formals(.r8_types[[v[["of"]]]]))
       )
       paste0("\\special{", text, "}")

@@ -392,12 +392,17 @@ impl schemars::JsonSchema for ColumnName {
     }
 }
 
-/// The default of a field of type `ty` whose default is `d`: none for the
-/// null of an option, which an omitted member of an option holds without a
-/// default, so that the two are one form. spec:
+/// The default of a field of type `ty` whose default is `d`. The null of an
+/// option of a scalar type, R's `default = NA`, is a default, without which
+/// the field is required ([`FieldDef::is_required`]). The null of an option of
+/// another type is none, since an omitted member of such an option holds it
+/// without a default, so that the two are one form. spec:
 /// R8/class-system#typed-literals
 pub fn field_default(d: Option<Box<Literal>>, ty: &FieldType) -> Option<Box<Literal>> {
-    d.filter(|l| !(matches!(**l, Literal::Null) && matches!(ty, FieldType::Option { .. })))
+    d.filter(|l| {
+        !(matches!(**l, Literal::Null)
+            && matches!(ty, FieldType::Option { inner } if !inner.is_scalar()))
+    })
 }
 
 /// A field that every implementor of a trait has: a struct field of this

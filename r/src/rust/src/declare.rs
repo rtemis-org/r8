@@ -288,24 +288,38 @@ fn r8_field_type_json(r#type: Robj) -> Result<String> {
     serde_json::to_string_pretty(&ty).map_err(|e| fail(e.to_string()))
 }
 
-/// The default of a constructor's formal of a field of the type `type`
-/// without a default: R's form of the missing value of an option of a scalar
-/// type, such as `NA_real_` or `as.Date(NA)`, and `NULL` for another type.
+/// The formals of the constructor of a struct or a newtype variant
+/// (`variant_formals()` in `reader.rs`), from the declaration of the enum in
+/// the registry.
 ///
-/// @param type List: The IR of a field type.
-/// @return The formal's default.
+/// @param name Character: The qualified name of a registered enum.
+/// @param variant Character: The name of a struct or a newtype variant of it.
+/// @return Named list: The formals, one for each field of the variant, or of
+///   the struct of a newtype variant.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_missing_formal(r#type: Robj) -> Result<Robj> {
-    let ty: rtemis_r8::ir::FieldType = crate::irde::from_r(unsafe { r#type.get() })
-        .map_err(|e| fail(format!("the field type does not read: {e}")))?;
-    Ok(match &ty {
-        rtemis_r8::ir::FieldType::Option { inner, .. } if inner.is_scalar() => {
-            crate::construct::missing_formal(inner)
-        }
-        _ => ().into(),
-    })
+fn r8_variant_formals(name: crate::utf8::Utf8, variant: crate::utf8::Utf8) -> Result<Robj> {
+    use rtemis_r8::ir::VariantKind;
+    let (name, variant): (&str, &str) = (&name, &variant);
+    let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
+    let reg = registry().snapshot();
+    let find = |q: &QualifiedName| rtemis_r8::rules::TypeLookup::find(&*reg, q);
+    let fields = match find(&q) {
+        Some(TypeDef::Enum(e)) => (e.variants.iter())
+            .find(|v| v.name.as_str() == variant)
+            .and_then(|v| match &v.kind {
+                VariantKind::Struct { fields, .. } => Some(fields),
+                VariantKind::Newtype { of } => match find(of) {
+                    Some(TypeDef::Struct(s)) => Some(&s.fields),
+                    _ => None,
+                },
+                VariantKind::Unit => None,
+            }),
+        _ => None,
+    };
+    let fields = fields.ok_or_else(|| fail(format!("`{q}` is not registered")))?;
+    Ok(crate::reader::variant_formals(fields))
 }
 
 /// The declaration record of a registered function, with the types that it
@@ -1588,7 +1602,7 @@ fn r8_name_problem(x: Robj) -> String {
 
 extendr_module! {
     mod declare;
-    fn r8_missing_formal;
+    fn r8_variant_formals;
     fn r8_registry_save;
     fn r8_registry_restore;
     fn r8_registry_release;

@@ -470,8 +470,8 @@ impl Comparison<'_> {
 
     /// The changes of the fields `was` to `is`, or of the columns of a table,
     /// whose declarations `columns` give. An added field is filled where it
-    /// has a default or an option type; an added column, where a value may
-    /// lack it, since a table's construction fills no column.
+    /// is not required ([`FieldDef::is_required`]); an added column, where a
+    /// value may lack it, since a table's construction fills no column.
     fn fields(
         &mut self,
         of: &str,
@@ -498,11 +498,9 @@ impl Comparison<'_> {
             let (filled, how) = match columns.and_then(|cs| cs.iter().find(|c| c.name == i.name)) {
                 Some(c) if !c.required => (true, "as a column that a value may lack"),
                 Some(_) => (false, "as a required column"),
-                None => match (&i.default, matches!(i.ty, FieldType::Option { .. })) {
-                    (Some(_), _) => (true, "with a default"),
-                    (None, true) => (true, "as an optional field"),
-                    (None, false) => (false, "without a default"),
-                },
+                None if i.is_required() => (false, "without a default"),
+                None if i.default.is_some() => (true, "with a default"),
+                None => (true, "as an optional field"),
             };
             let name = &i.name;
             self.report(
@@ -783,6 +781,41 @@ mod tests {
                 Effect::Form,
                 "`extra` was added as a column that a value may lack".to_string()
             )
+        );
+    }
+
+    #[test]
+    fn an_added_field_is_filled_only_where_a_value_may_omit_it() {
+        let q = QualifiedName::parse("files::Visit").unwrap();
+        let visit = |extra: &str| {
+            let doc = format!(
+                r#"{{"$ir": 1, "namespace": "files", "types": [{{"kind": "struct", "name": "Visit", "description": "", "version": 1, "fields": [{{"name": "id", "type": {{"kind": "character"}}, "description": ""}}{extra}]}}]}}"#
+            );
+            crate::rules::DocumentSet::from(vec![
+                crate::ir::IrDocument::from_json(&doc, &crate::rules::NoLookup).unwrap(),
+            ])
+        };
+        let was = visit("");
+        let added = |rest: &str| {
+            let c = changes(&q, &was, &visit(&format!(r#", {{"name": "w", {rest}}}"#)));
+            assert_eq!(c.len(), 1, "{c:?}");
+            assert_eq!(c[0].code, "field_added");
+            (c[0].effect, c[0].message.clone())
+        };
+        let double = r#""type": {"kind": "option", "inner": {"kind": "double"}}"#;
+        let is = |effect, how: &str| (effect, format!("`w` was added {how}"));
+        assert_eq!(added(double), is(Effect::Meaning, "without a default"));
+        assert_eq!(
+            added(&format!(r#"{double}, "default": null"#)),
+            is(Effect::Form, "with a default")
+        );
+        assert_eq!(
+            added(&format!(r#"{double}, "resolve": {{"policy": "context"}}"#)),
+            is(Effect::Form, "as an optional field")
+        );
+        assert_eq!(
+            added(r#""type": {"kind": "option", "inner": {"kind": "raw"}}"#),
+            is(Effect::Form, "as an optional field")
         );
     }
 

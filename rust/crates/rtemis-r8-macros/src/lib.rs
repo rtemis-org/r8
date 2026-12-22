@@ -33,8 +33,8 @@
 //! `#[r8(extends)]`, holds the parent, a struct of `#[r8(extensible)]`, and
 //! the R8 type has the parent's fields and rules, then its own.
 //! `inherited(name(default = <expr>, sensitive, description = "..."))`
-//! beside the mark changes an inherited field; `default = None` removes the
-//! inherited default of an `Option` field. The derive implements `rtemis_r8::derive::Subtype` for
+//! beside the mark changes an inherited field; `default = None` of an
+//! `Option` field is its null, as on a field of the struct. The derive implements `rtemis_r8::derive::Subtype` for
 //! the struct, and for an extensible struct `P` the trait `PLike`: an
 //! accessor per field, `to_p()`, and `with_p(value)`, implemented for `P`
 //! and every struct that extends it. The types of a child's own fields are

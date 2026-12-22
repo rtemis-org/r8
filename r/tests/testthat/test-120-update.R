@@ -136,7 +136,7 @@ test_that("r8update() converts the values that a value holds", {
     m = matrix(c(1, 2, 3, 4), 2)
   )
   before <- as.list(h)
-  t <- types(note = type_character(na = TRUE))
+  t <- types(note = field(type_character(na = TRUE), default = NA))
   expect_error(r8validate(h), class = "r8_error_value_problems")
   u <- r8update(h)
   expect_identical(u$p, t$P(x = 1, note = NULL))
@@ -275,7 +275,10 @@ test_that("a constructor builds a default that is a value from the registered de
     new_enum("K", variants = list(A = variant(), B = variant(), C = variant()))
     new_struct(
       "P",
-      fields = list(x = type_double(), z = type_double(na = TRUE))
+      fields = list(
+        x = type_double(),
+        z = field(type_double(na = TRUE), default = NA)
+      )
     )
   })
   h <- H()

@@ -1949,6 +1949,7 @@
                 "kind": "date"
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -1959,6 +1960,7 @@
                 "kind": "posixct"
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -1970,6 +1972,7 @@
                 "zone": "Asia/Tokyo"
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -1980,6 +1983,7 @@
                 "kind": "posixct_open"
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -2181,6 +2185,7 @@
                 "nan": true
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -2191,6 +2196,7 @@
                 "kind": "double"
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -2202,6 +2208,7 @@
                 "whole_doubles": true
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -2213,6 +2220,7 @@
                 "integers": true
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -2225,6 +2233,7 @@
                 "round_to_microsecond": true
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -2235,6 +2244,7 @@
                 "kind": "civil_datetime"
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -2246,6 +2256,7 @@
                 "pattern": "^[A-Z]{3}$"
               }
             },
+            "default": null,
             "description": ""
           },
           {

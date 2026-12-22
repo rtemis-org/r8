@@ -74,6 +74,71 @@
             "description": "A double without a default."
           }
         ]
+      },
+      {
+        "kind": "struct",
+        "name": "Missing",
+        "description": "Fields that admit a missing value.",
+        "version": 1,
+        "fields": [
+          {
+            "name": "stated",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": "A value or its null, given in every value."
+          },
+          {
+            "name": "omitted",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "default": null,
+            "description": "A value, null where omitted."
+          },
+          {
+            "name": "computed",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": "Twice `stated`.",
+            "resolve": {
+              "policy": "computed",
+              "expr": {
+                "*": [
+                  {
+                    "val": [
+                      "stated"
+                    ]
+                  },
+                  2
+                ]
+              }
+            }
+          },
+          {
+            "name": "weights",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "vec",
+                "element": {
+                  "kind": "double"
+                }
+              }
+            },
+            "description": "A vector or its null, null where omitted."
+          }
+        ]
       }
     ]
   },
@@ -164,6 +229,39 @@
             "path": "/n"
           }
         ]
+      }
+    },
+    {
+      "id": "an-omitted-field-of-an-optional-double-is-missing",
+      "description": "A field of an optional scalar type without a default is given: its null is a value that a value states.",
+      "op": "decode",
+      "type": "defaults::Missing",
+      "input": {
+        "omitted": 1,
+        "computed": 1,
+        "weights": [
+          1
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "missing_field",
+            "path": "/stated"
+          }
+        ]
+      }
+    },
+    {
+      "id": "the-other-fields-that-admit-null-may-be-omitted",
+      "description": "A default of null, a fill policy, and an option of a vector each admit the member omitted.",
+      "op": "decode",
+      "type": "defaults::Missing",
+      "input": {
+        "stated": null
+      },
+      "expect": {
+        "valid": true
       }
     }
   ]

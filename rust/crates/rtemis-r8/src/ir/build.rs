@@ -1040,10 +1040,18 @@ pub fn named_type(name: QualifiedName) -> FieldType {
 }
 
 impl FieldDef {
-    /// A field without a default whose type is not `option()`: its
-    /// constructor argument is required.
+    /// Whether a value states the field: a field without a default and
+    /// without a fill policy (`compute` or `context`), except an option of a
+    /// type other than a scalar, `optional(T)`, whose omitted member is its
+    /// null. An option of a scalar type, `na = TRUE` in R, is required, so that
+    /// a missing measurement is stated and an omitted one is refused.
+    /// Construction, validation, the JSON Schema, the constructors, and the
+    /// comparison of declarations read it.
+    /// spec: R8/class-system#validation
     pub fn is_required(&self) -> bool {
-        self.default.is_none() && !matches!(self.ty, FieldType::Option { .. })
+        self.default.is_none()
+            && self.resolve.is_none()
+            && !matches!(&self.ty, FieldType::Option { inner } if !inner.is_scalar())
     }
 }
 

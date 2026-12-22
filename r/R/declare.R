@@ -23,11 +23,18 @@
 #' The facts of one field of a struct, a struct variant, or a table. A bare
 #' field type is the short form of `field(type)`.
 #'
+#' A constructor call gives each field that has no `default`, `compute`, or
+#' `context`, one of a type with `na = TRUE` included, so that a missing
+#' measurement is stated as `NA` and one left out is refused (`missing_field`).
+#' `default = NA` makes such a field one that a call may leave out. A field of
+#' [optional()] that a call leaves out is `NULL`.
+#'
 #' @param type An `r8_field_type` or an R8 type: The field's type.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
-#' @param default Optional: The default value, used when the field is absent.
+#' @param default Optional: The default value, used when the field is absent: a
+#'   value of the type, or `NA` where the type has `na = TRUE`.
 #' @param description Character: What the field holds.
 #' @param sensitive Logical: Withhold the value in prints, in messages, and in
 #'   the problems of a refusal or a report, which show `<sensitive>` in its
@@ -52,6 +59,7 @@
 #'
 #' @examples
 #' field(type_double(exclusive_min = 0), default = 1, description = "Cost.")
+#' field(type_double(na = TRUE), default = NA)
 #' field(type_double(na = TRUE), compute = calc(dose_mg / 1000))
 #' field(type_integer(min = 1L, na = TRUE), context = TRUE)
 #'
@@ -270,36 +278,6 @@ check_members <- function(x, what, owner, owner_kind = "named") {
   }
   invisible(x)
 } # /R8::check_members
-
-
-# %% ctor_formals ----
-#' The formals of a constructor, from the IR fields
-#'
-#' A required field, neither an option nor with a default, has no default
-#' argument; an option of a scalar type without a default shows its missing
-#' value, such as `NA_real_` (`r8_missing_formal()`); every other field
-#' defaults to `NULL`, which construction reads as the field's default or as
-#' none.
-#'
-#' @param fields List: The IR fields.
-#'
-#' @return List: The formals.
-#'
-#' @keywords internal
-#' @noRd
-ctor_formals <- function(fields) {
-  names <- vapply(fields, function(f) f[["name"]], character(1))
-  out <- stats::setNames(rep(list(NULL), length(fields)), names)
-  for (f in fields) {
-    option <- identical(f[["type"]][["kind"]], "option")
-    if (!option && is.null(f[["default"]])) {
-      out[f[["name"]]] <- list(quote(expr = ))
-    } else if (option && is.null(f[["default"]])) {
-      out[f[["name"]]] <- list(r8_missing_formal(f[["type"]]))
-    }
-  }
-  out
-} # /R8::ctor_formals
 
 
 # %% required_formals ----
@@ -603,8 +581,8 @@ check_copied_parts <- function(
 #'   packages use"). A new required field and a tightened bound or rule break
 #'   code that constructs values. Every change of a struct's fields or rules
 #'   requires the structs that extend it to be built again.
-#' - A new field that admits an absent value is the change that breaks the
-#'   least. For a change of another kind, consider a new type, with a conversion
+#' - A new field that a call may leave out, by a default such as `NA`, or of
+#'   [optional()], is the change that breaks the least. For a change of another kind, consider a new type, with a conversion
 #'   ([r8convert()]), and leave the published one as it is.
 #' - When a published type has to change, raise the package's version, and the
 #'   type's `version` when its values take another meaning or its earlier
@@ -613,8 +591,8 @@ check_copied_parts <- function(
 #'   Repository Policy asks for at least two weeks.
 #' - A value carries the declaration that it was made under. One made before a
 #'   change, such as a saved one, is refused where it is used until [r8update()]
-#'   gives its value under the new declaration, which it does for a new optional
-#'   field and for another order of fields, and does not for another unit, kind
+#'   gives its value under the new declaration, which it does for a new field
+#'   that a call may leave out and for another order of fields, and does not for another unit, kind
 #'   of type, or `version`, and for a removed field.
 #' - A package that depends on the new declaration requires it: a minimum version
 #'   in the `DESCRIPTION` field `Imports`, such as `Imports: pa (>= 2.0.0)`, and,
@@ -877,6 +855,7 @@ new_enum <- function(
   if (!inherits(v, "r8_variant_spec")) {
     return(v)
   }
+  ensure_registered(object)
   built <- build_variant(
     v,
     qname,
@@ -933,13 +912,8 @@ build_variant <- function(v, qname, name, rust_stored, package = "") {
     }
     return(r8_construct(qname, list(), name))
   }
-  # A struct or newtype variant: its constructor, with the fields as formals;
-  # a field with a default receives NULL, which construction fills.
-  formals <- if (v[["kind"]] == "struct") {
-    ctor_formals(v[["fields"]])
-  } else {
-    ctor_formals(r8_type_ir(v[["of"]])[["fields"]])
-  }
+  # A struct or newtype variant: its constructor, with the fields as formals.
+  formals <- r8_variant_formals(qname, name)
   structure(
     as.function(
       c(

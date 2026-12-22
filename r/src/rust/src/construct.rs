@@ -1445,10 +1445,8 @@ fn formal_defaults(
                     Some(d) => default_r(d, &field.ty, lookup, (q, variant, k))
                         .ok()
                         .map(|x| Robj::from_sexp(x)),
-                    None if matches!(field.ty, FieldType::Option { .. }) => {
-                        Some(null_of(&field.ty))
-                    }
-                    None => None,
+                    None if field.is_required() => None,
+                    None => Some(null_of(&field.ty)),
                 };
                 if let Some(d) = declared
                     && extendr_ffi::R_compute_identical(CAR(a), d.get(), STRICT) != Rboolean::FALSE

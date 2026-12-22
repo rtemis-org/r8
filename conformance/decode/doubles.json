@@ -19,6 +19,7 @@
                 "kind": "double"
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -30,6 +31,7 @@
                 "infinite": true
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -41,6 +43,7 @@
                 "nan": true
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -54,6 +57,7 @@
                 "nan": true
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -66,6 +70,7 @@
                 "infinite": true
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -78,6 +83,7 @@
                 "infinite": true
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -91,6 +97,7 @@
                 "nan": true
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -106,6 +113,7 @@
                 ]
               }
             },
+            "default": null,
             "description": ""
           },
           {

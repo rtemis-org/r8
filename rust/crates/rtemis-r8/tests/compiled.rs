@@ -215,7 +215,7 @@ fn a_rule_reads_fields_by_position_and_compares_strings_in_place() {
                     {"name": "s", "type": {"kind": "character"}},
                     {"name": "t", "type": {"kind": "character"}},
                     {"name": "inner", "type": {"kind": "named", "name": "ns::Inner"}},
-                    {"name": "o", "type": {"kind": "option", "inner": {"kind": "character"}}}
+                    {"name": "o", "type": {"kind": "option", "inner": {"kind": "character"}}, "default": null}
                 ],
                 "rules": [
                     {"invariant": {"!==": [{"val": ["inner", "b"]}, {"val": ["s"]}]}},

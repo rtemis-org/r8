@@ -407,8 +407,8 @@ impl Writer<'_> {
     }
 
     /// The schema of a field: its type, which admits `null` at an option
-    /// alone. A field with a default is outside `required`, and its member is
-    /// omitted to take the default.
+    /// alone. A field that is not required ([`FieldDef::is_required`]) is
+    /// outside `required`, and its member is omitted to take its default.
     fn field(&mut self, f: &FieldDef) -> Value {
         let s = self.ty(&f.ty);
         let mut s = with_description(s, &f.description);
@@ -427,7 +427,7 @@ impl Writer<'_> {
         let mut required = Vec::new();
         for f in fields {
             props.insert(f.name.to_string(), self.field(f));
-            if !matches!(f.ty, FieldType::Option { .. }) && f.default.is_none() {
+            if f.is_required() {
                 required.push(Value::from(f.name.as_str()));
             }
         }
