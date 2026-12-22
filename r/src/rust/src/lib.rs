@@ -29,6 +29,7 @@ mod interrupt;
 mod irde;
 mod irser;
 mod literal;
+mod load;
 mod message;
 #[cfg(feature = "oracle")]
 mod oracle;
@@ -70,6 +71,7 @@ extendr_module! {
     use exports;
     use fieldtype;
     use format;
+    use load;
     use message;
     use params;
     use progress;
@@ -105,6 +107,7 @@ extendr_module! {
     use exports;
     use fieldtype;
     use format;
+    use load;
     use message;
     use params;
     use progress;

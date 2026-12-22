@@ -29,7 +29,7 @@ use crate::declare::registry;
 use crate::rust_stored::Failed;
 
 /// The compiled code of a package.
-struct Module {
+pub(crate) struct Module {
     package: String,
     compiled: DocumentSet,
     /// Of each type that was compared, the generation of the registry, and the
@@ -46,16 +46,33 @@ fn modules() -> MutexGuard<'static, HashMap<usize, Module>> {
         .unwrap_or_else(|e| e.into_inner())
 }
 
+/// Removes the module of `package` with its address, `None` for a package
+/// without one.
+pub(crate) fn take(package: &str) -> Option<(usize, Module)> {
+    let mut held = modules();
+    let at = held
+        .iter()
+        .find(|(_, m)| m.package == package)
+        .map(|(&at, _)| at)?;
+    held.remove_entry(&at)
+}
+
+/// Puts back the module that [`take`] gave.
+pub(crate) fn put_back((at, module): (usize, Module)) {
+    modules().insert(at, module);
+}
+
 /// Keeps the types of the exports of `package`, whose compiled code is
-/// `module`, in place of those of its earlier code.
+/// `module`, in place of those of its earlier code, which the package's load
+/// holds until it ends (`crate::load`).
 pub(crate) fn put(package: &str, module: *const c_void, types: Vec<(Name, TypeDef)>) {
     let mut compiled = DocumentSet::default();
     for (ns, t) in types {
         compiled.put_type(&ns, t);
     }
-    let mut held = modules();
-    held.retain(|_, m| m.package != package);
-    held.insert(
+    let earlier = take(package);
+    crate::load::keep(package, |l| &mut l.module, earlier);
+    modules().insert(
         module as usize,
         Module {
             package: package.to_string(),

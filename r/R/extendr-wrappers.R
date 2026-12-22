@@ -1097,7 +1097,8 @@ r8_record_from_json <- function(json) .Call(wrap__r8_record_from_json, json)
 r8_message <- function(key, facts, severity) .Call(wrap__r8_message, key, facts, severity)
 
 #' Removes the function bodies that `package` registered, whose library
-#' unloads.
+#' unloads, or which registers again: its load then holds them until it ends
+#' (`crate::load`).
 #'
 #' @param package Character: The package.
 #' @return `NULL`.
@@ -1517,6 +1518,38 @@ r8_field_type_lines <- function(type) .Call(wrap__r8_field_type_lines, type)
 #' @keywords internal
 #' @noRd
 r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, facts)
+
+#' Begins a load of `package`: saves the registry and holds what the load
+#' replaces of the package's compiled code.
+#'
+#' @param package Character: The package.
+#' @return Double: The load's token, for `r8_load_fail()` or `r8_load_end()`.
+#' @keywords internal
+#' @noRd
+r8_load_begin <- function(package) .Call(wrap__r8_load_begin, package)
+
+#' Ends the load `token`, the innermost, which failed: restores the registry
+#' and puts back what the load replaced of the package's compiled code.
+#'
+#' @param token Double: The token of `r8_load_begin()`.
+#' @return Character: The packages whose loads ended within this one, in
+#'   order, whose registrations the registry holds no more; or the refusal of
+#'   `r8_registry_restore()`.
+#' @keywords internal
+#' @noRd
+r8_load_fail <- function(token) .Call(wrap__r8_load_fail, token)
+
+#' Ends the load `token`, the innermost, which succeeded. A load of another
+#' package around it lists the package, and a load of the same package takes
+#' what this one replaced, unless it holds what it replaced itself.
+#'
+#' @param token Double: The token of `r8_load_begin()`.
+#' @return Logical: Whether no load of the package remains, so that nothing
+#'   can put back its earlier functions; or the refusal of
+#'   `r8_registry_release()`.
+#' @keywords internal
+#' @noRd
+r8_load_end <- function(token) .Call(wrap__r8_load_end, token)
 
 #' The problem of a method that returns `Self` and returns a value of another
 #' type, as the problems of a result: the value expected, of the type

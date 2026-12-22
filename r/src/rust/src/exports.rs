@@ -96,6 +96,48 @@ struct Compiled {
     owned: HashMap<String, Owned>,
 }
 
+/// The impl functions and the codecs that one package registered.
+pub(crate) struct Entries {
+    impls: Vec<(ImplKey, ImplFn)>,
+    types: Vec<(String, CodecPtr)>,
+}
+
+impl Compiled {
+    /// Removes the entries of `package`.
+    fn take(&mut self, package: &str) -> Entries {
+        let Owned { impls, types } = self.owned.remove(package).unwrap_or_default();
+        Entries {
+            impls: (impls.into_iter())
+                .filter_map(|k| self.impls.remove_entry(&k))
+                .collect(),
+            types: (types.into_iter())
+                .filter_map(|t| self.types.remove_entry(&t))
+                .collect(),
+        }
+    }
+
+    /// Adds the entries of `package`, which holds none.
+    fn put(&mut self, package: &str, entries: Entries) {
+        self.owned.insert(
+            package.to_string(),
+            Owned {
+                impls: entries.impls.iter().map(|(k, _)| k.clone()).collect(),
+                types: entries.types.iter().map(|(n, _)| n.clone()).collect(),
+            },
+        );
+        self.impls.extend(entries.impls);
+        self.types.extend(entries.types);
+    }
+}
+
+/// Puts back the entries of `package` that its load took, in place of those
+/// that the load registered.
+pub(crate) fn put_back_entries(package: &str, entries: Entries) {
+    let mut c = compiled_entries().lock().unwrap_or_else(|e| e.into_inner());
+    c.take(package);
+    c.put(package, entries);
+}
+
 fn compiled_entries() -> &'static Mutex<Compiled> {
     static COMPILED: OnceLock<Mutex<Compiled>> = OnceLock::new();
     COMPILED.get_or_init(|| Mutex::new(Compiled::default()))
@@ -735,26 +777,14 @@ fn r8_register_exports(
     let mut c = compiled_entries()
         .lock()
         .map_err(|_| fail("the registry of compiled exports is unavailable"))?;
-    if let Some(old) = c.owned.remove(package) {
-        for k in old.impls {
-            c.impls.remove(&k);
-        }
-        for t in old.types {
-            c.types.remove(&t);
-        }
-    }
     let names: Vec<String> = types.iter().map(|(n, _)| n.clone()).collect();
-    for (k, f) in keys.iter().zip(calls) {
-        c.impls.insert(k.clone(), f);
-    }
-    for (n, v) in types {
-        c.types.insert(n, v);
-    }
-    c.owned.insert(
-        package.to_string(),
-        Owned {
-            impls: keys.clone(),
-            types: names.clone(),
+    let earlier = c.take(package);
+    crate::load::keep(package, |l| &mut l.entries, earlier);
+    c.put(
+        package,
+        Entries {
+            impls: keys.iter().cloned().zip(calls).collect(),
+            types,
         },
     );
     let trait_names: Vec<String> = keys.iter().map(|k| k.0.clone()).collect();
@@ -958,7 +988,7 @@ fn r8_functions_refused(
 /// A registered function body: the compiled function, the symbols of the
 /// declaration's parameters in order, `...` included, and, for a body of R8
 /// itself, the bodies of its companions (`Own`).
-struct Native {
+pub(crate) struct Native {
     call: MethodFn,
     params: Vec<extendr_ffi::SEXP>,
     package: String,
@@ -973,9 +1003,29 @@ thread_local! {
         std::cell::RefCell::new(HashMap::new());
 }
 
+/// The function bodies of one package, by the address of each symbol.
+pub(crate) type Bodies = Vec<(usize, Native)>;
+
 /// Removes the function bodies of `package`.
+fn take_native(package: &str) -> Bodies {
+    NATIVE.with(|n| {
+        n.borrow_mut()
+            .extract_if(|_, v| v.package == package)
+            .collect()
+    })
+}
+
+/// Removes the function bodies of `package`, which its load holds until it
+/// ends (`crate::load`).
 fn clear_native(package: &str) {
-    NATIVE.with(|n| n.borrow_mut().retain(|_, v| v.package != package));
+    crate::load::keep(package, |l| &mut l.bodies, take_native(package));
+}
+
+/// Puts back the function bodies of `package` that its load took, in place of
+/// those that the load registered.
+pub(crate) fn put_back_bodies(package: &str, bodies: Bodies) {
+    take_native(package);
+    NATIVE.with(|n| n.borrow_mut().extend(bodies));
 }
 
 /// Registers the function bodies of an exports table, in place of those the
@@ -1292,7 +1342,8 @@ pub unsafe extern "C" fn r8_native_companion(
 }
 
 /// Removes the function bodies that `package` registered, whose library
-/// unloads.
+/// unloads, or which registers again: its load then holds them until it ends
+/// (`crate::load`).
 ///
 /// @param package Character: The package.
 /// @return `NULL`.
