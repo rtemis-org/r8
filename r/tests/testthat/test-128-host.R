@@ -368,6 +368,50 @@ test_that("an impl on a host class takes an existing S3 method", {
   })
 })
 
+test_that("an impl on a host class declared again takes the place of its S3 method", {
+  declare_in("hc7b", {
+    Reset <- new_trait(
+      "Reset",
+      methods = list(`units<-` = trait_method(params(x, value)))
+    )
+    frame <- host_class("hc7bframe", package = "hc7b")
+    marked <- function(mark) {
+      impl(
+        Print,
+        target = frame,
+        methods = list(print = function(x, ...) cat(mark, "\n"))
+      )
+      impl(
+        Display,
+        target = frame,
+        methods = list(
+          format = function(x, ...) paste(mark, "text"),
+          format_line = function(x, ...) paste(mark, "line")
+        )
+      )
+      impl(
+        Reset,
+        target = frame,
+        methods = list(
+          `units<-` = function(x, value) {
+            x[["units"]] <- paste(mark, value)
+            x
+          }
+        )
+      )
+    }
+    x <- structure(list(units = ""), class = "hc7bframe")
+    for (mark in c("first", "second")) {
+      marked(mark)
+      expect_output(print(x), mark, fixed = TRUE)
+      expect_match(format(x), paste(mark, "text"), fixed = TRUE)
+      expect_identical(format_line(x), paste(mark, "line"))
+      units(x) <- "cm"
+      expect_identical(x[["units"]], paste(mark, "cm"))
+    }
+  })
+})
+
 test_that("an impl on a host class reaches the next R8 impl of its chain", {
   declare_in("hc8", {
     describe <- generic("describe", params(x))

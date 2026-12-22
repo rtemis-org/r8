@@ -1935,6 +1935,9 @@ register_class_method <- function(t, m, key, fn) {
   # An S3 method is registered for the class itself; a host class's key
   # holds the name in double quotes.
   s3_class <- if (is_host_key(key)) host_key_class(key) else key
+  # `existing_method()` reads the provider from the registered method, so a
+  # wrapper of the impl carries it as the impl does.
+  provider <- attr(fn, "r8_provider")
   if (identical(t[["name"]], "R8::Print")) {
     fn <- print_method(fn)
   } else if (identical(t[["name"]], "R8::Display")) {
@@ -1949,6 +1952,7 @@ register_class_method <- function(t, m, key, fn) {
   if (!is_host_key(key) && !t[["name"]] %in% c("R8::Print", "R8::Display")) {
     fn <- checked_s3_method(fn)
   }
+  attr(fn, "r8_provider") <- provider
   registerS3method(m, s3_class, fn, envir = s3_envir(t[["generics"]][[m]]))
   invisible(NULL)
 } # /R8::register_class_method
