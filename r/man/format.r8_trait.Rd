@@ -22,3 +22,13 @@
 parameters and return types, and \code{print()} writes them, in the output type
 of the text of values.
 }
+\examples{
+op <- options(r8.namespace = "demo")
+Perimeter <- new_trait("Perimeter", methods = list(
+  perimeter = trait_method(params(x), return_type = type_double())
+))
+print(Perimeter)
+format(Perimeter, output_type = "plain")
+options(op)
+
+}

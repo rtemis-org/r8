@@ -2339,6 +2339,15 @@ trait_text <- function(x) {
 #'
 #' @return `format()`: Character, the lines. `print()`: `x`, invisibly.
 #'
+#' @examples
+#' op <- options(r8.namespace = "demo")
+#' Perimeter <- new_trait("Perimeter", methods = list(
+#'   perimeter = trait_method(params(x), return_type = type_double())
+#' ))
+#' print(Perimeter)
+#' format(Perimeter, output_type = "plain")
+#' options(op)
+#'
 #' @export
 format.r8_trait <- function(x, ...) {
   format(trait_text(x), ...)

@@ -50,3 +50,14 @@ first argument alone: a value after the first argument, as in
 \code{unlist(list(x, y))}, reaches no method of its class, and base R splices
 its fields.
 }
+\examples{
+op <- options(r8.namespace = "demo")
+Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()))
+p <- Point(x = 1, y = 2)
+try(p[[1]])
+try(names(p) <- c("a", "b"))
+try(c(p, p))
+as.list(p)
+options(op)
+
+}

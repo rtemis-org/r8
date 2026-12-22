@@ -123,6 +123,17 @@ ordering <- function(o, type) {
 #'
 #' @return Logical: One value.
 #'
+#' @examples
+#' op <- options(r8.namespace = "demo")
+#' Money <- new_struct("Money", fields = list(cents = type_integer()))
+#' Money(cents = 5L) == Money(cents = 5L)
+#' impl(PartialOrd, target = Money, methods = list(
+#'   partial_cmp = function(x, y) sign(x$cents - y$cents)
+#' ))
+#' Money(cents = 5L) < Money(cents = 7L)
+#' try(Money(cents = 5L) + Money(cents = 7L))
+#' options(op)
+#'
 #' @export
 Ops.r8_value <- function(e1, e2) {
   # R binds .Generic in the frame of a group generic's method.

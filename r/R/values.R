@@ -1441,6 +1441,16 @@ guard <- function(what) {
 #'
 #' @return Does not return.
 #'
+#' @examples
+#' op <- options(r8.namespace = "demo")
+#' Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()))
+#' p <- Point(x = 1, y = 2)
+#' try(p[[1]])
+#' try(names(p) <- c("a", "b"))
+#' try(c(p, p))
+#' as.list(p)
+#' options(op)
+#'
 #' @name r8_value_guards
 #' @export
 `names<-.r8_value` <- guard("names<-")
