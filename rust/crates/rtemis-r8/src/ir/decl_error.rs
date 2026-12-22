@@ -667,7 +667,7 @@ impl DeclErrorKind {
                 if *column { "column" } else { "field" }
             ),
             K::ResolveOption { field } => format!(
-                "field `{field}` has a fill policy, which applies to an absent value: declare it type_option()"
+                "field `{field}` has a fill policy, which applies to an absent value: declare an atomic type with `na = TRUE`, and another type as `type_option()` of it"
             ),
             K::HostResolve { field } => format!(
                 "field `{field}` holds an R value, which is filled from a context; use context = TRUE or none"
@@ -709,7 +709,7 @@ impl DeclErrorKind {
                 format!("a matrix or array holds no {POSITION_COLUMN}")
             }
             K::MatrixElement { position: false } => {
-                "a matrix or array element is a scalar base type, or `type_option()` of one"
+                "a matrix or array element is of an atomic type, with `na = TRUE` or without it"
                     .to_string()
             }
             K::HostOutsideOption { class } => format!(
@@ -822,11 +822,11 @@ impl DeclErrorKind {
                 column,
                 position: false,
             } => format!(
-                "column `{column}` of a table holds a scalar, a factor, or `type_option()` of a scalar"
+                "column `{column}` of a table holds an atomic type or a factor type"
             ),
             K::ColumnType { position: true } => format!("a column holds no {POSITION_COLUMN}"),
             K::ColumnType { position: false } => {
-                "a column's type is a scalar, a factor, or type_option() of one".to_string()
+                "a column's type is an atomic type or a factor type".to_string()
             }
             K::DuplicateNewtype { of } => {
                 format!("`{of}` is wrapped by two variants; a value would not name its variant")
@@ -1059,7 +1059,7 @@ impl DeclErrorKind {
                 }
             ),
             K::DefaultRemoved { field } => format!(
-                "`{field}` is not a `type_option()` field; a child removes the default of a `type_option()` field only"
+                "`{field}` admits no absent value; a child removes the default of a field that admits one, by `na = TRUE` or `type_option()`"
             ),
             K::ExtendsNotStruct { parent, table } => format!(
                 "`{parent}` is {}; `extends` names a struct",
@@ -1382,7 +1382,7 @@ mod tests {
             (
                 K::DefaultRemoved { field: s("x") },
                 "default_removed",
-                "`x` is not a `type_option()` field; a child removes the default of a `type_option()` field only",
+                "`x` admits no absent value; a child removes the default of a field that admits one, by `na = TRUE` or `type_option()`",
             ),
             (
                 K::ExtendsNotStruct {

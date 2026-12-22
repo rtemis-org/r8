@@ -149,7 +149,7 @@ fn fix_of(
         }
         Problem::ColumnType { held, computed } => {
             let held = crate::ir::notation::notation(held);
-            let written = crate::diagnostic::call::field_type(computed)?;
+            let written = crate::diagnostic::call::column_type(computed)?;
             Some(match crate::diagnostic::call::suggested(written) {
                 Some(c) => format!(
                     "give {subject} an expression of {held}, or state its new type with `calc(expr, type = {})`",

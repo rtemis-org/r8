@@ -103,7 +103,8 @@ pub enum Takes {
     ColumnIndex,
     /// A field type: a `type_*()` call or an R8 type object.
     FieldType,
-    /// A column type: a scalar, a factor, or `type_option()` of one.
+    /// A column type: an atomic type or a factor type, with `na = TRUE` or
+    /// without it.
     ColumnType,
     /// A character type, `type_character()`.
     CharacterType,
@@ -360,7 +361,7 @@ impl Takes {
                 "a list of vectors, each named by its column, and calc() values, such as list(flag = flags, bmi = calc(weight / height^2))"
             }
             Takes::ColumnTypes => {
-                "a named list of column types by column, such as list(ratio = type_option(type_double()))"
+                "a named list of column types by column, such as list(ratio = type_double(na = TRUE))"
             }
             Takes::Schema => "an R8 type, a typed function of new_function(), or an R8 value",
             Takes::Json => {
@@ -399,7 +400,7 @@ impl Takes {
                 "a field type: a type_*() call, such as type_double(), or an R8 type object"
             }
             Takes::ColumnType => {
-                "a column type: a scalar, a factor, or type_option() of one, such as type_r_double() or type_factor(c(\"lo\", \"hi\"))"
+                "a column type: an atomic type or a factor type, such as type_r_double() or type_factor(c(\"lo\", \"hi\"))"
             }
             Takes::CharacterType => {
                 "a character type, type_character(), such as type_character(pattern = \"^[a-z]+$\")"
@@ -1344,9 +1345,8 @@ pub fn column_type_suggestion(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Opti
     }
     // The call where it holds at most `SUGGESTED` values
     // (`call::suggested()`), and the argument alone where it holds more.
-    let declared = crate::ir::declared_column_type(ty);
     Some(
-        match super::call::suggested(super::call::field_type(&declared)?) {
+        match super::call::suggested(super::call::column_type(ty)?) {
             Some(c) => Suggestion::call(c, "declares a factor column whose cells may be missing"),
             None => Suggestion::words(format!(
                 "declare a factor column whose cells may be missing with `{}` in the factor type, without `{}`",

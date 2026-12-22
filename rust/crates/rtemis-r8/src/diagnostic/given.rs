@@ -145,20 +145,34 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
         // one value and in a cell.
         "nan_value" if is_time_nan(e) => {
             let words = HostAction::NanToNa.text(s);
-            let option = s.function("R8::option");
+            let na = on(s, "na");
             Some(match s.action(&HostAction::NanToNa) {
-                Some(_) => format!("{words}, a missing value that `{option}` in the type admits"),
-                None => format!("{words}, which `{option}` in the type admits"),
+                Some(_) => format!("{words}, a missing value that `{na}` in the type admits"),
+                None => format!("{words}, which `{na}` in the type admits"),
             })
         }
         "nan_value" => Some(format!(
             "admit NaN with `{}` in the type, where a calculation may give no number",
             on(s, "nan")
         )),
-        "na_value" | "missing_value" => Some(format!(
-            "admit a missing value with `{}` in the type",
-            s.function("R8::option")
-        )),
+        // `type_option()` of a type whose value is a whole object, whose
+        // missing value is the host's null, and `na = TRUE` of an atomic type
+        // and in a factor column.
+        "na_value" | "missing_value" => {
+            let whole = match &e.problem {
+                Some(Problem::Type(t)) => !t.is_scalar(),
+                Some(Problem::Implementor(_) | Problem::ValueOf { .. }) => true,
+                _ => false,
+            };
+            Some(format!(
+                "admit a missing value with `{}` in the type",
+                if whole {
+                    s.function("R8::option")
+                } else {
+                    on(s, "na")
+                }
+            ))
+        }
         // The levels' code where the problem lists them all, and the
         // permission `reorder_levels` for a factor of any number of levels.
         "levels_order" => {
@@ -291,8 +305,9 @@ fn of_object(
 /// problem and `None` where no object is given, in the context `context`;
 /// `None` where no suggestion applies. Each is written in the syntax `s`:
 ///
-/// - `type_option()` in the type for a missing value, and `nan = TRUE` for
-///   NaN, unless the type is R8's own; `x[is.nan(x)] <- NA` for the NaN of
+/// - `na = TRUE` in the type for a missing value, or `type_option()` where the
+///   value is a whole object, such as a vector or a struct, and `nan = TRUE`
+///   for NaN, unless the type is R8's own; `x[is.nan(x)] <- NA` for the NaN of
 ///   a date or a date-time;
 /// - the declared levels, with `factor(x, levels = c(...))` where the problem
 ///   lists them all, for a factor of other levels, or of the declared levels
@@ -393,6 +408,7 @@ pub fn flags_closing(errors: &[ValueError], calc: bool, s: &dyn Syntax) -> Optio
 mod tests {
     use super::*;
     use crate::access::HostAttributes;
+    use crate::ir::FieldType;
     use crate::problem::{Lit, Neutral, RSyntax, Segment, ValueForm};
 
     /// A problem of the field `x` with the code `code` and the problem
@@ -477,14 +493,35 @@ mod tests {
         assert_eq!(
             both(&time, None, NONE),
             [
-                Some("give NA for NaN with `x[is.nan(x)] <- NA`, a missing value that `type_option()` in the type admits".into()),
-                Some("give a missing value for NaN, which `R8::option()` in the type admits".into()),
+                Some("give NA for NaN with `x[is.nan(x)] <- NA`, a missing value that `na = TRUE` in the type admits".into()),
+                Some("give a missing value for NaN, which `na = true` in the type admits".into()),
             ]
         );
         for code in ["na_value", "missing_value"] {
             assert_eq!(
                 one(problem(code, None), None, NONE, &RSyntax).as_deref(),
-                Some("admit a missing value with `type_option()` in the type")
+                Some("admit a missing value with `na = TRUE` in the type")
+            );
+        }
+        // An absent value of an atomic type, and one of a type whose value is a
+        // whole object.
+        let vector = FieldType::Vec {
+            element: Box::new(FieldType::Logical),
+            min_length: None,
+            max_length: None,
+            unique: false,
+        };
+        for (ty, r, neutral) in [
+            (FieldType::Logical, "na = TRUE", "na = true"),
+            (vector, "type_option()", "R8::option()"),
+        ] {
+            assert_eq!(
+                both(
+                    &problem("missing_value", Some(Problem::Type(Box::new(ty)))),
+                    None,
+                    NONE
+                ),
+                [r, neutral].map(|w| Some(format!("admit a missing value with `{w}` in the type")))
             );
         }
         let order = problem("levels_order", Some(levels()));
@@ -542,7 +579,7 @@ mod tests {
                 None
             );
         }
-        // A factor's missing code takes no `missing = TRUE` in R8's own type.
+        // A factor's missing code takes no `na = TRUE` in R8's own type.
         assert_eq!(
             one(
                 problem("missing_value", Some(Problem::PresentCode)),
@@ -604,8 +641,8 @@ mod tests {
         assert_eq!(
             both(&code, None, NONE),
             [
-                Some("admit a missing code with `missing = TRUE` in the factor type".into()),
-                Some("admit a missing code with `missing = true` in the factor type".into()),
+                Some("admit a missing code with `na = TRUE` in the factor type".into()),
+                Some("admit a missing code with `na = true` in the factor type".into()),
             ]
         );
     }

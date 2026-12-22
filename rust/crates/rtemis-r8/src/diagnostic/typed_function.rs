@@ -9,7 +9,7 @@
 //!
 //! ```text
 //! `mad(alpha)`: `mad()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
-//!   Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) stats::mad(x), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
+//!   Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
 //! ```
 //!
 //! The host gives the function's parameters, what each takes in the call, and
@@ -18,8 +18,8 @@
 //! column, or the columns that an `each()` selects, takes their cells
 //! ([`cells_type`]); a parameter that takes a constant is of the constant's
 //! type. Any other parameter takes the cells of a computed double column, and
-//! the result is of that column's type, `option(double(infinite = true, nan =
-//! true))`: the suggestion names each of them to check.
+//! the result is of that column's type, `double(infinite = true, nan =
+//! true, na = true)`: the suggestion names each of them to check.
 //!
 //! spec: R8/raven#summaries
 
@@ -92,7 +92,7 @@ pub struct CalcHostFunction {
 /// base type, `type_option()` of it where the column admits a missing cell, a
 /// double with the infinities and `NaN` that the column admits, and a
 /// date-time in the column's zone; a factor column gives `type_factor_open()`
-/// of its order, which takes the cells as one factor, with `missing = TRUE`
+/// of its order, which takes the cells as one factor, with `na = TRUE`
 /// where the column admits a missing cell. The column's bounds, set
 /// of values, and pattern are left out, so that the parameter takes the cells
 /// of any column of the base type. `None` for a type that is no column type.
@@ -320,7 +320,7 @@ mod tests {
         assert_eq!(
             d.render(&RSyntax),
             "`mad(alpha, constant = 1)`: `mad()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]\n  \
-             Suggestion: mad <- new_function(\"mad\", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE)))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type"
+             Suggestion: mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type"
         );
         assert_eq!(
             Diagnostic::condition(&f, &Neutral).headline,
@@ -328,7 +328,7 @@ mod tests {
         );
         assert_eq!(
             d.suggestions[0].text(&Neutral),
-            "mad = new_function(\"mad\", fn(x: vec(option(double(infinite = true, nan = true))), constant: double()) stats::mad(x, constant = constant), return_type = option(double(infinite = true, nan = true))) declares it as a typed function; check its return type"
+            "mad = new_function(\"mad\", fn(x: vec(double(infinite = true, nan = true, na = true)), constant: double()) stats::mad(x, constant = constant), return_type = double(infinite = true, nan = true, na = true)) declares it as a typed function; check its return type"
         );
     }
 
@@ -355,7 +355,7 @@ mod tests {
         let doubles = each(json!(["base_type", ["double"]]));
         assert_eq!(
             declared(Takes::Each(doubles.clone()), Some(columns())),
-            "cv = new_function(\"cv\", fn(x: vec(option(double(infinite = true, nan = true)))) sd(x) / mean(x), return_type = option(double(infinite = true, nan = true))) declares it as a typed function; check its return type"
+            "cv = new_function(\"cv\", fn(x: vec(double(infinite = true, nan = true, na = true))) sd(x) / mean(x), return_type = double(infinite = true, nan = true, na = true)) declares it as a typed function; check its return type"
         );
         // Columns of two types, no table, and an expression leave the type to
         // check.
@@ -368,7 +368,7 @@ mod tests {
         ] {
             assert_eq!(
                 declared(takes, columns),
-                "cv = new_function(\"cv\", fn(x: vec(option(double(infinite = true, nan = true)))) sd(x) / mean(x), return_type = option(double(infinite = true, nan = true))) declares it as a typed function; check its return type and the type of `x`"
+                "cv = new_function(\"cv\", fn(x: vec(double(infinite = true, nan = true, na = true))) sd(x) / mean(x), return_type = double(infinite = true, nan = true, na = true)) declares it as a typed function; check its return type and the type of `x`"
             );
         }
     }
@@ -396,7 +396,7 @@ mod tests {
         };
         assert_eq!(
             Diagnostic::condition(&f, &RSyntax).suggestions[0].text(&RSyntax),
-            "top <- new_function(\"top\", function(f = arg(type_factor_open(missing = TRUE)), k = arg(type_integer(), default = 1L)) {\n    names(sort(table(f), decreasing = TRUE))[k]\n}, return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type"
+            "top <- new_function(\"top\", function(f = arg(type_factor_open(na = TRUE)), k = arg(type_integer(), default = 1L)) {\n    names(sort(table(f), decreasing = TRUE))[k]\n}, return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type"
         );
     }
 
@@ -491,7 +491,7 @@ mod tests {
                     ordered: false,
                     missing: true,
                 },
-                "type_factor_open(missing = TRUE)",
+                "type_factor_open(na = TRUE)",
             ),
             (
                 FieldType::Vec {
@@ -500,7 +500,7 @@ mod tests {
                     max_length: None,
                     unique: true,
                 },
-                "type_vec(type_option(type_date()), min_length = 1L, unique = TRUE)",
+                "type_vec(type_date(na = TRUE), min_length = 1L, unique = TRUE)",
             ),
         ];
         for (ty, text) in cases {

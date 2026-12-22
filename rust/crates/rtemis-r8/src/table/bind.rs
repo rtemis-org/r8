@@ -12,7 +12,7 @@
 use std::borrow::Cow;
 
 use crate::access::HostZone;
-use crate::diagnostic::call::{CallExpr, call, field_type, reference};
+use crate::diagnostic::call::{CallExpr, call, column_type, reference};
 use crate::diagnostic::tables::TableRefusal;
 use crate::diagnostic::{Received, Suggestion};
 use crate::ir::{ColumnDef, FieldType, RuleDef, TableDef};
@@ -92,7 +92,7 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
             .or_else(|| values[k].1.stored_type(i).map(Cow::Borrowed))
             .or_else(|| held_type(k, i).map(Cow::Owned));
         ty.as_deref()
-            .and_then(field_type)
+            .and_then(column_type)
             .map_or_else(|| "another type".to_string(), |d| syntax.call(&d))
     };
     let differing = |k: usize,
@@ -205,7 +205,7 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
                 "R8::to_raven",
                 &[
                     ("x", reference("x")),
-                    ("types", CallExpr::record([(column, field_type(&ty)?)])),
+                    ("types", CallExpr::record([(column, column_type(&ty)?)])),
                     ("reorder_levels", CallExpr::from(true)),
                 ],
             ),

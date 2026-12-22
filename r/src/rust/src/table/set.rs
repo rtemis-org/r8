@@ -451,7 +451,7 @@ impl Call {
     /// the name of the one column of a call of one column, whose type `types`
     /// does not state; and `table`, `TRUE`, since the inputs are columns. A
     /// missing value of a column whose type `types` states takes the
-    /// suggestion of its type in `type_option()`
+    /// suggestion of its type with `na = TRUE`
     /// (`rtemis_r8::table::part::with_stated_types()`).
     fn problems(
         &self,

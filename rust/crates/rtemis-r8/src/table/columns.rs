@@ -29,7 +29,7 @@ pub const COLUMN_NAMES: [&str; 8] = [
 /// [`COLUMN_NAMES`].
 const COLUMN_DESCRIPTIONS: [&str; 8] = [
     "The column's name.",
-    "The column's base type: its type without type_option() and without its constraints.",
+    "The column's base type: its type without its constraints and without `na = TRUE`.",
     "The text of the column's type.",
     "The column's unit.",
     "The column's description.",

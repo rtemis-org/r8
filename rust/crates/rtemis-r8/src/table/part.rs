@@ -411,14 +411,15 @@ mod computed_type_tests {
 
 /// The problems `errors` of the columns that `r8set()` sets, each missing
 /// value of a column whose type `types` states with the suggestion that
-/// admits it, the type in `type_option()`: `type_option()` of the caller's
-/// own expression of the column's element of `types` where the host passes it
-/// (`stated`: `r8set(x, types = list(k = type_option(type_factor(levels =
-/// lv))))` in R); else the call of the type, `r8set(x, types = list(k =
-/// type_option(type_double())))`, where it holds at most
-/// [`crate::problem::SUGGESTED`] values ([`crate::diagnostic::call::suggested`]);
-/// and otherwise the action in the words of the syntax `s`, "wrap the type of
-/// `k` in `type_option()`, which admits the missing values".
+/// admits it, the type with the argument `na`: the caller's own call of the
+/// type's constructor with the argument, which the host gives (`stated`:
+/// `r8set(x, types = list(k = type_factor(levels = lv, na = TRUE)))` in R)
+/// where the column's element of `types` is such a call; else the type written
+/// in full, `r8set(x, types = list(k = type_double(na = TRUE)))`, where it
+/// holds at most [`crate::problem::SUGGESTED`] values
+/// ([`crate::diagnostic::call::suggested`]); and otherwise the action in the
+/// words of the syntax `s`, "state the type of `k` with `na = TRUE`, which
+/// admits the missing values".
 /// spec: R8/class-system#writes
 pub fn with_stated_types(
     errors: &[ValueError],
@@ -427,7 +428,7 @@ pub fn with_stated_types(
     s: &dyn crate::problem::Syntax,
 ) -> Vec<ValueError> {
     use crate::diagnostic::Suggestion;
-    use crate::diagnostic::call::{call, field_type, reference, suggested};
+    use crate::diagnostic::call::{call, column_type, logical, reference, suggested};
     use crate::ir::FieldType;
     let admitting = |name: &str| {
         let ty = match types.get(name)? {
@@ -437,17 +438,17 @@ pub fn with_stated_types(
             },
         };
         let written = match stated(name) {
-            Some(e) => call("R8::option", &[("type", e)]),
-            None => field_type(&ty)?,
+            Some(e) => e,
+            None => column_type(&ty)?,
         };
         let list = call("base::list", &[(name, written)]);
         let set = call("R8::set", &[("x", reference("x")), ("types", list)]);
         Some(match suggested(set) {
             Some(set) => Suggestion::call(set, "admits the missing values"),
             None => Suggestion::words(format!(
-                "wrap the type of {} in `{}`, which admits the missing values",
+                "state the type of {} with `{}`, which admits the missing values",
                 s.name(name),
-                s.function("R8::option")
+                crate::diagnostic::messages::named_argument(s, "na", &logical(true))
             )),
         })
     };
@@ -472,7 +473,7 @@ mod set_types_tests {
     use crate::problem::{RSyntax, Segment};
 
     #[test]
-    fn a_missing_value_of_a_stated_type_suggests_its_option() {
+    fn a_missing_value_of_a_stated_type_suggests_the_argument_na() {
         let types = std::collections::HashMap::from([(
             "n".to_string(),
             FieldType::Double(Default::default()),
@@ -489,18 +490,17 @@ mod set_types_tests {
                 .as_ref()
                 .map(|s| s.text(&RSyntax))
                 .as_deref(),
-            Some(
-                "r8set(x, types = list(n = type_option(type_double()))) admits the missing values"
-            )
+            Some("r8set(x, types = list(n = type_double(na = TRUE))) admits the missing values")
         );
     }
 
-    /// The caller's own expression of the element of `types` is the type
-    /// that the suggestion wraps, whatever its length, and the caller's
-    /// expression of `x` names the table.
+    /// The caller's own call of the type's constructor, with the argument
+    /// `na`, is the type that the suggestion writes, whatever its length, and
+    /// the caller's expression of `x` names the table; without such a call, a
+    /// type of more than `SUGGESTED` values takes the action in words.
     #[test]
-    fn the_caller_s_expression_of_the_type_is_wrapped() {
-        use crate::diagnostic::call::{member, source, variable};
+    fn the_caller_s_call_of_the_type_takes_the_argument_na() {
+        use crate::diagnostic::call::{source, variable};
         use crate::problem::Syntax;
         let types = std::collections::HashMap::from([(
             "site".to_string(),
@@ -515,18 +515,17 @@ mod set_types_tests {
             segments: vec![Segment::Column("site".to_string())],
             ..Default::default()
         };
-        let stated = |n: &str| (n == "site").then(|| source("type_factor(levels = lv)"));
+        let stated = |n: &str| (n == "site").then(|| source("type_factor(levels = lv, na = TRUE)"));
         let out = with_stated_types(&[e], &types, &stated, &RSyntax);
         let call = out[0].suggestion.as_ref().unwrap().call.clone().unwrap();
         assert_eq!(
             RSyntax.call(&call.with_arguments(&|n| (n == "x").then(|| variable("dat")))),
-            "r8set(dat, types = list(site = type_option(type_factor(levels = lv))))"
+            "r8set(dat, types = list(site = type_factor(levels = lv, na = TRUE)))"
         );
-        let stated = |n: &str| (n == "site").then(|| member(variable("tys"), "site"));
-        let out = with_stated_types(&out, &types, &stated, &RSyntax);
+        let out = with_stated_types(&out, &types, &|_| None, &RSyntax);
         assert_eq!(
             out[0].suggestion.as_ref().unwrap().text(&RSyntax),
-            "r8set(x, types = list(site = type_option(tys$site))) admits the missing values"
+            "state the type of `site` with `na = TRUE`, which admits the missing values"
         );
     }
 
@@ -535,7 +534,7 @@ mod set_types_tests {
     /// document and is written in each syntax.
     #[test]
     fn the_suggestion_reads_back_from_its_document_in_each_syntax() {
-        use crate::diagnostic::call::{CallExpr, member, variable};
+        use crate::diagnostic::call::{CallExpr, variable};
         use crate::problem::{Neutral, Syntax};
         let types = std::collections::HashMap::from([(
             "site".to_string(),
@@ -546,27 +545,26 @@ mod set_types_tests {
             segments: vec![Segment::Column("site".to_string())],
             ..Default::default()
         };
-        let stated = |n: &str| (n == "site").then(|| member(variable("my types"), "if"));
-        let out = with_stated_types(&[e], &types, &stated, &RSyntax);
+        let out = with_stated_types(&[e], &types, &|_| None, &RSyntax);
         let call = out[0].suggestion.as_ref().unwrap().call.clone().unwrap();
-        let call = call.with_arguments(&|n| (n == "x").then(|| variable("dat")));
+        let call = call.with_arguments(&|n| (n == "x").then(|| variable("my table")));
         let read = CallExpr::from_document(&call.to_document()).unwrap();
         assert_eq!(read, call);
         assert_eq!(
             RSyntax.call(&read),
-            "r8set(dat, types = list(site = type_option(`my types`$`if`)))"
+            "r8set(`my table`, types = list(site = type_character(na = TRUE)))"
         );
         assert_eq!(
             Neutral.call(&read),
-            r#"set(dat, types = list(site = option(`my types`["if"])))"#
+            "set(`my table`, types = list(site = character(na = true)))"
         );
     }
 
-    /// A suggestion holds the whole call of a factor of 50 levels, and a
-    /// factor of 51 takes the action in words, so that no suggestion grows
+    /// A suggestion holds the whole call of a factor of 49 levels, which holds
+    /// 50 values with its argument `na`, and a factor of 50 takes the action in words, so that no suggestion grows
     /// with the levels.
     #[test]
-    fn a_type_of_more_than_suggested_values_is_wrapped_in_words() {
+    fn a_type_of_more_than_suggested_values_is_stated_in_words() {
         let suggestion = |n: usize| {
             let levels = (1..=n).map(|i| format!("L{i:02}").into()).collect();
             let types = std::collections::HashMap::from([(
@@ -585,17 +583,15 @@ mod set_types_tests {
             let out = with_stated_types(&[e], &types, &|_| None, &RSyntax);
             out[0].suggestion.as_ref().unwrap().text(&RSyntax)
         };
-        let full = suggestion(crate::problem::SUGGESTED);
-        assert!(full.starts_with(
-            "r8set(x, types = list(site = type_option(type_factor(levels = c(\"L01\", "
-        ));
+        let full = suggestion(crate::problem::SUGGESTED - 1);
+        assert!(full.starts_with("r8set(x, types = list(site = type_factor(levels = c(\"L01\", "));
         assert!(
-            full.ends_with("\"L50\"))))) admits the missing values"),
+            full.ends_with("\"L49\"), na = TRUE))) admits the missing values"),
             "{full}"
         );
         assert_eq!(
-            suggestion(crate::problem::SUGGESTED + 1),
-            "wrap the type of `site` in `type_option()`, which admits the missing values"
+            suggestion(crate::problem::SUGGESTED),
+            "state the type of `site` with `na = TRUE`, which admits the missing values"
         );
     }
 

@@ -457,7 +457,7 @@ impl<'l, S: Write> Describe<'l, S> {
             _ if v.is_absent() => Err(value_error(
                 "r8d_value",
                 format!(
-                    "{} is absent, and its type is not `type_option()`",
+                    "{} is absent, and its type admits no absent value",
                     self.place()
                 ),
             )),

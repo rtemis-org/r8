@@ -2434,7 +2434,7 @@ pub fn document_columns<'a, N: Node<'a>, C: crate::ir::Column>(
 fn needs_type(name: &str) -> Form {
     Form::new(
         "column_type",
-        format!("column `{name}` of an open table needs its type in `$columns`: a scalar, a factor, or type_option() of one"),
+        format!("column `{name}` of an open table needs its type in `$columns`: a scalar or a factor, or the option of one"),
     )
     .at(format!("/$columns/{}", esc(name)))
 }

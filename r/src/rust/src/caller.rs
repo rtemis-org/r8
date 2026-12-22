@@ -101,19 +101,60 @@ pub(crate) fn argument(name: &str) -> Option<CallExpr> {
     language(name).and_then(|e| expression(unsafe { e.get() }))
 }
 
-/// The element `column` of the caller's argument `types` of `r8set()`: the
-/// argument `column` of a `list()` written in the call, or the member `column`
-/// of a name or a member, `tys$site`; `None` for any other expression, such as
-/// the value that `do.call()` gives. spec: R8/class-system#writes
+/// The constructors of a column's type, each of which takes `na`.
+const COLUMN_CONSTRUCTORS: [&str; 10] = [
+    "type_logical",
+    "type_integer",
+    "type_double",
+    "type_character",
+    "type_date",
+    "type_posixct",
+    "type_posixct_open",
+    "type_civil_datetime",
+    "type_factor",
+    "type_factor_open",
+];
+
+/// The element `column` of the caller's argument `types` of `r8set()` with
+/// `na = TRUE`: the caller's own call of a type's constructor in a `list()`
+/// written in the call, `type_factor(levels = lv)`, with the argument added,
+/// `type_factor(levels = lv, na = TRUE)`; `None` for any other expression,
+/// such as `tys$site` and the value that `do.call()` gives, whose type the
+/// core writes in full. spec: R8/class-system#writes
 pub(crate) fn stated_type(column: &str) -> Option<CallExpr> {
     let types = language("types")?;
     let x = unsafe { types.get() };
-    if sexptype(x) == SEXPTYPE::LANGSXP && is_symbol(unsafe { CAR(x) }, "list") {
-        let elements = crate::params::pairs(unsafe { CDR(x) });
-        let (_, e) = elements.into_iter().find(|(k, _)| k == column)?;
-        return expression(e);
+    if sexptype(x) != SEXPTYPE::LANGSXP || !is_symbol(unsafe { CAR(x) }, "list") {
+        return None;
     }
-    Some(member(object(x)?, column))
+    let elements = crate::params::pairs(unsafe { CDR(x) });
+    let (_, e) = elements.into_iter().find(|(k, _)| k == column)?;
+    if sexptype(e) != SEXPTYPE::LANGSXP || !is_constructor(unsafe { CAR(e) }) {
+        return None;
+    }
+    let mut parts = vec![(String::new(), unsafe { Robj::from_sexp(CAR(e)) })];
+    parts.extend(
+        crate::params::pairs(unsafe { CDR(e) })
+            .into_iter()
+            .filter(|(k, _)| k != "na")
+            .map(|(k, a)| (k, unsafe { Robj::from_sexp(a) })),
+    );
+    parts.push(("na".to_string(), true.into()));
+    let with_na = call!("as.call", List::from_pairs(parts)).ok()?;
+    let mut n = Vec::new();
+    lengths(e, &mut n);
+    caller_code(&one_line(unsafe { with_na.get() })?, &n)
+}
+
+/// Whether the head `f` of a call is one of [`COLUMN_CONSTRUCTORS`], by its
+/// name or as `R8::type_double`.
+fn is_constructor(f: SEXP) -> bool {
+    let name = match sexptype(f) {
+        SEXPTYPE::SYMSXP => f,
+        SEXPTYPE::LANGSXP if is_symbol(unsafe { CAR(f) }, "::") => unsafe { CAR(CDR(CDR(f))) },
+        _ => return false,
+    };
+    sexptype(name) == SEXPTYPE::SYMSXP && COLUMN_CONSTRUCTORS.contains(&&*symbol_name(name))
 }
 
 /// The unevaluated argument `name` of the call whose body runs, read by

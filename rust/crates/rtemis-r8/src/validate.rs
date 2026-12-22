@@ -2754,9 +2754,9 @@ impl<'l> Validator<'l, '_> {
     /// A factor of the type `ty`. With declared levels, a cell's path is its index; with
     /// levels from the data, its index under `codes`. `cells_optional` admits
     /// a missing code, as an `option()` table column and a factor type of
-    /// `missing = TRUE` do. `column` marks the cells of a table column, whose
+    /// `na = TRUE` do. `column` marks the cells of a table column, whose
     /// missing cell a column type admits by `option()`; a missing code of a
-    /// factor value carries the suggestion of `missing = TRUE`.
+    /// factor value carries the suggestion of `na = TRUE`.
     fn factor<'a, A: Access<'a>>(
         &mut self,
         ty: &FieldType,
@@ -3371,7 +3371,7 @@ impl<'l> Validator<'l, '_> {
                 Ok(_) => self.error(
                     "column_type",
                     &P::Raw(path, &format!("/$columns/{}", esc(k))),
-                    format!("column `{k}` of an open table needs its type in `$columns`: a scalar, a factor, or type_option() of one"),
+                    format!("column `{k}` of an open table needs its type in `$columns`: a scalar or a factor, or the option of one"),
                 ),
                 Err(f) => match v.column_kind(k, *x) {
                     // A factor column that stores no type: the check of its

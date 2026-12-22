@@ -1551,9 +1551,9 @@ impl Compiler<'_> {
                     typed(&q),
                     "returns",
                     phrase![
-                        "one logical, integer, double, string, date, date-time, or civil date-time, or ",
-                        Part::Function("R8::option"),
-                        " of one",
+                        "one logical, integer, double, string, date, date-time, or civil date-time, with ",
+                        Part::Argument("na", Box::new(crate::diagnostic::call::logical(true))),
+                        " or without it",
                     ],
                 )
                 .found(found)

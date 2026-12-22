@@ -626,7 +626,10 @@ pub fn typed_function(
 
 /// The call document of the field type `ty`, a call of R8's type
 /// constructors with each member that the type states, such as
-/// `R8::vec(R8::option(R8::double(infinite = true)))`. `None` for a type that
+/// `R8::vec(R8::double(infinite = true, na = true))`: an option of an atomic
+/// type is the type's call with the argument `na`, as is a factor type whose
+/// codes may be missing. A type of a column is written by [`column_type`].
+/// `None` for a type that
 /// is neither a column's type nor a vector or an option of one, such as a
 /// matrix, a map, or a struct, and for a bound or a value that is not finite.
 pub fn field_type(ty: &FieldType) -> Option<CallExpr> {
@@ -743,6 +746,13 @@ pub fn field_type(ty: &FieldType) -> Option<CallExpr> {
             flag(&mut a, "unique", *unique);
             "R8::vec"
         }
+        FieldType::Option { inner } if inner.is_scalar() => {
+            let mut atomic = field_type(inner)?;
+            if let CallExpr::Call { arguments, .. } = &mut atomic {
+                arguments.push(("na".to_string(), logical(true)));
+            }
+            return Some(atomic);
+        }
         FieldType::Option { inner } => {
             a.push(("type", field_type(inner)?));
             "R8::option"
@@ -750,6 +760,14 @@ pub fn field_type(ty: &FieldType) -> Option<CallExpr> {
         _ => return None,
     };
     Some(call(function, &a))
+}
+
+/// The call document of the column type `ty` of the IR, as [`field_type`]
+/// writes a field type: a factor column with missing cells is the factor type
+/// with the argument `na` ([`crate::ir::declared_column_type`]).
+/// spec: R8/class-system#factors
+pub fn column_type(ty: &FieldType) -> Option<CallExpr> {
+    field_type(&crate::ir::declared_column_type(ty))
 }
 
 /// Whether `v` is written as one element of a host's vector: a string, a
