@@ -11,7 +11,7 @@
 //! spec: R8/cleanup#the-calls-of-suggestions
 
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::RefCell;
 
 use extendr_api::prelude::*;
 use extendr_ffi::{CAR, CDR, R_GetCurrentEnv, R_MissingArg, R_NilValue, SEXP, SEXPTYPE};
@@ -24,40 +24,73 @@ use crate::fieldtype::symbol_name;
 use crate::rview::{sexptype, string_elt, xlen};
 
 thread_local! {
-    static FRAME: Cell<SEXP> = const { Cell::new(std::ptr::null_mut()) };
+    static FRAMES: RefCell<Held<SEXP>> = const { RefCell::new(Held(Vec::new())) };
 }
 
-/// The frame of the body that runs, held from [`Frame::enter`] to its drop,
-/// which restores the frame of the body that called it. The frame is valid
+/// The most frames that [`FRAMES`] holds; past it, [`Held::enter`] removes
+/// the older half, so that the frames that jumps leave do not accumulate over
+/// a session. A refusal of a body whose frame is removed names its
+/// parameters, as a refusal outside a body does.
+const HELD: usize = 1024;
+
+/// The frames of the bodies that run, the latest last.
+struct Held<T>(Vec<T>);
+
+impl<T: Copy + PartialEq> Held<T> {
+    /// Holds `frame` -> its position, which [`Held::leave`] takes.
+    fn enter(&mut self, frame: T) -> usize {
+        if self.0.len() >= HELD {
+            self.0.drain(..HELD / 2);
+        }
+        self.0.push(frame);
+        self.0.len() - 1
+    }
+
+    /// Removes the frame at `at` and every frame held after it.
+    fn leave(&mut self, at: usize) {
+        self.0.truncate(at.min(self.0.len()));
+    }
+
+    /// Whether `frame` is held.
+    fn holds(&self, frame: T) -> bool {
+        self.0.iter().rev().any(|&held| held == frame)
+    }
+}
+
+/// The guard of the frame of a body that runs, held from [`Frame::enter`] to
+/// its drop, which removes it and every frame held after it. A frame is valid
 /// only while its call runs, and is read only when a refusal is written and
 /// only while it equals `R_GetCurrentEnv()` ([`current()`]). A jump out of a
 /// body by `longjmp`, such as an interrupt or an error of R's API inside the
-/// body, skips the drop and leaves the frame of the ended call held; that
-/// rule keeps it unread, since the next body's guard holds that body's own
-/// frame, and a refusal outside a body is written in a frame of a call that
-/// still runs. Where the collector has freed the ended frame and R gives its
-/// address to a new frame, a refusal written outside a body in that new frame
-/// reads that frame's own arguments.
+/// body, skips the drop and leaves the frame of the ended call held until the
+/// drop of the body that called it; that rule keeps it unread, since a body
+/// that catches the jump, such as a map that catches an error of the function
+/// it calls, finds its own frame below it, and a refusal outside a body is
+/// written in a frame of a call that still runs. Where the collector has
+/// freed an ended frame and R gives its address to a new frame, a refusal
+/// written outside a body in that new frame reads that frame's own
+/// arguments.
 /// spec: R8/cleanup#the-calls-of-suggestions
-pub(crate) struct Frame(SEXP);
+pub(crate) struct Frame(usize);
 
 impl Frame {
     /// The current frame -> the guard that holds it for the body that starts.
     pub(crate) fn enter() -> Frame {
-        Frame(FRAME.with(|f| f.replace(unsafe { R_GetCurrentEnv() })))
+        Frame(FRAMES.with(|f| f.borrow_mut().enter(unsafe { R_GetCurrentEnv() })))
     }
 }
 
 impl Drop for Frame {
     fn drop(&mut self) {
-        FRAME.with(|f| f.set(self.0));
+        FRAMES.with(|f| f.borrow_mut().leave(self.0));
     }
 }
 
-/// The frame of the body that runs, where it is the current frame.
+/// The frame of the body that runs, where it is the current frame: a held
+/// frame that equals `R_GetCurrentEnv()`.
 fn current() -> Option<SEXP> {
-    let held = FRAME.with(Cell::get);
-    (!held.is_null() && held == unsafe { R_GetCurrentEnv() }).then_some(held)
+    let env = unsafe { R_GetCurrentEnv() };
+    FRAMES.with(|f| f.borrow().holds(env)).then_some(env)
 }
 
 /// `name`, a parameter of the function whose body runs -> the caller's
@@ -201,4 +234,34 @@ pub(crate) fn problems(errors: &[ValueError]) -> Vec<ValueError> {
 /// Writes the call of `s` with the caller's expressions of its arguments.
 fn written(s: &mut Suggestion) {
     s.call = s.call.take().map(|c| c.with_arguments(&argument));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A body that catches the jump out of a nested body finds its own frame,
+    /// which the single frame held by the nested body's guard hid; its drop
+    /// removes the nested body's frame.
+    #[test]
+    fn a_body_finds_its_frame_after_a_nested_bodys_jump() {
+        let mut held = Held(Vec::new());
+        let outer = held.enter(1usize);
+        held.enter(2);
+        // The nested body's guard is never dropped: a jump skipped it.
+        assert!(held.holds(1) && held.holds(2));
+        held.leave(outer);
+        assert!(!held.holds(1) && !held.holds(2));
+    }
+
+    /// The frames that jumps leave at the top level are bounded.
+    #[test]
+    fn the_frames_that_jumps_leave_are_bounded() {
+        let mut held = Held(Vec::new());
+        for frame in 0..10 * HELD {
+            held.enter(frame);
+        }
+        assert!(held.0.len() <= HELD);
+        assert!(held.holds(10 * HELD - 1));
+    }
 }
