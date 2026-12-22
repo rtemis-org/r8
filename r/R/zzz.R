@@ -511,9 +511,9 @@ r8convert <- function(
 #' The sources of the `From` impls that could convert a value, for a refusal
 #'
 #' In the order in which `r8convert()` prefers them: an R8 value's type, then
-#' its ancestors, nearest first; an object's class vector, as `.class2()` gives
-#' it, with an S4 object's superclasses; or the base keys of an object without a
-#' class (`r8_base_keys()`).
+#' its ancestors, nearest first, and `R8::Raven` for a table; an object's class
+#' vector, as `.class2()` gives it, with an S4 object's superclasses; or the
+#' base keys of an object without a class (`r8_base_keys()`).
 #'
 #' @param x Any object.
 #' @param ancestors Character: The ancestors of the type of the R8 value `x`.
@@ -524,7 +524,9 @@ r8convert <- function(
 #' @noRd
 from_sources <- function(x, ancestors = character()) {
   if (is_value(x)) {
-    c(value_type(x), ancestors)
+    # Every table is a raven, the open table of no declared column.
+    raven <- if (inherits(x, "r8_table")) "R8::Raven"
+    unique(c(value_type(x), ancestors, raven))
   } else if (is.list(f <- dispatch_facts(x))) {
     gsub("\"", "", r8_base_keys(f[["typeof"]], f[["dims"]]), fixed = TRUE)
   } else {

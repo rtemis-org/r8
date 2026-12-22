@@ -622,7 +622,7 @@ fn r8_classes_named(key: crate::utf8::Utf8, method: Robj) -> Result<Vec<String>>
 /// @noRd
 #[extendr]
 fn r8_from_key(target: crate::utf8::Utf8, types: Robj, chains: List) -> Result<Robj> {
-    use rtemis_r8::ir::{ImplKey, TypeRef, dispatch::Arg};
+    use rtemis_r8::ir::{ImplKey, dispatch::Arg};
     use rtemis_r8::resolution::DispatchRefusal;
     let target = QualifiedName::parse(&target).map_err(|e| fail(e.to_string()))?;
     let args = dispatch_args(&types, &chains)?;
@@ -635,14 +635,6 @@ fn r8_from_key(target: crate::utf8::Utf8, types: Robj, chains: List) -> Result<R
             .collect()
     };
     Ok(match snapshot()?.convert_source(&target, arg) {
-        // An impl of `From(Raven)` converts a raven, and no value of another
-        // table type (slice Re of cleanup step 7 settles the chain of a table).
-        Ok(Some(k))
-            if matches!((arg, k.type_args.first()), (Arg::Type(t), Some(TypeRef::Named { name }))
-                if name != t && name.to_string() == rtemis_r8::ir::dispatch::RAVEN) =>
-        {
-            ().into()
-        }
         Ok(Some(k)) => k.text().into(),
         Ok(None) => ().into(),
         Err(DispatchRefusal::Ambiguous(a)) => list!(

@@ -257,6 +257,40 @@ test_that("r8to_raven() converts by the impl of From that is declared last", {
   })
 })
 
+test_that("an impl of From(Raven) converts every table", {
+  declare_in("tbfrom2", {
+    Tab <- new_table_type("Tab", columns = list(a = type_integer()))
+    Size <- new_struct(
+      "Size",
+      fields = list(rows = type_integer(), from = type_character())
+    )
+    tab <- Tab(a = 1:3)
+    # The refusal names every source that could convert the table.
+    e <- expect_error(
+      r8convert(tab, Size),
+      class = "r8_error_from_impl_missing"
+    )
+    expect_match(
+      conditionMessage(e),
+      "\"tbfrom2::Tab\", \"R8::Raven\"",
+      fixed = TRUE
+    )
+    e <- expect_error(
+      r8convert(r8to_raven(tab), Size),
+      class = "r8_error_from_impl_missing"
+    )
+    expect_match(conditionMessage(e), "for \"R8::Raven\"", fixed = TRUE)
+    as_size <- r8converter(Size)
+    implement(as_size, Raven) <- function(x) Size(rows = nrow(x), from = "any")
+    expect_identical(r8convert(r8to_raven(tab), Size)$from, "any")
+    expect_identical(r8convert(tab, Size), Size(rows = 3L, from = "any"))
+    # The table's own type is nearer.
+    implement(as_size, Tab) <- function(x) Size(rows = nrow(x), from = "Tab")
+    expect_identical(r8convert(tab, Size)$from, "Tab")
+    expect_identical(r8convert(r8to_raven(tab), Size)$from, "any")
+  })
+})
+
 test_that("r8to_raven() of a named list makes the columns of a raven", {
   # The list's vectors are the columns, as Raven() takes them by name: R8's
   # impl of From("list") for Raven, which r8convert() calls as well.
