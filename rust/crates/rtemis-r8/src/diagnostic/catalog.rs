@@ -298,6 +298,7 @@ pub static ENTRIES: &[Entry] = &[
     record("numbers_not_finite", Declaration, Severity::Error),
     record("object_altered_dispatch", Dispatch, Severity::Error),
     record("of_with_arguments", Declaration, Severity::Error),
+    record("option_atomic", Declaration, Severity::Error),
     record("operator_of_value", Dispatch, Severity::Error),
     record(
         "package_declarations_disagree",

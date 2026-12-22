@@ -162,6 +162,15 @@ pub enum BuildError {
     },
     /// A field type argument that is not a field type or an R8 type.
     NotFieldType,
+    /// `type_option()` of an atomic type, or of one that admits its missing
+    /// value: the constructor of an atomic type declares that by its argument
+    /// `na` ([`with_na`]).
+    OptionAtomic {
+        /// The atomic type, without its missing value.
+        inner: Box<FieldType>,
+        /// Whether the type given admits its missing value already.
+        admits: bool,
+    },
     /// A rule ID that is not an R8 name.
     RuleId,
     /// A rule's description that is not one non-empty string.
@@ -339,6 +348,32 @@ impl Message for BuildError {
                 s.function("R8::btree_map"),
                 s.function("R8::index_map")
             ),
+            BuildError::OptionAtomic { inner, admits } => {
+                use crate::diagnostic::call::{field_type, suggested};
+                let option = s.function("R8::option");
+                let admitting = with_na((**inner).clone(), true);
+                match field_type(&admitting).and_then(suggested) {
+                    Some(c) if *admits => format!(
+                        "`{option}` takes a type whose value is a whole object, such as a vector or a struct; `{}` admits its missing value already.",
+                        s.call(&c)
+                    ),
+                    None if *admits => format!(
+                        "`{option}` takes a type whose value is a whole object, such as a vector or a struct; the atomic type given admits its missing value already."
+                    ),
+                    Some(c) => format!(
+                        "`{option}` takes a type whose value is a whole object, such as a vector or a struct; an atomic type admits its missing value itself: write `{}`.",
+                        s.call(&c)
+                    ),
+                    None => format!(
+                        "`{option}` takes a type whose value is a whole object, such as a vector or a struct; an atomic type admits its missing value itself, with `{}` in its call.",
+                        crate::diagnostic::messages::named_argument(
+                            s,
+                            "na",
+                            &crate::diagnostic::call::logical(true)
+                        )
+                    ),
+                }
+            }
             BuildError::RuleId => format!(
                 "A rule's `id` is an R8 name, such as {}.",
                 string_literal(s, "COST_MAX")
@@ -472,7 +507,7 @@ impl fmt::Display for BuildError {
 impl BuildError {
     /// The codes that [`BuildError::code`] gives, each an entry of the
     /// catalog (`crate::diagnostic::catalog`).
-    pub const CODES: [&'static str; 47] = [
+    pub const CODES: [&'static str; 48] = [
         "number_invalid",
         "integer_invalid",
         "count_invalid",
@@ -496,6 +531,7 @@ impl BuildError {
         "variant_name_not_string",
         "strings_invalid",
         "not_field_type",
+        "option_atomic",
         "rule_id_invalid",
         "rule_description_invalid",
         "rule_operand_invalid",
@@ -553,6 +589,7 @@ impl BuildError {
             BuildError::VariantName => "variant_name_not_string",
             BuildError::NotStrings { .. } => "strings_invalid",
             BuildError::NotFieldType => "not_field_type",
+            BuildError::OptionAtomic { .. } => "option_atomic",
             BuildError::RuleId => "rule_id_invalid",
             BuildError::RuleDescription => "rule_description_invalid",
             BuildError::RuleOperand { .. } => "rule_operand_invalid",
@@ -883,6 +920,39 @@ pub fn option(inner: FieldType) -> Built<FieldType> {
     })
 }
 
+/// The kinds of the IR whose types are atomic ([`FieldType::is_scalar`]), by
+/// which a host tells an atomic type before it reads one.
+pub const ATOMIC_KINDS: [&str; 9] = [
+    "logical",
+    "integer",
+    "position",
+    "double",
+    "character",
+    "date",
+    "posixct",
+    "posixct_open",
+    "civil_datetime",
+];
+
+/// The refusal of `type_option(inner)` of a host's declaration where `inner`
+/// is an atomic type, or one that admits its missing value
+/// ([`BuildError::OptionAtomic`]): each atomic type has one spelling with its
+/// missing value, its constructor's argument `na`.
+/// spec: R8/class-system#declaring-types
+pub fn check_option(inner: &FieldType) -> Built<()> {
+    let (base, admits) = match inner {
+        FieldType::Option { inner } => (&**inner, true),
+        t => (t, false),
+    };
+    if base.is_scalar() {
+        return Err(BuildError::OptionAtomic {
+            inner: Box::new(base.clone()),
+            admits,
+        });
+    }
+    Ok(())
+}
+
 /// A field's fill policy from `field(compute = , context = )`: `compute`,
 /// the expression of a computed field, or `context`, a field that
 /// `r8resolve(x, context = )` fills; at most one.
@@ -1194,6 +1264,59 @@ pub fn call(op: super::Operator, args: Vec<Logic>) -> Logic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each kind of [`ATOMIC_KINDS`] is the kind of an atomic type, and
+    /// `type_option()` of it is refused with the type's call and `na = TRUE`,
+    /// or in words where the call holds more than `SUGGESTED` values.
+    #[test]
+    fn an_option_of_an_atomic_type_is_refused_with_its_call() {
+        use crate::problem::{Neutral, RSyntax, SUGGESTED};
+        for kind in ATOMIC_KINDS {
+            let ty: FieldType =
+                serde_json::from_value(serde_json::json!({ "kind": kind })).unwrap();
+            assert!(ty.is_scalar(), "{kind}");
+            for (t, end) in [
+                (ty.clone(), format!(": write `type_{kind}(na = TRUE)`.")),
+                (
+                    with_na(ty.clone(), true),
+                    format!("; `type_{kind}(na = TRUE)` admits its missing value already."),
+                ),
+            ] {
+                let e = check_option(&t).unwrap_err();
+                assert_eq!(e.code(), "option_atomic");
+                assert!(e.text(&RSyntax).ends_with(&end), "{}", e.text(&RSyntax));
+            }
+        }
+        let bounded = double(
+            Bounds {
+                min: Some(0.0),
+                ..Default::default()
+            },
+            false,
+            false,
+            None,
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            check_option(&bounded).unwrap_err().text(&Neutral),
+            "`R8::option()` takes a type whose value is a whole object, such as a vector or a struct; an atomic type admits its missing value itself: write `double(min = 0, na = true)`."
+        );
+        let values = (0..=SUGGESTED).map(|i| i.to_string()).collect();
+        assert!(
+            check_option(&character(None, Some(values)).unwrap())
+                .unwrap_err()
+                .text(&RSyntax)
+                .ends_with("admits its missing value itself, with `na = TRUE` in its call.")
+        );
+        for t in [
+            factor_open(false, true),
+            FieldType::Raw,
+            vec(logical(), None, None, false).unwrap(),
+        ] {
+            assert_eq!(check_option(&t), Ok(()));
+        }
+    }
     use crate::rules::read::{Kind, PathFound};
 
     /// A one-operand `all()` or `any()` suggests the call of two operands
@@ -1292,6 +1415,10 @@ mod tests {
                 arg: "levels".into(),
             },
             BuildError::NotFieldType,
+            BuildError::OptionAtomic {
+                inner: Box::new(FieldType::Logical),
+                admits: false,
+            },
             BuildError::RuleId,
             BuildError::RuleDescription,
             BuildError::RuleOperand { expr: text() },

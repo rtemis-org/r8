@@ -1389,7 +1389,10 @@ r8_ft_posixct_open <- function(round_to_microsecond, na) .Call(wrap__r8_ft_posix
 #' @noRd
 r8_ft_vec <- function(type, min_length, max_length, unique) .Call(wrap__r8_ft_vec, type, min_length, max_length, unique)
 
-#' `type_option()`.
+#' `type_option()`, which refuses an atomic type with its own call and
+#' `na = TRUE` (`option_atomic`, `rtemis_r8::ir::build::check_option()`). Only a
+#' type of an atomic kind is read, since a container may hold a large type.
+#' spec: R8/class-system#declaring-types
 #' @keywords internal
 #' @noRd
 r8_ft_option <- function(type) .Call(wrap__r8_ft_option, type)

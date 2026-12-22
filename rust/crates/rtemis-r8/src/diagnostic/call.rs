@@ -712,6 +712,7 @@ pub fn field_type(ty: &FieldType) -> Option<CallExpr> {
             "R8::posixct_open"
         }
         FieldType::CivilDatetime => "R8::civil_datetime",
+        FieldType::Position => "R8::position",
         FieldType::Factor {
             levels,
             ordered,

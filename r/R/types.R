@@ -743,7 +743,8 @@ type_subtype <- function(struct) {
 #' scalar `T`, such as [type_double()], and a list otherwise. Each of R8's
 #' types describes one value, so a vector is declared with `type_vec()`:
 #' `type_double()` is one double, and `type_vec(type_double())` a vector of
-#' doubles. `type_vec(type_option(T))` admits `NA` elements.
+#' doubles, whose elements may be `NA` where it is `type_vec(type_double(na =
+#' TRUE))`.
 #'
 #' @param type An `r8_field_type` or an R8 type: The element type.
 #' @param ... Must be empty. Marks the end of the positional parameters:
@@ -778,22 +779,29 @@ type_vec <- function(
 # %% type_option ----
 #' Optional field type
 #'
-#' `Option<T>`: a value of `T`, or its missing value. For one value of a scalar
-#' `T`, a logical, an integer, a double, a character, a date, a date-time, or a
-#' civil date-time, the missing value is R's typed `NA` of `T`'s storage, such
-#' as `NA_real_`, and a logical `NA` given for it is stored as the typed `NA`.
-#' For any other `T`, such as a vector, a factor, or a struct, it is `NULL`. The
-#' element type of a vector, a map, or a table's column that is an option
-#' admits `NA` elements or cells; a factor value with `NA` among its codes is
-#' of a factor type with `missing = TRUE` ([type_factor()]). A struct field of this type may declare who
-#' fills a missing value, with [field()]'s `compute` or `context`.
+#' `Option<T>`: a value of `T`, or `NULL`, where the value of `T` is a whole
+#' object, such as a vector, a factor, a matrix, a table, or a struct. A field
+#' of this type may declare who fills an absent value, with [field()]'s
+#' `compute` or `context`.
 #'
-#' @param type An `r8_field_type` or an R8 type: The type when present.
+#' One value of an atomic type, a logical, an integer, a double, a character, a
+#' date, a date-time, or a civil date-time, is missing as R's typed `NA`, such
+#' as `NA_real_`, which `na = TRUE` in the type's constructor admits:
+#' `type_double(min = 0, na = TRUE)`. A logical `NA` given for it is stored as
+#' the typed `NA`. `type_option()` of an atomic type is refused with that call
+#' (`option_atomic`). The elements of a vector, the values of a map, and the
+#' cells of a table's column of such a type may be `NA`, and
+#' `type_factor(levels, na = TRUE)` admits `NA` among a factor's codes.
+#'
+#' @param type An `r8_field_type` or an R8 type other than an atomic type: The
+#'   type when present.
 #'
 #' @return An `r8_field_type`.
 #'
 #' @examples
-#' type_option(type_integer(min = 1L))
+#' type_option(type_vec(type_double()))
+#' type_integer(min = 1L, na = TRUE)
+#' try(type_option(type_integer(min = 1L)))
 #'
 #' @export
 type_option <- function(type) {
@@ -805,8 +813,8 @@ type_option <- function(type) {
 #' R's own column types
 #'
 #' The type that a raven's column of R's vector of each kind has when no type
-#' is given ([r8to_raven()]): `type_option()` of a logical, an integer, a
-#' double that admits `Inf` and `NaN`, a character of any text, or a date. A
+#' is given ([r8to_raven()]): a logical, an integer, a double that admits `Inf`
+#' and `NaN`, a character of any text, or a date, each with `na = TRUE`. A
 #' column of one of these types stores no type, so
 #' `r8to_raven(x, types = list(v = type_r_double()))` is `r8to_raven(x)`.
 #' A factor's type states its levels ([type_factor()]) and a date-time's its
@@ -927,7 +935,7 @@ type_index_map <- function(type, ..., keys = NULL) {
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
-#' @param type An `r8_field_type` of a scalar type, or `type_option()` of one for
+#' @param type An `r8_field_type` of an atomic type, with `na = TRUE` for
 #'   missing cells; `NULL` for any element, in a dispatched position.
 #' @param nrow Optional Integer: The number of rows; `NULL` for any number.
 #' @param ncol Optional Integer: The number of columns; `NULL` for any number.
@@ -937,7 +945,7 @@ type_index_map <- function(type, ..., keys = NULL) {
 #' @return An `r8_field_type`.
 #'
 #' @examples
-#' type_matrix(type = type_option(type_double()), nrow = 2L)
+#' type_matrix(type = type_double(na = TRUE), nrow = 2L)
 #' type_matrix()
 #'
 #' @export
@@ -1007,8 +1015,8 @@ struct_columns <- function(kind, of, fn, alone) {
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
-#' @param type An `r8_field_type` of a scalar type, or `type_option()` of one;
-#'   `NULL` for any element, in a dispatched position.
+#' @param type An `r8_field_type` of an atomic type, with `na = TRUE` for
+#'   missing cells; `NULL` for any element, in a dispatched position.
 #' @param dim Optional Integer: The dimensions.
 #'
 #' @return An `r8_field_type`.
@@ -1063,8 +1071,8 @@ type_sparse_matrix <- function(
 # %% type_table ----
 #' Table field type
 #'
-#' A `data.frame` of equal-length columns, each a scalar type, a factor, or
-#' `type_option()` of one, with automatic row names. An open table also accepts
+#' A `data.frame` of equal-length columns, each of an atomic type or a factor
+#' type, with `na = TRUE` where a cell may be missing, with automatic row names. An open table also accepts
 #' columns its declaration does not name. A table's rules run once per row
 #' and read the row's columns by name. With `of`, a table whose columns are
 #' the fields of a struct. [new_table_type()] declares a table type with a name,

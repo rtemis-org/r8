@@ -908,13 +908,25 @@ fn r8_ft_r(kind: &str) -> extendr_api::Result<Robj> {
     Ok(field_type_list(&t))
 }
 
-/// `type_option()`.
+/// `type_option()`, which refuses an atomic type with its own call and
+/// `na = TRUE` (`option_atomic`, `rtemis_r8::ir::build::check_option()`). Only a
+/// type of an atomic kind is read, since a container may hold a large type.
+/// spec: R8/class-system#declaring-types
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_ft_option(r#type: Robj) -> Robj {
     let built = (|| {
         let inner = element(unsafe { r#type.get() })?;
+        let x = unsafe { inner.get() };
+        let atomic = |x: SEXP| {
+            crate::rview::list_member(x, "kind")
+                .and_then(|k| string_elt(k, 0).map(|k| build::ATOMIC_KINDS.contains(&&*k)))
+                .unwrap_or(false)
+        };
+        if atomic(x) || crate::rview::list_member(x, "inner").is_some_and(atomic) {
+            build::check_option(&field_type(x)?)?;
+        }
         Ok(container(
             "option",
             &[("inner", Some(Member::Object(&inner)))],
