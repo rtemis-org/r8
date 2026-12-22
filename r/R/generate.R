@@ -115,19 +115,10 @@ r8document_rust <- function(..., path = ".", check = FALSE) {
     foreign_refs(doc, path),
     replacement_refs(doc[["traits"]], namespace)
   )
-  .r8_render_refs[["types"]] <- stats::setNames(
-    doc[["types"]],
-    vapply(
-      doc[["types"]],
-      function(t) paste0(namespace, "::", t[["name"]]),
-      character(1)
-    )
-  )
   on.exit(
     {
       .r8_render_refs[["ptr"]] <- NULL
       .r8_render_refs[["map"]] <- NULL
-      .r8_render_refs[["types"]] <- NULL
     },
     add = TRUE
   )
@@ -162,11 +153,11 @@ r8document_rust <- function(..., path = ".", check = FALSE) {
 } # /R8::r8document_rust
 
 
-# While r8document_rust() renders: `map`, the R objects of the types and
-# traits of other namespaces that the rendered file names and those of its
-# replacement generics, and `types`, the IR of the document's types, both by
-# qualified name. `bare` is TRUE while a message renders a declaration, which
-# names each type and trait without its namespace.
+# While r8document_rust() renders: `ptr`, the package's exports table, and
+# `map`, the R objects of the types and traits of other namespaces that the
+# rendered file names and those of its replacement generics, by qualified
+# name. `bare` is TRUE while a message renders a declaration, which names
+# each type and trait without its namespace.
 .r8_render_refs <- new.env(parent = emptyenv())
 
 
@@ -339,10 +330,8 @@ render_document <- function(doc, pkg, codecs) {
     rust_stored <- paste0(ns, "::", t[["name"]]) %in% codecs
     if (is.null(t[["kind"]])) {
       render_trait(t, ns)
-    } else if (identical(t[["kind"]], "struct")) {
-      render_struct(t, ns, rust_stored)
     } else {
-      render_enum(t, ns, rust_stored)
+      declaration_lines(t[["name"]], ns, rust_stored)
     }
   })
   text <- c(
@@ -357,6 +346,35 @@ render_document <- function(doc, pkg, codecs) {
     if (nzchar(l)) strsplit(l, "\n", fixed = TRUE)[[1L]] else ""
   }))
 } # /R8::render_document
+
+
+# %% declaration_lines ----
+#' The lines of a struct's or an enum's declaration
+#'
+#' The core writes the lines from the declaration of `ns::name` that the
+#' exports table being rendered holds over the registry, or that the registry
+#' holds, and checks each default by R's read-back
+#' (`r8_declaration_source()`). A part without R source is refused with its
+#' record.
+#' spec: R8/cleanup#the-r-source-that-the-core-writes
+#'
+#' @param name Character: The type's name.
+#' @param ns Character: The namespace.
+#' @param rust_stored Logical: The type has a codec.
+#'
+#' @return Character: The lines.
+#'
+#' @keywords internal
+#' @noRd
+declaration_lines <- function(name, ns, rust_stored = FALSE) {
+  unwrap(r8_declaration_source(
+    .r8_render_refs[["ptr"]],
+    ns,
+    name,
+    rust_stored,
+    .r8_render_refs[["map"]]
+  ))
+} # /R8::declaration_lines
 
 
 # %% type_order ----
@@ -484,224 +502,6 @@ check_renderable <- function(x, members, declaration = NULL, field = NULL) {
   }
   invisible(NULL)
 } # /R8::check_renderable
-
-
-# %% render_struct ----
-#' The lines of a struct's declaration
-#'
-#' @param t List: The IR declaration.
-#' @param ns Character: The namespace.
-#' @param rust_stored Logical: The type has a codec.
-#'
-#' @return Character: The lines.
-#'
-#' @keywords internal
-#' @noRd
-render_struct <- function(t, ns, rust_stored) {
-  qname <- paste0(ns, "::", t[["name"]])
-  check_renderable(
-    t,
-    "extensions",
-    declaration = qname
-  )
-  # A child's declaration lists the fields and rules it adds; its constructor
-  # takes the inherited fields too.
-  own <- function(x) Filter(function(m) is.null(m[["inherited_from"]]), x)
-  fields <- own(t[["fields"]])
-  rules <- own(t[["rules"]])
-  params <- vapply(
-    t[["fields"]],
-    function(f) {
-      d <- f[["description"]]
-      paste0(
-        "#' @param ",
-        f[["name"]],
-        " ",
-        if (is.null(d) || !nzchar(d)) {
-          paste0("The field `", f[["name"]], "`.")
-        } else {
-          roxygen_text(d)
-        }
-      )
-    },
-    character(1)
-  )
-  args <- c(
-    deparse_string(t[["name"]]),
-    paste0("fields = ", render_fields(fields, ns, "  ")),
-    if (nzchar(t[["description"]] %||% "")) {
-      paste0("description = ", deparse_string(t[["description"]]))
-    },
-    paste0("version = ", t[["version"]], "L"),
-    if (length(rules) > 0L) {
-      paste0("rules = ", render_rules(rules, "  "))
-    },
-    render_extends(t, ns),
-    if (rust_stored) "storage = \"rust\""
-  )
-  c(
-    roxygen_block(t, qname),
-    params,
-    paste0("#' @return A `", qname, "` value."),
-    "#' @export",
-    paste0(t[["name"]], " <- R8::new_struct("),
-    paste0("  ", args, c(rep(",", length(args) - 1L), "")),
-    ")"
-  )
-} # /R8::render_struct
-
-
-# %% render_extends ----
-#' The arguments `extends` and `defaults` of a child's declaration
-#'
-#' @param t List: The IR declaration.
-#' @param ns Character: The namespace.
-#'
-#' @return Character: The arguments; none for a struct without a parent.
-#'
-#' @keywords internal
-#' @noRd
-render_extends <- function(t, ns) {
-  if (is.null(t[["extends"]])) {
-    return(character())
-  }
-  parent <- .r8_render_refs[["types"]][[t[["extends"]]]] %||%
-    r8_type_ir(t[["extends"]])
-  of_parent <- stats::setNames(
-    parent[["fields"]],
-    vapply(parent[["fields"]], function(f) f[["name"]], character(1))
-  )
-  same_default <- function(f, p) {
-    if (is.null(f[["default"]]) || is.null(p[["default"]])) {
-      return(is.null(f[["default"]]) && is.null(p[["default"]]))
-    }
-    isTRUE(default_same(f[["default"]], p[["default"]], f[["type"]], ns))
-  }
-  defaults <- character()
-  for (f in t[["fields"]]) {
-    if (is.null(f[["inherited_from"]])) {
-      next
-    }
-    p <- of_parent[[f[["name"]]]]
-    changed <- c(
-      if (!identical(f[["sensitive"]], p[["sensitive"]])) "sensitive",
-      if (!identical(f[["description"]], p[["description"]])) "description"
-    )
-    if (length(changed) > 0L) {
-      r8_fail(
-        "inherited_field_changed",
-        ns = ns,
-        name = t[["name"]],
-        changed = changed,
-        field = f[["name"]]
-      )
-    }
-    if (!same_default(f, p)) {
-      defaults <- c(
-        defaults,
-        paste0(
-          backtick(f[["name"]]),
-          " = ",
-          if (is.null(f[["default"]])) {
-            "NULL"
-          } else {
-            render_default(f[["default"]], f[["type"]], ns)
-          }
-        )
-      )
-    }
-  }
-  c(
-    paste0("extends = ", type_ref(t[["extends"]], ns)),
-    if (length(defaults) > 0L) {
-      paste0("defaults = list(", paste(defaults, collapse = ", "), ")")
-    }
-  )
-} # /R8::render_extends
-
-
-# %% render_enum ----
-#' The lines of an enum's declaration
-#'
-#' @param t List: The IR declaration.
-#' @param ns Character: The namespace.
-#' @param rust_stored Logical: The type has a codec.
-#'
-#' @return Character: The lines.
-#'
-#' @keywords internal
-#' @noRd
-render_enum <- function(t, ns, rust_stored = FALSE) {
-  qname <- paste0(ns, "::", t[["name"]])
-  check_renderable(
-    t,
-    "extensions",
-    declaration = qname
-  )
-  variants <- vapply(
-    t[["variants"]],
-    function(v) {
-      args <- switch(
-        v[["kind"]],
-        unit = character(),
-        struct = c(
-          paste0("fields = ", render_fields(v[["fields"]], ns, "      ")),
-          if (length(v[["rules"]]) > 0L) {
-            paste0("rules = ", render_rules(v[["rules"]], "      "))
-          }
-        ),
-        newtype = {
-          # The runtime's declaration check finds a newtype's struct within
-          # the document's namespace only.
-          if (!startsWith(v[["of"]], paste0(ns, "::"))) {
-            r8_fail(
-              "variant_struct_foreign",
-              name = v[["name"]],
-              qname = qname,
-              of = v[["of"]]
-            )
-          }
-          paste0("of = ", type_ref(v[["of"]], ns))
-        }
-      )
-      if (nzchar(v[["description"]] %||% "")) {
-        args <- c(
-          args,
-          paste0("description = ", deparse_string(v[["description"]]))
-        )
-      }
-      paste0(
-        backtick(v[["name"]]),
-        " = R8::variant(",
-        paste(args, collapse = ", "),
-        ")"
-      )
-    },
-    character(1)
-  )
-  args <- c(
-    deparse_string(t[["name"]]),
-    paste0(
-      "variants = list(\n    ",
-      paste(variants, collapse = ",\n    "),
-      "\n  )"
-    ),
-    if (nzchar(t[["description"]] %||% "")) {
-      paste0("description = ", deparse_string(t[["description"]]))
-    },
-    paste0("tag = ", deparse_string(t[["tag"]] %||% "type")),
-    paste0("version = ", t[["version"]], "L"),
-    if (rust_stored) "storage = \"rust\""
-  )
-  c(
-    roxygen_block(t, qname),
-    paste0("#' @return The type object of `", qname, "`."),
-    "#' @export",
-    paste0(t[["name"]], " <- R8::new_enum("),
-    paste0("  ", args, c(rep(",", length(args) - 1L), "")),
-    ")"
-  )
-} # /R8::render_enum
 
 
 # %% replacement_refs ----
@@ -1077,36 +877,6 @@ roxygen_block <- function(t, qname) {
 roxygen_text <- function(x) {
   gsub("%", "\\%", x, fixed = TRUE)
 } # /R8::roxygen_text
-
-
-# %% render_fields ----
-#' The R list of fields
-#'
-#' @param fields List: The IR fields.
-#' @param ns Character: The namespace.
-#' @param indent Character: The indentation of the enclosing call's arguments.
-#'
-#' @return Character: One string, possibly over several lines.
-#'
-#' @keywords internal
-#' @noRd
-render_fields <- function(fields, ns, indent) {
-  if (length(fields) == 0L) {
-    return("list()")
-  }
-  items <- vapply(
-    fields,
-    function(f) paste0(backtick(f[["name"]]), " = ", render_field(f, ns)),
-    character(1)
-  )
-  paste0(
-    "list(\n",
-    paste0(indent, "  ", items, collapse = ",\n"),
-    "\n",
-    indent,
-    ")"
-  )
-} # /R8::render_fields
 
 
 # %% render_field ----

@@ -26,7 +26,7 @@ test_that("the generator names a type of another namespace by its package's expo
       "Fit <- R8::new_struct('Fit', fields = list(orientation = r8pkgA::Orientation))",
       "options(op)",
       "ir <- R8:::type_ir(Fit)",
-      "lines <- R8:::render_struct(ir, 'model', rust_stored = FALSE)",
+      "lines <- R8:::declaration_lines('Fit', 'model')",
       "cat('rendered', any(grepl('orientation = r8pkgA::Orientation', lines, fixed = TRUE)), '\\n')",
       # A struct that extends a struct of another namespace, whose declaration
       # the registry holds.
@@ -35,7 +35,7 @@ test_that("the generator names a type of another namespace by its package's expo
       "options(op)",
       "doc2 <- list(namespace = 'model', types = list(R8:::type_ir(Box)))",
       "assign('map', R8:::foreign_refs(doc2, p), envir = R8:::.r8_render_refs)",
-      "lines <- R8:::render_struct(doc2$types[[1]], 'model', rust_stored = FALSE)",
+      "lines <- R8:::declaration_lines('Box', 'model')",
       "cat('extends', any(grepl('extends = r8pkgA::Rect', lines, fixed = TRUE)), any(grepl('defaults', lines)), '\\n')",
       "desc('R8')",
       "e <- tryCatch(R8:::foreign_refs(doc, p), error = function(e) conditionMessage(e))",

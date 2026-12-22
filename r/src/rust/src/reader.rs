@@ -757,21 +757,104 @@ fn r8_default_source(
         Ok(t) => t,
         Err(cause) => return refused(cause),
     };
-    let Some(value) = evaluated(&text) else {
-        return refused(DefaultUnwritable::NotEvaluated);
-    };
+    match read_back(&l, &ty, context, &text, &lookup) {
+        Ok(()) => Ok(Robj::from(text)),
+        Err(cause) => refused(cause),
+    }
+}
+
+/// `(default, type, context, text) -> check`: R's read-back of a default's
+/// text: R parses and evaluates `text` (`evaluated()`), and the reader of the
+/// context reads the value (`default_value()`, or `ir::null_default()` for a
+/// parameter's `NULL`), which must give `l`. A text that R does not evaluate
+/// is `NotEvaluated`, and a value read as another literal or refused
+/// `ReadsOther`. spec: R8/cleanup#the-r-source-that-the-core-writes
+fn read_back(
+    l: &rtemis_r8::ir::Literal,
+    ty: &FieldType,
+    context: rtemis_r8::ir::source::r::DefaultContext,
+    text: &str,
+    lookup: &rtemis_r8::rules::DocumentSet,
+) -> std::result::Result<(), rtemis_r8::ir::source::r::DefaultUnwritable> {
+    use rtemis_r8::ir::source::r::{DefaultContext, DefaultUnwritable};
+    let value = evaluated(text).ok_or(DefaultUnwritable::NotEvaluated)?;
     let back = match context {
         DefaultContext::Parameter if is_null(unsafe { value.get() }) => {
-            rtemis_r8::ir::null_default(&ty, false, "", "")
+            rtemis_r8::ir::null_default(ty, false, "", "")
                 .ok()
                 .flatten()
         }
-        _ => default_value(unsafe { value.get() }, &ty, &lookup, "", "").ok(),
+        _ => default_value(unsafe { value.get() }, ty, lookup, "", "").ok(),
     };
-    if back.as_ref() != Some(&l) {
-        return refused(DefaultUnwritable::ReadsOther);
+    match back {
+        Some(b) if b == *l => Ok(()),
+        _ => Err(DefaultUnwritable::ReadsOther),
     }
-    Ok(Robj::from(text))
+}
+
+/// `(exports, namespace, name, codec, bindings) -> lines`: the lines of the
+/// declaration of the struct or the enum `ns::name` in `R/r8-types.R`, as the
+/// core writes them (`ir::source::r::struct_source()` and `enum_source()`),
+/// each default checked by its read-back (`read_back()`). The declaration and
+/// a struct's parent are read from the types of the exports table `ptr`
+/// over the registry, and from the registry alone where `ptr` is `NULL`
+/// (`render_lookup()`); `bindings` is a named character vector of the R
+/// object of each type or trait of another namespace, by qualified name
+/// (`foreign_refs()`, `replacement_refs()`), or `NULL`. A part without R
+/// source is the `r8_refused` list of its record, which the R caller raises
+/// through `unwrap()`; `NULL` where the lookup holds no struct or enum of
+/// that name.
+/// spec: R8/cleanup#the-r-source-that-the-core-writes
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_declaration_source(
+    ptr: Robj,
+    ns: crate::utf8::Utf8,
+    name: crate::utf8::Utf8,
+    rust_stored: bool,
+    bindings: Robj,
+) -> extendr_api::Result<Robj> {
+    use rtemis_r8::ir::TypeDef;
+    use rtemis_r8::ir::source::r::{References, SourceContext, enum_source, struct_source};
+    let lookup = crate::exports::render_lookup(&ptr, &ns)?;
+    let namespace = Name::new(&*ns).map_err(crate::values::fail)?;
+    let name = Name::new(&*name).map_err(crate::values::fail)?;
+    let q = QualifiedName::new(namespace.clone(), name);
+    let mut map = std::collections::HashMap::new();
+    if !bindings.is_null() {
+        let objects = bindings.as_str_vector().unwrap_or_default();
+        for (k, v) in bindings.names().into_iter().flatten().zip(objects) {
+            let key = QualifiedName::parse(k).map_err(crate::values::fail)?;
+            map.insert(key, v.to_string());
+        }
+    }
+    let check = |l: &rtemis_r8::ir::Literal, ty: &FieldType, context, text: &str| {
+        read_back(l, ty, context, text, &lookup)
+    };
+    let cx = SourceContext {
+        refs: References::Package {
+            namespace: &namespace,
+            bindings: &map,
+        },
+        check: &check,
+        q: None,
+    };
+    let lines = match lookup.find(&q) {
+        Some(TypeDef::Struct(t)) => {
+            let parent = t.extends.as_ref().and_then(|p| match lookup.find(p) {
+                Some(TypeDef::Struct(p)) => Some(p),
+                _ => None,
+            });
+            struct_source(t, parent, rust_stored, &namespace, &cx)
+        }
+        Some(TypeDef::Enum(t)) => enum_source(t, rust_stored, &namespace, &cx),
+        _ => return Ok(Robj::from(())),
+    };
+    match lines {
+        Ok(lines) => Ok(Robj::from(lines)),
+        Err(e) => Ok(crate::table::refusal(&e.record(&RSyntax))),
+    }
 }
 
 /// `text -> value`: R's value of the one expression `text`, which R's
@@ -960,5 +1043,6 @@ extendr_module! {
     fn r8_ft_table;
     fn r8_default_canonical;
     fn r8_default_source;
+    fn r8_declaration_source;
     fn r8_default_same;
 }

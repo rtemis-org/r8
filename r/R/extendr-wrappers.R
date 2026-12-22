@@ -2345,6 +2345,23 @@ r8_default_canonical <- function(form, type, ptr, ns) .Call(wrap__r8_default_can
 #' @noRd
 r8_default_source <- function(form, type, context, ptr, ns, q, name) .Call(wrap__r8_default_source, form, type, context, ptr, ns, q, name)
 
+#' `(exports, namespace, name, codec, bindings) -> lines`: the lines of the
+#' declaration of the struct or the enum `ns::name` in `R/r8-types.R`, as the
+#' core writes them (`ir::source::r::struct_source()` and `enum_source()`),
+#' each default checked by its read-back (`read_back()`). The declaration and
+#' a struct's parent are read from the types of the exports table `ptr`
+#' over the registry, and from the registry alone where `ptr` is `NULL`
+#' (`render_lookup()`); `bindings` is a named character vector of the R
+#' object of each type or trait of another namespace, by qualified name
+#' (`foreign_refs()`, `replacement_refs()`), or `NULL`. A part without R
+#' source is the `r8_refused` list of its record, which the R caller raises
+#' through `unwrap()`; `NULL` where the lookup holds no struct or enum of
+#' that name.
+#' spec: R8/cleanup#the-r-source-that-the-core-writes
+#' @keywords internal
+#' @noRd
+r8_declaration_source <- function(ptr, ns, name, rust_stored, bindings) .Call(wrap__r8_declaration_source, ptr, ns, name, rust_stored, bindings)
+
 #' Whether two defaults of a field of type `type` are one literal (`==`):
 #' `a`, an R value as `field(default = )` reads it where `value` is `TRUE`, or
 #' a document form, and `b`, a document form, as `r8_exports_document()` gives

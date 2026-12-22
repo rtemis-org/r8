@@ -26,11 +26,7 @@ ir_document <- function(ns, types = list(), traits = list()) {
 round_trip <- function(ns, types, traits = list()) {
   before <- lapply(types, R8:::type_ir)
   lines <- unlist(lapply(before, function(ir) {
-    if (ir[["kind"]] == "struct") {
-      R8:::render_struct(ir, ns, rust_stored = FALSE)
-    } else {
-      R8:::render_enum(ir, ns)
-    }
+    R8:::declaration_lines(ir[["name"]], ns)
   }))
   text <- unlist(strsplit(lines, "\n", fixed = TRUE))
   env <- list2env(traits, parent = globalenv())
@@ -320,17 +316,20 @@ test_that("a trait and a generic render as R that declares the same IR", {
   expect_lt(match("Figure", order), match("tune", order))
 })
 
-test_that("a change to an inherited field without an R form is refused", {
-  ir <- declare_in("gen_changed", {
-    Range <- new_struct("Range", fields = list(lo = type_double()))
-    Window <- new_struct("Window", extends = Range)
-    R8:::type_ir(Window)
+test_that("a default without an R literal refuses the declaration's lines", {
+  declare_in("gen_unwritable", {
+    P <- new_struct("P", fields = list(x = type_double(), y = type_double()))
+    new_struct(
+      "S",
+      fields = list(
+        origin = field(P, default = json_ir('{"x": 0, "y": 0}')),
+        meta = field(type_semi_structured(), default = list(n = 1L))
+      )
+    )
   })
-  ir[["fields"]][[1L]][["sensitive"]] <- TRUE
-  ir[["fields"]][[1L]][["description"]] <- "The lower end."
   expect_error(
-    R8:::render_struct(ir, "gen_changed", rust_stored = FALSE),
-    class = "r8_error_inherited_field_changed"
+    R8:::declaration_lines("S", "gen_unwritable"),
+    class = "r8_error_default_not_writable"
   )
 })
 
@@ -399,8 +398,6 @@ test_that("field facts, defaults, and rules render as R that declares the same I
         name = field(type_character(), default = "a \"b\""),
         w = field(type_vec(type_double()), default = c(0.1, 1 / 3)),
         k = field(K, default = K@Poly),
-        origin = field(P, default = json_ir('{"x": 0, "y": 0}')),
-        meta = field(type_semi_structured(), default = list(n = 1L, w = 0.5)),
         tags = field(
           type_option(type_vec(type_character())),
           extensions = list("rtemis:tunable" = TRUE, "rtemis:levels" = 3L)
@@ -440,21 +437,10 @@ test_that("field facts, defaults, and rules render as R that declares the same I
     info = paste(rt[["text"]], collapse = "\n")
   )
   text <- paste(rt[["text"]], collapse = "\n")
-  # R forms where R has one; json_ir() for a default where it does not.
   expect_match(text, "default = K@Poly", fixed = TRUE)
   expect_match(text, "cost <= 100 && cost > 0", fixed = TRUE)
   expect_match(text, "when = is_variant(k, \"Poly\")", fixed = TRUE)
-  expect_match(
-    text,
-    "default = R8::json_ir('{\"x\":0,\"y\":0}')",
-    fixed = TRUE
-  )
   expect_match(text, "`&&`(n > 0, n < 9, name != \"\")", fixed = TRUE)
-  expect_match(
-    text,
-    "default = R8::json_ir('{\"n\":{\"$integer\":1},\"w\":0.5}')",
-    fixed = TRUE
-  )
   expect_match(text, "100\\% is the maximum", fixed = TRUE)
 })
 
@@ -585,11 +571,7 @@ test_that("a Rust-stored enum's variants and unit values wait for its codec", {
   expect_identical(attr(E, "r8_storage"), "rust")
   expect_error(E@A(x = 1), class = "r8_error_codec_missing")
   expect_error(E@B, class = "r8_error_codec_missing")
-  lines <- R8:::render_enum(
-    R8:::type_ir(E),
-    "gen_rust_enum",
-    rust_stored = TRUE
-  )
+  lines <- R8:::declaration_lines("E", "gen_rust_enum", rust_stored = TRUE)
   expect_true("  storage = \"rust\"" %in% lines)
 })
 
