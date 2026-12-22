@@ -85,9 +85,10 @@ owd <- setwd(dir)
 run(paste("tar xf", shQuote(archive)))
 before <- file.size(archive)
 n <- sum(vapply(list.dirs("vendor", recursive = FALSE), trim, 0L))
-# COPYFILE_DISABLE keeps macOS tar from storing AppleDouble files.
+# COPYFILE_DISABLE keeps macOS tar from storing AppleDouble files, and
+# --no-xattrs the extended attributes, which `untar()` of R does not read.
 run(paste(
-  "COPYFILE_DISABLE=1 tar -cf vendor.tar vendor && xz -9 -c vendor.tar >",
+  "COPYFILE_DISABLE=1 tar --no-xattrs -cf vendor.tar vendor && xz -9 -c vendor.tar >",
   shQuote(archive)
 ))
 setwd(owd)
