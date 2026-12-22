@@ -246,7 +246,7 @@ pub(super) fn forms(m: &BTreeMap<String, Literal>) -> BTreeMap<String, SelfDescr
 impl<'de> Deserialize<'de> for SelfDescribing {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let json = crate::semi_structured::reads_json_form(&d);
-        let tree = crate::semi_structured::read_untyped(json, || Exact::deserialize(d))?.0;
+        let tree = Exact::deserialize(d)?.0;
         Ok(SelfDescribing::Read { tree, json })
     }
 }

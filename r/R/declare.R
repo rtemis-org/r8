@@ -213,43 +213,6 @@ result_columns <- function(columns) {
 } # /R8::result_columns
 
 
-# %% json_ir ----
-#' IR as JSON text
-#'
-#' Declaration vocabulary, without the `r8_` prefix of operations on values:
-#' JSON text that a declaration carries into its IR as written: a rule's
-#' `invariant` or `when` as JSONLogic, or a field's `default` as the value's
-#' JSON form. It holds what the R forms do not express, such as an `and` of
-#' three operands, and a default that is an enum variant with fields, a
-#' struct, or a number that a double does not hold exactly. `r8document_rust()`
-#' writes it where a Rust declaration has no R form. The text is R8's JSON
-#' form: where no declared type decides a number's kind, as in a rule, a plain
-#' number is a double and `{"$integer": n}` an integer. A rule reads its text
-#' as a rule of an IR document, each operation's operands an array, and
-#' `rule()` refuses another form with the code of the document's rule, such
-#' as `rule_operands_form`.
-#'
-#' @param text Character: One JSON text.
-#'
-#' @return An `r8_json_ir`: the text, of that class.
-#'
-#' @examples
-#' rule(json_ir('{"and": [{">": [{"val": ["cost"]}, 0]},
-#'   {"<=": [{"val": ["cost"]}, 100]}, {"!==": [{"val": ["name"]}, ""]}]}'),
-#'   description = "cost is in (0, 100] and name is not empty.", id = "COST_RANGE")
-#' field(type_double(), default = json_ir("0.5"))
-#'
-#' @export
-json_ir <- function(text) {
-  # spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
-  problem <- r8_json_ir_problem(text)
-  if (!is.null(problem)) {
-    r8_raise(problem[["record"]])
-  }
-  structure(text, class = "r8_json_ir")
-} # /R8::json_ir
-
-
 # %% int64 ----
 #' An integer beyond R's range
 #'
@@ -291,21 +254,6 @@ print.r8_int64 <- function(x, ...) {
   print(new_r8_text(r8_literal_text("int64", unclass(x))), ...)
   invisible(x)
 } # /R8::print.r8_int64
-
-
-# %% print.r8_json_ir ----
-#' Print IR as JSON text
-#'
-#' @param x An `r8_json_ir`.
-#' @param ... Passed to `print()` of the text: `output_type` and `theme`.
-#'
-#' @return `x`, invisibly.
-#'
-#' @export
-print.r8_json_ir <- function(x, ...) {
-  print(new_r8_text(r8_literal_text("json_ir", unclass(x))), ...)
-  invisible(x)
-} # /R8::print.r8_json_ir
 
 
 # %% check_members ----

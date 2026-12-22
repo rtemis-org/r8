@@ -269,8 +269,6 @@ pub static ENTRIES: &[Entry] = &[
     record("inherited_field_changed", Declaration, Severity::Error),
     record("int64_text_invalid", Declaration, Severity::Error),
     record("integer_invalid", Declaration, Severity::Error),
-    record("json_ir_not_json", Declaration, Severity::Error),
-    record("json_ir_text_invalid", Declaration, Severity::Error),
     record("length_bounds_reversed", Declaration, Severity::Error),
     record("level_repeated", Declaration, Severity::Error),
     record("levels_empty", Declaration, Severity::Error),

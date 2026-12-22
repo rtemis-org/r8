@@ -1491,16 +1491,6 @@ class: r8_error_int64_text_invalid r8_declaration_error r8_error error condition
 kind: declaration
 `text` of int64() is the decimal digits of one integer of 64 bits, with an optional leading `-`. [int64_text_invalid]
 
-## json_ir_not_json (error)
-class: r8_error_json_ir_not_json r8_declaration_error r8_error error condition
-kind: declaration
-The text of json_ir() does not read as JSON: key must be a string at line 1 column 2. [json_ir_not_json]
-
-## json_ir_text_invalid (error)
-class: r8_error_json_ir_text_invalid r8_declaration_error r8_error error condition
-kind: declaration
-`text` of json_ir() is one string of JSON. [json_ir_text_invalid]
-
 ## json_not_utf8 (error)
 class: r8_error_json_not_utf8 r8_type_error r8_error error condition
 kind: type

@@ -58,8 +58,6 @@ pub const KEYS: &[&str] = &[
     "column_outside_table",
     "variant_invalid",
     "int64_text_invalid",
-    "json_ir_text_invalid",
-    "json_ir_not_json",
     "rule_operation",
     "rule_operator",
     "rule_truncated_remainder",
@@ -142,10 +140,6 @@ fn read(key: &str, src: &dyn FactSource) -> Result<BuildError, FactError> {
             name: text("name")?,
         },
         "int64_text_invalid" => BuildError::Int64,
-        "json_ir_text_invalid" => BuildError::JsonIr { detail: None },
-        "json_ir_not_json" => BuildError::JsonIr {
-            detail: Some(text("detail")?),
-        },
         code if crate::rules::READ_CODES.contains(&code) => {
             BuildError::Rule(read_fault(code, src)?)
         }

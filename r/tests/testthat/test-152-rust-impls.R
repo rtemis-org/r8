@@ -586,7 +586,7 @@ test_that("a codec's refusal reaches the user as compiled_error of the codec's c
       "r8write(r_stored(Count(n = 2L), fields = list(n = 3L)), p)",
       "e <- tryCatch(r8read(p), error = identity)",
       "say('file', inherits(e, 'r8_compiled_error'), e$code, grepl(basename(p), conditionMessage(e), fixed = TRUE), grepl('3 is odd', conditionMessage(e), fixed = TRUE))",
-      "Bin <- new_struct('Bin', fields = list(c = field(Count, default = json_ir('{\"n\": 3}')), k = type_integer()))",
+      "Bin <- new_struct('Bin', fields = list(c = field(Count, default = r_stored(Count(n = 2L), fields = list(n = 3L))), k = type_integer()))",
       "say('default', code(Bin(k = 1L)))",
       "bin <- Bin(c = c2, k = 1L)",
       "say('default_write', code(bin$c <- NULL), bin$c$n)",

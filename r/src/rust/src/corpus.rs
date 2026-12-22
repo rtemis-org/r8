@@ -7,11 +7,14 @@
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use rtemis_r8::canonical::canonical_text;
+use rtemis_r8::ir::build::BuildError;
 use rtemis_r8::ir::json::forms::DocumentForm;
 use rtemis_r8::problem::{RSyntax, Syntax};
-use rtemis_r8::rules::DocumentSet;
+use rtemis_r8::rules::{DocumentSet, Fault};
+use rtemis_r8::tree::Exact;
 use serde_json::{Map, Value};
 
+use crate::fieldtype::{build_refusal, ir_list};
 use crate::values::fail;
 
 /// Converts an R object built by the declaration constructors to JSON: a
@@ -27,7 +30,6 @@ fn to_json(x: &Robj, path: &str) -> Result<Value> {
             Value::Array(items)
         }
     };
-    // `json_ir()`: JSON text spliced into the IR as written.
     // `int64()`: an integer beyond 2^53, as its decimal digits.
     if x.inherits("r8_int64") {
         let text =
@@ -38,11 +40,10 @@ fn to_json(x: &Robj, path: &str) -> Result<Value> {
             .or_else(|_| text.parse::<u64>().map(Value::from))
             .map_err(|_| fail(format!("{path}: int64() holds the digits of one integer")));
     }
-    if x.inherits("r8_json_ir") {
-        let text = crate::utf8::one(x)
-            .ok_or_else(|| fail(format!("{path}: json_ir() holds one string")))?;
-        return serde_json::from_str(&text)
-            .map_err(|e| fail(format!("{path}: the text of json_ir() is not JSON: {e}")));
+    // An integer beyond R's range that `r8_json_parse()` read.
+    if x.inherits("json_number") {
+        let text = crate::utf8::one(x).unwrap_or_default();
+        return (serde_json::from_str(&text).map(Value::Number)).map_err(|e| fail(e.to_string()));
     }
     match x.rtype() {
         Rtype::Null => Ok(Value::Null),
@@ -123,7 +124,7 @@ fn r8_ir_json(x: Robj) -> Result<String> {
 
 /// JSON text as R objects: `null` as `NULL`, a boolean as a logical, an
 /// integer of 32 bits as an integer, another integer as its JSON text of class
-/// `r8_json_ir` (which `r8_ir_json()` writes back unchanged), any other number
+/// `json_number` (which `r8_ir_json()` writes back unchanged), any other number
 /// as a double, a string as a character, an array as an unnamed list, and an
 /// object as a named list. Each number reads back through `r8_ir_json()` as
 /// written.
@@ -153,7 +154,7 @@ fn from_json(v: &Value) -> Robj {
                 Robj::from(i)
             } else {
                 let mut r = Robj::from(n.to_string());
-                let _ = r.set_class(["r8_json_ir"]);
+                let _ = r.set_class(["json_number"]);
                 r
             }
         }
@@ -179,6 +180,30 @@ fn from_json(v: &Value) -> Robj {
 fn r8_ir_parse(json: crate::utf8::Utf8) -> Result<Robj> {
     let form: DocumentForm = serde_json::from_str(&json).map_err(|e| fail(e.to_string()))?;
     crate::irser::to_r(&form).map_err(|e| fail(e.to_string()))
+}
+
+/// `JSONLogic text -> expression`: the expression of a rule that a suite of the
+/// corpus or a test holds as JSON text, as the list that `rule()` holds, each
+/// number in R8's JSON form (a plain number is a double, `{"$integer": n}` an
+/// integer), or the record of the first refusal of the core's reader
+/// (`rtemis_r8::rules::read()`).
+/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+///
+/// @param json Character: The JSON text of the expression.
+/// @return List: The expression, or an object of class `r8_refused`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_logic_parse(json: crate::utf8::Utf8) -> Result<Robj> {
+    let Exact(mut tree) = serde_json::from_str(&json).map_err(|e| fail(e.to_string()))?;
+    rtemis_r8::semi_structured::read_json_numbers(&mut tree);
+    match rtemis_r8::rules::read(&tree, "") {
+        Ok(l) => ir_list(&l),
+        Err(errors) => match errors.into_iter().next().map(|e| *e.fault) {
+            Some(Fault::Read(f)) => Ok(build_refusal(&BuildError::Rule(f))),
+            _ => Err(fail("the expression does not read")),
+        },
+    }
 }
 
 /// Whether the IR documents `written` read to the declarations of `original`,
@@ -234,6 +259,7 @@ extendr_module! {
     fn r8_canonical_json;
     fn r8_json_parse;
     fn r8_ir_parse;
+    fn r8_logic_parse;
     fn r8_ir_same;
     fn r8_call_text;
 }

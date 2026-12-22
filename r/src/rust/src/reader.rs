@@ -83,8 +83,7 @@ fn one_string(x: SEXP) -> Option<String> {
 /// The default `x` of `name`, a field or parameter of type `ty`, as the
 /// literal of its type (`rtemis_r8::ir::Literal::of()`): an R value of the
 /// type, read through the value-access trait after validation.
-/// `json_ir()` gives the JSON form of the default and `int64()` an integer by
-/// its digits, each read by the type. At `type_option()`, `NULL` and, for a
+/// `int64()` gives an integer by its digits, read by the type. At `type_option()`, `NULL` and, for a
 /// scalar type, its missing value, R's `NA` of any type included, are
 /// [`Literal::Null`].
 /// spec: R8/class-system#typed-literals
@@ -99,7 +98,7 @@ fn default_value(
     let literal = |r: Result<Literal, rtemis_r8::ir::LiteralError>| {
         r.map_err(|e| invalid(&format!("{path}{}", e.pointer()), &e.to_string()))
     };
-    if inherits(x, "r8_json_ir") || inherits(x, "r8_int64") {
+    if inherits(x, "r8_int64") {
         let tree = read::<Exact>(x, path)?.0;
         return literal(Literal::from_tree(&tree, ty, lookup));
     }
@@ -110,7 +109,7 @@ fn default_value(
             Ok(Literal::Null)
         }
         FieldType::Option { inner, .. } => default_value(x, inner, lookup, path, name),
-        // A list, whose items may be `json_ir()`.
+        // A list, each item read by the element's type.
         FieldType::Vec { element, .. } if sexptype(x) == SEXPTYPE::VECSXP => (0..xlen(x))
             .map(|i| {
                 let e = unsafe { VECTOR_ELT(x, i as isize) };
@@ -284,13 +283,12 @@ fn type_object_name(x: SEXP) -> Option<QualifiedName> {
     string_elt(name, 0).and_then(|n| QualifiedName::parse(&n).ok())
 }
 
-/// The rules of a list of `rule()` objects. A text of `json_ir()` in a rule
-/// is refused at its place: no declared type decides a constant's kind.
+/// The rules of a list of `rule()` objects.
 pub(crate) fn rules(x: SEXP, path: &str) -> Read<Vec<RuleDef>> {
     if is_null(x) || xlen(x) == 0 {
         return Ok(Vec::new());
     }
-    crate::irde::from_r_untyped(x).map_err(|e| e.problem_at(path))
+    read(x, path)
 }
 
 /// The variants of a named list of `variant()` objects.
@@ -506,9 +504,8 @@ fn r8_declare(
 /// fields are required. A required field has no default argument; a field
 /// with a default takes it in its stored form, so that a construction that
 /// takes the default converts nothing (a whole double of an integer field is
-/// the integer, a text that names a level of a factor field the factor),
-/// except a `json_ir()` default, which construction fills; any other field
-/// takes `NULL`. An inherited field takes the child's default from
+/// the integer, a text that names a level of a factor field the factor); any
+/// other field takes `NULL`. An inherited field takes the child's default from
 /// `defaults`, or else the parent constructor's formal. Each default has been
 /// checked against its type by [`fields()`].
 /// spec: R8/class-system#validation
@@ -534,8 +531,7 @@ fn struct_formals(
             unsafe { extendr_ffi::R_MissingArg }
         } else if f.inherited_from.is_some() {
             match given.iter().find(|(k, _)| k == n) {
-                Some((_, d)) if !inherits(*d, "r8_json_ir") => *d,
-                Some(_) => crate::rview::nil(),
+                Some((_, d)) => *d,
                 None => parent
                     .iter()
                     .find(|(k, _)| k == n)
@@ -547,11 +543,7 @@ fn struct_formals(
                 .find(|(k, _)| k == n)
                 .map_or_else(crate::rview::nil, |(_, x)| *x);
             let d = member(x, "default");
-            if inherits(x, "r8_field")
-                && is_true(member(x, "has_default"))
-                && !is_null(d)
-                && !inherits(d, "r8_json_ir")
-            {
+            if inherits(x, "r8_field") && is_true(member(x, "has_default")) && !is_null(d) {
                 match crate::construct::normalize(d, &f.ty, lookup) {
                     Ok(Some(r)) => {
                         let s = unsafe { r.get() };

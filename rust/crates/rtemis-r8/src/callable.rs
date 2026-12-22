@@ -3,8 +3,8 @@
 //! encoder writes: a header, the usage line of the parameters' names, an
 //! aligned row for each parameter (its type, `dispatched`, and its default),
 //! the return type after `->`, and, for a generic, its methods by the shape of
-//! their set, wrapped at a width. A literal of a rule, `int64()` and
-//! `json_ir()`, is its header and its text ([`literal_text`]).
+//! their set, wrapped at a width. A literal of a rule, `int64()`, is its header
+//! and its text ([`literal_text`]).
 //!
 //! spec: R8/class-system#text-output
 
@@ -432,8 +432,8 @@ pub fn converter_text(target: &str, sources: &[String]) -> Text {
     Text { lines }
 }
 
-/// The text of a literal of a rule of the kind `kind`, `int64` or `json_ir`,
-/// whose text is `text`: `<r8 int64> 9007199254740993`.
+/// The text of a literal of a rule of the kind `kind`, `int64`, whose text
+/// is `text`: `<r8 int64> 9007199254740993`.
 pub fn literal_text(kind: &str, text: &str) -> Text {
     Text {
         lines: vec![Line::new(

@@ -476,14 +476,6 @@ thread_local! {
     /// Whether this thread reads in a host's form: inside [`in_host_form`]
     /// and outside an inner [`in_json_form`].
     static HOST_FORM: Cell<bool> = const { Cell::new(false) };
-    /// Whether this thread reads a host's tree at a place where no declared
-    /// type decides a number's kind ([`untyped`], [`untyped_option`], an
-    /// extension's value).
-    static UNTYPED_HOST: Cell<bool> = const { Cell::new(false) };
-    /// Whether the trees that this thread builds take R8's JSON form into a
-    /// host's kinds: inside [`in_json_form`] within an untyped read of a
-    /// host's form ([`json_numbers`]).
-    static JSON_NUMBERS: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Runs `read` with `flag` set to `on`, and restores its enclosing value when
@@ -515,39 +507,14 @@ pub fn in_host_form<T>(read: impl FnOnce() -> T) -> T {
     scoped(&HOST_FORM, true, read)
 }
 
-/// Runs `read`, a reader of JSON text, such as the text of R's `json_ir()`
-/// inside a host's deserialization, with every number without a declared
-/// type read in R8's JSON form: a plain number is a double and
-/// `{"$integer": n}` an integer, inside an enclosing [`in_host_form`] as
-/// well. Where the text stands at a place without a declared type of a
-/// host's tree, the tree that the text builds takes the host's kinds of
-/// those numbers (`json_numbers()`), each plain number a double and each
-/// tag an integer.
+/// Runs `read`, a reader of a document inside a host's deserialization, such
+/// as of a table document's column types and rules
+/// (`crate::node_de::from_node()`), with every number without a declared type
+/// read in R8's JSON form: a plain number is a double and `{"$integer": n}` an
+/// integer, inside an enclosing [`in_host_form`] as well.
 /// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 pub fn in_json_form<T>(read: impl FnOnce() -> T) -> T {
-    let numbers = UNTYPED_HOST.with(Cell::get);
-    scoped(&HOST_FORM, false, || {
-        scoped(&JSON_NUMBERS, numbers, || {
-            scoped(&UNTYPED_HOST, false, read)
-        })
-    })
-}
-
-/// Whether a tree built on this thread takes R8's JSON form into a host's
-/// kinds ([`in_json_form`]): each number a double, and an object of
-/// `$integer` alone whose member [`tag_member`] reads an integer.
-pub(crate) fn json_numbers() -> bool {
-    JSON_NUMBERS.with(Cell::get)
-}
-
-/// Runs `read`, the read of a tree at a place where no declared type decides
-/// a number's kind, in R8's JSON form (`json`) or in a host's form.
-pub(crate) fn read_untyped<T>(json: bool, read: impl FnOnce() -> T) -> T {
-    if json {
-        read()
-    } else {
-        scoped(&UNTYPED_HOST, true, read)
-    }
+    scoped(&HOST_FORM, false, read)
 }
 
 /// Whether `d` reads a number without a declared type in R8's JSON form: a
@@ -564,7 +531,7 @@ pub fn reads_json_form<'de, D: Deserializer<'de>>(d: &D) -> bool {
 /// spec: R8/class-system#ir-document
 pub fn untyped<'de, D: Deserializer<'de>>(d: D) -> Result<Tree, D::Error> {
     let json = reads_json_form(&d);
-    let mut t = read_untyped(json, || Exact::deserialize(d))?.0;
+    let mut t = Exact::deserialize(d)?.0;
     if json {
         read_json_numbers(&mut t);
     }
@@ -574,7 +541,7 @@ pub fn untyped<'de, D: Deserializer<'de>>(d: D) -> Result<Tree, D::Error> {
 /// [`untyped`] of an optional tree.
 pub fn untyped_option<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Tree>, D::Error> {
     let json = reads_json_form(&d);
-    let mut t = read_untyped(json, || Option::<Exact>::deserialize(d))?.map(|e| e.0);
+    let mut t = Option::<Exact>::deserialize(d)?.map(|e| e.0);
     if json && let Some(t) = &mut t {
         read_json_numbers(t);
     }

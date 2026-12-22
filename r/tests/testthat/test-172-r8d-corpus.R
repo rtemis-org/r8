@@ -29,7 +29,7 @@ corpus_cells <- function(cells, kind) {
     as.double(vapply(
       cells,
       function(x) {
-        if (inherits(x, "r8_json_ir")) {
+        if (inherits(x, "json_number")) {
           as.double(unclass(x))
         } else if (is.character(x)) {
           switch(x, Infinity = Inf, `-Infinity` = -Inf, `NaN` = NaN)

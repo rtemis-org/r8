@@ -716,8 +716,7 @@ test_that("a field's extensions are values of type_semi_structured(), each refus
     "a:m" = list(b = "c", d = list(TRUE, NULL))
   )))
   expect_no_error(extended(list()))
-  # A value of an R class, such as a date, a factor, or the text of json_ir(),
-  # is no value of type_semi_structured(), as in a field of that type.
+  # A value of an R class, such as a date or a factor, is no value of type_semi_structured(), as in a field of that type.
   at_value <- "extension_value_invalid at /fields/0/extensions/a:v"
   for (bad in list(
     list(given = list("a:v" = c(1, 2)), at = at_value),
@@ -728,7 +727,6 @@ test_that("a field's extensions are values of type_semi_structured(), each refus
     ),
     list(given = list("a:v" = as.Date("2026-12-13")), at = at_value),
     list(given = list("a:v" = factor("a")), at = at_value),
-    list(given = list("a:v" = json_ir("3")), at = at_value),
     list(given = list("a:v" = structure(1L, class = "Kind")), at = at_value),
     list(
       given = list("a:m" = list(b = factor("a"))),
@@ -777,11 +775,11 @@ test_that("a rule's whole number is one of R's integers", {
     "write `9007199254740993.0`, a double",
     fixed = TRUE
   )
-  # The text of json_ir() is R8's JSON form: a plain number is a double, and
+  # An expression in R8's JSON form: a plain number is a double, and
   # `{"$integer": n}` an integer.
   constant <- function(text) {
-    r <- eval(bquote(rule(a < json_ir(.(text)), description = "m", id = "C")))
-    r$invariant[["<"]][[2L]]
+    e <- sprintf('{"<": [{"val": ["a"]}, %s]}', text)
+    unwrap(r8_logic_parse(e))[["<"]][[2L]]
   }
   expect_identical(constant("10"), 10)
   expect_identical(constant("3000000000"), 3e9)
@@ -796,7 +794,7 @@ test_that("a rule's whole number is one of R's integers", {
     fixed = TRUE
   )
   expect_error(
-    rule(json_ir('{"!": {"val": ["a"]}}'), description = "m", id = "ONE"), # rewrite-operands: keep
+    unwrap(r8_logic_parse('{"!": {"val": ["a"]}}')), # rewrite-operands: keep
     class = "r8_error_rule_operands_form"
   )
   expect_error(int64("1.5"), class = "r8_error_int64_text_invalid")
@@ -821,33 +819,7 @@ test_that("a rule's whole number is one of R's integers", {
   expect_error(int64(1), class = "r8_error_int64_text_invalid")
 })
 
-test_that("the text of json_ir() in an expression's lists is R8's JSON form", {
-  # An expression read from R's lists keeps each R number's kind. A json_ir()
-  # text reads as JSON, both as the whole expression and as a constant: a
-  # plain number is a double, and `{"$integer": n}` an integer, which R's text
-  # writes as `10` and `10L`.
-  m <- list(val = list("m"))
-  expect_identical(
-    r8_rule_text(json_ir('{"<": [{"val": ["m"]}, 10]}')),
-    "m < 10"
-  )
-  expect_identical(
-    r8_rule_text(json_ir('{"<": [{"val": ["m"]}, {"$integer": 10}]}')),
-    "m < 10L"
-  )
-  expect_identical(r8_rule_text(list("<" = list(m, json_ir("10")))), "m < 10")
-  expect_identical(
-    r8_rule_text(list("<" = list(m, json_ir('{"$integer": 10}')))),
-    "m < 10L"
-  )
-  expect_identical(
-    r8_rule_text(list("in" = list(m, json_ir('[1, {"$integer": 2}]')))),
-    "m %in% c(1, 2L)"
-  )
-  expect_identical(r8_rule_text(list("<" = list(m, 10L))), "m < 10L")
-})
-
-test_that("a declaration's lists of no IR form, or with json_ir() text in a rule, give declaration_not_read", {
+test_that("a declaration's lists of no IR form give declaration_not_read", {
   # Lists that are no form of the IR are one problem, `declaration_not_read`,
   # whose message the core words from the reader's.
   quaternion <- list(
@@ -861,24 +833,6 @@ test_that("a declaration's lists of no IR form, or with json_ir() text in a rule
   expect_identical(p[["record"]][["code"]], "declaration_failed")
   expect_match(p[["message"]], "quaternion", fixed = TRUE)
   expect_match(p[["message"]], "[declaration_not_read]", fixed = TRUE)
-  # A json_ir() text where no declared type decides a number's kind, such as
-  # a rule's constant, is refused at its path: the reader of a type's form
-  # would read it in R's kinds.
-  ruled <- list(
-    kind = "struct",
-    name = "R",
-    version = 1L,
-    fields = list(list(name = "a", type = list(kind = "double"))),
-    rules = list(list(
-      invariant = list("<" = list(list(val = list("a")), json_ir("10")))
-    ))
-  )
-  p <- r8_declare_type(ruled, "rdq", "rdq::R")
-  expect_match(
-    p[["message"]],
-    "[declaration_not_read at /rules/0/invariant/</1]",
-    fixed = TRUE
-  )
 })
 
 test_that("a default of an R8 type takes a value with fields, in construction and in a JSON read", {
@@ -1138,31 +1092,4 @@ test_that("like of another kind than a table is refused before the reader", {
     )
     expect_false(R8:::r8_is_registered("like1::L2"))
   })
-})
-
-test_that("a json_ir() text in a rule read on its own is refused at its place", {
-  # No declared type decides the kind of a rule's constant, so the text would
-  # read in R's kinds; the problem is the core's, at the constant's path.
-  p <- R8:::r8_ft_table(
-    list(a = type_double()),
-    FALSE,
-    list(list(
-      invariant = list("<" = list(list(val = list("a")), json_ir("10")))
-    ))
-  )
-  expect_s3_class(p, "r8_refused")
-  expect_identical(p[["record"]][["code"]], "declaration_failed")
-  # The code shows once, after the problem's sentence, with its path.
-  expect_identical(
-    lengths(regmatches(
-      p[["message"]],
-      gregexpr("[declaration_not_read", p[["message"]], fixed = TRUE)
-    )),
-    1L
-  )
-  expect_match(
-    p[["message"]],
-    "[declaration_not_read at /rules/0/invariant/</1]",
-    fixed = TRUE
-  )
 })

@@ -70,7 +70,7 @@ pub const FIELD_TYPES: [&str; 28] = [
 
 /// The functions of R8 and R8.io that declare, whose R name is the name itself;
 /// every other function of theirs in lower case is `r8` and the name in R.
-pub const DECLARING: [&str; 21] = [
+pub const DECLARING: [&str; 20] = [
     "arg",
     "calc",
     "calcs",
@@ -84,7 +84,6 @@ pub const DECLARING: [&str; 21] = [
     "implement",
     "implement<-",
     "int64",
-    "json_ir",
     "limits",
     "params",
     "rule",
@@ -1751,7 +1750,6 @@ mod tests {
             ("R8", "demo::Vitals", "demo::Vitals"),
             ("demo", "r8helper", "demo::r8helper"),
             ("R8", "calcs", "R8::calcs"),
-            ("R8", "json_ir", "R8::json_ir"),
             ("R8", "trait_method", "R8::trait_method"),
             ("R8", "implement<-", "R8::implement<-"),
             ("R8", "type_r_double", "R8::r_double"),

@@ -495,7 +495,7 @@ r8_canonical_json <- function(json) .Call(wrap__r8_canonical_json, json)
 
 #' JSON text as R objects: `null` as `NULL`, a boolean as a logical, an
 #' integer of 32 bits as an integer, another integer as its JSON text of class
-#' `r8_json_ir` (which `r8_ir_json()` writes back unchanged), any other number
+#' `json_number` (which `r8_ir_json()` writes back unchanged), any other number
 #' as a double, a string as a character, an array as an unnamed list, and an
 #' object as a named list. Each number reads back through `r8_ir_json()` as
 #' written.
@@ -517,6 +517,19 @@ r8_json_parse <- function(json) .Call(wrap__r8_json_parse, json)
 #' @keywords internal
 #' @noRd
 r8_ir_parse <- function(json) .Call(wrap__r8_ir_parse, json)
+
+#' `JSONLogic text -> expression`: the expression of a rule that a suite of the
+#' corpus or a test holds as JSON text, as the list that `rule()` holds, each
+#' number in R8's JSON form (a plain number is a double, `{"$integer": n}` an
+#' integer), or the record of the first refusal of the core's reader
+#' (`rtemis_r8::rules::read()`).
+#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+#'
+#' @param json Character: The JSON text of the expression.
+#' @return List: The expression, or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_logic_parse <- function(json) .Call(wrap__r8_logic_parse, json)
 
 #' Whether the IR documents `written` read to the declarations of `original`,
 #' as the core's `DocumentSet::reads_same()` compares them: the test of the
@@ -695,18 +708,6 @@ r8_variant_problem <- function(has_of, has_fields, has_rules) .Call(wrap__r8_var
 #' @keywords internal
 #' @noRd
 r8_int64_problem <- function(text) .Call(wrap__r8_int64_problem, text)
-
-#' The refusal of the text of `json_ir()`, or `NULL`: one string of JSON
-#' (`rtemis_r8::ir::build::json_tree()`). A rule reads the JSON as an
-#' expression (`rtemis_r8::ir::build::json_logic()`), and a default as a
-#' value of its type.
-#'
-#' @param text The text given.
-#' @return The record of the refusal, worded by the core, of class
-#'   `r8_refused` (`build_refusal()`), or `NULL`.
-#' @keywords internal
-#' @noRd
-r8_json_ir_problem <- function(text) .Call(wrap__r8_json_ir_problem, text)
 
 #' The refusal of a type object given to a declaration, or `NULL`. `like`
 #' of `new_table_type()` is a table type, whose columns the new type takes
@@ -2559,7 +2560,7 @@ r8_converter_text <- function(target, sources) .Call(wrap__r8_converter_text, ta
 
 #' The text of a literal of a rule (`rtemis_r8::callable::literal_text()`).
 #'
-#' @param kind Character: `"int64"` or `"json_ir"`.
+#' @param kind Character: `"int64"`.
 #' @param text Character: The literal's text.
 #' @return List: The parts of an `r8_text`.
 #' @keywords internal

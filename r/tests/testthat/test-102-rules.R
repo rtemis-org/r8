@@ -519,7 +519,9 @@ test_that("a comparison with a missing constant is refused, in R and in JSONLogi
     refused(new_struct(
       "Seeded",
       fields = list(seed = type_option(type_integer())),
-      rules = list(rule(json_ir("{\"!==\":[{\"val\":[\"seed\"]},null]}")))
+      rules = list(corpus_rule(list(
+        invariant = list("!==" = list(list(val = list("seed")), NULL))
+      )))
     )),
     "rule_missing_constant",
     fixed = TRUE
@@ -529,7 +531,7 @@ test_that("a comparison with a missing constant is refused, in R and in JSONLogi
     fields = list(seed = type_option(type_integer()), n = type_integer()),
     rules = list(rule(
       n > 0L,
-      when = json_ir("{\"!\":[{\"is_null\":[{\"val\":[\"seed\"]}]}]}")
+      when = !is.null(seed)
     ))
   )
   expect_true(inherits(S(seed = 1L, n = 1L), "r8_value"))

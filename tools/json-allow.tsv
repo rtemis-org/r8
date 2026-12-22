@@ -18,20 +18,15 @@ document	rust/crates/rtemis-r8/src/value_schema.rs  # the JSON Schema of a type'
 2	r-io/R/utils.R  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
 2	r-io/R/write.R  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
 9	r-io/src/rust/src/lib.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
-7	r/R/declare.R
-7	r/R/extendr-wrappers.R  # raised 2026-12-13: Step 2's slice S2 raises three allowances for a rule's JSON in generated source and the corpus's IR in R
-1	r/R/format.R
+6	r/R/extendr-wrappers.R  # raised 2026-12-13: Step 2's slice S2 raises three allowances for a rule's JSON in generated source and the corpus's IR in R
 5	r/R/values.R
 4	r/src/rust/src/declare.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 4	r/src/rust/src/diagnostic.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
-3	r/src/rust/src/irde.rs
 1	r/src/rust/src/oracle.rs
 62	r/src/rust/src/oracle/encoder.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 10	rust/crates/rtemis-r8/src/access.rs
 23	rust/crates/rtemis-r8/src/diagnostic/call.rs  # raised 2026-12-19: A call document structures a member and a variable of the caller's code
 16	rust/crates/rtemis-r8/src/diagnostic/mod.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
-1	rust/crates/rtemis-r8/src/impl_signature.rs
-1	rust/crates/rtemis-r8/src/ir/build.rs
 5	rust/crates/rtemis-r8/src/ir/logic.rs
 3	rust/crates/rtemis-r8/src/ir/mod.rs
 5	rust/crates/rtemis-r8/src/ir/number.rs

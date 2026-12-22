@@ -327,7 +327,7 @@ test_that("a default without an R literal refuses the declaration's lines", {
     new_struct(
       "S",
       fields = list(
-        origin = field(P, default = json_ir('{"x": 0, "y": 0}')),
+        origin = field(P, default = P(x = 0, y = 0)),
         meta = field(type_semi_structured(), default = list(n = 1L))
       )
     )
@@ -426,9 +426,7 @@ test_that("field facts, defaults, and rules render as R that declares the same I
           id = "NAME"
         ),
         rule(
-          json_ir(
-            '{"and": [{">": [{"val": ["n"]}, 0]}, {"<": [{"val": ["n"]}, 9]}, {"!==": [{"val": ["name"]}, ""]}]}'
-          ),
+          `&&`(n > 0, n < 9, name != ""),
           description = "Three conditions.",
           id = "ALL"
         )
@@ -453,7 +451,7 @@ test_that("a rule renders in R's notation, each branch of an if in braces, and r
   # The text that the generator writes for the expression of `json`, after
   # the check that rule() reads it back to the same expression.
   r <- function(json) {
-    x <- R8:::r8_logic(call("json_ir", json))
+    x <- R8:::unwrap(R8:::r8_logic_parse(json))
     text <- R8:::unwrap(R8:::r8_rule_source(x))
     expect_identical(R8:::r8_logic(str2lang(text)), x, info = text)
     text
@@ -497,21 +495,6 @@ test_that("a rule renders in R's notation, each branch of an if in braces, and r
     r('{"and": [{"<": [{"val": ["n"]}, {"$integer": 3}]}, true, false]}'),
     "`&&`(n < 3L, TRUE, FALSE)"
   )
-})
-
-test_that("json_ir() carries JSON into the IR as written", {
-  r <- rule(
-    json_ir('{"and": [{">": [{"val": ["a"]}, 0.5]}, true, false]}'),
-    description = "m",
-    id = "AND3"
-  )
-  expect_identical(
-    R8:::r8_ir_json(unclass(r)),
-    '{"id":"AND3","invariant":{"and":[{">":[{"val":["a"]},0.5]},true,false]},"description":"m"}'
-  )
-  expect_error(json_ir("{not json"), class = "r8_error_json_ir_not_json")
-  expect_error(json_ir(c("1", "2")), class = "r8_error_json_ir_text_invalid")
-  expect_output(print(json_ir("[1, 2]")), "<r8 json_ir> [1, 2]", fixed = TRUE)
 })
 
 test_that("a Rust-stored type constructs values once its codec is registered", {

@@ -2181,7 +2181,7 @@ fn r8_converter_text(target: crate::utf8::Utf8, sources: Vec<String>) -> List {
 
 /// The text of a literal of a rule (`rtemis_r8::callable::literal_text()`).
 ///
-/// @param kind Character: `"int64"` or `"json_ir"`.
+/// @param kind Character: `"int64"`.
 /// @param text Character: The literal's text.
 /// @return List: The parts of an `r8_text`.
 /// @keywords internal

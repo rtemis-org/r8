@@ -50,10 +50,23 @@ corpus_ir <- function(ir) {
   r8_ir_parse(r8_ir_json(ir))
 }
 
-# An expression of the rule dialect of a case, as `rule(json_ir())` builds it,
-# its numbers read in R8's JSON form.
+# An expression of the rule dialect of a case, as the list that `rule()` holds,
+# its numbers read in R8's JSON form; one that the dialect refuses is the error
+# of its code.
 corpus_logic <- function(x) {
-  r8_logic(call("json_ir", r8_ir_json(x)))
+  unwrap(r8_logic_parse(r8_ir_json(x)))
+}
+
+# A rule of a case, `{"id", "invariant", "when", "description"}`, as `rule()`
+# builds it from the same expressions.
+corpus_rule <- function(r) {
+  out <- list(
+    id = r[["id"]],
+    invariant = corpus_logic(r[["invariant"]]),
+    when = if (!is.null(r[["when"]])) corpus_logic(r[["when"]]),
+    description = r[["description"]]
+  )
+  structure(out[!vapply(out, is.null, NA)], class = "r8_rule")
 }
 
 # The types and the functions of the IR document `ir` of a suite, each
@@ -90,7 +103,7 @@ corpus_value <- function(doc, type, versions) {
 }
 
 # The entries of a case, each `{"expr": ..., "name": ..., "names": [...]}`, as
-# the calc() values that `calc(json_ir(), names = )` builds, each named by its
+# the values that `calc(expr, names = )` builds of the expressions, each named by its
 # entry's name or unnamed.
 corpus_calcs <- function(entries) {
   out <- lapply(entries, function(e) {
@@ -98,10 +111,16 @@ corpus_calcs <- function(entries) {
       stop("the runner builds no entry that states a `type`")
     }
     names <- e[["names"]]
-    eval(bquote(calc(
-      json_ir(.(r8_ir_json(e[["expr"]]))),
-      names = .(if (!is.null(names)) as.character(unlist(names)))
-    )))
+    structure(
+      list(
+        expr = corpus_logic(e[["expr"]]),
+        call = quote(corpus),
+        functions = list(),
+        type = NULL,
+        names = if (!is.null(names)) as.character(unlist(names))
+      ),
+      class = "r8_calc"
+    )
   })
   names(out) <- vapply(
     entries,

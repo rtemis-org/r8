@@ -22,10 +22,6 @@
 #' @keywords internal
 #' @noRd
 default_text <- function(x) {
-  # The JSON text of `json_ir()` is a string.
-  if (inherits(x, "r8_json_ir")) {
-    x <- unclass(x)
-  }
   r8_default_text(x, NULL) %||% r8_default_text(x, deparse1(x))
 } # /R8::default_text
 

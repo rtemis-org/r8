@@ -963,7 +963,7 @@ fn r8_ft_matrix(r#type: Robj, nrow: Robj, ncol: Robj, dim: Robj, kind: crate::ut
 
 /// The R list of the rule or the expression `x` (`crate::irser::to_r()`); one
 /// that does not write is an R error that states why.
-fn ir_list<T: serde::Serialize>(x: &T) -> extendr_api::Result<Robj> {
+pub(crate) fn ir_list<T: serde::Serialize>(x: &T) -> extendr_api::Result<Robj> {
     crate::irser::to_r(x).map_err(|e| extendr_api::Error::Other(e.to_string()))
 }
 
@@ -1018,9 +1018,8 @@ fn r8_logic(expr: Robj) -> extendr_api::Result<Robj> {
 /// The words of the dialect that R writes beside the spellings of
 /// [`SPELLINGS`]: R's `rule_word_names()` reads them, and [`in_dialect()`]
 /// reads a callee of one of them as the dialect's.
-const WORDS: [&str; 14] = [
-    "int64", "json_ir", "(", "{", "c", "if", "[[", "[", "$", "val", "each", "quote", ".r8_call",
-    ".r8_each",
+const WORDS: [&str; 13] = [
+    "int64", "(", "{", "c", "if", "[[", "[", "$", "val", "each", "quote", ".r8_call", ".r8_each",
 ];
 
 /// Whether `name` is a word of the dialect, a spelling of [`SPELLINGS`] or
@@ -1485,13 +1484,6 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                 build::int64_constant(&text)
             }
             _ => Err(BuildError::Int64),
-        },
-        "json_ir" => match a.as_slice() {
-            [t] if sexptype(*t) == SEXPTYPE::STRSXP && xlen(*t) == 1 => {
-                let text = string_elt(*t, 0).ok_or(BuildError::JsonIr { detail: None })?;
-                build::json_logic(&text)
-            }
-            _ => Err(BuildError::JsonIr { detail: None }),
         },
         // `(` and `{` of one expression are that expression, as R evaluates them.
         "(" | "{" => match a.as_slice() {

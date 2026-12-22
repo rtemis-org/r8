@@ -499,8 +499,6 @@ pub(crate) enum DeclErrorKind {
     /// `NULL` as the default of the parameter `param` of the type `ty`, an
     /// option of a scalar type, written in the type notation.
     DefaultNull { param: String, ty: String },
-    /// A JSON text of the IR where no declared type decides a number's kind.
-    JsonTextUntyped,
 }
 
 impl DeclErrorKind {
@@ -618,9 +616,7 @@ impl DeclErrorKind {
             K::TagValueInvalid { .. } => "tag_value_invalid",
             K::ImplementorFieldIsTag { .. } => "field_is_tag",
             K::DuplicateTag { .. } => "duplicate_tag",
-            K::NotRead { .. } | K::MemberNotRead { .. } | K::JsonTextUntyped => {
-                "declaration_not_read"
-            }
+            K::NotRead { .. } | K::MemberNotRead { .. } => "declaration_not_read",
             K::Build { error } => match error {
                 BuildError::NotFieldType => "field_type",
                 BuildError::DefaultNotValue => "field_default",
@@ -1130,7 +1126,6 @@ impl DeclErrorKind {
             K::DefaultNull { param, ty } => format!(
                 "the default of `{param}` is `NULL`, which is no value of the type {ty}; its default is its missing value, `NA`, or a value of the type"
             ),
-            K::JsonTextUntyped => "a JSON text of the IR reads in a declaration only where a declared type decides each number's kind, as in a default".to_string(),
         }
     }
 }

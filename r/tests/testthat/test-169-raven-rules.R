@@ -639,17 +639,6 @@ test_that("R sets the rules of the corpus's tables as the crate sets them", {
   skip_if(is.null(dir), "the conformance corpus is not in a source package")
   suite <- corpus_suites(dir)[["raven.json"]]
   versions <- corpus_declare(suite[["ir"]])
-  # A rule of a case, `{"id", "invariant", "when", "description"}`, as
-  # `rule(json_ir())` builds it.
-  rule_of <- function(r) {
-    ir <- function(x) if (!is.null(x)) call("json_ir", r8_ir_json(x))
-    eval(bquote(rule(
-      .(ir(r[["invariant"]])),
-      when = .(ir(r[["when"]])),
-      description = .(r[["description"]]),
-      id = .(r[["id"]])
-    )))
-  }
   # A problem as `path code rule`, the rule by its ID or its place from 0.
   problem <- function(path, code, id, index) {
     paste(path, code, if (!is.null(id) && !is.na(id)) id else index)
@@ -665,7 +654,7 @@ test_that("R sets the rules of the corpus's tables as the crate sets them", {
       }
       id <- case[["id"]]
       x <- corpus_value(case[["input"]], case[["type"]], versions)
-      rules <- lapply(case[["options"]][["rules"]], rule_of)
+      rules <- lapply(case[["options"]][["rules"]], corpus_rule)
       want <- case[["expect"]]
       if (isTRUE(want[["valid"]])) {
         expect_length(r8rules(r8to_raven(x, rules = rules)), length(rules))

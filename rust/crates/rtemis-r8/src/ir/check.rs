@@ -93,16 +93,6 @@ impl DeclError {
         )
     }
 
-    /// `declaration_not_read` at `path`: a JSON text of the IR, such as R's
-    /// `json_ir()`, at a place of a declaration read from a host's objects
-    /// where no declared type decides a number's kind (a rule, a computed
-    /// field, or an extension). The host's reader buffers a type's form before
-    /// it reads such a place, so the text would read in the host's kinds.
-    /// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
-    pub fn json_text_untyped(path: String) -> DeclError {
-        DeclError::of_kind(path, K::JsonTextUntyped)
-    }
-
     /// The argument of a declaration function that does not build, `e`, at
     /// `path` of a declaration read from a host's objects, with the code of
     /// its place: `field_type`, `field_default`, `column_position`,

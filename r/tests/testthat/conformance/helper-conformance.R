@@ -60,14 +60,12 @@ conformance_r_types <- function() {
       rules = list(
         rule(
           seed < count,
-          when = json_ir('{"!":[{"is_null":[{"val":["seed"]}]}]}'),
+          when = !is.null(seed),
           description = "The seed is below the count.",
           id = "seed_below_count"
         ),
         rule(
-          json_ir(
-            '{"===":[{"length":[{"val":["weights"]}]},{"length":[{"val":["index"]}]}]}'
-          ),
+          length(weights) == length(index),
           description = "There is one weight per index.",
           id = "weights_match_index"
         )

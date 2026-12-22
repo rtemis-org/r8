@@ -71,7 +71,7 @@ R_READERS = ("Held::", "T::")
 # R8.io's call of `R8::.raise()` passes a record's JSON text, counted until
 # R8.io's merge into R8 (spec: R8/cleanup#the-guard-of-json).
 R_JSON = re.compile(
-    r"jsonlite|\bfromJSON\b|\btoJSON\b|\br8_\w*json\w*|\bjson_ir\b"
+    r"jsonlite|\bfromJSON\b|\btoJSON\b|\br8_\w*json\w*"
     r"|\.received_json\b|\b\w+_json\s*\(|\bR8::\.raise\s*\("
 )
 TEST_ATTR = re.compile(r"^#\[cfg\(test\)\]\s*$")

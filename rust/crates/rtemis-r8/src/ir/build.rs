@@ -245,14 +245,8 @@ pub enum BuildError {
     /// `int64()` in a rule that does not hold the decimal digits of one
     /// integer.
     Int64,
-    /// `json_ir()` in a rule that does not hold one string of JSONLogic.
-    JsonIr {
-        /// Why the text does not read, or `None` when it is not one string.
-        detail: Option<String>,
-    },
     /// A form that the reader of the dialect refuses
-    /// ([`crate::rules::read()`]): the text of `json_ir()` outside the dialect,
-    /// `int64()` beyond R8's integers, and a rule's path that holds no name
+    /// ([`crate::rules::read()`]): `int64()` beyond R8's integers, and a rule's path that holds no name
     /// or a name that is not a column name ([`crate::name::is_column_name`]),
     /// such as `a$""` in R. The code and the fault are the reader's, as a
     /// document's rule of the same form gives them.
@@ -453,13 +447,6 @@ impl Message for BuildError {
                 "`text` of {} is the decimal digits of one integer of 64 bits, with an optional leading `-`.",
                 s.function("R8::int64")
             ),
-            BuildError::JsonIr { detail: None } => {
-                format!("`text` of {} is one string of JSON.", s.function("R8::json_ir"))
-            }
-            BuildError::JsonIr { detail: Some(d) } => format!(
-                "The text of {} does not read as JSON: {d}.",
-                s.function("R8::json_ir")
-            ),
             BuildError::VariantName => format!(
                 "is_variant() names the variant as a string: is_variant(kernel, {}).",
                 string_literal(s, "Rbf")
@@ -486,7 +473,7 @@ impl fmt::Display for BuildError {
 impl BuildError {
     /// The codes that [`BuildError::code`] gives, each an entry of the
     /// catalog (`crate::diagnostic::catalog`).
-    pub const CODES: [&'static str; 50] = [
+    pub const CODES: [&'static str; 48] = [
         "number_invalid",
         "integer_invalid",
         "count_invalid",
@@ -529,8 +516,6 @@ impl BuildError {
         "column_outside_table",
         "variant_invalid",
         "int64_text_invalid",
-        "json_ir_text_invalid",
-        "json_ir_not_json",
         "rule_operation",
         "rule_operator",
         "rule_truncated_remainder",
@@ -589,8 +574,6 @@ impl BuildError {
             BuildError::ColumnOutsideTable => "column_outside_table",
             BuildError::NotVariant { .. } => "variant_invalid",
             BuildError::Int64 => "int64_text_invalid",
-            BuildError::JsonIr { detail: None } => "json_ir_text_invalid",
-            BuildError::JsonIr { detail: Some(_) } => "json_ir_not_json",
             BuildError::Rule(f) => f.code(),
         }
     }
@@ -1031,44 +1014,16 @@ pub fn int64_number(text: &str) -> Built<Number> {
         .map_err(|_| BuildError::Int64)
 }
 
-/// The document tree of the text `text` of `json_ir()`, its numbers as
-/// written; text that is not JSON is `JsonIr`.
-/// spec: R8/class-system#rules
-pub fn json_tree(text: &str) -> Built<crate::tree::Tree> {
-    serde_json::from_str::<crate::tree::Exact>(text)
-        .map(|tree| tree.0)
-        .map_err(|e| BuildError::JsonIr {
-            detail: Some(e.to_string()),
-        })
-}
-
-/// A rule's `json_ir()` operand: the expression of the JSON text `text`
-/// ([`json_tree`]), its numbers in R8's JSON form, an integer as
-/// `{"$integer": n}` and a plain number a double
-/// ([`crate::semi_structured::read_json_numbers`]), read by
-/// [`crate::rules::read()`], whose first refusal is `Rule`.
-/// spec: R8/class-system#rules
-pub fn json_logic(text: &str) -> Built<Logic> {
-    let mut tree = json_tree(text)?;
-    crate::semi_structured::read_json_numbers(&mut tree);
-    read_rule(&tree)
-}
-
 /// `int64()` in a rule: the integer of the text `text`, of R8's integers
 /// ([`crate::rules::INTEGER_MIN`] to `i32::MAX`); a number beyond them is
 /// the reader's `rule_number`, with the hint of the double.
 /// spec: R8/class-system#rules
 pub fn int64_constant(text: &str) -> Built<Logic> {
-    read_rule(&crate::tree::Tree::Num(int64_number(text)?))
-}
-
-/// The expression of `tree`, or [`BuildError::Rule`] of the reader's first
-/// refusal.
-fn read_rule(tree: &crate::tree::Tree) -> Built<Logic> {
-    crate::rules::read(tree, "").map_err(|errors| {
+    let tree = crate::tree::Tree::Num(int64_number(text)?);
+    crate::rules::read(&tree, "").map_err(|errors| {
         match errors.into_iter().next().map(|e| *e.fault) {
             Some(crate::rules::Fault::Read(f)) => BuildError::Rule(f),
-            _ => BuildError::JsonIr { detail: None },
+            _ => BuildError::Int64,
         }
     })
 }
@@ -1370,10 +1325,6 @@ mod tests {
             BuildError::ColumnOutsideTable,
             BuildError::NotVariant { name: text() },
             BuildError::Int64,
-            BuildError::JsonIr { detail: None },
-            BuildError::JsonIr {
-                detail: Some(text()),
-            },
             BuildError::Rule(ReadFault::Members(2)),
             BuildError::Rule(ReadFault::operator("nope")),
             BuildError::Rule(ReadFault::TruncatedRemainder),

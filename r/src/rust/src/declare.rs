@@ -1263,33 +1263,6 @@ fn r8_int64_problem(text: Robj) -> Robj {
     }
 }
 
-/// The refusal of the text of `json_ir()`, or `NULL`: one string of JSON
-/// (`rtemis_r8::ir::build::json_tree()`). A rule reads the JSON as an
-/// expression (`rtemis_r8::ir::build::json_logic()`), and a default as a
-/// value of its type.
-///
-/// @param text The text given.
-/// @return The record of the refusal, worded by the core, of class
-///   `r8_refused` (`build_refusal()`), or `NULL`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_json_ir_problem(text: Robj) -> Robj {
-    let x = unsafe { text.get() };
-    let text = (crate::rview::sexptype(x) == extendr_ffi::SEXPTYPE::STRSXP
-        && crate::rview::xlen(x) == 1)
-        .then(|| crate::rview::string_elt(x, 0))
-        .flatten();
-    let parsed = match text {
-        Some(t) => rtemis_r8::ir::build::json_tree(&t).map(|_| ()),
-        None => Err(rtemis_r8::ir::build::BuildError::JsonIr { detail: None }),
-    };
-    match parsed {
-        Ok(()) => Robj::from(()),
-        Err(e) => crate::fieldtype::build_refusal(&e),
-    }
-}
-
 /// The refusal of a type object given to a declaration, or `NULL`. `like`
 /// of `new_table_type()` is a table type, whose columns the new type takes
 /// first, and no rule and no openness of it, so a rule that it holds, or its
@@ -1442,7 +1415,6 @@ extendr_module! {
     fn r8_name_problem;
     fn r8_variant_problem;
     fn r8_int64_problem;
-    fn r8_json_ir_problem;
     fn r8_copied_parts_problem;
     fn r8_columns_refusal;
     fn r8_namespace_owner;
