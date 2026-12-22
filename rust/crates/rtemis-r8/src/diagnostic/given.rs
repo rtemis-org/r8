@@ -288,7 +288,7 @@ fn of_object(
         _ if context.table && of_type && given.character && kind != Some(ValueKind::Character) => {
             format!(
                 "read the texts as their types with `{}`",
-                s.function("R8.io::r8set_types")
+                s.function("R8::set_types")
             )
         }
         // Texts given for a factor: the levels and their order are the
@@ -320,7 +320,7 @@ fn of_object(
 /// - for the object given: the other ordered flag of a factor, a factor's
 ///   labels, a plain data frame, the removal of attributes that leave the
 ///   values (`remove_attributes = TRUE` within `conform()`), `drop_members
-///   = TRUE` within `conform()`, `R8.io::r8set_types()` for a column of
+///   = TRUE` within `conform()`, `r8set_types()` for a column of
 ///   texts, and `factor(x, levels = )` for texts given for a factor.
 ///
 /// spec: R8/cleanup#typed-messages
@@ -718,7 +718,7 @@ mod tests {
                 &RSyntax
             )
             .as_deref(),
-            Some("read the texts as their types with `R8.io::r8set_types()`")
+            Some("read the texts as their types with `r8set_types()`")
         );
         // A column of texts where texts are declared takes none.
         assert_eq!(

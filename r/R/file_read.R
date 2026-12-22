@@ -1340,7 +1340,7 @@ check_recoded_values <- function(recoded, recode_in, declared) {
   for (key in names(recode_in)) {
     type <- types[[key]]
     # The levels of a factor are checked as the file is read.
-    if (is.null(type) || identical(type_kind(type), "factor")) {
+    if (is.null(type) || identical(column_kind(type), "factor")) {
       next
     }
     for (text in names(recode_in[[key]])) {
@@ -1420,10 +1420,10 @@ deparse_or <- function(e, other) {
   if (length(text) == 1L) text else other
 } # /deparse_or
 
-type_kind <- function(type) {
+column_kind <- function(type) {
   kind <- type[["kind"]]
   if (identical(kind, "option")) type[["inner"]][["kind"]] else kind
-} # /type_kind
+} # /column_kind
 
 type_name <- function(type) {
   name <- attr(type, "r8_name")

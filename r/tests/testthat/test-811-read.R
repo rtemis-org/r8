@@ -229,18 +229,18 @@ test_that("a read names its file as the call gave it", {
     "Lab",
     columns = list(id = type_integer(), lab = type_double())
   )
-  refuses(
+  refuses_file(
     r8read_table("a/x.csv", type = Lab, verbosity = 0L),
     "Received: the file `a/x.csv` of 2 rows and 2 columns"
   )
   expect_identical(r8check_file("a/x.csv", Lab)[["file"]], "a/x.csv")
   # A path in the home directory is named unexpanded.
-  refuses(
+  refuses_file(
     r8read_table("~/r8-no-such-dir/x.txt"),
-    "The name of `~/r8-no-such-dir/x.txt` ends in no format of R8.io.",
+    "The name of `~/r8-no-such-dir/x.txt` ends in no format of R8.",
     class = "r8_argument_error"
   )
-  refuses(
+  refuses_file(
     r8read_table("~/r8-no-such-dir/x.csv"),
     "`~/r8-no-such-dir/x.csv` is not a file.",
     class = "r8_file_error"
@@ -387,7 +387,7 @@ test_that("texts that do not read are listed once, with the call that converts t
   expect_identical(x$lab, c(1.5, 0.1))
   expect_identical(x$seen, as.Date(c("2024-01-31", "2024-03-01")))
   # A text of the next file is another decision.
-  refuses(
+  refuses_file(
     r8read_table(
       file_of(labs_lines[1:3], "00900,3,,I,<0.2"),
       type = T,
@@ -401,7 +401,7 @@ test_that("a value that a text reads as is one that the column admits", {
   T <- labs_type()
   f <- file_of(labs_lines)
   argument <- function(recode, text, ...) {
-    refuses(
+    refuses_file(
       r8read_table(f, type = T, recode_in = recode, ...),
       text,
       "r8_argument_error"
@@ -423,13 +423,13 @@ test_that("a value that a text reads as is one that the column admits", {
   argument(list(lab = c("x" = 1, "x" = 2)), "two values")
   argument(list(lab = 1), "values named by their texts")
   argument(list(1), "by the names of columns")
-  refuses(
+  refuses_file(
     r8read_table(f, type = T, recode_in = list(labs = c("x" = 1))),
     "`labs` is not a column of the table.",
     "r8_error_unknown_column"
   )
   argument(list(stage = c("III" = "IV")), "another type")
-  refuses(
+  refuses_file(
     r8read_table(f, recode_in = list(lab = c("<0.1" = 1))),
     "whose type is not declared",
     "r8_argument_error"
@@ -487,7 +487,11 @@ test_that("missing cells are the texts that are given", {
     c(NA, "", NA, "NA")
   )
   expect_identical(r8read_table(g, verbosity = 0L)$s, rep(NA, 4L))
-  refuses(r8read_table(g, na_quoted = NA), "TRUE or FALSE", "r8_argument_error")
+  refuses_file(
+    r8read_table(g, na_quoted = NA),
+    "TRUE or FALSE",
+    "r8_argument_error"
+  )
   T <- new_table_type(
     "M",
     columns = list(
@@ -499,17 +503,17 @@ test_that("missing cells are the texts that are given", {
     r8read_table(f, type = T, na_strings_in = list(a = c("-99", "unk"))),
     class = "r8_error_value_problems"
   )
-  refuses(
+  refuses_file(
     r8read_table(f, na_strings = NA),
     "`na_strings`",
     "r8_argument_error"
   )
-  refuses(
+  refuses_file(
     r8read_table(f, na_strings_in = list(z = "1")),
     "`z` is not a column of the table.",
     "r8_error_unknown_column"
   )
-  refuses(
+  refuses_file(
     r8read_table(f, na_strings_in = c(a = "1")),
     "by the names of columns",
     "r8_argument_error"
@@ -518,13 +522,13 @@ test_that("missing cells are the texts that are given", {
 
 test_that("a malformed file is an error that gives the line", {
   broken <- function(lines, text, ...) {
-    refuses(r8read_table(file_of(lines), ...), text, "r8_file_error")
+    refuses_file(r8read_table(file_of(lines), ...), text, "r8_file_error")
   }
   broken(c("a,b", "1,\"2"), "cell in line 2 is not closed")
   broken(c("a,b", "\"1\"x,2"), "line 2 has characters after its closing quote")
   broken(c("a,a", "1,2"), "names `a` twice. [header_repeated]")
   broken(c("a,", "1,2"), "has no name. [header_unnamed]")
-  # Each is a record of R8.io with its code.
+  # Each is a record with its code.
   e <- tryCatch(r8read_table(file_of("a,b,a,b", "1,2,3,4")), error = identity)
   expect_s3_class(e, "r8_error_header_repeated")
   expect_match(conditionMessage(e), "names `a` twice", fixed = TRUE)
@@ -532,7 +536,7 @@ test_that("a malformed file is an error that gives the line", {
   expect_s3_class(e, "r8_error_header_unnamed")
   expect_match(conditionMessage(e), "Column 2 of the header of `", fixed = TRUE)
   broken(character(), "no header")
-  refuses(
+  refuses_file(
     r8read_table(file_of("a,b", "1,2", "3", "4,5,6")),
     "2 lines with another number of cells than the 2 of the header: line 3 has 1, line 4 has 3.",
     "r8_error_lines_unequal"
@@ -540,8 +544,12 @@ test_that("a malformed file is an error that gives the line", {
   f <- tempfile(fileext = ".csv")
   on.exit(unlink(f))
   writeBin(c(charToRaw("a\ncaf"), as.raw(0xe9), charToRaw("\n")), f)
-  refuses(r8read_table(f), "byte 4 of line 2 is not valid", "r8_file_error")
-  refuses(
+  refuses_file(
+    r8read_table(f),
+    "byte 4 of line 2 is not valid",
+    "r8_file_error"
+  )
+  refuses_file(
     r8read_table(f),
     'give the encoding of the file, such as encoding = "latin1"',
     "r8_error_file_unreadable"
@@ -571,12 +579,12 @@ test_that("the format is the name's, or the argument's", {
     c(1L, 2L)
   )
   f <- file_of("a;b", "1;2", ext = ".txt")
-  refuses(
+  refuses_file(
     r8read_table(f),
-    "ends in no format of R8.io",
+    "ends in no format of R8",
     "r8_error_format_unknown"
   )
-  refuses(
+  refuses_file(
     r8read_table("x.r8d"),
     'r8read(file = "x.r8d") reads R8\'s file of one value',
     "r8_error_format_unknown"
@@ -595,7 +603,7 @@ test_that("the format is the name's, or the argument's", {
     list(a = 1L, b = 2L)
   )
   argument <- function(text, ...) {
-    refuses(r8read_table(...), text, "r8_argument_error")
+    refuses_file(r8read_table(...), text, "r8_argument_error")
   }
   argument("one ASCII character other than a quote", "x.csv", delimiter = ";;")
   argument("`delimiter`", "x.csv", delimiter = "é")
@@ -614,7 +622,7 @@ test_that("the format is the name's, or the argument's", {
   argument("`file` fails its declared type.", c("a", "b"))
   argument("not a table type", "x.csv", type = 1)
   argument("not a table type", "x.csv", type = type_vec(type_double()))
-  refuses(r8read_table("no-such.csv"), "is not a file", "r8_file_error")
+  refuses_file(r8read_table("no-such.csv"), "is not a file", "r8_file_error")
 })
 
 test_that("a long read ends at a time limit", {
@@ -651,7 +659,7 @@ test_that("a declared double refuses a whole number that it does not hold exactl
   T <- new_table_type("D", columns = list(x = type_double()))
   f <- file_of("x", "1152921504606846976", "0.1")
   expect_identical(r8read_table(f, type = T, verbosity = 0L)$x, c(2^60, 0.1))
-  refuses(
+  refuses_file(
     r8read_table(file_of("x", "9007199254740993"), type = T),
     "\"9007199254740993\""
   )
@@ -659,7 +667,7 @@ test_that("a declared double refuses a whole number that it does not hold exactl
 
 test_that("limits that no column reads are refused", {
   f <- file_of("x", "<0.3")
-  refuses(
+  refuses_file(
     r8read_table(f, limits = limits(below = 0.5)),
     "no column holds numbers",
     "r8_argument_error"
@@ -672,10 +680,10 @@ test_that("the factors of limits keep a value on its side of the limit", {
   expect_identical(limits(below = 0, above = 1)[["below"]], 0)
   expect_identical(limits(below = 1)[["below"]], 1)
   for (below in c(-0.5, 1.5)) {
-    refuses(limits(below = below), "`below` [")
+    refuses_file(limits(below = below), "`below` [")
   }
   for (above in c(0, 0.5, Inf)) {
-    refuses(limits(above = above), "`above` [")
+    refuses_file(limits(above = above), "`above` [")
   }
   T <- new_table_type("Temps", columns = list(t = type_double()))
   f <- file_of("t", "<5", ">1000", "2")
@@ -694,7 +702,10 @@ test_that("a limit of a negative number does not read, and the message and the r
   T <- new_table_type("Temps", columns = list(t = type_double()))
   f <- file_of("t", "<-5", "<0", "3")
   reason <- "A limit of a negative number does not read, since a factor other than 1 moves its value across the limit: <-5 times 0.5 is -2.5."
-  e <- refuses(r8read_table(f, type = T, limits = limits(below = 0.5)), reason)
+  e <- refuses_file(
+    r8read_table(f, type = T, limits = limits(below = 0.5)),
+    reason
+  )
   expect_false(grepl(
     "`limits` reads a limit",
     conditionMessage(e),

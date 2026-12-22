@@ -1,0 +1,782 @@
+//! The reads of delimited files and of the vectors of a table in memory, and the
+//! list that a read gives R.
+
+use extendr_api::prelude::*;
+use extendr_api::{Error, Result};
+use rtemis_r8::canonical::{date_text, datetime_text};
+use rtemis_r8::memory::MemoryLimit;
+use rtemis_r8_io::memory::{Layout, MemoryRefused, ReadMemory, Source};
+use rtemis_r8_io::{
+    Categoricals, Column, ColumnSpec, Csv, Encoding, Kind, Limits, Options, Placed, Read,
+    ReadOptions, Replacement, Scalar, Zone, decode, number_text, read_stored,
+};
+
+use super::records::{
+    self, argument_record, header_refusal, keep_text_record, record_refusal, refusal,
+};
+use super::vectors::{
+    Form, Vector, factors, kind, named_elements, non_na_strings, scalar, strings, texts, vector,
+};
+use crate::interrupt::interruptible_if;
+
+/// The declared columns of a read, from the data frame `columns` of
+/// `.table_type()`, or `NULL` for none: each column's name, kind, levels,
+/// ordered flag, and zone, `""` for an unset or an open zone.
+struct Declared {
+    names: Vec<String>,
+    kinds: Vec<String>,
+    levels: Vec<Robj>,
+    ordered: Vec<bool>,
+    zones: Vec<String>,
+}
+
+impl Declared {
+    fn of(x: &Robj) -> Declared {
+        let member = |name: &str| -> Robj {
+            x.as_list()
+                .and_then(|l| l.iter().find(|(k, _)| *k == name).map(|(_, v)| v))
+                .unwrap_or_else(|| ().into())
+        };
+        Declared {
+            names: non_na_strings(&member("name")),
+            kinds: non_na_strings(&member("kind")),
+            levels: member("levels")
+                .as_list()
+                .map(|l| l.values().collect())
+                .unwrap_or_default(),
+            ordered: member("ordered")
+                .as_logical_slice()
+                .map(|s| s.iter().map(|b| b.is_true()).collect())
+                .unwrap_or_default(),
+            zones: non_na_strings(&member("zone")),
+        }
+    }
+}
+
+/// How the columns of a header are read, or what is refused. A declared
+/// date-time column has the zone of its type; another has the zone that the
+/// read gives it ([`Read::zone_of`]).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn column_specs(
+    header: &[String],
+    declared: &Robj,
+    other: &str,
+    na_strings: &Robj,
+    na_strings_in: &Robj,
+    recode_in: &Robj,
+    limits: &Robj,
+    limits_in: &Robj,
+    keep_text_in: &Robj,
+    open: bool,
+) -> std::result::Result<Vec<ColumnSpec>, Robj> {
+    let declared = Declared::of(declared);
+    let keep = non_na_strings(keep_text_in);
+    if let Some(r) = keep_text_record(header, &keep, open) {
+        return Err(r);
+    }
+    let missing = non_na_strings(na_strings);
+    let missing_in = named_elements(na_strings_in);
+    let recode_in = named_elements(recode_in);
+    let limits_in = named_elements(limits_in);
+    let all_limits = factors(limits);
+    for (arg, of) in [
+        ("na_strings_in", &missing_in),
+        ("recode_in", &recode_in),
+        ("limits_in", &limits_in),
+    ] {
+        if let Some((k, _)) = of.iter().find(|(k, _)| !header.contains(k)) {
+            let _ = arg;
+            return Err(argument_record(
+                &rtemis_r8::diagnostic::facts::UnknownColumn {
+                    name: k.clone(),
+                    columns: header.to_vec(),
+                    received: rtemis_r8_io::records::text(k),
+                },
+            ));
+        }
+    }
+    let mut specs = Vec::with_capacity(header.len());
+    for h in header {
+        let at = declared.names.iter().position(|n| n == h);
+        let k = match at {
+            Some(i) => kind(
+                &declared.kinds[i],
+                &declared.levels[i],
+                declared.ordered.get(i).copied().unwrap_or(false),
+            ),
+            None => kind(other, &().into(), false),
+        };
+        let mut recode = Vec::new();
+        if let Some((_, v)) = recode_in.iter().find(|(n, _)| n == h) {
+            for (i, t) in v.names().into_iter().flatten().enumerate() {
+                match scalar(v, i, &k) {
+                    Some(s) => recode.push((t.to_string(), s)),
+                    None if k == Kind::Infer => {
+                        recode.push((t.to_string(), Scalar::Logical(true)));
+                    }
+                    None => {
+                        return Err(argument_record(&rtemis_r8_io::records::IoRefusal::Read {
+                            why: rtemis_r8_io::Refused::Kind(0),
+                            sentence: rtemis_r8_io::message::recode_of_another_type(t, h),
+                            received: rtemis_r8_io::records::text(t),
+                        }));
+                    }
+                }
+            }
+        }
+        let mut spec = ColumnSpec::new(k).declared(at.is_some());
+        if let Some(i) = at {
+            let zone = declared.zones.get(i).filter(|z| !z.is_empty()).cloned();
+            spec = spec.zone(zone);
+        }
+        let spec = spec
+            .missing(missing.clone())
+            .missing_here(
+                missing_in
+                    .iter()
+                    .filter(|(n, _)| n == h)
+                    .flat_map(|(_, v)| non_na_strings(v)),
+            )
+            .recode(recode)
+            .limits(all_limits)
+            .limits_here(
+                limits_in
+                    .iter()
+                    .find(|(n, _)| n == h)
+                    .map_or(Limits::default(), |(_, l)| factors(l)),
+            )
+            .keep_text(keep.contains(h));
+        specs.push(spec);
+    }
+    Ok(specs)
+}
+
+/// The options of a read, or the refusal of the time zone; `time_zone` `None`
+/// reads a date-time without an offset as a civil date-time.
+pub(super) fn read_options(
+    limit: i32,
+    time_zone: Option<&str>,
+    categoricals: &Robj,
+    every_cell: bool,
+    profile: bool,
+    na_quoted: bool,
+) -> std::result::Result<ReadOptions, Robj> {
+    let zone = match time_zone.map(Zone::from_name) {
+        None => None,
+        Some(Ok(z)) => Some(z),
+        Some(Err(_)) => {
+            let zone = time_zone.unwrap_or_default();
+            return Err(argument_record(
+                &rtemis_r8_io::records::IoRefusal::TimeZoneUnknown {
+                    zone: zone.to_string(),
+                    nearest: rtemis_r8::zone::nearest(zone),
+                    received: rtemis_r8_io::records::text(zone),
+                },
+            ));
+        }
+    };
+    let most = |i: usize| -> usize {
+        categoricals
+            .as_integer_slice()
+            .and_then(|s| s.get(i).copied())
+            .and_then(|v| usize::try_from(v).ok())
+            .unwrap_or(0)
+    };
+    Ok(ReadOptions::default()
+        .limit(usize::try_from(limit).unwrap_or(0))
+        .zone(zone)
+        .every_cell(every_cell)
+        .profile(profile)
+        .na_quoted(na_quoted)
+        .categoricals(Categoricals::new(most(0), most(1))))
+}
+
+/// The setting `memory_limit` as `.memory_limit()` gives it: `NULL` for
+/// the built-in limit, the memory available at the call; a number of bytes;
+/// or `Inf`.
+pub(super) fn limit_of(x: &Robj) -> MemoryLimit {
+    x.as_real()
+        .and_then(MemoryLimit::of_number)
+        .unwrap_or_default()
+}
+
+/// The record of the refusal `read_memory`, which R raises with `.raise()`.
+pub(super) fn memory_refusal(r: &MemoryRefused) -> Robj {
+    record_refusal(
+        "memory",
+        &rtemis_r8::diagnostic::Diagnostic::refusal(r, &rtemis_r8::problem::RSyntax),
+    )
+}
+
+/// What was read, or what is refused, for R; with the record of the column
+/// types where `profile` is set. A column that the allocator refused, and a
+/// need of R's vectors above the limit, are the refusal `read_memory` of a
+/// read of at most `rows` rows; the record of the message `memory_share` of
+/// the read's largest need above half the limit is `memory`.
+/// spec: R8/io#memory
+pub(super) fn outcome(
+    header: &[String],
+    specs: &[ColumnSpec],
+    mut read: Read,
+    label: &str,
+    profile: bool,
+    memory: &mut ReadMemory,
+    rows: u64,
+) -> Result<Robj> {
+    let columns = header.len() as u64;
+    if let Some(e) = read.memory.take() {
+        return Ok(memory_refusal(&memory.refused(e, rows, columns)));
+    }
+    if let Some(r) = &read.refused {
+        return Ok(record_refusal(
+            "argument",
+            &rtemis_r8_io::records::read_refusal(header, specs, r, &rtemis_r8::problem::RSyntax),
+        ));
+    }
+    if let Some(k) = read.factor_without_levels(specs) {
+        return Ok(argument_record(
+            &rtemis_r8_io::records::IoRefusal::FactorNoLevels {
+                column: header[k].clone(),
+                received: rtemis_r8_io::records::factor_without_levels(),
+            },
+        ));
+    }
+    if read.rows > i32::MAX as u64 {
+        return Ok(record_refusal(
+            "rows",
+            &rtemis_r8::diagnostic::Diagnostic::condition(
+                &rtemis_r8_io::records::FileState::TooManyRows {
+                    file: label.to_string(),
+                    rows: read.rows,
+                },
+                &rtemis_r8::problem::RSyntax,
+            ),
+        ));
+    }
+    let result = read.result_need(specs, Layout::R);
+    if let Err(r) = memory.admit(&result, read.rows, columns) {
+        return Ok(memory_refusal(&r));
+    }
+    let share = memory
+        .share()
+        .map(|m| records::record_json(&m.record(&rtemis_r8::problem::RSyntax)));
+    read_to_list(header, specs, read, profile, share)
+}
+
+/// Reads a delimited file.
+///
+/// @param bytes Raw: The bytes of the file, or `NULL` for those of `path`.
+/// @param path Character: The file.
+/// @param delimiter Integer: The byte between two cells.
+/// @param encoding Character: `"UTF-8"`, `"latin1"`, or `"windows-1252"`.
+/// @param declared Data frame: The declared columns, as `.table_type()` gives
+///   them in `columns`, or `NULL` for none.
+/// @param other Character: The kind of the other columns: `"infer"` or `"character"`.
+/// @param na_strings Character: The texts of missing cells.
+/// @param na_strings_in List: Those of columns, by name.
+/// @param recode_in List: The values of texts of columns, by name, named vectors.
+/// @param limits Double: The factors of a limit below and above, `NA` for none.
+/// @param limits_in List: Those of columns, by name.
+/// @param keep_text_in Character: The columns whose original texts are kept, each
+///   in a column `<name>.text` after it in `columns`.
+/// @param open Logical: Whether the type is open, or there is none.
+/// @param categoricals Integer: The most levels of an inferred column of text and
+///   of integer codes read as categorical, 0 for none.
+/// @param limit Integer: The cells that do not read that each column lists.
+/// @param time_zone Optional character: The zone of the date-times without an
+///   offset; `NULL` reads them as civil date-times.
+/// @param label Character: The name of the file in a message, as the call
+///   gave it.
+/// @param profile Logical: Whether the read describes each column for a report.
+/// @param na_quoted Logical: Whether a missing code makes a quoted cell missing.
+/// @param memory_limit Optional double: The setting `memory_limit`, as
+///   `.memory_limit()` gives it: `NULL` for the built-in limit, a number of
+///   bytes, or `Inf`.
+/// @param caller Character: The qualified name of the function that reads,
+///   such as `"R8::read_table"`, which the messages of its memory name.
+/// @return List: what was read, with `memory`, the record of the message
+///   `memory_share` or `NULL`; or `refused` and `message` or `record`. The
+///   text's need is checked from the file's size before it is loaded, the
+///   columns' from the bound of the rows before they are built, and R's
+///   vectors' before they are built, with the text freed
+///   (`rtemis_r8_io::memory`).
+/// @keywords internal
+/// @noRd
+#[extendr]
+#[allow(clippy::too_many_arguments)]
+fn read_delimited(
+    bytes: Robj,
+    path: &str,
+    delimiter: i32,
+    encoding: &str,
+    declared: Robj,
+    other: &str,
+    na_strings: Robj,
+    na_strings_in: Robj,
+    recode_in: Robj,
+    limits: Robj,
+    limits_in: Robj,
+    keep_text_in: Robj,
+    open: bool,
+    categoricals: Robj,
+    limit: i32,
+    time_zone: Option<&str>,
+    label: &str,
+    profile: bool,
+    na_quoted: bool,
+    memory_limit: Robj,
+    caller: &str,
+) -> Result<Robj> {
+    interruptible_if(true, move || {
+        let options = or_refused!(read_options(
+            limit,
+            time_zone,
+            &categoricals,
+            false,
+            profile,
+            na_quoted
+        ));
+        let mut memory = ReadMemory::new(limit_of(&memory_limit), caller, label, Source::File);
+        let encoding = match encoding {
+            "latin1" => Encoding::Latin1,
+            "windows-1252" => Encoding::Windows1252,
+            _ => Encoding::Utf8,
+        };
+        // The bytes that R gives, for a compressed file; `None` for those of
+        // `path`, which the binding loads.
+        let given: Option<&[u8]> = match bytes.as_raw_slice() {
+            Some(_) if bytes.len() == 0 => Some(&[]),
+            Some(b) => Some(b),
+            None => None,
+        };
+        // The text's need, from the file's size and its first bytes, before
+        // it is loaded. spec: R8/io#memory
+        let text_need = match given {
+            Some(b) => rtemis_r8_io::memory::text_need(b.len() as u64, b, encoding),
+            None => {
+                let size = std::fs::metadata(path)
+                    .map_err(|e| Error::Other(e.to_string()))?
+                    .len();
+                let mut head = [0u8; 2];
+                let n = std::io::Read::read(
+                    &mut std::fs::File::open(path).map_err(|e| Error::Other(e.to_string()))?,
+                    &mut head,
+                )
+                .unwrap_or(0);
+                rtemis_r8_io::memory::text_need(size, &head[..n], encoding)
+            }
+        };
+        if let Err(r) = memory.admit_unshaped(&text_need) {
+            return Ok(memory_refusal(&r));
+        }
+        let mut held: Vec<u8> = match given {
+            Some(_) => Vec::new(),
+            None => std::fs::read(path).map_err(|e| Error::Other(e.to_string()))?,
+        };
+        // A text decoded into another string frees the file's bytes; a text of
+        // UTF-8 is the bytes.
+        let (owned, borrowed) = {
+            let b: &[u8] = given.unwrap_or(&held);
+            match decode(b, encoding) {
+                Ok(std::borrow::Cow::Owned(t)) => (Some(t), 0..0),
+                Ok(std::borrow::Cow::Borrowed(t)) => {
+                    let at = t.as_ptr() as usize - b.as_ptr() as usize;
+                    (None, at..at + t.len())
+                }
+                Err(e) => return Ok(refusal("encoding", e.to_string())),
+            }
+        };
+        if owned.is_some() {
+            held = Vec::new();
+        }
+        let text: &str = match &owned {
+            Some(t) => t,
+            // SAFETY: `decode()` checked these bytes as UTF-8.
+            None => unsafe { std::str::from_utf8_unchecked(&given.unwrap_or(&held)[borrowed]) },
+        };
+        let held_bytes = (given.map_or(0, <[u8]>::len) + held.len()) as u64
+            + owned.as_ref().map_or(0, |t| t.len() as u64);
+        let delimiter = u8::try_from(delimiter).unwrap_or(0);
+        let csv = match Csv::new(text, Options::default().delimiter(delimiter)) {
+            Ok(c) => c,
+            Err(e) => return Ok(refusal("malformed", e.to_string())),
+        };
+        let header = csv.header().to_vec();
+        if let Some(r) = header_refusal(&header, label) {
+            return Ok(r);
+        }
+        let specs = or_refused!(column_specs(
+            &header,
+            &declared,
+            other,
+            &na_strings,
+            &na_strings_in,
+            &recode_in,
+            &limits,
+            &limits_in,
+            &keep_text_in,
+            open
+        ));
+        // The columns' need, from the bound of the rows, before they are built.
+        let rows = csv.rows_bound();
+        let columns_need = csv.need(&specs, held_bytes);
+        if let Err(r) = memory.admit(&columns_need, rows, header.len() as u64) {
+            return Ok(memory_refusal(&r));
+        }
+        let read = match csv.read(&specs, &options) {
+            Ok(r) => r,
+            Err(e) => return Ok(refusal("malformed", e.to_string())),
+        };
+        // The text is freed before R's vectors are built.
+        drop(csv);
+        drop(owned);
+        drop(held);
+        outcome(&header, &specs, read, label, profile, &mut memory, rows)
+    })
+}
+
+/// Reads the vectors of a table in memory as the columns of a file: a character
+/// vector as texts, which an undeclared column reads by the grammar of a file's
+/// cells, and a vector of another type as stored values, which a declared kind
+/// reads where they are of it exactly. `"smart"` decides on every cell.
+///
+/// @param columns List: The vectors, by name.
+/// @param declared,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile,memory_limit,caller
+///   As `read_delimited()` takes them.
+/// @return List: what was read, with `memory`, or `refused` and `message` or
+///   `record`. The columns are reserved for the rows, and R's vectors' need
+///   is checked before they are built (`rtemis_r8_io::memory`).
+/// @keywords internal
+/// @noRd
+#[extendr]
+#[allow(clippy::too_many_arguments)]
+fn read_vectors(
+    columns: List,
+    declared: Robj,
+    other: &str,
+    na_strings: Robj,
+    na_strings_in: Robj,
+    recode_in: Robj,
+    limits: Robj,
+    limits_in: Robj,
+    keep_text_in: Robj,
+    open: bool,
+    categoricals: Robj,
+    limit: i32,
+    time_zone: Option<&str>,
+    label: &str,
+    profile: bool,
+    memory_limit: Robj,
+    caller: &str,
+) -> Result<Robj> {
+    interruptible_if(true, move || {
+        let options = or_refused!(read_options(
+            limit,
+            time_zone,
+            &categoricals,
+            true,
+            profile,
+            true
+        ));
+        let mut memory = ReadMemory::new(limit_of(&memory_limit), caller, label, Source::Table);
+        let header: Vec<String> = columns.iter().map(|(k, _)| k.to_string()).collect();
+        let held: Vec<Robj> = columns.values().collect();
+        let vectors = held.iter().map(Vector::of).collect::<Result<Vec<_>>>()?;
+        let rows = held.first().map_or(0, |c| c.len());
+        let mut specs = or_refused!(column_specs(
+            &header,
+            &declared,
+            other,
+            &na_strings,
+            &na_strings_in,
+            &recode_in,
+            &limits,
+            &limits_in,
+            &keep_text_in,
+            open
+        ));
+        // A factor that no type declares keeps its levels and its ordered flag,
+        // a date-time its zone, and a civil date-time its kind, which
+        // `time_zone` does not change; a column of text reads as a file's
+        // cells. spec: R8/io#stored-cells
+        for (spec, v) in specs.iter_mut().zip(&vectors) {
+            if spec.declared {
+                continue;
+            }
+            match v.form {
+                Form::Factor => {
+                    spec.kind = Kind::Factor {
+                        levels: v.levels.clone(),
+                        ordered: v.ordered,
+                    }
+                }
+                Form::DateTime => spec.zone = v.zone.clone(),
+                Form::Civil => spec.kind = Kind::Civil,
+                Form::Text => spec.infer_texts = true,
+                _ => {}
+            }
+        }
+        let read = read_stored(
+            &specs,
+            rows as u64,
+            |k| {
+                let v = &vectors[k];
+                (0..rows).map(move |i| v.stored_cell(i))
+            },
+            |k| vectors[k].kind(),
+            &options,
+        );
+        outcome(
+            &header,
+            &specs,
+            read,
+            label,
+            profile,
+            &mut memory,
+            rows as u64,
+        )
+    })
+}
+
+/// What was read, as R's vectors; with `types`, the record of each column's type
+/// ([`Read::column_type`], `rtemis_r8::record::encode_column_types()`), where
+/// `profile` is set, and `NULL` otherwise; and `memory`, the record of the
+/// message `memory_share`, or `NULL`. Each column of the read is freed once
+/// its vector is built, as `Read::result_need()` counts. spec: R8/io#memory
+fn read_to_list(
+    header: &[String],
+    specs: &[ColumnSpec],
+    mut read: Read,
+    profile: bool,
+    memory: Option<String>,
+) -> Result<Robj> {
+    let row = |r: u64| r as i32 + 1;
+    let inference =
+        rtemis_r8_io::message::inference_lines(header, &read, &rtemis_r8::problem::RSyntax);
+    // The kinds of the columns whose texts a message states.
+    let forms: Vec<Option<&str>> = read
+        .columns
+        .iter()
+        .map(|c| match c.kind() {
+            Kind::Date => Some("date"),
+            Kind::DateTime => Some("date-time"),
+            Kind::Civil => Some("civil date-time"),
+            _ => None,
+        })
+        .collect();
+    let types: Robj = if profile {
+        let types: Vec<rtemis_r8::ir::FieldType> = (0..header.len())
+            .map(|k| read.column_type(k, &specs[k]))
+            .collect();
+        Raw::from_bytes(&rtemis_r8::record::encode_column_types(
+            header.iter().map(String::as_str).zip(&types),
+        ))
+        .into()
+    } else {
+        ().into()
+    };
+    let placed = read.table_columns(header);
+    let (mut columns, mut names): (Vec<Robj>, Vec<String>) = (
+        Vec::with_capacity(placed.len()),
+        Vec::with_capacity(placed.len()),
+    );
+    let mut of: Vec<(String, String)> = Vec::new();
+    for (name, place) in placed {
+        match place {
+            Placed::Column(k) => {
+                let kind = read.kind_of(k, &specs[k]);
+                let cells = std::mem::replace(&mut read.columns[k], Column::Logical(Vec::new()));
+                columns.push(vector(&cells, &kind, read.zone_of(k, &specs[k]))?);
+            }
+            Placed::Texts(k) => {
+                let at = read
+                    .texts
+                    .iter()
+                    .position(|(c, _)| *c == k)
+                    .expect("the texts of a placed column");
+                let t = std::mem::take(&mut read.texts[at].1);
+                columns.push(texts(&t));
+                of.push((name.clone(), header[k].clone()));
+            }
+            _ => unreachable!("a column of the header or of its texts"),
+        }
+        names.push(name);
+    }
+    read.columns.clear();
+    let mut columns: Robj = List::from_values(columns).into();
+    columns.set_attrib("names", strings(names.len(), |i| Some(&names[i])))?;
+    let of: Robj = if of.is_empty() {
+        ().into()
+    } else {
+        let mut v = strings(of.len(), |i| Some(&of[i].1));
+        v.set_attrib("names", strings(of.len(), |i| Some(&of[i].0)))?;
+        v
+    };
+    let unread = &read.unread;
+    let unread: Robj = list!(
+        column = strings(unread.len(), |i| Some(&header[unread[i].column])),
+        text = strings(unread.len(), |i| unread[i].text.as_deref()),
+        cells = unread.iter().map(|u| u.cells as f64).collect::<Vec<_>>(),
+        form = strings(unread.len(), |i| forms[unread[i].column]),
+        rows = List::from_values(
+            unread
+                .iter()
+                .map(|u| u.rows.iter().map(|&r| row(r)).collect::<Vec<_>>())
+        )
+    )
+    .into();
+    let cells = &read.unread_cells;
+    let cells: Robj = list!(
+        column = strings(cells.len(), |i| Some(&header[cells[i].column])),
+        row = cells.iter().map(|c| row(c.row)).collect::<Vec<_>>(),
+        text = strings(cells.len(), |i| Some(&cells[i].text))
+    )
+    .into();
+    let recoded = &read.recoded;
+    let recoded: Robj = list!(
+        column = strings(recoded.len(), |i| Some(&header[recoded[i].column])),
+        text = strings(recoded.len(), |i| Some(
+            &specs[recoded[i].column].recode[recoded[i].text].0
+        )),
+        value = recoded
+            .iter()
+            .map(|r| value_text(&specs[r.column].recode[r.text].1))
+            .collect::<Vec<_>>(),
+        cells = recoded.iter().map(|r| r.cells as f64).collect::<Vec<_>>()
+    )
+    .into();
+    let lines: Robj = list!(
+        line = read
+            .widths
+            .iter()
+            .map(|w| w.line as f64)
+            .collect::<Vec<_>>(),
+        cells = read
+            .widths
+            .iter()
+            .map(|w| w.cells as i32)
+            .collect::<Vec<_>>(),
+        all = read.other_widths as f64,
+        width = header.len() as i32
+    )
+    .into();
+    let replaced = &read.replaced;
+    let values: Vec<Option<String>> = replaced
+        .iter()
+        .map(|r| r.value.as_ref().map(value_text))
+        .collect();
+    let replaced: Robj = list!(
+        column = strings(replaced.len(), |i| Some(&header[replaced[i].column])),
+        text = strings(replaced.len(), |i| Some(&replaced[i].text)),
+        value = strings(replaced.len(), |i| values[i].as_deref()),
+        cells = replaced.iter().map(|r| r.cells as f64).collect::<Vec<_>>(),
+        first_row = replaced
+            .iter()
+            .map(|r| row(r.first_row))
+            .collect::<Vec<_>>(),
+        why = replaced
+            .iter()
+            .map(|r| match r.why {
+                Replacement::Missing => "missing code",
+                Replacement::Residue => "missing by smart",
+                Replacement::Limit => "limit",
+                Replacement::Recoded => "recoded",
+            })
+            .collect::<Vec<_>>()
+    )
+    .into();
+    let decided = &read.decided;
+    let decided: Robj = list!(
+        column = strings(decided.len(), |i| Some(&header[decided[i].column])),
+        sampled = decided.iter().map(|d| d.sampled as f64).collect::<Vec<_>>(),
+        sample_fits = decided
+            .iter()
+            .map(|d| d.sample_fits as f64)
+            .collect::<Vec<_>>(),
+        cells = decided.iter().map(|d| d.cells as f64).collect::<Vec<_>>(),
+        fits = decided.iter().map(|d| d.fits as f64).collect::<Vec<_>>(),
+        again = decided.iter().map(|d| d.again).collect::<Vec<_>>(),
+        identifiers = decided.iter().map(|d| d.identifiers).collect::<Vec<_>>()
+    )
+    .into();
+    let profiles = &read.profiles;
+    let profiles: Robj = list!(
+        column = strings(profiles.len(), |i| Some(&header[i])),
+        type_basis = profiles
+            .iter()
+            .map(|p| p.type_basis.name())
+            .collect::<Vec<_>>(),
+        missing = profiles
+            .iter()
+            .map(|p| p.missing as f64)
+            .collect::<Vec<_>>(),
+        distinct = profiles
+            .iter()
+            .map(|p| p.distinct as f64)
+            .collect::<Vec<_>>(),
+        fits = profiles
+            .iter()
+            .map(|p| p.fits.unwrap_or(f64::NAN))
+            .collect::<Vec<_>>()
+    )
+    .into();
+    // The texts that `"smart"` read as missing, by column.
+    let mut residues: Vec<(String, Vec<String>)> = Vec::new();
+    for r in read
+        .replaced
+        .iter()
+        .filter(|r| r.why == Replacement::Residue)
+    {
+        let column = &header[r.column];
+        match residues.iter_mut().find(|(c, _)| c == column) {
+            Some((_, texts)) => texts.push(r.text.clone()),
+            None => residues.push((column.clone(), vec![r.text.clone()])),
+        }
+    }
+    let na_strings_in: Robj = {
+        let mut l = List::from_values(residues.iter().map(|(_, t)| Robj::from(t.clone())));
+        l.set_names(residues.iter().map(|(c, _)| c.as_str()))?;
+        l.into()
+    };
+    let places: Robj = match read.places {
+        Some(p) => list!(taken = p.taken as i32, of = p.of as i32).into(),
+        None => ().into(),
+    };
+    Ok(list!(
+        rows = read.rows as i32,
+        columns = columns,
+        unread = unread,
+        cells = cells,
+        recoded = recoded,
+        lines = lines,
+        replaced = replaced,
+        decided = decided,
+        places = places,
+        profiles = profiles,
+        na_strings_in = na_strings_in,
+        of = of,
+        inference = inference,
+        types = types,
+        memory = memory.map_or_else(|| Robj::from(()), Robj::from)
+    )
+    .into())
+}
+
+/// A value as R writes it.
+fn value_text(v: &Scalar) -> String {
+    match v {
+        Scalar::Logical(b) => (if *b { "TRUE" } else { "FALSE" }).to_string(),
+        Scalar::Integer(i) => i.to_string(),
+        Scalar::Double(d) => number_text(*d),
+        Scalar::Text(t) => format!("{t:?}"),
+        Scalar::Date(d) => date_text(i64::from(*d)),
+        Scalar::DateTime(m) => datetime_text(*m),
+        Scalar::Civil(m) => rtemis_r8::civil::display(*m),
+    }
+}
+
+extendr_module! {
+    mod read;
+    fn read_delimited;
+    fn read_vectors;
+}

@@ -71,8 +71,8 @@ test_that("the 37 cells of <0.3 are found by their texts after a read", {
 
 test_that("keep_text_in names columns of the file", {
   f <- labs_limits()
-  bad <- function(expr, text) refuses(expr, text, "r8_argument_error")
-  refuses(
+  bad <- function(expr, text) refuses_file(expr, text, "r8_argument_error")
+  refuses_file(
     r8read_table(f, keep_text_in = "nope"),
     "`nope` is not a column of the table.",
     "r8_error_unknown_column"
@@ -156,12 +156,12 @@ test_that("r8set_types keeps the original texts of a table in memory", {
   expect_identical(x$crp.text[11:12], c("<0.3", "pending"))
   expect_identical(r8columns(x)$of, c(NA, NA, "crp"))
   raw$crp.text <- "a"
-  refuses(
+  refuses_file(
     r8set_types(raw, infer_types = "smart", keep_text_in = "crp"),
     "`keep_text_in` names `crp.text`, a column of the table.",
     "r8_error_column_exists"
   )
-  refuses(
+  refuses_file(
     r8set_types(raw, keep_text_in = "id"),
     "`keep_text_in` names `id`, which is not a column that is read.",
     "r8_error_column_not_read"

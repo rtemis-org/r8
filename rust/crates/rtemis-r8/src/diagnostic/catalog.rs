@@ -129,8 +129,8 @@ pub const RULE_CODES: &[&str] = &[
     "val_in_text",
 ];
 
-/// The messages of R8's conditions, in the order of their codes; R8.io's are
-/// [`IO_ENTRIES`].
+/// The messages of R8's conditions, in the order of their codes; those of table
+/// files are [`IO_ENTRIES`].
 pub static ENTRIES: &[Entry] = &[
     record("aggregates_not_list", Declaration, Severity::Error),
     record("arg_outside_params", Declaration, Severity::Error),
@@ -815,8 +815,8 @@ pub static RECORD_KEYS: &[(&str, &[&str])] = &[
     ("calc_host_function", &["calc_host_function"]),
 ];
 
-/// The messages of R8.io's records (`rtemis_r8_io::records`), each the code of
-/// a record that R8.io builds; [`entries()`] gives them after [`ENTRIES`].
+/// The messages of table files (`rtemis_r8_io::records`), each the code of a
+/// record that `rtemis-r8-io` builds; [`entries()`] gives them after [`ENTRIES`].
 pub static IO_ENTRIES: &[Entry] = &[
     record("no_columns", Argument, Severity::Error),
     record("column_not_vector", Argument, Severity::Error),

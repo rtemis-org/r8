@@ -48,7 +48,7 @@ pub enum HostAction {
     },
     /// Read the Parquet file `file` through Arrow without the columns
     /// `left_out`, each named with its Arrow type, then set the types of the
-    /// columns read with R8.io's `r8set_types()`: the suggestion of R8.io's
+    /// columns read with R's `r8set_types()`: the suggestion of the
     /// refusal of a file with columns that R8 does not read. `left_out` holds
     /// the columns whose Arrow type has no R8 kind ([`ArrowType::has_kind()`]);
     /// where it is empty, the code reads every column. spec: R8/io#parquet

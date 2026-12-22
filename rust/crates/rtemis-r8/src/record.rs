@@ -1436,7 +1436,7 @@ pub fn encode_table_metadata(m: &crate::metadata::TableMetadata) -> Vec<u8> {
 /// payload, four bytes little-endian, and the payload, the number of columns
 /// and then each column's name and type. A
 /// package gives another the column types that it decides in this form,
-/// such as R8.io's reader of files to R8, when each is built with its own
+/// such as a reader of files to R8, when each is built with its own
 /// copy of `rtemis-r8`; the format version refuses a record of another
 /// build's format.
 pub fn encode_column_types<'a>(

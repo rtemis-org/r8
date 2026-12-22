@@ -3,7 +3,7 @@
 # 2026- EDG rtemis.org
 
 # %% io_fail ----
-#' Raise an error of R8.io's records
+#' Raise an error of the records of table files
 #'
 #' The binding words the record of the message `.key` from its facts
 #' (`io_record()`), and R8 raises it with the call and the function of the

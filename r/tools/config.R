@@ -38,20 +38,24 @@ if (!is_not_cran) {
 )
 
 # R8_CRATES_PATH, when set, points to the `crates` directory of an r8
-# checkout (for example /path/to/r8/crates). Cargo then builds `rtemis-r8` from
-# that source in place of the crates.io release named in Cargo.toml, and its
-# path dependency `rtemis-r8-parser` from the same checkout. The
-# justfile sets it to the checkout that holds this package; CRAN builds leave
-# it unset.
+# checkout (for example /path/to/r8/rust/crates). Cargo then builds `rtemis-r8` and
+# `rtemis-r8-io` from that source in place of the crates.io releases named in
+# Cargo.toml, and the path dependency `rtemis-r8-parser` of `rtemis-r8` from
+# the same checkout. The justfile sets it to the checkout that holds this
+# package; CRAN builds leave it unset.
 crates_path <- Sys.getenv("R8_CRATES_PATH")
 .cargo_config <- if (nzchar(crates_path)) {
-  core_path <- normalizePath(
-    file.path(crates_path, "rtemis-r8"),
-    winslash = "/",
-    mustWork = TRUE
+  crates_path <- normalizePath(crates_path, winslash = "/", mustWork = TRUE)
+  message("Using the rtemis-r8 crates at ", crates_path, ".")
+  paste(
+    sprintf(
+      "--config 'patch.crates-io.%s.path=\"%s/%s\"'",
+      c("rtemis-r8", "rtemis-r8-io"),
+      crates_path,
+      c("rtemis-r8", "rtemis-r8-io")
+    ),
+    collapse = " "
   )
-  message("Using the rtemis-r8 crate at ", core_path, ".")
-  sprintf("--config 'patch.crates-io.rtemis-r8.path=\"%s\"'", core_path)
 } else {
   ""
 }
@@ -60,7 +64,7 @@ crates_path <- Sys.getenv("R8_CRATES_PATH")
 # tools/cargo-locked.sh, which saves Cargo.lock before the command and restores
 # it after, while holding the lock directory src/rust/.cargo-lock.d, so that
 # builds running at the same time take turns. The patch rewrites the lock's
-# rtemis-r8 entry without its crates.io source.
+# entries of those crates without their crates.io source.
 .locked <- ifelse(
   nzchar(.cargo_config),
   "sh ../tools/cargo-locked.sh rust ",
@@ -74,16 +78,26 @@ crates_path <- Sys.getenv("R8_CRATES_PATH")
 # (src/rust/src/alloc.rs) that the memory rows of the benchmark read through
 # r8_alloc_stats(). R8_UNCHECKED, when set, builds R8 whose checks of values
 # report no problem (src/rust/src/checks.rs), which the table benchmark compares
-# with the checked build to give the time of the checks.
+# with the checked build to give the time of the checks. R8_NO_PARQUET, when
+# set, leaves out Parquet (the feature `parquet`), whose crates take much of a
+# build.
 .feature_list <- c(
   if (nzchar(Sys.getenv("R8_ORACLE"))) "oracle",
   if (nzchar(Sys.getenv("R8_ALLOC_STATS"))) "alloc-stats",
   if (nzchar(Sys.getenv("R8_UNCHECKED"))) "unchecked"
 )
-.features <- if (length(.feature_list)) {
-  paste0("--features ", paste(.feature_list, collapse = ","))
-} else {
-  ""
+no_parquet <- nzchar(Sys.getenv("R8_NO_PARQUET"))
+.features <- paste(
+  c(
+    if (no_parquet) "--no-default-features",
+    if (length(.feature_list)) {
+      paste0("--features ", paste(.feature_list, collapse = ","))
+    }
+  ),
+  collapse = " "
+)
+if (no_parquet) {
+  message("Building without Parquet.")
 }
 if ("oracle" %in% .feature_list) {
   message("Building with the differential oracle.")
@@ -151,8 +165,9 @@ cfg <- if (is_debug) "debug" else "release"
 # R/extendr-wrappers.R; the binary builds in the dev profile with other
 # RUSTFLAGS, which recompiles every dependency, and its build scripts fail to
 # run on win-builder (os error 193). webR builds take "no", because a binary
-# cross-compiled to WebAssembly cannot run on the build host.
-.run_document <- ifelse(is_wasm || !is_not_cran, "no", "yes")
+# cross-compiled to WebAssembly cannot run on the build host. A build without
+# Parquet takes "no": the wrappers name every routine of the default build.
+.run_document <- ifelse(is_wasm || !is_not_cran || no_parquet, "no", "yes")
 
 # Template and output for the current platform.
 is_windows <- .Platform[["OS.type"]] == "windows"

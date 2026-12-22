@@ -106,7 +106,7 @@ test_that("problems are limited, and counts are not", {
   expect_identical(r$problems$row, c(1L, 2L, 4L, 1L, 3L, 4L))
   expect_identical(r$unread$cells, c(100L, 100L))
   expect_identical(nrow(r8check_file(f, T, limit = 0)$problems), 0L)
-  refuses(r8check_file(f, T, limit = -1), "`limit`", "r8_argument_error")
+  refuses_file(r8check_file(f, T, limit = -1), "`limit`", "r8_argument_error")
 })
 
 test_that("a report prints what holds, what does not read, and what was recoded", {

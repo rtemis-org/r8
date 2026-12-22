@@ -24,10 +24,7 @@ ARGS <- local({
   )
 })
 .libPaths(c(ARGS[["library"]], .libPaths()))
-suppressPackageStartupMessages({
-  library(R8)
-  library(R8.io)
-})
+suppressPackageStartupMessages(library(R8))
 data <- ARGS[["data"]]
 rows <- as.integer(ARGS[["rows"]])
 columns <- as.integer(ARGS[["columns"]])
@@ -143,11 +140,11 @@ SYSTEMS <- list(
   ),
   parquet = list(
     write = function(f) {
-      suppressMessages(R8.io::r8write_table(x, f, overwrite = TRUE))
+      suppressMessages(r8write_table(x, f, overwrite = TRUE))
     },
-    read = function(f) suppressMessages(R8.io::r8read_table(f)),
+    read = function(f) suppressMessages(r8read_table(f)),
     read30 = function(f) {
-      suppressMessages(r8select(R8.io::r8read_table(f), selected))
+      suppressMessages(r8select(r8read_table(f), selected))
     }
   ),
   rds_gzip = list(

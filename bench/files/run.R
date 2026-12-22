@@ -89,8 +89,7 @@ meta <- list(
   ),
   build = if (file.exists(build)) jsonlite::fromJSON(build) else NULL,
   packages = list(
-    R8 = as.character(utils::packageVersion("R8", lib.loc = lib)),
-    R8.io = as.character(utils::packageVersion("R8.io", lib.loc = lib))
+    R8 = as.character(utils::packageVersion("R8", lib.loc = lib))
   )
 )
 writeLines(

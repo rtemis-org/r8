@@ -126,7 +126,7 @@ test_that("decimals and clock readings of duckdb read", {
 })
 
 test_that("what a Parquet file cannot hold, and the arguments of CSV, are refused", {
-  refuses(
+  refuses_file(
     r8read_table(fixture("duck_nested.parquet")),
     "`lst`",
     "r8_file_error"
@@ -134,7 +134,7 @@ test_that("what a Parquet file cannot hold, and the arguments of CSV, are refuse
   # Every column that R8 does not read is named with its form, and the
   # suggestion reads with arrow every column whose Arrow type has an R8 kind,
   # INT96 among them, and sets their types.
-  e <- refuses(
+  e <- refuses_file(
     r8read_table(fixture("arrow_unread.parquet")),
     "holds 3 columns that R8 does not read, and 2 that it reads.",
     "r8_file_error"
@@ -153,34 +153,34 @@ test_that("what a Parquet file cannot hold, and the arguments of CSV, are refuse
     fixed = TRUE
   )
 
-  refuses(
+  refuses_file(
     r8read_table(fixture("duck_flat.parquet"), delimiter = ";"),
     "`delimiter` is an argument of a CSV or TSV file",
     "r8_argument_error"
   )
-  refuses(
+  refuses_file(
     r8read_table(fixture("duck_flat.parquet"), encoding = "latin1"),
     "`encoding` is an argument of a CSV or TSV file",
     "r8_argument_error"
   )
-  refuses(
+  refuses_file(
     r8read_table(fixture("duck_flat.parquet"), na_quoted = FALSE),
     "`na_quoted` is an argument of a CSV or TSV file",
     "r8_argument_error"
   )
-  refuses(
+  refuses_file(
     r8read_table(fixture("duck_flat.parquet"), time_zone = "Mars/Olympus"),
     "`time_zone` is \"Mars/Olympus\", which names no time zone of ",
     "r8_error_zone_unknown"
   )
   # A zone near a name of the database is suggested.
-  refuses(
+  refuses_file(
     r8read_table(fixture("duck_flat.parquet"), time_zone = "America/New_Yrok"),
     "Suggestion: time_zone = \"America/New_York\" in the call names the zone nearest to it",
     "r8_error_zone_unknown"
   )
   f <- file_of("a,b", "1,2")
-  refuses(
+  refuses_file(
     r8read_table(f, format = "parquet"),
     "does not read",
     "r8_file_error"
@@ -271,7 +271,7 @@ test_that("a CSV date-time without an offset is the clock reading of the zone", 
   expect_match(conditionMessage(e), "\"2024-03-10 02:30:00\"", fixed = TRUE)
 })
 
-test_that("nanoparquet reads what R8.io writes", {
+test_that("nanoparquet reads what R8 writes", {
   skip_if_not_installed("nanoparquet")
   x <- r8to_raven(
     data.frame(

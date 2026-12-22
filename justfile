@@ -36,7 +36,7 @@ target-size:
 # GB; a later build rebuilds what it needs. The second step waits for a run
 # during which no cargo or rustc is active. Each change of a crate leaves a new
 # copy of its artifacts, and a day of work can leave tens of GB. rust-check, and
-# in r/ and r-io/ install and rust-check, run it first.
+# in r/ install and rust-check, run it first.
 [doc("Remove the build artifacts older than `days` days, and each profile directory larger than `max_gb` GB")]
 prune days="2" max_gb="15":
     @just build-dirs | while read -r d; do \
@@ -63,7 +63,7 @@ msrv_version := `sed -n 's/^rust-version = "\(.*\)"$/\1/p' rust/Cargo.toml`
 # The local crates, which the binding builds of `msrv` patch in
 crates := justfile_directory() / "rust" / "crates"
 
-# Test the workspace crates with the minimum Rust version, and build both binding crates with it in the release profile, R8's for x86_64 Linux
+# Test the workspace crates with the minimum Rust version, and build the binding crate with it in the release profile, for x86_64 Linux and for the host
 msrv: msrv-workspace msrv-bindings
 
 [private]
@@ -71,26 +71,25 @@ msrv: msrv-workspace msrv-bindings
 msrv-workspace:
     cargo +{{ msrv_version }} test --workspace --all-features --locked
 
-# The library builds of the R package builds, written to target/msrv. R8's is
-# for x86_64 Linux, with the oracle as in CI: a static library needs no linker,
-# so any host builds it, and LLVM writes ELF objects for the target, as on
-# CRAN's and CI's Linux machines; at rustc 1.88 that build fails in LLVM's
-# assembler ("Undefined temporary symbol"). R8.io's is for the host, since its
-# crate zstd-sys compiles C, which a build for another target compiles with
-# that target's C compiler. Each binding's tools/cargo-locked.sh saves its
+# The library build of the R package build, written to target/msrv, twice. The
+# build for x86_64 Linux, with the oracle as in CI, leaves out Parquet: a static
+# library needs no linker, so any host builds it, and LLVM writes ELF objects
+# for the target, as on CRAN's and CI's Linux machines; at rustc 1.88 that build
+# fails in LLVM's assembler ("Undefined temporary symbol"). The build for the
+# host holds Parquet, whose crate zstd-sys compiles C, which a build for another
+# target compiles with that target's C compiler. tools/cargo-locked.sh saves
 # Cargo.lock before the patched build and restores it after, holding the lock
 # directory src/rust/.cargo-lock.d of the binding so that builds running at the
 # same time take turns.
 [private]
 msrv-bindings:
     rustup target add x86_64-unknown-linux-gnu --toolchain {{ msrv_version }}
-    cd r/src/rust && sh ../../tools/cargo-locked.sh . cargo +{{ msrv_version }} build --lib --release --features oracle --target x86_64-unknown-linux-gnu --target-dir "{{ justfile_directory() }}/target/msrv" --config 'patch.crates-io.rtemis-r8.path="{{ crates }}/rtemis-r8"'
-    cd r-io/src/rust && sh ../../tools/cargo-locked.sh . cargo +{{ msrv_version }} build --lib --release --target-dir "{{ justfile_directory() }}/target/msrv" --config 'patch.crates-io.rtemis-r8.path="{{ crates }}/rtemis-r8"' --config 'patch.crates-io.rtemis-r8-io.path="{{ crates }}/rtemis-r8-io"'
+    cd r/src/rust && sh ../../tools/cargo-locked.sh . cargo +{{ msrv_version }} build --lib --release --no-default-features --features oracle --target x86_64-unknown-linux-gnu --target-dir "{{ justfile_directory() }}/target/msrv" --config 'patch.crates-io.rtemis-r8.path="{{ crates }}/rtemis-r8"' --config 'patch.crates-io.rtemis-r8-io.path="{{ crates }}/rtemis-r8-io"'
+    cd r/src/rust && sh ../../tools/cargo-locked.sh . cargo +{{ msrv_version }} build --lib --release --target-dir "{{ justfile_directory() }}/target/msrv" --config 'patch.crates-io.rtemis-r8.path="{{ crates }}/rtemis-r8"' --config 'patch.crates-io.rtemis-r8-io.path="{{ crates }}/rtemis-r8-io"'
 
-# The checks that CI gates a push on, with the toolchain of rust/rust-toolchain.toml: versions, the workspace's checks and its clippy for wasm32-unknown-emscripten, and the Rust checks of both binding crates
+# The checks that CI gates a push on, with the toolchain of rust/rust-toolchain.toml: versions, the workspace's checks and its clippy for wasm32-unknown-emscripten, and the Rust checks of the binding crate
 ci: check-versions check-json check-host-wording rust-check
     cd r && just rust-check
-    cd r-io && just rust-check
 
 # The lint `arithmetic_overflow` runs with code generation, which clippy
 # skips: a shift past 31 bits of a usize passes clippy and fails the build, so
@@ -113,10 +112,10 @@ ci-wasm32:
 # first change after a release that touches a crate, the IR, the declaration
 # record, or the C ABI; a change of R code alone stays under X.Y.Z.9000. Before
 # 1.0, a new record format, a new ABI version, and a changed or removed IR member
-# open a new minor version. The workspace crates, the binding crates, R8, and
-# R8.io share the major and minor version (`just check-versions`).
+# open a new minor version. The workspace crates, the binding crate, and R8
+# share the major and minor version (`just check-versions`).
 
-# Check that R8 uses JSON for its documents alone: each source file of the crates, the bindings, and the R packages that is not listed as a document file uses JSON on at most its allowance of lines (tools/json-allow.tsv); `--lower` writes the lower counts after a change removes uses of JSON
+# Check that R8 uses JSON for its documents alone: each source file of the crates, the bindings, and the R package that is not listed as a document file uses JSON on at most its allowance of lines (tools/json-allow.tsv); `--lower` writes the lower counts after a change removes uses of JSON
 check-json *args:
     python3 tools/test-check-json.py
     python3 tools/check-json.py {{ args }}

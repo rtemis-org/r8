@@ -13,7 +13,8 @@ Description: A type system for R whose runtime is the 'rtemis-r8' 'Rust'
     crate, shared with other host languages. Types are structs, enums, and
     traits, declared in R or in 'Rust'; values are immutable and validated
     once per value, and one declaration drives validation, JSON encoding,
-    and hashing.
+    and hashing. Tables are read from and written to CSV, TSV, and Parquet
+    files by their declared types.
 URL: https://docs.rtemis.org/r/r8-api/,
     https://www.rtemis.org, https://github.com/rtemis-org/r8
 BugReports: https://github.com/rtemis-org/r8/issues
@@ -30,6 +31,7 @@ Suggests:
     data.table,
     knitr,
     Matrix,
+    nanoparquet,
     pillar,
     repr,
     roxygen2,
@@ -55,6 +57,11 @@ Collate:
     'explain.R'
     'extendr-wrappers.R'
     'extends.R'
+    'file_infer.R'
+    'file_read.R'
+    'file_report.R'
+    'file_utils.R'
+    'file_write.R'
     'format.R'
     'generate.R'
     'generic.R'

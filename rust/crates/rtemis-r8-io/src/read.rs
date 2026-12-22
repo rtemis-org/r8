@@ -364,7 +364,7 @@ impl ColumnSpec {
 /// value on its side: `<5` as 0, 2.5, or 5, and `>1000` as 1000 or more.
 /// [`Limits::new()`] refuses a factor outside its bounds, and the fields are
 /// private, so that every value of `Limits` holds factors within them; the
-/// struct `R8::Limits` of R8.io declares the same bounds (`LIMITS_BELOW`,
+/// struct `R8::Limits` of the R package declares the same bounds (`LIMITS_BELOW`,
 /// `LIMITS_ABOVE_MIN`). spec: R8/io#the-package
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Limits {

@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: devel
-      # extendr-ffi links against R, so R is present for the binding crates.
+      # extendr-ffi links against R, so R is present for the binding crate.
       - uses: r-lib/actions/setup-r@v2
         with:
           r-version: release
@@ -49,17 +49,11 @@ jobs:
           cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
           cargo clippy -p rtemis-r8 --all-features --all-targets --target wasm32-unknown-emscripten --locked -- -D warnings
           cargo test --workspace --all-features --locked
-      - name: Binding crate of R8
+      - name: Binding crate
         if: ${{ !cancelled() }}
         working-directory: r/src/rust
         run: |
           cargo fmt --check
-          cargo clippy --all-targets --config "patch.crates-io.rtemis-r8.path=\"$R8_CRATES_PATH/rtemis-r8\"" -- -D warnings
-          cargo clippy --all-targets --features oracle --config "patch.crates-io.rtemis-r8.path=\"$R8_CRATES_PATH/rtemis-r8\"" -- -D warnings
-          cargo clippy --all-targets --features alloc-stats --config "patch.crates-io.rtemis-r8.path=\"$R8_CRATES_PATH/rtemis-r8\"" -- -D warnings
-      - name: Binding crate of R8.io
-        if: ${{ !cancelled() }}
-        working-directory: r-io/src/rust
-        run: |
-          cargo fmt --check
           cargo clippy --all-targets --config "patch.crates-io.rtemis-r8.path=\"$R8_CRATES_PATH/rtemis-r8\"" --config "patch.crates-io.rtemis-r8-io.path=\"$R8_CRATES_PATH/rtemis-r8-io\"" -- -D warnings
+          cargo clippy --all-targets --features oracle --config "patch.crates-io.rtemis-r8.path=\"$R8_CRATES_PATH/rtemis-r8\"" --config "patch.crates-io.rtemis-r8-io.path=\"$R8_CRATES_PATH/rtemis-r8-io\"" -- -D warnings
+          cargo clippy --all-targets --features alloc-stats --config "patch.crates-io.rtemis-r8.path=\"$R8_CRATES_PATH/rtemis-r8\"" --config "patch.crates-io.rtemis-r8-io.path=\"$R8_CRATES_PATH/rtemis-r8-io\"" -- -D warnings

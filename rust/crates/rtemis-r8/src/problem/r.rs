@@ -10,7 +10,7 @@
 //!   fixed set of code points that print nothing ([`r_string`]).
 //! - A path is an R expression: `kernel$gamma`, `w[[3]]`, `params[["key"]]`
 //!   ([`r_path`]).
-//! - A function of R8 or R8.io is named as R names it: `type_` and the name
+//! - A function of R8 is named as R names it: `type_` and the name
 //!   for a field type, the name for a type, a declaring function, `new_*`, and
 //!   `arg_*`, and `r8` and the name otherwise ([`r_function`]);
 //!   [`qualified_name`] gives the qualified name of R's name.
@@ -32,9 +32,8 @@ use std::sync::LazyLock;
 #[derive(Debug)]
 pub struct RSyntax;
 
-/// The namespaces of the functions that R names by R8's rules: R8's, and
-/// R8.io's.
-const NAMESPACES: [&str; 2] = ["R8", "R8io"];
+/// The namespace of the functions that R names by R8's rules.
+const NAMESPACE: &str = "R8";
 
 /// The field types of R8 whose R constructor is `type_` and the name, but for
 /// `option`, which R names `optional`.
@@ -69,7 +68,7 @@ pub const FIELD_TYPES: [&str; 28] = [
     "r_date",
 ];
 
-/// The functions of R8 and R8.io that declare, whose R name is the name itself;
+/// The functions of R8 that declare, whose R name is the name itself;
 /// every other function of theirs in lower case is `r8` and the name in R.
 pub const DECLARING: [&str; 19] = [
     "arg",
@@ -387,18 +386,17 @@ pub fn shown_value(s: &Shown) -> Option<String> {
 }
 
 /// R's name of the function `qualified`: `optional` for `R8::option`; for
-/// another function of R8 or R8.io, `type_` and the name for a field type of
-/// R8, the name for a declaring function and a generic of a standard trait's
+/// another function of R8, `type_` and the name for a field type, the name for a declaring function and a generic of a standard trait's
 /// method, `new_*`, `arg_*`, and a name with a capital letter, and `r8` and
 /// the name otherwise; for a function of another namespace, its name.
 pub fn r_function(qualified: &str) -> String {
     let (ns, name) = qualified.rsplit_once("::").unwrap_or(("", qualified));
-    if !NAMESPACES.contains(&ns) {
+    if ns != NAMESPACE {
         return name.to_string();
     }
     if qualified == "R8::option" {
         "optional".to_string()
-    } else if ns == "R8" && FIELD_TYPES.contains(&name) {
+    } else if FIELD_TYPES.contains(&name) {
         format!("type_{name}")
     } else if DECLARING.contains(&name)
         || TRAIT_GENERICS.contains(&name)
@@ -416,18 +414,18 @@ pub fn r_function(qualified: &str) -> String {
 /// The qualified name of the function that R names `name` in the namespace
 /// `namespace`, the inverse of [`r_function`]: `r8upcast` in `R8` is
 /// `R8::upcast`, `type_double` is `R8::double`, and `impl` is `R8::impl`; in
-/// a namespace other than R8's and R8.io's, `name` is the name within it. A
+/// a namespace other than R8's, `name` is the name within it. A
 /// name that holds `::` is qualified already.
 pub fn qualified_name(namespace: &str, name: &str) -> String {
     if name.contains("::") {
         return name.to_string();
     }
-    if !NAMESPACES.contains(&namespace) {
+    if namespace != NAMESPACE {
         return format!("{namespace}::{name}");
     }
     let short = match name.strip_prefix("type_") {
-        _ if namespace == "R8" && name == "optional" => "option",
-        Some(t) if namespace == "R8" && FIELD_TYPES.contains(&t) => t,
+        _ if name == "optional" => "option",
+        Some(t) if FIELD_TYPES.contains(&t) => t,
         _ => name
             .strip_prefix("r8")
             .filter(|s| !s.is_empty())
@@ -844,7 +842,7 @@ impl Syntax for RSyntax {
     fn function(&self, qualified: &str) -> String {
         match qualified.rsplit_once("::") {
             Some(("base", name)) => format!("{name}()"),
-            Some((ns, _)) if !NAMESPACES.contains(&ns) => format!("{qualified}()"),
+            Some((ns, _)) if ns != NAMESPACE => format!("{qualified}()"),
             _ => format!("{}()", r_function(qualified)),
         }
     }
@@ -1747,7 +1745,7 @@ mod tests {
     }
 
     #[test]
-    fn names_the_functions_of_r8_and_r8io_as_r_does() {
+    fn names_the_functions_of_r8_as_r_does() {
         for (q, r) in [
             ("R8::to_raven", "r8to_raven"),
             ("R8::double", "type_double"),
@@ -1771,7 +1769,7 @@ mod tests {
             ("R8", "impl", "R8::impl"),
             ("R8", "Raven", "R8::Raven"),
             ("R8", "new_struct", "R8::new_struct"),
-            ("R8io", "r8infer", "R8::infer"),
+            ("R8", "r8infer", "R8::infer"),
             ("R8", "demo::Vitals", "demo::Vitals"),
             ("demo", "r8helper", "demo::r8helper"),
             ("R8", "calcs", "R8::calcs"),

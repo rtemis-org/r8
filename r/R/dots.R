@@ -5,7 +5,7 @@
 # %% .refuse_dots ----
 #' Refuse the entries of an empty `...`
 #'
-#' Each function of R8 and R8.io with optional parameters takes an empty `...`
+#' Each function of R8 with optional parameters takes an empty `...`
 #' after its required parameters, which marks the end of its positional
 #' parameters: every parameter after it takes its argument by its full name
 #' alone. The function's first statement, `if (...length() > 0L)
@@ -66,7 +66,7 @@
 # %% r8arguments ----
 #' The arguments of R8's functions
 #'
-#' Each function of R8 and R8.io with optional parameters takes an empty `...`
+#' Each function of R8 with optional parameters takes an empty `...`
 #' after its required parameters, which marks the end of its positional
 #' parameters, as Python's bare `*` does: `r8set(x, values, ..., by = NULL,
 #' n_threads = NULL, reorder_levels = FALSE, round_to_microsecond = FALSE,

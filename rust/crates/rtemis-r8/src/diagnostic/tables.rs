@@ -1753,7 +1753,7 @@ pub enum Check {
         /// The type's qualified name.
         type_name: String,
     },
-    /// The Parquet file that R8.io's `parquet_open()` opened for one read,
+    /// The Parquet file that R's `parquet_open()` opened for one read,
     /// which the read takes: `taken` where a read or `parquet_close()` has
     /// taken it, otherwise the object given holds no such file.
     ParquetFile {

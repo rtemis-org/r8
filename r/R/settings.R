@@ -166,7 +166,7 @@ r8setting <- function(..., key = NULL, verbosity = 1L) {
 #' The setting `memory_limit` as it is set
 #'
 #' For packages of R8's runtime that check the memory of their own calls in
-#' their own Rust core, such as R8.io's readers: returns the setting
+#' their own Rust core, such as a reader of files: returns the setting
 #' `memory_limit` as [r8setting()] lists its sources, without reading the
 #' machine. The option `r8.memory_limit`, then the environment variable
 #' `R8_MEMORY_LIMIT` as R8 read it when it loaded, then the built-in limit,

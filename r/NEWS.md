@@ -55,7 +55,7 @@
 - `r8summarize()`, `r8map()`, and `r8set()` with `by`, and `r8pivot()`, check the memory of the grouping of the rows within the setting `memory_limit`: the arrays that the rows bound before the grouping, then the index of the groups, a direct index of a key's range or a hash of the distinct keys, as the grouping allocates it. A need above the limit, or an allocation that the platform refuses, is the refusal `summarize_memory`, `map_memory`, `set_memory`, or `pivot_memory`, naming the part, in place of an end of R's session; the plan of the call gives the same refusal, and a need above half the limit runs with the message `memory_share`.
 - A grouping of rows into at most 4,096 groups counts the rows of each group in four counts: `r8summarize()` of 10^6 rows by a factor of 5 levels takes about 20% less time.
 - `r8join()` and `r8unpivot(drop_missing = TRUE)` reserve the memory of the rows of the result before they write them, and a reservation that the platform refuses is the refusal `join_memory` or `unpivot_memory`, naming the part, in place of an end of R's session. The need of `r8unpivot(drop_missing = TRUE)` counts the rows kept by each range of rows and by the result, and its scan holds at most 2^16 marks a block whatever the number of stacked columns.
-- `.memory_limit()` returns the setting `memory_limit` as it is set, for a package that passes it to its own core, such as R8.io's readers: `NULL` for the built-in limit, a number of bytes, or `Inf`.
+- `.memory_limit()` returns the setting `memory_limit` as it is set, for a package that passes it to its own core, such as a reader of files: `NULL` for the built-in limit, a number of bytes, or `Inf`.
 - `.raise()` signals a record of the severity `info`, such as `memory_share`, as a message of its kind, printed under the throttle of the command.
 - `r8read()` names its file as the call gave it, `Read data/visits.r8d as a raven`, in its message and its refusals.
 - A refusal that places an element states its position from 1, as R counts: `r8rename()` of a name that is not a name of a column, `r8rename()` of a column named twice, and `r8sort()` of a `descending` name that `by` lacks state `at element 2` for the second element, and `received$at` of the condition holds the same position. A refusal of another number of names in `to` than in `from` states the names received, `Received: 1 name`.
@@ -154,7 +154,7 @@
 - `json_ir()` is removed: a rule and a default are written in R, and an `and` or an `or` of three or more conditions as a call of the operator, `` `&&`(a > 0, a <= 100, b != "") ``.
 - `int64()` is removed: R8's integers hold 32 bits, so a rule and a default hold `5L` or a double, such as `5e9`. `min_length` and `max_length` of `type_vec()` are at most 4,294,967,295 in every host and every document.
 - `r8output_type()` is removed: a `Print` method that writes with `cat()` reads the output type of the running `print()` with `r8setting(key = "output_type", verbosity = 0L)`.
-- `.column_types()` gives a package that decides the types of a table's columns in its own build of `rtemis-r8`, such as R8.io's reader, those types from a record of them.
+- `.column_types()` gives a package that decides the types of a table's columns in its own build of `rtemis-r8`, such as a reader of files, those types from a record of them.
 - `r8hash()` is the SHA-256 of `R8V2`, a binary form of the value, in which a `type_vec()` of scalars, a factor, a matrix, an array, a sparse matrix, and each column of a table enter as the digest of their cells, taken in blocks of 65,536 cells on the threads of the setting `n_threads`; every hash differs from those of R8 0.6.0.
 - The plan hash of a call of `r8map()`, `r8summarize()`, `r8set()`, `r8join()` without ordered columns, `r8pivot()`, and `r8unpivot()`, the `plan_hash` of the first node of a plan of `r8explain()` or of `r8bench()`'s `plans`, is the SHA-256 of `R8PH`, a binary form of the call's arguments, each as the call gives it and in the call's order, so every such hash changes: two calls whose computed columns differ in order alone are two plans, and an unpivot without `values_to` and one with `values_to = "value"` are two plans.
 - A rule's `==` compares an integer and a double of `type_semi_structured()` as numbers inside a struct, a `type_vec()`, and a map that hold the value, as it does for two fields of `type_semi_structured()`: `list(n = 12L)` and `list(n = 12)` are equal there. A declaration document whose extension holds a value without a literal, such as `{"$integer": 1.5}`, is refused as `extension_value_invalid` at the value's place.
@@ -287,7 +287,7 @@
 - `r8call_to_json()` writes a text given for a factor as the level it names, as a typed call takes it.
 - `r8write_rds(compression = "gzip")` takes one of `"gzip"`, `"none"`, `"bzip2"`, and `"xz"`, in place of `compress`.
 - `r8write(x, file)` writes an R8 value as an R8 data file, `.r8d`, and `r8read(file, columns = NULL)` reads it back: a raven, or a value of a table type, a struct, or an enum, each vector, matrix, map, and column `identical()` to the one written, with the value's type, the types of its `type_dyn()` and `type_subtype()` values, a table's column types, facts, and rules, and a checksum of each buffer and of the footer. A file of another declaration of a type reads as a value made under it, which `r8update()` converts; `columns` reads some columns of a table alone, as `r8select()` gives them. A value that holds a host-only value is refused, with `r8write_rds()` suggested; a damaged file, a file of another format, and a value that its declarations refuse raise `r8_file_error`.
-- `.descriptor()`, `.descriptor_type()`, and `.descriptor_value()` give a package that writes and reads the cells of a table in a file of another format, such as R8.io, the table's descriptor: the `.r8d` of the table without its cells, with the levels of each column of `type_factor_open()`, the zone of each column of `type_posixct_open()`, and a digest of each column's cells, by which a read of the cells gives the value written and refuses cells that differ, naming each column.
+- `.descriptor()`, `.descriptor_type()`, and `.descriptor_value()` give a package that writes and reads the cells of a table in a file of another format, the table's descriptor: the `.r8d` of the table without its cells, with the levels of each column of `type_factor_open()`, the zone of each column of `type_posixct_open()`, and a digest of each column's cells, by which a read of the cells gives the value written and refuses cells that differ, naming each column.
 - `impl()` takes `target`, one type, for a trait of one dispatched argument, and `targets`, a named list by dispatched argument, for a trait of several: `impl(Join, targets = list(x = A, y = B), methods = ...)`.
 - An error that names a conversion to a raven names `r8to_raven(x)`, and an argument of a typed function names its typed function by its qualified name.
 - `r8schema(x)` gives the R8 type object that states what `x` is: a type or a typed function itself, the type of a struct or enum value, and the columns of a table as `type_table()`, with every level of a factor, units, and descriptions, which `new_table_type(columns = )` takes. The JSON Schema of a type, or of a typed function's arguments, is `r8to_json_schema(x, closed = )`.
@@ -302,7 +302,7 @@
 - An error or a warning of R8 names the call that the user wrote, `Error in r8upcast(p, p) : `, however deep the helper that raises it: the outermost call of a function of R8, a typed function, a generic, or a type's constructor, whose caller is not one. Its field `function` is the qualified name of the function that refused, such as `R8::upcast`, or `NULL` where the message names none.
 - A name that R reads only in backticks, a reserved word such as `if` among them, is in backticks in a message and a suggested call, and a string is written so that R's parser reads it back, a character above U+FFFF as `\U{...}`.
 - `new_table()` is `new_table_type()`, and a table type prints as `<r8 table type ns::Name v1>`. The error of `type_table("Name")` names `new_table_type()`, and that of `new_table_type(list(...))` names `type_table()`.
-- The error of a table type for a column of texts where another type is declared names `R8.io::r8set_types()`, which reads texts as their types.
+- The error of a table type for a column of texts where another type is declared names `r8set_types()`, which reads texts as their types.
 - `r8set(x, of = c(crp.text = "crp"))` states that a column of text holds the original texts of another, which holds no `of` of its own; `r8columns()` gives `of`, and a document writes it in `"$facts"`. `r8rename()` renames the column that `of` names, and a column loses `of` when its column is left out or replaced; `of` is outside `r8equal()` and `r8hash()`.
 - A table of 64 columns or more prints, as a narrower one does.
 - A value of 64 or more fields or columns that R holds inside its wrapper of a copy, `wrap_list`, such as a raven that a function writes, `f <- function(r) { r$x1 <- 2; r }`, or that `attr(x, "label") <- "x"` labels, is read, written, hashed, compared, and saved as the value.
@@ -320,11 +320,11 @@
 - `options(r8.math = "portable")` computes powers other than `x^2`, `exp()`, and `log()` of R8's expressions with the Rust crate `libm`, the same bits on every platform; the default, `"platform"`, gives R's results on the same machine.
 - A comparison with `null` in a rule written in JSONLogic is refused, as in R, with `is_null` the test of an absent field; `v == -NA`, `v == NA + 1`, and `c(1, NA)` in a rule are refused as a comparison with `NA` is.
 - The key of a group of `0` and `-0` is `0`, whatever the order of its rows; a sum whose exact value is the largest double is exact in every order of its rows.
-- `NaN` in a key column is a group of its own in `r8summarize()`, `r8set(by)`, and `r8map(by)`, after the groups of numbers and before the group of missing cells, as R8.io's counts of distinct values count it; `r8sort()` orders `NaN` before `NA`, last in both directions.
+- `NaN` in a key column is a group of its own in `r8summarize()`, `r8set(by)`, and `r8map(by)`, after the groups of numbers and before the group of missing cells, as `r8infer()`'s counts of distinct values count it; `r8sort()` orders `NaN` before `NA`, last in both directions.
 - A column that `calc()` computes keeps a `NaN` apart from `NA`: an operation on numbers is `NA` where an operand is `NA`, and `NaN` where an operand is `NaN` or the result has no real value; an aggregate without `na.rm` is `NA` where a cell of its group is missing, and `NaN` where none is and one is `NaN`; `first()` and `last()` give a `NaN` cell; a typed function's `NaN` result is a number; and a column type without `nan = TRUE` refuses the `NaN` as `nan_value`.
 - `rbind()` of tables whose facts differ names the column and the fact.
 - A function of a package that does not register its declarations names `R8::r8register()`, and one whose package does not load gives the reason.
-- `.message(text, caller)` writes a message of R8, or of a package built on R8, as `r8map()` writes its own: to `message(event)` of the hook `r8.progress`, or by `message()` as `<timestamp> <text> [<caller>]`, where `caller` is the function's qualified name, such as `R8io::read_table`, which the line writes as R names it, `r8read_table`.
+- `.message(text, caller)` writes a message of R8, or of a package built on R8, as `r8map()` writes its own: to `message(event)` of the hook `r8.progress`, or by `message()` as `<timestamp> <text> [<caller>]`, where `caller` is the function's qualified name, such as `R8::read_table`, which the line writes as R names it, `r8read_table`.
 - A rule and a computed expression print, and appear in errors and reports, in the notation of R8's rules in every host: binary operators between spaces, numbers in their shortest exact form without an integer suffix, and a name that is not an identifier in backticks: `a / 2 > 100000`, `n >= 100`, `` `Sepal.Length` > 5 ``.
 - The error of an unknown column names the nearest column by the edit distance of names, in a table of any size, and lists the columns of a table of at most 8.
 - `r8set(x, values)` takes its columns as `values`, a named list alone; `as.list(y)` gives the columns of another table or data frame `y`, which itself is refused with that call.
@@ -341,6 +341,67 @@
 - A field's default given in another storage, such as `field(type_integer(), default = 2)`, is the constructor's formal in its stored form, `2L`, so that a construction that takes it raises no message.
 - `type_table(columns = )` refuses a table type (`table_of_table_type`), with the table type itself and `new_table_type(name, like = )` as the suggestions, and refuses another type object as `not_column_types`.
 - `x[i, j] <- value` stores a `Date` or a `POSIXct` held as integers in its column with a message, and refuses a date-time of another zone than the column's in a column of `type_posixct_open()` (`zone_mismatch`).
+
+## Table files
+
+- R8 reads and writes table files. `r8read_table()`, `r8check_file()`, `r8write_table()`, `r8infer()`, `r8set_types()`, and `limits()`, the functions of the package R8.io, are functions of R8, and the qualified names of their functions and types begin with `R8::`, as `R8::read_table`. A call of `library(R8.io)` leaves the code, and `R8.io::r8read_table()` is `R8::r8read_table()`.
+- An interrupt or an elapsed time limit during a read or a write of a table file stops it with R's own condition, as in every other call of R8.
+- `limits(below = , above = )` takes `below` from 0 to 1 and `above` finite and 1 or more, so that a limit reads as a value on its side of the limit; a factor outside these bounds is refused (`value_problems`), and `Limits::new()` of the crate `rtemis-r8-io` refuses it as `limits_factor`.
+- A limit of a negative number, such as `<-5`, reads under no factor: the read lists it among the texts that do not read, and the error of the read and the reports of `r8check_file()` and `r8infer()` state the reason.
+- `r8read_table()` refuses a Parquet file that holds columns that R8 does not read, a nested group, a repeated field, INT96, TIME, or a raw BYTE_ARRAY, naming the first ten with their forms, the number of the others, and the number of the columns that read (`file_unreadable`, class `r8_file_error`), with the suggestion of the code that reads through arrow every column whose Arrow type has an R8 kind and sets their types with `r8set_types()`; the columns of INT96 and FLOAT16 have one.
+- A text that a message quotes writes each control character as R8 writes it, `\t` and `\u{1b}` for the escape that starts an ANSI sequence.
+- `r8write_table()` with `overwrite = TRUE` forces each new file's data to the drive before it replaces the file, and then the directory's entry.
+- `r8write_table(x, file, ..., overwrite = FALSE)` refuses a file that exists, and with `descriptor = TRUE` a `.r8h` file that exists beside a CSV or TSV file, before it converts or describes the table (`file_exists`, class `r8_file_error`), with the suggestion `overwrite = TRUE in the call replaces them`. Each file is written to a new file in its directory, and the new files then take their places, the cells first, so that a write that fails before the places leaves every file as it was; a file that is not written is `file_not_written`, and a descriptor that does not take its place states that the cells file is written without it. The message and every refusal of a write state each file as the call gave it, `data/visits.csv`. The write writes one message when it ends, with the file, the rows and columns, the format, the size, and the descriptor written: `Wrote 150 rows x 5 columns to visits.csv (csv, 7.07 KiB).`; `verbosity = 0L` writes none.
+- `r8read_table()`, `r8check_file()`, `r8infer()`, and `r8set_types()` compute the memory that a read needs before they allocate it: the text of a file from its size, the columns from the rows that its line ends bound, the stored cells of a Parquet file from its metadata, and the vectors and strings of the result. A read that needs more than R8's setting `memory_limit` is refused as `read_memory`, stating the need by part, the limit, and the setting that admits the read; a read that needs more than half of it runs with the message `memory_share`, of the class `r8_cost`, which `verbosity = 0L` silences. Each column is reserved once for its rows, and a reservation that the platform refuses is `read_memory`, naming the part.
+- `r8check_file()` and `r8infer()` take `verbosity = 1L`.
+- Every message and refusal of a read, and the report of `r8check_file()`, names the file as the call gave it, `Read site_a/labs.csv as a raven`; the name of a descriptor that a message states is its file's name, `by its descriptor labs.csv.r8h`.
+- Each function of table files with optional parameters takes an empty `...` after its required parameters, and each parameter after it takes its argument by its full name: `r8read_table(file, type = T)`, `r8set_types(x, types = types)`; an argument by position or by a prefix of a name after `...` is refused before any argument is evaluated, with the parameter to use (`call_arguments_unmatched`).
+- `r8write_table(x, file, descriptor = TRUE)` writes the table's descriptor, with its type, column types, facts, and rules, the levels of each column of `type_factor_open()`, the zone of each column of `type_posixct_open()`, and a digest of each column's cells: under the key `r8` of a Parquet file, and beside a CSV or TSV file as `<file>.r8h`.
+- `r8read_table(file, descriptor = TRUE)` takes a file's descriptor where it has one and reads the value written, `identical()`; it refuses cells that differ from those that the descriptor describes, naming each column (`descriptor_cells`, `descriptor_rows`, `descriptor_columns`), an option of a read of the cells (`descriptor_option`), and another type (`descriptor_type`). `descriptor = FALSE` reads the cells alone, and a path reads a `.r8h` file elsewhere.
+- `r8write_table()` states a Parquet key `r8` of 1 MB or more in a message, with the columns whose levels make it large and, beyond 100 MB, that arrow refuses it at its default limit, and a `.r8h` file that stays beside a file written without a descriptor; it takes `verbosity = 1L`.
+- A missing code of `na_strings` or `na_strings_in` makes a typed cell of a Parquet file missing where the code reads, by the grammar of the cell's type, as the cell's value: `"-99.0"` matches the integer -99, `".5"` the double 0.5, and `"2020-01-31T10:00:00+01:00"` the instant 09:00 UTC.
+- The suggestion of `cells_unread` for the limits of a column keeps the factors that the call gives, `limits = limits(below = 0.5, above = )`.
+- A message on a table file lists names as every message of R8 does: each in backticks, the first five, then the number of the others, `` `a`, `b`, `c`, `d`, `e`, and 3 others ``.
+- A `time_zone` that the time zone database does not name is refused with R8's code `zone_unknown`, which names the database's version and suggests the nearest zone, `time_zone = "America/New_York" in the call names the zone nearest to it`.
+- A header with a column without a name, or with a name given twice, is refused as `header_unnamed` or `header_repeated`, class `r8_file_error`.
+- `r8set_types()` refuses a data frame whose row names are other than 1 to n (`rownames_refused`), as `r8to_raven()` does; `r8to_raven(x, rownames_to = "rowname")` keeps them in a column.
+- `r8read_table()` writes one message when it ends: the file, the type of the value, its rows and columns, and the time of a read of 0.2 s or more, followed under `infer_types = "smart"` by what the read decided; `verbosity = 0L` writes none.
+- A file whose name ends in no format of R8 is refused with the function that reads or writes it: `r8read()` or `r8write()` for `.r8d`, `r8read_rds()` or `r8write_rds()` for `.rds`, and `format = "csv"` otherwise (`format_unknown`).
+- The error of the cells of a file that do not read describes the file on its line `Received:` by its name, rows, and columns.
+- `verbosity` of `r8read_table()` and `r8set_types()` is `type_integer(min = 0L, whole_doubles = TRUE)`: `verbosity = 2` is stored as an integer without a message.
+- A declared date-time column reads with the zone of its type: its stated zone, or `""` for `type_posixct()` and `type_posixct_open()`; `r8infer()` and `r8set_types()` keep the zone of a date-time of a table in memory, and the report states the zone of each date-time column that it reads.
+- `time_zone` is `NULL` by default: a date-time without an offset, a CSV text or a Parquet TIMESTAMP not adjusted to UTC, reads as a civil date-time, `type_civil_datetime()`, and `time_zone = "X"` reads it as the instant in zone X, refusing a reading that X skips or repeats.
+- A date-time with an offset or `Z`, and a Parquet TIMESTAMP adjusted to UTC, reads as an instant whose zone is unset; an inferred column that reads a date-time without an offset under `time_zone` has that zone.
+- Without a type, a column that mixes date-times with and without an offset reads as text.
+- A column declared `type_civil_datetime()` reads the date-times without an offset; `r8write_table()` writes a civil date-time as `2024-01-31 10:00:00` in CSV and TSV and as a TIMESTAMP not adjusted to UTC in Parquet, and `r8infer()` and `r8set_types()` keep a civil date-time column of a table in memory.
+- `r8infer()` and `r8set_types()` read a column of text of a table in memory as a file's column of the same texts: under `infer_types = "strict"`, the first type that every text has, and under `"smart"` with fewer than 10 cells, the same; a column whose cells are all missing stays text, and a Parquet STRING column stays text under `"strict"`. `r8set_types()` names the columns it infers, with their types, at `verbosity = 1L`.
+- A declared factor reads with the ordered flag of its type, and `r8infer()` and `r8set_types()` keep the levels and the ordered flag of a factor of a table in memory.
+- A column declared `type_factor_open()` reads as a factor of its cells' levels in code-point order, ordered where the type says so.
+- A column that reads as a factor of no levels, such as a factor of a table in memory without levels or a column of `type_factor_open()` whose cells are all missing, is refused with `factor_no_levels`.
+- The types of the report of `r8infer()` and of `r8check_file()` are those that the reader decides for the cells it read: a double that admits `Inf` or `NaN` where a cell holds one, a factor with its levels and its ordered flag, and a date-time with its zone, each with `na = TRUE` where a cell is missing.
+- `r8set_types()`, and `r8read_table()` with a `type_table()`, give a raven that stores the type of each declared column and the unit and the description that its `column()` states; `r8set_types()` keeps the unit and the description of each column of `x`.
+- Every error of a table file is a record with a code, such as `format_unknown`, `cells_unread`, or `file_missing`, the lines `Expected:` and `Received:` for an argument or a value, and suggestions; an argument of one value, such as `limit` or `format`, fails as an argument of any function of R8 fails, `value_problems_argument`, and a file that does not read or write is an error of class `r8_file_error` without them.
+- The field `function` of every error of a table file names the function of the user's call, such as `R8::read_table`.
+- An error that a function of table files raises on its arguments, such as the refusal of a list where a table is taken, is a record of R8's catalog: its headline ends with its code in brackets, and its first class is `r8_error_<code>`.
+- The error of the texts that do not read writes each text of `recode_in` in full, and a column name that R does not parse as a name, a reserved word such as `if` among them, in backticks.
+- An error of a table file names the call that the user wrote, such as `r8read_table(f, type = T)`.
+- `r8infer(x)` and `r8set_types(x)` take a value of `type_dyn(Tabular)`, a data frame, an R8 table, or an object of a class that implements `Tabular`; a named list of columns is refused with `do.call(Raven, x)`.
+- The error of `r8write_table()` for an object that is no table names `r8to_raven()`.
+- Without a type, a column of doubles reads `NaN`, `Inf`, `-Inf`, `Infinity`, and `-Infinity`, as texts of a CSV file or as stored values of a Parquet file, as values, which the default type of a raven's column of doubles admits.
+- Without a type, a whole number beyond 2^53 without a point, such as `9007199254740993`, is read as text.
+- Without a type, a column whose cells are missing but for a quoted `""` or `"NA"` is text, which holds those cells as texts.
+- `infer_types = "smart"` gives each column the type that 90% of its sampled cells fit, from 100 rows at each of 100 places through a file; a text without a digit that does not fit is missing and counted, a text with a digit stops the read, and a number with a leading zero, `+`, or beyond 2^53 keeps its column as text.
+- `limits` and `limits_in`, with `limits(below = , above = )`, read a limit such as `<0.3` in a column of numbers as its number times a factor.
+- `categorical_text_max_levels` and `categorical_integer_max_levels` read an inferred column of few values, of text or of integer codes, as a factor.
+- `r8infer(x)` gives the types of a table in memory, with what they rest on, as an `R8::InferenceReport`; `r8set_types(x, types = types)` converts columns to their types, and `r8set_types(x, infer_types = "smart")` infers and converts in one call.
+- A read with `infer_types = "smart"` writes a message of the types and the texts it decided, which `verbosity = 0L` silences.
+- `keep_text_in` of `r8read_table()` and `r8set_types()` keeps the original text of each cell that did not read as written, such as `<0.3`, in a column `crp.text` of `crp`.
+- A missing code makes a quoted cell missing, as `read.csv()` and readr read it, so a quoted `""` and `"NA"` are missing by default; `na_quoted = FALSE` reads them as texts of a column of text, as `data.table::fread()` does.
+- A date-time reads without seconds, `2024-03-10 08:15`, and with the offsets `+01` and `+0100`.
+- A declared double reads a whole number where a double holds it exactly, from CSV as from Parquet: `9007199254740993` does not read, and 2^60 does.
+- The error of the texts that do not read states the forms of a date and of a date-time.
+- The report of `r8check_file()` holds `columns`, each column's type and the basis of the type, and `replaced`, the texts read as missing cells or as other values.
+- An installation from source requires rustc 1.89 or later.
 
 # R8 0.6.0
 
@@ -379,6 +440,13 @@
 - `field(compute =)` takes a `calc()`: `field(option(type_double()), compute = calc(mg / 1000))`.
 - `aggregate()` of a table is an error that names `r8summarize()`.
 - `n_threads` of `r8map()`, `r8summarize()`, `r8set()`, `r8sort()`, `r8filter()`, and `r8check()`, and the option `r8.n_threads`, set the threads that their work in Rust may use; a result is the same for any number of threads.
+
+## Table files (R8.io)
+
+- `r8read_table()`, `r8check_file()`, and `r8write_table()` begin with `r8` joined to their first word, as the functions of R8 do.
+- `r8read_table()`, `r8check_file()`, and `r8write_table()` read and write Parquet files.
+- `time_zone = "UTC"` gives the time zone of date-times without an offset, in CSV and in Parquet; a CSV column of date-times without an offset is read as date-times, where it was read as text.
+- `encoding` is `NULL` by default, which is UTF-8, and is an argument of CSV and TSV files alone.
 
 # R8 0.5.0
 
@@ -512,6 +580,12 @@
 - `print()`, `format()`, and `str()` of a value show `<sensitive>` for a field declared `sensitive = TRUE`.
 - A constructor builds a default that is a value of another package's type from the registered declaration of that type.
 - A value of a struct that its parent's change left stale refuses a field write and a comparison.
+
+## Table files (R8.io)
+
+- `r8_read_table()` reads a CSV or TSV file as a value of a table type, or as a raven.
+- `r8_check_file()` reports every cell of a file that does not read as its type, and every row that does not satisfy its rules.
+- `r8_write_table()` writes a table, which reads back as it was.
 
 # R8 0.4.0
 

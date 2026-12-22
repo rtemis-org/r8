@@ -4,12 +4,12 @@
 
 # The check of the conditions that R8 signals during a run of the tests (rule
 # `core-decides-host-converts`): each error, warning, and message that a
-# function of R8 or R8.io signals carries one of the codes that the package's
+# function of R8 signals carries one of the codes that
 # `setup-conditions.R` passes, those of the core's catalog, and its text
 # begins with its record's headline and the code in brackets, as the core
 # renders the record; a compiled error carries the code of the compiled code.
 # A progress line (kind `progress`) holds its headline without the code, and
-# a text that a caller outside R8 and R8.io gives `.message()` is the caller's
+# a text that a caller outside R8 gives `.message()` is the caller's
 # own line.
 # The functions of base R that signal (`stop()`, `warning()`, `message()`,
 # `signalCondition()`, and `.handleSimpleError()` and `.signalSimpleWarning()`,
@@ -27,15 +27,13 @@
 # `conditions-without-code.tsv` does not list, with its test. The list only
 # shrinks (`just check-host-wording` in r8), and it is empty at the release of
 # 0.7.0. `setup-conditions.R` starts the check where `R8_CHECK_CONDITIONS` is
-# `"true"`, as `just test` sets it. R8.io's `helper-conditions.R` is this file
-# with its second line `# ::R8.io::`, which `just copy-helper` in `r-io/`
-# writes and `just check-host-wording` compares.
+# `"true"`, as `just test` sets it.
 # spec: R8/cleanup#the-check-of-conditions-in-the-tests
 
 r8_signals <- new.env(parent = emptyenv())
 r8_signals$busy <- FALSE
 r8_signals$found <- list()
-r8_signals$packages <- c("R8", "R8.io")
+r8_signals$packages <- "R8"
 r8_signals$base <- c(
   "base",
   "utils",
@@ -325,8 +323,8 @@ signal_seen <- function(env, what) {
     head <- head[[3L]]
   }
   fun <- if (is.symbol(head)) as.character(head) else "<anonymous>"
-  # A text that a caller outside R8 and R8.io gives `.message()` is the
-  # caller's own line; R8.io's own texts are R8.io's conditions.
+  # A text that a caller outside R8 gives `.message()` is the
+  # caller's own line; R8's own texts are R8's conditions.
   if (
     fun == ".message" &&
       !inherits(cond, "r8_info") &&

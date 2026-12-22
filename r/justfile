@@ -6,8 +6,8 @@ pkg := `awk '/^Package:/{print $2; exit}' DESCRIPTION`
 r := env("R", "R")
 rscript := env("RSCRIPT", "Rscript")
 tarball_glob := pkg + "_*.tar.gz"
-# The rtemis-r8 crate of this checkout; tools/config.R and `rust-check` patch the
-# crates.io release with it. Every recipe exports it to the build.
+# The crates of this checkout; tools/config.R and `rust-check` patch the crates.io
+# releases with them. Every recipe exports it to the build.
 export R8_CRATES_PATH := env("R8_CRATES_PATH", canonicalize(justfile_directory() / ".." / "rust" / "crates"))
 # R8_ORACLE builds the differential oracle that test-native.R compares native
 # construction with (src/rust/src/oracle.rs); every recipe exports it. Set it to
@@ -17,7 +17,7 @@ export R8_ORACLE := env("R8_ORACLE", "true")
 # package directory (tools/config.R); the test packages build in subdirectories
 # of it.
 export R8_TARGET_DIR := env("R8_TARGET_DIR", parent_directory(justfile_directory()) / "target" / "r")
-cargo_config := "--config 'patch.crates-io.rtemis-r8.path=\"" + R8_CRATES_PATH / "rtemis-r8" + "\"'"
+cargo_config := "--config 'patch.crates-io.rtemis-r8.path=\"" + R8_CRATES_PATH / "rtemis-r8" + "\"' --config 'patch.crates-io.rtemis-r8-io.path=\"" + R8_CRATES_PATH / "rtemis-r8-io" + "\"'"
 # The toolchain of `rust-check`: the channel of ../rust/rust-toolchain.toml.
 lint_toolchain := `sed -n 's/^channel = "\(.*\)"$/\1/p' ../rust/rust-toolchain.toml`
 
@@ -187,7 +187,7 @@ revdep:
 # Run the Rust tests, clippy, and rustfmt check of the binding crate with the toolchain of ../rust/rust-toolchain.toml
 rust-check: _prune
     @just _msg "─── Checking Rust code of {{ pkg }}... ───"
-    # The patch rewrites the lock's rtemis-r8 entry; tools/cargo-locked.sh
+    # The patch rewrites the lock's entries of the crates; tools/cargo-locked.sh
     # restores the committed lock, holding src/rust/.cargo-lock.d so that
     # builds running at the same time take turns.
     sh tools/cargo-locked.sh src/rust just _rust-check-cargo
@@ -196,15 +196,15 @@ rust-check: _prune
 # The cargo commands of `rust-check`, which runs them while holding
 # src/rust/.cargo-lock.d
 _rust-check-cargo:
-    cd src/rust && export CARGO_TARGET_DIR="$R8_TARGET_DIR" RUSTUP_TOOLCHAIN="{{ lint_toolchain }}" && cargo fmt --check && cargo clippy --all-targets {{ cargo_config }} -- -D warnings && cargo clippy --all-targets --features oracle {{ cargo_config }} -- -D warnings && cargo clippy --all-targets --features alloc-stats {{ cargo_config }} -- -D warnings && cargo test {{ cargo_config }}
+    cd src/rust && export CARGO_TARGET_DIR="$R8_TARGET_DIR" RUSTUP_TOOLCHAIN="{{ lint_toolchain }}" && cargo fmt --check && cargo clippy --all-targets {{ cargo_config }} -- -D warnings && cargo clippy --all-targets --features oracle {{ cargo_config }} -- -D warnings && cargo clippy --all-targets --features alloc-stats {{ cargo_config }} -- -D warnings && cargo clippy --all-targets --no-default-features {{ cargo_config }} -- -D warnings && cargo test {{ cargo_config }}
 
-# Lock the crates.io releases of rtemis-r8 and rtemis-r8-parser that Cargo.toml requires, vendor them, and check the package against them
+# Lock the crates.io releases of rtemis-r8, rtemis-r8-parser, and rtemis-r8-io that Cargo.toml requires, vendor them, and check the package against them
 update-crates:
-    @just _msg "─── Locking the crates.io releases of rtemis-r8 and rtemis-r8-parser for {{ pkg }}... ───"
+    @just _msg "─── Locking the crates.io releases of rtemis-r8, rtemis-r8-parser, and rtemis-r8-io for {{ pkg }}... ───"
     # The lock of a patched build holds the crates without a source, which `-p`
     # does not match: `--workspace` adds the releases, and `-p` takes their
     # latest patch versions.
-    cd src/rust && cargo update --workspace && cargo update -p rtemis-r8 -p rtemis-r8-parser
+    cd src/rust && cargo update --workspace && cargo update -p rtemis-r8 -p rtemis-r8-parser -p rtemis-r8-io
     R8_CRATES_PATH= just vendor
     R8_CRATES_PATH= R8_ORACLE= just check-cran
     @just _msg "Done"
@@ -225,7 +225,7 @@ vendor:
     if [ -n "${R8_CRATES_PATH:-}" ]; then
         trap 'rm -rf .cargo' EXIT
         mkdir -p .cargo
-        printf '[patch.crates-io]\nrtemis-r8 = { path = "%s" }\n' "$R8_CRATES_PATH/rtemis-r8" > .cargo/config.toml
+        printf '[patch.crates-io]\nrtemis-r8 = { path = "%s" }\nrtemis-r8-io = { path = "%s" }\n' "$R8_CRATES_PATH/rtemis-r8" "$R8_CRATES_PATH/rtemis-r8-io" > .cargo/config.toml
         (cd src/rust && cargo update --workspace)
     fi
     # COPYFILE_DISABLE=1 keeps macOS tar from storing the extended attributes of

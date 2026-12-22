@@ -918,6 +918,7 @@ declare_tabular_trait <- function(ns) {
   )
   declare_tabular(ns)
   declare_report()
+  declare_file_report()
   declare_columns()
   declare_style()
   declare_diagnostic()

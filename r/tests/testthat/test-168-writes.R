@@ -623,7 +623,7 @@ test_that("r8set(x, types = ) refuses a type without missing values for a column
   )
 })
 
-test_that("r8set(x, types = ) refuses a column of texts converted to numbers, naming R8.io::r8set_types()", {
+test_that("r8set(x, types = ) refuses a column of texts converted to numbers, naming r8set_types()", {
   r <- r8to_raven(data.frame(s = c("1", "2")))
   e <- refuses_write(
     r,
@@ -631,12 +631,12 @@ test_that("r8set(x, types = ) refuses a column of texts converted to numbers, na
     "value_problems"
   )
   expect_identical(codes(e), "type_mismatch")
-  expect_match(conditionMessage(e), "R8.io::r8set_types()", fixed = TRUE)
+  expect_match(conditionMessage(e), "r8set_types()", fixed = TRUE)
   e <- expect_error(
     r8set(r, list(s = r$s), types = list(s = type_double())),
     class = "r8_error_value_problems"
   )
-  expect_match(conditionMessage(e), "R8.io::r8set_types()", fixed = TRUE)
+  expect_match(conditionMessage(e), "r8set_types()", fixed = TRUE)
   # Texts that name the levels of a factor are stored as those levels.
   f <- r8set(r, types = list(s = type_factor(levels = c("1", "2"))))
   expect_identical(f$s, factor(c("1", "2")))

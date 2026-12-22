@@ -1254,16 +1254,16 @@ mod tests {
         );
         let d = read(
             "internal_companion",
-            HashMap::from([("qname", vec!["R8.io::r8read"]), ("plan", vec!["TRUE"])]),
+            HashMap::from([("qname", vec!["pkgr::readings"]), ("plan", vec!["TRUE"])]),
         )
         .expect("its facts");
         assert_eq!(
             d.headline,
-            "R8 failed while checking the body in Rust of the plan of `R8.io::r8read()`."
+            "R8 failed while checking the body in Rust of the plan of `pkgr::readings()`."
         );
         assert_eq!(
             d.cause.map(|c| c.headline).as_deref(),
-            Some("`R8.io::r8read()` has no body in Rust of its plan")
+            Some("`pkgr::readings()` has no body in Rust of its plan")
         );
         let d = read(
             "internal_result",

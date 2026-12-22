@@ -2,11 +2,11 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# An error of R8.io names the user's call of the function that refused, and
-# the calls that a message writes read back with R's parser.
+# An error of a function of table files names the user's call of the function
+# that refused, and the calls that a message writes read back with R's parser.
 
-test_that("each exported function's refusal names the user's call", {
-  # Each export with one refusal, the call and the function that refused.
+test_that("the refusal of each function of table files names the user's call", {
+  # Each function with one refusal, the call and the function that refused.
   refusals <- list(
     limits = list(quote(limits(below = "a")), "R8::Limits"),
     r8check_file = list(
@@ -21,7 +21,6 @@ test_that("each exported function's refusal names the user's call", {
       "R8::write_table"
     )
   )
-  expect_setequal(names(refusals), getNamespaceExports("R8.io"))
   for (name in names(refusals)) {
     e <- tryCatch(eval(refusals[[name]][[1L]]), error = identity)
     expect_s3_class(e, "r8_error")
@@ -74,7 +73,7 @@ test_that("the calls that a message of texts writes read back with R's parser", 
 test_that("a record's fact `received` that does not read is refused", {
   # The crate reads `received`, R8's description of the object at fault; a
   # text that does not read, a fact the record names that is absent, and a key
-  # of no record of R8.io give the record of code `internal`, its cause in the
+  # of no record of a table file give the record of code `internal`, its cause in the
   # core's words.
   internal <- function(key, facts, cause) {
     expect_error(

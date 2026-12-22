@@ -33,8 +33,8 @@
 //!
 //! A new message of R8 takes six steps, each with the check that holds it.
 //!
-//! 1. **Its code.** An entry of the catalog, [`catalog::ENTRIES`] (R8.io's in
-//!    [`catalog::IO_ENTRIES`]): the code, `[a-z][a-z0-9_]*`, which names the
+//! 1. **Its code.** An entry of the catalog, [`catalog::ENTRIES`] (that of a
+//!    table file in [`catalog::IO_ENTRIES`]): the code, `[a-z][a-z0-9_]*`, which names the
 //!    condition and is the class `r8_error_<code>` in R, its [`Kind`], and its
 //!    [`Severity`]. The catalog's tests check that each code names one
 //!    message, and [`Diagnostic::checked`] checks each record against its
@@ -63,7 +63,7 @@
 //!    `fixtures/messages.txt`, which `R8_UPDATE_MESSAGES=true just test` in
 //!    `r/` writes and `test-105-messages-golden.R` compares.
 //! 6. **The guards:** `just check-host-wording`, whose allowances only fall;
-//!    the check of conditions in R's, R8.io's, and Python's tests, under which
+//!    the check of conditions in R's and Python's tests, under which
 //!    every condition carries a code of the catalog; and `just check-json`.
 //!
 //! spec: R8/class-system#declaring-types-in-r, R8/cleanup#adding-a-message

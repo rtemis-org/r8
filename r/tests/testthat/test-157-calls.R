@@ -147,7 +147,8 @@ test_that("each exported function's refusal names its function and the user's ca
   # The exports without a refusal of R8's to test: trait objects, functions of
   # no argument, functions whose refusals R or the binding raises, `val()`,
   # which takes any value, `arg(optional(), NULL)`, whose default is `NULL`,
-  # and `.refuse_dots()`, whose refusal names the call of its caller.
+  # `.refuse_dots()`, whose refusal names the call of its caller, and the
+  # functions of table files, whose refusals `test-818-calls.R` tests.
   without <- c(
     ".column_types",
     ".refuse_dots",
@@ -164,12 +165,18 @@ test_that("each exported function's refusal names its function and the user's ca
     "Shape",
     "Table",
     "Tabular",
+    "limits",
+    "r8check_file",
     "r8clear_dispatch",
     "r8document_rust",
+    "r8infer",
     "r8rd",
+    "r8read_table",
     "r8register",
     "r8runtime_version",
+    "r8set_types",
     "r8text",
+    "r8write_table",
     "type_civil_datetime",
     "type_date",
     "type_semi_structured",
@@ -203,17 +210,11 @@ test_that("each exported function's refusal names its function and the user's ca
   }
 })
 
-test_that("each export of R8 and R8.io has its own qualified name, which gives its R name back", {
-  namespaces <- c(R8 = "R8", R8io = "R8.io")
-  if (!requireNamespace("R8.io", quietly = TRUE)) {
-    namespaces <- namespaces["R8"]
-  }
-  for (ns in names(namespaces)) {
-    exports <- sort(getNamespaceExports(namespaces[[ns]]))
-    qualified <- r8_qualified_names(ns, exports)
-    expect_identical(r8_r_function_names(qualified), exports, info = ns)
-    expect_false(anyDuplicated(qualified) > 0L, info = ns)
-  }
+test_that("each export of R8 has its own qualified name, which gives its R name back", {
+  exports <- sort(getNamespaceExports("R8"))
+  qualified <- r8_qualified_names("R8", exports)
+  expect_identical(r8_r_function_names(qualified), exports)
+  expect_false(anyDuplicated(qualified) > 0L)
 })
 
 test_that("the call is the user's, however deep the helper that raises", {

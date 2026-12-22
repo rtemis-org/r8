@@ -32,6 +32,12 @@
 #' and value attributes take the prefix `r8_`; `R8_` prefixes the environment
 #' variable `R8_OUTPUT_TYPE`.
 #'
+#' @section Table files:
+#' [r8read_table()] reads a CSV, TSV, or Parquet file as a value of a table type,
+#' [r8check_file()] reports what in a file does not read as a type,
+#' [r8set_types()] reads the texts of a table as the values of their types, and
+#' [r8write_table()] writes a table.
+#'
 #' @section Settings:
 #' [r8setting()]: the values that R8's functions take where an argument such as
 #' `n_threads` or `output_type` is `NULL`, and the sources of each.

@@ -123,12 +123,12 @@ test_that("limits apply to a declared column of numbers", {
     verbosity = 0L
   )
   expect_identical(x$crp, c(1.2, 0.15, 50))
-  refuses(
+  refuses_file(
     r8read_table(f, type = T, limits_in = list(site = limits(below = 1))),
     "`limits_in` names `site`, which is not a declared column of numbers",
     "r8_argument_error"
   )
-  refuses(
+  refuses_file(
     r8read_table(f, type = T, limits = 0.5),
     "not a value of limits()",
     "r8_error_not_limits"
@@ -150,12 +150,12 @@ test_that("an inferred column of few values is categorical where the call asks",
   expect_identical(levels(x$smoker), c("0", "1"))
   expect_type(x$age, "integer")
   expect_type(x$id, "character")
-  refuses(
+  refuses_file(
     r8read_table(f, infer_types = "none", categorical_text_max_levels = 4L),
     "`infer_types = \"none\"` reads every column as text",
     "r8_argument_error"
   )
-  refuses(
+  refuses_file(
     r8read_table(f, categorical_text_max_levels = 0L),
     "`categorical_text_max_levels` fails its declared type.",
     "r8_error_value_problems_argument"
@@ -285,20 +285,20 @@ test_that("r8infer() and r8set_types() take a value of type_dyn(Tabular)", {
     r8set_types(list(a = "1"), types = list(a = type_integer())),
     class = "r8_error_not_tabular"
   )
-  refuses(
+  refuses_file(
     r8infer(data.frame()),
     "`x` has no column.",
     "r8_error_no_columns"
   )
   twice <- data.frame(a = "1", a = "2", check.names = FALSE)
-  refuses(
+  refuses_file(
     r8set_types(twice),
     "`x` names `a` twice.",
     "r8_error_name_repeated"
   )
   listed <- data.frame(a = 1:2)
   listed$b <- list(1, 2)
-  refuses(
+  refuses_file(
     r8infer(listed),
     "The column `b` of `x` is no vector of one element for each row.",
     "r8_error_column_not_vector"
@@ -352,12 +352,12 @@ test_that("r8set_types() converts columns by their types, or infers them", {
     verbosity = 0L
   )
   expect_identical(v$n, 1:2)
-  refuses(
+  refuses_file(
     r8set_types(raw, types = list(nope = type_integer())),
     "`nope` is not a column of the table.",
     "r8_error_unknown_column"
   )
-  refuses(
+  refuses_file(
     r8set_types(raw, types = rep),
     "r8infer() gives in `$types`",
     "r8_error_not_types"
@@ -366,7 +366,7 @@ test_that("r8set_types() converts columns by their types, or infers them", {
 
 test_that("r8set_types() refuses a data frame with row names, as R8 does", {
   x <- data.frame(n = c("1", "2"), row.names = c("a", "b"))
-  refuses(
+  refuses_file(
     r8set_types(x, verbosity = 0L),
     "[rownames_refused]",
     "r8_error_rownames_refused"
@@ -392,13 +392,13 @@ test_that("r8set_types() refuses a data frame with row names, as R8 does", {
 
 test_that("recode_in and limits_in are checked against the type that smart decides", {
   f <- file_of("x", rep("12", 12L))
-  refuses(
+  refuses_file(
     r8read_table(f, infer_types = "smart", recode_in = list(x = c("12" = 99L))),
     "which reads as it is: `infer_types = \"smart\"` reads `x` as integer",
     "r8_argument_error"
   )
   g <- file_of("x", rep("abc", 12L))
-  refuses(
+  refuses_file(
     r8read_table(
       g,
       infer_types = "smart",

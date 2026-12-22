@@ -81,36 +81,36 @@ test_that("a file is written as it is read", {
   Encoding(latin1) <- "latin1"
   r8write_table(Raven(a = latin1), f, overwrite = TRUE, verbosity = 0L)
   expect_identical(r8read_table(f, verbosity = 0L)$a, "café")
-  refuses(
+  refuses_file(
     r8write_table(1, f),
     "not a data frame or an R8 table",
     "r8_error_not_tabular"
   )
-  refuses(
+  refuses_file(
     r8write_table(Raven(a = 1), "x.txt"),
-    "ends in no format of R8.io",
+    "ends in no format of R8",
     "r8_error_format_unknown"
   )
   # A file of R8's own format, or of R's, is written by R8's function of it.
-  refuses(
+  refuses_file(
     r8write_table(Raven(a = 1), "x.r8d"),
     'r8write(x, file = "x.r8d") writes R8\'s file of one value',
     "r8_error_format_unknown"
   )
-  refuses(
+  refuses_file(
     r8write_table(Raven(a = 1), "x.rds"),
     'r8write_rds(x, file = "x.rds")',
     "r8_error_format_unknown"
   )
-  refuses(
+  refuses_file(
     r8write_table(Raven(a = 1), "x.csv.gz"),
     "compression",
     "r8_argument_error"
   )
-  refuses(r8write_table(Raven(), f), "no column", "r8_argument_error")
+  refuses_file(r8write_table(Raven(), f), "no column", "r8_argument_error")
   # A file that is not written is named as the call gave it.
   nowhere <- file.path(tempdir(), "no-such-dir", "x.csv")
-  refuses(
+  refuses_file(
     r8write_table(Raven(a = 1), nowhere),
     paste0("`", nowhere, "` is not written: "),
     "r8_error_file_not_written"
@@ -126,7 +126,7 @@ test_that("r8write_table() refuses a file that exists, and replaces it with over
   for (name in c("v.csv", "v.tsv", "v.parquet")) {
     f <- file.path(dir, name)
     writeLines("before", f)
-    refuses(
+    refuses_file(
       r8write_table(x, f, verbosity = 0L),
       paste0(
         "`",
@@ -144,7 +144,7 @@ test_that("r8write_table() refuses a file that exists, and replaces it with over
   expect_length(files(), 0L)
   f <- file.path(dir, "v.csv")
   for (overwrite in list(NA, "yes", c(TRUE, TRUE), 1)) {
-    refuses(
+    refuses_file(
       r8write_table(x, f, overwrite = overwrite),
       "`overwrite`",
       "r8_error_value_problems_argument"
@@ -152,7 +152,7 @@ test_that("r8write_table() refuses a file that exists, and replaces it with over
   }
   expect_length(files(), 0L)
   # A file that is not written leaves no new file in its directory.
-  refuses(
+  refuses_file(
     r8write_table(x, dir, format = "csv"),
     "is not written",
     "r8_error_file_not_written"
@@ -173,7 +173,7 @@ test_that("r8write_table() refuses a file that exists before it converts or desc
     .descriptor = function(...) stop("the descriptor is built"),
     .package = "R8"
   )
-  refuses(
+  refuses_file(
     r8write_table(x, f, descriptor = TRUE, verbosity = 0L),
     "exists",
     "r8_error_file_exists"

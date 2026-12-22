@@ -98,10 +98,14 @@ scenario_table <- function(dir = test_path()) {
   out[order(substr(out$id, 1L, 1L), as.integer(substring(out$id, 2L))), ]
 }
 
-# The essential tests, one row per file: the first paragraph of its header, and
-# the number of its tests.
+# The essential tests, one row per file of 1xx and of the files of table files
+# from 811: the first paragraph of its header, and the number of its tests.
 essential_table <- function(dir = test_path()) {
-  files <- sort(list.files(dir, "^test-1[0-9]+.*[.]R$", full.names = TRUE))
+  files <- sort(list.files(
+    dir,
+    "^test-(1[0-9]{2}|8[1-9][0-9])-.*[.]R$",
+    full.names = TRUE
+  ))
   do.call(
     rbind,
     lapply(files, function(f) {

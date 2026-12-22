@@ -166,7 +166,7 @@ corpus_selections <- function(s) {
   })
 }
 
-# The report of a runner of R8 over the operations `ops`
+# The report of the runner `runner` of the host `R` over the operations `ops`
 # (`conformance/hosts.json`): `start()` opens a case, which passes unless an
 # expectation fails while it runs (`run()`), and `skip()` skips it with a
 # reason. `close()` writes one line of JSON for each case to
@@ -174,18 +174,18 @@ corpus_selections <- function(s) {
 # case of `ops`, other than a case that the runner's `skips` lists, a case
 # whose `requires` names facts of the host's `may_skip`, and a case whose
 # texts are of another syntax than R's.
-corpus_report <- function(name, ops) {
+corpus_report <- function(name, ops, runner = "R8") {
   conformance <- dirname(corpus_dir("."))
   hosts <- r8_json_parse(paste(
     readLines(file.path(conformance, "hosts.json"), warn = FALSE),
     collapse = "\n"
   ))[["hosts"]][["R"]]
-  runner <- hosts[["runners"]][["R8"]]
-  missing <- setdiff(ops, unlist(runner[["runs"]]))
+  held <- hosts[["runners"]][[runner]]
+  missing <- setdiff(ops, unlist(held[["runs"]]))
   if (length(missing) > 0L) {
-    stop("conformance/hosts.json: R8 runs no ", missing[[1L]])
+    stop("conformance/hosts.json: ", runner, " runs no ", missing[[1L]])
   }
-  skips <- runner[["skips"]]
+  skips <- held[["skips"]]
   may_skip <- unlist(hosts[["may_skip"]])
   cases <- list()
   current <- NULL

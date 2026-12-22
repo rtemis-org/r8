@@ -364,7 +364,7 @@ tabular_impl <- function(x) {
 #' The facts of the columns of a value that gives named columns
 #'
 #' For packages built on R8 that make a table of the columns of another, such as
-#' R8.io's `r8set_types()`: the facts of each column of an R8 table that has
+#' `r8set_types()`: the facts of each column of an R8 table that has
 #' facts, its unit, description, `of`, and `source_name` ([r8columns()]), declared
 #' or its own; a value of another class has none.
 #'
@@ -401,7 +401,7 @@ tabular_impl <- function(x) {
 #' A table with the facts of its columns
 #'
 #' For packages built on R8 that make a table of data of another form, such as
-#' R8.io's readers: the table `x` in which each column that `facts` names has
+#' `r8read_table()`: the table `x` in which each column that `facts` names has
 #' those facts in place of its own, and every other column keeps its own.
 #'
 #' @param x An R8 table.
@@ -2295,7 +2295,7 @@ subset.r8_table <- function(x, ...) {
 #' differs from the one that the expression gives is refused (`unit_differs`).
 #'
 #' `of` names, for a column of texts, the column whose original texts it holds.
-#' `R8.io::r8read_table(keep_text_in = "crp")` gives such a column: `crp.text`
+#' `r8read_table(keep_text_in = "crp")` gives such a column: `crp.text`
 #' holds the texts, such as `"<0.3"`, that `crp` cannot hold as numbers.
 #'
 #' @section Values of a group:
@@ -2324,7 +2324,7 @@ subset.r8_table <- function(x, ...) {
 #' `r8set(x, list(age = x$age), types = list(age = type_double(na = TRUE)))`,
 #' with the same checks and messages. A column with missing values converts to
 #' a type with `na = TRUE` alone. A column of texts converted to another kind
-#' is refused; `R8.io::r8set_types()` reads texts as the values of their types.
+#' is refused; `r8set_types()` reads texts as the values of their types.
 #' A name of `types` that is neither a vector of `values` nor such a column is
 #' refused (`types_without_vector`). A [calc()] of another kind
 #' than the column it replaces, such as `age + 1` for an integer `age`, is
@@ -3891,7 +3891,7 @@ table_columns_arg <- function(
 #'
 #' - `unit`, the unit of its values, and `description`, a text. [r8set()] sets both.
 #' - `of`, for a column of texts, the column whose original texts it holds.
-#'   `R8.io::r8read_table(keep_text_in = "crp")` gives `crp.text` the fact `of =
+#'   `r8read_table(keep_text_in = "crp")` gives `crp.text` the fact `of =
 #'   "crp"`, and [r8set()] sets it. A column loses `of` where the column that it
 #'   names is removed or receives new values, and follows that column under another
 #'   name.

@@ -13,7 +13,7 @@
 #   benchmark's long table, 10^6 rows of 250,000 patients and 4 tests in random
 #   order, by `patient`, with `values_from = "value"` or
 #   `aggregates = calcs(mean(value))`;
-# - `read <file>`: `r8read_table(file)` of R8.io, for a CSV or a Parquet file.
+# - `read <file>`: `r8read_table(file)`, for a CSV or a Parquet file.
 #
 # Run in a fresh process with the allocator's cache of large blocks off, against
 # an installed release build: `MallocLargeCache=0 R_LIBS=<library> Rscript
@@ -60,8 +60,7 @@ if (op == "pivot") {
     stop("the pivot is `values` or `aggregates`")
   )
 } else if (op == "read") {
-  suppressMessages(library(R8.io))
-  run <- function() R8.io::r8read_table(what, verbosity = 0L)
+  run <- function() R8::r8read_table(what, verbosity = 0L)
 } else {
   stop("the call is `pivot` or `read`")
 }

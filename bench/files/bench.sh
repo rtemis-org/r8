@@ -4,7 +4,7 @@
 # 2026- EDG rtemis.org
 
 # Runs the benchmark of files on a release build of the tree: installs R8
-# (bench/tables/install.sh) and R8.io into a temporary library, runs run.R
+# (bench/tables/install.sh) into a temporary library, runs run.R
 # against it, prints the tables of report.R, and removes the library. On a
 # committed tree it writes bench/results/<commit>.files.jsonl and
 # <commit>.files.meta.json. On a tree with uncommitted changes it requires
@@ -12,7 +12,7 @@
 # <directory>/<label>.files.jsonl and <label>.files.meta.json, as it does on
 # any tree given `out=` (and `label=`). The argument `quick` runs the tier
 # `quick` and adds `-quick` to the stem. With `library=<path>`, it runs against
-# that library, which holds R8 and R8.io, and installs nothing. Every other
+# that library, which holds R8, and installs nothing. Every other
 # `key=value` argument passes to run.R. `just bench-files` runs this from the
 # repository root.
 # spec: R8/r8d#benchmark
@@ -62,16 +62,6 @@ if [ -z "$library" ]; then
   work=$(mktemp -d)
   library="$work/library"
   sh bench/tables/install.sh "$library"
-  # R8.io's release build against this checkout's crates, in its own target
-  # directory.
-  (cd "$work" && R CMD build --no-build-vignettes --no-manual "$OLDPWD/r-io" > build-io.log 2>&1)
-  env -u NOT_CRAN -u DEBUG \
-    R8_CRATES_PATH="$PWD/rust/crates" R8_TARGET_DIR="${R8_IO_TARGET_DIR:-$PWD/target/r-io}" \
-    R_LIBS="$library" R CMD INSTALL --library="$library" "$work"/R8.io_*.tar.gz > "$work/install-io.log" 2>&1 || {
-    tail -40 "$work/install-io.log" >&2
-    rm -rf "$work"
-    exit 1
-  }
 fi
 # shellcheck disable=SC2086
 Rscript --vanilla bench/files/run.R library="$library" out="$stem" label="$label" $rest

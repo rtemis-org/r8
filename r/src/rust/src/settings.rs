@@ -479,7 +479,7 @@ mod tests {
 
 /// The setting `memory_limit` as it is set, read from R's sources in order
 /// without reading the machine (`memory_limit()`), for a package of R8's
-/// runtime that passes it to its own core, such as R8.io's readers.
+/// runtime that passes it to its own core, such as a reader of files.
 /// @return `NULL` for the built-in limit, the memory available at the call,
 ///   which the core reads; a double of bytes that the option or the
 ///   environment variable states; or `Inf`. A source whose value is not a

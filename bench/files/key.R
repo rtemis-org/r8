@@ -4,13 +4,13 @@
 
 # Times the open of a Parquet file by the size of its key `r8`, a table's
 # descriptor in base64, for each reader of the file: arrow, DuckDB,
-# nanoparquet, and R8.io, by its descriptor and without it. Each file holds
+# nanoparquet, and R8, by its descriptor and without it. Each file holds
 # 1,000 rows of an integer column and a factor of `type_factor_open()` whose
 # levels make the key: unused levels of 12 characters, about 17 bytes of the
 # key each. A read is timed `reps` times in this process, after one read
 # that is not timed; the median is printed, with the size of the file. A
-# reader that refuses a file prints its error. Run against release builds of
-# R8 and R8.io: Rscript --vanilla bench/files/key.R [library=<path>]
+# reader that refuses a file prints its error. Run against a release build of
+# R8: Rscript --vanilla bench/files/key.R [library=<path>]
 # [reps=5] [sizes=0,1e4,...].
 # spec: R8/r8d#the-descriptor
 
@@ -30,7 +30,7 @@ sizes <- as.numeric(strsplit(
 )[[1L]])
 
 suppressPackageStartupMessages({
-  library(R8.io)
+  library(R8)
   library(DBI)
 })
 options(r8.progress = list(message = function(event) NULL))
@@ -72,7 +72,7 @@ for (size in sizes) {
   write <- proc.time()[["elapsed"]]
   r8write_table(x, file, descriptor = size > 0)
   write <- proc.time()[["elapsed"]] - write
-  key <- if (size > 0) nchar(R8.io:::parquet_open(file)[["key"]]) else 0
+  key <- if (size > 0) nchar(R8:::parquet_open(file)[["key"]]) else 0
   path <- normalizePath(file)
   row <- data.frame(
     key_mb = key / 1e6,
@@ -83,9 +83,9 @@ for (size in sizes) {
       dbGetQuery(con, sprintf("SELECT count(*) FROM read_parquet('%s')", path))
     }),
     nanoparquet = timed(function() nanoparquet::read_parquet(path)),
-    r8io_cells = timed(function() r8read_table(path, descriptor = FALSE)),
-    r8io_key = timed(function() R8.io:::parquet_open(path)),
-    r8io_descriptor = if (size > 0) timed(function() r8read_table(path)) else "",
+    r8_cells = timed(function() r8read_table(path, descriptor = FALSE)),
+    r8_key = timed(function() R8:::parquet_open(path)),
+    r8_descriptor = if (size > 0) timed(function() r8read_table(path)) else "",
     stringsAsFactors = FALSE
   )
   print(row, row.names = FALSE)

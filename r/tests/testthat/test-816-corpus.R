@@ -345,25 +345,21 @@ run_read_case <- function(case) {
 } # /run_read_case
 
 test_that("the read cases of the conformance corpus pass", {
-  conformance <- test_path("..", "..", "..", "conformance")
-  skip_if_not(dir.exists(conformance), "the corpus is in the repository alone")
-  skip_if_not_installed("jsonlite")
-  suites <- corpus_suites_of(conformance, "read")
-  report <- corpus_report(conformance, suites, "read", "read")
+  dir <- corpus_dir("read")
+  skip_if(is.null(dir), "the conformance corpus is not in a source package")
+  suites <- corpus_suites(dir)
+  report <- corpus_report("read", "read", runner = "R8 files")
   n <- 0L
   for (suite in names(suites)) {
     for (case in suites[[suite]][["cases"]]) {
       if (!identical(case[["op"]], "read")) {
         next
       }
-      reason <- report$skipped(suite, case)
-      if (!is.null(reason)) {
-        report$add(suite, case, "skipped", reason)
+      report$start(paste0("read/", suite), case)
+      if (report$skip_listed()) {
         next
       }
-      ok <- run_read_case(case)
-      expect_true(ok, label = case[["id"]])
-      report$add(suite, case, if (isTRUE(ok)) "passed" else "failed")
+      report$run(expect_true(run_read_case(case), label = case[["id"]]))
       n <- n + 1L
     }
   }

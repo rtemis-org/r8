@@ -142,7 +142,7 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
 #' The descriptor of a table value
 #'
 #' For a package that writes the cells of a table to a file of another form,
-#' such as R8.io's writer of CSV and Parquet files: the table's descriptor, the
+#' such as a CSV or Parquet file: the table's descriptor, the
 #' bytes that a `.r8h` file beside a CSV or TSV file holds, and a Parquet file
 #' under its key `r8` in base64. It holds the value's type, the declarations it
 #' was made under, the rows, each column's name and form, the table's metadata,

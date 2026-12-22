@@ -13,15 +13,17 @@ document	rust/crates/rtemis-r8/src/ir/json.rs  # IR documents, which r8to_json()
 document	rust/crates/rtemis-r8/src/ir/json/forms.rs  # the members of an IR document, and their JSON Schema
 document	rust/crates/rtemis-r8/src/value_schema.rs  # the JSON Schema of a type's values
 2	python/src/lib.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
-2	r-io/R/infer.R  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
-4	r-io/R/read.R  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
-2	r-io/R/utils.R  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
-2	r-io/R/write.R  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
-9	r-io/src/rust/src/lib.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 6	r/R/extendr-wrappers.R  # raised 2026-12-13: Step 2's slice S2 raises three allowances for a rule's JSON in generated source and the corpus's IR in R
+2	r/R/file_infer.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+4	r/R/file_read.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+2	r/R/file_utils.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+2	r/R/file_write.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 5	r/R/values.R
 4	r/src/rust/src/declare.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 4	r/src/rust/src/diagnostic.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
+1	r/src/rust/src/io/read.rs  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+7	r/src/rust/src/io/records.rs  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+1	r/src/rust/src/io/write.rs  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 1	r/src/rust/src/oracle.rs
 62	r/src/rust/src/oracle/encoder.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 10	rust/crates/rtemis-r8/src/access.rs

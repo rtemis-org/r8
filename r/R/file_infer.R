@@ -119,7 +119,7 @@ r8infer <- function(
   }
   verbosity <- check_verbosity(verbosity)
   check_string(infer_types, "infer_types", c("smart", "strict"))
-  columns <- table_columns(x)
+  columns <- file_input_columns(x)
   read <- read_columns(
     columns,
     NULL,
@@ -235,7 +235,7 @@ r8set_types <- function(
   if (is.data.frame(x) && !default_rownames(x)) {
     .fail("rownames_refused", received = x)
   }
-  columns <- table_columns(x)
+  columns <- file_input_columns(x)
   taken <- intersect(
     paste0(check_column_names(keep_text_in, "keep_text_in"), ".text"),
     names(columns)
@@ -249,7 +249,7 @@ r8set_types <- function(
       received = taken[[1L]]
     )
   }
-  types <- check_types(types, names(columns))
+  types <- check_file_types(types, names(columns))
   declared <- if (length(types) > 0L) {
     declared_columns(type_table(columns = types, open = TRUE))
   }
@@ -307,28 +307,7 @@ r8set_types <- function(
 } # /r8set_types
 
 
-# %% default_rownames ----
-#' Whether the row names of a data frame are 1 to n
-#'
-#' The rule of [r8to_raven()]: row names that R keeps in its compact form,
-#' and the integers 1 to n, are a table's rows; any others are row names.
-#'
-#' @param x A data frame.
-#'
-#' @return Logical.
-#'
-#' @keywords internal
-#' @noRd
-default_rownames <- function(x) {
-  if (.row_names_info(x) <= 0L) {
-    return(TRUE)
-  }
-  rn <- attr(x, "row.names", exact = TRUE)
-  is.integer(rn) && identical(rn, seq_along(rn))
-} # /default_rownames
-
-
-# %% table_columns ----
+# %% file_input_columns ----
 #' The columns of a table
 #'
 #' @param x A value of `type_dyn(Tabular)`.
@@ -337,7 +316,7 @@ default_rownames <- function(x) {
 #'
 #' @keywords internal
 #' @noRd
-table_columns <- function(x) {
+file_input_columns <- function(x) {
   columns <- .tabular_columns(x)
   keys <- names(columns)
   vectors <- vapply(columns, function(v) is.atomic(v) && is.null(dim(v)), NA)
@@ -357,10 +336,10 @@ table_columns <- function(x) {
     io_fail("column_not_vector", column = keys[[at]], received = columns[[at]])
   }
   columns
-} # /table_columns
+} # /file_input_columns
 
 
-# %% check_types ----
+# %% check_file_types ----
 #' Check the types of columns
 #'
 #' @param types Named list of R8 field types, or `NULL`.
@@ -370,7 +349,7 @@ table_columns <- function(x) {
 #'
 #' @keywords internal
 #' @noRd
-check_types <- function(types, columns) {
+check_file_types <- function(types, columns) {
   if (is.null(types)) {
     return(list())
   }
@@ -383,7 +362,7 @@ check_types <- function(types, columns) {
     .fail("unknown_column", name = missing[[1L]], fields = columns)
   }
   types
-} # /check_types
+} # /check_file_types
 
 
 # %% read_columns ----

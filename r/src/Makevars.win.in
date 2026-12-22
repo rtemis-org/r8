@@ -36,12 +36,12 @@ $(STATLIB):
 		cp rust/vendor-config.toml $(CARGOTMP)/config.toml; \
 	fi
 
-	# A build against a local rtemis-r8 (R8_CRATES_PATH set) rewrites the
-	# rtemis-r8 entry of Cargo.lock without its crates.io source. Such a build
-	# runs each cargo command through tools/cargo-locked.sh, which saves the
-	# lock before the command and restores it after while holding the lock
-	# directory rust/.cargo-lock.d, so the committed lock keeps the crates.io
-	# release when builds run at the same time.
+	# A build against local crates (R8_CRATES_PATH set) rewrites their entries of
+	# Cargo.lock without their crates.io source. Such a build runs each cargo
+	# command through tools/cargo-locked.sh, which saves the lock before the
+	# command and restores it after while holding the lock directory
+	# rust/.cargo-lock.d, so the committed lock keeps the crates.io releases
+	# when builds run at the same time.
 	# Static library.
 	export CARGO_HOME=$(CARGOTMP) && \
 	export LIBRARY_PATH="$(LIBRARY_PATH);$(CURDIR)/$(TARGET_DIR)/libgcc_mock" && \

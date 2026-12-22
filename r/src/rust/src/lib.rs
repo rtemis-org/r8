@@ -26,6 +26,7 @@ mod exports;
 mod fieldtype;
 mod format;
 mod interrupt;
+mod io;
 mod irde;
 mod irser;
 mod literal;
@@ -72,6 +73,7 @@ extendr_module! {
     use exports;
     use fieldtype;
     use format;
+    use io;
     use load;
     use message;
     use params;
@@ -109,6 +111,7 @@ extendr_module! {
     use exports;
     use fieldtype;
     use format;
+    use io;
     use load;
     use message;
     use params;

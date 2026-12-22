@@ -66,7 +66,7 @@ declare_file_report <- function() {
   set(
     "file_columns_type",
     new_table_type(
-      "Columns",
+      "FileColumns",
       columns = list(
         column = text,
         type = text,
@@ -320,7 +320,7 @@ type_text <- function(type) {
 #' @param types Named list: The types of the columns, which the crate decides
 #'   (`Read::column_type()`).
 #'
-#' @return A value of the table `Columns`: the profiles that the crate gives, with
+#' @return A value of the table `FileColumns`: the profiles that the crate gives, with
 #'   each column's type as R8 writes it.
 #'
 #' @keywords internal

@@ -13,39 +13,23 @@
 0	host:python/src:descriptions
 0	host:python/src:raises
 21	host:python/src:wording
-24	host:r-io/R:codes  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
-8	host:r-io/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
-0	host:r-io/R:raises
-49	host:r-io/R:wording  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
-1	host:r-io/src/rust/src:codes  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
-0	host:r-io/src/rust/src:descriptions
-5	host:r-io/src/rust/src:raises
-29	host:r-io/src/rust/src:wording  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
-276	host:r/R:codes  # raised 2026-12-22: register_impl() raises host_method_missing, which only R can find
-136	host:r/R:descriptions  # raised 2026-12-21: format_line slice 3, the description of Display's format_line
+300	host:r/R:codes  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+144	host:r/R:descriptions  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 14	host:r/R:raises
-437	host:r/R:wording  # raised 2026-12-22: register_impl() raises host_method_missing, which only R can find
-105	host:r/src/rust/src:codes
+486	host:r/R:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+106	host:r/src/rust/src:codes  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 0	host:r/src/rust/src:descriptions
-84	host:r/src/rust/src:raises
-658	host:r/src/rust/src:wording
+88	host:r/src/rust/src:raises  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+686	host:r/src/rust/src:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
 0	host:r/src:descriptions
 0	host:r/src:raises
 18	host:r/src:wording
 0	list:python/tests/conditions-without-code.tsv
-16	list:r-io/tests/testthat/conditions-without-code.tsv
-0	list:r/tests/testthat/conditions-without-code.tsv
+15	list:r/tests/testthat/conditions-without-code.tsv  # raised 2026-12-22: the conditions of R8.io's functions, moved into R8
 1	python/src/lib.rs
 1	python/src/objects.rs
 19	python/src/view.rs
-9	r-io/R/infer.R  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
-20	r-io/R/read.R  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
-16	r-io/R/report.R
-8	r-io/R/report.R:descriptions
-1	r-io/R/utils.R
-3	r-io/R/write.R  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
-29	r-io/src/rust/src/lib.rs  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
 3	r/R/bench.R
 6	r/R/call.R
 6	r/R/check.R  # raised 2026-12-19: The closings that R passes to a record count against R's wording until step 7
@@ -58,6 +42,12 @@
 14	r/R/dry_run.R:descriptions  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
 5	r/R/explain.R
 8	r/R/extends.R
+9	r/R/file_infer.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+20	r/R/file_read.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+16	r/R/file_report.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+8	r/R/file_report.R:descriptions  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+1	r/R/file_utils.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+3	r/R/file_write.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 1	r/R/format.R
 9	r/R/function.R
 15	r/R/generate.R
@@ -105,6 +95,11 @@
 4	r/src/rust/src/fieldtype.rs
 8	r/src/rust/src/format.rs
 1	r/src/rust/src/interrupt.rs
+3	r/src/rust/src/io/parquet.rs  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+9	r/src/rust/src/io/read.rs  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+1	r/src/rust/src/io/records.rs  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+10	r/src/rust/src/io/vectors.rs  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+5	r/src/rust/src/io/write.rs  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 12	r/src/rust/src/irde.rs
 2	r/src/rust/src/irser.rs
 3	r/src/rust/src/literal.rs

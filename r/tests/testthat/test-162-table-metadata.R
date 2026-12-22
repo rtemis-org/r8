@@ -435,8 +435,8 @@ test_that("a saved table whose vectors state another type is refused at the read
 })
 
 test_that(".column_types() states why bytes are no record of column types", {
-  # R8.io gives the column types that its reader decides as a record of its
-  # build of rtemis-r8; R8.io's tests read valid records.
+  # The reader of table files gives the column types that it decides as a
+  # record; the tests of files read valid records.
   expect_error(
     .column_types(charToRaw("R8K")),
     "the bytes are not the record of an R8 table's column types",
@@ -444,8 +444,7 @@ test_that(".column_types() states why bytes are no record of column types", {
     class = "r8_error_record_format"
   )
   # Column types of another format, or written by rtemis-r8 of another major
-  # or minor version, come from a package built against another rtemis-r8,
-  # such as an R8.io installed before R8.
+  # or minor version, come from a package built against another rtemis-r8.
   e <- expect_error(
     .column_types(as.raw(c(0x52, 0x38, 0x4b, 0x00, 0x02, 0x00, 0x00, 0x00))),
     "the column types have record format 2",

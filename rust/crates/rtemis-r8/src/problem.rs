@@ -847,7 +847,7 @@ pub trait Syntax: std::fmt::Debug {
     /// spec: R8/class-system#validation-messages
     fn call_line(&self, e: &crate::diagnostic::call::CallExpr) -> String;
     /// The function of the qualified name `qualified`, named in a sentence, as
-    /// the host's code calls it, followed by `()`: in R, R8's and R8.io's
+    /// the host's code calls it, followed by `()`: in R, R8's
     /// functions by their names in R (`params()`, `type_dyn()`,
     /// `r8register()`), base R's by the bare name (`c()`), and another
     /// package's with its namespace (`S7::new_class()`); in the host-neutral
@@ -1005,7 +1005,7 @@ pub enum Notation {
 
 /// The Arrow type that a reader through Arrow gives a Parquet column that R8
 /// does not read, by the group that a selection of columns tells apart: the
-/// suggestion of R8.io's refusal of such a file reads through Arrow every
+/// suggestion of the refusal of such a file reads through Arrow every
 /// column whose Arrow type has an R8 kind
 /// ([`action::HostAction::ParquetReadExcept`]).
 /// spec: R8/io#parquet

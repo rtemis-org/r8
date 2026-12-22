@@ -46,11 +46,7 @@ prints each host's counts, its lines of code among them, beside those of the
 branch `main`, and `--show <file>...` each line of wording and of descriptions
 of the files with its signals.
 
-R8.io's helper of the check of conditions is R8's with its second line
-`# ::R8.io::` (`HELPER`, `HELPER_COPY`), which `just copy-helper` in `r-io/`
-writes; a copy that differs fails, with its first line that differs. Run from
-the repository root; `tools/test-check-host-wording.py` tests its raises and
-the comparison of the copy.
+Run from the repository root; `tools/test-check-host-wording.py` tests its raises.
 spec: R8/cleanup#the-guard-of-the-hosts
 """
 
@@ -66,7 +62,6 @@ CATALOG = Path("rust/crates/rtemis-r8/src/diagnostic/catalog.rs")
 # whose entries only fall as well.
 LISTS = [
     "r/tests/testthat/conditions-without-code.tsv",
-    "r-io/tests/testthat/conditions-without-code.tsv",
     "python/tests/conditions-without-code.tsv",
 ]
 
@@ -84,9 +79,7 @@ class Host:
 
 HOSTS = [
     Host("r/R", "*.R", "r", "r/R/utils.R"),
-    Host("r-io/R", "*.R", "r", "r-io/R/utils.R"),
     Host("r/src/rust/src", "**/*.rs", "rust", "r/src/rust/src/diagnostic.rs"),
-    Host("r-io/src/rust/src", "**/*.rs", "rust", None),
     Host("python/src", "**/*.rs", "rust", "python/src/lib.rs"),
     Host("python/rtemis", "**/*.py", "python", None),
     Host("r/src", "*.c", "c", None),
@@ -716,27 +709,8 @@ class Revision:
 
 # The totals of a host that have an allowance.
 MEASURES = ("wording", "descriptions", "raises", "codes")
-# R8's helper of the check of conditions, R8.io's copy of it, and the copy's
-# second line.
-HELPER = "r/tests/testthat/helper-conditions.R"
-HELPER_COPY = "r-io/tests/testthat/helper-conditions.R"
-COPY_LINE = "# ::R8.io::"
 # The prefixes of the keys of totals, which stay in the allowances at 0.
 TOTALS = ("host:", "core:", "list:")
-
-
-def copy_differs(source: str, copy: str) -> int | None:
-    """The first line, counted from 1, at which `copy` differs from `source`
-    with its second line `COPY_LINE`, or `None` where it is that copy."""
-    want = source.splitlines()
-    want[1:2] = [COPY_LINE]
-    got = copy.splitlines()
-    for k, (a, b) in enumerate(zip(want, got), start=1):
-        if a != b:
-            return k
-    if len(want) != len(got):
-        return min(len(want), len(got)) + 1
-    return None
 
 
 def listed(path: str) -> int:
@@ -958,14 +932,6 @@ def main(argv: list[str]) -> int:
         print(
             f"check-host-wording: the allowance {a} of {k} is above its committed {was} "
             "without `# raised YYYY-MM-DD: <reason>`"
-        )
-        failed = True
-    source, copy = read_tree(HELPER), read_tree(HELPER_COPY)
-    line = copy_differs(source, copy) if source and copy else None
-    if line is not None:
-        print(
-            f"check-host-wording: {HELPER_COPY} differs from {HELPER} at line {line}: "
-            "run `just copy-helper` in r-io/"
         )
         failed = True
     for k, (n, a) in sorted(over.items()):

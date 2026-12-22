@@ -6,7 +6,7 @@ A cell of a typed format is a `Stored` value. One that is not of its column's de
 
 Under `Kind::Smart`, samples spread through a file decide a column's type, which 90% of the sampled cells fit; a text without a digit that does not fit is missing and counted, and a limit such as `<0.3` reads as its number times a factor. A read reports each text it replaced, with its count and first row, describes each column for a report, and keeps, where a column asks, the original text of each cell that did not read as written.
 
-The crate depends on no host language: it gives columns of numbers and texts, and a host makes its vectors of them. The R package `R8.io` is built over it.
+The crate depends on no host language: it gives columns of numbers and texts, and a host makes its vectors of them. The R package `R8` reads and writes table files with it.
 
 ## Features
 

@@ -478,37 +478,28 @@ r8_note <- function(.key, ...) {
 } # /R8::r8_note
 
 
-# %% RUNTIME_PACKAGES ----
-# The names of the packages whose closures are R8 functions to the walk of
-# `user_frame()`: R8 and R8.io, each with its R8 namespace.
-RUNTIME_PACKAGES <- c("R8", "R8.io")
-RUNTIME_NAMESPACES <- c("R8", "R8io")
-
-
 # %% .r8_exports ----
-# The exported functions of each package of R8's runtime and their qualified
-# names, built at the first raise that names one (`export_table()`).
+# The exported functions of R8 and their qualified names, the element `table`,
+# built at the first raise that names one (`export_table()`).
 .r8_exports <- new.env(parent = emptyenv())
 
 
 # %% export_table ----
-#' The exported functions of a package of R8's runtime
-#'
-#' @param i Integer: The package's position in `RUNTIME_PACKAGES`.
+#' The exported functions of R8
 #'
 #' @return List: `functions`, the exported functions, and `names`, their
 #'   qualified names, such as `R8::to_raven` (`r8_qualified_names()`).
 #'
 #' @keywords internal
 #' @noRd
-export_table <- function(i) {
-  ns <- asNamespace(RUNTIME_PACKAGES[[i]])
+export_table <- function() {
+  ns <- topenv()
   exports <- sort(getNamespaceExports(ns))
   objects <- mget(exports, envir = ns, inherits = FALSE)
   keep <- vapply(objects, is.function, NA)
   list(
     functions = unname(objects[keep]),
-    names = r8_qualified_names(RUNTIME_NAMESPACES[[i]], exports[keep])
+    names = r8_qualified_names("R8", exports[keep])
   )
 } # /R8::export_table
 
@@ -519,7 +510,7 @@ export_table <- function(i) {
 #' @param f Function: The function of the frame that `user_frame()` gives.
 #'
 #' @return Character: The qualified name of a typed function, of a generic's
-#'   method (`ns::method`), of a type object, or of an export of R8 or R8.io
+#'   method (`ns::method`), of a type object, or of an export of R8
 #'   found by identity; `NULL` for another function, such as an S3 method.
 #'
 #' @keywords internal
@@ -542,19 +533,13 @@ frame_function <- function(f) {
       return(attr(f, "r8_name"))
     }
   }
-  for (i in seq_along(RUNTIME_PACKAGES)) {
-    pkg <- RUNTIME_PACKAGES[[i]]
-    if (!isNamespaceLoaded(pkg)) {
-      next
-    }
-    table <- .r8_exports[[pkg]]
-    if (is.null(table)) {
-      table <- .r8_exports[[pkg]] <- export_table(i)
-    }
-    for (j in seq_along(table[["functions"]])) {
-      if (identical(table[["functions"]][[j]], f)) {
-        return(table[["names"]][[j]])
-      }
+  table <- .r8_exports[["table"]]
+  if (is.null(table)) {
+    table <- .r8_exports[["table"]] <- export_table()
+  }
+  for (i in seq_along(table[["functions"]])) {
+    if (identical(table[["functions"]][[i]], f)) {
+      return(table[["names"]][[i]])
     }
   }
   NULL
@@ -565,17 +550,16 @@ frame_function <- function(f) {
 #' What a frame's function is to the walk of `user_frame()`
 #'
 #' @param f Function: The frame's function.
-#' @param r8,io Environment: The namespaces of R8 and of R8.io, `NULL` for one
-#'   not loaded.
+#' @param r8 Environment: The namespace of R8.
 #'
 #' @return Character: `"typed"` for a typed function (class `r8_function`);
 #'   `"r8"` for a generic (class `r8_generic`) and a closure of the namespace
-#'   of R8 or R8.io, R8's generated constructors and type objects among them;
+#'   of R8, R8's generated constructors and type objects among them;
 #'   `"base"` for a function of base R; `"other"` otherwise.
 #'
 #' @keywords internal
 #' @noRd
-frame_kind <- function(f, r8, io) {
+frame_kind <- function(f, r8) {
   env <- environment(f)
   if (identical(env, r8)) {
     return("r8")
@@ -593,10 +577,10 @@ frame_kind <- function(f, r8, io) {
     return("base")
   }
   # A closure that a function defines is enclosed by its frame.
-  if (!identical(env, io) && !identical(env, .BaseNamespaceEnv)) {
+  if (!identical(env, .BaseNamespaceEnv)) {
     env <- topenv(env, NULL)
   }
-  if (identical(env, r8) || identical(env, io)) {
+  if (identical(env, r8)) {
     "r8"
   } else if (identical(env, .BaseNamespaceEnv)) {
     "base"
@@ -635,15 +619,12 @@ frame_kind <- function(f, r8, io) {
 user_frame <- function(frame) {
   parents <- sys.parents()
   r8 <- environment(sys.function())
-  io <- if (isNamespaceLoaded(RUNTIME_PACKAGES[[2L]])) {
-    asNamespace(RUNTIME_PACKAGES[[2L]])
-  }
   kinds <- character(length(parents))
   found <- 0L
   i <- frame
   while (i > 0L) {
     if (!nzchar(kinds[[i]])) {
-      kinds[[i]] <- frame_kind(sys.function(i), r8, io)
+      kinds[[i]] <- frame_kind(sys.function(i), r8)
     }
     if (identical(kinds[[i]], "other")) {
       break
@@ -655,11 +636,11 @@ user_frame <- function(frame) {
     if (p >= i) {
       p <- i - 1L
     } else if (p == 0L && i > 1L && is.function(sys.call(i)[[1L]])) {
-      if (frame_kind(sys.function(i - 1L), r8, io) %in% c("r8", "typed")) {
+      if (frame_kind(sys.function(i - 1L), r8) %in% c("r8", "typed")) {
         p <- i - 1L
       }
     } else if (p > 0L) {
-      kinds[[p]] <- frame_kind(sys.function(p), r8, io)
+      kinds[[p]] <- frame_kind(sys.function(p), r8)
       if (identical(kinds[[p]], "typed")) {
         break
       }
@@ -690,10 +671,10 @@ user_call <- function(frame) {
 #' The user's call of a function of R8's runtime
 #'
 #' For packages of R8's runtime that raise conditions of their own: the call
-#' of the outermost frame of a function of R8 or R8.io whose caller is not one,
+#' of the outermost frame of a function of R8 whose caller is not one,
 #' as R8's conditions name it.
 #'
-#' @return The call, or `NULL` where no function of R8 or R8.io called the
+#' @return The call, or `NULL` where no function of R8 called the
 #'   function that calls `.user_call()`.
 #'
 #' @examples

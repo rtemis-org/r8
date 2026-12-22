@@ -34,7 +34,7 @@ labs_lines <- c(
   "00790,61,NA,III,hemol"
 )
 
-refuses <- function(expr, text, class = "r8_value_error") {
+refuses_file <- function(expr, text, class = "r8_value_error") {
   testthat::expect_error(expr, text, fixed = TRUE, class = class)
 }
 

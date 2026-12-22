@@ -150,7 +150,7 @@ fn field_type_list(t: &FieldType) -> Robj {
 /// `r8_field_type` objects in the record's order, each distinct type built
 /// once, as R declares the column's type
 /// (`rtemis_r8::ir::declared_column_type()`). Another package gives R8 the
-/// column types that it decides in this form, such as R8.io's reader of files.
+/// column types that it decides in this form, such as a reader of files.
 ///
 /// @param record Raw: The record.
 /// @return Named list; for a record that does not read, such as one of another

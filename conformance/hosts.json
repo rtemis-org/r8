@@ -72,7 +72,7 @@
       }
     },
     "R": {
-      "description": "The R packages R8 and R8.io.",
+      "description": "The R package R8.",
       "may_skip": [],
       "runners": {
         "R8": {
@@ -109,8 +109,8 @@
             "set_rules/raven:blank-message": "R's `rule()` refuses a blank description (rule_description_invalid), so R holds no rule of the case"
           }
         },
-        "R8.io": {
-          "path": "r-io/tests/testthat",
+        "R8 files": {
+          "path": "r/tests/testthat",
           "runs": [
             "read"
           ],

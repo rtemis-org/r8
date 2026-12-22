@@ -115,14 +115,15 @@ def main() -> int:
 
 
 def r_lines() -> int:
-    """The cases of `R_JSON` for R8.io's crossings: a call of `R8::.raise()`,
-    which passes a record's JSON text, and R8's own `.raise()`."""
+    """The cases of `R_JSON` for the crossings of the functions of table files:
+    a call of `.raise()`, which passes a record's JSON text, its definition,
+    and `.raise_record()`, which takes no JSON."""
     cases = [
-        ('    R8::.raise(res[["record"]])', True),
-        ("  R8::.raise(io_record(.key, facts), data = data)", True),
-        ('    facts[["received"]] <- R8::.received_json(facts[["received"]])', True),
-        ("  .raise(record)", False),
-        ("  R8::.raise_record(x)", False),
+        ('    .raise(res[["record"]])', True),
+        ("  .raise(io_record(.key, facts), data = data)", True),
+        ('    facts[["received"]] <- .received_json(facts[["received"]])', True),
+        (".raise <- function(record, data = list()) {", False),
+        ("  .raise_record(x)", False),
     ]
     failed = 0
     for line, want in cases:

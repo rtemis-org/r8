@@ -1803,7 +1803,7 @@ r8_namespace_providers <- function() {
         next
       }
       ns <- f[1L, "Config/R8/namespace"]
-      # The package R8 by its name, not R8.io.
+      # The package R8 by its whole name, not a longer name such as R8.shiny.
       uses_r8 <- any(grepl(
         "(^|[,[:space:]])R8([[:space:]]*\\(|[[:space:]]*,|[[:space:]]*$)",
         c(f[1L, "Imports"], f[1L, "Depends"])

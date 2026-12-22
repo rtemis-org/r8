@@ -1,4 +1,4 @@
-//! The records of R8.io's errors, worded once for every host
+//! The records of the errors of table files, worded once for every host
 //! (`rtemis_r8::diagnostic`): the arguments of a read or a write that do not
 //! apply ([`IoRefusal`]), each with Expected and Received, and the files that do
 //! not read ([`FileState`]), errors of state of the kind `file`. A file that a
@@ -92,7 +92,7 @@ pub enum IoRefusal {
         /// The value, as the host describes it.
         received: Received,
     },
-    /// A file name that ends in no format that R8.io reads and writes.
+    /// A file name that ends in no format that R8 reads and writes.
     FormatUnknown {
         /// The file's name.
         file: String,
@@ -267,7 +267,7 @@ impl Refusal for IoRefusal {
                 quote(text)
             ),
             IoRefusal::FormatUnknown { file, .. } => {
-                format!("The name of `{file}` ends in no format of R8.io.")
+                format!("The name of `{file}` ends in no format of R8.")
             }
             IoRefusal::ArgumentOfDelimited { argument, .. } => format!(
                 "{} is an argument of a CSV or TSV file, and the file is a Parquet file.",
@@ -814,14 +814,14 @@ pub fn header_state(file: &str, header: &[String]) -> Option<FileState> {
     })
 }
 
-/// The record of R8.io's message `key` from the facts that `src` gives, in the
+/// The record of the message `key` of a table file from the facts that `src` gives, in the
 /// syntax `s`, as a host raises it: an argument of a read or a write that does
 /// not apply ([`IoRefusal`]), or a file that does not read ([`FileState`]).
 /// The fact `received` is the JSON text of [`Received::to_json`]; `call`
 /// `"write"` marks a write of [`IoRefusal::FormatUnknown`]; an empty or absent
 /// `descriptor` of [`IoRefusal::DescriptorOption`] is the key `r8` of the
 /// file; and `encoding`, a flag, a file of [`FileState::Unreadable`] whose
-/// text is in another encoding. A key that R8.io does not raise this way is
+/// text is in another encoding. A key that no host raises this way is
 /// [`MessageRefusal::Key`], and a fact that differs from its declaration
 /// [`MessageRefusal::Fact`].
 /// spec: R8/io#the-crate
@@ -934,7 +934,7 @@ mod tests {
         );
         assert_eq!(
             d.render(&Neutral),
-            "The name of `f.txt` ends in no format of R8.io. [format_unknown]\n    \
+            "The name of `f.txt` ends in no format of R8. [format_unknown]\n    \
              Expected: a name that ends in .csv, .tsv, or .parquet, .gz after .csv or .tsv, or `format`\n    \
              Received: the text \"f.txt\"\n  \
              Suggestion: give the format, such as format = \"csv\""
@@ -1129,9 +1129,9 @@ mod tests {
         out
     }
 
-    /// The code of every record of R8.io is an entry of R8's catalog, of the
-    /// record's kind and severity, and every entry of R8.io's
-    /// (`catalog::IO_ENTRIES`) is the code of a record.
+    /// The code of every record of this crate is an entry of R8's catalog, of the
+    /// record's kind and severity, and every entry of
+    /// `catalog::IO_ENTRIES` is the code of a record.
     #[test]
     fn every_code_is_in_the_catalog() {
         let records = every_record();
@@ -1146,7 +1146,7 @@ mod tests {
         for e in rtemis_r8::diagnostic::catalog::IO_ENTRIES {
             assert!(
                 records.iter().any(|d| d.code == e.code),
-                "`{}` names no record of R8.io",
+                "`{}` names no record of this crate",
                 e.code
             );
         }
