@@ -243,7 +243,7 @@ pub(crate) fn constructor_refusal(function: &str, args: &[Arg], e: BuildError) -
         }
     }
     if errors.is_empty()
-        && let Some(r) = rtemis_r8::arguments::rules(function)
+        && let Ok(r) = rtemis_r8::arguments::rules(function)
     {
         // Each field of the rules, named, with its argument or NULL.
         let list: Robj = List::from_pairs(r.fields.iter().map(|f| {

@@ -259,8 +259,9 @@ impl ArgumentRules {
 ///   filled by `compute` or from the context, not both
 ///   (`compute_or_context`).
 ///
-/// The rules of each function are built and compiled once for the process.
-pub fn rules(function: &str) -> Option<&'static ArgumentRules> {
+/// Any other function is [`NoArgumentRules`]. The rules of each function are
+/// built and compiled once for the process.
+pub fn rules(function: &str) -> Result<&'static ArgumentRules, NoArgumentRules> {
     static ALL: std::sync::OnceLock<std::collections::HashMap<&'static str, ArgumentRules>> =
         std::sync::OnceLock::new();
     ALL.get_or_init(|| {
@@ -274,7 +275,25 @@ pub fn rules(function: &str) -> Option<&'static ArgumentRules> {
         FUNCTIONS.iter().filter_map(built).collect()
     })
     .get(function)
+    .ok_or_else(|| NoArgumentRules {
+        function: function.to_string(),
+    })
 }
+
+/// A function that declares no rules over its arguments ([`rules`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoArgumentRules {
+    /// The function's qualified name, as the caller gave it.
+    pub function: String,
+}
+
+impl std::fmt::Display for NoArgumentRules {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "no rules over the arguments of `{}`", self.function)
+    }
+}
+
+impl std::error::Error for NoArgumentRules {}
 
 /// The functions that declare rules over their arguments.
 const FUNCTIONS: [&str; 5] = [
@@ -446,8 +465,13 @@ mod tests {
             let r = rules(f).expect("the rules of the constructor");
             assert_eq!(r.rules.len(), n, "{f}");
         }
-        assert!(rules("R8::select").is_none());
-        assert!(rules("R8::type_integer").is_none());
+        for function in ["R8::select", "R8::type_integer"] {
+            let e = rules(function).expect_err("no rules");
+            assert_eq!(
+                e.to_string(),
+                format!("no rules over the arguments of `{function}`")
+            );
+        }
     }
 
     /// Every rule of every function builds and compiles, so that each is

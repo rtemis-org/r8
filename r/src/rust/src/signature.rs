@@ -1856,8 +1856,7 @@ fn given_argument(x: SEXP) -> GivenArgument {
 /// @noRd
 #[extendr]
 fn r8_argument_rules(fun: &str, values: List) -> Result<Robj> {
-    let r = rtemis_r8::arguments::rules(fun)
-        .ok_or_else(|| Error::Other(format!("no rules over the arguments of `{fun}`")))?;
+    let r = rtemis_r8::arguments::rules(fun).map_err(|e| Error::Other(e.to_string()))?;
     let docs = crate::declare::registry().snapshot();
     let values: Robj = values.into();
     let vs = unsafe { values.get() };
