@@ -6246,7 +6246,7 @@
     },
     {
       "id": "zone-stated",
-      "description": "The column type that the call states decides the zone, the instants unchanged; a type of any zone takes the operands' one zone, unset where they supply two.",
+      "description": "The column type that the call states decides the zone of operands of two zones, the instants unchanged; a type of any zone takes the operands' one zone, unset where they supply two.",
       "op": "calc",
       "type": "ns::Times",
       "input": {
@@ -6311,18 +6311,6 @@
             }
           },
           {
-            "name": "relabeled",
-            "expr": {
-              "val": [
-                "utc"
-              ]
-            },
-            "type": {
-              "kind": "posixct",
-              "zone": "Asia/Tokyo"
-            }
-          },
-          {
             "name": "any_two",
             "expr": {
               "if": [
@@ -6371,15 +6359,6 @@
             ],
             "zone": "Asia/Tokyo"
           },
-          "relabeled": {
-            "kind": "posixct",
-            "cells": [
-              "1970-01-01T00:00:10.000000Z",
-              "1970-01-01T00:00:20.000000Z",
-              "1970-01-01T00:00:30.000000Z"
-            ],
-            "zone": "Asia/Tokyo"
-          },
           "any_two": {
             "kind": "posixct",
             "cells": [
@@ -6399,6 +6378,132 @@
             "zone": "Asia/Tokyo"
           }
         }
+      }
+    },
+    {
+      "id": "zone-stated-other",
+      "description": "A stated type of another zone than the one that the operands supply is refused, as the type refuses a vector of that zone.",
+      "op": "calc",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "z",
+            "expr": {
+              "val": [
+                "utc"
+              ]
+            },
+            "type": {
+              "kind": "posixct",
+              "zone": "Asia/Tokyo"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_mismatch",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "zone-stated-for-unset",
+      "description": "An unset zone is another zone than a stated one.",
+      "op": "calc",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "z",
+            "expr": {
+              "val": [
+                "unset"
+              ]
+            },
+            "type": {
+              "kind": "posixct",
+              "zone": "UTC"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_mismatch",
+            "path": ""
+          }
+        ]
       }
     },
     {

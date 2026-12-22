@@ -433,11 +433,21 @@ test_that("a computed date-time of operands in two zones is refused unless calc(
     )
   )
   expect_identical(stated$z, .POSIXct(c(10, 22, 30), tz = "Asia/Tokyo"))
-  relabeled <- r8set(
-    r,
-    list(z = calc(t1, type = type_posixct(zone = "Asia/Tokyo")))
+  # Operands of one other zone are refused, as a vector of that zone is.
+  tokyo <- type_posixct(zone = "Asia/Tokyo")
+  for (call in list(
+    quote(r8set(r, list(z = calc(t1, type = tokyo)))),
+    quote(r8dry_run(r8set(r, list(z = calc(t1, type = tokyo))))),
+    quote(r8summarize(r, list(z = calc(max(t1), type = tokyo))))
+  )) {
+    e <- refuses(eval(call), "expression_problems")
+    expect_identical(e$problems$code, "zone_mismatch")
+  }
+  e <- refuses(
+    r8set(r, list(z = r$t1), types = list(z = tokyo)),
+    "value_problems"
   )
-  expect_identical(relabeled$z, .POSIXct(c(10, 20, 30), tz = "Asia/Tokyo"))
+  expect_identical(e$problems$code, "zone_mismatch")
   # r8explain() compiles the call with its stated types.
   expect_s3_class(
     r8explain(r8set(

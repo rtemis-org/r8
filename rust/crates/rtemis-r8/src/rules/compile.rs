@@ -866,7 +866,12 @@ impl Compiler<'_> {
 
     /// The zone of the date-times that `e` gives ([`zone_of`]), over the
     /// columns that the compiler has read.
-    fn zone_of(&self, e: &Expr, decides: Decides<'_>, stateable: bool) -> Result<Zone, Fault> {
+    fn zone_of(
+        &self,
+        e: &Expr,
+        decides: Decides<'_>,
+        stateable: bool,
+    ) -> Result<Zone, (&'static str, Fault)> {
         let held = |k: usize| match self.names {
             Names::Columns { columns, .. } => columns.held_zone(&self.cells[k].name),
             Names::Fields(_) => None,
@@ -1741,7 +1746,7 @@ impl Compiler<'_> {
                 let zone = if kind == Kind::DateTime {
                     match self.zone_of(&e, Decides::parameter(ty), false) {
                         Ok(z) => z,
-                        Err(fault) => return self.error("rule_zone", &at, fault),
+                        Err((code, fault)) => return self.error(code, &at, fault),
                     }
                 } else {
                     None
@@ -3145,7 +3150,7 @@ pub struct Calc {
 /// Compiles an expression that computes a column of a table. A summary reads
 /// cells within aggregates only. `stated` is the column type that the call
 /// states for the column, `calc(type = )`, which decides the zone of a
-/// column of date-times. The paths of errors are into the expression.
+/// column of date-times and is refused where they have one other zone. The paths of errors are into the expression.
 pub fn compile_calc(
     logic: &Logic,
     columns: &dyn RowScope,
@@ -3208,8 +3213,8 @@ pub fn compile_calc(
     if c.errors.is_empty() && ty == Ty::Posixct {
         match c.zone_of(&expr, Decides::from_stated_type(stated), true) {
             Ok(z) => zone = z,
-            Err(fault) => {
-                c.error("rule_zone", "", fault);
+            Err((code, fault)) => {
+                c.error(code, "", fault);
             }
         }
     }

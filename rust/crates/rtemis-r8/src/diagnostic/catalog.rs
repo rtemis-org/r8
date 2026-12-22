@@ -127,6 +127,7 @@ pub const RULE_CODES: &[&str] = &[
     "too_deep",
     "unknown_rule_function",
     "val_in_text",
+    "zone_mismatch",
 ];
 
 /// The messages of R8's conditions, in the order of their codes; those of table

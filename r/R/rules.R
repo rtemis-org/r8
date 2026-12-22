@@ -932,7 +932,9 @@ each_call <- function(s) {
 #'   refused, naming the parameter to use.
 #' @param type Optional `r8_field_type`: The column type of the computed column,
 #'   as [r8columns()] lists column types: an atomic type or a factor
-#'   type, with `na = TRUE` where its cells may be missing.
+#'   type, with `na = TRUE` where its cells may be missing. A date-time type of
+#'   another zone than the one zone of the date-times that the expression reads
+#'   is refused (`zone_mismatch`).
 #' @param names Optional Character: The exact names of the computed columns,
 #'   one for each column that the expression's [each()] selects, in selection
 #'   order, or one for an expression without [each()]; for an unnamed entry.

@@ -14,7 +14,9 @@
 //! `type_posixct_open()`, whose calls each give a zone of their own, fix no
 //! zone, and the expression is refused (`rule_zone`), naming each operand and
 //! its zone, unless a declared type decides: the column type that
-//! `calc(type = )` states is the result's, its zone included, and
+//! `calc(type = )` states is the result's, its zone included, unless the
+//! operands supply one other zone, whose change is refused (`zone_mismatch`),
+//! as the check of a vector against that type refuses it; and
 //! `type_posixct_open()`, stated for the result or declared for a parameter
 //! of `type_vec()`, takes the operands' one zone and leaves the zone unset
 //! where they supply two. spec: R8/raven#summaries
@@ -59,7 +61,7 @@ pub(super) enum Decides<'t> {
     /// Nothing: the operands' one zone, refused where they supply two.
     Operands,
     /// The type that `calc(type = )` states for the result, whose zone the
-    /// result takes.
+    /// result takes; refused where the operands supply one other zone.
     Stated(&'t Zone),
     /// A declaration of any zone, `type_posixct_open()`: the operands' one
     /// zone, unset where they supply two.
@@ -106,8 +108,9 @@ enum Source {
 
 /// The zone of the date-times that `e` gives, from the column types of
 /// `cells` and, for a column of `type_posixct_open()`, the zone of its value,
-/// `held(k)`; the fault where its operands fix no zone and `decides` decides
-/// none. `stateable` is whether the place takes a stated type, which the
+/// `held(k)`; the code and the fault where its operands fix no zone and
+/// `decides` decides none (`rule_zone`), and where `decides` states another
+/// zone than the one that they supply (`zone_mismatch`). `stateable` is whether the place takes a stated type, which the
 /// fault's hint then suggests.
 pub(super) fn zone_of(
     e: &Expr,
@@ -115,17 +118,20 @@ pub(super) fn zone_of(
     held: &dyn Fn(usize) -> Zone,
     decides: Decides<'_>,
     stateable: bool,
-) -> Result<Zone, Fault> {
-    if let Decides::Stated(z) = decides {
-        return Ok(z.clone());
-    }
+) -> Result<Zone, (&'static str, Fault)> {
     let mut found: Vec<(Supply, Source)> = Vec::new();
     collect_supplies(e, cells, held, &mut found);
+    if let Decides::Stated(z) = decides {
+        return match found.as_slice() {
+            [(Supply::One(of), _)] if of != z => Err(("zone_mismatch", other_zone(&found[0], z))),
+            _ => Ok(z.clone()),
+        };
+    }
     match found.as_slice() {
         [] => Ok(None),
         [(Supply::One(z), _)] => Ok(z.clone()),
         _ if decides == Decides::Any => Ok(None),
-        _ => Err(fault(&found, stateable)),
+        _ => Err(("rule_zone", fault(&found, stateable))),
     }
 }
 
@@ -180,19 +186,44 @@ fn collect_supplies(
     }
 }
 
+/// An operand and the zone that it supplies, as a refusal names them.
+fn operand((s, from): &(Supply, Source)) -> Part {
+    let who = match from {
+        Source::Column(n) => name(&**n),
+        Source::Call(q) => typed(q),
+    };
+    Part::Group(match s {
+        Supply::One(Some(z)) => vec![who, " in the zone ".into(), Part::Str(z.to_string())],
+        Supply::One(None) => vec![who, " in an unset zone".into()],
+        Supply::Each => vec![who, ", whose return type admits any zone".into()],
+    })
+}
+
+/// The refusal of a stated type of the zone `stated` for an expression whose
+/// one zone, `found`, is another.
+fn other_zone(found: &(Supply, Source), stated: &Zone) -> Fault {
+    let expected = match stated {
+        Some(z) => phrase!["the zone of the stated type, ", Part::Str(z.to_string())],
+        None => phrase!["the zone of the stated type, which is unset"],
+    };
+    Fault::wrong(
+        Shape::Operand,
+        "the date-times of a calculation",
+        "have",
+        expected,
+    )
+    .found(operand(found))
+    .hint(phrase![
+        "state no other zone in ",
+        Part::Function("R8::calc"),
+        "; ",
+        Part::Function("R8::with_zone"),
+        " gives a vector of date-times another zone and keeps its instants"
+    ])
+}
+
 /// The refusal of an expression whose operands supply the zones `found`.
 fn fault(found: &[(Supply, Source)], stateable: bool) -> Fault {
-    let operand = |(s, from): &(Supply, Source)| -> Part {
-        let who = match from {
-            Source::Column(n) => name(&**n),
-            Source::Call(q) => typed(q),
-        };
-        Part::Group(match s {
-            Supply::One(Some(z)) => vec![who, " in the zone ".into(), Part::Str(z.to_string())],
-            Supply::One(None) => vec![who, " in an unset zone".into()],
-            Supply::Each => vec![who, ", whose return type admits any zone".into()],
-        })
-    };
     let named: Vec<Part> = found.iter().map(operand).collect();
     let hint = if stateable {
         let zone = found
