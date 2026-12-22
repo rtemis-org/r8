@@ -657,7 +657,7 @@ fn column_closing(
     let k = crate::report::code_path(&[Segment::Column(c.name.clone())], s);
     if !declared {
         const ANY_TYPE: [&str; 3] = ["column_length", "not_microsecond", "unknown_attributes"];
-        let write = matches!(op, Some("$" | "[[" | "[" | "[," | "r8set"));
+        let write = matches!(op, Some("$" | "[[" | "[" | "[," | "r8set" | "r8set_types"));
         let of_rules = errors
             .iter()
             .all(|e| matches!(e.code, "rule_violation" | "rule_error"));

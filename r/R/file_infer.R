@@ -171,7 +171,11 @@ r8infer <- function(
 #' any value as text). A column of date-times keeps its instants and its zone, as
 #' [r8to_raven()] keeps them: a type of another zone refuses it (`zone_mismatch`),
 #' and [type_posixct_open()] takes its zone. A date-time whose zone is unset reads
-#' as no date, since its midnight depends on the session. With
+#' as no date, since its midnight depends on the session. A factor is converted to a
+#' factor type as [r8to_raven()] converts it, which refuses levels in another order
+#' (`levels_order`), absent levels (`levels_absent`), and another ordered flag; one of
+#' which `recode_in` or a missing code names a level is read by the texts of its
+#' labels. With
 #' `infer_types` of `"smart"` or `"strict"`, the other columns of text are inferred,
 #' as [r8read_table()] infers them, so that `r8set_types(x, infer_types = "smart")`
 #' decides and converts in one call. The other columns stay as they are: those of an
@@ -263,8 +267,15 @@ r8set_types <- function(
   declared <- if (length(types) > 0L) {
     declared_columns(type_table(columns = types, open = TRUE))
   }
-  read_here <- names(columns) %in%
-    names(types) |
+  coded <- c(
+    names(na_strings_in),
+    names(recode_in),
+    names(limits_in),
+    keep_text_in
+  )
+  read_here <- (names(columns) %in%
+    names(types) &
+    !factors_as_given(columns, types, coded, na_strings)) |
     (!identical(infer_types, "none") & vapply(columns, is.character, NA))
   label <- deparse_or(substitute(x), "x")
   columns[read_here] <- whole_instants(
@@ -476,6 +487,42 @@ whole_instants <- function(columns, types) {
   }
   columns
 } # /whole_instants
+
+
+# %% factors_as_given ----
+#' The factors that a factor type takes as they are
+#'
+#' A factor whose type is a factor type, and of which the call names no cell, is
+#' converted as [r8to_raven()] converts it, which refuses levels in another order
+#' (`levels_order`), absent levels (`levels_absent`), and another ordered flag
+#' (`type_mismatch`). A factor of which a code of the call names a level is read by
+#' the texts of its labels, as a column of text is, and one of no levels is refused
+#' by the read (`factor_no_levels`). spec: R8/io#the-package
+#'
+#' @param columns Named list of vectors.
+#' @param types Named list: The declared types of columns.
+#' @param coded Character: The columns that `na_strings_in`, `recode_in`,
+#'   `limits_in`, or `keep_text_in` names.
+#' @param na_strings Character: The texts of missing cells.
+#'
+#' @return Logical: For each column, whether it is not read.
+#'
+#' @keywords internal
+#' @noRd
+factors_as_given <- function(columns, types, coded, na_strings) {
+  vapply(
+    names(columns),
+    function(k) {
+      v <- columns[[k]]
+      is.factor(v) &&
+        nlevels(v) > 0L &&
+        !(k %in% coded) &&
+        !any(levels(v) %in% na_strings) &&
+        column_kind(types[[k]]) %in% c("factor", "factor_open")
+    },
+    NA
+  )
+} # /factors_as_given
 
 
 # %% rounds_to_microsecond ----

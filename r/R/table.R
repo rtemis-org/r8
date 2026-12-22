@@ -874,6 +874,14 @@ table_result <- function(res, x) {
       refuse_argument_problems(res[["argument"]], res)
     }
     context <- res[["context"]]
+    # `r8set_types()` sets the columns that it reads by `r8set()`: the message
+    # names the function that the user called.
+    if (identical(context[["assign_op"]], "r8set")) {
+      found <- user_frame(sys.nframe())
+      if (found > 0L && identical(sys.function(found), r8set_types)) {
+        context[["assign_op"]] <- "r8set_types"
+      }
+    }
     type_name <- context[["type_name"]]
     construct_error(
       res,

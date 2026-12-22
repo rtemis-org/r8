@@ -419,6 +419,71 @@ test_that("r8set_types() keeps the instants and the zone of a column of date-tim
   expect_identical(attr(x$at, "tzone"), "America/New_York")
 })
 
+test_that("r8set_types() converts a factor as r8to_raven() converts it", {
+  f <- factor(c("a", "b"))
+  raw <- data.frame(f = f, n = c("1", "2"))
+  refused <- list(
+    levels_order = type_factor(c("b", "a")),
+    levels_absent = type_factor(c("a", "b", "c")),
+    type_mismatch = type_factor(c("a", "b"), ordered = TRUE)
+  )
+  for (code in names(refused)) {
+    types <- list(f = refused[[code]], n = type_integer())
+    for (x in list(raw, r8to_raven(raw))) {
+      e <- expect_error(
+        r8set_types(x, types = types, verbosity = 0L),
+        class = "r8_value_error"
+      )
+      expect_identical(e$problems$code, code)
+    }
+  }
+  e <- expect_error(
+    r8set_types(raw, types = list(f = refused[["levels_order"]])),
+    class = "r8_value_error"
+  )
+  expect_match(conditionMessage(e), "reorder_levels = TRUE", fixed = TRUE)
+  same <- r8set_types(
+    raw,
+    types = list(f = type_factor(c("a", "b"))),
+    verbosity = 0L
+  )
+  expect_identical(same$f, f)
+  # An open factor keeps its levels, in their order.
+  g <- factor(c("b", "a"), levels = c("b", "a", "c"))
+  open <- r8set_types(
+    data.frame(f = g),
+    types = list(f = type_factor_open()),
+    verbosity = 0L
+  )
+  expect_identical(open$f, g)
+  # Texts, and a factor whose labels the call re-codes, take the type's levels.
+  type <- list(f = type_factor(c("b", "a"), na = TRUE))
+  for (x in list(raw, data.frame(f = c("a", "b")))) {
+    y <- r8set_types(x, types = type, na_strings_in = list(f = "b"), verbosity = 0L)
+    expect_identical(y$f, factor(c("a", NA), levels = c("b", "a")))
+  }
+  y <- r8set_types(
+    raw,
+    types = list(f = type_factor(c("x", "b"))),
+    recode_in = list(f = c(a = "x")),
+    verbosity = 0L
+  )
+  expect_identical(y$f, factor(c("x", "b"), levels = c("x", "b")))
+})
+
+test_that("a refusal of r8set_types() names it", {
+  for (x in list(data.frame(n = "1"), Raven(n = "1"))) {
+    e <- expect_error(
+      r8set_types(x, types = list(n = type_integer(min = 3L))),
+      class = "r8_value_error"
+    )
+    expect_identical(e$function_name, "R8::set_types")
+    expect_identical(as.character(conditionCall(e)[[1L]]), "r8set_types")
+    expect_no_match(conditionMessage(e), "r8set()", fixed = TRUE)
+  }
+  expect_match(conditionMessage(e), "from `r8set_types()`", fixed = TRUE)
+})
+
 test_that("r8set_types() keeps the types and the rules of the columns that it leaves", {
   x <- r8to_raven(
     data.frame(age = c(40L, 52L), n = c("1", "2"), k = c(50L, 60L), s = c("a", "b")),
