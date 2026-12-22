@@ -29,7 +29,7 @@ use rtemis_r8::ir::notation::notation;
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::table::assign::{
-    SetArgs, SetCall, SetColumn, SetFault, StatementArg, TypeArg, ValueEntry,
+    GivenColumn, SetArgs, SetCall, SetColumn, SetFault, StatementArg, TypeArg, ValueEntry,
 };
 use rtemis_r8::table::facts::{ChangedFact, Facts, Statement, stated_unit_refusal};
 
@@ -582,25 +582,15 @@ impl Call {
                     given_vectors.push(v);
                     given_types.push(self.types.get(k).cloned());
                 }
-                Err(_) => pending.push(k),
-            }
-        }
-        // A computed column of another kind than the column it replaces is
-        // refused, as the call refuses it.
-        if let Some(c) = &computed_columns {
-            let errors: Vec<_> = columns
-                .iter()
-                .filter_map(|&(name, column)| match column {
-                    Err(k) if c.types[k].is_none() => {
-                        held_column_type(&self.h, name).and_then(|held| {
-                            rtemis_r8::table::part::computed_type_problem(name, &held, &kinds[k].0)
-                        })
-                    }
-                    _ => None,
-                })
-                .collect();
-            if !errors.is_empty() {
-                return Ok(Err(self.problems(&errors, &[], &[])?));
+                Err(i) => {
+                    let stated_type = computed_columns.as_ref().and_then(|c| c.types[i].clone());
+                    pending.push(GivenColumn {
+                        name: k,
+                        stated_type,
+                        computed_type: Some(kinds[i].0.clone()),
+                        ..Default::default()
+                    });
+                }
             }
         }
         if let Err(errors) = check_set_columns(

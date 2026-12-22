@@ -1198,7 +1198,9 @@
       "options": {
         "call": "dry_run",
         "pending": [
-          "b"
+          {
+            "name": "b"
+          }
         ]
       },
       "expect": {
@@ -1222,6 +1224,89 @@
             "POS"
           ]
         }
+      }
+    },
+    {
+      "id": "dry-run-set-declared-type",
+      "description": "The dry run of a call that computes a column refuses it as the call does. A type that r8set() states for a declared column other than its declaration is refused.",
+      "op": "assign",
+      "type": "asg::Closed",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "double"
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "double"
+            }
+          }
+        ],
+        "given": []
+      },
+      "options": {
+        "call": "dry_run",
+        "pending": [
+          {
+            "name": "a",
+            "stated_type": {
+              "kind": "date"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/a",
+            "code": "calc_type_declared"
+          }
+        ]
+      }
+    },
+    {
+      "id": "dry-run-computed-kind-changed",
+      "description": "The dry run of a call that computes a column refuses it as the call does. A computed column of another kind than the column that it replaces is refused.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": []
+      },
+      "options": {
+        "call": "dry_run",
+        "pending": [
+          {
+            "name": "a",
+            "computed_type": {
+              "kind": "date"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/a",
+            "code": "column_type_changed"
+          }
+        ]
       }
     }
   ]

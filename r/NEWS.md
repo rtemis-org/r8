@@ -418,6 +418,7 @@
 - `x[i, j] <- value` keeps the unit, the description, and `of` of its column; a write of a whole column that drops them, by `x$a <- value` or `r8set()`, lists them in a message (`facts_dropped`, class `r8_types`).
 - `calc(x, type = type_posixct(zone = ))` with another zone than that of the date-times of `x` is refused (`zone_mismatch`), as a vector of another zone is; `calc()` over date-times of two zones takes the zone that `type` states.
 - `r8as_civil(x, ..., zone, round_to_microsecond = FALSE, verbosity = 1L)` refuses an instant below the microsecond (`not_microsecond`), as construction does, and rounds it to the nearest microsecond under `round_to_microsecond = TRUE`, with a message (`datetime_rounded`).
+- `r8dry_run()` of `r8set()` refuses a type stated for a declared column other than its declaration (`calc_type_declared`), as the call does.
 
 # R8 0.6.0
 

@@ -4181,10 +4181,25 @@
                   "type": "boolean"
                 },
                 "pending": {
-                  "description": "For `dry_run`, the columns that the call computes.",
+                  "description": "For `dry_run`, the columns that the call computes: each its `name`, the `stated_type` that the call states, and the `computed_type` of its expression.",
                   "type": "array",
                   "items": {
-                    "type": "string"
+                    "type": "object",
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "stated_type": {
+                        "type": "object"
+                      },
+                      "computed_type": {
+                        "type": "object"
+                      }
+                    }
                   }
                 },
                 "facts": {

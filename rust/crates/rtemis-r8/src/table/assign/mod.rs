@@ -164,7 +164,7 @@ pub struct Assigned<'m> {
 enum Mode<'a> {
     Write,
     Set(Option<&'a [ColumnFacts]>),
-    DryRun(&'a [&'a str]),
+    DryRun(&'a [GivenColumn<'a>]),
 }
 
 /// The columns of a table value as the core reads them, through its host.
@@ -388,8 +388,8 @@ pub fn assign<'m, 'n>(
 /// the columns `given`,
 /// where the columns `pending`, whose cells the call computes, are checked
 /// against a closed table's columns and the rules that read one of them are
-/// left out; or the problems that refuse it. A type stated for a declared
-/// column is no problem of the dry run.
+/// left out; or the problems that refuse it, those of the types that the call
+/// states or computes for the columns of `given` and of `pending` included.
 /// spec: R8/raven#operations
 pub fn dry_run(
     def: &TableDef,
@@ -398,7 +398,7 @@ pub fn dry_run(
     position: &dyn Fn(&str) -> Option<usize>,
     held_type: &dyn Fn(usize) -> Option<FieldType>,
     given: &[GivenColumn<'_>],
-    pending: &[&str],
+    pending: &[GivenColumn<'_>],
 ) -> Result<(Vec<Source>, Part), Vec<ValueError>> {
     let t = Table {
         def,
@@ -445,15 +445,15 @@ fn described(
         columns[k] = Source::Given(j);
         at.push(k);
     }
-    let pending: &[&str] = match mode {
+    let pending: &[GivenColumn<'_>] = match mode {
         Mode::DryRun(pending) => pending,
         _ => &[],
     };
     if !def.open
         && let Some(k) = given
             .iter()
+            .chain(pending)
             .map(|g| g.name)
-            .chain(pending.iter().copied())
             .find(|k| declared(k).is_none())
     {
         return Err(vec![unknown_column_problem(k, def)]);
@@ -462,11 +462,16 @@ fn described(
     // in a write, the type of the column in the value; in `r8set()`, the type
     // that the call states, or else the type of the column that it replaces. A
     // declared column takes its declaration, and a type stated for it is
-    // refused unless it is the declaration's.
+    // refused unless it is the declaration's. The columns that a dry run's call
+    // computes store no cell here, and their types are checked as the call
+    // checks them.
     let mut stored_types: Vec<Option<FieldType>> = vec![None; given.len()];
     let mut kind_problems = Vec::new();
-    for (j, g) in given.iter().enumerate() {
-        let held_at = Some(at[j]).filter(|&k| k < width);
+    for (j, g) in given.iter().chain(pending).enumerate() {
+        let held_at = match at.get(j) {
+            Some(&k) => Some(k).filter(|&k| k < width),
+            None => (t.position)(g.name),
+        };
         let ty = match mode {
             Mode::Write => held_at.and_then(t.held_type),
             Mode::Set(_) | Mode::DryRun(_) => match &g.stated_type {
@@ -475,8 +480,7 @@ fn described(
                     let held = declared(g.name)
                         .map(|c| c.ty.clone())
                         .or_else(|| held_at.and_then(t.held_type));
-                    if let (Mode::Set(_), Some(held), Some(computed)) =
-                        (mode, &held, &g.computed_type)
+                    if let (Some(held), Some(computed)) = (&held, &g.computed_type)
                         && let Some(p) = computed_type_problem(g.name, held, computed)
                     {
                         kind_problems.push(p);
@@ -487,8 +491,12 @@ fn described(
         };
         let Some(ty) = ty else { continue };
         match declared(g.name) {
-            None => stored_types[j] = Some(ty),
-            Some(c) if matches!(mode, Mode::Set(_)) && c.ty != ty => {
+            None => {
+                if let Some(stored) = stored_types.get_mut(j) {
+                    *stored = Some(ty);
+                }
+            }
+            Some(c) if !matches!(mode, Mode::Write) && c.ty != ty => {
                 return Err(vec![calc_type_declared_problem(g.name, &c.ty, t.type_name)]);
             }
             Some(_) => {}
@@ -497,7 +505,8 @@ fn described(
     if !kind_problems.is_empty() {
         return Err(kind_problems);
     }
-    let part = part_of(t, given, &columns, &at, &stored_types, pending)?;
+    let pending: Vec<&str> = pending.iter().map(|g| g.name).collect();
+    let part = part_of(t, given, &columns, &at, &stored_types, &pending)?;
     Ok(Described {
         columns,
         at,
@@ -843,16 +852,33 @@ mod tests {
         // A declared column is checked against its declaration and stores no type.
         assert_eq!(a.stored_types, vec![None]);
         assert_eq!(a.part.declared[0].name.as_str(), "a");
-        // The dry run checks the cells and refuses no stated type.
+        // The dry run refuses the call as the call does, of a vector and of a
+        // column that the call computes, and gives no part.
         let q = QualifiedName::parse("pkg::T").expect("a name");
         let names = ["a"];
+        for (given, pending) in [
+            (vec![stated(FieldType::Date)], vec![]),
+            (vec![], vec![stated(FieldType::Date)]),
+        ] {
+            let e = dry_run(
+                &def,
+                &q,
+                &meta,
+                &|k| names.iter().position(|n| *n == k),
+                &|_| Some(double()),
+                &given,
+                &pending,
+            )
+            .expect_err("a problem");
+            assert_eq!(e[0].code, "calc_type_declared");
+        }
         let (columns, part) = dry_run(
             &def,
             &q,
             &meta,
             &|k| names.iter().position(|n| *n == k),
             &|_| Some(double()),
-            &[stated(FieldType::Date)],
+            &[stated(double())],
             &[],
         )
         .expect("a part");
@@ -908,7 +934,7 @@ mod tests {
             &|k| names.iter().position(|n| *n == k),
             &|_| Some(double()),
             &[given("a")],
-            &["c"],
+            &[given("c")],
         )
         .expect("a part");
         assert!(part.rules.is_empty() && part.meta.is_none());

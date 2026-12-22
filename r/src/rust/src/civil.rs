@@ -115,7 +115,8 @@ fn check_values(
     if checked.errors.is_empty() {
         Ok(checked.changes)
     } else {
-        Err(crate::construct::problems(&checked.errors).unwrap_or_else(|e| Robj::from(e.to_string())))
+        Err(crate::construct::problems(&checked.errors)
+            .unwrap_or_else(|e| Robj::from(e.to_string())))
     }
 }
 

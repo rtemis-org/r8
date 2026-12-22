@@ -475,6 +475,16 @@ test_that("calc(type = ) of a declared column is its declaration's type", {
   )
   expect_identical(codes(e), "calc_type_declared")
   expect_match(conditionMessage(e), "double [0, Inf)", fixed = TRUE)
+  # The dry run refuses what the call refuses, of a computed column and of a
+  # vector.
+  for (dry in list(
+    quote(r8dry_run(r8set(x, list(a = calc(a * 2, type = type_double()))))),
+    quote(r8dry_run(r8set(x, list(a = c(2, 4)), types = list(a = type_double())))),
+    quote(r8dry_run(r8set(x, types = list(a = type_double()))))
+  )) {
+    d <- expect_error(eval(dry), class = "r8_error_value_problems")
+    expect_identical(codes(d), "calc_type_declared")
+  }
   expect_identical(
     r8set(x, list(a = calc(a * 2, type = type_double(min = 0))))$a,
     c(2, 4)

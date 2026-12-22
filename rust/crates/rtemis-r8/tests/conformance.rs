@@ -1862,16 +1862,22 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         None => Vec::new(),
     };
     let meta = b.finish().with_rules(own);
-    let given: Vec<GivenColumn<'_>> = need!(input["given"].as_array(), "`input.given`")
-        .iter()
-        .map(|g| GivenColumn {
-            name: g["name"].as_str().unwrap_or_default(),
-            stated_type: type_of(&g["stated_type"]),
-            computed_type: type_of(&g["computed_type"]),
-            unit: g["unit"].as_str(),
-            inferred_type: type_of(&g["inferred_type"]),
-        })
-        .collect();
+    fn columns_of<'a>(
+        given: &'a [Value],
+        type_of: &dyn Fn(&Value) -> Option<FieldType>,
+    ) -> Vec<GivenColumn<'a>> {
+        given
+            .iter()
+            .map(|g| GivenColumn {
+                name: g["name"].as_str().unwrap_or_default(),
+                stated_type: type_of(&g["stated_type"]),
+                computed_type: type_of(&g["computed_type"]),
+                unit: g["unit"].as_str(),
+                inferred_type: type_of(&g["inferred_type"]),
+            })
+            .collect()
+    }
+    let given = columns_of(need!(input["given"].as_array(), "`input.given`"), &type_of);
     let position = |k: &str| names.iter().position(|n| *n == k);
     let name_at = |i: usize| std::borrow::Cow::Borrowed(names[i]);
     let held_type = |i: usize| held.get(i).cloned();
@@ -1907,9 +1913,9 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         let want = expected_errors(&case["expect"]);
         (got != want).then(|| format!("errors {got:?}, expected {want:?}"))
     };
-    let pending: Vec<&str> = options["pending"]
+    let pending = options["pending"]
         .as_array()
-        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .map(|a| columns_of(a, &type_of))
         .unwrap_or_default();
     let stated: Option<Vec<ColumnFacts>> = options["facts"]
         .as_array()

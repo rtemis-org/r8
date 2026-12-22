@@ -2507,8 +2507,8 @@ fn set_columns(
 
 /// The checks of `r8set()` of the vectors `columns`, named `keys`, against the
 /// table value `h`, for `r8dry_run()`: as [`set_columns()`] checks them, where
-/// the columns `pending` are those that the call computes, checked against a
-/// closed table's columns, and the rules that read one of them are left out
+/// the columns `pending` are those that the call computes, whose names and types
+/// are checked as the call checks them, and the rules that read one of them are left out
 /// ([`rtemis_r8::table::assign::dry_run()`]). The changes of storage that the
 /// call would make give no message.
 fn check_set_columns(
@@ -2516,7 +2516,7 @@ fn check_set_columns(
     keys: &[&str],
     columns: &[SEXP],
     types: &[Option<FieldType>],
-    pending: &[&str],
+    pending: &[GivenColumn<'_>],
 ) -> Result<std::result::Result<(), Vec<ValueError>>> {
     let given = set_given(keys, columns, types, &[], &[]);
     let (sources, part) = match dry_run(
