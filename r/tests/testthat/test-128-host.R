@@ -1048,7 +1048,6 @@ test_that("the core names the dispatched position of each object as R does", {
   accepted <- list(
     named,
     "lm",
-    "matrix",
     host_class("dgCMatrix", package = "Matrix", system = "s4"),
     host_class("factor", package = "pkg"),
     type_matrix(),
@@ -1067,6 +1066,7 @@ test_that("the core names the dispatched position of each object as R does", {
     "",
     "pkg::A",
     "factor",
+    "matrix",
     host_class("Date"),
     type_double(),
     type_date(),
