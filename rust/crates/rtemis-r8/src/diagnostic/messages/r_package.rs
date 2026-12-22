@@ -245,6 +245,20 @@ messages! {
         format!("{subject} has no R literal; the declaration reads from its record.")
     };
 
+    /// A table type of the compiled exports, which R's generator does not
+    /// write ([`crate::ir::source::r::document_source`]).
+    /// spec: R8/cleanup#the-r-source-that-the-core-writes
+    TableTypeNotWritable = "table_type_not_writable" {
+        /// The qualified name of the table type.
+        q: String,
+    }
+    |m, s| format!(
+        "`{}` is a table type, which {} does not write; the R code of the package declares it with {}.",
+        m.q,
+        s.function("R8::r8document_rust"),
+        s.function("R8::new_table_type")
+    );
+
     /// `r8document_rust()` runs in a session that has the package loaded.
     PackageLoaded = "package_loaded" {
         /// The package.
@@ -314,13 +328,24 @@ messages! {
         declaration: Option<String>,
         /// The field's name, where the members are a field's.
         field: Option<String>,
+        /// The method's name, where the members are a method's or one of its
+        /// parameters'.
+        method: Option<String>,
+        /// The parameter's name, where the members are a parameter's of
+        /// `method`.
+        param: Option<String>,
         /// The members present.
         present: Vec<String>,
     }
     |m, s| {
-        let what = match (&m.field, &m.declaration) {
-            (Some(f), _) => format!("The field `{f}`"),
-            (None, d) => format!("`{}`", d.as_deref().unwrap_or_default()),
+        let d = m.declaration.as_deref().unwrap_or_default();
+        let what = match (&m.field, &m.method, &m.param) {
+            (Some(f), _, _) => format!("The field `{f}`"),
+            (None, Some(me), Some(p)) => {
+                format!("The parameter `{p}` of `{me}` of `{d}`")
+            }
+            (None, Some(me), None) => format!("The method `{me}` of `{d}`"),
+            (None, None, _) => format!("`{d}`"),
         };
         format!(
             "{what} declares `{}`, which the R declaration calls do not take.",

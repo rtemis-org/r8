@@ -1,6 +1,8 @@
 //! The R source of a package's declarations, which R's generator writes into
-//! `R/r8-types.R`: each struct and enum as the lines of its declaration
-//! ([`struct_source`], [`enum_source`]), each field and column as its field
+//! `R/r8-types.R`: the file ([`document_source`]), each struct, enum, and
+//! trait as the lines of its declaration ([`struct_source`], [`enum_source`],
+//! [`trait_source`]), each method's parameters as `params()`
+//! ([`params_source`]), each field and column as its field
 //! type or its `field()` or `column()` call ([`field_source`],
 //! [`column_source`]), each list of rules as its `rule()` calls
 //! ([`rules_source`]), each field type as its constructor's call
@@ -14,14 +16,15 @@
 use std::collections::HashMap;
 
 use crate::diagnostic::Diagnostic;
-use crate::diagnostic::messages::declaration::VariantStructForeign;
+use crate::diagnostic::messages::declaration::{DeclarationsCycle, VariantStructForeign};
 use crate::diagnostic::messages::r_package::{
     DefaultNotWritable, ExtensionNotWritable, InheritedFieldChanged, MembersNotRenderable,
-    NamespaceNotImported, RuleNotWritable,
+    NamespaceNotImported, RuleNotWritable, TableTypeNotWritable,
 };
 use crate::ir::{
-    CharacterType, ClassSystem, ColumnDef, EnumDef, FieldDef, FieldType, Literal, Resolve, RuleDef,
-    StructDef, VariantKind, VariantValue,
+    CharacterType, ClassSystem, ColumnDef, EnumDef, FieldDef, FieldType, IrDocument, Literal,
+    MethodDef, Param, ParamDef, Resolve, ReturnType, RuleDef, StructDef, TraitDef, TypeDef,
+    VariantKind, VariantValue,
 };
 use crate::name::{Name, QualifiedName};
 use crate::problem::Syntax;
@@ -112,16 +115,33 @@ pub enum SourceError {
         /// The refused part.
         refusal: SourceRefusal,
     },
-    /// Members of a declaration or a field that R's declaration calls do not
-    /// take: a declaration's extensions, and a field's `inherited_from`.
+    /// Members of a declaration, a field, a method, or a parameter that R's
+    /// declaration calls do not take: a declaration's extensions or
+    /// supertraits, a field's `inherited_from`, a method's rules,
+    /// `stochastic`, and `has_default_impl`, and a parameter's
+    /// `host_default`, `decided_default`, `compute`, and `columns_of`.
     Members {
-        /// The qualified name of the declaration, where the members are its
-        /// own.
+        /// The qualified name of the declaration.
         declaration: Option<String>,
         /// The field's name, where the members are a field's.
         field: Option<String>,
+        /// The method's name, where the members are a method's or one of its
+        /// parameters'.
+        method: Option<String>,
+        /// The parameter's name, where the members are a parameter's.
+        param: Option<String>,
         /// The members present.
         present: Vec<String>,
+    },
+    /// A table type, which R's generator does not write.
+    TableType {
+        /// The table type's qualified name.
+        q: String,
+    },
+    /// Declarations of the file that name each other in a cycle.
+    Cycle {
+        /// The names of the cycle, its first repeated at its end.
+        path: Vec<String>,
     },
     /// An inherited field whose description or `sensitive` differs from the
     /// parent's, which a child's declaration in R does not change.
@@ -187,15 +207,25 @@ impl SourceError {
             SourceError::Members {
                 declaration,
                 field,
+                method,
+                param,
                 present,
             } => Diagnostic::message(
                 &MembersNotRenderable {
                     declaration: declaration.clone(),
                     field: field.clone(),
+                    method: method.clone(),
+                    param: param.clone(),
                     present: present.clone(),
                 },
                 s,
             ),
+            SourceError::TableType { q } => {
+                Diagnostic::message(&TableTypeNotWritable { q: q.clone() }, s)
+            }
+            SourceError::Cycle { path } => {
+                Diagnostic::message(&DeclarationsCycle { path: path.clone() }, s)
+            }
             SourceError::InheritedFieldChanged {
                 ns,
                 name,
@@ -658,8 +688,10 @@ fn member_source(
 ) -> Result<String, SourceError> {
     if f.inherited_from.is_some() {
         return Err(SourceError::Members {
-            declaration: None,
+            declaration: cx.q.map(str::to_string),
             field: Some(f.name.to_string()),
+            method: None,
+            param: None,
             present: vec!["inherited_from".to_string()],
         });
     }
@@ -835,6 +867,8 @@ pub fn struct_source(
         return Err(SourceError::Members {
             declaration: Some(q.clone()),
             field: None,
+            method: None,
+            param: None,
             present: vec!["extensions".to_string()],
         });
     }
@@ -945,6 +979,8 @@ pub fn enum_source(
         return Err(SourceError::Members {
             declaration: Some(q.clone()),
             field: None,
+            method: None,
+            param: None,
             present: vec!["extensions".to_string()],
         });
     }
@@ -1005,12 +1041,527 @@ pub fn enum_source(
     Ok(split_lines(lines))
 }
 
+/// `(method, declaration) -> check`: the refusal of the first member of `m`,
+/// or of one of its parameters, that R's declaration calls do not take: a
+/// method's rules, `stochastic`, and `has_default_impl`, and a parameter's
+/// `host_default`, `decided_default`, `compute`, and `columns_of`
+/// (`members_not_renderable`, naming the method and the parameter).
+fn method_members(m: &MethodDef, q: &str) -> Result<(), SourceError> {
+    let refused = |param: Option<&str>, present: Vec<&str>| SourceError::Members {
+        declaration: Some(q.to_string()),
+        field: None,
+        method: Some(m.name.to_string()),
+        param: param.map(str::to_string),
+        present: present.into_iter().map(str::to_string).collect(),
+    };
+    let own: Vec<&str> = [
+        (!m.rules.is_empty()).then_some("rules"),
+        m.stochastic.then_some("stochastic"),
+        m.has_default_impl.then_some("has_default_impl"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !own.is_empty() {
+        return Err(refused(None, own));
+    }
+    for p in &m.params {
+        let ParamDef::Full(p) = p else { continue };
+        let present: Vec<&str> = [
+            p.host_default.is_some().then_some("host_default"),
+            p.decided_default.then_some("decided_default"),
+            p.compute.is_some().then_some("compute"),
+            p.columns_of.is_some().then_some("columns_of"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if !present.is_empty() {
+            return Err(refused(Some(p.name.as_str()), present));
+        }
+    }
+    Ok(())
+}
+
+/// A parameter in the order of R's formals: one of the method's, or `"*"`,
+/// the empty `...` that ends the positional parameters.
+enum Formal<'a> {
+    /// A parameter of the method.
+    Param(&'a ParamDef),
+    /// The empty `...` that `params()` writes as `"*"`.
+    Boundary,
+}
+
+impl Formal<'_> {
+    /// `formal -> name`: the parameter's name, `"*"` for the boundary.
+    fn name(&self) -> &str {
+        match self {
+            Formal::Param(p) => p.name(),
+            Formal::Boundary => "*",
+        }
+    }
+}
+
+/// `method -> formals`: the parameters of `m` in the order of R's formals:
+/// the IR holds `...` last and the number of positional parameters in
+/// `positional`, and R's formals hold `...`, or `"*"` where the method has
+/// none, after the positional parameters.
+fn formals(m: &MethodDef) -> Vec<Formal<'_>> {
+    let Some(k) = m.positional else {
+        return m.params.iter().map(Formal::Param).collect();
+    };
+    let (dots, rest): (Vec<&ParamDef>, Vec<&ParamDef>) =
+        m.params.iter().partition(|p| p.name() == "...");
+    let boundary = match dots.first() {
+        Some(&d) => Formal::Param(d),
+        None => Formal::Boundary,
+    };
+    let k = k.min(rest.len());
+    (rest[..k].iter().copied().map(Formal::Param))
+        .chain(std::iter::once(boundary))
+        .chain(rest[k..].iter().copied().map(Formal::Param))
+        .collect()
+}
+
+/// `(method, context) -> source`: the parameters of `m` as `params()`, in the
+/// order of R's formals: `...` and `"*"` as strings, a typed parameter as
+/// `name = arg(type, default)` with its default checked by the host's
+/// read-back, and every other parameter by its name. A member of the method
+/// or of a parameter that R's declaration calls do not take is refused
+/// (`members_not_renderable`).
+/// spec: R8/cleanup#the-r-source-that-the-core-writes
+pub fn params_source(m: &MethodDef, cx: &SourceContext) -> Result<String, SourceError> {
+    method_members(m, cx.q.unwrap_or_default())?;
+    let args = (formals(m).iter())
+        .map(|f| {
+            let name = f.name();
+            match f {
+                _ if name == "..." || name == "*" => Ok(format!("\"{name}\"")),
+                Formal::Param(ParamDef::Full(p)) if p.ty.is_some() => {
+                    Ok(format!("{} = {}", r_name(name), param_source(p, cx)?))
+                }
+                _ => Ok(r_name(name)),
+            }
+        })
+        .collect::<Result<Vec<_>, SourceError>>()?;
+    Ok(format!("{}({})", cx.refs.head("params"), args.join(", ")))
+}
+
+/// `(typed parameter, context) -> source`: `arg(type)`, or `arg(type,
+/// default)` with the default's text checked by the host's read-back.
+fn param_source(p: &Param, cx: &SourceContext) -> Result<String, SourceError> {
+    let Some(ty) = &p.ty else {
+        return Ok(r_name(&p.name));
+    };
+    let mut args = vec![type_source(ty, cx)?];
+    if let Some(d) = &p.default {
+        args.push(cx.default_text(d, ty, DefaultContext::Parameter, &p.name)?);
+    }
+    Ok(format!("{}({})", cx.refs.head("arg"), args.join(", ")))
+}
+
+/// `(method, context) -> arguments`: the arguments of `generic()` and
+/// `trait_method()` that `m` states: its parameters, its description, the
+/// parameters it dispatches on where it marks them, and its return type.
+fn method_args(m: &MethodDef, cx: &SourceContext) -> Result<Vec<String>, SourceError> {
+    let mut args = vec![params_source(m, cx)?];
+    if !m.description.is_empty() {
+        args.push(format!("description = {}", r_string(&m.description)));
+    }
+    let marked: Vec<String> = (m.params.iter())
+        .filter(|p| p.is_dispatch())
+        .map(|p| r_string(p.name()))
+        .collect();
+    if !marked.is_empty() {
+        args.push(format!("dispatch = {}", vector(marked.into_iter())));
+    }
+    match &m.return_type {
+        Some(ReturnType::SelfType(_)) => args.push("return_type = \"Self\"".to_string()),
+        Some(ReturnType::Type(t)) => args.push(format!("return_type = {}", type_source(t, cx)?)),
+        None => {}
+    }
+    Ok(args)
+}
+
+/// `(method, sentence) -> lines`: the roxygen block of a generic: its name,
+/// its description, the sentence `what`, a `@param` of each formal, its
+/// `@return`, and `@export`. A parameter without a description is
+/// documented by its role: `...` as the method's arguments, the empty `...`
+/// that ends the positional parameters as such, a dispatched parameter as
+/// the value whose type selects the method.
+fn generic_roxygen(m: &MethodDef, description: &str, what: &str) -> Vec<String> {
+    let first = m.params.first().map(ParamDef::name);
+    let marked: Vec<&str> = (m.params.iter())
+        .filter(|p| p.is_dispatch())
+        .map(ParamDef::name)
+        .collect();
+    let dispatched: Vec<&str> = if marked.is_empty() {
+        first.into_iter().collect()
+    } else {
+        marked
+    };
+    let mut lines = vec![format!("#' {}", m.name), "#'".to_string()];
+    if !description.is_empty() {
+        lines.extend(
+            roxygen_text(description)
+                .split('\n')
+                .map(|l| format!("#' {l}")),
+        );
+        lines.push("#'".to_string());
+    }
+    lines.push(format!("#' {what}"));
+    lines.push("#'".to_string());
+    for f in formals(m) {
+        let own = match &f {
+            Formal::Param(ParamDef::Full(p)) => &*p.description,
+            _ => "",
+        };
+        let (name, text) = match f.name() {
+            "*" => (
+                "...",
+                "Must be empty. Marks the end of the positional parameters: every parameter \
+                 after it is passed by its full name; an entry here is refused, naming the \
+                 parameter to use."
+                    .to_string(),
+            ),
+            n if !own.is_empty() => (n, own.to_string()),
+            "..." => ("...", "Arguments of the method.".to_string()),
+            n if dispatched.contains(&n) => {
+                (n, "A value, whose type selects the method.".to_string())
+            }
+            n => (n, format!("The parameter `{n}`.")),
+        };
+        lines.push(format!("#' @param {name} {}", roxygen_text(&text)));
+    }
+    let value = match &m.return_type {
+        _ if m.name.as_str().ends_with("<-") => {
+            "The value with the replacement, of its type.".to_string()
+        }
+        None => "The result of the method.".to_string(),
+        Some(ReturnType::SelfType(_)) => format!(
+            "A value of the type of `{}`.",
+            dispatched.first().copied().unwrap_or_default()
+        ),
+        Some(ReturnType::Type(t)) => format!(
+            "The result of the method: {}.",
+            crate::ir::notation::notation(t).replace('`', "")
+        ),
+    };
+    lines.push(format!("#' @return {value}"));
+    lines.push("#' @export".to_string());
+    lines
+}
+
+/// `(binding, function, arguments) -> lines`: `binding <- function(` with
+/// one argument a line, indented by two spaces, and its closing parenthesis.
+fn binding_call(binding: &str, f: &str, args: &[String], cx: &SourceContext) -> Vec<String> {
+    declaring_call(format!("{} <- {}(", r_name(binding), cx.refs.head(f)), args)
+}
+
+/// `(trait, namespace, host's generics, context) -> lines`: the lines of a
+/// trait's declaration in `R/r8-types.R`. The trait of a generic is
+/// `name <- R8::generic(...)` with the roxygen block of the generic, whose
+/// description is its method's, or else the trait's. Any other trait is
+/// `Name <- R8::new_trait(...)` with each method as `trait_method()`, its
+/// description, its tag, and its required fields, and then, for each method
+/// whose name `s3_generic` does not mark as a generic of the host that the
+/// method extends, the binding `name <- Name@name` with its roxygen block. A
+/// trait with supertraits, and a method or a parameter with a member that R's
+/// declaration calls do not take, is refused (`members_not_renderable`).
+/// spec: R8/cleanup#the-r-source-that-the-core-writes
+pub fn trait_source(
+    t: &TraitDef,
+    ns: &Name,
+    s3_generic: &dyn Fn(&str) -> bool,
+    cx: &SourceContext,
+) -> Result<Vec<String>, SourceError> {
+    let q = format!("{ns}::{}", t.name);
+    let cx = &SourceContext { q: Some(&q), ..*cx };
+    if !t.supertraits.is_empty() {
+        return Err(SourceError::Members {
+            declaration: Some(q.clone()),
+            field: None,
+            method: None,
+            param: None,
+            present: vec!["supertraits".to_string()],
+        });
+    }
+    if let (true, Some(m)) = (t.generic, t.methods.first()) {
+        let description = match m.description.as_str() {
+            "" => t.description.as_str(),
+            d => d,
+        };
+        let mut m = m.clone();
+        m.description = description.to_string();
+        let mut args = vec![r_string(m.name.as_str())];
+        args.extend(method_args(&m, cx)?);
+        let what = format!("The generic `{q}`, declared in Rust.");
+        let mut lines = generic_roxygen(&m, description, &what);
+        lines.extend(binding_call(m.name.as_str(), "generic", &args, cx));
+        return Ok(split_lines(lines));
+    }
+    let methods = (t.methods.iter())
+        .map(|m| {
+            Ok(format!(
+                "{} = {}({})",
+                r_name(m.name.as_str()),
+                cx.refs.head("trait_method"),
+                method_args(m, cx)?.join(", ")
+            ))
+        })
+        .collect::<Result<Vec<_>, SourceError>>()?;
+    let mut args = vec![
+        r_string(t.name.as_str()),
+        format!("methods = list(\n    {}\n  )", methods.join(",\n    ")),
+    ];
+    if !t.description.is_empty() {
+        args.push(format!("description = {}", r_string(&t.description)));
+    }
+    if let Some(tag) = &t.tag {
+        args.push(format!("tag = {}", r_string(tag.as_str())));
+    }
+    if !t.required_fields.is_empty() {
+        let required = (t.required_fields.iter())
+            .map(|f| {
+                let ty = type_source(&f.ty, cx)?;
+                let field = match &*f.description {
+                    "" => ty,
+                    d => format!(
+                        "{}({ty}, description = {})",
+                        cx.refs.head("field"),
+                        r_string(d)
+                    ),
+                };
+                Ok(format!("{} = {field}", r_name(f.name.as_str())))
+            })
+            .collect::<Result<Vec<_>, SourceError>>()?;
+        args.push(format!("required_fields = list({})", required.join(", ")));
+    }
+    let mut lines = roxygen_head(t.name.as_str(), &t.description, "trait", &q);
+    lines.push("#' @return The trait object.".to_string());
+    lines.push("#' @export".to_string());
+    lines.extend(binding_call(t.name.as_str(), "new_trait", &args, cx));
+    let what = format!("A generic of the trait `{q}`.");
+    for m in t.methods.iter().filter(|m| !s3_generic(m.name.as_str())) {
+        lines.push(String::new());
+        lines.extend(generic_roxygen(m, &m.description, &what));
+        lines.push(format!(
+            "{} <- {}@{}",
+            r_name(m.name.as_str()),
+            r_name(t.name.as_str()),
+            r_name(m.name.as_str())
+        ));
+    }
+    Ok(split_lines(lines))
+}
+
+/// `(field type, names) -> names`: the names of the types and the traits
+/// that `t` refers to, in the order of its members.
+fn type_refs<'a>(t: &'a FieldType, out: &mut Vec<&'a QualifiedName>) {
+    match t {
+        FieldType::Named { name } => out.push(name),
+        FieldType::Dyn { r#trait } => out.push(r#trait),
+        FieldType::Subtype { of } | FieldType::MatrixOf { of } | FieldType::TableOf { of } => {
+            out.push(of)
+        }
+        FieldType::Vec { element, .. }
+        | FieldType::Matrix { element, .. }
+        | FieldType::SparseMatrix { element, .. }
+        | FieldType::Array { element, .. } => type_refs(element, out),
+        FieldType::Option { inner } => type_refs(inner, out),
+        FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => {
+            type_refs(value, out)
+        }
+        FieldType::Table { columns, .. } => {
+            for c in columns.iter() {
+                type_refs(&c.field.ty, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A declaration of the file: a type or a trait.
+#[derive(Clone, Copy)]
+enum Declared<'a> {
+    /// A struct, an enum, or a table type.
+    Type(&'a TypeDef),
+    /// A trait.
+    Trait(&'a TraitDef),
+}
+
+impl<'a> Declared<'a> {
+    /// `declaration -> name`.
+    fn name(&self) -> &'a Name {
+        match *self {
+            Declared::Type(t) => t.name(),
+            Declared::Trait(t) => &t.name,
+        }
+    }
+
+    /// `declaration -> names`: the names that the declaration refers to: a
+    /// struct's parent, then the types of its fields; each variant's struct
+    /// or fields; and each method's parameter and return types, then the
+    /// types of the required fields.
+    fn refs(&self) -> Vec<&'a QualifiedName> {
+        let mut out = Vec::new();
+        match *self {
+            Declared::Type(TypeDef::Struct(s)) => {
+                out.extend(s.extends.as_ref());
+                for f in &s.fields {
+                    type_refs(&f.ty, &mut out);
+                }
+            }
+            Declared::Type(TypeDef::Enum(e)) => {
+                for v in &e.variants {
+                    match &v.kind {
+                        VariantKind::Unit => {}
+                        VariantKind::Newtype { of } => out.push(of),
+                        VariantKind::Struct { fields, .. } => {
+                            for f in fields {
+                                type_refs(&f.ty, &mut out);
+                            }
+                        }
+                    }
+                }
+            }
+            Declared::Type(TypeDef::Table(t)) => {
+                for c in t.columns.iter() {
+                    type_refs(&c.field.ty, &mut out);
+                }
+            }
+            Declared::Trait(t) => {
+                for m in &t.methods {
+                    for p in m.params.iter().filter_map(ParamDef::ty) {
+                        type_refs(p, &mut out);
+                    }
+                    if let Some(ReturnType::Type(r)) = &m.return_type {
+                        type_refs(r, &mut out);
+                    }
+                }
+                for f in &t.required_fields {
+                    type_refs(&f.ty, &mut out);
+                }
+            }
+        }
+        out
+    }
+}
+
+/// `(declarations, namespace) -> declarations`: the declarations in an
+/// order that declares each after the declarations of `ns` that it names,
+/// by a depth-first walk in the order given; declarations that name each
+/// other in a cycle are refused (`declarations_cycle`).
+fn declaration_order<'a>(
+    declared: &[Declared<'a>],
+    ns: &Name,
+) -> Result<Vec<Declared<'a>>, SourceError> {
+    let names: Vec<&str> = declared.iter().map(|d| d.name().as_str()).collect();
+    let deps: Vec<Vec<usize>> = (declared.iter())
+        .map(|d| {
+            let mut out: Vec<usize> = Vec::new();
+            for q in d.refs().into_iter().filter(|q| q.namespace == *ns) {
+                let i = names.iter().position(|n| *n == q.name.as_str());
+                if let Some(i) = i.filter(|i| !out.contains(i)) {
+                    out.push(i);
+                }
+            }
+            out
+        })
+        .collect();
+    fn visit(
+        i: usize,
+        path: &mut Vec<usize>,
+        deps: &[Vec<usize>],
+        names: &[&str],
+        out: &mut Vec<usize>,
+    ) -> Result<(), SourceError> {
+        if out.contains(&i) {
+            return Ok(());
+        }
+        if path.contains(&i) {
+            let cycle = path.iter().chain(std::iter::once(&i));
+            return Err(SourceError::Cycle {
+                path: cycle.map(|&j| names[j].to_string()).collect(),
+            });
+        }
+        path.push(i);
+        for &d in &deps[i] {
+            visit(d, path, deps, names, out)?;
+        }
+        path.pop();
+        out.push(i);
+        Ok(())
+    }
+    let mut out = Vec::new();
+    for i in 0..declared.len() {
+        visit(i, &mut Vec::new(), &deps, &names, &mut out)?;
+    }
+    Ok(out.into_iter().map(|i| declared[i]).collect())
+}
+
+/// What [`document_source`] reads beside the document: the host's facts and
+/// the declarations of other namespaces.
+pub struct DocumentFacts<'a> {
+    /// The package.
+    pub package: &'a str,
+    /// Whether a type of the document has a codec, which `storage = "rust"`
+    /// states.
+    pub rust_stored: &'a dyn Fn(&QualifiedName) -> bool,
+    /// Whether a method's name is a generic of the host that the method
+    /// extends, which the file binds no generic of.
+    pub s3_generic: &'a dyn Fn(&str) -> bool,
+    /// The struct that a struct of the document extends, of any namespace.
+    pub parent: &'a dyn Fn(&QualifiedName) -> Option<&'a StructDef>,
+}
+
+/// `(document, facts, context) -> lines`: the lines of `R/r8-types.R`: its
+/// header, which names the package and the generator, and each type and
+/// trait of `doc` after the declarations it names ([`struct_source`],
+/// [`enum_source`], [`trait_source`]), each block after an empty line. A
+/// table type is refused (`table_type_not_writable`), and so is a part
+/// without R source.
+/// spec: R8/cleanup#the-r-source-that-the-core-writes
+pub fn document_source(
+    doc: &IrDocument,
+    facts: &DocumentFacts,
+    cx: &SourceContext,
+) -> Result<Vec<String>, SourceError> {
+    let ns = &doc.namespace;
+    let declared: Vec<Declared> = (doc.types.iter().map(Declared::Type))
+        .chain(doc.traits.iter().map(Declared::Trait))
+        .collect();
+    let mut lines = vec![
+        "# r8-types.R".to_string(),
+        format!("# ::{}::", facts.package),
+        "# R8::r8document_rust() writes this file from the R8 declarations in".to_string(),
+        "# the package's Rust code, and replaces it when they change.".to_string(),
+    ];
+    for d in declaration_order(&declared, ns)? {
+        let q = QualifiedName::new(ns.clone(), d.name().clone());
+        let block = match d {
+            Declared::Type(TypeDef::Struct(s)) => {
+                let parent = s.extends.as_ref().and_then(|p| (facts.parent)(p));
+                struct_source(s, parent, (facts.rust_stored)(&q), ns, cx)?
+            }
+            Declared::Type(TypeDef::Enum(e)) => enum_source(e, (facts.rust_stored)(&q), ns, cx)?,
+            Declared::Type(TypeDef::Table(_)) => {
+                return Err(SourceError::TableType { q: q.to_string() });
+            }
+            Declared::Trait(t) => trait_source(t, ns, facts.s3_generic, cx)?,
+        };
+        lines.push(String::new());
+        lines.extend(block);
+    }
+    Ok(lines)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        DefaultContext, DefaultUnwritable, References, Resolve, SourceContext, SourceError,
-        VariantKind, column_source, default_source, enum_source, field_source, struct_source,
-        type_source,
+        DefaultContext, DefaultUnwritable, DocumentFacts, ParamDef, References, Resolve,
+        SourceContext, SourceError, VariantKind, column_source, default_source, document_source,
+        enum_source, field_source, params_source, struct_source, trait_source, type_source,
     };
     use crate::ir::{Double, FieldType, Literal};
     use crate::name::{Name, QualifiedName};
@@ -1573,5 +2124,379 @@ mod tests {
             code(enum_source(&e, false, &ns, &bare()).unwrap_err()),
             "variant_struct_foreign"
         );
+    }
+
+    /// A package's traits: one with methods, a description, a tag, and
+    /// required fields, and generics with a typed parameter of each default,
+    /// marked dispatch, the boundary of the positional parameters, and a
+    /// replacement method.
+    const TRAITS: &str = r#"{"$ir": 1, "namespace": "ns", "types": [
+        {"kind": "struct", "name": "P", "version": 1, "fields": [
+            {"name": "a", "type": {"kind": "double"}}]}],
+     "traits": [
+        {"name": "Figure", "description": "A figure.", "tag": "kind", "methods": [
+            {"name": "area", "description": "The area.", "params": ["x"],
+             "return_type": {"kind": "double"}},
+            {"name": "scaled", "params": ["x",
+                {"name": "by", "type": {"kind": "double", "min": 0}, "default": 1,
+                 "description": "The factor."}, "..."],
+             "return_type": "Self"},
+            {"name": "format", "params": ["x", "..."]}],
+         "required_fields": [
+            {"name": "name", "type": {"kind": "character"}},
+            {"name": "size", "type": {"kind": "option", "inner": {"kind": "integer"}},
+             "description": "The size."}]},
+        {"name": "tune", "description": "Tunes a model.", "generic": true, "methods": [
+            {"name": "tune", "params": ["object",
+                {"name": "p", "type": {"kind": "named", "name": "ns::P"}},
+                {"name": "q", "type": {"kind": "option", "inner": {"kind": "named", "name": "ns::P"}},
+                 "default": null}]}]},
+        {"name": "near", "generic": true, "methods": [
+            {"name": "near", "params": [{"name": "x", "dispatch": true},
+                {"name": "y", "dispatch": true}, "by"]}]},
+        {"name": "fit", "generic": true, "methods": [
+            {"name": "fit", "params": ["x", {"name": "n", "type": {"kind": "integer"}, "default": 1}],
+             "positional": 1}]},
+        {"name": "with_size", "generic": true, "methods": [
+            {"name": "size<-", "params": ["x",
+                {"name": "value", "type": {"kind": "integer", "min": 1}}]}]}]}"#;
+
+    fn traits() -> crate::ir::IrDocument {
+        crate::ir::IrDocument::from_json(TRAITS, &crate::rules::NoLookup).expect("a document")
+    }
+
+    fn declared_trait(doc: &crate::ir::IrDocument, name: &str) -> crate::ir::TraitDef {
+        (doc.traits.iter())
+            .find(|t| t.name.as_str() == name)
+            .cloned()
+            .expect("the trait")
+    }
+
+    /// A method's parameters are `params()` in the order of R's formals:
+    /// `...` and the boundary `"*"` as strings, a typed parameter as `arg()`
+    /// with its default, `NULL` of an optional type included, and R8's
+    /// functions and the names of types bare in the text that
+    /// `check_signatures()` compares.
+    #[test]
+    fn a_methods_parameters_are_params() {
+        let doc = traits();
+        let bindings = HashMap::new();
+        let cx = SourceContext {
+            refs: References::Package {
+                namespace: &doc.namespace,
+                bindings: &bindings,
+            },
+            check: &no_check,
+            q: None,
+        };
+        let method = |t: &str, i: usize| declared_trait(&doc, t).methods[i].clone();
+        assert_eq!(
+            params_source(&method("Figure", 1), &cx).as_deref(),
+            Ok(r#"R8::params(x, by = R8::arg(R8::type_double(min = 0), 1), "...")"#)
+        );
+        assert_eq!(
+            params_source(&method("fit", 0), &cx).as_deref(),
+            Ok(r#"R8::params(x, "*", n = R8::arg(R8::type_integer(), 1L))"#)
+        );
+        assert_eq!(
+            params_source(&method("tune", 0), &cx).as_deref(),
+            Ok("R8::params(object, p = R8::arg(P), q = R8::arg(R8::type_option(P), NULL))")
+        );
+        assert_eq!(
+            params_source(&method("tune", 0), &bare()).as_deref(),
+            Ok("params(object, p = arg(P), q = arg(type_option(P), NULL))")
+        );
+        assert_eq!(
+            params_source(&method("near", 0), &bare()).as_deref(),
+            Ok("params(x, y, by)")
+        );
+    }
+
+    /// A trait is `new_trait()` with each method as `trait_method()`, and a
+    /// binding of each generic that the host does not hold; the trait of a
+    /// generic is `generic()`, with the trait's description where its method
+    /// has none.
+    #[test]
+    fn a_trait_is_its_lines() {
+        let doc = traits();
+        let ns = &doc.namespace;
+        let bindings = HashMap::new();
+        let cx = SourceContext {
+            refs: References::Package {
+                namespace: ns,
+                bindings: &bindings,
+            },
+            check: &no_check,
+            q: None,
+        };
+        let s3 = |n: &str| n == "format";
+        let lines = trait_source(&declared_trait(&doc, "Figure"), ns, &s3, &cx).unwrap();
+        assert_eq!(
+            lines,
+            [
+                "#' Figure",
+                "#'",
+                "#' A figure.",
+                "#'",
+                "#' The trait `ns::Figure`, declared in Rust.",
+                "#'",
+                "#' @return The trait object.",
+                "#' @export",
+                "Figure <- R8::new_trait(",
+                "  \"Figure\",",
+                "  methods = list(",
+                "    area = R8::trait_method(R8::params(x), description = \"The area.\", \
+                 return_type = R8::type_double()),",
+                "    scaled = R8::trait_method(R8::params(x, by = R8::arg(R8::type_double(min = 0), \
+                 1), \"...\"), return_type = \"Self\"),",
+                "    format = R8::trait_method(R8::params(x, \"...\"))",
+                "  ),",
+                "  description = \"A figure.\",",
+                "  tag = \"kind\",",
+                "  required_fields = list(name = R8::type_character(), size = \
+                 R8::field(R8::type_option(R8::type_integer()), description = \"The size.\"))",
+                ")",
+                "",
+                "#' area",
+                "#'",
+                "#' The area.",
+                "#'",
+                "#' A generic of the trait `ns::Figure`.",
+                "#'",
+                "#' @param x A value, whose type selects the method.",
+                "#' @return The result of the method: double.",
+                "#' @export",
+                "area <- Figure@area",
+                "",
+                "#' scaled",
+                "#'",
+                "#' A generic of the trait `ns::Figure`.",
+                "#'",
+                "#' @param x A value, whose type selects the method.",
+                "#' @param by The factor.",
+                "#' @param ... Arguments of the method.",
+                "#' @return A value of the type of `x`.",
+                "#' @export",
+                "scaled <- Figure@scaled",
+            ]
+        );
+        let none = |_: &str| false;
+        assert_eq!(
+            trait_source(&declared_trait(&doc, "tune"), ns, &none, &cx).unwrap(),
+            [
+                "#' tune",
+                "#'",
+                "#' Tunes a model.",
+                "#'",
+                "#' The generic `ns::tune`, declared in Rust.",
+                "#'",
+                "#' @param object A value, whose type selects the method.",
+                "#' @param p The parameter `p`.",
+                "#' @param q The parameter `q`.",
+                "#' @return The result of the method.",
+                "#' @export",
+                "tune <- R8::generic(",
+                "  \"tune\",",
+                "  R8::params(object, p = R8::arg(P), q = R8::arg(R8::type_option(P), NULL)),",
+                "  description = \"Tunes a model.\"",
+                ")",
+            ]
+        );
+        let near = trait_source(&declared_trait(&doc, "near"), ns, &none, &cx).unwrap();
+        assert_eq!(
+            near[4..],
+            [
+                "#' @param x A value, whose type selects the method.",
+                "#' @param y A value, whose type selects the method.",
+                "#' @param by The parameter `by`.",
+                "#' @return The result of the method.",
+                "#' @export",
+                "near <- R8::generic(",
+                "  \"near\",",
+                "  R8::params(x, y, by),",
+                "  dispatch = c(\"x\", \"y\")",
+                ")",
+            ]
+        );
+        let fit = trait_source(&declared_trait(&doc, "fit"), ns, &none, &cx).unwrap();
+        assert_eq!(
+            fit[5],
+            "#' @param ... Must be empty. Marks the end of the positional parameters: every \
+             parameter after it is passed by its full name; an entry here is refused, naming the \
+             parameter to use."
+        );
+        let size = trait_source(&declared_trait(&doc, "with_size"), ns, &none, &cx).unwrap();
+        assert_eq!(size[0], "#' size<-");
+        assert_eq!(
+            size[6..],
+            [
+                "#' @return The value with the replacement, of its type.",
+                "#' @export",
+                "`size<-` <- R8::generic(",
+                "  \"size<-\",",
+                "  R8::params(x, value = R8::arg(R8::type_integer(min = 1L)))",
+                ")",
+            ]
+        );
+    }
+
+    /// A member that R's declaration calls do not take is refused, naming
+    /// the field, the method, or the parameter of the method that declares
+    /// it, and the declaration's supertraits are refused by its name.
+    #[test]
+    fn a_member_without_r_source_names_its_place() {
+        let doc = traits();
+        let ns = &doc.namespace;
+        let none = |_: &str| false;
+        let headline = |t: &crate::ir::TraitDef| {
+            trait_source(t, ns, &none, &bare())
+                .unwrap_err()
+                .record(&RSyntax)
+                .headline
+        };
+        let figure = declared_trait(&doc, "Figure");
+        let mut t = figure.clone();
+        t.methods[1].stochastic = true;
+        assert_eq!(
+            headline(&t),
+            "The method `scaled` of `ns::Figure` declares `stochastic`, which the R declaration \
+             calls do not take."
+        );
+        let mut t = figure.clone();
+        t.methods[1].rules = structure(&declarations().1, "P").rules;
+        t.methods[1].has_default_impl = true;
+        assert_eq!(
+            headline(&t),
+            "The method `scaled` of `ns::Figure` declares `rules`, `has_default_impl`, which the R \
+             declaration calls do not take."
+        );
+        for (member, set) in [
+            ("host_default", 0),
+            ("decided_default", 1),
+            ("columns_of", 2),
+        ] {
+            let mut t = figure.clone();
+            let ParamDef::Full(p) = &mut t.methods[1].params[1] else {
+                panic!("a typed parameter")
+            };
+            match set {
+                0 => {
+                    p.host_default = Some(crate::ir::HostDefault {
+                        host: "r".into(),
+                        text: "1".into(),
+                    })
+                }
+                1 => p.decided_default = true,
+                _ => p.columns_of = Some("x".into()),
+            }
+            assert_eq!(
+                headline(&t),
+                format!(
+                    "The parameter `by` of `scaled` of `ns::Figure` declares `{member}`, which \
+                     the R declaration calls do not take."
+                )
+            );
+        }
+        let mut t = figure.clone();
+        t.supertraits.push(q("ns::Shape"));
+        assert_eq!(
+            headline(&t),
+            "`ns::Figure` declares `supertraits`, which the R declaration calls do not take."
+        );
+        let (_, types) = declarations();
+        let c = structure(&types, "C");
+        assert_eq!(
+            field_source(&c.fields[0], &bare())
+                .unwrap_err()
+                .record(&RSyntax)
+                .headline,
+            "The field `x` declares `inherited_from`, which the R declaration calls do not take."
+        );
+    }
+
+    /// A package's declarations in the order of the file: each after the
+    /// declarations of its namespace that it names.
+    const ORDERED: &str = r#"{"$ir": 1, "namespace": "ns", "types": [
+        {"kind": "struct", "name": "C", "version": 1, "extends": "ns::A", "fields": [
+            {"name": "e", "type": {"kind": "named", "name": "ns::E"}}]},
+        {"kind": "struct", "name": "A", "version": 1, "fields": []},
+        {"kind": "enum", "name": "E", "tag": "type", "version": 1, "variants": [
+            {"name": "One", "kind": "unit"}]}],
+     "traits": [
+        {"name": "g", "generic": true, "methods": [
+            {"name": "g", "params": [{"name": "x", "type": {"kind": "named", "name": "ns::C"}}]}]}]}"#;
+
+    /// The file is its header and each declaration after those it names,
+    /// each block after an empty line; declarations that name each other in
+    /// a cycle, and a table type, are refused.
+    #[test]
+    fn a_document_is_its_declarations_in_order() {
+        let doc =
+            crate::ir::IrDocument::from_json(ORDERED, &crate::rules::NoLookup).expect("a document");
+        let ns = &doc.namespace;
+        let bindings = HashMap::new();
+        let cx = SourceContext {
+            refs: References::Package {
+                namespace: ns,
+                bindings: &bindings,
+            },
+            check: &no_check,
+            q: None,
+        };
+        let stored = |q: &QualifiedName| q.name.as_str() == "E";
+        let none = |_: &str| false;
+        let types = doc.types.clone();
+        let parent = |q: &QualifiedName| {
+            types.iter().find_map(|t| match t {
+                crate::ir::TypeDef::Struct(s) if s.name == q.name => Some(s),
+                _ => None,
+            })
+        };
+        let facts = DocumentFacts {
+            package: "pkg",
+            rust_stored: &stored,
+            s3_generic: &none,
+            parent: &parent,
+        };
+        let lines = document_source(&doc, &facts, &cx).unwrap();
+        assert_eq!(
+            lines[..5],
+            [
+                "# r8-types.R",
+                "# ::pkg::",
+                "# R8::r8document_rust() writes this file from the R8 declarations in",
+                "# the package's Rust code, and replaces it when they change.",
+                "",
+            ]
+        );
+        let heads: Vec<&str> = (lines.iter())
+            .filter(|l| l.contains(" <- R8::"))
+            .map(|l| l.split(' ').next().unwrap_or_default())
+            .collect();
+        assert_eq!(heads, ["A", "E", "C", "g"]);
+        assert!(lines.contains(&"  storage = \"rust\"".to_string()));
+        assert_eq!(lines.iter().filter(|l| l.is_empty()).count(), 4);
+        let mut cyclic = doc.clone();
+        if let crate::ir::TypeDef::Struct(a) = &mut cyclic.types[1] {
+            let mut f = structure(&doc.types, "C").fields[0].clone();
+            f.name = Name::new("c").unwrap();
+            f.ty = FieldType::Named { name: q("ns::C") };
+            a.fields.push(f);
+        }
+        let e = document_source(&cyclic, &facts, &cx).unwrap_err();
+        assert_eq!(
+            e.record(&RSyntax).headline,
+            "The declarations `C` -> `A` -> `C` name each other in a cycle."
+        );
+        let table = crate::ir::IrDocument::from_json(
+            r#"{"$ir": 1, "namespace": "ns", "types": [{"kind": "table", "name": "T",
+                "version": 1, "columns": [{"name": "a", "type": {"kind": "double"}}]}]}"#,
+            &crate::rules::NoLookup,
+        )
+        .expect("a document");
+        let e = document_source(&table, &facts, &cx).unwrap_err();
+        let d = e.record(&RSyntax);
+        assert_eq!(d.code, "table_type_not_writable");
+        assert!(d.headline.starts_with("`ns::T` is a table type, which "));
     }
 }
