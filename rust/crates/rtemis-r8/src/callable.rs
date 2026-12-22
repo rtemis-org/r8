@@ -3,8 +3,7 @@
 //! encoder writes: a header, the usage line of the parameters' names, an
 //! aligned row for each parameter (its type, `dispatched`, and its default),
 //! the return type after `->`, and, for a generic, its methods by the shape of
-//! their set, wrapped at a width. A literal of a rule, `int64()`, is its header
-//! and its text ([`literal_text`]).
+//! their set, wrapped at a width.
 //!
 //! spec: R8/class-system#text-output
 
@@ -432,31 +431,13 @@ pub fn converter_text(target: &str, sources: &[String]) -> Text {
     Text { lines }
 }
 
-/// The text of a literal of a rule of the kind `kind`, `int64`, whose text
-/// is `text`: `<r8 int64> 9007199254740993`.
-pub fn literal_text(kind: &str, text: &str) -> Text {
-    Text {
-        lines: vec![Line::new(
-            0,
-            vec![
-                Span::new("<", Role::Bracket),
-                Span::new(format!("r8 {kind}"), Role::Muted),
-                Span::new(">", Role::Bracket),
-                Span::new(" ", Role::Plain),
-                Span::new(text, Role::Scalar),
-            ],
-        )],
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A converter lists its sources, base classes first; a literal is its
-    /// header and its text.
+    /// A converter lists its sources, base classes first.
     #[test]
-    fn a_converter_and_a_literal_read_as_one_line_each() {
+    fn a_converter_lists_its_sources_in_one_line() {
         let t = converter_text(
             "demo::Range",
             &["R8::Tabular".to_string(), "list".to_string()],
@@ -464,10 +445,6 @@ mod tests {
         assert_eq!(
             crate::text::encode_plain(&t),
             "<r8 converter demo::Range>\nMethods for: list, R8::Tabular"
-        );
-        assert_eq!(
-            crate::text::encode_plain(&literal_text("int64", "9007199254740993")),
-            "<r8 int64> 9007199254740993"
         );
     }
 

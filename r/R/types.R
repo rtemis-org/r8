@@ -698,8 +698,10 @@ type_subtype <- function(struct) {
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
-#' @param min_length Optional Integer: Fewest elements; `NULL` for no fewest.
-#' @param max_length Optional Integer: Most elements; `NULL` for no most.
+#' @param min_length Optional Integer: Fewest elements, from 0 to 4,294,967,295;
+#'   `NULL` for no fewest.
+#' @param max_length Optional Integer: Most elements, from 0 to 4,294,967,295;
+#'   `NULL` for no most.
 #' @param unique Logical: Elements are distinct.
 #'
 #' @return An `r8_field_type`.

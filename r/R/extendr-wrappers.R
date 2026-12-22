@@ -698,17 +698,6 @@ r8_name_problem <- function(x) .Call(wrap__r8_name_problem, x)
 #' @noRd
 r8_variant_problem <- function(has_of, has_fields, has_rules) .Call(wrap__r8_variant_problem, has_of, has_fields, has_rules)
 
-#' The refusal of the text of `int64()`, or `NULL`: the decimal digits of one
-#' integer of 64 bits, with an optional leading `-`
-#' (`rtemis_r8::ir::build::int64_number()`), as a rule reads it.
-#'
-#' @param text The text given.
-#' @return The record of the refusal, worded by the core, of class
-#'   `r8_refused` (`build_refusal()`), or `NULL`.
-#' @keywords internal
-#' @noRd
-r8_int64_problem <- function(text) .Call(wrap__r8_int64_problem, text)
-
 #' The refusal of a type object given to a declaration, or `NULL`. `like`
 #' of `new_table_type()` is a table type, whose columns the new type takes
 #' first, and no rule and no openness of it, so a rule that it holds, or its
@@ -2557,15 +2546,6 @@ r8_trait_text <- function(trait_name, defaults, width) .Call(wrap__r8_trait_text
 #' @keywords internal
 #' @noRd
 r8_converter_text <- function(target, sources) .Call(wrap__r8_converter_text, target, sources)
-
-#' The text of a literal of a rule (`rtemis_r8::callable::literal_text()`).
-#'
-#' @param kind Character: `"int64"`.
-#' @param text Character: The literal's text.
-#' @return List: The parts of an `r8_text`.
-#' @keywords internal
-#' @noRd
-r8_literal_text <- function(kind, text) .Call(wrap__r8_literal_text, kind, text)
 
 #' Validates the arguments of a call that the tests did not pass.
 #'

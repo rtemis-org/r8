@@ -239,7 +239,7 @@ fn forms_outside_the_dialect_are_refused_at_their_paths() {
         e.fault.hint_text(&rtemis_r8::problem::Neutral).as_deref(),
         Some("write `{\"val\": [\"age\"]}`, the operand in an array")
     );
-    // A host's whole number beyond R8's integers, such as R's `int64()`.
+    // A host's whole number beyond R8's integers, such as Python's `int`.
     let big = Tree::Num(Number::U64(3_000_000_000));
     let e = &rtemis_r8::rules::read(&big, "").unwrap_err()[0];
     assert_eq!(e.code, "rule_number");

@@ -5,14 +5,12 @@
 //! a sequence where the IR type expects one, and otherwise a scalar when its
 //! length is one and a sequence when it is not; `NULL` is `null`. Where the IR
 //! expects an integer, a whole double of magnitude at most 2^53 reads as that
-//! integer, inside serde's buffer of a tagged type as well
-//! (`rtemis_r8::semi_structured::in_host_form_of_32_bits`), and a string of
-//! class `r8_int64`, from `int64(text)`, as the integer of its decimal digits;
-//! an `r8_int64` reads as a number anywhere. A declaration holds no `NA` and no
-//! number that is not finite; an error names the path of the value.
+//! integer; a count of a type, which serde reads from its buffer of a tagged
+//! enum, reads one by its own reader (`rtemis_r8::ir::json::forms`). A
+//! declaration holds no `NA` and no number that is not finite; an error names
+//! the path of the value.
 //! spec: R8/class-system#declaring-types
 
-use std::borrow::Cow;
 use std::fmt;
 
 use extendr_ffi::{INTEGER, LOGICAL, REAL, SEXP, SEXPTYPE, VECTOR_ELT};
@@ -21,7 +19,7 @@ use rtemis_r8::rules::TypeLookup;
 use serde::de::{self, DeserializeSeed, IntoDeserializer, MapAccess, SeqAccess, Visitor};
 use serde::forward_to_deserialize_any;
 
-use crate::rview::{attr, inherits, sexptype, string_elt, sym_names, xlen};
+use crate::rview::{attr, sexptype, string_elt, sym_names, xlen};
 
 /// A path into a declaration, built as a chain and rendered for an error
 /// only.
@@ -88,12 +86,10 @@ impl de::Error for Error {
 }
 
 /// Reads an IR type from the R object `x`, each number without a declared
-/// type in R's kinds (`rtemis_r8::semi_structured::in_host_form_of_32_bits`).
+/// type in R's kinds (`rtemis_r8::semi_structured::in_host_form`).
 pub(crate) fn from_r<T: de::DeserializeOwned>(x: SEXP) -> Result<T, Error> {
     let path = &Path::Root;
-    rtemis_r8::semi_structured::in_host_form_of_32_bits(|| {
-        T::deserialize(De { x, elt: None, path })
-    })
+    rtemis_r8::semi_structured::in_host_form(|| T::deserialize(De { x, elt: None, path }))
 }
 
 /// Reads a declaration from the R object `x`: its form
@@ -135,43 +131,9 @@ struct De<'p> {
 const NA_INTEGER: i32 = i32::MIN;
 const NA_LOGICAL: i32 = i32::MIN;
 
-/// The largest magnitude, 2^53, up to which a double holds every integer.
-const EXACT_DOUBLE: f64 = 9007199254740992.0;
-
-/// Whether `d` is beyond R's integers and within [`EXACT_DOUBLE`].
-fn beyond_integers(d: f64) -> bool {
-    d.abs() > f64::from(i32::MAX) && d.abs() <= EXACT_DOUBLE
-}
-
 impl De<'_> {
     fn fail(&self, message: &str) -> Error {
         Error(format!("{}: {message}", self.path))
-    }
-
-    /// The integer of an `int64()` object.
-    fn int64(&self) -> Option<Result<Int64, Error>> {
-        let wrong = "int64() holds the decimal digits of one integer";
-        self.one_string("r8_int64", |t| int64_of(&t), wrong)
-    }
-
-    /// The one string of an object of the class `class`, read by `read`; an
-    /// object of the class that holds no such string is the error `wrong`.
-    fn one_string<T>(
-        &self,
-        class: &str,
-        read: impl FnOnce(Cow<'static, str>) -> Option<T>,
-        wrong: &str,
-    ) -> Option<Result<T, Error>> {
-        if self.elt.is_some() || !inherits(self.x, class) {
-            return None;
-        }
-        Some(
-            (sexptype(self.x) == SEXPTYPE::STRSXP && xlen(self.x) == 1)
-                .then(|| string_elt(self.x, 0))
-                .flatten()
-                .and_then(read)
-                .ok_or_else(|| self.fail(wrong)),
-        )
     }
 
     /// A whole double of magnitude at most 2^53, where the IR expects an
@@ -181,17 +143,11 @@ impl De<'_> {
             return None;
         }
         let d = unsafe { *REAL(self.x).add(self.elt.unwrap_or(0)) };
-        (d.fract() == 0.0 && d.abs() <= EXACT_DOUBLE).then_some(d as i64)
+        (d.fract() == 0.0 && d.abs() <= 9007199254740992.0).then_some(d as i64)
     }
 
-    /// An integer member: `int64()`, a whole double, or any other value.
+    /// An integer member: a whole double, or any other value.
     fn integer<'de, V: Visitor<'de>>(self, v: V) -> Result<V::Value, Error> {
-        if let Some(n) = self.int64() {
-            return match n? {
-                Int64::Signed(i) => v.visit_i64(i),
-                Int64::Unsigned(u) => v.visit_u64(u),
-            };
-        }
         match self.whole() {
             Some(i) => v.visit_i64(i),
             None => de::Deserializer::deserialize_any(self, v),
@@ -213,12 +169,7 @@ impl De<'_> {
                 },
                 SEXPTYPE::REALSXP => {
                     let d = *REAL(x).add(i);
-                    if d.fract() == 0.0 && beyond_integers(d) {
-                        // An integer to serde's buffer of a tagged type, and
-                        // the double to a tree
-                        // (`in_host_form_of_32_bits()`).
-                        v.visit_i64(d as i64)
-                    } else if d.is_finite() {
+                    if d.is_finite() {
                         v.visit_f64(d)
                     } else {
                         Err(self.fail("a declaration holds finite numbers only"))
@@ -254,19 +205,6 @@ impl De<'_> {
     }
 }
 
-/// An integer of `int64()`'s decimal digits.
-enum Int64 {
-    Signed(i64),
-    Unsigned(u64),
-}
-
-fn int64_of(text: &str) -> Option<Int64> {
-    text.parse::<i64>()
-        .map(Int64::Signed)
-        .ok()
-        .or_else(|| text.parse::<u64>().map(Int64::Unsigned).ok())
-}
-
 /// The methods of the integer types, each of which reads an integer member
 /// ([`De::integer`]).
 macro_rules! integers {
@@ -281,12 +219,6 @@ impl<'de> de::Deserializer<'de> for De<'_> {
     type Error = Error;
 
     fn deserialize_any<V: Visitor<'de>>(self, v: V) -> Result<V::Value, Error> {
-        if let Some(n) = self.int64() {
-            return match n? {
-                Int64::Signed(i) => v.visit_i64(i),
-                Int64::Unsigned(u) => v.visit_u64(u),
-            };
-        }
         if let Some(i) = self.elt {
             return self.scalar(i, v);
         }

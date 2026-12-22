@@ -11,9 +11,7 @@
 
 use std::fmt;
 
-use super::{
-    Bound, CharacterType, DoubleType, FieldDef, FieldType, IntegerType, Logic, Number, Resolve,
-};
+use super::{Bound, CharacterType, DoubleType, FieldDef, FieldType, IntegerType, Logic, Resolve};
 use crate::diagnostic::call::CallExpr;
 use crate::diagnostic::messages::{Message, string_literal};
 use crate::name::QualifiedName;
@@ -242,11 +240,8 @@ pub enum BuildError {
         /// The variant's name.
         name: String,
     },
-    /// `int64()` in a rule that does not hold the decimal digits of one
-    /// integer.
-    Int64,
     /// A form that the reader of the dialect refuses
-    /// ([`crate::rules::read()`]): `int64()` beyond R8's integers, and a rule's path that holds no name
+    /// ([`crate::rules::read()`]): a rule's path that holds no name
     /// or a name that is not a column name ([`crate::name::is_column_name`]),
     /// such as `a$""` in R. The code and the fault are the reader's, as a
     /// document's rule of the same form gives them.
@@ -443,10 +438,6 @@ impl Message for BuildError {
             BuildError::NotVariant { name } => {
                 format!("Variant `{name}` is a {} call.", s.function("R8::variant"))
             }
-            BuildError::Int64 => format!(
-                "`text` of {} is the decimal digits of one integer of 64 bits, with an optional leading `-`.",
-                s.function("R8::int64")
-            ),
             BuildError::VariantName => format!(
                 "is_variant() names the variant as a string: is_variant(kernel, {}).",
                 string_literal(s, "Rbf")
@@ -473,7 +464,7 @@ impl fmt::Display for BuildError {
 impl BuildError {
     /// The codes that [`BuildError::code`] gives, each an entry of the
     /// catalog (`crate::diagnostic::catalog`).
-    pub const CODES: [&'static str; 48] = [
+    pub const CODES: [&'static str; 47] = [
         "number_invalid",
         "integer_invalid",
         "count_invalid",
@@ -515,7 +506,6 @@ impl BuildError {
         "default_not_value",
         "column_outside_table",
         "variant_invalid",
-        "int64_text_invalid",
         "rule_operation",
         "rule_operator",
         "rule_truncated_remainder",
@@ -573,7 +563,6 @@ impl BuildError {
             BuildError::DefaultNotValue => "default_not_value",
             BuildError::ColumnOutsideTable => "column_outside_table",
             BuildError::NotVariant { .. } => "variant_invalid",
-            BuildError::Int64 => "int64_text_invalid",
             BuildError::Rule(f) => f.code(),
         }
     }
@@ -840,7 +829,7 @@ pub fn vec(
 pub fn lengths(
     min_length: Option<f64>,
     max_length: Option<f64>,
-) -> Built<(Option<u64>, Option<u64>)> {
+) -> Built<(Option<u32>, Option<u32>)> {
     let min_length = min_length.map(|x| count(x, "min_length")).transpose()?;
     let max_length = max_length.map(|x| count(x, "max_length")).transpose()?;
     if let (Some(lo), Some(hi)) = (min_length, max_length)
@@ -848,7 +837,7 @@ pub fn lengths(
     {
         return Err(BuildError::LengthOrder);
     }
-    Ok((min_length.map(u64::from), max_length.map(u64::from)))
+    Ok((min_length, max_length))
 }
 
 /// `option(inner)`.
@@ -998,33 +987,6 @@ pub fn variant_kind(
         Some(of) => super::VariantKind::Newtype { of },
         None if fields.is_empty() => super::VariantKind::Unit,
         None => super::VariantKind::Struct { fields, rules },
-    })
-}
-
-/// The text of `int64()`: the decimal digits of one integer of 64 bits, with
-/// an optional leading `-`; a number from 0 is unsigned.
-pub fn int64_number(text: &str) -> Built<Number> {
-    let digits = text.strip_prefix('-').unwrap_or(text);
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(BuildError::Int64);
-    }
-    text.parse::<i64>()
-        .map(|i| u64::try_from(i).map_or(Number::I64(i), Number::U64))
-        .or_else(|_| text.parse::<u64>().map(Number::U64))
-        .map_err(|_| BuildError::Int64)
-}
-
-/// `int64()` in a rule: the integer of the text `text`, of R8's integers
-/// ([`crate::rules::INTEGER_MIN`] to `i32::MAX`); a number beyond them is
-/// the reader's `rule_number`, with the hint of the double.
-/// spec: R8/class-system#rules
-pub fn int64_constant(text: &str) -> Built<Logic> {
-    let tree = crate::tree::Tree::Num(int64_number(text)?);
-    crate::rules::read(&tree, "").map_err(|errors| {
-        match errors.into_iter().next().map(|e| *e.fault) {
-            Some(crate::rules::Fault::Read(f)) => BuildError::Rule(f),
-            _ => BuildError::Int64,
-        }
     })
 }
 
@@ -1324,7 +1286,6 @@ mod tests {
             BuildError::DefaultNotValue,
             BuildError::ColumnOutsideTable,
             BuildError::NotVariant { name: text() },
-            BuildError::Int64,
             BuildError::Rule(ReadFault::Members(2)),
             BuildError::Rule(ReadFault::operator("nope")),
             BuildError::Rule(ReadFault::TruncatedRemainder),

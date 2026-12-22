@@ -30,16 +30,6 @@ fn to_json(x: &Robj, path: &str) -> Result<Value> {
             Value::Array(items)
         }
     };
-    // `int64()`: an integer beyond 2^53, as its decimal digits.
-    if x.inherits("r8_int64") {
-        let text =
-            crate::utf8::one(x).ok_or_else(|| fail(format!("{path}: int64() holds one string")))?;
-        return text
-            .parse::<i64>()
-            .map(Value::from)
-            .or_else(|_| text.parse::<u64>().map(Value::from))
-            .map_err(|_| fail(format!("{path}: int64() holds the digits of one integer")));
-    }
     // An integer beyond R's range that `r8_json_parse()` read.
     if x.inherits("json_number") {
         let text = crate::utf8::one(x).unwrap_or_default();

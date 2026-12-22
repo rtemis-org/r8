@@ -1486,11 +1486,6 @@ class: r8_error_inherited_field_changed r8_declaration_error r8_error error cond
 kind: declaration
 `gen_changed::Window` changes `sensitive` and `description` of the inherited field `lo`; an R declaration changes an inherited field's default only. [inherited_field_changed]
 
-## int64_text_invalid (error)
-class: r8_error_int64_text_invalid r8_declaration_error r8_error error condition
-kind: declaration
-`text` of int64() is the decimal digits of one integer of 64 bits, with an optional leading `-`. [int64_text_invalid]
-
 ## json_not_utf8 (error)
 class: r8_error_json_not_utf8 r8_type_error r8_error error condition
 kind: type

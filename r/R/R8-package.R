@@ -119,7 +119,6 @@
 #' | [column()] | 'shiny' | `R8::column()`, `shiny::column()` |
 #' | [each()] | 'plyr' | `R8::each()`, `plyr::each()` |
 #' | [field()] | 'arrow', 'rtemis.llm', 'seewave', 'vctrs' | `R8::field()`, `arrow::field()`, `vctrs::field()` |
-#' | [int64()] | 'arrow' | `R8::int64()`, `arrow::int64()` |
 #' | [new_function()] | 'rlang' | `R8::new_function()`, `rlang::new_function()` |
 #' | [params()] | 'S4Vectors' | `R8::params()`, `S4Vectors::params()` |
 #' | [Print][standard_traits] | 'lava' | `R8::Print`, `lava::Print` |

@@ -533,38 +533,51 @@ fn json_text_inside_a_hosts_scope_reads_the_json_form() {
     assert!(matches!(member(&host, "i"), Tree::Object(_)));
 }
 
-/// A whole number beyond R8's integers that a host's deserializer gives as an
-/// integer reads as a count in serde's buffer of a tagged type, and as the
-/// double that the host holds at a place without a declared type; outside the
-/// scope, and in a host's form of larger integers, it stays an integer.
+/// A count of a type reads a whole double of a host's form, as R holds a count
+/// from 2^31, through serde's buffer of a tagged type; a document's count is an
+/// integer. Either is at most 4,294,967,295.
 #[test]
-fn a_hosts_whole_double_reads_as_a_count_and_as_a_double() {
+fn a_hosts_whole_double_reads_as_a_count() {
     use crate::ir::json::forms::FieldTypeForm;
-    for n in [2_147_483_648_u64, 4_294_967_295] {
-        let ty = json!({"kind": "vec", "element": {"kind": "double"}, "max_length": n});
-        let form: FieldTypeForm = in_host_form_of_32_bits(|| serde_json::from_value(ty)).unwrap();
-        assert!(
-            matches!(form, FieldTypeForm::Vec { max_length: Some(m), .. } if m == n),
-            "{n}"
-        );
-        let tree = || untyped(json!(n)).unwrap();
+    let read = |ty: &serde_json::Value| serde_json::from_value::<FieldTypeForm>(ty.clone());
+    let element = json!({"kind": "double"});
+    for (kind, member) in [
+        ("vec", "min_length"),
+        ("vec", "max_length"),
+        ("matrix", "nrow"),
+        ("matrix", "ncol"),
+        ("sparse_matrix", "nrow"),
+        ("sparse_matrix", "ncol"),
+        ("array", "dim"),
+    ] {
+        let of = |n: serde_json::Value| {
+            let n = if member == "dim" { json!([n, 2]) } else { n };
+            json!({"kind": kind, "element": element, member: n})
+        };
+        for n in [2_147_483_647_u32, 2_147_483_648, u32::MAX] {
+            let (whole, double) = (of(json!(n)), of(json!(f64::from(n))));
+            let form = read(&whole).unwrap();
+            assert_eq!(serde_json::to_value(form).unwrap(), whole, "{member}");
+            let host = in_host_form(|| read(&double)).unwrap();
+            assert_eq!(serde_json::to_value(host).unwrap(), whole, "{member}");
+            assert!(read(&double).is_err(), "{member}");
+        }
+        let refusal = |n: serde_json::Value| read(&of(n)).err().unwrap().to_string();
         assert_eq!(
-            in_host_form_of_32_bits(tree),
-            Tree::Num(Number::F64(n as f64))
+            refusal(json!(4_294_967_296_u64)),
+            "invalid value: integer `4294967296`, expected u32"
         );
-        let exact = || serde_json::from_value::<Tree>(json!(n)).unwrap();
-        assert_eq!(exact(), Tree::Num(Number::U64(n)));
-        assert_eq!(in_host_form(exact), Tree::Num(Number::U64(n)));
+        assert_eq!(
+            refusal(json!(-1)),
+            "invalid value: integer `-1`, expected u32"
+        );
+        for n in [json!(4_294_967_296_f64), json!(1.5), json!(-1.0)] {
+            assert!(
+                in_host_form(|| read(&of(n.clone()))).is_err(),
+                "{member} {n}"
+            );
+        }
     }
-    // R8's own integers, and those beyond 2^53, keep their kind.
-    for n in [i64::from(i32::MAX), -i64::from(i32::MAX), (1 << 53) + 1] {
-        assert_eq!(in_host_form_of_32_bits(|| host_double(n)), None, "{n}");
-    }
-    assert_eq!(
-        in_host_form_of_32_bits(|| host_double(-(1 << 31))),
-        Some(-2147483648.0)
-    );
-    assert_eq!(host_double(1 << 31), None);
 }
 
 /// An extension's value in a host's form keeps each number's kind, and a map

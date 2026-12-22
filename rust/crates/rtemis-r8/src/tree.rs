@@ -268,9 +268,6 @@ impl<'de> Visitor<'de> for TreeVisitor {
         Ok(Tree::Bool(v))
     }
     fn visit_i64<E: de::Error>(self, v: i64) -> Result<Tree, E> {
-        if let Some(d) = crate::semi_structured::host_double(v) {
-            return Ok(Tree::Num(Number::F64(d)));
-        }
         Ok(Tree::Num(if v >= 0 {
             Number::U64(v as u64)
         } else {
@@ -278,9 +275,6 @@ impl<'de> Visitor<'de> for TreeVisitor {
         }))
     }
     fn visit_u64<E: de::Error>(self, v: u64) -> Result<Tree, E> {
-        if let Some(d) = (i64::try_from(v).ok()).and_then(crate::semi_structured::host_double) {
-            return Ok(Tree::Num(Number::F64(d)));
-        }
         Ok(Tree::Num(Number::U64(v)))
     }
     fn visit_f64<E: de::Error>(self, v: f64) -> Result<Tree, E> {

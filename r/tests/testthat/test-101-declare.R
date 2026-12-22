@@ -764,17 +764,8 @@ test_that("a field's extensions are values of type_semi_structured(), each refus
 })
 
 test_that("a rule's whole number is one of R's integers", {
-  r <- rule(a < int64("5"), description = "m", id = "SMALL")
+  r <- rule(a < 5L, description = "m", id = "SMALL")
   expect_identical(r$invariant[["<"]][[2L]], 5L)
-  e <- expect_error(
-    rule(a < int64("9007199254740993"), description = "m", id = "BIG2"),
-    class = "r8_error_rule_number"
-  )
-  expect_match(
-    conditionMessage(e),
-    "write `9007199254740993.0`, a double",
-    fixed = TRUE
-  )
   # An expression in R8's JSON form: a plain number is a double, and
   # `{"$integer": n}` an integer.
   constant <- function(text) {
@@ -797,26 +788,6 @@ test_that("a rule's whole number is one of R's integers", {
     unwrap(r8_logic_parse('{"!": {"val": ["a"]}}')), # rewrite-operands: keep
     class = "r8_error_rule_operands_form"
   )
-  expect_error(int64("1.5"), class = "r8_error_int64_text_invalid")
-  # The text of int64() is one integer of 64 bits, in R and in a rule alike.
-  expect_identical(
-    unclass(int64("-9223372036854775808")),
-    "-9223372036854775808"
-  )
-  expect_identical(
-    unclass(int64("18446744073709551615")),
-    "18446744073709551615"
-  )
-  expect_error(
-    int64("18446744073709551616"),
-    class = "r8_error_int64_text_invalid"
-  )
-  expect_error(
-    rule(a < int64("18446744073709551616"), description = "m", id = "BIG3"),
-    class = "r8_error_int64_text_invalid"
-  )
-  expect_error(int64(NA_character_), class = "r8_error_int64_text_invalid")
-  expect_error(int64(1), class = "r8_error_int64_text_invalid")
 })
 
 test_that("a declaration's lists of no IR form give declaration_not_read", {

@@ -625,7 +625,7 @@ fn element(x: SEXP) -> Built<Robj> {
 /// A member of a container: an R object (the element type), or an IR value.
 enum Member<'a> {
     Object(&'a Robj),
-    Count(u64),
+    Count(u32),
     Counts(&'a [u32]),
     Flag,
     Keys(&'a rtemis_r8::ir::CharacterType),
@@ -922,8 +922,8 @@ fn r8_ft_matrix(r#type: Robj, nrow: Robj, ncol: Robj, dim: Robj, kind: crate::ut
             },
             &[
                 ("element", Some(Member::Object(&el))),
-                ("nrow", nrow.map(|v| Member::Count(u64::from(v)))),
-                ("ncol", ncol.map(|v| Member::Count(u64::from(v)))),
+                ("nrow", nrow.map(Member::Count)),
+                ("ncol", ncol.map(Member::Count)),
             ],
         ))
     })();
@@ -1018,8 +1018,8 @@ fn r8_logic(expr: Robj) -> extendr_api::Result<Robj> {
 /// The words of the dialect that R writes beside the spellings of
 /// [`SPELLINGS`]: R's `rule_word_names()` reads them, and [`in_dialect()`]
 /// reads a callee of one of them as the dialect's.
-const WORDS: [&str; 13] = [
-    "int64", "(", "{", "c", "if", "[[", "[", "$", "val", "each", "quote", ".r8_call", ".r8_each",
+const WORDS: [&str; 12] = [
+    "(", "{", "c", "if", "[[", "[", "$", "val", "each", "quote", ".r8_call", ".r8_each",
 ];
 
 /// Whether `name` is a word of the dialect, a spelling of [`SPELLINGS`] or
@@ -1478,13 +1478,6 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
     let rule_function = symbol_name(f);
     let a = args(x);
     match rule_function.as_str() {
-        "int64" => match a.as_slice() {
-            [t] if sexptype(*t) == SEXPTYPE::STRSXP && xlen(*t) == 1 => {
-                let text = string_elt(*t, 0).ok_or(BuildError::Int64)?;
-                build::int64_constant(&text)
-            }
-            _ => Err(BuildError::Int64),
-        },
         // `(` and `{` of one expression are that expression, as R evaluates them.
         "(" | "{" => match a.as_slice() {
             [e] => logic(*e),

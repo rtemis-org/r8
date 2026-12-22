@@ -13,9 +13,11 @@ type_vec(type, ..., min_length = NULL, max_length = NULL, unique = FALSE)
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
-\item{min_length}{Optional Integer: Fewest elements; \code{NULL} for no fewest.}
+\item{min_length}{Optional Integer: Fewest elements, from 0 to 4,294,967,295;
+\code{NULL} for no fewest.}
 
-\item{max_length}{Optional Integer: Most elements; \code{NULL} for no most.}
+\item{max_length}{Optional Integer: Most elements, from 0 to 4,294,967,295;
+\code{NULL} for no most.}
 
 \item{unique}{Logical: Elements are distinct.}
 }

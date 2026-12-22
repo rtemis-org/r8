@@ -476,9 +476,6 @@ thread_local! {
     /// Whether this thread reads in a host's form: inside [`in_host_form`]
     /// and outside an inner [`in_json_form`].
     static HOST_FORM: Cell<bool> = const { Cell::new(false) };
-    /// Whether that host's integers hold 32 bits: inside
-    /// [`in_host_form_of_32_bits`].
-    static HOST_32_BITS: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Runs `read` with `flag` set to `on`, and restores its enclosing value when
@@ -510,24 +507,10 @@ pub fn in_host_form<T>(read: impl FnOnce() -> T) -> T {
     scoped(&HOST_FORM, true, read)
 }
 
-/// [`in_host_form`] of a host whose integers hold 32 bits, as R's do, and
-/// which holds a larger whole number as a double. Its deserializer gives a
-/// whole double beyond R8's integers and within 2^53 as an integer, so that a
-/// count, such as `max_length` or `nrow`, reads it from serde's buffer, which
-/// gives a double to no integer; a tree inside the scope reads that integer as
-/// the double that the host holds.
-/// spec: R8/class-system#ir-document
-pub fn in_host_form_of_32_bits<T>(read: impl FnOnce() -> T) -> T {
-    in_host_form(|| scoped(&HOST_32_BITS, true, read))
-}
-
-/// `number -> double`: the double that a host holds the whole number `v` as,
-/// where [`in_host_form_of_32_bits`] reads and `v` is beyond R8's integers and
-/// within 2^53; `None` for any other.
-pub(crate) fn host_double(v: i64) -> Option<f64> {
-    let beyond = !(i64::from(crate::rules::INTEGER_MIN)..=i64::from(i32::MAX)).contains(&v);
-    let host = || HOST_FORM.with(Cell::get) && HOST_32_BITS.with(Cell::get);
-    (beyond && v.unsigned_abs() <= 1 << 53 && host()).then_some(v as f64)
+/// Whether this thread reads in a host's form: inside [`in_host_form`] and
+/// outside an inner [`in_json_form`].
+pub(crate) fn reads_host_form() -> bool {
+    HOST_FORM.with(Cell::get)
 }
 
 /// Runs `read`, a reader of a document inside a host's deserialization, such
@@ -544,7 +527,7 @@ pub fn in_json_form<T>(read: impl FnOnce() -> T) -> T {
 /// human-readable format, such as JSON text, outside [`in_host_form`] or
 /// inside an inner [`in_json_form`].
 pub fn reads_json_form<'de, D: Deserializer<'de>>(d: &D) -> bool {
-    d.is_human_readable() && !HOST_FORM.with(Cell::get)
+    d.is_human_readable() && !reads_host_form()
 }
 
 /// The tree at a place where no declared type decides a number's kind, read

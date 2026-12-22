@@ -56,7 +56,7 @@ pub(crate) enum Bounds {
     /// `min` and `max` of a double.
     Double(f64, f64),
     /// `min_length` and `max_length` of a vector.
-    Length(u64, u64),
+    Length(u32, u32),
 }
 
 /// The trait or the generic that declares a method, as a problem names it.

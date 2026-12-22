@@ -2,10 +2,10 @@
 //! own derives write a declaration as the R lists the declaration functions
 //! build. A map or a struct is a named list, a sequence an unnamed list, a
 //! scalar a length-one vector, `null` and an absent value `NULL`. An integer
-//! within R's integer range is an integer, another integer of magnitude at
-//! most 2^53 a whole double, which R holds exactly, and any other integer a
-//! string of its decimal digits of class `r8_int64`, which `irde` reads back
-//! exactly. A number with a fraction is a double.
+//! within R's integer range is an integer, and another integer of magnitude
+//! at most 2^53 a whole double, which R holds exactly; a larger one is
+//! refused. The IR's integers hold 32 bits, and a plan's counts of rows and
+//! columns stay within 2^53. A number with a fraction is a double.
 //!
 //! The writer allocates through R's C API. Each open list holds one slot of
 //! R's protection stack, released in the order the lists were opened, and
@@ -139,25 +139,22 @@ fn logical(b: bool) -> SEXP {
     }
 }
 
-/// An `int64()` object: the decimal digits of an integer beyond 2^53.
-fn int64(text: &str) -> SEXP {
-    unsafe {
-        let out = Rf_protect(string(text));
-        let class = Rf_protect(string("r8_int64"));
-        Rf_setAttrib(out, sym_class(), class);
-        Rf_unprotect(2);
-        out
+/// An integer of 32 bits as R holds it: an integer within R's range, and a
+/// whole double beyond it, exact.
+fn integer(n: impl Into<f64> + TryInto<i32> + Copy) -> SEXP {
+    match n.try_into() {
+        Ok(i) if i != i32::MIN => int(i),
+        _ => real(n.into()),
     }
 }
 
-/// The largest magnitude of an integer that every double holds exactly.
-const EXACT_DOUBLE: u64 = 1 << 53;
-
-fn integer(n: i64) -> SEXP {
+/// An integer of 64 bits as R holds it: an integer within R's range, a whole
+/// double up to 2^53 in magnitude, and an error beyond it
+/// (`rtemis_r8::problem::r::r_whole()`).
+fn wide(n: i128) -> Out {
     match i32::try_from(n) {
-        Ok(i) if i != i32::MIN => int(i),
-        _ if n.unsigned_abs() <= EXACT_DOUBLE => real(n as f64),
-        _ => int64(&n.to_string()),
+        Ok(i) => Ok(integer(i)),
+        Err(_) => rtemis_r8::problem::r::r_whole(n).map(real).map_err(Error),
     }
 }
 
@@ -301,28 +298,28 @@ impl ser::Serializer for Ser {
         Ok(logical(v))
     }
     fn serialize_i8(self, v: i8) -> Out {
-        Ok(integer(v.into()))
-    }
-    fn serialize_i16(self, v: i16) -> Out {
-        Ok(integer(v.into()))
-    }
-    fn serialize_i32(self, v: i32) -> Out {
-        Ok(integer(v.into()))
-    }
-    fn serialize_i64(self, v: i64) -> Out {
         Ok(integer(v))
     }
+    fn serialize_i16(self, v: i16) -> Out {
+        Ok(integer(v))
+    }
+    fn serialize_i32(self, v: i32) -> Out {
+        Ok(integer(v))
+    }
+    fn serialize_i64(self, v: i64) -> Out {
+        wide(v.into())
+    }
     fn serialize_u8(self, v: u8) -> Out {
-        Ok(integer(v.into()))
+        Ok(integer(v))
     }
     fn serialize_u16(self, v: u16) -> Out {
-        Ok(integer(v.into()))
+        Ok(integer(v))
     }
     fn serialize_u32(self, v: u32) -> Out {
-        Ok(integer(v.into()))
+        Ok(integer(v))
     }
     fn serialize_u64(self, v: u64) -> Out {
-        Ok(i64::try_from(v).map_or_else(|_| int64(&v.to_string()), integer))
+        wide(v.into())
     }
     fn serialize_f32(self, v: f32) -> Out {
         Ok(real(f64::from(v)))

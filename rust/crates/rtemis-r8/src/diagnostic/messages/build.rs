@@ -57,7 +57,6 @@ pub const KEYS: &[&str] = &[
     "default_not_value",
     "column_outside_table",
     "variant_invalid",
-    "int64_text_invalid",
     "rule_operation",
     "rule_operator",
     "rule_truncated_remainder",
@@ -139,7 +138,6 @@ fn read(key: &str, src: &dyn FactSource) -> Result<BuildError, FactError> {
         "variant_invalid" => BuildError::NotVariant {
             name: text("name")?,
         },
-        "int64_text_invalid" => BuildError::Int64,
         code if crate::rules::READ_CODES.contains(&code) => {
             BuildError::Rule(read_fault(code, src)?)
         }

@@ -60,6 +60,6 @@ test_that("each name of the help page of shared names is an export of R8", {
     text,
     gregexpr("R8::[A-Za-z_][A-Za-z0-9_.]*", text)
   )[[1L]])
-  expect_true(length(named) >= 10L)
+  expect_true(length(named) >= 9L)
   expect_true(all(sub("^R8::", "", named) %in% getNamespaceExports("R8")))
 })

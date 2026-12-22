@@ -735,10 +735,10 @@ pub fn field_type(ty: &FieldType) -> Option<CallExpr> {
         } => {
             a.push(("type", field_type(element)?));
             if let Some(n) = min_length {
-                a.push(("min_length", CallExpr::from(*n)));
+                a.push(("min_length", CallExpr::from(u64::from(*n))));
             }
             if let Some(n) = max_length {
-                a.push(("max_length", CallExpr::from(*n)));
+                a.push(("max_length", CallExpr::from(u64::from(*n))));
             }
             flag(&mut a, "unique", *unique);
             "R8::vec"

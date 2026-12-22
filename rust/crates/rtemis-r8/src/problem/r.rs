@@ -70,7 +70,7 @@ pub const FIELD_TYPES: [&str; 28] = [
 
 /// The functions of R8 and R8.io that declare, whose R name is the name itself;
 /// every other function of theirs in lower case is `r8` and the name in R.
-pub const DECLARING: [&str; 20] = [
+pub const DECLARING: [&str; 19] = [
     "arg",
     "calc",
     "calcs",
@@ -83,7 +83,6 @@ pub const DECLARING: [&str; 20] = [
     "impl_method",
     "implement",
     "implement<-",
-    "int64",
     "limits",
     "params",
     "rule",
@@ -171,6 +170,20 @@ pub fn r_string_refusal(s: &str) -> Option<String> {
             Unspellable::NulInString.noun()
         )
     })
+}
+
+/// `integer -> double`: the whole double that R holds the integer `n` as,
+/// exact up to 2^53 in magnitude, and beyond it the refusal that a writer of
+/// R's objects gives, since a double there may stand for a neighbor of `n`.
+/// spec: R8/class-system#declaring-types
+pub fn r_whole(n: i128) -> Result<f64, String> {
+    if n.unsigned_abs() <= u128::from(crate::ir::EXACT_DOUBLE) {
+        Ok(n as f64)
+    } else {
+        Err(format!(
+            "{n} is beyond 2^53, up to which R holds every integer exactly"
+        ))
+    }
 }
 
 /// The first constant of `e`, in the order of its operands, that R's source
@@ -1853,5 +1866,20 @@ mod tests {
             Some("\"a\\0b\" is a string that holds U+0000, which no R string holds")
         );
         assert_eq!(r_string_refusal("a\u{1}b"), None);
+    }
+
+    /// R holds an integer as a whole double up to 2^53 in magnitude.
+    #[test]
+    fn an_integer_beyond_the_exact_doubles_is_refused() {
+        for n in [0, 1 << 31, (1 << 32) - 1, 1 << 53, -(1 << 53)] {
+            assert_eq!(r_whole(n).map(|d| d as i128), Ok(n));
+        }
+        assert_eq!(
+            r_whole((1 << 53) + 1),
+            Err(
+                "9007199254740993 is beyond 2^53, up to which R holds every integer exactly".into()
+            )
+        );
+        assert!(r_whole(u64::MAX.into()).is_err() && r_whole(i64::MIN.into()).is_err());
     }
 }

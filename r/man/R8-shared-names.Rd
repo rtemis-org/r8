@@ -19,7 +19,6 @@ exports.
    \code{\link[=column]{column()}} \tab 'shiny' \tab \code{R8::column()}, \code{shiny::column()} \cr
    \code{\link[=each]{each()}} \tab 'plyr' \tab \code{R8::each()}, \code{plyr::each()} \cr
    \code{\link[=field]{field()}} \tab 'arrow', 'rtemis.llm', 'seewave', 'vctrs' \tab \code{R8::field()}, \code{arrow::field()}, \code{vctrs::field()} \cr
-   \code{\link[=int64]{int64()}} \tab 'arrow' \tab \code{R8::int64()}, \code{arrow::int64()} \cr
    \code{\link[=new_function]{new_function()}} \tab 'rlang' \tab \code{R8::new_function()}, \code{rlang::new_function()} \cr
    \code{\link[=params]{params()}} \tab 'S4Vectors' \tab \code{R8::params()}, \code{S4Vectors::params()} \cr
    \link[=standard_traits]{Print} \tab 'lava' \tab \code{R8::Print}, \code{lava::Print} \cr

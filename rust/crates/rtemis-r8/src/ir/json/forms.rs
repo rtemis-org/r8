@@ -13,8 +13,10 @@
 //! spec: R8/class-system#ir-document
 
 use std::collections::BTreeMap;
+use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use serde::de::{self, Unexpected, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 #[cfg(feature = "schema")]
 use serde_json::Value;
 
@@ -40,6 +42,55 @@ fn extensions_or_none<'de, D: serde::Deserializer<'de>>(
 ) -> Result<Option<Box<Extensions>>, D::Error> {
     let m = Extensions::deserialize(d)?;
     Ok((!m.is_empty()).then(|| Box::new(m)))
+}
+
+/// A count of a type (`min_length`, `max_length`, `nrow`, `ncol`, and an
+/// extent of `dim`): a whole number from 0 to 4,294,967,295. A document writes
+/// an integer; a host's form may hold a whole double as well
+/// ([`crate::semi_structured::in_host_form`]), as R holds a count from 2^31,
+/// which serde's buffer of a tagged type gives as a double.
+/// spec: R8/class-system#ir-document
+struct Count(u32);
+
+impl<'de> Deserialize<'de> for Count {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl Visitor<'_> for V {
+            type Value = Count;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("u32")
+            }
+            fn visit_u64<E: de::Error>(self, v: u64) -> Result<Count, E> {
+                (u32::try_from(v).map(Count))
+                    .map_err(|_| E::invalid_value(Unexpected::Unsigned(v), &self))
+            }
+            fn visit_i64<E: de::Error>(self, v: i64) -> Result<Count, E> {
+                (u32::try_from(v).map(Count))
+                    .map_err(|_| E::invalid_value(Unexpected::Signed(v), &self))
+            }
+            fn visit_f64<E: de::Error>(self, v: f64) -> Result<Count, E> {
+                let whole = v.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&v);
+                if whole && crate::semi_structured::reads_host_form() {
+                    Ok(Count(v as u32))
+                } else {
+                    Err(E::invalid_type(Unexpected::Float(v), &self))
+                }
+            }
+        }
+        // serde's buffer gives a double to no integer method.
+        d.deserialize_any(V)
+    }
+}
+
+/// The [`Count`] of a member, or `None` for `null`.
+fn count<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
+    Ok(Option::<Count>::deserialize(d)?.map(|c| c.0))
+}
+
+/// The [`Count`]s of a member, or `None` for `null`.
+fn counts<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Box<[u32]>>, D::Error> {
+    let xs = Option::<Vec<Count>>::deserialize(d)?;
+    Ok(xs.map(|xs| xs.into_iter().map(|c| c.0).collect()))
 }
 
 /// The declarations of one namespace.
@@ -697,10 +748,18 @@ pub enum FieldTypeForm {
     Matrix {
         /// The element type.
         element: Box<FieldTypeForm>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "count"
+        )]
         /// The number of rows, when declared.
         nrow: Option<u32>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "count"
+        )]
         /// The number of columns, when declared.
         ncol: Option<u32>,
     },
@@ -708,7 +767,11 @@ pub enum FieldTypeForm {
     Array {
         /// The element type.
         element: Box<FieldTypeForm>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "counts"
+        )]
         /// The extent of each dimension, when declared.
         dim: Option<Box<[u32]>>,
     },
@@ -717,10 +780,18 @@ pub enum FieldTypeForm {
     SparseMatrix {
         /// The element type.
         element: Box<FieldTypeForm>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "count"
+        )]
         /// The number of rows, when declared.
         nrow: Option<u32>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "count"
+        )]
         /// The number of columns, when declared.
         ncol: Option<u32>,
     },
@@ -775,12 +846,20 @@ pub enum FieldTypeForm {
     Vec {
         /// The element type.
         element: Box<FieldTypeForm>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "count"
+        )]
         /// The fewest elements.
-        min_length: Option<u64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min_length: Option<u32>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "count"
+        )]
         /// The most elements.
-        max_length: Option<u64>,
+        max_length: Option<u32>,
         #[serde(default, skip_serializing_if = "is_false")]
         /// The elements are distinct.
         unique: bool,

@@ -59,7 +59,6 @@ test_that("each exported function's refusal names its function and the user's ca
     impl_method = quote(impl_method(1)),
     `implement<-` = quote(implement(g, P) <- 1),
     type_index_map = quote(type_index_map(1)),
-    int64 = quote(int64(1)),
     new_enum = quote(new_enum(1)),
     new_function = quote(new_function(1, function() 1)),
     new_struct = quote(new_struct(1)),

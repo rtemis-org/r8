@@ -20,7 +20,6 @@ use rtemis_r8::ir::{
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::tree::Exact;
 
 use crate::fieldtype::field_type;
 use crate::rview::{
@@ -83,9 +82,8 @@ fn one_string(x: SEXP) -> Option<String> {
 /// The default `x` of `name`, a field or parameter of type `ty`, as the
 /// literal of its type (`rtemis_r8::ir::Literal::of()`): an R value of the
 /// type, read through the value-access trait after validation.
-/// `int64()` gives an integer by its digits, read by the type. At `type_option()`, `NULL` and, for a
-/// scalar type, its missing value, R's `NA` of any type included, are
-/// [`Literal::Null`].
+/// At `type_option()`, `NULL` and, for a scalar type, its missing value, R's
+/// `NA` of any type included, are [`Literal::Null`].
 /// spec: R8/class-system#typed-literals
 fn default_value(
     x: SEXP,
@@ -98,10 +96,6 @@ fn default_value(
     let literal = |r: Result<Literal, rtemis_r8::ir::LiteralError>| {
         r.map_err(|e| invalid(&format!("{path}{}", e.pointer()), &e.to_string()))
     };
-    if inherits(x, "r8_int64") {
-        let tree = read::<Exact>(x, path)?.0;
-        return literal(Literal::from_tree(&tree, ty, lookup));
-    }
     match ty {
         FieldType::Option { inner }
             if is_null(x) || (inner.is_scalar() && crate::rview::missing_one(x, inner)) =>

@@ -213,49 +213,6 @@ result_columns <- function(columns) {
 } # /R8::result_columns
 
 
-# %% int64 ----
-#' An integer beyond R's range
-#'
-#' Declaration vocabulary, without the `r8_` prefix of operations on values:
-#' an integer of more than 2^53 in magnitude, which neither an R integer nor a
-#' double holds exactly, given as its decimal digits, for a default. R8 writes
-#' such an integer of a declaration in this form. A rule's integers are R's,
-#' from -2147483647 to 2147483647: `int64()` in a rule reads as the integer
-#' within them, and `rule()` refuses one beyond them as `rule_number`.
-#'
-#' @param text Character: The decimal digits of one integer of 64 bits, with
-#'   an optional leading `-`.
-#'
-#' @return An `r8_int64`: the text, of that class.
-#'
-#' @examples
-#' int64("9007199254740993")
-#'
-#' @export
-int64 <- function(text) {
-  problem <- r8_int64_problem(text)
-  if (!is.null(problem)) {
-    r8_raise(problem[["record"]])
-  }
-  structure(text, class = "r8_int64")
-} # /R8::int64
-
-
-# %% print.r8_int64 ----
-#' Print an integer beyond R's range
-#'
-#' @param x An `r8_int64`.
-#' @param ... Passed to `print()` of the text: `output_type` and `theme`.
-#'
-#' @return `x`, invisibly.
-#'
-#' @export
-print.r8_int64 <- function(x, ...) {
-  print(new_r8_text(r8_literal_text("int64", unclass(x))), ...)
-  invisible(x)
-} # /R8::print.r8_int64
-
-
 # %% check_members ----
 #' Checks a named list of members
 #'

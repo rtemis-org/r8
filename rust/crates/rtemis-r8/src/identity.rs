@@ -560,8 +560,8 @@ impl Form {
             } => {
                 self.u8(21);
                 self.field_type(element);
-                self.option(*min_length, Self::u64);
-                self.option(*max_length, Self::u64);
+                self.option(min_length.map(u64::from), Self::u64);
+                self.option(max_length.map(u64::from), Self::u64);
                 self.flag(*unique);
             }
             FieldType::Option { inner } => {

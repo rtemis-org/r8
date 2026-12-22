@@ -490,8 +490,8 @@ pub fn type_source(t: &FieldType, cx: &SourceContext) -> Result<String, SourceEr
             "type_vec",
             vec![
                 Some(type_source(element, cx)?),
-                arg("min_length", min_length.map(|x| format!("{x}L"))),
-                arg("max_length", max_length.map(|x| format!("{x}L"))),
+                arg("min_length", min_length.map(count)),
+                arg("max_length", max_length.map(count)),
                 flag("unique", *unique),
             ],
         ),
@@ -529,8 +529,8 @@ pub fn type_source(t: &FieldType, cx: &SourceContext) -> Result<String, SourceEr
             },
             vec![
                 arg("type", Some(type_source(element, cx)?)),
-                arg("nrow", nrow.map(|x| format!("{x}L"))),
-                arg("ncol", ncol.map(|x| format!("{x}L"))),
+                arg("nrow", nrow.map(count)),
+                arg("ncol", ncol.map(count)),
             ],
         ),
         FieldType::MatrixOf { of } => {
@@ -542,8 +542,7 @@ pub fn type_source(t: &FieldType, cx: &SourceContext) -> Result<String, SourceEr
                 arg("type", Some(type_source(element, cx)?)),
                 arg(
                     "dim",
-                    dim.as_deref()
-                        .map(|d| vector(d.iter().map(|x| format!("{x}L")))),
+                    dim.as_deref().map(|d| vector(d.iter().copied().map(count))),
                 ),
             ],
         ),
@@ -575,6 +574,15 @@ pub fn type_source(t: &FieldType, cx: &SourceContext) -> Result<String, SourceEr
         }
         FieldType::TableOf { of } => call("type_table", vec![arg("of", Some(refs.type_ref(of)?))]),
     })
+}
+
+/// `count -> source`: an R integer, and from 2^31, which no R integer holds, a
+/// whole double, which R8 reads as the count.
+fn count(n: u32) -> String {
+    match i32::try_from(n) {
+        Ok(_) => format!("{n}L"),
+        Err(_) => n.to_string(),
+    }
 }
 
 /// `values -> source`: one value as itself, and several or none as `c(...)`.
@@ -886,7 +894,7 @@ pub fn struct_source(
     if !t.description.is_empty() {
         args.push(format!("description = {}", r_string(&t.description)));
     }
-    args.push(format!("version = {}L", t.version));
+    args.push(format!("version = {}", count(t.version)));
     if !rules.is_empty() {
         args.push(format!("rules = {}", rules_source(&rules, "  ", cx)?));
     }
@@ -1029,7 +1037,7 @@ pub fn enum_source(
         args.push(format!("description = {}", r_string(&t.description)));
     }
     args.push(format!("tag = {}", r_string(t.tag.as_str())));
-    args.push(format!("version = {}L", t.version));
+    args.push(format!("version = {}", count(t.version)));
     if rust_stored {
         args.push("storage = \"rust\"".to_string());
     }
@@ -1782,6 +1790,15 @@ mod tests {
             (
                 json!({"kind": "array", "element": {"kind": "raw"}, "dim": [2, 3]}),
                 "R8::type_array(type = R8::type_raw(), dim = c(2L, 3L))",
+            ),
+            // A count that no R integer holds is a double.
+            (
+                json!({"kind": "array", "element": {"kind": "raw"}, "dim": [2_147_483_647, 2_147_483_648_u32]}),
+                "R8::type_array(type = R8::type_raw(), dim = c(2147483647L, 2147483648))",
+            ),
+            (
+                json!({"kind": "vec", "element": {"kind": "raw"}, "max_length": u32::MAX}),
+                "R8::type_vec(R8::type_raw(), max_length = 4294967295)",
             ),
             (
                 json!({"kind": "table", "columns": [], "open": true}),

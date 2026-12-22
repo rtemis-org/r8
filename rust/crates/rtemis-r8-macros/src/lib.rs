@@ -389,7 +389,7 @@ fn constraint(
         }
         "min_length" | "max_length" => {
             let n: syn::LitInt = meta.value()?.parse()?;
-            let x: u64 = n.base10_parse()?;
+            let x: u32 = n.base10_parse()?;
             quote! { ::std::option::Option::Some(#x) }
         }
         "pattern" => {
@@ -1529,6 +1529,22 @@ mod tests {
                 struct Range { lo: f64 }
             }),
             "a rule ID is no word that R reserves or that Rust cannot escape, such as `NULL`"
+        );
+    }
+
+    /// A length limit is a `u32`: a larger literal is refused at the attribute.
+    #[test]
+    fn a_length_limit_holds_32_bits() {
+        let of = |n: syn::LitInt| -> DeriveInput {
+            parse_quote! {
+                #[r8(namespace = "demo", version = 1)]
+                struct Series { #[r8(max_length = #n)] values: Vec<f64> }
+            }
+        };
+        assert!(expand(&of(parse_quote!(4_294_967_295))).is_ok());
+        assert_eq!(
+            refusal(of(parse_quote!(4_294_967_296))),
+            "number too large to fit in target type"
         );
     }
 

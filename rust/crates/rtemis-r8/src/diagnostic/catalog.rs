@@ -267,7 +267,6 @@ pub static ENTRIES: &[Entry] = &[
     record("implement_type_invalid", Declaration, Severity::Error),
     record("import_object_missing", Declaration, Severity::Error),
     record("inherited_field_changed", Declaration, Severity::Error),
-    record("int64_text_invalid", Declaration, Severity::Error),
     record("integer_invalid", Declaration, Severity::Error),
     record("length_bounds_reversed", Declaration, Severity::Error),
     record("level_repeated", Declaration, Severity::Error),

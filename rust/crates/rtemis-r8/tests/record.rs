@@ -350,7 +350,7 @@ fn sample_types() -> Vec<FieldType> {
         FieldType::Vec {
             element: Box::new(FieldType::Double(DoubleType::default())),
             min_length: Some(1),
-            max_length: Some(u64::MAX),
+            max_length: Some(u32::MAX),
             unique: true,
         },
         FieldType::Option {
@@ -910,6 +910,38 @@ fn damaged_and_hostile_records_return_errors() {
     let mut overlong = bytes[..at + 4].to_vec();
     overlong.extend_from_slice(&[0x81, 0x00]);
     assert_eq!(record::decode(&reseal(overlong)), Err(RecordError::Varint));
+}
+
+/// A length limit of a record is a varint of at most 32 bits.
+/// spec: R8/class-system#declaration-record
+#[test]
+fn a_length_limit_beyond_32_bits_is_refused() {
+    let t = TypeDef::Struct(StructDef {
+        name: name("Limited"),
+        description: String::new(),
+        version: 1,
+        fields: vec![bare_field(
+            "x",
+            FieldType::Vec {
+                element: Box::new(FieldType::Logical),
+                min_length: None,
+                max_length: Some(u32::MAX),
+                unique: false,
+            },
+        )],
+        extends: None,
+        rules: vec![],
+        extensions: Default::default(),
+    });
+    let ns = name("ns");
+    let bytes = record::encode([(&ns, DeclarationRef::Type(&t))]);
+    assert!(record::decode(&bytes).is_ok());
+    // 2^32 - 1 as a varint, and 2^32 in the same five bytes.
+    let limit = [0xff, 0xff, 0xff, 0xff, 0x0f];
+    let at = (0..bytes.len()).find(|&i| bytes[i..].starts_with(&limit));
+    let mut beyond = bytes;
+    beyond[at.unwrap()..][..5].copy_from_slice(&[0x80, 0x80, 0x80, 0x80, 0x10]);
+    assert_eq!(record::decode(&reseal(beyond)), Err(RecordError::Varint));
 }
 
 #[test]

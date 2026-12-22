@@ -450,7 +450,7 @@ impl Comparison<'_> {
                 },
             ) => self.within(h, w).or_else(|| {
                 ok(h_min.unwrap_or(0) >= w_min.unwrap_or(0)
-                    && h_max.unwrap_or(u64::MAX) <= w_max.unwrap_or(u64::MAX)
+                    && w_max.is_none_or(|w| h_max.is_some_and(|h| h <= w))
                     && (*h_unique || !*w_unique))
             }),
             (T::BtreeMap { value: h, keys: hk }, T::BtreeMap { value: w, keys: wk })

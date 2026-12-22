@@ -1237,32 +1237,6 @@ fn r8_variant_problem(has_of: bool, has_fields: bool, has_rules: bool) -> Robj {
     }
 }
 
-/// The refusal of the text of `int64()`, or `NULL`: the decimal digits of one
-/// integer of 64 bits, with an optional leading `-`
-/// (`rtemis_r8::ir::build::int64_number()`), as a rule reads it.
-///
-/// @param text The text given.
-/// @return The record of the refusal, worded by the core, of class
-///   `r8_refused` (`build_refusal()`), or `NULL`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_int64_problem(text: Robj) -> Robj {
-    let x = unsafe { text.get() };
-    let text = (crate::rview::sexptype(x) == extendr_ffi::SEXPTYPE::STRSXP
-        && crate::rview::xlen(x) == 1)
-        .then(|| crate::rview::string_elt(x, 0))
-        .flatten();
-    let parsed = match text {
-        Some(t) => rtemis_r8::ir::build::int64_number(&t).map(|_| ()),
-        None => Err(rtemis_r8::ir::build::BuildError::Int64),
-    };
-    match parsed {
-        Ok(()) => Robj::from(()),
-        Err(e) => crate::fieldtype::build_refusal(&e),
-    }
-}
-
 /// The refusal of a type object given to a declaration, or `NULL`. `like`
 /// of `new_table_type()` is a table type, whose columns the new type takes
 /// first, and no rule and no openness of it, so a rule that it holds, or its
@@ -1414,7 +1388,6 @@ extendr_module! {
     fn r8_claim_namespace;
     fn r8_name_problem;
     fn r8_variant_problem;
-    fn r8_int64_problem;
     fn r8_copied_parts_problem;
     fn r8_columns_refusal;
     fn r8_namespace_owner;

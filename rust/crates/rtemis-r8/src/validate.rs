@@ -2725,7 +2725,8 @@ impl<'l> Validator<'l, '_> {
         self.string_constraints(keys, k, path);
     }
 
-    fn lengths(&mut self, n: usize, min: Option<u64>, max: Option<u64>, path: &P) {
+    fn lengths(&mut self, n: usize, min: Option<u32>, max: Option<u32>, path: &P) {
+        let (min, max) = (min.map(u64::from), max.map(u64::from));
         if let Some(m) = min
             && (n as u64) < m
         {

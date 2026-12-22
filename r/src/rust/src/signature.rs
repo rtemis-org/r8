@@ -302,8 +302,8 @@ impl Element {
 /// that is not ASCII go to the validator.
 struct VectorTest {
     element: Element,
-    min_length: Option<u64>,
-    max_length: Option<u64>,
+    min_length: Option<u32>,
+    max_length: Option<u32>,
     unique: bool,
 }
 
@@ -330,8 +330,8 @@ impl VectorTest {
         // Distinct strings are tested in place; other distinct elements go to
         // the validator.
         let strings = matches!(self.element, Element::Character(_));
-        if self.min_length.is_some_and(|m| len < m)
-            || self.max_length.is_some_and(|m| len > m)
+        if self.min_length.is_some_and(|m| len < m.into())
+            || self.max_length.is_some_and(|m| len > m.into())
             || (self.unique && n > 1 && !strings)
         {
             return false;
@@ -2179,18 +2179,6 @@ fn r8_converter_text(target: crate::utf8::Utf8, sources: Vec<String>) -> List {
     crate::text::text_to_r(&rtemis_r8::callable::converter_text(&target, &sources))
 }
 
-/// The text of a literal of a rule (`rtemis_r8::callable::literal_text()`).
-///
-/// @param kind Character: `"int64"`.
-/// @param text Character: The literal's text.
-/// @return List: The parts of an `r8_text`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_literal_text(kind: crate::utf8::Utf8, text: crate::utf8::Utf8) -> List {
-    crate::text::text_to_r(&rtemis_r8::callable::literal_text(&kind, &text))
-}
-
 /// The return types that the methods of a generic or trait method declare.
 ///
 /// @param trait_name Character: The qualified trait name.
@@ -2219,7 +2207,6 @@ extendr_module! {
     fn r8_function_text;
     fn r8_trait_text;
     fn r8_converter_text;
-    fn r8_literal_text;
     fn r8_check_args;
     fn r8_argument_missing;
     fn r8_check_result;

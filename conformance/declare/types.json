@@ -1368,6 +1368,101 @@
       }
     },
     {
+      "id": "count-at-the-limit",
+      "description": "A count of a type is at most 4,294,967,295, in every host.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {"name": "a", "type": {"kind": "vec", "element": {"kind": "double"}, "min_length": 4294967295}},
+              {"name": "b", "type": {"kind": "vec", "element": {"kind": "double"}, "max_length": 4294967295}},
+              {"name": "c", "type": {"kind": "matrix", "element": {"kind": "double"}, "nrow": 4294967295, "ncol": 4294967295}},
+              {"name": "d", "type": {"kind": "array", "element": {"kind": "double"}, "dim": [4294967295, 2]}}
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "max-length-beyond-32-bits",
+      "description": "A `max_length` of 4,294,967,296 is refused.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {"name": "a", "type": {"kind": "vec", "element": {"kind": "double"}, "max_length": 4294967296}}
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
+      "id": "min-length-beyond-32-bits",
+      "description": "A `min_length` of 4,294,967,296 is refused.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {"name": "a", "type": {"kind": "vec", "element": {"kind": "double"}, "min_length": 4294967296}}
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
+      "id": "nrow-beyond-32-bits",
+      "description": "An `nrow` of 4,294,967,296 is refused.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {"name": "a", "type": {"kind": "matrix", "element": {"kind": "double"}, "nrow": 4294967296}}
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
       "id": "default-integer-tag",
       "description": "A declared type decides a number's kind: `{\"$integer\": n}` as the default of an integer field.",
       "op": "declare",

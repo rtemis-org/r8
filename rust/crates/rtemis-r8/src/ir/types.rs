@@ -672,9 +672,9 @@ pub enum FieldType {
         /// The element type.
         element: Box<FieldType>,
         /// The fewest elements.
-        min_length: Option<u64>,
+        min_length: Option<u32>,
         /// The most elements.
-        max_length: Option<u64>,
+        max_length: Option<u32>,
         /// The elements are distinct.
         unique: bool,
     },

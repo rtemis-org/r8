@@ -906,10 +906,10 @@ pub(crate) fn w_type(w: &mut W, t: &FieldType) {
                 | u8::from(max_length.is_some()) << 1
                 | u8::from(*unique) << 2);
             if let Some(n) = min_length {
-                w.u64(*n);
+                w.u32(*n);
             }
             if let Some(n) = max_length {
-                w.u64(*n);
+                w.u32(*n);
             }
         }
         FieldType::Option { inner } => {
@@ -1943,8 +1943,8 @@ pub(crate) fn r_type(r: &mut R) -> Res<FieldType> {
                 let f = r.flags(0b111, "vec type")?;
                 FieldType::Vec {
                     element,
-                    min_length: if f & 1 != 0 { Some(r.uv()?) } else { None },
-                    max_length: if f & 2 != 0 { Some(r.uv()?) } else { None },
+                    min_length: if f & 1 != 0 { Some(r.u32()?) } else { None },
+                    max_length: if f & 2 != 0 { Some(r.u32()?) } else { None },
                     unique: f & 4 != 0,
                 }
             }
