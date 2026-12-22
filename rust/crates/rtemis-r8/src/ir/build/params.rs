@@ -279,7 +279,8 @@ fn none_of(found: Vec<DeclError>) -> Result<(), Vec<DeclError>> {
 /// parameters is known: the end of the positional parameters, or each
 /// refusal in the order of its check, of the names, of the boundary, of each
 /// call of `arg()`, and of each default. The path of a refusal is the
-/// argument's position, from 0.
+/// argument's position, from 0, and below it `type` or `default` where that
+/// part of the argument is refused.
 /// spec: R8/class-system#parameters
 pub fn check_params<V>(
     spec: &[ParamSpec<V>],
@@ -314,9 +315,9 @@ pub fn check_params<V>(
     let mut found = Vec::new();
     for (i, s) in spec.iter().enumerate() {
         if let ParamSpec::Named { name, value } = s
-            && let Err(m) = check_value(name, value)
+            && let Err((part, m)) = check_value(name, value)
         {
-            found.push(refused(format!("/{i}"), m));
+            found.push(refused(format!("/{i}{part}"), m));
         }
     }
     none_of(found)?;
@@ -412,28 +413,38 @@ fn boundary_of<V>(
     })
 }
 
+/// The refusal of a part of an argument: the part's path below the argument,
+/// `""` for the argument itself, and the refusal.
+type PartRefusal = (&'static str, ArgumentRefusal);
+
 /// The check of what the parameter `name` is given.
-fn check_value<V>(name: &str, value: &ParamValue<V>) -> Result<(), ArgumentRefusal> {
+fn check_value<V>(name: &str, value: &ParamValue<V>) -> Result<(), PartRefusal> {
     let name = name.to_string();
-    match value {
+    let refusal = match value {
         // `argument_name()` refuses an empty value.
-        ParamValue::Empty | ParamValue::Default(_) => Ok(()),
-        ParamValue::Unmatched { condition } => Err(text::ParamArgUnmatched {
+        ParamValue::Empty | ParamValue::Default(_) => return Ok(()),
+        ParamValue::Unmatched { condition } => text::ParamArgUnmatched {
             name,
             condition: condition.clone(),
         }
-        .into()),
-        ParamValue::Nested { expr } => Err(text::ParamArgNested {
+        .into(),
+        ParamValue::Nested { expr } => text::ParamArgNested {
             name,
             expr: Source(expr.clone()),
         }
-        .into()),
-        ParamValue::Arg(a) => check_arg(name, a),
-    }
+        .into(),
+        ParamValue::Arg(a) => {
+            check_arg(&name, a).map_err(|m| ("", m))?;
+            return check_type(name, a.ty.as_ref()).map_err(|m| ("/type", m));
+        }
+    };
+    Err(("", refusal))
 }
 
-/// The check of one call of `arg()`, that of the parameter `name`.
-fn check_arg<V>(name: String, a: &ArgSpec<V>) -> Result<(), ArgumentRefusal> {
+/// The check of one call of `arg()`, that of the parameter `name`, other than
+/// of its type.
+fn check_arg<V>(name: &str, a: &ArgSpec<V>) -> Result<(), ArgumentRefusal> {
+    let name = name.to_string();
     if let Some((given, expr)) = a.others.first() {
         return Err(misplaced(name, a, given, Source(expr.clone())));
     }
@@ -459,14 +470,20 @@ fn check_arg<V>(name: String, a: &ArgSpec<V>) -> Result<(), ArgumentRefusal> {
     if a.default.as_ref().is_some_and(|d| d.calls_arg) {
         return Err(text::ParamDefaultCallsArg { name }.into());
     }
-    match &a.ty {
-        // A description that is empty gives nothing.
-        None if a.default.is_none()
-            && string(&a.description).is_empty()
-            && string(&a.columns_of).is_empty() =>
-        {
-            Err(text::ParamArgEmpty { name }.into())
-        }
+    // A description that is empty gives nothing.
+    if a.ty.is_none()
+        && a.default.is_none()
+        && string(&a.description).is_empty()
+        && string(&a.columns_of).is_empty()
+    {
+        return Err(text::ParamArgEmpty { name }.into());
+    }
+    Ok(())
+}
+
+/// The check of the type `ty` that `arg()` gives the parameter `name`.
+fn check_type(name: String, ty: Option<&TypeSpec>) -> Result<(), ArgumentRefusal> {
+    match ty {
         // `params()` refuses a type that does not read, at its path.
         None | Some(TypeSpec::Type(_) | TypeSpec::Invalid(_)) => Ok(()),
         Some(TypeSpec::Declaration { expr }) => Err(text::ParamTypeIsDeclaration {
@@ -956,9 +973,13 @@ mod tests {
             (of_type(TypeSpec::Other), "param_type_invalid"),
         ];
         for (s, code) in cases {
+            // The refusal of a type stands at the type.
+            let of_the_type = matches!(&s, ParamSpec::Named { value: ParamValue::Arg(a), .. }
+                if a.ty.is_some() && a.ty != typed());
+            let path = if of_the_type { "/1/type" } else { "/1" };
             assert_eq!(
                 refusals(&[bare("x"), s.clone()], ParamsOf::Method),
-                [(code, "/1".to_string())],
+                [(code, path.to_string())],
                 "{s:?}"
             );
         }
