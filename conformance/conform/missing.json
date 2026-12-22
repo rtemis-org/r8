@@ -378,6 +378,26 @@
           }
         ]
       }
+    },
+    {
+      "id": "an-empty-vector-of-na-is-an-empty-factor",
+      "description": "An empty logical vector given for a factor type that states its levels holds no missing cell, and is the empty factor of those levels, stored without a change, whether or not the type admits missing codes.",
+      "op": "conform",
+      "type": "conform_missing::StrictStage",
+      "requires": [
+        "untyped_missing"
+      ],
+      "input": {
+        "stage": {
+          "$na": []
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "stage": []
+        }
+      }
     }
   ]
 }

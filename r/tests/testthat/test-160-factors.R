@@ -448,6 +448,56 @@ test_that("R's NA is the missing value of a factor type", {
   expect_identical(e[["problems"]][["code"]], "type_mismatch")
 })
 
+test_that("logical(0) is the empty factor of a type that states its levels", {
+  for (na in c(FALSE, TRUE)) {
+    G <- type_factor(levels = c("lo", "hi"), ordered = TRUE, na = na)
+    empty <- factor(character(), levels = c("lo", "hi"), ordered = TRUE)
+    one <- factor("lo", levels = c("lo", "hi"), ordered = TRUE)
+    declared <- declare_in(paste0("fac12", na), {
+      S <- new_struct("S", fields = list(g = G))
+      A <- new_table_type("A", columns = list(g = G))
+      takes <- new_function("takes", function(x = arg(G)) x)
+      gives <- new_function(
+        "gives",
+        function(n = arg(type_integer())) logical(0),
+        return_type = G
+      )
+      environment()
+    })
+    # A field, its write, a parameter, a result, and conform.
+    expect_silent(s <- declared$S(g = logical(0)))
+    expect_identical(s$g, empty)
+    v <- declared$S(g = one)
+    expect_silent(v$g <- logical(0))
+    expect_identical(v$g, empty)
+    expect_true(r8equal(v, s))
+    expect_identical(r8hash(v), r8hash(declared$S(g = empty)))
+    expect_silent(expect_identical(declared$takes(logical(0)), empty))
+    expect_silent(expect_identical(declared$gives(1L), empty))
+    expect_silent(
+      conformed <- r8conform(list(g = logical(0)), type = declared$S)
+    )
+    expect_identical(conformed$g, empty)
+    # A column: construction, a write of the whole column, and a raven.
+    expect_silent(a <- declared$A(g = logical(0)))
+    expect_identical(a$g, empty)
+    expect_silent(a$g <- logical(0))
+    expect_identical(a$g, empty)
+    expect_silent(b <- r8set(a, list(g = logical(0))))
+    expect_identical(b$g, empty)
+    expect_silent(
+      r <- r8to_raven(data.frame(g = logical(0)), types = list(g = G))
+    )
+    expect_identical(r$g, empty)
+  }
+  # A type of open levels has none to store it with, as for NA.
+  O <- declare_in("fac12", {
+    new_struct("O", fields = list(f = type_factor_open(na = TRUE)))
+  })
+  e <- expect_error(O(f = logical(0)), class = "r8_error_value_problems")
+  expect_identical(e[["problems"]][["code"]], "type_mismatch")
+})
+
 test_that("a parameter of na = TRUE takes the cells of a factor column with missing cells", {
   d <- r8to_raven(data.frame(
     site = c("u", "u", "v", "v"),

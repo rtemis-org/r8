@@ -1499,11 +1499,13 @@ pub(crate) fn logical_na_alone(x: SEXP) -> bool {
     all
 }
 
-/// Whether `x` is R's logical `NA`, one or several, the missing value of a
-/// factor type of declared levels as of an atomic type. `logical(0)` holds no
-/// missing value. spec: R8/class-system#values-in-r
-pub(crate) fn factor_na_alone(x: SEXP) -> bool {
-    sexptype(x) == SEXPTYPE::LGLSXP && xlen(x) > 0 && logical_na_alone(x)
+/// Whether the factor type of the levels `declared` takes `x`, a logical
+/// vector of `NA` alone, for its missing cells, as an atomic type does, and
+/// `logical(0)` for no cell, whether or not it admits missing cells. An open
+/// factor type (`None`) has no levels to store them with.
+/// spec: R8/class-system#values-in-r
+pub(crate) fn factor_na_alone(x: SEXP, declared: Option<&[Box<str>]>) -> bool {
+    declared.is_some() && logical_na_alone(x)
 }
 
 /// The items `start..end` of the logical vector `x` read as items of another
@@ -1760,7 +1762,7 @@ impl<'a> Access<'a> for RView<'a> {
                 &[]
             }
             // The missing cells of a factor, as R's logical `NA`.
-            FieldType::Factor { .. } if factor_na_alone(x) => &[],
+            FieldType::Factor { .. } if logical_na_alone(x) => &[],
             // A matrix stores the names of its dimensions without their own
             // names. The cached factorizations of a `dgCMatrix`, which its
             // values determine, are not reported.
@@ -2343,9 +2345,10 @@ impl<'a> Access<'a> for RView<'a> {
         }
         // R's logical `NA`, one or several, given for a factor of declared
         // levels: each a missing cell, which the validator refuses
-        // (`na_value`) where the type admits none.
+        // (`na_value`) where the type admits none. `logical(0)` holds none,
+        // and is the empty factor of every such type.
         // spec: R8/class-system#values-in-r
-        if declared.is_some() && factor_na_alone(x) {
+        if factor_na_alone(x, declared) {
             return Ok(Factor {
                 levels: Vec::new(),
                 codes: Codes::Owned(vec![rtemis_r8::access::MISSING_CODE; xlen(x)]),

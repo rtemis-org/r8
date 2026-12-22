@@ -713,8 +713,9 @@ pub(crate) fn factor(
         return declared.map(|d| texts_to_factor(x, d, class));
     }
     // R's logical `NA`, which the validator admits for declared levels: each
-    // a missing cell. spec: R8/class-system#values-in-r
-    if crate::rview::factor_na_alone(x) {
+    // a missing cell, and `logical(0)` the empty factor.
+    // spec: R8/class-system#values-in-r
+    if crate::rview::factor_na_alone(x, declared) {
         return declared.map(|d| coded_factor(xlen(x), d, class, |codes| codes.fill(NA_INT)));
     }
     let levels = attr(x, sym_levels());
