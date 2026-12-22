@@ -603,9 +603,9 @@ fn check_default<V>(
     Ok(())
 }
 
-/// The parameters that a call declares.
+/// The parameters that a call declares, as [`params_within`] gives them.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Params {
+pub(super) struct Params {
     /// The parameters in the order of the IR: `...` last where it takes
     /// further arguments, and left out where it is the closed boundary.
     pub params: Vec<ParamDef>,
@@ -613,27 +613,13 @@ pub struct Params {
     pub boundary: Boundary,
 }
 
-/// `(arguments, what they declare, dispatched names, path, host, registry)
-/// -> parameters`: a call's arguments to the IR's parameters, each default
-/// the literal of its parameter's type, or each refusal: those of
-/// [`check_params`], and then, at the path of the parameter in the
-/// declaration (`at`), a type that does not read and a default that is no
-/// value of its type.
+/// `(checked arguments, boundary, dispatched names, path, host, registry)
+/// -> parameters`: the arguments `spec` that [`check_params`] checked, whose
+/// positional ones end at `boundary`, to the IR's parameters, each default the
+/// literal of its parameter's type, or each refusal, at the path of the
+/// parameter in the declaration (`at`): a type that does not read and a
+/// default that is no value of its type.
 /// spec: R8/class-system#parameters
-pub fn params<'a, V: Access<'a>>(
-    spec: &[ParamSpec<V>],
-    of: ParamsOf,
-    dispatch: &[String],
-    at: &str,
-    observed: Observed,
-    lookup: &dyn TypeLookup,
-) -> Result<Params, Vec<DeclError>> {
-    let boundary = check_params(spec, of, observed)?;
-    params_within(spec, boundary, dispatch, at, observed, lookup)
-}
-
-/// The parameters of the checked arguments `spec`, whose positional ones end
-/// at `boundary`, as [`params`] gives them.
 pub(super) fn params_within<'a, V: Access<'a>>(
     spec: &[ParamSpec<V>],
     boundary: Boundary,
@@ -1151,9 +1137,9 @@ mod tests {
 
     fn built(spec: &[Spec<'_>], dispatch: &[&str]) -> Result<Params, Vec<DeclError>> {
         let dispatch: Vec<String> = dispatch.iter().map(|d| (*d).to_string()).collect();
-        params(
+        params_within(
             spec,
-            ParamsOf::Method,
+            check_params(spec, ParamsOf::Method, Observed::R)?,
             &dispatch,
             "/methods/0/params",
             Observed::R,

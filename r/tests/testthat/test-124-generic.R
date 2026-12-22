@@ -41,7 +41,7 @@ test_that("generic() declares a generic and implement() its methods", {
   expect_identical(describe(Kernel@Rbf(gamma = 0.1)), "a kernel")
   expect_identical(describe(Kernel@Linear), "a kernel")
   expect_error(describe(1), class = "r8_error_method_missing")
-  ir <- unclass(R8:::.r8_traits[["gen1::describe"]])[["ir"]]
+  ir <- R8:::r8_trait_ir("gen1::describe")
   expect_true(ir[["generic"]])
   expect_identical(ir[["methods"]][[1L]][["name"]], "describe")
   expect_identical(unlist(ir[["methods"]][[1L]][["params"]]), "x")
@@ -476,6 +476,32 @@ test_that("a type has its own method of `[`", {
       implement(`[<-`, Track) <- function(x, i, value) x,
       class = "r8_error_implement_generic_refused"
     )
+    # The value dispatched on needs a formal, and a refused method is not held.
+    expect_error(
+      implement(`[`, Track) <- function() 1,
+      class = "r8_error_method_formals"
+    )
+    expect_identical(track[2:3], c(4, 9))
+  })
+})
+
+test_that("a table type keeps R8's own method of `[`, by both routes", {
+  declare_in("bracket2", {
+    Visits <- new_table_type("Visits", columns = list(id = type_integer()))
+    expect_error(
+      implement(`[`, Visits) <- function(x, i, ...) 1,
+      class = "r8_error_table_method_reserved"
+    )
+    Sliced <- new_trait(
+      "Sliced",
+      methods = list(`[` = trait_method(params(x, i)))
+    )
+    expect_error(
+      impl(Sliced, target = Visits, methods = list(`[` = function(x, i) 1)),
+      class = "r8_error_table_method_reserved"
+    )
+    visits <- Visits(id = 1:3)
+    expect_true(r8equal(utils::head(visits, 2L), Visits(id = 1:2)))
   })
 })
 

@@ -217,7 +217,8 @@ pub fn check_method<V>(spec: &MethodSpec<'_, V>, observed: Observed) -> Result<(
 /// The check that the function `f` takes the parameters `formals` of the
 /// method `label`: the same names in the same order, and after them, where
 /// the method takes `...`, any of its own, none of them declared by `arg()`.
-/// Without `formals`, those of a primitive that states none, any names fit.
+/// Without `formals`, those of a primitive that states none, any names fit, of
+/// which the first takes the value that the primitive dispatches on.
 pub(super) fn check_formals(
     f: &ImplFunction,
     formals: Option<&[&str]>,
@@ -232,9 +233,12 @@ pub(super) fn check_formals(
         return Err(MethodParamTyped { label, a }.into());
     }
     let names: Vec<&str> = own.iter().map(|f| f.name.as_str()).collect();
-    if let Some(formals) = formals
-        && !formals_fit(&names, formals)
-    {
+    let fits = match formals {
+        Some(formals) => formals_fit(&names, formals),
+        None => !names.is_empty(),
+    };
+    if !fits {
+        let formals = formals.unwrap_or_default();
         return Err(MethodFormals {
             label,
             dots: formals.contains(&"..."),

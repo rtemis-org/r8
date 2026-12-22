@@ -8,8 +8,9 @@ use super::method::{ImplFunction, check_formals};
 use super::refusal::{ArgumentRefusal, refused};
 use crate::diagnostic::messages::declaration::{
     ConverterSourceCount, DispatchedPositionNull, ImplementTypeInvalid, MethodOtherSystem,
-    MethodReturnType, S3MethodOrphan, S3MethodTypes,
+    MethodReturnType, S3MethodOrphan, S3MethodTypes, TableMethodReserved,
 };
+use crate::ir::TypeDef;
 use crate::ir::check::DeclError;
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
@@ -84,7 +85,8 @@ pub enum Implemented {
 /// checked together: a return type belongs to a generic of R8, a conversion
 /// has one source, and a method of another package's generic is of one R8
 /// type, whose namespace the declaring code owns, and takes the generic's
-/// formals. The impl of a trait checks its method and its types where it is
+/// formals; a table type takes no method of `[`, whose rows and columns R8's
+/// own methods read by it. The impl of a trait checks its method and its types where it is
 /// built, and the source and the function of a conversion are checked where it
 /// is declared. The result claims no namespace: the host claims it for the
 /// declaring package where it registers the method.
@@ -139,6 +141,7 @@ pub fn implement(spec: &ImplementSpec, lookup: &dyn TypeLookup) -> Result<Implem
         };
         return Err(refuse(m.into()));
     }
+    check_table_method(&name, &type_name, lookup)?;
     let formals: Option<Vec<&str>> = match generic {
         GenericIdentity::R(f) => (f.formals.as_ref()).map(|n| n.iter().map(|n| &**n).collect()),
         _ => None,
@@ -151,8 +154,33 @@ pub fn implement(spec: &ImplementSpec, lookup: &dyn TypeLookup) -> Result<Implem
     })
 }
 
+/// `generic, type -> ()`: checks that a table type is given no method of `[`,
+/// by which R8 reads the rows and the columns of every table; a struct and an
+/// enum take one.
+/// spec: R8/class-system#generics-and-methods-in-r
+///
+/// # Errors
+///
+/// `table_method_reserved` where `name` is `[` and `type_name` names a table
+/// type of `lookup`.
+pub fn check_table_method(
+    name: &str,
+    type_name: &QualifiedName,
+    lookup: &dyn TypeLookup,
+) -> Result<(), DeclError> {
+    if name != "[" || !matches!(lookup.find(type_name), Some(TypeDef::Table(_))) {
+        return Ok(());
+    }
+    let m = TableMethodReserved {
+        name: name.to_owned(),
+        type_name: type_name.to_string(),
+    };
+    Err(refused("", m))
+}
+
 #[cfg(test)]
 mod tests {
+    use super::super::generic::RFunctionKind;
     use super::super::trait_def::tests::{by, demo, existing, s3, s4};
     use super::*;
     use crate::problem::RSyntax;
@@ -297,12 +325,41 @@ mod tests {
         f.formals = None;
         assert_eq!(of(&s), method(Some("stats")));
         for (f, code) in [
+            // The value dispatched on needs a formal.
+            (Some(ImplFunction::Function(Vec::new())), "method_formals"),
             (Some(ImplFunction::Other), "method_not_function"),
             (by("x,i=arg(T)"), "method_param_typed"),
         ] {
             s.method = f.unwrap();
             assert_eq!(implement(&s, &NoLookup).unwrap_err().code, code);
         }
+    }
+
+    /// R8's `head()`, `split()`, and others read a table by `[`, so that a table
+    /// type takes no other method of it; a struct does.
+    #[test]
+    fn a_table_type_takes_no_method_of_the_bracket() {
+        let doc = r#"{"$ir": 1, "namespace": "demo", "types": [
+            {"kind": "struct", "name": "Track", "version": 1,
+             "fields": [{"name": "at", "type": {"kind": "double"}}]},
+            {"kind": "table", "name": "GBM", "version": 1,
+             "columns": [{"name": "id", "type": {"kind": "integer"}}]}]}"#;
+        let docs = DocumentSet::from_json(&[doc], &NoLookup).unwrap();
+        let mut s = fit();
+        assert!(implement(&s, &docs).is_ok());
+        let ImplementGeneric::Generic(GenericIdentity::R(f)) = &mut s.generic else {
+            panic!("a function of R")
+        };
+        f.kind = RFunctionKind::S3 {
+            name: "[".into(),
+            package: Some("base".into()),
+        };
+        f.formals = None;
+        let e = implement(&s, &docs).unwrap_err();
+        assert_eq!(e.code, "table_method_reserved");
+        let struct_type = QualifiedName::parse("demo::Track").unwrap();
+        s.types = vec![(None, GivenPosition::Type(struct_type))];
+        assert!(implement(&s, &docs).is_ok());
     }
 
     #[test]

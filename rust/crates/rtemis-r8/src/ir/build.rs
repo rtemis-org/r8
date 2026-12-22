@@ -37,7 +37,9 @@ pub use generic::{
     GenericIdentity, GenericTarget, KnownAs, RFunction, RFunctionKind, generic_target,
 };
 pub use generic_def::{GenericSpec, check_generic, generic_def};
-pub use implement::{GivenPosition, ImplementGeneric, ImplementSpec, Implemented, implement};
+pub use implement::{
+    GivenPosition, ImplementGeneric, ImplementSpec, Implemented, check_table_method, implement,
+};
 pub use member::Members;
 pub use method::{
     DispatchSpec, ImplFormal, ImplFunction, MAX_DISPATCH, MethodParams, MethodSpec, ReturnSpec,
@@ -45,7 +47,7 @@ pub use method::{
 };
 pub use params::{
     ArgSpec, Boundary, ConstantKind, DefaultSpec, DefaultValue, Observed, ParamSpec, ParamValue,
-    Params, ParamsOf, TextSpec, TypeSpec, check_params, params,
+    ParamsOf, TextSpec, TypeSpec, check_params,
 };
 pub(crate) use refusal::ArgumentRefusal;
 pub(crate) use trait_def::held_by_generic;

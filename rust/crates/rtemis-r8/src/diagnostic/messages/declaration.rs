@@ -1139,18 +1139,34 @@ messages! {
         label: String,
         /// Whether the generic takes `...`.
         dots: bool,
-        /// The generic's parameters.
+        /// The generic's parameters; none for a primitive that states none.
         formals: Vec<String>,
     }
     |m, s| format!(
         "The method of `{}{}{}).",
         m.label,
-        if m.dots {
+        if m.formals.is_empty() {
+            "` takes the value that the generic dispatches on as its first parameter: function(x"
+        } else if m.dots {
             "` takes the generic's parameters first, `...` included, and may add named ones: function("
         } else {
             "` takes exactly the generic's parameters: function("
         },
         m.formals.join(", ")
+    );
+
+    /// A table type is given a method of a generic by which R8's own methods
+    /// read a table, such as `[`.
+    TableMethodReserved = "table_method_reserved" {
+        /// The generic's name.
+        name: String,
+        /// The table type's qualified name.
+        type_name: String,
+    }
+    |m, s| format!(
+        "The method of `{}` for the table type `{}` is R8's own, by which R8 reads the rows and the columns of every table; a method of another generic reads the type in its own way.",
+        m.name,
+        m.type_name
     );
 
     /// `implement()` with a return type is given a generic that declares

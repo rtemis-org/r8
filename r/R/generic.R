@@ -214,7 +214,7 @@ formals_fit <- function(own, gen_args) {
 #'
 #' @param fn Function: The method.
 #' @param gen_args Character: The generic's formal argument names; `NULL` for a
-#'   generic that states none, which a method of any formals fits.
+#'   generic that states none, which a method of one formal or more fits.
 #' @param label Character: The generic's name, for the message.
 #'
 #' @return `NULL`, invisibly.
@@ -239,16 +239,43 @@ check_method_formals <- function(fn, gen_args, label) {
       )
     }
   }
-  if (!is.null(gen_args) && !formals_fit(own, gen_args)) {
+  fits <- if (is.null(gen_args)) {
+    length(own) > 0L
+  } else {
+    formals_fit(own, gen_args)
+  }
+  if (!fits) {
     r8_fail(
       "method_formals",
       label = label,
       dots = "..." %in% gen_args,
-      formals = gen_args
+      formals = gen_args %||% character()
     )
   }
   invisible(NULL)
 } # /R8::check_method_formals
+
+
+# %% check_table_method ----
+#' Check that a table type is given no method of `[`
+#'
+#' `head()`, `tail()`, `unique()`, `na.omit()`, and `split()` read the rows of a
+#' table by `[`, which is R8's own method for every table type; a struct and an
+#' enum take one. spec: R8/class-system#generics-and-methods-in-r
+#'
+#' @param name Character: The generic's name.
+#' @param type The type.
+#'
+#' @return `NULL`, invisibly; refuses with `table_method_reserved`.
+#'
+#' @keywords internal
+#' @noRd
+check_table_method <- function(name, type) {
+  if (inherits(type, "r8_table_type") && ensure_registered(type)) {
+    unwrap(r8_check_table_method(name, type))
+  }
+  invisible(NULL)
+} # /R8::check_table_method
 
 
 # %% generic ----
@@ -818,6 +845,7 @@ declare_s3_method <- function(target, type, fn, env) {
       namespace = namespace
     )
   }
+  check_table_method(target[["name"]], type)
   check_method_formals(fn, generic_formals(target[["fn"]]), target[["name"]])
   entry <- list(
     kind = "s3method",

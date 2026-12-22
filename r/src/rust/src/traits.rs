@@ -9,8 +9,8 @@ use rtemis_r8::ir::build::{
     BuiltDeclaration, DispatchSpec, ExistingFunction, GenericIdentity, GenericSpec, GivenPosition,
     ImplFormal, ImplFunction, ImplementGeneric, ImplementSpec, Implemented, Instruction, Members,
     MethodParams, MethodSpec, Observed, RFunction, RFunctionKind, ReturnSpec, TraitMethodSpec,
-    TraitSpec, TypeSpec, check_generic, check_method, check_trait, generic_def, implement,
-    trait_def,
+    TraitSpec, TypeSpec, check_generic, check_method, check_table_method, check_trait, generic_def,
+    implement, trait_def,
 };
 use rtemis_r8::ir::{RulesOf, TraitDef};
 use rtemis_r8::name::QualifiedName;
@@ -23,11 +23,13 @@ use crate::params::{Spec, specs_of};
 use crate::reader::{
     entries, is_true, member, names_of, one_string, required_fields, type_object_name,
 };
-use crate::rview::{RView, inherits, is_null, sexptype, strings};
+use crate::rview::{RView, inherits, is_null, sexptype, strings, xlen};
 
 /// `observation -> ImplFunction`: a function that implements a method, as
 /// `observed_impl()` gives it: `formals`, absent for an object that is no
-/// function; `defaults`, the text of each, `NA` for none; and `calls_arg`.
+/// function; `defaults`, the text of each, `NA` for none; and `calls_arg`, read
+/// where it is a logical vector that holds the formal, since the list may be
+/// one that R code built.
 /// spec: R8/class-system#traits-equality-and-conformance-in-r
 fn impl_function(x: SEXP) -> ImplFunction {
     let formals = member(x, "formals");
@@ -35,10 +37,15 @@ fn impl_function(x: SEXP) -> ImplFunction {
         return ImplFunction::Other;
     }
     let calls = member(x, "calls_arg");
+    let flags = if sexptype(calls) == SEXPTYPE::LGLSXP {
+        xlen(calls) as usize
+    } else {
+        0
+    };
     let formal = |(i, (name, default)): (usize, (String, Option<_>))| ImplFormal {
         name,
         default: default.map(|d: std::borrow::Cow<'_, str>| d.into_owned()),
-        calls_arg: crate::rview::int_elt(calls, i) == 1,
+        calls_arg: i < flags && crate::rview::int_elt(calls, i) == 1,
     };
     let given = names_of(formals).into_iter();
     let given = given.zip(strings(member(x, "defaults"))).enumerate();
@@ -358,6 +365,27 @@ fn r8_implement(call: Robj) -> Robj {
     }
 }
 
+/// What refuses a method of `[` for a table type
+/// (`rtemis_r8::ir::build::check_table_method()`).
+/// spec: R8/class-system#generics-and-methods-in-r
+///
+/// @param name Character: The generic's name.
+/// @param type A registered R8 type object.
+/// @return `NULL` for a method that passes, or the `r8_refused` list of the
+///   refusal.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_check_table_method(name: &str, r#type: Robj) -> extendr_api::Result<Robj> {
+    let snapshot = crate::declare::snapshot()?;
+    let checked = type_object_name(unsafe { r#type.get() })
+        .map_or(Ok(()), |q| check_table_method(name, &q, &*snapshot));
+    Ok(match checked {
+        Ok(()) => ().into(),
+        Err(e) => refused_call("", &[e], &Raised::new()),
+    })
+}
+
 extendr_module! {
     mod traits;
     fn r8_check_declared;
@@ -365,4 +393,5 @@ extendr_module! {
     fn r8_new_trait;
     fn r8_new_generic;
     fn r8_implement;
+    fn r8_check_table_method;
 }

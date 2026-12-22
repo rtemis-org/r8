@@ -335,6 +335,12 @@ trait_call <- function(name, methods, description, tag, required_fields, env) {
   namespace <- observed_namespace(env)
   unwrap(r8_check_declared("trait", name, namespace))
   observed <- function(tm, m) {
+    # The default is observed as it stands, since R code may have changed it
+    # after the call of `trait_method()`.
+    if (inherits(tm, "r8_trait_method")) {
+      default <- tm[["default_impl"]]
+      tm[["impl"]] <- if (!is.null(default)) observed_impl(default)
+    }
     p <- if (inherits(tm, "r8_trait_method")) tm[["params"]]
     list(
       method = if (inherits(tm, "r8_trait_method")) tm,
@@ -1698,6 +1704,11 @@ impl_declare <- function(
       unknown = unknown,
       name = t[["name"]]
     )
+  }
+  # An impl registers a method for each generic of the trait, also one that it
+  # omits.
+  if ("[" %in% declared) {
+    check_table_method("[", types[[1L]])
   }
   adopted <- character()
   if (length(positions) == 1L && is_host_key(positions[[1L]])) {

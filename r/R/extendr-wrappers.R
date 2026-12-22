@@ -3282,6 +3282,18 @@ r8_new_generic <- function(call) .Call(wrap__r8_new_generic, call)
 #' @noRd
 r8_implement <- function(call) .Call(wrap__r8_implement, call)
 
+#' What refuses a method of `[` for a table type
+#' (`rtemis_r8::ir::build::check_table_method()`).
+#' spec: R8/class-system#generics-and-methods-in-r
+#'
+#' @param name Character: The generic's name.
+#' @param type A registered R8 type object.
+#' @return `NULL` for a method that passes, or the `r8_refused` list of the
+#'   refusal.
+#' @keywords internal
+#' @noRd
+r8_check_table_method <- function(name, type) .Call(wrap__r8_check_table_method, name, type)
+
 #' A call of a typed function's compiled body that runs.
 #'
 #' @param site Integer: The place of the call among the calls that run,

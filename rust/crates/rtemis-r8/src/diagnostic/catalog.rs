@@ -281,6 +281,7 @@ pub static ENTRIES: &[Entry] = &[
     record("members_unnamed", Declaration, Severity::Error),
     record("method_default", Declaration, Severity::Error),
     record("method_formals", Declaration, Severity::Error),
+    record("table_method_reserved", Declaration, Severity::Error),
     record("method_name_reserved", Declaration, Severity::Error),
     record("method_name_taken", Declaration, Severity::Error),
     record("method_not_function", Declaration, Severity::Error),

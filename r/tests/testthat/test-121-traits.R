@@ -567,3 +567,116 @@ test_that("a masked function refuses a trait before it is registered", {
   )
   expect_identical(r8_namespace_owner("coremasked"), "")
 })
+
+# Whether the trait `qname` is registered as `expected`, the members of its IR
+# document, states. `r8_ir_json()` writes a constant of a rule without its kind.
+expect_declared_as <- function(qname, expected) {
+  document <- function(trait) {
+    sprintf(
+      '{"$ir": 1, "namespace": "%s", "traits": [%s]}',
+      sub("::.*", "", qname),
+      trait
+    )
+  }
+  registered <- R8:::r8_ir_json(R8:::r8_trait_ir(qname))
+  expect_true(
+    R8:::r8_ir_same(document(expected), document(registered)),
+    info = registered
+  )
+}
+
+test_that("a declared trait holds each part of its call", {
+  declare_in("whole", {
+    new_trait(
+      "Fit",
+      methods = list(
+        fit = trait_method(
+          params(spec, x, "*", n = arg(type_integer(), 1L, description = "N.")),
+          dispatch = c("x", "spec"),
+          description = "Fits.",
+          default_impl = function(spec, x, n) spec,
+          return_type = "Self",
+          stochastic = TRUE,
+          rules = list(positive = rule(n > 0L))
+        ),
+        summary = trait_method(params(object, "..."))
+      ),
+      description = "Has a fit.",
+      tag = "kind",
+      required_fields = list(
+        size = type_double(),
+        name = field(type_character(), description = "The name.")
+      )
+    )
+  })
+  expect_declared_as(
+    "whole::Fit",
+    '{"name": "Fit", "description": "Has a fit.", "tag": "kind",
+      "required_fields": [
+        {"name": "size", "type": {"kind": "double"}},
+        {"name": "name", "type": {"kind": "character"}, "description": "The name."}],
+      "methods": [
+        {"name": "fit", "description": "Fits.", "positional": 2,
+         "params": [
+           {"name": "spec", "dispatch": true}, {"name": "x", "dispatch": true},
+           {"name": "n", "type": {"kind": "integer"}, "default": 1, "description": "N."}],
+         "return_type": "Self", "stochastic": true, "has_default_impl": true,
+         "rules": [{"id": "positive", "invariant": {">": [{"val": ["n"]}, 0]}}]},
+        {"name": "summary", "params": ["object", "..."]}]}'
+  )
+})
+
+test_that("a default that R code changes after trait_method() is the one declared", {
+  m <- trait_method(params(x), default_impl = function(x) 1)
+  m[["default_impl"]] <- function(y) 2
+  expect_refused(
+    "changed",
+    list(
+      method_formals = bquote(new_trait("T", methods = list(f = .(m))))
+    )
+  )
+  m[["default_impl"]] <- NULL
+  declare_in("changed", new_trait("T", methods = list(f = m)))
+  expect_declared_as(
+    "changed::T",
+    '{"name": "T", "methods": [{"name": "f", "params": ["x"]}]}'
+  )
+})
+
+test_that("each standard trait is declared as its documentation states", {
+  expected <- c(
+    Display = '"description": "A value\'s text for users.", "methods": [
+      {"name": "format", "params": ["x", "..."], "description": "The text that print() shows."},
+      {"name": "format_line", "params": ["x", "..."], "description": "The one-line format.",
+       "has_default_impl": true}]',
+    Debug = '"description": "A value\'s structure for developers.", "methods": [
+      {"name": "str", "params": ["object", "..."], "description": "The structure, for developers."}]',
+    Shape = '"description": "A value\'s dimensions.", "methods": [
+      {"name": "dim", "params": ["x"], "description": "The dimensions."}]',
+    PartialOrd = '"description": "An order between values of a type.", "methods": [
+      {"name": "partial_cmp", "params": ["x", "y"],
+       "description": "The order of x relative to y, or NA when not ordered."}]',
+    Print = '"description": "A value\'s console output, in place of its format().", "methods": [
+      {"name": "print", "params": ["x", "..."], "description": "Writes the value to the console."}]',
+    Tabular = '"description": "A value that gives named columns.", "methods": [
+      {"name": "columns", "params": ["x"],
+       "description": "The columns, a named list of vectors of one length."},
+      {"name": "to_raven", "description": "A raven of the columns.", "positional": 1,
+       "has_default_impl": true, "params": ["x",
+        {"name": "rownames_to", "host_default": {"host": "r", "text": "NULL"}},
+        {"name": "drop_rownames", "type": {"kind": "logical"}, "default": false},
+        {"name": "types", "host_default": {"host": "r", "text": "NULL"}},
+        {"name": "rules", "host_default": {"host": "r", "text": "NULL"}},
+        {"name": "reorder_levels", "type": {"kind": "logical"}, "default": false},
+        {"name": "round_to_microsecond", "type": {"kind": "logical"}, "default": false},
+        {"name": "verbosity", "type": {"kind": "integer", "min": 0, "whole_doubles": true},
+         "default": 1}]}]',
+    Table = '"description": "A value of a table type.", "methods": []'
+  )
+  for (name in names(expected)) {
+    expect_declared_as(
+      paste0("R8::", name),
+      sprintf('{"name": "%s", %s}', name, expected[[name]])
+    )
+  }
+})
