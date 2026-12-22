@@ -960,8 +960,6 @@ record_declaration <- function(env, entry) {
   }
   table <- top[[".__r8__"]]
   table[["entries"]] <- c(table[["entries"]], list(entry))
-  # Read once per loaded namespace (`observed_namespace()`).
-  table[["namespace"]] <- table[["namespace"]] %||% entry[["namespace"]]
   invisible(TRUE)
 } # /R8::record_declaration
 
