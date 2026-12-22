@@ -43,7 +43,7 @@ cols <- c("a", "c")
 # The selection of columns by name after its checks, in R8's namespace, as R8's
 # functions are.
 body <- quote(
-  table_result(r8_table_get(x, NULL, columns, 1L, c(NA, "columns")), x)
+  table_result(r8_table_get(x, NULL, columns, 1L, c(NA, "columns"), NULL), x)
 )
 plain <- cf(as.function(c(alist(x = , columns = ), body), envir = ns))
 typed_r <- cf(new_function(
@@ -56,7 +56,7 @@ typed_r <- cf(new_function(
 direct <- cf(as.function(
   c(
     alist(x = , columns = ),
-    quote(.Call(wrap__r8_table_get, x, NULL, columns, 1L, c(NA, "columns")))
+    quote(.Call(wrap__r8_table_get, x, NULL, columns, 1L, c(NA, "columns"), NULL))
   ),
   envir = ns
 ))
