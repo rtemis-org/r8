@@ -896,7 +896,11 @@ fn read_param(r: &mut Reader, p: &mut Param, e: SEXP) -> Res<()> {
         return refuse_param(&name, "param_type_invalid", Vec::new());
     }
     p.ty = ty;
-    p.default = default;
+    // A parameter of `optional(T)` without a stated default takes `NULL`, so
+    // that `arg(optional(T))` and `arg(optional(T), NULL)` are one
+    // declaration. A host other than R states its default.
+    // spec: R8/class-system#parameters
+    p.default = default.or_else(|| crate::fieldtype::is_whole_option(ty).then(nil));
     Ok(())
 }
 

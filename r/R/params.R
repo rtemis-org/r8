@@ -95,8 +95,9 @@ arg_default <- function(default) {
 #' `f(n_trees = NULL)` gives `500L` and `f(min_gain = NULL)` gives `NA_real_`;
 #' the body receives it where the function decides the default; and it is a
 #' missing required argument, `missing_argument`, where the parameter has no
-#' default. At a [optional()], `NULL` is the value null, which the parameter
-#' also admits without a default.
+#' default. A parameter of [optional()] takes `NULL` as a value, and as its
+#' default where it states none: `arg(optional(T))` and
+#' `arg(optional(T), NULL)` are one declaration.
 #'
 #' At an atomic type with `na = TRUE` whose default is a value, such as `gain =
 #' arg(type_double(na = TRUE), 0.5)`, R's `NULL` and Python's `None`
@@ -170,7 +171,7 @@ arg_default <- function(default) {
 #'   ),
 #'   min_gain = arg(type_double(na = TRUE), NA),
 #'   gain = arg(type_double(na = TRUE), 0.5),
-#'   weights = arg(optional(type_vec(type_double())), NULL)
+#'   weights = arg(optional(type_vec(type_double())))
 #' )
 #'
 #' @export

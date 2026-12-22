@@ -111,6 +111,57 @@ test_that("every problem of every argument is in one condition", {
   )
 })
 
+test_that("an argument of optional() that a call leaves out is NULL", {
+  # One declaration, with the default stated or not.
+  of <- function(ns, w) {
+    env <- list(w = w)
+    declare_in(ns, {
+      P <- new_struct("P", fields = list(k = optional(type_vec(type_double()))))
+      f <- eval(bquote(new_function("f", function(x, w = .(w)) list(w)), env))
+      g <- eval(bquote(generic("g", params(x, w = .(w))), env))
+      m <- eval(bquote(trait_method(params(x, w = .(w))), env))
+      Fits <- new_trait("Fits", methods = list(fits = m))
+      implement(g, P) <- function(x, w) list(w)
+      impl(Fits, target = P, methods = list(fits = function(x, w) list(w)))
+      list(P = P, f = f, g = g, fits = Fits@fits)
+    })
+  }
+  short <- of("opt1", quote(arg(optional(type_vec(type_double())))))
+  stated <- of("opt2", quote(arg(optional(type_vec(type_double())), NULL)))
+  expect_identical(
+    r8_function_ir("opt1::f")[["params"]],
+    r8_function_ir("opt2::f")[["params"]]
+  )
+  expect_identical(formals(short[["f"]]), formals(stated[["f"]]))
+  p <- short[["P"]]()
+  expect_null(p@k)
+  for (n in c("f", "g", "fits")) {
+    call <- short[[n]]
+    expect_identical(call(p), list(NULL))
+    expect_identical(call(p, NULL), list(NULL))
+    expect_identical(call(p, c(1, 2)), list(c(1, 2)))
+    expect_error(call(p, "a"), class = "r8_error_value_problems_argument")
+  }
+  # Any other default is refused, and so is `optional()` of an atomic type,
+  # whose missing value is `NA`.
+  expect_error(
+    of("opt3", quote(arg(optional(type_vec(type_double())), 1))),
+    class = "r8_error_declaration_failed"
+  )
+  e <- expect_error(optional(type_double()), class = "r8_error_option_atomic")
+  expect_match(conditionMessage(e), "type_double(na = TRUE)", fixed = TRUE)
+  # A result and an element.
+  first <- declare_in("opt4", {
+    new_function(
+      "first",
+      function(x = arg(type_vec(optional(type_vec(type_double()))))) x[[1L]],
+      return_type = optional(type_vec(type_double()))
+    )
+  })
+  expect_null(first(list(NULL, 1)))
+  expect_identical(first(list(c(1, 2))), c(1, 2))
+})
+
 test_that("NULL is no argument where the type holds no NULL", {
   t <- declare_in("ty3", {
     A <- new_struct("A")

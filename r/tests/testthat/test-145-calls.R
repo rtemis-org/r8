@@ -133,8 +133,7 @@ test_that("r8check_call() reports every problem of a document", {
       "unknown_argument /arguments/zz",
       "type_mismatch /arguments/x/1",
       "type_mismatch /arguments/lo",
-      "missing_argument /arguments/hi",
-      "missing_argument /arguments/w"
+      "missing_argument /arguments/hi"
     )
   )
   # The rules, with a constant default of an omitted argument; a rule over an
@@ -208,11 +207,11 @@ test_that("r8call_from_json() runs a call that holds and raises one that does no
   e <- expect_error(
     r8call_from_json(
       list(clip),
-      doc_of("call4", '{"x": [1], "lo": 2, "hi": 1}')
+      doc_of("call4", '{"x": [1], "lo": 2}')
     ),
     class = "r8_error_value_problems_argument"
   )
-  expect_match(conditionMessage(e), "`w` is required.", fixed = TRUE)
+  expect_match(conditionMessage(e), "`hi` is required.", fixed = TRUE)
   expect_identical(e[["problems"]][["code"]], "missing_argument")
   # A rule over an argument whose value the function decides holds where the
   # call omits it, and the body decides the value.
