@@ -169,7 +169,9 @@ r8infer <- function(
 #' as no date, since its midnight depends on the session. With
 #' `infer_types` of `"smart"` or `"strict"`, the other columns of text are inferred,
 #' as [r8read_table()] infers them, so that `r8set_types(x, infer_types = "smart")`
-#' decides and converts in one call. The other columns stay as they are. A text that
+#' decides and converts in one call. The other columns stay as they are: those of an
+#' R8 table keep their types, their constraints included, and the result keeps the
+#' table's rules, which its new columns satisfy too ([r8rules()]). A text that
 #' does not read is an error that lists each text, with the call that completes it.
 #' `keep_text_in` keeps the original texts of the columns it names, each in a column
 #' `<name>.text` after it, as [r8read_table()] keeps them.
@@ -198,11 +200,11 @@ r8infer <- function(
 #'   than half the setting `memory_limit` (section "Memory" of
 #'   [r8read_table()]).
 #'
-#' @return An [Raven], whose columns of `types` store their types and the unit
+#' @return A [Raven], whose columns of `types` store their types and the unit
 #'   and the description that a `column()` of `types` states, and whose other
-#'   columns keep their facts ([r8columns()]); raises
-#'   `r8_value_error` where a text does not read, a column does not satisfy its type,
-#'   or a data frame has row names, and `r8_argument_error` for a factor of no
+#'   columns keep their types and their facts ([r8columns()]), with the rules of an
+#'   R8 table; raises `r8_value_error` where a text does not read, a column does
+#'   not satisfy its type, a row violates a rule, or a data frame has row names, and `r8_argument_error` for a factor of no
 #'   levels.
 #'
 #' @examples
@@ -305,9 +307,57 @@ r8set_types <- function(
   # takes those that its `column()` states.
   facts <- .tabular_facts(x)
   facts[names(declared[["facts"]])] <- declared[["facts"]]
-  out <- raven_of_read(columns, declared[["types"]], verbosity, facts)
+  out <- if (inherits(x, "r8_table")) {
+    .set_facts(
+      retyped_table(x, columns, declared[["types"]], verbosity),
+      facts
+    )
+  } else {
+    raven_of_read(columns, declared[["types"]], verbosity, facts)
+  }
   if (is.null(of)) out else r8set(out, of = of)
 } # /r8set_types
+
+
+# %% retyped_table ----
+#' An R8 table as a raven in which some columns are read again
+#'
+#' The columns that the call leaves as they are keep their types, with their
+#' constraints, and the raven keeps the rules of `x`; a rule that reads an
+#' optional column that `x` lacks is left, with [r8to_raven()]'s message
+#' (`rules_dropped`). [r8set()] sets the other columns and checks their cells and
+#' the rules that read them, and no other cell. spec: R8/io#the-package
+#'
+#' @param x An R8 table.
+#' @param columns Named list: The columns of the result, in order: those of `x`,
+#'   read or as they are, and those of original texts.
+#' @param types Named list: The declared types of columns, or `NULL`.
+#' @param verbosity Integer: As [r8to_raven()] takes it.
+#'
+#' @return A [Raven]; signals `r8_value_error`.
+#'
+#' @keywords internal
+#' @noRd
+retyped_table <- function(x, columns, types, verbosity) {
+  out <- r8to_raven(x, verbosity = verbosity)
+  held <- as.list(out)[match(names(columns), names(out))]
+  same <- unlist(Map(identical, unname(columns), unname(held)))
+  set <- !same | names(columns) %in% names(types)
+  if (!any(set)) {
+    return(out)
+  }
+  # A column without a declared type takes the type of its vector.
+  inferred <- set & !(names(columns) %in% names(types))
+  if (any(inferred)) {
+    of_vectors <- .table_type(r8schema(do.call(Raven, columns[inferred])))
+    types <- c(types, of_vectors[["types"]])
+  }
+  out <- r8set(out, columns[set], types = types, verbosity = verbosity)
+  if (!identical(names(out), names(columns))) {
+    out <- r8select(out, names(columns), verbosity = 0L)
+  }
+  out
+} # /retyped_table
 
 
 # %% file_input_columns ----

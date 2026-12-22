@@ -419,6 +419,74 @@ test_that("r8set_types() keeps the instants and the zone of a column of date-tim
   expect_identical(attr(x$at, "tzone"), "America/New_York")
 })
 
+test_that("r8set_types() keeps the types and the rules of the columns that it leaves", {
+  x <- r8to_raven(
+    data.frame(age = c(40L, 52L), n = c("1", "2"), k = c(50L, 60L), s = c("a", "b")),
+    types = list(
+      age = type_integer(min = 0L),
+      s = type_character(pattern = "^[a-z]$")
+    ),
+    rules = list(ORDER = rule(age < k))
+  )
+  types <- function(x) {
+    cols <- r8columns(x)
+    stats::setNames(cols$type, cols$name)
+  }
+  y <- r8set_types(x, types = list(n = type_integer(max = 9L)), verbosity = 0L)
+  expect_identical(types(y)[c("age", "k", "s")], types(x)[c("age", "k", "s")])
+  expect_identical(types(y)[["n"]], "integer (-Inf, 9]")
+  expect_identical(r8rules(y), r8rules(x))
+  expect_error(y$age[1] <- -1L, class = "r8_value_error")
+  expect_error(y$age[1] <- 70L, class = "r8_value_error")
+  # A column of text that is inferred as text keeps its type too.
+  y <- r8set_types(x, infer_types = "strict", verbosity = 0L)
+  expect_identical(types(y)[["s"]], types(x)[["s"]])
+  expect_identical(types(y)[["n"]], "optional integer")
+  expect_identical(r8rules(y), r8rules(x))
+  # A converted column satisfies the rules that read it: a rule over texts reads
+  # no integer.
+  z <- r8to_raven(x, rules = list(rule(n != "")))
+  e <- expect_error(
+    r8set_types(z, types = list(n = type_integer()), verbosity = 0L),
+    class = "r8_value_error"
+  )
+  expect_identical(e$problems$code, "rule_type")
+  # A value of a declared type gives the types and the rules of its raven.
+  Bp <- declare_in(
+    "set_types",
+    new_table_type(
+      "Bp",
+      columns = list(
+        sbp = type_integer(min = 0L),
+        dbp = type_integer(),
+        w = column(type_double(), required = FALSE)
+      ),
+      rules = list(rule(dbp < sbp), rule(w > 0)),
+      open = TRUE
+    )
+  )
+  bp <- Bp(sbp = 120L, dbp = 80L, n = "1")
+  y <- r8set_types(bp, types = list(n = type_integer()), verbosity = 0L)
+  expect_identical(types(y)[["sbp"]], "integer [0, Inf)")
+  expect_length(r8rules(y), 1L)
+  # The original texts follow their column.
+  y <- r8set_types(
+    r8set(x, list(n = c("1", "x")), verbosity = 0L),
+    types = list(n = type_integer(na = TRUE)),
+    na_strings_in = list(n = "x"),
+    keep_text_in = "n",
+    verbosity = 0L
+  )
+  expect_identical(names(y), c("age", "n", "n.text", "k", "s"))
+  expect_identical(y$n.text, c(NA, "x"))
+  expect_identical(r8rules(y), r8rules(x))
+  expect_message(
+    r8set_types(bp, types = list(n = type_integer())),
+    "rules_dropped",
+    fixed = TRUE
+  )
+})
+
 test_that("a date-time below the microsecond is refused by a read, as r8to_raven() refuses it", {
   below <- .POSIXct(c(1, 1.0000005), tz = "UTC")
   raw <- data.frame(at = below, n = c("1", "2"))
