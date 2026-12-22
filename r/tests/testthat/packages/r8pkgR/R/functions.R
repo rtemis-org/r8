@@ -200,3 +200,58 @@ wide <- R8::new_function(
   return_type = R8::type_double(),
   description = "The sum of the 33 values and the count of the further arguments."
 )
+
+reading <- R8::new_function(
+  "reading",
+  function(
+    part = R8::arg(R8::type_double()),
+    whole = R8::arg(R8::type_double())
+  ) {
+    R8::rust()
+  },
+  return_type = Reading,
+  description = "The quotient of `part` and `whole`."
+)
+
+readings <- R8::new_function(
+  "readings",
+  function(
+    part = R8::arg(R8::type_double()),
+    whole = R8::arg(R8::type_double())
+  ) {
+    R8::rust()
+  },
+  return_type = Readings,
+  description = "Nine times `part`, and in `j` the quotient of `part` and `whole`."
+)
+
+reading_series <- R8::new_function(
+  "reading_series",
+  function(
+    part = R8::arg(R8::type_double()),
+    whole = R8::arg(R8::type_double())
+  ) {
+    R8::rust()
+  },
+  return_type = Signal,
+  description = "A signal of `part` and the quotient of `part` and `whole`."
+)
+
+marked <- R8::new_function(
+  "marked",
+  function(at = R8::arg(R8::type_character())) R8::rust(),
+  return_type = Marks,
+  description = "Marks with R's missing value in the field `at`."
+)
+
+station <- R8::new_function(
+  "station",
+  function(
+    part = R8::arg(R8::type_double()),
+    whole = R8::arg(R8::type_double())
+  ) {
+    R8::rust()
+  },
+  return_type = Station,
+  description = "A station with the quotient of `part` and `whole`."
+)

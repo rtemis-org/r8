@@ -4,12 +4,14 @@
 //! of `R8::Display`; `pkgr::Probe`, a field of every Rust field type,
 //! against which the conformance tests of `tests/testthat/conformance` run;
 //! structs that extend one another (`interval`); open fields (`open`); a
-//! struct whose codec refuses a value that R8 accepts (`even`); and the
-//! bodies of typed functions declared in R (`functions`), over a module
+//! struct whose codec refuses a value that R8 accepts (`even`);
+//! structs that a compiled function makes with numbers that their types refuse
+//! (`finite`); and the bodies of typed functions declared in R (`functions`), over a module
 //! without R8 (`levels`); and the `.Call()` entries of the package's own
 //! (`probe`).
 
 pub mod even;
+pub mod finite;
 pub mod functions;
 pub mod interval;
 pub mod levels;
@@ -17,6 +19,7 @@ pub mod open;
 pub mod probe;
 
 use even::{Batch, Count, Tally};
+use finite::{Marks, Reading, Readings, Station};
 use interval::*;
 use open::*;
 use rtemis_r8::R8;
@@ -188,7 +191,7 @@ impl r8::Display for Resampler {
 r8::exports! {
     package = "r8pkgR",
     namespace = "pkgr",
-    types = [Signal, Resampler, Probe, Interval, Band, Strip, Square, Panel, Count, Batch, Tally],
+    types = [Signal, Resampler, Probe, Interval, Band, Strip, Square, Panel, Count, Batch, Tally, Reading, Readings, Marks, Station],
     traits = [
         Shifted, Meets, WithLabel, Figure, Contents, Moved, Banded, HeldRange, Refit,
     ],
@@ -236,5 +239,10 @@ r8::exports! {
         functions::count_of,
         functions::filled,
         functions::wide,
+        finite::reading,
+        finite::readings,
+        finite::reading_series,
+        finite::marked,
+        finite::station,
     ],
 }

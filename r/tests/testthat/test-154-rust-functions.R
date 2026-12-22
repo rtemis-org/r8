@@ -156,7 +156,7 @@ test_that("load compares each Rust body with its declaration", {
       sprintf("source(%s)", deparse(file.path(pkg, "R", "r8-types.R"))),
       # The declarations of R/functions.R with bodies in R, as a session
       # outside the package declares them.
-      "rust_names <- c('pkgr::clip', 'pkgr::level', 'pkgr::tally', 'pkgr::fraction', 'pkgr::unwound', 'pkgr::spread', 'pkgr::portion', 'pkgr::counted', 'pkgr::count_of', 'pkgr::filled', 'pkgr::count_n', 'pkgr::wide')",
+      "rust_names <- c('pkgr::clip', 'pkgr::level', 'pkgr::tally', 'pkgr::fraction', 'pkgr::unwound', 'pkgr::spread', 'pkgr::portion', 'pkgr::counted', 'pkgr::count_of', 'pkgr::filled', 'pkgr::count_n', 'pkgr::wide', 'pkgr::reading', 'pkgr::readings', 'pkgr::reading_series', 'pkgr::marked', 'pkgr::station')",
       "check <- function(in_rust = rust_names, in_r = character()) tryCatch({ R8:::check_functions('r8pkgR', ptr, 'pkgr', in_rust, in_r); 'agree' }, error = conditionMessage)",
       "clip <- new_function('clip', function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) x)",
       "level <- new_function('level', function(x = arg(type_vec(type_double())), lo = arg(type_double(), 0), hi = arg(type_double())) x)",
@@ -400,4 +400,44 @@ test_that("r8explain() states where a body in Rust runs, and calls none", {
   )) {
     expect_true(line %in% out, info = paste(line, info, sep = "\n"))
   }
+})
+
+test_that("a value that Rust code makes with a number that its type refuses is refused", {
+  skip_unless_packages()
+  lib <- install_test_packages()
+  out <- said(
+    lib,
+    c(
+      "library(r8pkgR)",
+      "say('finite', c(reading(1, 2)$value, readings(1, 2)$j, reading_series(1, 2)$values))",
+      "say('nan', reading(0, 0))",
+      "say('infinity', reading(1, 0))",
+      "say('nan of ten', readings(0, 0))",
+      "say('nan in a vector', reading_series(0, 0))",
+      "say('unmarked', marked('none')$n)",
+      "say('integer', marked('n'))",
+      "say('integers', marked('index'))",
+      "say('logicals', marked('mask'))",
+      "say('no part', is.na(marked('none')$part))",
+      "say('nan of an option', marked('part'))",
+      "say('nested', station(1, 2)$reading$value)",
+      "say('nan nested', station(0, 0))"
+    )
+  )
+  expect_said(
+    out,
+    finite = "^0.5 0.5 1.0 0.5$",
+    nan = "^error: .*value",
+    infinity = "^error: .*value",
+    `nan of ten` = "^error: .*`j`",
+    `nan in a vector` = "^error: .*values",
+    unmarked = "^1$",
+    integer = "^error: .*`n`",
+    integers = "^error: .*index",
+    logicals = "^error: .*mask",
+    `no part` = "^TRUE$",
+    `nan of an option` = "^error: .*`part`",
+    nested = "^0.5$",
+    `nan nested` = "^error: .*value"
+  )
 })

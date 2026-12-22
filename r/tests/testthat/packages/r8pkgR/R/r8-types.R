@@ -437,6 +437,115 @@ Tally <- R8::new_struct(
   storage = "rust"
 )
 
+#' Reading
+#'
+#' One number.
+#'
+#' The struct `pkgr::Reading`, declared in Rust.
+#'
+#' @param value The number.
+#' @return A `pkgr::Reading` value.
+#' @export
+Reading <- R8::new_struct(
+  "Reading",
+  fields = list(
+    value = R8::field(R8::type_double(), description = "The number.")
+  ),
+  description = "One number.",
+  version = 1L,
+  storage = "rust"
+)
+
+#' Readings
+#'
+#' Ten numbers.
+#'
+#' The struct `pkgr::Readings`, declared in Rust.
+#'
+#' @param a The number `a`.
+#' @param b The number `b`.
+#' @param c The number `c`.
+#' @param d The number `d`.
+#' @param e The number `e`.
+#' @param f The number `f`.
+#' @param g The number `g`.
+#' @param h The number `h`.
+#' @param i The number `i`.
+#' @param j The number `j`.
+#' @return A `pkgr::Readings` value.
+#' @export
+Readings <- R8::new_struct(
+  "Readings",
+  fields = list(
+    a = R8::field(R8::type_double(), description = "The number `a`."),
+    b = R8::field(R8::type_double(), description = "The number `b`."),
+    c = R8::field(R8::type_double(), description = "The number `c`."),
+    d = R8::field(R8::type_double(), description = "The number `d`."),
+    e = R8::field(R8::type_double(), description = "The number `e`."),
+    f = R8::field(R8::type_double(), description = "The number `f`."),
+    g = R8::field(R8::type_double(), description = "The number `g`."),
+    h = R8::field(R8::type_double(), description = "The number `h`."),
+    i = R8::field(R8::type_double(), description = "The number `i`."),
+    j = R8::field(R8::type_double(), description = "The number `j`.")
+  ),
+  description = "Ten numbers.",
+  version = 1L,
+  storage = "rust"
+)
+
+#' Marks
+#'
+#' An integer, integers, and logicals.
+#'
+#' The struct `pkgr::Marks`, declared in Rust.
+#'
+#' @param n The integer.
+#' @param index The integers.
+#' @param mask The logicals.
+#' @param part The part, where there is one.
+#' @return A `pkgr::Marks` value.
+#' @export
+Marks <- R8::new_struct(
+  "Marks",
+  fields = list(
+    n = R8::field(R8::type_integer(), description = "The integer."),
+    index = R8::field(
+      R8::type_vec(R8::type_integer()),
+      description = "The integers."
+    ),
+    mask = R8::field(
+      R8::type_vec(R8::type_logical()),
+      description = "The logicals."
+    ),
+    part = R8::field(
+      R8::type_double(na = TRUE),
+      description = "The part, where there is one."
+    )
+  ),
+  description = "An integer, integers, and logicals.",
+  version = 1L,
+  storage = "rust"
+)
+
+#' Station
+#'
+#' A place with its reading.
+#'
+#' The struct `pkgr::Station`, declared in Rust.
+#'
+#' @param reading The reading.
+#' @return A `pkgr::Station` value.
+#' @export
+Station <- R8::new_struct(
+  "Station",
+  fields = list(
+    reading = R8::field(Reading, description = "The reading.")
+  ),
+  description = "A place with its reading.",
+  version = 1L,
+  storage = "rust"
+)
+
 #' shifted
 #'
 #' Moves a value.
