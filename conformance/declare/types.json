@@ -46,6 +46,35 @@
       }
     },
     {
+      "id": "variant-kind-not-a-string",
+      "description": "The tag `kind` of an enum's variant is a string: a number names no variant kind.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "enum",
+            "name": "K",
+            "version": 1,
+            "variants": [
+              {
+                "name": "L",
+                "kind": 0
+              },
+              {
+                "name": "R",
+                "kind": "unit"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
       "id": "unknown-member",
       "op": "declare",
       "input": {

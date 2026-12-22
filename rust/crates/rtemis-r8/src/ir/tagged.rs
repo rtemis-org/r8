@@ -260,4 +260,31 @@ mod tests {
         assert_eq!(read::<TypeRef>(&zero), [false; 2]);
         assert!(IrDocument::from_json(&document(&free, None, impl_of(zero)), &NoLookup).is_err());
     }
+
+    /// An enum's variant kind and a field's resolution read their tags as
+    /// strings, through serde_json, a host's node, and a document.
+    #[test]
+    fn a_variants_kind_and_a_fields_policy_read_their_tags_as_strings() {
+        use crate::ir::json::forms::VariantKindForm;
+        use crate::ir::types::Resolve;
+        for (kind, reads) in [(json!("unit"), true), (json!(0), false)] {
+            assert_eq!(read::<VariantKindForm>(&json!({"kind": kind})), [reads; 2]);
+            let variants = json!([{"name": "L", "kind": kind},
+                {"name": "R", "kind": "struct", "fields": [{"name": "g", "type": {"kind": "double"}}]}]);
+            let doc = json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "enum", "name": "K",
+                "version": 1, "variants": variants}]});
+            let read = IrDocument::from_json(&doc.to_string(), &NoLookup);
+            assert_eq!(read.is_ok(), reads, "{doc}");
+        }
+        for (policy, reads) in [(json!("context"), true), (json!(0), false)] {
+            assert_eq!(read::<Resolve>(&json!({"policy": policy})), [reads; 2]);
+            let ty = json!({"kind": "option", "inner": {"kind": "host_class", "host": "r",
+                "class": "lm", "system": "s3"}});
+            let doc = json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "struct", "name": "T",
+                "version": 1, "fields": [{"name": "model", "type": ty,
+                "resolve": {"policy": policy}}]}]});
+            let read = IrDocument::from_json(&doc.to_string(), &NoLookup);
+            assert_eq!(read.is_ok(), reads, "{doc}");
+        }
+    }
 }

@@ -487,7 +487,12 @@ impl schemars::JsonSchema for Pattern {
 /// without a policy keeps its absent value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(tag = "policy", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(
+    tag = "policy",
+    rename_all = "snake_case",
+    deny_unknown_fields,
+    remote = "Self"
+)]
 pub enum Resolve {
     /// `r8resolve()` fills the value from an expression over other fields.
     Computed {
@@ -497,6 +502,8 @@ pub enum Resolve {
     /// `r8resolve(x, context = )` fills the value from its `context`.
     Context,
 }
+
+crate::ir::tagged::text_tagged!(Resolve, "policy");
 
 /// A field type.
 #[derive(Debug, Clone, PartialEq)]

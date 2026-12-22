@@ -273,7 +273,12 @@ pub struct TableForm {
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "VariantKind"))]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    deny_unknown_fields,
+    remote = "Self"
+)]
 pub enum VariantKindForm {
     /// A unit variant, written as its name.
     Unit,
@@ -293,6 +298,8 @@ pub enum VariantKindForm {
         of: QualifiedName,
     },
 }
+
+crate::ir::tagged::text_tagged!(VariantKindForm, "kind");
 
 /// A variant of an enum.
 #[derive(Clone, Serialize, Deserialize)]
