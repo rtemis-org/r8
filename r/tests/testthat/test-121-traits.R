@@ -998,55 +998,99 @@ test_that("a refusal of an impl names its part", {
   expect_match(default, "r8converter(A)", fixed = TRUE)
 })
 
-test_that("an error while an impl is observed or bound leaves what R8 held", {
-  parts <- impl_parts("coreimpls7")
-  Summ <- parts[["Summ"]]
-  A <- parts[["A"]]
-  B <- parts[["B"]]
-  declare <- function(type, text) {
-    declare_in(
-      "coreimpls7",
-      impl(
-        Summ,
-        target = type,
-        methods = list(
-          summary = function(object, ...) text,
-          caption = function(x) text
-        )
-      )
+test_that("a call that declares no impl leaves what R8 held", {
+  scope <- list2env(impl_parts("coreimpls7"), parent = globalenv())
+  scope[["fit"]] <- scope[["One"]]@fit
+  scope[["label"]] <- scope[["One"]]@label
+  run <- function(code, env = scope) declare_in("coreimpls7", eval(code, env))
+  recorded <- list()
+  testthat::local_mocked_bindings(
+    declaring_package = function(env) "pkgA",
+    record_declaration = function(env, entry) {
+      recorded <<- c(recorded, entry[["key"]])
+    },
+    .package = "R8"
+  )
+  held <- function() {
+    traits <- c(fit = "coreimpls7::One", summary = "coreimpls7::Summ")
+    list(
+      registry = Map(r8_impl_types, traits, names(traits), TRUE),
+      owner = r8_namespace_owner("coreimpls7"),
+      functions = as.list(.r8_impls),
+      recorded = recorded
     )
   }
-  defining <- function(type) {
-    length(r8_impls_defining("coreimpls7::Summ", "caption", type))
-  }
-  fails <- function(expr, ...) {
-    testthat::with_mocked_bindings(
-      expect_error(expr, "of the test", fixed = TRUE),
-      ...,
+  # `code` is refused with `text`, where R finds a generic in `envir` and the
+  # method of a class by `method`.
+  unchanged <- function(
+    code,
+    text,
+    envir = s3_envir,
+    method = existing_method
+  ) {
+    before <- held()
+    refused <- testthat::with_mocked_bindings(
+      refusal_of(run(code)),
+      s3_envir = envir,
+      existing_method = method,
       .package = "R8"
     )
+    info <- paste(refused, collapse = "\n")
+    expect_true(any(grepl(text, refused, fixed = TRUE)), info = info)
+    expect_identical(held(), before, info = text)
   }
-  fails(
-    declare("coreimpls7frame", "observed"),
-    existing_method = function(...) stop("a table of the test")
+  summ <- quote(impl(
+    Summ,
+    target = A,
+    methods = list(summary = function(object, ...) 1, caption = function(x) 1)
+  ))
+  of_class <- quote(impl(
+    Summ,
+    target = "coreimpls7frame",
+    methods = list(caption = function(x) 1)
+  ))
+  unchanged(summ, "'summary' not found", envir = function(f) emptyenv())
+  unreadable <- function(...) stop("a table of the test")
+  unchanged(of_class, "a table of the test", method = unreadable)
+  unchanged(of_class, "impl_method_missing")
+  # At a package's load, the class lacks the method that it had.
+  entry <- list(
+    trait_name = "coreimpls7::Summ",
+    type_name = "\"coreimpls7frame\"",
+    adopted = "summary"
   )
-  expect_identical(defining("\"coreimpls7frame\""), 0L)
-  declare(A, "first")
-  a <- A(a = 1)
-  refuse <- function(...) stop("an S3 method of the test")
-  # The impl that the call replaces stays, and a new one leaves nothing.
-  fails(declare(A, "second"), publish_s3_methods = refuse)
-  fails(declare(B, "second"), publish_s3_methods = refuse)
-  fails(declare(B, "second"), register_class_s3 = refuse)
-  expect_identical(summary(a), "first")
-  expect_identical(Summ@caption(a), "first")
-  expect_identical(defining("coreimpls7::A"), 1L)
-  expect_identical(defining("coreimpls7::B"), 0L)
-  expect_null(utils::getS3method("summary", "coreimpls7::B", optional = TRUE))
-  # A later declaration registers as the first did.
-  declare(B, "third")
-  b <- B(a = 1, b = 2)
-  expect_identical(c(summary(b), Summ@caption(b)), c("third", "third"))
+  expect_error(bind_impl(entry), class = "r8_error_host_method_missing")
+  # The methods of an earlier call stay as they are.
+  run(quote(implement(fit, A) <- function(x, n) x))
+  expect_identical(r8_namespace_owner("coreimpls7"), "pkgA")
+  lost <- quote(implement(label, A) <- function(x, y) "refused")
+  unchanged(lost, "method_formals")
+  expect_identical(scope[["label"]](scope[["A"]](a = 1)), "one")
+  calls <- alist(
+    `coreimpls7::A: fit` = implement(fit, A) <- function(x, n) x
+  )
+  expect_impls("coreimpls7", as.list(scope), calls)
+})
+
+test_that("a refused impl is raised once an interrupt can end its handlers", {
+  scope <- list2env(impl_parts("coreimpls9"), parent = globalenv())
+  run <- function(code, env = scope) declare_in("coreimpls9", eval(code, env))
+  suspended <- NULL
+  expect_error(
+    withCallingHandlers(
+      run(quote(impl(One, target = A, methods = list()))),
+      error = function(e) {
+        frames <- vapply(sys.calls(), function(x) deparse1(x[[1L]]), "")
+        suspended <<- "suspendInterrupts" %in% frames
+        run(quote(implement(describe, B) <- function(x) "handler"))
+      }
+    ),
+    class = "r8_error_impl_method_missing"
+  )
+  expect_false(suspended)
+  # What the handler declared stays.
+  b <- scope[["B"]](a = 1, b = 2)
+  expect_identical(scope[["describe"]](b), "handler")
 })
 
 test_that("an interrupt while an impl is bound waits until the impl is whole", {

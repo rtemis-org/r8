@@ -458,7 +458,9 @@ mapped_methods <- function(trait) {
 #'
 #' The core calls the function once it has the types of the impl, while it
 #' reads one state of the registry: the function declares nothing and calls no
-#' function of the caller.
+#' function of the caller. It reads all that `bind_impl()` can fail to find: the
+#' method of a class for a generic of R, and the name of each generic whose
+#' method registers with S3 (`register_class_s3()`), whose absence is R's error.
 #'
 #' @param trait List: The trait, unclassed.
 #' @param namespace Character: The namespace of the declaration.
@@ -478,6 +480,8 @@ mapped_methods <- function(trait) {
 #' @keywords internal
 #' @noRd
 impl_observer <- function(trait, namespace, merge) {
+  # `bind_impl()` reads the generics of the trait as R holds it.
+  trait <- unclass(.r8_traits[[trait[["name"]]]]) %||% trait
   class_method <- function(m, class) {
     generic <- trait[["generics"]][[m]]
     if (is_s4_generic(generic)) {
@@ -497,9 +501,15 @@ impl_observer <- function(trait, namespace, merge) {
     if (!identical(held[["namespace"]], namespace)) {
       held <- NULL
     }
-    mapped <- if (!is.null(class)) mapped_methods(trait)
-    has <- lapply(mapped, class_method, class)
-    names(has) <- mapped
+    mapped <- mapped_methods(trait)
+    has <- lapply(stats::setNames(nm = mapped), function(m) {
+      if (!is.null(class)) class_method(m, class)
+    })
+    for (m in mapped) {
+      if (is.null(has[[m]])) {
+        get(m, envir = s3_envir(trait[["generics"]][[m]]))
+      }
+    }
     lacks <- function(p) lacks_s4_class(p[["class"]], p[["package"]])
     list(
       held = lapply(held[["fns"]], observed_impl),
@@ -1728,10 +1738,11 @@ impl_method <- function(fn, return_type) {
 #' Declare the impl of a call of `impl()` or `implement()`
 #'
 #' The core checks the call and registers the impl (`r8_new_impl()`), and R then
-#' binds its functions (`bind_impl()`). Both succeed or neither holds: an error
-#' while R binds brings back the registry and R's functions as they were, the S3
-#' methods register with R once nothing else can fail, and an interrupt waits
-#' for the end.
+#' binds its functions (`bind_impl()`). Every check precedes the registration,
+#' those of R's S3 generics and methods in `impl_observer()`, and what follows
+#' the registration raises nothing, so that no impl stands without its
+#' functions. An interrupt waits for the end. A refusal has registered nothing,
+#' and R raises it where interrupts are allowed again.
 #' spec: R8/class-system#traits-equality-and-conformance-in-r
 #'
 #' @param trait,types,methods,tag_value,env As `impl_call()` takes them.
@@ -1745,57 +1756,32 @@ impl_method <- function(fn, return_type) {
 #' @noRd
 declare_impl <- function(trait, types, methods, tag_value, env, merge = FALSE) {
   call <- impl_call(trait, types, methods, tag_value, env)
-  namespace <- call[["namespace"]][["ns"]]
-  observe <- impl_observer(trait, namespace, merge)
-  key <- NULL
-  before <- NULL
-  token <- NULL
-  held <- .r8_loading[["methods"]]
-  done <- FALSE
-  on.exit(
-    if (!done && !is.null(token)) {
-      suspendInterrupts({
-        assign("methods", held, envir = .r8_loading)
-        unwrap(r8_registry_restore(token))
-        if (!is.null(key)) {
-          rm(list = intersect(key, names(.r8_impls)), envir = .r8_impls)
-          if (!is.null(before)) {
-            assign(key, before, envir = .r8_impls)
-          }
-          clear_dispatch()
-        }
-      })
-    }
-  )
+  observe <- impl_observer(trait, call[["namespace"]][["ns"]], merge)
   suspendInterrupts({
-    token <- r8_registry_save()
-    declared <- unwrap_declared(r8_new_impl(call, observe))
-    key <- declared[["key"]]
-    before <- .r8_impls[[key]]
-    kept <- .r8_impl_methods[[key]][["fns"]][declared[["kept"]]]
-    given <- lapply(methods, function(m) {
-      if (inherits(m, "r8_impl_method")) m[["fn"]] else m
-    })
-    entry <- list(
-      kind = "impl",
-      trait_name = declared[["trait_name"]],
-      key = key,
-      type_name = tuple_key(declared[["positions"]]),
-      fns = c(kept, given),
-      record = declared[["record"]],
-      namespace = declared[["namespace"]],
-      adopted = declared[["adopted"]],
-      s4_classes = declared[["s4_classes"]]
-    )
-    assign("methods", list(), envir = .r8_loading)
-    bind_impl(entry)
-    publish_s3_methods()
-    assign("methods", held, envir = .r8_loading)
-    unwrap(r8_registry_release(token))
-    done <- TRUE
-    assign(key, entry[c("namespace", "fns")], envir = .r8_impl_methods)
-    record_declaration(env, entry)
+    declared <- r8_new_impl(call, observe)
+    if (!inherits(declared, c("r8_refused", "condition"))) {
+      key <- declared[["key"]]
+      given <- lapply(methods, function(m) {
+        if (inherits(m, "r8_impl_method")) m[["fn"]] else m
+      })
+      kept <- .r8_impl_methods[[key]][["fns"]][declared[["kept"]]]
+      entry <- list(
+        kind = "impl",
+        trait_name = declared[["trait_name"]],
+        key = key,
+        type_name = tuple_key(declared[["positions"]]),
+        fns = c(kept, given),
+        record = declared[["record"]],
+        namespace = declared[["namespace"]],
+        adopted = declared[["adopted"]],
+        s4_classes = declared[["s4_classes"]]
+      )
+      bind_impl(entry)
+      assign(key, entry[c("namespace", "fns")], envir = .r8_impl_methods)
+      record_declaration(env, entry)
+    }
   })
+  unwrap_declared(declared)
   invisible(NULL)
 } # /R8::declare_impl
 
@@ -1830,7 +1816,9 @@ register_impl <- function(entry) {
 #' @param entry List: The declaration, as `declare_impl()` records it:
 #'   `trait_name`; `key`, the text of the impl's key; `type_name`, the key of
 #'   its positions; `fns`, its functions by method; and `adopted`, the methods
-#'   that the class has already, which R8 calls and leaves registered.
+#'   that the class has already, which R8 calls and leaves registered. At a
+#'   package's load the class can lack one that it had at the declaration
+#'   (`host_method_missing`), which `r8register()` undoes with the load.
 #'
 #' @return `NULL`, invisibly.
 #'
