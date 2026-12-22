@@ -266,7 +266,10 @@ scenario(
           "take <- R8::new_function('take', function(x = R8::arg(Audio)) 'taken')",
           "give <- R8::new_function('give', function(x) x, return_type = Audio)",
           "made <- R8::generic('made', R8::params(x, out), return_type = Gps)",
-          "R8::implement(made, Point) <- function(x, out) out"
+          "R8::implement(made, Point) <- function(x, out) out",
+          "Turned <- R8::new_trait('Turned', methods = list(rev = R8::trait_method(R8::params(x))))",
+          "R8::impl(Turned, target = Gps, methods = list(rev = function(x) 'gps turned'))",
+          "R8::impl(Turned, target = Audio, methods = list(rev = function(x) 'audio turned'))"
         ),
         c(
           "describe",
@@ -314,7 +317,8 @@ scenario(
           "say('method result', made(Point(from = 'x'), g)@n)",
           "say('other method result', made(Point(from = 'x'), a))",
           "say('result', c(give(a)@n, give(h)@n))",
-          "say('other result', give(g))"
+          "say('other result', give(g))",
+          "say('S3 generic', c(rev(g), rev(a), rev(h)))"
         )
       )
       expect_said(
@@ -338,7 +342,8 @@ scenario(
         `method result` = "^1$",
         `other method result` = "^error: .*`gps`",
         result = "^1 1$",
-        `other result` = "^error: .*`audio`"
+        `other result` = "^error: .*`audio`",
+        `S3 generic` = "^gps turned +audio turned +audio turned$"
       )
     }
   }

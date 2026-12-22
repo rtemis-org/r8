@@ -208,10 +208,14 @@ r8next_impl <- function(...) {
       maps_s3_generic(trait_name, method)
   ) {
     # The S3 method after the class, from the frame UseMethod() called.
-    dispatch_frame <- sys.frame(sys.parent())
-    if (!exists(".Generic", envir = dispatch_frame, inherits = FALSE)) {
-      dispatch_frame <- sys.frame(sys.parent(2L))
+    up <- 1L
+    while (
+      sys.parent(up) > 0L &&
+        !exists(".Generic", envir = sys.frame(sys.parent(up)), inherits = FALSE)
+    ) {
+      up <- up + 1L
     }
+    dispatch_frame <- sys.frame(sys.parent(up))
     return(do.call("NextMethod", list(), envir = dispatch_frame))
   }
   if (is.null(fn)) {

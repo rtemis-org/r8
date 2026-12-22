@@ -1104,6 +1104,26 @@ fn r8_impls_defining(
         .collect())
 }
 
+/// Whether a trait has an impl on an S4 class at a position of R8's S3 methods,
+/// which hold a class by its name.
+///
+/// @param trait_name Character: The trait's qualified name.
+/// @param position Character: The class's name in double quotes.
+/// @return Logical.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_has_s4_impl(trait_name: crate::utf8::Utf8, position: crate::utf8::Utf8) -> Result<bool> {
+    use rtemis_r8::ir::{ClassSystem, TypeRef};
+    let position: &str = &position;
+    let tr = QualifiedName::parse(&trait_name).map_err(|e| fail(e.to_string()))?;
+    Ok(snapshot()?.trait_impls(&tr).any(|(_, i)| {
+        let s4 =
+            matches!(&i.target, TypeRef::HostClass { system, .. } if *system == ClassSystem::S4);
+        s4 && position_string(&i.target) == position
+    }))
+}
+
 /// Whether an impl applies to a call, by the core's order
 /// (`rtemis_r8::ir::dispatch::applying()`).
 ///
@@ -1686,6 +1706,7 @@ extendr_module! {
     fn r8_field_type_classes;
     fn r8_dispatch_ambiguities;
     fn r8_impls_defining;
+    fn r8_has_s4_impl;
     fn r8_impl_applies;
     fn r8_impl_types;
     fn r8_declare_trait;

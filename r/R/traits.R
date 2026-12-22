@@ -1991,11 +1991,7 @@ install_impl <- function(t, key, type_name, fns, adopted = character()) {
 #' @keywords internal
 #' @noRd
 missing_method <- function(t, m) {
-  decl <- Filter(
-    function(d) identical(d[["name"]], m),
-    trait_ir(t)[["methods"]]
-  )
-  first <- as.name(method_formal_names(decl[[1L]])[[1L]])
+  first <- as.name(method_formal_names(trait_method_ir(t, m))[[1L]])
   fn <- as.function(
     c(
       stats::setNames(rep(list(quote(expr = )), 2L), c(first, "...")),
@@ -2028,6 +2024,24 @@ register_class_method <- function(t, m, key, fn) {
   # `existing_method()` reads the provider from the registered method, so a
   # wrapper of the impl carries it as the impl does.
   provider <- attr(fn, "r8_provider")
+  s4 <- is_host_key(key) && r8_has_s4_impl(t[["name"]], key)
+  fn <- if (s4) s4_class_method(t, m, key) else class_method(t, m, key, fn)
+  attr(fn, "r8_provider") <- provider
+  register_class_s3(m, s3_class, fn, envir = s3_envir(t[["generics"]][[m]]))
+  invisible(NULL)
+} # /R8::register_class_method
+
+
+# %% class_method ----
+#' The S3 method that calls the function of an impl
+#'
+#' @param t,m,key,fn As `register_class_method()` takes them.
+#'
+#' @return Function.
+#'
+#' @keywords internal
+#' @noRd
+class_method <- function(t, m, key, fn) {
   if (identical(t[["name"]], "R8::Print")) {
     fn <- print_method(fn)
   } else if (identical(t[["name"]], "R8::Display")) {
@@ -2042,10 +2056,90 @@ register_class_method <- function(t, m, key, fn) {
   if (!is_host_key(key) && !t[["name"]] %in% c("R8::Print", "R8::Display")) {
     fn <- checked_s3_method(fn)
   }
-  attr(fn, "r8_provider") <- provider
-  register_class_s3(m, s3_class, fn, envir = s3_envir(t[["generics"]][[m]]))
-  invisible(NULL)
-} # /R8::register_class_method
+  fn
+} # /R8::class_method
+
+
+# %% s4_class_method ----
+#' The S3 method of the name of an S4 class that a trait has an impl on
+#'
+#' S3 dispatch reads the name of a class alone. The method reads the package
+#' that defines the object's class of the name, and calls the impl that the core
+#' selects for that class alone (`class_impl_method()`), else R's next method,
+#' as a session without the impl does.
+#'
+#' @param t,m,key As `register_class_method()` takes them.
+#'
+#' @return Function.
+#'
+#' @keywords internal
+#' @noRd
+s4_class_method <- function(t, m, key) {
+  first <- as.name(method_formal_names(trait_method_ir(t, m))[[1L]])
+  env <- new.env(parent = asNamespace("R8"))
+  assign("find", function(x) class_impl_method(t, m, key, x), envir = env)
+  as.function(
+    c(
+      stats::setNames(rep(list(quote(expr = )), 2L), c(first, "...")),
+      bquote({
+        fn <- find(.(first))
+        if (is.null(fn)) NextMethod() else fn(.(first), ...)
+      })
+    ),
+    envir = env
+  )
+} # /R8::s4_class_method
+
+
+# %% class_impl_method ----
+#' The method of the impl on the class of an object that S3 names
+#'
+#' @param t,m,key As `register_class_method()` takes them.
+#' @param x The object.
+#'
+#' @return Function, or `NULL` where no impl applies.
+#'
+#' @keywords internal
+#' @noRd
+class_impl_method <- function(t, m, key, x) {
+  class <- host_key_class(key)
+  classes <- dispatch_facts(x)
+  at <- match(class, classes)
+  if (is.na(at)) {
+    return(NULL)
+  }
+  package <- attr(classes, "package", exact = TRUE)[at] %||% ""
+  chain <- structure(class, package = package)
+  r <- r8_dispatch_select(t[["name"]], NA_character_, list(chain), NULL)
+  if (is.null(r)) {
+    return(NULL)
+  }
+  if (is.list(r)) {
+    refuse_ambiguous(r, t[["name"]], m, NA_character_, FALSE)
+  }
+  fn <- .r8_impls[[r]][[m]] %||%
+    default_impl(t[["name"]], m) %||%
+    missing_method(t, m)
+  class_method(t, m, key, fn)
+} # /R8::class_impl_method
+
+
+# %% trait_method_ir ----
+#' The declaration of a method of a trait
+#'
+#' @param t List: The trait, unclassed.
+#' @param m Character: The method.
+#'
+#' @return List: The method's IR.
+#'
+#' @keywords internal
+#' @noRd
+trait_method_ir <- function(t, m) {
+  Filter(
+    function(d) identical(d[["name"]], m),
+    trait_ir(t)[["methods"]]
+  )[[1L]]
+} # /R8::trait_method_ir
 
 
 # %% check_s4_class ----
