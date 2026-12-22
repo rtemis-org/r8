@@ -47,7 +47,7 @@ columns <- function(n, g) {
   set.seed(1L)
   d <- as.data.frame(matrix(rnorm(n * 10L), n, 10L, dimnames = list(NULL, paste0("x", 1:10))))
   d$g <- sample.int(g, n, TRUE)
-  Raven(d)
+  r8to_raven(d)
 }
 
 by_groups <- function(n, g) {
