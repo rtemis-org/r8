@@ -621,8 +621,9 @@ pub enum NoPosition {
 /// objects that field type states. A matrix or an array of a base element
 /// names its shape and element. A scalar type of these kinds is refused as
 /// [`NoPosition::Scalar`], with its `type_vec()` form; a factor of stated
-/// levels, a date-time of a stated or unset zone, `type_factor_open(missing =
-/// TRUE)`, and a type with constraints are [`NoPosition::Other`]. The key and
+/// levels, a date-time of a stated or unset zone, `type_factor_open()` with
+/// `ordered` or `na`, and a type with constraints are [`NoPosition::Other`]: the
+/// class `factor` holds ordered and unordered factors. The key and
 /// the cache of a call's dispatch read the position alone.
 ///
 /// spec: R8/class-system#host-classes
@@ -645,7 +646,10 @@ pub fn base_position(ft: &FieldType) -> Result<TypeRef, NoPosition> {
     // `FIELD_TYPE_CLASSES`.
     fn class(ft: &FieldType) -> Option<&'static str> {
         let class = match ft {
-            FieldType::FactorOpen { missing: false, .. } => "factor",
+            FieldType::FactorOpen {
+                ordered: false,
+                missing: false,
+            } => "factor",
             FieldType::Date => "Date",
             FieldType::CivilDatetime => "r8_civil_datetime",
             FieldType::PosixctOpen { .. } => "POSIXct",

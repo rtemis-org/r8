@@ -152,10 +152,18 @@ test_that("a dispatched position on factors is type_vec(type_factor_open())", {
   })
   expect_identical(describe(factor("a")), "a factor")
   expect_identical(describe(factor("a", ordered = TRUE)), "a factor")
-  expect_error(
-    implement(describe, type_factor(levels = "a")) <- function(x) "a",
-    class = "r8_error_dispatched_position_constrained"
-  )
+  # The class `factor` holds ordered and unordered factors, so a position
+  # states neither the levels nor their order.
+  for (type in list(
+    type_factor(levels = "a"),
+    type_vec(type_factor_open(ordered = TRUE)),
+    type_factor_open(ordered = TRUE)
+  )) {
+    expect_error(
+      implement(describe, type) <- function(x) "a",
+      class = "r8_error_dispatched_position_constrained"
+    )
+  }
   e <- expect_error(
     implement(describe, "factor") <- function(x) "a",
     class = "r8_error_dispatched_position_field_type"

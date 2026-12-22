@@ -210,7 +210,7 @@
 - `rbind()` of ravens refuses columns that store different types.
 - A saved table value holds its column types and facts as one record; a table with facts saved by an earlier R8 does not load.
 - A date-time keeps its microsecond through a field, a document, and a saved file, up to 2^52 microseconds from 1970.
-- A dispatched position names the classes `factor` and `POSIXct` by `type_factor_open()` and `type_posixct_open()`; a factor of stated levels and a date-time of a stated or unset zone name no position.
+- A dispatched position names the classes `factor` and `POSIXct` by `type_factor_open()` and `type_posixct_open()`; a factor of stated levels, `type_factor_open(ordered = TRUE)`, and a date-time of a stated or unset zone name no position.
 - A factor whose ordered flag differs from its type's is refused with both flags and the call that changes it, `as.ordered()` or `factor(x, ordered = FALSE)`.
 - `type_civil_datetime()` declares a civil date-time, a calendar date and a time of day without a zone, the same reading in every zone. R holds it as the class `r8_civil_datetime`, a double of whole microseconds from the civil reading 1970-01-01 00:00:00, in fields, arguments, vectors, table columns, documents (`YYYY-MM-DDTHH:MM:SS.ffffff`, without an offset), saved files, `r8equal()`, and `r8hash()`; a `POSIXct` given for it is refused with the suggestion `r8as_civil(x, zone = zone)`.
 - `r8as_civil(x, zone = NULL)` reads text without an offset, such as `"2026-01-31 10:00"`, as civil date-times, and instants as the clocks of `zone`, or of their own zone, show them; an instant of an unset zone requires `zone` (`zone_required`).
