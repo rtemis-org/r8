@@ -458,8 +458,9 @@ fn typed_entry(f: SEXP) -> Result<std::result::Result<(CalcEntries, String, Robj
 /// @return List: `name`, the function's qualified name; `item`, the name of
 ///   the parameter that takes each item; and `kind`, the kind of the vector
 ///   that collects the results, one of `"logical"`, `"integer"`, `"double"`,
-///   `"character"`, `"date"`, `"posixct"`, `"civil_datetime"`, and `"list"`.
-///   Otherwise the refusal, of class `r8_refused` or `r8_problems`, which R's
+///   `"character"`, `"date"`, `"posixct"`, `"civil_datetime"`, and `"list"`;
+///   and `zone`, the zone of the date-times returned, `""` where it is unset
+///   and for another kind. Otherwise the refusal, of class `r8_refused` or `r8_problems`, which R's
 ///   `table_result()` raises; or the problems of the constants, of class
 ///   `r8_problems` with the element `function`, the function's name.
 /// @keywords internal
@@ -511,11 +512,12 @@ fn r8_map_signature(x: Robj, f: Robj, by: Robj, n_threads: Robj, args: Robj) -> 
         }
         let kind = sig.kind().map_or("list", |k| k.column_kind().base_type());
         let item = sig.item.to_string();
+        let zone = sig.zone().unwrap_or_default().to_string();
         if let Some(problems) = crate::signature::constants_problems(&name, &values)? {
             let function = Robj::from(name.as_str());
             return Ok(with_members(problems, &[("function", function)]));
         }
-        Ok(list!(name = name, item = item, kind = kind).into())
+        Ok(list!(name = name, item = item, kind = kind, zone = zone).into())
     })
 }
 

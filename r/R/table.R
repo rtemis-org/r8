@@ -3194,8 +3194,9 @@ progress_console <- function() {
 #' @param n_threads The argument `n_threads`.
 #'
 #' @return A list of `name`, the function's name, `item`, the name of the
-#'   parameter that takes each item, and `kind`, the kind of the vector that
-#'   collects the results, `"list"` for a list.
+#'   parameter that takes each item, `kind`, the kind of the vector that
+#'   collects the results, `"list"` for a list, and `zone`, the zone of the
+#'   date-times that the function returns, `""` where it is unset.
 #'
 #' @keywords internal
 #' @noRd
@@ -3308,7 +3309,7 @@ map_items <- function(x, f, by, args, n_threads, verbosity) {
     r8_items_calls(run)
   }
   out <- withCallingHandlers(
-    collect_items(seq_along(x), each, sig[["kind"]]),
+    collect_items(seq_along(x), each, sig[["kind"]], sig[["zone"]]),
     error = failed,
     message = function(cnd) r8_progress_clear(),
     interrupt = function(cnd) r8_progress_clear()
@@ -3327,13 +3328,14 @@ map_items <- function(x, f, by, args, n_threads, verbosity) {
 #' @param each Function: Of an item, its call.
 #' @param kind Character: The kind of the vector that collects the results
 #'   (`map_signature()`).
+#' @param zone Character: The zone of the date-times of no item.
 #'
 #' @return An atomic vector, or a list for the kind `"list"`; for no item, an
 #'   empty vector of the kind.
 #'
 #' @keywords internal
 #' @noRd
-collect_items <- function(at, each, kind) {
+collect_items <- function(at, each, kind, zone) {
   scalar <- switch(
     kind,
     logical = NA,
@@ -3355,7 +3357,7 @@ collect_items <- function(at, each, kind) {
     kind,
     date = as.Date(character()),
     civil_datetime = new_civil(double()),
-    posixct = as.POSIXct(character(), tz = "UTC")
+    posixct = .POSIXct(double(), tz = zone)
   )
 } # /R8::collect_items
 

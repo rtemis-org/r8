@@ -242,14 +242,7 @@ impl MapSignature<'_> {
     /// by the declared return type through `option()`: a scalar's kind; or
     /// `None`, a list of the values, for any other type, `Self` included.
     pub fn kind(&self) -> Option<Kind> {
-        let ReturnType::Type(t) = self.returns else {
-            return None;
-        };
-        let inner = match t.as_ref() {
-            FieldType::Option { inner } => inner.as_ref(),
-            t => t,
-        };
-        Some(match inner {
+        Some(match self.returned()? {
             FieldType::Logical => Kind::Logical,
             FieldType::Integer(_) => Kind::Integer,
             FieldType::Double(_) => Kind::Double,
@@ -258,6 +251,27 @@ impl MapSignature<'_> {
             FieldType::Posixct { .. } => Kind::DateTime,
             FieldType::CivilDatetime => Kind::Civil,
             _ => return None,
+        })
+    }
+
+    /// The zone of the date-times that the function returns
+    /// ([`Kind::DateTime`]), which their vector has also for no item; `None`
+    /// for an unset zone and for another kind.
+    pub fn zone(&self) -> Option<&str> {
+        match self.returned()? {
+            FieldType::Posixct { zone, .. } => zone.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// The declared return type through `option()`, or `None` for `Self`.
+    fn returned(&self) -> Option<&FieldType> {
+        let ReturnType::Type(t) = self.returns else {
+            return None;
+        };
+        Some(match t.as_ref() {
+            FieldType::Option { inner } => inner,
+            t => t,
         })
     }
 }
@@ -1427,6 +1441,17 @@ mod tests {
         ] {
             let def = returning(t);
             assert_eq!(map_signature(Some(&def)).unwrap().kind(), kind);
+        }
+        for (t, zone) in [
+            (
+                json!({"kind": "option", "inner": {"kind": "posixct", "zone": "Asia/Tokyo"}}),
+                Some("Asia/Tokyo"),
+            ),
+            (json!({"kind": "posixct"}), None),
+            (json!({"kind": "date"}), None),
+        ] {
+            let def = returning(t);
+            assert_eq!(map_signature(Some(&def)).unwrap().zone(), zone);
         }
         let need = |def: Option<&FunctionDef>| map_signature(def).map(|_| ()).map_err(|e| e.need);
         assert_eq!(need(None), Err(MapNeed::ItemType));

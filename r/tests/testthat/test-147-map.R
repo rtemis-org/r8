@@ -852,6 +852,19 @@ test_that("every message of R8 reaches one channel in one layout", {
   expect_s3_class(seen[["time"]], "POSIXct")
 })
 
+test_that("a map of no item to date-times has the zone of the return type", {
+  for (zone in list("Asia/Tokyo", "UTC", NULL)) {
+    at <- declared(new_function(
+      "at",
+      function(v = arg(type_double())) .POSIXct(v, tz = zone %||% ""),
+      return_type = type_option(type_posixct(zone = zone))
+    ))
+    some <- r8map(c(0, 1), at)
+    expect_identical(some, .POSIXct(c(0, 1), tz = zone %||% ""))
+    expect_identical(r8map(double(), at), some[0L])
+  }
+})
+
 test_that("r8map() checks the constants of args first, and refuses arrays and classed vectors", {
   scaled_by <- new_function(
     "scaled_by",

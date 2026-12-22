@@ -2196,8 +2196,9 @@ r8_set_cells <- function(x, i, j, value, written) .Call(wrap__r8_set_cells, x, i
 #' @return List: `name`, the function's qualified name; `item`, the name of
 #'   the parameter that takes each item; and `kind`, the kind of the vector
 #'   that collects the results, one of `"logical"`, `"integer"`, `"double"`,
-#'   `"character"`, `"date"`, `"posixct"`, `"civil_datetime"`, and `"list"`.
-#'   Otherwise the refusal, of class `r8_refused` or `r8_problems`, which R's
+#'   `"character"`, `"date"`, `"posixct"`, `"civil_datetime"`, and `"list"`;
+#'   and `zone`, the zone of the date-times returned, `""` where it is unset
+#'   and for another kind. Otherwise the refusal, of class `r8_refused` or `r8_problems`, which R's
 #'   `table_result()` raises; or the problems of the constants, of class
 #'   `r8_problems` with the element `function`, the function's name.
 #' @keywords internal
