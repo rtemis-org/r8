@@ -1311,7 +1311,7 @@ pub(crate) fn other(x: SEXP) -> Option<OtherDeclaration> {
 
 /// Why a value is not used: what differs between the declaration that it was
 /// made under and the registered one, or the refusal of a codec on which it
-/// depends, which checks it here at its first use ([`admit()`]).
+/// depends, which checks it here at its first use (`admit()`).
 ///
 /// @param x An R8 value.
 /// @param trait_name,method Optional Character: The trait and the method of a
