@@ -24,6 +24,7 @@ mod logic;
 mod lower;
 pub mod notation;
 mod number;
+pub mod source;
 mod tagged;
 mod tags;
 mod types;

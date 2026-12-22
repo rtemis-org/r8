@@ -706,6 +706,84 @@ fn r8_default_same(
     })
 }
 
+/// `(default, type, context) -> source`: the R source of the default whose
+/// document form is `form`, of a field or a parameter of type `type` in the
+/// context `context` (`field`, `inherited`, or `parameter`), as the core
+/// writes it (`rtemis_r8::ir::source::r::default_source()`), checked by its
+/// read-back: R parses the text with `str2lang()` and evaluates it in R's
+/// base environment, and the reader of the context reads the value as
+/// declaring R code gives it, which must be the same literal (`==`). The
+/// read-back evaluates only the text that the core wrote, in the base
+/// environment. A default that the core writes no literal of, whose text R
+/// does not evaluate, or whose value reads back as another literal is the
+/// `r8_refused` list of `default_not_writable`, naming the type or function
+/// `q` and the field or parameter `name` where they are strings; the R
+/// caller raises it through `unwrap()`. The defaults of the types of the
+/// exports table `ptr` read by those types (`render_lookup()`).
+/// spec: R8/cleanup#the-r-source-that-the-core-writes
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_default_source(
+    form: Robj,
+    r#type: Robj,
+    context: &str,
+    ptr: Robj,
+    ns: crate::utf8::Utf8,
+    q: Robj,
+    name: Robj,
+) -> extendr_api::Result<Robj> {
+    use rtemis_r8::ir::source::r::{
+        DefaultContext, DefaultUnwritable, SourceError, default_source,
+    };
+    let context = DefaultContext::from_name(context).map_err(crate::values::fail)?;
+    let lookup = crate::exports::render_lookup(&ptr, &ns)?;
+    let ty =
+        crate::irde::from_r::<FieldType>(unsafe { r#type.get() }).map_err(crate::values::fail)?;
+    let text_of = |x: &Robj| x.as_str().map(str::to_string);
+    let refused = |cause: DefaultUnwritable| {
+        let e = SourceError::Default {
+            q: text_of(&q),
+            name: text_of(&name),
+            ty: ty.clone(),
+            cause,
+        };
+        Ok(crate::table::refusal(&e.record(&RSyntax)))
+    };
+    let Some(l) = literal_of_form(form, &ty, &lookup) else {
+        return refused(DefaultUnwritable::NoLiteral);
+    };
+    let text = match default_source(&l, &ty, context) {
+        Ok(t) => t,
+        Err(cause) => return refused(cause),
+    };
+    let Some(value) = evaluated(&text) else {
+        return refused(DefaultUnwritable::NotEvaluated);
+    };
+    let back = match context {
+        DefaultContext::Parameter if is_null(unsafe { value.get() }) => {
+            rtemis_r8::ir::null_default(&ty, false, "", "")
+                .ok()
+                .flatten()
+        }
+        _ => default_value(unsafe { value.get() }, &ty, &lookup, "", "").ok(),
+    };
+    if back.as_ref() != Some(&l) {
+        return refused(DefaultUnwritable::ReadsOther);
+    }
+    Ok(Robj::from(text))
+}
+
+/// `text -> value`: R's value of the one expression `text`, which R's
+/// `str2lang()` parses and R evaluates in its base environment; `None` where
+/// either raises an error.
+fn evaluated(text: &str) -> Option<Robj> {
+    use extendr_ffi::R_BaseEnv;
+    let call = lang!("str2lang", text);
+    let expr = crate::params::try_eval(unsafe { call.get() }, unsafe { R_BaseEnv })?;
+    crate::params::try_eval(unsafe { expr.get() }, unsafe { R_BaseEnv })
+}
+
 /// The required fields of `new_trait(required_fields = )`: each a field type,
 /// an R8 type object, or `field(type, description = )`; a default, a fill
 /// policy, `sensitive`, a unit, and extensions belong to a struct's field. A
@@ -881,5 +959,6 @@ extendr_module! {
     fn r8_declare;
     fn r8_ft_table;
     fn r8_default_canonical;
+    fn r8_default_source;
     fn r8_default_same;
 }

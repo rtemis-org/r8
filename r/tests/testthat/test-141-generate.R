@@ -621,6 +621,30 @@ test_that("an expression that R's rule text reads back to no rule has no source"
   )
 })
 
+test_that("a default's source is the literal that its context reads back", {
+  # The core writes the literal and R's reader of the context reads it back
+  # to the same literal; a default without an R literal is refused.
+  src <- function(form, type, context = "field") {
+    R8:::unwrap(
+      R8:::r8_default_source(form, type, context, NULL, "ns", "ns::S", "x")
+    )
+  }
+  double <- list(kind = "double")
+  for (context in c("field", "inherited", "parameter")) {
+    expect_identical(src(1 / 3, double, context), "0x1.5555555555555p-2")
+  }
+  names <- list(kind = "vec", element = list(kind = "character"))
+  expect_identical(src(list("a", "b"), names), "c(\"a\", \"b\")")
+  expect_identical(
+    src(NULL, list(kind = "option", inner = names), "parameter"),
+    "NULL"
+  )
+  expect_error(
+    src("AQ==", list(kind = "raw")),
+    class = "r8_error_default_not_writable"
+  )
+})
+
 test_that("R reads each number of the generator's corpus back to its double", {
   # Each row is a text of the core's `r_double()` and the bits of the double it
   # writes, as 16 hexadecimal digits: decimals of at most 15 digits whose

@@ -2326,6 +2326,25 @@ r8_ft_table <- function(columns, open, rules) .Call(wrap__r8_ft_table, columns, 
 #' @noRd
 r8_default_canonical <- function(form, type, ptr, ns) .Call(wrap__r8_default_canonical, form, type, ptr, ns)
 
+#' `(default, type, context) -> source`: the R source of the default whose
+#' document form is `form`, of a field or a parameter of type `type` in the
+#' context `context` (`field`, `inherited`, or `parameter`), as the core
+#' writes it (`rtemis_r8::ir::source::r::default_source()`), checked by its
+#' read-back: R parses the text with `str2lang()` and evaluates it in R's
+#' base environment, and the reader of the context reads the value as
+#' declaring R code gives it, which must be the same literal (`==`). The
+#' read-back evaluates only the text that the core wrote, in the base
+#' environment. A default that the core writes no literal of, whose text R
+#' does not evaluate, or whose value reads back as another literal is the
+#' `r8_refused` list of `default_not_writable`, naming the type or function
+#' `q` and the field or parameter `name` where they are strings; the R
+#' caller raises it through `unwrap()`. The defaults of the types of the
+#' exports table `ptr` read by those types (`render_lookup()`).
+#' spec: R8/cleanup#the-r-source-that-the-core-writes
+#' @keywords internal
+#' @noRd
+r8_default_source <- function(form, type, context, ptr, ns, q, name) .Call(wrap__r8_default_source, form, type, context, ptr, ns, q, name)
+
 #' Whether two defaults of a field of type `type` are one literal (`==`):
 #' `a`, an R value as `field(default = )` reads it where `value` is `TRUE`, or
 #' a document form, and `b`, a document form, as `r8_exports_document()` gives

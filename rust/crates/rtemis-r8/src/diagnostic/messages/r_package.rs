@@ -194,6 +194,36 @@ messages! {
         ),
     };
 
+    /// A default of a declaration that R's generator writes has no R source:
+    /// no R literal, or a literal that R does not evaluate or that R8 reads
+    /// back as another value ([`crate::ir::source::r::default_source`]).
+    /// spec: R8/cleanup#the-r-source-that-the-core-writes
+    DefaultNotWritable = "default_not_writable" {
+        /// The qualified name of the type or the function, where the caller
+        /// names one.
+        q: Option<String>,
+        /// The name of the field or the parameter, where the caller names
+        /// one.
+        name: Option<String>,
+        /// The default's type in its notation.
+        ty: String,
+        /// Why the default has no R source, as a predicate
+        /// ([`crate::ir::source::r::DefaultUnwritable::clause`]).
+        clause: String,
+    }
+    |m, s| {
+        let subject = match (&m.name, &m.q) {
+            (Some(n), Some(q)) => format!("The default of `{n}` of `{q}`"),
+            (Some(n), None) => format!("The default of `{n}`"),
+            (None, Some(q)) => format!("A default of `{q}`"),
+            (None, None) => "A default".to_string(),
+        };
+        format!(
+            "{subject} ({}) {}; the declaration reads from its record.",
+            m.ty, m.clause
+        )
+    };
+
     /// `r8document_rust()` runs in a session that has the package loaded.
     PackageLoaded = "package_loaded" {
         /// The package.

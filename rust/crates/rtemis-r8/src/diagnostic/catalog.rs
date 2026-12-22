@@ -178,6 +178,7 @@ pub static ENTRIES: &[Entry] = &[
     record("declarations_differ_exports", Declaration, Severity::Error),
     record("default_mixes_kinds", Declaration, Severity::Error),
     record("default_not_value", Declaration, Severity::Error),
+    record("default_not_writable", Declaration, Severity::Error),
     record("defaults_without_extends", Declaration, Severity::Error),
     record("description_invalid", Declaration, Severity::Error),
     record("dispatch_ambiguous", Dispatch, Severity::Error),
