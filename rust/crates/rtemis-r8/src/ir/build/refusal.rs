@@ -53,13 +53,16 @@ refusals! {
         ReturnTypeInvalid, UnknownArgParameter,
     }
     declaration {
-        BaseMasked, DescriptionInvalid, DispatchCount, DispatchInvalid, DispatchNameReserved,
-        FunctionNameInvalid, GenericTraitUnregistered, ImplementFollowsDim,
+        BaseMasked, ConverterSourceCount, DescriptionInvalid, DispatchCount, DispatchInvalid,
+        DispatchNameReserved, DispatchedPositionNull, FunctionNameInvalid, GenericExists,
+        GenericNameInvalid, GenericNameReserved, GenericNameTaken, GenericTraitTaken,
+        GenericTraitUnregistered, ImplementFollowsDim,
         ImplementGenericConvert, ImplementGenericInvalid, ImplementGenericRefused,
-        ImplementGenericS4, ImplementNotGeneric, MembersNamedTwice, MembersNotList,
+        ImplementGenericS4, ImplementNotGeneric, ImplementTypeInvalid, MembersNamedTwice, MembersNotList,
         MembersUnnamed, MethodDefault, MethodFormals, MethodNameReserved, MethodNameTaken,
-        MethodNotFunction, MethodNotTraitMethod, MethodParamTyped, MethodVerbosity,
-        ReplacementGenericDispatch, S3MethodBoundary, S3MethodDispatch, S3MethodFormals,
+        MethodNotFunction, MethodNotTraitMethod, MethodOtherSystem, MethodParamTyped,
+        MethodReturnType, MethodVerbosity,
+        ReplacementGenericDispatch, ReplacementGenericParams, S3MethodBoundary, S3MethodDispatch, S3MethodFormals, S3MethodOrphan, S3MethodTypes,
         S3MethodTyped, TraitGenericS4, TraitNameInvalid, TraitNameTaken, TypedInvalid,
         UnknownDispatchArgument,
     }

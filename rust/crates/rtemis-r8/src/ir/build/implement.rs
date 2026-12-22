@@ -1,0 +1,310 @@
+//! What a call of `implement()` declares: a conversion, the impl of a trait's
+//! method, or a method of another package's S3 generic.
+//! spec: R8/class-system#generics-and-methods-in-r
+
+use super::function::NamespaceSpec;
+use super::generic::{GenericIdentity, GenericTarget, generic_target};
+use super::method::{ImplFunction, check_formals};
+use super::refusal::{ArgumentRefusal, refused};
+use crate::diagnostic::messages::declaration::{
+    ConverterSourceCount, DispatchedPositionNull, ImplementTypeInvalid, MethodOtherSystem,
+    MethodReturnType, S3MethodOrphan, S3MethodTypes,
+};
+use crate::ir::check::DeclError;
+use crate::name::QualifiedName;
+use crate::rules::TypeLookup;
+
+/// The object that a call of `implement()` gives as the generic.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImplementGeneric {
+    /// The converter of a type, `r8converter()` in R, whose method is a
+    /// conversion from the type given.
+    Converter,
+    /// A generic, or another object.
+    Generic(GenericIdentity),
+}
+
+/// A type that a call of `implement()` gives, by what kind of object it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GivenPosition {
+    /// The host's null.
+    Null,
+    /// An R8 type, by its qualified name.
+    Type(QualifiedName),
+    /// A field type, or a class of another class system.
+    Class,
+    /// Another object.
+    Other,
+}
+
+/// The call that declares a method for a type:
+/// `implement(generic, Type) <- function(...)` in R.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImplementSpec {
+    /// The generic.
+    pub generic: ImplementGeneric,
+    /// The types, each with the name of the argument that it stands for,
+    /// `None` for one by position.
+    pub types: Vec<(Option<String>, GivenPosition)>,
+    /// The call gives a return type.
+    pub returns: bool,
+    /// The method.
+    pub method: ImplFunction,
+    /// The namespace of the declaration.
+    pub namespace: NamespaceSpec,
+}
+
+/// What a call of `implement()` declares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Implemented {
+    /// A conversion from the one type given to the converter's.
+    Conversion,
+    /// The method of an impl of a trait for the types given.
+    Impl {
+        /// The trait.
+        trait_name: QualifiedName,
+        /// The trait's method.
+        method: String,
+    },
+    /// The method of an S3 generic for an R8 type.
+    S3Method {
+        /// The name that the generic dispatches on.
+        name: String,
+        /// The package that owns the generic; `None` for one made outside a
+        /// package.
+        package: Option<String>,
+        /// The type.
+        type_name: QualifiedName,
+    },
+}
+
+/// `(call, registry) -> what it declares, or refusal`: the generic, the types,
+/// and the return type of a call of `implement()`, checked together: a return
+/// type belongs to a generic of R8, a conversion has one source, and a method
+/// of another package's generic is of one R8 type, whose namespace the
+/// declaring code owns, and takes the generic's formals. The impl of a trait
+/// checks its method and its types where it is built.
+/// spec: R8/class-system#generics-and-methods-in-r
+pub fn implement(spec: &ImplementSpec, lookup: &dyn TypeLookup) -> Result<Implemented, DeclError> {
+    let refuse = |m: ArgumentRefusal| refused("", m);
+    let converter = spec.generic == ImplementGeneric::Converter;
+    let of_r8 = matches!(
+        spec.generic,
+        ImplementGeneric::Generic(GenericIdentity::Trait { .. })
+    );
+    if spec.returns && !of_r8 {
+        return Err(refuse(MethodReturnType { converter }.into()));
+    }
+    let generic = match &spec.generic {
+        ImplementGeneric::Generic(g) => g,
+        ImplementGeneric::Converter if spec.types.len() != 1 => {
+            return Err(refuse(ConverterSourceCount {}.into()));
+        }
+        ImplementGeneric::Converter => return Ok(Implemented::Conversion),
+    };
+    let single = match &spec.types[..] {
+        [(None, GivenPosition::Null)] => return Err(refuse(DispatchedPositionNull {}.into())),
+        [(None, GivenPosition::Other)] => return Err(refuse(ImplementTypeInvalid {}.into())),
+        [(None, p)] => Some(p),
+        _ if generic == &GenericIdentity::NotFunction => None,
+        _ if !of_r8 => return Err(refuse(S3MethodTypes {}.into())),
+        _ => None,
+    };
+    let type_name = match single {
+        Some(GivenPosition::Type(q)) => Some(q),
+        _ => None,
+    };
+    let shown = type_name.map(ToString::to_string);
+    let (name, package) = match generic_target(generic, shown.as_deref(), lookup)? {
+        GenericTarget::Trait { trait_name, method } => {
+            return Ok(Implemented::Impl { trait_name, method });
+        }
+        GenericTarget::S3 { name, package } => (name, package),
+    };
+    let Some(type_name) = type_name.cloned() else {
+        let name = Some(name);
+        return Err(refuse(MethodOtherSystem { package, name }.into()));
+    };
+    let namespace = spec.namespace.check().map_err(refuse)?;
+    if namespace != type_name.namespace {
+        let m = S3MethodOrphan {
+            package: package.unwrap_or_default(),
+            name,
+            type_name: type_name.to_string(),
+            namespace: namespace.to_string(),
+        };
+        return Err(refuse(m.into()));
+    }
+    // A primitive that states no formals fits any.
+    if let GenericIdentity::R(f) = generic
+        && let Some(formals) = &f.formals
+    {
+        let formals: Vec<&str> = formals.iter().map(String::as_str).collect();
+        check_formals(&spec.method, &formals, &name).map_err(refuse)?;
+    }
+    Ok(Implemented::S3Method {
+        name,
+        package,
+        type_name,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::trait_def::tests::{by, demo, existing, s3, s4};
+    use super::*;
+    use crate::problem::RSyntax;
+    use crate::rules::{DocumentSet, NoLookup};
+
+    /// `implement(fit, GBM) <- function(x, ...) x` in the package `demo`, whose
+    /// type `GBM` is, on the S3 generic `stats::fit`.
+    fn fit() -> ImplementSpec {
+        let of = existing(s3(), Some(&["x", "..."])).unwrap();
+        ImplementSpec {
+            generic: ImplementGeneric::Generic(GenericIdentity::R(of.function)),
+            types: vec![(None, gbm())],
+            returns: false,
+            method: by("x,...").unwrap(),
+            namespace: demo(),
+        }
+    }
+
+    fn gbm() -> GivenPosition {
+        GivenPosition::Type(QualifiedName::parse("demo::GBM").unwrap())
+    }
+
+    /// The generic `demo::describe` of R8.
+    fn describe() -> ImplementGeneric {
+        ImplementGeneric::Generic(GenericIdentity::Trait {
+            trait_name: "demo::describe".into(),
+            method: "describe".into(),
+        })
+    }
+
+    fn s4_generic() -> ImplementGeneric {
+        let of = existing(s4(true), None).unwrap();
+        ImplementGeneric::Generic(GenericIdentity::R(of.function))
+    }
+
+    type Case = (fn(&mut ImplementSpec), &'static str);
+
+    /// Each call that is refused, in the order of the checks.
+    const REFUSED: [Case; 14] = [
+        (|s| s.returns = true, "method_return_type"),
+        (
+            |s| {
+                s.returns = true;
+                s.generic = ImplementGeneric::Converter;
+            },
+            "method_return_type",
+        ),
+        (
+            |s| {
+                s.generic = ImplementGeneric::Converter;
+                s.types.clear();
+            },
+            "converter_source_count",
+        ),
+        (
+            |s| s.types = vec![(None, GivenPosition::Null)],
+            "dispatched_position_null",
+        ),
+        (
+            |s| s.types = vec![(None, GivenPosition::Other)],
+            "implement_type_invalid",
+        ),
+        (
+            |s| s.types = vec![(Some("x".into()), gbm())],
+            "s3_method_types",
+        ),
+        (|s| s.types.push((None, gbm())), "s3_method_types"),
+        (
+            |s| s.generic = ImplementGeneric::Generic(GenericIdentity::NotFunction),
+            "implement_generic_invalid",
+        ),
+        (|s| s.generic = describe(), "generic_trait_unregistered"),
+        (|s| s.generic = s4_generic(), "implement_generic_s4"),
+        (
+            |s| s.types = vec![(None, GivenPosition::Class)],
+            "method_other_system",
+        ),
+        (
+            |s| s.namespace.owner = Some("other".into()),
+            "namespace_owned",
+        ),
+        (
+            |s| s.namespace.name = Some("elsewhere".into()),
+            "s3_method_orphan",
+        ),
+        (|s| s.method = by("object,...").unwrap(), "method_formals"),
+    ];
+
+    #[test]
+    fn each_call_that_declares_no_method_is_refused_under_its_code() {
+        for (change, code) in REFUSED {
+            let mut s = fit();
+            change(&mut s);
+            let e = implement(&s, &NoLookup).unwrap_err();
+            assert_eq!((e.code, &*e.path), (code, ""));
+            assert!(!e.message_in(&RSyntax).is_empty());
+        }
+        // Without a generic, whatever the types are.
+        let mut s = fit();
+        s.generic = ImplementGeneric::Generic(GenericIdentity::NotFunction);
+        s.types.clear();
+        let e = implement(&s, &NoLookup).unwrap_err();
+        assert_eq!(e.code, "implement_generic_invalid");
+    }
+
+    #[test]
+    fn a_method_of_an_s3_generic_takes_its_formals() {
+        let of = |s: &ImplementSpec| implement(s, &NoLookup).unwrap();
+        let method = |package: Option<&str>| Implemented::S3Method {
+            name: "fit".into(),
+            package: package.map(str::to_string),
+            type_name: QualifiedName::parse("demo::GBM").unwrap(),
+        };
+        let mut s = fit();
+        assert_eq!(of(&s), method(Some("stats")));
+        s.method = by("x,...,digits=2").unwrap();
+        assert_eq!(of(&s), method(Some("stats")));
+        // A primitive that states no formals, such as `[`, fits any.
+        s.method = by("x,i").unwrap();
+        let ImplementGeneric::Generic(GenericIdentity::R(f)) = &mut s.generic else {
+            panic!("a function of R")
+        };
+        f.formals = None;
+        assert_eq!(of(&s), method(Some("stats")));
+    }
+
+    #[test]
+    fn a_method_of_a_generic_of_r8_is_an_impl_of_its_trait() {
+        let doc = r#"{"$ir": 1, "namespace": "demo", "traits": [{"name": "describe",
+            "generic": true, "methods": [{"name": "describe", "params": ["x"]}]}]}"#;
+        let docs = DocumentSet::from_json(&[doc], &NoLookup).unwrap();
+        let mut s = fit();
+        s.generic = describe();
+        s.returns = true;
+        // The impl checks its types, its method, and its namespace.
+        s.namespace.name = Some("elsewhere".into());
+        for types in [
+            vec![(None, gbm())],
+            vec![(None, GivenPosition::Class)],
+            vec![(None, gbm()), (Some("y".into()), GivenPosition::Other)],
+        ] {
+            s.types = types;
+            let impl_of = Implemented::Impl {
+                trait_name: QualifiedName::parse("demo::describe").unwrap(),
+                method: "describe".into(),
+            };
+            assert_eq!(implement(&s, &docs), Ok(impl_of));
+        }
+    }
+
+    #[test]
+    fn a_method_of_a_converter_is_a_conversion_from_one_source() {
+        let mut s = fit();
+        s.generic = ImplementGeneric::Converter;
+        assert_eq!(implement(&s, &NoLookup), Ok(Implemented::Conversion));
+    }
+}

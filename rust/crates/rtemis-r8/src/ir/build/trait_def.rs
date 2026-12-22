@@ -261,7 +261,7 @@ fn check_mapped<V>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::function::tests::{Param, double, params, typed};
     use super::*;
     use crate::ir::build::{
@@ -272,21 +272,21 @@ mod tests {
     use crate::problem::RSyntax;
     use crate::rules::{DocumentSet, NoLookup};
 
-    type V = LiteralRef<'static>;
-    type Method = MethodSpec<'static, V>;
+    pub(in crate::ir::build) type V = LiteralRef<'static>;
+    pub(in crate::ir::build) type Method = MethodSpec<'static, V>;
     type Member = TraitMethodSpec<'static, V>;
     type Spec = TraitSpec<'static, V>;
 
-    fn bare(name: &str) -> Param {
+    pub(in crate::ir::build) fn bare(name: &str) -> Param {
         ParamSpec::Bare(name.into())
     }
 
-    fn names(names: &[&str]) -> Vec<String> {
+    pub(in crate::ir::build) fn names(names: &[&str]) -> Vec<String> {
         names.iter().map(|n| n.to_string()).collect()
     }
 
     /// `trait_method(params(...))` over the parameters `given`.
-    fn method(given: impl Into<Vec<Param>>) -> Method {
+    pub(in crate::ir::build) fn method(given: impl Into<Vec<Param>>) -> Method {
         MethodSpec {
             params: MethodParams::Params(params(given)),
             description: TextSpec::Text(String::new()),
@@ -306,17 +306,22 @@ mod tests {
         }
     }
 
+    /// The namespace of the package `demo`.
+    pub(in crate::ir::build) fn demo() -> NamespaceSpec {
+        NamespaceSpec {
+            name: Some("demo".into()),
+            text: "demo".into(),
+            package: Some("demo".into()),
+            owner: None,
+        }
+    }
+
     /// `Model <- new_trait("Model", methods = list(fit = <m>))` in the
     /// package `demo`.
     fn model(m: Member) -> Spec {
         TraitSpec {
             name: Some("Model".into()),
-            namespace: NamespaceSpec {
-                name: Some("demo".into()),
-                text: "demo".into(),
-                package: Some("demo".into()),
-                owner: None,
-            },
+            namespace: demo(),
             description: TextSpec::Text(String::new()),
             methods: Members::List(vec![(Some("fit".into()), m)]),
             required_fields: Members::List(Vec::new()),
@@ -340,7 +345,10 @@ mod tests {
         first(s).1.method.as_mut().unwrap()
     }
 
-    fn existing(kind: RFunctionKind, formals: Option<&[&str]>) -> Option<ExistingFunction> {
+    pub(in crate::ir::build) fn existing(
+        kind: RFunctionKind,
+        formals: Option<&[&str]>,
+    ) -> Option<ExistingFunction> {
         Some(ExistingFunction {
             package: "stats".into(),
             function: RFunction {
@@ -351,14 +359,14 @@ mod tests {
         })
     }
 
-    fn s3() -> RFunctionKind {
+    pub(in crate::ir::build) fn s3() -> RFunctionKind {
         RFunctionKind::S3 {
             name: "fit".into(),
             package: Some("stats".into()),
         }
     }
 
-    fn s4(reaches_s3: bool) -> RFunctionKind {
+    pub(in crate::ir::build) fn s4(reaches_s3: bool) -> RFunctionKind {
         RFunctionKind::S4 {
             name: "fit".into(),
             reaches_s3,
@@ -367,7 +375,7 @@ mod tests {
 
     /// A function of the formals `own`, parted by commas, each with its
     /// default after `=`.
-    fn by(own: &str) -> Option<ImplFunction> {
+    pub(in crate::ir::build) fn by(own: &str) -> Option<ImplFunction> {
         let formal = |f: &str| {
             let (name, default) = f.split_once('=').map_or((f, None), |(n, d)| (n, Some(d)));
             ImplFormal {
@@ -387,11 +395,11 @@ mod tests {
         trait_def(s, Observed::R, &NoLookup)
     }
 
-    fn on(dispatched: &[&str]) -> DispatchSpec {
+    pub(in crate::ir::build) fn on(dispatched: &[&str]) -> DispatchSpec {
         DispatchSpec::Names(names(dispatched))
     }
 
-    type Case<T> = (fn(&mut T), &'static str, &'static str);
+    pub(in crate::ir::build) type Case<T> = (fn(&mut T), &'static str, &'static str);
 
     /// Each part of the trait's call that is refused, in the order of the
     /// parts, with the code and the path of its refusal.
