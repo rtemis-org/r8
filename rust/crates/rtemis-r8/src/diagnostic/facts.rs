@@ -1353,10 +1353,17 @@ pub fn column_type_suggestion(ty: &crate::ir::FieldType) -> Option<Suggestion> {
     let column = FieldType::Option {
         inner: Box::new(inner),
     };
-    Some(Suggestion::call(
-        super::call::suggested(super::call::field_type(&column)?)?,
-        "declares a factor column whose cells may be missing",
-    ))
+    // The call where it holds at most `SUGGESTED` values
+    // (`call::suggested()`), and the type's notation where it holds more.
+    Some(
+        match super::call::suggested(super::call::field_type(&column)?) {
+            Some(c) => Suggestion::call(c, "declares a factor column whose cells may be missing"),
+            None => Suggestion::words(format!(
+                "declare the column as {}, the one spelling of a factor column whose cells may be missing",
+                crate::ir::notation::notation(&column)
+            )),
+        },
+    )
 }
 
 #[cfg(test)]
@@ -1512,6 +1519,29 @@ mod tests {
             "type_option(type_factor_open(ordered = TRUE)) declares a factor column whose cells may be missing"
         );
         assert!(super::column_type_suggestion(&FieldType::Logical).is_none());
+        // A type of more than `SUGGESTED` values is in words, where it was no
+        // suggestion.
+        let many = FieldType::Factor {
+            levels: (1..=60).map(|i| format!("L{i}").into()).collect(),
+            ordered: false,
+            missing: true,
+        };
+        let column = FieldType::Option {
+            inner: Box::new(FieldType::Factor {
+                levels: (1..=60).map(|i| format!("L{i}").into()).collect(),
+                ordered: false,
+                missing: false,
+            }),
+        };
+        assert_eq!(
+            super::column_type_suggestion(&many)
+                .unwrap()
+                .text(&crate::problem::RSyntax),
+            format!(
+                "declare the column as {}, the one spelling of a factor column whose cells may be missing",
+                crate::ir::notation::notation(&column)
+            )
+        );
     }
 
     /// Each kind of argument has its code, `not_` and its name, and a name that

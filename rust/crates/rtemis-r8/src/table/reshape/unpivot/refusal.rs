@@ -588,15 +588,27 @@ impl Refusal for UnpivotRefusal {
 
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         // A conversion of the columns `columns` of `x` to the type `t`, where
-        // its call holds at most `SUGGESTED` values (`call::suggested()`).
+        // its call holds at most `SUGGESTED` values (`call::suggested()`), and
+        // in words where it holds more.
         let convert = |columns: &[String], t: &FieldType, gloss: String| {
-            field_type(t).and_then(|t| {
-                let types = CallExpr::record(columns.iter().map(|c| (c.clone(), t.clone())));
-                crate::diagnostic::call::suggested(call(
-                    "R8::to_raven",
-                    &[("x", reference("x")), ("types", types)],
-                ))
-                .map(|c| Suggestion::call(c, gloss))
+            field_type(t).map(|written| {
+                let types = CallExpr::record(columns.iter().map(|c| (c.clone(), written.clone())));
+                let c = call("R8::to_raven", &[("x", reference("x")), ("types", types)]);
+                match crate::diagnostic::call::suggested(c) {
+                    Some(c) => Suggestion::call(c, gloss),
+                    None => Suggestion::words(format!(
+                        "convert {} {} of {} to {} with {}",
+                        if columns.len() == 1 {
+                            "the column"
+                        } else {
+                            "the columns"
+                        },
+                        names_text(columns, s),
+                        s.name("x"),
+                        crate::ir::notation::notation(t),
+                        s.call(&call("R8::to_raven", &[]))
+                    )),
+                }
             })
         };
         match self {
@@ -1029,6 +1041,44 @@ mod tests {
         assert_eq!(
             d.received.and_then(|r| r.text).as_deref(),
             Some(r#"the levels "a\"b" and "c\\d""#)
+        );
+    }
+
+    /// The conversion of the other factors is a call where it holds at most
+    /// `SUGGESTED` values and words where it holds more, which named no
+    /// suggestion.
+    #[test]
+    fn a_conversion_past_the_bound_is_in_words() {
+        let factor = |n: usize| FieldType::Factor {
+            levels: (1..=n).map(|i| format!("L{i}").into()).collect(),
+            ordered: true,
+            missing: false,
+        };
+        let texts = |n: usize| -> Vec<String> {
+            UnpivotRefusal::Levels {
+                entry: None,
+                column: "b".into(),
+                levels: vec!["L1".into()],
+                ordered: true,
+                columns: vec!["a".into(), "b".into()],
+                to: Box::new(factor(n)),
+            }
+            .suggestions(&crate::problem::RSyntax)
+            .iter()
+            .map(|x| x.text(&crate::problem::RSyntax))
+            .collect()
+        };
+        assert!(
+            texts(3)[0].starts_with("r8to_raven(x, types = list(b = type_factor("),
+            "{:?}",
+            texts(3)
+        );
+        assert_eq!(
+            texts(60),
+            [format!(
+                "convert the column `b` of `x` to {} with r8to_raven()",
+                crate::ir::notation::notation(&factor(60))
+            )]
         );
     }
 }

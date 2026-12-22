@@ -108,11 +108,13 @@ fn fix_of(
     s: &dyn Syntax,
 ) -> Option<String> {
     // A type's call, written in full where it holds at most `SUGGESTED`
-    // values, and no fix otherwise (`call::suggested()`).
+    // values (`call::suggested()`), and the type's notation where it holds
+    // more; no fix for a type that no call writes.
     let call = |t: &crate::ir::FieldType| {
-        crate::diagnostic::call::field_type(t)
-            .and_then(crate::diagnostic::call::suggested)
-            .map(|d| s.call(&d))
+        crate::diagnostic::call::field_type(t).map(|d| {
+            crate::diagnostic::call::suggested(d)
+                .map_or_else(|| crate::ir::notation::notation(t), |d| s.call(&d))
+        })
     };
     match p? {
         // spec: R8/class-system#free-form-values
@@ -145,11 +147,20 @@ fn fix_of(
                 call(&vec)?
             ))
         }
-        Problem::ColumnType { held, computed } => Some(format!(
-            "give {subject} an expression of {}, or state its new type with `calc(expr, type = {})`",
-            crate::ir::notation::notation(held),
-            call(computed)?
-        )),
+        Problem::ColumnType { held, computed } => {
+            let held = crate::ir::notation::notation(held);
+            let written = crate::diagnostic::call::field_type(computed)?;
+            Some(match crate::diagnostic::call::suggested(written) {
+                Some(c) => format!(
+                    "give {subject} an expression of {held}, or state its new type with `calc(expr, type = {})`",
+                    s.call(&c)
+                ),
+                None => format!(
+                    "give {subject} an expression of {held}, or state its new type, {}, in `calc(expr, type = )`",
+                    crate::ir::notation::notation(computed)
+                ),
+            })
+        }
         // spec: R8/class-system#values-in-r
         Problem::ValueAttributes { found, ty } => {
             use crate::diagnostic::call::{assign, call as doc, logical, reference, type_object};
@@ -1204,6 +1215,58 @@ mod tests {
         assert_eq!(
             suggestions(&group(&[item])),
             ["declare `dose` as type_vec(type_double()) for several values"]
+        );
+    }
+
+    /// A type of more than `SUGGESTED` values is written by its notation in
+    /// a fix, where the fix was none.
+    #[test]
+    fn a_fix_past_the_bound_writes_the_types_notation() {
+        use crate::ir::FieldType;
+        let factor = FieldType::Factor {
+            levels: (1..=60).map(|i| format!("L{i}").into()).collect(),
+            ordered: false,
+            missing: false,
+        };
+        let vec = FieldType::Vec {
+            element: Box::new(factor.clone()),
+            min_length: None,
+            max_length: None,
+            unique: false,
+        };
+        let one = ValueError {
+            code: "scalar_length",
+            path: "/site".into(),
+            segments: vec![Segment::Field("site".into())],
+            problem: Some(Problem::OneValue(Some(Box::new(factor.clone())))),
+            found: Some(Shown::Length(3)),
+            ..Default::default()
+        };
+        assert_eq!(
+            Item::of(&one, &crate::problem::RSyntax).fix,
+            Some(format!(
+                "declare `site` as {} for several values",
+                crate::ir::notation::notation(&vec)
+            ))
+        );
+        let held = FieldType::Integer(Default::default());
+        let changed = ValueError {
+            code: "column_type_changed",
+            path: "/site".into(),
+            segments: vec![Segment::Column("site".into())],
+            problem: Some(Problem::ColumnType {
+                held: Box::new(held.clone()),
+                computed: Box::new(factor.clone()),
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            Item::of(&changed, &crate::problem::RSyntax).fix,
+            Some(format!(
+                "give `site` an expression of {}, or state its new type, {}, in `calc(expr, type = )`",
+                crate::ir::notation::notation(&held),
+                crate::ir::notation::notation(&factor)
+            ))
         );
     }
 

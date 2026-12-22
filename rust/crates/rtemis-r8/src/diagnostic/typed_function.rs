@@ -236,11 +236,19 @@ impl Condition for CalcHostFunction {
             )
         };
         // The declaration in full where it holds at most `SUGGESTED` values
-        // (`call::suggested()`), and no suggestion otherwise.
-        crate::diagnostic::call::suggested(declaration)
-            .map(|d| Suggestion::call(d, gloss))
-            .into_iter()
-            .collect()
+        // (`call::suggested()`), and in words where it holds more.
+        vec![match crate::diagnostic::call::suggested(declaration) {
+            Some(d) => Suggestion::call(d, gloss),
+            None => Suggestion::words(format!(
+                "declare it as a typed function with {}; check its return type{}",
+                s.call(&crate::diagnostic::call::call("R8::new_function", &[])),
+                if unknown.is_empty() {
+                    String::new()
+                } else {
+                    format!(" and the type of {}", and_list(&unknown))
+                }
+            )),
+        }]
     }
 }
 
@@ -389,6 +397,36 @@ mod tests {
         assert_eq!(
             Diagnostic::condition(&f, &RSyntax).suggestions[0].text(&RSyntax),
             "top <- new_function(\"top\", function(f = arg(type_factor_open(missing = TRUE)), k = arg(type_integer(), default = 1L)) {\n    names(sort(table(f), decreasing = TRUE))[k]\n}, return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type"
+        );
+    }
+
+    /// A declaration of more than `SUGGESTED` values is a suggestion in
+    /// words, where it was none: 30 parameters of a column of doubles that
+    /// admit the infinities and NaN, each type of two values.
+    #[test]
+    fn a_declaration_past_the_bound_is_in_words() {
+        let f = CalcHostFunction {
+            expr: "top(alpha)".into(),
+            callee: "top".into(),
+            name: "top".into(),
+            parameters: (1..=30)
+                .map(|i| Parameter {
+                    name: format!("a{i}"),
+                    takes: Takes::Name("alpha".into()),
+                    default: None,
+                })
+                .collect(),
+            body: "max(a1)".into(),
+            columns: Some(columns()),
+        };
+        let texts: Vec<String> = Diagnostic::condition(&f, &RSyntax)
+            .suggestions
+            .iter()
+            .map(|x| x.text(&RSyntax))
+            .collect();
+        assert_eq!(
+            texts,
+            ["declare it as a typed function with new_function(); check its return type"]
         );
     }
 

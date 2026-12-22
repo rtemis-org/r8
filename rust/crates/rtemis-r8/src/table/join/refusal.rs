@@ -1223,24 +1223,30 @@ impl Refusal for JoinRefusal {
                 crate::name::nearest_clause(name, n)
             ))],
             // The conversion where its call holds at most `SUGGESTED` values
-            // (`call::suggested()`), and no suggestion otherwise.
+            // (`call::suggested()`), and in words where it holds more.
             JoinRefusal::OuterKinds { y, x_type, .. }
             | JoinRefusal::OuterLevels { y, x_type, .. } => field_type(x_type)
-                .and_then(|t| {
-                    crate::diagnostic::call::suggested(call(
-                        "R8::to_raven",
-                        &[("x", reference("y")), ("types", CallExpr::record([(y.as_str(), t)]))],
-                    ))
-                })
-                .map(|c| {
-                    vec![Suggestion::call(
-                        c,
-                        format!(
-                            "converts the key of {} to the type of the key of {}, refusing a value that the conversion would change",
-                            s.name("y"),
-                            s.name("x")
+                .map(|t| {
+                    let types = CallExpr::record([(y.as_str(), t)]);
+                    let c = call("R8::to_raven", &[("x", reference("y")), ("types", types)]);
+                    vec![match crate::diagnostic::call::suggested(c) {
+                        Some(c) => Suggestion::call(
+                            c,
+                            format!(
+                                "converts the key of {} to the type of the key of {}, refusing a value that the conversion would change",
+                                s.name("y"),
+                                s.name("x")
+                            ),
                         ),
-                    )]
+                        None => Suggestion::words(format!(
+                            "convert the column {} of {} to {}, the type of the key of {}, with {}, refusing a value that the conversion would change",
+                            s.name(y),
+                            s.name("y"),
+                            crate::ir::notation::notation(x_type),
+                            s.name("x"),
+                            s.call(&call("R8::to_raven", &[]))
+                        )),
+                    }]
                 })
                 .unwrap_or_default(),
             JoinRefusal::Names { names, given } => vec![
@@ -1639,10 +1645,11 @@ mod tests {
         );
     }
 
-    /// A conversion whose call holds more than `SUGGESTED` values is no
-    /// suggestion, and the refusal keeps its every other part.
+    /// A conversion whose call holds more than `SUGGESTED` values is a
+    /// suggestion in words, which was none, and the refusal keeps its every
+    /// other part.
     #[test]
-    fn a_conversion_of_more_than_suggested_values_is_left_out() {
+    fn a_conversion_of_more_than_suggested_values_is_in_words() {
         let refusal = |n: usize| {
             let levels = (1..=n).map(|i| format!("L{i:02}").into()).collect();
             let r = JoinRefusal::OuterLevels {
@@ -1664,7 +1671,23 @@ mod tests {
             refusal(crate::problem::SUGGESTED + 1),
         );
         assert_eq!(fits.suggestions.len(), 1);
-        assert!(past.suggestions.is_empty());
+        let x_type = |n: usize| FieldType::Factor {
+            levels: (1..=n).map(|i| format!("L{i:02}").into()).collect(),
+            ordered: false,
+            missing: false,
+        };
+        let words: Vec<String> = past
+            .suggestions
+            .iter()
+            .map(|x| x.text(&crate::problem::RSyntax))
+            .collect();
+        assert_eq!(
+            words,
+            [format!(
+                "convert the column `f` of `y` to {}, the type of the key of `x`, with r8to_raven(), refusing a value that the conversion would change",
+                crate::ir::notation::notation(&x_type(crate::problem::SUGGESTED + 1))
+            )]
+        );
         assert_eq!(
             (
                 &past.code,
