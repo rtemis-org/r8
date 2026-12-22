@@ -273,9 +273,9 @@ r8set_types <- function(
     names(limits_in),
     keep_text_in
   )
-  read_here <- (names(columns) %in%
-    names(types) &
-    !factors_as_given(columns, types, coded, na_strings)) |
+  as_given <- factors_as_given(columns[names(types)], types, coded, na_strings)
+  read_here <- names(columns) %in%
+    names(types)[!as_given] |
     (!identical(infer_types, "none") & vapply(columns, is.character, NA))
   label <- deparse_or(substitute(x), "x")
   columns[read_here] <- whole_instants(
@@ -316,7 +316,8 @@ r8set_types <- function(
       "R8::set_types"
     )
   }
-  columns[read_here] <- read[["columns"]][names(columns)[read_here]]
+  read_names <- names(columns)[read_here]
+  columns[read_here] <- read[["columns"]][read_names]
   # Each column of original texts follows its column.
   of <- read[["of"]]
   for (k in rev(seq_along(of))) {
@@ -329,7 +330,13 @@ r8set_types <- function(
   facts[names(declared[["facts"]])] <- declared[["facts"]]
   out <- if (inherits(x, "r8_table")) {
     .set_facts(
-      retyped_table(x, columns, declared[["types"]], verbosity),
+      retyped_table(
+        x,
+        columns,
+        c(read_names, names(of)),
+        declared[["types"]],
+        verbosity
+      ),
       facts
     )
   } else {
@@ -351,6 +358,8 @@ r8set_types <- function(
 #' @param x An R8 table.
 #' @param columns Named list: The columns of the result, in order: those of `x`,
 #'   read or as they are, and those of original texts.
+#' @param read Character: The names of the columns that the call read, and of
+#'   those of original texts; every other column is that of `x`.
 #' @param types Named list: The declared types of columns, or `NULL`.
 #' @param verbosity Integer: As [r8to_raven()] takes it.
 #'
@@ -358,11 +367,12 @@ r8set_types <- function(
 #'
 #' @keywords internal
 #' @noRd
-retyped_table <- function(x, columns, types, verbosity) {
+retyped_table <- function(x, columns, read, types, verbosity) {
   out <- r8to_raven(x, verbosity = verbosity)
-  held <- as.list(out)[match(names(columns), names(out))]
-  same <- unlist(Map(identical, unname(columns), unname(held)))
-  set <- !same | names(columns) %in% names(types)
+  # Only a column read can differ from that of `x`.
+  held <- as.list(out)[match(read, names(out))]
+  same <- unlist(Map(identical, unname(columns[read]), unname(held)))
+  set <- names(columns) %in% c(read[!same], names(types))
   if (!any(set)) {
     return(out)
   }
@@ -503,7 +513,7 @@ whole_instants <- function(columns, types) {
 #' the texts of its labels, as a column of text is, and one of no levels is refused
 #' by the read (`factor_no_levels`). spec: R8/io#the-package
 #'
-#' @param columns Named list of vectors.
+#' @param columns Named list of vectors: The columns of `types`, in its order.
 #' @param types Named list: The declared types of columns.
 #' @param coded Character: The columns that `na_strings_in`, `recode_in`,
 #'   `limits_in`, or `keep_text_in` names.
