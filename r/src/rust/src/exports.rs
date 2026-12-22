@@ -78,21 +78,21 @@ struct CodecPtr {
 // thread only.
 unsafe impl Send for CodecPtr {}
 
-/// An impl function's trait, the key of its positions (`signature::tuple_key()`), and its
-/// method.
-type ImplKey = (String, String, String);
+/// An impl function's impl, as the text of its key (`rtemis_r8::ir::ImplKey`),
+/// and its method.
+type ImplFnKey = (String, String);
 
 /// The entries one package registered.
 #[derive(Default)]
 struct Owned {
-    impls: Vec<ImplKey>,
+    impls: Vec<ImplFnKey>,
     types: Vec<String>,
 }
 
 #[derive(Default)]
 struct Compiled {
-    /// Impl functions by trait, positions, and method.
-    impls: HashMap<ImplKey, ImplFn>,
+    /// Impl functions by impl and method.
+    impls: HashMap<ImplFnKey, ImplFn>,
     /// Codecs of Rust-stored types by qualified name.
     types: HashMap<String, CodecPtr>,
     /// The entries each package registered, for their replacement.
@@ -103,7 +103,7 @@ struct Compiled {
 
 /// The impl functions and the codecs that one package registered.
 pub(crate) struct Entries {
-    impls: Vec<(ImplKey, ImplFn)>,
+    impls: Vec<(ImplFnKey, ImplFn)>,
     types: Vec<(String, CodecPtr)>,
 }
 
@@ -743,8 +743,8 @@ fn r8_exports_refused(
 /// @param ptr The external pointer that `r8_exports` returned.
 /// @param package Character: The registering package.
 /// @param ns Character: The package's namespace.
-/// @return List: of each impl function, `trait_name`; `tuple`, the key of its
-///   positions; and `method`. `codecs` holds the qualified names of the types
+/// @return List: of each impl function, `trait_name`; `key`, the text of its
+///   impl's key; and `method`. `codecs` holds the qualified names of the types
 ///   whose codecs the table carries. `changed` holds the types of other
 ///   packages whose registered declarations do not refine those that the code
 ///   was compiled against: `type_name`, and `message`, of each difference. Or
@@ -815,16 +815,11 @@ fn r8_register_exports(
     for i in impls {
         crate::declare::ok_or_return!(crate::declare::declare_impl(i, ns)?, |r| r);
     }
-    let keys: Vec<ImplKey> = rows
+    let keys: Vec<ImplFnKey> = rows
         .iter()
-        .map(|r| {
-            (
-                r.trait_name.clone(),
-                crate::signature::tuple_key(r.positions.iter()),
-                r.method.clone(),
-            )
-        })
-        .collect();
+        .map(|r| Ok((r.impl_key(package)?.text(), r.method.clone())))
+        .collect::<std::result::Result<_, String>>()
+        .map_err(fail)?;
     let own = held.types.into_iter().map(|t| (namespace.clone(), t));
     crate::pins::put(package, e.module, own.chain(held.foreign).collect());
     let mut changed_type = Vec::new();
@@ -848,12 +843,11 @@ fn r8_register_exports(
             types,
         },
     );
-    let trait_names: Vec<String> = keys.iter().map(|k| k.0.clone()).collect();
-    let tuples: Vec<String> = keys.iter().map(|k| k.1.clone()).collect();
-    let methods: Vec<String> = keys.iter().map(|k| k.2.clone()).collect();
+    let trait_names: Vec<String> = rows.iter().map(|r| r.trait_name.clone()).collect();
+    let (impl_keys, methods): (Vec<String>, Vec<String>) = keys.into_iter().unzip();
     Ok(list!(
         trait_name = trait_names,
-        tuple = tuples,
+        key = impl_keys,
         method = methods,
         codecs = names,
         changed = list!(type_name = changed_type, message = changed_message)
@@ -879,14 +873,13 @@ fn r8_exports_traits(ptr: Robj) -> Result<Vec<String>> {
     Ok(out)
 }
 
-/// The compiled impl function of `method` of the trait `trait_name` for the
-/// positions `tuple`, as an external pointer to the function, which R passes
-/// to R8's C routine `invoke` (`r8_native_symbols()`). Its tag holds the
-/// trait, the positions, the method, and the package `pkg`, which `invoke`
-/// names in `rust_body_unregistered` once the package's library unloads.
+/// The compiled function of the impl `key` for `method`, as an external
+/// pointer to the function, which R passes to R8's C routine `invoke`
+/// (`r8_native_symbols()`). Its tag holds the trait, the positions as text,
+/// the method, and the package `pkg`, which `invoke` names in
+/// `rust_body_unregistered` once the package's library unloads.
 ///
-/// @param trait_name Character: The qualified trait name.
-/// @param tuple Character: The key of the positions (`tuple_key()`).
+/// @param key Character: The text of the impl's key.
 /// @param method Character: The method.
 /// @param pkg Character: The package whose exports hold the function.
 /// @return An external pointer.
@@ -894,32 +887,26 @@ fn r8_exports_traits(ptr: Robj) -> Result<Vec<String>> {
 /// @noRd
 #[extendr]
 fn r8_impl_fn(
-    trait_name: crate::utf8::Utf8,
-    tuple: crate::utf8::Utf8,
+    key: crate::utf8::Utf8,
     method: crate::utf8::Utf8,
     pkg: crate::utf8::Utf8,
 ) -> Result<Robj> {
-    let trait_name: &str = &trait_name;
-    let tuple: &str = &tuple;
     let method: &str = &method;
+    let parts = crate::declare::impl_key(&key)?;
+    let trait_name = parts.r#trait.to_string();
+    let tuple = crate::signature::tuple_key(parts.types());
     let f = {
         let c = compiled_entries()
             .lock()
             .map_err(|_| fail("the registry of compiled exports is unavailable"))?;
-        c.impls
-            .get(&(
-                trait_name.to_string(),
-                tuple.to_string(),
-                method.to_string(),
-            ))
-            .copied()
+        c.impls.get(&(key.to_string(), method.to_string())).copied()
     };
     let Some(f) = f else {
         return Err(fail(format!(
             "`{tuple}` has no compiled impl of `{trait_name}` (method `{method}`)"
         )));
     };
-    let tag: Robj = vec![trait_name, tuple, method, &*pkg].into();
+    let tag: Robj = vec![&*trait_name, &*tuple, method, &*pkg].into();
     Ok(unsafe {
         Robj::from_sexp(extendr_ffi::R_MakeExternalPtr(
             f.call as *mut std::ffi::c_void,

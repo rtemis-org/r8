@@ -861,6 +861,16 @@ r8_method_missing_refusal <- function(trait_name, method, types, chains, values,
 #' @noRd
 r8_position_of_field_type <- function(x) .Call(wrap__r8_position_of_field_type, x)
 
+#' The positions of the impl that a key names.
+#'
+#' @param key Character: The text of the impl's key.
+#' @return Character: Each position's text: a qualified type name, a host
+#'   class's name in double quotes, a base kind, or `any`; for an impl of
+#'   `R8::From`, its type, then its source.
+#' @keywords internal
+#' @noRd
+r8_key_positions <- function(key) .Call(wrap__r8_key_positions, key)
+
 #' The keys of the positions that an object without a class matches, most
 #' specific first (`rtemis_r8::ir::dispatch::base_keys()`).
 #'
@@ -1267,8 +1277,8 @@ r8_impl_signatures_refused <- function(ptr, package) .Call(wrap__r8_impl_signatu
 #' @param ptr The external pointer that `r8_exports` returned.
 #' @param package Character: The registering package.
 #' @param ns Character: The package's namespace.
-#' @return List: of each impl function, `trait_name`; `tuple`, the key of its
-#'   positions; and `method`. `codecs` holds the qualified names of the types
+#' @return List: of each impl function, `trait_name`; `key`, the text of its
+#'   impl's key; and `method`. `codecs` holds the qualified names of the types
 #'   whose codecs the table carries. `changed` holds the types of other
 #'   packages whose registered declarations do not refine those that the code
 #'   was compiled against: `type_name`, and `message`, of each difference. Or
@@ -1277,20 +1287,19 @@ r8_impl_signatures_refused <- function(ptr, package) .Call(wrap__r8_impl_signatu
 #' @noRd
 r8_register_exports <- function(ptr, package, ns) .Call(wrap__r8_register_exports, ptr, package, ns)
 
-#' The compiled impl function of `method` of the trait `trait_name` for the
-#' positions `tuple`, as an external pointer to the function, which R passes
-#' to R8's C routine `invoke` (`r8_native_symbols()`). Its tag holds the
-#' trait, the positions, the method, and the package `pkg`, which `invoke`
-#' names in `rust_body_unregistered` once the package's library unloads.
+#' The compiled function of the impl `key` for `method`, as an external
+#' pointer to the function, which R passes to R8's C routine `invoke`
+#' (`r8_native_symbols()`). Its tag holds the trait, the positions as text,
+#' the method, and the package `pkg`, which `invoke` names in
+#' `rust_body_unregistered` once the package's library unloads.
 #'
-#' @param trait_name Character: The qualified trait name.
-#' @param tuple Character: The key of the positions (`tuple_key()`).
+#' @param key Character: The text of the impl's key.
 #' @param method Character: The method.
 #' @param pkg Character: The package whose exports hold the function.
 #' @return An external pointer.
 #' @keywords internal
 #' @noRd
-r8_impl_fn <- function(trait_name, tuple, method, pkg) .Call(wrap__r8_impl_fn, trait_name, tuple, method, pkg)
+r8_impl_fn <- function(key, method, pkg) .Call(wrap__r8_impl_fn, key, method, pkg)
 
 #' The registered Rust-stored types and whether each codec table holds
 #' every function.

@@ -484,7 +484,7 @@ compiled_blocks <- function(blocks, env, base_path) {
   out <- list()
   for (i in seq_len(nrow(methods))) {
     trait <- .r8_traits[[methods[["trait_name"]][[i]]]]
-    positions <- strsplit(methods[["tuple"]][[i]], ",", fixed = TRUE)[[1L]]
+    positions <- r8_key_positions(methods[["key"]][[i]])
     type <- .r8_types[[positions[[1L]]]]
     # A conversion is documented by its converter.
     if (

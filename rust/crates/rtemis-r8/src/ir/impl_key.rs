@@ -79,6 +79,12 @@ impl ImplKey {
         out
     }
 
+    /// The key that `text`, which a host held, states; an error that words
+    /// another text.
+    pub fn parse(text: &str) -> Result<ImplKey, String> {
+        ImplKey::from_text(text).ok_or_else(|| format!("`{text}` is not the key of an impl"))
+    }
+
     /// The key that `text` states, as [`ImplKey::text`] writes it; `None`
     /// for another text.
     pub fn from_text(text: &str) -> Option<ImplKey> {
@@ -214,6 +220,7 @@ mod tests {
             "13:core::Combineh1:r0:1:\u{e9}2:s3",
         ] {
             assert_eq!(ImplKey::from_text(text), None, "{text}");
+            assert!(ImplKey::parse(text).is_err_and(|e| e.contains(text)));
         }
     }
 

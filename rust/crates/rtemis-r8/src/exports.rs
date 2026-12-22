@@ -12,8 +12,8 @@ use crate::diagnostic::messages::r_package::{DeclarationsDifferExports, Function
 use crate::impl_signature::SignatureMismatch;
 use crate::ir::dispatch::tuple_text;
 use crate::ir::{
-    FieldDef, FieldType, ImplDef, ImplMethod, MethodDef, ParamDef, TraitDef, TypeDef, TypeRef,
-    TypedImplMethod, VariantKind,
+    FieldDef, FieldType, ImplDef, ImplKey, ImplMethod, MethodDef, ParamDef, TraitDef, TypeDef,
+    TypeRef, TypedImplMethod, VariantKind,
 };
 use crate::name::{MethodName, Name, QualifiedName};
 use crate::problem::Syntax;
@@ -50,6 +50,27 @@ impl ImplRow {
     /// The impl's positions as a message writes them.
     fn target(&self) -> String {
         target_text(&self.positions)
+    }
+
+    /// The key of the row's impl, for the exports table of `package`.
+    pub fn impl_key(&self, package: &str) -> Result<ImplKey, String> {
+        let Some((target, type_args)) = self.positions.split_first() else {
+            return Err(format!(
+                "the impl function `{}` of `{}` of `{package}` names no type that it is for",
+                self.method, self.trait_name
+            ));
+        };
+        let r#trait = QualifiedName::parse(&self.trait_name).map_err(|e| {
+            format!(
+                "the trait name `{}` of an impl entry of `{package}`: {e}",
+                self.trait_name
+            )
+        })?;
+        Ok(ImplKey {
+            r#trait,
+            target: target.clone(),
+            type_args: type_args.to_vec(),
+        })
     }
 }
 
@@ -382,14 +403,8 @@ pub fn function_differences(
 /// A row that repeats a trait, positions, and method is an error.
 pub fn impls_from_rows(rows: &[ImplRow], package: &str) -> Result<Vec<ImplDef>, String> {
     let mut out: Vec<ImplDef> = Vec::new();
-    let mut keys: Vec<(&str, &[TypeRef])> = Vec::new();
     for r in rows {
-        let Some((target, type_args)) = r.positions.split_first() else {
-            return Err(format!(
-                "the impl function `{}` of `{}` of `{package}` names no type that it is for",
-                r.method, r.trait_name
-            ));
-        };
+        let key = r.impl_key(package)?;
         let method = MethodName::new(r.method.clone()).map_err(|e| {
             format!(
                 "the impl function `{}` of `{}` for {} of `{package}`: {e}",
@@ -398,26 +413,16 @@ pub fn impls_from_rows(rows: &[ImplRow], package: &str) -> Result<Vec<ImplDef>, 
                 r.target()
             )
         })?;
-        let at = match keys
-            .iter()
-            .position(|k| *k == (r.trait_name.as_str(), &r.positions[..]))
-        {
+        let at = match out.iter().position(|i| key.names(i)) {
             Some(i) => i,
             None => {
-                let r#trait = QualifiedName::parse(&r.trait_name).map_err(|e| {
-                    format!(
-                        "the trait name `{}` of an impl entry of `{package}`: {e}",
-                        r.trait_name
-                    )
-                })?;
                 out.push(ImplDef {
-                    r#trait,
-                    type_args: type_args.to_vec(),
-                    target: target.clone(),
+                    r#trait: key.r#trait,
+                    type_args: key.type_args,
+                    target: key.target,
                     tag_value: None,
                     methods: Vec::new(),
                 });
-                keys.push((&r.trait_name, &r.positions));
                 out.len() - 1
             }
         };

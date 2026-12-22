@@ -3,7 +3,7 @@
 # 2026- EDG rtemis.org
 
 # The methods each package implements in compiled code, by package: a data
-# frame of `trait_name`, `tuple` (the key of the positions), and `method`,
+# frame of `trait_name`, `key` (the text of the impl's key), and `method`,
 # which the roclet `r8rd()` documents.
 .r8_compiled_methods <- new.env(parent = emptyenv())
 
@@ -472,7 +472,7 @@ register_exports <- function(pkg, entries = list()) {
     pkg,
     data.frame(
       trait_name = as.character(fns[["trait_name"]]),
-      tuple = as.character(fns[["tuple"]]),
+      key = as.character(fns[["key"]]),
       method = as.character(fns[["method"]])
     ),
     envir = .r8_compiled_methods
@@ -497,7 +497,7 @@ register_exports <- function(pkg, entries = list()) {
   for (i in seq_along(fns[["method"]])) {
     register_compiled_method(
       fns[["trait_name"]][[i]],
-      fns[["tuple"]][[i]],
+      fns[["key"]][[i]],
       fns[["method"]][[i]],
       pkg
     )
@@ -715,15 +715,15 @@ check_exports <- function(pkg, ptr, ns, rust_stored) {
 #' as the trait's method for the positions, as `impl()` registers an R method,
 #' and for `R8::From` as the conversion of its source to its type.
 #'
-#' @param trait_name,tuple,method Character: The impl: its trait, the key of
-#'   its positions (`tuple_key()`), and the method.
+#' @param trait_name,key,method Character: The impl's trait, the text of its
+#'   key, and the method.
 #' @param pkg Character: The package whose exports hold the function.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-register_compiled_method <- function(trait_name, tuple, method, pkg) {
+register_compiled_method <- function(trait_name, key, method, pkg) {
   trait <- .r8_traits[[trait_name]]
   if (is.null(trait)) {
     r8_fail(
@@ -746,7 +746,7 @@ register_compiled_method <- function(trait_name, tuple, method, pkg) {
   )
   # The function is looked up once, here; its pointer, which the body holds,
   # is cleared when the package registers again or unloads.
-  ptr <- r8_impl_fn(trait_name, tuple, method, pkg)
+  ptr <- r8_impl_fn(key, method, pkg)
   .r8_compiled_ptrs[[pkg]] <- c(.r8_compiled_ptrs[[pkg]], list(ptr))
   fn <- as.function(
     c(
@@ -760,13 +760,14 @@ register_compiled_method <- function(trait_name, tuple, method, pkg) {
     ),
     envir = asNamespace("R8")
   )
+  positions <- r8_key_positions(key)
   if (identical(trait_name, "R8::From")) {
     # The type, then the source.
-    put_impl("R8::From", sub("^[^,]*,", "", tuple), sub(",.*$", "", tuple), fn)
+    put_impl("R8::From", positions[[2L]], positions[[1L]], fn)
     return(invisible(NULL))
   }
   # A compiled impl of `format_line` returns `NULL` for Rust's `None`, which
   # takes the core's line (`line_method()`, `impl_line()`).
   attr(fn, "r8_compiled") <- TRUE
-  register_method(t, method, tuple, fn)
+  register_method(t, method, tuple_key(positions), fn)
 } # /R8::register_compiled_method

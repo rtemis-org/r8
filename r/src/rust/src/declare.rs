@@ -552,6 +552,25 @@ fn tuple_strings(imp: &rtemis_r8::ir::ImplDef, arity: usize) -> Vec<String> {
         .collect()
 }
 
+/// The key of an impl that `text` states, as `rtemis_r8::ir::ImplKey::text()`
+/// writes it.
+pub(crate) fn impl_key(text: &str) -> Result<rtemis_r8::ir::ImplKey> {
+    rtemis_r8::ir::ImplKey::parse(text).map_err(fail)
+}
+
+/// The positions of the impl that a key names.
+///
+/// @param key Character: The text of the impl's key.
+/// @return Character: Each position's text: a qualified type name, a host
+///   class's name in double quotes, a base kind, or `any`; for an impl of
+///   `R8::From`, its type, then its source.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_key_positions(key: crate::utf8::Utf8) -> Result<Vec<String>> {
+    Ok(impl_key(&key)?.types().map(position_string).collect())
+}
+
 /// The storage of an object of the host's type `type_of`, as `typeof()`
 /// names it, as an implicit class names it: `function` for a closure or a
 /// primitive, `name` for a symbol, and the type otherwise.
@@ -1477,6 +1496,7 @@ extendr_module! {
     fn r8_dispatch_select;
     fn r8_method_missing_refusal;
     fn r8_position_of_field_type;
+    fn r8_key_positions;
     fn r8_base_keys;
     fn r8_field_type_classes;
     fn r8_dispatch_ambiguities;
