@@ -305,7 +305,8 @@ pub struct Options {
     /// Reads each factor as the stored form of a value made under an earlier
     /// declaration of its type, whose levels the update re-codes by label
     /// (`r8update()`): its cells are checked against the declared levels, and
-    /// its levels are not compared with them.
+    /// its levels are compared with them by their order alone, among the
+    /// levels that both hold (`levels_order`).
     pub earlier_levels: bool,
     /// Reads the type that a table's metadata stores for a column that the
     /// table does not declare as the type given for its cells, as
@@ -3018,14 +3019,47 @@ impl<'l> Validator<'l, '_> {
             start += got;
         }
         if f.stated
-            && !self.options.earlier_levels
             && let Some(d) = declared
             && !same
             && !used_undeclared
         {
-            self.check_stated_levels(d, ordered, &f.levels, path);
+            if !self.options.earlier_levels {
+                self.check_stated_levels(d, ordered, &f.levels, path);
+            } else if !is_in_declared_order(d, &f.levels) {
+                self.levels_order(d, ordered, &f.levels, path);
+            }
         }
         Some(n)
+    }
+
+    /// Reports the levels `given` of a factor as the declared levels `d` in
+    /// another order (`levels_order`).
+    fn levels_order(
+        &mut self,
+        d: &[Box<str>],
+        ordered: bool,
+        given: &[std::borrow::Cow<'_, str>],
+        path: &P,
+    ) {
+        let (levels, total) = listed_values(d);
+        let declared = Problem::Levels {
+            levels: levels.iter().map(|l| Lit::Str(l.to_string())).collect(),
+            total,
+            ordered,
+        };
+        let given: Vec<&str> = given.iter().map(|l| l.as_ref()).collect();
+        let (shown, total) = listed_values(&given);
+        let shown: Vec<Lit> = shown.iter().map(|l| Lit::Str(l.to_string())).collect();
+        let found = crate::problem::levels_text(&shown, total, ordered, &|x| {
+            crate::problem::Syntax::lit(&crate::problem::Neutral, x)
+        });
+        self.report(
+            "levels_order",
+            path,
+            declared,
+            Some(Shown::Kind(format!("the levels {found}"))),
+            None,
+        );
     }
 
     /// The levels `given` that a factor's host form states, against the
@@ -3108,19 +3142,7 @@ impl<'l> Validator<'l, '_> {
                     },
                 );
             }
-            let given: Vec<&str> = given.iter().map(|l| l.as_ref()).collect();
-            let (shown, total) = listed_values(&given);
-            let shown: Vec<Lit> = shown.iter().map(|l| Lit::Str(l.to_string())).collect();
-            let found = crate::problem::levels_text(&shown, total, ordered, &|x| {
-                crate::problem::Syntax::lit(&crate::problem::Neutral, x)
-            });
-            return self.report(
-                "levels_order",
-                path,
-                problem(),
-                Some(Shown::Kind(format!("the levels {found}"))),
-                None,
-            );
+            return self.levels_order(d, ordered, given, path);
         }
         if !absent.is_empty() {
             let found = if absent.len() == 1 {
@@ -4702,6 +4724,16 @@ fn rule_invalid_sentence(index: usize) -> String {
     format!("rule {index} does not compile; check the declaration")
 }
 
+/// Whether the levels that both `declared` and `given` hold are in one order.
+fn is_in_declared_order(declared: &[Box<str>], given: &[std::borrow::Cow<'_, str>]) -> bool {
+    let at: HashMap<&str, usize> = declared
+        .iter()
+        .enumerate()
+        .map(|(i, l)| (&**l, i))
+        .collect();
+    given.iter().filter_map(|l| at.get(l.as_ref())).is_sorted()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{BLOCK, RuleCache, doubles_ok, integers_ok};
@@ -4737,6 +4769,47 @@ mod tests {
         assert_eq!(
             Neutral.shown(&found),
             found.neutral_phrase().unwrap_or_default()
+        );
+    }
+
+    /// The levels that a factor of an earlier declaration states are compared
+    /// with the declared ones by their order alone, among those that both hold:
+    /// a value of an open factor made with `lo < hi` is refused where the type
+    /// declares `hi < lo`. spec: R8/class-system#validation
+    #[test]
+    fn levels_of_an_earlier_declaration_keep_their_order() {
+        use crate::ir::{Literal, LiteralRef};
+        let levels = |ls: &[&str]| ls.iter().map(|&l| l.into()).collect::<Vec<Box<str>>>();
+        let codes = |declared: &[&str], given: &[&str]| {
+            let ty = crate::ir::FieldType::Factor {
+                levels: levels(declared).into(),
+                ordered: true,
+                missing: false,
+            };
+            let x = Literal::Factor {
+                levels: levels(given).into(),
+                codes: vec![1].into(),
+            };
+            let options = super::Options {
+                earlier_levels: true,
+                ..Default::default()
+            };
+            let checked = super::check_field_access(
+                LiteralRef::Of(&x),
+                &ty,
+                &crate::rules::NoLookup,
+                &mut RuleCache::default(),
+                options,
+            );
+            let codes: Vec<_> = checked.errors.iter().map(|e| e.code).collect();
+            codes
+        };
+        assert_eq!(codes(&["lo", "hi"], &["lo", "hi"]), [""; 0]);
+        assert_eq!(codes(&["lo", "mid", "hi"], &["lo", "none", "hi"]), [""; 0]);
+        assert_eq!(codes(&["hi", "lo"], &["lo", "hi"]), ["levels_order"]);
+        assert_eq!(
+            codes(&["hi", "mid", "lo"], &["lo", "none", "hi"]),
+            ["levels_order"]
         );
     }
 

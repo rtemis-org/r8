@@ -328,6 +328,22 @@ test_that("factor levels that are added or removed are checked, and reordered on
   expect_error(r8update(x), class = "r8_error_update_refused")
 })
 
+test_that("levels stated for an open factor are refused in another order than the value's", {
+  struct <- function(type) {
+    declare_in("up16", new_struct("S", fields = list(f = type)))
+  }
+  for (ordered in c(TRUE, FALSE)) {
+    given <- factor("lo", levels = c("lo", "hi"), ordered = ordered)
+    x <- struct(type_factor_open(ordered = ordered))(f = given)
+    struct(type_factor(c("hi", "lo"), ordered = ordered))
+    e <- expect_error(r8update(x), class = "r8_error_value_problems")
+    expect_identical(e$problems$code, "levels_order")
+    # The levels that both hold are in one order.
+    struct(type_factor(c("lo", "mid", "hi"), ordered = ordered))
+    expect_identical(levels(r8update(x)$f), c("lo", "mid", "hi"))
+  }
+})
+
 test_that("r8update() writes no message, and at verbosity 2 lists what differs", {
   S <- declare_in(
     "up15",
