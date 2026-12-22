@@ -425,7 +425,7 @@ Tally <- R8::new_struct(
   fields = list(
     count = R8::field(R8::type_subtype(Count), description = "The count."),
     note = R8::field(
-      R8::type_option(R8::type_character()),
+      R8::type_character(na = TRUE),
       description = "A note, a field that holds no value."
     )
   ),
