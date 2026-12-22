@@ -197,7 +197,9 @@ r8_function_undocumented_params <- function(name) .Call(wrap__r8_function_undocu
 r8_read_call <- function(text, admitted) .Call(wrap__r8_read_call, text, admitted)
 
 #' The document of a call of a registered function with the arguments
-#' `values`, checked as `r8_read_call()` checks a document.
+#' `values`, written from the R objects in place
+#' (`rtemis_r8::call::write_call()`) and checked as `r8_read_call()` checks a
+#' document.
 #'
 #' @param name Character: The function's qualified name.
 #' @param values List: The arguments, by parameter name.
@@ -474,6 +476,70 @@ r8_map_throttle <- function(phase, nested, wall, cpu) .Call(wrap__r8_map_throttl
 #' @keywords internal
 #' @noRd
 r8_maps_end <- function() .Call(wrap__r8_maps_end)
+
+#' JSON text of an R declaration object.
+#'
+#' @param x List: A declaration built by the R8 constructors.
+#' @return Character: The JSON text.
+#' @keywords internal
+#' @noRd
+r8_ir_json <- function(x) .Call(wrap__r8_ir_json, x)
+
+#' The RFC 8785 canonical text of JSON text.
+#'
+#' @param json Character: JSON text.
+#' @return Character: The canonical text.
+#' @keywords internal
+#' @noRd
+r8_canonical_json <- function(json) .Call(wrap__r8_canonical_json, json)
+
+#' JSON text as R objects: `null` as `NULL`, a boolean as a logical, an
+#' integer of 32 bits as an integer, another integer as its JSON text of class
+#' `r8_json_ir` (which `r8_ir_json()` writes back unchanged), any other number
+#' as a double, a string as a character, an array as an unnamed list, and an
+#' object as a named list. Each number reads back through `r8_ir_json()` as
+#' written.
+#'
+#' @param json Character: JSON text.
+#' @return The R object.
+#' @keywords internal
+#' @noRd
+r8_json_parse <- function(json) .Call(wrap__r8_json_parse, json)
+
+#' The R lists of the JSON text of an IR document, as the declaration
+#' functions build them (`irser`). Each number where no declared type decides
+#' its kind reads in R8's JSON form, a plain number as a double and
+#' `{"$integer": n}` as an integer, and is written in R's kinds.
+#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+#'
+#' @param json Character: The JSON text of an IR document.
+#' @return List: The document.
+#' @keywords internal
+#' @noRd
+r8_ir_parse <- function(json) .Call(wrap__r8_ir_parse, json)
+
+#' Whether the IR documents `written` read to the declarations of `original`,
+#' as the core's `DocumentSet::reads_same()` compares them: the test of the
+#' corpus's round trips through jsonlite.
+#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+#'
+#' @param original Character: The texts of a set of IR documents.
+#' @param written Character: The texts of the same set, as a tool writes them.
+#' @return Logical: `NA` where `original` does not read, `FALSE` where
+#'   `written` does not read or reads to other declarations.
+#' @keywords internal
+#' @noRd
+r8_ir_same <- function(original, written) .Call(wrap__r8_ir_same, original, written)
+
+#' The text of a call document in R's syntax, or in the neutral syntax of the
+#' shell.
+#'
+#' @param json Character: The call document.
+#' @param syntax Character \{"r", "neutral"\}.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_call_text <- function(json, syntax) .Call(wrap__r8_call_text, json, syntax)
 
 #' The default of a constructor's formal of a field of the type `type`
 #' without a default: R's form of the missing value of an option of a scalar
@@ -893,60 +959,6 @@ r8_field_type_rules <- function(type) .Call(wrap__r8_field_type_rules, type)
 #' @noRd
 r8_declare_impl <- function(ir, namespace) .Call(wrap__r8_declare_impl, ir, namespace)
 
-#' JSON text of an R declaration object.
-#'
-#' @param x List: A declaration built by the R8 constructors.
-#' @return Character: The JSON text.
-#' @keywords internal
-#' @noRd
-r8_ir_json <- function(x) .Call(wrap__r8_ir_json, x)
-
-#' The RFC 8785 canonical text of JSON text.
-#'
-#' @param json Character: JSON text.
-#' @return Character: The canonical text.
-#' @keywords internal
-#' @noRd
-r8_canonical_json <- function(json) .Call(wrap__r8_canonical_json, json)
-
-#' JSON text as R objects: `null` as `NULL`, a boolean as a logical, an
-#' integer of 32 bits as an integer, another integer as its JSON text of class
-#' `r8_json_ir` (which `r8_ir_json()` writes back unchanged), any other number
-#' as a double, a string as a character, an array as an unnamed list, and an
-#' object as a named list. Each number reads back through `r8_ir_json()` as
-#' written.
-#'
-#' @param json Character: JSON text.
-#' @return The R object.
-#' @keywords internal
-#' @noRd
-r8_json_parse <- function(json) .Call(wrap__r8_json_parse, json)
-
-#' The R lists of the JSON text of an IR document, as the declaration
-#' functions build them (`irser`). Each number where no declared type decides
-#' its kind reads in R8's JSON form, a plain number as a double and
-#' `{"$integer": n}` as an integer, and is written in R's kinds.
-#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
-#'
-#' @param json Character: The JSON text of an IR document.
-#' @return List: The document.
-#' @keywords internal
-#' @noRd
-r8_ir_parse <- function(json) .Call(wrap__r8_ir_parse, json)
-
-#' Whether the IR documents `written` read to the declarations of `original`,
-#' as the core's `DocumentSet::reads_same()` compares them: the test of the
-#' corpus's round trips through jsonlite.
-#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
-#'
-#' @param original Character: The texts of a set of IR documents.
-#' @param written Character: The texts of the same set, as a tool writes them.
-#' @return Logical: `NA` where `original` does not read, `FALSE` where
-#'   `written` does not read or reads to other declarations.
-#' @keywords internal
-#' @noRd
-r8_ir_same <- function(original, written) .Call(wrap__r8_ir_same, original, written)
-
 #' Checks a type declaration in its namespace and registers it.
 #'
 #' @param ir List: The type's declaration, as the declaration functions build
@@ -1063,16 +1075,6 @@ r8_received_json <- function(x) .Call(wrap__r8_received_json, x)
 #' @keywords internal
 #' @noRd
 r8_record_from_json <- function(json) .Call(wrap__r8_record_from_json, json)
-
-#' The text of a call document in R's syntax, or in the neutral syntax of the
-#' shell.
-#'
-#' @param json Character: The call document.
-#' @param syntax Character \{"r", "neutral"\}.
-#' @return Character.
-#' @keywords internal
-#' @noRd
-r8_call_text <- function(json, syntax) .Call(wrap__r8_call_text, json, syntax)
 
 #' The record of the message `key`, an error, a warning, or information, with
 #' the facts it names, as the list from which R raises its condition. A

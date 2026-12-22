@@ -319,25 +319,6 @@ fn r8_received(x: Robj) -> Robj {
     received_list(&received_of(unsafe { x.get() }))
 }
 
-/// The text of a call document in R's syntax, or in the neutral syntax of the
-/// shell.
-///
-/// @param json Character: The call document.
-/// @param syntax Character \{"r", "neutral"\}.
-/// @return Character.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_call_text(json: &str, syntax: &str) -> extendr_api::Result<String> {
-    use rtemis_r8::problem::Syntax;
-    let doc = rtemis_r8::diagnostic::call::CallExpr::from_document_text(json)
-        .map_err(extendr_api::Error::Other)?;
-    Ok(match syntax {
-        "neutral" => rtemis_r8::problem::Neutral.call(&doc),
-        _ => RSyntax.call(&doc),
-    })
-}
-
 /// The description of an R object as JSON, as a package of R8's runtime gives
 /// it to its own records (`rtemis_r8::diagnostic::Received::to_json()`).
 ///
@@ -421,5 +402,4 @@ extendr_module! {
     fn r8_received;
     fn r8_received_json;
     fn r8_record_from_json;
-    fn r8_call_text;
 }

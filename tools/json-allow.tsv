@@ -4,6 +4,7 @@
 # `just check-json --lower` writes the lower counts. A raise is a line that ends
 # `# raised YYYY-MM-DD: <reason>`. A file absent here uses no JSON.
 document	r/src/rust/src/call.rs  # call documents, and the JSON Schema of a function's arguments, which MCP reads
+document	r/src/rust/src/corpus.rs  # the suites and the IR documents of the conformance corpus, and the call documents of R8's tests
 document	rust/crates/rtemis-r8/src/call.rs  # call documents, and the JSON Schema of a function's arguments, which MCP reads
 document	rust/crates/rtemis-r8/src/canonical.rs  # the value documents of r8to_json() and r8from_json(), and RFC 8785 text
 document	rust/crates/rtemis-r8/src/emit.rs  # the JSON form of a value in a value document
@@ -21,7 +22,7 @@ document	rust/crates/rtemis-r8/src/value_schema.rs  # the JSON Schema of a type'
 7	r/R/extendr-wrappers.R  # raised 2026-12-13: Step 2's slice S2 raises three allowances for a rule's JSON in generated source and the corpus's IR in R
 1	r/R/format.R
 5	r/R/values.R
-30	r/src/rust/src/declare.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
+4	r/src/rust/src/declare.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 4	r/src/rust/src/diagnostic.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 3	r/src/rust/src/irde.rs
 1	r/src/rust/src/oracle.rs

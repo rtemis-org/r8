@@ -18,6 +18,7 @@ mod checks;
 mod civil;
 mod construct;
 mod conversion;
+mod corpus;
 mod declare;
 mod diagnostic;
 mod errors;
@@ -62,6 +63,7 @@ extendr_module! {
     use civil;
     use construct;
     use conversion;
+    use corpus;
     use declare;
     use diagnostic;
     use errors;
@@ -96,6 +98,7 @@ extendr_module! {
     use civil;
     use construct;
     use conversion;
+    use corpus;
     use declare;
     use diagnostic;
     use errors;
