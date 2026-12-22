@@ -729,6 +729,23 @@ cache_impl <- function(key, args, impl) {
   if (any(vapply(keys, is.null, logical(1)))) {
     return(invisible(NULL))
   }
+  cache_at(key, keys, impl)
+} # /R8::cache_impl
+
+
+# %% cache_at ----
+#' Store an object in the dispatch cache under a method and its keys
+#'
+#' @param key Character: `"Trait|method"`.
+#' @param keys Character or list of strings: The key of each position.
+#' @param impl Any object: An impl, or the impl's key for a conversion
+#'   (`from_key()`).
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+cache_at <- function(key, keys, impl) {
   node <- .r8_dispatch[[key]]
   if (is.null(node)) {
     node <- new.env(parent = emptyenv())
@@ -745,7 +762,7 @@ cache_impl <- function(key, args, impl) {
   }
   assign(keys[[n]], impl, envir = node)
   invisible(NULL)
-} # /R8::cache_impl
+} # /R8::cache_at
 
 
 # %% put_impl ----

@@ -536,6 +536,9 @@ from_sources <- function(x, ancestors = character()) {
 # %% from_key ----
 #' The impl of `From` that converts a value to a type
 #'
+#' The dispatch cache holds the key by the type and the value's dispatch key
+#' (`dispatch_key()`); an impl of `From` declared drops it (`put_impl()`).
+#'
 #' @param x Any object.
 #' @param target Character: The qualified name of the type.
 #'
@@ -546,10 +549,20 @@ from_sources <- function(x, ancestors = character()) {
 #' @keywords internal
 #' @noRd
 from_key <- function(x, target) {
+  at <- dispatch_key(x)
+  if (!is.null(at)) {
+    held <- .r8_dispatch[["R8::From|from"]][[target]][[at]]
+    if (!is.null(held)) {
+      return(held)
+    }
+  }
   a <- dispatch_args(list(x))
   r <- r8_from_key(target, a[["types"]], a[["chains"]])
   if (is.list(r)) {
     refuse_ambiguous(r, "R8::From", "from", a[["types"]], FALSE)
+  }
+  if (!is.null(r) && !is.null(at)) {
+    cache_at("R8::From|from", c(target, at), r)
   }
   r
 } # /R8::from_key
