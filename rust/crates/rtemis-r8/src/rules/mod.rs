@@ -42,6 +42,7 @@ pub(crate) mod parse_fault;
 pub(crate) mod parsed;
 pub mod read;
 mod rows;
+mod search;
 pub mod spelling;
 mod sums;
 pub mod text;
@@ -240,6 +241,7 @@ impl CompiledRule {
             data: value,
             scope,
             lookup,
+            sets: &Default::default(),
             element: None,
         };
         if let Some(w) = &self.when {
@@ -304,6 +306,7 @@ impl CompiledRule {
                 data: env.data,
                 scope: env.scope,
                 lookup: env.lookup,
+                sets: env.sets,
                 element: Some(el),
             };
             if let Ok(v) = e.eval(condition)?
@@ -390,6 +393,7 @@ pub fn evaluate_computed_access<'a, A: Access<'a>>(
         data: value,
         scope: fields,
         lookup,
+        sets: &Default::default(),
         element: None,
     };
     let withheld = |mut e: Box<EvalError>| {

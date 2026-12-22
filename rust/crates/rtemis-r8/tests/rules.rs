@@ -766,3 +766,59 @@ fn an_operator_is_refused_over_a_type_that_it_cannot_read() {
         }
     }
 }
+
+/// A quantifier whose condition searches one set gives each element the
+/// outcome of the element alone, whether the search scans or reads an index:
+/// `disjoint()`, and an `all()` of an `in` whose set the element does not
+/// decide, or does.
+/// spec: R8/class-system#rules
+#[test]
+fn a_search_for_each_element_agrees_with_the_search_for_one() {
+    use rtemis_r8::problem::Segment;
+    let number = json!({"kind": "option", "inner": {"kind": "double", "nan": true}});
+    let doc = json!({"$ir": 1, "namespace": "ns", "types": [
+        {"kind": "struct", "name": "T", "version": 1, "fields": [
+            {"name": "a", "type": {"kind": "vec", "element": number}},
+            {"name": "b", "type": {"kind": "vec", "element": number}}
+        ]}
+    ]});
+    let doc = IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup).unwrap();
+    let fields = &struct_of(&doc, "T").fields;
+    let a: Vec<Value> = (0..12)
+        .map(|i| json!(i))
+        .chain([json!(-0.0), json!("NaN"), json!(null), json!(3), json!(40)])
+        .collect();
+    let b: Vec<Value> = (3..15)
+        .map(|i| json!(i))
+        .chain([json!(0), json!("NaN"), json!(null)])
+        .collect();
+    let (var, x) = (|n: &str| json!({"val": [n]}), json!({"val": [".x"]}));
+    for invariant in [
+        json!({"disjoint": [var("a"), var("b")]}),
+        json!({"all": [var("a"), {"in": [x, var("b")]}]}),
+        json!({"all": [var("a"), {"in": [x, {"if": [{">": [x, 5]}, var("a"), var("b")]}]}]}),
+    ] {
+        let rule: RuleDef = serde_json::from_value(json!({"invariant": invariant})).unwrap();
+        let rule = CompiledRule::compile(&rule, fields, &doc).unwrap();
+        let failing = |a: &[Value]| -> Vec<u64> {
+            let value = json!({"a": a, "b": b});
+            match rule
+                .check_access(rtemis_r8::access::Json::new(&value), fields, &doc)
+                .unwrap()
+            {
+                Outcome::Holds => Vec::new(),
+                Outcome::Violated { paths, .. } => paths
+                    .iter()
+                    .map(|p| match p.last() {
+                        Some(Segment::Element(i, _)) => *i,
+                        other => panic!("{other:?}"),
+                    })
+                    .collect(),
+            }
+        };
+        let alone: Vec<u64> = (0..a.len() as u64)
+            .filter(|&i| !failing(&a[i as usize..=i as usize]).is_empty())
+            .collect();
+        assert_eq!(failing(&a), alone, "{invariant}");
+    }
+}

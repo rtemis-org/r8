@@ -6,8 +6,9 @@
 //! date, a date-time, or an array of them. `is.null()`, `length()`, `nrow()`,
 //! `ncol()`, `dim()`, `levels()`, `all()`, and `any()` read the reference
 //! directly, `in`, `non_increasing()`, and `non_decreasing()` scan a vector
-//! in place, and `==` compares two struct or enum values with
-//! [`crate::equal`]. A rule's literals, JSONLogic in the IR, become scalars
+//! in place, `subset()`, and an `in` that a quantifier makes for each
+//! element, search a large set by an index ([`super::search`]), and `==`
+//! compares two struct or enum values with [`crate::equal`]. A rule's literals, JSONLogic in the IR, become scalars
 //! when the rule is evaluated.
 //!
 //! Every read is by the value's type: the declared type of a field, the
@@ -34,6 +35,7 @@ use super::compile::{Collection, Expr, Op, Root, Step, VariantTag};
 use super::diagnose::shown_scalar;
 use super::eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 use super::exact::ExactSum;
+use super::search::{Items, Searches};
 use super::ty::{Ty, TypeLookup};
 use crate::access::{
     Access, Read, SemiNode, absent_at, valid_civil_datetime, valid_date, valid_posixct,
@@ -110,7 +112,7 @@ impl Scalar {
     }
 
     /// The days of a date, or of a date literal.
-    fn days(&self) -> Option<i64> {
+    pub(super) fn days(&self) -> Option<i64> {
         match self {
             Scalar::Date(d) => Some(*d),
             Scalar::Str(s) if valid_date(s) => Some(date_days(s)),
@@ -119,7 +121,7 @@ impl Scalar {
     }
 
     /// The microseconds of a date-time, or of a date-time literal.
-    fn micros(&self) -> Option<i64> {
+    pub(super) fn micros(&self) -> Option<i64> {
         match self {
             Scalar::DateTime(m) => Some(*m),
             Scalar::Str(s) if valid_posixct(s) => Some(datetime_micros(s)),
@@ -129,7 +131,7 @@ impl Scalar {
 
     /// The microseconds of a civil date-time, or of a civil date-time
     /// literal.
-    fn civil_micros(&self) -> Option<i64> {
+    pub(super) fn civil_micros(&self) -> Option<i64> {
         match self {
             Scalar::Civil(m) => Some(*m),
             Scalar::Str(s) if valid_civil_datetime(s) => Some(civil_datetime_micros(s)),
@@ -241,7 +243,7 @@ pub(crate) static SEMI_STRUCTURED: FieldType = FieldType::SemiStructured;
 /// Strict equality of scalars: numbers by value, with `NaN` equal to
 /// itself; a date or date-time equal to the literal of the same instant;
 /// arrays element by element. A value without a scalar reading equals none.
-fn scalar_eq(a: &Scalar, b: &Scalar) -> bool {
+pub(super) fn scalar_eq(a: &Scalar, b: &Scalar) -> bool {
     match (a, b) {
         (Scalar::Other(_), _) | (_, Scalar::Other(_)) => false,
         (Scalar::Num(_), _) | (_, Scalar::Num(_)) => match (a.number(), b.number()) {
@@ -580,11 +582,13 @@ fn field_named<'f>(fields: &'f [FieldDef], at: Option<u32>, name: &str) -> Optio
 }
 
 /// An evaluation environment: the value a rule belongs to and the fields in
-/// its scope, and the element of an enclosing quantifier.
+/// its scope, the sets that its quantifiers search, and the element of an
+/// enclosing quantifier.
 pub(crate) struct Env<'l, A> {
     pub data: A,
     pub scope: &'l [FieldDef],
     pub lookup: &'l dyn TypeLookup,
+    pub sets: &'l Searches,
     pub element: Option<(A, Option<&'l FieldType>)>,
 }
 
@@ -829,6 +833,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                         data: self.data,
                         scope: self.scope,
                         lookup: self.lookup,
+                        sets: self.sets,
                         element: Some(el),
                     };
                     let holds = match env.eval(condition)? {
@@ -906,6 +911,16 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     /// it is: a literal in the compiled rule, and a value of a character
     /// field in the host's form.
     fn binary(&self, op: Op, x: &Expr, y: &Expr) -> Evaluated<'l, A> {
+        if op == Op::In
+            && self.element.is_some()
+            && let Some(set) = self.sets.items(y, || self.array(y))
+        {
+            let needle = value!(self, self.eval(x));
+            if is_nan(&needle) {
+                return Ok(Err(Absent));
+            }
+            return present(Scalar::Bool(set.contains(&needle)));
+        }
         let (a, b) = (self.operand(x)?, self.operand(y)?);
         let (Ok(a), Ok(b)) = (a, b) else {
             return Ok(Err(Absent));
@@ -932,6 +947,15 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             return Ok(Err(Absent));
         }
         apply(op, &scalars).map(|v| Ok(Val::V(v)))
+    }
+
+    /// The items of the array that `e` gives; `None` where it gives another
+    /// value, none, or an error.
+    fn array(&self, e: &Expr) -> Option<Vec<Scalar>> {
+        match self.scalar(self.eval(e).ok()?.ok()?) {
+            Ok(Scalar::Array(xs)) => Some(xs),
+            _ => None,
+        }
     }
 
     /// An operand of an operation of two: a literal, borrowed from the
@@ -1055,9 +1079,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                     Err(e) => return Some(Err(e)),
                 };
                 let n = a.vec(element).ok()?;
+                let set = Items::new(Cow::Owned(set), n);
                 let mut all = true;
                 let read = each_item(a, element, n, lookup, |x| {
-                    all = set.iter().any(|y| scalar_eq(&x, y));
+                    all = set.contains(&x);
                     all
                 });
                 Some(read.map(|()| Ok(Scalar::Bool(all))))
@@ -1929,7 +1954,8 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
         },
         Op::Subset => match (&a[0], &a[1]) {
             (Scalar::Array(x), Scalar::Array(y)) => {
-                bool_(x.iter().all(|i| y.iter().any(|j| scalar_eq(i, j))))
+                let set = Items::new(Cow::Borrowed(y), x.len());
+                bool_(x.iter().all(|i| set.contains(i)))
             }
             (Scalar::Array(_), other) | (other, _) => {
                 Err(operand_error(Operator::Subset, Takes::Arrays, other))

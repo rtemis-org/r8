@@ -486,6 +486,7 @@ impl CompiledRule {
             data: value,
             scope,
             lookup,
+            sets: &Default::default(),
             element: None,
         };
         let mut paths = Vec::new();
@@ -556,6 +557,7 @@ impl CompiledRule {
                 data: env.data,
                 scope: env.scope,
                 lookup: env.lookup,
+                sets: env.sets,
                 element: Some(el),
             };
             if element_sensitive {
