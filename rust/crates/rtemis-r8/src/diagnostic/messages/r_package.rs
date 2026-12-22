@@ -5,6 +5,7 @@
 //!
 //! spec: R8/cleanup#typed-messages
 
+use super::super::one_line;
 use super::{GivenName, Message, messages};
 use crate::diagnostic::call::{call, function_literal, short_name};
 use crate::impl_signature::SignatureMismatch;
@@ -417,7 +418,7 @@ messages! {
                     "" => "another package".to_string(),
                     o => format!("'{o}' {v}"),
                 };
-                format!("`{t}` of {owner}\n{}", items(&of))
+                format!("{}\n{}", one_line(format!("`{t}` of {owner}")), items(&of))
             })
             .collect();
         let mut named: Vec<&String> = Vec::new();
@@ -426,18 +427,19 @@ messages! {
                 named.push(o);
             }
         }
-        let named: Vec<String> = named.iter().map(|o| format!("'{o}'")).collect();
+        let named: Vec<String> = named.iter().map(|o| one_line(format!("'{o}'"))).collect();
+        let pkg = one_line(m.pkg.clone());
         format!(
             "Package '{}' {} was compiled against another declaration of {}\nIts compiled methods that read {} raise an error. Install versions of '{}' and of {} that were built for each other.",
-            m.pkg,
-            m.version,
+            pkg,
+            one_line(m.version.clone()),
             lines.join("\n"),
             if m.types.len() == 1 {
                 "a value of it"
             } else {
                 "a value of these types"
             },
-            m.pkg,
+            pkg,
             if named.is_empty() {
                 "''".to_string()
             } else {
@@ -522,7 +524,7 @@ messages! {
             .collect();
         format!(
             "The R8 declarations of package '{}' do not match its compiled exports:\n{}{}",
-            m.pkg,
+            one_line(m.pkg.clone()),
             items(&problems),
             if m.undeclared.is_empty() && m.differing.is_empty() {
                 ""
@@ -658,7 +660,7 @@ impl Message for ImplSignaturesDiffer {
                 if let Some(d) = &i.declared {
                     line.push_str(&format!(" Its parameters are declared in R as {d}."));
                 }
-                line
+                one_line(line)
             })
             .collect();
         format!(
@@ -675,7 +677,7 @@ fn items(x: &[String]) -> String {
         return "- ".to_string();
     }
     x.iter()
-        .map(|s| format!("- {s}"))
+        .map(|s| one_line(format!("- {s}")))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -817,7 +819,7 @@ impl Message for FunctionSignaturesDiffer {
                         )
                     }
                 };
-                format!("- {line}{signature}")
+                format!("- {}{signature}", one_line(line))
             })
             .collect();
         format!(
@@ -863,12 +865,12 @@ impl Message for PackageDeclarationsDisagree {
     fn text(&self, s: &dyn Syntax) -> String {
         let lines: Vec<String> = (self.problems.iter())
             .map(|(namespace, e)| {
-                format!(
+                one_line(format!(
                     "- {} [{} at {namespace}:{}]",
                     e.message_in(s),
                     e.code,
                     e.path
-                )
+                ))
             })
             .collect();
         format!(

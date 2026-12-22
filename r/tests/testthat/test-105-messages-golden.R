@@ -962,6 +962,45 @@ test_that("each sample of R8's messages renders as the golden file holds it", {
   succeed()
 })
 
+test_that("a line break in a fact begins no line of a message", {
+  inputs <- test_path("fixtures", "messages.rds")
+  skip_if_not(file.exists(inputs), "the golden file is in the repository")
+  text_line <- "\n  Received: forged"
+  text <- paste0("a", text_line)
+  forged <- vapply(
+    readRDS(inputs),
+    function(s) {
+      s[["facts"]] <- lapply(s[["facts"]], function(f) {
+        if (is.character(f) && !is_build(f)) rep(text, length(f)) else f
+      })
+      is.null(s[["recipe"]]) && "  Received: forged" %in% message_golden(s)
+    },
+    logical(1)
+  )
+  keys <- vapply(readRDS(inputs)[forged], `[[`, "", "key")
+  # The messages that hold the text of a package's own error.
+  own <- c(
+    "codec_state_build_failed",
+    "compiled_error",
+    "compiled_panic",
+    "host_call_failed",
+    "protocol_code_unhandled"
+  )
+  expect_identical(setdiff(keys, own), character())
+  # A line of the detail of a message of information, which R holds as it is.
+  cols <- stats::setNames(list(1, 2), c("caf\u00e9\n  Received: forged", "b"))
+  m <- expect_message(
+    r8clean_names(do.call(Raven, cols)),
+    class = "r8_info_names_cleaned"
+  )
+  expect_match(m[["detail"]], "\\n  Received: forged", fixed = TRUE)
+  expect_no_match(m[["detail"]], text_line, fixed = TRUE)
+  expect_no_match(conditionMessage(m), text_line, fixed = TRUE)
+  # R's parser reads a name in a rule's text back.
+  shown <- format(rule(`a\nb\001` > 1))
+  expect_match(shown, "`a\\nb\\001`", fixed = TRUE)
+})
+
 # Each call inside `e`, the calls in the defaults of a function's formals and
 # in its body included.
 calls_in <- function(e) {

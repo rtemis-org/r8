@@ -1177,9 +1177,11 @@ impl Diagnostic {
     /// and none ending with a period. The label `Suggestion:` begins the first
     /// suggestion, and each other suggestion has a line of its own, aligned with
     /// the text of the first; a further line of one suggestion is indented two
-    /// spaces more.
+    /// spaces more. The headline and each text after a label take one line,
+    /// their control characters escaped ([`one_line`]).
     pub fn render(&self, s: &dyn Syntax) -> String {
-        format!("{} [{}]{}", self.headline, self.code, self.render_rest(s))
+        let headline = one_line(self.headline.clone());
+        format!("{headline} [{}]{}", self.code, self.render_rest(s))
     }
 
     /// The lines of the message's text in the syntax `s` after the headline
@@ -1196,13 +1198,13 @@ impl Diagnostic {
             out.push_str(&format!("\n  {label:>11} {text}"));
         };
         if let Some(e) = &self.expected {
-            line("Expected:", e);
+            line("Expected:", &one_line(e.clone()));
         }
         if let Some(r) = &self.received {
-            line("Received:", &r.line(s));
+            line("Received:", &one_line(r.line(s)));
         }
         if let Some(c) = &self.cause {
-            line("Cause:", &c.text());
+            line("Cause:", &one_line(c.text()));
         }
         // One label for every suggestion. Each suggestion but the last ends
         // in `;`, and a line of a suggestion after its first is indented two
@@ -1235,6 +1237,15 @@ impl Diagnostic {
             )
             .collect::<Vec<_>>()
             .join("; ")
+    }
+}
+
+/// `String -> String`: `text` on one line, its control characters escaped
+/// ([`crate::text::escape_controls`]), as a message writes a text of a user's.
+pub fn one_line(text: String) -> String {
+    match crate::text::escape_controls(&text) {
+        std::borrow::Cow::Borrowed(_) => text,
+        std::borrow::Cow::Owned(escaped) => escaped,
     }
 }
 

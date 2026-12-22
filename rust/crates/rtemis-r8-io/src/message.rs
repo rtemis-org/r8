@@ -4,6 +4,7 @@
 
 use rtemis_r8::message::{duration, pluralize};
 use rtemis_r8::r8d::TIMED;
+use rtemis_r8::text::escape_controls;
 
 use crate::read::{
     ColumnSpec, Decision, Kind, Limits, Read, Refusal, Refused, Replacement, Scalar,
@@ -276,7 +277,12 @@ pub struct ColumnRow {
 /// The lines of the texts that do not read: column, text, cells, and first row.
 fn unread_lines(unread: &[UnreadRow]) -> Vec<String> {
     let shown = &unread[..unread.len().min(SHOWN)];
-    let columns = pad_to_widest(&shown.iter().map(|u| u.column.clone()).collect::<Vec<_>>());
+    let columns = pad_to_widest(
+        &shown
+            .iter()
+            .map(|u| escape_controls(&u.column).into_owned())
+            .collect::<Vec<_>>(),
+    );
     let texts = pad_to_widest(
         &shown
             .iter()
@@ -336,7 +342,8 @@ pub fn unread_error(
     use rtemis_r8::diagnostic::call::{CallExpr, hole};
     let cells: u64 = unread.iter().map(|u| u.cells).sum();
     let mut lines = vec![format!(
-        "`{label}` does not read{}: {} of {}",
+        "`{}` does not read{}: {} of {}",
+        escape_controls(label),
         type_name.map_or(String::new(), |t| format!(" as `{t}`")),
         pluralize(cells, "cell", "cells"),
         pluralize(rows, "row", "rows")
@@ -812,13 +819,14 @@ mod tests {
             form: None,
         };
         let m = unread_error(
-            "f.csv",
+            "f\n.csv",
             None,
             3,
             &[unread("<0.1"), unread("pending")],
             Limits::default(),
             &rtemis_r8::problem::Neutral,
         );
+        assert!(m.starts_with(r"`f\n.csv` does not read: "), "{m}");
         assert!(
             m.contains("  recode_in = {lab: {\"<0.1\": ?, pending: ?}}"),
             "{m}"

@@ -684,6 +684,7 @@ pub fn detail(groups: &[Group]) -> String {
             out.push(format!("  {:>11} {}", "Received:", r));
         }
     }
+    out = out.into_iter().map(super::one_line).collect();
     out.join("\n")
 }
 

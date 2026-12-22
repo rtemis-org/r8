@@ -7,7 +7,7 @@
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_ffi::SEXPTYPE;
-use rtemis_r8::diagnostic::{Diagnostic, Kind, Object, Received, Severity};
+use rtemis_r8::diagnostic::{Diagnostic, Kind, Object, Received, Severity, one_line};
 
 use crate::rview::{
     attr, attrib_raw, inherits, int_elt, is_null, real_elt, sexptype, string_elt, sym_class,
@@ -280,13 +280,11 @@ pub(crate) fn record_r(d: &Diagnostic) -> List {
             d.function
                 .as_deref()
                 .map_or_else(|| Robj::from(()), Robj::from),
-            Robj::from(d.headline.as_str()),
+            Robj::from(one_line(d.headline.clone())),
             d.detail
                 .as_deref()
                 .map_or_else(|| Robj::from(()), Robj::from),
-            d.expected
-                .as_deref()
-                .map_or_else(|| Robj::from(()), Robj::from),
+            (d.expected.clone().map(one_line)).map_or_else(|| Robj::from(()), Robj::from),
             d.received
                 .as_ref()
                 .map_or_else(|| Robj::from(()), received_list),

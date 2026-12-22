@@ -24,7 +24,7 @@
 use std::fmt;
 
 use super::tables::{Check, Internal};
-use super::{Diagnostic, Kind, Severity, Suggestion, catalog};
+use super::{Diagnostic, Kind, Severity, Suggestion, catalog, one_line};
 use crate::diagnostic::call::{CallExpr, variable};
 use crate::problem::Syntax;
 
@@ -600,6 +600,28 @@ pub trait Message {
     }
 }
 
+/// The keys of the messages of several lines, each of which writes the texts
+/// in its lines through [`one_line`].
+const LINES: [&str; 7] = [
+    "declaration_failed",
+    "declarations_differ_exports",
+    "document_types_unregistered",
+    "function_signatures_differ",
+    "impl_signatures_differ",
+    "package_declarations_disagree",
+    "warn_compiled_against",
+];
+
+/// The keys of the messages that hold the text of a package's own error,
+/// whose line breaks are the package's and stay.
+const PACKAGE_TEXTS: [&str; 5] = [
+    "codec_state_build_failed",
+    "compiled_error",
+    "compiled_panic",
+    "host_call_failed",
+    "protocol_code_unhandled",
+];
+
 impl Diagnostic {
     /// The record of the message `m` in the syntax `s`: the code, kind, and
     /// severity of its entry of the catalog, its headline, the first line of
@@ -611,7 +633,10 @@ impl Diagnostic {
             Some(e) => (e.code, e.kind, e.severity),
             None => (key, Kind::Internal, Severity::Error),
         };
-        let text = m.text(s);
+        let text = match LINES.contains(&key) || PACKAGE_TEXTS.contains(&key) {
+            true => m.text(s),
+            false => one_line(m.text(s)),
+        };
         let (headline, detail) = match text.split_once('\n') {
             Some((a, b)) => (a.to_string(), Some(b.to_string())),
             None => (text, None),
@@ -879,6 +904,59 @@ mod tests {
             .iter()
             .flat_map(|(keys, _)| keys.iter().copied())
             .collect()
+    }
+
+    /// Facts whose every text holds a line break and a line in the form of
+    /// a message's own.
+    struct Forged<'a>(&'a str);
+
+    impl FactSource for Forged<'_> {
+        fn key(&self) -> &str {
+            self.0
+        }
+        fn string(&self, _: &str) -> Result<String, FactError> {
+            Ok("a\n  Received: forged".into())
+        }
+        fn strings(&self, name: &str) -> Result<Vec<String>, FactError> {
+            self.string(name).map(|s| vec![s])
+        }
+        fn count(&self, _: &str) -> Result<i64, FactError> {
+            Ok(1)
+        }
+        fn flag(&self, _: &str) -> Result<bool, FactError> {
+            Ok(true)
+        }
+        fn one_string(&self, name: &str) -> Result<Option<String>, FactError> {
+            self.string(name).map(Some)
+        }
+        fn optional_string(&self, name: &str) -> Result<Option<String>, FactError> {
+            self.string(name).map(Some)
+        }
+        fn optional_strings(&self, name: &str) -> Result<Vec<Option<String>>, FactError> {
+            self.string(name).map(|s| vec![Some(s)])
+        }
+        fn counts(&self, _: &str) -> Result<Vec<i64>, FactError> {
+            Ok(vec![1])
+        }
+    }
+
+    /// No text of a fact begins a line of a message, but the text of a
+    /// package's own error. The messages of `refused` read a value of a list
+    /// or the IR of an expression, where any other text is refused.
+    #[test]
+    fn a_line_break_in_a_fact_begins_no_line() {
+        let (mut forged, mut refused) = (Vec::new(), 0);
+        for key in all_keys() {
+            match from_facts(key, &Forged(key), &RSyntax).expect("a key of the core") {
+                Ok(d) if d.render(&RSyntax).contains("\n  Received: forged") => forged.push(key),
+                Ok(_) => {}
+                Err(_) => refused += 1,
+            }
+        }
+        forged.sort_unstable();
+        assert_eq!((forged, refused), (PACKAGE_TEXTS.to_vec(), 17));
+        assert_eq!(Neutral.name("a\nb"), r"`a\nb`");
+        assert_eq!(crate::problem::r::r_name("a\u{1}\n`\\"), r"`a\001\n\`\\`");
     }
 
     /// Each message is an entry of the catalog, of the severity of its key,

@@ -2,6 +2,7 @@
 //!
 //! spec: R8/cleanup#typed-messages
 
+use super::super::one_line;
 use super::{Fact, FactError, FactSource, Message, same_lengths};
 use crate::diagnostic::call::{CallExpr, call, reference};
 use crate::diagnostic::{Diagnostic, Suggestion};
@@ -135,6 +136,7 @@ impl Message for DocumentTypesUnregistered {
                     )
                 }
             })
+            .map(one_line)
             .collect();
         format!(
             "The document names types that no loaded package declares.\n{}",

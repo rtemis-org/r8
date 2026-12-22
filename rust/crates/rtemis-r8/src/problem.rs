@@ -1491,7 +1491,7 @@ impl Syntax for Neutral {
         }
     }
     fn name(&self, n: &str) -> String {
-        format!("`{n}`")
+        format!("`{}`", crate::text::escape_controls(n))
     }
     fn base(&self) -> u64 {
         0

@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 96 files of 1188 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 96 files of 1190 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -12,7 +12,7 @@ What each feature does, in 96 files of 1188 tests. The runtime has its own tests
 | `test-102-rules.R` | Rules: conditions that a value as a whole satisfies, such as lo <= hi. | 24 |
 | `test-103-extends.R` | Structs that extend another struct. | 5 |
 | `test-104-dyn.R` | Fields that hold a value of any type that implements a trait, type_dyn(Trait), or of any struct that extends another, type_subtype(Struct). | 9 |
-| `test-105-messages-golden.R` | The golden file of R8's messages: each sample of `fixtures/messages.rds`, a key, its facts, and its severity as R8's own calls of `r8_message()` gave them in a run of these tests, renders as `fixtures/messages.txt` holds it. A sample of a value's problems names its recipe instead, the call that R8 refuses (`golden_recipes()`), whose call of `r8_message()` gives its key, facts, and severity when the test runs; a sample of a record that the core words from a tree of the dialect names its recipe, whose record R8 raises. The file holds no R8 value, whose record a change of R8's format makes unreadable: a fact that held one names it (class `r8_golden_build`), and `golden_builds()` builds it by R8's calls when the test runs. `R8_UPDATE_MESSAGES=true` writes the file from the current renderings. Each call that a suggestion of the file holds is a call that R8 accepts. | 2 |
+| `test-105-messages-golden.R` | The golden file of R8's messages: each sample of `fixtures/messages.rds`, a key, its facts, and its severity as R8's own calls of `r8_message()` gave them in a run of these tests, renders as `fixtures/messages.txt` holds it. A sample of a value's problems names its recipe instead, the call that R8 refuses (`golden_recipes()`), whose call of `r8_message()` gives its key, facts, and severity when the test runs; a sample of a record that the core words from a tree of the dialect names its recipe, whose record R8 raises. The file holds no R8 value, whose record a change of R8's format makes unreadable: a fact that held one names it (class `r8_golden_build`), and `golden_builds()` builds it by R8's calls when the test runs. `R8_UPDATE_MESSAGES=true` writes the file from the current renderings. Each call that a suggestion of the file holds is a call that R8 accepts. | 3 |
 | `test-106-ir-round-trip.R` | The IR documents of the conformance corpus through jsonlite: each set of IR documents that R8 reads, its suite's `ir` and the input of each case of `declare`, `refine`, and `update`, written by jsonlite after jsonlite reads it, reads to the same typed IR, which every declaration hash reads. | 2 |
 | `test-107-document-corpus.R` | The `document_read` cases of the conformance corpus: R8 reads the exact text of each document, its envelope included, by the declarations of the suite's `ir`, which the test registers, as `r8from_json()` reads a document, to the hash of the value read or to the errors, each by path and code. | 1 |
 | `test-111-construct.R` | Construction from R objects, checked against an independent path. | 14 |
@@ -51,7 +51,7 @@ What each feature does, in 96 files of 1188 tests. The runtime has its own tests
 | `test-144-scenarios.R` | The written list of the scenarios is that of the test files. | 3 |
 | `test-145-calls.R` | Descriptions of parameters, the JSON Schema of a function's arguments, and documents of a call: r8check_call(), r8call_from_json(), and r8call_to_json(). | 8 |
 | `test-146-summarize.R` | Expressions as values, columns computed from them, summaries of the groups of a table's rows, and maps of one expression or typed function over columns. The conformance corpus (conformance/summarize/) has the semantics of each aggregate. | 42 |
-| `test-147-map.R` | Maps of a typed function over the items of a list or a vector, with constant arguments, in the container of the function's return type. | 23 |
+| `test-147-map.R` | Maps of a typed function over the items of a list or a vector, with constant arguments, in the container of the function's return type. | 24 |
 | `test-148-explain.R` | The plan of a call of a table function before it runs: its stages, where each runs, the typed functions it would call, and its flowchart. | 12 |
 | `test-149-rtemis-grouped.R` | The grouped work of rtemis as R8 calls, against base R: the tuner's summary of each metric by its combination of hyperparameters, and the ROC curve's count of each curve's vertices and its down-sample of each curve. | 2 |
 | `test-150-bench.R` | The resources that an expression takes, as r8bench() measures them, and the plans that the runs of its table functions leave. | 9 |

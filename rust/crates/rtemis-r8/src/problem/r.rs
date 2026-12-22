@@ -98,12 +98,18 @@ const TRAIT_GENERICS: [&str; 1] = ["format_line"];
 
 /// A name as R code writes it: bare where it is a syntactic name of R and not
 /// a reserved word, and in backticks otherwise, a backtick and a backslash in
-/// it escaped with a backslash.
+/// it escaped with a backslash, and a control character of ASCII as
+/// [`r_string`] writes it, so that a name takes one line and R's parser reads
+/// it back.
 pub fn r_name(n: &str) -> String {
     if crate::name::is_syntactic_r_name(n) {
         n.to_string()
     } else {
-        format!("`{}`", n.replace('\\', "\\\\").replace('`', "\\`"))
+        let mut out = n.replace('\\', "\\\\").replace('`', "\\`");
+        for c in n.chars().filter(char::is_ascii_control) {
+            out = out.replace(c, r_string(&c.to_string()).trim_matches('"'));
+        }
+        format!("`{out}`")
     }
 }
 

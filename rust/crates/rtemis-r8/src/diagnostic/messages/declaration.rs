@@ -8,11 +8,11 @@ use super::{
     Fact, FactError, FactProblem, FactSource, GivenName, Source, messages, named_argument,
     string_literal,
 };
-use crate::diagnostic::Diagnostic;
 use crate::diagnostic::call::{
     CallExpr, assign, call, elided, function_literal, hole, logical, method, short_name,
     type_object, variable,
 };
+use crate::diagnostic::{Diagnostic, one_line};
 use crate::problem::{Syntax, and_list, listed_names};
 
 messages! {
@@ -1398,14 +1398,14 @@ messages! {
                         s.call(&call("R8::val", &[("", variable(name))]))
                     ));
                 }
-                let mut line = format!("- {}", crate::ir::problem_line(&text, code, path));
+                let mut line = one_line(format!("- {}", crate::ir::problem_line(&text, code, path)));
                 if !w.is_empty() {
-                    line.push_str(&format!("\n  in `{w}`"));
+                    line.push_str(&format!("\n  in `{}`", one_line(w.clone())));
                 }
                 line
             })
             .collect();
-        format!("Declaration of `{}` failed:\n{}", m.qname, lines.join("\n"))
+        format!("Declaration of `{}` failed:\n{}", one_line(m.qname.clone()), lines.join("\n"))
     };
 
     /// A converter's method is declared for an object that names no class.
