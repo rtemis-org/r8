@@ -220,6 +220,18 @@ impl Form {
         }
     }
 
+    /// `number -> Form`: `not_exact`, a host's whole number that a double does
+    /// not hold exactly, written in digits or by its size.
+    pub fn not_exact(number: &str) -> Self {
+        let sentence =
+            |x: &str| format!("{x} is a whole number that a double does not hold exactly");
+        let problem = Problem::Quoted {
+            text: sentence(number),
+            withheld: sentence("the value"),
+        };
+        Form::problem("not_exact", problem, None)
+    }
+
     /// `ty -> Form`: `na_value`, the host's `NA`, the missing value of every
     /// atomic type, given for a value of the field type `ty`, which admits
     /// none. spec: R8/class-system#validation-messages
@@ -232,7 +244,7 @@ impl Form {
     /// as text, the sentence of its parts otherwise.
     pub fn message(&self) -> Cow<'_, str> {
         match &*self.parts {
-            (Problem::Text(t), _) => Cow::Borrowed(t),
+            (Problem::Text(t) | Problem::Quoted { text: t, .. }, _) => Cow::Borrowed(t),
             _ => Cow::Owned(self.sentence(&crate::problem::Neutral)),
         }
     }
@@ -242,12 +254,16 @@ impl Form {
     pub fn sentence(&self, s: &dyn crate::problem::Syntax) -> String {
         match &*self.parts {
             (Problem::Text(t), _) => t.clone(),
+            (Problem::Quoted { text, withheld }, _) => {
+                crate::problem::quoted(text, withheld, s).to_string()
+            }
             (problem, found) => problem.sentence(&[], found.as_ref(), None, None, s),
         }
     }
 
     /// Withholds the value found ([`crate::rules::Shown::Sensitive`]).
     pub fn withhold(&mut self) {
+        self.parts.0.withhold();
         if let Some(f) = &mut self.parts.1 {
             *f = crate::rules::Shown::Sensitive;
         }
@@ -256,7 +272,7 @@ impl Form {
     /// [`Form::message`], taking the form.
     pub fn into_message(self) -> String {
         match *self.parts {
-            (Problem::Text(t), _) => t,
+            (Problem::Text(t) | Problem::Quoted { text: t, .. }, _) => t,
             (problem, found) => {
                 problem.sentence(&[], found.as_ref(), None, None, &crate::problem::Neutral)
             }

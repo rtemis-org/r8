@@ -160,6 +160,13 @@ def test_a_uint64_beyond_int64_is_read_by_its_type() -> None:
     top = np.array([2**64 - 1], dtype=np.uint64)
     found, _ = d.check("p::S", {"i": [1], "x": top})
     assert [(e["code"], e["path"]) for e in found] == [("not_exact", "/x/0")]
+    # The number is content, which a sensitive field withholds.
+    assert "18446744073709551615" in found[0]["message"]
+    x = {"name": "x", "type": {"kind": "double"}, "description": "", "sensitive": True}
+    s = {"kind": "struct", "name": "S", "description": "", "version": 1, "fields": [x]}
+    d = Declarations([json.dumps({"$ir": 1, "namespace": "p", "types": [s]})])
+    message = d.check("p::S", {"x": 2**64 - 1})[0][0]["message"]
+    assert "the value is a whole number" in message
 
 
 @pytest.mark.parametrize(

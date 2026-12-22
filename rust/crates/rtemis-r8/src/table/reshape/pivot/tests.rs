@@ -765,8 +765,9 @@ fn each_refusal_has_a_code_of_the_catalog_and_suggestions_in_their_form() {
         },
         PivotRefusal::Fill {
             column: "ldl".into(),
-            ty: "double".into(),
+            ty: Box::new(FieldType::Double(Default::default())),
             why: "a text".into(),
+            found: None,
             sensitive: false,
         },
         PivotRefusal::Rows { rows: 1 << 31 },

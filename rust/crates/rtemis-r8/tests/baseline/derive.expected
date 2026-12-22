@@ -26,7 +26,7 @@
   value Svm { cost: 2.0, kernel: Rbf { gamma: 1.0 }, weights: None, mtry: Some(3) }
   document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"gamma":1,"type":"Rbf"},"weights":null,"mtry":3}
 == svm member repeated
-  error document_json at "" rule None index None: not a JSON document: the member `cost` repeats; the members of an object have distinct names at line 1 column 97
+  error document_json at "" rule None index None: not a JSON document: members 3 and 4 of an object have one name; the members of an object have distinct names at line 1 column 97
     sentence None
     fix None
 == svm type inside a member

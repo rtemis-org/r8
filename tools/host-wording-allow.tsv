@@ -12,7 +12,7 @@
 0	host:python/src:codes
 0	host:python/src:descriptions
 0	host:python/src:raises
-22	host:python/src:wording
+21	host:python/src:wording
 24	host:r-io/R:codes  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
 8	host:r-io/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
 0	host:r-io/R:raises
@@ -38,7 +38,7 @@
 0	list:r/tests/testthat/conditions-without-code.tsv
 1	python/src/lib.rs
 1	python/src/objects.rs
-20	python/src/view.rs
+19	python/src/view.rs
 9	r-io/R/infer.R  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
 20	r-io/R/read.R  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
 16	r-io/R/report.R

@@ -1497,9 +1497,10 @@ fn check<'a, A: Access<'a>>(
             if let Some(e) = checked.errors.first() {
                 return Err(PivotRefusal::Fill {
                     column: name.clone(),
-                    ty: notation(&t),
+                    ty: Box::new(t),
                     why: e.message.clone(),
-                    sensitive: cols.keys[0].sensitive,
+                    found: e.found.clone(),
+                    sensitive: x_def.columns.iter().any(|c| c.field.sensitive),
                 }
                 .into());
             }

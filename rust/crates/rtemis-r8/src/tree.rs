@@ -347,9 +347,13 @@ impl<'de> Visitor<'de> for TreeVisitor {
                 members.push((k.into_boxed_str(), v));
             }
         }
+        // The names of a map are content, so the message states positions.
         if let Some(k) = first_repeated(members.iter().map(|(k, _)| &**k)) {
+            let at = members.iter().enumerate().filter(|(_, (m, _))| &**m == k);
+            let at: Vec<String> = at.take(2).map(|(i, _)| (i + 1).to_string()).collect();
             return Err(de::Error::custom(format_args!(
-                "the member `{k}` repeats; the members of an object have distinct names"
+                "members {} of an object have one name; the members of an object have distinct names",
+                at.join(" and ")
             )));
         }
         Ok(Tree::Object(members.into_boxed_slice()))
@@ -503,7 +507,7 @@ mod tests {
             ),
         ] {
             let e = serde_json::from_str::<Tree>(&text).unwrap_err().to_string();
-            assert!(e.contains("repeats"), "{e}");
+            assert!(e.contains(" of an object have one name"), "{e}");
         }
         assert_eq!(first_repeated(["a", "b", "a", "b"].iter()), Some(&"a"));
         assert_eq!(first_repeated(["a", "b"].iter()), None);

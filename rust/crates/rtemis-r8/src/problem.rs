@@ -401,7 +401,7 @@ pub enum Problem {
         /// The text.
         text: String,
         /// The text without the content.
-        withheld: &'static str,
+        withheld: String,
     },
     /// More problems than a list of problems holds (`error_limit`), which
     /// holds the first [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT).
@@ -565,6 +565,15 @@ pub fn positioned(segments: &[Segment], hidden: bool) -> Vec<Segment> {
         s => s.clone(),
     };
     segments.iter().map(position).collect()
+}
+
+impl Problem {
+    /// Puts the text without the content in the place of a text that quotes it.
+    pub(crate) fn withhold(&mut self) {
+        if let Problem::Quoted { text, withheld } = self {
+            text.clone_from(withheld);
+        }
+    }
 }
 
 /// `(text, withheld, syntax) -> text`: the text of a [`Problem::Quoted`].

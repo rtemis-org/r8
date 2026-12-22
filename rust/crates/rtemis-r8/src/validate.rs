@@ -235,8 +235,8 @@ impl ValueError {
         if let Some(Problem::Evaluation(e)) = &mut self.problem {
             e.withhold();
         }
-        if let Some(Problem::Quoted { text, withheld }) = &mut self.problem {
-            *text = withheld.to_string();
+        if let Some(p) = &mut self.problem {
+            p.withhold();
         }
         if self.found.is_none() {
             return;
@@ -2253,7 +2253,8 @@ impl<'l> Validator<'l, '_> {
                         text: format!(
                             "two entries are named `{k}`; the keys of a map are distinct"
                         ),
-                        withheld: "two entries have one name; the keys of a map are distinct",
+                        withheld: "two entries have one name; the keys of a map are distinct"
+                            .into(),
                     };
                     self.report("duplicate_key", &p, problem, None, None);
                 }
@@ -2327,7 +2328,7 @@ impl<'l> Validator<'l, '_> {
         if let Some(k) = crate::tree::first_repeated(entries.iter().map(|(k, _)| &**k)) {
             let problem = Problem::Quoted {
                 text: format!("two members are named `{k}`; the names of a map are distinct"),
-                withheld: "two members have one name; the names of a map are distinct",
+                withheld: "two members have one name; the names of a map are distinct".into(),
             };
             self.report("duplicate_key", path, problem, None, None);
         }

@@ -53,8 +53,11 @@ fn dims(x: SEXP) -> Option<(u64, u64)> {
 }
 
 /// The description of the R object `x`: its kind, its class or the qualified
-/// name of its R8 type, and its sizes.
+/// name of its R8 type, and its sizes. `options(r8.show_values = FALSE)` leaves
+/// out the one-line text of an R8 value and the text of a character vector.
+/// spec: R8/class-system#validation-messages
 pub(crate) fn received_of(x: SEXP) -> Received {
+    let shown = !crate::rview::hides_values();
     let class = attr_text(x, sym_class());
     let n = xlen(x) as u64;
     if is_null(x) {
@@ -68,7 +71,7 @@ pub(crate) fn received_of(x: SEXP) -> Received {
         // text holds.
         let table = inherits(x, "r8_table");
         return Received {
-            text: (!table)
+            text: (!table && shown)
                 .then(|| crate::text::received_line(x, &t))
                 .flatten(),
             class: Some(t.into_owned()),
@@ -135,7 +138,7 @@ pub(crate) fn received_of(x: SEXP) -> Received {
         },
         SEXPTYPE::VECSXP => vector(Object::List),
         SEXPTYPE::STRSXP => Received {
-            text: (n == 1)
+            text: (n == 1 && shown)
                 .then(|| string_elt(x, 0).map(|s| s.chars().take(40).collect()))
                 .flatten(),
             ..vector(Object::Text)

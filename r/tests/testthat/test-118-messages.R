@@ -440,6 +440,35 @@ test_that("a rule finds the same over a value given and over its stored form", {
   }
 })
 
+test_that("options(r8.show_values = FALSE) hides an object's text and a pivot's fill", {
+  P <- declare_in("textshidden", {
+    new_struct("P", fields = list(s = type_character()))
+  })
+  f <- Raven(
+    id = c(1L, 1L, 2L),
+    k = c("a", "b", "a"),
+    v = factor(c("zq1", "zq2", "zq1"))
+  )
+  refusals <- list(
+    "Received: a value of `textshidden::P`" = \() r8to_raven(P(s = "zq")),
+    "Received: a text" = \() r8to_raven("zq"),
+    "a value of `factor of 2 levels`" = \() {
+      r8pivot(f, "k", values_from = "v", by = "id", fill = "zq3")
+    }
+  )
+  for (i in seq_along(refusals)) {
+    expect_error(refusals[[i]](), "zq")
+    op <- options(r8.show_values = FALSE)
+    m <- conditionMessage(tryCatch(refusals[[i]](), error = identity))
+    options(op)
+    expect_match(m, names(refusals)[[i]], fixed = TRUE)
+    expect_no_match(m, "zq")
+  }
+  # A repeated member is named by position, since its name can be content.
+  twice <- "{\"$type\": \"textshidden::P\", \"zq\": 1, \"zq\": 2}"
+  expect_error(r8from_json(P, twice), "members 2 and 3 of an object")
+})
+
 # What holds in 0.7.0: step 5 of rust-tables refuses the loss of a mark. The whole
 # refusal hides the cells, those that a rule of the table's own reads included.
 test_that("a table with a sensitive column shows no cell in the refusal of its conversion", {

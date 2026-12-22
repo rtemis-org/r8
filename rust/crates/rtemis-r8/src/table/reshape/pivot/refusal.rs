@@ -13,10 +13,12 @@
 
 use crate::diagnostic::call::{CallExpr, call, hole, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
+use crate::ir::FieldType;
+use crate::ir::notation::column_notation;
 use crate::memory::MemoryRefusal;
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
-use crate::problem::{Lit, Position, Syntax, hides_content};
+use crate::problem::{Lit, Position, Syntax, ValuesHidden, hides_content};
 use crate::rules::{Shown, TableNotRead};
 use crate::table::join::MAX_ROWS;
 
@@ -142,12 +144,13 @@ pub enum PivotRefusal {
     Fill {
         /// The first new column whose type refuses it.
         column: String,
-        /// That type, in the form that admits no missing cell, in the
-        /// notation of types.
-        ty: String,
-        /// The validator's message.
+        /// That type, in the form that admits no missing cell.
+        ty: Box<FieldType>,
+        /// The validator's message, which can state the levels of `ty`.
         why: String,
-        /// The type of the table marks the names column `sensitive`.
+        /// The value that the validator found.
+        found: Option<Shown>,
+        /// The type of the table marks a column `sensitive`.
         sensitive: bool,
     },
     /// More rows of `x` than [`MAX_ROWS`].
@@ -412,7 +415,9 @@ impl Refusal for PivotRefusal {
                 "at most one row for each cell, the pair of a group of the id columns and a name"
                     .to_string()
             }
-            PivotRefusal::Fill { ty, .. } => format!("a value of `{ty}`"),
+            PivotRefusal::Fill { ty, sensitive, .. } => {
+                format!("a value of `{}`", column_notation(ty, *sensitive, s))
+            }
             PivotRefusal::Rows { .. } => format!("at most {} rows", group_digits(MAX_ROWS)),
             PivotRefusal::Memory { memory, .. } | PivotRefusal::GroupingMemory { memory, .. } => {
                 memory.expected(s)
@@ -493,6 +498,15 @@ impl Refusal for PivotRefusal {
                     group_digits(Position(u64::from(*a)).number(s)),
                     group_digits(Position(u64::from(*b)).number(s))
                 ))
+            }
+            PivotRefusal::Fill {
+                found, sensitive, ..
+            } if *sensitive || hides_content(s) => {
+                let s = ValuesHidden {
+                    syntax: s,
+                    hidden: true,
+                };
+                text(found.as_ref().map_or("a value".into(), |f| s.shown(f)))
             }
             PivotRefusal::Fill { why, .. } => text(why.clone()),
             PivotRefusal::Rows { rows } => text(pluralize(*rows, "row", "rows")),

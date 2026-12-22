@@ -600,6 +600,7 @@ fn the_name_that_a_pivot_makes_from_a_cell_is_withheld_with_it() {
     use rtemis_r8::diagnostic::{Diagnostic, Refusal};
     use rtemis_r8::table::reshape::pivot::{NameProblem, PivotRefusal};
     let secret = || "SECRET-10".to_string();
+    let levels = json!({"kind": "factor", "levels": [secret()]});
     for (sensitive, hidden) in [(false, false), (false, true), (true, false)] {
         let name = |why| PivotRefusal::Name {
             name: secret(),
@@ -615,8 +616,12 @@ fn the_name_that_a_pivot_makes_from_a_cell_is_withheld_with_it() {
             name(NameProblem::Repeated),
             PivotRefusal::Fill {
                 column: secret(),
-                ty: "double".to_string(),
-                why: "a text".to_string(),
+                ty: Box::new(serde_json::from_value(levels.clone()).unwrap()),
+                why: secret(),
+                found: Some(Shown::String {
+                    text: secret(),
+                    cut: false,
+                }),
                 sensitive,
             },
         ];

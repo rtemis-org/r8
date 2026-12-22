@@ -252,10 +252,7 @@ fn not_exact(found: &Shown) -> Form {
         Shown::Number(digits) => digits.clone(),
         _ => found.neutral_phrase().unwrap_or_default(),
     };
-    Form::new(
-        "not_exact",
-        format!("{number} is a whole number that a double does not hold exactly"),
-    )
+    Form::not_exact(&number)
 }
 
 /// `not_utf8`: a `str` without UTF-8 text.
