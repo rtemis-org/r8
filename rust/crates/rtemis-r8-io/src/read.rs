@@ -837,7 +837,7 @@ impl Column {
                     _ => return false,
                 }
             }
-            (Column::DateTime(x), Stored::DateTime(m)) if *m != MISSING_DATETIME => x.push(*m),
+            (Column::DateTime(x), Stored::DateTime(m)) if text::in_range(*m) => x.push(*m),
             (Column::DateTime(x), Stored::Clock(m)) => match zone.map(|z| z.instant(*m)) {
                 Some(Ok(v)) if v != MISSING_DATETIME => {
                     x.push(v);
@@ -845,7 +845,7 @@ impl Column {
                 }
                 _ => return false,
             },
-            (Column::Civil(x), Stored::Clock(m)) if *m != MISSING_DATETIME => x.push(*m),
+            (Column::Civil(x), Stored::Clock(m)) if text::in_range(*m) => x.push(*m),
             (Column::Text(x), s) => match s.text() {
                 Some(t) => x.push(&t),
                 None => return false,
@@ -1342,8 +1342,8 @@ impl TypedCode {
             number,
             whole,
             date: text::date(c),
-            instant: text::datetime(c),
-            clock: text::clock(c),
+            instant: text::instant(c),
+            clock: text::reading(c),
         };
         (t != TypedCode {
             logical: None,
@@ -1832,7 +1832,8 @@ impl<'s> Reading<'s> {
 
     /// Gives an inferred column the kind of its stored cells: logical, integer,
     /// double, date, or date-time where every cell that is not missing has it, an
-    /// integer within 2^53 a double, and text otherwise. Clock readings are civil
+    /// integer within 2^53 a double, and a date-time or a clock reading in the
+    /// range of its type, and text otherwise. Clock readings are civil
     /// date-times where the read has no zone ([`ReadOptions::zone`]), and
     /// date-times where the zone shows each once. A column without such a cell
     /// has the kind `empty`, a civil date-time read as a date-time where the read
@@ -1858,7 +1859,11 @@ impl<'s> Reading<'s> {
                 }
                 Stored::Double(_) => Seen::Double,
                 Stored::Date(_) => Seen::Date,
-                Stored::DateTime(_) => Seen::DateTime,
+                // A date-time outside the range of its type makes the column
+                // text, as it does in a delimited file.
+                Stored::DateTime(m) if text::in_range(*m) => Seen::DateTime,
+                Stored::DateTime(_) => Seen::Text,
+                Stored::Clock(m) if !text::in_range(*m) => Seen::Text,
                 Stored::Clock(m) => Seen::Clock(self.zone.is_none_or(|z| z.instant(*m).is_ok())),
             };
             seen = Some(match (seen, now) {

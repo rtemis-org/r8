@@ -8,7 +8,8 @@ use std::borrow::Cow;
 use rtemis_r8::problem::Neutral;
 use rtemis_r8_io::message::inference_lines;
 use rtemis_r8_io::{
-    Column, ColumnSpec, Csv, Kind, Options, Read, ReadOptions, Scalar, Stored, TypeBasis, read_stored,
+    Column, ColumnSpec, Csv, Kind, Options, Read, ReadOptions, Scalar, Stored, TypeBasis,
+    read_stored,
 };
 
 fn spec(kind: Kind, infer_texts: bool) -> ColumnSpec {
@@ -179,12 +180,49 @@ fn the_inference_of_a_hosts_texts_is_stated() {
 }
 
 #[test]
+fn a_stored_date_time_beyond_the_range_makes_a_column_text_or_missing() {
+    let read = |cell: Stored<'static>, spec: ColumnSpec, stored: Kind| {
+        read_stored(
+            &[spec],
+            2,
+            |_| {
+                let within = match cell {
+                    Stored::Clock(_) => Stored::Clock(0),
+                    _ => Stored::DateTime(0),
+                };
+                [within, cell.clone()].into_iter()
+            },
+            |_| stored.clone(),
+            &ReadOptions::default(),
+        )
+    };
+    // 9999-12-31 00:00:00.
+    let end = 253_402_214_400_000_000;
+    for (cell, kind, code) in [
+        (
+            Stored::DateTime(end),
+            Kind::DateTime,
+            "9999-12-31T00:00:00Z",
+        ),
+        (Stored::Clock(end), Kind::Civil, "9999-12-31 00:00:00"),
+    ] {
+        let r = read(cell.clone(), ColumnSpec::new(Kind::Infer), kind.clone());
+        assert_eq!(r.columns[0].kind(), Kind::Text, "{code}");
+        // Declared, the cell does not read.
+        let r = read(cell.clone(), ColumnSpec::new(kind.clone()), kind.clone());
+        assert_eq!(r.unread.len(), 1, "{code}");
+        // A missing code names it, and the others keep their kind.
+        let spec = ColumnSpec::new(Kind::Infer).missing([code]);
+        let r = read(cell, spec, kind.clone());
+        assert_eq!(r.columns[0].kind(), kind, "{code}");
+        assert!(r.unread.is_empty());
+    }
+}
+
+#[test]
 fn a_stored_civil_date_time_has_the_text_that_a_file_holds() {
     let clock = |t: &str| Stored::Clock(rtemis_r8_io::text::clock(t).unwrap());
-    let cells = [
-        clock("2024-01-31T10:00:00"),
-        clock("2024-01-31 10:00:00.5"),
-    ];
+    let cells = [clock("2024-01-31T10:00:00"), clock("2024-01-31 10:00:00.5")];
     let read = |kind: Kind, recode: Vec<(&str, Scalar)>| {
         read_stored(
             &[ColumnSpec::new(kind).recode(recode)],

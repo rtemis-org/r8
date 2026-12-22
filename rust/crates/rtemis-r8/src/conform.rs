@@ -119,7 +119,10 @@ mod tests {
                 ("open", ConformStep::AsGiven),
                 ("below", itself()),
                 ("all", ConformStep::Elements(Box::new(itself()))),
-                ("levels", ConformStep::Elements(Box::new(ConformStep::AsGiven))),
+                (
+                    "levels",
+                    ConformStep::Elements(Box::new(ConformStep::AsGiven))
+                ),
                 ("map", ConformStep::AsGiven),
                 ("far", ConformStep::AsGiven),
                 ("color", ConformStep::AsGiven),

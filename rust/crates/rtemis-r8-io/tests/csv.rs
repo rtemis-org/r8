@@ -240,6 +240,24 @@ fn a_declared_column_reads_every_text_of_one_meaning() {
         text::datetime("1969-12-31T23:59:59.5-00:30"),
         Some(1_799_500_000)
     );
+    // The last date-time of the type, and one beyond it, with an offset and
+    // without one.
+    let last = "2112-09-17T23:53:47.370495";
+    assert_eq!(
+        text::datetime(&format!("{last}Z")),
+        Some(rtemis_r8::access::POSIXCT_MICROS)
+    );
+    assert_eq!(text::datetime("2112-09-17T23:53:47.370496Z"), None);
+    for t in ["9999-12-31T00:00:00", "0001-01-01 00:00"] {
+        assert_eq!(text::datetime(&format!("{t}Z")), None, "{t}Z");
+        assert_eq!(text::clock(t), None, "{t}");
+        for t in [t.to_string(), format!("{t}Z")] {
+            assert!(
+                matches!(inferred(&format!("x\n{t}\n"))[0], Column::Text(_)),
+                "{t}"
+            );
+        }
+    }
 }
 
 #[test]

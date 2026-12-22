@@ -208,8 +208,22 @@ pub fn date(t: &str) -> Option<i32> {
 /// The microseconds since 1970-01-01T00:00:00Z of an ISO 8601 date-time with an
 /// offset: `2020-01-31T12:00:00Z`, `2020-01-31 12:00:00.5+02:00`, `2020-01-31 12:00+02`,
 /// and `2020-01-31 12:00:00+0200`. The offset is `Z`, or a sign and its hours, with
-/// its minutes after a colon or without one.
+/// its minutes after a colon or without one. One outside the range of
+/// `type_posixct()` (`rtemis_r8::access::POSIXCT_MICROS`) reads as none, as [`clock()`] reads one.
 pub fn datetime(t: &str) -> Option<i64> {
+    instant(t).filter(|m| in_range(*m))
+}
+
+/// Whether the microseconds `m` of a date-time or of a clock reading are in the
+/// range of `type_posixct()` and `type_civil_datetime()`
+/// (`rtemis_r8::access::POSIXCT_MICROS`).
+pub(crate) fn in_range(m: i64) -> bool {
+    m.unsigned_abs() <= rtemis_r8::access::POSIXCT_MICROS as u64
+}
+
+/// The microseconds of a date-time with an offset, in range or not: a missing
+/// code such as `9999-12-31T00:00:00Z` names a stored value beyond the range.
+pub(crate) fn instant(t: &str) -> Option<i64> {
     let (clock, at) = clock_part(t)?;
     let b = t.as_bytes();
     let offset = match b.get(at)? {
@@ -239,6 +253,14 @@ pub fn datetime(t: &str) -> Option<i64> {
 /// (`rtemis_r8::civil::parse()`).
 pub fn clock(t: &str) -> Option<i64> {
     rtemis_r8::civil::parse(t)
+}
+
+/// The microseconds of a date-time without an offset, in range or not, as
+/// [`instant()`] gives those of one with an offset.
+pub(crate) fn reading(t: &str) -> Option<i64> {
+    clock_part(t)
+        .filter(|(_, at)| *at == t.len())
+        .map(|(m, _)| m)
 }
 
 /// Two digits at `k`.
