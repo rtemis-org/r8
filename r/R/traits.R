@@ -291,7 +291,8 @@ method_call <- function(
 #'
 #' @return List, as the core's builders read it, of the function that
 #'   `existing_generic()` finds: its `package`, and `generic`, what
-#'   `observed_generic()` gives; or `NULL`.
+#'   `observed_generic()` gives, with `fn`, the function, which
+#'   `bind_trait()` takes; or `NULL`.
 #'
 #' @keywords internal
 #' @noRd
@@ -300,7 +301,8 @@ observed_existing <- function(name, env) {
   if (!is.null(existing)) {
     list(
       package = existing[["package"]],
-      generic = observed_generic(existing[["fn"]])
+      generic = observed_generic(existing[["fn"]]),
+      fn = existing[["fn"]]
     )
   }
 } # /R8::observed_existing
@@ -1653,6 +1655,22 @@ register_trait <- function(trait, namespace) {
   } else {
     unwrap(r8_declare_trait(t[["ir"]], namespace, t[["name"]]))
   }
+  keep_trait(trait)
+} # /R8::register_trait
+
+
+# %% keep_trait ----
+#' Keep a registered trait, its default implementations, and the S3 methods
+#' that follow its declaration
+#'
+#' @param trait A trait object, whose declaration the registry holds.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+keep_trait <- function(trait) {
+  t <- unclass(trait)
   assign(t[["name"]], trait, envir = .r8_traits)
   for (m in names(t[["generics"]])) {
     put_default(t[["name"]], m, t[["defaults"]][[m]])
@@ -1666,7 +1684,59 @@ register_trait <- function(trait, namespace) {
     }
   }
   invisible(NULL)
-} # /R8::register_trait
+} # /R8::keep_trait
+
+
+# %% bind_trait ----
+#' Bind in R what the core declares of a trait
+#'
+#' A method that maps an existing generic takes that function, and every other
+#' method a new generic (`make_generic()`), which dispatches as the core gives.
+#' spec: R8/class-system#traits-equality-and-conformance-in-r
+#'
+#' @param methods Named list: For each method, what `trait_call()` observes: its
+#'   `method` and `existing`.
+#' @param declared List: What `r8_new_trait()` or `r8_new_generic()` gives, the
+#'   methods in the same order.
+#'
+#' @return The trait object, which R keeps (`keep_trait()`), with its
+#'   declaration record.
+#'
+#' @keywords internal
+#' @noRd
+bind_trait <- function(methods, declared) {
+  qname <- declared[["qname"]]
+  generics <- list()
+  defaults <- list()
+  for (i in seq_along(methods)) {
+    m <- names(methods)[[i]]
+    tm <- methods[[i]][["method"]]
+    generics[[m]] <- if (declared[["mapped"]][[i]]) {
+      methods[[i]][["existing"]][["fn"]]
+    } else {
+      make_generic(
+        qname,
+        m,
+        with_stored_defaults(tm[["params"]]),
+        declared[["dispatch"]][[i]],
+        tm[["return_type"]],
+        rules = length(tm[["rules"]]) > 0L
+      )
+    }
+    defaults[[m]] <- tm[["default_impl"]]
+  }
+  trait <- structure(
+    list(
+      name = qname,
+      generics = generics,
+      defaults = defaults,
+      record = r8_trait_record(qname)
+    ),
+    class = "r8_trait"
+  )
+  keep_trait(trait)
+  trait
+} # /R8::bind_trait
 
 
 # %% @.r8_trait ----

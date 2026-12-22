@@ -400,12 +400,13 @@ test_that("the core's builder gives the declaration of new_trait()", {
     ))
   )
   for (name in names(calls)) {
-    declare_in("corebuilt", eval(calls[[name]]))
+    trait <- declare_in("corebuilt", eval(calls[[name]]))
     qname <- paste0("corebuilt::", name)
     record <- r8_trait_record(qname)
     built <- built_in_core("corebuilt", calls[[name]])
     expect_identical(built[["qname"]], qname)
     expect_identical(r8_trait_record(qname), record)
+    expect_bound_alike(built, trait)
   }
   expect_identical(built[["mapped"]], c(TRUE, TRUE))
   expect_identical(built[["dispatch"]], list("x", "object"))

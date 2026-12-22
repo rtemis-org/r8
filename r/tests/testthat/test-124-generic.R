@@ -463,11 +463,29 @@ test_that("the core's builder gives the declaration of generic()", {
     declare_in("corebuilt2", eval(calls[[name]]))
     qname <- paste0("corebuilt2::", name)
     record <- r8_trait_record(qname)
+    trait <- .r8_traits[[qname]]
     built <- built_in_core("corebuilt2", calls[[name]])
     expect_identical(built[["qname"]], qname)
     expect_identical(r8_trait_record(qname), record)
+    expect_bound_alike(built, trait)
   }
   expect_identical(built[["dispatch"]], list("x"))
+  # The generic that R binds finds an impl, with its stored default.
+  scaled <- quote(generic(
+    "scaled",
+    params(x, "*", by = arg(type_integer(), 2)),
+    return_type = type_double()
+  ))
+  built <- built_in_core("corebuilt2", scaled)
+  scaled <- unclass(built[["trait"]])[["generics"]][["scaled"]]
+  expect_identical(formals(scaled)[["by"]], 2L)
+  declare_in("corebuilt2", {
+    implement(scaled, "corebox") <- function(x, by) x[["n"]] * by
+    box <- structure(list(n = 1.5), class = "corebox")
+    expect_identical(scaled(box), 3)
+    expect_identical(scaled(box, by = 4L), 6)
+    expect_error(scaled(box, 4L), class = "r8_error_call_arguments_unmatched")
+  })
 })
 
 test_that("the core's builder refuses a generic as generic() does", {

@@ -4,8 +4,9 @@
 
 # The code `code` where the core's builders declare: its calls of
 # `trait_method()`, `new_trait()`, and `generic()` observe their arguments, and
-# the core checks and registers what they give. A call of `implement()` gives
-# what the core reads it to declare.
+# the core checks and registers what they give, and `bind_trait()` binds it: the
+# result is what the core gives, with `trait`, the trait object. A call of
+# `implement()` gives what the core reads it to declare.
 built_in_core <- function(ns, code) {
   trait_method <- function(
     params,
@@ -37,14 +38,16 @@ built_in_core <- function(ns, code) {
     tag = NULL,
     required_fields = list()
   ) {
-    unwrap_declared(r8_new_trait(trait_call(
+    call <- trait_call(
       name,
       methods,
       description,
       tag,
       required_fields,
       parent.frame()
-    )))
+    )
+    declared <- unwrap_declared(r8_new_trait(call))
+    c(declared, trait = list(bind_trait(call[["methods"]], declared)))
   }
   generic <- function(
     name,
@@ -55,7 +58,7 @@ built_in_core <- function(ns, code) {
     return_type = NULL,
     rules = list()
   ) {
-    unwrap_declared(r8_new_generic(generic_call(
+    call <- generic_call(
       name,
       params,
       description,
@@ -63,7 +66,10 @@ built_in_core <- function(ns, code) {
       return_type,
       rules,
       parent.frame()
-    )))
+    )
+    declared <- unwrap_declared(r8_new_generic(call))
+    methods <- stats::setNames(list(call["method"]), name)
+    c(declared, trait = list(bind_trait(methods, declared)))
   }
   `implement<-` <- function(..., return_type = NULL, value) {
     call <- implement_call(list(...), return_type, value, parent.frame())
@@ -81,6 +87,28 @@ built_in_core <- function(ns, code) {
   op <- options(r8.namespace = ns)
   on.exit(options(op))
   eval(code, env)
+}
+
+# The trait that `built_in_core()` binds, `built`, is `trait`, the object of the
+# same declaration by R's own code: its name, its generics with their formals,
+# bodies, and attributes, its default implementations, and its record. The
+# functions' environments are those of the two calls.
+expect_bound_alike <- function(built, trait) {
+  by_core <- unclass(built[["trait"]])
+  by_r <- unclass(trait)
+  # An empty list, with or without names, holds no part.
+  given <- function(x) if (length(x) > 0L) x
+  expect_identical(class(built[["trait"]]), class(trait))
+  expect_identical(names(by_core), names(by_r))
+  for (part in names(by_r)) {
+    expect_identical(
+      given(by_core[[part]]),
+      given(by_r[[part]]),
+      ignore_function_env = TRUE,
+      info = paste(by_r[["name"]], part)
+    )
+  }
+  expect_identical(.r8_traits[[by_r[["name"]]]], built[["trait"]])
 }
 
 # The class and the message of the condition that refuses `expr`.
