@@ -6,7 +6,7 @@
 use crate::ir::build::call;
 use crate::ir::{FieldPath, Logic, Operator};
 use crate::name::nearest;
-use crate::rules::fault::{Among, Fault, Part, Phrase, Shape, if_without_else, phrase};
+use crate::rules::fault::{Among, ExprPlace, Fault, Part, Phrase, Shape, if_without_else, phrase};
 use crate::rules::parsed::logic;
 use crate::rules::read::{PathFound, ReadFault};
 use rtemis_r8_parser::{
@@ -32,15 +32,20 @@ pub struct ParseFault {
     pub fault: Box<Fault>,
 }
 
-/// The worded refusal of `e`.
-pub(crate) fn word(e: &ParseError) -> Box<ParseFault> {
-    word_kind(e.kind(), e.span())
+/// The worded refusal of `e`, of a text standing at `place`.
+pub(crate) fn word(e: &ParseError, place: ExprPlace) -> Box<ParseFault> {
+    word_kind(e.kind(), e.span(), place)
 }
 
-/// The worded refusal `kind` at `at`. A tree of a fact that the IR does not
-/// hold is worded by the refusal of its conversion.
-pub(crate) fn word_kind(kind: &ParseErrorKind, at: SourceSpan) -> Box<ParseFault> {
-    match fault(kind) {
+/// The worded refusal `kind` at `at`, of a text standing at `place`. A tree
+/// of a fact that the IR does not hold is worded by the refusal of its
+/// conversion.
+pub(crate) fn word_kind(
+    kind: &ParseErrorKind,
+    at: SourceSpan,
+    place: ExprPlace,
+) -> Box<ParseFault> {
+    match fault(kind, place) {
         Ok(fault) => Box::new(ParseFault {
             code: kind.code(),
             at,
@@ -59,8 +64,8 @@ fn if_operand() -> Phrase {
     phrase!["an ", Part::Token("if"), " as an operand"]
 }
 
-fn logics(items: &[ParsedExpr]) -> Result<Vec<Logic>, Box<ParseFault>> {
-    items.iter().map(logic).collect()
+fn logics(items: &[ParsedExpr], place: ExprPlace) -> Result<Vec<Logic>, Box<ParseFault>> {
+    items.iter().map(|x| logic(x, place)).collect()
 }
 
 /// The token as a message names it.
@@ -107,7 +112,7 @@ fn expected(e: Expected) -> Phrase {
 
 /// The fault of `kind`, or the worded refusal of the conversion of a tree among its
 /// facts.
-fn fault(kind: &ParseErrorKind) -> Result<Fault, Box<ParseFault>> {
+fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFault>> {
     use ParseErrorKind as K;
     let another = || Part::Words("another character");
     Ok(match kind {
@@ -175,21 +180,24 @@ fn fault(kind: &ParseErrorKind) -> Result<Fault, Box<ParseFault>> {
         )
         .hint("write the operand alone"),
         K::ComparisonChained { first, next_op } => {
-            let b = logic(first.at(&[1]).expect("a comparison has two operands"))?;
-            chained(logic(first)?, *next_op, b)
+            let b = logic(
+                first.at(&[1]).expect("a comparison has two operands"),
+                place,
+            )?;
+            chained(logic(first, place)?, *next_op, b)
         }
         K::NegationAmbiguous {
             negation,
             op,
             right,
-        } => negation_ambiguous(logic(negation)?, *op, logic(right)?),
+        } => negation_ambiguous(logic(negation, place)?, *op, logic(right, place)?),
         K::IfWithoutElse { branches } => {
             let mut args = Vec::with_capacity(2 * branches.len());
             for (condition, value) in branches {
-                args.extend([logic(condition)?, logic(value)?]);
+                args.extend([logic(condition, place)?, logic(value, place)?]);
             }
             let refs: Vec<&Logic> = args.iter().collect();
-            if_without_else(&refs)
+            if_without_else(&refs, place)
         }
         K::TooDeep | K::RecursionLimitExceeded => crate::rules::too_deep_fault(),
         K::ValCall => Fault::wrong(
@@ -201,7 +209,10 @@ fn fault(kind: &ParseErrorKind) -> Result<Fault, Box<ParseFault>> {
         .hint("write the value as a constant"),
         K::FunctionUnknown { name } => unknown_function(name),
         K::NaRmAsFunction { args } => {
-            let example = call(Operator::Sum, vec![call(Operator::NaRm, logics(args)?)]);
+            let example = call(
+                Operator::Sum,
+                vec![call(Operator::NaRm, logics(args, place)?)],
+            );
             Fault::wrong(
                 Shape::Form,
                 Part::Token("na_rm"),
@@ -225,7 +236,7 @@ fn fault(kind: &ParseErrorKind) -> Result<Fault, Box<ParseFault>> {
         } => {
             let hint = match value.kind() {
                 ParsedExprKind::Bool(false) => {
-                    let without = call(*op, logics(operands)?);
+                    let without = call(*op, logics(operands, place)?);
                     Some(phrase!["write ", Part::Expr(Box::new(without))])
                 }
                 _ => None,
@@ -234,7 +245,7 @@ fn fault(kind: &ParseErrorKind) -> Result<Fault, Box<ParseFault>> {
                 *op,
                 "takes",
                 Part::Token("true"),
-                Some((logic(value)?, hint)),
+                Some((logic(value, place)?, hint)),
             )
         }
         K::ArgumentNameNotAllowed { .. } => syntax(
@@ -246,7 +257,7 @@ fn fault(kind: &ParseErrorKind) -> Result<Fault, Box<ParseFault>> {
             Part::Words("an argument by name"),
         ),
         K::InfixRequired { op, args } => {
-            let infix = call(*op, logics(args)?);
+            let infix = call(*op, logics(args, place)?);
             syntax(
                 phrase![
                     "the operator between two operands, ",

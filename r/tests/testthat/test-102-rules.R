@@ -668,6 +668,28 @@ test_that("an if without else is one problem of its declaration, with a rule's f
   })
 })
 
+test_that("an if without else in a filter and in a calc suggests the forms of its place", {
+  x <- Raven(a = c(1, 20))
+  e <- expect_error(
+    r8filter(x, rule(if (a > 0) a < 10)),
+    class = "r8_error_expression_problems"
+  )
+  msg <- conditionMessage(e)
+  expect_match(msg, "rule_if_without_else", fixed = TRUE)
+  expect_match(
+    msg,
+    "write `a > 0 && a < 10` or `if (a > 0) a < 10 else FALSE`",
+    fixed = TRUE
+  )
+  e <- expect_error(
+    r8set(x, list(b = calc(if (a > 0) a * 2))),
+    class = "r8_error_expression_problems"
+  )
+  msg <- conditionMessage(e)
+  expect_match(msg, "rule_if_without_else", fixed = TRUE)
+  expect_match(msg, "write `if (a > 0) a * 2 else NA`", fixed = TRUE)
+})
+
 test_that("an aggregate takes na.rm once", {
   expect_error(
     rule(sum(x, na.rm = TRUE, na.rm = FALSE) > 0),

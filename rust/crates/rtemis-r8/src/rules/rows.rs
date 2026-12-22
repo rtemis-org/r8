@@ -33,6 +33,7 @@ use super::eval::{
 use super::eval_error::Undefined;
 use super::exact::{ExactSum, PairSum};
 use super::extremes::ExtremeBatch;
+use super::fault::ExprPlace;
 use super::parallel::{self, Cells, Part};
 use super::sums::SumBatch;
 use super::{Shown, TypeLookup};
@@ -158,7 +159,14 @@ impl RowRule {
         Ok(RowRule {
             id: rule.id.clone(),
             description: rule.description.clone(),
-            rows: compile_rows(&rule.invariant, rule.when.as_ref(), columns, lookup, false)?,
+            rows: compile_rows(
+                &rule.invariant,
+                rule.when.as_ref(),
+                columns,
+                lookup,
+                false,
+                ExprPlace::Rule,
+            )?,
         })
     }
 
@@ -172,7 +180,7 @@ impl RowRule {
         Ok(RowRule {
             id: None,
             description: None,
-            rows: compile_rows(condition, None, columns, lookup, true)?,
+            rows: compile_rows(condition, None, columns, lookup, true, ExprPlace::Filter)?,
         })
     }
 
@@ -293,7 +301,14 @@ impl RowRule {
         Ok(RowRule {
             id: rule.id.clone(),
             description: rule.description.clone(),
-            rows: compile_rows(&rule.invariant, rule.when.as_ref(), columns, lookup, true)?,
+            rows: compile_rows(
+                &rule.invariant,
+                rule.when.as_ref(),
+                columns,
+                lookup,
+                true,
+                ExprPlace::Rule,
+            )?,
         })
     }
 

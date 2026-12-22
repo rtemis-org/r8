@@ -57,7 +57,7 @@ pub(crate) use declared::without_origin;
 pub use declared::{Declared, rules_of};
 pub use diagnose::{Diagnosis, SHOWN_CHARS, Shown};
 pub use eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
-pub use fault::{Among, Fault, Shape};
+pub use fault::{Among, ExprPlace, Fault, Shape};
 pub use read::{INTEGER_MIN, READ_CODES, ReadFault, read};
 pub(crate) use rows::Held;
 pub use rows::{
@@ -182,15 +182,22 @@ impl CompiledRule {
             fields,
             lookup,
             Some(fault::phrase!["a rule's invariant"]),
+            ExprPlace::Rule,
         )
         .map_err(|e| prefix(e, "/invariant"))
         .map_err(|e| errors.extend(e))
         .ok();
         let when = match &rule.when {
-            Some(w) => compile(w, fields, lookup, Some(compile::when_condition()))
-                .map(Some)
-                .map_err(|e| errors.extend(prefix(e, "/when")))
-                .ok(),
+            Some(w) => compile(
+                w,
+                fields,
+                lookup,
+                Some(compile::when_condition()),
+                ExprPlace::Rule,
+            )
+            .map(Some)
+            .map_err(|e| errors.extend(prefix(e, "/when")))
+            .ok(),
             None => Some(None),
         };
         match (invariant, when) {

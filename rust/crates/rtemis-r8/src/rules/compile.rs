@@ -8,7 +8,7 @@
 use super::calc::{Kind, kind_of};
 use super::eval::{Scalar, unwrap_option};
 use super::fault::{
-    Among, Doc, Example, Fault, Part, Phrase, Shape, count, expr, name, phrase, typed,
+    Among, Doc, Example, ExprPlace, Fault, Part, Phrase, Shape, count, expr, name, phrase, typed,
 };
 use super::ty::{Members, Ty, TypeLookup, VariantFields, members};
 use super::zones::{Decides, Supply, Zone, zone_of};
@@ -439,6 +439,8 @@ struct Compiler<'a> {
     kept_missing: Vec<(usize, Logic)>,
     /// The expression may call typed functions.
     calls: bool,
+    /// Where the expression stands, which words the suggestions of a fault.
+    place: ExprPlace,
 }
 
 /// Whether an expression reads a cell.
@@ -2180,7 +2182,7 @@ impl Compiler<'_> {
                     return self.error(
                         "rule_if_without_else",
                         path,
-                        super::fault::if_without_else(args),
+                        super::fault::if_without_else(args, self.place),
                     );
                 }
                 if args.len() < 2 {
@@ -2910,7 +2912,7 @@ impl Compiler<'_> {
     }
 }
 
-fn compiler<'a>(names: Names<'a>, lookup: &'a dyn TypeLookup) -> Compiler<'a> {
+fn compiler<'a>(names: Names<'a>, lookup: &'a dyn TypeLookup, place: ExprPlace) -> Compiler<'a> {
     Compiler {
         lookup,
         names,
@@ -2921,6 +2923,7 @@ fn compiler<'a>(names: Names<'a>, lookup: &'a dyn TypeLookup) -> Compiler<'a> {
         aggregates: 0,
         kept_missing: Vec::new(),
         calls: false,
+        place,
     }
 }
 
@@ -2957,16 +2960,17 @@ impl Compiler<'_> {
     }
 }
 
-/// Compiles one expression in the scope of `fields`. `logical` requires a
-/// logical result and names the expression's role in a message, such as "a
-/// rule's invariant".
+/// Compiles one expression in the scope of `fields`, standing at `place`.
+/// `logical` requires a logical result and names the expression's role in a
+/// message, such as "a rule's invariant".
 pub fn compile(
     logic: &Logic,
     fields: &[FieldDef],
     lookup: &dyn TypeLookup,
     logical: Option<Phrase>,
+    place: ExprPlace,
 ) -> Result<Expr, Vec<RuleError>> {
-    let mut c = compiler(Names::Fields(fields), lookup);
+    let mut c = compiler(Names::Fields(fields), lookup, place);
     let (expr, ty) = c.whole(logic, "");
     if let Some(what) = logical {
         c.expect_bool(&ty, "", what);
@@ -2992,14 +2996,15 @@ pub struct Rows {
     pub kept_missing: Vec<(usize, Logic)>,
 }
 
-/// Compiles the conditions of a rule over the rows of a table. Error paths are
-/// relative to the rule.
+/// Compiles the conditions of a rule, or of a filter, over the rows of a
+/// table, standing at `place`. Error paths are relative to the rule.
 pub fn compile_rows(
     invariant: &Logic,
     when: Option<&Logic>,
     columns: &dyn RowScope,
     lookup: &dyn TypeLookup,
     aggregates: bool,
+    place: ExprPlace,
 ) -> Result<Rows, Vec<RuleError>> {
     let mut c = compiler(
         Names::Columns {
@@ -3007,6 +3012,7 @@ pub fn compile_rows(
             aggregates,
         },
         lookup,
+        place,
     );
     let (expr, ty) = c.whole(invariant, "/invariant");
     c.expect_bool(&ty, "/invariant", "a rule's invariant");
@@ -3058,6 +3064,7 @@ pub fn compile_calc(
             aggregates: true,
         },
         lookup,
+        ExprPlace::Calculation,
     );
     c.calls = true;
     let (expr, ty) = c.whole(logic, "");
@@ -3137,7 +3144,7 @@ pub fn compile_computed(
     lookup: &dyn TypeLookup,
     target: &Ty,
 ) -> Result<Expr, Vec<RuleError>> {
-    let mut c = compiler(Names::Fields(fields), lookup);
+    let mut c = compiler(Names::Fields(fields), lookup, ExprPlace::Calculation);
     let (expr, ty) = c.whole(logic, "");
     if let Ty::Number { .. } = target {
         c.expect_number(&ty, "", "a computed numeric field");

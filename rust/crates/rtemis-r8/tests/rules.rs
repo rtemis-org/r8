@@ -533,8 +533,8 @@ fn a_computed_field_has_one_problem_for_each_fault() {
 }
 
 /// An `if` of an even count of operands has no final value and raises one
-/// condition, `rule_if_without_else`, whose hint gives a rule's and a
-/// calculation's forms; an `if` of one operand raises one `rule_arity`.
+/// condition, `rule_if_without_else`, whose hint gives a rule's forms; an `if`
+/// of one operand raises one `rule_arity`.
 /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 #[test]
 fn an_if_without_else_raises_one_condition_with_its_forms() {
@@ -551,8 +551,7 @@ fn an_if_without_else_raises_one_condition_with_its_forms() {
     assert_eq!(
         e[0].fault.sentence(&r),
         "`if` takes a final value after its conditions and values, found 2 operands; \
-         write `rule(cost < 10, when = cost > 0)` or `if (cost > 0) cost < 10 else TRUE` \
-         in a rule and `if (cost > 0) cost < 10 else NA` in a calculation"
+         write `rule(cost < 10, when = cost > 0)` or `if (cost > 0) cost < 10 else TRUE`"
     );
     let e = refused(
         &doc,
@@ -563,14 +562,64 @@ fn an_if_without_else_raises_one_condition_with_its_forms() {
     assert_eq!(e[0].code, "rule_if_without_else");
     assert_eq!(
         e[0].fault.hint_text(&r).as_deref(),
-        Some(
-            "write `if (cost > 0) cost < 10 else if (cost > 0) cost < 10 else TRUE` in a rule \
-             and `if (cost > 0) cost < 10 else if (cost > 0) cost < 10 else NA` in a calculation"
-        )
+        Some("write `if (cost > 0) cost < 10 else if (cost > 0) cost < 10 else TRUE`")
     );
     let e = refused(&doc, 1, json!({"invariant": {"if": [condition]}}));
     assert_eq!(e.len(), 1, "{e:?}");
     assert_eq!(e[0].code, "rule_arity");
+}
+
+/// An `if` of an even count of operands in a filter suggests `&&` for one
+/// condition and the `if` with `FALSE`, and in a computed field, a
+/// calculation, the `if` with `NA`.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+#[test]
+fn an_if_without_else_suggests_the_forms_of_its_place() {
+    use rtemis_r8::ir::build::{call, path};
+    use rtemis_r8::ir::{Double, Logic, Operator};
+    let doc = svm_doc();
+    let TypeDef::Struct(s) = &doc.types[1] else {
+        panic!("not a struct")
+    };
+    let cost = || path(&["cost"]).unwrap();
+    let number = |x: f64| Logic::Double(Double::constant(x).unwrap());
+    let condition = call(Operator::Gt, vec![cost(), number(0.0)]);
+    let value = call(Operator::Lt, vec![cost(), number(10.0)]);
+    let one = call(Operator::If, vec![condition.clone(), value.clone()]);
+    let two = call(
+        Operator::If,
+        vec![condition.clone(), value.clone(), condition, value],
+    );
+    let r = rtemis_r8::problem::r::RSyntax;
+    let hint = |e: Vec<rtemis_r8::rules::RuleError>| {
+        assert_eq!(e.len(), 1, "{e:?}");
+        assert_eq!(e[0].code, "rule_if_without_else");
+        e[0].fault.hint_text(&r).expect("a hint")
+    };
+    let columns = s.fields.as_slice();
+    let filter = |l: &Logic| RowRule::filter(l, &columns, &doc).expect_err("refused");
+    assert_eq!(
+        hint(filter(&one)),
+        "write `cost > 0 && cost < 10` or `if (cost > 0) cost < 10 else FALSE`"
+    );
+    assert_eq!(
+        hint(filter(&two)),
+        "write `if (cost > 0) cost < 10 else if (cost > 0) cost < 10 else FALSE`"
+    );
+    let target = (s.fields.iter())
+        .find(|f| f.name.as_str() == "cost")
+        .expect("the field cost");
+    let computed = |l: &Logic| {
+        rtemis_r8::rules::check_computed(l, &s.fields, &doc, target).expect_err("refused")
+    };
+    assert_eq!(
+        hint(computed(&one)),
+        "write `if (cost > 0) cost < 10 else NA`"
+    );
+    assert_eq!(
+        hint(computed(&two)),
+        "write `if (cost > 0) cost < 10 else if (cost > 0) cost < 10 else NA`"
+    );
 }
 
 /// An `in` over an array of items of several kinds, or with a null item,

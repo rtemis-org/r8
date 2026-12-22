@@ -160,35 +160,58 @@ impl Example {
     }
 }
 
+/// Where an expression stands, which the suggestions of a fault word: a
+/// rule's invariant or `when` ([`super::CompiledRule::compile`],
+/// [`super::RowRule::compile`]), a filter's condition
+/// ([`super::RowRule::filter`]), or a calculation (a calc, a computed field).
+/// Each entry of the compiler and r8's parser takes it.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExprPlace {
+    /// The invariant or the `when` condition of a rule.
+    Rule,
+    /// The condition of a filter, which keeps the rows where it is true.
+    Filter,
+    /// A calculation: a calc of a table or a computed field.
+    Calculation,
+}
+
 /// The fault of an `if` of an even count of operands, which has no final
-/// value: the hint gives a rule's forms, `rule(b, when = a)` for one condition
-/// and the `if` with `TRUE` as its final value, and a calculation's, the `if`
-/// with `NA`, since the compiler does not know which of the two the expression
-/// is. spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
-pub(crate) fn if_without_else(args: &[&Logic]) -> Fault {
+/// value, with the suggestions of its place: in a rule, `rule(b, when = a)`
+/// for one condition and the `if` with `true` as its final value; in a filter,
+/// `a && b` for one condition and the `if` with `false`; in a calculation, the
+/// `if` with `null`. spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+pub(crate) fn if_without_else(args: &[&Logic], place: ExprPlace) -> Fault {
     let with_final = |last: Logic| {
         Part::Expr(Box::new(op(
             Operator::If,
             args.iter().map(|x| (*x).clone()).chain([last]).collect(),
         )))
     };
-    let mut hint = vec![Part::Words("write ")];
-    if let [condition, value] = args {
-        hint.push(Part::Call(Box::new(call(
+    let one = match (place, args) {
+        (ExprPlace::Rule, [condition, value]) => Some(Part::Call(Box::new(call(
             "R8::rule",
             &[
                 ("", CallExpr::Expression((*value).clone())),
                 ("when", CallExpr::Expression((*condition).clone())),
             ],
-        ))));
-        hint.push(Part::Words(" or "));
+        )))),
+        (ExprPlace::Filter, [condition, value]) => Some(Part::Expr(Box::new(op(
+            Operator::And,
+            vec![(*condition).clone(), (*value).clone()],
+        )))),
+        _ => None,
+    };
+    let last = match place {
+        ExprPlace::Rule => Logic::Bool(true),
+        ExprPlace::Filter => Logic::Bool(false),
+        ExprPlace::Calculation => Logic::Null,
+    };
+    let mut hint = vec![Part::Words("write ")];
+    if let Some(one) = one {
+        hint.extend([one, Part::Words(" or ")]);
     }
-    hint.extend([
-        with_final(Logic::Bool(true)),
-        Part::Words(" in a rule and "),
-        with_final(Logic::Null),
-        Part::Words(" in a calculation"),
-    ]);
+    hint.push(with_final(last));
     Fault::wrong(
         Shape::Arity,
         Operator::If,

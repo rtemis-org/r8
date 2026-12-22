@@ -10,20 +10,25 @@
 
 use crate::ir::{Double, FieldPath, Logic};
 use crate::name::is_column_name;
+use crate::rules::fault::ExprPlace;
 use crate::rules::parse_fault::{ParseFault, word_kind};
 use rtemis_r8_parser::{ParseErrorKind, ParsedExpr, ParsedExprKind};
 
-/// The IR's tree of `e`, or the worded refusal of its first node that the IR
-/// does not hold.
-pub(crate) fn logic(e: &ParsedExpr) -> Result<Logic, Box<ParseFault>> {
-    let all = |items: &[ParsedExpr]| items.iter().map(logic).collect::<Result<_, _>>();
+/// The IR's tree of `e`, standing at `place`, or the worded refusal of its
+/// first node that the IR does not hold.
+pub(crate) fn logic(e: &ParsedExpr, place: ExprPlace) -> Result<Logic, Box<ParseFault>> {
+    let all = |items: &[ParsedExpr]| {
+        (items.iter())
+            .map(|x| logic(x, place))
+            .collect::<Result<_, _>>()
+    };
     Ok(match e.kind() {
         ParsedExprKind::Null => Logic::Null,
         ParsedExprKind::Bool(b) => Logic::Bool(*b),
         ParsedExprKind::Integer(i) => Logic::Integer(*i),
         ParsedExprKind::Double(x) => Logic::Double(
             Double::constant(*x)
-                .map_err(|_| word_kind(&ParseErrorKind::DoubleNotFinite, e.span()))?,
+                .map_err(|_| word_kind(&ParseErrorKind::DoubleNotFinite, e.span(), place))?,
         ),
         ParsedExprKind::String(s) => Logic::String(s.clone()),
         ParsedExprKind::Array(items) => Logic::Array(all(items)?),
@@ -32,7 +37,7 @@ pub(crate) fn logic(e: &ParsedExpr) -> Result<Logic, Box<ParseFault>> {
             Logic::Path(FieldPath::new(&names).map_err(|_| {
                 let bad = names.iter().find(|n| !is_column_name(n));
                 let name = bad.copied().unwrap_or_default().into();
-                word_kind(&ParseErrorKind::PathNameInvalid { name }, e.span())
+                word_kind(&ParseErrorKind::PathNameInvalid { name }, e.span(), place)
             })?)
         }
         ParsedExprKind::Call { op, args } => Logic::Call {
@@ -69,13 +74,14 @@ mod tests {
     /// that every node's place lies within the text.
     fn mirrors(text: &str) {
         let e = parse(text).expect(text);
-        let l = logic(&e).expect(text);
+        let l = logic(&e, ExprPlace::Rule).expect(text);
         let mut all = Vec::new();
         positions(&l, &mut Vec::new(), &mut all);
         for p in all {
             let node = e.at(&p);
             assert_eq!(
-                node.map(|n| logic(n).expect(text)).as_ref(),
+                node.map(|n| logic(n, ExprPlace::Rule).expect(text))
+                    .as_ref(),
                 l.at(&p),
                 "{text} at {p:?}"
             );
@@ -166,17 +172,17 @@ mod tests {
             .filter(|t| !t.contains("na_rm") && !t.contains("each") && !t.contains("::"))
         {
             let e = parse(t).expect(t);
-            let l = logic(&e).expect(t);
+            let l = logic(&e, ExprPlace::Rule).expect(t);
             let mut all = Vec::new();
             positions(&l, &mut Vec::new(), &mut all);
             for p in all {
                 let Some(n) = e.at(&p) else { continue };
                 let s = n.span();
                 let piece = &t[s.start as usize..s.end as usize];
-                let back = parse(piece).map(|b| logic(&b).expect(piece));
+                let back = parse(piece).map(|b| logic(&b, ExprPlace::Rule).expect(piece));
                 assert_eq!(
                     back.as_ref().ok(),
-                    Some(&logic(n).expect(t)),
+                    Some(&logic(n, ExprPlace::Rule).expect(t)),
                     "{t}: {piece}"
                 );
             }

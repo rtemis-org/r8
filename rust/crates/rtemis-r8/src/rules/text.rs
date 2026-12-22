@@ -891,7 +891,7 @@ mod tests {
             assert_eq!(RSyntax.double(x), r, "{x}");
             let e = Logic::Double(crate::ir::Double::constant(x).unwrap());
             assert_eq!(text(&e), neutral);
-            let back = crate::rules::parse::parse(neutral).unwrap();
+            let back = crate::rules::parse::parse(neutral, crate::rules::ExprPlace::Rule).unwrap();
             assert_eq!(back.logic(), &e, "{neutral}");
         }
     }
@@ -917,7 +917,7 @@ mod tests {
             assert_eq!(Neutral.string(s), neutral, "{s:?}");
             assert_eq!(RSyntax.string(s), r, "{s:?}");
             let e = Logic::String(s.into());
-            let back = crate::rules::parse::parse(neutral).unwrap();
+            let back = crate::rules::parse::parse(neutral, crate::rules::ExprPlace::Rule).unwrap();
             assert_eq!(back.logic(), &e, "{neutral}");
         }
     }
@@ -1053,7 +1053,7 @@ mod tests {
             ("-a^2", "-a^2L"),
             ("(-a)^2", "(-a)^2L"),
         ] {
-            let tree = crate::rules::parse::parse(neutral)
+            let tree = crate::rules::parse::parse(neutral, crate::rules::ExprPlace::Rule)
                 .unwrap_or_else(|f| panic!("{neutral}: {f:?}"))
                 .logic()
                 .clone();
@@ -1105,8 +1105,8 @@ mod tests {
                     args[side] = inner.clone();
                     let e = call(*outer, args);
                     let t = text(&e);
-                    let back =
-                        crate::rules::parse::parse(&t).unwrap_or_else(|f| panic!("{t}: {f:?}"));
+                    let back = crate::rules::parse::parse(&t, crate::rules::ExprPlace::Rule)
+                        .unwrap_or_else(|f| panic!("{t}: {f:?}"));
                     assert_eq!(back.logic(), &e, "{t}");
                     checked += 1;
                 }

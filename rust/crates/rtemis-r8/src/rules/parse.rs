@@ -4,6 +4,7 @@
 //! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use crate::ir::Logic;
+use crate::rules::fault::ExprPlace;
 use crate::rules::parse_fault::{ParseFault, word};
 use crate::rules::parsed::logic;
 
@@ -26,11 +27,12 @@ impl ParsedLogic {
     }
 }
 
-/// The tree of the rule text `text`, or its first refusal, worded.
-pub fn parse(text: &str) -> Result<ParsedLogic, Box<ParseFault>> {
-    let expr = rtemis_r8_parser::parse(text).map_err(|e| word(&e))?;
+/// The tree of the rule text `text`, standing at `place`, or its first
+/// refusal, worded with the suggestions of its place.
+pub fn parse(text: &str, place: ExprPlace) -> Result<ParsedLogic, Box<ParseFault>> {
+    let expr = rtemis_r8_parser::parse(text).map_err(|e| word(&e, place))?;
     Ok(ParsedLogic {
-        logic: logic(&expr)?,
+        logic: logic(&expr, place)?,
     })
 }
 
@@ -41,6 +43,12 @@ mod tests {
     use crate::rules::fault::Fault;
     use rtemis_r8_parser::SourceSpan;
     use serde_json::json;
+
+    /// The tree of `text` as a rule's, the place of every text of these tests
+    /// and of the corpus's `parse` cases.
+    fn parse(text: &str) -> Result<ParsedLogic, Box<ParseFault>> {
+        super::parse(text, ExprPlace::Rule)
+    }
 
     fn ir(v: serde_json::Value) -> Logic {
         serde_json::from_value(v).expect("a tree")
