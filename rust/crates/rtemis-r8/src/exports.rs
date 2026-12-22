@@ -583,7 +583,7 @@ mod tests {
         assert_eq!(members[0].0, "p::Near");
         assert_eq!(members[0].1.member, "label");
         assert_eq!(
-            members[0].1.difference.to_string(),
+            members[0].1.difference.text(&crate::problem::RSyntax),
             "the declaration requires no field of this name"
         );
     }

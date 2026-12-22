@@ -645,7 +645,7 @@ impl Message for ImplSignaturesDiffer {
         "impl_signatures_differ"
     }
 
-    fn text(&self, _s: &dyn Syntax) -> String {
+    fn text(&self, s: &dyn Syntax) -> String {
         let lines: Vec<String> = self
             .impls
             .iter()
@@ -654,7 +654,7 @@ impl Message for ImplSignaturesDiffer {
                 if let Some(t) = &i.target {
                     line.push_str(&format!(" for {t}"));
                 }
-                let said: Vec<String> = i.differences.iter().map(ToString::to_string).collect();
+                let said: Vec<String> = i.differences.iter().map(|d| d.text(s)).collect();
                 line.push_str(&format!(": {}.", said.join("; ")));
                 if let Some(d) = &i.declared {
                     line.push_str(&format!(" Its parameters are declared in R as {d}."));
@@ -802,7 +802,7 @@ impl Message for FunctionSignaturesDiffer {
                         s.function("R8::new_function")
                     ),
                     FunctionDifference::Differs(found) => {
-                        let said: Vec<String> = found.iter().map(ToString::to_string).collect();
+                        let said: Vec<String> = found.iter().map(|d| d.text(s)).collect();
                         format!("`{q}()` in Rust: {}.", said.join("; "))
                     }
                 };

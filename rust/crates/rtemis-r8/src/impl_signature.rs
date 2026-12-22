@@ -17,8 +17,11 @@ use crate::ir::{
     CharacterType, DoubleType, FieldType, FunctionDef, IntegerType, Literal, MethodDef, ParamDef,
     RequiredField, ReturnType, TraitDef, TypeRef,
 };
+use crate::layout::declaration::{DEFAULT_WIDTH, literal_text};
+use crate::message::cut_text;
 use crate::name::Name;
-use crate::rules::TypeLookup;
+use crate::problem::Syntax;
+use crate::rules::{NoLookup, Shown, TypeLookup};
 
 /// A difference of a method's signature from its trait's declaration, or of
 /// a required field's accessor.
@@ -31,11 +34,10 @@ pub struct Mismatch {
 }
 
 /// A difference of the signature that compiled code states for a method, a
-/// function, or an accessor from its declaration, which [`Display`] words in
-/// one clause, such as "its parameter `by` is integer, and in the declaration
-/// double". spec: R8/class-system#signatures-of-impls-in-rust
-///
-/// [`Display`]: std::fmt::Display
+/// function, or an accessor from its declaration, which
+/// [`text()`](SignatureMismatch::text) words in one clause, such as "its
+/// parameter `by` is integer, and in the declaration double".
+/// spec: R8/class-system#signatures-of-impls-in-rust
 #[derive(Debug, Clone, PartialEq)]
 pub enum SignatureMismatch {
     /// The parameters differ in their names or their number: `stated`, as
@@ -124,30 +126,30 @@ pub enum SignatureMismatch {
     },
 }
 
-impl std::fmt::Display for SignatureMismatch {
-    /// The difference in one clause, the parameters' and the result's types
-    /// in their notation ([`notation()`]).
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl SignatureMismatch {
+    /// `(self, syntax) -> text`: the difference in one clause, the parameters'
+    /// and the result's types in their notation ([`notation()`]), and a
+    /// default in the host's syntax ([`Syntax::literal()`]), cut at 60
+    /// characters.
+    pub fn text(&self, s: &dyn Syntax) -> String {
         let list = |n: &[String]| format!("({})", n.join(", "));
         match self {
-            SignatureMismatch::Params { stated, declared } => write!(
-                f,
+            SignatureMismatch::Params { stated, declared } => format!(
                 "it takes the parameters {}, and the declaration {}",
                 list(stated),
                 list(declared)
             ),
             SignatureMismatch::DispatchStated { name } => {
-                write!(f, "it dispatches on `{name}`, and the declaration does not")
+                format!("it dispatches on `{name}`, and the declaration does not")
             }
             SignatureMismatch::DispatchDeclared { name } => {
-                write!(f, "the declaration dispatches on `{name}`, and it does not")
+                format!("the declaration dispatches on `{name}`, and it does not")
             }
             SignatureMismatch::ParamType {
                 name,
                 stated,
                 declared,
-            } => write!(
-                f,
+            } => format!(
                 "its parameter `{name}` is {}, and in the declaration {}",
                 type_text(stated.as_ref()),
                 type_text(declared.as_ref())
@@ -156,8 +158,7 @@ impl std::fmt::Display for SignatureMismatch {
                 name,
                 stated,
                 declared,
-            } => write!(
-                f,
+            } => format!(
                 "its parameter `{name}` is {}, and in the declaration {}, whose value the function decides where a call omits it",
                 type_text(stated.as_ref()),
                 type_text(Some(&FieldType::Option {
@@ -165,22 +166,21 @@ impl std::fmt::Display for SignatureMismatch {
                 }))
             ),
             SignatureMismatch::Default { name, stated, ty } => {
-                let text = ty
-                    .as_ref()
-                    .and_then(|t| stated.to_tree(t, &crate::rules::NoLookup).ok())
-                    .map_or_else(|| stated.kind().to_string(), |t| t.to_value().to_string());
-                write!(
-                    f,
+                let text = match (stated, ty) {
+                    (Literal::Null, _) => s.shown(&Shown::Absent),
+                    (l, Some(t)) => literal_text(l, t, &NoLookup, s),
+                    (l, None) => l.kind().to_string(),
+                };
+                let text = cut_text(&text, DEFAULT_WIDTH);
+                format!(
                     "the default of its parameter `{name}` is {text}, and the declaration's is another"
                 )
             }
-            SignatureMismatch::ReturnsOther { stated, target } => write!(
-                f,
+            SignatureMismatch::ReturnsOther { stated, target } => format!(
                 "it returns {}, and the declaration the type of its first argument, {target}",
                 notation(stated)
             ),
-            SignatureMismatch::Returns { stated, declared } => write!(
-                f,
+            SignatureMismatch::Returns { stated, declared } => format!(
                 "it returns {}, and the declaration {}",
                 notation(stated),
                 notation(declared)
@@ -188,22 +188,15 @@ impl std::fmt::Display for SignatureMismatch {
             SignatureMismatch::Tag {
                 stated,
                 declared: Some(d),
-            } => write!(
-                f,
-                "its tag member is `{stated}`, and in the declaration `{d}`"
-            ),
+            } => format!("its tag member is `{stated}`, and in the declaration `{d}`"),
             SignatureMismatch::Tag {
                 stated,
                 declared: None,
-            } => write!(
-                f,
-                "its tag member is `{stated}`, and the declaration has none"
-            ),
+            } => format!("its tag member is `{stated}`, and the declaration has none"),
             SignatureMismatch::FieldNotRequired => {
-                f.write_str("the declaration requires no field of this name")
+                "the declaration requires no field of this name".to_string()
             }
-            SignatureMismatch::Accessor { stated, declared } => write!(
-                f,
+            SignatureMismatch::Accessor { stated, declared } => format!(
                 "its accessor gives {}, and the declaration requires {}",
                 notation(stated),
                 notation(declared)
@@ -522,6 +515,7 @@ pub fn own_return_type(
 mod tests {
     use super::*;
     use crate::ir::IrDocument;
+    use crate::problem::{Neutral, r::RSyntax};
     use serde_json::json;
 
     fn doc() -> IrDocument {
@@ -549,7 +543,7 @@ mod tests {
     fn found(have: serde_json::Value, want: serde_json::Value) -> Vec<String> {
         check_method(&method(have), &method(want), &range(), &doc())
             .into_iter()
-            .map(|m| m.difference.to_string())
+            .map(|m| m.difference.text(&RSyntax))
             .collect()
     }
 
@@ -648,8 +642,27 @@ mod tests {
         assert!(found(by(json!(1.0)), by(json!(1))).is_empty());
         assert_eq!(
             found(by(json!(2)), by(json!(1))),
-            ["the default of its parameter `by` is 2.0, and the declaration's is another"]
+            ["the default of its parameter `by` is 2, and the declaration's is another"]
         );
+        // The default is written in the host's syntax.
+        let stated = |ty: FieldType, stated: Literal| SignatureMismatch::Default {
+            name: "by".into(),
+            stated,
+            ty: Some(ty),
+        };
+        let clause = |x: &str| {
+            format!("the default of its parameter `by` is {x}, and the declaration's is another")
+        };
+        let yes = stated(FieldType::Logical, Literal::Logical(true));
+        assert_eq!(yes.text(&RSyntax), clause("TRUE"));
+        assert_eq!(yes.text(&Neutral), clause("true"));
+        let absent = stated(
+            FieldType::Option {
+                inner: Box::new(FieldType::Logical),
+            },
+            Literal::Null,
+        );
+        assert_eq!(absent.text(&RSyntax), clause("NULL"));
         assert_eq!(found(by(json!(1)), none()).len(), 1);
     }
 
@@ -720,11 +733,11 @@ mod tests {
         let wrong = check_fields(&[field("label", "double"), field("name", "character")], &t);
         assert_eq!(wrong.len(), 2);
         assert_eq!(
-            wrong[0].difference.to_string(),
+            wrong[0].difference.text(&RSyntax),
             "its accessor gives double, and the declaration requires character matching `a`"
         );
         assert_eq!(
-            wrong[1].difference.to_string(),
+            wrong[1].difference.text(&RSyntax),
             "the declaration requires no field of this name"
         );
         let mut tagged = t.clone();
@@ -734,7 +747,7 @@ mod tests {
         assert_eq!(
             check_members(&tagged, &t)
                 .iter()
-                .map(|m| m.difference.to_string())
+                .map(|m| m.difference.text(&RSyntax))
                 .collect::<Vec<_>>(),
             ["its tag member is `kind`, and the declaration has none"]
         );
@@ -745,7 +758,7 @@ mod tests {
                 other
             })[0]
                 .difference
-                .to_string(),
+                .text(&RSyntax),
             "its tag member is `kind`, and in the declaration `type`"
         );
     }
@@ -793,7 +806,7 @@ mod tests {
     fn function_found(have: serde_json::Value, want: serde_json::Value) -> Vec<String> {
         check_function(&function(have), &function(want), &doc())
             .iter()
-            .map(ToString::to_string)
+            .map(|d| d.text(&RSyntax))
             .collect()
     }
 

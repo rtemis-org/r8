@@ -20,7 +20,7 @@ use crate::rules::TypeLookup;
 use crate::rules::text::text_in;
 
 /// The most characters of a default that a print shows.
-const DEFAULT_WIDTH: usize = 60;
+pub(crate) const DEFAULT_WIDTH: usize = 60;
 
 /// `lines -> lines`: each line split at its newlines: the empty text after a
 /// final newline is dropped, and so is an empty line.
@@ -64,15 +64,30 @@ pub fn default_text(f: &FieldDef, lookup: &dyn TypeLookup, s: &dyn Syntax) -> Op
         .default
         .as_deref()
         .filter(|d| !matches!(d, Literal::Null))?;
-    let base = match &f.ty {
+    let text = literal_text(d, &f.ty, lookup, s);
+    Some(crate::message::cut_text(&text, DEFAULT_WIDTH))
+}
+
+/// `(literal, type, lookup, syntax) -> text`: the literal `d` of the type `ty`
+/// on one line: the host's literal ([`Syntax::literal()`]), the type and the
+/// variant of a value of a named type, and for a value without a literal its
+/// document text.
+/// spec: R8/class-system#notation-of-a-type
+pub(crate) fn literal_text(
+    d: &Literal,
+    ty: &FieldType,
+    lookup: &dyn TypeLookup,
+    s: &dyn Syntax,
+) -> String {
+    let base = match ty {
         FieldType::Option { inner } => &**inner,
         t => t,
     };
-    let document_text = |l: &Literal| match l.to_tree(&f.ty, lookup) {
+    let document_text = |l: &Literal| match l.to_tree(ty, lookup) {
         Ok(t) => t.to_value().to_string(),
         Err(_) => l.kind().to_string(),
     };
-    let text = match (base, d) {
+    match (base, d) {
         // A value of an enum is its variant's name.
         (FieldType::Named { name }, _) => {
             let (variant, members) = match d {
@@ -87,8 +102,7 @@ pub fn default_text(f: &FieldDef, lookup: &dyn TypeLookup, s: &dyn Syntax) -> Op
             )
         }
         (kind, l) => s.literal(l, kind).unwrap_or_else(|| document_text(l)),
-    };
-    Some(crate::message::cut_text(&text, DEFAULT_WIDTH))
+    }
 }
 
 /// `(indent, field, default, syntax) -> line`: the line of a field, `name:
