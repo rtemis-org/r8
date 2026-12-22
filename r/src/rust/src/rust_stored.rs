@@ -689,8 +689,8 @@ pub(crate) fn value_refused(
     value_refusal(errors, label, lookup).into()
 }
 
-/// The record of [`value_refused()`], which withholds the values that a violated
-/// rule read under `options(r8.show_values = FALSE)`.
+/// The record of [`value_refused()`], which hides the content of every value
+/// found under `options(r8.show_values = FALSE)`.
 pub(crate) fn value_refusal(
     errors: &[rtemis_r8::validate::ValueError],
     label: &str,

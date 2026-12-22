@@ -146,7 +146,9 @@
 #' length or dimensions of larger fields, computed operands such as
 #' `sum(p)`, and the failing elements `.x` of an `all()`. A field declared
 #' `field(..., sensitive = TRUE)` shows as `<sensitive>`, and
-#' `options(r8.show_values = FALSE)` shows no values. The condition's field
+#' `options(r8.show_values = FALSE)` hides the content of every value found in a
+#' refusal of a value, and leaves its length, dimensions, or kind. The
+#' condition's field
 #' `problems` is a data frame of the problems: `code`, `path`, `rule`,
 #' `message`, `rule_index` (the rule's position among its type's rules, from
 #' 1, at which `r8rules()` gives it), and

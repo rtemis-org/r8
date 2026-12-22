@@ -111,8 +111,8 @@ pub(crate) fn option(tag: SEXP) -> SEXP {
     }
     unsafe { Rf_GetOption1(tag) }
 }
-/// `() -> bool`: whether `options(r8.show_values = FALSE)` withholds the values
-/// that a violated rule read from every message and record. Any other value of
+/// `() -> bool`: whether `options(r8.show_values = FALSE)` hides the content of
+/// every value that a problem of a value found from its message and record. Any other value of
 /// the option shows them, as R's `isFALSE()` reads it.
 /// spec: R8/class-system#validation-messages
 pub(crate) fn hides_values() -> bool {

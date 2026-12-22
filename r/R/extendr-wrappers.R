@@ -3045,8 +3045,8 @@ r8_value_error_codes <- function(x) .Call(wrap__r8_value_error_codes, x)
 #'   `value_abort()` gives `r8_message()`: `inputs`, `input_hints`, `table`,
 #'   `conform`, and `own_type` decide the column `hint`
 #'   (`rtemis_r8::diagnostic::problems::given_suggestions()`), and
-#'   `hide_values`, `TRUE` under `options(r8.show_values = FALSE)`, withholds
-#'   the values that a violated rule read. A fact not given is `NULL` or `FALSE`.
+#'   `hide_values`, `TRUE` under `options(r8.show_values = FALSE)`, hides the
+#'   content of every value found. A fact not given is `NULL` or `FALSE`.
 #' @return A data frame of one row per problem.
 #' @keywords internal
 #' @noRd

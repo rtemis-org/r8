@@ -1898,17 +1898,11 @@ impl<'l> Validator<'l, '_> {
         let mut seen = Seen::new(inner, if unique { n } else { 0 }, range);
         let mut dup = |this: &mut Self, i: usize, k: Key<'a>, shown: &dyn Fn() -> Shown| {
             if !seen.insert(k) {
-                let found = shown();
-                let text = if this.sensitive > 0 {
-                    crate::problem::Syntax::shown(&crate::problem::Neutral, &Shown::Sensitive)
-                } else {
-                    crate::problem::Syntax::shown(&crate::problem::Neutral, &found)
-                };
                 this.report(
                     "not_unique",
                     &P::Arr(path, i),
-                    Problem::Text(format!("{text} appears more than once")),
-                    Some(found),
+                    Problem::RepeatedValue,
+                    Some(shown()),
                     None,
                 );
             }

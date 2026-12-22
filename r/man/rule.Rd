@@ -184,7 +184,9 @@ when it has them, the path, the rule in R, and the values it read: the scalar fi
 length or dimensions of larger fields, computed operands such as
 \code{sum(p)}, and the failing elements \code{.x} of an \code{all()}. A field declared
 \code{field(..., sensitive = TRUE)} shows as \verb{<sensitive>}, and
-\code{options(r8.show_values = FALSE)} shows no values. The condition's field
+\code{options(r8.show_values = FALSE)} hides the content of every value found in a
+refusal of a value, and leaves its length, dimensions, or kind. The
+condition's field
 \code{problems} is a data frame of the problems: \code{code}, \code{path}, \code{rule},
 \code{message}, \code{rule_index} (the rule's position among its type's rules, from
 1, at which \code{r8rules()} gives it), and

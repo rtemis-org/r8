@@ -19,7 +19,7 @@ use rtemis_r8::diagnostic::given::{GivenFactor, GivenFacts};
 use rtemis_r8::diagnostic::problems::{Objects, SiteSuggestion, given_context, optional_flag};
 use rtemis_r8::diagnostic::tables::{Check, Internal};
 use rtemis_r8::problem::r::r_path;
-use rtemis_r8::problem::{Neutral, RSyntax, Segment};
+use rtemis_r8::problem::{Neutral, RSyntax, Segment, ValuesHidden};
 use rtemis_r8::validate::ValueError;
 
 /// The problems that one call of the binding found, in the order the core
@@ -210,8 +210,8 @@ fn r8_value_error_codes(x: Robj) -> Result<Vec<String>> {
 ///   `value_abort()` gives `r8_message()`: `inputs`, `input_hints`, `table`,
 ///   `conform`, and `own_type` decide the column `hint`
 ///   (`rtemis_r8::diagnostic::problems::given_suggestions()`), and
-///   `hide_values`, `TRUE` under `options(r8.show_values = FALSE)`, withholds
-///   the values that a violated rule read. A fact not given is `NULL` or `FALSE`.
+///   `hide_values`, `TRUE` under `options(r8.show_values = FALSE)`, hides the
+///   content of every value found. A fact not given is `NULL` or `FALSE`.
 /// @return A data frame of one row per problem.
 /// @keywords internal
 /// @noRd
@@ -221,13 +221,21 @@ fn r8_value_errors_frame(x: Robj, #[extendr(default = "list()")] facts: Robj) ->
     let errors = value_errors_of(&x).map_err(|d| crate::values::fail(d.render(&RSyntax)))?;
     let n = errors.len();
     let f = Facts::of("r8_value_errors_frame", facts);
+    let hidden = optional_flag(&f, "hide_values").map_err(|e| e.render(&RSyntax))?;
+    let r = ValuesHidden {
+        syntax: &RSyntax,
+        hidden,
+    };
+    let neutral = ValuesHidden {
+        syntax: &Neutral,
+        hidden,
+    };
     let hint = rtemis_r8::diagnostic::problems::given_suggestions(
         errors,
         given_context(&f).map_err(|e| e.render(&RSyntax))?.as_ref(),
         &Given::of(&f),
-        &RSyntax,
+        &r,
     );
-    let show_values = !optional_flag(&f, "hide_values").map_err(|e| e.render(&RSyntax))?;
     let mut names = vec![
         "code",
         "path",
@@ -261,17 +269,17 @@ fn r8_value_errors_frame(x: Robj, #[extendr(default = "list()")] facts: Robj) ->
             .into(),
         errors
             .iter()
-            .map(|e| sentence(e, &RSyntax))
+            .map(|e| sentence(e, &r))
             .collect::<Vec<_>>()
             .into(),
         errors
             .iter()
-            .map(|e| sentence(e, &Neutral))
+            .map(|e| sentence(e, &neutral))
             .collect::<Vec<_>>()
             .into(),
         errors
             .iter()
-            .map(|e| Item::of(e, &RSyntax).expected)
+            .map(|e| Item::of(e, &r).expected)
             .collect::<Vec<_>>()
             .into(),
         errors
@@ -286,7 +294,7 @@ fn r8_value_errors_frame(x: Robj, #[extendr(default = "list()")] facts: Robj) ->
             .into(),
         hint.into(),
     ];
-    if show_values && !x.is_null() {
+    if !hidden && !x.is_null() {
         names.push("diagnosis");
         values.push(
             List::from_values(errors.iter().map(|e| {

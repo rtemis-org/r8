@@ -105,6 +105,35 @@ impl Shown {
         }
     }
 
+    /// `Shown -> noun`: the kind of a value that a message shows by its
+    /// content, such as "a number"; `None` for a description, an absence, and a
+    /// withheld value, which a message states where values are hidden
+    /// ([`crate::problem::ValuesHidden`]). Every variant is listed, so that a
+    /// new one states its answer. spec: R8/class-system#validation-messages
+    pub fn content_noun(&self) -> Option<&'static str> {
+        match self {
+            Shown::Number(_) => Some("a number"),
+            Shown::Position(_) => Some("a position"),
+            Shown::Bool(_) => Some("a logical"),
+            Shown::String { .. } => Some("a string"),
+            Shown::Date(_) => Some("a date"),
+            Shown::DateTime(_) => Some("a date-time"),
+            Shown::Zone(_)
+            | Shown::Zones(_)
+            | Shown::Unit(_)
+            | Shown::Length(_)
+            | Shown::Dim(_)
+            | Shown::Sensitive
+            | Shown::Absent
+            | Shown::Missing
+            | Shown::Kind(_)
+            | Shown::MissingName(_)
+            | Shown::BitLength(_)
+            | Shown::Class(_)
+            | Shown::Other => None,
+        }
+    }
+
     /// `Shown -> text`: the phrase of a value that the neutral syntax and
     /// every other syntax write alike: the integer of `bits` bits, "an
     /// integer of 16,610 bits", its digits grouped, and a host's class with

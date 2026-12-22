@@ -381,6 +381,9 @@ pub enum Problem {
         /// The earlier element's path.
         first: Vec<Segment>,
     },
+    /// An element or a cell whose value, the value found, an earlier one
+    /// holds.
+    RepeatedValue,
     /// A type the lookup does not hold.
     UnknownType(String),
     /// A value that names no type, or no implementor of its trait.
@@ -532,6 +535,13 @@ pub(crate) fn found_phrase(x: &Shown, s: &dyn Syntax) -> String {
         Shown::Unit(u) => format!("a column in {}", lit(u)),
         _ => String::new(),
     }
+}
+
+/// `(found, syntax) -> text`: the fact of [`Problem::RepeatedValue`] of the
+/// value `found`: `"a" appears more than once`.
+pub(crate) fn repeated_value_text(found: Option<&Shown>, s: &dyn Syntax) -> String {
+    let value = found.map_or_else(|| "a value".to_string(), |f| s.shown(f));
+    format!("{value} appears more than once")
 }
 
 /// The remedy of [`Problem::ReservedName`] of the reserved name `name`.
@@ -748,6 +758,13 @@ pub trait Syntax: std::fmt::Debug {
     fn lit(&self, x: &Lit) -> String;
     /// A value found.
     fn shown(&self, x: &Shown) -> String;
+    /// Whether the syntax hides the content of `x`, so that a message leaves
+    /// out its clause "found" and its line `Received`: false but in
+    /// [`ValuesHidden`].
+    fn hides(&self, x: &Shown) -> bool {
+        let _ = x;
+        false
+    }
     /// A field or column name, quoted as code.
     fn name(&self, n: &str) -> String;
     /// The number from which the host counts positions: 1 in R, 0 in Python
@@ -837,6 +854,62 @@ pub trait Syntax: std::fmt::Debug {
     fn literal(&self, l: &crate::ir::Literal, ty: &crate::ir::FieldType) -> Option<String> {
         let _ = (l, ty);
         None
+    }
+}
+
+/// The syntax `syntax`, which writes a value found by its kind alone, "a
+/// number", where `hidden` holds, as `options(r8.show_values = FALSE)` asks. A
+/// length, dimensions, a kind, a zone, a unit, and an absence stay
+/// ([`Shown::content_noun`]), as does every part of a declaration.
+/// spec: R8/class-system#validation-messages
+#[derive(Debug)]
+pub struct ValuesHidden<'a> {
+    /// The host's syntax, or the host-neutral one.
+    pub syntax: &'a dyn Syntax,
+    /// Whether the content of a value is hidden.
+    pub hidden: bool,
+}
+
+/// Implements each method listed of [`Syntax`] by the method of `syntax`.
+macro_rules! by_syntax {
+    ($($name:ident($($arg:ident: $ty:ty),*) -> $out:ty;)*) => {
+        $(fn $name(&self, $($arg: $ty),*) -> $out {
+            self.syntax.$name($($arg),*)
+        })*
+    };
+}
+
+impl Syntax for ValuesHidden<'_> {
+    fn hides(&self, x: &Shown) -> bool {
+        self.hidden && x.content_noun().is_some()
+    }
+    fn shown(&self, x: &Shown) -> String {
+        match x.content_noun() {
+            Some(noun) if self.hidden => noun.to_string(),
+            _ => self.syntax.shown(x),
+        }
+    }
+    by_syntax! {
+        path(segments: &[Segment]) -> String;
+        lit(x: &Lit) -> String;
+        name(n: &str) -> String;
+        base() -> u64;
+        call(e: &crate::diagnostic::call::CallExpr) -> String;
+        call_line(e: &crate::diagnostic::call::CallExpr) -> String;
+        function(qualified: &str) -> String;
+        integer(i: i32) -> String;
+        double(x: f64) -> String;
+        string(s: &str) -> String;
+        is_identifier(name: &str) -> bool;
+        spelling(
+            op: crate::ir::Operator,
+            form: crate::rules::spelling::Form
+        ) -> Option<&'static str>;
+        notation() -> Notation;
+        host() -> &'static str;
+        function_example() -> Option<&'static str>;
+        action(a: &action::HostAction) -> Option<String>;
+        literal(l: &crate::ir::Literal, ty: &crate::ir::FieldType) -> Option<String>;
     }
 }
 
@@ -1041,6 +1114,7 @@ impl Problem {
             | Problem::HolderMemberTypeUnsupported { .. }
             | Problem::UnknownColumn { .. }
             | Problem::Repeats { .. }
+            | Problem::RepeatedValue
             | Problem::UnknownType(_)
             | Problem::UnnamedType(_)
             | Problem::Text(_)
@@ -1160,6 +1234,7 @@ impl Problem {
             | Problem::HolderMemberTypeUnsupported { .. }
             | Problem::UnknownColumn { .. }
             | Problem::Repeats { .. }
+            | Problem::RepeatedValue
             | Problem::UnknownType(_)
             | Problem::UnnamedType(_)
             | Problem::Text(_)
@@ -1197,7 +1272,7 @@ impl Problem {
         let mut out = match self.requirement(s) {
             Some(r) => {
                 let mut t = format!("{subject} must {r}");
-                if let Some(f) = found {
+                if let Some(f) = found.filter(|f| !s.hides(f)) {
                     t.push_str("; found ");
                     t.push_str(&s.shown(f));
                 }
@@ -1253,6 +1328,9 @@ impl Problem {
                 }
                 Problem::Repeats { first } => {
                     format!("{subject} repeats {}", s.path(first))
+                }
+                Problem::RepeatedValue => {
+                    format!("{subject}: {}", repeated_value_text(found, s))
                 }
                 Problem::MemberOutOfOrder { of, after } => format!(
                     "{subject} follows the member {}, which `{of}` declares after it",
@@ -1473,6 +1551,69 @@ mod tests {
     /// the nearest zone of the database, the nearest allowed value, and the
     /// action that the validator decides, each after `; `; an action is no
     /// nearest value. spec: R8/cleanup#typed-messages
+    /// Where values are hidden, a value shown by its content is written by its
+    /// kind, and a length, dimensions, a kind, a zone, a unit, and an absence
+    /// stay; every other method, and `shown()` where values are shown, is the
+    /// syntax's own. spec: R8/class-system#validation-messages
+    #[test]
+    fn a_hidden_value_is_written_by_its_kind_and_a_description_stays() {
+        let hidden = [
+            (Shown::number(1234.0), "a number"),
+            (Shown::Position(1234), "a position"),
+            (Shown::Bool(true), "a logical"),
+            (Shown::string("id-1234"), "a string"),
+            (Shown::Date("1234-01-01".into()), "a date"),
+            (
+                Shown::DateTime("1234-01-01T00:00:00.000000Z".into()),
+                "a date-time",
+            ),
+        ];
+        let zone = || Some("Europe/Paris".to_string());
+        let stay = [
+            Shown::Zone(zone()),
+            Shown::Zones(Box::new([zone(), None])),
+            Shown::Unit("cm".into()),
+            Shown::Length(3),
+            Shown::Dim(vec![2, 3]),
+            Shown::Sensitive,
+            Shown::Absent,
+            Shown::Missing,
+            Shown::Kind("a list".into()),
+            Shown::MissingName(1),
+            Shown::BitLength(80),
+            Shown::Class("int".into()),
+            Shown::Other,
+        ];
+        let at = [Segment::Field("f".into())];
+        let bound = Problem::AtLeast(Lit::Num(0.0));
+        for syntax in [&RSyntax as &dyn Syntax, &Neutral] {
+            let h = ValuesHidden {
+                syntax,
+                hidden: true,
+            };
+            let v = ValuesHidden {
+                syntax,
+                hidden: false,
+            };
+            let bare = bound.sentence(&at, None, None, None, syntax);
+            for (x, noun) in &hidden {
+                assert_eq!((h.shown(x).as_str(), h.hides(x)), (*noun, true));
+                assert_eq!((v.shown(x), v.hides(x)), (syntax.shown(x), false));
+                assert_eq!(bound.sentence(&at, Some(x), None, None, &h), bare);
+            }
+            for x in &stay {
+                assert_eq!((h.shown(x), h.hides(x)), (syntax.shown(x), false));
+            }
+            assert_eq!(h.path(&at), syntax.path(&at));
+            assert_eq!(h.base(), syntax.base());
+            let one = (
+                crate::ir::Literal::Integer(1),
+                crate::ir::FieldType::Position,
+            );
+            assert_eq!(h.literal(&one.0, &one.1), syntax.literal(&one.0, &one.1));
+        }
+    }
+
     #[test]
     fn a_sentence_states_its_remedy_its_nearest_value_and_its_action() {
         let at = [Segment::Field("f".into())];

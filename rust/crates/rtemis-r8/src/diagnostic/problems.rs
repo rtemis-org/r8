@@ -235,7 +235,7 @@ impl Item {
             column: matches!(seg.as_slice(), [Segment::Column(_)]),
             code: e.code.to_string(),
             expected: e.message.clone(),
-            received: e.found.as_ref().map(|f| s.shown(f)),
+            received: e.found.iter().find(|f| !s.hides(f)).map(|f| s.shown(f)),
             nearest: None,
             rename: false,
             note: None,
@@ -296,11 +296,12 @@ impl Item {
                 }
                 // The element of `all()` that fails, or each field that the rule read.
                 if let Some(x) = &d.element {
-                    item.received = Some(s.shown(x));
+                    item.received = (!s.hides(x)).then(|| s.shown(x));
                 } else {
                     let read: Vec<String> = d
                         .fields
                         .iter()
+                        .filter(|(_, v)| !s.hides(v))
                         .map(|(path, v)| {
                             let p = plain(&s.path(path)).to_string();
                             match v {
@@ -413,7 +414,7 @@ impl Item {
                 item.expected = "a value of a registered type".to_string();
                 item.received = Some(format!("a value of `{t}`"));
             }
-            Problem::Text(t) if e.code == "not_unique" => {
+            Problem::RepeatedValue => {
                 // A cell of a table's column, whose path names the column, or an
                 // element of a vector.
                 let column = e
@@ -426,9 +427,6 @@ impl Item {
                     "a value that no other element holds"
                 }
                 .to_string();
-                if item.received.is_none() {
-                    item.received = Some(t.clone());
-                }
             }
             Problem::Text(t) => item.expected = t.clone(),
             // A computed field's fault or error of evaluation.
@@ -528,8 +526,9 @@ pub struct Group {
     pub count: usize,
     /// The distinct values received, in the order they come, with their counts.
     pub values: Vec<(String, usize)>,
-    /// The values received with their nearest allowed value or name, each once.
-    pub nearest: Vec<(String, String)>,
+    /// The values received with their nearest allowed value or name, each once;
+    /// `None` for a value that the syntax hides ([`Syntax::hides`]).
+    pub nearest: Vec<(Option<String>, String)>,
     /// Whether the nearest are names.
     pub rename: bool,
     /// The message that a rule declares.
@@ -578,10 +577,11 @@ pub fn group(items: &[Item]) -> Vec<Group> {
                 Some((_, n)) => *n += 1,
                 None => g.values.push((v.clone(), 1)),
             }
-            if let Some(n) = &it.nearest
-                && !g.nearest.iter().any(|(x, _)| x == v)
-            {
-                g.nearest.push((v.clone(), n.clone()));
+        }
+        if let Some(n) = &it.nearest {
+            let pair = (it.received.clone(), n.clone());
+            if !g.nearest.contains(&pair) {
+                g.nearest.push(pair);
             }
         }
     }
@@ -930,7 +930,8 @@ pub fn replace_rules_suggestion(items: &[Item]) -> Option<super::Suggestion> {
 }
 
 /// The suggestions of the groups: for each value with a nearest allowed value,
-/// at most `NEAREST` for each group, its replacement; for each name with a
+/// at most `NEAREST` for each group, its replacement, which names no value that
+/// the syntax hides; for each name with a
 /// nearest name, its rename; and the action that a problem decides
 /// ([`Item::fix`]).
 pub fn suggestions(groups: &[Group]) -> Vec<String> {
@@ -942,13 +943,11 @@ pub fn suggestions(groups: &[Group]) -> Vec<String> {
             out.push(s.clone());
         }
         for (v, n) in g.nearest.iter().take(NEAREST) {
-            let s = if g.rename {
-                format!("rename {v} to {n}")
-            } else {
-                format!(
-                    "replace {v} with {n}, the nearest allowed value of {}",
-                    g.subject
-                )
+            let of = &g.subject;
+            let s = match v {
+                Some(v) if g.rename => format!("rename {v} to {n}"),
+                Some(v) => format!("replace {v} with {n}, the nearest allowed value of {of}"),
+                None => format!("give {n}, the nearest allowed value of {of}"),
             };
             if !out.contains(&s) {
                 out.push(s);

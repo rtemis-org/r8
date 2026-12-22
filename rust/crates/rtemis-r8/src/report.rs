@@ -292,6 +292,9 @@ fn value_message(e: &ValueError, s: &dyn Syntax) -> String {
         (Some(r), _) => format!("must {r}"),
         (None, _) => match &e.problem {
             Some(crate::problem::Problem::Text(t)) => t.clone(),
+            Some(crate::problem::Problem::RepeatedValue) => {
+                crate::problem::repeated_value_text(e.found.as_ref(), s)
+            }
             _ => e.message.clone(),
         },
     }

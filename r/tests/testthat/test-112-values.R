@@ -1000,6 +1000,96 @@ test_that("a value's problems cross as a pointer, and a condition saved and read
   expect_identical(readRDS(file)[["problems"]][["code"]], "below_min")
 })
 
+test_that("options(r8.show_values = FALSE) hides the value found in every refusal of a value", {
+  t <- declare_in("hv1", {
+    S <- new_struct(
+      "S",
+      fields = list(
+        n = type_integer(min = 0L),
+        id = type_character(values = c("id-1", "id-987653")),
+        u = type_vec(type_character(), unique = TRUE)
+      )
+    )
+    f <- new_function("f", function(n = arg(type_integer(min = 0L))) n)
+    g <- new_function(
+      "g",
+      function(n = arg(type_integer())) n,
+      return_type = type_integer(min = 0L)
+    )
+    list(S = S, f = f, g = g)
+  })
+  # The values are in variables, so that no call of a condition holds them.
+  low <- -987654L
+  text <- "id-987654"
+  x <- t[["S"]](n = 1L, id = "id-1", u = "a")
+  bad <- unclass(x)
+  bad[["n"]] <- low
+  class(bad) <- class(x)
+  table <- r8to_raven(
+    data.frame(n = 1:2),
+    types = list(n = type_integer(min = 0L))
+  )
+  file <- tempfile(fileext = ".r8d")
+  on.exit(unlink(file), add = TRUE)
+  r8write(table, file, verbosity = 0L)
+  b <- readBin(file, "raw", file.size(file))
+  # The cells of `n`, two integers, follow the head of 16 bytes.
+  cells <- c(writeBin(low, raw(), endian = "little"), b[21:24])
+  writeBin(with_cells(b, 17:24, cells), file)
+  use <- list(
+    constructor = function() t[["S"]](n = low, id = text, u = c(text, text)),
+    field = function() x$n <- low,
+    cell = function() table[2L, "n"] <- low,
+    argument = function() t[["f"]](low),
+    result = function() t[["g"]](low),
+    validate = function() r8validate(bad),
+    read = function() r8read(file, verbosity = 0L)
+  )
+  # Every text of a condition.
+  texts <- function(e) {
+    c(
+      conditionMessage(e),
+      utils::capture.output(print(e)),
+      utils::capture.output(print(e[["problems"]])),
+      as.character(r8to_json(r8diagnostic(e))),
+      deparse(unclass(e))
+    )
+  }
+  shows <- function(e) any(grepl("987654", texts(e), fixed = TRUE))
+  op <- options(r8.show_values = NULL)
+  on.exit(options(op), add = TRUE)
+  for (u in names(use)) {
+    options(r8.show_values = NULL)
+    shown <- tryCatch(use[[u]](), r8_error = identity)
+    options(r8.show_values = FALSE)
+    hidden <- tryCatch(use[[u]](), r8_error = identity)
+    expect_true(shows(shown), info = u)
+    expect_false(shows(hidden), info = u)
+    # The place, the code, and the requirement stay.
+    columns <- c("code", "path", "expected", "where", "suggestion")
+    expect_identical(
+      hidden[["problems"]][columns],
+      shown[["problems"]][columns],
+      info = u
+    )
+    expect_match(conditionMessage(hidden), "Expected: ", fixed = TRUE, info = u)
+  }
+  options(r8.show_values = FALSE)
+  e <- tryCatch(use[["constructor"]](), r8_error = identity)
+  expect_match(
+    conditionMessage(e),
+    "give \"id-987653\", the nearest allowed value of `id`",
+    fixed = TRUE
+  )
+  messages <- e[["problems"]][["message"]]
+  expect_identical(messages[[1L]], "`n` must be at least 0.")
+  expect_match(
+    messages[[3L]],
+    ": a string appears more than once.",
+    fixed = TRUE
+  )
+})
+
 test_that("the refusal of a typed call reads only the arguments that hold a problem", {
   f <- declare_in("vp2", {
     new_function(

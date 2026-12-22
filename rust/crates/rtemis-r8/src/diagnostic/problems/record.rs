@@ -21,7 +21,7 @@ use crate::diagnostic::messages::{FactError, FactProblem, FactSource};
 use crate::diagnostic::{Diagnostic, ProblemRow, Received, Suggestion, catalog};
 use crate::ir::{TypeDef, VariantKind};
 use crate::name::QualifiedName;
-use crate::problem::{Lit, Segment, Syntax};
+use crate::problem::{Lit, Neutral, Segment, Syntax, ValuesHidden};
 use crate::rules::TypeLookup;
 use crate::validate::ValueError;
 
@@ -216,7 +216,8 @@ pub struct Context {
     pub column: Option<ColumnWritten>,
     /// The suggestions of the site, after those that the problems decide.
     pub closing: Vec<SiteSuggestion>,
-    /// Whether the values that rules read are withheld, as
+    /// Whether the content of every value found is hidden
+    /// ([`crate::problem::ValuesHidden`]), as
     /// `options(r8.show_values = FALSE)` asks.
     pub hide_values: bool,
     /// The context of the suggestions that the objects given decide; `None`
@@ -395,14 +396,13 @@ pub fn record(
     lookup: &dyn TypeLookup,
     s: &dyn Syntax,
 ) -> Diagnostic {
+    let hidden = context.hide_values;
+    let s: &dyn Syntax = &ValuesHidden { syntax: s, hidden };
+    let neutral = ValuesHidden {
+        syntax: &Neutral,
+        hidden,
+    };
     let mut items: Vec<Item> = errors.iter().map(|e| Item::of(e, s)).collect();
-    if context.hide_values {
-        for item in &mut items {
-            if matches!(item.code.as_str(), "rule_violation" | "rule_error") {
-                item.received = None;
-            }
-        }
-    }
     let wrong = wrong_kind(context.site, &items, errors, objects);
     if context.site == Site::Result {
         of_result(&mut items);
@@ -475,9 +475,7 @@ pub fn record(
             // The rule's position among its scope's rules, from 1, as
             // `r8rules()` indexes it. spec: R8/class-system#positions
             rule_index: e.rule_index.map(|i| i as u64 + 1),
-            message: e
-                .sentence(&crate::problem::Neutral)
-                .unwrap_or_else(|| e.message.clone()),
+            message: e.sentence(&neutral).unwrap_or_else(|| e.message.clone()),
             suggestion: e.nearest.clone(),
         })
         .collect();
@@ -783,6 +781,87 @@ mod tests {
             d.detail.clone().unwrap_or_default(),
             d.suggestions.iter().map(|x| x.text(&RSyntax)).collect(),
         )
+    }
+
+    /// Under `hide_values`, no part of the record holds the content of a value
+    /// found: of a bound, an allowed set, a repeated value, a rule's fields, and
+    /// the operands of a rule's error; the requirement, the nearest allowed
+    /// value, and a length that a rule read stay.
+    /// spec: R8/class-system#validation-messages
+    #[test]
+    fn a_record_that_hides_values_states_the_requirement_and_no_value() {
+        use crate::rules::{Diagnosis, EvalError, Shown};
+        let found = |field: &str, code, problem, found, nearest: Option<&str>| ValueError {
+            problem: Some(problem),
+            found: Some(found),
+            nearest: nearest.map(str::to_string),
+            ..self::problem(field, code, "")
+        };
+        let level = Problem::Level {
+            levels: vec![Lit::Str("id-1".into())],
+            total: 1,
+        };
+        let read = Diagnosis {
+            fields: vec![
+                (vec![Segment::Field("lo".into())], Shown::number(1234.0)),
+                (vec![Segment::Field("w".into())], Shown::Length(3)),
+            ],
+            ..Default::default()
+        };
+        let operands = EvalError::Incomparable {
+            left: Shown::number(1234.0),
+            right: Shown::string("id-1234"),
+        };
+        let errors = [
+            found(
+                "n",
+                "below_min",
+                Problem::AtLeast(Lit::Num(5000.0)),
+                Shown::number(1234.0),
+                None,
+            ),
+            found(
+                "s",
+                "not_a_level",
+                level,
+                Shown::string("id-1234"),
+                Some("id-1"),
+            ),
+            found(
+                "u",
+                "not_unique",
+                Problem::RepeatedValue,
+                Shown::string("id-1234"),
+                None,
+            ),
+            ValueError {
+                rule_index: Some(0),
+                diagnosis: Some(Box::new(read)),
+                ..problem("", "rule_violation", "")
+            },
+            ValueError::rule_error(None, 1, String::new(), Box::new(operands), None),
+        ];
+        let text = |hide_values: bool| {
+            let c = Context {
+                hide_values,
+                ..context(Site::Value)
+            };
+            format!("{:?}", record(&errors, &c, &NONE, &NoLookup, &RSyntax))
+        };
+        let (shown, hidden) = (text(false), text(true));
+        for part in ["lo = 1234", "id-1234", "compare 1234 and", "found 1234"] {
+            assert!(shown.contains(part), "{part}: {shown}");
+        }
+        assert!(!hidden.contains("1234"), "{hidden}");
+        for part in [
+            "at least 5000",
+            "length(w) = 3",
+            "cannot compare a number and a string",
+            "a string appears more than once",
+            "give \\\"id-1\\\", the nearest allowed value of `s`",
+        ] {
+            assert!(hidden.contains(part), "{part}: {hidden}");
+        }
     }
 
     /// Each site takes its code and its headline.
