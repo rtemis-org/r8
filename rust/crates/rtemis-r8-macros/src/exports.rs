@@ -7,7 +7,7 @@ use syn::parse::{Parse, ParseStream};
 use syn::spanned::Spanned;
 use syn::{Error, Result, Token};
 
-use crate::{c_str, valid_name};
+use crate::{c_str, name_refusal};
 
 /// The arguments of `r8::exports!`.
 pub struct Args {
@@ -109,11 +109,8 @@ pub fn expand(a: &Args) -> Result<Tokens> {
             "the name of an R package holds letters, digits, and periods, and begins with a letter",
         ));
     }
-    if !valid_name(&a.namespace.value()) {
-        return Err(Error::new_spanned(
-            &a.namespace,
-            "a namespace matches [A-Za-z][A-Za-z0-9_]*",
-        ));
+    if let Some(m) = name_refusal("a namespace", &a.namespace.value()) {
+        return Err(Error::new_spanned(&a.namespace, m));
     }
     let api = quote! { ::rtemis_r8_api };
     let package_c = c_str(&package);

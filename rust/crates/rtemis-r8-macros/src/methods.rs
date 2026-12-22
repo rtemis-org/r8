@@ -7,7 +7,9 @@ use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 use syn::{Error, FnArg, Pat, Result, Token, TraitItem, Type};
 
-use crate::{c_str, constraint, description, field_name, is_valid_qualified_name, valid_name};
+use crate::{
+    c_str, constraint, description, field_name, is_valid_qualified_name, name_refusal, once,
+};
 
 /// The arguments of `#[r8::methods]`.
 pub struct Args {
@@ -41,11 +43,8 @@ pub fn args(attr: Tokens) -> Result<Args> {
             Ok(())
         } else if meta.path.is_ident("tag") {
             let s: syn::LitStr = meta.value()?.parse()?;
-            if !valid_name(&s.value()) {
-                return Err(Error::new_spanned(
-                    &s,
-                    "a tag member matches [A-Za-z][A-Za-z0-9_]*",
-                ));
+            if let Some(m) = name_refusal("a tag member", &s.value()) {
+                return Err(Error::new_spanned(&s, m));
             }
             tag = Some(s);
             Ok(())
@@ -425,7 +424,7 @@ fn accessor(f: &syn::TraitItemFn) -> Result<Tokens> {
             ));
         }
     };
-    if !valid_name(&name) || names_self(ty.to_token_stream()) {
+    if name_refusal("a field name", &name).is_some() || names_self(ty.to_token_stream()) {
         return Err(Error::new_spanned(
             sig,
             "an accessor of a field has the field's name, and gives its type, which is not `Self`",
@@ -630,8 +629,9 @@ impl ParamAttrs {
     }
 }
 
-/// Reads the attributes of the parameter `p`: its constraints, `default`,
-/// and its doc comment; `name` is read by [`param_name`].
+/// Reads the attributes of the parameter `p`, each key once: its
+/// constraints, `default`, and its doc comment; `name` is read by
+/// [`param_name`].
 pub(crate) fn param_attrs(p: &syn::PatType) -> Result<ParamAttrs> {
     let mut out = ParamAttrs {
         constraints: Vec::new(),
@@ -639,6 +639,7 @@ pub(crate) fn param_attrs(p: &syn::PatType) -> Result<ParamAttrs> {
         description: description(&p.attrs),
         stated: false,
     };
+    let mut seen = Vec::new();
     for a in p.attrs.iter().filter(|a| a.path().is_ident("r8")) {
         a.parse_nested_meta(|meta| {
             let key = meta
@@ -646,6 +647,7 @@ pub(crate) fn param_attrs(p: &syn::PatType) -> Result<ParamAttrs> {
                 .get_ident()
                 .map(|i| i.to_string())
                 .unwrap_or_default();
+            once(&meta, &mut seen, &key)?;
             if key == "name" {
                 let _: syn::LitStr = meta.value()?.parse()?;
                 return Ok(());

@@ -11,7 +11,7 @@ use syn::{Error, FnArg, Pat, Result, Type};
 use crate::methods::{
     borrowed_param_conversion, optional_reference, param_attrs, param_name, unbound,
 };
-use crate::{c_str, description, field_name, valid_name};
+use crate::{c_str, description, field_name, name_refusal};
 
 /// The arguments of `#[r8::function]`.
 pub struct Args {
@@ -33,11 +33,8 @@ pub fn args(attr: Tokens) -> Result<Args> {
             .unwrap_or_default();
         if key == "name" {
             let s: syn::LitStr = meta.value()?.parse()?;
-            if !valid_name(&s.value()) {
-                return Err(Error::new_spanned(
-                    &s,
-                    "an R8 name matches [A-Za-z][A-Za-z0-9_]*",
-                ));
+            if let Some(m) = name_refusal("an R8 name", &s.value()) {
+                return Err(Error::new_spanned(&s, m));
             }
             name = Some(s);
             return Ok(());
@@ -84,12 +81,10 @@ pub fn expand(args: &Args, mut item: syn::ItemFn) -> Result<Tokens> {
         .name
         .as_ref()
         .map_or_else(|| field_name(&ident), syn::LitStr::value);
-    if !valid_name(&r_name) {
+    if let Some(m) = name_refusal("the R8 name of a function", &r_name) {
         return Err(Error::new_spanned(
             &ident,
-            format!(
-                "`{r_name}` is not an R8 name, [A-Za-z][A-Za-z0-9_]*; `#[r8::function(name = \"...\")]` names the function"
-            ),
+            format!("{m}; `#[r8::function(name = \"...\")]` names the function"),
         ));
     }
     let mut convert = Vec::new();

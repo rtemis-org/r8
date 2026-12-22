@@ -95,10 +95,32 @@ fn description(attrs: &[Attribute]) -> String {
     lines.join(" ").trim().to_string()
 }
 
-fn valid_name(s: &str) -> bool {
-    let mut c = s.chars();
-    c.next().is_some_and(|f| f.is_ascii_alphabetic())
-        && c.all(|x| x.is_ascii_alphanumeric() || x == '_')
+/// The refusal of `name` as `what` ("a field name"), by the rule of
+/// `rtemis_r8_parser::check_name` that it breaks, the check that
+/// `rtemis_r8::name::Name` reads when the declaration builds; `None` for a
+/// name that R8 takes.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+fn name_refusal(what: &str, name: &str) -> Option<String> {
+    use rtemis_r8_parser::NameErrorKind;
+    match rtemis_r8_parser::check_name(name) {
+        Ok(()) => None,
+        Err(NameErrorKind::Pattern) => Some(format!(
+            "{what} matches [A-Za-z][A-Za-z0-9_]*, which `{name}` does not"
+        )),
+        Err(NameErrorKind::Reserved) => Some(format!(
+            "{what} is no word that R reserves or that Rust cannot escape, such as `{name}`"
+        )),
+    }
+}
+
+/// Refuses the key `key` of `meta` where the attributes have given it
+/// before; `seen` holds the keys given.
+fn once(meta: &syn::meta::ParseNestedMeta, seen: &mut Vec<String>, key: &str) -> Result<()> {
+    if seen.iter().any(|k| k == key) {
+        return Err(meta.error(format!("`{key}` is given twice")));
+    }
+    seen.push(key.to_string());
+    Ok(())
 }
 
 /// The R8 name of a field's identifier.
@@ -172,13 +194,20 @@ struct RuleAttr {
 /// Reads one `rule(...)` of the attributes.
 fn parse_rule(meta: &syn::meta::ParseNestedMeta) -> Result<RuleAttr> {
     let (mut id, mut invariant, mut when, mut description) = (None, None, None, None);
+    let mut seen = Vec::new();
     meta.parse_nested_meta(|m| {
+        let key = m
+            .path
+            .get_ident()
+            .map(|i| i.to_string())
+            .unwrap_or_default();
+        once(&m, &mut seen, &key)?;
         let s: syn::LitStr = m.value()?.parse()?;
-        match m.path.get_ident().map(|i| i.to_string()).as_deref() {
-            Some("id") => id = Some(s),
-            Some("invariant") => invariant = Some(s),
-            Some("when") => when = Some(s),
-            Some("description") => description = Some(s),
+        match key.as_str() {
+            "id" => id = Some(s),
+            "invariant" => invariant = Some(s),
+            "when" => when = Some(s),
+            "description" => description = Some(s),
             _ => return Err(m.error("a rule takes invariant, when, description, and id")),
         }
         Ok(())
@@ -189,12 +218,9 @@ fn parse_rule(meta: &syn::meta::ParseNestedMeta) -> Result<RuleAttr> {
         check_rule_text(w)?;
     }
     if let Some(id) = &id
-        && !valid_name(&id.value())
+        && let Some(m) = name_refusal("a rule ID", &id.value())
     {
-        return Err(Error::new_spanned(
-            id,
-            "a rule ID matches [A-Za-z][A-Za-z0-9_]*",
-        ));
+        return Err(Error::new_spanned(id, m));
     }
     if let Some(m) = &description
         && m.value().trim().is_empty()
@@ -256,18 +282,36 @@ fn rule_def(owner: &str, r: &RuleAttr) -> Tokens {
     }
 }
 
-fn type_attrs(attrs: &[Attribute]) -> Result<TypeAttrs> {
-    let mut out = TypeAttrs::default();
+/// The rules of an enum's variant, `#[r8(rule(...))]`, its one attribute.
+fn variant_rules(attrs: &[Attribute]) -> Result<Vec<RuleAttr>> {
+    let mut rules = Vec::new();
     for a in attrs.iter().filter(|a| a.path().is_ident("r8")) {
         a.parse_nested_meta(|meta| {
-            match meta.path.get_ident().map(|i| i.to_string()).as_deref() {
+            if !meta.path.is_ident("rule") {
+                return Err(meta.error("a variant takes `rule` alone"));
+            }
+            rules.push(parse_rule(&meta)?);
+            Ok(())
+        })?;
+    }
+    Ok(rules)
+}
+
+/// The attributes of a struct or an enum: each key once, except `rule`.
+fn type_attrs(attrs: &[Attribute]) -> Result<TypeAttrs> {
+    let mut out = TypeAttrs::default();
+    let mut seen = Vec::new();
+    for a in attrs.iter().filter(|a| a.path().is_ident("r8")) {
+        a.parse_nested_meta(|meta| {
+            let key = meta.path.get_ident().map(|i| i.to_string());
+            if let Some(k) = key.as_deref().filter(|k| *k != "rule") {
+                once(&meta, &mut seen, k)?;
+            }
+            match key.as_deref() {
                 Some("namespace") => {
                     let s: syn::LitStr = meta.value()?.parse()?;
-                    if !valid_name(&s.value()) {
-                        return Err(Error::new_spanned(
-                            &s,
-                            "a namespace matches [A-Za-z][A-Za-z0-9_]*",
-                        ));
+                    if let Some(m) = name_refusal("a namespace", &s.value()) {
+                        return Err(Error::new_spanned(&s, m));
                     }
                     out.namespace = Some(s.value());
                 }
@@ -277,6 +321,9 @@ fn type_attrs(attrs: &[Attribute]) -> Result<TypeAttrs> {
                 }
                 Some("tag") => {
                     let s: syn::LitStr = meta.value()?.parse()?;
+                    if let Some(m) = name_refusal("a tag member", &s.value()) {
+                        return Err(Error::new_spanned(&s, m));
+                    }
                     out.tag = Some(s.value());
                 }
                 Some("rule") => out.rules.push(parse_rule(&meta)?),
@@ -360,11 +407,8 @@ fn constraint(
 fn field_def(field: &syn::Field) -> Result<(Tokens, bool)> {
     let ident = field.ident.as_ref().expect("named fields");
     let name = field_name(ident);
-    if !valid_name(&name) {
-        return Err(Error::new_spanned(
-            ident,
-            "a field name matches [A-Za-z][A-Za-z0-9_]*",
-        ));
+    if let Some(m) = name_refusal("a field name", &name) {
+        return Err(Error::new_spanned(ident, m));
     }
     let ty = &field.ty;
     let mut constraints: Vec<Tokens> = Vec::new();
@@ -372,6 +416,7 @@ fn field_def(field: &syn::Field) -> Result<(Tokens, bool)> {
     let mut unit = quote! { ::std::option::Option::None };
     let mut default: Option<Expr> = None;
     let mut resolve = quote! { ::std::option::Option::<::rtemis_r8::ir::Resolve>::None };
+    let mut seen = Vec::new();
     for a in field.attrs.iter().filter(|a| a.path().is_ident("r8")) {
         a.parse_nested_meta(|meta| {
             let key = meta
@@ -379,6 +424,7 @@ fn field_def(field: &syn::Field) -> Result<(Tokens, bool)> {
                 .get_ident()
                 .map(|i| i.to_string())
                 .unwrap_or_default();
+            once(&meta, &mut seen, &key)?;
             if constraint(&meta, &key, &mut constraints)? {
                 return Ok(());
             }
@@ -499,6 +545,9 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
     let version = attrs
         .version
         .ok_or_else(|| Error::new(Span::call_site(), "#[r8(version = N)] is required"))?;
+    if let Some(m) = name_refusal("a type name", &type_name) {
+        return Err(Error::new_spanned(ident, m));
+    }
     let qualified = format!("{namespace}::{type_name}");
     let desc = description(&input.attrs);
     let rules: Vec<Tokens> = attrs
@@ -645,10 +694,18 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 let vid = &v.ident;
                 let vname = vid.to_string();
                 let vdesc = description(&v.attrs);
-                let vattrs = type_attrs(&v.attrs)?;
+                if let Some(m) = name_refusal("a variant name", &vname) {
+                    return Err(Error::new_spanned(vid, m));
+                }
                 let vowner = format!("{qualified}::{vname}");
-                let vrules: Vec<Tokens> =
-                    vattrs.rules.iter().map(|r| rule_def(&vowner, r)).collect();
+                let vrules = variant_rules(&v.attrs)?;
+                if !vrules.is_empty() && !matches!(v.fields, Fields::Named(_)) {
+                    return Err(Error::new_spanned(
+                        vid,
+                        "a rule of a variant reads its named fields; a unit or tuple variant takes none",
+                    ));
+                }
+                let vrules: Vec<Tokens> = vrules.iter().map(|r| rule_def(&vowner, r)).collect();
                 match &v.fields {
                     Fields::Unit => {
                         variant_defs.push(quote! {
@@ -1401,7 +1458,8 @@ pub fn function(attr: TokenStream, item: TokenStream) -> TokenStream {
 }
 
 fn is_valid_qualified_name(s: &str) -> bool {
-    matches!(s.split_once("::"), Some((a, b)) if valid_name(a) && valid_name(b))
+    matches!(s.split_once("::"), Some((a, b))
+        if rtemis_r8_parser::check_name(a).is_ok() && rtemis_r8_parser::check_name(b).is_ok())
 }
 
 /// `r8::exports! { package = "pkg", namespace = "ns", types = [T, ...],
@@ -1430,6 +1488,102 @@ mod tests {
     /// The text of the compile error of `input`.
     fn refusal(input: DeriveInput) -> String {
         expand(&input).expect_err("a refusal").to_string()
+    }
+
+    /// A name of a type, a field, a variant, a tag member, or a rule is one
+    /// that `rtemis_r8_parser::check_name` takes, which the declaration's
+    /// `Name` reads when it builds.
+    #[test]
+    fn each_name_is_checked_by_the_parsers_rules() {
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1)]
+                struct Link { next: f64 }
+            }),
+            "a field name is no word that R reserves or that Rust cannot escape, such as `next`"
+        );
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1)]
+                enum Missing { NA, Known }
+            }),
+            "a variant name is no word that R reserves or that Rust cannot escape, such as `NA`"
+        );
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1, tag = "1x")]
+                enum Shape { Dot, Line }
+            }),
+            "a tag member matches [A-Za-z][A-Za-z0-9_]*, which `1x` does not"
+        );
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1)]
+                struct _Range { lo: f64 }
+            }),
+            "a type name matches [A-Za-z][A-Za-z0-9_]*, which `_Range` does not"
+        );
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1, rule(invariant = "lo > 0.0", id = "NULL"))]
+                struct Range { lo: f64 }
+            }),
+            "a rule ID is no word that R reserves or that Rust cannot escape, such as `NULL`"
+        );
+    }
+
+    /// A key given twice is refused: in a rule, on a type, on a field.
+    #[test]
+    fn a_repeated_key_is_refused() {
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1, rule(invariant = "lo > 0.0", invariant = "lo > 1.0"))]
+                struct Range { lo: f64 }
+            }),
+            "`invariant` is given twice"
+        );
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1)]
+                #[r8(version = 2)]
+                struct Range { lo: f64 }
+            }),
+            "`version` is given twice"
+        );
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1)]
+                struct Range { #[r8(min = 0, min = 1)] lo: f64 }
+            }),
+            "`min` is given twice"
+        );
+    }
+
+    /// A variant takes `rule` alone, and a rule only on a variant of named
+    /// fields, which the rule reads.
+    #[test]
+    fn a_variant_takes_rules_of_its_named_fields_alone() {
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1)]
+                enum Shape { #[r8(rule(invariant = "r > 0.0"))] Dot, Circle { r: f64 } }
+            }),
+            "a rule of a variant reads its named fields; a unit or tuple variant takes none"
+        );
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1)]
+                enum Shape { #[r8(rule(invariant = "r > 0.0"))] Scaled(f64), Circle { r: f64 } }
+            }),
+            "a rule of a variant reads its named fields; a unit or tuple variant takes none"
+        );
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1)]
+                enum Shape { #[r8(version = 2)] Dot, Circle { r: f64 } }
+            }),
+            "a variant takes `rule` alone"
+        );
     }
 
     #[test]

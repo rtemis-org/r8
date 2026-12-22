@@ -848,6 +848,9 @@ mod tests {
             "all(v, .x.`a b` > 0.0)"
         );
         assert_eq!(t(json!({"val": [".x", "Sepal_Width"]})), ".x.Sepal_Width");
+        assert_eq!(t(json!({"val": ["a", ".x"]})), "a.`.x`");
+        assert_eq!(t(json!({"val": ["."]})), "`.`");
+        assert_eq!(t(json!({"val": ["a", "."]})), "a.`.`");
     }
 
     #[test]

@@ -82,6 +82,12 @@ mod tests {
         reads("[1.0, [null], \"x\"]", json!([1.0, [null], "x"]));
         reads("a.b", json!({"val": ["a", "b"]}));
         reads(".x.b", json!({"val": [".x", "b"]}));
+        // A name `.` or `.x` reads as written: `.x` after another name in
+        // backticks, and `.` in backticks wherever it stands.
+        reads("a.`.x`", json!({"val": ["a", ".x"]}));
+        reads("`.`", json!({"val": ["."]}));
+        reads("`.`.b", json!({"val": [".", "b"]}));
+        reads("a.`.`", json!({"val": ["a", "."]}));
         reads(
             "`Sepal.Length` > 5.0",
             json!({">": [{"val": ["Sepal.Length"]}, 5.0]}),

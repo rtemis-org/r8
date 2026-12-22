@@ -240,7 +240,10 @@ impl Parser {
                 let span = at.to(self.previous_end());
                 self.node_array(items.into_iter().map(|a| a.value).collect(), span, at)
             }
-            Tok::Punct(".") => self.path(String::from("."), at),
+            Tok::Punct(".") => match self.next() {
+                (Tok::Name(x), s) if x == "x" => self.path(String::from(".x"), at.to(s)),
+                (t, s) => Err(unexpected(s, Expected::XAfterDot, &t)),
+            },
             Tok::Name(n) if n == "true" || n == "false" => {
                 Ok(leaf(ParsedExprKind::Bool(n == "true"), at))
             }
@@ -252,7 +255,8 @@ impl Parser {
             Tok::Name(n) if self.peek().0.is("::") => self.typed_call(n, at),
             Tok::Name(n) if self.peek().0.is("(") => self.function(n, at),
             Tok::Name(n) | Tok::Ticked(n) => {
-                bare_or_ticked(&n, matches!(self.toks[self.pos - 1].0, Tok::Ticked(_)), at)?;
+                let ticked = matches!(self.toks[self.pos - 1].0, Tok::Ticked(_));
+                bare_or_ticked(&n, ticked, true, at)?;
                 self.path(n, at)
             }
             other => Err(unexpected(at, Expected::Operand, &other)),
@@ -270,21 +274,18 @@ impl Parser {
         Ok((ParsedExpr::new(ParsedExprKind::Array(items), span), depth))
     }
 
-    /// A path whose first name is `first`: `.x` after a `.`, or a name.
+    /// A path whose first name is `first` at `at`: `.x`, which the caller
+    /// reads from a `.` and an `x`, or a name that the caller reads bare or
+    /// in backticks (`` `.` ``).
     fn path(&mut self, first: String, at: SourceSpan) -> Parse<Built> {
         let mut names = vec![(first, at)];
-        if names[0].0 == "." {
-            match self.next() {
-                (Tok::Name(x), s) if x == "x" => names[0] = (String::from(".x"), at.to(s)),
-                (t, s) => return Err(unexpected(s, Expected::XAfterDot, &t)),
-            }
-        }
         while self.peek().0.is(".") {
             self.next();
             let (t, s) = self.next();
             match t {
                 Tok::Name(n) | Tok::Ticked(n) => {
-                    bare_or_ticked(&n, matches!(self.toks[self.pos - 1].0, Tok::Ticked(_)), s)?;
+                    let ticked = matches!(self.toks[self.pos - 1].0, Tok::Ticked(_));
+                    bare_or_ticked(&n, ticked, false, s)?;
                     names.push((n, s));
                 }
                 t => return Err(unexpected(s, Expected::NameAfterDot, &t)),
@@ -547,9 +548,11 @@ fn number(text: &str, double: bool, negative: bool, at: SourceSpan) -> Parse<Bui
 }
 
 /// Refuses a bare name that r8's text writes in backticks, and a name in
-/// backticks that it writes bare, `.x` included.
-fn bare_or_ticked(name: &str, ticked: bool, at: SourceSpan) -> Parse<()> {
-    if ticked && (name == ".x" || is_identifier(name)) {
+/// backticks that it writes bare: an identifier, and `.x` as the `first` name
+/// of a path, which r8's text writes bare; after another name, `.x` is
+/// written in backticks.
+fn bare_or_ticked(name: &str, ticked: bool, first: bool, at: SourceSpan) -> Parse<()> {
+    if ticked && ((first && name == ".x") || is_identifier(name)) {
         let name = name.into();
         return Err(refuse(K::NameBackticksUnnecessary { name }, at));
     }

@@ -425,6 +425,7 @@ mod tests {
             ("1e999", |k| *k == K::DoubleNotFinite, "1e300"),
             ("`a`", |k| matches!(k, K::NameBackticksUnnecessary { name } if &**name == "a"), "a"),
             ("`.x`", |k| matches!(k, K::NameBackticksUnnecessary { name } if &**name == ".x"), ".x"),
+            ("`.`x", |k| matches!(k, K::Unexpected { expected: Expected::OperatorOrEnd, .. }), "`.`"),
             ("else", |k| matches!(k, K::NameBackticksRequired { name } if &**name == "else"), "`else`"),
             ("`$a`", |k| matches!(k, K::PathNameInvalid { name } if &**name == "$a"), "`a$`"),
         ]

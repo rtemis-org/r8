@@ -7,7 +7,7 @@ use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Error, Ident, Result, Visibility};
 
-use crate::{description, field_name, valid_name};
+use crate::{description, field_name, name_refusal, once};
 
 /// The field of `#[r8(extends)]`: the embedded parent.
 pub struct Parent<'a> {
@@ -74,6 +74,7 @@ pub fn none(fields: &[&syn::Field]) -> Result<()> {
 fn parent(field: &syn::Field) -> Result<Parent<'_>> {
     let mut changes = Vec::new();
     let mut sensitive = Vec::new();
+    let mut changed = Vec::new();
     for a in field.attrs.iter().filter(|a| a.path().is_ident("r8")) {
         a.parse_nested_meta(|meta| {
             if meta.path.is_ident("extends") {
@@ -81,6 +82,9 @@ fn parent(field: &syn::Field) -> Result<Parent<'_>> {
             }
             if meta.path.is_ident("inherited") {
                 return meta.parse_nested_meta(|m| {
+                    if let Some(i) = m.path.get_ident() {
+                        once(&m, &mut changed, &i.to_string())?;
+                    }
                     let (c, s) = change(&m, &field.ty)?;
                     changes.push(c);
                     sensitive.extend(s);
@@ -117,14 +121,17 @@ fn change(
         None => return Err(meta.error("the name of an inherited field")),
     };
     let name = field_name(&ident);
-    if !valid_name(&name) {
-        return Err(meta.error("a field name matches [A-Za-z][A-Za-z0-9_]*"));
+    if let Some(m) = name_refusal("a field name", &name) {
+        return Err(meta.error(m));
     }
     let mut default: Option<syn::Expr> = None;
     let mut sensitive = false;
     let mut text = quote! { ::std::option::Option::None };
+    let mut seen = Vec::new();
     meta.parse_nested_meta(|m| {
-        match m.path.get_ident().map(|i| i.to_string()).as_deref() {
+        let key = m.path.get_ident().map(|i| i.to_string());
+        once(&m, &mut seen, key.as_deref().unwrap_or_default())?;
+        match key.as_deref() {
             Some("default") => default = Some(m.value()?.parse()?),
             Some("sensitive") => sensitive = true,
             Some("description") => {
