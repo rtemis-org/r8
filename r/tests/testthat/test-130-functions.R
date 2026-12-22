@@ -1002,7 +1002,7 @@ test_that("a rule compares the column types of two tables", {
     conditionMessage(e),
     paste0(
       "the first difference at column 2, `arm`: ",
-      'optional factor {"u", "v"} and optional factor {"u"}'
+      'factor {"u", "v"} or NA and factor {"u"} or NA'
     ),
     fixed = TRUE
   )

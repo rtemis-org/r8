@@ -9,15 +9,14 @@ use super::eval::{ColumnType, Env, Scalar, Val, scalar_eq, sequence, unwrap_opti
 use super::ty::{Members, VariantFields, members};
 use super::{CompiledRule, TypeLookup};
 use crate::access::{Access, absent_at};
-use crate::ir::notation::column_notation;
 use crate::ir::{ColumnDef, FieldDef, FieldType, TypeDef};
-use crate::problem::{Neutral, Position, Syntax};
+use crate::problem::{Position, Syntax};
 
 /// The number of characters of a string that a diagnosis shows.
 pub const SHOWN_CHARS: usize = 40;
 
 /// A value a failed rule read, as a diagnosis shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Shown {
     /// A number, in its shortest decimal form that reads back exactly.
     Number(String),
@@ -67,6 +66,12 @@ pub enum Shown {
     /// in its place where values are hidden: "a value of `demo::P`". Boxed, as
     /// [`Shown::Zones`] is. spec: R8/class-system#validation-messages
     Content(Box<[String; 2]>),
+    /// The type of a table's column, and whether the column is `sensitive`:
+    /// each syntax writes it by [`crate::ir::notation::column_notation()`],
+    /// with a factor's levels by their number where the column is `sensitive`
+    /// or values are hidden.
+    /// spec: R8/class-system#validation-messages
+    ColumnType(Box<(FieldType, bool)>),
     /// A list whose name at this position, from 0, is missing, such as R's
     /// `NA`, which no name of a map can be.
     MissingName(i64),
@@ -99,6 +104,7 @@ impl Shown {
         match self {
             Shown::Kind(_)
             | Shown::Content(_)
+            | Shown::ColumnType(_)
             | Shown::Length(_)
             | Shown::Dim(_)
             | Shown::Zone(_)
@@ -137,6 +143,7 @@ impl Shown {
             Shown::Zone(_)
             | Shown::Zones(_)
             | Shown::Unit(_)
+            | Shown::ColumnType(_)
             | Shown::Length(_)
             | Shown::Dim(_)
             | Shown::Sensitive
@@ -194,7 +201,7 @@ impl Shown {
 
 /// Where two vectors that a rule compares by `==` first differ.
 /// spec: R8/class-system#validation-messages
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Difference {
     /// The position of the element, from 0.
     pub at: u64,
@@ -671,12 +678,7 @@ fn difference<'l, 'a, A: Access<'a>>(
     let shown = |x: Scalar, sensitive: bool| match x {
         _ if withheld => Shown::Sensitive,
         Scalar::Null => Shown::Missing,
-        // A type by its notation, and by one with the number of a factor's
-        // levels where values are hidden or the column is `sensitive`.
-        Scalar::Types(t) => {
-            let text = |counted| column_notation(&t[0].ty, counted, &Neutral);
-            Shown::content(text(sensitive), text(true))
-        }
+        Scalar::Types(t) => Shown::ColumnType(Box::new((t[0].ty.clone(), sensitive))),
         x => shown_scalar(x),
     };
     for at in 0..n.max(m) {

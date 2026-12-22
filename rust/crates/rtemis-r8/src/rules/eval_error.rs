@@ -186,7 +186,7 @@ pub enum Misplaced {
 /// does not exclude, such as a division by zero or an operand of another
 /// kind than its operator takes in a field of `type_semi_structured()`.
 /// spec: R8/class-system#validation-messages
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum EvalError {
     /// An operand that its operator does not take.
     Operand {

@@ -113,7 +113,7 @@ fn text_value(t: &str) -> CallExpr {
 /// A key whose matches breach a relationship: its value in each key column,
 /// the first row that holds it, and the rows of the other table that it
 /// matches.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Breach {
     /// The key's value in each key column, by the column's name.
     pub key: Vec<(String, Shown)>,
@@ -127,7 +127,7 @@ pub struct Breach {
 
 /// A row that matches no row of the other table: its place, from 0, and its
 /// key's value in each key column.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Unmatched {
     /// The row, from 0.
     pub row: u64,

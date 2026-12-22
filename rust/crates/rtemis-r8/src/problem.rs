@@ -997,8 +997,11 @@ impl Syntax for ValuesHidden<'_> {
         self.hidden && x.content_noun().is_some() && !x.is_description()
     }
     fn shown(&self, x: &Shown) -> String {
-        match x.content_noun() {
-            Some(noun) if self.hidden => noun.to_string(),
+        match (x, x.content_noun()) {
+            (Shown::ColumnType(t), _) if self.hidden => {
+                crate::ir::notation::column_notation(&t.0, true, self.syntax)
+            }
+            (_, Some(noun)) if self.hidden => noun.to_string(),
             _ => self.syntax.shown(x),
         }
     }
@@ -1559,6 +1562,7 @@ impl Syntax for Neutral {
             Shown::Missing => "a missing value".to_string(),
             Shown::Kind(k) => k.clone(),
             Shown::Content(x) => x[0].clone(),
+            Shown::ColumnType(t) => crate::ir::notation::column_notation(&t.0, t.1, self),
             Shown::MissingName(p) => format!("a list whose name {p} is missing"),
             Shown::BitLength(_) | Shown::Class(_) => x.neutral_phrase().unwrap_or_default(),
             Shown::Zone(_) | Shown::Zones(_) | Shown::Unit(_) => found_phrase(x, self),
@@ -1764,6 +1768,26 @@ mod tests {
                 ("a value of `demo::P`", false)
             );
             assert_eq!(v.shown(&x), "<demo::P> n = 1234");
+            // A column's type keeps the host's word of its missing value, and
+            // its levels show where neither the column nor the option
+            // withholds them.
+            let arm = |sensitive| {
+                let ty = crate::ir::FieldType::Factor {
+                    levels: ["u".into(), "v".into()].into(),
+                    ordered: false,
+                    missing: true,
+                };
+                Shown::ColumnType(Box::new((ty, sensitive)))
+            };
+            let na = syntax.missing_value();
+            assert_eq!(
+                v.shown(&arm(false)),
+                format!("factor {{\"u\", \"v\"}} or {na}")
+            );
+            for text in [v.shown(&arm(true)), h.shown(&arm(false))] {
+                assert_eq!(text, format!("factor of 2 levels or {na}"));
+            }
+            assert!(!h.hides(&arm(false)));
             assert_eq!(h.path(&at), syntax.path(&at));
             assert_eq!(h.base(), syntax.base());
             let one = (

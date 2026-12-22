@@ -177,7 +177,7 @@ impl<A> SemiNode<'_, A> {
 }
 
 /// A problem with a value's host form.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Form {
     /// A stable code, such as `invalid_date` or `unknown_attributes`.
     pub code: &'static str,
