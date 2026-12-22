@@ -1103,6 +1103,22 @@ impl DocumentSet {
         Some(doc)
     }
 
+    /// Takes the traits, the functions, and the impls of the namespace `ns`
+    /// out of the set, as a document of these alone; the types stay.
+    pub fn take_methods(&mut self, ns: &crate::name::Name) -> Option<crate::ir::IrDocument> {
+        let d = self.docs.iter().position(|d| &d.namespace == ns)?;
+        let doc = &mut self.docs[d];
+        let types = std::mem::take(&mut doc.types);
+        let taken = doc.clone();
+        doc.types = types;
+        doc.traits.clear();
+        doc.functions.clear();
+        doc.impls.clear();
+        self.remove_document_if_empty(d);
+        self.reindex();
+        Some(taken)
+    }
+
     /// Removes the document at `d` when it declares nothing.
     pub fn remove_document_if_empty(&mut self, d: usize) {
         let doc = &self.docs[d];

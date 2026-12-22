@@ -466,7 +466,7 @@ generic <- function(
 #' @keywords internal
 #' @noRd
 check_generic_trait <- function(qname, method) {
-  t <- .r8_traits[[qname]]
+  t <- registered_trait(qname)
   if (is.null(t)) {
     return(invisible(NULL))
   }

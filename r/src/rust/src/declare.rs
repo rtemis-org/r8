@@ -1336,6 +1336,17 @@ fn find_trait<'a>(reg: &'a DocumentSet, name: &str) -> Result<&'a rtemis_r8::ir:
         .ok_or_else(|| fail(format!("`{name}` is not registered")))
 }
 
+/// Whether the trait `name`, `namespace::Trait`, is registered.
+///
+/// @param name Character: The qualified name.
+/// @return Logical.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_trait_registered(name: crate::utf8::Utf8) -> bool {
+    find_trait(registry().snapshot().document_set(), &name).is_ok()
+}
+
 /// The declaration record of a registered trait (`rtemis_r8::record`).
 ///
 /// @param name Character: The qualified name, `namespace::Trait`.
@@ -1605,6 +1616,7 @@ extendr_module! {
     fn r8_trait_record;
     fn r8_impl_record;
     fn r8_trait_ir;
+    fn r8_trait_registered;
     fn r8_is_registered;
     fn r8_declare_records;
     fn r8_type_ir;

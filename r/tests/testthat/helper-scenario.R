@@ -175,9 +175,10 @@ scenario_text <- function(dir = test_path()) {
     "## Scenarios",
     "",
     sprintf(
-      "What happens to a user: %d scenarios, of which %d are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.",
+      "What happens to a user: %d scenarios, of which %d %s open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.",
       nrow(s),
-      sum(nzchar(s$open))
+      sum(nzchar(s$open)),
+      if (sum(nzchar(s$open)) == 1L) "is" else "are"
     ),
     "",
     unlist(groups)

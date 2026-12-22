@@ -623,6 +623,14 @@ r8_impl_record <- function(ir, namespace) .Call(wrap__r8_impl_record, ir, namesp
 #' @noRd
 r8_trait_ir <- function(name) .Call(wrap__r8_trait_ir, name)
 
+#' Whether the trait `name`, `namespace::Trait`, is registered.
+#'
+#' @param name Character: The qualified name.
+#' @return Logical.
+#' @keywords internal
+#' @noRd
+r8_trait_registered <- function(name) .Call(wrap__r8_trait_registered, name)
+
 #' Whether a type is registered.
 #'
 #' @param name Character: The qualified name.
@@ -1836,11 +1844,22 @@ write_table_file <- function(columns, path, label, format, delimiter, descriptor
 #'
 #' @param package Character: The package.
 #' @return List: `token`, the load's, for `r8_load_fail()` or `r8_load_end()`;
-#'   and, for each impl withdrawn, `trait_name` and `key`, the text of its
-#'   key.
+#'   and `impls`, a list of `trait_name` and `key`, the text of its key, of
+#'   each impl withdrawn.
 #' @keywords internal
 #' @noRd
 r8_load_begin <- function(package) .Call(wrap__r8_load_begin, package)
+
+#' Takes the traits, the functions, and the impls of a package out of the
+#' registry, for the evaluation of its code in a new namespace
+#' (`Registry::set_aside()`).
+#'
+#' @param package Character: The package.
+#' @return List: `trait_name` and `key`, the text of its key, of each impl
+#'   taken.
+#' @keywords internal
+#' @noRd
+r8_load_aside <- function(package) .Call(wrap__r8_load_aside, package)
 
 #' Puts back the types, the traits, and the functions that the package had
 #' before the innermost load and its new version lacks

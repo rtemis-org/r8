@@ -1228,7 +1228,7 @@ new_trait <- function(
   env <- parent.frame()
   namespace <- declaring_namespace(env)
   claim_namespace(namespace, declaring_package(env))
-  held <- .r8_traits[[paste0(namespace, "::", name)]]
+  held <- registered_trait(paste0(namespace, "::", name))
   if (!is.null(held) && isTRUE(trait_ir(held)[["generic"]])) {
     held_method <- trait_ir(held)[["methods"]][[1L]][["name"]]
     if (endsWith(held_method, "<-")) {
@@ -2177,6 +2177,22 @@ with_record <- function(trait, namespace) {
   t[["ir"]] <- NULL
   structure(t, class = class(trait))
 } # /R8::with_record
+
+
+# %% registered_trait ----
+#' The trait of a name that the registry holds
+#'
+#' R's table also holds the traits that `begin_code()` set aside.
+#'
+#' @param qname Character: The qualified name.
+#'
+#' @return The trait object, or `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+registered_trait <- function(qname) {
+  if (r8_trait_registered(qname)) .r8_traits[[qname]]
+} # /R8::registered_trait
 
 
 # %% trait_ir ----

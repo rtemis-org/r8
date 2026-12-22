@@ -19,7 +19,7 @@
 use std::cell::RefCell;
 
 use extendr_api::prelude::*;
-use rtemis_r8::ir::ImplKey;
+use rtemis_r8::ir::{ImplDef, ImplKey};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::registry::SaveToken;
 
@@ -61,8 +61,8 @@ pub(crate) fn keep<T>(package: &str, slot: impl FnOnce(&mut Load) -> &mut Option
 ///
 /// @param package Character: The package.
 /// @return List: `token`, the load's, for `r8_load_fail()` or `r8_load_end()`;
-///   and, for each impl withdrawn, `trait_name` and `key`, the text of its
-///   key.
+///   and `impls`, a list of `trait_name` and `key`, the text of its key, of
+///   each impl withdrawn.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -80,11 +80,32 @@ fn r8_load_begin(package: crate::utf8::Utf8) -> List {
     });
     let impls = registry().withdraw(&package);
     crate::construct::record_registry_change();
+    list!(token = token as f64, impls = keys_of(&impls))
+}
+
+/// The impls `impls` as R's tables hold them: `trait_name`, and `key`, the text
+/// of each one's key.
+fn keys_of(impls: &[ImplDef]) -> List {
     list!(
-        token = token as f64,
         trait_name = (impls.iter().map(|i| i.r#trait.to_string())).collect::<Vec<_>>(),
         key = (impls.iter().map(|i| ImplKey::from(i).text())).collect::<Vec<_>>()
     )
+}
+
+/// Takes the traits, the functions, and the impls of a package out of the
+/// registry, for the evaluation of its code in a new namespace
+/// (`Registry::set_aside()`).
+///
+/// @param package Character: The package.
+/// @return List: `trait_name` and `key`, the text of its key, of each impl
+///   taken.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_load_aside(package: crate::utf8::Utf8) -> List {
+    let impls = registry().set_aside(&package);
+    crate::construct::record_registry_change();
+    keys_of(&impls)
 }
 
 /// Puts back the types, the traits, and the functions that the package had
@@ -187,6 +208,7 @@ fn r8_load_end(token: f64) -> Robj {
 extendr_module! {
     mod load;
     fn r8_load_begin;
+    fn r8_load_aside;
     fn r8_load_reinstate;
     fn r8_load_fail;
     fn r8_load_end;

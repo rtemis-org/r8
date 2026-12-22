@@ -15,9 +15,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::compiled::Snapshot;
 use crate::ir::{
-    DeclError, FunctionDef, ImplDef, TraitDef, TypeDef, check_default_cycles, check_defaults,
-    check_document_records, check_extends, check_function, check_tags, check_trait, check_type,
-    trait_defaults,
+    DeclError, FunctionDef, ImplDef, IrDocument, TraitDef, TypeDef, check_default_cycles,
+    check_defaults, check_document_records, check_extends, check_function, check_tags, check_trait,
+    check_type, trait_defaults,
 };
 use crate::name::{Name, QualifiedName};
 use crate::record::{self, Declaration, DeclarationRef, Entry};
@@ -171,6 +171,21 @@ struct Saved {
     token: u64,
     documents: Arc<DocumentSet>,
     owners: HashMap<String, Owner>,
+    aside: Aside,
+}
+
+/// The traits and the functions that `set_aside()` took of each package, with
+/// their namespaces.
+type Aside = HashMap<String, Vec<(Name, Declaration)>>;
+
+/// The name that `d` declares; an impl declares none.
+fn declared_name(d: &Declaration) -> Option<&Name> {
+    match d {
+        Declaration::Type(t) => Some(t.name()),
+        Declaration::Trait(t) => Some(&t.name),
+        Declaration::Function(f) => Some(&f.name),
+        Declaration::Impl(_) => None,
+    }
 }
 
 #[derive(Default)]
@@ -178,6 +193,7 @@ struct State {
     /// The declarations and their compiled types.
     snapshot: Arc<Snapshot>,
     owners: HashMap<String, Owner>,
+    aside: Aside,
     saved: Vec<Saved>,
     generation: u64,
     next_token: u64,
@@ -999,8 +1015,8 @@ impl Registry {
         })))
     }
 
-    /// Saves the documents and the owners, which `restore()` brings back and
-    /// `release()` discards; saves nest.
+    /// Saves the documents, the owners, and what `set_aside()` holds, which
+    /// `restore()` brings back and `release()` discards; saves nest.
     pub fn save(&self) -> SaveToken {
         let mut state = self.state();
         state.next_token += 1;
@@ -1009,6 +1025,7 @@ impl Registry {
             token,
             documents: Arc::clone(state.snapshot.document_set()),
             owners: state.owners.clone(),
+            aside: state.aside.clone(),
         };
         state.saved.push(saved);
         SaveToken(token)
@@ -1036,24 +1053,55 @@ impl Registry {
         impls
     }
 
+    /// `package -> the impls taken`: takes the traits, the functions, and the
+    /// impls of the namespaces that `package` owns out of the registry, for
+    /// the evaluation of the package's code in a new namespace, which declares
+    /// them again one at a time. The registry holds the traits and the
+    /// functions aside, for `reinstate()`, until the package registers; the
+    /// types stay, since live values read them.
+    /// spec: R8/class-system#registry
+    pub fn set_aside(&self, package: &str) -> Vec<ImplDef> {
+        let mut state = self.state();
+        let mut impls = Vec::new();
+        for ns in state.namespaces_of(package) {
+            let Ok(ns) = Name::new(&ns) else { continue };
+            let methods = |d: &IrDocument| {
+                !(d.traits.is_empty() && d.functions.is_empty() && d.impls.is_empty())
+            };
+            if !state.docs().namespace(&ns).is_some_and(methods) {
+                continue;
+            }
+            let Some(doc) = state.docs_mut().take_methods(&ns) else {
+                continue;
+            };
+            state.bump_generation();
+            let held = state.aside.entry(package.to_string()).or_default();
+            let taken = (doc.traits.into_iter().map(Declaration::Trait))
+                .chain(doc.functions.into_iter().map(Declaration::Function));
+            for d in taken {
+                held.retain(|(n, h)| !(n == &ns && declared_name(h) == declared_name(&d)));
+                held.push((ns.clone(), d));
+            }
+            impls.extend(doc.impls);
+        }
+        impls
+    }
+
     /// `package -> nothing`: puts back, unchecked, the types, the traits, and
-    /// the functions of `package` that the most recent save holds and its new
-    /// version lacks: live values, the structs that extend a type, and the
-    /// impls of other packages read them. A name that the new version
-    /// declares, as whichever kind, stays the new version's, and an impl
-    /// does not return.
+    /// the functions of `package` that the most recent save holds, and those
+    /// that `set_aside()` holds, and that its new version lacks: live values,
+    /// the structs that extend a type, and the impls of other packages read
+    /// them. A name that the new version declares, as whichever kind, stays
+    /// the new version's, and an impl does not return. Nothing of the package
+    /// stays aside.
     /// spec: R8/class-system#registry
     pub fn reinstate(&self, package: &str) {
         let mut state = self.state();
-        let Some(saved) = state.saved.last().map(|s| Arc::clone(&s.documents)) else {
-            return;
-        };
+        let saved = state.saved.last().map(|s| Arc::clone(&s.documents));
+        let aside = state.aside.remove(package).unwrap_or_default();
         for ns in state.namespaces_of(package) {
-            let Some(doc) = (saved.documents().iter()).find(|d| d.namespace.as_str() == ns) else {
-                continue;
-            };
-            let ns = &doc.namespace;
-            let declared: HashSet<Name> = (state.docs().namespace(ns).into_iter())
+            let declared: HashSet<Name> = (state.docs().documents().iter())
+                .filter(|d| d.namespace.as_str() == ns)
                 .flat_map(|d| {
                     (d.types.iter().map(TypeDef::name))
                         .chain(d.traits.iter().map(|t| &t.name))
@@ -1061,18 +1109,27 @@ impl Registry {
                 })
                 .cloned()
                 .collect();
-            let left = (doc.types.iter().map(|t| Declaration::Type(t.clone())))
-                .chain((doc.traits.iter()).map(|t| Declaration::Trait(t.clone())))
-                .chain((doc.functions.iter()).map(|f| Declaration::Function(f.clone())));
-            for d in left {
-                let name = match &d {
-                    Declaration::Type(t) => t.name(),
-                    Declaration::Trait(t) => &t.name,
-                    Declaration::Function(f) => &f.name,
-                    Declaration::Impl(_) => continue,
-                };
-                if !declared.contains(name) {
-                    state.put_unchecked(ns, d);
+            let docs = saved.iter().flat_map(|s| s.documents());
+            let mut left: Vec<(Name, Declaration)> = docs
+                .filter(|d| d.namespace.as_str() == ns)
+                .flat_map(|d| {
+                    (d.types.iter().map(|t| Declaration::Type(t.clone())))
+                        .chain(d.traits.iter().map(|t| Declaration::Trait(t.clone())))
+                        .chain(d.functions.iter().map(|f| Declaration::Function(f.clone())))
+                        .map(|x| (d.namespace.clone(), x))
+                })
+                .collect();
+            for (n, d) in aside.iter().filter(|(n, _)| n.as_str() == ns) {
+                if !left
+                    .iter()
+                    .any(|(_, l)| declared_name(l) == declared_name(d))
+                {
+                    left.push((n.clone(), d.clone()));
+                }
+            }
+            for (n, d) in left {
+                if declared_name(&d).is_some_and(|name| !declared.contains(name)) {
+                    state.put_unchecked(&n, d);
                 }
             }
         }
@@ -1089,6 +1146,7 @@ impl Registry {
         let changed = !Arc::ptr_eq(&s.documents, state.snapshot.document_set());
         state.snapshot = Arc::new(Snapshot::new(s.documents));
         state.owners = s.owners;
+        state.aside = s.aside;
         if changed {
             state.bump_generation();
         }

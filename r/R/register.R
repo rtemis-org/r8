@@ -18,6 +18,10 @@
 # arguments of `registerS3method()`. A registration within it holds its own.
 .r8_loading <- new.env(parent = emptyenv())
 
+# The S3 methods of the impls that `begin_code()` took out of R's tables, by
+# package, as `withdraw_impls()` gives them, until the package registers.
+.r8_code_methods <- new.env(parent = emptyenv())
+
 # The packages whose `onUnload` hook clears their pointers.
 .r8_unload_hooks <- new.env(parent = emptyenv())
 
@@ -35,9 +39,13 @@
 #' types, traits, and typed functions that it lacks stay, for the values and
 #' the packages that use them. R keeps the compiled code of the first load of a
 #' version: a session that loads a compiled version, then another, then the
-#' first again runs the compiled code of the second. `pkgload::load_all()` runs
-#' the package's code before `.onLoad()`, so that its declarations are checked
-#' beside those of the earlier load.
+#' first again runs the compiled code of the second.
+#'
+#' `pkgload::load_all()` runs the package's code before `.onLoad()`. The first
+#' declaration of that code takes out the impls of the earlier load, and holds
+#' its traits and typed functions aside until `r8register()` ends the
+#' replacement. A load that fails midway leaves the package's types and what its
+#' code declared before the failure, and the next load begins again from there.
 #'
 #' `r8register()` is the last call of `.onLoad()`. A registration that signals
 #' an error, or a warning that a handler turns into one, brings back what R8
@@ -249,12 +257,48 @@ begin_load <- function(pkg) {
   assign("methods", list(), envir = .r8_loading)
   load[["withdrawn"]] <- withdraw_impls(
     pkg,
-    begun[["trait_name"]],
-    begun[["key"]]
+    begun[["impls"]]
   )
+  load[["withdrawn"]] <- c(.r8_code_methods[[pkg]], load[["withdrawn"]])
   done <- TRUE
   load
 } # /R8::begin_load
+
+
+# %% begin_code ----
+#' Begin the replacement of a package by the evaluation of its code
+#'
+#' `pkgload::load_all()` evaluates a package's declarations in a new namespace,
+#' where each is checked at once, before `r8register()` runs. The first
+#' declaration in such a namespace takes the package's impls out of the
+#' registry and of R's tables, and holds its traits and typed functions aside
+#' (`r8_load_aside()`), so that a declaration is checked against the package's
+#' types and the declarations of the new code. `r8register()` ends the
+#' replacement. Nothing changes where another copy of the package is loaded,
+#' where R8 holds nothing of the package, and for R8 itself, whose traits the
+#' core holds before R8's own `.onLoad()` declares their generics.
+#'
+#' @param ns Environment: The namespace, whose table is new.
+#' @param pkg Character: The package.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+begin_code <- function(ns, pkg) {
+  if (
+    !identical(ns, topenv()) &&
+      length(r8_package_namespaces(pkg)) > 0L &&
+      identical(.getNamespace(pkg), ns)
+  ) {
+    suspendInterrupts({
+      methods <- withdraw_impls(pkg, r8_load_aside(pkg))
+      held <- c(.r8_code_methods[[pkg]], methods)
+      assign(pkg, held, envir = .r8_code_methods)
+    })
+  }
+  invisible(NULL)
+} # /R8::begin_code
 
 
 # %% withdraw_impls ----
@@ -265,8 +309,8 @@ begin_load <- function(pkg) {
 #' declares in the type's namespace alone.
 #'
 #' @param pkg Character: The package.
-#' @param trait_names,keys Character: The trait and the key of each impl that
-#'   the registry withdrew.
+#' @param impls List: `trait_name` and `key` of each impl that the registry
+#'   withdrew.
 #'
 #' @return List: For each S3 method that these impls gave R, a list of the
 #'   `name` of its generic, the generic's `package`, the `position` it serves,
@@ -274,7 +318,9 @@ begin_load <- function(pkg) {
 #'
 #' @keywords internal
 #' @noRd
-withdraw_impls <- function(pkg, trait_names, keys) {
+withdraw_impls <- function(pkg, impls) {
+  trait_names <- impls[["trait_name"]]
+  keys <- impls[["key"]]
   methods <- list()
   for (i in seq_along(keys)) {
     generics <- unclass(.r8_traits[[trait_names[[i]]]])[["generics"]]
@@ -442,6 +488,7 @@ end_load <- function(load) {
   if (unwrap(r8_load_end(load[["token"]]))) {
     r8_clear_external_ptrs(as.list(load[["ptrs"]]))
   }
+  assign(load[["package"]], NULL, envir = .r8_code_methods)
   invisible(NULL)
 } # /R8::end_load
 

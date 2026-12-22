@@ -250,3 +250,38 @@ fn a_new_version_of_a_package_is_checked_without_the_earlier_one() {
     );
     assert!(docs.stale_types().is_empty());
 }
+
+#[test]
+fn the_code_of_a_new_namespace_is_checked_without_the_earlier_methods() {
+    let r = Registry::new();
+    let first = package(&algo("Algo"), &impl_json("pa::Algo", "pa::A"));
+    assert_eq!(declare(&r, &first), Vec::<String>::new());
+    let traits = |r: &Registry| -> Vec<String> {
+        let docs = r.snapshot();
+        let all = docs.documents().iter().flat_map(|d| &d.traits);
+        all.map(|t| t.name.to_string()).collect()
+    };
+    // The earlier trait would refuse the new one, which has its method.
+    assert_eq!(r.set_aside("pkg_pa").len(), 1);
+    assert!(r.snapshot().find(&q("pa::A")).is_some());
+    assert_eq!(traits(&r), Vec::<String>::new());
+    // Code that fails here leaves the types; the next code begins again.
+    let new = package(&algo("Mid"), "");
+    assert_eq!(declare(&r, &new), Vec::<String>::new());
+    assert_eq!(r.set_aside("pkg_pa").len(), 0);
+    let new = package(&algo("New"), &impl_json("pa::New", "pa::B"));
+    assert_eq!(declare(&r, &new), Vec::<String>::new());
+    // A registration that fails keeps what is aside; one that succeeds puts
+    // back the traits that the new code lacks.
+    let token = r.save();
+    r.withdraw("pkg_pa");
+    r.reinstate("pkg_pa");
+    r.restore(token).unwrap();
+    assert_eq!(traits(&r), ["New"]);
+    let token = r.save();
+    r.withdraw("pkg_pa");
+    assert_eq!(declare(&r, &new), Vec::<String>::new());
+    r.reinstate("pkg_pa");
+    r.release(token).unwrap();
+    assert_eq!(traits(&r), ["New", "Algo", "Mid"]);
+}

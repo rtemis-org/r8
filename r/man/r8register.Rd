@@ -26,11 +26,17 @@ again and makes its types, traits, and impls available. Registering a
 package again replaces its declarations. A version of the package without an
 impl that the session holds from an earlier one takes the impl out; the
 types, traits, and typed functions that it lacks stay, for the values and
-the packages that use them. \code{pkgload::load_all()} runs the package's code
-before \code{.onLoad()}, so that its declarations are checked beside those of the
-earlier load.
+the packages that use them. R keeps the compiled code of the first load of a
+version: a session that loads a compiled version, then another, then the
+first again runs the compiled code of the second.
 }
 \details{
+\code{pkgload::load_all()} runs the package's code before \code{.onLoad()}. The first
+declaration of that code takes out the impls of the earlier load, and holds
+its traits and typed functions aside until \code{r8register()} ends the
+replacement. A load that fails midway leaves the package's types and what its
+code declared before the failure, and the next load begins again from there.
+
 \code{r8register()} is the last call of \code{.onLoad()}. A registration that signals
 an error, or a warning that a handler turns into one, brings back what R8
 held before it: no declaration for a package's first registration, and the

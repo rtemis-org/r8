@@ -176,6 +176,146 @@ scenario(
 )
 
 scenario(
+  "B13",
+  "a developer changes what a package declares between two loads",
+  situation = "A developer moves a tag value to another type, requires a field, renames a trait and a type, or leaves out a child of a changed struct, and runs load_all() again. The session also holds pb, which implements a trait of pa, and a trait of its own for a type of pa. One of the loads fails midway.",
+  risk = "R8 refuses the new code for what the earlier code declared, until R restarts, or keeps the methods that the new code lacks.",
+  result = "Each load gives what a fresh session gives, for pa and for pb. After a load that failed midway, the values and the methods of pb still answer, and the next load works.",
+  how = "installed",
+  code = {
+    skip_unless_packages()
+    skip_if_not_installed("pkgload")
+    struct <- function(name, fields = "x = R8::type_double()", more = "") {
+      form <- "%s <- R8::new_struct('%s', fields = list(%s)%s)"
+      sprintf(form, name, name, fields, more)
+    }
+    trait <- function(name, method, more = "") {
+      form <- "%s <- R8::new_trait('%s', methods = list(%s = R8::trait_method(R8::params(x)))%s)"
+      sprintf(form, name, name, method, more)
+    }
+    impl <- function(name, type, method, text, more = "") {
+      form <- "R8::impl(%s, target = %s, methods = list(%s = function(x) '%s')%s)"
+      sprintf(form, name, type, method, text, more)
+    }
+    tagged <- ", tag_value = 'a'"
+    base <- c(
+      struct("Point"),
+      struct("Wide", "x = R8::type_double(), w = R8::type_double()"),
+      trait("Shown", "shown"),
+      impl("Shown", "Wide", "shown", "pa"),
+      "size <- R8::generic('size', R8::params(x))",
+      "R8::implement(size, Wide) <- function(x) 'pa'"
+    )
+    source <- function(code) {
+      exports <- sub(" <- .*", "", grep("^[A-Za-z]+ <- ", code, value = TRUE))
+      write_package(tempfile("src"), "pa", code, exports)
+    }
+    algo <- trait("Algo", "run", ", tag = 'algorithm'")
+    first <- source(c(
+      base,
+      struct("Child", "y = R8::type_double()", ", extends = Point"),
+      struct("Early"),
+      algo,
+      impl("Algo", "Point", "run", "one", tagged),
+      trait("Sized", "area"),
+      impl("Sized", "Point", "area", "one"),
+      trait("Old", "describe"),
+      impl("Old", "Point", "describe", "one"),
+      trait("Turned", "rev"),
+      impl("Turned", "Point", "rev", "one")
+    ))
+    changed <- c(
+      struct("Point", "x = R8::type_double(), z = R8::type_double()"),
+      base[-1L],
+      struct("Late"),
+      algo,
+      impl("Algo", "Wide", "run", "two", tagged),
+      trait("Sized", "area", ", required_fields = list(w = R8::type_double())"),
+      impl("Sized", "Wide", "area", "two"),
+      trait("New", "describe"),
+      impl("New", "Wide", "describe", "two"),
+      trait("Turned", "rev")
+    )
+    second <- source(changed)
+    broken <- source(c(changed, "stop('midway')"))
+    lib <- install_version(first)
+    pb <- install_version(
+      write_package(
+        tempfile("src"),
+        "pb",
+        c(
+          struct("Own"),
+          impl("pa::Shown", "Own", "shown", "pb"),
+          trait("Ours", "ours"),
+          impl("Ours", "pa::Wide", "ours", "pb")
+        ),
+        c("Own", "Ours"),
+        imports = "pa"
+      ),
+      lib
+    )
+    load <- function(label, path) {
+      sprintf(
+        "say('%s', tryCatch({pkgload::load_all(%s, quiet = TRUE); 'loaded'}, error = function(e) paste('failed', conditionMessage(e))))",
+        label,
+        deparse(path)
+      )
+    }
+    calls <- c(
+      "p <- pa::Point(x = 2, z = 3)",
+      "w <- pa::Wide(x = 2, w = 3)",
+      "say('two', c(pa::Algo@run(w), pa::Sized@area(w), pa::New@describe(w)))",
+      "say('run', pa::Algo@run(p))",
+      "say('rev', rev(p))",
+      "say('late', pa::Late(x = 1))",
+      "say('shown', c(pa::Shown@shown(w), pa::Shown@shown(pb::Own(x = 1))))",
+      "say('ours', pb::Ours@ours(w))",
+      "say('size', pa::size(w))"
+    )
+    libs <- c(pb, lib)
+    fresh <- said(
+      libs,
+      c(load("load", second), "invisible(loadNamespace('pb'))", calls)
+    )
+    expect_said(
+      fresh,
+      load = "^loaded$",
+      two = "^two two two *$",
+      shown = "^pa pb *$",
+      ours = "^pb$"
+    )
+    out <- said(
+      libs,
+      c(
+        load("first", first),
+        "invisible(loadNamespace('pb'))",
+        "q <- pa::Point(x = 1)",
+        "v <- pa::Wide(x = 1, w = 1)",
+        "say('one', rev(q))",
+        load("broken", broken),
+        "Mine <- R8::new_struct('Mine', fields = list(x = R8::type_double()))",
+        "say('midway', q)",
+        "say('midway ours', pb::Ours@ours(v))",
+        load("load", second),
+        calls,
+        "say('mine', Mine(x = 1))",
+        "say('old', q)"
+      )
+    )
+    expect_identical(out[names(fresh)], fresh[names(fresh)])
+    expect_said(
+      out,
+      one = "^one$",
+      broken = "^failed .*midway",
+      midway = "Point",
+      `midway ours` = "^pb$",
+      mine = "Mine",
+      old = "Point"
+    )
+  }
+)
+
+scenario(
   "B4",
   "a package that masks a function of R is refused",
   situation = "A package defines a function named as one of R that its generics call, such as `.Call`.",

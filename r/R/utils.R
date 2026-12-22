@@ -741,6 +741,7 @@ declaring_namespace <- function(env) {
         table <- new.env(parent = emptyenv())
         table[["entries"]] <- list()
         assign(".__r8__", table, envir = top)
+        begin_code(top, pkg)
       }
       table[["namespace"]] <- ns
     }
