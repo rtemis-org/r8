@@ -8,6 +8,7 @@ use extendr_api::prelude::*;
 use extendr_ffi::{
     INTEGER, LOGICAL, R_NaString, R_xlen_t, REAL, SEXP, SEXPTYPE, STRING_ELT, TYPEOF,
 };
+use rtemis_r8::access::micros_nearest;
 use rtemis_r8_io::memory::{ReadMemory, Source};
 use rtemis_r8_io::parquet::{Column as Out, Parquet, ParquetError, TextColumn, write_parquet};
 use rtemis_r8_io::{MISSING_DATETIME, MISSING_INTEGER};
@@ -232,10 +233,7 @@ pub(super) fn parquet_cells(
                 ),
                 Form::DateTime => Held::Micros(
                     (0..rows)
-                        .map(|i| {
-                            v.number(i)
-                                .map_or(MISSING_DATETIME, |s| (s * 1e6).round() as i64)
-                        })
+                        .map(|i| v.number(i).map_or(MISSING_DATETIME, micros_nearest))
                         .collect(),
                 ),
                 Form::Civil => Held::Civil(

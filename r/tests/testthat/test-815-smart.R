@@ -419,6 +419,61 @@ test_that("r8set_types() keeps the instants and the zone of a column of date-tim
   expect_identical(attr(x$at, "tzone"), "America/New_York")
 })
 
+test_that("a date-time below the microsecond is refused by a read, as r8to_raven() refuses it", {
+  below <- .POSIXct(c(1, 1.0000005), tz = "UTC")
+  raw <- data.frame(at = below, n = c("1", "2"))
+  for (call in list(
+    quote(r8set_types(raw, types = list(at = type_posixct(zone = "UTC")))),
+    quote(r8set_types(raw, types = list(at = type_character()))),
+    quote(r8set_types(raw, types = list(n = type_integer()))),
+    quote(r8infer(raw)),
+    quote(r8to_raven(raw))
+  )) {
+    e <- expect_error(eval(call), class = "r8_value_error")
+    expect_identical(e$problems$code, "not_microsecond")
+  }
+  # So is a date between two days.
+  e <- expect_error(
+    r8infer(data.frame(d = .Date(1.5))),
+    class = "r8_value_error"
+  )
+  expect_identical(
+    e$problems$code,
+    tryCatch(r8to_raven(data.frame(d = .Date(1.5))), error = identity)$problems$code
+  )
+  # A type that rounds takes it, as r8to_raven() does.
+  rounds <- list(at = type_posixct(zone = "UTC", round_to_microsecond = TRUE))
+  expect_identical(
+    r8set_types(raw, types = rounds, verbosity = 0L)$at,
+    r8to_raven(raw, types = rounds, verbosity = 0L)$at
+  )
+  # A value of `recode_in` is whole too, where the type is inferred as well.
+  texts <- data.frame(at = c(rep("2026-01-31T10:00:00Z", 20L), "soon"))
+  for (types in list(NULL, list(at = type_posixct_open()))) {
+    expect_error(
+      r8set_types(
+        texts,
+        types = types,
+        infer_types = "smart",
+        recode_in = list(at = c(soon = below[[2L]])),
+        verbosity = 0L
+      ),
+      class = "r8_error_recode_not_admitted"
+    )
+  }
+  # A missing code names a date-time beyond the range of the type.
+  far <- data.frame(
+    at = as.POSIXct(c("2026-01-31", "9999-12-31"), tz = "UTC")
+  )
+  x <- r8set_types(
+    far,
+    types = list(at = type_posixct(zone = "UTC", na = TRUE)),
+    na_strings_in = list(at = "9999-12-31T00:00:00Z"),
+    verbosity = 0L
+  )
+  expect_identical(is.na(x$at), c(FALSE, TRUE))
+})
+
 test_that("r8set_types() refuses a data frame with row names, as R8 does", {
   x <- data.frame(n = c("1", "2"), row.names = c("a", "b"))
   refuses_file(

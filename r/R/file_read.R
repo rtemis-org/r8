@@ -1333,6 +1333,12 @@ check_recoded_values <- function(recoded, recode_in, declared) {
   types <- declared[["types"]]
   for (key in names(recode_in)) {
     type <- types[[key]]
+    # A column without a declared type takes a whole date or date-time.
+    if (is.null(type) && inherits(recode_in[[key]], "POSIXct")) {
+      type <- type_posixct_open()
+    } else if (is.null(type) && inherits(recode_in[[key]], "Date")) {
+      type <- type_date()
+    }
     # The levels of a factor are checked as the file is read.
     if (is.null(type) || identical(column_kind(type), "factor")) {
       next

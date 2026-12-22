@@ -8,6 +8,7 @@ use extendr_ffi::{
     Rf_allocVector, Rf_mkCharLenCE, Rf_protect, Rf_unprotect, SET_STRING_ELT, SEXP, SEXPTYPE,
     STRING_ELT, TYPEOF, cetype_t,
 };
+use rtemis_r8::access::micros_nearest;
 use rtemis_r8::canonical::{date_text, datetime_text};
 use rtemis_r8_io::{
     Cells, Column, Kind, Limits, MISSING_DATETIME, MISSING_INTEGER, Scalar, Stored, Texts,
@@ -209,7 +210,7 @@ pub(super) fn scalar(x: &Robj, i: usize, kind: &Kind) -> Option<Scalar> {
             .and_then(|s| s.get(i).map(|t| Scalar::Text(t.to_string()))),
         Kind::Date if x.inherits("Date") => number().map(|v| Scalar::Date(v as i32)),
         Kind::DateTime if x.inherits("POSIXct") => {
-            number().map(|v| Scalar::DateTime((v * 1e6).round() as i64))
+            number().map(|v| Scalar::DateTime(micros_nearest(v)))
         }
         Kind::Civil if x.inherits(CIVIL) => number()
             .filter(|v| v.fract() == 0.0)
@@ -378,7 +379,7 @@ impl Vector {
                 },
                 Form::DateTime => match self.number(i) {
                     None => Stored::Missing,
-                    Some(s) => Stored::DateTime((s * 1e6).round() as i64),
+                    Some(s) => Stored::DateTime(micros_nearest(s)),
                 },
                 // R8 holds whole microseconds.
                 Form::Civil => match self.number(i) {
@@ -465,7 +466,7 @@ impl Cells for Vector {
                 },
                 Form::DateTime => match self.number(row) {
                     None => return false,
-                    Some(s) => out.push_str(&datetime_text((s * 1e6).round() as i64)),
+                    Some(s) => out.push_str(&datetime_text(micros_nearest(s))),
                 },
                 Form::Civil => match self.number(row) {
                     None => return false,

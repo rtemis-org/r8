@@ -368,6 +368,74 @@ check_file_types <- function(types, columns) {
 } # /check_file_types
 
 
+# %% whole_instants ----
+#' The columns of a table with whole dates and date-times
+#'
+#' A read holds a date as whole days and a date-time as whole microseconds. A
+#' date between two days (`not_integer`) and a date-time below the microsecond
+#' (`not_microsecond`) are refused as [r8to_raven()] refuses them, and a
+#' date-time of a type with `round_to_microsecond = TRUE` is rounded as
+#' [r8to_raven()] rounds it. A date-time beyond the range of [type_posixct()]
+#' passes as given, since a missing code may name it. spec: R8/io#the-package
+#'
+#' @param columns Named list of vectors.
+#' @param types Named list: The declared types of columns, or `NULL`.
+#'
+#' @return `columns`; signals `r8_value_error`.
+#'
+#' @keywords internal
+#' @noRd
+whole_instants <- function(columns, types) {
+  at <- names(columns)[
+    vapply(columns, inherits, NA, what = c("Date", "POSIXct"))
+  ]
+  if (length(at) == 0L) {
+    return(columns)
+  }
+  # The largest magnitude of a date-time in seconds
+  # (`rtemis_r8::access::POSIXCT_MICROS`).
+  beyond <- lapply(columns[at], function(v) {
+    if (inherits(v, "POSIXct")) which(abs(as.numeric(v)) > (2^52 - 1) / 1e6)
+  })
+  given <- Map(function(v, far) replace(unname(v), far, NA), columns[at], beyond)
+  rounds <- at[vapply(at, function(k) rounds_to_microsecond(types[[k]]), NA)]
+  out <- r8to_raven(
+    list_frame(given),
+    types = if (length(rounds) > 0L) {
+      stats::setNames(
+        rep(
+          list(type_posixct_open(round_to_microsecond = TRUE, na = TRUE)),
+          length(rounds)
+        ),
+        rounds
+      )
+    },
+    verbosity = 0L
+  )
+  for (k in rounds) {
+    columns[[k]] <- replace(out[[k]], beyond[[k]], columns[[k]][beyond[[k]]])
+  }
+  columns
+} # /whole_instants
+
+
+# %% rounds_to_microsecond ----
+#' Whether a type rounds a date-time below the microsecond
+#'
+#' @param type An R8 field type, or `NULL`.
+#'
+#' @return Logical.
+#'
+#' @keywords internal
+#' @noRd
+rounds_to_microsecond <- function(type) {
+  if (identical(type[["kind"]], "option")) {
+    type <- type[["inner"]]
+  }
+  isTRUE(type[["round_to_microsecond"]])
+} # /rounds_to_microsecond
+
+
 # %% read_columns ----
 #' Read columns of a table in memory as the columns of a file
 #'
@@ -410,6 +478,7 @@ read_columns <- function(
   verbosity = 1L
 ) {
   keep_text_in <- check_column_names(keep_text_in, "keep_text_in")
+  columns <- whole_instants(columns, declared[["types"]])
   cell <- cell_arguments(
     infer_types,
     na_strings,
