@@ -1877,11 +1877,16 @@ register_impl <- function(entry) {
   type_name <- entry[["type_name"]]
   # A method of an existing generic that the host class already has.
   for (m in entry[["adopted"]]) {
-    fns[[m]] <- existing_method(
-      t[["generics"]][[m]],
-      m,
-      host_key_class(type_name)
-    )
+    class <- host_key_class(type_name)
+    fns[[m]] <- existing_method(t[["generics"]][[m]], m, class)
+    if (is.null(fns[[m]])) {
+      r8_fail(
+        "host_method_missing",
+        class_name = class,
+        method = m,
+        trait_name = t[["name"]]
+      )
+    }
   }
   install_impl(t, entry[["key"]], type_name, fns, entry[["adopted"]])
 } # /R8::register_impl

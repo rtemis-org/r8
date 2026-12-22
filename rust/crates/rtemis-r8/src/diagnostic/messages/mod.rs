@@ -24,7 +24,7 @@
 use std::fmt;
 
 use super::tables::{Check, Internal};
-use super::{Diagnostic, Kind, Severity, catalog};
+use super::{Diagnostic, Kind, Severity, Suggestion, catalog};
 use crate::diagnostic::call::{CallExpr, variable};
 use crate::problem::Syntax;
 
@@ -585,6 +585,10 @@ pub trait Message {
     /// The text of the message in the syntax `s`: its headline, and the lines
     /// that follow it.
     fn text(&self, s: &dyn Syntax) -> String;
+    /// What the reader can do, where the message suggests it.
+    fn suggestions(&self) -> Vec<Suggestion> {
+        Vec::new()
+    }
     /// The message as a host prints it in the syntax `s`: its record's
     /// headline with its code, and the lines that follow
     /// ([`Diagnostic::render`]).
@@ -621,7 +625,7 @@ impl Diagnostic {
             detail,
             expected: None,
             received: None,
-            suggestions: Vec::new(),
+            suggestions: m.suggestions(),
             problems: Vec::new(),
             cause: None,
         }
@@ -655,7 +659,8 @@ macro_rules! fact_name {
 /// ```
 ///
 /// A fact whose name in the host is no Rust name is written after its type:
-/// `type_name: String = "type"`. The block gives each message's struct, its
+/// `type_name: String = "type"`. The suggestions of a message follow its text as
+/// `, suggests [...]`. The block gives each message's struct, its
 /// [`Message`], `KEYS`, the keys of the module's messages, and `from_facts()`,
 /// the module's arm of [`from_facts()`].
 ///
@@ -675,7 +680,7 @@ macro_rules! messages {
         }
         $(same_lengths($($each:ident),+ $(,)?))*
         $(same_count($values:ident by $counts:ident))*
-        |$m:ident, $s:ident| $text:expr;
+        |$m:ident, $s:ident| $text:expr $(, suggests $suggestions:expr)?;
     )*) => {
         $(
             $(#[$doc])*
@@ -718,6 +723,10 @@ macro_rules! messages {
                     let $m = self;
                     $text
                 }
+                $(fn suggestions(&self) -> Vec<$crate::diagnostic::Suggestion> {
+                    let $m = self;
+                    $suggestions.map($crate::diagnostic::Suggestion::words).to_vec()
+                })?
             }
         )*
 
@@ -884,7 +893,7 @@ mod tests {
                 "`{key}` is no record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 285);
+        assert_eq!(seen.len(), 286);
     }
 
     /// A document's unregistered types are worded by namespace, each in one

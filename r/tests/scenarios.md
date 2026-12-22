@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 96 files of 1172 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 96 files of 1178 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -32,16 +32,16 @@ What each feature does, in 96 files of 1172 tests. The runtime has its own tests
 | `test-125-params.R` | The parameters of generics and trait methods, with their types and defaults: params(), arg(), return types, and impl_method(). | 21 |
 | `test-126-typed.R` | Generics whose arguments and results have types, which each call checks. | 24 |
 | `test-127-replacement.R` | Generics that replace a part of a value, such as label(x) <- "a". | 10 |
-| `test-128-host.R` | Methods for classes of R, such as data.frame, matrix, and lm. | 19 |
+| `test-128-host.R` | Methods for classes of R, such as data.frame, matrix, and lm. | 23 |
 | `test-129-standard.R` | The standard traits: the text of a value (Display, Debug, and Print), order (PartialOrd), dimensions (Shape), and conversion (From). | 14 |
 | `test-130-functions.R` | Typed functions: new_function(), the check of arguments and results in the function's own frame, rules over parameters, and the declaration. | 21 |
 | `test-131-format.R` | How types, fields, rules, and the other objects of a declaration print. | 9 |
 | `test-132-text.R` | The text of values at the console: the layout of a value without a method of its own, colors, and the output types. | 16 |
-| `test-133-integrate.R` | The text of values in documents and notebooks: knitr, repr, and pillar. | 5 |
+| `test-133-integrate.R` | The text of values in documents and notebooks: knitr, repr, and pillar. | 6 |
 | `test-134-conformance.R` | The same behavior of a type with fields of every kind, stored by R and by Rust. | 1 |
 | `test-135-rds.R` | Files with a checksum: `r8write_rds()` and `r8read_rds()`. | 7 |
 | `test-136-sharing.R` | What a value shares with the code around it: a vector or a data frame given, and what a read gives, are not copied, and R's own functions and data.table's change no value. | 9 |
-| `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 58 |
+| `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 59 |
 | `test-138-filter.R` | Rules that choose the rows of tables: what is kept, what is refused, and rules as values. The conformance corpus has the semantics of each operator. | 13 |
 | `test-139-columns.R` | The functions on tables that change columns and order rows: r8set(), r8drop(), r8rename(), and r8sort(). | 26 |
 | `test-140-check.R` | Checks: r8check() holds a table against a type, rules, or both and reports what it finds, and r8validate() requires. | 15 |
@@ -107,7 +107,7 @@ What each feature does, in 96 files of 1172 tests. The runtime has its own tests
 
 ## Scenarios
 
-What happens to a user: 154 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
+What happens to a user: 156 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
 
 ### A. One session: a user declares a type again at the console
 
@@ -214,6 +214,8 @@ What happens to a user: 154 scenarios, of which 1 are open, since what R8 is to 
 | E22 | a package with Rust code is updated and changes a unit | pa 2.0.0 declares x in millimeters, where pa 1.0.0 gave no unit. | pb takes the number as it did before. | pb loads with a warning that names the unit, and its functions that read the type are errors. | installed packages |
 | E23 | a saved value of Rust is read after its package changed the type | A user saves a value whose fields Rust holds. pa 2.0.0 reorders the fields, at the same version of the type, and the user reads the value. | The Rust code takes one field for another: the numbers are wrong. | The fields read by their names, without pa too. The Rust code of pa 2.0.0 is not given the value, and r8update() makes one that it takes. | installed packages |
 | E24 | Rust code reads a changed type of another package only where that is safe | The Rust code of pb was compiled when a type of pa had other fields or bounds. pa declares the type again, as it does under load_all(). | The code reads another field than it means, or a value that its checks never admitted. | Fields are found by name. A change that admits no new value is read; any other is an error that names it, and a warning when pb loads. | installed packages |
+| E25 | a package is updated and its Rust code drops a method that has a default | The Rust code of pa 1.0.0 implements three methods of a trait, one of them a method of base R's rev(). pa 2.0.0 implements one, and the trait has a default for the others. The user installs pa 2.0.0 and loads it in the same session. | The dropped methods still run the code of pa 1.0.0, or call code that is gone. | The dropped methods run the trait's defaults, and the method that stays runs the new code. | installed packages |
+| E27 | a package is updated and drops a method of base R that another package's impl takes | pb declares an impl of its trait for a class of pa, and the impl takes the class's method of base R's rev() from pa 1.0.0. pa 2.0.0 drops the method. | The class takes the trait's default without a word, and gives another result than it did for the developer of pb. | Loading pb is an error that names the class and the method, and says to load the package that defines it or to define it in the impl. pb loads once the method is there. | installed packages |
 
 ### F. Damage and misuse
 

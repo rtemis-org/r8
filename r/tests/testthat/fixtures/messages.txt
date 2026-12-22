@@ -4047,6 +4047,13 @@ class: r8_error_host_call_failed r8_called_error r8_error error condition
 kind: called
 R raised an error inside R8's service: object 'x' not found. [host_call_failed]
 
+## host_method_missing (error)
+class: r8_error_host_method_missing r8_declaration_error r8_error error condition
+kind: declaration
+The impl of `pa::Sized` for `hckit` takes `rev` from the class, which has no method of it. [host_method_missing]
+  Suggestion: load the package that defines the method before this one;
+              define `rev` in the impl, and install its package again
+
 ## pointer_null (error)
 class: r8_error_pointer_null r8_internal_error r8_error error condition
 kind: internal

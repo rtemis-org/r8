@@ -595,3 +595,74 @@ scenario(
     expect_true("after 5 " %in% out, info = info)
   }
 )
+
+scenario(
+  "E27",
+  "a package is updated and drops a method of base R that another package's impl takes",
+  situation = "pb declares an impl of its trait for a class of pa, and the impl takes the class's method of base R's rev() from pa 1.0.0. pa 2.0.0 drops the method.",
+  risk = "The class takes the trait's default without a word, and gives another result than it did for the developer of pb.",
+  result = "Loading pb is an error that names the class and the method, and says to load the package that defines it or to define it in the impl. pb loads once the method is there.",
+  how = "installed",
+  code = {
+    skip_unless_packages()
+    version_of <- function(version) {
+      own <- identical(version, "1.0.0")
+      path <- write_package(
+        tempfile("src"),
+        "pa",
+        c(
+          "frame <- function() 'frame'",
+          if (own) "rev.paframe <- function(x) 'own'"
+        ),
+        "frame",
+        version = version
+      )
+      if (own) {
+        namespace <- file.path(path, "NAMESPACE")
+        cat("S3method(rev, paframe)\n", file = namespace, append = TRUE)
+      }
+      install_version(path)
+    }
+    first <- version_of("1.0.0")
+    second <- version_of("2.0.0")
+    pb <- install_version(
+      write_package(
+        tempfile("src"),
+        "pb",
+        c(
+          "Turned <- R8::new_trait('Turned', methods = list(",
+          "  turn = R8::trait_method(R8::params(x)),",
+          "  rev = R8::trait_method(R8::params(x), default_impl = function(x) 'default')",
+          "))",
+          "R8::impl(Turned, target = R8::host_class('paframe', package = 'pa'), methods = list(turn = function(x) 'turned'))"
+        ),
+        "Turned",
+        imports = "pa"
+      ),
+      first
+    )
+    calls <- c(
+      "x <- structure(1, class = 'paframe')",
+      "loads <- function() tryCatch({ loadNamespace('pb'); 'loaded' }, error = conditionMessage)",
+      "say('first', loads())",
+      "say('listed', 'pb' %in% loadedNamespaces())",
+      "say('owner', paste0('<', R8:::r8_namespace_owner('pb'), '>'))",
+      "if (!'pb' %in% loadedNamespaces()) registerS3method('rev', 'paframe', function(x) 'given', envir = baseenv())",
+      "say('again', loads())",
+      "say('calls', c(pb::Turned@turn(x), rev(x)))"
+    )
+    expect_said(
+      said(c(first, pb), calls),
+      first = "^loaded$",
+      calls = "^turned own *$"
+    )
+    expect_said(
+      said(c(second, pb), calls),
+      first = "takes `rev` from the class, which has no method of it.*load the package that defines the method",
+      listed = "^FALSE$",
+      owner = "^<>$",
+      again = "^loaded$",
+      calls = "^turned given *$"
+    )
+  }
+)

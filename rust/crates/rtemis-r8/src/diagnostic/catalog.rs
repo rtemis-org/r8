@@ -242,6 +242,7 @@ pub static ENTRIES: &[Entry] = &[
     record("host_class_s4_unknown", Declaration, Severity::Error),
     record("host_class_s7_invalid", Declaration, Severity::Error),
     record("host_method_exists", Declaration, Severity::Error),
+    record("host_method_missing", Declaration, Severity::Error),
     record("host_method_s4", Declaration, Severity::Error),
     record("impl_argument_not_dispatched", Declaration, Severity::Error),
     record("impl_argument_twice", Declaration, Severity::Error),

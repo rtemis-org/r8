@@ -21,10 +21,10 @@
 0	host:r-io/src/rust/src:descriptions
 5	host:r-io/src/rust/src:raises
 29	host:r-io/src/rust/src:wording  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
-275	host:r/R:codes  # raised 2026-12-21: B-fix D1, an S4 generic whose dispatch reaches no S3 method is refused (trait_generic_s4)
+276	host:r/R:codes  # raised 2026-12-22: register_impl() raises host_method_missing, which only R can find
 136	host:r/R:descriptions  # raised 2026-12-21: format_line slice 3, the description of Display's format_line
 14	host:r/R:raises
-436	host:r/R:wording  # raised 2026-12-21: keys of the default implementations that an omitted method takes
+437	host:r/R:wording  # raised 2026-12-22: register_impl() raises host_method_missing, which only R can find
 105	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
 84	host:r/src/rust/src:raises
@@ -84,7 +84,7 @@
 56	r/R/table.R:descriptions
 9	r/R/text.R
 1	r/R/text.R:descriptions
-55	r/R/traits.R  # raised 2026-12-21: keys of the default implementations that an omitted method takes
+56	r/R/traits.R  # raised 2026-12-22: register_impl() raises host_method_missing, which only R can find
 13	r/R/types.R
 5	r/R/utils.R
 33	r/R/values.R  # raised 2026-12-19: The closings that R passes to a record count against R's wording until step 7

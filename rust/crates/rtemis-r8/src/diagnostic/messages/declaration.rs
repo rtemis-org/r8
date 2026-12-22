@@ -1323,6 +1323,25 @@ messages! {
         )
     };
 
+    /// An impl takes a method from its host class, which has no method of the
+    /// name in this session.
+    HostMethodMissing = "host_method_missing" {
+        /// The class.
+        class_name: String,
+        /// The method.
+        method: String,
+        /// The trait's qualified name.
+        trait_name: String,
+    }
+    |m, s| format!(
+        "The impl of `{}` for `{}` takes `{}` from the class, which has no method of it.",
+        m.trait_name, m.class_name, m.method
+    ),
+    suggests [
+        "load the package that defines the method before this one".to_string(),
+        format!("define `{}` in the impl, and install its package again", m.method),
+    ];
+
     /// A struct and its parent differ in where their values are stored.
     StorageDiffers = "storage_differs" {
         /// The struct's name.
