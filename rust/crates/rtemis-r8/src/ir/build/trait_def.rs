@@ -1,6 +1,6 @@
 //! The builder of a trait: the call that declares it, as a host captured it,
 //! to the declaration and what the host binds for each method.
-//! spec: R8/class-system#traits
+//! spec: R8/class-system#traits-equality-and-conformance-in-r
 
 use super::function::{BuiltDeclaration, Instruction, NamespaceSpec};
 use super::generic::{RFunction, RFunctionKind, reserved_method};
@@ -13,9 +13,9 @@ use super::refusal::{ArgumentRefusal, refused};
 use crate::access::Access;
 use crate::diagnostic::messages::GivenName;
 use crate::diagnostic::messages::declaration::{
-    BaseMasked, DescriptionInvalid, MethodNameReserved, MethodNameTaken, MethodNotTraitMethod,
-    S3MethodBoundary, S3MethodDispatch, S3MethodFormals, S3MethodTyped, TraitGenericS4,
-    TraitNameInvalid, TraitNameTaken,
+    BaseMasked, DescriptionInvalid, GenericTraitTaken, MethodNameReserved, MethodNameTaken,
+    MethodNotTraitMethod, S3MethodBoundary, S3MethodDispatch, S3MethodFormals, S3MethodTyped,
+    TraitGenericS4, TraitNameInvalid, TraitNameTaken,
 };
 use crate::ir::check::DeclError;
 use crate::ir::decl::{FieldDef, MethodDef, RequiredField, TraitDef};
@@ -63,27 +63,74 @@ pub struct ExistingFunction {
     pub function: RFunction,
 }
 
+/// `(name, method, registry) -> nothing, or refusal`: the check that no other
+/// generic's trait holds the name of a trait, or of the trait of the generic
+/// `method`: the trait of a replacement generic `f<-` is `with_f`.
+/// spec: R8/class-system#generics-and-methods-in-r
+pub(crate) fn held_by_generic(
+    qname: &QualifiedName,
+    method: Option<&MethodName>,
+    lookup: &dyn TypeLookup,
+) -> Result<(), DeclError> {
+    let held = lookup.trait_of(qname).filter(|t| t.generic);
+    let Some(held) = held.and_then(|t| t.methods.first()).map(|m| &m.name) else {
+        return Ok(());
+    };
+    let refusal: ArgumentRefusal = match method {
+        None if held.is_replacement() => TraitNameTaken {
+            namespace: qname.namespace.to_string(),
+            name: qname.name.to_string(),
+            held_method: held.to_string(),
+        }
+        .into(),
+        Some(m) if m != held => GenericTraitTaken {
+            method: m.to_string(),
+            other: held.to_string(),
+            qname: qname.to_string(),
+        }
+        .into(),
+        _ => return Ok(()),
+    };
+    Err(refused("/name", refusal))
+}
+
+/// `(name, namespace, registry) -> qualified name`: the name of the trait that
+/// a call declares, or its refusal: a text that is no name, a namespace that
+/// the code does not declare into, and the name of a replacement generic's
+/// trait. A host checks these before it evaluates the methods, whose types a
+/// refused trait leaves unregistered.
+/// spec: R8/class-system#traits-equality-and-conformance-in-r
+pub fn check_trait(
+    name: Option<&str>,
+    namespace: &NamespaceSpec,
+    lookup: &dyn TypeLookup,
+) -> Result<QualifiedName, DeclError> {
+    let Some(Ok(own)) = name.map(Name::new) else {
+        let name = GivenName(name.map(str::to_string));
+        return Err(refused("/name", TraitNameInvalid { name }));
+    };
+    let qname = QualifiedName {
+        namespace: namespace.check()?,
+        name: own,
+    };
+    held_by_generic(&qname, None, lookup)?;
+    Ok(qname)
+}
+
 /// `(call, host, registry) -> declaration and instructions`: a trait's
 /// declaration, or each refusal of the first part that has one, in the order
-/// of the parts: the name, a method's name that R8 holds, the description,
-/// the namespace, a trait of the same name that a replacement generic
-/// declared, the methods, the required fields, and the tag. A method whose
-/// name is an existing S3 generic's maps to that generic. The registry checks
-/// the declaration as a whole.
-/// spec: R8/class-system#traits
+/// of the parts: the name and the namespace ([`check_trait()`]), a method's
+/// name that R8 holds, the description, the methods, the required fields, and
+/// the tag. A method whose name is an existing S3 generic's maps to that
+/// generic. The registry checks the declaration as a whole.
+/// spec: R8/class-system#traits-equality-and-conformance-in-r
 pub fn trait_def<'a, V: Access<'a>>(
     spec: TraitSpec<'_, V>,
     observed: Observed,
     lookup: &dyn TypeLookup,
 ) -> Result<BuiltDeclaration<TraitDef>, Vec<DeclError>> {
     let at = |path: &'static str| move |m: ArgumentRefusal| vec![refused(path, m)];
-    let name = match spec.name.as_deref().map(Name::new) {
-        Some(Ok(n)) => n,
-        _ => {
-            let name = GivenName(spec.name.clone());
-            return Err(at("/name")(TraitNameInvalid { name }.into()));
-        }
-    };
+    let qname = check_trait(spec.name.as_deref(), &spec.namespace, lookup).map_err(|e| vec![e])?;
     if let Some((reserved, holder)) =
         (spec.methods.names()).find_map(|n| reserved_method(n).map(|t| (n, t)))
     {
@@ -96,19 +143,6 @@ pub fn trait_def<'a, V: Access<'a>>(
     let TextSpec::Text(description) = spec.description else {
         return Err(at("/description")(DescriptionInvalid {}.into()));
     };
-    let namespace = spec.namespace.check().map_err(at(""))?;
-    let qname = QualifiedName { namespace, name };
-    // The trait of a replacement generic `f<-` is `with_f`.
-    if let Some(held) = lookup.trait_of(&qname).filter(|t| t.generic)
-        && let Some(m) = held.methods.first().filter(|m| m.name.is_replacement())
-    {
-        let m = TraitNameTaken {
-            namespace: qname.namespace.to_string(),
-            name: qname.name.to_string(),
-            held_method: m.name.to_string(),
-        };
-        return Err(at("/name")(m.into()));
-    }
     let owner = qname.to_string();
     let given = (spec.methods.named("methods", &owner)).map_err(at("/methods"))?;
     let mut methods = Vec::with_capacity(given.len());
@@ -177,17 +211,22 @@ fn trait_method<'a, V: Access<'a>>(
         Some(existing) => {
             let typed = spec.return_type.is_some();
             check_mapped(name, existing.package, &params, dispatch.len(), typed).map_err(at)?;
-            Instruction::MapGeneric { method: i }
+            Instruction::MapGeneric {
+                dispatch: dispatch.clone(),
+            }
         }
         None => {
             if let Some(f) = &spec.default_impl {
                 check_defaults(f, &params, &label).map_err(at)?;
             }
             if let Some(n) = given.masked {
-                return Err(at(BaseMasked { n, method: name }.into()));
+                let (method, typed) = (name, false);
+                return Err(at(BaseMasked { n, method, typed }.into()));
             }
-            let closed = params.closed();
-            Instruction::BindGeneric { method: i, closed }
+            Instruction::BindGeneric {
+                dispatch: dispatch.clone(),
+                closed: params.closed(),
+            }
         }
     };
     let def = method_def(method, spec, params, &dispatch, &path, observed, lookup)?;
@@ -198,7 +237,7 @@ fn trait_method<'a, V: Access<'a>>(
 /// whose S3 methods take the parameters `params`: the first of them, or all
 /// where the generic takes no `...`. A primitive that states no formals fits
 /// any parameters.
-/// spec: R8/class-system#traits
+/// spec: R8/class-system#traits-equality-and-conformance-in-r
 fn check_existing<V>(
     method: &str,
     existing: &ExistingFunction,
@@ -405,16 +444,16 @@ pub(super) mod tests {
     /// parts, with the code and the path of its refusal.
     const OF_TRAIT: [Case<Spec>; 10] = [
         (|s| s.name = None, "trait_name_invalid", "/name"),
+        (
+            |s| s.namespace.owner = Some("a".into()),
+            "namespace_owned",
+            "",
+        ),
         (|s| rename(s, "print"), "method_name_reserved", "/methods"),
         (
             |s| s.description = TextSpec::Other,
             "description_invalid",
             "/description",
-        ),
-        (
-            |s| s.namespace.owner = Some("a".into()),
-            "namespace_owned",
-            "",
         ),
         (
             |s| s.methods = Members::NotList,
@@ -589,7 +628,7 @@ pub(super) mod tests {
         for (i, (first, code, _)) in OF_TRAIT[..5].iter().enumerate() {
             for (second, other, _) in &OF_TRAIT[i + 1..] {
                 // Both change the methods.
-                if i == 1 && other.contains("m") && *other != "description_invalid" {
+                if i == 2 && other.contains("m") && *other != "description_invalid" {
                     continue;
                 }
                 let mut s = xy();
@@ -598,6 +637,24 @@ pub(super) mod tests {
                 assert_eq!(refused_as(s).0, *code, "before {other}");
             }
         }
+        // The parameters, the default implementation, the return type, the
+        // rules, and the arguments dispatched on.
+        let of_method = [0, 2, 5, 6, 7].map(|i| &OF_METHOD[i]);
+        for (i, (first, code, _)) in of_method.iter().enumerate() {
+            for (second, other, _) in &of_method[i + 1..] {
+                let mut s = xy();
+                second(call(&mut s));
+                first(call(&mut s));
+                assert_eq!(refused_as(s).0, *code, "before {other}");
+            }
+        }
+        // The methods, the required fields, and the tag.
+        let mut s = xy();
+        s.required_fields = Members::NotList;
+        s.tag = Some(TextSpec::Other);
+        assert_eq!(refused_as(s.clone()).1, "/required_fields");
+        call(&mut s).dispatch = on(&[]);
+        assert_eq!(refused_as(s).0, "dispatch_invalid");
     }
 
     #[test]
@@ -614,7 +671,7 @@ pub(super) mod tests {
         m.stochastic = true;
         let b = built(s).unwrap();
         let bind = Instruction::BindGeneric {
-            method: 0,
+            dispatch: names(&["y"]),
             closed: true,
         };
         assert_eq!(b.instructions, [bind]);
@@ -665,7 +722,8 @@ pub(super) mod tests {
         let x = Some(&["x", "..."][..]);
         for (kind, formals) in [(s3(), None), (s4(true), Some(&["x", "y", "..."][..]))] {
             let b = built(of(kind, formals, same)).unwrap();
-            assert_eq!(b.instructions, [Instruction::MapGeneric { method: 0 }]);
+            let dispatch = names(&["x"]);
+            assert_eq!(b.instructions, [Instruction::MapGeneric { dispatch }]);
         }
         let closed = |m: &mut Method| *m = method([bare("x"), ParamSpec::Closed, bare("n")]);
         let both = |m: &mut Method| m.dispatch = on(&["x", "y"]);

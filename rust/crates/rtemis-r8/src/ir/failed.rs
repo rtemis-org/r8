@@ -4,7 +4,7 @@
 //! spec: R8/class-system#rules
 
 use super::check::DeclError;
-use super::decl::{FunctionDef, RuleDef, VariantDef, VariantKind};
+use super::decl::{FunctionDef, RuleDef, TraitDef, VariantDef, VariantKind};
 use super::document::TypeDef;
 use super::logic::Logic;
 use crate::diagnostic::Diagnostic;
@@ -13,7 +13,8 @@ use crate::problem::Syntax;
 
 /// The rules of a declaration, from which a problem at a rule's path shows
 /// the expression there: the declaration's own rules, at `/rules/<i>`, and
-/// those of its variants, at `/variants/<v>/rules/<i>`. A refused
+/// those of its variants, at `/variants/<v>/rules/<i>`; and the names of a
+/// trait's methods, which a problem at `/methods/<i>` states. A refused
 /// declaration's rules move into it ([`crate::registry::Refused`]),
 /// so that a declaration without problems keeps its rules alone.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -22,6 +23,9 @@ pub struct RulesOf {
     pub rules: Vec<RuleDef>,
     /// The variants of an enum; a struct variant holds rules.
     pub variants: Vec<VariantDef>,
+    /// The names of a trait's methods; none for a generic, whose name is its
+    /// method's.
+    pub methods: Vec<String>,
 }
 
 impl From<TypeDef> for RulesOf {
@@ -29,15 +33,15 @@ impl From<TypeDef> for RulesOf {
         match def {
             TypeDef::Struct(s) => RulesOf {
                 rules: s.rules,
-                variants: Vec::new(),
+                ..RulesOf::default()
             },
             TypeDef::Table(t) => RulesOf {
                 rules: t.rules,
-                variants: Vec::new(),
+                ..RulesOf::default()
             },
             TypeDef::Enum(e) => RulesOf {
-                rules: Vec::new(),
                 variants: e.variants,
+                ..RulesOf::default()
             },
         }
     }
@@ -47,7 +51,17 @@ impl From<FunctionDef> for RulesOf {
     fn from(def: FunctionDef) -> RulesOf {
         RulesOf {
             rules: def.rules,
-            variants: Vec::new(),
+            ..RulesOf::default()
+        }
+    }
+}
+
+impl From<&TraitDef> for RulesOf {
+    fn from(def: &TraitDef) -> RulesOf {
+        let methods = def.methods.iter().filter(|_| !def.generic);
+        RulesOf {
+            methods: methods.map(|m| m.name.to_string()).collect(),
+            ..RulesOf::default()
         }
     }
 }
@@ -58,8 +72,11 @@ impl From<FunctionDef> for RulesOf {
 /// code and its path; `None` for no problems. A problem at a rule's path in `rules` shows the
 /// expression there, and a name that a rule reads and that is no field in
 /// scope, no typed parameter, or no column of the table
-/// ([`crate::rules::Fault::variable`]) adds the call `val(name)`. Without
-/// `rules`, as for a record, no line shows an expression.
+/// ([`crate::rules::Fault::variable`]) adds the call `val(name)`. A problem in
+/// a trait's method states the method's name. Without `rules`, as for a record,
+/// no line shows an expression or a method. Where the first problem is the
+/// refusal of an argument, the refusal is that one, under its own code
+/// ([`DeclError::own_record`]).
 /// spec: R8/class-system#rules
 pub fn declaration_refusal(
     qname: &str,
@@ -67,8 +84,8 @@ pub fn declaration_refusal(
     rules: Option<&RulesOf>,
     syntax: &dyn Syntax,
 ) -> Option<Diagnostic> {
-    if problems.is_empty() {
-        return None;
+    if let Some(own) = problems.first()?.own_record(syntax) {
+        return Some(own);
     }
     let m = DeclarationFailed {
         qname: qname.to_string(),
@@ -78,6 +95,14 @@ pub fn declaration_refusal(
         wheres: problems
             .iter()
             .map(|e| rules.map_or_else(String::new, |r| expression_at(&e.path, r, syntax)))
+            .collect(),
+        methods: problems
+            .iter()
+            .map(|e| {
+                rules
+                    .and_then(|r| method_at(&e.path, r))
+                    .unwrap_or_default()
+            })
             .collect(),
         variables: problems
             .iter()
@@ -126,6 +151,12 @@ fn expression_at(path: &str, rules: &RulesOf, syntax: &dyn Syntax) -> String {
     };
     root.and_then(|e| subexpression(e, steps))
         .map_or_else(String::new, |e| crate::rules::text::text_in(&e, syntax))
+}
+
+/// The name of the trait's method that `path` is in: `/methods/<i>[/...]`.
+fn method_at(path: &str, rules: &RulesOf) -> Option<String> {
+    let i = path.strip_prefix("/methods/")?.split('/').next()?;
+    rules.methods.get(i.parse::<usize>().ok()?).cloned()
 }
 
 /// The rule that `path` names in `rules`, and the segments of the path from
@@ -356,5 +387,18 @@ mod tests {
         let d = declaration_refusal("pkg::S", &problems, None, &RSyntax).expect("a refusal");
         let text = d.headline + &d.detail.unwrap_or_default();
         assert!(!text.contains("  in `"), "{text}");
+        // A problem in a trait's method states the method.
+        let of = RulesOf {
+            methods: vec!["fit".into(), "score".into()],
+            ..RulesOf::default()
+        };
+        let at = |path| [DeclError::not_read_at(path, "no type")];
+        let text = |path| {
+            let d =
+                declaration_refusal("pkg::T", &at(path), Some(&of), &RSyntax).expect("a refusal");
+            d.headline + &d.detail.unwrap_or_default()
+        };
+        assert!(text("/methods/1/params/0").ends_with("\n  in the method `score`"));
+        assert!(!text("/tag").contains("method"));
     }
 }

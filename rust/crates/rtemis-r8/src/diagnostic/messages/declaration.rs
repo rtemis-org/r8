@@ -281,18 +281,24 @@ messages! {
     }
     |m, s| type_stale(&m.type_name, &m.parent);
 
-    /// A generic's body calls a function of base R that another function
-    /// masks where the generic is declared.
+    /// The body of a generic, or the code around the body of a typed function,
+    /// calls a function of base R that another function masks where it is
+    /// declared.
     BaseMasked = "base_masked" {
         /// The function of base R.
         n: String,
-        /// The generic's name.
+        /// The name of the generic or of the typed function.
         method: String,
+        /// `method` is a typed function.
+        typed: bool,
     }
-    |m, s| format!(
-        "`{}` is masked where the generic `{}` is declared; a generic calls base R's `{}`, so the function that masks it takes another name.",
-        m.n, m.method, m.n
-    );
+    |m, s| {
+        let kind = if m.typed { "typed function" } else { "generic" };
+        format!(
+            "`{}` is masked where the {kind} `{}` is declared; a {kind} calls base R's `{}`, so the function that masks it takes another name.",
+            m.n, m.method, m.n
+        )
+    };
 
     /// A method given for a generic declares a parameter with `arg()`.
     MethodParamTyped = "method_param_typed" {
@@ -1376,12 +1382,14 @@ messages! {
         /// The expression at its path as the host writes it, `""` where the
         /// path is in no rule.
         wheres: Vec<String>,
+        /// The trait's method that its path is in, `""` for a path in none.
+        methods: Vec<String>,
         /// The name that a rule reads and that is no field in scope, no typed
         /// parameter, or no column of the table, of an identifier's form
         /// ([`crate::rules::Fault::variable`]), `""` for another problem.
         variables: Vec<String>,
     }
-    same_lengths(messages, codes, paths, wheres, variables)
+    same_lengths(messages, codes, paths, wheres, methods, variables)
     |m, s| {
         let lines: Vec<String> = m
             .messages
@@ -1389,8 +1397,9 @@ messages! {
             .zip(&m.codes)
             .zip(&m.paths)
             .zip(&m.wheres)
+            .zip(&m.methods)
             .zip(&m.variables)
-            .map(|((((message, code), path), w), name)| {
+            .map(|(((((message, code), path), w), method), name)| {
                 let mut text = message.clone();
                 if !name.is_empty() {
                     text.push_str(&format!(
@@ -1401,6 +1410,9 @@ messages! {
                 let mut line = one_line(format!("- {}", crate::ir::problem_line(&text, code, path)));
                 if !w.is_empty() {
                     line.push_str(&format!("\n  in `{}`", one_line(w.clone())));
+                }
+                if !method.is_empty() {
+                    line.push_str(&format!("\n  in the method `{}`", one_line(method.clone())));
                 }
                 line
             })

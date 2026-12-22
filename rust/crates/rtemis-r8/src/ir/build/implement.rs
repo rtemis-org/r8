@@ -78,15 +78,18 @@ pub enum Implemented {
     },
 }
 
-/// `(call, registry) -> what it declares, or refusal`: the generic, the types,
-/// and the return type of a call of `implement()`, checked together: a return
-/// type belongs to a generic of R8, a conversion has one source, and a method
-/// of another package's generic is of one R8 type, whose namespace the
-/// declaring code owns, and takes the generic's formals. The impl of a trait
-/// checks its method and its types where it is built.
+/// `(call, registry) -> what it declares, or refusal`: the namespace, which a
+/// host checks before it evaluates the types ([`NamespaceSpec::check()`]), and
+/// the generic, the types, and the return type of a call of `implement()`,
+/// checked together: a return type belongs to a generic of R8, a conversion
+/// has one source, and a method of another package's generic is of one R8
+/// type, whose namespace the declaring code owns, and takes the generic's
+/// formals. The impl of a trait checks its method and its types where it is
+/// built.
 /// spec: R8/class-system#generics-and-methods-in-r
 pub fn implement(spec: &ImplementSpec, lookup: &dyn TypeLookup) -> Result<Implemented, DeclError> {
     let refuse = |m: ArgumentRefusal| refused("", m);
+    let namespace = spec.namespace.check()?;
     let converter = spec.generic == ImplementGeneric::Converter;
     let of_r8 = matches!(
         spec.generic,
@@ -125,7 +128,6 @@ pub fn implement(spec: &ImplementSpec, lookup: &dyn TypeLookup) -> Result<Implem
         let name = Some(name);
         return Err(refuse(MethodOtherSystem { package, name }.into()));
     };
-    let namespace = spec.namespace.check().map_err(refuse)?;
     if namespace != type_name.namespace {
         let m = S3MethodOrphan {
             package: package.unwrap_or_default(),
@@ -190,6 +192,10 @@ mod tests {
 
     /// Each call that is refused, in the order of the checks.
     const REFUSED: [Case; 14] = [
+        (
+            |s| s.namespace.owner = Some("other".into()),
+            "namespace_owned",
+        ),
         (|s| s.returns = true, "method_return_type"),
         (
             |s| {
@@ -227,10 +233,6 @@ mod tests {
         (
             |s| s.types = vec![(None, GivenPosition::Class)],
             "method_other_system",
-        ),
-        (
-            |s| s.namespace.owner = Some("other".into()),
-            "namespace_owned",
         ),
         (
             |s| s.namespace.name = Some("elsewhere".into()),
@@ -285,7 +287,7 @@ mod tests {
         let mut s = fit();
         s.generic = describe();
         s.returns = true;
-        // The impl checks its types, its method, and its namespace.
+        // The impl checks its types and its method.
         s.namespace.name = Some("elsewhere".into());
         for types in [
             vec![(None, gbm())],

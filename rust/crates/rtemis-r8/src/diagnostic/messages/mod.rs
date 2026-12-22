@@ -1093,6 +1093,7 @@ mod tests {
                     vec!["/rules/0/invariant/</1/val", "/rules/1/invariant/</0/val"],
                 ),
                 ("wheres", vec!["", ""]),
+                ("methods", vec!["", ""]),
                 ("variables", vec!["hi", ""]),
             ]),
         };

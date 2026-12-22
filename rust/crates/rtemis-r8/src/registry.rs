@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::compiled::Snapshot;
+use crate::ir::build::held_by_generic;
 use crate::ir::{
     DeclError, FunctionDef, ImplDef, IrDocument, TraitDef, TypeDef, check_default_cycles,
     check_defaults, check_document_records, check_extends, check_function, check_tags, check_trait,
@@ -68,11 +69,25 @@ pub struct Outcome {
 pub struct Refused {
     /// The declaration's qualified name.
     pub name: QualifiedName,
-    /// Its rules, and those of its variants; none for a trait.
+    /// Its rules, and those of its variants; the methods' names for a trait.
     pub rules: crate::ir::RulesOf,
 }
 
 impl Outcome {
+    /// The outcome of the declaration `name`, refused for `problems`, with the
+    /// parts of it that its refusal shows.
+    fn refused(
+        name: QualifiedName,
+        problems: Vec<DeclError>,
+        rules: crate::ir::RulesOf,
+    ) -> Outcome {
+        Outcome {
+            problems,
+            refused: Some(Refused { name, rules }),
+            ..Outcome::default()
+        }
+    }
+
     /// The refusal `declaration_failed` of a declaration refused for its
     /// problems, each worded in `syntax` ([`crate::ir::declaration_refusal`]);
     /// `None` for a declaration without problems.
@@ -325,12 +340,8 @@ impl State {
             }
             Ok(p) => {
                 let rules = docs.undo_put(placed).into();
-                Ok(Outcome {
-                    changed: false,
-                    problems: relative(p, &format!("/types/{index}")),
-                    stale: Vec::new(),
-                    refused: Some(Refused { name: q, rules }),
-                })
+                let problems = relative(p, &format!("/types/{index}"));
+                Ok(Outcome::refused(q, problems, rules))
             }
             Err(e) => {
                 docs.undo_put(placed);
@@ -339,6 +350,9 @@ impl State {
         }
     }
 
+    /// A trait and a replacement generic share no name, which this checks again
+    /// ([`held_by_generic`]): another thread can declare
+    /// between a builder's check and this call.
     fn put_trait(&mut self, ns: &Name, def: TraitDef) -> Result<Outcome, RegistryError> {
         if self
             .docs()
@@ -347,13 +361,17 @@ impl State {
         {
             return Ok(Outcome::default());
         }
+        let tq = QualifiedName {
+            namespace: ns.clone(),
+            name: def.name.clone(),
+        };
+        let method = def.methods.first().filter(|_| def.generic);
+        if let Err(e) = held_by_generic(&tq, method.map(|m| &m.name), self.docs()) {
+            return Ok(Outcome::refused(tq, vec![e], (&def).into()));
+        }
         let docs = self.docs_mut();
         let placed = docs.put_trait(ns, def);
         let (d, index) = (placed.document, placed.index);
-        let tq = QualifiedName {
-            namespace: ns.clone(),
-            name: docs.document(d).traits[index].name.clone(),
-        };
         let checked = run_check(|| {
             let mut p = check_trait(docs.document(d), index);
             if p.is_empty() {
@@ -376,16 +394,10 @@ impl State {
                 })
             }
             Ok(p) => {
+                let methods = (&docs.document(d).traits[index]).into();
                 docs.undo_put_trait(placed);
-                Ok(Outcome {
-                    changed: false,
-                    problems: relative(p, &format!("/traits/{index}")),
-                    stale: Vec::new(),
-                    refused: Some(Refused {
-                        name: tq,
-                        rules: crate::ir::RulesOf::default(),
-                    }),
-                })
+                let problems = relative(p, &format!("/traits/{index}"));
+                Ok(Outcome::refused(tq, problems, methods))
             }
             Err(e) => {
                 docs.undo_put_trait(placed);
@@ -434,15 +446,8 @@ impl State {
                     namespace: ns.clone(),
                     name: def.name.clone(),
                 };
-                Ok(Outcome {
-                    changed: false,
-                    problems: relative(p, &format!("/functions/{index}")),
-                    stale: Vec::new(),
-                    refused: Some(Refused {
-                        name,
-                        rules: def.into(),
-                    }),
-                })
+                let problems = relative(p, &format!("/functions/{index}"));
+                Ok(Outcome::refused(name, problems, def.into()))
             }
             Err(e) => {
                 docs.undo_put_function(placed);

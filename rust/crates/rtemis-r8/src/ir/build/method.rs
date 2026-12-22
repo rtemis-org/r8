@@ -1,7 +1,7 @@
 //! The builder of a trait's method, a generic's included: the call that
 //! declares it, as a host captured it, to the method's declaration, with the
 //! checks of a function that implements it.
-//! spec: R8/class-system#traits
+//! spec: R8/class-system#traits-equality-and-conformance-in-r
 
 use super::params::{
     Boundary, Observed, ParamSpec, ParamValue, ParamsOf, TextSpec, TypeSpec, check_params,
@@ -107,11 +107,13 @@ pub struct MethodSpec<'p, V> {
     pub rules: Result<Vec<RuleDef>, DeclError>,
 }
 
-/// The parameters of a method whose call is checked.
-#[derive(Debug, Clone, Copy)]
+/// The parameters and the description of a method whose call is checked.
+#[derive(Debug, Clone)]
 pub(super) struct Checked<'p, V> {
     spec: &'p [ParamSpec<V>],
     boundary: Boundary,
+    /// What the method does.
+    description: String,
 }
 
 impl<'p, V> Checked<'p, V> {
@@ -174,17 +176,19 @@ pub(super) fn check<'p, V>(
             return Err(at("/params")(m.into()));
         }
     };
-    let checked = Checked {
+    let mut checked = Checked {
         spec: params,
         boundary: check_params(params, ParamsOf::Method, observed)?,
+        description: String::new(),
     };
     if let Some(f) = &spec.default_impl {
         check_formals(f, &checked.formals(), "the default implementation")
             .map_err(at("/default_impl"))?;
     }
-    if !matches!(spec.description, TextSpec::Text(_)) {
+    let TextSpec::Text(description) = &spec.description else {
         return Err(at("/description")(DescriptionInvalid {}.into()));
-    }
+    };
+    checked.description.clone_from(description);
     if let Some(ReturnSpec::Type(
         TypeSpec::Trait(_)
         | TypeSpec::Declaration { .. }
@@ -205,7 +209,7 @@ pub(super) fn check<'p, V>(
 /// `trait_method()` by itself: its parameters, its default implementation,
 /// its description, its return type, and its rules. [`super::trait_def()`]
 /// checks the parts that depend on the method's name and its trait.
-/// spec: R8/class-system#traits
+/// spec: R8/class-system#traits-equality-and-conformance-in-r
 pub fn check_method<V>(spec: &MethodSpec<'_, V>, observed: Observed) -> Result<(), Vec<DeclError>> {
     check(spec, "trait_method", observed).map(|_| ())
 }
@@ -364,7 +368,11 @@ pub(super) fn method_def<'a, V: Access<'a>>(
     lookup: &dyn TypeLookup,
 ) -> Result<MethodDef, Vec<DeclError>> {
     let at = format!("{path}/params");
-    let Checked { spec: p, boundary } = params;
+    let Checked {
+        spec: p,
+        boundary,
+        description,
+    } = params;
     let built = params_within(p, boundary, dispatch, &at, observed, lookup)?;
     let return_type = match spec.return_type {
         None => None,
@@ -373,10 +381,6 @@ pub(super) fn method_def<'a, V: Access<'a>>(
             let at = format!("{path}/return_type");
             Some(return_type(t, true, &at).map_err(|e| vec![e])?)
         }
-    };
-    let description = match spec.description {
-        TextSpec::Text(t) => t,
-        _ => return Err(vec![refused("/description", DescriptionInvalid {})]),
     };
     Ok(MethodDef {
         name,

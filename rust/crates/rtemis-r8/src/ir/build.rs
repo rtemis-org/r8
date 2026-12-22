@@ -35,7 +35,7 @@ pub use function::{
 pub use generic::{
     GenericIdentity, GenericTarget, KnownAs, RFunction, RFunctionKind, generic_target,
 };
-pub use generic_def::{GenericSpec, generic_def};
+pub use generic_def::{GenericSpec, check_generic, generic_def};
 pub use implement::{GivenPosition, ImplementGeneric, ImplementSpec, Implemented, implement};
 pub use member::Members;
 pub use method::{
@@ -47,7 +47,8 @@ pub use params::{
     Params, ParamsOf, TextSpec, TypeSpec, check_params, params,
 };
 pub(crate) use refusal::ArgumentRefusal;
-pub use trait_def::{ExistingFunction, TraitMethodSpec, TraitSpec, trait_def};
+pub(crate) use trait_def::held_by_generic;
+pub use trait_def::{ExistingFunction, TraitMethodSpec, TraitSpec, check_trait, trait_def};
 
 /// The mistake of an `na.rm` that R's reader of rules refuses under
 /// `rule_na_rm`, the code of r8's parser for the same mistakes.

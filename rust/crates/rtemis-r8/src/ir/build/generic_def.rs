@@ -7,12 +7,12 @@ use super::generic::{RFunctionKind, reserved_method};
 use super::method::{MethodSpec, check, dispatched, method_def};
 use super::params::Observed;
 use super::refusal::{ArgumentRefusal, refused};
-use super::trait_def::ExistingFunction;
+use super::trait_def::{ExistingFunction, held_by_generic};
 use crate::access::Access;
 use crate::diagnostic::messages::GivenName;
 use crate::diagnostic::messages::declaration::{
     BaseMasked, GenericExists, GenericNameInvalid, GenericNameReserved, GenericNameTaken,
-    GenericTraitTaken, ReplacementGenericParams,
+    ReplacementGenericParams,
 };
 use crate::ir::check::DeclError;
 use crate::ir::decl::TraitDef;
@@ -38,14 +38,40 @@ pub struct GenericSpec<'p, V> {
     pub masked: Option<String>,
 }
 
+/// `(name, namespace, registry) -> qualified name and method`: the name of the
+/// trait of the generic that a call declares and that of its method, or the
+/// refusal of the first: a text that is no name, a namespace that the code
+/// does not declare into, and another generic of the same trait. The trait of
+/// `f` is `f`, and that of a replacement generic `f<-` is `with_f`, the
+/// method's identifier in the hosts other than R. A host checks these before it
+/// evaluates the parameters, as [`super::check_trait()`] states.
+/// spec: R8/class-system#generics-and-methods-in-r
+pub fn check_generic(
+    name: Option<&str>,
+    namespace: &NamespaceSpec,
+    lookup: &dyn TypeLookup,
+) -> Result<(QualifiedName, MethodName), DeclError> {
+    let base = name.map(|n| n.strip_suffix("<-").unwrap_or(n));
+    let (Some(name), Some(Ok(_))) = (name, base.map(Name::new)) else {
+        let base = GivenName(base.map(str::to_string));
+        return Err(refused("/name", GenericNameInvalid { base }));
+    };
+    let of_name = |e| DeclError::of_name("/name", e);
+    let method = MethodName::new(name).map_err(of_name)?;
+    let qname = QualifiedName {
+        namespace: namespace.check()?,
+        name: Name::new(method.host_identifier()).map_err(of_name)?,
+    };
+    held_by_generic(&qname, Some(&method), lookup)?;
+    Ok((qname, method))
+}
+
 /// `(call, host, registry) -> declaration and instruction`: the declaration of
 /// a generic's trait, or each refusal of the first part that has one, in the
-/// order of the parts: the name, the call's arguments
-/// ([`super::check_method`]), the last parameter of a replacement generic, a
-/// name that R8 or a package holds, the namespace, the arguments dispatched
-/// on, another generic of the same trait, a masked function, and the types of
-/// the parameters. The trait of `f` is `f`, and that of a replacement generic
-/// `f<-` is `with_f`, the method's identifier in the hosts other than R. The
+/// order of the parts: the name and the namespace ([`check_generic()`]), the
+/// call's arguments ([`super::check_method`]), the last parameter of a
+/// replacement generic, a name that R8 or a package holds, the arguments
+/// dispatched on, a masked function, and the types of the parameters. The
 /// registry checks the declaration as a whole.
 /// spec: R8/class-system#generics-and-methods-in-r
 pub fn generic_def<'a, V: Access<'a>>(
@@ -54,14 +80,9 @@ pub fn generic_def<'a, V: Access<'a>>(
     lookup: &dyn TypeLookup,
 ) -> Result<BuiltDeclaration<TraitDef>, Vec<DeclError>> {
     let at = |path: &'static str| move |m: ArgumentRefusal| vec![refused(path, m)];
-    let base = (spec.name.as_deref()).map(|n| n.strip_suffix("<-").unwrap_or(n));
-    let (Some(name), Some(Ok(_))) = (spec.name.clone(), base.map(Name::new)) else {
-        let base = GivenName(base.map(str::to_string));
-        return Err(at("/name")(GenericNameInvalid { base }.into()));
-    };
-    let of_name = |e| vec![DeclError::of_name("/name", e)];
-    let method = MethodName::new(name.as_str()).map_err(of_name)?;
-    let trait_name = Name::new(method.host_identifier()).map_err(of_name)?;
+    let (qname, method) =
+        check_generic(spec.name.as_deref(), &spec.namespace, lookup).map_err(|e| vec![e])?;
+    let name = method.to_string();
     let params = check(&spec.method, "generic", observed)?;
     let names = params.names();
     let replacement = method.is_replacement();
@@ -82,26 +103,11 @@ pub fn generic_def<'a, V: Access<'a>>(
             _ => GenericNameTaken { name, package }.into(),
         }));
     }
-    let namespace = spec.namespace.check().map_err(at(""))?;
     let dispatch =
         dispatched(&spec.method.dispatch, &names, &name, replacement).map_err(at("/dispatch"))?;
-    let qname = QualifiedName {
-        namespace,
-        name: trait_name,
-    };
-    let held = lookup.trait_of(&qname).filter(|t| t.generic);
-    if let Some(m) = held.and_then(|t| t.methods.first())
-        && m.name != method
-    {
-        let m = GenericTraitTaken {
-            method: name,
-            other: m.name.to_string(),
-            qname: qname.to_string(),
-        };
-        return Err(at("/name")(m.into()));
-    }
     if let Some(n) = spec.masked {
-        return Err(at("")(BaseMasked { n, method: name }.into()));
+        let (method, typed) = (name, false);
+        return Err(at("")(BaseMasked { n, method, typed }.into()));
     }
     let closed = params.closed();
     let path = "/methods/0";
@@ -125,7 +131,7 @@ pub fn generic_def<'a, V: Access<'a>>(
             generic: true,
             extra_type_params: 0,
         },
-        instructions: vec![Instruction::BindGeneric { method: 0, closed }],
+        instructions: vec![Instruction::BindGeneric { dispatch, closed }],
     })
 }
 
@@ -183,6 +189,11 @@ mod tests {
             "/name",
         ),
         (
+            |s| s.namespace.owner = Some("other".into()),
+            "namespace_owned",
+            "",
+        ),
+        (
             |s| s.method.params = MethodParams::Other { names: Vec::new() },
             "params_invalid",
             "/params",
@@ -221,11 +232,6 @@ mod tests {
             "/name",
         ),
         (
-            |s| s.namespace.owner = Some("other".into()),
-            "namespace_owned",
-            "",
-        ),
-        (
             |s| s.method.dispatch = DispatchSpec::Other,
             "dispatch_invalid",
             "/dispatch",
@@ -254,7 +260,7 @@ mod tests {
         s.method.dispatch = on(&["y", "x"]);
         let b = generic_def(s, Observed::R, &NoLookup).unwrap();
         let bind = Instruction::BindGeneric {
-            method: 0,
+            dispatch: names(&["x", "y"]),
             closed: false,
         };
         assert_eq!(b.instructions, [bind]);
@@ -294,6 +300,30 @@ mod tests {
             refusal(other, &docs),
             ("generic_trait_taken", "/name".into())
         );
+    }
+
+    /// Another thread can declare between a builder's check and the registry's
+    /// call, so the registry checks the name again under its lock.
+    #[test]
+    fn the_registry_refuses_a_trait_whose_name_another_generic_holds() {
+        let registry = crate::registry::Registry::new();
+        let ns = Name::new("demo").unwrap();
+        let code = |s: Spec, generic: bool| {
+            let mut def = generic_def(s, Observed::R, &NoLookup).unwrap().decl;
+            def.generic = generic;
+            let out = registry.declare_trait_for(&ns, "demo", def).unwrap();
+            out.refusal(&RSyntax).map(|d| d.code)
+        };
+        let named = || GenericSpec {
+            name: Some("with_level".into()),
+            ..describe()
+        };
+        let level = setter(method([bare("x"), bare("value")]));
+        assert_eq!(code(level, true), None);
+        let held = code(named(), false);
+        assert_eq!(held.as_deref(), Some("trait_name_taken"));
+        let held = code(named(), true);
+        assert_eq!(held.as_deref(), Some("generic_trait_taken"));
     }
 
     #[test]

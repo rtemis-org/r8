@@ -37,9 +37,14 @@ pub struct NamespaceSpec {
 }
 
 impl NamespaceSpec {
-    /// The name of the namespace, or its refusal: a text that is no name,
-    /// and a namespace of another package.
-    pub(super) fn check(&self) -> Result<Name, ArgumentRefusal> {
+    /// `namespace -> name, or refusal`: the name of the namespace, or its
+    /// refusal: a text that is no name, and a namespace of another package.
+    /// spec: R8/class-system#registry
+    pub fn check(&self) -> Result<Name, DeclError> {
+        self.checked().map_err(|m| refused("", m))
+    }
+
+    fn checked(&self) -> Result<Name, ArgumentRefusal> {
         let given = GivenName(self.name.clone());
         let name = match self.name.as_deref().map(Name::new) {
             Some(Ok(n)) => n,
@@ -125,7 +130,7 @@ pub struct BuiltDeclaration<T> {
 }
 
 /// One action of the host for a declaration that the registry holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Instruction {
     /// Binds the typed function: a function of the host that checks its
     /// arguments, runs the body, and checks the value.
@@ -139,8 +144,8 @@ pub enum Instruction {
     /// Binds a generic of R8 for a trait's method: a function of the host that
     /// finds the impl of its dispatched arguments and calls it.
     BindGeneric {
-        /// The method's position in the trait, from 0.
-        method: usize,
+        /// The parameters dispatched on, in the order of the parameters.
+        dispatch: Vec<String>,
         /// The generic refuses the entries of `...` before it evaluates an
         /// argument.
         closed: bool,
@@ -148,8 +153,8 @@ pub enum Instruction {
     /// Binds the existing generic of the host as that of a trait's method:
     /// an impl of the trait registers a method of it.
     MapGeneric {
-        /// The method's position in the trait, from 0.
-        method: usize,
+        /// The parameter dispatched on, the first.
+        dispatch: Vec<String>,
     },
 }
 
@@ -184,7 +189,7 @@ fn head<V>(spec: &FunctionSpec<'_, V>) -> Result<Head, Vec<DeclError>> {
     let TextSpec::Text(description) = &spec.description else {
         return Err(at("/description")(DescriptionInvalid {}.into()));
     };
-    let namespace = spec.namespace.check().map_err(at(""))?;
+    let namespace = spec.namespace.check().map_err(|e| vec![e])?;
     let qname = QualifiedName { namespace, name };
     let in_rust = spec.body == BodySpec::Rust;
     if spec.body == BodySpec::RustInPart {
@@ -196,7 +201,8 @@ fn head<V>(spec: &FunctionSpec<'_, V>) -> Result<Head, Vec<DeclError>> {
     }
     if let Some(n) = &spec.masked {
         let (n, method) = (n.clone(), qname.name.to_string());
-        return Err(at("")(BaseMasked { n, method }.into()));
+        let typed = true;
+        return Err(at("")(BaseMasked { n, method, typed }.into()));
     }
     Ok(Head {
         qname,

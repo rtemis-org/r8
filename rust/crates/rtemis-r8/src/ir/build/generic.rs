@@ -90,7 +90,7 @@ pub enum KnownAs {
 /// name for itself: the methods of its standard traits, and the functions
 /// that read, write, and compare its values, which no trait defines.
 /// `dim` is free: a method of that name maps base R's generic.
-/// spec: R8/class-system#traits
+/// spec: R8/class-system#traits-equality-and-conformance-in-r
 pub(super) fn reserved_method(name: &str) -> Option<Option<&'static str>> {
     let known = KNOWN_FUNCTIONS.iter().find(|k| k.name == name)?;
     match known.known_as {
