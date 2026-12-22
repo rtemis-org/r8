@@ -8,7 +8,7 @@ use std::borrow::Cow;
 use rtemis_r8::problem::Neutral;
 use rtemis_r8_io::message::inference_lines;
 use rtemis_r8_io::{
-    Column, ColumnSpec, Csv, Kind, Options, Read, ReadOptions, Stored, TypeBasis, read_stored,
+    Column, ColumnSpec, Csv, Kind, Options, Read, ReadOptions, Scalar, Stored, TypeBasis, read_stored,
 };
 
 fn spec(kind: Kind, infer_texts: bool) -> ColumnSpec {
@@ -176,6 +176,38 @@ fn the_inference_of_a_hosts_texts_is_stated() {
         inference_lines(&["n".to_string(), "id".to_string()], &r, &Neutral),
         ["integer: `n`; text: `id`."]
     );
+}
+
+#[test]
+fn a_stored_civil_date_time_has_the_text_that_a_file_holds() {
+    let clock = |t: &str| Stored::Clock(rtemis_r8_io::text::clock(t).unwrap());
+    let cells = [
+        clock("2024-01-31T10:00:00"),
+        clock("2024-01-31 10:00:00.5"),
+    ];
+    let read = |kind: Kind, recode: Vec<(&str, Scalar)>| {
+        read_stored(
+            &[ColumnSpec::new(kind).recode(recode)],
+            2,
+            |_| cells.clone().into_iter(),
+            |_| Kind::Civil,
+            &ReadOptions::default(),
+        )
+    };
+    let written = ["2024-01-31 10:00:00", "2024-01-31 10:00:00.5"];
+    let r = read(Kind::Text, Vec::new());
+    assert_eq!(text_cells(&r.columns[0]), written.map(Some));
+    // `recode` names a cell by the same text.
+    let r = read(
+        Kind::Integer,
+        written
+            .iter()
+            .zip([1, 2])
+            .map(|(t, v)| (*t, Scalar::Integer(v)))
+            .collect(),
+    );
+    assert_eq!(r.columns[0], Column::Integer(vec![1, 2]));
+    assert!(r.unread.is_empty());
 }
 
 #[test]

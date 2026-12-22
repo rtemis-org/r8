@@ -50,11 +50,7 @@ impl Stored<'_> {
             Stored::Double(d) => Cow::Owned(number_text(*d)),
             Stored::Date(d) => Cow::Owned(date_text(i64::from(*d))),
             Stored::DateTime(m) => Cow::Owned(datetime_text(*m)),
-            Stored::Clock(m) => {
-                let mut t = datetime_text(*m);
-                t.pop();
-                Cow::Owned(t)
-            }
+            Stored::Clock(m) => Cow::Owned(rtemis_r8::civil::display(*m)),
         })
     }
 }
