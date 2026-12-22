@@ -44,18 +44,24 @@ def test_a_naive_datetime_is_civil_and_an_aware_one_an_instant() -> None:
 
 
 def test_the_order_of_the_keys_changes_nothing() -> None:
-    option = {"kind": "option", "inner": {"kind": "double"}}
+    option = {"kind": "option", "inner": vec(kind="double")}
     d = struct(a={"kind": "integer"}, b={"kind": "character"}, c=option)
-    given = {"a": 1, "b": "x", "c": 2.5}
-    turned = {"c": 2.5, "b": "x", "a": 1}
+    given = {"a": 1, "b": "x", "c": [2.5]}
+    turned = {"c": [2.5], "b": "x", "a": 1}
     assert codes(d, **given) == codes(d, **turned) == []
     assert d.hash("p::S", given) == d.hash("p::S", turned)
     # An omitted member moves each later one, and an unknown one may stand first.
-    assert codes(d, b="x", c=2.5) == ["missing_field"]
-    assert codes(d, a=1, c=2.5) == ["missing_field"]
+    assert codes(d, b="x", c=[2.5]) == ["missing_field"]
+    assert codes(d, a=1, c=[2.5]) == ["missing_field"]
     assert codes(d, a=1, b="x") == []
     assert codes(d, z=0, a=1, b="x") == codes(d, a=1, b="x", z=0) == ["unknown_field"]
     assert codes(d, b=1, a="x") == ["type_mismatch", "type_mismatch"]
+
+
+def test_a_member_whose_type_admits_a_missing_value_is_given() -> None:
+    c = {"kind": "option", "inner": {"kind": "double"}}
+    assert codes(struct(a={"kind": "integer"}, c=c), a=1) == ["missing_field"]
+    assert codes(struct(a={"kind": "integer"}, c=c), a=1, c=None) == []
 
 
 def test_a_datetime_is_no_date() -> None:
