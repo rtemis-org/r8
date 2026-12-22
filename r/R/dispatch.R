@@ -338,7 +338,7 @@ dispatch_args <- function(args) {
 #' Names a class that R8 did not declare: an S3 class, an implicit class of a
 #' kind without a field type, such as `"list"`, `"function"`, or `"NULL"`, an
 #' S4 class, or an S7 class. It is a dispatched position of an impl of an R8
-#' generic or trait, and a field type inside `type_option()`. A dispatched
+#' generic or trait, and a field type inside `optional()`. A dispatched
 #' position on a class matches an object whose class vector, as [.class2()]
 #' reports it, contains the class; the nearer the class is to the front of that
 #' vector, the more specific the impl. An implicit class matches an object of
@@ -368,13 +368,13 @@ dispatch_args <- function(args) {
 #' are needed for an S4 class, and an S7 class is given as its class object.
 #'
 #' @section A field of an R class:
-#' A field of `type_option(host_class(class))` holds an object whose class
+#' A field of `optional(host_class(class))` holds an object whose class
 #' vector contains `class`, unchanged: R8 neither checks its contents nor
 #' converts it, so a grouped tibble keeps its groups and a `data.table`
 #' its key and its reference semantics. The field is host-only: a document
 #' writes it as `null`, [r8equal()] compares it with [identical()], and
 #' [r8hash()] reads its place and not its contents. Since a document cannot carry it, the field is
-#' declared inside [type_option()], and `host_class()` outside one is
+#' declared inside [optional()], and `host_class()` outside one is
 #' refused (`host_outside_option`). A class without a package whose objects a
 #' field type states (`logical`, `integer`, `double`, `numeric`, `character`,
 #' `raw`, `matrix`, `array`, `factor`, `Date`, `POSIXct`, and
@@ -415,7 +415,7 @@ dispatch_args <- function(args) {
 #'   object given as `class` names its own name and package.
 #'
 #' @return An object of class `r8_host_class`, which is also a field type:
-#'   `type_option(host_class("lm"))` declares a field that holds an object whose
+#'   `optional(host_class("lm"))` declares a field that holds an object whose
 #'   class vector contains `"lm"`, host-only, absent from documents and from
 #'   the content hash.
 #'
@@ -428,11 +428,11 @@ dispatch_args <- function(args) {
 #' }
 #' shape_text(data.frame(a = 1:3))
 #' shape_text(diag(2))
-#' field(type_option(host_class("lm")), context = TRUE)
+#' field(optional(host_class("lm")), context = TRUE)
 #' # A field that holds a data frame of any class as given.
 #' Snapshot <- new_struct(
 #'   "Snapshot",
-#'   fields = list(data = type_option(host_class("data.frame")))
+#'   fields = list(data = optional(host_class("data.frame")))
 #' )
 #' d <- data.frame(a = 1:3)
 #' identical(Snapshot(data = d)$data, d)

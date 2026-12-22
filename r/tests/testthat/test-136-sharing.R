@@ -15,13 +15,13 @@ sharing_types <- function(ns) {
         "V",
         fields = list(
           d = type_vec(type_double(min = 0)),
-          i = type_option(type_vec(type_integer())),
-          l = type_option(type_vec(type_logical(na = TRUE))),
-          s = type_option(type_vec(type_character())),
-          r = type_option(type_raw()),
-          f = type_option(type_factor(c("a", "b"))),
-          t = type_option(type_vec(type_posixct(zone = "UTC"))),
-          m = type_option(type_matrix(type = type_double()))
+          i = optional(type_vec(type_integer())),
+          l = optional(type_vec(type_logical(na = TRUE))),
+          s = optional(type_vec(type_character())),
+          r = optional(type_raw()),
+          f = optional(type_factor(c("a", "b"))),
+          t = optional(type_vec(type_posixct(zone = "UTC"))),
+          m = optional(type_matrix(type = type_double()))
         )
       ),
       W = new_struct(
@@ -242,7 +242,7 @@ test_that("a data.table of host_class() is held, and read, by reference", {
     list(
       D = new_struct(
         "D",
-        fields = list(data = type_option(host_class("data.table")))
+        fields = list(data = optional(host_class("data.table")))
       )
     )
   })
@@ -277,21 +277,21 @@ test_that("no operation on a value copies a vector, a matrix, or a data frame", 
       "V",
       fields = list(
         id = type_integer(),
-        d = type_option(type_vec(type_double(min = 0))),
-        i = type_option(type_vec(type_integer())),
-        l = type_option(type_vec(type_logical())),
-        s = type_option(type_vec(type_character())),
-        f = type_option(type_factor(c("a", "b"))),
-        t = type_option(type_vec(type_posixct(zone = "America/New_York"))),
-        date = type_option(type_vec(type_date())),
-        m = type_option(type_matrix(type = type_double())),
-        r = type_option(type_raw()),
-        tab = type_option(type_table(columns = list(a = column(type_double()))))
+        d = optional(type_vec(type_double(min = 0))),
+        i = optional(type_vec(type_integer())),
+        l = optional(type_vec(type_logical())),
+        s = optional(type_vec(type_character())),
+        f = optional(type_factor(c("a", "b"))),
+        t = optional(type_vec(type_posixct(zone = "America/New_York"))),
+        date = optional(type_vec(type_date())),
+        m = optional(type_matrix(type = type_double())),
+        r = optional(type_raw()),
+        tab = optional(type_table(columns = list(a = column(type_double()))))
       )
     )
     H <- new_struct(
       "H",
-      fields = list(v = V, data = type_option(host_class("data.frame")))
+      fields = list(v = V, data = optional(host_class("data.frame")))
     )
     P <- new_struct("P", fields = list(x = type_integer()))
     Q <- new_struct(
@@ -368,8 +368,8 @@ test_that("a date-time vector is shared, and read in the zone of its type", {
       "V",
       fields = list(
         t = type_vec(type_posixct(zone = "America/New_York")),
-        o = type_option(type_vec(type_posixct_open())),
-        tab = type_option(type_table(
+        o = optional(type_vec(type_posixct_open())),
+        tab = optional(type_table(
           columns = list(t = column(type_posixct(zone = "America/New_York")))
         ))
       )

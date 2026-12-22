@@ -479,7 +479,7 @@ test_that("a computed field of a matrix type is the matrix it names", {
       fields = list(
         m = type_matrix(type = type_double()),
         n = field(
-          type_option(type_matrix(type = type_double())),
+          optional(type_matrix(type = type_double())),
           compute = calc(m)
         )
       )
@@ -558,7 +558,7 @@ test_that("an R object of any type is refused where its type does not admit it",
     type_vec(type_vec(type_double())),
     type_btree_map(type_double()),
     type_index_map(type_double()),
-    type_option(host_class("lm"))
+    optional(host_class("lm"))
   )
   for (i in seq_along(types)) {
     S <- declare_in(

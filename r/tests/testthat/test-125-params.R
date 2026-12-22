@@ -44,7 +44,7 @@ test_that("the IR of parameters holds types, constant, decided, and host default
         tol = arg(type_double(min = 0), 1e-3),
         n = arg(type_integer(), NULL, description = "The length of `x`."),
         ids = arg(type_vec(type_integer()), c(1L, -2L)),
-        weights = arg(type_option(type_vec(type_double())), NULL),
+        weights = arg(optional(type_vec(type_double())), NULL),
         label = arg(type_character(na = TRUE)),
         seed = 1L,
         gain = arg(type_double(na = TRUE), NA),
@@ -236,7 +236,7 @@ test_that("params() refuses a type outside arg() and arg() outside a parameter",
     grep("^export\\(type_", namespace, value = TRUE)
   )
   expect_setequal(
-    setdiff(TYPE_CONSTRUCTORS, c("host_class", "field")),
+    setdiff(TYPE_CONSTRUCTORS, c("host_class", "field", "optional")),
     exported
   )
   refused(params(x, n = Prob), "param_default_is_type")

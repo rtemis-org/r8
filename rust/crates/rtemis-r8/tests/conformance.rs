@@ -2197,7 +2197,7 @@ fn bind_values<'a, A: rtemis_r8::access::Access<'a>>(
     let cells = |k: usize, i: usize| read[k].0.columns[i].1;
     let kind = |k: usize, i: usize| values[k].column_kind(names[i], cells(k, i)).ok();
     // The type of column `i` of value `k` that its type declares or its
-    // metadata stores, within `type_option()` or not.
+    // metadata stores, within `optional()` or not.
     let typed = |k: usize, i: usize| -> Option<&FieldType> {
         let declared = types[k]
             .1

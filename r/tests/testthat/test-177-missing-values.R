@@ -38,7 +38,7 @@ missing_types <- function(ns) {
       fields = list(
         by_site = type_btree_map(type_double(na = TRUE)),
         cells = type_matrix(type = type_double(na = TRUE)),
-        strict = type_option(type_matrix(type = type_double()))
+        strict = optional(type_matrix(type = type_double()))
       )
     )
     Strict <- new_struct(
@@ -317,20 +317,20 @@ test_that("a column of NA alone takes the type given for it", {
   expect_identical(x$day, as.Date(c(NA, NA)))
 })
 
-test_that("type_option() of an atomic type is refused with the type's own call", {
-  e <- refuses(type_option(type_double(min = 0)), "option_atomic")
+test_that("optional() of an atomic type is refused with the type's own call", {
+  e <- refuses(optional(type_double(min = 0)), "option_atomic")
   expect_match(
     conditionMessage(e),
     "write `type_double(min = 0, na = TRUE)`.",
     fixed = TRUE
   )
-  e <- refuses(type_option(type_date(na = TRUE)), "option_atomic")
+  e <- refuses(optional(type_date(na = TRUE)), "option_atomic")
   expect_match(
     conditionMessage(e),
     "`type_date(na = TRUE)` admits its missing value already.",
     fixed = TRUE
   )
-  expect_s3_class(type_option(type_vec(type_double())), "r8_field_type")
+  expect_s3_class(optional(type_vec(type_double())), "r8_field_type")
 })
 
 test_that("NA is refused where the type admits no missing value", {

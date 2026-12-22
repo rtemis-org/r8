@@ -899,7 +899,7 @@ test_that("list() is the empty map, and NULL stays absent", {
       fields = list(
         h = type_btree_map(type_double()),
         o = type_index_map(type_character()),
-        oh = type_option(type_btree_map(type_double()))
+        oh = optional(type_btree_map(type_double()))
       )
     )
     # An empty map converts no value: no message.

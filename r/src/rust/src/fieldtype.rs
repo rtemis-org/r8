@@ -132,7 +132,7 @@ pub(crate) fn field_type(x: SEXP) -> Built<FieldType> {
 
 /// The column type of the IR that the field type argument `x` declares in a
 /// column (`rtemis_r8::ir::column_type()`); `None` for an object that is no
-/// field type and for `type_option()` of a factor type.
+/// field type and for `optional()` of a factor type.
 /// spec: R8/class-system#factors
 pub(crate) fn column_type(x: SEXP) -> Option<FieldType> {
     rtemis_r8::ir::column_type(field_type(x).ok()?)
@@ -908,7 +908,7 @@ fn r8_ft_r(kind: &str) -> extendr_api::Result<Robj> {
     Ok(field_type_list(&t))
 }
 
-/// `type_option()`, which refuses an atomic type with its own call and
+/// `optional()`, which refuses an atomic type with its own call and
 /// `na = TRUE` (`option_atomic`, `rtemis_r8::ir::build::check_option()`). Only a
 /// type of an atomic kind is read, since a container may hold a large type.
 /// spec: R8/class-system#declaring-types
@@ -934,7 +934,7 @@ fn r8_ft_option(r#type: Robj) -> Robj {
     })();
     built.unwrap_or_else(|e| {
         constructor_refusal(
-            "R8::type_option",
+            "R8::optional",
             &[Arg {
                 name: "type",
                 key: "",

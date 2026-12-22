@@ -116,7 +116,7 @@ test_that("r8update() converts the values that a value holds", {
           ps = type_vec(P),
           map = type_index_map(P),
           k = K,
-          maybe = type_option(P),
+          maybe = optional(P),
           when = type_date(),
           m = type_matrix(type = type_double())
         )

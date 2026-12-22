@@ -136,11 +136,11 @@ declare_file_report <- function() {
       "InferenceReport",
       fields = list(
         rows = count,
-        types = R8::type_option(R8::host_class("list")),
+        types = R8::optional(R8::host_class("list")),
         columns = file_columns_type,
         replaced = file_replaced_type,
         unread = file_unread_type,
-        na_strings_in = R8::type_option(R8::host_class("list"))
+        na_strings_in = R8::optional(R8::host_class("list"))
       ),
       description = "The types of a table decided by `r8infer()`: the named list of column types, the basis of each, the texts read as missing or as other values, the texts with a digit that do not read, and the texts that `\"smart\"` made missing, by column."
     )

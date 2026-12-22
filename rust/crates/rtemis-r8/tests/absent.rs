@@ -1,4 +1,4 @@
-//! `null` at a field of a type other than `type_option()`: the problem
+//! `null` at a field of a type other than `optional()`: the problem
 //! `missing_value`, whose suggestion at a field with a default is to omit the
 //! member, as in a document of a call. The codes and paths of every case are
 //! in `conformance/decode/defaults.json`.

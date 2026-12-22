@@ -1456,7 +1456,7 @@ r8_ft_posixct_open <- function(round_to_microsecond, na) .Call(wrap__r8_ft_posix
 #' @noRd
 r8_ft_vec <- function(type, min_length, max_length, unique) .Call(wrap__r8_ft_vec, type, min_length, max_length, unique)
 
-#' `type_option()`, which refuses an atomic type with its own call and
+#' `optional()`, which refuses an atomic type with its own call and
 #' `na = TRUE` (`option_atomic`, `rtemis_r8::ir::build::check_option()`). Only a
 #' type of an atomic kind is read, since a container may hold a large type.
 #' spec: R8/class-system#declaring-types
@@ -1661,7 +1661,7 @@ r8_self_problems <- function(type_text, value) .Call(wrap__r8_self_problems, typ
 #' function takes the kind of object that the key `expected` names
 #' (`rtemis_r8::diagnostic::facts::Takes`): its code is `not_<expected>`, its
 #' Received describes `x`, and its suggestions give what the function takes
-#' from what `x` is: for `type_option()` of a factor type refused as a column
+#' from what `x` is: for `optional()` of a factor type refused as a column
 #' type, the factor type with `na = TRUE`
 #' (`rtemis_r8::diagnostic::facts::column_type_suggestion()`). The record's
 #' `function` comes from the call (`r8_raise()`).
@@ -2867,7 +2867,7 @@ r8_line_result <- function(text, type_name) .Call(wrap__r8_line_result, text, ty
 r8_theme_table <- function(overrides) .Call(wrap__r8_theme_table, overrides)
 
 #' Checks the arguments of `r8theme()`, `overrides`, as the parameters of a
-#' function whose parameters are the roles, each `type_option(R8::Style)`: an
+#' function whose parameters are the roles, each `optional(R8::Style)`: an
 #' argument without a name is `argument_unnamed`, a name that is no role is
 #' `unknown_parameter` with the nearest role, and the style of each role is
 #' checked by the core's validator as the fields of an `R8::Style`.

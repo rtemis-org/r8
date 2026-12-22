@@ -138,7 +138,7 @@ dyn_field_types <- function(ns) {
     Holder <- new_struct(
       "Holder",
       fields = list(
-        model = type_option(type_dyn(Model)),
+        model = optional(type_dyn(Model)),
         models = type_vec(type_dyn(Model)),
         base = type_subtype(Base)
       )
@@ -365,7 +365,7 @@ scenario(
         "Fit",
         fields = list(
           n = type_integer(),
-          model = field(type_option(host_class("lm")), context = TRUE)
+          model = field(optional(host_class("lm")), context = TRUE)
         )
       )
     })
@@ -391,7 +391,7 @@ test_that("a write that fails leaves the file that exists as it was, and no new 
       "Fit",
       fields = list(
         n = type_integer(),
-        model = field(type_option(host_class("lm")), context = TRUE)
+        model = field(optional(host_class("lm")), context = TRUE)
       )
     )
   })

@@ -1075,9 +1075,9 @@ test_that("a table is a field, an implementor, and an argument", {
       "Fit",
       fields = list(
         cases = V,
-        more = type_option(Raven),
+        more = optional(Raven),
         many = type_vec(Raven),
-        any = type_option(type_dyn(Size))
+        any = optional(type_dyn(Size))
       )
     )
     list(V = V, size = size, total = total, Fit = Fit)

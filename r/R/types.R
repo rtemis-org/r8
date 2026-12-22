@@ -504,9 +504,9 @@ type_civil_datetime <- function(..., na = FALSE) {
 #' result, and a column of a table, as `na = TRUE` of [type_double()] admits a
 #' missing number. A parameter that takes the cells of a factor column with
 #' missing cells, as a typed function in [calc()] does, is of a factor type
-#' with `na = TRUE`. A factor is one value, as a vector is: [type_option()] of
+#' with `na = TRUE`. A factor is one value, as a vector is: [optional()] of
 #' a factor admits `NULL` for the whole factor. A column has no `NULL`, and
-#' refuses `type_option()` of a factor type (`table_column`).
+#' refuses `optional()` of a factor type (`table_column`).
 #'
 #' A character vector whose texts name levels of a factor type, ordered or
 #' not, is stored as the factor of the type's levels, at construction, at a
@@ -776,19 +776,22 @@ type_vec <- function(
 } # /R8::type_vec
 
 
-# %% type_option ----
-#' Optional field type
+# %% optional ----
+#' A value of a type, or `NULL`
 #'
-#' `Option<T>`: a value of `T`, or `NULL`, where the value of `T` is a whole
+#' `optional(T)` states that a field, a parameter, a result, or an element
+#' takes a value of the type `T` or `NULL`, where the value of `T` is a whole
 #' object, such as a vector, a factor, a matrix, a table, or a struct. A field
-#' of this type may declare who fills an absent value, with [field()]'s
-#' `compute` or `context`.
+#' or a parameter of `optional(T)` that a call leaves out is `NULL`, and `NULL`
+#' is the one default that it takes. A field may declare who fills an absent
+#' value, with [field()]'s `compute` or `context`. Where another attached
+#' package exports a function `optional()`, the call is `R8::optional()`.
 #'
 #' One value of an atomic type, a logical, an integer, a double, a character, a
 #' date, a date-time, or a civil date-time, is missing as R's typed `NA`, such
 #' as `NA_real_`, which `na = TRUE` in the type's constructor admits:
 #' `type_double(min = 0, na = TRUE)`. A logical `NA` given for it is stored as
-#' the typed `NA`. `type_option()` of an atomic type is refused with that call
+#' the typed `NA`. `optional()` of an atomic type is refused with that call
 #' (`option_atomic`). The elements of a vector, the values of a map, and the
 #' cells of a table's column of such a type may be `NA`, and
 #' `type_factor(levels, na = TRUE)` admits `NA` among a factor's codes.
@@ -799,14 +802,14 @@ type_vec <- function(
 #' @return An `r8_field_type`.
 #'
 #' @examples
-#' type_option(type_vec(type_double()))
+#' optional(type_vec(type_double()))
 #' type_integer(min = 1L, na = TRUE)
-#' try(type_option(type_integer(min = 1L)))
+#' try(optional(type_integer(min = 1L)))
 #'
 #' @export
-type_option <- function(type) {
+optional <- function(type) {
   type_result(r8_ft_option(type))
-} # /R8::type_option
+} # /R8::optional
 
 
 # %% type_r ----
@@ -1090,7 +1093,7 @@ type_sparse_matrix <- function(
 #' refused (`table_field_metadata`), and so is a value of a table type that
 #' [new_table_type()] declares (`table_field_type`); [r8to_data_frame()] gives
 #' its columns. A document's table field holds no `"$rules"` (`table_form`).
-#' A field of `type_option(host_class("data.table"))` holds the object as
+#' A field of `optional(host_class("data.table"))` holds the object as
 #' given, unchecked ([host_class()]).
 #'
 #' @param ... Must be empty. Marks the end of the positional parameters:

@@ -121,7 +121,7 @@ pub(crate) fn style_of(
 /// function takes the kind of object that the key `expected` names
 /// (`rtemis_r8::diagnostic::facts::Takes`): its code is `not_<expected>`, its
 /// Received describes `x`, and its suggestions give what the function takes
-/// from what `x` is: for `type_option()` of a factor type refused as a column
+/// from what `x` is: for `optional()` of a factor type refused as a column
 /// type, the factor type with `na = TRUE`
 /// (`rtemis_r8::diagnostic::facts::column_type_suggestion()`). The record's
 /// `function` comes from the call (`r8_raise()`).

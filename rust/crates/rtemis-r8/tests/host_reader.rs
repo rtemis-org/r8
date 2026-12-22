@@ -102,7 +102,7 @@ fn a_column_takes_no_fill_policy_and_a_required_field_its_type_and_description()
 
 /// A host declares a factor column with missing cells by the argument `na` of
 /// the factor type, which the IR holds as `option()` of the factor type;
-/// `declared_column_type()` gives it back, and `type_option()` of a factor type
+/// `declared_column_type()` gives it back, and `optional()` of a factor type
 /// is refused in a column.
 #[test]
 fn a_factor_column_is_declared_by_na_and_held_as_an_option() {
@@ -131,7 +131,7 @@ fn a_factor_column_is_declared_by_na_and_held_as_an_option() {
             (
                 "table_column",
                 "/columns/0/type",
-                "column `c` of a table admits a missing cell with `na = TRUE` in the factor type, without `type_option()`"
+                "column `c` of a table admits a missing cell with `na = TRUE` in the factor type, without `optional()`"
                     .to_string()
             )
         );
@@ -226,10 +226,7 @@ fn the_host_s_null_is_the_default_of_an_option_that_its_null_spells() {
 fn a_build_error_is_worded_in_the_syntax_of_the_host() {
     let e = DeclError::of_build("/fields/0/type", BuildError::NotFieldType);
     assert_eq!(e.code, "field_type");
-    assert!(
-        e.message_in(&RSyntax)
-            .contains(" type_vec(), type_option(), ")
-    );
+    assert!(e.message_in(&RSyntax).contains(" type_vec(), optional(), "));
     assert!(
         e.message_in(&Neutral)
             .contains(" R8::vec(), R8::option(), ")

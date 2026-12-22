@@ -19,7 +19,7 @@
 #' vector of doubles ([type_vec()]). A factor, a matrix, a table, and a map are
 #' each one value of their type, and a column's type is the type of one cell.
 #' `na = TRUE` in the constructor of an atomic type or a factor type admits R's
-#' typed `NA`, such as `NA_real_`, and [type_option()] of any other type admits
+#' typed `NA`, such as `NA_real_`, and [optional()] of any other type admits
 #' `NULL`.
 #'
 #' @section Names:

@@ -803,7 +803,7 @@ Declaration of `dftx::Bad` failed: [declaration_failed]
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Rows` failed: [declaration_failed]
-- the default of `rows` is invalid: a declaration holds no value of `type_table()`: declare `type_option(type_table(...))` with the missing value as its default, or give the value where the struct is built or the function is called [default_invalid at /fields/0/default]
+- the default of `rows` is invalid: a declaration holds no value of `type_table()`: declare `optional(type_table(...))` with the missing value as its default, or give the value where the struct is built or the function is called [default_invalid at /fields/0/default]
 
 ## declarations_differ_exports (error)
 class: r8_error_declarations_differ_exports r8_declaration_error r8_error error condition

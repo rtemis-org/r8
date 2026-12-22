@@ -3005,8 +3005,8 @@ declare_map <- function(ns) {
       x,
       f,
       "*",
-      by = arg(type_option(type_vec(type_character())), default = NULL),
-      args = arg(type_option(host_class("list")), default = NULL),
+      by = arg(optional(type_vec(type_character())), default = NULL),
+      args = arg(optional(host_class("list")), default = NULL),
       n_threads = arg(
         type_integer(min = 1L),
         default = NULL,
@@ -3774,7 +3774,7 @@ r8clean_names <- function(
     description = "Whether each renamed column keeps its name before the cleaning, as its fact `source_name`."
   ),
   like = arg(
-    type_option(type_dyn(Table)),
+    optional(type_dyn(Table)),
     NULL,
     description = "A table whose names the cleaning takes."
   ),

@@ -381,7 +381,7 @@ impl References<'_> {
 /// `c(...)`, each named type and trait by [`References::type_ref`], and
 /// `R8::type_civil_datetime()`. An option of an atomic type is the type's call
 /// with `na = TRUE`, as is a factor type whose codes may be missing, and an
-/// option of any other type is `R8::type_option()` of its call. A table type
+/// option of any other type is `R8::optional()` of its call. A table type
 /// writes each column by
 /// [`column_source`] and its rules by [`rules_source`].
 /// spec: R8/cleanup#the-r-source-that-the-core-writes
@@ -507,7 +507,7 @@ pub fn type_source(t: &FieldType, cx: &SourceContext) -> Result<String, SourceEr
                 flag("unique", *unique),
             ],
         ),
-        FieldType::Option { inner } => call("type_option", vec![Some(type_source(inner, cx)?)]),
+        FieldType::Option { inner } => call("optional", vec![Some(type_source(inner, cx)?)]),
         FieldType::BtreeMap { value, keys } | FieldType::IndexMap { value, keys } => call(
             match t {
                 FieldType::BtreeMap { .. } => "type_btree_map",
@@ -1823,11 +1823,11 @@ mod tests {
             // A factor whose codes may be missing, and an absent factor.
             (
                 json!({"kind": "option", "inner": {"kind": "factor", "levels": ["a", "b"], "missing": true}}),
-                r#"R8::type_option(R8::type_factor(levels = c("a", "b"), na = TRUE))"#,
+                r#"R8::optional(R8::type_factor(levels = c("a", "b"), na = TRUE))"#,
             ),
             (
                 json!({"kind": "option", "inner": {"kind": "raw"}}),
-                "R8::type_option(R8::type_raw())",
+                "R8::optional(R8::type_raw())",
             ),
             (
                 json!({"kind": "btree_map", "value": {"kind": "raw"}}),
@@ -2280,11 +2280,11 @@ mod tests {
         );
         assert_eq!(
             params_source(&method("tune", 0), &cx).as_deref(),
-            Ok("R8::params(object, p = R8::arg(P), q = R8::arg(R8::type_option(P), NULL))")
+            Ok("R8::params(object, p = R8::arg(P), q = R8::arg(R8::optional(P), NULL))")
         );
         assert_eq!(
             params_source(&method("tune", 0), &bare()).as_deref(),
-            Ok("params(object, p = arg(P), q = arg(type_option(P), NULL))")
+            Ok("params(object, p = arg(P), q = arg(optional(P), NULL))")
         );
         assert_eq!(
             params_source(&method("near", 0), &bare()).as_deref(),
@@ -2385,7 +2385,7 @@ mod tests {
                 "#' @export",
                 "tune <- R8::generic(",
                 "  \"tune\",",
-                "  R8::params(object, p = R8::arg(P), q = R8::arg(R8::type_option(P), NULL)),",
+                "  R8::params(object, p = R8::arg(P), q = R8::arg(R8::optional(P), NULL)),",
                 "  description = \"Tunes a model.\"",
                 ")",
             ]

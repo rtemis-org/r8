@@ -6,7 +6,7 @@
 //! R forms: a scalar is a length-one atomic vector without attributes (an
 //! integer converts to a double, a whole double to an integer); `type_vec()` of
 //! a scalar is an atomic vector, otherwise an unnamed list; an absent
-//! `type_option()` is `NULL`, and a missing element of a vector of atomic
+//! `optional()` is `NULL`, and a missing element of a vector of atomic
 //! values is `NA`; a date is a `Date`, a date-time a `POSIXct`; a factor a
 //! `factor`; a matrix or array an atomic vector with `dim`; a sparse matrix a
 //! `dgCMatrix`; a table a `data.frame` with automatic row names (a tibble or a

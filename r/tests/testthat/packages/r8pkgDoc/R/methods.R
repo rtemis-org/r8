@@ -131,7 +131,7 @@ label_of <- R8::generic(
       description = "The separator; a hyphen where omitted."
     ),
     n = R8::arg(R8::type_integer(min = 1L), 2L),
-    method = R8::arg(R8::type_option(Method), NULL),
+    method = R8::arg(R8::optional(Method), NULL),
     "..."
   ),
   description = "Labels x.",

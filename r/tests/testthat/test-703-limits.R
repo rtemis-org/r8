@@ -39,7 +39,7 @@ scenario(
     Node <- declare_in("f7", {
       new_struct(
         "Node",
-        fields = list(v = type_double(), nx = type_option(Node))
+        fields = list(v = type_double(), nx = optional(Node))
       )
     })
     chain <- function(n) {
@@ -101,7 +101,7 @@ scenario(
           "Node",
           fields = list(
             v = type_double(),
-            nx = field(type_option(Node), default = Node(v = 1))
+            nx = field(optional(Node), default = Node(v = 1))
           )
         )
       }),
@@ -156,9 +156,9 @@ scenario(
         fields = list(
           s = type_character(),
           j = type_semi_structured(),
-          m = type_option(type_index_map(type_double())),
-          f = type_option(type_factor_open()),
-          v = type_option(type_vec(type_character()))
+          m = optional(type_index_map(type_double())),
+          f = optional(type_factor_open()),
+          v = optional(type_vec(type_character()))
         )
       )
     })
@@ -326,7 +326,7 @@ scenario(
     D <- declare_in("f12b", {
       new_struct(
         "D",
-        fields = list(data = type_option(host_class("data.table")))
+        fields = list(data = optional(host_class("data.table")))
       )
     })
     d <- D(data = data.table::data.table(a = c(1, -1)))

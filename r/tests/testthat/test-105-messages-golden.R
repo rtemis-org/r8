@@ -85,7 +85,7 @@ golden_builds <- function() {
           compute = calc(g / 1000),
           unit = "kg"
         ),
-        model = field(type_option(host_class("lm")), context = TRUE)
+        model = field(optional(host_class("lm")), context = TRUE)
       )
     )
   })

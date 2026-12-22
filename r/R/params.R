@@ -87,7 +87,7 @@ arg_default <- function(default) {
 #' - At an option of a scalar type, its missing value `NA`, or a value of the
 #'   type: `min_gain = arg(type_double(na = TRUE), NA)` shows `min_gain =
 #'   NA_real_`, and the body tests it with `is.na()`. At an option of another
-#'   type, such as `type_option(type_vec(type_double()))`, the one default is
+#'   type, such as `optional(type_vec(type_double()))`, the one default is
 #'   `NULL`, the option's value null.
 #'
 #' `NULL` given at a call means the argument not given wherever `NULL` is no
@@ -95,7 +95,7 @@ arg_default <- function(default) {
 #' `f(n_trees = NULL)` gives `500L` and `f(min_gain = NULL)` gives `NA_real_`;
 #' the body receives it where the function decides the default; and it is a
 #' missing required argument, `missing_argument`, where the parameter has no
-#' default. At a [type_option()], `NULL` is the value null, which the parameter
+#' default. At a [optional()], `NULL` is the value null, which the parameter
 #' also admits without a default.
 #'
 #' At an atomic type with `na = TRUE` whose default is a value, such as `gain =
@@ -170,7 +170,7 @@ arg_default <- function(default) {
 #'   ),
 #'   min_gain = arg(type_double(na = TRUE), NA),
 #'   gain = arg(type_double(na = TRUE), 0.5),
-#'   weights = arg(type_option(type_vec(type_double())), NULL)
+#'   weights = arg(optional(type_vec(type_double())), NULL)
 #' )
 #'
 #' @export
@@ -199,7 +199,8 @@ is_arg <- function(f) {
 
 
 # The functions that make a field type, and `field()`: every exported
-# `type_*()` function and `host_class()`, which `test-125-params.R` checks.
+# `type_*()` function, which `test-125-params.R` checks, `optional()`, and
+# `host_class()`.
 TYPE_CONSTRUCTORS <- c(
   "type_logical",
   "type_integer",
@@ -219,7 +220,7 @@ TYPE_CONSTRUCTORS <- c(
   "type_sparse_matrix",
   "type_table",
   "type_vec",
-  "type_option",
+  "optional",
   "type_btree_map",
   "type_index_map",
   "type_dyn",

@@ -55,11 +55,11 @@ Grid <- R8::new_struct(
       description = "The extent."
     ),
     figure = R8::field(
-      R8::type_option(R8::type_dyn(r8pkgR::Figure)),
+      R8::optional(R8::type_dyn(r8pkgR::Figure)),
       description = "The figure."
     ),
     note = R8::field(
-      R8::type_option(R8::type_dyn(Noted)),
+      R8::optional(R8::type_dyn(Noted)),
       description = "A value with a note."
     )
   ),

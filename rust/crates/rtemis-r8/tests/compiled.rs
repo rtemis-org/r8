@@ -720,7 +720,7 @@ fn a_table_fields_rules_compile_with_its_object() {
     let plain = documents(&doc);
     let snapshot = Snapshot::new(Arc::new(documents(&doc)));
     let object = snapshot.compiled(&q).unwrap().object(0).unwrap();
-    // A table field, and `type_option()` of one, holds its rules compiled
+    // A table field, and `optional()` of one, holds its rules compiled
     // against its columns; a table within a vector and a field of another
     // type hold none.
     let t = object.table_rows(0).expect("a table field holds its rules");

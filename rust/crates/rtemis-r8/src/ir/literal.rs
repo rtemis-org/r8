@@ -430,7 +430,7 @@ impl std::fmt::Display for Reason {
                 let open = n.strip_suffix(')').unwrap_or(n);
                 write!(
                     f,
-                    "a declaration holds no value of `{n}`: declare `type_option({open}...))` \
+                    "a declaration holds no value of `{n}`: declare `optional({open}...))` \
                      with the missing value as its default, or give the value where the struct \
                      is built or the function is called"
                 )

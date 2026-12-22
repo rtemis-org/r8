@@ -562,7 +562,7 @@ fn constant_of(c: &rtemis_r8::ir::Logic) -> std::result::Result<Robj, String> {
 /// The value that a call gives, one element of a vector.
 fn call_value(s: SEXP) -> std::result::Result<CallValue, String> {
     use CallValue as V;
-    // `NULL` is the absent value of a return type of `type_option()`.
+    // `NULL` is the absent value of a return type of `optional()`.
     if is_null(s) {
         return Ok(V::Missing);
     }

@@ -1013,7 +1013,7 @@ pub trait Access<'a>: Copy + 'a {
     /// spec: R8/class-system#validation
     fn is_omitted(self) -> bool;
 
-    /// The value is the `null` of `type_option(inner)`: [`Access::is_absent`],
+    /// The value is the `null` of `optional(inner)`: [`Access::is_absent`],
     /// or, in a host whose one value of a scalar type holds a missing value of
     /// its own, that missing value where `inner` is a scalar type
     /// ([`FieldType::is_scalar`]): R's typed `NA`, or its logical `NA`.

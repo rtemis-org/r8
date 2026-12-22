@@ -1335,7 +1335,7 @@ impl Condition for LeavesStale {
 }
 
 /// The suggestion for the field type `ty` given where a column type is
-/// taken and refused, in the syntax `s`: for `type_option()` of a factor type,
+/// taken and refused, in the syntax `s`: for `optional()` of a factor type,
 /// the factor type with `na = TRUE`, the one spelling of a factor column with
 /// missing cells ([`crate::ir::column_type`]); `None` for another type.
 /// spec: R8/class-system#factors
@@ -1484,7 +1484,7 @@ mod tests {
         }
     }
 
-    /// `type_option()` of a factor type as a column type suggests the factor
+    /// `optional()` of a factor type as a column type suggests the factor
     /// type with `na = TRUE`, and the argument alone where the type holds more
     /// than `SUGGESTED` values.
     #[test]
@@ -1511,7 +1511,7 @@ mod tests {
         assert_eq!(
             text(&option(60, false)).as_deref(),
             Some(
-                "declare a factor column whose cells may be missing with `na = TRUE` in the factor type, without `type_option()`"
+                "declare a factor column whose cells may be missing with `na = TRUE` in the factor type, without `optional()`"
             )
         );
         assert_eq!(text(&FieldType::Logical), None);

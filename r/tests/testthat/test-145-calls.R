@@ -25,7 +25,7 @@ clip_of <- function(ns) {
           NULL,
           description = "The count of `x`; its length where omitted."
         ),
-        w = arg(type_option(Range)),
+        w = arg(optional(Range)),
         verbose = arg(type_logical(), FALSE, description = "Print progress.")
       ) {
         if (is.null(n)) {
@@ -283,7 +283,7 @@ test_that("r8call_to_json() writes a document that reads back", {
       fields = list(
         lo = type_double(),
         hi = field(type_double(na = TRUE), default = 9),
-        range = type_option(Range)
+        range = optional(Range)
       )
     )
   })

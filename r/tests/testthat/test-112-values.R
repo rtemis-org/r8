@@ -41,7 +41,7 @@ svm_types <- function() {
           description = "Kernel function."
         ),
         weights = field(
-          type_option(type_vec(type_double(min = 0))),
+          optional(type_vec(type_double(min = 0))),
           description = "Case weights."
         ),
         mtry = field(
@@ -278,7 +278,7 @@ test_that("every field type has an R form that round trips through JSON", {
           ),
           open = TRUE
         ),
-        model = field(type_option(host_class("lm")), context = TRUE)
+        model = field(optional(host_class("lm")), context = TRUE)
       )
     )
   })
@@ -575,7 +575,7 @@ test_that("a host-only field enters equality and the hash by presence", {
       "WithModel",
       fields = list(
         count = type_integer(),
-        model = field(type_option(host_class("lm")), context = TRUE)
+        model = field(optional(host_class("lm")), context = TRUE)
       )
     )
   )
@@ -911,9 +911,9 @@ test_that("names that repeat are refused in a table, a map, a semi-structured va
         "T",
         fields = list(
           x = type_double(),
-          tab = type_option(table),
-          m = type_option(type_btree_map(type_double())),
-          j = type_option(type_vec(type_semi_structured()))
+          tab = optional(table),
+          m = optional(type_btree_map(type_double())),
+          j = optional(type_vec(type_semi_structured()))
         )
       )
     )

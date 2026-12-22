@@ -80,7 +80,7 @@ test_that("every field type renders as R that declares the same IR", {
         f = type_factor(levels = c("lo", "hi"), ordered = TRUE),
         f_open = type_factor_open(ordered = TRUE),
         js = type_semi_structured(),
-        r = type_option(host_class("lm")),
+        r = optional(host_class("lm")),
         v = type_vec(
           type_double(min = 0),
           min_length = 1L,
@@ -153,7 +153,7 @@ test_that("a struct that extends another renders with its own members", {
       "Pane",
       fields = list(
         within = type_subtype(Range),
-        around = type_option(type_vec(type_subtype(Window)))
+        around = optional(type_vec(type_subtype(Window)))
       ),
       extends = Window,
       defaults = list(unit = NULL)
@@ -191,7 +191,7 @@ test_that("a field of any implementor of a trait renders as type_dyn()", {
       "Panel",
       fields = list(
         figure = type_dyn(Figure),
-        wide = type_option(type_dyn(width)),
+        wide = optional(type_dyn(width)),
         all = type_vec(type_dyn(Figure), min_length = 1L)
       )
     )
@@ -206,7 +206,7 @@ test_that("a field of any implementor of a trait renders as type_dyn()", {
   expect_true(rt[["same"]])
   text <- paste(rt[["text"]], collapse = "\n")
   expect_match(text, "R8::type_dyn(Figure)", fixed = TRUE)
-  expect_match(text, "R8::type_option(R8::type_dyn(width))", fixed = TRUE)
+  expect_match(text, "R8::optional(R8::type_dyn(width))", fixed = TRUE)
   irs <- lapply(ns[["types"]], R8:::type_ir)
   expect_setequal(
     R8:::dyn_traits(irs),
@@ -253,7 +253,7 @@ test_that("a trait and a generic render as R that declares the same IR", {
         p = arg(P),
         any,
         n = arg(type_integer(), 10L),
-        q = arg(type_option(P), NULL),
+        q = arg(optional(P), NULL),
         r = arg(type_double(na = TRUE)),
         s = arg(type_character(na = TRUE), "a"),
         v = arg(type_vec(type_double(), min_length = 1L), c(1, 2)),
@@ -300,7 +300,7 @@ test_that("a trait and a generic render as R that declares the same IR", {
   code <- paste(text, collapse = "\n")
   for (part in c(
     "p = R8::arg(P), any, n = R8::arg(R8::type_integer(), 10L)",
-    "q = R8::arg(R8::type_option(P), NULL), r = R8::arg(R8::type_double(na = TRUE))",
+    "q = R8::arg(R8::optional(P), NULL), r = R8::arg(R8::type_double(na = TRUE))",
     "s = R8::arg(R8::type_character(na = TRUE), \"a\")",
     "v = R8::arg(R8::type_vec(R8::type_double(), min_length = 1L), c(1, 2))",
     "w = R8::arg(R8::type_date()), f = R8::arg(R8::type_dyn(Figure))",
@@ -404,7 +404,7 @@ test_that("field facts, defaults, and rules render as R that declares the same I
         w = field(type_vec(type_double()), default = c(0.1, 1 / 3)),
         k = field(K, default = K@Poly),
         tags = field(
-          type_option(type_vec(type_character())),
+          optional(type_vec(type_character())),
           extensions = list("rtemis:tunable" = TRUE, "rtemis:levels" = 3L)
         )
       ),

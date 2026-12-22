@@ -114,7 +114,7 @@ impl ColumnDef {
     /// struct variant are filled. The column's type is the column type that the
     /// field's type declares ([`super::column_type`]): a factor whose codes may
     /// be missing gives a column whose cells may be missing, and
-    /// `type_option()` of a factor type is refused (`table_column` at
+    /// `optional()` of a factor type is refused (`table_column` at
     /// `{path}/type`). spec: R8/class-system#ir-document
     pub fn from_field(
         mut field: FieldDef,

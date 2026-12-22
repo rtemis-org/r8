@@ -29,11 +29,11 @@ conform_types <- function(ns) {
         fields = list(
           w = type_vec(type_double()),
           d = type_date(na = TRUE),
-          g = type_option(type_factor(c("lo", "hi"))),
-          o = type_option(type_factor_open()),
-          tb = type_option(type_table(columns = list(id = type_character()))),
-          l = type_option(type_vec(Inner)),
-          inner = type_option(Inner),
+          g = optional(type_factor(c("lo", "hi"))),
+          o = optional(type_factor_open()),
+          tb = optional(type_table(columns = list(id = type_character()))),
+          l = optional(type_vec(Inner)),
+          inner = optional(Inner),
           site = type_character(na = TRUE)
         )
       )
@@ -225,7 +225,7 @@ test_that("the names of a btree map are sorted by code point, without a message"
       fields = list(
         m = type_btree_map(type_double()),
         l = type_btree_map(type_vec(type_integer())),
-        inner = type_option(Inner)
+        inner = optional(Inner)
       )
     )
   })
@@ -389,11 +389,11 @@ node_type <- function(ns) {
       "Node",
       fields = list(
         x = type_double(min = 0),
-        below = type_option(Node),
-        all = type_option(type_vec(Node)),
-        g = type_option(level),
-        gs = type_option(type_vec(level)),
-        v = type_option(type_vec(type_vec(type_double())))
+        below = optional(Node),
+        all = optional(type_vec(Node)),
+        g = optional(level),
+        gs = optional(type_vec(level)),
+        v = optional(type_vec(type_vec(type_double())))
       )
     )
   })

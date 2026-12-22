@@ -47,7 +47,7 @@ test_that("a field of stated levels takes a factor of those levels and that flag
       "S",
       fields = list(
         f = type_factor(levels = c("lo", "hi")),
-        o = type_option(type_factor(levels = c("lo", "hi"), ordered = TRUE))
+        o = optional(type_factor(levels = c("lo", "hi"), ordered = TRUE))
       )
     )
   })
@@ -79,8 +79,8 @@ test_that("a field of open levels takes a factor of any levels, and refuses one 
     new_struct(
       "S",
       fields = list(
-        f = type_option(type_factor_open()),
-        o = type_option(type_factor_open(ordered = TRUE))
+        f = optional(type_factor_open()),
+        o = optional(type_factor_open(ordered = TRUE))
       )
     )
   })
@@ -391,7 +391,7 @@ test_that("a parameter of na = TRUE takes the cells of a factor column with miss
   )
 })
 
-test_that("a factor column with missing cells is declared with na = TRUE, and type_option() of a factor is refused", {
+test_that("a factor column with missing cells is declared with na = TRUE, and optional() of a factor is refused", {
   Arms <- declare_in("fac11", {
     new_table_type(
       "Arms",
@@ -404,7 +404,7 @@ test_that("a factor column with missing cells is declared with na = TRUE, and ty
     declare_in("fac11b", {
       new_table_type(
         "Arms",
-        columns = list(arm = type_option(type_factor(levels = c("a", "b"))))
+        columns = list(arm = optional(type_factor(levels = c("a", "b"))))
       )
     }),
     class = "r8_error_declaration_failed"
@@ -415,7 +415,7 @@ test_that("a factor column with missing cells is declared with na = TRUE, and ty
     fixed = TRUE
   )
   e <- expect_error(
-    r8to_raven(x, types = list(arm = type_option(type_factor_open()))),
+    r8to_raven(x, types = list(arm = optional(type_factor_open()))),
     class = "r8_error_not_column_type"
   )
   expect_match(
@@ -426,7 +426,7 @@ test_that("a factor column with missing cells is declared with na = TRUE, and ty
   expect_error(
     r8set(
       r8to_raven(x),
-      list(b = calc(arm, type = type_option(type_factor_open())))
+      list(b = calc(arm, type = optional(type_factor_open())))
     ),
     class = "r8_error_not_column_type"
   )

@@ -125,7 +125,7 @@ test_that("NULL is no argument where the type holds no NULL", {
           NULL,
           description = "The variables tried at each split; `n` where omitted."
         ),
-        w = arg(type_option(type_vec(type_double())), NULL),
+        w = arg(optional(type_vec(type_double())), NULL),
         k = arg(type_integer())
       ),
       rules = list(rule(mtry <= 10L))
@@ -252,9 +252,9 @@ test_that("R8 types, type_subtype(), and type_dyn() are checked exactly", {
       "f",
       params(
         x,
-        exact = arg(type_option(Range), NULL),
-        sub = arg(type_option(type_subtype(Range)), NULL),
-        shape = arg(type_option(type_dyn(Planar)), NULL)
+        exact = arg(optional(Range), NULL),
+        sub = arg(optional(type_subtype(Range)), NULL),
+        shape = arg(optional(type_dyn(Planar)), NULL)
       )
     )
     implement(f, A) <- function(x, exact, sub, shape) "ok"
@@ -318,7 +318,7 @@ test_that("a parameter of type_dyn() takes an object of a class with an impl", {
       "total",
       function(
         x = arg(type_dyn(Sized)),
-        y = arg(type_option(type_dyn(Sized)), NULL)
+        y = arg(optional(type_dyn(Sized)), NULL)
       ) {
         Sized@size(x) + if (is.null(y)) 0L else Sized@size(y)
       }
@@ -439,12 +439,12 @@ test_that("containers, matrices, tables, and host classes go to the validator", 
         x,
         v = arg(type_vec(type_double(min = 0)), c(1, 2)),
         m = arg(
-          type_option(type_matrix(type = type_double(), ncol = 2L)),
+          optional(type_matrix(type = type_double(), ncol = 2L)),
           NULL
         ),
-        g = arg(type_option(type_factor(levels = c("a", "b"))), NULL),
+        g = arg(optional(type_factor(levels = c("a", "b"))), NULL),
         d = arg(
-          type_option(type_table(columns = list(k = type_integer()))),
+          optional(type_table(columns = list(k = type_integer()))),
           NULL
         ),
         w = arg(
@@ -452,7 +452,7 @@ test_that("containers, matrices, tables, and host classes go to the validator", 
           NULL,
           description = "The weights by name; `c(a = 1)` where omitted."
         ),
-        fn = arg(type_option(host_class("function")), NULL),
+        fn = arg(optional(host_class("function")), NULL),
         df = arg(
           host_class("data.frame"),
           NULL,
@@ -844,11 +844,11 @@ test_that("a field of a host class holds an object of the class only", {
     S <- new_struct(
       "S",
       fields = list(
-        fit = type_option(host_class("lm")),
-        fn = type_option(host_class("function")),
-        sym = type_option(host_class("name")),
-        call = type_option(host_class("call")),
-        cond = type_option(host_class("if"))
+        fit = optional(host_class("lm")),
+        fn = optional(host_class("function")),
+        sym = optional(host_class("name")),
+        call = optional(host_class("call")),
+        cond = optional(host_class("if"))
       )
     )
     S
@@ -934,7 +934,7 @@ test_that("print() of a generic and of a trait shows types, defaults, and return
         y,
         n = arg(type_integer(min = 0L), 1),
         loss = arg(type_character(values = c("sq", "log"))),
-        w = arg(type_option(type_vec(type_double(min = 0))), NULL),
+        w = arg(optional(type_vec(type_double(min = 0))), NULL),
         k = length(x),
         "..."
       ),

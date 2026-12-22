@@ -155,7 +155,7 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
             "admit NaN with `{}` in the type, where a calculation may give no number",
             on(s, "nan")
         )),
-        // `type_option()` of a type whose value is a whole object, whose
+        // `optional()` of a type whose value is a whole object, whose
         // missing value is the host's null, and `na = TRUE` of an atomic type
         // and in a factor column.
         "na_value" | "missing_value" => {
@@ -305,7 +305,7 @@ fn of_object(
 /// problem and `None` where no object is given, in the context `context`;
 /// `None` where no suggestion applies. Each is written in the syntax `s`:
 ///
-/// - `na = TRUE` in the type for a missing value, or `type_option()` where the
+/// - `na = TRUE` in the type for a missing value, or `optional()` where the
 ///   value is a whole object, such as a vector or a struct, and `nan = TRUE`
 ///   for NaN, unless the type is R8's own; `x[is.nan(x)] <- NA` for the NaN of
 ///   a date or a date-time;
@@ -513,7 +513,7 @@ mod tests {
         };
         for (ty, r, neutral) in [
             (FieldType::Logical, "na = TRUE", "na = true"),
-            (vector, "type_option()", "R8::option()"),
+            (vector, "optional()", "R8::option()"),
         ] {
             assert_eq!(
                 both(

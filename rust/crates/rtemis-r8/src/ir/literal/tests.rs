@@ -553,7 +553,7 @@ fn the_builder_refuses_what_a_literal_would_drop_or_change() {
     assert_eq!(
         Reason::NoLiteral("type_table()").to_string(),
         "a declaration holds no value of `type_table()`: declare \
-         `type_option(type_table(...))` with the missing value as its default, or give the \
+         `optional(type_table(...))` with the missing value as its default, or give the \
          value where the struct is built or the function is called"
     );
     // A value nested deeper than a value may.

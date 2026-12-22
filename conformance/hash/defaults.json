@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The content hashes of fields with defaults: an omitted member hashes as its default, and null at a field of type_option() as the option's missing value, at every depth.",
+  "description": "The content hashes of fields with defaults: an omitted member hashes as its default, and null at a field of optional() as the option's missing value, at every depth.",
   "ir": {
     "$ir": 1,
     "namespace": "defaults",

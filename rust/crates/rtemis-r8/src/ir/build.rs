@@ -162,7 +162,7 @@ pub enum BuildError {
     },
     /// A field type argument that is not a field type or an R8 type.
     NotFieldType,
-    /// `type_option()` of an atomic type, or of one that admits its missing
+    /// `optional()` of an atomic type, or of one that admits its missing
     /// value: the constructor of an atomic type declares that by its argument
     /// `na` ([`with_na`]).
     OptionAtomic {
@@ -934,7 +934,7 @@ pub const ATOMIC_KINDS: [&str; 9] = [
     "civil_datetime",
 ];
 
-/// The refusal of `type_option(inner)` of a host's declaration where `inner`
+/// The refusal of `optional(inner)` of a host's declaration where `inner`
 /// is an atomic type, or one that admits its missing value
 /// ([`BuildError::OptionAtomic`]): each atomic type has one spelling with its
 /// missing value, its constructor's argument `na`.
@@ -1266,7 +1266,7 @@ mod tests {
     use super::*;
 
     /// Each kind of [`ATOMIC_KINDS`] is the kind of an atomic type, and
-    /// `type_option()` of it is refused with the type's call and `na = TRUE`,
+    /// `optional()` of it is refused with the type's call and `na = TRUE`,
     /// or in words where the call holds more than `SUGGESTED` values.
     #[test]
     fn an_option_of_an_atomic_type_is_refused_with_its_call() {

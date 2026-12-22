@@ -528,7 +528,7 @@ pub(crate) fn atomic(x: SEXP, inner: &FieldType, own_vector: bool) -> Option<SEX
 }
 
 /// The missing value of one value of the scalar type `inner`, R's form of the
-/// `null` of `type_option(inner)`: the typed `NA` with the attributes of
+/// `null` of `optional(inner)`: the typed `NA` with the attributes of
 /// `inner`'s stored form, such as a `Date`'s class and a date-time's zone.
 /// spec: R8/class-system#values-in-r
 pub(crate) fn missing_value(inner: &FieldType) -> Robj {

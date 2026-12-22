@@ -301,7 +301,7 @@ declare_changes <- function() {
         ),
         result_type = type_character(),
         rules = join_rules_type,
-        ordered = type_option(type_ordered_join_changes)
+        ordered = optional(type_ordered_join_changes)
       ),
       description = "What a join would give: its keys, its matches, its result's type, its rules, and the ordered match of an as-of or an overlap join."
     ),
@@ -316,11 +316,11 @@ declare_changes <- function() {
         rows = type_integer(min = 0L),
         rows_after = type_integer(min = 0L, na = TRUE),
         columns = changes_columns_type,
-        selections = type_option(changes_selections_type),
-        facts = type_option(changes_facts_type),
-        join = type_option(type_join_changes),
-        unpivot = type_option(type_unpivot_changes),
-        pivot = type_option(type_pivot_changes)
+        selections = optional(changes_selections_type),
+        facts = optional(changes_facts_type),
+        join = optional(type_join_changes),
+        unpivot = optional(type_unpivot_changes),
+        pivot = optional(type_pivot_changes)
       ),
       description = "What a call of a table function would change."
     ),

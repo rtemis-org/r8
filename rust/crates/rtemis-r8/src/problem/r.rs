@@ -36,7 +36,8 @@ pub struct RSyntax;
 /// R8.io's.
 const NAMESPACES: [&str; 2] = ["R8", "R8io"];
 
-/// The field types of R8 whose R constructor is `type_` and the name.
+/// The field types of R8 whose R constructor is `type_` and the name, but for
+/// `option`, which R names `optional`.
 pub const FIELD_TYPES: [&str; 28] = [
     "logical",
     "integer",
@@ -385,16 +386,19 @@ pub fn shown_value(s: &Shown) -> Option<String> {
     })
 }
 
-/// R's name of the function `qualified`: for a function of R8 or R8.io,
-/// `type_` and the name for a field type of R8, the name for a declaring
-/// function and a generic of a standard trait's method, `new_*`, `arg_*`, and a name with a capital letter, and `r8` and
+/// R's name of the function `qualified`: `optional` for `R8::option`; for
+/// another function of R8 or R8.io, `type_` and the name for a field type of
+/// R8, the name for a declaring function and a generic of a standard trait's
+/// method, `new_*`, `arg_*`, and a name with a capital letter, and `r8` and
 /// the name otherwise; for a function of another namespace, its name.
 pub fn r_function(qualified: &str) -> String {
     let (ns, name) = qualified.rsplit_once("::").unwrap_or(("", qualified));
     if !NAMESPACES.contains(&ns) {
         return name.to_string();
     }
-    if ns == "R8" && FIELD_TYPES.contains(&name) {
+    if qualified == "R8::option" {
+        "optional".to_string()
+    } else if ns == "R8" && FIELD_TYPES.contains(&name) {
         format!("type_{name}")
     } else if DECLARING.contains(&name)
         || TRAIT_GENERICS.contains(&name)
@@ -422,6 +426,7 @@ pub fn qualified_name(namespace: &str, name: &str) -> String {
         return format!("{namespace}::{name}");
     }
     let short = match name.strip_prefix("type_") {
+        _ if namespace == "R8" && name == "optional" => "option",
         Some(t) if namespace == "R8" && FIELD_TYPES.contains(&t) => t,
         _ => name
             .strip_prefix("r8")
@@ -1747,7 +1752,7 @@ mod tests {
             ("R8::to_raven", "r8to_raven"),
             ("R8::double", "type_double"),
             ("R8::table", "type_table"),
-            ("R8::option", "type_option"),
+            ("R8::option", "optional"),
             ("R8::vec", "type_vec"),
             ("R8::Raven", "Raven"),
             ("R8::new_struct", "new_struct"),

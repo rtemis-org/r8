@@ -54,13 +54,13 @@ test_that("host_class() of a class that a field type states is refused in a fiel
   }
   refused(
     declare_in("hcf1", {
-      new_struct("S", fields = list(num = type_option(host_class("numeric"))))
+      new_struct("S", fields = list(num = optional(host_class("numeric"))))
     }),
     "type_vec(type_double())"
   )
   refused(
     declare_in("hcf2", {
-      new_struct("S", fields = list(day = type_option(host_class("Date"))))
+      new_struct("S", fields = list(day = optional(host_class("Date"))))
     }),
     "type_vec(type_date())"
   )
@@ -85,8 +85,8 @@ test_that("host_class() of a class that a field type states is refused in a fiel
     new_struct(
       "S",
       fields = list(
-        fit = type_option(host_class("lm")),
-        own = type_option(host_class("factor", package = "pkg"))
+        fit = optional(host_class("lm")),
+        own = optional(host_class("factor", package = "pkg"))
       )
     )
   }))

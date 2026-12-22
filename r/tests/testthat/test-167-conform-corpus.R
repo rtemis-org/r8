@@ -22,7 +22,7 @@ conform_type <- function(t, na = isTRUE(t[["missing"]])) {
       t[["inner"]][["kind"]] %in%
         c("factor", "vec", "btree_map", "index_map", "semi_structured", "table")
     ) {
-      type_option(conform_type(t[["inner"]]))
+      optional(conform_type(t[["inner"]]))
     } else {
       conform_type(t[["inner"]], na = TRUE)
     },

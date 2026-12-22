@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The members of a field with a default: an omitted member takes the default, and null at a field of type_option() is the option's missing value, at every depth.",
+  "description": "The members of a field with a default: an omitted member takes the default, and null at a field of optional() is the option's missing value, at every depth.",
   "ir": {
     "$ir": 1,
     "namespace": "defaults",

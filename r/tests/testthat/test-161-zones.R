@@ -74,7 +74,7 @@ test_that("a field of a stated zone keeps it, and refuses another", {
       "S",
       fields = list(
         t = type_vec(type_posixct(zone = "Asia/Tokyo")),
-        o = type_option(type_vec(type_posixct(
+        o = optional(type_vec(type_posixct(
           zone = "Asia/Tokyo",
           na = TRUE
         )))

@@ -65,7 +65,7 @@ test_that("a field type prints its notation", {
     "<r8 field type> vector of double [0, 1]"
   )
   expect_identical(
-    lines(type_option(t$Interval)),
+    lines(optional(t$Interval)),
     "<r8 field type> optional fmt1::Interval"
   )
   expect_identical(

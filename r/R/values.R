@@ -682,9 +682,9 @@ declare_diagnostic <- function() {
         headline = type_character(),
         detail = text,
         expected = text,
-        received = type_option(type_diagnostic_received),
+        received = optional(type_diagnostic_received),
         suggestions = type_vec(type_diagnostic_suggestion),
-        cause = type_option(type_diagnostic_cause),
+        cause = optional(type_diagnostic_cause),
         problems = type_diagnostic_problems
       ),
       description = "The record of an R8 error or warning, as its JSON form holds it."

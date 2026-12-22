@@ -809,7 +809,7 @@ test_that("a value that no codec has checked is checked once, at its first use, 
       "f <- tempfile(fileext = '.r8d'); say('unwritten', why(r8write(saved()$odd, f, verbosity = 0L)), file.exists(f))",
       # An object of a class of R, which the validator does not read, is not
       # searched for values.
-      "Boxed <- new_struct('Boxed', fields = list(c = Count, h = type_option(host_class('box'))))",
+      "Boxed <- new_struct('Boxed', fields = list(c = Count, h = optional(host_class('box'))))",
       "x <- unserialize(serialize(Boxed(c = four, h = structure(list(saved()$odd), class = 'box')), NULL)); say('host', ran(r8validate(x)), ran(r8validate(x)))",
       # The default of a constructor that a file holds is checked where the
       # constructor holds it, in a list too.

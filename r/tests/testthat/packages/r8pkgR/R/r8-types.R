@@ -355,12 +355,12 @@ Panel <- R8::new_struct(
   fields = list(
     range = R8::field(R8::type_subtype(Interval), description = "The range."),
     inset = R8::field(
-      R8::type_option(R8::type_subtype(Band)),
+      R8::optional(R8::type_subtype(Band)),
       description = "The band of an inset."
     ),
     frame = R8::field(Interval, description = "The frame."),
     method = R8::field(
-      R8::type_option(Resampler),
+      R8::optional(Resampler),
       description = "The resampling method."
     ),
     figure = R8::field(R8::type_dyn(Figure), description = "The figure.")
@@ -576,9 +576,9 @@ refit <- R8::generic(
     x,
     range = R8::arg(R8::type_subtype(Interval)),
     figure = R8::arg(R8::type_dyn(Figure)),
-    frame = R8::arg(R8::type_option(Interval), NULL),
+    frame = R8::arg(R8::optional(Interval), NULL),
     weights = R8::arg(
-      R8::type_option(R8::type_vec(R8::type_double(min = 0))),
+      R8::optional(R8::type_vec(R8::type_double(min = 0))),
       NULL
     )
   ),

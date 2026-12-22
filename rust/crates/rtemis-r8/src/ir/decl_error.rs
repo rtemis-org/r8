@@ -183,7 +183,7 @@ pub(crate) enum DeclErrorKind {
     MatrixElement { position: bool },
     /// `host_class()` outside an option of a field.
     HostOutsideOption { class: String },
-    /// `type_option()` of an option.
+    /// `optional()` of an option.
     OptionOption,
     /// A sparse matrix of a type other than doubles or logicals.
     SparseElement,
@@ -260,7 +260,7 @@ pub(crate) enum DeclErrorKind {
     /// A factor column whose type holds the member `missing`, where the IR
     /// writes `option()` of the factor type, of a table (`column`) or alone.
     ColumnFactorMember { column: Option<String> },
-    /// The factor column `column` declared as `type_option()` of the factor
+    /// The factor column `column` declared as `optional()` of the factor
     /// type, where a host declares it by the argument `na` of the factor type.
     ColumnFactorOption { column: String },
     /// A column of a table of positions (`position`), or of a type that is no
@@ -667,7 +667,7 @@ impl DeclErrorKind {
                 if *column { "column" } else { "field" }
             ),
             K::ResolveOption { field } => format!(
-                "field `{field}` has a fill policy, which applies to an absent value: declare an atomic type with `na = TRUE`, and another type as `type_option()` of it"
+                "field `{field}` has a fill policy, which applies to an absent value: declare an atomic type with `na = TRUE`, and another type as `optional()` of it"
             ),
             K::HostResolve { field } => format!(
                 "field `{field}` holds an R value, which is filled from a context; use context = TRUE or none"
@@ -713,11 +713,11 @@ impl DeclErrorKind {
                     .to_string()
             }
             K::HostOutsideOption { class } => format!(
-                "`host_class({c})` is host-only, absent from documents; declare the field `type_option(host_class({c}))`",
+                "`host_class({c})` is host-only, absent from documents; declare the field `optional(host_class({c}))`",
                 c = neutral_string(class)
             ),
             K::OptionOption => {
-                "`type_option(type_option(T))` has two meanings of absent; declare `type_option(T)`"
+                "`optional(optional(T))` has two meanings of absent; declare `optional(T)`"
                     .to_string()
             }
             K::SparseElement => {
@@ -812,7 +812,7 @@ impl DeclErrorKind {
                 )
             ),
             K::ColumnFactorOption { column } => format!(
-                "column `{column}` of a table admits a missing cell with `na = TRUE` in the factor type, without `type_option()`"
+                "column `{column}` of a table admits a missing cell with `na = TRUE` in the factor type, without `optional()`"
             ),
             K::TableColumn {
                 column,
@@ -1059,7 +1059,7 @@ impl DeclErrorKind {
                 }
             ),
             K::DefaultRemoved { field } => format!(
-                "`{field}` admits no absent value; a child removes the default of a field that admits one, by `na = TRUE` or `type_option()`"
+                "`{field}` admits no absent value; a child removes the default of a field that admits one, by `na = TRUE` or `optional()`"
             ),
             K::ExtendsNotStruct { parent, table } => format!(
                 "`{parent}` is {}; `extends` names a struct",
@@ -1382,7 +1382,7 @@ mod tests {
             (
                 K::DefaultRemoved { field: s("x") },
                 "default_removed",
-                "`x` admits no absent value; a child removes the default of a field that admits one, by `na = TRUE` or `type_option()`",
+                "`x` admits no absent value; a child removes the default of a field that admits one, by `na = TRUE` or `optional()`",
             ),
             (
                 K::ExtendsNotStruct {

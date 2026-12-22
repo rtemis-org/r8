@@ -41,7 +41,7 @@ test_that("Kernel and Svm declared in R produce the IR of the fixture", {
           description = "Kernel function."
         ),
         weights = field(
-          type_option(type_vec(type_double(min = 0))),
+          optional(type_vec(type_double(min = 0))),
           description = "Case weights."
         ),
         mtry = field(
@@ -1015,7 +1015,7 @@ test_that("a default outside its type in R is a declaration error", {
   refused(Point, Spot(x = 1))
   refused(Point, list(x = 1), "declaration_failed")
   refused(
-    type_option(host_class("lm")),
+    optional(host_class("lm")),
     structure(list(), class = "lm"),
     "declaration_failed"
   )
@@ -1033,7 +1033,7 @@ test_that("a default outside its type in R is a declaration error", {
         )
       )
     ),
-    "type_option\\(type_table\\(\\.\\.\\.\\)\\)",
+    "optional\\(type_table\\(\\.\\.\\.\\)\\)",
     class = "r8_error_declaration_failed"
   )
 })

@@ -936,7 +936,7 @@ fn r8_theme_text(theme: List) -> Result<List> {
 }
 
 /// Checks the arguments of `r8theme()`, `overrides`, as the parameters of a
-/// function whose parameters are the roles, each `type_option(R8::Style)`: an
+/// function whose parameters are the roles, each `optional(R8::Style)`: an
 /// argument without a name is `argument_unnamed`, a name that is no role is
 /// `unknown_parameter` with the nearest role, and the style of each role is
 /// checked by the core's validator as the fields of an `R8::Style`.

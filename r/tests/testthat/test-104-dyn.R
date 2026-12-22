@@ -45,9 +45,9 @@ dyn_types <- function(ns) {
     Model <- new_struct(
       "Model",
       fields = list(
-        algo = type_option(type_dyn(Algorithm)),
-        plain = type_option(type_dyn(Plain)),
-        base = type_option(type_subtype(Cart))
+        algo = optional(type_dyn(Algorithm)),
+        plain = optional(type_dyn(Plain)),
+        base = optional(type_subtype(Cart))
       )
     )
     environment()
@@ -210,8 +210,8 @@ test_that("a value that is not a subtype or an implementor is named by what it i
     S <- new_struct(
       "S",
       fields = list(
-        r = type_option(type_subtype(Range)),
-        p = type_option(type_dyn(Planar))
+        r = optional(type_subtype(Range)),
+        p = optional(type_dyn(Planar))
       )
     )
     list(S = S, Other = Other)

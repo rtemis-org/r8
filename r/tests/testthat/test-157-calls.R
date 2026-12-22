@@ -64,7 +64,7 @@ test_that("each exported function's refusal names its function and the user's ca
     new_struct = quote(new_struct(1)),
     new_table_type = quote(new_table_type(1)),
     new_trait = quote(new_trait(1)),
-    type_option = quote(type_option(1)),
+    optional = quote(optional(1)),
     params = quote(params(1)),
     r8ambiguities = quote(r8ambiguities(1)),
     r8as_civil = quote(r8as_civil(1)),
@@ -146,7 +146,7 @@ test_that("each exported function's refusal names its function and the user's ca
   )
   # The exports without a refusal of R8's to test: trait objects, functions of
   # no argument, functions whose refusals R or the binding raises, `val()`,
-  # which takes any value, `arg(type_option(), NULL)`, whose default is `NULL`,
+  # which takes any value, `arg(optional(), NULL)`, whose default is `NULL`,
   # and `.refuse_dots()`, whose refusal names the call of its caller.
   without <- c(
     ".column_types",

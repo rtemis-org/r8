@@ -699,7 +699,7 @@
     },
     {
       "id": "null-default-of-a-field",
-      "description": "`null` as a field's default: at a `type_option()` field, the option's missing value, which an omitted member takes without a default; at a field of another type, no value of the type.",
+      "description": "`null` as a field's default: at an `optional()` field, the option's missing value, which an omitted member takes without a default; at a field of another type, no value of the type.",
       "op": "declare",
       "input": {
         "$ir": 1,
