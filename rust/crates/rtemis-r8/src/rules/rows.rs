@@ -25,7 +25,7 @@ use super::compile::{
     ArgValue, CallArg, Cell, Expr, Op, RowScope, Rows, RuleError, compile_rows, declared_cell,
     reads_cell_outside,
 };
-use super::diagnose::{Diagnosis, is_comparison, shown_scalar};
+use super::diagnose::{Diagnosis, ValueRead, is_comparison, reads_any, shown_scalar};
 use super::eval::{
     INTEGER_MAX, Scalar, extreme, floor_div, floored_mod, median, power, quantile7, unwrap_option,
     variance,
@@ -375,8 +375,19 @@ impl RowRule {
     }
 
     fn diagnosis<'a, A: Access<'a>>(&self, eval: &Eval<'a, A>, row: usize) -> Diagnosis {
-        let mut out = Diagnosis::default();
+        let withheld = |e: &Expr| {
+            reads_any(e, None, &|r| match r {
+                ValueRead::Cell(k) => self.rows.cells[k].sensitive,
+                ValueRead::Path(_) | ValueRead::Unknown => true,
+            })
+        };
+        let mut out = Diagnosis {
+            reads_sensitive: withheld(&self.rows.invariant)
+                || self.rows.when.as_ref().is_some_and(withheld),
+            ..Default::default()
+        };
         let shown = |e: &Expr| match eval.block(e, row, row + 1) {
+            _ if withheld(e) => Shown::Sensitive,
             Ok(b) => match b.scalar() {
                 Some(s) => shown_scalar(s),
                 None => Shown::Missing,
@@ -389,13 +400,10 @@ impl RowRule {
             read_cells(w, &mut read);
         }
         for (k, c) in self.rows.cells.iter().enumerate().filter(|(k, _)| read[*k]) {
-            let s = if c.sensitive {
-                Shown::Sensitive
-            } else {
-                shown(&Expr::Cell(k))
-            };
-            out.fields
-                .push((vec![Segment::Field(c.name.to_string())], s));
+            out.fields.push((
+                vec![Segment::Field(c.name.to_string())],
+                shown(&Expr::Cell(k)),
+            ));
         }
         if let Expr::Op(op, args) = &self.rows.invariant
             && is_comparison(*op)

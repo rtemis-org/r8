@@ -4,11 +4,12 @@
 //! length or its dimensions, a string is cut, and a field declared
 //! `sensitive` is withheld.
 
-use super::compile::{Expr, Op, Root, Step};
+use super::compile::{ArgValue, Expr, Op, Root, Step};
 use super::eval::{Env, Scalar, Val, unwrap_option};
+use super::ty::{Members, VariantFields, members};
 use super::{CompiledRule, TypeLookup};
 use crate::access::Access;
-use crate::ir::{FieldDef, FieldType, TypeDef, VariantKind};
+use crate::ir::{FieldDef, FieldType};
 
 /// The number of characters of a string that a diagnosis shows.
 pub const SHOWN_CHARS: usize = 40;
@@ -193,6 +194,23 @@ pub struct Diagnosis {
     /// The element `.x` of an `all()` that fails, for a violation at an
     /// element.
     pub element: Option<Shown>,
+    /// The rule reads a `sensitive` field or column, or a value within one, so
+    /// that an error of its evaluation withholds the values that it found.
+    pub reads_sensitive: bool,
+}
+
+impl Diagnosis {
+    /// Withholds every value that the rule read ([`Shown::Sensitive`]), for a
+    /// rule of a value within a `sensitive` field; the rule's expressions stay.
+    /// spec: R8/class-system#validation-messages
+    pub fn withhold(&mut self) {
+        let fields = self.fields.iter_mut().map(|(_, x)| x);
+        let operands = self.operands.iter_mut().map(|(_, x)| x);
+        for x in fields.chain(operands).chain(&mut self.element) {
+            *x = Shown::Sensitive;
+        }
+        self.reads_sensitive = true;
+    }
 }
 
 // A rule's numbers are finite, so equality of diagnoses is reflexive.
@@ -201,6 +219,75 @@ impl Eq for Diagnosis {}
 /// Whether `op` is a comparison, whose computed operands a diagnosis shows.
 pub(super) fn is_comparison(op: Op) -> bool {
     matches!(op, Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge)
+}
+
+/// What an expression reads: a path from the root of the rule's value, a cell of
+/// the row by its place among those that the rule reads, or an element whose
+/// path is not known, which every test takes for a sensitive one.
+pub(super) enum ValueRead<'e> {
+    Path(&'e [Step]),
+    Cell(usize),
+    Unknown,
+}
+
+/// `(expression, element, test) -> bool`: whether `test` holds of any value that
+/// the expression reads, within its aggregates, calls, and quantifiers too,
+/// whose element `.x` is read at the path of its collection, `element` outside
+/// them; `None` is a collection that an expression computes. Every variant is
+/// listed, so that a new one states what it reads.
+pub(super) fn reads_any(
+    e: &Expr,
+    element: Option<&[Step]>,
+    test: &dyn Fn(ValueRead) -> bool,
+) -> bool {
+    let any = |xs: &[Expr]| xs.iter().any(|x| reads_any(x, element, test));
+    let rooted = |root: &Root, steps: &[Step]| match root {
+        Root::Data => Some(steps.to_vec()),
+        Root::Element => element.map(|at| [at, steps].concat()),
+    };
+    match e {
+        Expr::Lit(_) => false,
+        Expr::Var { root, steps } => match rooted(root, steps) {
+            Some(path) => test(ValueRead::Path(&path)),
+            None => test(ValueRead::Unknown),
+        },
+        Expr::Cell(k) => test(ValueRead::Cell(*k)),
+        Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => any(xs),
+        Expr::Aggregate { operands, .. } => any(operands),
+        Expr::Call { args, .. } => args.iter().any(|a| match &a.value {
+            ArgValue::Cells { expr, .. } => reads_any(expr, element, test),
+            ArgValue::Constant(_) | ArgValue::Default(_) | ArgValue::Decided => false,
+        }),
+        Expr::IsNull(x) | Expr::IsNa(x) => reads_any(x, element, test),
+        Expr::IsVariant { value, .. } | Expr::Levels { value, .. } => {
+            reads_any(value, element, test)
+        }
+        Expr::Quantifier {
+            collection,
+            condition,
+            ..
+        } => {
+            let items = match collection.as_ref() {
+                Expr::Var { root, steps } => rooted(root, steps),
+                _ => None,
+            };
+            reads_any(collection, element, test) || reads_any(condition, items.as_deref(), test)
+        }
+    }
+}
+
+/// Whether an expression over a value whose fields are `scope` reads a value
+/// that is, or that may be, [`sensitive`]; `element` as [`reads_any`] takes it.
+fn reads_sensitive(
+    e: &Expr,
+    element: Option<&[Step]>,
+    scope: &[FieldDef],
+    lookup: &dyn TypeLookup,
+) -> bool {
+    reads_any(e, element, &|r| match r {
+        ValueRead::Path(p) => sensitive(scope, lookup, p),
+        ValueRead::Cell(_) | ValueRead::Unknown => true,
+    })
 }
 
 /// The paths of the fields an expression reads, in order, each once; the
@@ -239,39 +326,85 @@ fn field_paths(e: &Expr, out: &mut Vec<Vec<Step>>) {
     }
 }
 
-/// Whether the field at `path` is declared `sensitive`, or lies within one.
+/// Whether the field at `path` is declared `sensitive`, or lies within one; an
+/// element of a vector or a map is read at the path of its collection. A path
+/// through a value whose declaration does not tell its fields is sensitive.
 fn sensitive(scope: &[FieldDef], lookup: &dyn TypeLookup, path: &[Step]) -> bool {
-    let mut fields: Vec<&FieldDef> = scope.iter().collect();
+    let mut at: Option<Vec<&FieldDef>> = None;
     for step in path {
         let seg = match step {
             Step::Field(k, _) | Step::Column(k) => k.as_str(),
             // A map's value is the map's field's own.
             Step::Key(_) | Step::OrderedKey(_) => continue,
         };
-        let Some(f) = fields.iter().find(|f| f.name.as_str() == seg) else {
-            return false;
+        let next = match &at {
+            None => named(scope, seg),
+            Some(fields) => fields
+                .iter()
+                .map(|f| fields_within(&f.ty, lookup, seg))
+                .collect::<Option<Vec<_>>>()
+                .map(|found| found.concat()),
         };
-        if f.sensitive {
-            return true;
+        match next {
+            Some(fields) if !fields.iter().any(|f| f.sensitive) => at = Some(fields),
+            _ => return true,
         }
-        fields = match unwrap_option(&f.ty) {
-            FieldType::Named { name, .. } => match lookup.find(name) {
-                Some(TypeDef::Struct(s)) => s.fields.iter().collect(),
-                Some(TypeDef::Enum(e)) => e
-                    .variants
-                    .iter()
-                    .flat_map(|v| match &v.kind {
-                        VariantKind::Struct { fields, .. } => fields.iter().collect::<Vec<_>>(),
-                        _ => Vec::new(),
-                    })
-                    .collect(),
-                Some(TypeDef::Table(t)) => t.columns.iter().map(|c| &c.field).collect(),
-                None => return false,
-            },
-            _ => return false,
-        };
     }
     false
+}
+
+/// The field of `fields` of the name `seg`; `None` where there is none.
+fn named<'a>(
+    fields: impl IntoIterator<Item = &'a FieldDef>,
+    seg: &str,
+) -> Option<Vec<&'a FieldDef>> {
+    let f = fields.into_iter().find(|f| f.name.as_str() == seg)?;
+    Some(vec![f])
+}
+
+/// `(type, lookup, name) -> fields`: the declarations of the member `seg` of a
+/// value of the type, one for each variant of an enum that has it, and none
+/// where nothing declares it, as in a semi-structured value and in an extra
+/// column of a table. `None` where the type does not tell: a `dyn()`, a value of
+/// a class of the host, and a type that the lookup does not hold.
+fn fields_within<'a>(
+    ty: &'a FieldType,
+    lookup: &'a dyn TypeLookup,
+    seg: &str,
+) -> Option<Vec<&'a FieldDef>> {
+    match ty {
+        FieldType::Option { inner: x }
+        | FieldType::Vec { element: x, .. }
+        | FieldType::BtreeMap { value: x, .. }
+        | FieldType::IndexMap { value: x, .. } => fields_within(x, lookup, seg),
+        FieldType::Table { columns, .. } => {
+            Some(named(columns.iter().map(|c| &c.field), seg).unwrap_or_default())
+        }
+        FieldType::TableOf { of } => match members(lookup, of)? {
+            Members::Struct(fields) => Some(named(fields, seg).unwrap_or_default()),
+            Members::Enum { .. } => None,
+        },
+        FieldType::Named { name } | FieldType::Subtype { of: name } => {
+            match members(lookup, name)? {
+                Members::Struct(fields) => named(fields, seg),
+                Members::Enum { variants, .. } => {
+                    let mut found = Vec::new();
+                    for (_, v) in variants {
+                        match v {
+                            VariantFields::None => {}
+                            VariantFields::Fields(x) | VariantFields::Wrapped(Some(x)) => {
+                                found.extend(named(x, seg).unwrap_or_default());
+                            }
+                            VariantFields::Wrapped(None) => return None,
+                        }
+                    }
+                    Some(found)
+                }
+            }
+        }
+        FieldType::Dyn { .. } | FieldType::HostClass { .. } => None,
+        _ => Some(Vec::new()),
+    }
 }
 
 pub(super) fn shown_scalar(s: Scalar) -> Shown {
@@ -351,7 +484,11 @@ impl CompiledRule {
         if let Some(w) = &self.when {
             field_paths(w, &mut paths);
         }
-        let mut out = Diagnosis::default();
+        let withheld = |e: &Expr| reads_sensitive(e, None, scope, lookup);
+        let mut out = Diagnosis {
+            reads_sensitive: withheld(&self.invariant) || self.when.as_ref().is_some_and(withheld),
+            ..Default::default()
+        };
         for p in paths {
             let s = if sensitive(scope, lookup, &p) {
                 Shown::Sensitive
@@ -370,7 +507,7 @@ impl CompiledRule {
             out.fields.push((segments, s));
         }
         if path.is_empty() {
-            out.operands = operands(&env, &self.invariant, &[]);
+            out.operands = operands(&env, &self.invariant, &[], None);
             return out;
         }
         // A failing element of an `all()`: its value and the computed
@@ -416,7 +553,7 @@ impl CompiledRule {
                 out.element = Some(Shown::Sensitive);
             } else {
                 out.element = Some(shown_val(&e, Val::R(el.0, el.1)));
-                out.operands = operands(&e, condition, &[1]);
+                out.operands = operands(&e, condition, &[1], Some(steps));
             }
             Ok(false)
         });
@@ -426,11 +563,13 @@ impl CompiledRule {
 
 /// The computed operands of a comparison at the top of `e`, whose positions
 /// in the invariant are `at`: each operand that is neither a field nor a
-/// literal, with its positions and its value.
+/// literal, with its positions and its value, withheld where the operand reads a
+/// `sensitive` field; `element` is the path of the collection of `.x`.
 fn operands<'l, 'a, A: Access<'a>>(
     env: &Env<'l, A>,
     e: &Expr,
     at: &[usize],
+    element: Option<&[Step]>,
 ) -> Vec<(Vec<usize>, Shown)> {
     let Expr::Op(op, args) = e else {
         return Vec::new();
@@ -444,6 +583,7 @@ fn operands<'l, 'a, A: Access<'a>>(
             continue;
         }
         let s = match env.eval(x) {
+            _ if reads_sensitive(x, element, env.scope, env.lookup) => Shown::Sensitive,
             Ok(Ok(v)) => shown_val(env, v),
             Ok(Err(_)) => Shown::Absent,
             Err(_) => Shown::Other,

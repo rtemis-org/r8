@@ -145,8 +145,8 @@ impl ValueError {
     /// The problem is the typed error ([`Problem::Evaluation`]), from which a
     /// host words the message in its syntax; `message` is its sentence in the
     /// host-neutral syntax. Every value the error found is withheld where the
-    /// rule reads a `sensitive` field, which the diagnosis shows as
-    /// [`Shown::Sensitive`]. spec: R8/class-system#validation-messages
+    /// rule reads a `sensitive` field
+    /// ([`crate::rules::Diagnosis::reads_sensitive`]). spec: R8/class-system#validation-messages
     pub fn rule_error(
         rule: Option<Name>,
         index: usize,
@@ -158,10 +158,7 @@ impl ValueError {
             d.operands.clear();
             d
         });
-        if diagnosis
-            .as_deref()
-            .is_some_and(|d| d.fields.iter().any(|(_, x)| *x == Shown::Sensitive))
-        {
+        if diagnosis.as_deref().is_some_and(|d| d.reads_sensitive) {
             e.withhold();
         }
         ValueError {
@@ -228,8 +225,15 @@ impl ValueError {
     /// Withholds the value found ([`Shown::Sensitive`]), for a value within a
     /// `sensitive` field, and with it the nearest allowed value or zone, which
     /// gives it away; a problem that finds no value, such as an unknown field,
-    /// keeps its nearest name. spec: R8/class-system#validation-messages
+    /// keeps its nearest name. The values that a rule read are withheld too.
+    /// spec: R8/class-system#validation-messages
     fn withhold(&mut self) {
+        if let Some(d) = &mut self.diagnosis {
+            d.withhold();
+        }
+        if let Some(Problem::Evaluation(e)) = &mut self.problem {
+            e.withhold();
+        }
         if self.found.is_none() {
             return;
         }
@@ -3554,8 +3558,8 @@ impl<'l> Validator<'l, '_> {
                     }
                     let mut segments = path.segments();
                     segments.extend(tail);
-                    let d =
-                        (k < DIAGNOSED).then(|| diagnosis(r, rule.diagnose(v, n as usize, row)));
+                    let d = (k < DIAGNOSED)
+                        .then(|| self.diagnosed(r, rule.diagnose(v, n as usize, row)));
                     match error {
                         Some(e) => {
                             let at = crate::problem::pointer(&segments);
@@ -3644,20 +3648,27 @@ impl<'l> Validator<'l, '_> {
         self.error("rule_invalid", &P::Root(""), rule_invalid_sentence(index));
     }
 
+    /// [`diagnosis`] of the rule `r`, whose values are withheld within a
+    /// `sensitive` field, as are those that an error of the rule found
+    /// ([`ValueError::rule_error`]).
+    fn diagnosed(&self, r: &RuleDef, d: crate::rules::Diagnosis) -> Box<crate::rules::Diagnosis> {
+        let mut d = diagnosis(r, d);
+        if self.sensitive > 0 {
+            d.withhold();
+        }
+        d
+    }
+
     /// Pushes the `rule_error` of the rule `id` at position `index`
-    /// ([`ValueError::rule_error`]); within a `sensitive` field, every value
-    /// the error found is withheld.
+    /// ([`ValueError::rule_error`]).
     fn push_rule_error(
         &mut self,
         id: &Option<Name>,
         index: usize,
         path: &str,
-        mut e: Box<crate::rules::EvalError>,
+        e: Box<crate::rules::EvalError>,
         diagnosis: Option<Box<crate::rules::Diagnosis>>,
     ) {
-        if self.sensitive > 0 {
-            e.withhold();
-        }
         self.push(ValueError::rule_error(
             id.clone(),
             index,
@@ -3889,8 +3900,9 @@ impl<'l> Validator<'l, '_> {
                     if !self.tally(path.element_with(&p)) {
                         continue;
                     }
-                    let d = (k < DIAGNOSED)
-                        .then(|| diagnosis(r, rule.diagnose_access(v, fields, self.lookup, &p)));
+                    let d = (k < DIAGNOSED).then(|| {
+                        self.diagnosed(r, rule.diagnose_access(v, fields, self.lookup, &p))
+                    });
                     let mut segments = path.segments();
                     segments.extend(p);
                     self.errors
@@ -3898,7 +3910,7 @@ impl<'l> Validator<'l, '_> {
                 }
             }
             Err(e) => {
-                let d = diagnosis(r, rule.diagnose_access(v, fields, self.lookup, &[]));
+                let d = self.diagnosed(r, rule.diagnose_access(v, fields, self.lookup, &[]));
                 self.push_rule_error(&rule.id, ri, &path.render(), e, Some(d));
             }
         }
@@ -3915,7 +3927,7 @@ impl<'l> Validator<'l, '_> {
         let prefix = path.segments();
         for e in found {
             let mut e = e.clone();
-            let withheld = self.sensitive > 0 && !matches!(e.found, None | Some(Shown::Sensitive));
+            let withheld = self.sensitive > 0;
             if withheld {
                 e.withhold();
             }
@@ -4128,7 +4140,8 @@ pub struct ColumnCheck {
 }
 
 /// Checks the cells of the column `name` of a table of `rows` rows against its
-/// type, and lists at most `limit` problems.
+/// type, and lists at most `limit` problems; under [`Options::sensitive`], each
+/// withholds the cell found.
 #[allow(clippy::too_many_arguments)]
 pub fn check_column<'a, A: Access<'a>>(
     name: &str,
@@ -4139,8 +4152,9 @@ pub fn check_column<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
     cache: &mut RuleCache,
     limit: usize,
+    options: Options,
 ) -> ColumnCheck {
-    let mut v = Validator::new(lookup, cache, Options::default());
+    let mut v = Validator::new(lookup, cache, options);
     v.limit = limit;
     let read = v.cells(ty, unique, cells, rows, &P::Col(&P::Root(""), name));
     ColumnCheck {
@@ -4775,6 +4789,7 @@ mod tests {
             &crate::rules::NoLookup,
             &mut RuleCache::new(),
             5,
+            super::Options::default(),
         );
         assert_eq!(column.rows, n as u64);
         assert_eq!(column.errors.len(), 5);

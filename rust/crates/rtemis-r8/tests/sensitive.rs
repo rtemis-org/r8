@@ -6,11 +6,14 @@
 mod common;
 
 use rtemis_r8::access::Json;
-use rtemis_r8::ir::{FieldType, IrDocument, Literal, LiteralRef, check_document};
+use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
+use rtemis_r8::ir::{FieldType, IrDocument, Literal, LiteralRef, TypeDef, check_document};
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::rules::Shown;
+use rtemis_r8::problem::RSyntax;
+use rtemis_r8::report::{Texts, check_table};
+use rtemis_r8::rules::{NoLookup, Shown};
 use rtemis_r8::validate::{Options, RuleCache, ValueError, check_field_access, validate};
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn document() -> IrDocument {
     let doc: IrDocument = common::from_value(json!({
@@ -230,4 +233,207 @@ fn a_rule_error_over_a_sensitive_field_withholds_its_values() {
         )))
     );
     assert!(by_rule("shown").message.contains("OPEN-3"));
+}
+
+/// A document of one type `ns::T`, whose field, column, variant's field, or map
+/// `x` of the type `ty` is `sensitive` or not and is under `rule`; `None` where
+/// the declaration is refused, as a column of a struct is.
+fn holder(kind: &str, ty: &Value, rule: Option<&Value>, sensitive: bool) -> Option<IrDocument> {
+    let ty = match kind {
+        "map" => json!({"kind": "btree_map", "value": ty}),
+        _ => ty.clone(),
+    };
+    let fields = json!([{"name": "x", "type": ty, "sensitive": sensitive}]);
+    let rules: Vec<_> = rule.iter().map(|r| json!({"invariant": r})).collect();
+    let mut t = json!({"name": "T", "description": "", "version": 1});
+    let body = match kind {
+        "table" => json!({"kind": "table", "columns": fields, "rules": rules}),
+        "enum" => json!({"kind": "enum", "tag": "kind", "variants": [
+            {"name": "v", "description": "", "kind": "struct", "fields": fields, "rules": rules}
+        ]}),
+        _ => json!({"kind": "struct", "fields": fields, "rules": rules}),
+    };
+    let members = body.as_object().unwrap().clone();
+    t.as_object_mut().unwrap().extend(members);
+    let doc = json!({"$ir": 1, "namespace": "ns", "types": [t]});
+    let doc: IrDocument = common::from_value(doc, &NoLookup).ok()?;
+    check_document(&doc).is_empty().then_some(doc)
+}
+
+/// Every text of the refusal of `x` as `ns::T` of `doc`, and of its report where
+/// it is a table: the fields of each problem and the parts of the record.
+fn texts(kind: &str, x: &Value, doc: &IrDocument) -> Vec<String> {
+    let v = match kind {
+        "table" => json!({"$type": "ns::T", "$length": 1, "x": [x]}),
+        "enum" => json!({"$type": "ns::T", "kind": "v", "x": x}),
+        "map" => json!({"$type": "ns::T", "x": {"k": x}}),
+        _ => json!({"$type": "ns::T", "x": x}),
+    };
+    let errors = validate(&v, &QualifiedName::parse("ns::T").unwrap(), doc);
+    let mut out: Vec<_> = errors.iter().map(|e| format!("{e:?}")).collect();
+    if !errors.is_empty() {
+        let c = Context::of(Site::Value, "ns::T");
+        out.push(format!(
+            "{:?}",
+            record(&errors, &c, &NoObjects, doc, &RSyntax)
+        ));
+    }
+    if let TypeDef::Table(t) = &doc.types[0]
+        && let Ok((_, lines)) = check_table(
+            Json::new(&v),
+            &|_| None,
+            &t.columns,
+            t.open,
+            &t.rules,
+            doc,
+            9,
+        )
+    {
+        let found = Texts::of(&lines, &t.rules, &t.columns, &RSyntax);
+        out.extend(lines.iter().map(|l| format!("{:?}", l.problems)));
+        out.extend(found.problems.iter().map(|p| format!("{p:?}")));
+    }
+    out
+}
+
+/// Every problem that a list of values gives in a `sensitive` field of every
+/// kind of type is without the value, its length, and its nearest allowed value,
+/// in each part of the record and of a table's report; and the same field that
+/// is not `sensitive` shows them. The values are each given to every type under
+/// every rule, so that a new kind of problem is under the test.
+#[test]
+fn no_part_of_an_error_holds_a_sensitive_value() {
+    // 57 characters, and 57 elements.
+    let text = format!("id-1234{}", "a".repeat(50));
+    let near = text.replace("1234", "1243");
+    let inputs = [
+        (json!(text), ["1234", "57", "nearest: Some"]),
+        (json!(1234), ["1234", "1,234", "nearest: Some"]),
+        (json!(-1234.5), ["1234", "1,234", "nearest: Some"]),
+        (json!(vec![1.0; 57]), ["= 57", "length 57", "of 57"]),
+        (json!({"a": text}), ["1234", "57", "nearest: Some"]),
+    ];
+    let types = [
+        json!({"kind": "logical"}),
+        json!({"kind": "integer"}),
+        json!({"kind": "integer", "min": 0, "max": 10}),
+        json!({"kind": "double"}),
+        json!({"kind": "double", "min": 0.0, "max": 10.0}),
+        json!({"kind": "character"}),
+        json!({"kind": "character", "pattern": "^k-"}),
+        json!({"kind": "character", "max_length": 3}),
+        json!({"kind": "character", "values": [near, "k"]}),
+        json!({"kind": "factor", "levels": [near, "k"]}),
+        json!({"kind": "date"}),
+        json!({"kind": "posixct"}),
+        json!({"kind": "vec", "element": {"kind": "double"}}),
+        json!({"kind": "vec", "element": {"kind": "double"}, "max_length": 3}),
+        json!({"kind": "semi_structured"}),
+    ];
+    let x = json!({"val": ["x"]});
+    let below = |e: Value| json!({"<": [e, 3]});
+    let above = |e: Value| json!({">": [{"+": [e, 1]}, 9999]});
+    let item = json!({"val": [".x"]});
+    let rules = [
+        below(json!({"nchar": [x]})),
+        below(json!({"length": [x]})),
+        above(x.clone()),
+        above(json!({"max": [x]})),
+        json!({"all": [x, above(item)]}),
+        json!({">": [x, 9999]}),
+    ];
+    for kind in ["struct", "table", "enum", "map"] {
+        let mut shown = 0;
+        for ty in &types {
+            for rule in std::iter::once(None).chain(rules.iter().map(Some)) {
+                let Some(withheld) = holder(kind, ty, rule, true) else {
+                    continue;
+                };
+                let open = holder(kind, ty, rule, false).unwrap();
+                for (value, marks) in &inputs {
+                    let holds = |t: &String| marks.iter().any(|m| t.contains(m));
+                    for t in texts(kind, value, &withheld) {
+                        assert!(!holds(&t), "{kind} of {ty} under {rule:?}: {t}");
+                    }
+                    let found = texts(kind, value, &open);
+                    assert!(!found.iter().any(|t| t.contains("Sensitive")), "{found:?}");
+                    shown += found.iter().filter(|t| holds(t)).count();
+                }
+            }
+        }
+        assert!(shown > 50, "{kind}: {shown}");
+    }
+}
+
+/// What a rule computes of a nested value is withheld where a field on its path
+/// is `sensitive`, and where the path's type does not tell; it is shown where
+/// no declaration on the path marks a field.
+#[test]
+fn a_rule_withholds_what_it_computes_of_a_nested_sensitive_field() {
+    let named = |name: &str| json!({"kind": "named", "name": name});
+    let n = json!({"name": "n", "type": {"kind": "double"}});
+    let mut inherited = n.clone();
+    inherited["inherited_from"] = json!("ns::Base");
+    let token = json!({"name": "token", "type": {"kind": "character"}, "sensitive": true});
+    let record = |name: &str, fields: Value| json!({"kind": "struct", "name": name, "description": "", "version": 1, "fields": fields});
+    let mut key = record("Key", json!([inherited, token]));
+    key["extends"] = json!("ns::Base");
+    let nchar = |x: Value| json!({"<": [{"nchar": [x]}, 3]});
+    let next = |x: Value| json!({"<": [{"+": [x, 1]}, 3]});
+    let val = |path: &[&str]| json!({"val": path});
+    let cases = [
+        (
+            json!({"all": [val(&["keys"]), nchar(val(&[".x", "token"]))]}),
+            true,
+        ),
+        (
+            json!({"all": [val(&["keys"]), next(val(&[".x", "n"]))]}),
+            false,
+        ),
+        (nchar(val(&["by", "k", "token"])), true),
+        (next(val(&["by", "k", "n"])), false),
+        (nchar(val(&["shape", "token"])), true),
+        (next(val(&["shape", "n"])), false),
+        // A member that the declared type of a `subtype()` does not hold.
+        (nchar(val(&["one", "token"])), true),
+        (nchar(val(&["note", "a"])), false),
+    ];
+    let rules: Vec<_> = cases.iter().map(|(r, _)| json!({"invariant": r})).collect();
+    let mut outer = record(
+        "Outer",
+        json!([
+            {"name": "keys", "type": {"kind": "vec", "element": named("ns::Key")}},
+            {"name": "by", "type": {"kind": "btree_map", "value": named("ns::Key")}},
+            {"name": "shape", "type": named("ns::Shape")},
+            {"name": "one", "type": {"kind": "subtype", "of": "ns::Base"}},
+            {"name": "note", "type": {"kind": "semi_structured"}}
+        ]),
+    );
+    outer["rules"] = json!(rules);
+    let shape = json!({
+        "kind": "enum", "name": "Shape", "description": "", "tag": "kind", "version": 1,
+        "variants": [{"name": "key", "description": "", "kind": "newtype", "of": "ns::Key"}]
+    });
+    let types = [record("Base", json!([n])), key, shape, outer];
+    let doc = json!({"$ir": 1, "namespace": "ns", "types": types});
+    let doc: IrDocument = common::from_value(doc, &NoLookup).unwrap();
+    assert_eq!(check_document(&doc), vec![]);
+    let v = json!({
+        "$type": "ns::Outer",
+        "keys": [{"n": 1233.0, "token": "SECRET"}],
+        "by": {"k": {"n": 1233.0, "token": "SECRET"}},
+        "shape": {"kind": "key", "n": 1233.0, "token": "SECRET"},
+        "one": {"$type": "ns::Key", "n": 1233.0, "token": "SECRET"},
+        "note": {"a": "OPEN"}
+    });
+    let errors = validate(&v, &QualifiedName::parse("ns::Outer").unwrap(), &doc);
+    assert_eq!(errors.len(), cases.len(), "{errors:?}");
+    for (i, (rule, sensitive)) in cases.iter().enumerate() {
+        let e = errors.iter().find(|e| e.rule_index == Some(i)).unwrap();
+        let d = e.diagnosis.as_deref().unwrap();
+        assert_eq!(d.reads_sensitive, *sensitive, "{rule}");
+        assert_eq!(d.operands.len(), 1, "{rule}");
+        assert_eq!(d.operands[0].1 == Shown::Sensitive, *sensitive, "{rule}");
+        assert!(!format!("{e:?}").contains("SECRET"), "{e:?}");
+    }
 }

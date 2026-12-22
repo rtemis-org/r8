@@ -16,7 +16,7 @@ use crate::rules::Shown;
 use crate::rules::fault::{Part, name, phrase};
 use crate::rules::text::text_in;
 use crate::rules::{Among, Diagnosis, Fault, Held, RowRule, RuleError, Shape, TypeLookup};
-use crate::validate::{RuleCache, ValueError, check_column};
+use crate::validate::{Options, RuleCache, ValueError, check_column};
 
 /// What a line of a report is of.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -384,6 +384,10 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
                     lookup,
                     &mut cache,
                     limit,
+                    Options {
+                        sensitive: f.sensitive,
+                        ..Options::default()
+                    },
                 );
                 reads.insert(name, found.read);
                 if found.read {
