@@ -20,6 +20,8 @@ use rtemis_r8::problem::RSyntax;
 use rtemis_r8::registry::{Registry, SaveToken};
 use rtemis_r8::rules::DocumentSet;
 
+use crate::construct::{record_dispatch_change, record_registry_change};
+
 /// The session's registry (`rtemis_r8::registry`). Readers take a
 /// [`snapshot`]; no lock is held outside the registry's own calls.
 pub(crate) fn registry() -> &'static Registry {
@@ -122,7 +124,7 @@ pub(crate) fn declare_type(
     };
     let out = ok_or_return!(declared, |e| Err(refused(e)));
     if out.changed {
-        crate::construct::record_registry_change();
+        record_dispatch_change();
     }
     let stale = out.stale.iter().map(|q| q.to_string()).collect();
     Ok(Ok((refused_or_null(out.refusal(&RSyntax)), stale)))
@@ -221,7 +223,7 @@ fn r8_declare_trait(ir: Robj, namespace: crate::utf8::Utf8, qname: &str) -> Resu
 pub(crate) fn declare_trait(def: rtemis_r8::ir::TraitDef, namespace: &str) -> Result<Robj> {
     let ns = namespace_name(namespace)?;
     let out = ok_or_return!(registry().declare_trait(&ns, def), refused);
-    Ok(registered(&out))
+    Ok(registered(&out, record_dispatch_change))
 }
 
 /// `(namespace, package, declaration) -> NULL or r8_refused list`: as
@@ -235,7 +237,7 @@ pub(crate) fn declare_trait_for(
 ) -> Result<Robj> {
     let declared = registry().declare_trait_for(namespace, package, def);
     let out = ok_or_return!(declared, refused);
-    Ok(registered(&out))
+    Ok(registered(&out, record_dispatch_change))
 }
 
 /// Checks a function declaration in its namespace and registers it.
@@ -253,7 +255,7 @@ fn r8_declare_function(ir: Robj, namespace: crate::utf8::Utf8, qname: &str) -> R
     with_declaration(&ir, qname, |def: rtemis_r8::ir::FunctionDef| {
         let ns = namespace_name(&namespace)?;
         let out = ok_or_return!(registry().declare_function(&ns, def), refused);
-        Ok(registered(&out))
+        Ok(registered(&out, record_registry_change))
     })
 }
 
@@ -268,7 +270,7 @@ pub(crate) fn declare_function_for(
 ) -> Result<Robj> {
     let declared = registry().declare_function_for(namespace, package, def);
     let out = ok_or_return!(declared, refused);
-    Ok(registered(&out))
+    Ok(registered(&out, record_registry_change))
 }
 
 /// The name of a namespace, which R has checked.
@@ -277,10 +279,11 @@ fn namespace_name(namespace: &str) -> Result<Name> {
 }
 
 /// The refusal of a declaration given to the registry, or `NULL` for one that
-/// passed, whose change of the registry is recorded.
-fn registered(out: &rtemis_r8::registry::Outcome) -> Robj {
+/// passed, whose change of the registry `record` records: one that dispatch
+/// reads, or a typed function's.
+fn registered(out: &rtemis_r8::registry::Outcome, record: fn()) -> Robj {
     if out.changed {
-        crate::construct::record_registry_change();
+        record();
     }
     refused_or_null(out.refusal(&RSyntax))
 }
@@ -495,7 +498,7 @@ pub(crate) fn declare_impl(def: rtemis_r8::ir::ImplDef, namespace: &str) -> Regi
     let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
     let out = ok_or_return!(registry().declare_impl(&ns, def), |e| Err(refused(e)));
     if out.changed {
-        crate::construct::record_registry_change();
+        record_dispatch_change();
     }
     if !out.problems.is_empty() {
         let lines: Vec<String> = out.problems.iter().map(|p| p.to_string()).collect();
@@ -1395,7 +1398,7 @@ fn r8_declare_records(records: List, source: crate::utf8::Utf8, check: bool) -> 
     }
     let (c, problems) = ok_or_return!(registry().declare_records(all, check), refused);
     if c {
-        crate::construct::record_registry_change();
+        record_dispatch_change();
     }
     let qname = problems.first().map(|p| p.name.clone()).unwrap_or_default();
     let problems: Vec<_> = problems.into_iter().map(|p| p.problem).collect();
@@ -1502,7 +1505,7 @@ fn r8_registry_restore(token: f64) -> Robj {
         return crate::table::refusal(&e.record(&RSyntax));
     }
     if registry().generation() != before {
-        crate::construct::record_registry_change();
+        record_dispatch_change();
     }
     ().into()
 }

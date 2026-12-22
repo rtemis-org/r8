@@ -791,47 +791,18 @@ tuple_ir <- function(positions) {
 # %% dispatch_key ----
 #' The key of a value in a dispatch index
 #'
-#' The keys the C routines `find`, `find2`, and `find3` read, each of which
-#' determines the value's chain in a position: the value's `r8_type`; for an
-#' object with a class attribute, `class:` and the whole class vector joined
-#' by the byte 0x1F, followed for an S4 object by 0x1F, `@`, and the class's
-#' package; for an object without one, `type:`, `matrix:`, or `array:` by
-#' its `dim` attribute, and its `typeof()`.
+#' The key that the C routines `find`, `find2`, and `find3` read, which
+#' determines the value's chain in a position (`dispatch_key()` in
+#' `src/view.c`).
 #'
 #' @param x The value.
 #'
-#' @return Character, or `NULL` for a language object, whose class depends
-#'   on its head, and for a key longer than 255 bytes: such values are not
-#'   cached.
+#' @return Character, or `NULL` for a value whose dispatch is not cached.
 #'
 #' @keywords internal
 #' @noRd
 dispatch_key <- function(x) {
-  type <- value_type(x)
-  if (!is.null(type)) {
-    return(type)
-  }
-  cls <- attr(x, "class", exact = TRUE)
-  key <- if (!is.null(cls)) {
-    k <- paste0("class:", paste(cls, collapse = "\x1f"))
-    if (isS4(x)) {
-      k <- paste0(k, "\x1f@", attr(cls, "package", exact = TRUE) %||% "")
-    }
-    k
-  } else if (identical(typeof(x), "language")) {
-    return(NULL)
-  } else {
-    d <- attr(x, "dim", exact = TRUE)
-    prefix <- if (is.null(d)) {
-      "type:"
-    } else if (length(d) == 2L) {
-      "matrix:"
-    } else {
-      "array:"
-    }
-    paste0(prefix, typeof(x))
-  }
-  if (nchar(key, type = "bytes") < 256L) key
+  .Call(.r8_c_key, x)
 } # /R8::dispatch_key
 
 

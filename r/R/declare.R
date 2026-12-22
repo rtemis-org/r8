@@ -352,7 +352,6 @@ declare <- function(
   ))
   unwrap(out[["refusal"]])
   clear_variants()
-  clear_dispatch()
   stale <- out[["stale"]]
   if (length(stale) > 0L && !nzchar(package)) {
     stale_warning(qname, stale)
@@ -428,7 +427,6 @@ register_records <- function(records, source = "", check = TRUE) {
   }
   unwrap(r8_declare_records(records, source, check))
   clear_variants()
-  clear_ancestry()
   invisible(NULL)
 } # /R8::register_records
 

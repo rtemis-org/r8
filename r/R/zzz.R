@@ -528,7 +528,7 @@ from_sources <- function(x, ancestors = character()) {
 #' The impl of `From` that converts a value to a type
 #'
 #' The dispatch cache holds the key by the type and the value's dispatch key
-#' (`dispatch_key()`); an impl of `From` declared drops it (`put_impl()`).
+#' (`dispatch_key()`).
 #'
 #' @param x Any object.
 #' @param target Character: The qualified name of the type.
@@ -542,15 +542,20 @@ from_sources <- function(x, ancestors = character()) {
 from_key <- function(x, target) {
   at <- dispatch_key(x)
   if (!is.null(at)) {
-    held <- .r8_dispatch[["R8::From|from"]][[target]][[at]]
+    held <- if (.Call(.r8_c_current)) {
+      .r8_dispatch[["R8::From|from"]][[target]][[at]]
+    }
     if (!is.null(held)) {
-      return(held)
+      return(if (length(held) > 0L) held)
     }
   }
+  generation <- .Call(.r8_c_generation)
   a <- dispatch_args(list(x))
   r <- unwrap(r8_from_key(target, a[["types"]], a[["chains"]]))
-  if (!is.null(r) && !is.null(at)) {
-    cache_at("R8::From|from", c(target, at), r)
+  if (!is.null(at)) {
+    # `character()` states that no impl converts a value of the key `at`.
+    held <- if (is.null(r)) character() else r
+    cache_impl("R8::From|from", c(target, at), held, generation)
   }
   r
 } # /R8::from_key
@@ -904,6 +909,10 @@ declare_tabular_trait <- function(ns) {
   assign(".r8_c_replaced", .r8_native[["replaced"]], envir = ns)
   assign(".r8_c_find2", .r8_native[["find2"]], envir = ns)
   assign(".r8_c_find3", .r8_native[["find3"]], envir = ns)
+  assign(".r8_c_key", .r8_native[["key"]], envir = ns)
+  assign(".r8_c_current", .r8_native[["current"]], envir = ns)
+  assign(".r8_c_generation", .r8_native[["generation"]], envir = ns)
+  assign(".r8_c_store", .r8_native[["store"]], envir = ns)
   assign(".r8_c_invoke", .r8_native[["invoke"]], envir = ns)
   assign(".r8_c_call", .r8_native[["call"]], envir = ns)
   assign(".r8_c_result", .r8_native[["result"]], envir = ns)

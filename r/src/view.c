@@ -616,6 +616,13 @@ SEXP r8_c_fields(SEXP x, SEXP at);
 SEXP r8_value_id(SEXP x);
 int r8_identity_current(SEXP id);
 
+// Whether R's dispatch cache holds what the registry gives (construct.rs): a
+// comparison of two counters, without a lock.
+int r8_c_caches_current(void);
+
+// The generation of dispatch (construct.rs).
+double r8_c_dispatch_generation(void);
+
 static R8Status r8_api_value_type(SEXP value, const char **type_name, const char **variant) {
   SEXP type = r8_c_type(value), v = r8_c_variant(value);
   *type_name = type == R_NilValue ? NULL : CHAR(STRING_ELT(type, 0));
@@ -1432,14 +1439,34 @@ static SEXP r8_construct_frame(SEXP env, SEXP names, SEXP required, SEXP type_na
   return out;
 }
 
+// Writes the text `c` with its length into the key `buf` of `size` bytes, at
+// `at`; gives the end, or 0 where the key does not hold it.
+static size_t key_text(char *buf, size_t size, size_t at, const char *c) {
+  size_t len = strlen(c);
+  // Three digits, the colon, and the final zero.
+  if (len > 999 || at + len + 5 > size) {
+    return 0;
+  }
+  if (len >= 100) {
+    buf[at++] = (char) ('0' + len / 100);
+  }
+  if (len >= 10) {
+    buf[at++] = (char) ('0' + len / 10 % 10);
+  }
+  buf[at++] = (char) ('0' + len % 10);
+  buf[at++] = ':';
+  memcpy(buf + at, c, len);
+  return at + len;
+}
+
 // The key of a value in a dispatch index, which determines the value's chain
 // in a position: the type of a value of R8, of the registered declaration; for
 // another object with a class
-// attribute, `class:` and the whole class vector joined by the byte 0x1F,
-// followed for an S4 object by 0x1F, `@`, and the class's package; for an
-// object without one, `type:`, `matrix:`, or `array:` by its `dim` attribute,
-// and its `typeof()`, from a table of installed symbols. R8's
-// `dispatch_key()` computes the same keys. Returns R_NilValue for a language
+// attribute, `class:` and each class as its length in bytes, `:`, and its text,
+// such as `class:3:fit2:lm`, followed for an S4 object by `@` and the class's
+// package in the same form; for an object without one, `type:`, `matrix:`, or
+// `array:` by its `dim` attribute, and its `typeof()`, from a table of
+// installed symbols. Returns R_NilValue for a language
 // object, whose class depends on its head, for a key longer than 255 bytes, and
 // for a value of another declaration than the registered one, and for one that no
 // codec has checked, which `resolve_method()` checks at the value's first dispatch:
@@ -1478,33 +1505,22 @@ static SEXP dispatch_key(SEXP x) {
     size_t at = 6;
     memcpy(buf, "class:", 6);
     R_xlen_t n = XLENGTH(cls);
-    for (R_xlen_t i = 0; i <= n; i++) {
-      const char *c;
-      if (i < n) {
-        c = Rf_translateCharUTF8(STRING_ELT(cls, i));
-      } else if (Rf_isS4(x)) {
-        SEXP pkg = Rf_getAttrib(cls, package_sym);
-        c = TYPEOF(pkg) == STRSXP && XLENGTH(pkg) == 1
-              ? Rf_translateCharUTF8(STRING_ELT(pkg, 0))
-              : "";
-        if (at + 2 >= sizeof buf) {
-          return R_NilValue;
-        }
-        buf[at++] = '\x1f';
-        buf[at++] = '@';
-      } else {
-        break;
-      }
-      size_t len = strlen(c);
-      size_t sep = i > 0 && i < n ? 1 : 0;
-      if (at + sep + len >= sizeof buf) {
+    for (R_xlen_t i = 0; i < n; i++) {
+      at = key_text(buf, sizeof buf, at, Rf_translateCharUTF8(STRING_ELT(cls, i)));
+      if (at == 0) {
         return R_NilValue;
       }
-      if (sep) {
-        buf[at++] = '\x1f';
+    }
+    if (Rf_isS4(x)) {
+      SEXP pkg = Rf_getAttrib(cls, package_sym);
+      buf[at++] = '@';
+      at = key_text(buf, sizeof buf, at,
+                    TYPEOF(pkg) == STRSXP && XLENGTH(pkg) == 1
+                      ? Rf_translateCharUTF8(STRING_ELT(pkg, 0))
+                      : "");
+      if (at == 0) {
+        return R_NilValue;
       }
-      memcpy(buf + at, c, len);
-      at += len;
     }
     buf[at] = '\0';
     return Rf_install(buf);
@@ -1515,6 +1531,66 @@ static SEXP dispatch_key(SEXP x) {
   SEXP dim = Rf_getAttrib(x, R_DimSymbol);
   int d = dim == R_NilValue ? 0 : (XLENGTH(dim) == 2 ? 1 : 2);
   return TYPEOF(x) < 32 ? implicit[d][TYPEOF(x)] : R_NilValue;
+}
+
+// `dispatch_key()` for R, which fills the index: a string, or NULL.
+static SEXP r8_key(SEXP x) {
+  SEXP key = dispatch_key(x);
+  return key == R_NilValue ? key : Rf_ScalarString(PRINTNAME(key));
+}
+
+// `r8_c_caches_current()` and `r8_c_dispatch_generation()` for R, which reads
+// them at every call that its dispatch cache does not serve.
+static SEXP r8_current(void) {
+  return Rf_ScalarLogical(r8_c_caches_current());
+}
+
+static SEXP r8_generation(void) {
+  return Rf_ScalarReal(r8_c_dispatch_generation());
+}
+
+// The symbol of position `i` in the dispatch cache: element `i` of the keys
+// themselves, a character vector, or the key of element `i` of a list of values.
+static SEXP key_at(SEXP args, R_xlen_t i) {
+  return TYPEOF(args) == STRSXP ? Rf_installTrChar(STRING_ELT(args, i))
+                                : dispatch_key(VECTOR_ELT(args, i));
+}
+
+// Stores `impl`, found at `generation`, in `dispatch` (`.r8_dispatch`) under the
+// method's `key` and the keys of `args` (`key_at()`): one environment per
+// position, the impl at the last. FALSE where the cache first has to be emptied.
+// Stores nothing where a value has no key, or where the registry changed since
+// `generation`.
+// spec: R8/class-system#traits-equality-and-conformance-in-r
+static SEXP r8_store(SEXP dispatch, SEXP key, SEXP args, SEXP impl, SEXP generation) {
+  if (TYPEOF(dispatch) != ENVSXP || TYPEOF(key) != STRSXP || XLENGTH(key) != 1 ||
+      (TYPEOF(args) != VECSXP && TYPEOF(args) != STRSXP)) {
+    r8_fail_arguments(__func__);
+  }
+  if (!r8_c_caches_current()) {
+    return Rf_ScalarLogical(FALSE);
+  }
+  R_xlen_t n = XLENGTH(args);
+  int stores = Rf_asReal(generation) == r8_c_dispatch_generation();
+  for (R_xlen_t i = 0; stores && i < n; i++) {
+    stores = key_at(args, i) != R_NilValue;
+  }
+  if (!stores) {
+    return Rf_ScalarLogical(TRUE);
+  }
+  SEXP node = dispatch, sym = Rf_installTrChar(STRING_ELT(key, 0));
+  for (R_xlen_t i = 0; i < n; i++) {
+    SEXP next = r8_get_var(sym, node, R_NilValue);
+    if (TYPEOF(next) != ENVSXP) {
+      next = PROTECT(R_NewEnv(R_EmptyEnv, TRUE, 29));
+      Rf_defineVar(sym, next, node);
+      UNPROTECT(1);
+    }
+    node = next;
+    sym = key_at(args, i);
+  }
+  Rf_defineVar(sym, impl, node);
+  return Rf_ScalarLogical(TRUE);
 }
 
 // A value as an argument of a call that C evaluates: evaluation would look a
@@ -1538,7 +1614,8 @@ static SEXP r8_namespace(SEXP dispatch) {
 // The impl of the trait method `key`, a symbol "Trait|method", for the
 // values `args[0..n]` of its dispatched arguments: from the method's index in
 // `dispatch` (`.r8_dispatch`), one environment per position keyed by
-// `dispatch_key()`, the impl at the last; on a miss, R8's
+// `dispatch_key()`, the impl at the last, where the index holds what the
+// generation of dispatch gives (`r8_c_caches_current()`); on a miss, R8's
 // `dispatch_select(key, trait_name, method, ...)`, called in the namespace
 // that is `dispatch`'s parent, finds the impl, stores it in the index, and
 // returns it, or raises the dispatch error. The routine keeps no SEXP beyond
@@ -1553,7 +1630,7 @@ static SEXP find_n(SEXP *args, int n, SEXP key, SEXP dispatch) {
   if (select_sym == NULL) {
     select_sym = Rf_install("dispatch_select");
   }
-  SEXP node = r8_get_var(key, dispatch, R_NilValue);
+  SEXP node = r8_c_caches_current() ? r8_get_var(key, dispatch, R_NilValue) : R_NilValue;
   for (int i = 0; i < n && TYPEOF(node) == ENVSXP; i++) {
     SEXP k = dispatch_key(args[i]);
     node = k == R_NilValue ? R_NilValue : r8_get_var(k, node, R_NilValue);
@@ -2635,12 +2712,13 @@ static SEXP r8_c_namespace(SEXP ns) {
 // list(invoke, exports, construct, find, replaced, find2, find3, call,
 // result, upcast, variant, is_variant, type, variant_of, is_value, names,
 // require, get, fields, check, native, value, heard, enter, leave, inform,
-// companion, set, set_cells, get_cells, namespace, frame_pass).
+// companion, set, set_cells, get_cells, namespace, frame_pass, key,
+// current, generation, store).
 // R8's `.Call` routines are the Rust code's, registered by extendr; these
 // continue a jump, call R_GetCCallable(), evaluate R code, or read the fields
 // of Rust-stored values from C frames.
 SEXP r8_native_symbols(void) {
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 32));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 36));
   SET_VECTOR_ELT(out, 0, native_symbol((DL_FUNC) r8_invoke));
   SET_VECTOR_ELT(out, 1, native_symbol((DL_FUNC) r8_package_exports));
   SET_VECTOR_ELT(out, 2, native_symbol((DL_FUNC) r8_construct_frame));
@@ -2673,7 +2751,11 @@ SEXP r8_native_symbols(void) {
   SET_VECTOR_ELT(out, 29, native_symbol((DL_FUNC) r8_c_get_cells));
   SET_VECTOR_ELT(out, 30, native_symbol((DL_FUNC) r8_c_namespace));
   SET_VECTOR_ELT(out, 31, native_symbol((DL_FUNC) r8_frame_pass));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 32));
+  SET_VECTOR_ELT(out, 32, native_symbol((DL_FUNC) r8_key));
+  SET_VECTOR_ELT(out, 33, native_symbol((DL_FUNC) r8_current));
+  SET_VECTOR_ELT(out, 34, native_symbol((DL_FUNC) r8_generation));
+  SET_VECTOR_ELT(out, 35, native_symbol((DL_FUNC) r8_store));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 36));
   SET_STRING_ELT(names, 0, Rf_mkChar("invoke"));
   SET_STRING_ELT(names, 1, Rf_mkChar("exports"));
   SET_STRING_ELT(names, 2, Rf_mkChar("construct"));
@@ -2706,6 +2788,10 @@ SEXP r8_native_symbols(void) {
   SET_STRING_ELT(names, 29, Rf_mkChar("get_cells"));
   SET_STRING_ELT(names, 30, Rf_mkChar("namespace"));
   SET_STRING_ELT(names, 31, Rf_mkChar("frame_pass"));
+  SET_STRING_ELT(names, 32, Rf_mkChar("key"));
+  SET_STRING_ELT(names, 33, Rf_mkChar("current"));
+  SET_STRING_ELT(names, 34, Rf_mkChar("generation"));
+  SET_STRING_ELT(names, 35, Rf_mkChar("store"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(2);
   return out;

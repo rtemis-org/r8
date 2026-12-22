@@ -210,15 +210,82 @@ test_that("the dispatch cache keys a value by its whole chain", {
     expect_identical(which_one(matrix(1)), "double")
     expect_identical(which_one(matrix(1L)), "integer")
     index <- R8:::.r8_dispatch[["hc2::which_one|which_one"]]
-    expect_true(exists("class:a\x1fb", envir = index, inherits = FALSE))
+    expect_true(exists("class:1:a1:b", envir = index, inherits = FALSE))
     expect_true(exists("matrix:double", envir = index, inherits = FALSE))
     expect_identical(
       R8:::dispatch_key(structure(list(), class = c("a", "b"))),
-      "class:a\x1fb"
+      "class:1:a1:b"
     )
     expect_null(R8:::dispatch_key(quote(f(x))))
+    # A class whose name holds a separator is one class, whose chain is its own.
+    expect_error(
+      which_one(structure(list(), class = "a\x1fb")),
+      class = "r8_error_method_missing"
+    )
+    track <- methods::setClass("Track1", representation(a = "numeric"))
+    expect_match(R8:::dispatch_key(track(a = 1)), "^class:6:Track1@[0-9]+:")
+    expect_null(R8:::dispatch_key(structure(list(), class = strrep("a", 300))))
     expect_null(r8clear_dispatch())
-    expect_false(exists("hc2::which_one|which_one", envir = R8:::.r8_dispatch))
+    expect_false(.Call(R8:::.r8_c_current))
+    expect_identical(which_one(matrix(1)), "double")
+    expect_true(.Call(R8:::.r8_c_current))
+    expect_named(
+      R8:::.r8_dispatch[["hc2::which_one|which_one"]],
+      "matrix:double"
+    )
+  })
+})
+
+test_that("a type that no From impl converts is held until an impl is declared", {
+  declare_in("hc4", {
+    Km <- new_struct("Km", fields = list(value = type_double()))
+    expect_null(R8:::from_key("5", "hc4::Km"))
+    held <- function() {
+      R8:::.r8_dispatch[["R8::From|from"]][["hc4::Km"]][["type:character"]]
+    }
+    expect_identical(held(), character())
+    expect_null(R8:::from_key("5", "hc4::Km"))
+    impl(
+      From(type_vec(type_character())),
+      target = Km,
+      methods = list(from = function(x) Km(value = as.numeric(x)))
+    )
+    expect_false(.Call(R8:::.r8_c_current))
+    expect_identical(r8convert("5", Km)$value, 5)
+    expect_type(held(), "character")
+    expect_length(held(), 1L)
+  })
+})
+
+test_that("the dispatch cache holds what one generation of the registry gives", {
+  declare_in("hc3", {
+    A <- new_struct("A", fields = list(a = type_double()))
+    B <- new_struct("B", fields = list(b = type_double()), extends = A)
+    name_of <- generic("name_of", params(x))
+    implement(name_of, A) <- function(x) "A"
+    b <- B(a = 1, b = 2)
+    expect_identical(name_of(b), "A")
+    # An impl found before the registry changed is not stored.
+    key <- "hc3::name_of|name_of"
+    before <- .Call(R8:::.r8_c_generation)
+    r8clear_dispatch()
+    R8:::cache_impl(key, list(b), function(x) "stale", before)
+    expect_identical(name_of(b), "A")
+    # A typed function leaves the cache, and a type empties it.
+    twice <- new_function("twice", function(x = arg(type_double())) 2 * x)
+    expect_identical(twice(1), 2)
+    expect_true(.Call(R8:::.r8_c_current))
+    new_struct("C", fields = list(c = type_double()))
+    expect_false(.Call(R8:::.r8_c_current))
+    # A restore returns to the impls before the save.
+    token <- R8:::r8_registry_save()
+    implement(name_of, B) <- function(x) "B"
+    expect_identical(name_of(b), "B")
+    R8:::r8_registry_restore(token)
+    expect_identical(name_of(b), "A")
+    # An impl equal to the registered one has its new function.
+    implement(name_of, A) <- function(x) "A again"
+    expect_identical(name_of(b), "A again")
   })
 })
 

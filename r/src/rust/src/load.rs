@@ -79,7 +79,7 @@ fn r8_load_begin(package: crate::utf8::Utf8) -> List {
         });
     });
     let impls = registry().withdraw(&package);
-    crate::construct::record_registry_change();
+    crate::construct::record_dispatch_change();
     list!(token = token as f64, impls = keys_of(&impls))
 }
 
@@ -104,7 +104,7 @@ fn keys_of(impls: &[ImplDef]) -> List {
 #[extendr]
 fn r8_load_aside(package: crate::utf8::Utf8) -> List {
     let impls = registry().set_aside(&package);
-    crate::construct::record_registry_change();
+    crate::construct::record_dispatch_change();
     keys_of(&impls)
 }
 
@@ -119,7 +119,7 @@ fn r8_load_aside(package: crate::utf8::Utf8) -> List {
 #[extendr]
 fn r8_load_reinstate(package: crate::utf8::Utf8) {
     registry().reinstate(&package);
-    crate::construct::record_registry_change();
+    crate::construct::record_dispatch_change();
 }
 
 /// The load `token`, the innermost, removed from the loads.
@@ -160,7 +160,7 @@ fn r8_load_fail(token: f64) -> Robj {
         }
     }
     // The declarations, the codecs, and the modules changed together.
-    crate::construct::record_registry_change();
+    crate::construct::record_dispatch_change();
     load.ended.into()
 }
 

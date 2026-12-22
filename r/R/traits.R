@@ -22,9 +22,11 @@
 # impl of the method by qualified type, or by `class:` and the class of an
 # object of another class; `r8_find_impl()` fills it from `.r8_impls` on a
 # miss of the C routine `find`. A generic reads it in R8's namespace, so a
-# generic sent to a worker selects among the worker's impls. `put_impl()` drops a
-# method's index when one of its impls changes; unloading a package and
-# declaring a type clear the cache.
+# generic sent to a worker selects among the worker's impls. The cache holds
+# what was found at one generation of dispatch (`.r8_c_generation`), which
+# a declaration of a type, a trait, or an impl, a load, and an unload raise: a
+# lookup at a later generation finds nothing, and the next fill empties the
+# cache first (`open_caches()`).
 # Its parent is R8's namespace, in which the C routine `find_n()` calls
 # `dispatch_select()`; every lookup in it reads its own frame only.
 .r8_dispatch <- new.env(parent = environment())
@@ -36,13 +38,23 @@
 .r8_impl_methods <- new.env(parent = emptyenv())
 
 # The ancestors of each type through `extends`, by qualified type, as
-# `r8_type_ancestors()` returns them; cleared with the dispatch cache and
-# when records register.
+# `r8_type_ancestors()` returns them, at the generation of the dispatch cache.
 .r8_ancestry <- new.env(parent = emptyenv())
 
 # The native symbol of the C routine `find` (`r/src/view.c`), bound when the
 # package loads.
 .r8_c_find <- NULL
+
+# The native symbol of the C routine `key` (`r/src/view.c`), bound when the
+# package loads.
+.r8_c_key <- NULL
+
+# The native symbols of the C routines `current`, whether the dispatch cache
+# holds what the registry gives, `generation`, the generation of dispatch, and
+# `store`, which fills the cache (`cache_impl()`), bound when the package loads.
+.r8_c_current <- NULL
+.r8_c_generation <- NULL
+.r8_c_store <- NULL
 
 # The native symbol of the C routine `replaced` (`r/src/view.c`), which a
 # replacement generic calls on its impl's result, bound when the package
@@ -890,99 +902,75 @@ dispatch_select <- function(key, trait_name, method, ...) {
 #'
 #' Under the dispatch key of each dispatched argument (`dispatch_key()`),
 #' one environment per position: the keys the C routines `find`, `find2`,
-#' and `find3` read.
+#' and `find3` read. Nothing is stored where a value has no key.
 #'
 #' @param key Character: `"Trait|method"`.
-#' @param args List: The values of the dispatched arguments.
-#' @param impl Function: The impl.
+#' @param args List: The values of the dispatched arguments; or character: the
+#'   key of each position.
+#' @param impl Any object: The impl, a function, or for a conversion the
+#'   impl's key or `character()` (`from_key()`).
+#' @param generation Double: The generation at which it was found.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-cache_impl <- function(key, args, impl) {
-  if (length(args) == 1L) {
-    k <- dispatch_key(args[[1L]])
-    if (!is.null(k)) {
-      node <- .r8_dispatch[[key]]
-      if (is.null(node)) {
-        node <- new.env(parent = emptyenv())
-        assign(key, node, envir = .r8_dispatch)
-      }
-      assign(k, impl, envir = node)
-    }
-    return(invisible(NULL))
+cache_impl <- function(key, args, impl, generation) {
+  if (
+    !.Call(.r8_c_store, .r8_dispatch, key, args, impl, generation) &&
+      open_caches(generation)
+  ) {
+    .Call(.r8_c_store, .r8_dispatch, key, args, impl, generation)
   }
-  keys <- lapply(args, dispatch_key)
-  if (any(vapply(keys, is.null, logical(1)))) {
-    return(invisible(NULL))
-  }
-  cache_at(key, keys, impl)
+  invisible(NULL)
 } # /R8::cache_impl
 
 
-# %% cache_at ----
-#' Store an object in the dispatch cache under a method and its keys
+# %% open_caches ----
+#' Prepare the dispatch cache and the memo of ancestors for a fill
 #'
-#' @param key Character: `"Trait|method"`.
-#' @param keys Character or list of strings: The key of each position.
-#' @param impl Any object: An impl, or the impl's key for a conversion
-#'   (`from_key()`).
+#' Empties both where they hold what an earlier generation gave.
 #'
-#' @return `NULL`, invisibly.
+#' @param generation Double: The generation of dispatch that the caller
+#'   read before it found what it stores (`.r8_c_generation`).
+#'
+#' @return Logical: Whether the caller stores it. `FALSE` where the registry
+#'   changed in the meantime, such as by an impl that the resolution declared.
 #'
 #' @keywords internal
 #' @noRd
-cache_at <- function(key, keys, impl) {
-  node <- .r8_dispatch[[key]]
-  if (is.null(node)) {
-    node <- new.env(parent = emptyenv())
-    assign(key, node, envir = .r8_dispatch)
+open_caches <- function(generation) {
+  if (!.Call(.r8_c_current)) {
+    rm(list = ls(.r8_dispatch, all.names = TRUE), envir = .r8_dispatch)
+    rm(list = ls(.r8_ancestry, all.names = TRUE), envir = .r8_ancestry)
+    r8_caches_emptied()
   }
-  n <- length(keys)
-  for (k in keys[-n]) {
-    nxt <- node[[k]]
-    if (!is.environment(nxt)) {
-      nxt <- new.env(parent = emptyenv())
-      assign(k, nxt, envir = node)
-    }
-    node <- nxt
-  }
-  assign(keys[[n]], impl, envir = node)
-  invisible(NULL)
-} # /R8::cache_at
+  generation == .Call(.r8_c_generation)
+} # /R8::open_caches
 
 
 # %% put_impl ----
-#' Record the functions of an impl and drop its methods' cached dispatch
+#' Record the functions of an impl and clear the cached dispatch
 #'
 #' The functions replace those of an earlier declaration of the impl. The
-#' cached dispatch of a method that the impl omits goes too: a call may have
-#' cached the function of an ancestor, which the impl precedes. An impl of
-#' `R8::From` drops `to_raven()`, whose cached function may hold the conversion
-#' of an argument (`converted_first()`).
+#' generation of dispatch is raised after they are stored, for an impl equal to
+#' the registered one too, whose functions may differ.
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param key Character: The impl's key (`r8_impl_key()`).
 #' @param fns Named list: The function of each method that it defines.
-#' @param methods Character: The trait's methods.
 #'
 #' @return The functions, stamped, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-put_impl <- function(trait_name, key, fns, methods = names(fns)) {
+put_impl <- function(trait_name, key, fns) {
   for (m in names(fns)) {
     # The provider, which r8next_impl() reads from the running impl.
     attr(fns[[m]], "r8_provider") <- c(trait_name, m, key)
   }
   assign(key, fns, envir = .r8_impls)
-  for (m in methods) {
-    drop_dispatch(trait_name, m)
-  }
-  if (identical(trait_name, "R8::From")) {
-    drop_dispatch("R8::Tabular", "to_raven")
-  }
+  clear_dispatch()
   invisible(fns)
 } # /R8::put_impl
 
@@ -1040,7 +1028,7 @@ method_key <- function(trait_name, method) {
 # %% put_default ----
 #' Record a trait's default implementation of a method
 #'
-#' Drops the method's cached dispatch. The function carries its provider, as an
+#' Clears the cached dispatch. The function carries its provider, as an
 #' impl's does (`put_impl()`), with no type.
 #'
 #' @param trait_name Character: The trait's qualified name.
@@ -1060,8 +1048,7 @@ put_default <- function(trait_name, method, fn) {
   } else if (exists(key, envir = .r8_defaults, inherits = FALSE)) {
     rm(list = key, envir = .r8_defaults)
   }
-  drop_dispatch(trait_name, method)
-  invisible(NULL)
+  clear_dispatch()
 } # /R8::put_default
 
 
@@ -1080,35 +1067,18 @@ default_impl <- function(trait_name, method) {
 } # /R8::default_impl
 
 
-# %% drop_dispatch ----
-#' Drop a method's cached dispatch
-#'
-#' @param trait_name Character: The trait's qualified name.
-#' @param method Character: The method name.
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-drop_dispatch <- function(trait_name, method) {
-  key <- method_key(trait_name, method)
-  if (exists(key, envir = .r8_dispatch, inherits = FALSE)) {
-    rm(list = key, envir = .r8_dispatch)
-  }
-  invisible(NULL)
-} # /R8::drop_dispatch
-
-
 # %% clear_dispatch ----
-#' Clear the dispatch cache
+#' Clear the dispatch cache and the memo of ancestors
+#'
+#' Raises the generation of dispatch, which each change of the declarations that
+#' dispatch reads raises too; R's functions of the impls change apart from them.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
 clear_dispatch <- function() {
-  rm(list = ls(.r8_dispatch, all.names = TRUE), envir = .r8_dispatch)
-  clear_ancestry()
+  r8_raise_dispatch()
   invisible(NULL)
 } # /R8::clear_dispatch
 
@@ -1136,19 +1106,6 @@ r8clear_dispatch <- function() {
 } # /R8::r8clear_dispatch
 
 
-# %% clear_ancestry ----
-#' Clear the memo of ancestors
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-clear_ancestry <- function() {
-  rm(list = ls(.r8_ancestry, all.names = TRUE), envir = .r8_ancestry)
-  invisible(NULL)
-} # /R8::clear_ancestry
-
-
 # %% ancestry ----
 #' The ancestors of a type, memoized
 #'
@@ -1160,15 +1117,18 @@ clear_ancestry <- function() {
 #' @keywords internal
 #' @noRd
 ancestry <- function(type) {
-  a <- .r8_ancestry[[type]]
+  a <- if (.Call(.r8_c_current)) .r8_ancestry[[type]]
   if (is.null(a)) {
+    generation <- .Call(.r8_c_generation)
     # A class of another system has no ancestors through `extends`.
     a <- if (grepl("::", type, fixed = TRUE)) {
       r8_type_ancestors(type)
     } else {
       list(ancestors = character(), stale = FALSE, parent = "")
     }
-    assign(type, a, envir = .r8_ancestry)
+    if (open_caches(generation)) {
+      assign(type, a, envir = .r8_ancestry)
+    }
   }
   a
 } # /R8::ancestry
@@ -1259,13 +1219,14 @@ r8_find_impl <- function(
   args,
   key = paste(trait_name, method, sep = "|")
 ) {
+  generation <- .Call(.r8_c_generation)
   found <- resolve_method(trait_name, method, args)
   impl <- provider_fn(trait_name, method, found[["provider"]])
   if (!is.null(impl)) {
     if (!is.null(found[["from"]])) {
       impl <- converted_first(impl, found[["from"]])
     }
-    cache_impl(key, args, impl)
+    cache_impl(key, args, impl, generation)
     return(impl)
   }
   a <- dispatch_args(args)
@@ -2213,7 +2174,7 @@ omitted_method <- function(t, m, type_name) {
 #' @noRd
 install_impl <- function(t, key, type_name, fns, adopted = character()) {
   generics <- t[["generics"]]
-  fns <- put_impl(t[["name"]], key, fns, names(generics))
+  fns <- put_impl(t[["name"]], key, fns)
   for (m in setdiff(names(generics), adopted)) {
     if (!inherits(generics[[m]], "r8_generic")) {
       fn <- fns[[m]] %||% omitted_method(t, m, type_name)

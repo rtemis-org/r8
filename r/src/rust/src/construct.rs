@@ -54,6 +54,58 @@ pub(crate) fn record_registry_change() {
     GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
+/// Incremented by every change that the resolution of a call reads: of a type,
+/// a trait, or an impl, and of the functions that R holds for one. A typed
+/// function and a codec leave it.
+/// spec: R8/class-system#traits-equality-and-conformance-in-r
+static DISPATCH: AtomicU64 = AtomicU64::new(0);
+
+/// Records a change to the registry that the resolution of a call reads.
+pub(crate) fn record_dispatch_change() {
+    record_registry_change();
+    DISPATCH.fetch_add(1, Ordering::Relaxed);
+}
+
+/// The generation at which R's dispatch cache and its memo of ancestors were
+/// last emptied (`open_caches()` in `r/R/traits.R`): both hold what the registry
+/// gives where it is [`DISPATCH`].
+/// spec: R8/class-system#traits-equality-and-conformance-in-r
+static CACHES_AT: AtomicU64 = AtomicU64::new(0);
+
+/// Whether R's dispatch cache and its memo of ancestors hold what the registry
+/// gives, for R8's C code; 1 or 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn r8_c_caches_current() -> i32 {
+    i32::from(CACHES_AT.load(Ordering::Relaxed) == DISPATCH.load(Ordering::Relaxed))
+}
+
+/// Records that R emptied its dispatch cache and its memo of ancestors.
+///
+/// @return `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_caches_emptied() {
+    CACHES_AT.store(DISPATCH.load(Ordering::Relaxed), Ordering::Relaxed);
+}
+
+/// The generation of dispatch, which each change of a type, a trait, an impl,
+/// and the functions of an impl raises, for R8's C code.
+#[unsafe(no_mangle)]
+pub extern "C" fn r8_c_dispatch_generation() -> f64 {
+    DISPATCH.load(Ordering::Relaxed) as f64
+}
+
+/// Raises the generation of dispatch, where R's functions of the impls changed.
+///
+/// @return `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_raise_dispatch() {
+    DISPATCH.fetch_add(1, Ordering::Relaxed);
+}
+
 /// Runs `f` with the cache of the rules that ravens hold of their own, for
 /// the current registry.
 ///
@@ -2202,4 +2254,6 @@ extendr_module! {
     fn r8_set_fields;
     fn r8_value_attributes;
     fn r8_type_ancestors;
+    fn r8_caches_emptied;
+    fn r8_raise_dispatch;
 }

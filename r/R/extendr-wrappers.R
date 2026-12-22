@@ -401,6 +401,20 @@ r8_value_attributes <- function(x, type_name) .Call(wrap__r8_value_attributes, x
 #' @noRd
 r8_type_ancestors <- function(type_name) .Call(wrap__r8_type_ancestors, type_name)
 
+#' Records that R emptied its dispatch cache and its memo of ancestors.
+#'
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_caches_emptied <- function() .Call(wrap__r8_caches_emptied)
+
+#' Raises the generation of dispatch, where R's functions of the impls changed.
+#'
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_raise_dispatch <- function() .Call(wrap__r8_raise_dispatch)
+
 #' The classes of the conditions of the messages that a call raises, of its
 #' changes and of its notes (`Notes`), each once, whose handlers hear the
 #' call (`count_unheard()` in `view.c`): the classes of every message of the
