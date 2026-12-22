@@ -229,9 +229,10 @@ r8_written_argument <- function(x) .Call(wrap__r8_written_argument, x)
 #' reads in `zone`, whatever its own zone, a name outside the IANA database
 #' included, or in its own zone where `zone` is `NULL`, which the database
 #' names (`zone_unknown`, with its repairs); an unset zone requires `zone`.
-#' An instant between two microseconds reads at the nearer,
-#' as `type_posixct_open(round_to_microsecond = TRUE)` reads it. Names are
-#' kept. spec: R8/class-system#values-in-r
+#' An instant between two microseconds is refused (`not_microsecond`), or
+#' reads at the nearer, a tie at the even one, under the call's
+#' `round_to_microsecond`, which the call's message states
+#' (`datetime_rounded`). Names are kept. spec: R8/class-system#values-in-r
 #'
 #' @param x Character, `POSIXct`, or `r8_civil_datetime`: The values.
 #' @param zone Optional Character: A name of the IANA time zone database.
@@ -2653,7 +2654,10 @@ r8_column_at <- function(names, i) .Call(wrap__r8_column_at, names, i)
 #' as the core decides it (`rtemis_r8::table::changes::changes()`), by
 #' position: each name and type is the string of R that holds it, the type of
 #' a column of `x` in the core's notation (`type_notations()`), and each change
-#' the core's label (`Change::name()`), one string for each label.
+#' the core's label (`Change::name()`), one string for each label. The types
+#' are compared whole, and then written with the number of a factor's levels
+#' where the type of `x` marks the column `sensitive` or
+#' `options(r8.show_values = FALSE)` holds.
 #'
 #' @param x An R8 table.
 #' @param result List: The columns of the result, in order: their names

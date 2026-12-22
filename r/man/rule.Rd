@@ -57,8 +57,11 @@ A rule reads any fields by name, and nested fields with \code{$}:
 
 A rule holds when a field it reads is absent, so a rule over a field that
 admits an absent value applies once the field is present. \code{is.null(x)} tests
-presence and is not a read: \code{is.null(a) || !is.null(b)} requires \code{b} whenever
-\code{a} is present.
+an absent field, of a type \code{optional(T)}, and is not a read:
+\code{is.null(a) || !is.null(b)} requires \code{b} whenever \code{a} is present. \code{is.na(x)}
+tests a missing value, of an atomic type with \code{na = TRUE}, and \code{is.nan(x)}
+tests \code{NaN}. \code{is.null()} of a field whose missing value is \code{NA}, and
+\code{is.na()} of a field of \code{optional(T)}, are errors that name the other test.
 }
 
 \section{Rows}{
@@ -105,7 +108,7 @@ constant, as a value of \code{if}; a comparison with \code{NA} is an error that 
 
 Comparisons (\code{==}, \code{!=}, \code{<}, \code{<=}, \code{>}, \code{>=}), arithmetic (\code{+}, \code{-},
 \code{*}, \code{/}, \code{\%/\%}, \code{\%\%}, \code{^}), logical operators (\code{&&}, \code{||}, \code{!}; \code{&} and \code{|} are the
-same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \code{is.null()}, \code{is_variant()},
+same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \code{is.nan()}, \code{is.null()}, \code{is_variant()},
 \code{is.finite()}, \code{coalesce()}, \code{length()}, \code{nchar()}, \code{nrow()}, \code{ncol()},
 \code{dim()}, \code{colnames()}, \code{rownames()}, \code{column_types()}, \code{levels()},
 \code{abs()}, \code{sign()}, \code{sqrt()}, \code{log()}, \code{log10()},

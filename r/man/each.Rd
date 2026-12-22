@@ -72,10 +72,13 @@ figure lists each base type with R's \code{typeof()} and \code{class()}:
 Identical \code{each()} calls in one expression are the same column:
 \code{calc(sd(each(xs)) / mean(each(xs)))}. An expression expands over the
 \code{each()} that selects several columns; two different selections of several
-columns in one expression are refused. An unnamed entry is named
-\verb{<column>_<function>} after its outermost function, \code{alpha_mean} for
-\code{calc(mean(each(xs)))}; a named entry \verb{<column>_<name>}; \code{calc(names = )}
-gives the exact names. \code{\link[=r8map]{r8map()}} keeps each column's name.
+columns in one expression are refused, as are two different selections of one
+column each unless \code{calc(names = )} names the result. An unnamed entry is
+named \verb{<column>_<function>} after its outermost function, \code{alpha_mean} for
+\code{calc(mean(each(xs)))}, where it reads the selected column alone; one that
+reads another column too, such as \code{mean(each(xs) - baseline)}, is refused. A
+named entry is \verb{<column>_<name>}, and \code{calc(names = )} gives the exact names.
+\code{\link[=r8map]{r8map()}} keeps each column's name.
 }
 
 \examples{

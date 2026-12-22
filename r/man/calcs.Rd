@@ -24,8 +24,9 @@ is \code{TRUE}. It takes the list of every function that takes \code{calc()} val
 \details{
 An entry with \code{type} or \code{names}, a stored \code{calc()} value, and one built in a
 loop join the list with \code{c()}: \code{c(calcs(n = n()), list(calc(mean(each(xs)), names = paste0("avg_", xs))))}. An argument that is a \code{calc()} call, an
-empty argument, \verb{!!!}, \code{val()} of a \code{calc()} value, and a repeated name are
-refused.
+empty argument, \verb{!!!}, \code{val()} of a \code{calc()} value, a repeated name, and an
+entry named \code{type} or \code{names} that is a constant, such as \code{names = "avg"},
+are refused; \code{list(names = calc("avg"))} computes a column of that name.
 }
 \examples{
 r <- Raven(ward = c("ICU", "ICU", "Cardiology"), sbp = c(142, 135, 128))

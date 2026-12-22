@@ -15,7 +15,9 @@ refused, naming the parameter to use.}
 
 \item{type}{Optional \code{r8_field_type}: The column type of the computed column,
 as \code{\link[=r8columns]{r8columns()}} lists column types: an atomic type or a factor
-type, with \code{na = TRUE} where its cells may be missing.}
+type, with \code{na = TRUE} where its cells may be missing. A date-time type of
+another zone than the one zone of the date-times that the expression reads
+is refused (\code{zone_mismatch}).}
 
 \item{names}{Optional Character: The exact names of the computed columns,
 one for each column that the expression's \code{\link[=each]{each()}} selects, in selection

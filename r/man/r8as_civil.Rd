@@ -4,7 +4,7 @@
 \alias{r8as_civil}
 \title{Civil date-times}
 \usage{
-r8as_civil(x, ..., zone = NULL)
+r8as_civil(x, ..., zone = NULL, round_to_microsecond = FALSE, verbosity = 1L)
 }
 \arguments{
 \item{x}{Character, \code{POSIXct}, or \code{r8_civil_datetime}: The values.}
@@ -16,6 +16,14 @@ refused, naming the parameter to use.}
 \item{zone}{Optional Character: A name of the IANA time zone database, such
 as \code{"America/New_York"}, for a \code{POSIXct}; \code{NULL} for the zone of each
 instant.}
+
+\item{round_to_microsecond}{Logical: If TRUE, an instant below the
+microsecond is rounded to the nearest microsecond, a tie to the even
+count, which a message states (\code{datetime_rounded}); otherwise it is
+refused (\code{not_microsecond}).}
+
+\item{verbosity}{Integer: 0 for no message, 1 for one message of the changes
+that the call makes, by kind, and 2 and above for each change.}
 }
 \value{
 An \code{r8_civil_datetime}.
@@ -37,9 +45,11 @@ A \code{POSIXct} reads as the civil date-times that the clocks of \code{zone} sh
 its instants, whatever its own \code{tzone}, or of its own zone where \code{zone} is
 \code{NULL}; an instant whose zone is unset, \code{tzone = ""}, requires \code{zone}, and
 an instant whose \code{tzone} the IANA database does not name is refused unless
-\code{zone} is given. An instant between two microseconds reads at the nearer
-one. An \code{r8_civil_datetime} is returned as given. A zone applies to instants
-alone: \code{zone} given for text or for civil date-times is refused. Names are
+\code{zone} is given. An instant between two microseconds, which
+\code{Sys.time()} may give, is refused, as construction refuses it, unless
+\code{round_to_microsecond = TRUE}. An \code{r8_civil_datetime} is returned as given.
+A zone applies to instants alone: \code{zone} given for text or for civil
+date-times is refused. Names are
 kept.
 
 The methods of the class format, print, subset, combine, repeat, order, and

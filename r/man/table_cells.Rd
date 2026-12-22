@@ -36,6 +36,11 @@ column. \code{NULL} in \code{i} or \code{j} is the empty index, as \code{integer
 \code{x[names] <- list(...)} replaces whole columns.
 }
 \details{
+A write of cells keeps the unit, the description, and \code{of} of its column
+(\code{\link[=r8columns]{r8columns()}}). A write of a whole column, \code{x$a <- value}, drops those that
+\code{\link[=r8set]{r8set()}} stated, with a message that lists them (\code{facts_dropped}, of the
+class \code{r8_types}).
+
 \code{x$a[i] <- value} first runs R's replacement of the column's class, such as
 \verb{[<-.factor}, and then writes the whole column: \code{z$ward[1] <- "Nowhere"}
 stores \code{NA} with R's warning "invalid factor level, NA generated", which a
