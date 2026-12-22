@@ -182,7 +182,9 @@ r8with_zone <- function(x, zone) {
 #' The methods of the class `r8_civil_datetime` ([r8as_civil()]). `format()`
 #' and `as.character()` give `YYYY-MM-DD HH:MM:SS`, with the fraction of a
 #' second where it is not zero, and `NA` for a missing value. A replacement and
-#' `c()` take civil date-times, or `NA`. Comparisons take two civil
+#' `c()` take civil date-times, or `NA`. `as.list()` gives each value as a civil
+#' date-time of its own, so that a function given to `lapply()` or `sapply()`
+#' takes civil date-times. Comparisons take two civil
 #' date-times; any other operator, `mean()`, and the functions of the groups
 #' `Math` and `Summary` other than `min()`, `max()`, and `range()` are refused.
 #' `is.numeric()` is `FALSE`, as for a `Date` and a `POSIXct`.
@@ -191,14 +193,15 @@ r8with_zone <- function(x, zone) {
 #' requires, and `as.Date()` gives the calendar date of each civil date-time.
 #'
 #' @param x,e1,e2 Civil date-times.
-#' @param value Civil date-times, or `NA`.
+#' @param value Civil date-times, or `NA`; of `length<-`, the new length.
 #' @param tz Character: A name of the IANA time zone database.
 #' @param ...,incomparables,na.rm Passed to the method of the double vector,
 #'   or unused.
 #'
 #' @return `format()` and `as.character()`: Character; comparisons and
 #'   `is.numeric()`: Logical; `xtfrm()`: Double; `as.data.frame()`: A data
-#'   frame of one column; `as.POSIXct()`: A `POSIXct`; `as.Date()`: A `Date`;
+#'   frame of one column; `as.list()`: A list of civil date-times of length one,
+#'   with the names of `x`; `as.POSIXct()`: A `POSIXct`; `as.Date()`: A `Date`;
 #'   `print()`: `x`, invisibly; otherwise an `r8_civil_datetime`.
 #'
 #' @name r8_civil_datetime
@@ -255,6 +258,18 @@ print.r8_civil_datetime <- function(x, ...) {
   value <- civil_values(value, "value")
   new_civil(NextMethod("[[<-"))
 } # /R8::[[<-.r8_civil_datetime
+
+#' @rdname r8_civil_datetime
+#' @export
+`length<-.r8_civil_datetime` <- function(x, value) {
+  new_civil(NextMethod("length<-"))
+} # /R8::length<-.r8_civil_datetime
+
+#' @rdname r8_civil_datetime
+#' @export
+as.list.r8_civil_datetime <- function(x, ...) {
+  lapply(unclass(x), new_civil)
+} # /R8::as.list.r8_civil_datetime
 
 #' @rdname r8_civil_datetime
 #' @export

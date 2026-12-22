@@ -312,6 +312,22 @@ test_that("the methods of the class keep it through subsetting, combination, and
   }
 })
 
+test_that("a function over the values of civil date-times, and a new length, keep the class", {
+  x <- stats::setNames(visits(), c("a", "b", "c", "d"))
+  expect_identical(
+    as.list(x),
+    list(a = x[[1]], b = x[[2]], c = x[[3]], d = x[[4]])
+  )
+  expect_identical(as.list(x[0]), stats::setNames(list(), character()))
+  expect_identical(sapply(x, format), format(x))
+  refuses(lapply(x, function(v) v + 1), "operator_of_civil")
+  y <- visits()
+  length(y) <- 5L
+  expect_identical(y, c(visits(), NA))
+  length(y) <- 2L
+  expect_identical(y, visits()[1:2])
+})
+
 test_that("a field, a vector, and an option keep civil date-times as given", {
   S <- declare_in("civ_s1", {
     new_struct(

@@ -9,6 +9,8 @@
 \alias{[[.r8_civil_datetime}
 \alias{[<-.r8_civil_datetime}
 \alias{[[<-.r8_civil_datetime}
+\alias{length<-.r8_civil_datetime}
+\alias{as.list.r8_civil_datetime}
 \alias{c.r8_civil_datetime}
 \alias{rep.r8_civil_datetime}
 \alias{unique.r8_civil_datetime}
@@ -36,6 +38,10 @@
 \method{[}{r8_civil_datetime}(x, ...) <- value
 
 \method{[[}{r8_civil_datetime}(x, ...) <- value
+
+\method{length}{r8_civil_datetime}(x) <- value
+
+\method{as.list}{r8_civil_datetime}(x, ...)
 
 \method{c}{r8_civil_datetime}(...)
 
@@ -67,21 +73,24 @@
 \item{..., incomparables, na.rm}{Passed to the method of the double vector,
 or unused.}
 
-\item{value}{Civil date-times, or \code{NA}.}
+\item{value}{Civil date-times, or \code{NA}; of \verb{length<-}, the new length.}
 
 \item{tz}{Character: A name of the IANA time zone database.}
 }
 \value{
 \code{format()} and \code{as.character()}: Character; comparisons and
 \code{is.numeric()}: Logical; \code{xtfrm()}: Double; \code{as.data.frame()}: A data
-frame of one column; \code{as.POSIXct()}: A \code{POSIXct}; \code{as.Date()}: A \code{Date};
+frame of one column; \code{as.list()}: A list of civil date-times of length one,
+with the names of \code{x}; \code{as.POSIXct()}: A \code{POSIXct}; \code{as.Date()}: A \code{Date};
 \code{print()}: \code{x}, invisibly; otherwise an \code{r8_civil_datetime}.
 }
 \description{
 The methods of the class \code{r8_civil_datetime} (\code{\link[=r8as_civil]{r8as_civil()}}). \code{format()}
 and \code{as.character()} give \verb{YYYY-MM-DD HH:MM:SS}, with the fraction of a
 second where it is not zero, and \code{NA} for a missing value. A replacement and
-\code{c()} take civil date-times, or \code{NA}. Comparisons take two civil
+\code{c()} take civil date-times, or \code{NA}. \code{as.list()} gives each value as a civil
+date-time of its own, so that a function given to \code{lapply()} or \code{sapply()}
+takes civil date-times. Comparisons take two civil
 date-times; any other operator, \code{mean()}, and the functions of the groups
 \code{Math} and \code{Summary} other than \code{min()}, \code{max()}, and \code{range()} are refused.
 \code{is.numeric()} is \code{FALSE}, as for a \code{Date} and a \code{POSIXct}.
