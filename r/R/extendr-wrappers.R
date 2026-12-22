@@ -820,34 +820,28 @@ r8_check_namespaces <- function(package, namespaces, imports = character()) .Cal
 #'   next, and otherwise the call has no method; otherwise
 #'   a list: `kind` (`"ambiguous"` or `"stale"`), `tuple` and `other` (the two
 #'   impls of an ambiguous pair), `meet` (their positionwise more specific
-#'   tuple), and `stale` (a stale type).
+#'   tuple; empty for two classes that the call cannot tell apart), and
+#'   `stale` (a stale type).
 #' @keywords internal
 #' @noRd
 r8_dispatch_select <- function(trait_name, types, chains, above) .Call(wrap__r8_dispatch_select, trait_name, types, chains, above)
 
 #' The record of a call of a trait's method that no impl serves
-#' (`rtemis_r8::diagnostic::dispatch::method_missing_refusal()`), with the conversion of a
-#' named list of columns for `R8::Tabular`
-#' (`rtemis_r8::diagnostic::dispatch::conversions()`); the core's record adds
-#' the constructor of each of R8's classes of R that a suggestion names.
+#' (`rtemis_r8::resolution::DispatchRefusal::record()`).
 #'
 #' A dispatched parameter whose strings name the columns of another
 #' dispatched parameter (`columns_of`), and which received positions, takes
 #' the suggestion of the names at those positions, as a typed parameter's
-#' check gives it. A method that a value reaches through an impl of `From`
-#' to the type `via` names the sources of those impls in Expected
-#' (`rtemis_r8::diagnostic::dispatch::with_from_sources()`).
+#' check gives it.
 #'
 #' @param trait_name Character: The trait's qualified name.
-#' @param method Character: The method, as R calls it.
+#' @param method Character: The method.
 #' @param types,chains As `r8_dispatch_select()` takes them.
 #' @param values List: The values of the dispatched arguments, in order.
-#' @param via Character or `NULL`: The qualified name of the type whose method
-#'   a value reaches through `From`, as `.r8_via_from` names it.
 #' @return List: The record, as `r8_message()` returns it.
 #' @keywords internal
 #' @noRd
-r8_method_missing_refusal <- function(trait_name, method, types, chains, values, via) .Call(wrap__r8_method_missing_refusal, trait_name, method, types, chains, values, via)
+r8_method_missing_refusal <- function(trait_name, method, types, chains, values) .Call(wrap__r8_method_missing_refusal, trait_name, method, types, chains, values)
 
 #' The dispatched position that a field type names, for a base kind or a
 #' class of R's that a field type states (`base_position()`): `type_vec()` of

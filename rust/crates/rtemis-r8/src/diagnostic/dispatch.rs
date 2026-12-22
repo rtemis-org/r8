@@ -1,13 +1,22 @@
-//! The record of a call of a generic that no method serves ([`method_missing_refusal`]):
-//! the methods that the generic has, nearest first, and what the nearest take
-//! where the call differs.
+//! The records of the calls of generics and trait methods that dispatch
+//! refuses ([`DispatchRefusal::record`]), among them the call that no method
+//! serves ([`method_missing_refusal`]): the methods that the generic has,
+//! nearest first, and what the nearest take where the call differs.
 //!
 //! spec: R8/class-system#multiple-dispatch
 
+use super::messages::Message;
+use super::messages::dispatch::{
+    DispatchAmbiguous, ObjectAlteredDispatch, TraitUnregistered, TypeStaleDispatch,
+    UnknownTraitMethod,
+};
 use super::{Diagnostic, Kind, Object, Received, Severity, Suggestion};
+use crate::compiled::Snapshot;
 use crate::ir::dispatch::{Arg, applying, arg_text, positions};
-use crate::ir::{ImplDef, TraitDef, TypeRef};
+use crate::ir::{ImplDef, ImplKey, TraitDef, TypeRef};
+use crate::name::QualifiedName;
 use crate::problem::{Syntax, or_list, others};
+use crate::resolution::{DispatchRefusal, from_route};
 use crate::rules::TypeLookup;
 
 /// The most methods that the line Expected lists.
@@ -48,22 +57,139 @@ pub const FROM: &str = "R8::From";
 /// that converts to [`crate::ir::dispatch::RAVEN`].
 pub const TO_RAVEN: &str = "to_raven";
 
-/// The record `d` of `method_missing` for a method of the type `target` that
-/// a value reaches through an impl of [`FROM`] to `target`, as `to_raven()`
-/// reaches the method of `R8::Raven` for a named list of columns: Expected
-/// adds the source of each impl of `From` to `target` in `docs`, in their
-/// order. `d` is unchanged where `target` has none.
-pub fn with_from_sources(
-    d: &mut Diagnostic,
-    docs: &crate::rules::DocumentSet,
-    target: &crate::name::QualifiedName,
-) {
-    let Ok(from) = crate::name::QualifiedName::parse(FROM) else {
-        return;
+/// The methods of R8's standard traits that a host exports as functions of R8,
+/// such as `partial_cmp`, which R exports as `r8partial_cmp()`.
+const EXPORTED: [&str; 2] = ["partial_cmp", "to_raven"];
+
+/// A position of an impl as a message of dispatch writes it: a qualified type
+/// name, a base kind, `any`, or the name of a host class in double quotes.
+pub fn position_text(t: &TypeRef) -> String {
+    match t {
+        TypeRef::HostClass { class, .. } => format!("\"{class}\""),
+        other => other.to_string(),
+    }
+}
+
+impl DispatchRefusal {
+    /// The record of a call of the method `method` of the trait `tr` with the
+    /// dispatched arguments `args`, which [`Snapshot::resolve`] of `docs`
+    /// refused. `None` for a value of another declaration, whose difference
+    /// the host reads from the value, and for the refusals of a continuation
+    /// and of an upcast.
+    /// spec: R8/class-system#multiple-dispatch
+    pub fn record(
+        &self,
+        docs: &Snapshot,
+        tr: &QualifiedName,
+        method: &str,
+        args: &[Arg],
+        s: &dyn Syntax,
+    ) -> Option<Diagnostic> {
+        let (trait_name, method_name) = (tr.to_string(), method.to_string());
+        let message = |m: &dyn Message| Diagnostic::message(m, s);
+        // The function that the user calls, for a call of any host.
+        let function = Some(format!("{}::{method}", tr.namespace));
+        Some(match self {
+            DispatchRefusal::TraitUnregistered => message(&TraitUnregistered {
+                trait_name,
+                method: Some(method_name),
+            }),
+            DispatchRefusal::MethodUnknown => message(&UnknownTraitMethod {
+                name: method_name,
+                trait_name,
+            }),
+            DispatchRefusal::ObjectAltered { .. } => message(&ObjectAlteredDispatch {
+                trait_name,
+                method: method_name,
+            })
+            .with_function(function),
+            DispatchRefusal::TypeStale(t) => message(&TypeStaleDispatch {
+                type_name: t.type_name.to_string(),
+                parent: t
+                    .parent
+                    .as_ref()
+                    .map(ToString::to_string)
+                    .unwrap_or_default(),
+            }),
+            DispatchRefusal::Ambiguous(a) => {
+                let texts = |k: &ImplKey| k.types().map(position_text).collect();
+                message(&DispatchAmbiguous {
+                    trait_name,
+                    method: method_name,
+                    types: args
+                        .iter()
+                        .map(|a| match a {
+                            Arg::Type(t) | Arg::OtherDeclaration(t) => Some(t.to_string()),
+                            _ => None,
+                        })
+                        .collect(),
+                    above: a.above,
+                    tuple: texts(&a.first),
+                    other: texts(&a.second),
+                    meet: a.meet.iter().flatten().map(position_text).collect(),
+                })
+                .with_function(function)
+            }
+            DispatchRefusal::MethodMissing => method_missing(docs, tr, method, args, s)?,
+            DispatchRefusal::OtherDeclaration { .. }
+            | DispatchRefusal::NextOfFrom
+            | DispatchRefusal::RunningDoesNotApply { .. }
+            | DispatchRefusal::ImplMissing
+            | DispatchRefusal::ImplDoesNotApply { .. }
+            | DispatchRefusal::UpcastOfStale(_)
+            | DispatchRefusal::NotAncestor { .. } => return None,
+        })
+    }
+}
+
+/// The record of a call that no method serves ([`method_missing_refusal`]),
+/// with the conversions that give the argument a method: the sources of
+/// `R8::From` where the method is reached through one, and the call that
+/// converts a list of columns ([`conversions`]). `None` where `tr` is not
+/// declared.
+fn method_missing(
+    docs: &Snapshot,
+    tr: &QualifiedName,
+    method: &str,
+    args: &[Arg],
+    s: &dyn Syntax,
+) -> Option<Diagnostic> {
+    let t = docs.trait_of(tr)?;
+    let impls: Vec<&ImplDef> = docs.trait_impls(tr).map(|(_, i)| i).collect();
+    // The method as the host calls it: the generic `R8::map` is `r8map()` in R,
+    // and so is a method of a standard trait that R8 exports.
+    let own = tr.namespace.as_str() == "R8";
+    let called = if own && (t.generic || EXPORTED.contains(&method)) {
+        let call = s.function(&format!("R8::{method}"));
+        call.trim_end_matches("()").to_string()
+    } else {
+        method.to_string()
     };
-    let sources: Vec<String> = crate::ir::dispatch::impls_by_namespace(docs, &from)
-        .into_iter()
-        .filter(|(_, i)| matches!(&i.target, crate::ir::TypeRef::Named { name } if name == target))
+    let mut d = method_missing_refusal(docs, t, &called, &impls, args, s);
+    if let Some(target) = from_route(tr, method) {
+        with_from_sources(&mut d, docs, &target);
+    }
+    let first = t
+        .methods
+        .iter()
+        .find(|m| m.name.as_str() == method)
+        .and_then(|m| Some(m.params[*m.dispatch_positions().first()?].name()))
+        .unwrap_or("x");
+    d.suggestions
+        .extend(conversions(&tr.to_string(), args, first));
+    Some(d)
+}
+
+/// Adds to Expected of the record `d`, of `method_missing` for a method of the
+/// type `target` that a value reaches through an impl of [`FROM`] to `target`,
+/// the source of each such impl in `docs`, in their order, as `to_raven()`
+/// reaches the method of `R8::Raven` for a named list of columns. `d` is
+/// unchanged where `target` has none.
+fn with_from_sources(d: &mut Diagnostic, docs: &Snapshot, target: &QualifiedName) {
+    let from = QualifiedName::parse(FROM).expect("a qualified name");
+    let sources: Vec<String> = docs
+        .trait_impls(&from)
+        .filter(|(_, i)| matches!(&i.target, TypeRef::Named { name } if name == target))
         .filter_map(|(_, i)| i.type_args.first().map(ToString::to_string))
         .collect();
     if sources.is_empty() {
@@ -79,9 +205,9 @@ pub fn with_from_sources(
 
 /// The conversions that give an argument without a method of the trait
 /// `trait_name` a value that has one, as suggestions: for [`TABULAR`], a
-/// named list of columns converts to a raven by `r8convert(x, Raven)`
+/// named list of columns converts to a raven
 /// ([`super::facts::list_to_raven()`]); the argument is named `argument`.
-pub fn conversions(trait_name: &str, args: &[Arg], argument: &str) -> Vec<Suggestion> {
+fn conversions(trait_name: &str, args: &[Arg], argument: &str) -> Vec<Suggestion> {
     let list = matches!(
         args.first(),
         Some(Arg::Base { storage, dims: 0, .. }) if storage == "list"

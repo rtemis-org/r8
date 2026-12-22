@@ -713,6 +713,104 @@ fn a_stale_type_is_refused_by_a_call_and_by_an_upcast() {
     assert_eq!(upcast.code(), "type_stale");
 }
 
+/// The refusal of a call of `method` of the trait `tr` with `args`, in R's
+/// syntax, with the function that its record names.
+fn refused(r: &Registry, tr: &str, method: &str, args: &[Arg]) -> (String, Option<String>) {
+    use rtemis_r8::problem::RSyntax;
+    let docs = r.snapshot();
+    let refusal = docs.resolve(&q(tr), method, args).unwrap_err();
+    let d = refusal
+        .record(&docs, &q(tr), method, args, &RSyntax)
+        .unwrap();
+    (d.headline, d.function)
+}
+
+#[test]
+fn a_refused_call_is_worded_from_its_facts() {
+    let r = registry();
+    let declared = [
+        ("core", imp("class:Track", "any")),
+        ("core", imp("any", "core::B")),
+        ("pa", track("pa", "s3")),
+    ];
+    for (ns, i) in declared {
+        assert!(codes(&r.declare_impl(&name(ns), i).unwrap()).is_empty());
+    }
+    let b = || Arg::Type(q("core::B"));
+    let refused = |tr: &str, method: &str, args: &[Arg]| refused(&r, tr, method, args);
+    let combine = |args: &[Arg]| refused("core::Combine", "combine", args);
+    let called = Some("core::combine".to_string());
+    assert_eq!(
+        refused("core::Absent", "m", &[]).0,
+        "`core::Absent` is not a registered trait (method `m`); load the package that declares it."
+    );
+    assert_eq!(
+        refused("core::Combine", "m", &[]).0,
+        "`m` is not a method of `core::Combine`."
+    );
+    let altered = combine(&[b(), Arg::Altered]);
+    assert!(
+        altered.0.contains("`core::Combine` (method `combine`)"),
+        "{altered:?}"
+    );
+    assert_eq!(altered.1, called);
+    // A host class is written in double quotes, a type by its name, and an
+    // argument of no R8 type in words.
+    assert_eq!(
+        combine(&[object(&[("Track", "")]), b()]),
+        (
+            "The call of `core::Combine` (method `combine`) on (a value of no R8 type, core::B) \
+             is ambiguous: the impls for (\"Track\", any) and for (any, core::B) are each more \
+             specific in one position; implement it for (\"Track\", core::B)."
+                .to_string(),
+            called
+        )
+    );
+}
+
+#[test]
+fn a_call_without_a_method_names_the_function_and_the_conversions() {
+    let r = registry();
+    let tabular = json!({"name": "Tabular", "methods": [
+        {"name": "to_raven", "params": ["table"]}, {"name": "columns", "params": ["table"]}]});
+    let from = json!({"name": "From", "extra_type_params": 1,
+        "methods": [{"name": "from", "params": ["x"]}]});
+    let own = name("R8");
+    for t in [tabular, from] {
+        let t = common::from_value(t, &rtemis_r8::rules::NoLookup).unwrap();
+        r.declare_trait(&own, t).unwrap();
+    }
+    let raven =
+        json!({"kind": "table", "name": "Raven", "version": 1, "open": true, "columns": []});
+    let raven = common::from_value(raven, &rtemis_r8::rules::NoLookup).unwrap();
+    r.declare_type(&own, raven).unwrap();
+    let source = json!({"trait": "R8::From", "target": {"kind": "named", "name": "R8::Raven"},
+        "type_args": [{"kind": "host_class", "host": "r", "class": "frame", "system": "s3"}],
+        "methods": ["from"]});
+    let source = common::from_value(source, &rtemis_r8::rules::NoLookup).unwrap();
+    assert!(codes(&r.declare_impl(&own, source).unwrap()).is_empty());
+    let docs = r.snapshot();
+    let list = [Arg::Base {
+        host: "r".into(),
+        storage: "list".into(),
+        dims: 0,
+    }];
+    let text = |method: &str| {
+        let s = &rtemis_r8::problem::RSyntax;
+        let refusal = docs.resolve(&q("R8::Tabular"), method, &list).unwrap_err();
+        let d = refusal.record(&docs, &q("R8::Tabular"), method, &list, s);
+        d.unwrap().render(s)
+    };
+    // R exports `to_raven()` as `r8to_raven()`, which `From` serves too.
+    let served = text("to_raven");
+    assert!(served.contains("`r8to_raven()`"), "{served}");
+    assert!(served.contains("through `From`: frame"), "{served}");
+    assert!(served.contains("Suggestion: r8to_raven(table)"), "{served}");
+    let other = text("columns");
+    assert!(other.contains("`columns()`"), "{other}");
+    assert!(!other.contains("`From`"), "{other}");
+}
+
 #[test]
 fn a_declared_method_is_that_of_the_impl_itself() {
     let mut i = imp("core::A", "core::B");

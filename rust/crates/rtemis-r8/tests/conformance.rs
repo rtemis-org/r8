@@ -325,7 +325,15 @@ fn run_resolve(
         docs.named_impl(&need!(key(named), "`named`"), method, &args)
             .map(|p| provider(&p))
     } else {
-        docs.resolve(&tr, method, &args).map(|m| {
+        let found = docs.resolve(&tr, method, &args);
+        // The record of a refusal has the refusal's code.
+        if let Err(r) = &found
+            && let Some(d) = r.record(&docs, &tr, method, &args, &rtemis_r8::problem::RSyntax)
+            && d.code != r.code()
+        {
+            return Some(format!("the record of {r:?} has the code `{}`", d.code));
+        }
+        found.map(|m| {
             let mut out = provider(&m.provider);
             if let Some(k) = &m.from {
                 out["from"] = key_value(k);

@@ -242,6 +242,14 @@ fn provider_of(imp: &ImplDef, method: &MethodDef) -> Option<MethodProvider> {
     }
 }
 
+/// The type whose method `method` of the trait `tr` serves a value without an
+/// impl of the trait, which an impl of `R8::From` converts to the type first:
+/// [`RAVEN`] for [`TO_RAVEN`] of [`TABULAR`], and none for another method.
+pub(crate) fn from_route(tr: &QualifiedName, method: &str) -> Option<QualifiedName> {
+    (method == TO_RAVEN && tr.to_string() == TABULAR)
+        .then(|| QualifiedName::parse(RAVEN).expect("a qualified name"))
+}
+
 /// The default implementation of `method`, where it has one.
 fn default_of(method: &MethodDef) -> Option<MethodProvider> {
     method.has_default_impl.then_some(MethodProvider::Default)
@@ -335,11 +343,9 @@ impl Snapshot {
                 from: None,
             });
         }
-        let converts = method == TO_RAVEN && tr.to_string() == TABULAR;
-        let ([arg], true) = (args, converts) else {
+        let ([arg], Some(raven)) = (args, from_route(tr, method)) else {
             return Err(DispatchRefusal::MethodMissing);
         };
-        let raven = QualifiedName::parse(RAVEN).expect("a qualified name");
         let from = self
             .convert_source(&raven, arg)?
             .ok_or(DispatchRefusal::MethodMissing)?;

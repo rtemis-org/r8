@@ -833,29 +833,18 @@ fn dispatch_args(types: &Robj, chains: &List) -> Result<Vec<rtemis_r8::ir::dispa
         .collect())
 }
 
-/// The methods of R8's standard traits that R8 exports under its prefix, such as
-/// `partial_cmp`, exported as `r8partial_cmp()`.
-const R8_EXPORTED: [&str; 2] = ["partial_cmp", "to_raven"];
-
 /// The record of a call of a trait's method that no impl serves
-/// (`rtemis_r8::diagnostic::dispatch::method_missing_refusal()`), with the conversion of a
-/// named list of columns for `R8::Tabular`
-/// (`rtemis_r8::diagnostic::dispatch::conversions()`); the core's record adds
-/// the constructor of each of R8's classes of R that a suggestion names.
+/// (`rtemis_r8::resolution::DispatchRefusal::record()`).
 ///
 /// A dispatched parameter whose strings name the columns of another
 /// dispatched parameter (`columns_of`), and which received positions, takes
 /// the suggestion of the names at those positions, as a typed parameter's
-/// check gives it. A method that a value reaches through an impl of `From`
-/// to the type `via` names the sources of those impls in Expected
-/// (`rtemis_r8::diagnostic::dispatch::with_from_sources()`).
+/// check gives it.
 ///
 /// @param trait_name Character: The trait's qualified name.
-/// @param method Character: The method, as R calls it.
+/// @param method Character: The method.
 /// @param types,chains As `r8_dispatch_select()` takes them.
 /// @param values List: The values of the dispatched arguments, in order.
-/// @param via Character or `NULL`: The qualified name of the type whose method
-///   a value reaches through `From`, as `.r8_via_from` names it.
 /// @return List: The record, as `r8_message()` returns it.
 /// @keywords internal
 /// @noRd
@@ -866,52 +855,18 @@ fn r8_method_missing_refusal(
     types: Robj,
     chains: List,
     values: List,
-    via: Robj,
 ) -> Result<List> {
+    use rtemis_r8::resolution::DispatchRefusal;
     use rtemis_r8::rules::TypeLookup;
     let tr = QualifiedName::parse(&trait_name).map_err(|e| fail(e.to_string()))?;
     let docs = snapshot()?;
-    let t = docs
-        .trait_of(&tr)
-        .ok_or_else(|| fail(format!("`{tr}` is not a registered trait")))?;
-    let impls: Vec<&rtemis_r8::ir::ImplDef> =
-        rtemis_r8::ir::dispatch::impls_by_namespace(&docs, &tr)
-            .into_iter()
-            .map(|(_, i)| i)
-            .collect();
     let args = dispatch_args(&types, &chains)?;
-    let s = RSyntax;
-    // The method as R calls it: a generic of R8, `R8::map`, is `r8map`, and a
-    // method of a standard trait that R8 exports, `R8::to_raven`, is
-    // `r8to_raven`.
-    let called = if t.generic || (tr.namespace.as_str() == "R8" && R8_EXPORTED.contains(&&*method))
-    {
-        rtemis_r8::problem::r::r_function(&format!("{}::{}", tr.namespace, &*method))
-    } else {
-        method.to_string()
+    let (Some(t), Some(mut d)) = (
+        docs.trait_of(&tr),
+        DispatchRefusal::MethodMissing.record(&docs, &tr, &method, &args, &RSyntax),
+    ) else {
+        return Err(fail(format!("`{tr}` is not a registered trait")));
     };
-    let mut d = rtemis_r8::diagnostic::dispatch::method_missing_refusal(
-        &*docs, t, &called, &impls, &args, &s,
-    );
-    if let Some(target) = via.as_str().and_then(|v| QualifiedName::parse(v).ok()) {
-        rtemis_r8::diagnostic::dispatch::with_from_sources(&mut d, &docs, &target);
-    }
-    let first = t
-        .methods
-        .iter()
-        .find(|m| m.name.as_str() == &*method)
-        .and_then(|m| {
-            m.dispatch_positions()
-                .first()
-                .map(|&i| m.params[i].name().to_string())
-        })
-        .unwrap_or_else(|| "x".to_string());
-    d.suggestions
-        .extend(rtemis_r8::diagnostic::dispatch::conversions(
-            &tr.to_string(),
-            &args,
-            &first,
-        ));
     if let Some(m) = t.methods.iter().find(|m| m.name.as_str() == &*method) {
         let dispatched: Vec<&rtemis_r8::ir::ParamDef> =
             m.params.iter().filter(|p| p.is_dispatch()).collect();
