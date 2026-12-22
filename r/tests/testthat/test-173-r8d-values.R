@@ -224,6 +224,9 @@ test_that("a sparse matrix reads back as the same dgCMatrix", {
   y <- round_trip(x, file)
   expect_identical(y, x)
   expect_s4_class(y$x, "dgCMatrix")
+  dimnames(m) <- list(NULL, c("age", "dose"))
+  x <- Counts(x = m)
+  expect_identical(round_trip(x, file), x)
 })
 
 test_that("r8read() refuses columns of a file that holds no table, and suggests the whole value", {

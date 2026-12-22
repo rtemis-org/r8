@@ -63,6 +63,26 @@ fn present_numbers(x: &Robj) -> Option<Vec<Option<f64>>> {
     }
 }
 
+/// The names of the dimensions that R holds in the list `dn`, per dimension an
+/// array or null; `None` where no dimension has names.
+fn dimnames(dn: Option<Robj>) -> Option<Value> {
+    let names: Vec<Value> = dn?
+        .as_list()?
+        .values()
+        .map(|n| match crate::utf8::all(&n) {
+            Some(it) => it
+                .into_iter()
+                .map(|s| Value::from(s.unwrap_or_else(|| "NA".to_string())))
+                .collect(),
+            None => Value::Null,
+        })
+        .collect();
+    names
+        .iter()
+        .any(|n| !n.is_null())
+        .then_some(Value::Array(names))
+}
+
 /// The column type of an extra column of an open table.
 fn infer_column(col: &Robj) -> Option<FieldType> {
     crate::rview::infer_column(unsafe { col.get() })
@@ -643,19 +663,8 @@ impl Encoder<'_> {
         let mut m = Map::new();
         m.insert("shape".into(), Value::from(shape));
         m.insert("data".into(), Value::Array(data));
-        if let Some(dn) = x.get_attrib("dimnames").and_then(|d| d.as_list()) {
-            let names: Vec<Value> = dn
-                .values()
-                .map(|n| match crate::utf8::all(&n) {
-                    Some(it) => Value::Array(
-                        it.into_iter()
-                            .map(|s| Value::from(s.unwrap_or_else(|| "NA".to_string())))
-                            .collect(),
-                    ),
-                    None => Value::Null,
-                })
-                .collect();
-            m.insert("dimnames".into(), Value::Array(names));
+        if let Some(names) = dimnames(x.get_attrib("dimnames")) {
+            m.insert("dimnames".into(), names);
         }
         Value::Object(m)
     }
@@ -679,7 +688,11 @@ impl Encoder<'_> {
                     .map(|s| s.iter().map(|&d| number(d)).collect())
             })
             .unwrap_or_default();
-        serde_json::json!({"shape": ints("Dim"), "indptr": ints("p"), "indices": ints("i"), "data": data})
+        let mut m = serde_json::json!({"shape": ints("Dim"), "indptr": ints("p"), "indices": ints("i"), "data": data});
+        if let Some(names) = dimnames(x.get_attrib("Dimnames")) {
+            m["dimnames"] = names;
+        }
+        m
     }
 
     fn table<C: rtemis_r8::ir::Column>(

@@ -1028,16 +1028,25 @@ check_codec <- function(qname, package = "") {
 #' @param p Integer: Column offsets.
 #' @param x Numeric: Values.
 #' @param dim Integer: The shape.
+#' @param dimnames Optional List: The names of the rows and of the columns,
+#'   each a character vector or `NULL`; `NULL` for a matrix without names.
 #'
 #' @return A `dgCMatrix`.
 #'
 #' @keywords internal
 #' @noRd
-new_dgc <- function(i, p, x, dim) {
+new_dgc <- function(i, p, x, dim, dimnames = NULL) {
   if (!requireNamespace("Matrix", quietly = TRUE)) {
     r8_fail("package_not_installed", package = "Matrix", received = "Matrix")
   }
-  methods::new("dgCMatrix", i = i, p = p, x = x, Dim = dim)
+  methods::new(
+    "dgCMatrix",
+    i = i,
+    p = p,
+    x = x,
+    Dim = dim,
+    Dimnames = dimnames %||% list(NULL, NULL)
+  )
 } # /R8::new_dgc
 
 

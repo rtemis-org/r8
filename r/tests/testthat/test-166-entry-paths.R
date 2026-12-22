@@ -612,17 +612,23 @@ test_that("unknown_attributes and attributes_removed: the names of a matrix's di
   expect_identical(m[[1L]]$changes$from, "names of dimnames")
 })
 
-test_that("unknown_attributes and attributes_removed: the Dimnames of a dgCMatrix", {
+test_that("unknown_attributes and attributes_removed: the names of the Dimnames of a dgCMatrix", {
   skip_if_not_installed("Matrix")
   given <- Matrix::sparseMatrix(
     i = 1L,
     j = 1L,
     x = 2,
     dims = c(1L, 1L),
-    dimnames = list("a", "b")
+    dimnames = list(r = "a", c = "b")
   )
   ok <- Matrix::sparseMatrix(i = 1L, j = 1L, x = 1, dims = c(1L, 1L))
-  stored <- Matrix::sparseMatrix(i = 1L, j = 1L, x = 2, dims = c(1L, 1L))
+  stored <- Matrix::sparseMatrix(
+    i = 1L,
+    j = 1L,
+    x = 2,
+    dims = c(1L, 1L),
+    dimnames = list("a", "b")
+  )
   expect_paths(
     field_paths("ep13", type_sparse_matrix(), given, ok),
     fields_expect("refused:unknown_attributes"),
@@ -646,7 +652,7 @@ test_that("unknown_attributes and attributes_removed: the Dimnames of a dgCMatri
   e <- tryCatch(S(m = given), error = identity)
   expect_identical(
     vapply(e$suggestions, `[[`, "", "text"),
-    "remove the dimnames with `dimnames(x) <- NULL`"
+    "remove the names of the dimnames with `names(dimnames(x)) <- NULL`"
   )
 })
 

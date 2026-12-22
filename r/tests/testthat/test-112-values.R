@@ -354,6 +354,82 @@ test_that("a sparse matrix field is a dgCMatrix and round trips", {
   expect_error(Counts(x = as.matrix(m)), class = "r8_error_value_problems")
 })
 
+test_that("a sparse matrix keeps the names of its rows and columns", {
+  skip_if_not_installed("Matrix")
+  cells <- function(dimnames, dims = c(3L, 2L)) {
+    Matrix::sparseMatrix(
+      i = c(1L, 3L, 2L),
+      j = c(1L, 1L, 2L),
+      x = c(1.5, 2, 3),
+      dims = dims,
+      dimnames = dimnames
+    )
+  }
+  both <- cells(list(c("c1", "c2", "c3"), c("g1", "g2")))
+  out <- declare_in("sparse_names", {
+    Counts <- new_struct("Counts", fields = list(x = type_sparse_matrix()))
+    given <- new_function(
+      "given",
+      function(x = arg(type_sparse_matrix())) x,
+      return_type = type_sparse_matrix()
+    )
+    aligned <- new_function(
+      "aligned",
+      function(
+        cells = arg(type_sparse_matrix()),
+        about = arg(type_sparse_matrix())
+      ) {
+        nrow(cells)
+      },
+      rules = list(rows = rule(rownames(cells) == rownames(about)))
+    )
+    list(Counts = Counts, given = given, aligned = aligned)
+  })
+  Counts <- out[["Counts"]]
+  given <- out[["given"]]
+  aligned <- out[["aligned"]]
+  plain <- Counts(x = cells(NULL))
+  hashes <- r8hash(plain)
+  for (m in list(
+    both,
+    cells(list(c("c1", "c2", "c3"), NULL)),
+    cells(list(NULL, c("g1", "g2")))
+  )) {
+    v <- Counts(x = m)
+    expect_identical(v$x, m)
+    expect_identical(given(m), m)
+    expect_identical(r8from_json(Counts, r8to_json(v)), v)
+    file <- tempfile(fileext = ".rds")
+    saveRDS(v, file)
+    expect_identical(readRDS(file), v)
+    unlink(file)
+    expect_false(v == plain)
+    expect_true(v == Counts(x = m))
+    hashes <- c(hashes, r8hash(v))
+  }
+  expect_identical(anyDuplicated(hashes), 0L)
+
+  # A filter of the columns keeps the names of those that stay, and an index of
+  # every row keeps the rows' names.
+  v <- Counts(x = both)
+  v$x <- v$x[, "g2", drop = FALSE]
+  expect_identical(dimnames(v$x), list(c("c1", "c2", "c3"), "g2"))
+  v$x <- v$x[, integer(), drop = FALSE]
+  expect_identical(dim(v$x), c(3L, 0L))
+  expect_identical(rownames(v$x), c("c1", "c2", "c3"))
+  expect_identical(r8from_json(Counts, r8to_json(v)), v)
+
+  # A cached factorization is left out, and the names stay.
+  square <- cells(list(c("a", "b", "c"), c("x", "y", "z")), c(3L, 3L))
+  cached <- square
+  cached@factors <- list(LU = 1)
+  expect_identical(Counts(x = cached)$x, square)
+
+  # A rule reads the names in place.
+  expect_identical(aligned(both, both), 3L)
+  expect_error(aligned(both, both[3:1, ]), "rows")
+})
+
 test_that("r8conform() keeps every value silently, and discards under a permission", {
   T <- declare_in("demo", {
     Inner <- new_struct("Inner", fields = list(a = type_double()))

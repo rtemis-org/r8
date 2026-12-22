@@ -10,8 +10,8 @@
 use std::borrow::Cow;
 
 use rtemis_r8::access::{
-    Access, Dense, Factor, Form, HostZone, JsonOf, Names, Node as JsonNode, Read, SemiNode, Sparse,
-    Storage, Table, Unnamed, integer_of_double, out_of_range,
+    Access, Dense, Dimnames, Factor, Form, HostZone, JsonOf, Names, Node as JsonNode, Read,
+    SemiNode, Sparse, Storage, Table, Unnamed, integer_of_double, out_of_range,
 };
 use rtemis_r8::ir::{Column, EnumDef, FieldDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
@@ -239,6 +239,19 @@ impl<'a> PyView<'a> {
             _ => Ok(()),
         }
     }
+}
+
+/// The names of the dimensions of a matrix or an array of the JSON form.
+fn dimnames<'a>(names: Dimnames<JsonOf<Ref<'a>>>) -> Dimnames<PyView<'a>> {
+    names
+        .into_iter()
+        .map(|n| {
+            n.map(|n| Names {
+                seq: PyView(n.seq),
+                len: n.len,
+            })
+        })
+        .collect()
 }
 
 /// Whether a double holds the whole number `i` exactly.
@@ -552,16 +565,7 @@ impl<'a> Access<'a> for PyView<'a> {
         Ok(Dense {
             shape: d.shape,
             data: PyView(d.data),
-            dimnames: d.dimnames.map(|v| {
-                v.into_iter()
-                    .map(|n| {
-                        n.map(|n| Names {
-                            seq: PyView(n.seq),
-                            len: n.len,
-                        })
-                    })
-                    .collect()
-            }),
+            dimnames: d.dimnames.map(dimnames),
             len: d.len,
             problems: d.problems,
         })
@@ -580,6 +584,8 @@ impl<'a> Access<'a> for PyView<'a> {
             len: s.len,
             indptr: indices(s.indptr),
             indices: indices(s.indices),
+            dimnames: s.dimnames.map(dimnames),
+            problems: s.problems,
         })
     }
 

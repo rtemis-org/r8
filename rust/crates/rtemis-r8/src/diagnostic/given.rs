@@ -102,7 +102,7 @@ fn with_code(words: &str, a: &HostAction, s: &dyn Syntax) -> String {
 }
 
 /// What a removal of the attributes `found` removes, as a noun of R's
-/// objects: names, row names, dimnames, the names of the dimnames, the S4
+/// objects: names, row names, the names of the dimnames, the S4
 /// bit, or one or more attributes.
 pub fn removal_noun(found: &[HostAttribute]) -> &'static str {
     let own: Vec<&str> = found
@@ -117,7 +117,6 @@ pub fn removal_noun(found: &[HostAttribute]) -> &'static str {
         ([], false, true) => "S4 bit",
         (["names"], false, false) => "names",
         (["row.names"], false, false) => "row names",
-        (["Dimnames"], false, false) => "dimnames",
         ([_], false, false) => "attribute",
         _ => "attributes",
     }
@@ -828,10 +827,9 @@ mod tests {
     /// The nouns of a removal of attributes.
     #[test]
     fn a_removal_names_what_it_removes() {
-        let cases: [(Vec<HostAttribute>, &str); 7] = [
+        let cases: [(Vec<HostAttribute>, &str); 6] = [
             (vec![HostAttribute::new("names")], "names"),
             (vec![HostAttribute::new("row.names")], "row names"),
-            (vec![HostAttribute::new("Dimnames")], "dimnames"),
             (
                 vec![HostAttribute::of("names", "dimnames")],
                 "names of the dimnames",

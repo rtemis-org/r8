@@ -272,6 +272,47 @@ pub(crate) fn names_text(x: SEXP) -> Read<()> {
     }
 }
 
+/// The names of the dimensions of a matrix or an array of extents `shape`,
+/// from the list `dn` that R holds them in: the attribute `dimnames`, or the
+/// slot `Dimnames` of a `dgCMatrix`, a list of `NULL` where no dimension has
+/// names, which reads as `None`. The names stay in place, read by the consumer.
+fn dimnames<'a>(
+    dn: SEXP,
+    shape: &[u64],
+    problems: &mut Vec<Form>,
+) -> Read<Option<Dimnames<RView<'a>>>> {
+    if is_null(dn) {
+        return Ok(None);
+    }
+    let items: Vec<SEXP> = if sexptype(dn) == SEXPTYPE::VECSXP {
+        (0..xlen(dn))
+            .map(|i| unsafe { VECTOR_ELT(dn, i as R_xlen_t) })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    for &names in &items {
+        names_text(names)?;
+    }
+    let fits = items.len() == shape.len()
+        && items.iter().zip(shape).all(|(&names, &len)| {
+            is_null(names) || (sexptype(names) == SEXPTYPE::STRSXP && xlen(names) as u64 == len)
+        });
+    if !fits {
+        problems.push(rtemis_r8::access::dimnames_form());
+    }
+    let names: Dimnames<RView<'a>> = items
+        .into_iter()
+        .map(|names| {
+            (!is_null(names)).then(|| Names {
+                seq: RView::Whole(names),
+                len: xlen(names),
+            })
+        })
+        .collect();
+    Ok(names.iter().any(Option::is_some).then_some(names))
+}
+
 /// The strings of a character vector, `NA` as `None`.
 pub(crate) fn strings<'a>(x: SEXP) -> Vec<Option<Cow<'a, str>>> {
     if sexptype(x) != SEXPTYPE::STRSXP {
@@ -781,6 +822,23 @@ pub(crate) fn with_attribute_check_off<R>(f: impl FnOnce() -> R) -> R {
 /// calls, such as a `Display` impl, validates the values it constructs.
 pub(crate) fn with_attribute_check_on<R>(f: impl FnOnce() -> R) -> R {
     with_attribute_check(false, f)
+}
+
+/// The attributes `found` of a matrix or an array, and the names of the list
+/// `dn` of the names of its dimensions, which its stored form leaves out.
+fn with_dimnames_names(
+    mut found: rtemis_r8::access::HostAttributes,
+    dn: SEXP,
+) -> rtemis_r8::access::HostAttributes {
+    if !ATTRIBUTES_UNCHECKED.with(|c| c.get()) && !is_null(dn) && !is_null(attr(dn, sym_names())) {
+        if found.attributes.is_empty() {
+            found.removable = true;
+        }
+        found
+            .attributes
+            .push(rtemis_r8::access::HostAttribute::of("names", "dimnames"));
+    }
+    found
 }
 
 /// The attributes of `x` beyond `allowed`, which the validator refuses or
@@ -1650,8 +1708,8 @@ impl<'a> Access<'a> for RView<'a> {
     /// The attributes beyond those of the stored form of `ft`, of the object
     /// that a read of `ft` checks: a whole scalar; a vector of scalars; a list
     /// given for `type_vec()`; a raw vector; a factor; a matrix or an array,
-    /// and the names of its `dimnames`; the `Dimnames` of a `dgCMatrix`; and
-    /// the row names of a data frame given for a table field.
+    /// and the names of its `dimnames`, or of the `Dimnames` of a `dgCMatrix`;
+    /// and the row names of a data frame given for a table field.
     fn attributes(self, ft: &FieldType) -> rtemis_r8::access::HostAttributes {
         let none = rtemis_r8::access::HostAttributes::default;
         let Some(x) = self.sexp() else {
@@ -1698,39 +1756,17 @@ impl<'a> Access<'a> for RView<'a> {
             FieldType::Factor { .. } if t == SEXPTYPE::STRSXP && is_null(attr(x, sym_class())) => {
                 &[]
             }
-            // A matrix stores its `dimnames` without their names.
+            // A matrix stores the names of its dimensions without their own
+            // names. The cached factorizations of a `dgCMatrix`, which its
+            // values determine, are not reported.
             FieldType::Matrix { .. } | FieldType::Array { .. } | FieldType::MatrixOf { .. }
                 if sexptype(attr(x, sym_dim())) == SEXPTYPE::INTSXP =>
             {
-                let mut found = extra_attributes(x, &[sym_dim, sym_dimnames]);
-                let dn = attr(x, sym_dimnames());
-                if !ATTRIBUTES_UNCHECKED.with(|c| c.get())
-                    && !is_null(dn)
-                    && !is_null(attr(dn, sym_names()))
-                {
-                    if found.attributes.is_empty() {
-                        found.removable = true;
-                    }
-                    found
-                        .attributes
-                        .push(rtemis_r8::access::HostAttribute::of("names", "dimnames"));
-                }
-                return found;
+                let found = extra_attributes(x, &[sym_dim, sym_dimnames]);
+                return with_dimnames_names(found, attr(x, sym_dimnames()));
             }
-            // A `dgCMatrix` stores no dimnames; its cached factorizations,
-            // which its values determine, are not reported.
             FieldType::SparseMatrix { .. } if inherits(x, "dgCMatrix") => {
-                let dn = attr(x, sym_dimnames_cap());
-                let named = sexptype(dn) == SEXPTYPE::VECSXP
-                    && (0..xlen(dn)).any(|i| !is_null(unsafe { VECTOR_ELT(dn, i as R_xlen_t) }));
-                return if named && !ATTRIBUTES_UNCHECKED.with(|c| c.get()) {
-                    rtemis_r8::access::HostAttributes {
-                        attributes: vec![rtemis_r8::access::HostAttribute::new("Dimnames")],
-                        removable: true,
-                    }
-                } else {
-                    none()
-                };
+                return with_dimnames_names(none(), attr(x, sym_dimnames_cap()));
             }
             // A table field holds a plain data frame with row names 1 to n:
             // the classes and attributes of R's tables other than those of
@@ -2358,43 +2394,7 @@ impl<'a> Access<'a> for RView<'a> {
         }
         let shape: Vec<u64> = ints(dim).iter().map(|&d| d.max(0) as u64).collect();
         let mut problems = Vec::new();
-        let dn = attr(x, sym_dimnames());
-        if sexptype(dn) == SEXPTYPE::VECSXP {
-            for i in 0..xlen(dn) {
-                names_text(unsafe { VECTOR_ELT(dn, i as R_xlen_t) })?;
-            }
-        }
-        if !is_null(dn) {
-            let ok = sexptype(dn) == SEXPTYPE::VECSXP
-                && xlen(dn) == shape.len()
-                && shape.iter().enumerate().all(|(i, &len)| {
-                    let names = unsafe { VECTOR_ELT(dn, i as R_xlen_t) };
-                    is_null(names)
-                        || (sexptype(names) == SEXPTYPE::STRSXP && xlen(names) as u64 == len)
-                });
-            if !ok {
-                problems.push(
-                    Form::new(
-                        "matrix_form",
-                        "`dimnames` holds, per dimension, null or one string per index",
-                    )
-                    .at("/dimnames"),
-                );
-            }
-        }
-        // Each dimension's names stay in place, read by the consumer.
-        let dimnames: Option<Dimnames<Self>> = (!is_null(dn) && sexptype(dn) == SEXPTYPE::VECSXP)
-            .then(|| {
-                (0..xlen(dn))
-                    .map(|i| {
-                        let names = unsafe { VECTOR_ELT(dn, i as R_xlen_t) };
-                        (!is_null(names)).then(|| Names {
-                            seq: RView::Whole(names),
-                            len: xlen(names),
-                        })
-                    })
-                    .collect()
-            });
+        let dimnames = dimnames(attr(x, sym_dimnames()), &shape, &mut problems)?;
         Ok(Dense {
             shape,
             data: RView::Whole(x),
@@ -2433,6 +2433,8 @@ impl<'a> Access<'a> for RView<'a> {
             );
         }
         let shape = [d[0].max(0) as u64, d[1].max(0) as u64];
+        let mut problems = Vec::new();
+        let dimnames = dimnames(attr(x, sym_dimnames_cap()), &shape, &mut problems)?;
         // The slots stay in place, read by the consumer; the validator
         // checks the compressed sparse column structure.
         Ok(Sparse {
@@ -2447,6 +2449,8 @@ impl<'a> Access<'a> for RView<'a> {
                 seq: RView::Whole(i),
                 len: xlen(i),
             },
+            dimnames,
+            problems,
         })
     }
 

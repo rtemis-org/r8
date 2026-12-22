@@ -752,6 +752,7 @@ impl Build for RBuild<'_> {
         indices: SEXP,
         indptr: SEXP,
         data: SEXP,
+        dimnames: Option<SEXP>,
     ) -> std::result::Result<SEXP, R8dError> {
         let fail = |why: String| R8dError::build(why);
         let dim: Vec<i32> = shape
@@ -774,14 +775,15 @@ impl Build for RBuild<'_> {
                         Robj::from_sexp(indices),
                         Robj::from_sexp(indptr),
                         x,
-                        dim
+                        dim,
+                        Robj::from_sexp(dimnames.unwrap_or(R_NilValue))
                     ))
                 })
             })
         }
         .map_err(|e| fail(e.to_string()))?;
         let v = unsafe { made.get() };
-        self.release(3);
+        self.release(3 + i32::from(dimnames.is_some()));
         Ok(self.keep(v))
     }
 

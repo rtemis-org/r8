@@ -994,35 +994,40 @@ fn dense(x: SEXP, inner: &FieldType) -> Option<Robj> {
     let r = own(stored_form(x, inner, false));
     set_attr(&r, sym_dim(), attr(x, sym_dim()));
     if has_dn {
-        unsafe {
-            let n = xlen(dn);
-            let v = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t));
-            for i in 0..n {
-                SET_VECTOR_ELT(v, i as R_xlen_t, VECTOR_ELT(dn, i as R_xlen_t));
-            }
-            set_attr(&r, sym_dimnames(), v);
-            Rf_unprotect(1);
-        }
+        set_attr(&r, sym_dimnames(), unsafe { without_names(dn).get() });
     }
     Some(r)
 }
 
-/// A `dgCMatrix`, stored without dimnames or cached factorizations.
+/// A list of the elements of the list `x`, without its attributes.
+fn without_names(x: SEXP) -> Robj {
+    let n = xlen(x);
+    let v = own(unsafe { Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t) });
+    for i in 0..n {
+        unsafe { SET_VECTOR_ELT(v.get(), i as R_xlen_t, VECTOR_ELT(x, i as R_xlen_t)) };
+    }
+    v
+}
+
+/// A `dgCMatrix`, stored with the names of its dimensions, without names of
+/// their list, and without its cached factorizations.
 fn sparse(x: SEXP) -> Result<Option<Robj>> {
-    let dimnames = attr(x, unsafe { extendr_ffi::Rf_install(c"Dimnames".as_ptr()) });
-    let factors = attr(x, unsafe { extendr_ffi::Rf_install(c"factors".as_ptr()) });
-    let plain_dimnames = sexptype(dimnames) == SEXPTYPE::VECSXP
-        && (0..xlen(dimnames)).all(|i| is_null(unsafe { VECTOR_ELT(dimnames, i as R_xlen_t) }));
-    if plain_dimnames && xlen(factors) == 0 {
+    let slot = |n: &std::ffi::CStr| attr(x, unsafe { extendr_ffi::Rf_install(n.as_ptr()) });
+    let dimnames = slot(c"Dimnames");
+    if is_null(attr(dimnames, sym_names())) && xlen(slot(c"factors")) == 0 {
         return Ok(None);
     }
-    let slot = |n: &std::ffi::CStr| unsafe {
-        Robj::from_sexp(attr(x, extendr_ffi::Rf_install(n.as_ptr())))
-    };
+    let robj = |n: &std::ffi::CStr| unsafe { Robj::from_sexp(slot(n)) };
     let f = R!("R8:::new_dgc")?;
     let f = f.as_function().ok_or_else(|| fail("R8:::new_dgc"))?;
     let r = crate::rust_stored::unscoped(|| {
-        f.call(pairlist!(slot(c"i"), slot(c"p"), slot(c"x"), slot(c"Dim")))
+        f.call(pairlist!(
+            robj(c"i"),
+            robj(c"p"),
+            robj(c"x"),
+            robj(c"Dim"),
+            without_names(dimnames)
+        ))
     })?;
     Ok(Some(r))
 }

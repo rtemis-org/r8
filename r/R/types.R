@@ -1043,7 +1043,10 @@ type_array <- function(..., type = NULL, dim = NULL) {
 #' Sparse matrix field type
 #'
 #' A matrix in compressed sparse column form, a `dgCMatrix` (package Matrix)
-#' in R.
+#' in R. The value keeps the names of its rows and of its columns, which are
+#' part of its equality, its hash, and its documents, as those of a
+#' [type_matrix()] are; the names of the `dimnames` themselves are refused, and
+#' the cached factorizations of the slot `factors` are left out.
 #'
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -1056,6 +1059,17 @@ type_array <- function(..., type = NULL, dim = NULL) {
 #'
 #' @examples
 #' type_sparse_matrix()
+#'
+#' # A rule reads the names of the rows
+#' op <- options(r8.namespace = "demo")
+#' n_cells <- new_function(
+#'   "n_cells",
+#'   function(a = arg(type_sparse_matrix()), b = arg(type_sparse_matrix())) {
+#'     nrow(a)
+#'   },
+#'   rules = list(rule(rownames(a) == rownames(b)))
+#' )
+#' options(op)
 #'
 #' @export
 type_sparse_matrix <- function(

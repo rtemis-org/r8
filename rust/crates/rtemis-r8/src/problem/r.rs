@@ -939,10 +939,10 @@ impl RSyntax {
     /// The statements, on one line, that remove the attributes and the bits
     /// `found` from the value `x`, in place, joined by `; `: `unname(x)` for
     /// names, `rownames(x) <- NULL` for a data frame's row names,
-    /// `dimnames(x) <- NULL` for a `dgCMatrix`'s `Dimnames`, `attr(x,
-    /// "label") <- NULL` for another attribute, `attributes(x)[c("a", "b")]
-    /// <- NULL` for several, `names(dimnames(x)) <- NULL` for the names of a
-    /// matrix's `dimnames`, `attr(attr(x, "a"), "b") <- NULL` for another
+    /// `attr(x, "label") <- NULL` for another attribute,
+    /// `attributes(x)[c("a", "b")] <- NULL` for several,
+    /// `names(dimnames(x)) <- NULL` for the names of a matrix's `dimnames`,
+    /// `attr(attr(x, "a"), "b") <- NULL` for another
     /// attribute of an attribute, and `x <- asS3(x)` for the S4 bit; `None`
     /// where `found` holds none of them. `attr<-` and `attributes<-` are
     /// primitives that no method of R8's values intercepts.
@@ -957,7 +957,6 @@ impl RSyntax {
             [] => Vec::new(),
             ["names"] => vec!["unname(x)".to_string()],
             ["row.names"] => vec!["rownames(x) <- NULL".to_string()],
-            ["Dimnames"] => vec!["dimnames(x) <- NULL".to_string()],
             [a] => vec![format!("attr(x, {}) <- NULL", r_string(a))],
             _ => {
                 let quoted: Vec<String> = own.iter().map(|a| r_string(a)).collect();
@@ -1447,7 +1446,7 @@ mod tests {
     }
 
     /// R's statements that remove attributes and bits: R's own replacement
-    /// function for names, row names, `Dimnames`, and the names of the
+    /// function for names, row names, and the names of the
     /// `dimnames`, `attr()` or `attributes()` for the others, and `asS3()` for
     /// the S4 bit.
     #[test]
@@ -1460,7 +1459,6 @@ mod tests {
             (vec![A::new("label")], "attr(x, \"label\") <- NULL"),
             (vec![A::new("names")], "unname(x)"),
             (vec![A::new("row.names")], "rownames(x) <- NULL"),
-            (vec![A::new("Dimnames")], "dimnames(x) <- NULL"),
             (
                 vec![A::of("names", "dimnames")],
                 "names(dimnames(x)) <- NULL",

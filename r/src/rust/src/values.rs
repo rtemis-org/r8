@@ -53,6 +53,22 @@ pub(crate) fn esc(s: &str) -> String {
     s.replace('~', "~0").replace('/', "~1")
 }
 
+/// The list of the names of the dimensions of the matrix or the array document
+/// `v`, as R holds it: a character vector for a dimension with names, and
+/// `NULL` for one without.
+fn dimnames<'a, N: Node<'a>>(v: N) -> Option<List> {
+    let dn = v.get("dimnames").filter(|d| d.array_len().is_some())?;
+    Some(List::from_values(items(dn).map(|d| -> Robj {
+        match d.array_len() {
+            Some(_) => {
+                Strings::from_values(items(d).map(|s| Rstr::from(s.as_str().unwrap_or_default())))
+                    .into()
+            }
+            None => Robj::from(()),
+        }
+    })))
+}
+
 pub(crate) fn unwrap_option(ft: &FieldType) -> (&FieldType, bool) {
     match ft {
         FieldType::Option { inner, .. } => (inner.as_ref(), true),
@@ -417,17 +433,8 @@ impl Decoder<'_> {
             .map(|s| items(s).map(|d| d.number().unwrap_or(0.0) as i32).collect())
             .unwrap_or_default();
         r.set_attrib("dim", shape)?;
-        if let Some(dn) = v.get("dimnames").filter(|d| d.array_len().is_some()) {
-            let names: Vec<Robj> = items(dn)
-                .map(|d| match d.array_len() {
-                    Some(_) => Strings::from_values(
-                        items(d).map(|s| Rstr::from(s.as_str().unwrap_or_default())),
-                    )
-                    .into(),
-                    None => Robj::from(()),
-                })
-                .collect();
-            r.set_attrib("dimnames", List::from_values(names))?;
+        if let Some(dn) = dimnames(v) {
+            r.set_attrib("dimnames", dn)?;
         }
         Ok(r)
     }
@@ -457,8 +464,15 @@ impl Decoder<'_> {
         };
         let f = R!("R8:::new_dgc")?;
         let f = f.as_function().ok_or_else(|| fail("R8:::new_dgc"))?;
+        let dn = dimnames(v).map_or_else(|| Robj::from(()), Robj::from);
         crate::rust_stored::unscoped(|| {
-            f.call(pairlist!(ints("indices"), ints("indptr"), x, ints("shape")))
+            f.call(pairlist!(
+                ints("indices"),
+                ints("indptr"),
+                x,
+                ints("shape"),
+                dn
+            ))
         })
     }
 

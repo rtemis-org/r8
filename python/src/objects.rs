@@ -312,13 +312,15 @@ impl<'py> Build for Objects<'py, '_> {
         indices: Object<'py>,
         indptr: Object<'py>,
         data: Object<'py>,
+        dimnames: Option<Object<'py>>,
     ) -> Result<Object<'py>, R8dError> {
         let d = PyDict::new(self.py);
         let fill = || -> PyResult<()> {
             d.set_item("shape", shape)?;
             d.set_item("indptr", indptr)?;
             d.set_item("indices", indices)?;
-            d.set_item("data", data)
+            d.set_item("data", data)?;
+            dimnames.map_or(Ok(()), |n| d.set_item("dimnames", n))
         };
         fill().map_err(refused)?;
         Ok(d.into_any())

@@ -37,8 +37,7 @@ pub enum HostAction {
     MapOverGroups,
     /// Remove the attributes and the bits `found` from the value `x`, in
     /// place: in R, `unname(x)` for names, `rownames(x) <- NULL` for row
-    /// names, `dimnames(x) <- NULL` for a `dgCMatrix`'s `Dimnames`,
-    /// `names(dimnames(x)) <- NULL` for the names of a matrix's `dimnames`,
+    /// names, `names(dimnames(x)) <- NULL` for the names of a matrix's `dimnames`,
     /// `attr(x, "label") <- NULL` or `attributes(x)[c("a", "b")] <- NULL` for
     /// the others, and `x <- asS3(x)` for the S4 bit.
     /// spec: R8/class-system#values-in-r
