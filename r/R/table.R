@@ -613,6 +613,9 @@ raven_from <- function(
   if (!is.null(rules)) {
     rules <- as_rules(rules)
   }
+  # The columns by a method of `columns`, the code of a package, which runs
+  # without the permissions of the call.
+  given <- if (!identical(kind, "table")) tabular_value(x)
   mode <- .Call(
     .r8_c_enter,
     verbosity,
@@ -674,7 +677,7 @@ raven_from <- function(
       return(res)
     }
   }
-  given <- tabular_value(x)
+  given <- given %||% tabular_value(x)
   frame <- kind == "data_frame"
   if (!is.null(rownames_to)) {
     if (rownames_to %in% names(given[["columns"]])) {

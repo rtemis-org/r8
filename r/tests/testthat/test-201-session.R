@@ -345,11 +345,11 @@ scenario(
     )
     expect_identical(
       out[grep("further", out)],
-      "Converted values given to `demo::P` in 9999 further calls. [converted_repeated]",
+      "Converted values given to `demo::P` in 9,999 further calls. [converted_repeated]",
       info = info
     )
     expect_true(
-      "  `x`: 9999 integers stored as doubles [stored_as_double]" %in% out,
+      "  `x`: 9,999 integers stored as doubles [stored_as_double]" %in% out,
       info = info
     )
     expect_identical(out[[length(out)]], "done", info = info)

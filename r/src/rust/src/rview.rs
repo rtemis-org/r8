@@ -119,6 +119,7 @@ pub(crate) fn hides_values() -> bool {
     let x = option(symbol!(c"r8.show_values"));
     sexptype(x) == SEXPTYPE::LGLSXP && xlen(x) == 1 && unsafe { LOGICAL_ELT(x, 0) } == 0
 }
+
 /// `() -> ValuesHidden`: R's syntax for the refusal of a table, which writes the
 /// kind of a cell in place of the cell under `options(r8.show_values = FALSE)`.
 /// spec: R8/class-system#validation-messages

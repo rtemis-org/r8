@@ -801,7 +801,7 @@ pub fn listed_names(names: &[String], s: &dyn Syntax) -> Vec<String> {
 /// The count `n` of the items a list leaves out after the ones it writes:
 /// `and 195 more`. spec: R8/class-system#validation-messages
 pub fn more(n: usize) -> String {
-    format!("and {n} more")
+    format!("and {} more", crate::message::group_digits(n as u64))
 }
 
 /// The count of the items a list leaves out: `1 other`, `2 others`.

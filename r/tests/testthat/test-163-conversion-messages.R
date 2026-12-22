@@ -903,3 +903,108 @@ test_that("r8to_raven() states its changes beside a column of row names", {
     )
   }
 })
+
+test_that("a map given as a list states the changes of its items beside its storage", {
+  S <- declare_in("cm26", {
+    new_struct("S", fields = list(seen = type_btree_map(type_posixct_open())))
+  })
+  given <- list(seen = list(a = .POSIXct(1 + 2.5e-7, tz = "UTC")))
+  expect_error(r8conform(given, S), class = "r8_error")
+  said <- signaled(r8conform(given, S, round_to_microsecond = TRUE))
+  expect_length(said, 1L)
+  expect_match(conditionMessage(said[[1L]]), "datetime_rounded")
+  # The change of the map covers its items' change of storage.
+  D <- declare_in("cm26", {
+    new_struct("D", fields = list(n = type_btree_map(type_double())))
+  })
+  said <- signaled(D(n = list(a = 1L, b = 2L)))
+  expect_length(said, 1L)
+  expect_match(conditionMessage(said[[1L]]), "stored_as_map")
+  expect_no_match(conditionMessage(said[[1L]]), "stored_as_double")
+})
+
+test_that("the count of a command adds the texts stored as levels", {
+  V <- declare_in("cm27", {
+    new_struct("V", fields = list(sex = type_factor(c("female", "male"))))
+  })
+  command_end()
+  printed(
+    for (i in 1:5) {
+      V(sex = "female")
+    }
+  )
+  # `expect_match()` evaluates its argument twice.
+  said <- command_end()
+  expect_match(said, "4 texts", all = FALSE)
+})
+
+test_that("options(r8.show_values = FALSE) counts repeated calls, and hides a map's names in the summary", {
+  M <- declare_in("cm30", {
+    new_struct(
+      "M",
+      fields = list(m = type_btree_map(type_vec(type_double())))
+    )
+  })
+  loop <- function() {
+    printed(
+      for (i in 1:3) {
+        M(m = list(zq1 = 1:2))
+      }
+    )
+  }
+  op <- options(r8.show_values = NULL)
+  on.exit(options(op))
+  command_end()
+  out <- loop()
+  expect_match(out, "zq1", all = FALSE)
+  said <- command_end()
+  expect_match(said, "zq1", all = FALSE)
+  expect_match(said, "2 further calls", all = FALSE)
+  options(r8.show_values = FALSE)
+  out <- loop()
+  expect_length(out, 2L)
+  expect_no_match(out, "zq1")
+  # The option holds for the calls that ran under it.
+  options(r8.show_values = NULL)
+  said <- command_end()
+  expect_match(said, "2 further calls", all = FALSE)
+  expect_no_match(said, "zq1")
+  # A condition kept without the names serves no call that shows them.
+  out <- loop()
+  expect_match(out, "zq1", all = FALSE)
+  command_end()
+})
+
+test_that("a method of a package and a body in R run without the permissions of the call", {
+  lv <- c("lo", "hi")
+  types <- declare_in("cm28", {
+    list(
+      F = new_struct("F", fields = list(f = type_factor(lv))),
+      Own = new_struct("Own", fields = list(n = type_integer()))
+    )
+  })
+  other <- factor("lo", levels = rev(lv))
+  tried <- NULL
+  try_other <- function() {
+    tried <<- tryCatch(types[["F"]](f = other), error = identity)
+  }
+  impl(
+    Tabular,
+    target = types[["Own"]],
+    methods = list(columns = function(x) {
+      try_other()
+      types[["Own"]](n = 5)
+      list(n = x$n)
+    })
+  )
+  x <- types[["Own"]](n = 1L)
+  said <- signaled(r8to_raven(x, reorder_levels = TRUE))
+  expect_s3_class(tried, "r8_error")
+  expect_length(said, 1L)
+  tried <- NULL
+  f <- cm_map("cm28", try_other)
+  suppressMessages(
+    r8set(cm_table(), calcs(z = f(v)), by = "g", reorder_levels = TRUE)
+  )
+  expect_s3_class(tried, "r8_error")
+})

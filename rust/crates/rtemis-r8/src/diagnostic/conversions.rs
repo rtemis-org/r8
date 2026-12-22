@@ -35,13 +35,14 @@
 //! counted calls:
 //!
 //! ```text
-//! Converted values given to `demo::Point` in 10999 further calls. [converted_repeated]
-//!   `x`: 10999 integers stored as doubles [stored_as_double]
+//! Converted values given to `demo::Point` in 10,999 further calls. [converted_repeated]
+//!   `x`: 10,999 integers stored as doubles [stored_as_double]
 //! ```
 //!
 //! spec: R8/class-system#validation
 
 use super::{Diagnostic, Kind, Severity};
+use crate::message::group_digits;
 use crate::problem::{LISTED, Lit, NameOrder, Syntax, levels_text, listed_values, series};
 use crate::validate::{Change, Converted, Items};
 
@@ -51,7 +52,7 @@ fn article_or_count(n: u64, one: &str, many: &str) -> String {
     if n == 1 {
         one.to_string()
     } else {
-        format!("{n} {many}")
+        format!("{} {many}", group_digits(n))
     }
 }
 
@@ -88,7 +89,10 @@ pub fn what(c: &Converted, s: &dyn Syntax) -> String {
             if *count == 1 {
                 format!("{one} held as an integer, stored as a double")
             } else {
-                format!("{count} {many} held as integers, stored as doubles")
+                format!(
+                    "{} {many} held as integers, stored as doubles",
+                    group_digits(*count)
+                )
             }
         }
         Converted::Factor { count } => format!(
@@ -391,7 +395,8 @@ fn merge(into: &mut Change, c: &Change) -> bool {
     }
     match (&mut into.converted, &c.converted) {
         (Converted::Integers { count: a }, Converted::Integers { count: b })
-        | (Converted::Rounded { count: a }, Converted::Rounded { count: b }) => {
+        | (Converted::Rounded { count: a }, Converted::Rounded { count: b })
+        | (Converted::Factor { count: a }, Converted::Factor { count: b }) => {
             *a += b;
             true
         }
@@ -411,6 +416,23 @@ fn merge(into: &mut Change, c: &Change) -> bool {
                 from_list: y,
             },
         ) if x == y => {
+            *a += b;
+            true
+        }
+        (
+            Converted::Class {
+                count: a,
+                of: x,
+                class: p,
+                integers: i,
+            },
+            Converted::Class {
+                count: b,
+                of: y,
+                class: q,
+                integers: j,
+            },
+        ) if x == y && p == q && i == j => {
             *a += b;
             true
         }
@@ -483,6 +505,7 @@ impl Conversions {
             return None;
         }
         let values = if n == 1 { "value" } else { "values" };
+        let n = group_digits(n as u64);
         let headline = match self.subjects.as_slice() {
             [(subject, _)] => format!("Converted {n} {values} {}.", subject.phrase(s)),
             _ => format!("Converted {n} {values}."),
@@ -570,7 +593,7 @@ impl Conversions {
                     }
                     let (mut shown, total) = listed_values(&paths);
                     if total > LISTED {
-                        shown.push(format!("{} more", total - LISTED));
+                        shown.push(format!("{} more", group_digits((total - LISTED) as u64)));
                     }
                     let whose = if one {
                         String::new()
@@ -684,9 +707,7 @@ impl Throttle {
     /// Counts a call of the changes `c`, each of which the command has
     /// printed ([`Throttle::has_printed()`]), which no handler took.
     pub fn count(&mut self, c: Conversions) {
-        for (subject, changes) in c.subjects {
-            self.repeats.add(subject, changes);
-        }
+        self.repeats.append(c);
         self.calls += 1;
     }
 
@@ -694,8 +715,8 @@ impl Throttle {
     /// counted none, and the throttle empty for the next command.
     ///
     /// ```text
-    /// Converted values given to `demo::Point` in 10999 further calls. [converted_repeated]
-    ///   `x`: 10999 integers stored as doubles [stored_as_double]
+    /// Converted values given to `demo::Point` in 10,999 further calls. [converted_repeated]
+    ///   `x`: 10,999 integers stored as doubles [stored_as_double]
     /// ```
     pub fn end(&mut self, s: &dyn Syntax, each: bool) -> Option<Diagnostic> {
         let done = std::mem::take(self);
@@ -705,7 +726,7 @@ impl Throttle {
         let calls = if done.calls == 1 {
             "1 further call".to_string()
         } else {
-            format!("{} further calls", done.calls)
+            format!("{} further calls", group_digits(done.calls))
         };
         let headline = match done.repeats.subjects.as_slice() {
             [(subject, _)] => format!("Converted values {} in {calls}.", subject.phrase(s)),

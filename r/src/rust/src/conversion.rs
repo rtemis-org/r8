@@ -86,11 +86,15 @@ struct Messages {
     /// What prints and what is counted.
     throttle: Throttle,
     /// The conditions built for the changes of earlier calls, the latest
-    /// first, with whether their message lists each change.
-    kept: Vec<(Conversions, bool, Robj)>,
+    /// first, with the form of their message.
+    kept: Vec<(Conversions, Form, Robj)>,
     /// The changes whose record R builds a condition for, which
     /// `r8_conversion_keep()` keeps.
-    building: Option<(Conversions, bool)>,
+    building: Option<(Conversions, Form)>,
+    /// Whether the command counted a call under `options(r8.show_values =
+    /// FALSE)`, whose summary then withholds the names of a map's entries,
+    /// whatever the option holds when the command ends.
+    hidden: bool,
     /// The kinds and functions of the messages of [`Notes`] that the command
     /// printed.
     noted_printed: Vec<(String, String)>,
@@ -102,7 +106,23 @@ struct Messages {
     maps_counted: [(u64, f64, f64); 2],
 }
 
+/// The form of a message of changes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Form {
+    /// Whether the message lists each change, rather than grouping them.
+    each: bool,
+    /// Whether the message withholds the names of a map's entries, under
+    /// `options(r8.show_values = FALSE)`.
+    hidden: bool,
+}
+
 impl Messages {
+    /// Counts a call of the changes `c` in the throttle.
+    fn count(&mut self, c: Conversions) {
+        self.hidden |= crate::rview::hides_values();
+        self.throttle.count(c);
+    }
+
     /// Whether the command has printed no message of R8.
     fn has_printed_none(&self) -> bool {
         self.throttle.is_empty()
@@ -643,10 +663,19 @@ impl Drop for Hold {
 /// The value of `f`, which runs R code that may call R8, or a service that a
 /// package's code calls: the messages of the running call are set aside, so
 /// that `f` neither raises nor clears them, and return after it in place of
-/// those that `f` leaves.
+/// those that `f` leaves. The code runs without the call's permissions, which
+/// the caller gave for the call's own arguments, and states its changes,
+/// unless the call is at `verbosity = 0`.
 pub(crate) fn aside<T>(f: impl FnOnce() -> T) -> T {
     let own = take_own();
+    let (mode, permit) = (MODE.with(Cell::get), PERMIT.with(Cell::get));
+    if mode == EXPLICIT {
+        MODE.with(|m| m.set(0));
+    }
+    PERMIT.with(|p| p.set(0));
     let out = f();
+    MODE.with(|m| m.set(mode));
+    PERMIT.with(|p| p.set(permit));
     OWN.with(|p| *p.borrow_mut() = own);
     out
 }
@@ -727,7 +756,7 @@ pub extern "C" fn r8_conversion_count() {
     MESSAGES.with(|m| {
         let mut m = m.borrow_mut();
         if !c.is_empty() {
-            m.throttle.count(c);
+            m.count(c);
         }
         for d in &notes {
             let (kind, fun) = noted_key(d);
@@ -782,9 +811,11 @@ fn r8_conversion_take(each: bool) -> Robj {
     }
     MESSAGES.with(|m| {
         let mut m = m.borrow_mut();
-        // A kept condition names each entry of a map, which the option hides.
-        let hidden = crate::rview::hides_values();
-        if !hidden && let Some(at) = m.kept.iter().position(|(k, e, _)| *k == c && *e == each) {
+        let form = Form {
+            each,
+            hidden: crate::rview::hides_values(),
+        };
+        if let Some(at) = m.kept.iter().position(|(k, f, _)| *k == c && *f == form) {
             let entry = m.kept.remove(at);
             let cond = entry.2.clone();
             m.kept.insert(0, entry);
@@ -792,7 +823,7 @@ fn r8_conversion_take(each: bool) -> Robj {
         }
         let record = c.record(&crate::rview::refusal_syntax(), each);
         let rows = changes_frame(&c);
-        m.building = (!hidden).then_some((c, each));
+        m.building = Some((c, form));
         match record {
             Some(d) => {
                 let mut r = crate::diagnostic::record_r(&d);
@@ -815,8 +846,8 @@ fn r8_conversion_take(each: bool) -> Robj {
 fn r8_conversion_keep(cond: Robj) {
     MESSAGES.with(|m| {
         let mut m = m.borrow_mut();
-        if let Some((c, each)) = m.building.take() {
-            m.kept.insert(0, (c, each, cond));
+        if let Some((c, form)) = m.building.take() {
+            m.kept.insert(0, (c, form, cond));
             m.kept.truncate(KEPT);
         }
     });
@@ -839,7 +870,10 @@ fn r8_conversion_throttle(cond: Robj) -> i32 {
         let first = m.has_printed_none();
         match m.kept.iter().find(|(_, _, k)| same(k, &cond)) {
             Some((c, _, _)) => match m.throttle.print(c) {
-                false => 0,
+                false => {
+                    m.hidden |= crate::rview::hides_values();
+                    0
+                }
                 true if first => 2,
                 true => 1,
             },
@@ -919,7 +953,9 @@ fn r8_messages_end() -> List {
         m.kept.clear();
         m.building = None;
         m.noted_printed.clear();
-        let mut records: Vec<_> = m.throttle.end(&RSyntax, false).into_iter().collect();
+        let mut syntax = crate::rview::refusal_syntax();
+        syntax.hidden |= std::mem::take(&mut m.hidden);
+        let mut records: Vec<_> = m.throttle.end(&syntax, false).into_iter().collect();
         let counted = std::mem::take(&mut m.noted_counted);
         records.extend(summaries(&counted, crate::message::HOST, &RSyntax));
         List::from_values(records.iter().map(crate::diagnostic::record_r))

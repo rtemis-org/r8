@@ -1367,9 +1367,16 @@ impl<'l, 'c> Validator<'l, 'c> {
         }
     }
 
-    /// Records a change at `path`, unless a change of a container covers it.
+    /// Records a change at `path`, unless a change of a container covers it:
+    /// the container's change states that its items take another storage, and
+    /// no other change of an item, such as a time rounded or an attribute
+    /// removed.
     fn change(&mut self, code: &'static str, path: &P, converted: Converted) {
-        if self.covered > 0 {
+        let storage = matches!(
+            converted,
+            Converted::Integers { .. } | Converted::Doubles { .. } | Converted::Factor { .. }
+        );
+        if self.covered > 0 && storage {
             return;
         }
         self.changes.push(Change {
