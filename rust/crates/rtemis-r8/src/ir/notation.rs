@@ -17,9 +17,16 @@ use crate::problem::{LISTED, Syntax, column_levels, hides_content, number_text};
 /// Bounds are an interval, closed `[` or open `(` at each end; allowed values
 /// are a set, of which the first [`LISTED`] are listed.
 pub fn notation(t: &FieldType, s: &dyn Syntax) -> String {
+    written(t, false, s)
+}
+
+/// The notation of `t`, with the number of the levels of a factor in their
+/// place where `withheld`. The type of an element or of a table's column is
+/// written whole.
+fn written(t: &FieldType, withheld: bool, s: &dyn Syntax) -> String {
     let (present, missing) = t.split_missing();
     if missing {
-        return atom(&present, Some(s.missing_value()));
+        return atom(&present, Some(s.missing_value()), withheld);
     }
     match t {
         FieldType::Raw => "raw".into(),
@@ -62,7 +69,7 @@ pub fn notation(t: &FieldType, s: &dyn Syntax) -> String {
             let distinct = if *unique { ", distinct" } else { "" };
             format!("vector of {}{length}{distinct}", item(element, s))
         }
-        FieldType::Option { inner } => format!("optional {}", notation(inner, s)),
+        FieldType::Option { inner } => format!("optional {}", written(inner, withheld, s)),
         FieldType::BtreeMap { value, keys } => map("map", value, keys, s),
         FieldType::IndexMap { value, keys } => map("ordered map", value, keys, s),
         FieldType::Named { name } => format!("`{name}`"),
@@ -77,7 +84,7 @@ pub fn notation(t: &FieldType, s: &dyn Syntax) -> String {
         | FieldType::PosixctOpen { .. }
         | FieldType::CivilDatetime
         | FieldType::Factor { .. }
-        | FieldType::FactorOpen { .. } => atom(t, None),
+        | FieldType::FactorOpen { .. } => atom(t, None, withheld),
     }
 }
 
@@ -86,18 +93,7 @@ pub fn notation(t: &FieldType, s: &dyn Syntax) -> String {
 /// of 2 levels`, where the column is `sensitive` or `s` hides values.
 /// spec: R8/class-system#validation-messages
 pub fn column_notation(t: &FieldType, sensitive: bool, s: &dyn Syntax) -> String {
-    let text = notation(t, s);
-    let factor = match t {
-        FieldType::Option { inner } => inner,
-        t => t,
-    };
-    match factor {
-        FieldType::Factor { levels, .. } if sensitive || hides_content(s) => {
-            let count = format!(" of {}", column_levels(levels, true));
-            text.replacen(&string_set(levels), &count, 1)
-        }
-        _ => text,
-    }
+    written(t, sensitive || hides_content(s), s)
 }
 
 /// The notation of `t` as the element of a vector, a matrix, an array, or a
@@ -112,8 +108,9 @@ fn item(t: &FieldType, s: &dyn Syntax) -> String {
 
 /// The notation of the atomic type or the factor type `t`, which admits the
 /// missing value `missing`: the type with its constraints, the other values it
-/// admits, and its clauses.
-fn atom(t: &FieldType, missing: Option<&str>) -> String {
+/// admits, and its clauses. A factor whose levels are `withheld` has their
+/// number, `factor of 2 levels`.
+fn atom(t: &FieldType, missing: Option<&str>, withheld: bool) -> String {
     let mut clauses = "";
     let mut nan = None;
     let mut out = match t {
@@ -155,6 +152,9 @@ fn atom(t: &FieldType, missing: Option<&str>) -> String {
             "date-time in any zone".into()
         }
         FieldType::CivilDatetime => "civil date-time".into(),
+        FieldType::Factor {
+            levels, ordered, ..
+        } if withheld => format!("{} of {}", factor(*ordered), column_levels(levels, true)),
         FieldType::Factor {
             levels, ordered, ..
         } => format!("{}{}", factor(*ordered), string_set(levels)),

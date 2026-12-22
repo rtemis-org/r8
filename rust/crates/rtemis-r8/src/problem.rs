@@ -1203,7 +1203,7 @@ impl Problem {
             Problem::ColumnType { held, .. } => {
                 format!(
                     "be {}, the column's type",
-                    crate::ir::notation::notation(held, s)
+                    crate::ir::notation::column_notation(held, false, s)
                 )
             }
             Problem::NonEmptyKey => "be a key that is not empty".to_string(),
@@ -1329,7 +1329,7 @@ impl Problem {
             Problem::ColumnType { held, .. } => {
                 format!(
                     "{}, the column's type",
-                    crate::ir::notation::notation(held, s)
+                    crate::ir::notation::column_notation(held, false, s)
                 )
             }
             Problem::NonEmptyKey => "a key that is not empty".to_string(),

@@ -305,6 +305,9 @@ test_that("options(r8.show_values = FALSE) hides the cells in the refusal of a t
     },
     unpivot_levels = \() r8unpivot(two, c("a", "b")),
     bind_column = \() rbind(f("zq1"), f("zq2")),
+    column_type_changed = \() {
+      r8set(r8set(two, list(v = 1)), calcs(a = v * 2))
+    },
     expression_no_value = \() {
       r8summarize(x, list(r = calc(1 / (sum(v) - 3))), by = "k")
     }

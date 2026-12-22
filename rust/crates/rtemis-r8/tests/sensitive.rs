@@ -704,6 +704,36 @@ fn the_notation_of_a_column_withholds_levels() {
     for withheld in [text(true, false), text(false, true)] {
         assert_eq!(withheld, "ordered factor of 2 levels or NA");
     }
+    // Levels whose texts are those of the notation, of a name, and of each
+    // other, under each form of a missing value.
+    let levels = [
+        "or NA",
+        "a`b",
+        "x, y",
+        "x",
+        "\"x\", \"y\"}",
+        "factor {\"x\"}",
+    ];
+    for n in 1..=levels.len() {
+        let factor =
+            |missing: bool| json!({"kind": "factor", "levels": levels[..n], "missing": missing});
+        let count = format!("factor of {n} level{}", if n == 1 { "" } else { "s" });
+        for (ty, want) in [
+            (factor(false), count.clone()),
+            (factor(true), format!("{count} or NA")),
+            (
+                json!({"kind": "option", "inner": factor(false)}),
+                format!("optional {count}"),
+            ),
+            (
+                json!({"kind": "option", "inner": factor(true)}),
+                format!("optional {count} or NA"),
+            ),
+        ] {
+            let ty: FieldType = serde_json::from_value(ty).unwrap();
+            assert_eq!(column_notation(&ty, true, &RSyntax), want);
+        }
+    }
 }
 
 /// A map's names are its content: the path of a problem in a `sensitive` map

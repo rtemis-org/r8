@@ -148,16 +148,20 @@ fn fix_of(
             ))
         }
         Problem::ColumnType { held, computed } => {
-            let held = crate::ir::notation::notation(held, s);
+            let held = crate::ir::notation::column_notation(held, false, s);
             let written = crate::diagnostic::call::field_type(computed)?;
-            Some(match crate::diagnostic::call::suggested(written) {
+            // The call of a factor type of stated levels writes the levels.
+            let withheld = crate::problem::hides_content(s)
+                && matches!(**computed, crate::ir::FieldType::Factor { .. });
+            let suggested = crate::diagnostic::call::suggested(written).filter(|_| !withheld);
+            Some(match suggested {
                 Some(c) => format!(
                     "give {subject} an expression of {held}, or state its new type with `calc(expr, type = {})`",
                     s.call(&c)
                 ),
                 None => format!(
                     "give {subject} an expression of {held}, or state its new type, {}, in `calc(expr, type = )`",
-                    crate::ir::notation::notation(computed, s)
+                    crate::ir::notation::column_notation(computed, false, s)
                 ),
             })
         }
@@ -1279,6 +1283,53 @@ mod tests {
                 crate::ir::notation::notation(&factor, &crate::problem::RSyntax)
             ))
         );
+    }
+
+    /// The refusal of a computed column of another kind writes the types in the
+    /// host's words, and the number of a factor's levels where values are
+    /// hidden, in the fix too.
+    #[test]
+    fn a_computed_column_of_another_kind_withholds_levels() {
+        use crate::ir::FieldType;
+        use crate::problem::{Neutral, RSyntax, ValuesHidden};
+        let factor = FieldType::Factor {
+            levels: ["SECRET1".into(), "SECRET2".into()].into(),
+            ordered: false,
+            missing: true,
+        };
+        let texts = |held: &FieldType, computed: &FieldType, s: &dyn crate::problem::Syntax| {
+            let e = ValueError {
+                code: "column_type_changed",
+                path: "/arm".into(),
+                segments: vec![Segment::Column("arm".into())],
+                problem: Some(Problem::ColumnType {
+                    held: Box::new(held.clone()),
+                    computed: Box::new(computed.clone()),
+                }),
+                ..Default::default()
+            };
+            let item = Item::of(&e, s);
+            format!(
+                "{} | {} | {}",
+                e.sentence(s).unwrap(),
+                item.expected,
+                item.fix.unwrap()
+            )
+        };
+        let double = FieldType::Double(Default::default());
+        for (held, computed) in [(&factor, &double), (&double, &factor)] {
+            assert!(texts(held, computed, &RSyntax).contains("SECRET1"));
+            for syntax in [&RSyntax as &dyn crate::problem::Syntax, &Neutral] {
+                let hidden = ValuesHidden {
+                    syntax,
+                    hidden: true,
+                };
+                let text = texts(held, computed, &hidden);
+                let expected = format!("factor of 2 levels or {}", syntax.missing_value());
+                assert!(text.contains(&expected), "{text}");
+                assert!(!text.contains("SECRET"), "{text}");
+            }
+        }
     }
 
     #[test]
