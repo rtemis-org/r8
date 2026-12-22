@@ -1651,7 +1651,6 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
             }
             Ok(build::call(Operator::Call, operands))
         }
-        // A selection of columns that `calc()` evaluated, by its arguments:
         // The text of a selection, of literal strings, as a print writes it:
         // `each("a", "b", base_type = "double", starts_with = c("x_", "y_"))`.
         // `calc()` gives `.r8_each()`, of the values of R expressions.
@@ -1693,6 +1692,7 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
             }
             Ok(build::call(Operator::Each, operands))
         }
+        // A selection of columns that `calc()` evaluated, by its arguments:
         // `.r8_each(names = c("a", "b"), base_type = "double")`.
         ".r8_each" => {
             let names = arg_names(x);

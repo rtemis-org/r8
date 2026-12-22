@@ -2923,9 +2923,10 @@ r8summarize <- function(
 #' @section Tables:
 #' `r8map(x, f, by = )` gives one row for each group of the rows of `x` by the key
 #' columns `by`, or one row for the table: the keys, then `f` of each column that
-#' the [each()] of `f` selects, under the column's own name. `r8summarize()`
-#' names the same summaries `<column>_<function>`; `r8map()` keeps the names, as
-#' data.table's `lapply(.SD, f)` does. `r8map(split(x, x[["g"]]), f)` maps `f`
+#' the [each()] of `f` selects, under the column's own name, or under the
+#' `names` that [calc()] states. `r8summarize()` names the same summaries
+#' `<column>_<function>`; `r8map()` keeps the names, as data.table's
+#' `lapply(.SD, f)` does. `r8map(split(x, x[["g"]]), f)` maps `f`
 #' over the tables of the groups.
 #'
 #' @section Typed functions:

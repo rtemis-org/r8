@@ -109,11 +109,11 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
   mode <- .Call(
     .r8_c_enter,
     verbosity,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE,
-    FALSE
+    FALSE, # explicit
+    FALSE, # reorder_levels
+    FALSE, # round_to_microsecond
+    FALSE, # remove_attributes
+    FALSE # drop_members
   )
   on.exit(.Call(.r8_c_leave, mode), add = TRUE)
   res <- unwrap(r8_read_r8d(
