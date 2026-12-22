@@ -19,7 +19,7 @@ pub struct Interval {
     /// The lower end.
     pub lo: f64,
     /// The upper end.
-    #[r8(default = "1")]
+    #[r8(default = 1.0)]
     pub hi: f64,
     /// The unit of the ends.
     pub unit: Option<String>,
@@ -30,7 +30,7 @@ pub struct Interval {
 #[r8(namespace = "pkgr", version = 1, storage = "rust", extensible)]
 #[r8(rule(id = "labeled", invariant = r#"label != """#))]
 pub struct Band {
-    #[r8(extends, inherited(lo(default = "0"), unit(default = r#""cm""#)))]
+    #[r8(extends, inherited(lo(default = 0.0), unit(default = Some(String::from("cm")))))]
     pub base: Interval,
     /// The label.
     pub label: String,
@@ -42,10 +42,10 @@ pub struct Band {
 #[derive(R8, Clone)]
 #[r8(namespace = "pkgr", version = 1, storage = "rust")]
 pub struct Strip {
-    #[r8(extends, inherited(unit(default = "null")))]
+    #[r8(extends, inherited(unit(default = None)))]
     pub band: Band,
     /// The number.
-    #[r8(min = 1, default = "1")]
+    #[r8(min = 1, default = 1)]
     pub number: i32,
 }
 

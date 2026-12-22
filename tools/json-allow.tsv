@@ -18,7 +18,7 @@
 3	r/src/rust/src/irde.rs
 1	r/src/rust/src/oracle.rs
 62	r/src/rust/src/values.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
-5	rust/crates/rtemis-r8-macros/src/lib.rs
+4	rust/crates/rtemis-r8-macros/src/lib.rs
 1	rust/crates/rtemis-r8-macros/src/methods.rs
 10	rust/crates/rtemis-r8/src/access.rs
 25	rust/crates/rtemis-r8/src/call.rs

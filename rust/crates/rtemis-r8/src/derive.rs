@@ -310,7 +310,7 @@ pub struct Range {
 #[derive(R8, Clone)]
 #[r8(namespace = "demo", version = 1)]
 pub struct Window {
-    #[r8(extends, inherited(lo(default = "0")))]
+    #[r8(extends, inherited(lo(default = 0.0)))]
     pub base: Range,
     pub label: String,
 }
@@ -343,7 +343,13 @@ assert_eq!((w.lo(), w.hi(), w.label.as_str()), (&1.0, &5.0, "w"));
     label = "a struct that others extend is required here",
     note = "a struct that others extend is declared with `#[r8(extensible)]`"
 )]
-pub trait Extensible: R8 + Clone + Subtype<Self> + StructMembers {}
+pub trait Extensible: R8 + Clone + Subtype<Self> + StructMembers {
+    /// The interface trait of the struct as a trait object, `dyn RangeLike`
+    /// for `Range`, whose accessors type the default of an inherited field
+    /// ([`inherited_default`]).
+    #[doc(hidden)]
+    type Interface: ?Sized;
+}
 
 /// The members of the literal of a struct of `#[derive(R8)]`, which the
 /// derive implements for each struct: an extended struct reads and writes
@@ -452,6 +458,36 @@ pub fn member(m: &mut [(Box<str>, Literal)], cursor: &mut usize, name: &str) -> 
 /// struct Window { #[r8(extends, inherited(lo()))] base: Range }
 /// ```
 ///
+/// A default of another type than its field's, an inherited field that the
+/// parent lacks, and `None` for an inherited field that is no option:
+///
+/// ```compile_fail,E0308
+/// use rtemis_r8::R8;
+/// #[derive(R8)]
+/// #[r8(namespace = "demo", version = 1)]
+/// struct Range { #[r8(default = 1)] lo: f64 }
+/// ```
+///
+/// ```compile_fail,E0599
+/// use rtemis_r8::R8;
+/// #[derive(R8, Clone)]
+/// #[r8(namespace = "demo", version = 1, extensible)]
+/// pub struct Range { pub lo: f64 }
+/// #[derive(R8)]
+/// #[r8(namespace = "demo", version = 1)]
+/// struct Window { #[r8(extends, inherited(width(default = 1.0)))] base: Range }
+/// ```
+///
+/// ```compile_fail,E0308
+/// use rtemis_r8::R8;
+/// #[derive(R8, Clone)]
+/// #[r8(namespace = "demo", version = 1, extensible)]
+/// pub struct Range { pub lo: f64 }
+/// #[derive(R8)]
+/// #[r8(namespace = "demo", version = 1)]
+/// struct Window { #[r8(extends, inherited(lo(default = None)))] base: Range }
+/// ```
+///
 /// A field named as a method of the values that extend the struct:
 ///
 /// ```compile_fail
@@ -497,28 +533,10 @@ pub fn member(m: &mut [(Box<str>, Literal)], cursor: &mut usize, name: &str) -> 
 #[cfg(all(doctest, feature = "macros"))]
 struct RefusedByTheDerive;
 
-thread_local! {
-    /// Set while the derive collects the declarations that a default reads
-    /// against ([`literal_of`]): each declaration then holds no default, so
-    /// that a default of a type that reaches back to the type it is the
-    /// default of reads once.
-    static SHAPES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Restores the flag of [`SHAPES`] when dropped, a panic included.
-struct Restore(bool);
-
-impl Drop for Restore {
-    fn drop(&mut self) {
-        SHAPES.set(self.0);
-    }
-}
-
-/// The literal of `tree`, the JSON form that an attribute of the derive
+/// The literal of `tree`, the JSON form that an attribute of a parameter
 /// writes, as a value of `ty`: read without a lookup, and where that fails,
-/// against the declarations, without their defaults, that `register` adds,
-/// the named types that the Rust type of the field or the parameter
-/// reaches. spec: R8/class-system#types-declared-in-rust
+/// against the declarations that `register` adds, the named types that the
+/// Rust type of the parameter reaches. spec: R8/class-system#types-declared-in-rust
 #[doc(hidden)]
 pub fn literal_of(
     tree: &Tree,
@@ -526,7 +544,6 @@ pub fn literal_of(
     register: impl FnOnce(&mut DocumentSet),
 ) -> Result<Literal, LiteralError> {
     Literal::from_tree(tree, ty, &NoLookup).or_else(|_| {
-        let _restore = Restore(SHAPES.replace(true));
         let mut set = DocumentSet::default();
         register(&mut set);
         Literal::from_tree(tree, ty, &set)
@@ -534,81 +551,71 @@ pub fn literal_of(
 }
 
 /// The default of the field `field` of type `ty`, from `#[r8(default =
-/// "...")]` ([`literal_of`]): none for the null of an option
-/// ([`crate::ir::field_default`]), and none while the derive collects the
-/// declarations that a default reads against.
+/// expr)]`: `value`, an expression of the field's Rust type that rustc
+/// checks, as its literal ([`FieldValue::to_literal`]); none for the null of
+/// an option ([`crate::ir::field_default`]). The expression runs each time
+/// the declaration builds.
 ///
 /// # Panics
 ///
-/// When `tree` is no value of `ty`; the message names the field.
+/// When `value` has no literal, such as `i32::MIN`, R's `NA_integer_`; the
+/// message names the field and withholds the value of a sensitive one.
+/// spec: R8/class-system#types-declared-in-rust
 #[doc(hidden)]
-pub fn field_default(
+pub fn default_literal<T: FieldValue>(
     field: &str,
+    sensitive: bool,
     ty: &FieldType,
-    tree: Tree,
-    register: impl FnOnce(&mut DocumentSet),
+    value: T,
 ) -> Option<Box<Literal>> {
-    if SHAPES.get() {
-        return None;
-    }
-    let l = literal_of(&tree, ty, register)
-        .unwrap_or_else(|e| panic!("field `{field}`: the default is invalid: {e}"));
+    let l = literal_or_panic(field, sensitive, &value);
     crate::ir::field_default(Some(Box::new(l)), ty)
 }
 
-/// A change to an inherited field as `#[r8(extends, inherited(...))]`
-/// writes it: its default as the JSON form of the field's type, which
-/// [`extend`] reads by the type of the parent's field.
-#[doc(hidden)]
-pub struct Inherited {
-    /// The inherited field.
-    pub name: Name,
-    /// `Some(Some(d))` replaces the inherited default, and `Some(None)`
-    /// removes it from an `option()` field.
-    pub default: Option<Option<Tree>>,
-    /// The child marks the field sensitive.
-    pub sensitive: bool,
-    /// The child's description, which replaces the inherited one.
-    pub description: Option<Box<str>>,
-}
-
-/// The declaration of `child`, which holds the fields and rules it adds,
-/// lowered onto its parent `P` with the changes to inherited fields, each
-/// default read by the type of the parent's field.
+/// The default of the inherited field `field` of the extensible struct `P`,
+/// from `#[r8(extends, inherited(field(default = expr)))]`: `value`, of the
+/// type of the parent's accessor `field`, the method of `P`'s interface
+/// trait that rustc finds, so that an unknown name and a value of another
+/// type are compile errors. The null of an option removes the inherited
+/// default ([`crate::ir::extend`]).
 ///
 /// # Panics
 ///
-/// When the declaration cannot extend `P`, such as a field of a name that
-/// `P` holds, or a default is no value of its field's type; the message
-/// lists each problem.
+/// As [`default_literal`].
+/// spec: R8/class-system#types-declared-in-rust
 #[doc(hidden)]
-pub fn extend<P: Extensible>(mut child: StructDef, changes: &[Inherited]) -> TypeDef {
+pub fn inherited_default<P: Extensible, T: FieldValue>(
+    field: &str,
+    sensitive: bool,
+    _accessor: fn(&P::Interface) -> &T,
+    value: T,
+) -> Option<Box<Literal>> {
+    Some(Box::new(literal_or_panic(field, sensitive, &value)))
+}
+
+/// The literal of the default `value` of the field `field`.
+fn literal_or_panic<T: FieldValue>(field: &str, sensitive: bool, value: &T) -> Literal {
+    value.to_literal().unwrap_or_else(|e| {
+        panic!(
+            "the default of {}",
+            refusal::field_refusal(&format!("field `{field}`"), sensitive, &e)
+        )
+    })
+}
+
+/// The declaration of `child`, which holds the fields and rules it adds,
+/// lowered onto its parent `P` with the changes to inherited fields.
+///
+/// # Panics
+///
+/// When the declaration cannot extend `P`; the message lists each problem.
+#[doc(hidden)]
+pub fn extend<P: Extensible>(mut child: StructDef, changes: &[InheritedChange]) -> TypeDef {
     let parent = P::qualified_name();
     let TypeDef::Struct(def) = P::type_def() else {
         unreachable!("the derive implements `Extensible` for structs only");
     };
-    let changes: Vec<InheritedChange> = (changes.iter())
-        .map(|c| {
-            let field = def.fields.iter().find(|f| f.name == c.name);
-            let default = match (&c.default, field) {
-                (Some(Some(t)), Some(f)) if !SHAPES.get() => {
-                    let l = literal_of(t, &f.ty, P::register).unwrap_or_else(|e| {
-                        panic!("inherited field `{}`: the default is invalid: {e}", c.name)
-                    });
-                    Some(Some(Box::new(l)))
-                }
-                (Some(Some(_)), _) => None,
-                (d, _) => d.as_ref().map(|_| None),
-            };
-            InheritedChange {
-                name: c.name.clone(),
-                default,
-                sensitive: c.sensitive,
-                description: c.description.clone(),
-            }
-        })
-        .collect();
-    if let Err(errors) = crate::ir::extend(&mut child, &parent, &def, &changes) {
+    if let Err(errors) = crate::ir::extend(&mut child, &parent, &def, changes) {
         let lines: Vec<String> = errors
             .iter()
             .map(|e| format!("{} [{}]", e.message_in(&crate::problem::Neutral), e.code))

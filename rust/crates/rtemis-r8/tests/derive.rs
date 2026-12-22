@@ -41,10 +41,10 @@ enum Kernel {
 ))]
 struct Svm {
     /// Cost of a margin violation.
-    #[r8(exclusive_min = 0, default = "1.0")]
+    #[r8(exclusive_min = 0, default = 1.0)]
     cost: f64,
     /// Kernel function.
-    #[r8(default = r#"{"type": "Linear"}"#)]
+    #[r8(default = Kernel::Linear)]
     kernel: Kernel,
     /// Case weights.
     #[r8(min = 0)]
@@ -396,7 +396,7 @@ struct Odd {
     #[r8(nan, infinite)]
     a: f64,
     b: f64,
-    #[r8(default = "[1.0]")]
+    #[r8(default = Some(vec![1.0]))]
     w: Option<Vec<f64>>,
 }
 
@@ -932,4 +932,82 @@ fn a_variant_holds_the_payload_of_its_kind() {
         Rows::from_literal(Literal::Null),
         Err("null is no value of `demo::Rows`".to_string())
     );
+}
+
+/// A chain whose default tail is a value of its own type.
+#[derive(R8, Debug, Clone, PartialEq)]
+#[r8(namespace = "demo", version = 1)]
+struct Link {
+    value: f64,
+    #[r8(default = Some(Box::new(Link { value: 0.0, tail: None })))]
+    tail: Option<Box<Link>>,
+}
+
+impl FieldValue for Box<Link> {
+    fn field_type() -> FieldType {
+        Link::field_type()
+    }
+    fn to_literal(&self) -> Result<rtemis_r8::ir::Literal, String> {
+        self.as_ref().to_literal()
+    }
+    fn from_literal(l: rtemis_r8::ir::Literal) -> Result<Self, String> {
+        Link::from_literal(l).map(Box::new)
+    }
+    fn register(set: &mut DocumentSet) {
+        Link::register(set);
+    }
+}
+
+/// A default of the type that the field reaches back to is the literal of
+/// the expression, built without a lookup of the declarations, and the
+/// declaration builds once each time it is asked.
+#[test]
+fn a_default_of_a_recursive_type_is_its_expressions_literal() {
+    let TypeDef::Struct(def) = Link::type_def() else {
+        panic!("a struct");
+    };
+    let leaf = Link {
+        value: 0.0,
+        tail: None,
+    };
+    assert_eq!(
+        def.fields[1].default.as_deref(),
+        Some(&leaf.to_literal().unwrap())
+    );
+    assert_eq!(Link::type_def(), TypeDef::Struct(def));
+    let set = Link::declarations();
+    assert!(set.find(&Link::qualified_name()).is_some());
+}
+
+#[derive(R8, Debug, Clone, PartialEq)]
+#[r8(namespace = "demo", version = 1)]
+struct Pin {
+    #[r8(sensitive, default = i32::MIN)]
+    pin: i32,
+}
+
+#[derive(R8, Debug, Clone, PartialEq)]
+#[r8(namespace = "demo", version = 1)]
+struct Count {
+    #[r8(default = i32::MIN)]
+    n: i32,
+}
+
+/// A default without a literal panics when the declaration builds, naming
+/// the field, and withholds the value of a sensitive field.
+#[test]
+fn a_default_without_a_literal_panics_and_withholds_a_sensitive_value() {
+    let message = |f: fn() -> TypeDef| {
+        let p = std::panic::catch_unwind(f).unwrap_err();
+        p.downcast_ref::<String>().unwrap().clone()
+    };
+    assert_eq!(
+        message(Pin::type_def),
+        "the default of field `pin`: the value is refused, and withheld since the field is sensitive"
+    );
+    assert_eq!(
+        message(Count::type_def),
+        "the default of field `n`: -2147483648 is R's NA_integer_ and has no R8 form"
+    );
+    let _ = (Pin { pin: 1 }, Count { n: 1 });
 }

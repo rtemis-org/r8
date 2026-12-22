@@ -14,45 +14,45 @@ use rtemis_r8_api::Buffer;
 #[derive(R8, Clone)]
 #[r8(namespace = "bench", version = 1, storage = "rust")]
 pub struct Wide20 {
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f1: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f2: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f3: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f4: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f5: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f6: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f7: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f8: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f9: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f10: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f11: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f12: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f13: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f14: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f15: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f16: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f17: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f18: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f19: f64,
-    #[r8(min = 0, max = 1, default = "0.1")]
+    #[r8(min = 0, max = 1, default = 0.1)]
     pub f20: f64,
 }
 

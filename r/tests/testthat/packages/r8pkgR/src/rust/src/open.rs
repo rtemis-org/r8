@@ -38,7 +38,7 @@ pub struct Square {
     #[r8(min = 0)]
     pub side: f64,
     /// The name.
-    #[r8(default = r#""square""#)]
+    #[r8(default = String::from("square"))]
     pub name: String,
 }
 

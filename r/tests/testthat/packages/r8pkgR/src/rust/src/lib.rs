@@ -95,7 +95,7 @@ pub struct Probe {
     #[r8(min = 0, max = 1)]
     pub ratio: f64,
     /// A count.
-    #[r8(min = 1, default = "10")]
+    #[r8(min = 1, default = 10)]
     pub count: i32,
     /// A flag.
     pub flag: bool,

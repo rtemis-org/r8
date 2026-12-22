@@ -19,7 +19,7 @@
 //! `min`, `max`, `exclusive_min` and `exclusive_max` (of a floating-point
 //! field; an integer field's bounds are inclusive), `pattern`, `infinite`,
 //! `nan`, `whole_doubles`, `integers`, `min_length`, `max_length`, `unique`,
-//! `default = "<JSON>"`, `unit`, `sensitive`, and `context`, for a field of
+//! `default = <expr>`, `unit`, `sensitive`, and `context`, for a field of
 //! type `Option<T>` that `r8resolve(x, context = )` fills. Doc comments are
 //! descriptions. A rule is r8's rule text (`lo <= hi`, `!is_null(seed)`),
 //! which `rtemis-r8-parser` checks when the crate compiles: a text that the
@@ -32,17 +32,24 @@
 //! A struct extends another by embedding it: its first field, marked
 //! `#[r8(extends)]`, holds the parent, a struct of `#[r8(extensible)]`, and
 //! the R8 type has the parent's fields and rules, then its own.
-//! `inherited(name(default = "<JSON>", sensitive, description = "..."))`
-//! beside the mark changes an inherited field; the default `null` removes
-//! the inherited one. The derive implements `rtemis_r8::derive::Subtype` for
+//! `inherited(name(default = <expr>, sensitive, description = "..."))`
+//! beside the mark changes an inherited field; `default = None` removes the
+//! inherited default of an `Option` field. The derive implements `rtemis_r8::derive::Subtype` for
 //! the struct, and for an extensible struct `P` the trait `PLike`: an
 //! accessor per field, `to_p()`, and `with_p(value)`, implemented for `P`
 //! and every struct that extends it. The types of a child's own fields are
 //! `Clone`.
 //!
-//! The derive builds the declaration as `rtemis_r8::ir` values. A field's
-//! default is parsed when the crate compiles, so a text that does not read is
-//! a compile error at its attribute.
+//! The derive builds the declaration as `rtemis_r8::ir` values. A default is
+//! a Rust expression of the field's type, `default = 0.1`, `default =
+//! String::from("cm")`, `default = Some(vec![1.0])`, or `default =
+//! Kernel::Linear`, which rustc checks: a value of another type is a
+//! compile error at the expression, and an inherited field's default has the
+//! type of the parent's accessor of the field
+//! (`rtemis_r8::derive::Extensible::Interface`), so that a name the parent
+//! lacks is a compile error too. The expression runs each time the
+//! declaration builds, and its literal (`FieldValue::to_literal()`) is the
+//! default.
 //!
 //! `#[r8(storage = "rust")]` on a struct also implements `rtemis_r8_api::RustStoredStruct`, and
 //! on an enum `rtemis_r8_api::RustStoredEnum`; on both, `rtemis_r8_api::RustStored`, so
@@ -417,7 +424,7 @@ fn field_def(field: &syn::Field) -> Result<(Tokens, bool)> {
     let mut constraints: Vec<Tokens> = Vec::new();
     let mut sensitive = false;
     let mut unit = quote! { ::std::option::Option::None };
-    let mut default = quote! { ::std::option::Option::None };
+    let mut default: Option<Expr> = None;
     let mut resolve = quote! { ::std::option::Option::<::rtemis_r8::ir::Resolve>::None };
     for a in field.attrs.iter().filter(|a| a.path().is_ident("r8")) {
         a.parse_nested_meta(|meta| {
@@ -435,19 +442,7 @@ fn field_def(field: &syn::Field) -> Result<(Tokens, bool)> {
                     let s: syn::LitStr = meta.value()?.parse()?;
                     unit = quote! { ::std::option::Option::Some(#s.into()) };
                 }
-                "default" => {
-                    let s: syn::LitStr = meta.value()?.parse()?;
-                    let v =
-                        default_tree(&s)?.unwrap_or_else(|| tree_tokens(&serde_json::Value::Null));
-                    default = quote! {
-                        ::rtemis_r8::derive::field_default(
-                            #name,
-                            &__r8_ty,
-                            #v,
-                            <#ty as ::rtemis_r8::derive::FieldValue>::register,
-                        )
-                    };
-                }
+                "default" => default = Some(meta.value()?.parse::<Expr>()?),
                 "context" => {
                     resolve =
                         quote! { ::std::option::Option::Some(::rtemis_r8::ir::Resolve::Context) };
@@ -457,6 +452,17 @@ fn field_def(field: &syn::Field) -> Result<(Tokens, bool)> {
             Ok(())
         })?;
     }
+    // The default, an expression of the field's Rust type: rustc refuses
+    // another type at the expression's span.
+    let default = match default {
+        Some(e) => quote! {
+            ::rtemis_r8::derive::default_literal(#name, #sensitive, &__r8_ty, {
+                let __r8_default: #ty = #e;
+                __r8_default
+            })
+        },
+        None => quote! { ::std::option::Option::None },
+    };
     let desc = description(&field.attrs);
     let def = quote! {{
         let __r8_ty = ::rtemis_r8::derive::constrain(

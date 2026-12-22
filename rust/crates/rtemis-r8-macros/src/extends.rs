@@ -7,7 +7,7 @@ use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Error, Ident, Result, Visibility};
 
-use crate::{default_tree, description, field_name, valid_name};
+use crate::{description, field_name, valid_name};
 
 /// The field of `#[r8(extends)]`: the embedded parent.
 pub struct Parent<'a> {
@@ -15,7 +15,7 @@ pub struct Parent<'a> {
     pub ident: &'a Ident,
     /// Its type, the parent struct.
     pub ty: &'a syn::Type,
-    /// The construction of each `rtemis_r8::derive::Inherited`.
+    /// The construction of each `rtemis_r8::ir::InheritedChange`.
     pub changes: Vec<Tokens>,
     /// The names of the inherited fields that the struct marks sensitive.
     pub sensitive: Vec<String>,
@@ -81,7 +81,7 @@ fn parent(field: &syn::Field) -> Result<Parent<'_>> {
             }
             if meta.path.is_ident("inherited") {
                 return meta.parse_nested_meta(|m| {
-                    let (c, s) = change(&m)?;
+                    let (c, s) = change(&m, &field.ty)?;
                     changes.push(c);
                     sensitive.extend(s);
                     Ok(())
@@ -100,32 +100,32 @@ fn parent(field: &syn::Field) -> Result<Parent<'_>> {
     })
 }
 
-/// One change to an inherited field, `name(default = "<JSON>", sensitive,
-/// description = "...")`, as the construction of an
-/// `rtemis_r8::derive::Inherited`, and the field's name where the change
-/// marks it sensitive; the default `null` removes the inherited one.
-fn change(meta: &syn::meta::ParseNestedMeta) -> Result<(Tokens, Option<String>)> {
-    let name = match meta.path.get_ident() {
-        Some(i) => field_name(i),
+/// One change to an inherited field of the parent `parent`, `name(default =
+/// expr, sensitive, description = "...")`, as the construction of an
+/// `rtemis_r8::ir::InheritedChange`, and the field's name where the change
+/// marks it sensitive. Each change names the parent's accessor of the
+/// field, `<<P as Extensible>::Interface>::name`, so that a name that the
+/// parent lacks is a compile error, and a default is an expression of the
+/// accessor's type (`rtemis_r8::derive::inherited_default`); the null of an
+/// option removes the inherited default.
+fn change(
+    meta: &syn::meta::ParseNestedMeta,
+    parent: &syn::Type,
+) -> Result<(Tokens, Option<String>)> {
+    let ident = match meta.path.get_ident() {
+        Some(i) => i.clone(),
         None => return Err(meta.error("the name of an inherited field")),
     };
+    let name = field_name(&ident);
     if !valid_name(&name) {
         return Err(meta.error("a field name matches [A-Za-z][A-Za-z0-9_]*"));
     }
-    let mut default = quote! { ::std::option::Option::None };
+    let mut default: Option<syn::Expr> = None;
     let mut sensitive = false;
     let mut text = quote! { ::std::option::Option::None };
     meta.parse_nested_meta(|m| {
         match m.path.get_ident().map(|i| i.to_string()).as_deref() {
-            Some("default") => {
-                let s: syn::LitStr = m.value()?.parse()?;
-                default = match default_tree(&s)? {
-                    Some(tree) => quote! {
-                        ::std::option::Option::Some(::std::option::Option::Some(#tree))
-                    },
-                    None => quote! { ::std::option::Option::Some(::std::option::Option::None) },
-                };
-            }
+            Some("default") => default = Some(m.value()?.parse()?),
             Some("sensitive") => sensitive = true,
             Some("description") => {
                 let s: syn::LitStr = m.value()?.parse()?;
@@ -139,8 +139,25 @@ fn change(meta: &syn::meta::ParseNestedMeta) -> Result<(Tokens, Option<String>)>
         }
         Ok(())
     })?;
+    let accessor = quote_spanned! { ident.span() =>
+        <<#parent as ::rtemis_r8::derive::Extensible>::Interface>::#ident
+    };
+    let default = match default {
+        Some(e) => quote! {
+            ::std::option::Option::Some(::rtemis_r8::derive::inherited_default::<#parent, _>(
+                #name,
+                #sensitive,
+                #accessor,
+                #e,
+            ))
+        },
+        None => quote! {{
+            let _ = #accessor;
+            ::std::option::Option::None
+        }},
+    };
     let change = quote! {
-        ::rtemis_r8::derive::Inherited {
+        ::rtemis_r8::ir::InheritedChange {
             name: ::rtemis_r8::derive::name(#name),
             default: #default,
             sensitive: #sensitive,
@@ -305,7 +322,9 @@ pub fn interface(
                 __r8_value
             }
         }
-        impl ::rtemis_r8::derive::Extensible for #ident {}
+        impl ::rtemis_r8::derive::Extensible for #ident {
+            type Interface = dyn #like;
+        }
         #[doc = #trait_doc]
         #[allow(dead_code)]
         #vis trait #like #colon {

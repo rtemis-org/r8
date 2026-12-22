@@ -22,7 +22,7 @@ pub struct Range {
     /// The lower end.
     pub lo: f64,
     /// The upper end.
-    #[r8(default = "10")]
+    #[r8(default = 10.0)]
     pub hi: f64,
     pub unit: Option<String>,
 }
@@ -35,9 +35,9 @@ pub struct Window {
     #[r8(
         extends,
         inherited(
-            lo(default = "0"),
+            lo(default = 0.0),
             hi(sensitive, description = "The upper end of the window."),
-            unit(default = r#""s""#),
+            unit(default = Some(String::from("s"))),
         )
     )]
     pub base: Range,
@@ -49,9 +49,9 @@ pub struct Window {
 #[derive(R8, Debug, Clone, PartialEq)]
 #[r8(namespace = "demo", version = 1)]
 pub struct Pane {
-    #[r8(extends, inherited(unit(default = "null")))]
+    #[r8(extends, inherited(unit(default = None)))]
     pub window: Window,
-    #[r8(min = 1, default = "1")]
+    #[r8(min = 1, default = 1)]
     pub number: i32,
 }
 
@@ -307,13 +307,6 @@ struct Twice {
     lo: f64,
 }
 
-#[derive(R8, Debug, Clone, PartialEq)]
-#[r8(namespace = "demo", version = 1)]
-struct Unknown {
-    #[r8(extends, inherited(width(default = "1"), lo(default = "null")))]
-    base: Range,
-}
-
 #[test]
 fn a_declaration_that_cannot_extend_its_parent_panics_at_registration() {
     let message = |f: fn() -> TypeDef| {
@@ -327,22 +320,10 @@ fn a_declaration_that_cannot_extend_its_parent_panics_at_registration() {
             && twice.contains("[duplicate_field]"),
         "{twice}"
     );
-    let unknown = message(Unknown::type_def);
-    assert!(
-        unknown.contains("`width` is not a field of `demo::Range`")
-            && unknown.contains("[inherited_unknown]")
-            && unknown.contains("[default_removed]"),
-        "{unknown}"
-    );
-    let _ = (
-        Twice {
-            base: pane().window.base,
-            lo: 1.0,
-        },
-        Unknown {
-            base: pane().window.base,
-        },
-    );
+    let _ = (Twice {
+        base: pane().window.base,
+        lo: 1.0,
+    },);
 }
 
 /// A struct of the parent's module, named by its path.
