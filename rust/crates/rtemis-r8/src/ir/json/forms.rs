@@ -46,7 +46,7 @@ fn extensions_or_none<'de, D: serde::Deserializer<'de>>(
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "IrDocument"))]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct DocumentForm {
     /// The IR format version.
     #[serde(rename = "$ir")]
@@ -89,7 +89,7 @@ crate::ir::tagged::text_tagged!(TypeForm, "kind");
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "FieldDef"))]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct FieldForm {
     /// The field's name.
     pub name: Name,
@@ -143,7 +143,7 @@ pub struct FieldForm {
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "ColumnDef"))]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct ColumnForm {
     /// The column's name.
     pub name: ColumnName,
@@ -194,7 +194,7 @@ pub struct ColumnForm {
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "RequiredField"))]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct RequiredFieldForm {
     /// The field's name.
     pub name: Name,
@@ -210,7 +210,7 @@ pub struct RequiredFieldForm {
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "StructDef"))]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct StructForm {
     /// The struct's name.
     pub name: Name,
@@ -242,7 +242,7 @@ pub struct StructForm {
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "TableDef"))]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct TableForm {
     /// The table's name.
     pub name: Name,
@@ -305,6 +305,7 @@ crate::ir::tagged::text_tagged!(VariantKindForm, "kind");
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "VariantDef"))]
+#[serde(remote = "Self")]
 pub struct VariantForm {
     /// The variant's name.
     pub name: Name,
@@ -320,7 +321,7 @@ pub struct VariantForm {
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "EnumDef"))]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct EnumForm {
     /// The enum's name.
     pub name: Name,
@@ -362,7 +363,7 @@ pub enum ParamDefForm {
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "Param"))]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct ParamForm {
     /// The parameter's name, a syntactic R name or `...`.
     pub name: String,
@@ -430,7 +431,7 @@ pub enum ReturnTypeForm {
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "MethodDef"))]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct MethodForm {
     /// The method's name.
     pub name: MethodName,
@@ -469,7 +470,7 @@ pub struct MethodForm {
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "TraitDef"))]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct TraitForm {
     /// The trait's name.
     pub name: Name,
@@ -503,7 +504,7 @@ pub struct TraitForm {
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "FunctionDef"))]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct FunctionForm {
     /// The function's name.
     pub name: Name,
@@ -542,7 +543,7 @@ pub struct FunctionForm {
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "ImplDef"))]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct ImplForm {
     /// The implemented trait.
     pub r#trait: QualifiedName,
@@ -580,7 +581,7 @@ pub enum ImplMethodForm {
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "TypedImplMethod"))]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct TypedImplMethodForm {
     /// The method's name.
     pub name: MethodName,
@@ -843,7 +844,7 @@ crate::ir::tagged::text_tagged!(FieldTypeForm, "kind");
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "RuleDef"))]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct RuleForm {
     /// The rule's ID, unique within its scope: the stable handle by which
     /// code refers to the rule.
@@ -887,3 +888,21 @@ impl RuleForm {
         }
     }
 }
+
+crate::ir::tagged::map_only!(
+    DocumentForm,
+    FieldForm,
+    ColumnForm,
+    RequiredFieldForm,
+    StructForm,
+    TableForm,
+    VariantForm,
+    EnumForm,
+    ParamForm,
+    MethodForm,
+    TraitForm,
+    FunctionForm,
+    ImplForm,
+    TypedImplMethodForm,
+    RuleForm
+);

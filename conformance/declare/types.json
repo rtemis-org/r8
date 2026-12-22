@@ -46,6 +46,35 @@
       }
     },
     {
+      "id": "field-as-sequence",
+      "description": "A struct's field is an object of named members: a sequence of its members by position is no field.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "S",
+            "description": "",
+            "version": 1,
+            "fields": [
+              [
+                "x",
+                {
+                  "kind": "double"
+                },
+                ""
+              ]
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
       "id": "variant-kind-not-a-string",
       "description": "The tag `kind` of an enum's variant is a string: a number names no variant kind.",
       "op": "declare",

@@ -1,4 +1,5 @@
-//! The tag of an internally tagged form of the IR, read as a string alone.
+//! The forms of the IR read from objects alone, and the tag of an
+//! internally tagged form read as a string alone.
 //!
 //! serde reads the members of an internally tagged enum, such as a type's
 //! form, which `kind` tags, into a buffer, and reads a tag from that buffer
@@ -8,7 +9,10 @@
 //! such form reads through: an object alone, its tag's value as a string.
 //! It reads the members of the form's own object alone, so that a nested
 //! form is checked by its own read and a free-form value, such as a
-//! column's default, is read as given.
+//! column's default, is read as given. serde's derived visitor of a struct
+//! also reads a sequence of its members by position, so that `["a",
+//! {"kind": "double"}, ""]` would read as a field; [`MapOnly`] is the
+//! deserializer that each struct form reads through: an object alone.
 //! spec: R8/class-system#ir-document
 
 use std::fmt;
@@ -38,7 +42,7 @@ impl<'de, D: Deserializer<'de>> Deserializer<'de> for TagIsText<D> {
     }
 
     fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, D::Error> {
-        let tag = self.tag;
+        let tag = Some(self.tag);
         self.de.deserialize_any(Object { visitor, tag })
     }
 
@@ -49,11 +53,44 @@ impl<'de, D: Deserializer<'de>> Deserializer<'de> for TagIsText<D> {
     }
 }
 
-/// The visitor of a form: an object, whose members [`Members`] reads; any
-/// other value, a sequence of the members included, is refused.
+/// The deserializer of a struct form: the form is an object, whose members
+/// the derive reads as given.
+pub(crate) struct MapOnly<D>(pub(crate) D);
+
+impl<'de, D: Deserializer<'de>> Deserializer<'de> for MapOnly<D> {
+    type Error = D::Error;
+
+    fn is_human_readable(&self) -> bool {
+        self.0.is_human_readable()
+    }
+
+    fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, D::Error> {
+        self.0.deserialize_any(Object { visitor, tag: None })
+    }
+
+    fn deserialize_struct<V: Visitor<'de>>(
+        self,
+        name: &'static str,
+        fields: &'static [&'static str],
+        visitor: V,
+    ) -> Result<V::Value, D::Error> {
+        let object = Object { visitor, tag: None };
+        self.0.deserialize_struct(name, fields, object)
+    }
+
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+        bytes byte_buf option unit unit_struct newtype_struct seq tuple
+        tuple_struct map enum identifier ignored_any
+    }
+}
+
+/// The visitor of a form: an object, whose members the form reads, through
+/// [`Members`] where the form is tagged by its member `tag`; any other value,
+/// a sequence of the members included, is refused.
 struct Object<V> {
     visitor: V,
-    tag: &'static str,
+    tag: Option<&'static str>,
 }
 
 impl<'de, V: Visitor<'de>> Visitor<'de> for Object<V> {
@@ -64,11 +101,14 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for Object<V> {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<V::Value, A::Error> {
-        self.visitor.visit_map(Members {
-            map,
-            tag: self.tag,
-            at_tag: false,
-        })
+        match self.tag {
+            None => self.visitor.visit_map(map),
+            Some(tag) => self.visitor.visit_map(Members {
+                map,
+                tag,
+                at_tag: false,
+            }),
+        }
     }
 }
 
@@ -180,6 +220,27 @@ macro_rules! text_tagged {
 
 pub(crate) use text_tagged;
 
+/// The impls of `Serialize` and `Deserialize` of the struct form `$form`,
+/// whose derives carry `#[serde(remote = "Self")]`: the serializer is the
+/// derive's, and the deserializer the derive's through [`MapOnly`].
+macro_rules! map_only {
+    ($($form:ty),+ $(,)?) => {$(
+        impl serde::Serialize for $form {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                <$form>::serialize(self, s)
+            }
+        }
+
+        impl<'de> serde::Deserialize<'de> for $form {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                <$form>::deserialize($crate::ir::tagged::MapOnly(d))
+            }
+        }
+    )+};
+}
+
+pub(crate) use map_only;
+
 #[cfg(test)]
 mod tests {
     use crate::ir::json::forms::TypeForm;
@@ -285,6 +346,58 @@ mod tests {
                 "resolve": {"policy": policy}}]}]});
             let read = IrDocument::from_json(&doc.to_string(), &NoLookup);
             assert_eq!(read.is_ok(), reads, "{doc}");
+        }
+    }
+
+    /// A struct form reads from an object alone: a sequence of its members in
+    /// declaration order is refused through serde_json, a host's node, and a
+    /// document, at the top level, as a struct's field, as a method's
+    /// parameter, and as a column of a table type nested in a field.
+    #[test]
+    fn a_struct_form_reads_from_an_object_alone() {
+        use crate::ir::ReadError;
+        use crate::ir::json::forms::{ColumnForm, DocumentForm, FieldForm, ParamForm};
+        let refused = |doc: &Value| {
+            let read = IrDocument::from_json(&doc.to_string(), &NoLookup);
+            assert!(matches!(read, Err(ReadError::Json(_))), "{doc}");
+        };
+        let double = json!({"kind": "double"});
+        let free = json!({"kind": "semi_structured"});
+        let doc: Value = serde_json::from_str(&document(&free, None, json!([]))).unwrap();
+        assert_eq!(read::<DocumentForm>(&doc), [true; 2]);
+        IrDocument::from_json(&doc.to_string(), &NoLookup).expect("a document");
+        let listed = json!([1, "ns", doc["types"], doc["traits"]]);
+        assert_eq!(read::<DocumentForm>(&listed), [false; 2]);
+        refused(&listed);
+
+        let field = json!({"name": "a", "type": double});
+        assert_eq!(read::<FieldForm>(&field), [true; 2]);
+        let listed = json!(["a", double, ""]);
+        assert_eq!(read::<FieldForm>(&listed), [false; 2]);
+        let mut fields = doc.clone();
+        fields["types"][0]["fields"] = json!([listed]);
+        refused(&fields);
+
+        let param = json!({"name": "x", "dispatch": true});
+        assert_eq!(read::<ParamForm>(&param), [true; 2]);
+        let listed = json!(["x", true]);
+        assert_eq!(read::<ParamForm>(&listed), [false; 2]);
+        let mut params = doc.clone();
+        params["traits"][0]["methods"][0]["params"] = json!([listed]);
+        refused(&params);
+
+        let column = json!({"name": "c", "type": double, "description": ""});
+        assert_eq!(read::<ColumnForm>(&column), [true; 2]);
+        let listed = json!(["c", double, null, ""]);
+        assert_eq!(read::<ColumnForm>(&listed), [false; 2]);
+        for (c, reads) in [(column, true), (listed, false)] {
+            let table = json!({"kind": "table", "columns": [c], "open": true});
+            let doc: Value = serde_json::from_str(&document(&table, None, json!([]))).unwrap();
+            assert_eq!(read::<FieldType>(&table), [reads; 2], "{table}");
+            match reads {
+                true => drop(IrDocument::from_json(&doc.to_string(), &NoLookup).expect("a table")),
+                false => refused(&doc),
+            }
         }
     }
 }

@@ -437,7 +437,7 @@ impl RequiredField {
 /// `false`. The IR stores both expressions as declared.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct RuleDef {
     /// The rule's ID, unique within its scope: the stable handle by which
     /// code refers to the rule.
@@ -697,7 +697,7 @@ pub fn null_default(
 /// `length(x)`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct HostDefault {
     /// The host language, such as `"r"`.
     pub host: Box<str>,
@@ -1195,3 +1195,5 @@ impl From<MethodName> for ImplMethod {
         ImplMethod::Name(name)
     }
 }
+
+crate::ir::tagged::map_only!(RuleDef, HostDefault);

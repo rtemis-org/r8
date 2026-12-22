@@ -355,7 +355,7 @@ impl schemars::JsonSchema for DoubleType {
 /// `index_map()`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct CharacterType {
     /// A regular expression in Rust `regex` syntax, compiled at declaration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -837,3 +837,5 @@ impl FieldType {
         }
     }
 }
+
+crate::ir::tagged::map_only!(CharacterType);
