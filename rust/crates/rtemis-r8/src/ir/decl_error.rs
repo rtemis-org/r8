@@ -258,9 +258,9 @@ pub(crate) enum DeclErrorKind {
     OptionDefault { param: String },
     /// A default on a column of a table.
     ColumnDefault { column: String },
-    /// A column of a table of positions (`position`), or of a type that is no
-    /// scalar.
-    TableColumn { column: String, position: bool },
+    /// A column of a table of the type `ty`, which no column takes: positions,
+    /// or a type that is no scalar.
+    TableColumn { column: String, ty: Box<FieldType> },
     /// A column type of positions (`position`), or of a type that is no
     /// scalar.
     ColumnType { position: bool },
@@ -816,15 +816,15 @@ impl DeclErrorKind {
                 "parameter `{param}` is an option of a type other than a scalar, whose one default is `null`"
             ),
             K::ColumnDefault { column } => format!("column `{column}` of a table has no default"),
-            K::TableColumn {
-                column,
-                position: true,
-            } => format!("column `{column}` of a table holds no {POSITION_COLUMN}"),
-            K::TableColumn {
-                column,
-                position: false,
-            } => format!(
-                "column `{column}` of a table holds an atomic type or a factor type"
+            K::TableColumn { column, ty } if super::check::is_position(ty) => {
+                format!("column `{column}` of a table holds no {POSITION_COLUMN}")
+            }
+            // For `optional()` of a factor type, with the factor type of
+            // `na = TRUE` that declares such a column.
+            K::TableColumn { column, ty } => format!(
+                "column `{column}` of a table holds an atomic type or a factor type{}",
+                crate::diagnostic::facts::column_type_suggestion(ty, s)
+                    .map_or_else(String::new, |x| format!("; {}", x.text(s)))
             ),
             K::ColumnType { position: true } => format!("a column holds no {POSITION_COLUMN}"),
             K::ColumnType { position: false } => {
@@ -1725,6 +1725,19 @@ mod tests {
                 K::RequiredFieldForm { field: s("a") },
                 "required_field_form",
                 "required field `a` has a type and a description; its default, fill policy, sensitivity, unit, and extensions belong to a struct's field",
+            ),
+            (
+                K::TableColumn {
+                    column: s("arm"),
+                    ty: Box::new(FieldType::Option {
+                        inner: Box::new(FieldType::FactorOpen {
+                            ordered: false,
+                            missing: false,
+                        }),
+                    }),
+                },
+                "table_column",
+                "column `arm` of a table holds an atomic type or a factor type; factor_open(na = true) declares a factor column whose cells may be missing",
             ),
             (
                 K::DefaultNull {

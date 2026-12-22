@@ -520,6 +520,11 @@ test_that("a factor column with missing cells is declared with na = TRUE, and op
     "[table_column at /columns/0/type]",
     fixed = TRUE
   )
+  expect_match(
+    conditionMessage(e),
+    "na = TRUE) declares a factor column whose cells may be missing",
+    fixed = TRUE
+  )
   e <- expect_error(
     r8to_raven(x, types = list(arm = optional(type_factor_open()))),
     class = "r8_error_not_column_type"

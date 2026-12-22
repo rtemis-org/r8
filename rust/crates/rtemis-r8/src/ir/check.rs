@@ -1211,20 +1211,12 @@ impl Checker<'_> {
         self.fields(&fields, &format!("{path}/columns"), FieldsAt::Column);
         self.rules(rules, &fields, Scope::Rows, &format!("{path}/rules"));
         for (i, c) in columns.iter().enumerate() {
-            if is_position(&c.ty) {
+            if !is_column_type(&c.ty) {
                 self.report(
                     &format!("{path}/columns/{i}/type"),
                     K::TableColumn {
                         column: c.name.to_string(),
-                        position: true,
-                    },
-                );
-            } else if !is_column_type(&c.ty) {
-                self.report(
-                    &format!("{path}/columns/{i}/type"),
-                    K::TableColumn {
-                        column: c.name.to_string(),
-                        position: false,
+                        ty: Box::new(c.ty.clone()),
                     },
                 );
             }
@@ -1567,7 +1559,7 @@ pub(crate) const POSITION_COLUMN: &str =
     "`type_position()`; hold positions in a struct field of `type_vec(type_position())`";
 
 /// `true` for `type_position()` and `option()` of it.
-fn is_position(ty: &FieldType) -> bool {
+pub(super) fn is_position(ty: &FieldType) -> bool {
     match ty {
         FieldType::Option { inner } => matches!(**inner, FieldType::Position),
         t => matches!(t, FieldType::Position),
