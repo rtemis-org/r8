@@ -11,12 +11,12 @@
 2	r-io/R/write.R  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
 9	r-io/src/rust/src/lib.rs  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge; raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 7	r/R/declare.R
-8	r/R/extendr-wrappers.R  # raised 2026-12-13: Step 2's slice S2 raises three allowances for a rule's JSON in generated source and the corpus's IR in R
+7	r/R/extendr-wrappers.R  # raised 2026-12-13: Step 2's slice S2 raises three allowances for a rule's JSON in generated source and the corpus's IR in R
 1	r/R/format.R
-6	r/R/generate.R
+4	r/R/generate.R
 5	r/R/values.R
 2	r/src/rust/src/call.rs
-33	r/src/rust/src/declare.rs  # raised 2026-12-13: Step 2's slice S2 raises three allowances for a rule's JSON in generated source and the corpus's IR in R; raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
+32	r/src/rust/src/declare.rs  # raised 2026-12-13: Step 2's slice S2 raises three allowances for a rule's JSON in generated source and the corpus's IR in R; raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 4	r/src/rust/src/diagnostic.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 3	r/src/rust/src/irde.rs
 1	r/src/rust/src/oracle.rs

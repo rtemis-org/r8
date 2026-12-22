@@ -824,32 +824,27 @@ test_that("a rule's whole number is one of R's integers", {
 test_that("the text of json_ir() in an expression's lists is R8's JSON form", {
   # An expression read from R's lists keeps each R number's kind. A json_ir()
   # text reads as JSON, both as the whole expression and as a constant: a
-  # plain number is a double, and `{"$integer": n}` an integer.
+  # plain number is a double, and `{"$integer": n}` an integer, which R's text
+  # writes as `10` and `10L`.
   m <- list(val = list("m"))
   expect_identical(
-    r8_logic_json(json_ir('{"<": [{"val": ["m"]}, 10]}')),
-    '{"<":[{"val":["m"]},10]}'
+    r8_rule_text(json_ir('{"<": [{"val": ["m"]}, 10]}')),
+    "m < 10"
   )
   expect_identical(
-    r8_logic_json(json_ir('{"<": [{"val": ["m"]}, {"$integer": 10}]}')),
-    '{"<":[{"val":["m"]},{"$integer":10}]}'
+    r8_rule_text(json_ir('{"<": [{"val": ["m"]}, {"$integer": 10}]}')),
+    "m < 10L"
+  )
+  expect_identical(r8_rule_text(list("<" = list(m, json_ir("10")))), "m < 10")
+  expect_identical(
+    r8_rule_text(list("<" = list(m, json_ir('{"$integer": 10}')))),
+    "m < 10L"
   )
   expect_identical(
-    r8_logic_json(list("<" = list(m, json_ir("10")))),
-    '{"<":[{"val":["m"]},10]}'
+    r8_rule_text(list("in" = list(m, json_ir('[1, {"$integer": 2}]')))),
+    "m %in% c(1, 2L)"
   )
-  expect_identical(
-    r8_logic_json(list("<" = list(m, json_ir('{"$integer": 10}')))),
-    '{"<":[{"val":["m"]},{"$integer":10}]}'
-  )
-  expect_identical(
-    r8_logic_json(list("in" = list(m, json_ir('[1, {"$integer": 2}]')))),
-    '{"in":[{"val":["m"]},[1,{"$integer":2}]]}'
-  )
-  expect_identical(
-    r8_logic_json(list("<" = list(m, 10L))),
-    '{"<":[{"val":["m"]},{"$integer":10}]}'
-  )
+  expect_identical(r8_rule_text(list("<" = list(m, 10L))), "m < 10L")
 })
 
 test_that("a declaration's lists of no IR form, or with json_ir() text in a rule, give declaration_not_read", {

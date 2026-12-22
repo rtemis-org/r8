@@ -438,7 +438,7 @@ test_that("field facts, defaults, and rules render as R that declares the same I
     info = paste(rt[["text"]], collapse = "\n")
   )
   text <- paste(rt[["text"]], collapse = "\n")
-  # R forms where R has one; json_ir() where it does not.
+  # R forms where R has one; json_ir() for a default where it does not.
   expect_match(text, "default = K@Poly", fixed = TRUE)
   expect_match(text, "cost <= 100 && cost > 0", fixed = TRUE)
   expect_match(text, "when = is_variant(k, \"Poly\")", fixed = TRUE)
@@ -447,7 +447,7 @@ test_that("field facts, defaults, and rules render as R that declares the same I
     "default = R8::json_ir('{\"x\":0.0,\"y\":0.0}')",
     fixed = TRUE
   )
-  expect_match(text, "R8::json_ir('{\"and\":[", fixed = TRUE)
+  expect_match(text, "`&&`(n > 0, n < 9, name != \"\")", fixed = TRUE)
   expect_match(
     text,
     "default = R8::json_ir('{\"n\":{\"$integer\":1},\"w\":0.5}')",
@@ -456,14 +456,38 @@ test_that("field facts, defaults, and rules render as R that declares the same I
   expect_match(text, "100\\% is the maximum", fixed = TRUE)
 })
 
-test_that("JSONLogic renders as R when R compiles back to it, and as json_ir() otherwise", {
-  r <- function(json) R8:::render_logic(R8:::r8_logic(call("json_ir", json)))
+test_that("a rule renders in R's notation, each branch of an if in braces, and reads back", {
+  # The text that the generator writes for the expression of `json`, after
+  # the check that rule() reads it back to the same expression.
+  r <- function(json) {
+    x <- R8:::r8_logic(call("json_ir", json))
+    text <- R8:::render_logic(x)
+    expect_identical(R8:::r8_logic(str2lang(text)), x, info = text)
+    text
+  }
   expect_identical(r('{"<=": [{"val": ["a", "b"]}, 1.5]}'), "a$b <= 1.5")
   expect_identical(
     r(
       '{"if": [{"is_null": [{"val": ["a"]}]}, true, {">": [{"val": ["a"]}, 2]}]}'
     ),
-    "if (is.null(a)) TRUE else a > 2"
+    "if (is.null(a)) { TRUE } else { a > 2 }"
+  )
+  # `else if` is the flat form; an `if` in a branch is the nested form.
+  expect_identical(
+    r('{"if": [{"val": ["a"]}, 1, {"val": ["b"]}, 2, 3]}'),
+    "if (a) { 1 } else if (b) { 2 } else { 3 }"
+  )
+  expect_identical(
+    r('{"if": [{"val": ["a"]}, 1, {"if": [{"val": ["b"]}, 2, 3]}]}'),
+    "if (a) { 1 } else { if (b) { 2 } else { 3 } }"
+  )
+  expect_identical(
+    r('{"if": [{"val": ["a"]}, {"if": [{"val": ["b"]}, 2, 3]}, 4]}'),
+    "if (a) { if (b) { 2 } else { 3 } } else { 4 }"
+  )
+  expect_identical(
+    r('{">": [{"+": [1, {"if": [{"val": ["a"]}, 2, 3]}]}, 4]}'),
+    "1 + (if (a) { 2 } else { 3 }) > 4"
   )
   expect_identical(r('{"*": [{"+": [{"val": ["a"]}, 1]}, 2]}'), "(a + 1) * 2")
   # R8's JSON form: `{"$integer": n}` is an integer.
@@ -475,15 +499,10 @@ test_that("JSONLogic renders as R when R compiles back to it, and as json_ir() o
     r('{"in": [{"val": ["k"]}, ["x", "y"]]}'),
     "k %in% c(\"x\", \"y\")"
   )
-  # Three operands of `and` have no R form.
-  expect_identical(
-    r('{"and": [true, false, true]}'),
-    "R8::json_ir('{\"and\":[true,false,true]}')"
-  )
-  # An integer outside R's form keeps its kind in the JSON text.
+  # Three operands of `and` take a function's spelling.
   expect_identical(
     r('{"and": [{"<": [{"val": ["n"]}, {"$integer": 3}]}, true, false]}'),
-    "R8::json_ir('{\"and\":[{\"<\":[{\"val\":[\"n\"]},{\"$integer\":3}]},true,false]}')"
+    "`&&`(n < 3L, TRUE, FALSE)"
   )
 })
 

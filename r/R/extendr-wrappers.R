@@ -944,16 +944,6 @@ r8_ir_parse <- function(json) .Call(wrap__r8_ir_parse, json)
 #' @noRd
 r8_ir_same <- function(original, written) .Call(wrap__r8_ir_same, original, written)
 
-#' The JSON text of an expression of the rule dialect in R8's JSON form: an
-#' integer as `{"$integer": n}` and a double as a plain number.
-#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
-#'
-#' @param x The expression, as `rule()` builds it.
-#' @return Character: The JSON text.
-#' @keywords internal
-#' @noRd
-r8_logic_json <- function(x) .Call(wrap__r8_logic_json, x)
-
 #' Checks a type declaration in its namespace and registers it.
 #'
 #' @param ir List: The type's declaration, as the declaration functions build

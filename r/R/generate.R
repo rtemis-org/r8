@@ -4,10 +4,11 @@
 
 # The generator of R/r8-types.R: the R declarations of the types and traits a
 # package declares in Rust, read from the IR document of the package's compiled
-# exports (R8.h). Each field type, rule, and default renders as the R
-# declaration call that compiles to it; JSON without an R form renders as
-# json_ir(). The generated file is checked by declaring it and comparing the
-# declaration hash of every type with the exports' hash.
+# exports (R8.h). Each field type and default renders as the R declaration
+# call that compiles to it, a default without an R form as json_ir(), and each
+# rule in R's notation as the core writes it. The generated file is checked by
+# declaring it and comparing the declaration hash of every type with the
+# exports' hash.
 # spec: R8/class-system#types-declared-in-rust
 
 # %% r8document_rust ----
@@ -1401,168 +1402,79 @@ render_rules <- function(rules, indent) {
 
 
 # %% render_logic ----
-#' A JSONLogic expression as the R expression that compiles to it
+#' A rule's expression as the R expression that `rule()` reads back to it
 #'
-#' Renders the expression as R, compiles the rendering as `rule()` does, and
-#' keeps it when the compiled expression is identical to `x`, each constant of
-#' the same kind; otherwise the expression renders as `R8::json_ir()` of its
-#' text in R8's JSON form, an integer as `{"$integer": n}` and a double as a
-#' plain number, which `json_ir()` reads back in the same kinds.
-#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+#' Writes the expression in R's notation through the core
+#' (`r8_rule_text()`), each branch of an `if` in braces
+#' (`braced_branches()`).
+#' spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 #'
-#' @param x The JSONLogic expression, as `r8_exports_document()` returns it.
+#' @param x The expression, as `r8_exports_document()` returns it.
 #'
 #' @return Character.
 #'
 #' @keywords internal
 #' @noRd
 render_logic <- function(x) {
-  e <- logic_to_r(x)
-  if (!is.null(e)) {
-    text <- paste(deparse(e, width.cutoff = 500L), collapse = " ")
-    compiled <- r8_logic(parse(text = text, keep.source = FALSE)[[1L]])
-    if (identical(compiled, x)) {
-      return(text)
-    }
-  }
-  render_json_ir(r8_logic_json(x))
+  braced_branches(r8_rule_text(x))
 } # /R8::render_logic
 
 
-# %% logic_to_r ----
-#' A JSONLogic expression as an R call, or `NULL` when R has no form for it
+# %% braced_branches ----
+#' R code with each branch of each `if` in braces
 #'
-#' @param x The JSONLogic expression.
+#' Air puts a branch in braces where the `if` spans lines and keeps braces,
+#' so a generated file written with braces compares the same after air
+#' formats it (`same_code()`). An `else` followed by an `if` stays one flat
+#' chain; a branch that is an `if` in parentheses, the IR's nested form, takes
+#' braces in place of the parentheses, which `rule()` reads as the same nested
+#' form.
+#' spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 #'
-#' @return Language, a constant, or `NULL`.
+#' @param text Character: One line of R code.
+#'
+#' @return Character.
 #'
 #' @keywords internal
 #' @noRd
-logic_to_r <- function(x) {
-  fail <- function() stop("no R form", call. = FALSE)
-  to_r <- function(x) {
-    # The missing constant.
-    if (is.null(x)) {
-      return(NA)
-    }
-    if (inherits(x, "r8_json_ir")) {
-      fail()
-    }
-    if (is.atomic(x) && length(x) == 1L) {
-      return(x)
-    }
-    if (!is.list(x)) {
-      fail()
-    }
-    keys <- names(x)
-    if (is.null(keys)) {
-      # An array literal of constants.
-      if (
-        all(vapply(x, function(a) is.atomic(a) && length(a) == 1L, logical(1)))
-      ) {
-        return(as.call(c(as.name("c"), x)))
-      }
-      fail()
-    }
-    if (length(x) != 1L) {
-      fail()
-    }
-    op <- keys[[1L]]
-    operands <- x[[1L]]
-    # A path, `list(val = list("kernel", "gamma"))`: its names in order, the
-    # first `.x` where it is the element of an enclosing all() or any().
-    if (op == "val") {
-      if (
-        !is.list(operands) ||
-          length(operands) == 0L ||
-          !all(vapply(
-            operands,
-            function(n) is.character(n) && length(n) == 1L && nzchar(n),
-            logical(1)
-          ))
-      ) {
-        fail()
-      }
-      out <- as.name(operands[[1L]])
-      for (p in operands[-1L]) {
-        out <- call("$", out, as.name(p))
-      }
-      return(out)
-    }
-    # The operands, an array.
-    if (!is.list(operands) || !is.null(names(operands))) {
-      fail()
-    }
-    # An aggregate of the cells that are not missing: `na.rm = TRUE`.
-    if (
-      length(operands) == 1L &&
-        is.list(operands[[1L]]) &&
-        identical(names(operands[[1L]]), "na_rm")
-    ) {
-      fn <- r_spelling()[op]
-      inner <- operands[[1L]][[1L]]
-      if (!is.list(inner) || !is.null(names(inner)) || is.na(fn)) {
-        fail()
-      }
-      return(as.call(c(
-        as.name(unname(fn)),
-        lapply(inner, to_r),
-        list(na.rm = TRUE)
-      )))
-    }
-    if (op == "is_variant") {
-      if (length(operands) != 2L || !is.character(operands[[2L]])) {
-        fail()
-      }
-      return(call("is_variant", to_r(operands[[1L]]), operands[[2L]]))
-    }
-    if (op == "if") {
-      if (!length(operands) %in% c(2L, 3L)) {
-        fail()
-      }
-      return(as.call(c(as.name("if"), lapply(operands, to_r))))
-    }
-    # A typed function by its qualified name, then its arguments by name.
-    if (op == "call") {
-      n <- length(operands)
-      if (n %% 2L != 1L || !is.character(operands[[1L]])) {
-        fail()
-      }
-      parts <- strsplit(operands[[1L]], "::", fixed = TRUE)[[1L]]
-      if (length(parts) != 2L) {
-        fail()
-      }
-      at <- seq_len((n - 1L) / 2L) * 2L
-      args <- lapply(operands[at + 1L], to_r)
-      names(args) <- vapply(operands[at], as.character, "")
-      head <- call("::", as.name(parts[[1L]]), as.name(parts[[2L]]))
-      return(as.call(c(list(head), args)))
-    }
-    fn <- r_spelling()[op]
-    if (is.na(fn)) {
-      fail()
-    }
-    if (op %in% c("and", "or") && length(operands) != 2L) {
-      fail()
-    }
-    as.call(c(as.name(unname(fn)), lapply(operands, to_r)))
+braced_branches <- function(text) {
+  pd <- utils::getParseData(parse(text = text, keep.source = TRUE))
+  chars <- strsplit(text, "", fixed = TRUE)[[1L]]
+  # The count of braces that open before and close after each character.
+  opens <- integer(length(chars))
+  closes <- integer(length(chars))
+  children <- function(id) {
+    k <- pd[pd[["parent"]] == id, ]
+    k[order(k[["col1"]]), ]
   }
-  tryCatch(to_r(x), error = function(e) NULL)
-} # /R8::logic_to_r
-
-
-# %% r_spelling ----
-#' The R spelling of each JSONLogic operator that rules compile from
-#'
-#' @return Named character: R function names, by JSONLogic operator.
-#'
-#' @keywords internal
-#' @noRd
-r_spelling <- function() {
-  ops <- r8_rule_operators()
-  ops <- ops[!names(ops) %in% c("&", "|")]
-  stats::setNames(names(ops), unname(ops))
-} # /R8::r_spelling
+  for (id in pd[["parent"]][pd[["token"]] == "IF"]) {
+    parts <- children(id)
+    # The operands after the condition.
+    branches <- which(parts[["token"]] == "expr")[-1L]
+    for (b in branches) {
+      inner <- children(parts[["id"]][b])
+      if (
+        "ELSE" %in%
+          parts[["token"]] &&
+          b == max(branches) &&
+          "IF" %in% inner[["token"]]
+      ) {
+        next
+      }
+      if (
+        identical(inner[["token"]], c("'('", "expr", "')'")) &&
+          "IF" %in% children(inner[["id"]][2L])[["token"]]
+      ) {
+        chars[inner[["col1"]][c(1L, 3L)]] <- c("{ ", " }")
+        next
+      }
+      at <- parts[b, ]
+      opens[at[["col1"]]] <- opens[at[["col1"]]] + 1L
+      closes[at[["col2"]]] <- closes[at[["col2"]]] + 1L
+    }
+  }
+  paste0(strrep("{ ", opens), chars, strrep(" }", closes), collapse = "")
+} # /R8::braced_branches
 
 
 # %% render_default ----

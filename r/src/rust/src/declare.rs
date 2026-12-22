@@ -15,7 +15,7 @@ use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::messages::r_package::PackageDeclarationsDisagree;
 use rtemis_r8::diagnostic::records::RecordHolder;
 use rtemis_r8::ir::json::forms::DocumentForm;
-use rtemis_r8::ir::{IR_VERSION, IrDocument, Logic, TypeDef};
+use rtemis_r8::ir::{IR_VERSION, IrDocument, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::registry::{Registry, SaveToken};
@@ -219,20 +219,6 @@ fn r8_ir_parse(json: crate::utf8::Utf8) -> Result<Robj> {
 #[extendr]
 fn r8_ir_same(original: crate::utf8::Utf8s, written: crate::utf8::Utf8s) -> Rbool {
     DocumentSet::reads_same(&original, &written).map_or(Rbool::na(), Rbool::from)
-}
-
-/// The JSON text of an expression of the rule dialect in R8's JSON form: an
-/// integer as `{"$integer": n}` and a double as a plain number.
-/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
-///
-/// @param x The expression, as `rule()` builds it.
-/// @return Character: The JSON text.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_logic_json(x: Robj) -> Result<String> {
-    let e: Logic = crate::irde::from_r(unsafe { x.get() }).map_err(|e| fail(e.to_string()))?;
-    serde_json::to_string(&e).map_err(|e| fail(e.to_string()))
 }
 
 /// The RFC 8785 canonical text of JSON text.
@@ -1723,7 +1709,6 @@ extendr_module! {
     fn r8_json_parse;
     fn r8_ir_parse;
     fn r8_ir_same;
-    fn r8_logic_json;
     fn r8_declare_type;
     fn r8_stale_types;
     fn r8_type_schema;
