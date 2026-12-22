@@ -482,3 +482,13 @@ scenario(
     )
   }
 )
+
+scenario(
+  "E26",
+  "a package is updated and leaves out an impl",
+  situation = "pa 1.0.0 implements a trait for its type, in R or in its Rust code, and a method of base R's rev() with it. pa 2.0.0 leaves the impl out. The user installs pa 2.0.0 and loads it in the same session.",
+  risk = "The impl in R of pa 1.0.0 still answers, without a message.",
+  result = "A call gives what a fresh session gives: no method serves the value, and rev() is base R's.",
+  how = "installed",
+  open = "R8 keeps an impl that the new version of a package lacks: one in R runs its earlier code, and one in Rust is an error that says to load the package again."
+)

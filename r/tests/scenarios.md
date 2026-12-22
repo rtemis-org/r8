@@ -107,7 +107,7 @@ What each feature does, in 96 files of 1178 tests. The runtime has its own tests
 
 ## Scenarios
 
-What happens to a user: 156 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
+What happens to a user: 157 scenarios, of which 2 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
 
 ### A. One session: a user declares a type again at the console
 
@@ -215,6 +215,7 @@ What happens to a user: 156 scenarios, of which 1 are open, since what R8 is to 
 | E23 | a saved value of Rust is read after its package changed the type | A user saves a value whose fields Rust holds. pa 2.0.0 reorders the fields, at the same version of the type, and the user reads the value. | The Rust code takes one field for another: the numbers are wrong. | The fields read by their names, without pa too. The Rust code of pa 2.0.0 is not given the value, and r8update() makes one that it takes. | installed packages |
 | E24 | Rust code reads a changed type of another package only where that is safe | The Rust code of pb was compiled when a type of pa had other fields or bounds. pa declares the type again, as it does under load_all(). | The code reads another field than it means, or a value that its checks never admitted. | Fields are found by name. A change that admits no new value is read; any other is an error that names it, and a warning when pb loads. | installed packages |
 | E25 | a package is updated and its Rust code drops a method that has a default | The Rust code of pa 1.0.0 implements three methods of a trait, one of them a method of base R's rev(). pa 2.0.0 implements one, and the trait has a default for the others. The user installs pa 2.0.0 and loads it in the same session. | The dropped methods still run the code of pa 1.0.0, or call code that is gone. | The dropped methods run the trait's defaults, and the method that stays runs the new code. | installed packages |
+| E26 | a package is updated and leaves out an impl | pa 1.0.0 implements a trait for its type, in R or in its Rust code, and a method of base R's rev() with it. pa 2.0.0 leaves the impl out. The user installs pa 2.0.0 and loads it in the same session. | The impl in R of pa 1.0.0 still answers, without a message. | A call gives what a fresh session gives: no method serves the value, and rev() is base R's. | open: R8 keeps an impl that the new version of a package lacks: one in R runs its earlier code, and one in Rust is an error that says to load the package again. |
 | E27 | a package is updated and drops a method of base R that another package's impl takes | pb declares an impl of its trait for a class of pa, and the impl takes the class's method of base R's rev() from pa 1.0.0. pa 2.0.0 drops the method. | The class takes the trait's default without a word, and gives another result than it did for the developer of pb. | Loading pb is an error that names the class and the method, and says to load the package that defines it or to define it in the impl. pb loads once the method is there. | installed packages |
 
 ### F. Damage and misuse
