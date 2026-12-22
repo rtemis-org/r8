@@ -352,12 +352,14 @@ mod tests {
 /// as a double that replaces an integer: a replaced column keeps its type, and
 /// an expression of another kind states its new type with `calc(type = )`.
 /// The kind of a computed column is static, so a computed column takes no
-/// conversion by its values. `None` where the kinds are the same.
+/// conversion by its values. The levels of either type are withheld where the
+/// column is `sensitive`. `None` where the kinds are the same.
 /// spec: R8/raven#operations
 pub fn computed_type_problem(
     name: &str,
     held: &crate::ir::FieldType,
     computed: &crate::ir::FieldType,
+    sensitive: bool,
 ) -> Option<ValueError> {
     use crate::metadata::ColumnKind;
     let (a, b) = (ColumnKind::of(held), ColumnKind::of(computed));
@@ -380,12 +382,13 @@ pub fn computed_type_problem(
         path: format!("/{name}"),
         message: format!(
             "{}, the column's type",
-            crate::ir::notation::notation(held, &crate::problem::Neutral)
+            crate::ir::notation::column_notation(held, sensitive, &crate::problem::Neutral)
         ),
         segments: vec![crate::problem::Segment::Column(name.to_string())],
         problem: Some(crate::problem::Problem::ColumnType {
             held: Box::new(held.clone()),
             computed: Box::new(computed.clone()),
+            sensitive,
         }),
         found: Some(crate::rules::Shown::Kind(format!(
             "{kind} computed by `calc()`"
@@ -403,9 +406,9 @@ mod computed_type_tests {
     fn a_double_computed_for_an_integer_column_is_a_problem() {
         let int = FieldType::Integer(Default::default());
         let dbl = FieldType::Double(Default::default());
-        let p = computed_type_problem("age", &int, &dbl).expect("a problem");
+        let p = computed_type_problem("age", &int, &dbl, false).expect("a problem");
         assert_eq!(p.code, "column_type_changed");
-        assert!(computed_type_problem("age", &int, &int).is_none());
+        assert!(computed_type_problem("age", &int, &int, false).is_none());
     }
 }
 

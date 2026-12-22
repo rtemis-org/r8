@@ -147,11 +147,15 @@ fn fix_of(
                 call(&vec)?
             ))
         }
-        Problem::ColumnType { held, computed } => {
-            let held = crate::ir::notation::column_notation(held, false, s);
+        Problem::ColumnType {
+            held,
+            computed,
+            sensitive,
+        } => {
+            let held = crate::ir::notation::column_notation(held, *sensitive, s);
             let written = crate::diagnostic::call::field_type(computed)?;
             // The call of a factor type of stated levels writes the levels.
-            let withheld = crate::problem::hides_content(s)
+            let withheld = (*sensitive || crate::problem::hides_content(s))
                 && matches!(**computed, crate::ir::FieldType::Factor { .. });
             let suggested = crate::diagnostic::call::suggested(written).filter(|_| !withheld);
             Some(match suggested {
@@ -161,7 +165,7 @@ fn fix_of(
                 ),
                 None => format!(
                     "give {subject} an expression of {held}, or state its new type, {}, in `calc(expr, type = )`",
-                    crate::ir::notation::column_notation(computed, false, s)
+                    crate::ir::notation::column_notation(computed, *sensitive, s)
                 ),
             })
         }
@@ -1272,6 +1276,7 @@ mod tests {
             problem: Some(Problem::ColumnType {
                 held: Box::new(held.clone()),
                 computed: Box::new(factor.clone()),
+                sensitive: false,
             }),
             ..Default::default()
         };
@@ -1287,7 +1292,7 @@ mod tests {
 
     /// The refusal of a computed column of another kind writes the types in the
     /// host's words, and the number of a factor's levels where values are
-    /// hidden, in the fix too.
+    /// hidden or the column is `sensitive`, in the fix too.
     #[test]
     fn a_computed_column_of_another_kind_withholds_levels() {
         use crate::ir::FieldType;
@@ -1297,7 +1302,10 @@ mod tests {
             ordered: false,
             missing: true,
         };
-        let texts = |held: &FieldType, computed: &FieldType, s: &dyn crate::problem::Syntax| {
+        let texts = |held: &FieldType,
+                     computed: &FieldType,
+                     sensitive: bool,
+                     s: &dyn crate::problem::Syntax| {
             let e = ValueError {
                 code: "column_type_changed",
                 path: "/arm".into(),
@@ -1305,6 +1313,7 @@ mod tests {
                 problem: Some(Problem::ColumnType {
                     held: Box::new(held.clone()),
                     computed: Box::new(computed.clone()),
+                    sensitive,
                 }),
                 ..Default::default()
             };
@@ -1318,16 +1327,21 @@ mod tests {
         };
         let double = FieldType::Double(Default::default());
         for (held, computed) in [(&factor, &double), (&double, &factor)] {
-            assert!(texts(held, computed, &RSyntax).contains("SECRET1"));
+            assert!(texts(held, computed, false, &RSyntax).contains("SECRET1"));
             for syntax in [&RSyntax as &dyn crate::problem::Syntax, &Neutral] {
                 let hidden = ValuesHidden {
                     syntax,
                     hidden: true,
                 };
-                let text = texts(held, computed, &hidden);
-                let expected = format!("factor of 2 levels or {}", syntax.missing_value());
-                assert!(text.contains(&expected), "{text}");
-                assert!(!text.contains("SECRET"), "{text}");
+                // By the option, and by the mark of the column.
+                for text in [
+                    texts(held, computed, false, &hidden),
+                    texts(held, computed, true, syntax),
+                ] {
+                    let expected = format!("factor of 2 levels or {}", syntax.missing_value());
+                    assert!(text.contains(&expected), "{text}");
+                    assert!(!text.contains("SECRET"), "{text}");
+                }
             }
         }
     }

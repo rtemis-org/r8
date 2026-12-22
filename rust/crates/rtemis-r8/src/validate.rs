@@ -3437,13 +3437,14 @@ impl<'l> Validator<'l, '_> {
                     // levels or its zone.
                     let ty = match meta.stored_type(i) {
                         Some(st) => {
+                            let withheld = f.sensitive || self.sensitive > 0;
                             let what = phrase![
                                 "column ",
                                 Part::TypeName(f.name.to_string()),
                                 " is declared ",
-                                Part::Notation(Box::new(f.ty.clone())),
+                                Part::Notation(Box::new(f.ty.clone()), withheld),
                                 ", and the table's metadata gives it the type ",
-                                Part::Notation(Box::new(st.clone())),
+                                Part::Notation(Box::new(st.clone()), withheld),
                             ];
                             self.typed("column_type", &P::Col(path, f.name.as_str()), what);
                             continue;
@@ -3538,7 +3539,7 @@ impl<'l> Validator<'l, '_> {
                             " holds ",
                             kind.noun(),
                             before,
-                            Part::Notation(Box::new(ft.clone().into_owned())),
+                            Part::Notation(Box::new(ft.clone().into_owned()), self.sensitive > 0),
                             after,
                         ];
                         self.typed("column_type", &P::Col(path, k), what);

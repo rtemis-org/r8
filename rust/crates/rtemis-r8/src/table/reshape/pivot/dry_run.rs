@@ -12,7 +12,7 @@
 
 use super::{Checked, Source};
 use crate::access::{Access, typed_columns};
-use crate::ir::notation::notation;
+use crate::ir::notation::column_notation;
 use crate::ir::{FieldType, TableDef};
 use crate::metadata::ColumnKind;
 
@@ -57,7 +57,9 @@ pub struct ChangedColumn {
     pub to: Option<String>,
     /// What the pivot does to it.
     pub change: Change,
-    /// Its type in `x`, as [`notation()`] writes it; `None` for a new column.
+    /// Its type in `x`, as [`column_notation()`] writes it, with the number of
+    /// the levels of a factor that the type of `x` marks `sensitive`; `None` for
+    /// a new column.
     pub ty: Option<String>,
     /// Its type in the result; `None` for a column that the result lacks.
     pub ty_to: Option<String>,
@@ -96,16 +98,18 @@ pub struct PivotChanges {
 }
 
 /// The type `t` of a column of the result as the description writes it, the
-/// default of its kind `kind` where `None`.
+/// default of its kind `kind` where `None`, whose levels are withheld where
+/// `sensitive`.
 fn shown(
     t: &Option<FieldType>,
     kind: Option<ColumnKind>,
+    sensitive: bool,
     s: &dyn crate::problem::Syntax,
 ) -> Option<String> {
     t.clone()
         .or_else(|| kind.and_then(ColumnKind::default_type))
         .as_ref()
-        .map(|t| notation(t, s))
+        .map(|t| column_notation(t, sensitive, s))
 }
 
 /// The description of the result of the checked pivot `c` of `x`.
@@ -117,15 +121,15 @@ pub(super) fn describe<'a, A: Access<'a>>(
     s: &dyn crate::problem::Syntax,
 ) -> PivotChanges {
     let p = &c.pivoted;
-    let x_types: Vec<(String, FieldType)> = typed_columns(&x_def.columns, x_def.open, x)
+    let x_types: Vec<(String, FieldType, bool)> = typed_columns(&x_def.columns, x_def.open, x)
         .into_iter()
-        .map(|t| (t.name.into_owned(), t.ty))
+        .map(|t| (t.name.into_owned(), t.ty, t.sensitive))
         .collect();
     let names_from = &c.cols.keys[0].name;
     let values: Vec<&str> = c.cols.keys[1..].iter().map(|k| k.name.as_str()).collect();
     let mut columns: Vec<ChangedColumn> = x_types
         .iter()
-        .map(|(name, ty)| {
+        .map(|(name, ty, sensitive)| {
             let at_by = c.by.iter().position(|b| b == name);
             let change = if at_by.is_some() {
                 Change::Kept
@@ -142,8 +146,8 @@ pub(super) fn describe<'a, A: Access<'a>>(
                 column: Some(name.clone()),
                 to: at_by.map(|_| name.clone()),
                 change,
-                ty: Some(notation(ty, s)),
-                ty_to: at_by.and_then(|k| shown(&c.types[k], ColumnKind::of(ty), s)),
+                ty: Some(column_notation(ty, *sensitive, s)),
+                ty_to: at_by.and_then(|k| shown(&c.types[k], ColumnKind::of(ty), *sensitive, s)),
             }
         })
         .collect();
@@ -151,18 +155,22 @@ pub(super) fn describe<'a, A: Access<'a>>(
         if matches!(col.source, Source::By(_)) {
             continue;
         }
-        let kind = match col.source {
-            Source::Value { column, .. } => {
-                x_types.get(column).and_then(|(_, t)| ColumnKind::of(t))
-            }
-            _ => c.types[k].as_ref().and_then(ColumnKind::of),
+        // An entry of aggregates reads any column.
+        let (kind, sensitive) = match col.source {
+            Source::Value { column, .. } => x_types
+                .get(column)
+                .map_or((None, false), |(_, t, marked)| (ColumnKind::of(t), *marked)),
+            _ => (
+                c.types[k].as_ref().and_then(ColumnKind::of),
+                p.types.sensitive,
+            ),
         };
         columns.push(ChangedColumn {
             column: None,
             to: Some(col.name.clone()),
             change: Change::Added,
             ty: None,
-            ty_to: shown(&c.types[k], kind, s),
+            ty_to: shown(&c.types[k], kind, sensitive, s),
         });
     }
     let dropped: Vec<usize> = p.rules.rules.iter().map(|r| r.position).collect();

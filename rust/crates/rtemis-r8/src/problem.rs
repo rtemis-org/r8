@@ -325,6 +325,9 @@ pub enum Problem {
         held: Box<crate::ir::FieldType>,
         /// The type of the computed column.
         computed: Box<crate::ir::FieldType>,
+        /// Whether the levels of both types are withheld, as those of a
+        /// column that the table's type marks `sensitive`.
+        sensitive: bool,
     },
     /// A value that carries the attributes, which its type does not hold,
     /// with whether the value without them holds the same values.
@@ -1219,10 +1222,12 @@ impl Problem {
             | Problem::HostClass { .. } => format!("be {}", self.kind_words(s)?),
             Problem::SemiStructured { forms, .. } => format!("be {forms}"),
             Problem::OneValue(_) => "be one value".to_string(),
-            Problem::ColumnType { held, .. } => {
+            Problem::ColumnType {
+                held, sensitive, ..
+            } => {
                 format!(
                     "be {}, the column's type",
-                    crate::ir::notation::column_notation(held, false, s)
+                    crate::ir::notation::column_notation(held, *sensitive, s)
                 )
             }
             Problem::NonEmptyKey => "be a key that is not empty".to_string(),
@@ -1358,10 +1363,12 @@ impl Problem {
             },
             Problem::SemiStructured { forms, .. } => forms.clone(),
             Problem::OneValue(_) => "one value".to_string(),
-            Problem::ColumnType { held, .. } => {
+            Problem::ColumnType {
+                held, sensitive, ..
+            } => {
                 format!(
                     "{}, the column's type",
-                    crate::ir::notation::column_notation(held, false, s)
+                    crate::ir::notation::column_notation(held, *sensitive, s)
                 )
             }
             Problem::NonEmptyKey => "a key that is not empty".to_string(),

@@ -285,6 +285,44 @@
             "description": ""
           }
         ]
+      },
+      {
+        "kind": "table",
+        "name": "Marked",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "arm_v1",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "zq1",
+                "zq2"
+              ]
+            },
+            "description": "",
+            "sensitive": true
+          },
+          {
+            "name": "arm_v2",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "zq1",
+                "zq2"
+              ]
+            },
+            "description": ""
+          }
+        ]
       }
     ]
   },
@@ -3987,6 +4025,97 @@
       },
       "expect": {
         "refused": "unpivot_memory"
+      }
+    },
+    {
+      "id": "dry-run-withholds-the-levels-of-a-marked-column",
+      "description": "A stacked column that the table's type marks `sensitive` has the number of its levels in the description, as the value column of its cells has; the levels of the names column are names of columns.",
+      "op": "unpivot",
+      "type": "up::Marked",
+      "input": {
+        "$length": 1,
+        "id": [
+          1
+        ],
+        "arm_v1": [
+          "zq1"
+        ],
+        "arm_v2": [
+          "zq2"
+        ]
+      },
+      "options": {
+        "columns": [
+          "arm_v1",
+          "arm_v2"
+        ]
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            1
+          ],
+          "name": [
+            "arm_v1",
+            "arm_v2"
+          ],
+          "value": [
+            "zq1",
+            "zq2"
+          ]
+        },
+        "types": {
+          "id": "integer",
+          "name": "factor {\"arm_v1\", \"arm_v2\"}",
+          "value": "factor {\"zq1\", \"zq2\"}"
+        },
+        "dry_run": {
+          "rows": 1,
+          "rows_after": 2,
+          "columns": [
+            {
+              "column": "id",
+              "to": "id",
+              "change": "kept",
+              "type": "integer",
+              "type_to": "integer"
+            },
+            {
+              "column": "arm_v1",
+              "to": "value",
+              "change": "stacked",
+              "type": "factor of 2 levels",
+              "type_to": "factor of 2 levels"
+            },
+            {
+              "column": "arm_v2",
+              "to": "value",
+              "change": "stacked",
+              "type": "factor {\"zq1\", \"zq2\"}",
+              "type_to": "factor of 2 levels"
+            },
+            {
+              "column": null,
+              "to": "name",
+              "change": "added",
+              "type": null,
+              "type_to": "factor {\"arm_v1\", \"arm_v2\"}"
+            },
+            {
+              "column": null,
+              "to": "value",
+              "change": "added",
+              "type": null,
+              "type_to": "factor of 2 levels"
+            }
+          ],
+          "levels": [
+            "arm_v1",
+            "arm_v2"
+          ],
+          "rules": []
+        }
       }
     }
   ]

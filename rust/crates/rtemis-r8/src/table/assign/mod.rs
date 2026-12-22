@@ -518,7 +518,12 @@ fn described(
                         .map(|c| c.ty.clone())
                         .or_else(|| held_at.and_then(t.held_type));
                     if let (Some(held), Some(computed)) = (&held, &g.computed_type)
-                        && let Some(p) = computed_type_problem(g.name, held, computed)
+                        && let Some(p) = computed_type_problem(
+                            g.name,
+                            held,
+                            computed,
+                            declared(g.name).is_some_and(|c| c.sensitive),
+                        )
                     {
                         kind_problems.push(p);
                     }
@@ -534,7 +539,12 @@ fn described(
                 }
             }
             Some(c) if !matches!(mode, Mode::Write) && c.ty != ty => {
-                return Err(vec![calc_type_declared_problem(g.name, &c.ty, t.type_name)]);
+                return Err(vec![calc_type_declared_problem(
+                    g.name,
+                    &c.ty,
+                    c.sensitive,
+                    t.type_name,
+                )]);
             }
             Some(_) => {}
         }
@@ -667,16 +677,18 @@ fn unknown_column_problem(name: &str, def: &TableDef) -> ValueError {
 }
 
 /// The problem of a type that `r8set()` states for the column `name`, which
-/// the table's type `type_name` declares of the type `declared`.
+/// the table's type `type_name` declares of the type `declared`, whose levels
+/// are withheld where it marks the column `sensitive`.
 fn calc_type_declared_problem(
     name: &str,
     declared: &FieldType,
+    sensitive: bool,
     type_name: &QualifiedName,
 ) -> ValueError {
     use crate::rules::fault::{Part, phrase};
     let what = phrase![
         "the column's declared type, ",
-        Part::Notation(Box::new(declared.clone())),
+        Part::Notation(Box::new(declared.clone()), sensitive),
         ", which ",
         Part::TypeName(type_name.to_string()),
         " gives it",
@@ -898,7 +910,7 @@ mod tests {
         let admits = FieldType::Option {
             inner: Box::new(double()),
         };
-        let e = calc_type_declared_problem("a", &admits, &q);
+        let e = calc_type_declared_problem("a", &admits, false, &q);
         assert_eq!(
             e.message,
             "the column's declared type, double or null, which `pkg::T` gives it"
@@ -906,6 +918,17 @@ mod tests {
         assert_eq!(
             crate::diagnostic::problems::Item::of(&e, &crate::problem::RSyntax).expected,
             "the column's declared type, double or NA, which `pkg::T` gives it"
+        );
+        // The number of the levels of a column marked `sensitive`.
+        let arm = FieldType::Factor {
+            levels: ["zq1".into(), "zq2".into()].into(),
+            ordered: false,
+            missing: false,
+        };
+        let e = calc_type_declared_problem("arm", &arm, true, &q);
+        assert_eq!(
+            e.message,
+            "the column's declared type, factor of 2 levels, which `pkg::T` gives it"
         );
         let a = assigned(
             &def,

@@ -161,6 +161,28 @@ fn a_retype_that_the_short_notation_hides_writes_the_full_notations() {
     );
 }
 
+/// A retyped column whose levels are withheld, of as many levels after as
+/// before, writes the number of its levels beside `retyped`.
+#[test]
+fn a_retype_between_withheld_levels_writes_their_number() {
+    let f2 = Some("factor of 2 levels");
+    let c = Changes {
+        call: "r8set(x, list(arm = arm2))".into(),
+        rows: 3,
+        rows_after: Some(3),
+        columns: vec![col(Some("x"), Some("arm"), Some("arm"), "retyped", f2, f2)],
+        ..Changes::default()
+    };
+    assert_eq!(
+        lines(&c, &ascii())[2..],
+        [
+            "columns: 1 retyped",
+            "  column  change   type",
+            "  arm     retyped  factor (2 levels)",
+        ]
+    );
+}
+
 /// A part without content writes no line: a call that changes no column has
 /// no grid, and a value of no column no count; rows that change are written
 /// `a -> b`, and rows that the dry run does not count `a -> unknown`.

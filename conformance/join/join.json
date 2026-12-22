@@ -484,6 +484,70 @@
             }
           }
         ]
+      },
+      {
+        "kind": "table",
+        "name": "MarkedX",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "k",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "a",
+                "b"
+              ]
+            },
+            "description": ""
+          },
+          {
+            "name": "site",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "n",
+                "s"
+              ]
+            },
+            "description": "",
+            "sensitive": true
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "MarkedY",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "k",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "a",
+                "b",
+                "c"
+              ]
+            },
+            "description": "",
+            "sensitive": true
+          },
+          {
+            "name": "arm",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "zq1",
+                "zq2"
+              ]
+            },
+            "description": "",
+            "sensitive": true
+          }
+        ]
       }
     ]
   },
@@ -4940,6 +5004,110 @@
       },
       "expect": {
         "refused": "join_memory"
+      }
+    },
+    {
+      "id": "dry-run-withholds-the-levels-of-a-marked-column",
+      "description": "A column that the type of a table marks `sensitive`, and a key that the type of either table marks, has the number of its levels in the description, and a column whose cells may be missing in the result is retyped.",
+      "op": "join",
+      "type": "jn::MarkedX",
+      "input": {
+        "x": {
+          "$length": 2,
+          "k": [
+            "a",
+            "b"
+          ],
+          "site": [
+            "n",
+            "s"
+          ]
+        },
+        "y": {
+          "$length": 1,
+          "k": [
+            "a"
+          ],
+          "arm": [
+            "zq1"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::MarkedY",
+        "by": [
+          "k"
+        ]
+      },
+      "expect": {
+        "columns": {
+          "k": [
+            "a",
+            "b"
+          ],
+          "site": [
+            "n",
+            "s"
+          ],
+          "arm": [
+            "zq1",
+            null
+          ]
+        },
+        "types": {
+          "k": "factor {\"a\", \"b\"}",
+          "site": "factor {\"n\", \"s\"}",
+          "arm": "factor {\"zq1\", \"zq2\"} or null"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_types"
+        ],
+        "dry_run": {
+          "rows_after": 2,
+          "columns": [
+            {
+              "table": "x",
+              "column": "k",
+              "to": "k",
+              "change": "kept",
+              "type": "factor of 2 levels",
+              "type_to": "factor of 2 levels"
+            },
+            {
+              "table": "x",
+              "column": "site",
+              "to": "site",
+              "change": "kept",
+              "type": "factor of 2 levels",
+              "type_to": "factor of 2 levels"
+            },
+            {
+              "table": "y",
+              "column": "k",
+              "to": "k",
+              "change": "merged",
+              "type": "factor of 3 levels",
+              "type_to": "factor of 2 levels"
+            },
+            {
+              "table": "y",
+              "column": "arm",
+              "to": "arm",
+              "change": "retyped",
+              "type": "factor of 2 levels",
+              "type_to": "factor of 2 levels or null"
+            }
+          ],
+          "by_default": false,
+          "x_unmatched": 1,
+          "x_several": 0,
+          "y_unmatched": 0,
+          "y_several": 0,
+          "relationship_found": "one_to_one",
+          "keeps_type": false,
+          "result_type": "R8::Raven"
+        }
       }
     }
   ]

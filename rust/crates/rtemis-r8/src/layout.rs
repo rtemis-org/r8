@@ -1469,6 +1469,8 @@ pub fn short_notation(notation: &str) -> String {
         } else {
             rest.strip_prefix(" {")
                 .and_then(levels_listed)
+                .map(|(n, _)| n)
+                .or_else(|| levels_withheld(rest))
                 .map(|n| format!("{} level{}", group_digits(n), if n == 1 { "" } else { "s" }))
         }
     } else {
@@ -1545,18 +1547,19 @@ fn notation_label(t: &str) -> Option<String> {
 
 /// The number of levels of a factor whose notation lists them as `body`, the
 /// text after the set's opening brace: each level in Rust's quotes, then
-/// `and n more` where the levels are more than [`crate::problem::LISTED`].
-fn levels_listed(body: &str) -> Option<u64> {
+/// `and n more` where the levels are more than [`crate::problem::LISTED`]; with
+/// the text after the closing brace.
+fn levels_listed(body: &str) -> Option<(u64, &str)> {
     let mut n = 0u64;
     let mut rest = body;
     loop {
         rest = rest.strip_prefix(", ").unwrap_or(rest);
-        if rest.starts_with('}') {
-            return Some(n);
+        if let Some(after) = rest.strip_prefix('}') {
+            return Some((n, after));
         }
         if let Some(more) = rest.strip_prefix("and ") {
             let (k, after) = more.split_once(" more")?;
-            return after.starts_with('}').then_some(n + k.parse::<u64>().ok()?);
+            return Some((n + k.parse::<u64>().ok()?, after.strip_prefix('}')?));
         }
         let mut chars = rest.strip_prefix('"')?.char_indices();
         let end = loop {
@@ -1571,6 +1574,32 @@ fn levels_listed(body: &str) -> Option<u64> {
         n += 1;
         rest = &rest[1 + end + 1..];
     }
+}
+
+/// `(notation) -> text`: the notation of a column's type with the number of a
+/// factor's levels in their place, as [`crate::ir::notation::column_notation`]
+/// writes a withheld one, for a host that holds a column's type as its
+/// notation; another type's notation as it is.
+/// spec: R8/class-system#validation-messages
+pub fn withheld_notation(notation: &str) -> Cow<'_, str> {
+    let factor = notation.strip_prefix("ordered ").unwrap_or(notation);
+    match factor.strip_prefix("factor {").and_then(levels_listed) {
+        Some((n, after)) => {
+            let ordered = &notation[..notation.len() - factor.len()];
+            let levels = crate::message::pluralize(n, "level", "levels");
+            format!("{ordered}factor of {levels}{after}").into()
+        }
+        None => notation.into(),
+    }
+}
+
+/// The number of levels of a factor whose notation withholds them, from the
+/// text after its base type: `" of 2 levels"`
+/// ([`crate::ir::notation::column_notation`]).
+fn levels_withheld(rest: &str) -> Option<u64> {
+    let (n, noun) = rest.strip_prefix(" of ")?.split_once(' ')?;
+    let n = n.replace(',', "").parse().ok()?;
+    noun.starts_with("level").then_some(n)
 }
 
 /// The text of cell `i` of a column of the type `ty`.
@@ -2439,6 +2468,13 @@ mod tests {
             assert_eq!(short_notation(&notation), short_type(&t, None), "{ir}");
             let notation = crate::ir::notation::notation(&t, &crate::problem::Neutral);
             assert_eq!(short_notation(&notation), short_type(&t, None), "{ir}");
+            // The number of the levels where the notation withholds them.
+            let withheld = crate::ir::notation::column_notation(&t, true, &crate::problem::RSyntax);
+            assert_eq!(short_notation(&withheld), short_type(&t, None), "{ir}");
+            let notation = crate::ir::notation::notation(&t, &crate::problem::RSyntax);
+            if crate::ir::is_column_type(&t) {
+                assert_eq!(withheld_notation(&notation), withheld, "{ir}");
+            }
         }
         assert_eq!(
             short_notation("factor {\"a\", \"b\", \"c\", \"d\", \"e\", and 2 more}"),

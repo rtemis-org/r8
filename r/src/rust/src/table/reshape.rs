@@ -129,7 +129,7 @@ unsafe extern "C" fn unpivot_dry_run(
                     RView::Whole(x),
                     h.def(),
                     c,
-                    &rtemis_r8::problem::RSyntax,
+                    &crate::rview::refusal_syntax(),
                 )
             }) {
                 Ok(d) => {

@@ -386,6 +386,70 @@ test_that("the messages of the types that a call changes withhold levels and cel
   expect_no_match(text(tables$Plain), "zq")
 })
 
+test_that("a factor's levels are withheld in a dry run and beside a stated type", {
+  f <- function(...) factor(c(...), c("zq1", "zq2"))
+  g <- type_factor(c("zq3", "zq4"))
+  Arms <- function(marked) {
+    declare_in(
+      if (marked) "dryarmmarked" else "dryarm",
+      new_table_type(
+        "Arms",
+        columns = list(
+          k = type_integer(),
+          v = type_character(),
+          arm = column(type_factor(c("zq1", "zq2")), sensitive = marked)
+        )
+      )
+    )
+  }
+  x <- Raven(k = 1:2, w = c(1, 2))
+  # The types that each dry run states, with its printed lines.
+  said <- function(marked) {
+    y <- Arms(marked)(k = c(1L, 1L), v = c("a", "b"), arm = f("zq1", "zq2"))
+    runs <- list(
+      r8dry_run(r8join(x, y, by = "k", how = "left")),
+      r8dry_run(r8pivot(y, "v", values_from = "arm", by = "k")),
+      r8dry_run(r8unpivot(y, "arm")),
+      r8dry_run(r8select(y, c("k", "arm")))
+    )
+    typed <- expect_error(
+      r8set(y, list(arm = calc(k * 2, type = type_double()))),
+      class = "r8_error"
+    )
+    computed <- expect_error(r8set(y, list(arm = calc(k * 2))))
+    c(
+      vapply(
+        runs,
+        \(d) {
+          types <- as.data.frame(d$columns)[c("type", "type_to")]
+          paste(c(unlist(types), format(d)), collapse = "\n")
+        },
+        ""
+      ),
+      conditionMessage(typed),
+      conditionMessage(computed)
+    )
+  }
+  withheld <- function(texts) {
+    expect_no_match(texts, "zq")
+    expect_match(texts, "factor of 2 levels", fixed = TRUE)
+  }
+  expect_match(said(FALSE), "zq1", fixed = TRUE)
+  withheld(said(TRUE))
+  op <- options(r8.show_values = FALSE)
+  on.exit(options(op))
+  withheld(said(FALSE))
+  # A factor of other levels, as many as before, is retyped.
+  r <- Raven(arm = f("zq1", "zq2"))
+  h <- factor(c("zq3", "zq4"))
+  d <- r8dry_run(r8set(r, list(arm = h), types = list(arm = g)))
+  columns <- as.data.frame(d$columns)
+  expect_identical(columns$change, "retyped")
+  expect_identical(columns$type_to, "factor of 2 levels")
+  expect_match(format(d), "retyped +factor \\(2 levels\\)", all = FALSE)
+  expect_no_match(paste(format(d), collapse = ""), "zq3\", \"zq4\"}")
+})
+
 test_that("a problem and a change within a map hide its names", {
   vectors <- type_btree_map(type_vec(type_double(max = 2)))
   said <- function(name, marked, value) {

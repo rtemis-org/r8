@@ -312,8 +312,10 @@ pub enum Part {
     /// where the type is a column's type or a vector or an option of one, and
     /// in R8's notation otherwise.
     FieldType(Box<FieldType>),
-    /// A field type in R8's notation ([`crate::ir::notation::notation`]).
-    Notation(Box<FieldType>),
+    /// A field type in R8's notation, with the number of a factor's levels
+    /// where the member of the part, whether its column is `sensitive`, or the
+    /// syntax withholds them ([`crate::ir::notation::column_notation`]).
+    Notation(Box<FieldType>, bool),
     /// A refusal that another part of the core words, such as the reason that
     /// the cells of a column do not read.
     Cause(String),
@@ -429,7 +431,9 @@ impl Part {
                 &crate::diagnostic::call::field_type(t)
                     .map_or_else(|| crate::ir::notation::notation(t, s), |c| s.call_line(&c)),
             ),
-            Part::Notation(t) => out.push_str(&crate::ir::notation::column_notation(t, false, s)),
+            Part::Notation(t, sensitive) => {
+                out.push_str(&crate::ir::notation::column_notation(t, *sensitive, s));
+            }
             Part::Cause(c) => out.push_str(c),
             Part::Action(a) => out.push_str(&a.text(s)),
             Part::Argument(n, value) => ticked(out, &named_argument(s, n, value)),

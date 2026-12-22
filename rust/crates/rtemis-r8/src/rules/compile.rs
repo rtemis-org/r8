@@ -1668,7 +1668,7 @@ impl Compiler<'_> {
                 // (`not_mappable_function`).
                 let found = match &f.return_type {
                     Some(ReturnType::Type(t)) => {
-                        phrase![Part::Notation(t.clone())]
+                        phrase![Part::Notation(t.clone(), false)]
                     }
                     Some(ReturnType::SelfType(_)) => phrase!["its own type"],
                     None => phrase!["no declared return type"],

@@ -449,7 +449,7 @@ fn r8_table_join_dry_run(c: OwnCall) -> Result<Robj> {
                 RView::Whole(y),
                 hy.def(),
                 call,
-                &rtemis_r8::problem::RSyntax,
+                &crate::rview::refusal_syntax(),
             )
         });
         match described {

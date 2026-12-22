@@ -1751,6 +1751,8 @@ pub struct TypedColumn<'a, A> {
     pub cells: A,
     /// Whether the table's type declares the column.
     pub declared: bool,
+    /// Whether the table's type marks the column `sensitive`.
+    pub sensitive: bool,
     /// The effective type ([`column_type`]).
     pub ty: FieldType,
     /// The facts.
@@ -1778,14 +1780,15 @@ pub fn typed_columns<'a, A: Access<'a>, C: crate::ir::Column>(
     for (i, (name, cells)) in t.columns.iter().enumerate() {
         let declared =
             crate::name_index::find_at(&index, i, name, |j| columns[j].field().name.as_str())
-                .map(|j| &columns[j].field().ty);
-        let Ok(ty) = column_type(&meta, i, name, declared, v, *cells) else {
+                .map(|j| columns[j].field());
+        let Ok(ty) = column_type(&meta, i, name, declared.map(|f| &f.ty), v, *cells) else {
             continue;
         };
         out.push(TypedColumn {
             name: name.clone(),
             cells: *cells,
             declared: declared.is_some(),
+            sensitive: declared.is_some_and(|f| f.sensitive),
             ty: ty.into_owned(),
             facts: meta.facts(i).cloned().unwrap_or_default(),
         });

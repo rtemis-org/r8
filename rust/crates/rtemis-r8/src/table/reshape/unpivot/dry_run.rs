@@ -14,7 +14,7 @@
 use super::{Checked, Source};
 use crate::access::{Access, typed_columns};
 use crate::ir::TableDef;
-use crate::ir::notation::notation;
+use crate::ir::notation::{column_notation, notation};
 
 /// What an unpivot does to a column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,7 +49,9 @@ pub struct ChangedColumn {
     pub to: String,
     /// What the unpivot does to it.
     pub change: Change,
-    /// Its type in `x`, as [`notation()`] writes it; `None` for a column
+    /// Its type in `x`, as [`column_notation()`] writes it, with the number of
+    /// the levels of a factor that the type of `x` marks `sensitive`; `None` for
+    /// a column
     /// added.
     pub ty: Option<String>,
     /// The type of its column in the result; `None` for a value column of a
@@ -93,9 +95,12 @@ pub(super) fn describe<'a, A: Access<'a>>(
     rows: usize,
     s: &dyn crate::problem::Syntax,
 ) -> UnpivotChanges {
-    let x_types: Vec<(String, String)> = typed_columns(&x_def.columns, x_def.open, x)
+    let x_types: Vec<(String, String, bool)> = typed_columns(&x_def.columns, x_def.open, x)
         .into_iter()
-        .map(|t| (t.name.into_owned(), notation(&t.ty, s)))
+        .map(|t| {
+            let ty = column_notation(&t.ty, t.sensitive, s);
+            (t.name.into_owned(), ty, t.sensitive)
+        })
         .collect();
     // The value column of each stacked column of `x`, by its place, with
     // its type.
@@ -105,9 +110,11 @@ pub(super) fn describe<'a, A: Access<'a>>(
     for col in &c.columns {
         let ty_to = match &col.source {
             Source::Repeated(_) => continue,
+            // Its levels are names of columns.
             Source::Names => Some(notation(&c.names_type, s)),
             Source::Values(v) => {
-                let ty = c.value_types[g].as_ref().map(|t| notation(t, s));
+                let marked = v.columns.iter().any(|&i| x_types[i].2);
+                let ty = (c.value_types[g].as_ref()).map(|t| column_notation(t, marked, s));
                 g += 1;
                 for &i in &v.columns {
                     stacked[i] = Some((col.name.as_str(), ty.clone()));
@@ -126,7 +133,7 @@ pub(super) fn describe<'a, A: Access<'a>>(
     let mut columns: Vec<ChangedColumn> = x_types
         .iter()
         .zip(&stacked)
-        .map(|((name, ty), into)| match into {
+        .map(|((name, ty, _), into)| match into {
             Some((to, ty_to)) => ChangedColumn {
                 column: Some(name.clone()),
                 to: to.to_string(),

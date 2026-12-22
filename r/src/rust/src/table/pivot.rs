@@ -158,7 +158,7 @@ unsafe extern "C" fn pivot_dry_run(
                     p,
                     c.fill.map(RView::Whole),
                     &*c.h.docs,
-                    &rtemis_r8::problem::RSyntax,
+                    &crate::rview::refusal_syntax(),
                 )
             }) {
                 Ok(d) => {

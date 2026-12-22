@@ -10,7 +10,7 @@
 use extendr_api::Result;
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
-use rtemis_r8::layout::{LayoutOptions, TableStyle};
+use rtemis_r8::layout::{LayoutOptions, TableStyle, withheld_notation};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::table::changes::text::text_of;
 use rtemis_r8::table::changes::{Change, ChangedColumn, ResultColumn, changes};
@@ -26,7 +26,10 @@ use extendr_ffi::{LOGICAL_ELT, R_NaString, R_xlen_t, SET_STRING_ELT, STRING_ELT}
 /// as the core decides it (`rtemis_r8::table::changes::changes()`), by
 /// position: each name and type is the string of R that holds it, the type of
 /// a column of `x` in the core's notation (`type_notations()`), and each change
-/// the core's label (`Change::name()`), one string for each label.
+/// the core's label (`Change::name()`), one string for each label. The types
+/// are compared whole, and then written with the number of a factor's levels
+/// where the type of `x` marks the column `sensitive` or
+/// `options(r8.show_values = FALSE)` holds.
 ///
 /// @param x An R8 table.
 /// @param result List: The columns of the result, in order: their names
@@ -56,6 +59,13 @@ fn r8_table_changes(x: Robj, result: List) -> Result<Robj> {
         .collect();
     let ty: Vec<Option<&str>> = ty.iter().map(Option::as_deref).collect();
     let out = changes(&names, &ty, &result);
+    // The declared columns that the type of `x` marks, few, read by name.
+    let marked: std::collections::HashSet<&str> = (h.def().columns.iter())
+        .filter(|c| c.field.sensitive)
+        .map(|c| c.name.as_str())
+        .collect();
+    let hides = crate::rview::hides_values();
+    let withheld = |c: &ChangedColumn| hides || c.column.is_some_and(|i| marked.contains(names[i]));
     let na = unsafe { R_NaString };
     let at = |v: &Robj, k: Option<usize>| k.map_or(na, |k| unsafe { STRING_ELT(v.get(), k as _) });
     let names_of = unsafe { Robj::from_sexp(h.names_of) };
@@ -67,8 +77,14 @@ fn r8_table_changes(x: Robj, result: List) -> Result<Robj> {
         &|c| at(&names_of, c.column),
         &|c| at(&to, c.to),
         &|c| label[c.change as usize],
-        &|c| at(&types, c.column),
-        &|c| at(&types_to, c.to),
+        &|c| match c.column.and_then(|k| ty[k]) {
+            Some(t) if withheld(c) => crate::construct::mkchar(&withheld_notation(t)),
+            _ => at(&types, c.column),
+        },
+        &|c| match c.to.and_then(|k| ty_to[k].as_deref()) {
+            Some(t) if withheld(c) => crate::construct::mkchar(&withheld_notation(t)),
+            _ => at(&types_to, c.to),
+        },
     ];
     let cols = pick.map(|f| {
         let v = Strings::new(out.len());

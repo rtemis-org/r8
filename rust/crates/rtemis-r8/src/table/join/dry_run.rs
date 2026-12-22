@@ -21,9 +21,10 @@ use super::ordered::{MaxDistance, MissingEndpoints, Shape, ShapeKind, condition}
 use super::{Matched, Ordered, Relationship, Side, Source, kernel};
 use crate::access::{Access, typed_columns};
 use crate::diagnostic::join_rules::JoinRules;
-use crate::ir::TableDef;
-use crate::ir::notation::notation;
+use crate::ir::notation::column_notation;
+use crate::ir::{FieldType, TableDef};
 use crate::name_index::NameIndex;
+use crate::rules::key_cells::KeyColumn;
 use crate::table::keys::MISSING_KEY;
 
 /// What a join does to a column of one of its tables.
@@ -69,8 +70,9 @@ pub struct ChangedColumn {
     pub to: Option<String>,
     /// What the join does to it.
     pub change: Change,
-    /// Its type in its table, as [`notation()`] writes it; `None` where the
-    /// type does not read.
+    /// Its type in its table, as [`column_notation()`] writes it, with the
+    /// number of the levels of a factor that a table's type marks `sensitive`;
+    /// `None` where the type does not read.
     pub ty: Option<String>,
     /// Its type in the result, `None` for a column that the result lacks.
     pub ty_to: Option<String>,
@@ -182,16 +184,26 @@ pub(super) fn describe<'a, A: Access<'a>>(
     } = m;
     let ordered =
         shape.map(|sh| ordered_changes(sh, &ordered_keys, endpoints_missing.as_ref(), call));
-    // The type of each column of a table in its table, by name.
-    let types_of = |t: A, def: &TableDef| -> Vec<(String, String)> {
+    // The type of each column of a table in its table, by name, with whether
+    // its levels are withheld: the type of its table marks the column, or that
+    // of either table marks the key.
+    type Typed = (FieldType, bool);
+    let types_of = |t: A, def: &TableDef, keys: &[KeyColumn]| -> Vec<(String, Typed)> {
         typed_columns(&def.columns, def.open, t)
             .into_iter()
-            .map(|c| (c.name.into_owned(), notation(&c.ty, s)))
+            .map(|c| {
+                let marked = c.sensitive || keys.iter().any(|k| k.sensitive && k.name == c.name);
+                (c.name.into_owned(), (c.ty, marked))
+            })
             .collect()
     };
-    let (x_types, y_types) = (types_of(x, x_def), types_of(y, y_def));
+    let (x_types, y_types) = (types_of(x, x_def, &xs.keys), types_of(y, y_def, &ys.keys));
+    let text = |t: &Option<Typed>| {
+        t.as_ref()
+            .map(|(ty, marked)| column_notation(ty, *marked, s))
+    };
     let (x_index, y_index) = (NameIndex::new(x_types.len()), NameIndex::new(y_types.len()));
-    let type_in = |(types, index): (&[(String, String)], &NameIndex), name: &str| {
+    let type_in = |(types, index): (&[(String, Typed)], &NameIndex), name: &str| {
         let at = index.find(name, |i| &types[i].0).first()?;
         Some(types[at].1.clone())
     };
@@ -208,20 +220,24 @@ pub(super) fn describe<'a, A: Access<'a>>(
     }
     // The type in the result of the column of the result `name` whose type
     // in its table is `before`.
-    let type_after = |name: &str, before: &Option<String>| {
+    let type_after = |name: &str, before: &Option<Typed>| {
         table
             .types
             .changes
             .iter()
             .find(|c| c.name == name)
-            .map(|c| notation(&c.to, s))
+            .map(|c| (c.to.clone(), c.sensitive))
             .or_else(|| before.clone())
+    };
+    // The types are compared, and not their texts, which withhold levels.
+    let same = |a: &Option<Typed>, b: &Option<Typed>| {
+        a.as_ref().map(|(ty, _)| ty) == b.as_ref().map(|(ty, _)| ty)
     };
     let mut out = Vec::with_capacity(xs.names.len() + ys.names.len());
     for (i, name) in xs.names.iter().enumerate() {
         let ty = type_in(x_types, name);
         let ty_to = type_after(name, &ty);
-        let change = if ty_to == ty {
+        let change = if same(&ty_to, &ty) {
             Change::Kept
         } else {
             Change::Retyped
@@ -235,8 +251,8 @@ pub(super) fn describe<'a, A: Access<'a>>(
             column: name.to_string(),
             to: Some(name.to_string()),
             change,
-            ty,
-            ty_to,
+            ty: text(&ty),
+            ty_to: text(&ty_to),
         });
     }
     for (j, name) in ys.names.iter().enumerate() {
@@ -248,7 +264,7 @@ pub(super) fn describe<'a, A: Access<'a>>(
                 column: name.to_string(),
                 to: None,
                 change: Change::Dropped,
-                ty,
+                ty: text(&ty),
                 ty_to: None,
             }
         } else if let Some(k) = key {
@@ -260,15 +276,15 @@ pub(super) fn describe<'a, A: Access<'a>>(
                 column: name.to_string(),
                 to: Some(to),
                 change: Change::Merged,
-                ty,
-                ty_to,
+                ty: text(&ty),
+                ty_to: text(&ty_to),
             }
         } else {
             let to = y_to[j].map_or_else(|| name.to_string(), |k| columns[k].name.clone());
             let ty_to = type_after(&to, &ty);
             let change = if to != *name {
                 Change::Renamed
-            } else if ty_to != ty {
+            } else if !same(&ty_to, &ty) {
                 Change::Retyped
             } else {
                 Change::Kept
@@ -278,8 +294,8 @@ pub(super) fn describe<'a, A: Access<'a>>(
                 column: name.to_string(),
                 to: Some(to),
                 change,
-                ty,
-                ty_to,
+                ty: text(&ty),
+                ty_to: text(&ty_to),
             }
         };
         out.push(changed);
@@ -313,8 +329,8 @@ pub(super) fn describe<'a, A: Access<'a>>(
         .map(|(a, b)| JoinKey {
             x: a.name.clone(),
             y: b.name.clone(),
-            type_x: notation(&a.ty, s),
-            type_y: notation(&b.ty, s),
+            type_x: column_notation(&a.ty, a.sensitive, s),
+            type_y: column_notation(&b.ty, b.sensitive, s),
         })
         .collect();
     Ok(JoinChanges {

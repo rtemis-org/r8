@@ -124,6 +124,40 @@
             "description": ""
           }
         ]
+      },
+      {
+        "kind": "table",
+        "name": "Marked",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "visit",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "arm",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "zq1",
+                "zq2"
+              ]
+            },
+            "description": "",
+            "sensitive": true
+          }
+        ]
       }
     ]
   },
@@ -1960,6 +1994,110 @@
       },
       "expect": {
         "refused": "pivot_fill"
+      }
+    },
+    {
+      "id": "pivot-dry-run-withholds-the-levels-of-a-marked-column",
+      "description": "A value column that the table's type marks `sensitive` has the number of its levels in the description, as the new columns of its cells have.",
+      "op": "pivot",
+      "type": "pv::Marked",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          1,
+          2
+        ],
+        "visit": [
+          "v1",
+          "v2",
+          "v1"
+        ],
+        "arm": [
+          "zq1",
+          "zq2",
+          "zq1"
+        ]
+      },
+      "options": {
+        "names_from": "visit",
+        "values_from": [
+          "arm"
+        ],
+        "by": [
+          "id"
+        ]
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            2
+          ],
+          "v1": [
+            "zq1",
+            "zq1"
+          ],
+          "v2": [
+            "zq2",
+            null
+          ]
+        },
+        "optional": [
+          [
+            "v2",
+            "arm"
+          ]
+        ],
+        "dry_run": {
+          "rows": 3,
+          "rows_after": 2,
+          "columns": [
+            {
+              "column": "id",
+              "to": "id",
+              "change": "kept",
+              "type": "integer",
+              "type_to": "integer"
+            },
+            {
+              "column": "visit",
+              "to": null,
+              "change": "names",
+              "type": "character",
+              "type_to": null
+            },
+            {
+              "column": "arm",
+              "to": null,
+              "change": "spread",
+              "type": "factor of 2 levels",
+              "type_to": null
+            },
+            {
+              "column": null,
+              "to": "v1",
+              "change": "added",
+              "type": null,
+              "type_to": "factor of 2 levels"
+            },
+            {
+              "column": null,
+              "to": "v2",
+              "change": "added",
+              "type": null,
+              "type_to": "factor of 2 levels or null"
+            }
+          ],
+          "names": [
+            "v1",
+            "v2"
+          ],
+          "cells": 4,
+          "cells_absent": 1,
+          "by_default": false,
+          "rules": []
+        }
       }
     }
   ]
