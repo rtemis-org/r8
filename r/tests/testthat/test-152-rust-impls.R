@@ -792,6 +792,12 @@ test_that("a value that no codec has checked is checked once, at its first use, 
       "for (s in names(made)) say(s, 'default', why(new_struct('D', fields = list(c = field(Count, default = made[[s]](1233L)), k = type_integer()))(k = 1L)), why(new_struct('D', fields = list(c = field(Count, default = made[[s]](1234L)), k = type_integer()))(k = 1L)))",
       "for (s in names(bags)) say(s, 'bag default', why(new_struct('E', fields = list(b = field(Bag, default = bags[[s]](1233L)), k = type_integer()))(k = 1L)), why(new_struct('E', fields = list(b = field(Bag, default = bags[[s]](1234L)), k = type_integer()))(k = 1L)))",
       "for (s in names(made)) say(s, 'compiled', why(count_n(c = made[[s]](1233L))), count_n(c = made[[s]](1234L)))",
+      # The result of a typed function, and the argument of an option.
+      "back <- new_function('back', function() v, return_type = Count); maybe <- new_function('maybe', function(c = arg(optional(Count))) c$n)",
+      "for (s in names(made)) {",
+      "  v <- made[[s]](1233L); refused <- c(why(back()), why(maybe(v))); v <- made[[s]](1234L); w <- made[[s]](1234L)",
+      "  say(s, 'typed', refused, ran(back()), ran(back()), ran(maybe(w)), ran(maybe(w)))",
+      "}",
       # A value built in the session is checked by its construction.
       "say('built', ran(r8validate(four)), ran(Bag(c = four, k = 1L)))",
       # Another holder of one value has it checked.
@@ -868,6 +874,10 @@ test_that("a value that no codec has checked is checked once, at its first use, 
       info = info
     )
     expect_true(paste(s, "compiled refused 1234 ") %in% out, info = info)
+    expect_true(
+      paste(s, "typed refused refused 1 0 1 0 ") %in% out,
+      info = info
+    )
   }
   expect_true("built 0 0 " %in% out, info = info)
   expect_true("shared 1 0 " %in% out, info = info)

@@ -221,6 +221,18 @@ impl Test {
         }
     }
 
+    /// `x -> bool`: whether `x`, a value that no codec has checked, such as one
+    /// that `readRDS()` gave, passes once the codecs on which it depends admit
+    /// it (`crate::value::admit()`), as a value made in the session does,
+    /// without the validator. `false` for every other object, and for a refused
+    /// value, whose refusal the validator states from one more run of the codec.
+    /// spec: R8/class-system#checks-at-a-call
+    fn passes_admitted(&self, x: SEXP) -> bool {
+        crate::value::is_unchecked(x)
+            && matches!(crate::value::admit(x), crate::value::Admission::Admitted)
+            && self.run(x) == PASS
+    }
+
     /// Records the type of `x`, which the validator admitted.
     fn admit(&self, x: SEXP) {
         match self {
@@ -1345,7 +1357,7 @@ fn validate_arguments(
         .slots
         .iter()
         .map(|s| (s, unsafe { VECTOR_ELT(list, s.at as isize) }))
-        .filter(|(s, x)| s.run(*x) == CHECK)
+        .filter(|(s, x)| s.run(*x) == CHECK && !s.test.passes_admitted(*x))
         .collect();
     let mut errors: Vec<ValueError> = Vec::new();
     let mut changes: Vec<Change> = Vec::new();
@@ -1511,6 +1523,7 @@ impl CallChecks {
         }
         let stored = match outcome {
             PASS => return Ok(()),
+            CHECK if test.passes_admitted(x) => return Ok(()),
             TO_INTEGER => unsafe { extendr_ffi::Rf_ScalarInteger(*REAL(x) as i32) },
             TO_DOUBLE => unsafe { Rf_ScalarReal(f64::from(*INTEGER(x))) },
             _ => {
@@ -1644,6 +1657,9 @@ fn r8_check_result(key: Robj, tuple: crate::utf8::Utf8, value: Robj) -> Result<R
             _ => return Ok(().into()),
         };
         let x = unsafe { value.get() };
+        if test.passes_admitted(x) {
+            return Ok(().into());
+        }
         let docs = crate::declare::registry().snapshot();
         let checked = check_value(x, ty, &docs, None);
         if !checked.errors.is_empty() {
