@@ -263,6 +263,29 @@ method_call <- function(
 } # /R8::method_call
 
 
+# %% observed_existing ----
+#' What R observes of the function that has a method's name
+#'
+#' @param name Character: The method's name.
+#' @param env Environment: Where the method is declared.
+#'
+#' @return List, as the core's builders read it, of the function that
+#'   `existing_generic()` finds: its `package`, and `generic`, what
+#'   `observed_generic()` gives; or `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+observed_existing <- function(name, env) {
+  existing <- existing_generic(name, env)
+  if (!is.null(existing)) {
+    list(
+      package = existing[["package"]],
+      generic = observed_generic(existing[["fn"]])
+    )
+  }
+} # /R8::observed_existing
+
+
 # %% trait_call ----
 #' What R observes of a call of `new_trait()`
 #'
@@ -273,8 +296,7 @@ method_call <- function(
 #' @return List, as the core's builder of traits reads it: the arguments;
 #'   `namespace` (`observed_namespace()`); and `methods`, for each a list of
 #'   `method`, or `NULL` for an object that is no call of `trait_method()`;
-#'   `existing`, the function that has its name in the base packages or the
-#'   imports, as `observed_generic()` gives it, with its `package`; and
+#'   `existing`, the function that has its name (`observed_existing()`); and
 #'   `masked`, a function of base R that its generic's body calls and the
 #'   environment of its parameters masks (`masked_base_name()`).
 #'
@@ -283,15 +305,9 @@ method_call <- function(
 trait_call <- function(name, methods, description, tag, required_fields, env) {
   observed <- function(tm, m) {
     p <- if (inherits(tm, "r8_trait_method")) tm[["params"]]
-    existing <- if (!is.na(m) && nzchar(m)) existing_generic(m, env)
     list(
       method = if (inherits(tm, "r8_trait_method")) tm,
-      existing = if (!is.null(existing)) {
-        list(
-          package = existing[["package"]],
-          generic = observed_generic(existing[["fn"]])
-        )
-      },
+      existing = if (!is.na(m) && nzchar(m)) observed_existing(m, env),
       masked = if (inherits(p, "r8_params")) masked_base_name(p[["env"]])
     )
   }

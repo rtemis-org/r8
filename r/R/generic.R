@@ -452,6 +452,102 @@ generic <- function(
 } # /R8::generic
 
 
+# %% generic_call ----
+#' What R observes of a call of `generic()`
+#'
+#' @param name,params,description,dispatch,return_type,rules The arguments of
+#'   [generic()], as given.
+#' @param env Environment: Where the generic is declared.
+#'
+#' @return List, as the core's builder of generics reads it: `name`;
+#'   `namespace` (`observed_namespace()`); `method`, the other arguments
+#'   (`method_call()`); `existing`, the function of another package that has the
+#'   name (`observed_existing()`); and `masked` (`masked_base_name()`). R8 binds
+#'   its own generics under the prefix `r8`, so that none of its names shadows a
+#'   function.
+#'
+#' @keywords internal
+#' @noRd
+generic_call <- function(
+  name,
+  params,
+  description,
+  dispatch,
+  return_type,
+  rules,
+  env
+) {
+  named <- is.character(name) && length(name) == 1L && !is.na(name)
+  own <- identical(environmentName(topenv(env)), "R8")
+  list(
+    name = name,
+    namespace = observed_namespace(env),
+    method = method_call(
+      params,
+      description,
+      NULL,
+      FALSE,
+      dispatch,
+      return_type,
+      rules
+    ),
+    existing = if (named && nzchar(name) && !own) observed_existing(name, env),
+    masked = if (inherits(params, "r8_params")) {
+      masked_base_name(params[["env"]])
+    }
+  )
+} # /R8::generic_call
+
+
+# %% implement_call ----
+#' What R observes of a call of `implement()`
+#'
+#' @param given List: The generic and the types, as given.
+#' @param return_type The return type, as given.
+#' @param value The method, as given.
+#' @param env Environment: Where the method is declared.
+#'
+#' @return List, as the core reads it (`r8_implement()`): `converter`, whether
+#'   the generic is one of `r8converter()`; `generic` (`observed_generic()`);
+#'   for each type `names`, `""` for one by position, `kinds`, which is
+#'   `"null"`, `"type"` for an R8 type, `"class"` for a field type or a class of
+#'   another system, or `"other"`, and `types`, the name of an R8 type;
+#'   `returns`, whether a return type is given; `impl`, the method
+#'   (`observed_impl()`); and `namespace` (`observed_namespace()`).
+#'
+#' @keywords internal
+#' @noRd
+implement_call <- function(given, return_type, value, env) {
+  generic <- if (length(given) > 0L) given[[1L]]
+  types <- given[-1L]
+  is_type <- vapply(types, inherits, NA, "r8_type")
+  kind <- function(x) {
+    if (is.null(x)) {
+      "null"
+    } else if (inherits(x, "r8_type")) {
+      "type"
+    } else if (is_position(x)) {
+      "class"
+    } else {
+      "other"
+    }
+  }
+  type_names <- character(length(types))
+  type_names[is_type] <- vapply(types[is_type], attr, "", "r8_name")
+  converter <- inherits(generic, "r8_converter")
+  list(
+    converter = converter,
+    generic = if (!converter) observed_generic(generic),
+    names = names(types) %||% character(length(types)),
+    kinds = vapply(types, kind, ""),
+    types = type_names,
+    returns = !is.null(return_type),
+    impl = observed_impl(value),
+    namespace = observed_namespace(env)
+  )
+} # /R8::implement_call
+
+
 # %% check_generic_trait ----
 #' Refuse a generic whose trait name another generic's trait holds
 #'

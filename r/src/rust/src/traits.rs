@@ -1,16 +1,18 @@
-//! The calls of `trait_method()` and `new_trait()`, as R observes them, to the
-//! specifications of the core's builder of traits
-//! (`rtemis_r8::ir::build::trait_def()`), and what R binds for each method.
+//! The calls of `trait_method()`, `new_trait()`, `generic()`, and
+//! `implement()`, as R observes them, to the specifications of the core's
+//! builders (`rtemis_r8::ir::build`), and what R binds for each.
 //! spec: R8/class-system#traits
 
 use extendr_api::prelude::*;
 use extendr_ffi::{SEXP, SEXPTYPE};
+use rtemis_r8::ir::TraitDef;
 use rtemis_r8::ir::build::{
-    DispatchSpec, ExistingFunction, GenericIdentity, ImplFormal, ImplFunction, Instruction,
-    Members, MethodParams, MethodSpec, Observed, RFunction, RFunctionKind, ReturnSpec,
-    TraitMethodSpec, TraitSpec, TypeSpec, check_method, trait_def,
+    BuiltDeclaration, DispatchSpec, ExistingFunction, GenericIdentity, GenericSpec, GivenPosition,
+    ImplFormal, ImplFunction, ImplementGeneric, ImplementSpec, Implemented, Instruction, Members,
+    MethodParams, MethodSpec, Observed, RFunction, RFunctionKind, ReturnSpec, TraitMethodSpec,
+    TraitSpec, TypeSpec, check_method, generic_def, implement, trait_def,
 };
-use rtemis_r8::name::{Name, QualifiedName};
+use rtemis_r8::name::{MethodName, Name, QualifiedName};
 
 use crate::builders::{
     Raised, generic_identity, namespace_spec, refused_call, rules_spec, text_spec, type_kind,
@@ -135,10 +137,57 @@ fn r8_check_method(call: Robj) -> Robj {
     }
 }
 
+/// `(namespace, name) -> qualified name`: that of a declaration, where both are
+/// names; the core refuses each of the two that is none under its own code.
+fn qualified(namespace: &Option<String>, name: Option<&str>) -> String {
+    let namespace = namespace.as_deref().and_then(|n| Name::new(n).ok());
+    let name = name.and_then(|n| Name::new(n).ok());
+    namespace
+        .zip(name)
+        .map(|(namespace, name)| QualifiedName { namespace, name }.to_string())
+        .unwrap_or_default()
+}
+
+/// `(built trait, namespace, package) -> what R binds`: registers the trait
+/// that a builder gives, with the claim of its namespace for `package`.
+fn declared(
+    built: BuiltDeclaration<TraitDef>,
+    namespace: &Option<String>,
+    package: Option<String>,
+) -> extendr_api::Result<Robj> {
+    let dispatch: Vec<Robj> = (built.decl.methods.iter())
+        .map(|m| {
+            let names: Vec<&str> = m.param_names().collect();
+            let on = m.dispatch_positions().into_iter().map(|i| names[i]);
+            Robj::from(on.collect::<Vec<_>>())
+        })
+        .collect();
+    let mapped: Vec<bool> = (built.instructions.iter())
+        .map(|i| matches!(i, Instruction::MapGeneric { .. }))
+        .collect();
+    let qname = qualified(namespace, Some(built.decl.name.as_str()));
+    // The builder checked the namespace.
+    let Some(Ok(namespace)) = namespace.as_deref().map(Name::new) else {
+        unreachable!()
+    };
+    let package = package.unwrap_or_default();
+    let refusal = crate::declare::declare_trait_for(&namespace, &package, built.decl)?;
+    if !is_null(unsafe { refusal.get() }) {
+        return Ok(refusal);
+    }
+    Ok(list!(
+        qname = qname,
+        namespace = namespace.to_string(),
+        mapped = mapped,
+        dispatch = List::from_values(dispatch)
+    )
+    .into())
+}
+
 /// `call -> what R binds`: declares the trait of a call of `new_trait()`
 /// (`rtemis_r8::ir::build::trait_def()`) and registers it with the claim of its
 /// namespace.
-/// spec: R8/class-system#traits
+/// spec: R8/class-system#traits-equality-and-conformance-in-r
 ///
 /// @param call List: The call, as `trait_call()` observes it.
 /// @return List: `qname`, the trait's qualified name; `namespace`; and for each
@@ -183,45 +232,107 @@ fn r8_new_trait(call: Robj) -> extendr_api::Result<Robj> {
         required_fields: required_fields(of("required_fields"), &*snapshot),
         tag: (!is_null(tag)).then(|| text_spec(tag)),
     };
-    let package = spec.namespace.package.clone().unwrap_or_default();
-    // The core refuses each of the two that is no name under its own code.
-    let of_name = |s: &Option<String>| s.as_deref().and_then(|s| Name::new(s).ok());
-    let q = of_name(&spec.namespace.name)
-        .zip(of_name(&spec.name))
-        .map(|(namespace, name)| QualifiedName { namespace, name });
-    let qname = q.as_ref().map(ToString::to_string).unwrap_or_default();
-    let built = match trait_def(spec, Observed::R, &*snapshot) {
-        Ok(built) => built,
-        Err(refusals) => return Ok(refused_call(&qname, &refusals, &raised)),
-    };
-    let dispatch: Vec<Robj> = (built.decl.methods.iter())
-        .map(|m| {
-            let names: Vec<&str> = m.param_names().collect();
-            let on = m.dispatch_positions().into_iter().map(|i| names[i]);
-            Robj::from(on.collect::<Vec<_>>())
-        })
-        .collect();
-    let mapped: Vec<bool> = (built.instructions.iter())
-        .map(|i| matches!(i, Instruction::MapGeneric { .. }))
-        .collect();
-    let Some(QualifiedName { namespace, .. }) = q else {
-        unreachable!()
-    };
-    let refusal = crate::declare::declare_trait_for(&namespace, &package, built.decl)?;
-    if !is_null(unsafe { refusal.get() }) {
-        return Ok(refusal);
+    let (ns, package) = (spec.namespace.name.clone(), spec.namespace.package.clone());
+    let qname = qualified(&ns, spec.name.as_deref());
+    match trait_def(spec, Observed::R, &*snapshot) {
+        Ok(built) => declared(built, &ns, package),
+        Err(refusals) => Ok(refused_call(&qname, &refusals, &raised)),
     }
-    Ok(list!(
-        qname = qname,
-        namespace = namespace.to_string(),
-        mapped = mapped,
-        dispatch = List::from_values(dispatch)
-    )
-    .into())
+}
+
+/// `call -> what R binds`: declares the trait of a call of `generic()`
+/// (`rtemis_r8::ir::build::generic_def()`) and registers it with the claim of
+/// its namespace.
+/// spec: R8/class-system#generics-and-methods-in-r
+///
+/// @param call List: The call, as `generic_call()` observes it.
+/// @return List: As `r8_new_trait()` gives it, for the generic's one method.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_new_generic(call: Robj) -> extendr_api::Result<Robj> {
+    let call = unsafe { call.get() };
+    let of = |key: &str| member(call, key);
+    let mut raised = Raised::new();
+    let snapshot = crate::declare::snapshot()?;
+    let method = of("method");
+    let params = specs_of(member(method, "params"), type_value);
+    let spec = GenericSpec {
+        name: one_string(of("name")),
+        namespace: namespace_spec(of("namespace")),
+        method: method_spec(method, &params, &mut raised, type_value),
+        existing: existing_function(of("existing")),
+        masked: one_string(of("masked")),
+    };
+    let (ns, package) = (spec.namespace.name.clone(), spec.namespace.package.clone());
+    let method = spec.name.as_deref().map(MethodName::new);
+    let trait_name = method.and_then(|m| m.ok()).map(|m| m.host_identifier());
+    let qname = qualified(&ns, trait_name.as_deref());
+    match generic_def(spec, Observed::R, &*snapshot) {
+        Ok(built) => declared(built, &ns, package),
+        Err(refusals) => Ok(refused_call(&qname, &refusals, &raised)),
+    }
+}
+
+/// What a call of `implement()` declares (`rtemis_r8::ir::build::implement()`).
+///
+/// @param call List: The call, as `implement_call()` observes it.
+/// @return List: `kind`, which is `"conversion"`; `"trait"`, with `trait_name`
+///   and `method`; or `"s3"`, with `name`, `package`, `""` for a generic made
+///   outside a package, and `type_name`; or the `r8_refused` list of the
+///   refusal.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_implement(call: Robj) -> Robj {
+    let call = unsafe { call.get() };
+    let of = |key: &str| member(call, key);
+    let position = |(kind, name): (String, String)| match kind.as_str() {
+        "null" => GivenPosition::Null,
+        "class" => GivenPosition::Class,
+        "type" => QualifiedName::parse(&name).map_or(GivenPosition::Other, GivenPosition::Type),
+        _ => GivenPosition::Other,
+    };
+    let given = names_of(of("kinds")).into_iter().zip(names_of(of("types")));
+    let names = names_of(of("names")).into_iter();
+    let names = names.map(|n| (!n.is_empty()).then_some(n));
+    let spec = ImplementSpec {
+        generic: if is_true(of("converter")) {
+            ImplementGeneric::Converter
+        } else {
+            ImplementGeneric::Generic(generic_identity(of("generic")))
+        },
+        types: names.zip(given.map(position)).collect(),
+        returns: is_true(of("returns")),
+        method: impl_function(of("impl")),
+        namespace: namespace_spec(of("namespace")),
+    };
+    let snapshot = crate::declare::registry().snapshot();
+    match implement(&spec, &*snapshot) {
+        Ok(Implemented::Conversion) => list!(kind = "conversion").into(),
+        Ok(Implemented::Impl { trait_name, method }) => {
+            let trait_name = trait_name.to_string();
+            list!(kind = "trait", trait_name = trait_name, method = method).into()
+        }
+        Ok(Implemented::S3Method {
+            name,
+            package,
+            type_name,
+        }) => list!(
+            kind = "s3",
+            name = name,
+            package = package.unwrap_or_default(),
+            type_name = type_name.to_string()
+        )
+        .into(),
+        Err(e) => refused_call("", &[e], &Raised::new()),
+    }
 }
 
 extendr_module! {
     mod traits;
     fn r8_check_method;
     fn r8_new_trait;
+    fn r8_new_generic;
+    fn r8_implement;
 }

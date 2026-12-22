@@ -428,3 +428,177 @@ test_that("the text of a generic is styled in every output type and wraps at the
     )
   })
 })
+
+test_that("the core's builder gives the declaration of generic()", {
+  calls <- list(
+    describe = quote(generic(
+      "describe",
+      params(x, y, "*", n = arg(type_integer(), 1L)),
+      description = "Describes.",
+      dispatch = c("y", "x"),
+      return_type = "Self",
+      rules = list(rule(n > 0L))
+    )),
+    with_level = quote(generic("level<-", params(x, value)))
+  )
+  for (name in names(calls)) {
+    declare_in("corebuilt2", eval(calls[[name]]))
+    qname <- paste0("corebuilt2::", name)
+    record <- r8_trait_record(qname)
+    built <- built_in_core("corebuilt2", calls[[name]])
+    expect_identical(built[["qname"]], qname)
+    expect_identical(r8_trait_record(qname), record)
+  }
+  expect_identical(built[["dispatch"]], list("x"))
+})
+
+test_that("the core's builder refuses a generic as generic() does", {
+  declare_in("corerefused2", generic("level<-", params(x, value)))
+  expect_refused_alike(
+    "corerefused2",
+    list(
+      quote(generic("a.b", params(x))),
+      quote(generic(1, params(x))),
+      quote(generic("default", params(x))),
+      quote(generic("g", "x")),
+      quote(generic("g<-", params(x))),
+      quote(generic("levels<-", params(x, value))),
+      quote(generic("summary", params(object))),
+      quote(generic("nrow", params(x))),
+      quote(generic("with_level", params(x))),
+      quote(generic("g", params(value))),
+      quote(generic("g", params(x), dispatch = "y")),
+      quote(generic("g", params(x), return_type = "Other")),
+      quote(generic("g", params(x), rules = 1)),
+      quote(generic("g", params(x, n = arg(type_integer(), 1.5)))),
+      quote(generic(
+        "g",
+        params(x, n = arg(type_integer(), 0L)),
+        rules = list(
+          rule(n > 0L)
+        )
+      )),
+      quote({
+        `if` <- function(...) NULL
+        generic("g", params(x))
+      })
+    )
+  )
+})
+
+test_that("a refused generic leaves its namespace free", {
+  testthat::local_mocked_bindings(
+    declaring_package = function(env) "pkgA",
+    .package = "R8"
+  )
+  masked <- quote({
+    `if` <- function(...) NULL
+    generic("g", params(x))
+  })
+  expect_error(
+    built_in_core("corefree", masked),
+    class = "r8_error_base_masked"
+  )
+  expect_identical(r8_namespace_owner("corefree"), "")
+})
+
+test_that("the core reads what a call of implement() declares", {
+  parts <- declare_in("coreimpl", {
+    list(A = new_struct("A"), g = generic("describe", params(x)))
+  })
+  # The value of the replacement is what the core gives.
+  reads <- function(call) {
+    built_in_core(
+      "coreimpl",
+      substitute(
+        {
+          g <- G
+          A <- TYPE
+          describe <- g
+          CALL
+          describe
+        },
+        list(G = parts[["g"]], TYPE = parts[["A"]], CALL = call)
+      )
+    )
+  }
+  expect_identical(
+    reads(quote(implement(describe, A) <- function(x) 1)),
+    list(kind = "trait", trait_name = "coreimpl::describe", method = "describe")
+  )
+  s3 <- function(generic, method) {
+    reads(substitute(
+      {
+        describe <- F
+        implement(describe, A) <- M
+      },
+      list(F = generic, M = method)
+    ))
+  }
+  expect_identical(
+    s3(quote(summary), quote(function(object, ...) 1)),
+    list(
+      kind = "s3",
+      name = "summary",
+      package = "base",
+      type_name = "coreimpl::A"
+    )
+  )
+  # `[` states no formals, so that a method of any fits it.
+  expect_identical(
+    s3(quote(base::`[`), quote(function(x, i) x))[["name"]],
+    "["
+  )
+  expect_identical(
+    s3(quote(r8converter(A)), quote(function(x) x)),
+    list(kind = "conversion")
+  )
+})
+
+test_that("the core refuses a call of implement() as R's code does", {
+  A <- declare_in("coreimpl2", new_struct("A"))
+  calls <- list(
+    quote(implement(g, NULL) <- function(object, ...) 1),
+    quote(implement(g, list()) <- function(object, ...) 1),
+    quote(implement(g, "data.frame") <- function(object, ...) 1),
+    quote(implement(g, A, A) <- function(object, ...) 1),
+    quote(implement(g, object = A) <- function(object, ...) 1),
+    quote(implement(g, A) <- function(x, ...) 1),
+    quote(implement(g, A) <- 1),
+    quote(implement(g, A, return_type = "Self") <- function(object, ...) 1)
+  )
+  others <- lapply(
+    alist(1, nrow, sum, r8convert, methods::show, `$`, function(x) x),
+    function(g) {
+      substitute(
+        {
+          g <- G
+          implement(g, A) <- function(x) 1
+        },
+        list(G = g)
+      )
+    }
+  )
+  calls <- lapply(calls, function(call) {
+    substitute(
+      {
+        A <- TYPE
+        g <- summary
+        CALL
+      },
+      list(TYPE = A, CALL = call)
+    )
+  })
+  others <- lapply(others, function(call) {
+    substitute(
+      {
+        A <- TYPE
+        CALL
+      },
+      list(TYPE = A, CALL = call)
+    )
+  })
+  expect_refused_alike("coreimpl2", c(calls, others))
+  # A method for the type of another namespace.
+  expect_refused_alike("coreimpl3", calls[6L])
+})

@@ -3256,7 +3256,7 @@ r8_check_method <- function(call) .Call(wrap__r8_check_method, call)
 #' `call -> what R binds`: declares the trait of a call of `new_trait()`
 #' (`rtemis_r8::ir::build::trait_def()`) and registers it with the claim of its
 #' namespace.
-#' spec: R8/class-system#traits
+#' spec: R8/class-system#traits-equality-and-conformance-in-r
 #'
 #' @param call List: The call, as `trait_call()` observes it.
 #' @return List: `qname`, the trait's qualified name; `namespace`; and for each
@@ -3266,6 +3266,28 @@ r8_check_method <- function(call) .Call(wrap__r8_check_method, call)
 #' @keywords internal
 #' @noRd
 r8_new_trait <- function(call) .Call(wrap__r8_new_trait, call)
+
+#' `call -> what R binds`: declares the trait of a call of `generic()`
+#' (`rtemis_r8::ir::build::generic_def()`) and registers it with the claim of
+#' its namespace.
+#' spec: R8/class-system#generics-and-methods-in-r
+#'
+#' @param call List: The call, as `generic_call()` observes it.
+#' @return List: As `r8_new_trait()` gives it, for the generic's one method.
+#' @keywords internal
+#' @noRd
+r8_new_generic <- function(call) .Call(wrap__r8_new_generic, call)
+
+#' What a call of `implement()` declares (`rtemis_r8::ir::build::implement()`).
+#'
+#' @param call List: The call, as `implement_call()` observes it.
+#' @return List: `kind`, which is `"conversion"`; `"trait"`, with `trait_name`
+#'   and `method`; or `"s3"`, with `name`, `package`, `""` for a generic made
+#'   outside a package, and `type_name`; or the `r8_refused` list of the
+#'   refusal.
+#' @keywords internal
+#' @noRd
+r8_implement <- function(call) .Call(wrap__r8_implement, call)
 
 #' The stylesheet of the html classes mode: the rules of `theme`, and
 #' those of R8's light and dark themes that differ from them, for the roles

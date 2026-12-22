@@ -367,58 +367,6 @@ test_that("a trait's required fields are checked against each implementor", {
   })
 })
 
-# The code `code` where a trait is declared by the core's builder: its calls of
-# `trait_method()` and `new_trait()` observe their arguments, and the core
-# checks and registers what they give.
-built_in_core <- function(ns, code) {
-  trait_method <- function(
-    params,
-    ...,
-    description = "",
-    default_impl = NULL,
-    stochastic = FALSE,
-    dispatch = NULL,
-    return_type = NULL,
-    rules = list()
-  ) {
-    call <- method_call(
-      params,
-      description,
-      default_impl,
-      stochastic,
-      dispatch,
-      return_type,
-      rules
-    )
-    unwrap_declared(r8_check_method(call))
-    call
-  }
-  new_trait <- function(
-    name,
-    ...,
-    methods = list(),
-    description = "",
-    tag = NULL,
-    required_fields = list()
-  ) {
-    unwrap_declared(r8_new_trait(trait_call(
-      name,
-      methods,
-      description,
-      tag,
-      required_fields,
-      parent.frame()
-    )))
-  }
-  env <- list2env(
-    list(trait_method = trait_method, new_trait = new_trait),
-    envir = new.env(parent = globalenv())
-  )
-  op <- options(r8.namespace = ns)
-  on.exit(options(op))
-  eval(code, env)
-}
-
 test_that("the core's builder gives the declaration of new_trait()", {
   calls <- list(
     Empty = quote(new_trait("Empty")),
@@ -520,16 +468,7 @@ test_that("the core's builder refuses a trait as new_trait() does", {
     ),
     t(tag = "a", required_fields = quote(list(a = type_double())))
   )
-  for (call in calls) {
-    refused <- function(expr) {
-      e <- tryCatch(expr, error = identity)
-      list(class(e), sub(" *at 0x[0-9a-f]+", "", conditionMessage(e)))
-    }
-    by_r <- refused(declare_in("corerefused", eval(call)))
-    by_core <- refused(built_in_core("corerefused", call))
-    expect_true("error" %in% by_r[[1L]], info = deparse1(call))
-    expect_identical(by_core, by_r, info = deparse1(call))
-  }
+  expect_refused_alike("corerefused", calls)
 })
 
 test_that("a masked function refuses a trait before it is registered", {
