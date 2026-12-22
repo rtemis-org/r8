@@ -356,6 +356,24 @@ test_that("a refused declaration leaves its namespace to another package", {
   expect_identical(R8:::r8_namespace_owner("claimrefused"), "")
   declare_from("pkgB", type_double())
   expect_identical(R8:::r8_namespace_owner("claimrefused"), "pkgB")
+  # So does a refused function, whose accepted declaration claims it.
+  function_from <- function(package, fn) {
+    testthat::local_mocked_bindings(
+      declaring_package = function(env) package,
+      .package = "R8"
+    )
+    declare_in(
+      "claimfunction",
+      new_function("f", fn)
+    )
+  }
+  expect_error(
+    function_from("pkgA", function(x = arg(type_double(), "a")) x),
+    class = "r8_error_declaration_failed"
+  )
+  expect_identical(R8:::r8_namespace_owner("claimfunction"), "")
+  function_from("pkgB", function(x = arg(type_double(), 1)) x)
+  expect_identical(R8:::r8_namespace_owner("claimfunction"), "pkgB")
   # The refusal of the namespace comes before the declaration's problems.
   expect_error(
     declare_from("pkgA", "double"),

@@ -745,37 +745,29 @@ fn constant_value(r: &mut Reader, e: SEXP) -> (DefaultValue<RView<'static>>, Opt
     (value, Some(v))
 }
 
-/// The parameters of a generic, a trait method, or a typed function.
+/// The parameters that the arguments of `params()` declare, those of a generic
+/// or a trait method, whose first is dispatched on.
 ///
-/// @param x Pairlist or list: A function's formals, or the arguments of
-///   `params()` unevaluated, by name.
+/// @param x List: The arguments of `params()` unevaluated, by name.
 /// @param env Environment: Where the parameters are declared.
 /// @param reader List: The helpers that `param_reader()` gives.
-/// @param generic Logical: The parameters are a generic's, whose first is
-///   dispatched on; a function's may be none, and begin with `...`.
-/// @param formals Logical: `x` is a function's formals.
 /// @return An `r8_params`; the `r8_refused` list of the first refusal; or the
 ///   condition that R raised at it, or the interrupt that ended the reading.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_read_params(x: Robj, env: Robj, reader: Robj, generic: bool, formals: bool) -> Robj {
+fn r8_read_params(x: Robj, env: Robj, reader: Robj) -> Robj {
     let c = match capture(
         unsafe { x.get() },
         unsafe { env.get() },
         unsafe { reader.get() },
-        formals,
+        false,
         type_kind,
     ) {
         Ok(c) => c,
         Err(interrupt) => return interrupt,
     };
-    let of = if generic {
-        ParamsOf::Method
-    } else {
-        ParamsOf::Function
-    };
-    match check_params(&c.spec, of, Observed::R) {
+    match check_params(&c.spec, ParamsOf::Method, Observed::R) {
         Ok(boundary) => params_list(&c, boundary),
         Err(refusals) => refused_call("", &refusals, &c.raised),
     }

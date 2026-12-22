@@ -49,7 +49,7 @@
 1	r/R/file_utils.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 3	r/R/file_write.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 1	r/R/format.R
-9	r/R/function.R
+3	r/R/function.R
 15	r/R/generate.R
 36	r/R/generic.R
 5	r/R/identity.R

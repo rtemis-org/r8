@@ -472,76 +472,14 @@ test_that("the first refused part of a declaration gives the refusal", {
   expect_identical(conditionMessage(observed[["rules"]]), "no rules")
 })
 
-test_that("the core builds the declaration that new_function() registers", {
-  # The declarations are made outside any package's namespace.
-  outside <- new.env(parent = globalenv())
-  # `built()`: what the core's builder gives for the arguments of a call.
-  built <- function(name, fn, ...) {
-    args <- utils::modifyList(
-      list(
-        name = name,
-        fn = fn,
-        rules = list(),
-        return_type = NULL,
-        description = "",
-        typed = "mixed",
-        env = outside
-      ),
-      list(...)
-    )
-    out <- r8_new_function(do.call(function_call, args), param_reader())
-    if (inherits(out, "condition")) {
-      stop(out)
-    }
-    unwrap(out)
-  }
+test_that("the core refuses a call of new_function() before it registers anything", {
   op <- options(r8.namespace = "fn8")
   on.exit(options(op))
-  cases <- list(
-    plain = list(fn = function(x, y = length(x)) x),
-    none = list(fn = function() 1),
-    typed = list(
-      fn = function(
-        x = arg(type_vec(type_double()), description = "The values."),
-        ...,
-        lo = arg(type_double(), 0),
-        n = arg(type_integer(), NULL, description = "The length of `x`."),
-        w = arg(optional(type_vec(type_double()))),
-        by = arg(default = "a")
-      ) {
-        x
-      },
-      rules = list(low = rule(lo <= 1)),
-      return_type = type_vec(type_double()),
-      description = "Clips."
-    ),
-    closed = list(
-      fn = function(x, ..., n = arg(type_double(na = TRUE), NA)) {
-        if (...length() > 0L) {
-          .refuse_dots(...)
-        }
-        x
-      }
-    )
-  )
-  for (name in names(cases)) {
-    args <- c(list(name = name), cases[[name]])
-    f <- do.call(new_function, args, envir = outside)
-    qname <- paste0("fn8::", name)
-    record <- r8_function_record(qname)
-    out <- do.call(built, args)
-    expect_identical(r8_function_record(qname), record, label = name)
-    expect_identical(out[["qname"]], qname)
-    expect_false(out[["rust"]])
-    expect_identical(
-      formals(f),
-      as.pairlist(with_stored_defaults(out[["params"]])[["formals"]]),
-      label = name
-    )
-    expect_identical(out[["params"]][["closed"]], name == "closed")
-  }
+  # The declarations are made outside any package's namespace.
+  outside <- new.env(parent = globalenv())
+  declared <- function(...) do.call(new_function, list(...), envir = outside)
   refuses <- function(code, ...) {
-    expect_error(built(...), class = paste0("r8_error_", code))
+    expect_error(declared(...), class = paste0("r8_error_", code))
   }
   refuses("function_name_invalid", "2a", sum)
   refuses("not_host_function", "f", sum)
@@ -567,10 +505,12 @@ test_that("the core builds the declaration that new_function() registers", {
   refuses("function_name_invalid", "2a", function(x = arg(noted())) x)
   expect_false(evaluated)
   # An option without a stated default takes `NULL`: one declaration.
-  built("opt", function(w = arg(optional(type_vec(type_double())))) w)
+  opt <- declared("opt", function(w = arg(optional(type_vec(type_double())))) w)
+  expect_identical(formals(opt), as.pairlist(list(w = NULL)))
   record <- r8_function_record("fn8::opt")
-  built("opt", function(w = arg(optional(type_vec(type_double())), NULL)) w)
+  declared("opt", function(w = arg(optional(type_vec(type_double())), NULL)) w)
   expect_identical(r8_function_record("fn8::opt"), record)
+  expect_null(r8_function_ir("fn8::f"))
 })
 
 test_that("a declaration refuses what is no typed function", {
@@ -840,25 +780,27 @@ test_that("a body of rust() is the whole body, in a package", {
   })
   expect_identical(own$calls(2), 4)
   expect_identical(own$quoted(1)[[2L]], quote(R8::rust()))
-  expect_false(rust_body(function(x) x))
-  expect_true(rust_body(function(x) rust()))
-  expect_true(rust_body(function(x) {
-    R8::rust()
-  }))
-  # The refusal of the entries of `...` may precede it.
-  expect_true(rust_body(function(x, ...) {
-    if (...length() > 0L) {
-      .refuse_dots(...)
-    }
-    rust()
-  }))
-  expect_error(
-    rust_body(function(x, ...) {
-      stopifnot(is.numeric(x))
+  expect_identical(rust_place(function(x) x), "none")
+  whole <- list(
+    function(x) rust(),
+    function(x) {
+      R8::rust()
+    },
+    # The refusal of the entries of `...` may precede it.
+    function(x, ...) {
+      if (...length() > 0L) {
+        .refuse_dots(...)
+      }
       rust()
-    }),
-    class = "r8_error_rust_body_partial"
+    }
   )
+  expect_identical(vapply(whole, rust_place, ""), rep("whole", 3L))
+  part <- function(x, ...) {
+    stopifnot(is.numeric(x))
+    rust()
+  }
+  expect_identical(rust_place(part), "part")
+  expect_error(new_function("f", part), class = "r8_error_rust_body_partial")
 })
 
 test_that("r8rust_signature() writes the Rust function of a declaration", {
@@ -1221,6 +1163,11 @@ test_that("a bare name of a column in a columns_of argument raises R8's hint", {
 })
 
 test_that("the reader of parameters reads every form of a parameter", {
+  # The parameters that the core accepts of the formals of `fn`.
+  function_params <- function(fn) {
+    call <- function_call("f", fn, list(), NULL, "", "mixed", globalenv())
+    unwrap_declared(r8_new_function(call, param_reader()))[["params"]]
+  }
   p <- function_params(function(
     x = arg(type_dyn(Table), description = "A table."),
     columns = arg(

@@ -171,24 +171,29 @@ unwrap <- function(res) {
 } # /R8::unwrap
 
 
-# %% raise_condition ----
-#' Raise a condition that R raised inside a call of the binding
+# %% unwrap_declared ----
+#' The binding's value of a declaration, or what refused it raised
 #'
-#' @param cond Condition: An error, or the user's interrupt, which the handlers
-#'   of `interrupt` around the call take, and which otherwise returns to the top
+#' @param res The result of a function of the binding that evaluates the
+#'   caller's code: its value, its refusal (`unwrap()`), or a condition that R
+#'   raised: an error, or the user's interrupt, which the handlers of
+#'   `interrupt` around the call take, and which otherwise returns to the top
 #'   level, as R's own does.
 #'
-#' @return Nothing: the call does not return.
+#' @return `res`, where it is a value.
 #'
 #' @keywords internal
 #' @noRd
-raise_condition <- function(cond) {
-  if (inherits(cond, "interrupt")) {
-    signalCondition(cond)
+unwrap_declared <- function(res) {
+  if (inherits(res, "interrupt")) {
+    signalCondition(res)
     invokeRestart("abort")
   }
-  stop(cond)
-} # /R8::raise_condition
+  if (inherits(res, "condition")) {
+    stop(res)
+  }
+  unwrap(res)
+} # /R8::unwrap_declared
 
 
 # %% frame_call ----

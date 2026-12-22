@@ -517,7 +517,12 @@ mod tests {
         s.typed = Some("strict".into());
         let strict = built(s).unwrap().decl;
         assert_eq!(strict.typed, Typed::Strict);
-        assert!(declare(strict).refusal(&RSyntax).is_some());
+        assert!(declare(strict.clone()).refusal(&RSyntax).is_some());
+        // A refused function leaves its namespace free.
+        let free = crate::registry::Registry::new();
+        let refused = free.declare_function_for(&ns, "demo", strict).unwrap();
+        assert!(refused.refusal(&RSyntax).is_some());
+        assert_eq!(free.owner("demo"), None);
     }
 
     #[test]

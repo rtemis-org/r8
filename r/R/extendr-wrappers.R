@@ -2052,20 +2052,17 @@ r8_message_line <- function(timestamp, text, caller, style) .Call(wrap__r8_messa
 #' @noRd
 r8_message_styled <- function(message, severity, style) .Call(wrap__r8_message_styled, message, severity, style)
 
-#' The parameters of a generic, a trait method, or a typed function.
+#' The parameters that the arguments of `params()` declare, those of a generic
+#' or a trait method, whose first is dispatched on.
 #'
-#' @param x Pairlist or list: A function's formals, or the arguments of
-#'   `params()` unevaluated, by name.
+#' @param x List: The arguments of `params()` unevaluated, by name.
 #' @param env Environment: Where the parameters are declared.
 #' @param reader List: The helpers that `param_reader()` gives.
-#' @param generic Logical: The parameters are a generic's, whose first is
-#'   dispatched on; a function's may be none, and begin with `...`.
-#' @param formals Logical: `x` is a function's formals.
 #' @return An `r8_params`; the `r8_refused` list of the first refusal; or the
 #'   condition that R raised at it, or the interrupt that ended the reading.
 #' @keywords internal
 #' @noRd
-r8_read_params <- function(x, env, reader, generic, formals) .Call(wrap__r8_read_params, x, env, reader, generic, formals)
+r8_read_params <- function(x, env, reader) .Call(wrap__r8_read_params, x, env, reader)
 
 #' The IR parameters of a generic, a trait method, or a typed function
 #' (`rtemis_r8::ir::build::params()`).

@@ -101,71 +101,30 @@ new_function <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  if (!is_name(name)) {
-    r8_fail(
-      "function_name_invalid",
-      name = name
-    )
-  }
-  if (!is.function(fn) || is.primitive(fn) || inherits(fn, "r8_function")) {
-    refuse_argument("fn", fn, "host_function")
-  }
-  if (
-    !is.character(typed) ||
-      length(typed) != 1L ||
-      !typed %in% c("mixed", "strict")
-  ) {
-    r8_fail("typed_invalid")
-  }
-  if (!is.character(description) || length(description) != 1L) {
-    r8_fail("description_invalid")
-  }
   env <- parent.frame()
-  namespace <- declaring_namespace(env)
-  claim_namespace(namespace, declaring_package(env))
-  qname <- paste0(namespace, "::", name)
-  # Before the declaration, so that a refused body leaves none.
-  in_rust <- rust_body(fn)
-  if (in_rust && !nzchar(declaring_package(env))) {
-    r8_fail(
-      "rust_body_outside_package",
-      qname = qname
-    )
-  }
-  p <- function_params(fn)
-  # A body whose first statement refuses the entries of `...` takes none: its
-  # `...` ends the positional parameters, as `"*"` does in params().
-  # spec: R8/class-system#keyword-only-parameters
-  if (!is.null(p[["positional"]]) && !is.null(dots_guard(fn))) {
-    p[["closed"]] <- TRUE
-  }
-  ir <- list(
-    name = name,
-    description = description,
-    params = if (length(p[["names"]]) > 0L) {
-      params_ir(p, character(), qname, "/params")
-    } else {
-      list()
-    }
-  )
-  ir[["positional"]] <- p[["positional"]]
-  ir[["return_type"]] <- return_type_ir(return_type, self = FALSE)
-  ir[["rules"]] <- as_rules(rules)
-  if (identical(typed, "strict")) {
-    ir[["typed"]] <- "strict"
-  }
-  unwrap(r8_declare_function(ir, namespace, qname))
+  declared <- unwrap_declared(r8_new_function(
+    function_call(name, fn, rules, return_type, description, typed, env),
+    param_reader()
+  ))
+  qname <- declared[["qname"]]
   check_base_names(environment(fn), name)
-  f <- make_function(qname, fn, with_stored_defaults(p), ir, rust = in_rust)
+  f <- make_function(
+    qname,
+    fn,
+    with_stored_defaults(declared[["params"]]),
+    rules = rules,
+    return_type = return_type,
+    rust = declared[["rust"]]
+  )
   record <- r8_function_record(qname)
   recorded <- record_declaration(
     env,
     list(
       kind = "function",
       record = record,
-      namespace = namespace,
+      namespace = declared[["namespace"]],
       name = qname,
-      rust = in_rust
+      rust = declared[["rust"]]
     )
   )
   if (!recorded) {
@@ -173,20 +132,6 @@ new_function <- function(
   }
   f
 } # /R8::new_function
-
-
-# %% function_params ----
-#' The parameters that the formals of a function declare
-#'
-#' @param fn Function.
-#'
-#' @return An `r8_params`, as `params()` gives it.
-#'
-#' @keywords internal
-#' @noRd
-function_params <- function(fn) {
-  read_in(formals(fn), environment(fn), generic = FALSE, formals = TRUE)
-} # /R8::function_params
 
 
 # %% param_reader ----
@@ -205,7 +150,7 @@ function_params <- function(fn) {
 #' it at the top level of R's evaluation, where an interrupt that no handler
 #' takes would be an error.
 #'
-#' @return List, as `r8_read_params()` takes it.
+#' @return List, as `r8_read_params()` and `r8_new_function()` take it.
 #'
 #' @keywords internal
 #' @noRd
@@ -352,14 +297,16 @@ function_info <- function(f) {
 #' @param qname Character: The qualified name.
 #' @param fn Function: The function given.
 #' @param p An `r8_params`: Its parameters.
-#' @param ir List: The declaration.
+#' @param rules List: Its rules, which the routine `check` checks after the
+#'   arguments.
+#' @param return_type Its return type, or `NULL`.
 #' @param rust Logical: Whether the body is in Rust.
 #'
 #' @return The closure, of class `r8_function`.
 #'
 #' @keywords internal
 #' @noRd
-make_function <- function(qname, fn, p, ir, rust = FALSE) {
+make_function <- function(qname, fn, p, rules, return_type, rust) {
   ns <- asNamespace("R8")
   # A function of R8 finds a routine by its name in its own namespace.
   own <- identical(environment(fn), ns)
@@ -389,7 +336,7 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
     ))
   }
   is_typed <- !vapply(p[["types"]], is.null, NA)
-  typed <- any(is_typed) || length(ir[["rules"]]) > 0L
+  typed <- any(is_typed) || length(rules) > 0L
   body <- body(fn)
   # The refusal of the entries of `...` stays the first statement, before the
   # check, so that it precedes the evaluation of every argument.
@@ -400,7 +347,7 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
   # The body of the closure that receives checked arguments, whose caller
   # keeps the value and not its visibility.
   prechecked <- body
-  if (!is.null(ir[["return_type"]])) {
+  if (!is.null(return_type)) {
     checked <- result_check(
       fn,
       p[["names"]][is_typed],
@@ -854,38 +801,18 @@ rust <- function() {
 } # /R8::rust
 
 
-# %% rust_body ----
-#' Whether a function's body is `rust()`
-#'
-#' The body is `rust()` or `R8::rust()`, alone or in braces, where `rust` alone
-#' names R8's function, or no function, in the environment of `fn`; in braces,
-#' it may follow the statement that refuses the entries of `...`
-#' (`dots_guard()`), which the typed function keeps first. A call of
-#' R8's `rust()` anywhere else in the body, outside `quote()`, `bquote()`, a
-#' function, and a formula, is a declaration error.
-#'
-#' @param fn Function: The function given to `new_function()`.
-#'
-#' @return Logical.
-#'
-#' @keywords internal
-#' @noRd
-rust_body <- function(fn) {
-  place <- rust_place(fn)
-  if (identical(place, "part")) {
-    r8_fail("rust_body_partial")
-  }
-  identical(place, "whole")
-} # /R8::rust_body
-
-
 # %% rust_place ----
 #' Where a function's body calls `rust()`
 #'
 #' @param fn Function: The function given to `new_function()`.
 #'
-#' @return Character: `"whole"`, where the body is `rust()` as `rust_body()`
-#'   states it; `"part"`, where the body calls it elsewhere; or `"none"`.
+#' @return Character: `"whole"`, where the body is `rust()` or `R8::rust()`,
+#'   alone or in braces, where it may follow the statement that refuses the
+#'   entries of `...` (`dots_guard()`), which the typed function keeps first;
+#'   `"part"`, where the body calls R8's `rust()` elsewhere, outside `quote()`,
+#'   `bquote()`, a function, and a formula, which the core refuses; or `"none"`.
+#'   `rust` alone names R8's function where it names no other in the
+#'   environment of `fn`.
 #'
 #' @keywords internal
 #' @noRd

@@ -346,41 +346,17 @@ params <- function(...) {
 #'
 #' @param exprs List: The unevaluated arguments.
 #' @param env Environment: Where `params()` is called.
-#' @param generic Logical: The parameters are a generic's, whose first is
-#'   dispatched on; a function's may be none, and begin with `...`.
 #'
 #' @return An `r8_params`.
 #'
 #' @keywords internal
 #' @noRd
-read_params <- function(exprs, env, generic = TRUE) {
-  read_in(exprs, env, generic = generic, formals = FALSE)
-} # /R8::read_params
-
-
-# %% read_in ----
-#' The parameters that the core accepts, or its refusal raised
-#'
-#' @param x List or pairlist: The arguments of `params()` unevaluated, or a
-#'   function's formals.
-#' @param env Environment: Where the parameters are declared.
-#' @param generic Logical: The parameters are a generic's.
-#' @param formals Logical: `x` is a function's formals.
-#'
-#' @return An `r8_params`.
-#'
-#' @keywords internal
-#' @noRd
-read_in <- function(x, env, generic, formals) {
+read_params <- function(exprs, env) {
   if (is.null(.r8_reader[["loaded"]])) {
-    return(bare_params(x, env, formals))
+    return(bare_params(exprs, env))
   }
-  p <- r8_read_params(x, env, param_reader(), generic, formals)
-  if (inherits(p, "condition")) {
-    raise_condition(p)
-  }
-  unwrap(p)
-} # /R8::read_in
+  unwrap_declared(r8_read_params(exprs, env, param_reader()))
+} # /R8::read_params
 
 
 # %% bare_params ----
@@ -390,25 +366,16 @@ read_in <- function(x, env, generic, formals) {
 #' and in `load_all()`, before `.onLoad`; their parameters are bare names, with
 #' the dots last, which this reads without the reader in Rust.
 #'
-#' @param x List or pairlist: The arguments of `params()`, or formals.
+#' @param exprs List: The unevaluated arguments of `params()`.
 #' @param env Environment: Where the parameters are declared.
-#' @param formals Logical: `x` is a function's formals.
 #'
 #' @return An `r8_params`.
 #'
 #' @keywords internal
 #' @noRd
-bare_params <- function(x, env, formals) {
-  nms <- if (formals) {
-    names(x)
-  } else {
-    vapply(
-      as.list(x),
-      function(e) if (identical(e, "...")) "..." else as.character(e),
-      ""
-    )
-  }
-  if (!formals && !is.null(names(x)) && any(nzchar(names(x)))) {
+bare_params <- function(exprs, env) {
+  nms <- vapply(exprs, as.character, "")
+  if (!is.null(names(exprs)) && any(nzchar(names(exprs)))) {
     stop("R8's shared object is not loaded: a parameter with a default.")
   }
   n <- length(nms)
