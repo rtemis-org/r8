@@ -209,6 +209,13 @@ test_that("r8write_table() states what it wrote, and returns the file invisibly"
     fixed = TRUE
   )
   expect_silent(r8write_table(x, f, overwrite = TRUE, verbosity = 0L))
+  # The conversion of a data frame signals its changes under `verbosity` too.
+  d <- data.frame(at = .POSIXct(1L, tz = "UTC"))
+  write <- function(verbosity) {
+    r8write_table(d, tempfile(fileext = ".csv"), verbosity = verbosity)
+  }
+  expect_length(signaled(write(0L)), 0L)
+  expect_length(suppressMessages(signaled(write(1L))), 1L)
   expect_identical(
     list.files(dir, all.files = TRUE, no.. = TRUE),
     c("v.csv", "v.parquet")

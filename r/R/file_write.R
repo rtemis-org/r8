@@ -138,7 +138,7 @@ r8write_table <- function(
     )
   }
   if (is.data.frame(x)) {
-    x <- r8to_raven(x)
+    x <- r8to_raven(x, verbosity = verbosity)
   }
   if (!inherits(x, "r8_table")) {
     .refuse_argument("x", x, "tabular")
