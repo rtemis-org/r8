@@ -420,6 +420,7 @@
 - `r8as_civil(x, ..., zone, round_to_microsecond = FALSE, verbosity = 1L)` refuses an instant below the microsecond (`not_microsecond`), as construction does, and rounds it to the nearest microsecond under `round_to_microsecond = TRUE`, with a message (`datetime_rounded`).
 - `r8dry_run()` of `r8set()` refuses a type stated for a declared column other than its declaration (`calc_type_declared`), as the call does.
 - An unnamed entry of `calcs()` over `each()` that reads another column too, such as `mean(each(xs) - baseline)`, is refused (`calc_name`), and takes a name: `change = mean(each(xs) - baseline)` gives `before_change`. Two different selections of one column each in one expression are refused (`each_two`) unless `calc(names = )` names the result.
+- `calcs()` refuses a constant given as `names` or `type`, such as `calcs(mean(sbp), names = "avg")`, as an option of `calc()` (`calcs_option`).
 
 # R8 0.6.0
 

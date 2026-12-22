@@ -1551,6 +1551,16 @@ r8_calc_fast <- function(e) .Call(wrap__r8_calc_fast, e)
 #' @noRd
 r8_calcs_fast <- function(call) .Call(wrap__r8_calcs_fast, call)
 
+#' Whether the expression of a `calc()` value is a constant
+#' (`Logic::is_constant()`), such as a string given for an option of
+#' `calcs()`.
+#'
+#' @param expr The `expr` of an `r8_calc`.
+#' @return Logical.
+#' @keywords internal
+#' @noRd
+r8_calc_is_constant <- function(expr) .Call(wrap__r8_calc_is_constant, expr)
+
 #' Dates or date-times as a rule writes them.
 #'
 #' @param x Double: Days, or seconds, since 1970-01-01.

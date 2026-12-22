@@ -1340,6 +1340,19 @@ fn r8_calcs_fast(call: Robj) -> Robj {
     fast().unwrap_or_else(|| ().into())
 }
 
+/// Whether the expression of a `calc()` value is a constant
+/// (`Logic::is_constant()`), such as a string given for an option of
+/// `calcs()`.
+///
+/// @param expr The `expr` of an `r8_calc`.
+/// @return Logical.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_calc_is_constant(expr: Robj) -> bool {
+    crate::format::read_expr(unsafe { expr.get() }).is_ok_and(|e| e.is_constant())
+}
+
 /// Dates or date-times as a rule writes them.
 ///
 /// @param x Double: Days, or seconds, since 1970-01-01.
@@ -1801,6 +1814,7 @@ extendr_module! {
     fn r8_rule_words;
     fn r8_calc_fast;
     fn r8_calcs_fast;
+    fn r8_calc_is_constant;
     fn r8_date_literals;
     fn r8_rule_operators;
 }

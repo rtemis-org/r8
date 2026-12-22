@@ -312,7 +312,7 @@ calcs() takes one or more expressions, such as calcs(n = n(), mean(sbp)). [calcs
 ## calcs_option (error)
 class: r8_error_calcs_option r8_declaration_error r8_error error condition
 kind: declaration
-calcs() takes no option `type`: `type = type_double()` is an entry named `type`, and its expression does not compile. An entry with `type` is a calc() joined with c(), as c(calcs(n = n()), list(calc(mean(each(xs)), type = type_double()))). [calcs_option]
+calcs() takes no option `type`: `type = type_double()` is an entry named `type`, and its expression computes no column. An entry with `type` is a calc() joined with c(), as c(calcs(n = n()), list(calc(mean(each(xs)), type = type_double()))). [calcs_option]
 
 ## calcs_splice (error)
 class: r8_error_calcs_splice r8_declaration_error r8_error error condition

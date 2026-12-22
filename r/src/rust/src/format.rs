@@ -392,7 +392,7 @@ fn object_rules(rules: SEXP) -> Result<Vec<RuleDef>> {
 }
 
 /// An expression of the rule dialect, from its R list.
-fn read_expr(x: SEXP) -> Result<Logic> {
+pub(crate) fn read_expr(x: SEXP) -> Result<Logic> {
     crate::irde::from_r(x).map_err(|e| fail(format!("the expression does not read: {e}")))
 }
 

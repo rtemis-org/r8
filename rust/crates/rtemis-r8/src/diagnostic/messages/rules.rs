@@ -175,7 +175,7 @@ messages! {
         text: Source,
     }
     |m, s| format!(
-        "{} takes no option `{}`: `{}` is an entry named `{}`, and its expression does not compile. An entry with `{}` is a {} joined with {}, as {}.",
+        "{} takes no option `{}`: `{}` is an entry named `{}`, and its expression computes no column. An entry with `{}` is a {} joined with {}, as {}.",
         s.function("R8::calcs"),
         m.name,
         named_argument(s, &m.name, &source(&m.text.0)),

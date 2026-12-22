@@ -267,6 +267,19 @@ test_that("calcs() is identical to a list of calc() values", {
   refuses(calcs(val(stored)), "calcs_stored")
   refuses(calcs(stored), "calcs_stored")
   refuses(calcs(type = type_double()), "calcs_option")
+  # A constant is an option, and an expression that computes is a column.
+  refuses(calcs(mean(alpha), names = "avg"), "calcs_option")
+  refuses(calcs(mean(alpha), names = c("a", "b")), "calcs_option")
+  avg <- "avg"
+  refuses(calcs(mean(alpha), names = val(avg)), "calcs_option")
+  expect_identical(
+    names(r8summarize(wards(), calcs(names = first(ward)))),
+    "names"
+  )
+  expect_identical(
+    r8set(wards(), list(names = calc("avg")))$names,
+    rep("avg", 4L)
+  )
   refuses(calcs(a = n(), a = mean(sbp)), "name_repeated")
 })
 

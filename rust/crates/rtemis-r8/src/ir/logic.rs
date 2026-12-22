@@ -133,6 +133,16 @@ impl Logic {
         })
     }
 
+    /// Whether the expression is a constant: a literal, or an array of
+    /// constants.
+    pub fn is_constant(&self) -> bool {
+        match self {
+            Logic::Path(_) | Logic::Call { .. } => false,
+            Logic::Array(items) => items.iter().all(Logic::is_constant),
+            _ => true,
+        }
+    }
+
     /// The JSON Pointer of the subexpression at `positions` ([`Logic::at`]),
     /// each step the operator and the operand's position, `/<=/0`, with `~`
     /// and `/` of an operator escaped (`/~1/0` in `a / b`), as the diagnosis

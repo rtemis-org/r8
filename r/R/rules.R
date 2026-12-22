@@ -1033,8 +1033,9 @@ calc_value <- function(e, env, given = FALSE, type = NULL, names = NULL) {
 #' An entry with `type` or `names`, a stored `calc()` value, and one built in a
 #' loop join the list with `c()`: `c(calcs(n = n()), list(calc(mean(each(xs)),
 #' names = paste0("avg_", xs))))`. An argument that is a `calc()` call, an
-#' empty argument, `!!!`, `val()` of a `calc()` value, and a repeated name are
-#' refused.
+#' empty argument, `!!!`, `val()` of a `calc()` value, a repeated name, and an
+#' entry named `type` or `names` that is a constant, such as `names = "avg"`,
+#' are refused; `list(names = calc("avg"))` computes a column of that name.
 #'
 #' @param ... Expressions of the rule dialect, as [calc()] takes them, each
 #'   named by its entry's name or unnamed.
@@ -1093,14 +1094,17 @@ calcs <- function(...) {
       r8_fail("calcs_stored", text = deparsed(e), name = deparsed(e))
     }
     if (tags[[i]] == "type" || tags[[i]] == "names") {
-      # A value that fails to read is refused as an option of calcs(), and a
-      # stored calculation as itself.
+      # A value that fails to read, and a constant, are refused as an option of
+      # calcs(), and a stored calculation as itself.
       option <- function(cnd) {
         if (!inherits(cnd, "r8_error_calcs_stored")) {
           r8_fail("calcs_option", name = tags[[i]], text = deparsed(e))
         }
       }
       out[[i]] <- withCallingHandlers(calc_value(e, env, given), error = option)
+      if (r8_calc_is_constant(out[[i]][["expr"]])) {
+        option(NULL)
+      }
     } else {
       out[[i]] <- calc_value(e, env, given)
     }
