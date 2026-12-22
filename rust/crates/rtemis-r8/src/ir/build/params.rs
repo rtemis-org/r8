@@ -161,6 +161,9 @@ pub enum TypeSpec {
     Type(FieldType),
     /// A type object that does not read.
     Invalid(BuildError),
+    /// A type object that the host has not read, which [`check_params`] takes
+    /// as a type; a builder takes none.
+    Unread,
     /// A trait, by its qualified name.
     Trait(String),
     /// An expression that calls `arg()`, not evaluated.
@@ -314,10 +317,15 @@ pub fn check_params<V>(
     none_of(found)?;
     let mut found = Vec::new();
     for (i, s) in spec.iter().enumerate() {
-        if let ParamSpec::Named { name, value } = s
-            && let Err((part, m)) = check_value(name, value)
+        let ParamSpec::Named { name, value } = s else {
+            continue;
+        };
+        if let Err(m) = check_value(name, value) {
+            found.push(refused(format!("/{i}"), m));
+        } else if let ParamValue::Arg(a) = value
+            && let Err(m) = check_type(name, a.ty.as_ref())
         {
-            found.push(refused(format!("/{i}{part}"), m));
+            found.push(refused(format!("/{i}/type"), m));
         }
     }
     none_of(found)?;
@@ -413,38 +421,29 @@ fn boundary_of<V>(
     })
 }
 
-/// The refusal of a part of an argument: the part's path below the argument,
-/// `""` for the argument itself, and the refusal.
-type PartRefusal = (&'static str, ArgumentRefusal);
-
-/// The check of what the parameter `name` is given.
-fn check_value<V>(name: &str, value: &ParamValue<V>) -> Result<(), PartRefusal> {
+/// The check of what the parameter `name` is given, other than of its type.
+fn check_value<V>(name: &str, value: &ParamValue<V>) -> Result<(), ArgumentRefusal> {
     let name = name.to_string();
-    let refusal = match value {
+    match value {
         // `argument_name()` refuses an empty value.
-        ParamValue::Empty | ParamValue::Default(_) => return Ok(()),
-        ParamValue::Unmatched { condition } => text::ParamArgUnmatched {
+        ParamValue::Empty | ParamValue::Default(_) => Ok(()),
+        ParamValue::Unmatched { condition } => Err(text::ParamArgUnmatched {
             name,
             condition: condition.clone(),
         }
-        .into(),
-        ParamValue::Nested { expr } => text::ParamArgNested {
+        .into()),
+        ParamValue::Nested { expr } => Err(text::ParamArgNested {
             name,
             expr: Source(expr.clone()),
         }
-        .into(),
-        ParamValue::Arg(a) => {
-            check_arg(&name, a).map_err(|m| ("", m))?;
-            return check_type(name, a.ty.as_ref()).map_err(|m| ("/type", m));
-        }
-    };
-    Err(("", refusal))
+        .into()),
+        ParamValue::Arg(a) => check_arg(name, a),
+    }
 }
 
 /// The check of one call of `arg()`, that of the parameter `name`, other than
 /// of its type.
-fn check_arg<V>(name: &str, a: &ArgSpec<V>) -> Result<(), ArgumentRefusal> {
-    let name = name.to_string();
+fn check_arg<V>(name: String, a: &ArgSpec<V>) -> Result<(), ArgumentRefusal> {
     if let Some((given, expr)) = a.others.first() {
         return Err(misplaced(name, a, given, Source(expr.clone())));
     }
@@ -482,10 +481,11 @@ fn check_arg<V>(name: &str, a: &ArgSpec<V>) -> Result<(), ArgumentRefusal> {
 }
 
 /// The check of the type `ty` that `arg()` gives the parameter `name`.
-fn check_type(name: String, ty: Option<&TypeSpec>) -> Result<(), ArgumentRefusal> {
+fn check_type(name: &str, ty: Option<&TypeSpec>) -> Result<(), ArgumentRefusal> {
+    let name = name.to_string();
     match ty {
         // `params()` refuses a type that does not read, at its path.
-        None | Some(TypeSpec::Type(_) | TypeSpec::Invalid(_)) => Ok(()),
+        None | Some(TypeSpec::Type(_) | TypeSpec::Invalid(_) | TypeSpec::Unread) => Ok(()),
         Some(TypeSpec::Declaration { expr }) => Err(text::ParamTypeIsDeclaration {
             name,
             expr: Source(expr.clone()),
@@ -706,6 +706,10 @@ fn fill<'a, V: Access<'a>>(
             Some(TypeSpec::Type(t)) => p.ty = Some(t.clone()),
             Some(TypeSpec::Invalid(e)) => {
                 return Err(DeclError::of_build(format!("{path}/type"), e.clone()));
+            }
+            Some(TypeSpec::Unread) => {
+                let e = BuildError::NotFieldType;
+                return Err(DeclError::of_build(format!("{path}/type"), e));
             }
             _ => {}
         }
@@ -972,6 +976,8 @@ mod tests {
             (of_type(TypeSpec::Trait("a::T".into())), "param_type_trait"),
             (of_type(TypeSpec::Other), "param_type_invalid"),
         ];
+        let unread = of_type(TypeSpec::Unread);
+        assert!(check_params(&[unread], ParamsOf::Method, Observed::R).is_ok());
         for (s, code) in cases {
             // The refusal of a type stands at the type.
             let of_the_type = matches!(&s, ParamSpec::Named { value: ParamValue::Arg(a), .. }
@@ -1244,6 +1250,7 @@ mod tests {
                 "b",
                 arg(Some(TypeSpec::Invalid(BuildError::NotFieldType)), None),
             ),
+            of_arg("u", arg(Some(TypeSpec::Unread), None)),
             of_arg("c", arg(Some(TypeSpec::Type(named_type)), constant())),
             of_arg(
                 "d",
@@ -1260,8 +1267,9 @@ mod tests {
             [
                 ("default_invalid", "/methods/0/params/1/default"),
                 ("field_type", "/methods/0/params/2/type"),
-                ("field_default", "/methods/0/params/3/default"),
-                ("default_null", "/methods/0/params/4/default"),
+                ("field_type", "/methods/0/params/3/type"),
+                ("field_default", "/methods/0/params/4/default"),
+                ("default_null", "/methods/0/params/5/default"),
             ]
         );
         assert!(e.iter().all(|e| e.own_record(&RSyntax).is_none()));
