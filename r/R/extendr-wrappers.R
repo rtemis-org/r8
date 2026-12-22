@@ -3264,9 +3264,10 @@ r8_new_trait <- function(call) .Call(wrap__r8_new_trait, call)
 #' @noRd
 r8_new_generic <- function(call) .Call(wrap__r8_new_generic, call)
 
-#' What a call of `implement()` declares (`rtemis_r8::ir::build::implement()`);
-#' a method of an S3 generic claims the namespace of its type for the declaring
-#' package, as the registration of an impl does (`r8_new_impl()`).
+#' What a call of `implement()` declares (`rtemis_r8::ir::build::implement()`).
+#' It claims no namespace: an impl claims it as the registry takes it
+#' (`r8_new_impl()`), and a method of an S3 generic once R holds the method
+#' (`declare_s3_method()`).
 #'
 #' @param call List: The call, as `implement_call()` observes it.
 #' @return List: `kind`, which is `"conversion"`; `"trait"`, with `trait_name`

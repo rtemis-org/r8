@@ -310,9 +310,10 @@ fn r8_new_generic(call: Robj) -> extendr_api::Result<Robj> {
     }
 }
 
-/// What a call of `implement()` declares (`rtemis_r8::ir::build::implement()`);
-/// a method of an S3 generic claims the namespace of its type for the declaring
-/// package, as the registration of an impl does (`r8_new_impl()`).
+/// What a call of `implement()` declares (`rtemis_r8::ir::build::implement()`).
+/// It claims no namespace: an impl claims it as the registry takes it
+/// (`r8_new_impl()`), and a method of an S3 generic once R holds the method
+/// (`declare_s3_method()`).
 ///
 /// @param call List: The call, as `implement_call()` observes it.
 /// @return List: `kind`, which is `"conversion"`; `"trait"`, with `trait_name`
@@ -357,24 +358,13 @@ fn r8_implement(call: Robj) -> Robj {
             name,
             package,
             type_name,
-        }) => {
-            // The registry holds no method of an S3 generic, so the claim of the
-            // namespace is all that it registers of the declaration.
-            let registry = crate::declare::registry();
-            let namespace = type_name.namespace.as_str();
-            let declaring = spec.namespace.package.as_deref().unwrap_or_default();
-            if let Err(e) = registry.check_owner(namespace, declaring) {
-                return crate::declare::refused::<List>(e).into();
-            }
-            registry.claim(namespace, declaring);
-            list!(
-                kind = "s3",
-                name = name,
-                package = package.unwrap_or_default(),
-                type_name = type_name.to_string()
-            )
-            .into()
-        }
+        }) => list!(
+            kind = "s3",
+            name = name,
+            package = package.unwrap_or_default(),
+            type_name = type_name.to_string()
+        )
+        .into(),
         Err(e) => refused_call("", &[e], &Raised::new()),
     }
 }

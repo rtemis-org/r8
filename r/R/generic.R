@@ -590,6 +590,11 @@ known_function <- function(f) {
 # %% declare_s3_method ----
 #' Declare an S3 method of another package's generic for an R8 type
 #'
+#' The method claims the namespace of its type for the declaring package once R
+#' has registered it, so that a method that R refuses claims nothing; the core
+#' has checked the owner (`r8_implement()`).
+#' spec: R8/class-system#registry
+#'
 #' @param declared List: What `r8_implement()` gives: the `name` and the
 #'   `package` of the generic, and the `type_name`.
 #' @param generic Function: The generic.
@@ -617,6 +622,7 @@ declare_s3_method <- function(declared, generic, fn, env) {
   }
   suspendInterrupts({
     register_s3_method(entry)
+    claim_namespace(entry[["namespace"]], declaring_package(env))
     record_declaration(env, entry)
   })
   invisible(NULL)

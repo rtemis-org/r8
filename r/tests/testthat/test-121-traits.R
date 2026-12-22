@@ -563,11 +563,11 @@ test_that("implement() of an S3 generic claims the namespace of the type for its
   # Code outside a package leaves the namespace to a package.
   A <- declare_in("coreclaims3", new_struct("A"))
   expect_identical(r8_namespace_owner("coreclaims3"), "")
-  method <- function(package) {
+  method <- function(package, type = A) {
     testthat::with_mocked_bindings(
       declare_in(
         "coreclaims3",
-        implement(summary, A) <- function(object, ...) package
+        implement(summary, type) <- function(object, ...) package
       ),
       declaring_package = function(env) package,
       .package = "R8"
@@ -579,7 +579,8 @@ test_that("implement() of an S3 generic claims the namespace of the type for its
     register_class_s3 = refuse,
     .package = "R8"
   )
-  # R8 holds no method that R lacks.
+  # The package claims nothing, and R8 holds no method that R lacks.
+  expect_identical(r8_namespace_owner("coreclaims3"), "")
   expect_error(
     r8method(summary, A),
     class = "r8_error_generic_method_missing"
