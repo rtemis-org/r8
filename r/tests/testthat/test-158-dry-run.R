@@ -391,7 +391,7 @@ test_that("the print of a set states the call, the rows, the count of the column
 test_that("a retype that the short notation hides prints both types in full", {
   x <- r8to_raven(
     data.frame(sbp = c(120, NA, 150)),
-    types = list(sbp = type_option(type_double(min = 0, max = 300)))
+    types = list(sbp = type_double(min = 0, max = 300, na = TRUE))
   )
   p <- r8dry_run(r8set(x, list(sbp = calc(sbp / 7.5))))
   expect_identical(p$columns$change, "retyped")

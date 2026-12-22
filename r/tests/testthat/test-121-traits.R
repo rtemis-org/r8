@@ -309,7 +309,7 @@ test_that("a trait's required fields are checked against each implementor", {
       methods = list(span = trait_method(params(x))),
       required_fields = list(
         lo = type_double(),
-        hi = field(type_option(type_double()), description = "The upper end.")
+        hi = field(type_double(na = TRUE), description = "The upper end.")
       )
     )
     Range <- new_struct(

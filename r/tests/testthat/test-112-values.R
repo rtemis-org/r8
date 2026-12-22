@@ -45,7 +45,7 @@ svm_types <- function() {
           description = "Case weights."
         ),
         mtry = field(
-          type_option(type_integer(min = 1L)),
+          type_integer(min = 1L, na = TRUE),
           context = TRUE,
           description = "Variables per split."
         )
@@ -175,9 +175,9 @@ test_that("a field write runs the rules whose invariant or condition reads the f
       "Fit",
       fields = list(
         n_trees = type_integer(min = 1L),
-        stop_at = type_option(type_integer(min = 1L)),
+        stop_at = type_integer(min = 1L, na = TRUE),
         verbose = type_logical(),
-        log_file = type_option(type_character())
+        log_file = type_character(na = TRUE)
       ),
       rules = list(
         rule(
@@ -264,8 +264,8 @@ test_that("every field type has an R form that round trips through JSON", {
         t = type_posixct(zone = "UTC"),
         f = type_factor(levels = c("lo", "hi")),
         fd = type_factor_open(),
-        m = type_matrix(type = type_option(type_double())),
-        v = type_vec(type_option(type_integer())),
+        m = type_matrix(type = type_double(na = TRUE)),
+        v = type_vec(type_integer(na = TRUE)),
         hm = type_btree_map(type_double()),
         om = type_index_map(type_character()),
         j = type_semi_structured(),
@@ -274,7 +274,7 @@ test_that("every field type has an R form that round trips through JSON", {
         tb = type_table(
           columns = list(
             id = column(type_character(), unique = TRUE),
-            n = type_option(type_integer())
+            n = type_integer(na = TRUE)
           ),
           open = TRUE
         ),
@@ -634,7 +634,7 @@ test_that("a constructor forces its arguments in order and reports a missing one
       "T",
       fields = list(
         a = type_integer(),
-        b = type_option(type_integer()),
+        b = type_integer(na = TRUE),
         c = field(type_double(), default = 0.5)
       )
     )
@@ -661,7 +661,7 @@ test_that("a constructor forces its arguments in order and reports a missing one
       "E",
       variants = list(
         V = variant(
-          fields = list(x = type_double(), y = type_option(type_double()))
+          fields = list(x = type_double(), y = type_double(na = TRUE))
         )
       )
     )

@@ -114,5 +114,5 @@ side <- R8::generic(
   "side",
   R8::params(x),
   description = "The side of the square that the figure of a grid is, if it is one; the type is named in no field and no signature of this crate.",
-  return_type = R8::type_option(R8::type_double())
+  return_type = R8::type_double(na = TRUE)
 )

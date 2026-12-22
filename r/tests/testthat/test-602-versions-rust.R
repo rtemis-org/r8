@@ -288,7 +288,7 @@ scenario(
         "a <- 'a'; v <- c(1, 5)",
         "say('r_stored', peak(g, s(name = a, values = v)))",
         "# Refinements of the compiled declaration.",
-        "signal(of(note = type_option(type_character()), seed = type_integer()))",
+        "signal(of(note = type_character(na = TRUE), seed = type_integer()))",
         "say('added', says(peak(g, s(name = a, values = v, note = NULL, seed = 1L))))",
         "say('earlier', says(peak(g, x)))",
         "signal(rev(of()))",
@@ -325,7 +325,7 @@ scenario(
         "say('body loosened', says(side(held())))",
         "w <- tryCatch(r8register(pkgname = 'r8pkgS'), warning = identity)",
         "say('quiet', is.numeric(w))",
-        "signal(of(name = type_option(type_character())))",
+        "signal(of(name = type_character(na = TRUE)))",
         "w <- tryCatch(r8register(pkgname = 'r8pkgS'), warning = identity)",
         "say('class', class(w)[1])",
         "cat(conditionMessage(w), '\\n')"

@@ -201,7 +201,7 @@ scenario(
         new_table_type(
           "Doses",
           columns = list(
-            dose = type_option(type_double()),
+            dose = type_double(na = TRUE),
             arm = type_character()
           ),
           rules = list(r)
@@ -290,7 +290,7 @@ scenario(
     )
     counted <- new_function(
       "counted",
-      function(v = arg(type_vec(type_option(type_double())))) sum(!is.na(v)),
+      function(v = arg(type_vec(type_double(na = TRUE)))) sum(!is.na(v)),
       return_type = type_integer()
     )
     v <- Raven(
@@ -373,7 +373,7 @@ scenario(
         "Dose",
         fields = list(
           at = type_posixct(zone = "Asia/Tokyo"),
-          logged = type_option(type_posixct_open())
+          logged = type_posixct_open(na = TRUE)
         )
       )
     })

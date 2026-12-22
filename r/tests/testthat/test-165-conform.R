@@ -28,13 +28,13 @@ conform_types <- function(ns) {
         "S",
         fields = list(
           w = type_vec(type_double()),
-          d = type_option(type_date()),
-          g = type_option(type_factor(c("lo", "hi"))),
-          o = type_option(type_factor_open()),
+          d = type_date(na = TRUE),
+          g = type_factor(c("lo", "hi"), na = TRUE),
+          o = type_factor_open(na = TRUE),
           tb = type_option(type_table(columns = list(id = type_character()))),
           l = type_option(type_vec(Inner)),
           inner = type_option(Inner),
-          site = type_option(type_character())
+          site = type_character(na = TRUE)
         )
       )
     )

@@ -45,9 +45,9 @@ test_that("the IR of parameters holds types, constant, decided, and host default
         n = arg(type_integer(), NULL, description = "The length of `x`."),
         ids = arg(type_vec(type_integer()), c(1L, -2L)),
         weights = arg(type_option(type_vec(type_double())), NULL),
-        label = arg(type_option(type_character())),
+        label = arg(type_character(na = TRUE)),
         seed = 1L,
-        gain = arg(type_option(type_double()), NA),
+        gain = arg(type_double(na = TRUE), NA),
         "..."
       )
     )
@@ -111,11 +111,11 @@ test_that("arg() is the one declaration of a typed parameter", {
   p <- params(
     x,
     a = arg(type_vec(type_double()), c(1, 2)),
-    b = arg(type_option(type_integer()), NA)
+    b = arg(type_integer(na = TRUE), NA)
   )
   expect_identical(p[["types"]][[2L]], type_vec(type_double()))
   expect_identical(p[["formals"]][["a"]], c(1, 2))
-  expect_identical(p[["types"]][[3L]], type_option(type_integer()))
+  expect_identical(p[["types"]][[3L]], type_integer(na = TRUE))
   expect_identical(p[["formals"]][["b"]], NA)
 })
 
@@ -281,7 +281,7 @@ test_that("a constant default is checked against its type at the declaration", {
   # The missing value of an option of a scalar is `NA`. The problem is at the
   # parameter's path in the IR of the declaration.
   e <- refused(
-    generic("f1", params(x, n = arg(type_option(type_integer()), NULL))),
+    generic("f1", params(x, n = arg(type_integer(na = TRUE), NULL))),
     "declaration_failed"
   )
   expect_match(
@@ -299,7 +299,7 @@ test_that("a constant default is checked against its type at the declaration", {
       "T1",
       methods = list(
         a = trait_method(params(x)),
-        b = trait_method(params(x, n = arg(type_option(type_double()), NULL)))
+        b = trait_method(params(x, n = arg(type_double(na = TRUE), NULL)))
       )
     ),
     "declaration_failed"
@@ -312,7 +312,7 @@ test_that("a constant default is checked against its type at the declaration", {
   e <- refused(
     new_function(
       "f3",
-      function(n = arg(type_option(type_double()), NULL)) n
+      function(n = arg(type_double(na = TRUE), NULL)) n
     ),
     "declaration_failed"
   )
@@ -347,7 +347,7 @@ test_that("a constant default is checked against its type at the declaration", {
       params(
         x,
         w = arg(type_double(infinite = TRUE), -Inf),
-        v = arg(type_vec(type_option(type_double())), c(1, NA)),
+        v = arg(type_vec(type_double(na = TRUE)), c(1, NA)),
         h = arg(
           host_class("function"),
           NULL,
@@ -397,7 +397,7 @@ test_that("a rule over constant defaults is checked at the declaration", {
   refused(
     new_function(
       "f3",
-      function(seed = arg(type_option(type_integer()), NA)) seed,
+      function(seed = arg(type_integer(na = TRUE), NA)) seed,
       rules = list(rule(!is.na(seed)))
     ),
     "/rules/0"
@@ -425,7 +425,7 @@ test_that("a rule over constant defaults is checked at the declaration", {
         x = arg(type_integer()),
         n = arg(type_integer(), 0L),
         k = arg(type_integer(), NULL, description = "The value of `x`."),
-        seed = arg(type_option(type_integer()), NA)
+        seed = arg(type_integer(na = TRUE), NA)
       ) {
         x
       },
@@ -478,7 +478,7 @@ test_that("arg() outside a declaration is R's own default or missing argument", 
   expect_error(f(), "argument \"x\" is missing, with no default")
   cond <- tryCatch(f(), error = identity)
   expect_identical(conditionCall(cond), quote(f()))
-  g <- function(x, w = arg(type_option(type_double()), NA)) w
+  g <- function(x, w = arg(type_double(na = TRUE), NA)) w
   expect_identical(g(1), NA)
   expect_error(arg(type_double()), class = "r8_error_arg_outside_params")
 })

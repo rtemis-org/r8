@@ -130,7 +130,7 @@ test_that("a write keeps a stored type, which r8set() replaces with `types`", {
   s <- r8set(
     r,
     list(k = c(-1L, NA, 2L)),
-    types = list(k = type_option(type_integer()))
+    types = list(k = type_integer(na = TRUE))
   )
   expect_identical(r8columns(s)$type[[1L]], "optional integer")
   expect_identical(r8hash(r8set(r, list(k = r$k))), r8hash(r))
@@ -138,7 +138,7 @@ test_that("a write keeps a stored type, which r8set() replaces with `types`", {
     r8hash(r8set(
       r,
       list(k = r$k),
-      types = list(k = type_option(type_integer()))
+      types = list(k = type_integer(na = TRUE))
     )),
     r8hash(r8to_raven(r8to_data_frame(r)))
   )
@@ -192,7 +192,7 @@ test_that("r8set() with `types` of a factor of other levels changes the column's
   s <- r8set(
     r,
     list(f = more),
-    types = list(f = type_option(type_factor(c("lo", "hi", "mid"))))
+    types = list(f = type_factor(c("lo", "hi", "mid"), na = TRUE))
   )
   expect_identical(levels(s$f), c("lo", "hi", "mid"))
   expect_identical(
@@ -203,7 +203,7 @@ test_that("r8set() with `types` of a factor of other levels changes the column's
   back <- r8set(
     s,
     list(f = r$f),
-    types = list(f = type_option(type_factor(c("lo", "hi"))))
+    types = list(f = type_factor(c("lo", "hi"), na = TRUE))
   )
   expect_identical(r8hash(back), r8hash(r))
   s$f <- factor(c("mid", "mid", "lo"), levels = c("lo", "hi", "mid"))
@@ -279,7 +279,7 @@ test_that("a write of another zone, a stated zone into an unset column, or the r
   s <- r8set(
     r,
     list(t = tokyo),
-    types = list(t = type_option(type_posixct(zone = "Asia/Tokyo")))
+    types = list(t = type_posixct(zone = "Asia/Tokyo", na = TRUE))
   )
   expect_identical(unclass(s$t)[1:3], unclass(r$t)[1:3])
   expect_identical(r8columns(s)$type[[7L]], "optional date-time in Asia/Tokyo")
@@ -308,7 +308,7 @@ test_that("a write adds no column and removes none; r8set() and r8drop() do", {
       "Visits",
       columns = list(
         id = type_integer(),
-        note = type_option(type_character())
+        note = type_character(na = TRUE)
       ),
       open = TRUE
     )
@@ -495,7 +495,7 @@ scenario(
     s <- r8set(
       r,
       list(arm = stats::relevel(r$arm, "drug")),
-      types = list(arm = type_option(type_factor(c("drug", "placebo"))))
+      types = list(arm = type_factor(c("drug", "placebo"), na = TRUE))
     )
     expect_identical(levels(s$arm), c("drug", "placebo"))
   }
@@ -579,17 +579,17 @@ scenario(
 
 test_that("r8set(x, types = ) converts a column that no entry of values sets, as its vector given in values does", {
   r <- r8to_raven(data.frame(n = c(1L, NA, 3L), d = c(1, 2, 3)))
-  y <- unconverted(r8set(r, types = list(n = type_option(type_double()))))
+  y <- unconverted(r8set(r, types = list(n = type_double(na = TRUE))))
   expect_identical(y$n, c(1, NA, 3))
   expect_identical(r8columns(y)$type[[1L]], "optional double")
   expect_identical(
     y,
-    r8set(r, list(n = r$n), types = list(n = type_option(type_double())))
+    r8set(r, list(n = r$n), types = list(n = type_double(na = TRUE)))
   )
   # Two columns at once, each in its place.
   z <- r8set(
     r,
-    types = list(d = type_integer(), n = type_option(type_double()))
+    types = list(d = type_integer(), n = type_double(na = TRUE))
   )
   expect_identical(names(z), c("n", "d"))
   expect_identical(z$d, 1:3)
@@ -597,7 +597,7 @@ test_that("r8set(x, types = ) converts a column that no entry of values sets, as
     signaled(r8set(r, types = list(d = type_integer()), verbosity = 0)),
     0L
   )
-  p <- r8dry_run(r8set(r, types = list(n = type_option(type_double()))))
+  p <- r8dry_run(r8set(r, types = list(n = type_double(na = TRUE))))
   ch <- as.data.frame(p$columns)
   expect_identical(ch$type_to[[1L]], "optional double")
   expect_identical(r$n, c(1L, NA, 3L))
@@ -613,7 +613,7 @@ test_that("r8set(x, types = ) refuses a type without missing values for a column
   expect_identical(unique(codes(e)), "missing_value")
   expect_match(
     conditionMessage(e),
-    "r8set(r, types = list(n = type_option(type_double())))",
+    "r8set(r, types = list(n = type_double(na = TRUE)))",
     fixed = TRUE
   )
   expect_no_match(conditionMessage(e), "list(n = value)", fixed = TRUE)

@@ -269,7 +269,7 @@ test_that("a type that a rule of the raven does not admit is refused with the ru
     rules = list(rule(b != "w"), rule(is.na(a) | !a))
   )
   e <- expect_error(
-    r8to_raven(x, types = list(a = type_option(type_character()))),
+    r8to_raven(x, types = list(a = type_character(na = TRUE))),
     class = "r8_error_value_problems"
   )
   expect_identical(e[["problems"]][["rule_index"]], 2L)

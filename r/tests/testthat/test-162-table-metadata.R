@@ -233,7 +233,7 @@ test_that("R's own column types are the types of a column given none", {
   e <- expect_error(
     r8to_raven(
       data.frame(x = c(1, Inf), y = c(NaN, 2)),
-      types = list(x = type_option(type_double()), y = type_double(min = 0))
+      types = list(x = type_double(na = TRUE), y = type_double(min = 0))
     ),
     class = "r8_error_value_problems"
   )
@@ -276,7 +276,7 @@ test_that("a document that lists a column's default type stores none", {
 
 test_that("a column given a type keeps it through the operations on rows and columns", {
   d <- data.frame(ratio = c(0.5, NA, 0.25), n = c(3, 4, 5))
-  x <- r8to_raven(d, types = list(ratio = type_option(type_double())))
+  x <- r8to_raven(d, types = list(ratio = type_double(na = TRUE)))
   r_double <- "optional double [-Inf, Inf] or NaN"
   expect_identical(r8columns(x)$type, c("optional double", r_double))
   kept <- list(
@@ -307,7 +307,7 @@ test_that("a column given a type keeps it through the operations on rows and col
   expect_error(
     r8to_raven(
       data.frame(ratio = c(0.5, Inf)),
-      types = list(ratio = type_option(type_double()))
+      types = list(ratio = type_double(na = TRUE))
     ),
     class = "r8_error_value_problems"
   )
@@ -334,8 +334,8 @@ test_that("an open column holds the open type, and its vector holds its levels o
     seen = .POSIXct(c(0, 3600), tz = "Asia/Tokyo")
   )
   open <- list(
-    grade = type_option(type_factor_open()),
-    seen = type_option(type_posixct_open())
+    grade = type_factor_open(na = TRUE),
+    seen = type_posixct_open(na = TRUE)
   )
   x <- r8to_raven(d, types = open)
   expect_identical(

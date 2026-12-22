@@ -34,7 +34,7 @@ test_that("type_civil_datetime() declares a field type of its own", {
     "civ_t1",
     new_table_type(
       "T",
-      columns = list(seen = type_option(type_civil_datetime()))
+      columns = list(seen = type_civil_datetime(na = TRUE))
     )
   )
   expect_output(print(r8schema(T)), "seen: optional civil date-time")
@@ -318,8 +318,8 @@ test_that("a field, a vector, and an option keep civil date-times as given", {
       "S",
       fields = list(
         t = type_civil_datetime(),
-        v = type_vec(type_option(type_civil_datetime())),
-        o = type_option(type_civil_datetime())
+        v = type_vec(type_civil_datetime(na = TRUE)),
+        o = type_civil_datetime(na = TRUE)
       )
     )
   })
@@ -352,7 +352,7 @@ test_that("a civil field refuses an instant, a fraction of a microsecond, and a 
       "S",
       fields = list(
         t = type_civil_datetime(),
-        p = type_option(type_posixct())
+        p = type_posixct(na = TRUE)
       )
     )
   })
@@ -389,7 +389,7 @@ test_that("a document writes a civil date-time without an offset and reads it ba
   S <- declare_in("civ_s3", {
     new_struct(
       "S",
-      fields = list(v = type_vec(type_option(type_civil_datetime())))
+      fields = list(v = type_vec(type_civil_datetime(na = TRUE)))
     )
   })
   x <- visits()
@@ -475,12 +475,12 @@ test_that("a raven keeps a civil column through its operations", {
 test_that("a type given for a column of another kind is refused, R's own types included", {
   x <- visits()
   for (case in list(
-    list(x = x, t = type_option(type_posixct())),
+    list(x = x, t = type_posixct(na = TRUE)),
     list(x = .POSIXct(1:2, tz = "UTC"), t = type_civil_datetime()),
     list(x = as.Date("2024-01-01"), t = type_civil_datetime()),
-    list(x = c(1.5, 2), t = type_option(type_logical())),
-    list(x = c("a", "b"), t = type_option(type_logical())),
-    list(x = 1:2, t = type_option(type_date()))
+    list(x = c(1.5, 2), t = type_logical(na = TRUE)),
+    list(x = c("a", "b"), t = type_logical(na = TRUE)),
+    list(x = 1:2, t = type_date(na = TRUE))
   )) {
     e <- refuses(
       r8to_raven(data.frame(t = case$x), types = list(t = case$t)),
@@ -492,14 +492,14 @@ test_that("a type given for a column of another kind is refused, R's own types i
   expect_identical(
     r8to_raven(
       data.frame(t = 1:2),
-      types = list(t = type_option(type_double()))
+      types = list(t = type_double(na = TRUE))
     )$t,
     c(1, 2)
   )
   expect_identical(
     r8to_raven(
       data.frame(t = x),
-      types = list(t = type_option(type_civil_datetime()))
+      types = list(t = type_civil_datetime(na = TRUE))
     )$t,
     x
   )
@@ -610,7 +610,7 @@ test_that("a typed function returns civil date-times to a map and a calc", {
   expect_identical(r8map(list(), start), x[0])
   latest <- new_function(
     "latest",
-    function(v = arg(type_vec(type_option(type_civil_datetime())))) {
+    function(v = arg(type_vec(type_civil_datetime(na = TRUE)))) {
       max(v, na.rm = TRUE)
     },
     return_type = type_civil_datetime()
@@ -625,12 +625,12 @@ test_that("a typed function returns civil date-times to a map and a calc", {
   )
   wrong <- new_function(
     "wrong",
-    function(v = arg(type_vec(type_option(type_civil_datetime())))) 1,
+    function(v = arg(type_vec(type_civil_datetime(na = TRUE)))) 1,
     return_type = type_double()
   )
   bad <- new_function(
     "bad",
-    function(v = arg(type_vec(type_option(type_civil_datetime())))) {
+    function(v = arg(type_vec(type_civil_datetime(na = TRUE)))) {
       structure(0.5, class = "r8_civil_datetime")
     },
     return_type = type_civil_datetime()

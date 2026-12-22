@@ -106,7 +106,7 @@ test_that("a rule that fails its check against the columns is an invalid rule", 
 test_that("a missing cell satisfies a rule as it does a declared rule", {
   Declared <- new_table_type(
     "Declared",
-    columns = list(a = type_option(type_double())),
+    columns = list(a = type_double(na = TRUE)),
     rules = list(rule(a > 0))
   )
   df <- data.frame(a = c(1, NA))
@@ -355,7 +355,7 @@ test_that("r8set() checks the rows, and a change of type that a rule fails is re
     bp <- r8set(
       bp,
       list(dbp = c("x", "y", "z")),
-      types = list(dbp = type_option(type_character()))
+      types = list(dbp = type_character(na = TRUE))
     )
   )
   expect_identical(codes(e), "rule_type")
@@ -370,7 +370,7 @@ test_that("r8set() checks the rows, and a change of type that a rule fails is re
   s <- r8set(
     r8to_raven(bp, rules = list()),
     list(dbp = c("x", "y", "z")),
-    types = list(dbp = type_option(type_character()))
+    types = list(dbp = type_character(na = TRUE))
   )
   expect_identical(s$dbp, c("x", "y", "z"))
 })
@@ -728,14 +728,14 @@ scenario(
       bp <- r8set(
         bp,
         list(dbp = c("x", "y", "z")),
-        types = list(dbp = type_option(type_character()))
+        types = list(dbp = type_character(na = TRUE))
       )
     )
     expect_identical(codes(e), "rule_type")
     s <- r8set(
       r8to_raven(bp, rules = list()),
       list(dbp = c("x", "y", "z")),
-      types = list(dbp = type_option(type_character()))
+      types = list(dbp = type_character(na = TRUE))
     )
     expect_identical(s$dbp, c("x", "y", "z"))
   }

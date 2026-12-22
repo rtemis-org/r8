@@ -16,10 +16,10 @@ sharing_types <- function(ns) {
         fields = list(
           d = type_vec(type_double(min = 0)),
           i = type_option(type_vec(type_integer())),
-          l = type_option(type_vec(type_option(type_logical()))),
+          l = type_option(type_vec(type_logical(na = TRUE))),
           s = type_option(type_vec(type_character())),
           r = type_option(type_raw()),
-          f = type_option(type_factor(c("a", "b"))),
+          f = type_factor(c("a", "b"), na = TRUE),
           t = type_option(type_vec(type_posixct(zone = "UTC"))),
           m = type_option(type_matrix(type = type_double()))
         )
@@ -281,7 +281,7 @@ test_that("no operation on a value copies a vector, a matrix, or a data frame", 
         i = type_option(type_vec(type_integer())),
         l = type_option(type_vec(type_logical())),
         s = type_option(type_vec(type_character())),
-        f = type_option(type_factor(c("a", "b"))),
+        f = type_factor(c("a", "b"), na = TRUE),
         t = type_option(type_vec(type_posixct(zone = "America/New_York"))),
         date = type_option(type_vec(type_date())),
         m = type_option(type_matrix(type = type_double())),

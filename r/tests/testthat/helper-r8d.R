@@ -26,9 +26,9 @@ every_kind <- function() {
       stringsAsFactors = FALSE
     ),
     types = list(
-      tokyo = type_option(type_posixct_open()),
-      odd = type_option(type_posixct_open()),
-      open = type_option(type_factor_open())
+      tokyo = type_posixct_open(na = TRUE),
+      odd = type_posixct_open(na = TRUE),
+      open = type_factor_open(na = TRUE)
     )
   )
 }

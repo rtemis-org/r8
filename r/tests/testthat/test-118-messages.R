@@ -313,19 +313,19 @@ test_that("a long type is its one-line text in Expected and whole or in words in
       "    Expected: a level in every row, as type_factor(levels = ",
       "c(\"L001\", \"L002\", \"L003\", \"L004\", \"L005\", and 195 more)) requires\n",
       "    Received: NA\n",
-      "  Suggestion: wrap the type of `site` in `type_option()`, which admits the missing values"
+      "  Suggestion: state the type of `site` with `na = TRUE`, which admits the missing values"
     ),
     fixed = TRUE
   )
   e <- refusal(50L)
   expect_match(
     conditionMessage(e),
-    "and 45 more)) requires\n    Received: NA\n  Suggestion: r8set(x, types = list(site = type_option(type_factor(levels = c(\"L001\", ",
+    "and 45 more)) requires\n    Received: NA\n  Suggestion: r8set(x, types = list(site = type_factor(levels = c(\"L001\", ",
     fixed = TRUE
   )
   expect_match(
     conditionMessage(e),
-    "\"L050\"))))) admits the missing values",
+    "\"L050\"), na = TRUE))) admits the missing values",
     fixed = TRUE
   )
 })
@@ -580,7 +580,7 @@ test_that("the problems of one kind in a vector are one group", {
       fields = list(
         x = type_vec(type_double(min = 0)),
         y = type_vec(type_double()),
-        z = type_option(type_double())
+        z = type_double(na = TRUE)
       )
     )
   })

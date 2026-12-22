@@ -47,7 +47,7 @@ conformance_r_types <- function() {
           description = "A lowercase label."
         ),
         seed = field(
-          type_option(type_integer()),
+          type_integer(na = TRUE),
           description = "An optional seed."
         ),
         weights = field(type_vec(type_double()), description = "Weights."),

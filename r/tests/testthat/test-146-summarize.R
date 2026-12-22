@@ -741,7 +741,7 @@ test_that("a call in calc() is checked as a direct call", {
   )
   present <- new_function(
     "present",
-    function(v = arg(type_vec(type_option(type_double())))) sum(!is.na(v)),
+    function(v = arg(type_vec(type_double(na = TRUE)))) sum(!is.na(v)),
     return_type = type_integer()
   )
   # A group with a missing cell is the error of a direct call.
@@ -982,7 +982,7 @@ test_that("calc() refuses a call that the declaration of its function does not a
       "Dosed",
       fields = list(
         mg = type_vec(type_double()),
-        g = field(type_option(type_double()), compute = calc(scaled(mg)))
+        g = field(type_double(na = TRUE), compute = calc(scaled(mg)))
       )
     ),
     class = "r8_error_declaration_failed"
@@ -1067,8 +1067,8 @@ test_that("the refusal of an R function in calc() declares a typed function to p
   }
   # A function of a package is called by its qualified name, one parameter
   # for each argument of the call.
-  double_cells <- "type_vec(type_option(type_double(infinite = TRUE, nan = TRUE)))"
-  double_result <- "type_option(type_double(infinite = TRUE, nan = TRUE))"
+  double_cells <- "type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))"
+  double_result <- "type_double(infinite = TRUE, nan = TRUE, na = TRUE)"
   expect_identical(
     declared(
       r8summarize(x, calcs(m = stats::mad(dbl, constant = 1)), by = "ward")
@@ -1210,12 +1210,12 @@ test_that("a computed field takes calc()", {
     "Dose",
     fields = list(
       mg = type_double(),
-      g = field(type_option(type_double()), compute = calc(mg / 1000))
+      g = field(type_double(na = TRUE), compute = calc(mg / 1000))
     )
   )
   expect_identical(r8resolve(Dose(mg = 250))$g, 0.25)
   refuses(
-    field(type_option(type_double()), compute = mg / 1000),
+    field(type_double(na = TRUE), compute = mg / 1000),
     "argument_not_calc"
   )
 })

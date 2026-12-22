@@ -48,9 +48,9 @@ every_field_types <- function(ns) {
         cv = type_civil_datetime(),
         f = type_factor(levels = c("lo", "hi")),
         fd = type_factor_open(),
-        m = type_matrix(type = type_option(type_double())),
+        m = type_matrix(type = type_double(na = TRUE)),
         a = type_array(type = type_integer()),
-        v = type_vec(type_option(type_integer())),
+        v = type_vec(type_integer(na = TRUE)),
         vs = type_vec(type_character()),
         hm = type_btree_map(type_double()),
         hv = type_btree_map(type_vec(type_integer())),
@@ -61,11 +61,11 @@ every_field_types <- function(ns) {
         figs = type_vec(Figure),
         inner = field(Inner),
         inners = type_vec(Inner),
-        opt = type_option(type_double()),
+        opt = type_double(na = TRUE),
         tb = type_table(
           columns = list(
             id = column(type_character(), unique = TRUE),
-            n = type_option(type_integer())
+            n = type_integer(na = TRUE)
           ),
           open = TRUE
         )
@@ -278,7 +278,7 @@ scenario(
     file <- tempfile(fileext = ".r8d")
     on.exit(unlink(file), add = TRUE)
     r8write(Fit(coef = c(1, 2)), file, verbosity = 0L)
-    declare_fit(list(note = type_option(type_character())))
+    declare_fit(list(note = type_character(na = TRUE)))
     expect_message(
       v <- r8read(file),
       "`note` was added as an optional field; r8update() gives its value under the registered one",
@@ -328,7 +328,7 @@ scenario(
       files[[2L]],
       verbosity = 0L
     )
-    declare_colors("Red", list(n = type_option(type_integer())))
+    declare_colors("Red", list(n = type_integer(na = TRUE)))
     expect_message(
       first <- r8read(files[[1L]]),
       "made under another declaration"

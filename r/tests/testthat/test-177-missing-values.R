@@ -16,28 +16,28 @@ missing_types <- function(ns) {
     Visit <- new_struct(
       "Visit",
       fields = list(
-        seen = type_option(type_logical()),
-        n = type_option(type_integer()),
-        dose = type_option(type_double()),
-        site = type_option(type_character()),
-        day = type_option(type_date()),
-        at = type_option(type_posixct(zone = "UTC")),
-        local = type_option(type_civil_datetime())
+        seen = type_logical(na = TRUE),
+        n = type_integer(na = TRUE),
+        dose = type_double(na = TRUE),
+        site = type_character(na = TRUE),
+        day = type_date(na = TRUE),
+        at = type_posixct(zone = "UTC", na = TRUE),
+        local = type_civil_datetime(na = TRUE)
       )
     )
     Doses <- new_struct(
       "Doses",
       fields = list(
-        mg = type_vec(type_option(type_double())),
-        days = type_vec(type_option(type_date())),
-        sites = type_vec(type_option(type_character()))
+        mg = type_vec(type_double(na = TRUE)),
+        days = type_vec(type_date(na = TRUE)),
+        sites = type_vec(type_character(na = TRUE))
       )
     )
     Grid <- new_struct(
       "Grid",
       fields = list(
-        by_site = type_btree_map(type_option(type_double())),
-        cells = type_matrix(type = type_option(type_double())),
+        by_site = type_btree_map(type_double(na = TRUE)),
+        cells = type_matrix(type = type_double(na = TRUE)),
         strict = type_option(type_matrix(type = type_double()))
       )
     )
@@ -161,14 +161,14 @@ test_that("the missing value of an option with a default reads back as the missi
   t <- declare_in("miss4d", {
     Inner <- new_struct(
       "Inner",
-      fields = list(x = field(type_option(type_double()), default = 0.5))
+      fields = list(x = field(type_double(na = TRUE), default = 0.5))
     )
     Settings <- new_struct(
       "Settings",
       fields = list(
-        n = field(type_option(type_integer()), default = 20L),
-        site = field(type_option(type_character()), default = "a"),
-        day = field(type_option(type_date()), default = as.Date("2026-01-01")),
+        n = field(type_integer(na = TRUE), default = 20L),
+        site = field(type_character(na = TRUE), default = "a"),
+        day = field(type_date(na = TRUE), default = as.Date("2026-01-01")),
         inner = field(Inner, default = Inner())
       )
     )
@@ -210,7 +210,7 @@ test_that("rules read the missing value as null and as NA", {
   S <- declare_in("miss6", {
     new_struct(
       "S",
-      fields = list(x = type_option(type_double()), n = type_double()),
+      fields = list(x = type_double(na = TRUE), n = type_double()),
       rules = list(
         null = rule(is.null(x) == (n == 1)),
         na = rule(is.na(x) == (n == 1))
@@ -230,8 +230,8 @@ test_that("a pending field of a scalar holds its missing value until resolved", 
     new_struct(
       "D",
       fields = list(
-        mg = field(type_option(type_double()), context = TRUE),
-        g = field(type_option(type_double()), compute = calc(mg / 1000))
+        mg = field(type_double(na = TRUE), context = TRUE),
+        g = field(type_double(na = TRUE), compute = calc(mg / 1000))
       )
     )
   })
@@ -245,16 +245,16 @@ test_that("a typed function takes NA at an option and returns the typed NA", {
   fns <- declare_in("miss8", {
     f <- new_function(
       "f",
-      function(a = arg(type_option(type_double()))) identical(a, NA_real_)
+      function(a = arg(type_double(na = TRUE))) identical(a, NA_real_)
     )
     g <- new_function(
       "g",
       function(a = arg(type_double())) NA,
-      return_type = type_option(type_double())
+      return_type = type_double(na = TRUE)
     )
     h <- new_function(
       "h",
-      function(a = arg(type_vec(type_option(type_date())))) a
+      function(a = arg(type_vec(type_date(na = TRUE)))) a
     )
     environment()
   })
@@ -266,11 +266,11 @@ test_that("a typed function takes NA at an option and returns the typed NA", {
 
 test_that("a column of NA alone takes the type given for it", {
   types <- list(
-    n = type_option(type_integer()),
-    dose = type_option(type_double()),
-    site = type_option(type_character()),
-    day = type_option(type_date()),
-    at = type_option(type_posixct(zone = "UTC"))
+    n = type_integer(na = TRUE),
+    dose = type_double(na = TRUE),
+    site = type_character(na = TRUE),
+    day = type_date(na = TRUE),
+    at = type_posixct(zone = "UTC", na = TRUE)
   )
   r <- r8to_raven(
     data.frame(
@@ -308,7 +308,7 @@ test_that("a column of NA alone takes the type given for it", {
   Tt <- declare_in("miss9", {
     new_table_type(
       "Tt",
-      columns = list(day = type_option(type_date()), v = type_double())
+      columns = list(day = type_date(na = TRUE), v = type_double())
     )
   })
   x <- Tt(day = c(NA, NA), v = c(1, 2))
@@ -338,7 +338,7 @@ test_that("NA is refused where the type admits no missing value", {
   e <- refuses(
     r8to_raven(
       data.frame(dose = c(NA, TRUE)),
-      types = list(dose = type_option(type_double()))
+      types = list(dose = type_double(na = TRUE))
     ),
     "value_problems"
   )
@@ -360,7 +360,7 @@ test_that("NA is refused where the type admits no missing value", {
 scenario(
   "F34",
   "an empty column of a file is a column of missing values of its declared type",
-  situation = "A user reads a CSV file in which the column `dose` is empty in every row, which `read.csv()` reads as a logical vector of `NA`, and converts it with `r8to_raven(types = list(dose = type_option(type_double())))`; another file of the same study has doses in that column.",
+  situation = "A user reads a CSV file in which the column `dose` is empty in every row, which `read.csv()` reads as a logical vector of `NA`, and converts it with `r8to_raven(types = list(dose = type_double(na = TRUE)))`; another file of the same study has doses in that column.",
   risk = "The column is refused as logical, or kept as logical, so that the two tables of one study hold the column in two types and do not bind or compare.",
   result = "The column is stored as a double column of `NA_real_`, without a message, and the table equals one built from `NA_real_`; a column of `NA` and `TRUE` is refused, and a column of `NA` alone given a type without `type_option()` is refused with the suggestion to admit a missing value.",
   code = {
@@ -369,13 +369,13 @@ scenario(
     writeLines(c("id,dose", "1,", "2,"), path)
     given <- utils::read.csv(path)
     expect_type(given$dose, "logical")
-    r <- r8to_raven(given, types = list(dose = type_option(type_double())))
+    r <- r8to_raven(given, types = list(dose = type_double(na = TRUE)))
     expect_identical(r$dose, c(NA_real_, NA_real_))
     expect_true(r8equal(
       r,
       r8to_raven(
         data.frame(id = 1:2, dose = c(NA_real_, NA_real_)),
-        types = list(dose = type_option(type_double()))
+        types = list(dose = type_double(na = TRUE))
       )
     ))
     refuses(
@@ -388,7 +388,7 @@ scenario(
 scenario(
   "F35",
   "NA is the missing value of every type that admits one",
-  situation = "A user records a visit whose date and dose are not known, writing `Visit(day = NA, dose = NA)` for fields declared `type_option(type_date())` and `type_option(type_double())`, as R code writes a missing value of any type.",
+  situation = "A user records a visit whose date and dose are not known, writing `Visit(day = NA, dose = NA)` for fields declared `type_date(na = TRUE)` and `type_double(na = TRUE)`, as R code writes a missing value of any type.",
   risk = "The value is refused because `NA` is a logical, or it is stored as a logical that a later comparison, document, or file reads as another type than the declared one.",
   result = "The value stores `as.Date(NA)` and `NA_real_`, equals and hashes as the value built from the typed `NA` or with the fields omitted, writes `null` in its document, and reads back typed from the document and from a `.r8d` file; `NA` given for a field of no `type_option()` is refused with the suggestion to admit a missing value.",
   code = {

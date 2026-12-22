@@ -23,13 +23,13 @@ test_that("a table that is written reads back as it was", {
   T <- R8::new_table_type(
     "Back",
     columns = list(
-      d = R8::type_option(R8::type_double(infinite = TRUE, nan = TRUE)),
-      i = R8::type_option(R8::type_integer()),
-      l = R8::type_option(R8::type_logical()),
-      s = R8::type_option(R8::type_character()),
-      f = R8::type_option(R8::type_factor(texts)),
-      u = R8::type_option(R8::type_date()),
-      t = R8::type_option(R8::type_posixct(zone = "UTC"))
+      d = R8::type_double(infinite = TRUE, nan = TRUE, na = TRUE),
+      i = R8::type_integer(na = TRUE),
+      l = R8::type_logical(na = TRUE),
+      s = R8::type_character(na = TRUE),
+      f = R8::type_factor(texts, na = TRUE),
+      u = R8::type_date(na = TRUE),
+      t = R8::type_posixct(zone = "UTC", na = TRUE)
     )
   )
   x <- T(

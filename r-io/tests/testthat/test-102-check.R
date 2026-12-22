@@ -79,7 +79,7 @@ test_that("a cell that does not read has no answer in a rule", {
   T <- R8::new_table_type(
     "R",
     columns = list(
-      a = R8::type_option(R8::type_double()),
+      a = R8::type_double(na = TRUE),
       b = R8::type_double()
     ),
     rules = list(order = R8::rule(a < b))

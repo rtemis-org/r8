@@ -136,7 +136,7 @@ test_that("a conversion of columns that no call typed gives no message", {
   Optional <- new_table_type(
     "ConvertOptional",
     open = TRUE,
-    columns = list(sbp = type_double(), age = type_option(type_integer()))
+    columns = list(sbp = type_double(), age = type_integer(na = TRUE))
   )
   y <- expect_silent(r8convert(r8to_raven(d), Optional))
   expect_identical(y$sbp, c(120, 135))
@@ -175,7 +175,7 @@ test_that("a conversion checks the rules and the cells that the table does not g
   Distinct <- new_table_type(
     "ConvertDistinct",
     open = TRUE,
-    columns = list(id = column(type_option(type_integer()), unique = TRUE))
+    columns = list(id = column(type_integer(na = TRUE), unique = TRUE))
   )
   expect_error(
     r8convert(Raven(id = c(1L, 1L)), Distinct),

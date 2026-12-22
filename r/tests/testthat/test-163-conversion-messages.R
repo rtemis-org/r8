@@ -238,7 +238,7 @@ vb_types <- function(ns) {
       D = new_struct(
         "D",
         fields = list(
-          n = field(type_option(type_integer()), context = TRUE)
+          n = field(type_integer(na = TRUE), context = TRUE)
         )
       )
     )
@@ -553,7 +553,7 @@ test_that("a parameter verbosity is a count that admits whole doubles", {
     quote(type_integer(whole_doubles = TRUE)),
     quote(type_integer(min = -1L, whole_doubles = TRUE)),
     quote(type_double(min = 0)),
-    quote(type_option(type_integer(min = 0L, whole_doubles = TRUE)))
+    quote(type_integer(min = 0L, whole_doubles = TRUE, na = TRUE))
   )) {
     default <- if (identical(type[[1L]], quote(type_option))) NA else 1L
     fn <- eval(bquote(function(verbosity = arg(.(type), .(default))) 1))

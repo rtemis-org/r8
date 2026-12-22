@@ -45,7 +45,7 @@ test_that("Kernel and Svm declared in R produce the IR of the fixture", {
           description = "Case weights."
         ),
         mtry = field(
-          type_option(type_integer(min = 1L)),
+          type_integer(min = 1L, na = TRUE),
           context = TRUE,
           description = "Variables per split."
         )
@@ -398,7 +398,7 @@ test_that("a computed field compiles its expression", {
       fields = list(
         dose_mg = field(type_double(), unit = "mg"),
         dose_g = field(
-          type_option(type_double()),
+          type_double(na = TRUE),
           compute = calc(dose_mg / 1000),
           unit = "g"
         )
@@ -414,7 +414,7 @@ test_that("a computed field compiles its expression", {
         fields = list(
           dose_mg = field(type_double(), unit = "mg"),
           dose_g = field(
-            type_option(type_double()),
+            type_double(na = TRUE),
             compute = calc(dose_mg + 1),
             unit = "g"
           )
@@ -695,7 +695,7 @@ test_that("field-type arguments are checked at their call, with the core's messa
     class = "r8_error_not_character_type"
   )
   expect_error(
-    field(type_option(type_logical()), compute = calc(x + 1), context = TRUE),
+    field(type_logical(na = TRUE), compute = calc(x + 1), context = TRUE),
     class = "r8_error_value_problems_argument"
   )
   expect_identical(
@@ -937,7 +937,7 @@ test_that("a default is an R value of its type, held as a literal of its type", 
         ),
         limit = field(type_double(infinite = TRUE), default = Inf),
         bytes = field(type_raw(), default = as.raw(1:3)),
-        cells = field(type_vec(type_option(type_double())), default = c(1, NA)),
+        cells = field(type_vec(type_double(na = TRUE)), default = c(1, NA)),
         weights = field(
           type_btree_map(type_double()),
           default = c(a = 1, b = 2)
@@ -1069,7 +1069,7 @@ test_that("a fill policy is a struct field's, of type type_option()", {
         fields = list(
           t = type_table(
             columns = list(
-              c = field(type_option(type_double()), context = TRUE)
+              c = field(type_double(na = TRUE), context = TRUE)
             )
           )
         )
@@ -1088,7 +1088,7 @@ test_that("a fill policy is a struct field's, of type type_option()", {
       "C",
       fields = list(
         mg = type_double(),
-        g = field(type_option(type_double()), compute = calc(mg / 1000))
+        g = field(type_double(na = TRUE), compute = calc(mg / 1000))
       )
     )
     expect_identical(r8resolve(C(mg = 500))$g, 0.5)
@@ -1103,7 +1103,7 @@ test_that("column() declares a table column's own facts", {
         t = type_table(
           columns = list(
             id = column(type_character(), unique = TRUE),
-            note = column(type_option(type_character()), required = FALSE)
+            note = column(type_character(na = TRUE), required = FALSE)
           )
         )
       )

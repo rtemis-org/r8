@@ -94,7 +94,7 @@ test_that("scalars construct identically on both paths", {
         s = type_character(pattern = "^[a-z]+$"),
         dt = type_date(),
         ct = type_posixct(zone = "UTC"),
-        o = type_option(type_double()),
+        o = type_double(na = TRUE),
         dflt = field(type_integer(), default = 7L)
       )
     )
@@ -147,7 +147,7 @@ test_that("vectors construct identically and keep the input", {
         d = type_vec(type_double(min = 0)),
         i = type_vec(type_integer()),
         s = type_vec(type_character()),
-        od = type_vec(type_option(type_double())),
+        od = type_vec(type_double(na = TRUE)),
         u = type_vec(type_integer(), unique = TRUE),
         n = type_vec(type_double(), min_length = 2L),
         dt = type_vec(type_date())
@@ -281,7 +281,7 @@ test_that("matrices and tables construct identically", {
           columns = list(
             x = type_double(min = 0),
             g = type_factor(levels = c("a", "b")),
-            o = type_option(type_integer()),
+            o = type_integer(na = TRUE),
             d = type_date()
           ),
           rules = list(rule(
@@ -401,7 +401,7 @@ test_that("r8equal() compares normalized forms in place", {
     new_struct(
       "Eq",
       fields = list(
-        d = type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))),
+        d = type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)),
         h = type_btree_map(type_integer()),
         n = field(type_double(), default = 1)
       )

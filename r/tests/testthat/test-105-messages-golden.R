@@ -71,17 +71,17 @@ golden_builds <- function() {
       "DoseR",
       fields = list(
         mg = field(
-          type_option(type_double(min = 0)),
+          type_double(min = 0, na = TRUE),
           context = TRUE,
           unit = "mg"
         ),
         g = field(
-          type_option(type_double()),
+          type_double(na = TRUE),
           compute = calc(mg / 1000),
           unit = "g"
         ),
         kg = field(
-          type_option(type_double()),
+          type_double(na = TRUE),
           compute = calc(g / 1000),
           unit = "kg"
         ),
@@ -113,8 +113,8 @@ golden_builds <- function() {
       "Visits",
       columns = list(
         id = column(type_integer(min = 1), unique = TRUE),
-        age = type_option(type_double(min = 0, max = 130)),
-        sbp = type_option(type_double(min = 0)),
+        age = type_double(min = 0, max = 130, na = TRUE),
+        sbp = type_double(min = 0, na = TRUE),
         dbp = type_double(min = 0),
         ward = type_factor(c("ED", "ICU"))
       ),
@@ -316,7 +316,7 @@ golden_recipes <- function() {
           t = type_table(
             columns = list(
               id = column(type_character(), unique = TRUE),
-              note = column(type_option(type_character()), required = FALSE)
+              note = column(type_character(na = TRUE), required = FALSE)
             )
           )
         )
@@ -364,7 +364,7 @@ golden_recipes <- function() {
         "S",
         fields = list(
           p = type_vec(type_double()),
-          c = type_vec(type_option(type_double())),
+          c = type_vec(type_double(na = TRUE)),
           s = type_vec(type_character())
         ),
         rules = list(
@@ -593,7 +593,7 @@ golden_recipes <- function() {
       type_vec(type_logical(), min_length = 3L, max_length = 2L)
     },
     compute_and_context = function() {
-      field(type_option(type_logical()), compute = calc(x + 1), context = TRUE)
+      field(type_logical(na = TRUE), compute = calc(x + 1), context = TRUE)
     },
     infinite_na = function() type_double(infinite = NA),
     nan_na = function() type_double(nan = NA),

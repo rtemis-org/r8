@@ -14,7 +14,7 @@ vitals <- function(ns) {
       columns = list(
         age = column(type_double(min = 0), unit = "a", description = "Age"),
         sbp = type_double(min = 0, max = 400),
-        grp = type_option(type_factor(c("a", "b")))
+        grp = type_factor(c("a", "b"), na = TRUE)
       ),
       open = TRUE,
       rules = list(rule(age < 130, id = "OLD"))
@@ -254,7 +254,7 @@ test_that("r8to_raven() of a named list makes the columns of a raven", {
   r <- r8to_raven(
     list(ratio = c(0.5, NA), grade = factor(c("b", "a"))),
     types = list(
-      ratio = type_option(type_double()),
+      ratio = type_double(na = TRUE),
       grade = type_factor_open()
     ),
     rules = list(POSITIVE = rule(ratio > 0))
@@ -863,7 +863,7 @@ test_that("r8columns() gives each column's base type, which each() selects", {
   V <- new_table_type(
     "BaseTypes",
     columns = list(
-      age = type_option(type_double(min = 0, max = 130)),
+      age = type_double(min = 0, max = 130, na = TRUE),
       n = type_integer(min = 1L),
       ward = type_factor(c("ED", "ICU")),
       open = type_factor_open(),
@@ -1422,7 +1422,7 @@ test_that("a table of another declaration is refused and updated", {
       columns = list(
         sbp = type_double(min = 0, max = 400),
         age = column(type_double(min = 0), unit = "a"),
-        grp = type_option(type_factor(c("a", "b")))
+        grp = type_factor(c("a", "b"), na = TRUE)
       ),
       open = TRUE,
       rules = list(rule(age < 130, id = "OLD"))
@@ -2210,7 +2210,7 @@ test_that("a raven's column of doubles admits Inf and NaN", {
   plain <- Raven(ratio = c(1, NA, 3), b = c(2, 3, 4))
   same <- r8to_raven(
     plain,
-    types = list(ratio = type_option(type_double(infinite = TRUE, nan = TRUE)))
+    types = list(ratio = type_double(infinite = TRUE, nan = TRUE, na = TRUE))
   )
   expect_identical(r8hash(same), r8hash(plain))
   # A column of texts that R marks as ASCII is read from the marks; one with
@@ -2277,7 +2277,7 @@ test_that("a raven keeps a column type that says less than its vector's", {
   permissive <- "optional double [-Inf, Inf] or NaN"
   # A type that says less refuses them; operations, documents, saved values,
   # and the hash keep it.
-  finite <- list(ratio = type_option(type_double()))
+  finite <- list(ratio = type_double(na = TRUE))
   expect_error(r8to_raven(d, types = finite), class = "r8_error_value_problems")
   f <- r8to_raven(
     data.frame(ratio = c(1, NA, 3), b = c(2, 3, 4)),

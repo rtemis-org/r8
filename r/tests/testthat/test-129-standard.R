@@ -391,7 +391,7 @@ test_that("a value of another declaration takes the core's one-line text", {
       fields = list(
         model = type_character(),
         auc = type_double(),
-        n = type_option(type_integer())
+        n = type_integer(na = TRUE)
       )
     )
   )

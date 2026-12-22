@@ -157,7 +157,7 @@ scenario(
           s = type_character(),
           j = type_semi_structured(),
           m = type_option(type_index_map(type_double())),
-          f = type_option(type_factor_open()),
+          f = type_factor_open(na = TRUE),
           v = type_option(type_vec(type_character()))
         )
       )

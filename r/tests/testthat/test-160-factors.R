@@ -47,7 +47,7 @@ test_that("a field of stated levels takes a factor of those levels and that flag
       "S",
       fields = list(
         f = type_factor(levels = c("lo", "hi")),
-        o = type_option(type_factor(levels = c("lo", "hi"), ordered = TRUE))
+        o = type_factor(levels = c("lo", "hi"), ordered = TRUE, na = TRUE)
       )
     )
   })
@@ -79,8 +79,8 @@ test_that("a field of open levels takes a factor of any levels, and refuses one 
     new_struct(
       "S",
       fields = list(
-        f = type_option(type_factor_open()),
-        o = type_option(type_factor_open(ordered = TRUE))
+        f = type_factor_open(na = TRUE),
+        o = type_factor_open(ordered = TRUE, na = TRUE)
       )
     )
   })
@@ -190,7 +190,7 @@ test_that("a table column of open levels keeps each value's levels", {
       Holder = new_struct(
         "Holder",
         fields = list(
-          tab = type_table(columns = list(g = type_option(type_factor_open())))
+          tab = type_table(columns = list(g = type_factor_open(na = TRUE)))
         )
       )
     )
@@ -213,7 +213,7 @@ test_that("rbind() combines the levels of an open column in the order of c()", {
     new_table_type(
       "Ranges",
       columns = list(
-        seqnames = type_option(type_factor_open()),
+        seqnames = type_factor_open(na = TRUE),
         start = type_integer(min = 1L),
         strand = type_factor(levels = c("+", "-", "*"))
       )
@@ -282,8 +282,8 @@ test_that("rbind() refuses an ordered open column whose levels differ", {
 })
 
 test_that("missing = TRUE admits NA among a factor's codes, in every entry path", {
-  expect_true(type_factor(levels = c("a", "b"), missing = TRUE)[["missing"]])
-  expect_true(type_factor_open(missing = TRUE)[["missing"]])
+  expect_true(type_factor(levels = c("a", "b"), na = TRUE)[["missing"]])
+  expect_true(type_factor_open(na = TRUE)[["missing"]])
   expect_null(type_factor_open()[["missing"]])
   expect_error(
     type_factor_open(missing = NA),
@@ -293,8 +293,8 @@ test_that("missing = TRUE admits NA among a factor's codes, in every entry path"
     new_struct(
       "S",
       fields = list(
-        fixed = type_factor(levels = c("a", "b"), missing = TRUE),
-        open = type_factor_open(missing = TRUE)
+        fixed = type_factor(levels = c("a", "b"), na = TRUE),
+        open = type_factor_open(na = TRUE)
       )
     )
   })
@@ -348,7 +348,7 @@ test_that("a parameter of missing = TRUE takes the cells of a factor column with
     list(
       top = new_function(
         "top",
-        function(x = arg(type_factor_open(missing = TRUE))) {
+        function(x = arg(type_factor_open(na = TRUE))) {
           names(which.max(table(x)))
         },
         return_type = type_character()
@@ -386,7 +386,7 @@ test_that("a parameter of missing = TRUE takes the cells of a factor column with
   )
   expect_match(
     conditionMessage(e),
-    "x = arg(type_factor_open(missing = TRUE))",
+    "x = arg(type_factor_open(na = TRUE))",
     fixed = TRUE
   )
 })
@@ -396,7 +396,7 @@ test_that("a column type refuses missing = TRUE, whose column is type_option() o
     declare_in("fac11", {
       new_table_type(
         "Arms",
-        columns = list(arm = type_factor(levels = c("a", "b"), missing = TRUE))
+        columns = list(arm = type_factor(levels = c("a", "b"), na = TRUE))
       )
     }),
     class = "r8_error_declaration_failed"
@@ -410,30 +410,30 @@ test_that("a column type refuses missing = TRUE, whose column is type_option() o
   e <- expect_error(
     r8to_raven(
       x,
-      types = list(arm = type_option(type_factor_open(missing = TRUE)))
+      types = list(arm = type_factor_open(na = TRUE))
     ),
     class = "r8_error_not_column_type"
   )
   expect_match(
     conditionMessage(e),
-    "Suggestion: type_option(type_factor_open()) declares a factor column whose cells may be missing",
+    "Suggestion: type_factor_open(na = TRUE) declares a factor column whose cells may be missing",
     fixed = TRUE
   )
   expect_error(
     r8set(
       r8to_raven(x),
-      list(b = calc(arm, type = type_factor_open(missing = TRUE)))
+      list(b = calc(arm, type = type_factor_open(na = TRUE)))
     ),
     class = "r8_error_not_column_type"
   )
   # The one spelling of a factor column with missing cells.
-  r <- r8to_raven(x, types = list(arm = type_option(type_factor_open())))
+  r <- r8to_raven(x, types = list(arm = type_factor_open(na = TRUE)))
   expect_identical(r$arm, x$arm)
   # A dispatched position names the class `factor` by
   # type_vec(type_factor_open()) alone.
   describe <- declare_in("fac11", generic("describe", params(x)))
   expect_error(
-    implement(describe, type_factor_open(missing = TRUE)) <- function(x) "a",
+    implement(describe, type_factor_open(na = TRUE)) <- function(x) "a",
     class = "r8_error_dispatched_position_constrained"
   )
 })
@@ -443,7 +443,7 @@ scenario(
   "a factor column with missing cells passes to a typed function whose parameter admits missing codes",
   situation = "An analyst summarizes a trial by site with `top()`, a typed function that returns the most frequent arm, and the column `arm` has missing cells for patients not yet assigned.",
   risk = "No parameter type takes the cells of the column, so the analyst drops the type from the function, or replaces the missing cells with a level such as \"unknown\" that the summary then counts as an arm.",
-  result = "A parameter of `type_factor_open(missing = TRUE)` takes the cells as one factor with `NA` among its codes; a parameter without the member refuses them, and the failed call suggests `missing = TRUE`; a column keeps `type_option()` of the factor type as its one spelling, and a column type of `missing = TRUE` is refused with that spelling as the suggestion.",
+  result = "A parameter of `type_factor_open(na = TRUE)` takes the cells as one factor with `NA` among its codes; a parameter without the member refuses them, and the failed call suggests `missing = TRUE`; a column keeps `type_option()` of the factor type as its one spelling, and a column type of `missing = TRUE` is refused with that spelling as the suggestion.",
   code = {
     trial <- r8to_raven(data.frame(
       site = c("u", "u", "u", "v"),
@@ -452,7 +452,7 @@ scenario(
     top <- declare_in("facF38", {
       new_function(
         "top",
-        function(x = arg(type_factor_open(missing = TRUE))) {
+        function(x = arg(type_factor_open(na = TRUE))) {
           names(which.max(table(x)))
         },
         return_type = type_character()

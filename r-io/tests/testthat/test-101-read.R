@@ -492,7 +492,7 @@ test_that("missing cells are the texts that are given", {
     "M",
     columns = list(
       a = R8::type_integer(),
-      s = R8::type_option(R8::type_character())
+      s = R8::type_character(na = TRUE)
     )
   )
   expect_error(
@@ -720,7 +720,7 @@ test_that("an inferred column of doubles reads NaN and the infinite values", {
   rep <- r8infer(raw)
   same_type(
     rep$types$x,
-    R8::type_option(R8::type_double(infinite = TRUE, nan = TRUE))
+    R8::type_double(infinite = TRUE, nan = TRUE, na = TRUE)
   )
   same_type(rep$types$y, R8::type_double(infinite = TRUE))
   expect_identical(
@@ -773,7 +773,7 @@ test_that("a factor keeps its ordered flag, and a factor of no levels is refused
     class = "r8_error_factor_no_levels"
   )
   open <- R8::type_table(
-    columns = list(f = R8::type_option(R8::type_factor_open()))
+    columns = list(f = R8::type_factor_open(na = TRUE))
   )
   expect_error(
     r8read_table(file_of("f,n", ",1", ",2"), type = open, verbosity = 0L),
@@ -787,7 +787,7 @@ test_that("a date-time keeps its zone, and the report states it", {
   rep <- r8infer(raw)
   same_type(
     rep$types$at,
-    R8::type_option(R8::type_posixct(zone = "Europe/Paris"))
+    R8::type_posixct(zone = "Europe/Paris", na = TRUE)
   )
   expect_identical(r8set_types(raw, types = rep$types)$at, at)
   # An inferred column of instants of a file, and of texts in memory, is unset
@@ -836,7 +836,7 @@ test_that("a read and r8set_types() give each column the facts that its column s
     columns = list(
       n = R8::type_integer(),
       w = R8::column(
-        R8::type_option(R8::type_double()),
+        R8::type_double(na = TRUE),
         unit = "kg",
         required = FALSE
       )

@@ -432,7 +432,7 @@ scenario(
         "# A warning that a handler turns into an error.",
         "g <- Grid(cell = Interval(lo = 0, hi = 1), extent = Interval(lo = 0, hi = 1), method = Resampler@Loocv, figure = Square(side = 3))",
         "signal <- function(name) invisible(eval(bquote(R8::new_struct('Signal', fields = list(name = .(name), values = R8::type_vec(R8::type_double())), storage = 'rust')), ns))",
-        "signal(type_option(type_character()))",
+        "signal(type_character(na = TRUE))",
         "say('warning', again(pkg = 'r8pkgS'))",
         "say('warning works', side(g))",
         "signal(type_character())",

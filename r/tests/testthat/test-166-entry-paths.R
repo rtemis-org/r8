@@ -331,7 +331,7 @@ test_that("stored_as_factor: a text that names a level, on every path", {
   )
   # A missing text of an optional column is a missing cell of the factor.
   expect_paths(
-    column_paths("ep23o", type_option(type_factor(lv)), NA_character_, ok),
+    column_paths("ep23o", type_factor(lv, na = TRUE), NA_character_, ok),
     columns_expect("stored_as_factor", "silent"),
     factor(NA_character_, levels = lv)
   )

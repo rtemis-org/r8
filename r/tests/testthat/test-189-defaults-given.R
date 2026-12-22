@@ -18,7 +18,7 @@ defaults_given_type <- function(name) {
       a = field(type_double(min = 0, max = 1), default = 0.1),
       b = field(type_character(pattern = "^[a-z]+$"), default = "abc"),
       n = type_integer(),
-      o = type_option(type_integer())
+      o = type_integer(na = TRUE)
     ),
     rules = list(rule(a < n, id = "a_below_n"))
   )

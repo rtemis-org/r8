@@ -22,8 +22,8 @@ visits_type <- function(ns, open = TRUE) {
       "Visits",
       columns = list(
         id = column(type_integer(min = 1), unique = TRUE),
-        age = type_option(type_double(min = 0, max = 130)),
-        sbp = type_option(type_double(min = 0)),
+        age = type_double(min = 0, max = 130, na = TRUE),
+        sbp = type_double(min = 0, na = TRUE),
         dbp = type_double(min = 0),
         ward = type_factor(c("ED", "ICU"))
       ),
@@ -130,8 +130,8 @@ test_that("one list of rules declares, checks, and reports under the same names"
     new_table_type(
       "V",
       columns = list(
-        age = type_option(type_double()),
-        sbp = type_option(type_double()),
+        age = type_double(na = TRUE),
+        sbp = type_double(na = TRUE),
         dbp = type_double()
       ),
       open = TRUE,

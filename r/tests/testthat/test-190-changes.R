@@ -22,7 +22,7 @@ changes_type <- function(name) {
       a = field(type_double(min = 0, max = 1), default = 0.1),
       inner = inner,
       token = field(type_character(pattern = "^[a-z]+$"), sensitive = TRUE),
-      o = type_option(type_integer()),
+      o = type_integer(na = TRUE),
       w = field(type_vec(type_double(min = 0)), default = 1)
     ),
     rules = list(rule(a < n, id = "a_below_n"))

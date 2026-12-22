@@ -13,21 +13,31 @@
 # spec: R8/class-system#validation
 
 # The R field type of an IR field type, for the kinds that the suites declare.
-conform_type <- function(t) {
+# `na` states that the type admits `NA`: the IR's option of an atomic type, or
+# a factor's member `missing`.
+conform_type <- function(t, na = isTRUE(t[["missing"]])) {
   switch(
     t[["kind"]],
-    option = type_option(conform_type(t[["inner"]])),
-    integer = type_integer(),
-    double = type_double(),
-    character = type_character(),
-    logical = type_logical(),
-    date = type_date(),
-    posixct = type_posixct(zone = t[["zone"]]),
-    posixct_open = type_posixct_open(),
-    civil_datetime = type_civil_datetime(),
+    option = if (
+      t[["inner"]][["kind"]] %in%
+        c("factor", "vec", "btree_map", "index_map", "semi_structured", "table")
+    ) {
+      type_option(conform_type(t[["inner"]]))
+    } else {
+      conform_type(t[["inner"]], na = TRUE)
+    },
+    integer = type_integer(na = na),
+    double = type_double(na = na),
+    character = type_character(na = na),
+    logical = type_logical(na = na),
+    date = type_date(na = na),
+    posixct = type_posixct(zone = t[["zone"]], na = na),
+    posixct_open = type_posixct_open(na = na),
+    civil_datetime = type_civil_datetime(na = na),
     factor = type_factor(
       unlist(t[["levels"]]),
-      ordered = isTRUE(t[["ordered"]])
+      ordered = isTRUE(t[["ordered"]]),
+      na = na
     ),
     vec = type_vec(conform_type(t[["element"]])),
     btree_map = type_btree_map(conform_type(t[["value"]])),
@@ -35,7 +45,15 @@ conform_type <- function(t) {
     semi_structured = type_semi_structured(),
     table = type_table(
       columns = stats::setNames(
-        lapply(t[["columns"]], function(c) conform_type(c[["type"]])),
+        lapply(t[["columns"]], function(c) {
+          type <- c[["type"]]
+          if (identical(type[["inner"]][["kind"]], "factor")) {
+            # A factor column with missing cells is the IR's option of it.
+            conform_type(type[["inner"]], na = TRUE)
+          } else {
+            conform_type(type)
+          }
+        }),
         vapply(t[["columns"]], `[[`, "", "name")
       )
     ),

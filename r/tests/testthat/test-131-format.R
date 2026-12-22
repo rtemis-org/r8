@@ -37,7 +37,7 @@ format_types <- function(ns) {
         KFold = variant(
           fields = list(
             n = field(type_integer(min = 2L), default = 10L),
-            seed = type_option(type_integer(min = 0L))
+            seed = type_integer(min = 0L, na = TRUE)
           ),
           rules = list(rule(n < 100L))
         ),
@@ -91,7 +91,7 @@ test_that("a field and a column print their type, default, and facts", {
   )
   expect_identical(
     lines(field(
-      type_option(type_double()),
+      type_double(na = TRUE),
       compute = calc(a / 2),
       unit = "g",
       sensitive = TRUE
@@ -104,7 +104,7 @@ test_that("a field and a column print their type, default, and facts", {
     )
   )
   expect_identical(
-    lines(field(type_option(type_double()), context = TRUE)),
+    lines(field(type_double(na = TRUE), context = TRUE)),
     c("<r8 field> optional double", "  filled from the context")
   )
   expect_identical(
@@ -148,7 +148,7 @@ test_that("a rule and a variant print in the notation of rules", {
       fields = list(
         a = t$Interval,
         b = field(type_integer(), default = 3L),
-        c = type_option(type_double())
+        c = type_double(na = TRUE)
       ),
       rules = list(rule(b > 1L)),
       description = "A variant."
@@ -244,7 +244,7 @@ test_that("a type object prints its fields, defaults, and rules", {
         f = field(t$Interval, default = t$Interval(lo = 0, hi = 1)),
         g = field(type_btree_map(type_integer()), default = c(k = 1L)),
         h = field(type_double(infinite = TRUE), default = -Inf),
-        i = field(type_option(type_logical()), default = TRUE)
+        i = field(type_logical(na = TRUE), default = TRUE)
       )
     )
   )
@@ -341,7 +341,7 @@ test_that("each default with an R form prints as R source that reads back", {
         e_lgl = field(type_vec(type_logical()), default = logical(0)),
         e_date = field(type_vec(type_date()), default = as.Date(character(0))),
         dates = field(
-          type_vec(type_option(type_date())),
+          type_vec(type_date(na = TRUE)),
           default = as.Date(c("2024-01-01", NA))
         ),
         times = field(
@@ -353,7 +353,7 @@ test_that("each default with an R form prints as R source that reads back", {
           default = r8as_civil("2024-01-01 10:00:00")
         ),
         fct = field(
-          type_factor(c("a", "b"), missing = TRUE),
+          type_factor(c("a", "b"), na = TRUE),
           default = factor(c("b", NA), levels = c("a", "b"))
         ),
         ord = field(
@@ -365,11 +365,11 @@ test_that("each default with an R form prints as R source that reads back", {
           default = factor(c("y", "x"), levels = c("x", "y"))
         ),
         ints = field(
-          type_vec(type_option(type_integer())),
+          type_vec(type_integer(na = TRUE)),
           default = c(1L, NA)
         ),
         dbl_na = field(
-          type_vec(type_option(type_double())),
+          type_vec(type_double(na = TRUE)),
           default = NA_real_
         ),
         pos = field(type_vec(type_position()), default = c(1L, 3L)),

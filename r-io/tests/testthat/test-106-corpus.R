@@ -69,19 +69,19 @@ corpus_type <- function(kind) {
     ordered <- isTRUE(kind[["ordered"]])
     levels <- kind[["factor"]]
     if (is.null(levels)) {
-      return(R8::type_factor_open(ordered = ordered))
+      return(R8::type_factor_open(ordered = ordered, na = TRUE))
     }
-    return(R8::type_factor(unlist(levels), ordered = ordered))
+    return(R8::type_factor(unlist(levels), ordered = ordered, na = TRUE))
   }
   switch(
     kind,
-    logical = R8::type_logical(),
-    integer = R8::type_integer(),
-    double = R8::type_double(),
-    date = R8::type_date(),
-    posixct = R8::type_posixct(),
-    civil_datetime = R8::type_civil_datetime(),
-    R8::type_character()
+    logical = R8::type_logical(na = TRUE),
+    integer = R8::type_integer(na = TRUE),
+    double = R8::type_double(na = TRUE),
+    date = R8::type_date(na = TRUE),
+    posixct = R8::type_posixct(na = TRUE),
+    civil_datetime = R8::type_civil_datetime(na = TRUE),
+    R8::type_character(na = TRUE)
   )
 } # /R8.io::corpus_type
 
@@ -112,7 +112,7 @@ run_read_case <- function(case) {
   columns <- o[["columns"]]
   declared <- if (length(columns) > 0L) {
     declared_columns(R8::type_table(
-      columns = lapply(columns, function(k) R8::type_option(corpus_type(k))),
+      columns = lapply(columns, corpus_type),
       open = TRUE
     ))
   }

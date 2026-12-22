@@ -262,7 +262,7 @@ test_that("a typed function's result has the visibility of the plain function's"
         typed = new_function(
           paste0("v_", n),
           fn,
-          return_type = type_option(type_double())
+          return_type = type_double(na = TRUE)
         )
       )
     })
@@ -304,7 +304,7 @@ test_that("a typed function's result has the visibility of the plain function's"
     new_function(
       "v_dots",
       function(x = arg(type_double()), ...) invisible(...),
-      return_type = type_option(type_double())
+      return_type = type_double(na = TRUE)
     )
   })
   expect_identical(withVisible(dots(1, 2)), list(value = 2, visible = FALSE))
@@ -365,7 +365,7 @@ test_that("rules hold over the typed parameters", {
       function(
         lo = arg(type_double()),
         hi = arg(type_double()),
-        w = arg(type_option(type_double()), NA)
+        w = arg(type_double(na = TRUE), NA)
       ) {
         hi - lo
       },
@@ -880,7 +880,7 @@ test_that("the reader of parameters reads every form of a parameter", {
       description = "The columns.",
       columns_of = "x"
     ),
-    k = arg(type_option(type_integer(min = 1L)), NA),
+    k = arg(type_integer(min = 1L, na = TRUE), NA),
     v = arg(type_double(), 0.5),
     w = c(1L, -2L),
     ...,

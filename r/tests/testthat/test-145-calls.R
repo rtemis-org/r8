@@ -88,7 +88,7 @@ test_that("r8to_json_schema() writes the schema of a function's arguments", {
         x = arg(type_vec(type_double()), description = "The values."),
         lo = arg(type_double(), 0),
         n = arg(type_integer(), NULL, description = "The length of `x`."),
-        z = arg(type_option(type_double()), NA)
+        z = arg(type_double(na = TRUE), NA)
       ) {
         x
       },
@@ -282,7 +282,7 @@ test_that("r8call_to_json() writes a document that reads back", {
       "Limits",
       fields = list(
         lo = type_double(),
-        hi = field(type_option(type_double()), default = 9),
+        hi = field(type_double(na = TRUE), default = 9),
         range = type_option(Range)
       )
     )

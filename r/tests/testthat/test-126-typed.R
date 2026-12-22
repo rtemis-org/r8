@@ -119,7 +119,7 @@ test_that("NULL is no argument where the type holds no NULL", {
       params(
         x,
         n = arg(type_integer(min = 1L), 2L),
-        gain = arg(type_option(type_double()), NA),
+        gain = arg(type_double(na = TRUE), NA),
         mtry = arg(
           type_integer(min = 1L),
           NULL,
@@ -442,7 +442,7 @@ test_that("containers, matrices, tables, and host classes go to the validator", 
           type_option(type_matrix(type = type_double(), ncol = 2L)),
           NULL
         ),
-        g = arg(type_option(type_factor(levels = c("a", "b"))), NULL),
+        g = arg(type_factor(levels = c("a", "b"), na = TRUE), NULL),
         d = arg(
           type_option(type_table(columns = list(k = type_integer()))),
           NULL
@@ -616,7 +616,7 @@ test_that("a result is checked, converted, and keeps its visibility", {
     maybe <- generic(
       "maybe",
       params(x),
-      return_type = type_option(type_double())
+      return_type = type_double(na = TRUE)
     )
     implement(maybe, A) <- function(x) NULL
     list(f = f, quiet = quiet, both = both, maybe = maybe, a = A())

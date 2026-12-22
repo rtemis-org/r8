@@ -36,8 +36,8 @@ every_kind <- function() {
       stringsAsFactors = FALSE
     ),
     types = list(
-      tokyo = R8::type_option(R8::type_posixct_open()),
-      open = R8::type_option(R8::type_factor_open())
+      tokyo = R8::type_posixct_open(na = TRUE),
+      open = R8::type_factor_open(na = TRUE)
     )
   )
 }
@@ -48,12 +48,12 @@ visits_type <- function() {
     columns = list(
       id = R8::column(R8::type_integer(), unique = TRUE),
       weight = R8::column(
-        R8::type_option(R8::type_double(min = 0)),
+        R8::type_double(min = 0, na = TRUE),
         unit = "kg",
         description = "The weight at the visit."
       ),
       site = R8::type_factor_open(),
-      seen = R8::type_option(R8::type_posixct_open())
+      seen = R8::type_posixct_open(na = TRUE)
     ),
     rules = list(light = R8::rule(weight < 500))
   )

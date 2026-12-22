@@ -99,7 +99,7 @@ scenario(
     declare_in("a3", {
       new_struct(
         "Point",
-        fields = list(x = type_double(min = 5), z = type_option(type_double()))
+        fields = list(x = type_double(min = 5), z = type_double(na = TRUE))
       )
     })
     expect_error(r8update(p), class = "r8_error_value_problems")
@@ -480,7 +480,7 @@ scenario(
         "S",
         fields = list(
           w = type_vec(type_double()),
-          site = type_option(type_character())
+          site = type_character(na = TRUE)
         )
       )
     )

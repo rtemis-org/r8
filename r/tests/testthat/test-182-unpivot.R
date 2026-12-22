@@ -398,7 +398,7 @@ test_that("integers stacked with doubles suggest the conversion of the integers 
     e <- refuses(r8unpivot(x, setdiff(names(x), "id")), "unpivot_kinds")
     expect_match(
       conditionMessage(e),
-      "r8to_raven(x, types = list(a = type_option(type_double(",
+      "r8to_raven(x, types = list(a = type_double(",
       fixed = TRUE
     )
   }
@@ -601,8 +601,8 @@ test_that("row_order = \"column_major\" gives the rows of each stacked column to
   open <- r8to_raven(
     x[c("id", "f1", "f2")],
     types = list(
-      f1 = type_option(type_factor_open()),
-      f2 = type_option(type_factor_open())
+      f1 = type_factor_open(na = TRUE),
+      f2 = type_factor_open(na = TRUE)
     ),
     verbosity = 0L
   )
@@ -659,7 +659,7 @@ test_that("open factors take their levels combined, in the order of the columns"
     ),
     types = list(
       f = type_factor_open(),
-      g = type_option(type_factor_open())
+      g = type_factor_open(na = TRUE)
     ),
     verbosity = 0L
   )
@@ -675,17 +675,17 @@ test_that("the value column takes the facts that its stacked columns share", {
     columns = list(
       patient_id = column(type_integer(min = 1L), unique = TRUE),
       sbp_v1 = column(
-        type_option(type_double(min = 0, max = 300)),
+        type_double(min = 0, max = 300, na = TRUE),
         unit = "mm[Hg]",
         description = "Systolic blood pressure."
       ),
       sbp_v2 = column(
-        type_option(type_double(min = 0, max = 300)),
+        type_double(min = 0, max = 300, na = TRUE),
         unit = "mm[Hg]",
         description = "Systolic blood pressure."
       ),
       sbp_v3 = column(
-        type_option(type_double(min = 50, max = 250)),
+        type_double(min = 50, max = 250, na = TRUE),
         unit = "mm[Hg]",
         description = "Systolic blood pressure at the third visit."
       )
@@ -1087,9 +1087,9 @@ scenario(
       "ScenarioRuleVisits",
       columns = list(
         patient_id = type_integer(),
-        sbp_v1 = type_option(type_double()),
-        sbp_v2 = type_option(type_double()),
-        dbp_v1 = type_option(type_double())
+        sbp_v1 = type_double(na = TRUE),
+        sbp_v2 = type_double(na = TRUE),
+        dbp_v1 = type_double(na = TRUE)
       ),
       rules = list(rule(patient_id >= 1L), rule(sbp_v1 >= dbp_v1))
     )

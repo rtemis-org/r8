@@ -133,7 +133,7 @@ Probe <- R8::new_struct(
       description = "A lowercase label."
     ),
     seed = R8::field(
-      R8::type_option(R8::type_integer()),
+      R8::type_integer(na = TRUE),
       description = "An optional seed."
     ),
     weights = R8::field(
@@ -186,7 +186,7 @@ Interval <- R8::new_struct(
       description = "The upper end."
     ),
     unit = R8::field(
-      R8::type_option(R8::type_character()),
+      R8::type_character(na = TRUE),
       description = "The unit of the ends."
     )
   ),

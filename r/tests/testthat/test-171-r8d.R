@@ -69,8 +69,8 @@ test_that("a value of a table type reads back with its type, facts, and rules", 
       columns = list(
         id = column(type_integer(min = 1L), unique = TRUE),
         site = type_factor(c("north", "south")),
-        dose = column(type_option(type_double(min = 0)), unit = "mg"),
-        at = type_option(type_posixct(zone = "UTC"))
+        dose = column(type_double(min = 0, na = TRUE), unit = "mg"),
+        at = type_posixct(zone = "UTC", na = TRUE)
       ),
       open = TRUE,
       rules = list(cap = rule(dose < 100))
@@ -136,7 +136,7 @@ test_that("a read of some columns of a table type keeps its type where they sati
       columns = list(
         start = type_integer(),
         end = type_integer(),
-        score = column(type_option(type_double()), required = FALSE)
+        score = column(type_double(na = TRUE), required = FALSE)
       ),
       rules = list(order = rule(start <= end))
     )
@@ -417,7 +417,7 @@ scenario(
     on.exit(unlink(file), add = TRUE)
     r8write(Visits(id = 1:2), file, verbosity = 0L)
     declare_visits(list(
-      arm = column(type_option(type_character()), required = FALSE)
+      arm = column(type_character(na = TRUE), required = FALSE)
     ))
     expect_message(
       v <- r8read(file),
@@ -426,7 +426,7 @@ scenario(
     )
     expect_true(r8equal(r8update(v), r8update(v)))
     expect_identical(r8update(v)[["id"]], 1:2)
-    declare_visits(list(arm = type_option(type_character())))
+    declare_visits(list(arm = type_character(na = TRUE)))
     expect_message(
       v <- r8read(file),
       "r8update() does not convert it: it lacks a column that the registered declaration requires",

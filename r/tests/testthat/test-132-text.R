@@ -556,7 +556,7 @@ test_that("a sensitive field is withheld from the text of a value", {
       fields = list(
         user = type_character(),
         token = field(type_character(), sensitive = TRUE),
-        pin = field(type_option(type_integer()), sensitive = TRUE)
+        pin = field(type_integer(na = TRUE), sensitive = TRUE)
       )
     )
   })
