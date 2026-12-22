@@ -359,7 +359,7 @@ read_params <- function(exprs, env, generic = TRUE) {
 
 
 # %% read_in ----
-#' The parameters that the reader in Rust reads, or its refusal raised
+#' The parameters that the core accepts, or its refusal raised
 #'
 #' @param x List or pairlist: The arguments of `params()` unevaluated, or a
 #'   function's formals.
@@ -376,13 +376,10 @@ read_in <- function(x, env, generic, formals) {
     return(bare_params(x, env, formals))
   }
   p <- r8_read_params(x, env, param_reader(), generic, formals)
-  if (inherits(p, "r8_params")) {
-    return(p)
+  if (inherits(p, "condition")) {
+    stop(p)
   }
-  if (inherits(p, "r8_param_refusal")) {
-    do.call(r8_fail, unclass(p))
-  }
-  stop(p)
+  unwrap(p)
 } # /R8::read_in
 
 
@@ -439,11 +436,12 @@ bare_params <- function(x, env, formals) {
 # %% params_ir ----
 #' The IR parameters of a generic or trait method
 #'
-#' Parameters without types and defaults are written in R, so the standard
-#' traits are built when R8 is installed, before its shared object loads. The
-#' IR holds `...` last, where it takes entries, and leaves it out where it
-#' marks the boundary alone (`"*"`); the declaration's `positional`, the
-#' member `positional` of `p`, counts the parameters before it.
+#' The core orders and checks them (`rtemis_r8::ir::build::params()`): the IR
+#' holds `...` last, where it takes entries, and leaves it out where it marks
+#' the boundary alone (`"*"`); the declaration's `positional`, the member
+#' `positional` of `p`, counts the parameters before it. The parameters of the
+#' standard traits, which R8's files declare before its shared object loads,
+#' are names alone (`bare_params()`), written in R.
 #'
 #' @param p An `r8_params`.
 #' @param dispatch Character: The dispatched parameters' names.
@@ -458,67 +456,16 @@ bare_params <- function(x, env, formals) {
 #' @keywords internal
 #' @noRd
 params_ir <- function(p, dispatch, qname, at) {
-  p <- ir_order(p)
-  descriptions <- p[["descriptions"]] %||% character(length(p[["names"]]))
-  columns_of <- p[["columns_of"]] %||% character(length(p[["names"]]))
-  if (
-    !any(nzchar(p[["texts"]])) &&
-      !any(nzchar(descriptions)) &&
-      !any(nzchar(columns_of)) &&
-      all(vapply(p[["types"]], is.null, NA))
-  ) {
-    return(dispatch_params(p[["names"]], dispatch))
-  }
-  type_result(
-    r8_params_ir(
-      p[["names"]],
-      p[["types"]],
-      p[["constants"]],
-      p[["texts"]],
-      descriptions,
-      columns_of,
-      dispatch,
-      at,
-      qname
-    )
-  )
-} # /R8::params_ir
-
-
-# %% ir_order ----
-#' Parameters in the order of the IR
-#'
-#' `...` moves last where it takes entries, and is left out where it marks the
-#' boundary of the positional parameters alone.
-#'
-#' @param p An `r8_params`, in the order of R's formals.
-#'
-#' @return An `r8_params`, in the order of the IR.
-#'
-#' @keywords internal
-#' @noRd
-ir_order <- function(p) {
-  k <- p[["positional"]]
-  if (is.null(k)) {
-    return(p)
-  }
-  n <- length(p[["names"]])
-  keep <- c(seq_len(n)[-(k + 1L)], if (!isTRUE(p[["closed"]])) k + 1L)
-  for (m in c(
-    "names",
-    "formals",
-    "types",
-    "constants",
-    "texts",
-    "descriptions",
-    "columns_of"
-  )) {
-    if (!is.null(p[[m]])) {
-      p[[m]] <- p[[m]][keep]
+  if (is.null(.r8_reader[["loaded"]])) {
+    nms <- p[["names"]]
+    k <- p[["positional"]]
+    if (!is.null(k)) {
+      nms <- c(nms[-(k + 1L)], if (!p[["closed"]]) "...")
     }
+    return(dispatch_params(nms, dispatch))
   }
-  p
-} # /R8::ir_order
+  unwrap(r8_params_ir(p, dispatch, at, qname))
+} # /R8::params_ir
 
 
 # %% with_stored_defaults ----

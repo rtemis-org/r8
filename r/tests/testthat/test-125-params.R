@@ -210,6 +210,63 @@ test_that("params() refuses what declares no parameter", {
   refused(f(1), "params_dots_bare")
 })
 
+test_that("a type is evaluated once, and a condition of R stands at its type", {
+  evaluated <- character()
+  noted <- function(name, type = type_integer()) {
+    evaluated <<- c(evaluated, name)
+    type
+  }
+  g <- declare_in(
+    "par9",
+    generic("counted", params(x, a = arg(noted("a")), b = arg(noted("b"), 1L)))
+  )
+  expect_identical(evaluated, c("a", "b"))
+  # Every type is evaluated before the first refusal is raised.
+  evaluated <- character()
+  expect_error(
+    params(x, a = arg(noted("a"), description = 1), b = arg(noted("b"))),
+    class = "r8_error_param_description_invalid"
+  )
+  expect_identical(evaluated, c("a", "b"))
+  # No default is evaluated: the name of a parameter is not looked up.
+  forced <- FALSE
+  f <- function(n) params(x, n, m = n)
+  p <- f({
+    forced <- TRUE
+    1
+  })
+  expect_false(forced)
+  expect_identical(p[["formals"]][["m"]], quote(n))
+  # A type object that R refuses to register raises its own condition, unless
+  # an earlier part of the call is refused.
+  broken <- structure(list(), class = "S7_class")
+  raised <- expect_error(params(x, n = arg(broken)))
+  expect_false(inherits(raised, "r8_error_param_type_invalid"))
+  expect_error(
+    params(x, `a b` = arg(broken)),
+    class = "r8_error_param_name_invalid"
+  )
+  expect_error(
+    params(x, n = arg(broken), n),
+    class = "r8_error_param_declared_twice"
+  )
+})
+
+test_that("a declaration states every parameter that does not read", {
+  e <- expect_error(
+    declare_in(
+      "par10",
+      generic(
+        "two",
+        params(x, a = arg(type_integer(), "a"), b = arg(type_character(), 1L))
+      )
+    ),
+    class = "r8_error_declaration_failed"
+  )
+  expect_match(conditionMessage(e), "default of `a` is invalid", fixed = TRUE)
+  expect_match(conditionMessage(e), "default of `b` is invalid", fixed = TRUE)
+})
+
 test_that("params() refuses a type outside arg() and arg() outside a parameter", {
   refused <- function(expr, code) {
     expect_error(expr, class = paste0("r8_error_", code))

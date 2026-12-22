@@ -2045,11 +2045,26 @@ r8_message_styled <- function(message, severity, style) .Call(wrap__r8_message_s
 #' @param generic Logical: The parameters are a generic's, whose first is
 #'   dispatched on; a function's may be none, and begin with `...`.
 #' @param formals Logical: `x` is a function's formals.
-#' @return An `r8_params`; a refusal, a list of `.key` and the facts, of class
-#'   `r8_param_refusal`; or a condition.
+#' @return An `r8_params`; the `r8_refused` list of the first refusal; or the
+#'   condition that R raised at it.
 #' @keywords internal
 #' @noRd
 r8_read_params <- function(x, env, reader, generic, formals) .Call(wrap__r8_read_params, x, env, reader, generic, formals)
+
+#' The IR parameters of a generic, a trait method, or a typed function
+#' (`rtemis_r8::ir::build::params()`).
+#'
+#' @param p An `r8_params`.
+#' @param dispatch Character: The names of the dispatched parameters.
+#' @param at Character: The path of the parameters in the declaration's IR,
+#'   at which a problem of a parameter is reported.
+#' @param qname Character: The declaration that the refusal of a parameter
+#'   names.
+#' @return List: The IR parameters in the order of the IR, or the refusal
+#'   `declaration_failed` of the parameters that do not read (`r8_refused`).
+#' @keywords internal
+#' @noRd
+r8_params_ir <- function(p, dispatch, at, qname) .Call(wrap__r8_params_ir, p, dispatch, at, qname)
 
 #' Opens a map over the items of a list or a vector, whose calls R makes: the
 #' option `r8.progress`, read once, and the map's place among the open maps
@@ -2718,28 +2733,6 @@ r8_changes_text <- function(x, width, unicode, style) .Call(wrap__r8_changes_tex
 #' @keywords internal
 #' @noRd
 r8_list_columns <- function(x, argument) .Call(wrap__r8_list_columns, x, argument)
-
-#' The IR parameters of a generic or trait method, from `params()`.
-#'
-#' @param names Character: The parameters' names.
-#' @param types List: Each parameter's type, a field type or an R8 type
-#'   object, or `NULL`.
-#' @param constants List: For a default that is a syntactic constant, a list
-#'   of its value; otherwise `NULL`.
-#' @param texts Character: Each default's source text, or `""`.
-#' @param descriptions Character: Each parameter's description, or `""`.
-#' @param columns_of Character: For each parameter, the earlier parameter whose
-#'   columns its strings name, or `""`.
-#' @param dispatch Character: The names of the dispatched parameters.
-#' @param at Character: The path of the parameters in the declaration's IR,
-#'   at which a problem of a parameter is reported.
-#' @param qname Character: The declaration that the refusal of a parameter
-#'   names.
-#' @return List: The IR parameters, or the refusal `declaration_failed` of a
-#'   parameter that does not read (`r8_refused`).
-#' @keywords internal
-#' @noRd
-r8_params_ir <- function(names, types, constants, texts, descriptions, columns_of, dispatch, at, qname) .Call(wrap__r8_params_ir, names, types, constants, texts, descriptions, columns_of, dispatch, at, qname)
 
 #' The required fields of `new_trait(required_fields = )`: each a field type,
 #' an R8 type object, or `field(type, description = )`; a default, a fill

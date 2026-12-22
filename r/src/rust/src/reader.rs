@@ -54,13 +54,16 @@ pub(crate) fn member(x: SEXP, key: &str) -> SEXP {
     crate::rview::nil()
 }
 
-/// The names and elements of a named list.
-fn entries(x: SEXP) -> Vec<(String, SEXP)> {
+/// The names and elements of a list: `""` for an element without a name.
+pub(crate) fn entries(x: SEXP) -> Vec<(String, SEXP)> {
     let names = attr(x, sym_names());
+    let named = !is_null(names);
     (0..xlen(x))
         .map(|i| {
             (
-                string_elt(names, i)
+                named
+                    .then(|| string_elt(names, i))
+                    .flatten()
                     .map(|s| s.into_owned())
                     .unwrap_or_default(),
                 unsafe { VECTOR_ELT(x, i as isize) },
@@ -962,140 +965,8 @@ fn declaration_problem(p: &DeclError, qname: &str) -> Robj {
     crate::declare::declaration_refused(qname, std::slice::from_ref(p))
 }
 
-/// Whether a call of R holds a default of type `ty` as a literal: a value of
-/// a host class has none.
-fn has_literal(ty: &FieldType, default: SEXP) -> bool {
-    match ty {
-        FieldType::HostClass { .. } => false,
-        FieldType::Option { inner } => is_null(default) || has_literal(inner, default),
-        _ => true,
-    }
-}
-
-/// The IR parameters of a generic or trait method, from `params()`.
-///
-/// @param names Character: The parameters' names.
-/// @param types List: Each parameter's type, a field type or an R8 type
-///   object, or `NULL`.
-/// @param constants List: For a default that is a syntactic constant, a list
-///   of its value; otherwise `NULL`.
-/// @param texts Character: Each default's source text, or `""`.
-/// @param descriptions Character: Each parameter's description, or `""`.
-/// @param columns_of Character: For each parameter, the earlier parameter whose
-///   columns its strings name, or `""`.
-/// @param dispatch Character: The names of the dispatched parameters.
-/// @param at Character: The path of the parameters in the declaration's IR,
-///   at which a problem of a parameter is reported.
-/// @param qname Character: The declaration that the refusal of a parameter
-///   names.
-/// @return List: The IR parameters, or the refusal `declaration_failed` of a
-///   parameter that does not read (`r8_refused`).
-/// @keywords internal
-/// @noRd
-#[extendr]
-#[allow(clippy::too_many_arguments)]
-fn r8_params_ir(
-    names: crate::utf8::Utf8s,
-    types: Robj,
-    constants: Robj,
-    texts: crate::utf8::Utf8s,
-    descriptions: crate::utf8::Utf8s,
-    columns_of: crate::utf8::Utf8s,
-    dispatch: crate::utf8::Utf8s,
-    at: &str,
-    qname: &str,
-) -> extendr_api::Result<Robj> {
-    let names: Vec<String> = names.to_vec();
-    let texts: Vec<String> = texts.to_vec();
-    let descriptions: Vec<String> = descriptions.to_vec();
-    let columns_of: Vec<String> = columns_of.to_vec();
-    let dispatch: Vec<String> = dispatch.to_vec();
-    use rtemis_r8::ir::{HostDefault, Param, ParamDef};
-    let snapshot = crate::declare::snapshot()?;
-    let lookup = &*snapshot;
-    // A method that dispatches on its first parameter alone carries no mark.
-    let first_only = dispatch.len() == 1 && names.first() == dispatch.first();
-    let (types, constants) = unsafe { (types.get(), constants.get()) };
-    let built = (|| -> Read<Vec<ParamDef>> {
-        let mut out = Vec::with_capacity(names.len());
-        for (i, n) in names.iter().enumerate() {
-            let path = format!("{at}/{i}");
-            let t = unsafe { VECTOR_ELT(types, i as isize) };
-            let ty = if is_null(t) {
-                None
-            } else {
-                Some(field_type(t).map_err(|e| DeclError::of_build(format!("{path}/type"), e))?)
-            };
-            let constant = unsafe { VECTOR_ELT(constants, i as isize) };
-            let text = texts.get(i).map(String::as_str).unwrap_or_default();
-            let mut default = None;
-            let mut host_default = None;
-            let mut decided_default = false;
-            if !text.is_empty() {
-                let value = (!is_null(constant)).then(|| unsafe { VECTOR_ELT(constant, 0) });
-                match (&ty, value) {
-                    // `NULL`: the one default of an option of a type other
-                    // than a scalar; no value of an option of a scalar type,
-                    // whose missing value is `NA`; and elsewhere a default that
-                    // the function decides.
-                    (Some(ty), Some(v)) if is_null(v) => {
-                        match rtemis_r8::ir::null_default(ty, false, n, &format!("{path}/default"))?
-                        {
-                            Some(l) => default = Some(Box::new(l)),
-                            None => decided_default = true,
-                        }
-                    }
-                    (Some(ty), Some(v)) if has_literal(ty, v) => {
-                        default = Some(Box::new(default_value(
-                            v,
-                            ty,
-                            lookup,
-                            &format!("{path}/default"),
-                            n,
-                        )?));
-                    }
-                    // A typed parameter's other default, which the check of
-                    // the declaration refuses (`param_host_default`), and an
-                    // untyped parameter's default, which R evaluates.
-                    _ => {
-                        host_default = Some(HostDefault {
-                            host: "r".into(),
-                            text: text.into(),
-                        });
-                    }
-                }
-            }
-            out.push(ParamDef::from(Param {
-                name: n.clone(),
-                dispatch: !first_only && dispatch.contains(n),
-                ty,
-                default,
-                host_default,
-                decided_default,
-                compute: None,
-                description: descriptions
-                    .get(i)
-                    .map(String::as_str)
-                    .unwrap_or_default()
-                    .into(),
-                columns_of: columns_of
-                    .get(i)
-                    .filter(|c| !c.is_empty())
-                    .map(|c| c.as_str().into()),
-            }));
-        }
-        Ok(out)
-    })();
-    Ok(match built {
-        Ok(p) => crate::irser::declarations_to_r(&p, lookup)
-            .map_err(|e| extendr_api::Error::Other(e.to_string()))?,
-        Err(p) => declaration_problem(&p, qname),
-    })
-}
-
 extendr_module! {
     mod reader;
-    fn r8_params_ir;
     fn r8_required_fields;
     fn r8_declare;
     fn r8_ft_table;

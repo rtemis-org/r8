@@ -1,64 +1,38 @@
-//! The reader of the parameters of a generic, a trait method, or a typed
-//! function: the arguments of `params()`, or a function's formals. Each
-//! parameter is a bare name, `...`, or a name with a default, which is a call
-//! of `arg()`, a constant, or another expression. The reader decides each
-//! parameter and each refusal; R evaluates what is R code: the calls of type
-//! constructors, a `description` or `columns_of` that is no string, and a
-//! lookup of the functions that the expressions call, made once.
-//!
-//! The reader gives an `r8_params`, or a refusal, a list of the message's key
-//! and its facts, which R raises with `r8_fail()`, or a condition that an
-//! evaluation in R raised, which R signals again.
+//! The capture of the parameters of a generic, a trait method, or a typed
+//! function: the arguments of `params()`, or a function's formals, to the
+//! specifications of the core's builder (`rtemis_r8::ir::build::ParamSpec`).
+//! Each parameter is a bare name, `...`, or a name with a default, which is a
+//! call of `arg()`, a constant, or another expression. The binding matches
+//! the calls of `arg()` and observes each expression; R evaluates what is R
+//! code: the calls of type constructors, a `description` or `columns_of` that
+//! is no string, and a lookup of the functions that the expressions call,
+//! made once. The core decides each parameter and each refusal.
 //!
 //! spec: R8/class-system#parameters
 
-use std::ffi::{CStr, CString};
+use std::ffi::CStr;
 
 use extendr_api::prelude::*;
 use extendr_ffi::{
-    CAR, CDR, PRINTNAME, R_BaseEnv, R_CHAR, R_MissingArg, R_NaString, R_NilValue, R_tryEvalSilent,
+    CAR, CDR, PRINTNAME, R_BaseEnv, R_CHAR, R_MissingArg, R_NilValue, R_tryEvalSilent,
     Rf_allocVector, Rf_install, Rf_lcons, Rf_protect, Rf_unprotect, SET_VECTOR_ELT, SEXP, SEXPTYPE,
-    STRING_ELT, TAG, VECTOR_ELT,
+    TAG, VECTOR_ELT,
+};
+use rtemis_r8::ir::build::{
+    ArgSpec, Boundary, ConstantKind, DefaultSpec, DefaultValue, Observed, ParamSpec, ParamValue,
+    ParamsOf, TextSpec, TypeSpec, check_params, params,
 };
 
-use crate::rview::{attr, attrib_count, inherits, sexptype, string_elt, sym_names, xlen};
-
-/// The names that the body R8 generates calls by name, which a parameter does
-/// not take (`GENERIC_BODY_CALLS` in R).
-const BODY_CALLS: [&str; 9] = [
-    ".Call",
-    "$",
-    "quote",
-    "withVisible",
-    "invisible",
-    "[[",
-    "{",
-    "<-",
-    "if",
-];
+use crate::builders::{Raised, refused_call, type_spec, type_value};
+use crate::fieldtype::deparse;
+use crate::reader::{entries, is_true, member, one_string};
+use crate::rview::{RView, attrib_count, inherits, is_null, sexptype, string_elt, strings, xlen};
 
 /// The classes of an object that is a type.
 const TYPE_CLASSES: [&str; 3] = ["r8_type", "r8_field_type", "r8_trait"];
 
-/// What the reader gives R other than the parameters.
-enum Out {
-    /// A refusal: the message's key and its facts.
-    Refused(&'static str, Vec<(&'static str, Robj)>),
-    /// A condition that an evaluation in R raised.
-    Raised(Robj),
-}
-
-type Res<T> = std::result::Result<T, Out>;
-
-fn refuse<T>(key: &'static str, facts: Vec<(&'static str, Robj)>) -> Res<T> {
-    Err(Out::Refused(key, facts))
-}
-
-/// A refusal of the parameter `name`, which names it first.
-fn refuse_param<T>(name: &str, key: &'static str, mut facts: Vec<(&'static str, Robj)>) -> Res<T> {
-    facts.insert(0, ("name", Robj::from(name)));
-    refuse(key, facts)
-}
+/// The specification of a parameter, whose constant default is an R vector.
+type Spec = ParamSpec<RView<'static>>;
 
 /// The name of a symbol.
 fn symbol_name(s: SEXP) -> String {
@@ -85,25 +59,6 @@ pub(crate) fn pairs(mut p: SEXP) -> Vec<(String, SEXP)> {
     out
 }
 
-/// The elements of a list, by name: `""` for an element without one.
-fn entries(x: SEXP) -> Vec<(String, SEXP)> {
-    let names = attr(x, sym_names());
-    (0..xlen(x))
-        .map(|i| {
-            (
-                if sexptype(names) == SEXPTYPE::STRSXP {
-                    string_elt(names, i)
-                        .map(|s| s.into_owned())
-                        .unwrap_or_default()
-                } else {
-                    String::new()
-                },
-                unsafe { VECTOR_ELT(x, i as isize) },
-            )
-        })
-        .collect()
-}
-
 fn missing() -> SEXP {
     unsafe { R_MissingArg }
 }
@@ -120,10 +75,6 @@ fn is_symbol(x: SEXP, name: &str) -> bool {
     sexptype(x) == SEXPTYPE::SYMSXP && symbol_name(x) == name
 }
 
-fn is_true(v: SEXP) -> bool {
-    sexptype(v) == SEXPTYPE::LGLSXP && xlen(v) == 1 && unsafe { *extendr_ffi::LOGICAL(v) } == 1
-}
-
 /// A number, a logical, or a string of length 1 without attributes
 /// (`is_constant()` in R).
 fn is_constant(x: SEXP) -> bool {
@@ -132,15 +83,6 @@ fn is_constant(x: SEXP) -> bool {
         SEXPTYPE::REALSXP | SEXPTYPE::INTSXP | SEXPTYPE::LGLSXP | SEXPTYPE::STRSXP
     ) && xlen(x) == 1
         && attrib_count(x) == 0
-}
-
-/// One string that is not `NA`.
-fn one_string(x: SEXP) -> Option<String> {
-    (sexptype(x) == SEXPTYPE::STRSXP
-        && xlen(x) == 1
-        && unsafe { STRING_ELT(x, 0) } != unsafe { R_NaString })
-    .then(|| string_elt(x, 0).map(|s| s.into_owned()))
-    .flatten()
 }
 
 /// The call `f(args)`, protected by the `Robj`: an argument that is a call or
@@ -369,95 +311,50 @@ fn heads(e: SEXP, out: &mut Vec<String>) {
     }
 }
 
-/// The parameters of a generic, a trait method, or a typed function.
-///
-/// @param x Pairlist or list: A function's formals, or the arguments of
-///   `params()` unevaluated, by name.
-/// @param env Environment: Where the parameters are declared.
-/// @param reader List: The helpers that `param_reader()` gives.
-/// @param generic Logical: The parameters are a generic's, whose first is
-///   dispatched on; a function's may be none, and begin with `...`.
-/// @param formals Logical: `x` is a function's formals.
-/// @return An `r8_params`; a refusal, a list of `.key` and the facts, of class
-///   `r8_param_refusal`; or a condition.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_read_params(x: Robj, env: Robj, reader: Robj, generic: bool, formals: bool) -> Robj {
-    let out = read(
-        unsafe { x.get() },
-        unsafe { env.get() },
-        unsafe { reader.get() },
-        generic,
-        formals,
-    );
-    match out {
-        Ok(p) => p,
-        Err(Out::Raised(c)) => c,
-        Err(Out::Refused(key, facts)) => {
-            let mut names = vec![".key"];
-            let mut values = vec![Robj::from(key)];
-            for (k, v) in facts {
-                names.push(k);
-                values.push(v);
-            }
-            let mut l: Robj = List::from_names_and_values(names, values)
-                .map(Into::into)
-                .unwrap_or_else(|_| ().into());
-            let _ = l.set_class(["r8_param_refusal"]);
-            l
-        }
-    }
+/// The arguments that declare parameters, as captured: the specifications
+/// that the core checks, and the objects that R keeps of them.
+pub(crate) struct Captured {
+    /// The specification of each argument.
+    pub(crate) spec: Vec<Spec>,
+    /// The conditions that R raised.
+    pub(crate) raised: Raised,
+    /// The objects of each argument.
+    objects: Vec<Objects>,
+    /// The environment where the parameters are declared.
+    env: SEXP,
+    /// What the specifications and the objects hold, protected.
+    _kept: Vec<Robj>,
 }
 
-/// A parameter read.
-struct Param {
-    name: String,
-    ty: SEXP,
+/// The objects that R keeps of a parameter beside its specification.
+#[derive(Default)]
+struct Objects {
+    /// The type.
+    ty: Option<SEXP>,
+    /// The default's expression.
     default: Option<SEXP>,
-    type_default: bool,
-    description: String,
-    columns_of: String,
+    /// The value of a default that is a constant.
+    constant: Option<SEXP>,
 }
 
-fn read(x: SEXP, env: SEXP, reader: SEXP, generic: bool, formals: bool) -> Res<Robj> {
+/// `(arguments, environment, helpers, formals) -> specifications`: `x`, the
+/// arguments of `params()` unevaluated, or a function's `formals`, a
+/// pairlist, declared in `env`; `reader` holds the helpers of
+/// `param_reader()`. The type of every argument is evaluated once, that of an
+/// argument after a refused one included.
+/// spec: R8/class-system#parameters
+pub(crate) fn capture(x: SEXP, env: SEXP, reader: SEXP, formals: bool) -> Captured {
     let helpers = entries(reader);
-    let base = |n: &str| {
-        helpers
-            .iter()
-            .find(|(k, _)| k == n)
-            .map_or_else(nil, |(_, v)| *v)
-    };
     let mut r = Reader {
         env,
-        base_c: base("c"),
-        base_minus: base("minus"),
-        helpers: helpers.clone(),
+        base_c: member(reader, "c"),
+        base_minus: member(reader, "minus"),
+        helpers,
         found: Vec::new(),
         known: Vec::new(),
         kept: Vec::new(),
     };
-    let dots = Robj::from("...");
-    // Each parameter as `params()` gives it: its name as given, `""` for one
-    // without, and its expression; formals give the dots as `"..."` and a bare
-    // name as its symbol.
-    let given: Vec<(String, SEXP)> = if formals {
-        pairs(x)
-            .into_iter()
-            .map(|(n, v)| {
-                if n == "..." {
-                    (String::new(), unsafe { dots.get() })
-                } else if v == missing() {
-                    let s = CString::new(n.as_str()).unwrap_or_default();
-                    (String::new(), unsafe { Rf_install(s.as_ptr()) })
-                } else {
-                    (n, v)
-                }
-            })
-            .collect()
-    } else {
-        entries(x)
-    };
+    let given = if formals { pairs(x) } else { entries(x) };
     // The functions that the expressions call, looked up once.
     let mut names = Vec::new();
     for (_, e) in &given {
@@ -467,248 +364,127 @@ fn read(x: SEXP, env: SEXP, reader: SEXP, generic: bool, formals: bool) -> Res<R
         let wanted = Robj::from(names.clone());
         let found = r.run("lookup", &[unsafe { wanted.get() }, env]);
         r.found = names
-            .iter()
+            .into_iter()
             .enumerate()
-            .map(|(i, n)| {
-                let f = if xlen(found) > i {
-                    unsafe { VECTOR_ELT(found, i as isize) }
-                } else {
-                    nil()
-                };
-                (n.clone(), f)
-            })
+            .filter(|(i, _)| *i < xlen(found))
+            .map(|(i, n)| (n, unsafe { VECTOR_ELT(found, i as isize) }))
             .collect();
     }
-    let n = given.len();
-    if n == 0 && generic {
-        return refuse("params_empty", Vec::new());
-    }
-    let mut nms = Vec::with_capacity(n);
-    for (i, (g, e)) in given.iter().enumerate() {
-        nms.push(param_name(&mut r, g, *e, i + 1, false)?);
-    }
-    // The boundary of the positional parameters: `"*"`, which R writes as an
-    // empty `...` that refuses every entry, or `...` before another
-    // parameter, whose entries the methods or the body take.
-    // spec: R8/class-system#keyword-only-parameters
-    let stars: Vec<usize> = (0..n).filter(|&i| nms[i] == "*").collect();
-    let closed = !stars.is_empty();
-    if stars.len() > 1 {
-        return refuse("params_boundary_twice", Vec::new());
-    }
-    if let Some(&k) = stars.first() {
-        if nms.iter().any(|a| a == "...") {
-            return refuse("params_boundary_both", Vec::new());
-        }
-        if k + 1 == n {
-            return refuse("params_boundary_last", Vec::new());
-        }
-        nms[k] = "...".to_string();
-    }
-    let positional = nms.iter().position(|a| a == "...").filter(|&k| k + 1 < n);
-    if generic && nms.first().is_some_and(|f| f == "...") {
-        return refuse("params_first_not_name", Vec::new());
-    }
-    for (i, a) in nms.iter().enumerate() {
-        if nms[..i].contains(a) {
-            return refuse(
-                "param_declared_twice",
-                vec![("nms", Robj::from(a.as_str()))],
-            );
-        }
-    }
-    let mut params: Vec<Param> = nms
+    let declared: Vec<String> = given
         .iter()
-        .map(|name| Param {
-            name: name.clone(),
-            ty: nil(),
-            default: None,
-            type_default: false,
-            description: String::new(),
-            columns_of: String::new(),
+        .map(|(n, e)| match n.as_str() {
+            "" if sexptype(*e) == SEXPTYPE::SYMSXP => symbol_name(*e),
+            _ => n.clone(),
         })
         .collect();
-    for (i, (g, e)) in given.iter().enumerate() {
-        if !g.is_empty() {
-            read_param(&mut r, &mut params[i], *e)?;
-        }
-    }
-    // The defaults: checked, deparsed, and their constants.
-    let mut formals_out: Vec<SEXP> = vec![missing(); n];
-    let mut constants: Vec<Option<SEXP>> = vec![None; n];
-    let mut with_text: Vec<usize> = Vec::new();
-    for i in 0..n {
-        let Some(e) = params[i].default else { continue };
-        if !params[i].type_default && visible_type(&mut r, e, &nms) {
-            let expr = crate::fieldtype::deparse(e);
-            return refuse_param(
-                &params[i].name,
-                "param_default_is_type",
-                vec![("expr", Robj::from(expr))],
-            );
-        }
-        formals_out[i] = e;
-        with_text.push(i);
-        if let Some(c) = constant_value(&mut r, e)? {
-            formals_out[i] = c;
-            constants[i] = Some(c);
-        }
-    }
-    let mut texts = vec![String::new(); n];
-    if !with_text.is_empty() {
-        let defaults: Vec<SEXP> = with_text
-            .iter()
-            .map(|&i| params[i].default.unwrap_or_else(nil))
-            .collect();
-        let list = list_of(&defaults);
-        let out = r.run("texts", &[unsafe { list.get() }]);
-        for (j, &i) in with_text.iter().enumerate() {
-            texts[i] = string_elt(out, j)
-                .map(|s| s.into_owned())
-                .unwrap_or_default();
-        }
-        r.kept.push(list);
-    }
-    let out = params_list(
-        &params,
-        &formals_out,
-        &constants,
-        &texts,
-        (positional, closed),
+    let mut raised = Raised::new();
+    let (mut spec, objects): (Vec<Spec>, Vec<Objects>) = given
+        .iter()
+        .enumerate()
+        .map(|(i, (n, e))| {
+            let mut objects = Objects::default();
+            let s = match (n.as_str(), *e == missing()) {
+                // A formal without a default.
+                ("...", true) if formals => ParamSpec::Open,
+                (_, true) if formals => ParamSpec::Bare(n.clone()),
+                ("", true) => ParamSpec::Empty,
+                ("", false) => unnamed(&mut r, *e),
+                (_, true) => named(n, ParamValue::Empty),
+                (_, false) => {
+                    let mut c = Argument {
+                        r: &mut r,
+                        declared: &declared,
+                        path: format!("/{i}/type"),
+                        raised: &mut raised,
+                        objects: &mut objects,
+                    };
+                    named(n, c.value(*e))
+                }
+            };
+            (s, objects)
+        })
+        .unzip();
+    write_texts(&mut r, &mut spec, &objects);
+    Captured {
+        spec,
+        raised,
+        objects,
         env,
-    );
-    drop(dots);
-    Ok(out)
+        _kept: r.kept,
+    }
 }
 
-/// The `r8_params` of the parameters read: `names` and the members beside it
-/// in the order of R's formals, `...` included; `positional`, the count of
-/// the parameters before `...` where another parameter follows it, or `NULL`;
-/// and `closed`, whether `...` refuses every entry, written `"*"`.
-fn params_list(
-    params: &[Param],
-    formals: &[SEXP],
-    constants: &[Option<SEXP>],
-    texts: &[String],
-    (positional, closed): (Option<usize>, bool),
-    env: SEXP,
-) -> Robj {
-    let names: Vec<&str> = params.iter().map(|p| p.name.as_str()).collect();
-    let mut fmls = list_of(formals);
-    let _ = fmls.set_names(names.clone());
-    let types = list_of(&params.iter().map(|p| p.ty).collect::<Vec<_>>());
-    let ones: Vec<Robj> = constants
-        .iter()
-        .map(|c| match c {
-            Some(c) => list_of(&[*c]),
-            None => ().into(),
-        })
-        .collect();
-    let constants = list_of(&ones.iter().map(|o| unsafe { o.get() }).collect::<Vec<_>>());
-    let out = List::from_names_and_values(
-        [
-            "names",
-            "formals",
-            "types",
-            "constants",
-            "texts",
-            "descriptions",
-            "columns_of",
-            "positional",
-            "closed",
-            "env",
-        ],
-        [
-            Robj::from(names),
-            fmls,
-            types,
-            constants,
-            Robj::from(texts.to_vec()),
-            Robj::from(
-                params
-                    .iter()
-                    .map(|p| p.description.as_str())
-                    .collect::<Vec<_>>(),
-            ),
-            Robj::from(
-                params
-                    .iter()
-                    .map(|p| p.columns_of.as_str())
-                    .collect::<Vec<_>>(),
-            ),
-            positional.map_or_else(|| Robj::from(()), |k| Robj::from(k as i32)),
-            Robj::from(closed),
-            unsafe { Robj::from_sexp(env) },
-        ],
-    );
-    let mut out: Robj = out.map(Into::into).unwrap_or_else(|_| ().into());
-    let _ = out.set_class(["r8_params"]);
-    out
+fn named(name: &str, value: ParamValue<RView<'static>>) -> Spec {
+    ParamSpec::Named {
+        name: name.to_string(),
+        value,
+    }
 }
 
-/// The name of a parameter (`param_name()` in R): `g` as given, or the name
-/// that an argument without one gives.
-fn param_name(r: &mut Reader, g: &str, e: SEXP, i: usize, symbol: bool) -> Res<String> {
-    let empty = !symbol && e == missing();
-    if !g.is_empty() {
-        if g == "..." {
-            return refuse("params_dots_typed", Vec::new());
-        }
-        if g.starts_with(".r8_") {
-            return refuse("param_name_reserved_prefix", vec![("given", Robj::from(g))]);
-        }
-        if !rtemis_r8::name::is_syntactic_r_name(g) {
-            return refuse("param_name_invalid", vec![("given", Robj::from(g))]);
-        }
-        if BODY_CALLS.contains(&g) {
-            return refuse("param_name_reserved", vec![("given", Robj::from(g))]);
-        }
-        if empty {
-            return refuse_param(g, "param_value_empty", Vec::new());
-        }
-        return Ok(g.to_string());
-    }
-    if empty {
-        return refuse("params_argument_empty", vec![("i", Robj::from(i as i32))]);
-    }
-    if is_constant(e) && sexptype(e) == SEXPTYPE::STRSXP {
-        match one_string(e).as_deref() {
-            Some("...") => return Ok("...".to_string()),
-            Some("*") => return Ok("*".to_string()),
-            _ => {}
-        }
-    }
-    if is_symbol(e, "...") {
-        return refuse("params_dots_bare", Vec::new());
-    }
+/// An argument of `params()` without a name: a string or a symbol, or another
+/// expression.
+fn unnamed(r: &mut Reader, e: SEXP) -> Spec {
     if sexptype(e) == SEXPTYPE::SYMSXP {
-        return param_name(r, &symbol_name(e), e, 1, true);
+        return match symbol_name(e).as_str() {
+            "..." => ParamSpec::OpenSymbol,
+            n => ParamSpec::Bare(n.to_string()),
+        };
     }
-    if sexptype(e) == SEXPTYPE::STRSXP && one_string(e).is_some() {
-        return refuse(
-            "param_name_quoted",
-            vec![("e", unsafe { Robj::from_sexp(e) })],
-        );
+    match one_string(e) {
+        Some(s) if s == "..." && is_constant(e) => ParamSpec::Open,
+        Some(s) if s == "*" && is_constant(e) => ParamSpec::Closed,
+        Some(s) => ParamSpec::Quoted(s),
+        None => ParamSpec::Unnamed {
+            expr: deparse(e),
+            calls_arg: r.calls_arg(e),
+        },
     }
-    let expr = crate::fieldtype::deparse(e);
-    let typed = r.calls_arg(e);
-    refuse(
-        "params_argument_unnamed",
-        vec![
-            ("i", Robj::from(i as i32)),
-            ("expr", Robj::from(expr)),
-            ("typed", Robj::from(typed)),
-        ],
-    )
 }
 
-/// The arguments of the call `e` of `arg()`, `k`, by the full names of
-/// its formals and in their order, the empty ones left out, as `match.call()`
+/// The text of each default, deparsed in one call of R.
+fn write_texts(r: &mut Reader, spec: &mut [Spec], objects: &[Objects]) {
+    let defaults: Vec<SEXP> = objects.iter().filter_map(|o| o.default).collect();
+    if defaults.is_empty() {
+        return;
+    }
+    let list = list_of(&defaults);
+    let texts = r.run("texts", &[unsafe { list.get() }]);
+    for (j, d) in spec.iter_mut().filter_map(default_mut).enumerate() {
+        if let Some(t) = string_elt(texts, j) {
+            d.text = t.into_owned();
+        }
+    }
+}
+
+/// The default that an argument gives.
+fn default_mut(s: &mut Spec) -> Option<&mut DefaultSpec<RView<'static>>> {
+    match s {
+        ParamSpec::Named {
+            value: ParamValue::Default(d),
+            ..
+        } => Some(d),
+        ParamSpec::Named {
+            value: ParamValue::Arg(a),
+            ..
+        } => a.default.as_mut(),
+        _ => None,
+    }
+}
+
+/// `(call, formals of arg()) -> arguments or message`: the arguments of the
+/// call `e` of `arg()`, `f`, which R8 holds as `k`, by the full names of its
+/// formals and in their order, the empty ones left out, as `match.call()`
 /// gives them: matched here where every name is a full name, and by
-/// `match.call()` otherwise. An argument that matches no formal, one beyond
-/// the formals before `...` or one named by a prefix of a formal after it,
-/// keeps its own name, empty for an argument without one, after the others.
-fn match_call(r: &mut Reader, k: &Known, f: SEXP, e: SEXP, name: &str) -> Res<Vec<(String, SEXP)>> {
+/// `match.call()` otherwise, whose error's message a call that does not match
+/// gives. An argument that matches no formal, one beyond the formals before
+/// `...` or one named by a prefix of a formal after it, keeps its own name,
+/// empty for an argument without one, after the others.
+fn match_call(
+    r: &mut Reader,
+    k: &Known,
+    f: SEXP,
+    e: SEXP,
+) -> std::result::Result<Vec<(String, SEXP)>, String> {
     let fmls: Vec<&str> = k.formals.iter().map(|(n, _)| n.as_str()).collect();
     // The formals before `...` take arguments by position.
     let positional = fmls.iter().position(|f| *f == "...").unwrap_or(fmls.len());
@@ -743,12 +519,7 @@ fn match_call(r: &mut Reader, k: &Known, f: SEXP, e: SEXP, name: &str) -> Res<Ve
     let env = r.env;
     let res = r.run("matched", &[f, e, env]);
     if sexptype(res) == SEXPTYPE::STRSXP {
-        let condition = one_string(res).unwrap_or_default();
-        return refuse_param(
-            name,
-            "param_arg_unmatched",
-            vec![("condition", Robj::from(condition))],
-        );
+        return Err(one_string(res).unwrap_or_default());
     }
     Ok(entries(res)
         .into_iter()
@@ -756,200 +527,131 @@ fn match_call(r: &mut Reader, k: &Known, f: SEXP, e: SEXP, name: &str) -> Res<Ve
         .collect())
 }
 
-/// A named parameter (`read_param()` in R).
-fn read_param(r: &mut Reader, p: &mut Param, e: SEXP) -> Res<()> {
-    let name = p.name.clone();
-    let Some(k) = r.arg_call(e) else {
-        if r.calls_arg(e) {
-            let expr = crate::fieldtype::deparse(e);
-            return refuse_param(&name, "param_arg_nested", vec![("expr", Robj::from(expr))]);
-        }
-        p.default = Some(e);
-        return Ok(());
-    };
-    let f = r.called_function(unsafe { CAR(e) }).unwrap_or_else(nil);
-    let all = match_call(r, &k, f, e, &name)?;
-    // arg(type, default) takes its type and default by position, and
-    // `description` and `columns_of`, after its `...`, by their full names.
-    let keyword: Vec<&str> = k
-        .formals
-        .iter()
-        .map(|(n, _)| n.as_str())
-        .skip_while(|n| *n != "...")
-        .skip(1)
-        .collect();
-    let formal = |n: &str| n != "..." && k.formals.iter().any(|(f, _)| f == n);
-    if let Some((given, v)) = all.iter().find(|(n, _)| !formal(n)) {
-        // The parameter that the argument stands for: the one its name
-        // begins, or, for an argument without a name, the first that the
-        // call leaves free.
-        let arg = if given.is_empty() {
-            keyword.iter().find(|f| !all.iter().any(|(n, _)| n == *f))
-        } else {
-            keyword.iter().find(|f| f.starts_with(given.as_str()))
-        };
-        let expr = crate::fieldtype::deparse(*v);
-        return match arg {
-            Some(a) => refuse_param(
-                &name,
-                "param_arg_positional",
-                vec![("arg", Robj::from(*a)), ("expr", Robj::from(expr))],
-            ),
-            None if given.is_empty() => {
-                refuse_param(&name, "param_arg_extra", vec![("expr", Robj::from(expr))])
+/// The capture of what one named argument gives its parameter.
+struct Argument<'r> {
+    r: &'r mut Reader,
+    /// The names that the call declares.
+    declared: &'r [String],
+    /// The path of the argument's type.
+    path: String,
+    raised: &'r mut Raised,
+    objects: &'r mut Objects,
+}
+
+impl Argument<'_> {
+    fn value(&mut self, e: SEXP) -> ParamValue<RView<'static>> {
+        let Some(k) = self.r.arg_call(e) else {
+            if self.r.calls_arg(e) {
+                return ParamValue::Nested { expr: deparse(e) };
             }
-            None => refuse_param(
-                &name,
-                "unknown_arg_parameter",
-                vec![("given", Robj::from(given.as_str()))],
-            ),
+            return ParamValue::Default(self.default(e));
         };
-    }
-    let take = |n: &str| all.iter().find(|(k, _)| k == n).map(|(_, v)| *v);
-    let default = take("default").or_else(|| {
-        k.formals
+        let f = self
+            .r
+            .called_function(unsafe { CAR(e) })
+            .unwrap_or_else(nil);
+        let all = match match_call(self.r, &k, f, e) {
+            Ok(all) => all,
+            Err(condition) => return ParamValue::Unmatched { condition },
+        };
+        let formal = |n: &str| n != "..." && k.formals.iter().any(|(f, _)| f == n);
+        let take = |n: &str| all.iter().find(|(k, _)| k == n).map(|(_, v)| *v);
+        let others = all
             .iter()
-            .find(|(n, _)| n == "default")
-            .map(|(_, v)| *v)
-            .filter(|v| *v != missing())
-    });
-    p.description = match take("description") {
-        None => String::new(),
-        Some(d) => description(r, &name, d)?,
-    };
-    p.columns_of = match take("columns_of") {
-        None => String::new(),
-        Some(c) => columns_of(r, &name, c)?,
-    };
-    if let Some(d) = default
-        && r.calls_arg(d)
-    {
-        return refuse_param(&name, "param_default_calls_arg", Vec::new());
+            .filter(|(n, _)| !formal(n))
+            .map(|(n, v)| (n.clone(), deparse(*v)))
+            .collect();
+        let description = take("description").map(|e| self.text(e));
+        let columns_of = take("columns_of").map(|e| self.text(e));
+        let ty = take("type").map(|e| self.ty(e));
+        let default = take("default").or_else(|| {
+            // A parameter of `optional(T)` without a stated default takes
+            // `NULL`, so that `arg(optional(T))` and `arg(optional(T), NULL)`
+            // are one declaration. A host other than R states its default.
+            // spec: R8/class-system#parameters
+            let whole = self
+                .objects
+                .ty
+                .is_some_and(crate::fieldtype::is_whole_option);
+            whole.then(nil)
+        });
+        ParamValue::Arg(Box::new(ArgSpec {
+            others,
+            ty,
+            default: default.map(|e| self.default(e)),
+            description,
+            columns_of,
+        }))
     }
-    let type_args: Vec<(String, SEXP)> = all
-        .iter()
-        .filter(|(n, _)| !["default", "description", "columns_of"].contains(&n.as_str()))
-        .cloned()
-        .collect();
-    if type_args.is_empty() {
-        if default.is_none() && p.description.is_empty() && p.columns_of.is_empty() {
-            return refuse_param(&name, "param_arg_empty", Vec::new());
-        }
-        p.default = default;
-        p.type_default = true;
-        return Ok(());
-    }
-    for (_, a) in &type_args {
-        if is_call(*a) && r.calls_arg(*a) {
-            let expr = crate::fieldtype::deparse(*a);
-            return refuse_param(
-                &name,
-                "param_type_is_declaration",
-                vec![("expr", Robj::from(expr))],
-            );
-        }
-    }
-    let type_call: SEXP = type_args
-        .iter()
-        .find(|(n, _)| n == "type")
-        .map_or_else(nil, |(_, v)| *v);
-    let ty = match r.evaluate(type_call) {
-        Ok(t) => t,
-        Err(condition) => {
-            return refuse_param(
-                &name,
-                "param_evaluation_failed",
-                vec![("condition", Robj::from(condition))],
-            );
-        }
-    };
-    // An S7 class becomes its host class, and an R8 type is registered.
-    let s7 = ["S7_class", "S7_union", "S7_base_class", "S7_S3_class"]
-        .iter()
-        .any(|c| inherits(ty, c));
-    let done = if s7 || inherits(ty, "r8_type") {
-        r.run("finish", &[ty])
-    } else {
-        nil()
-    };
-    if inherits(done, "condition") {
-        return Err(Out::Raised(unsafe { Robj::from_sexp(done) }));
-    }
-    let ty = if sexptype(done) == SEXPTYPE::VECSXP && xlen(done) == 1 {
-        unsafe { VECTOR_ELT(done, 0) }
-    } else {
-        ty
-    };
-    if inherits(ty, "r8_trait") {
-        let trait_name = entries(ty)
-            .into_iter()
-            .find(|(k, _)| k == "name")
-            .and_then(|(_, v)| one_string(v))
-            .unwrap_or_default();
-        return refuse_param(
-            &name,
-            "param_type_trait",
-            vec![("trait_name", Robj::from(trait_name))],
-        );
-    }
-    if !inherits(ty, "r8_type") && !inherits(ty, "r8_field_type") {
-        return refuse_param(&name, "param_type_invalid", Vec::new());
-    }
-    p.ty = ty;
-    // A parameter of `optional(T)` without a stated default takes `NULL`, so
-    // that `arg(optional(T))` and `arg(optional(T), NULL)` are one
-    // declaration. A host other than R states its default.
-    // spec: R8/class-system#parameters
-    p.default = default.or_else(|| crate::fieldtype::is_whole_option(ty).then(nil));
-    Ok(())
-}
 
-/// A parameter's description: a string, or an expression of one.
-fn description(r: &mut Reader, name: &str, e: SEXP) -> Res<String> {
-    if let Some(s) = one_string(e) {
-        return Ok(s);
-    }
-    let v = match r.evaluate(e) {
-        Ok(v) => v,
-        Err(condition) => {
-            return refuse_param(
-                name,
-                "param_evaluation_failed",
-                vec![("condition", Robj::from(condition))],
-            );
+    /// The type that the expression `e` gives. An S7 class becomes its host
+    /// class, and an R8 type is registered.
+    fn ty(&mut self, e: SEXP) -> TypeSpec {
+        if self.r.calls_arg(e) {
+            return TypeSpec::Declaration { expr: deparse(e) };
         }
-    };
-    match one_string(v) {
-        Some(s) => Ok(s),
-        None => refuse_param(name, "param_description_invalid", Vec::new()),
+        let mut x = match self.r.evaluate(e) {
+            Ok(x) => x,
+            Err(condition) => return TypeSpec::Failed { condition },
+        };
+        if FINISHED_CLASSES.iter().any(|c| inherits(x, c)) {
+            let finished = self.r.run("finish", &[x]);
+            if inherits(finished, "condition") {
+                return type_spec(finished, &self.path, self.raised);
+            }
+            if xlen(finished) == 1 {
+                x = unsafe { VECTOR_ELT(finished, 0) };
+            }
+        }
+        self.objects.ty = Some(x);
+        type_value(x)
+    }
+
+    /// The string that the expression `e` gives, evaluated where it is not
+    /// one itself.
+    fn text(&mut self, e: SEXP) -> TextSpec {
+        if let Some(s) = one_string(e) {
+            return TextSpec::Text(s);
+        }
+        match self.r.evaluate(e) {
+            Ok(v) => one_string(v).map_or(TextSpec::Other, TextSpec::Text),
+            Err(condition) => TextSpec::Failed { condition },
+        }
+    }
+
+    /// The default `e`, whose text `write_texts()` writes. The name of a
+    /// parameter is not looked up as a type: `params()` evaluates no default,
+    /// and the lookup of a name evaluates the argument of a function that
+    /// calls `params()`.
+    fn default(&mut self, e: SEXP) -> DefaultSpec<RView<'static>> {
+        let symbol = (sexptype(e) == SEXPTYPE::SYMSXP).then(|| symbol_name(e));
+        let parameter = symbol.as_ref().is_some_and(|s| self.declared.contains(s));
+        let (value, constant) = constant_value(self.r, e);
+        self.objects.default = Some(e);
+        self.objects.constant = constant;
+        DefaultSpec {
+            text: String::new(),
+            calls_arg: self.r.calls_arg(e),
+            is_type: !parameter && visible_type(self.r, e),
+            symbol,
+            value,
+        }
     }
 }
 
-/// The parameter whose columns a parameter names: a string, or an expression
-/// of one.
-fn columns_of(r: &mut Reader, name: &str, e: SEXP) -> Res<String> {
-    if let Some(s) = one_string(e).filter(|s| !s.is_empty()) {
-        return Ok(s);
-    }
-    let v = match r.evaluate(e) {
-        Ok(v) => v,
-        Err(condition) => {
-            return refuse_param(
-                name,
-                "param_evaluation_failed",
-                vec![("condition", Robj::from(condition))],
-            );
-        }
-    };
-    match one_string(v).filter(|s| !s.is_empty()) {
-        Some(s) => Ok(s),
-        None => refuse_param(name, "param_columns_of_invalid", Vec::new()),
-    }
-}
+/// The classes of a type that `finish()` of `param_reader()` completes: the
+/// classes of S7, and an R8 type object.
+const FINISHED_CLASSES: [&str; 5] = [
+    "S7_class",
+    "S7_union",
+    "S7_base_class",
+    "S7_S3_class",
+    "r8_type",
+];
 
 /// Whether a default is visibly a type: a call of a type constructor, or the
-/// name of a type, a field type, or a trait (`is_visible_type()` in R).
-fn visible_type(r: &mut Reader, e: SEXP, nms: &[String]) -> bool {
+/// name of a type, a field type, or a trait.
+fn visible_type(r: &mut Reader, e: SEXP) -> bool {
     let env = r.env;
     if is_call(e) {
         let head = unsafe { CAR(e) };
@@ -967,9 +669,6 @@ fn visible_type(r: &mut Reader, e: SEXP, nms: &[String]) -> bool {
         };
     }
     if sexptype(e) == SEXPTYPE::SYMSXP {
-        if nms.contains(&symbol_name(e)) {
-            return false;
-        }
         let v = r.run("type_object", &[e, env]);
         return is_true(v);
     }
@@ -988,73 +687,265 @@ fn is_signed(r: &mut Reader, x: SEXP) -> bool {
         && r.called_function(unsafe { CAR(x) }) == Some(r.base_minus)
 }
 
-/// The value of a default that is a syntactic constant: a number, a string,
-/// a logical, `NULL`, a negated number, or `c()` of unnamed constants of one
-/// kind (`constant_value()` in R); `None` for another expression.
-fn constant_value(r: &mut Reader, e: SEXP) -> Res<Option<SEXP>> {
-    if e == nil() || is_constant(e) {
-        return Ok(Some(e));
+/// The kind of the constant `x`, or of the number that `-` negates in it;
+/// `None` for `NA`, a logical constant, which is a missing element of any
+/// kind.
+fn constant_kind(x: SEXP) -> Option<ConstantKind> {
+    match sexptype(x) {
+        SEXPTYPE::LGLSXP if unsafe { *extendr_ffi::LOGICAL(x) } == i32::MIN => None,
+        SEXPTYPE::LGLSXP => Some(ConstantKind::Logical),
+        SEXPTYPE::INTSXP => Some(ConstantKind::Integer),
+        SEXPTYPE::REALSXP => Some(ConstantKind::Double),
+        SEXPTYPE::STRSXP => Some(ConstantKind::Character),
+        _ => constant_kind(unsafe { CAR(CDR(x)) }),
     }
-    let value = |e: SEXP, r: &mut Reader| -> SEXP {
-        match try_eval(e, unsafe { R_BaseEnv }) {
-            Some(v) => {
-                let s = unsafe { v.get() };
-                r.kept.push(v);
-                s
-            }
-            None => nil(),
+}
+
+/// `expression -> value and its object`: a default that is a syntactic
+/// constant: a number, a string, a logical, `NULL`, a negated number, or
+/// `c()` of unnamed constants, whose kinds the core reads, since `c()`
+/// coerces elements of two kinds; any other expression has no object.
+fn constant_value(r: &mut Reader, e: SEXP) -> (DefaultValue<RView<'static>>, Option<SEXP>) {
+    if is_null(e) {
+        return (DefaultValue::Null, Some(e));
+    }
+    let args = if is_constant(e) || is_signed(r, e) {
+        vec![e]
+    } else if is_call(e) && r.called_function(unsafe { CAR(e) }) == Some(r.base_c) {
+        let args = pairs(unsafe { CDR(e) });
+        let constants = args
+            .iter()
+            .all(|(n, a)| n.is_empty() && (is_constant(*a) || is_signed(r, *a)));
+        if constants {
+            args.into_iter().map(|(_, a)| a).collect()
+        } else {
+            Vec::new()
         }
+    } else {
+        Vec::new()
     };
-    if is_signed(r, e) {
-        return Ok(Some(value(e, r)));
+    if args.is_empty() {
+        return (DefaultValue::Expression, None);
     }
-    if !is_call(e) {
-        return Ok(None);
-    }
-    let args = pairs(unsafe { CDR(e) });
-    if args.is_empty()
-        || args.iter().any(|(n, _)| !n.is_empty())
-        || r.called_function(unsafe { CAR(e) }) != Some(r.base_c)
-    {
-        return Ok(None);
-    }
-    for (_, a) in &args {
-        if !(is_constant(*a) || is_signed(r, *a)) {
-            return Ok(None);
-        }
-    }
-    // A constant vector is of one kind: c(1L, TRUE) is an expression, which a
-    // call evaluates, not a value that c() coerces; NA, a logical constant, is
-    // a missing element of any kind.
-    let mut kinds: Vec<&'static str> = Vec::new();
-    for (_, a) in &args {
-        let kind = match sexptype(*a) {
-            SEXPTYPE::LGLSXP if unsafe { *extendr_ffi::LOGICAL(*a) } == i32::MIN => continue,
-            SEXPTYPE::LGLSXP => "logical",
-            SEXPTYPE::INTSXP => "integer",
-            SEXPTYPE::REALSXP => "double",
-            SEXPTYPE::STRSXP => "character",
-            // `-` of a number keeps its kind.
-            _ => match sexptype(pairs(unsafe { CDR(*a) })[0].1) {
-                SEXPTYPE::INTSXP => "integer",
-                _ => "double",
-            },
+    let v = if is_call(e) {
+        let Some(v) = try_eval(e, unsafe { R_BaseEnv }) else {
+            return (DefaultValue::Expression, None);
         };
-        if !kinds.contains(&kind) {
-            kinds.push(kind);
+        let s = unsafe { v.get() };
+        r.kept.push(v);
+        s
+    } else {
+        e
+    };
+    let value = DefaultValue::Constant {
+        value: RView::Whole(v),
+        kinds: args.into_iter().filter_map(constant_kind).collect(),
+    };
+    (value, Some(v))
+}
+
+/// The parameters of a generic, a trait method, or a typed function.
+///
+/// @param x Pairlist or list: A function's formals, or the arguments of
+///   `params()` unevaluated, by name.
+/// @param env Environment: Where the parameters are declared.
+/// @param reader List: The helpers that `param_reader()` gives.
+/// @param generic Logical: The parameters are a generic's, whose first is
+///   dispatched on; a function's may be none, and begin with `...`.
+/// @param formals Logical: `x` is a function's formals.
+/// @return An `r8_params`; the `r8_refused` list of the first refusal; or the
+///   condition that R raised at it.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_read_params(x: Robj, env: Robj, reader: Robj, generic: bool, formals: bool) -> Robj {
+    let c = capture(
+        unsafe { x.get() },
+        unsafe { env.get() },
+        unsafe { reader.get() },
+        formals,
+    );
+    let of = if generic {
+        ParamsOf::Method
+    } else {
+        ParamsOf::Function
+    };
+    match check_params(&c.spec, of, Observed::R) {
+        Ok(boundary) => params_list(&c, boundary),
+        Err(refusals) => refused_call("", &refusals, &c.raised),
+    }
+}
+
+/// `(captured, boundary) -> r8_params`: the parameters that the core
+/// accepted: `names` and the members beside it in the order of R's formals,
+/// `...` included; `positional`, the count of the parameters before `...`
+/// where another parameter follows it, or `NULL`; and `closed`, whether `...`
+/// refuses every entry, written `"*"`.
+pub(crate) fn params_list(c: &Captured, boundary: Boundary) -> Robj {
+    let names: Vec<&str> = c
+        .spec
+        .iter()
+        .map(|s| match s {
+            ParamSpec::Bare(n) | ParamSpec::Named { name: n, .. } => n.as_str(),
+            _ => "...",
+        })
+        .collect();
+    let arg = |s: &'_ Spec| match s {
+        ParamSpec::Named {
+            value: ParamValue::Arg(a),
+            ..
+        } => Some((text_of(&a.description), text_of(&a.columns_of))),
+        _ => None,
+    };
+    let (descriptions, columns_of): (Vec<String>, Vec<String>) =
+        c.spec.iter().map(|s| arg(s).unwrap_or_default()).unzip();
+    let texts: Vec<&str> = c
+        .spec
+        .iter()
+        .map(|s| match s {
+            ParamSpec::Named {
+                value: ParamValue::Default(d),
+                ..
+            } => d.text.as_str(),
+            ParamSpec::Named {
+                value: ParamValue::Arg(a),
+                ..
+            } => a.default.as_ref().map_or("", |d| d.text.as_str()),
+            _ => "",
+        })
+        .collect();
+    let of = |part: fn(&Objects) -> SEXP| {
+        let xs: Vec<SEXP> = c.objects.iter().map(part).collect();
+        list_of(&xs)
+    };
+    let mut formals = of(|o| o.constant.or(o.default).unwrap_or_else(missing));
+    let _ = formals.set_names(names.clone());
+    let ones: Vec<Robj> = c
+        .objects
+        .iter()
+        .map(|o| o.constant.map_or_else(|| ().into(), |v| list_of(&[v])))
+        .collect();
+    let constants = list_of(&ones.iter().map(|o| unsafe { o.get() }).collect::<Vec<_>>());
+    let positional = boundary.positional.map(|k| k as i32);
+    let mut out: Robj = list!(
+        names = names,
+        formals = formals,
+        types = of(|o| o.ty.unwrap_or_else(nil)),
+        constants = constants,
+        texts = texts,
+        descriptions = descriptions,
+        columns_of = columns_of,
+        positional = positional.map_or_else(|| Robj::from(()), Robj::from),
+        closed = boundary.closed,
+        env = unsafe { Robj::from_sexp(c.env) }
+    )
+    .into();
+    let _ = out.set_class(["r8_params"]);
+    out
+}
+
+/// The string that `arg()` took, empty where it took none.
+fn text_of(s: &Option<TextSpec>) -> String {
+    match s {
+        Some(TextSpec::Text(t)) => t.clone(),
+        _ => String::new(),
+    }
+}
+
+/// `r8_params -> specifications`: the parameters that `params_list()` wrote,
+/// whose arguments the core has checked.
+fn specs_of(p: SEXP) -> Vec<Spec> {
+    let texts = |key: &str| {
+        let xs = strings(member(p, key));
+        xs.into_iter()
+            .map(|s| s.map(|s| s.into_owned()).unwrap_or_default())
+            .collect::<Vec<String>>()
+    };
+    let (types, constants) = (member(p, "types"), member(p, "constants"));
+    let closed = is_true(member(p, "closed"));
+    let (defaults, descriptions, columns_of) =
+        (texts("texts"), texts("descriptions"), texts("columns_of"));
+    let given = |s: &String| (!s.is_empty()).then(|| TextSpec::Text(s.clone()));
+    let mut out = Vec::with_capacity(defaults.len());
+    for (i, name) in texts("names").into_iter().enumerate() {
+        if name == "..." {
+            out.push(if closed {
+                ParamSpec::Closed
+            } else {
+                ParamSpec::Open
+            });
+            continue;
         }
+        let ty = unsafe { VECTOR_ELT(types, i as isize) };
+        let constant = unsafe { VECTOR_ELT(constants, i as isize) };
+        let default = (!defaults[i].is_empty()).then(|| DefaultSpec {
+            text: defaults[i].clone(),
+            symbol: None,
+            calls_arg: false,
+            is_type: false,
+            value: match (!is_null(constant)).then(|| unsafe { VECTOR_ELT(constant, 0) }) {
+                None => DefaultValue::Expression,
+                Some(v) if is_null(v) => DefaultValue::Null,
+                Some(v) => DefaultValue::Constant {
+                    value: RView::Whole(v),
+                    kinds: Vec::new(),
+                },
+            },
+        });
+        let a = ArgSpec {
+            others: Vec::new(),
+            ty: (!is_null(ty)).then(|| type_value(ty)),
+            default,
+            description: given(&descriptions[i]),
+            columns_of: given(&columns_of[i]),
+        };
+        let bare = a.ty.is_none()
+            && a.default.is_none()
+            && a.description.is_none()
+            && a.columns_of.is_none();
+        out.push(if bare {
+            ParamSpec::Bare(name)
+        } else {
+            named(&name, ParamValue::Arg(Box::new(a)))
+        });
     }
-    if kinds.len() > 1 && !kinds.iter().all(|k| *k == "integer" || *k == "double") {
-        let expr = crate::fieldtype::deparse(e);
-        return refuse(
-            "default_mixes_kinds",
-            vec![("expr", Robj::from(expr)), ("kinds", Robj::from(kinds))],
-        );
+    out
+}
+
+/// The IR parameters of a generic, a trait method, or a typed function
+/// (`rtemis_r8::ir::build::params()`).
+///
+/// @param p An `r8_params`.
+/// @param dispatch Character: The names of the dispatched parameters.
+/// @param at Character: The path of the parameters in the declaration's IR,
+///   at which a problem of a parameter is reported.
+/// @param qname Character: The declaration that the refusal of a parameter
+///   names.
+/// @return List: The IR parameters in the order of the IR, or the refusal
+///   `declaration_failed` of the parameters that do not read (`r8_refused`).
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_params_ir(
+    p: Robj,
+    dispatch: crate::utf8::Utf8s,
+    at: &str,
+    qname: &str,
+) -> extendr_api::Result<Robj> {
+    let spec = specs_of(unsafe { p.get() });
+    let dispatch: Vec<String> = dispatch.to_vec();
+    let snapshot = crate::declare::snapshot()?;
+    // The arguments are checked: a generic's by `ParamsOf::Method`.
+    let of = ParamsOf::Function;
+    match params(&spec, of, &dispatch, at, Observed::R, &*snapshot) {
+        Ok(built) => crate::irser::declarations_to_r(&built.params, &*snapshot)
+            .map_err(|e| extendr_api::Error::Other(e.to_string())),
+        Err(refusals) => Ok(refused_call(qname, &refusals, &Raised::new())),
     }
-    Ok(Some(value(e, r)))
 }
 
 extendr_module! {
     mod params;
     fn r8_read_params;
+    fn r8_params_ir;
 }

@@ -38,7 +38,12 @@ pub(crate) fn type_spec(finished: SEXP, path: &str, raised: &mut Raised) -> Type
             condition: condition_text(finished),
         };
     }
-    let x = unsafe { VECTOR_ELT(finished, 0) };
+    type_value(unsafe { VECTOR_ELT(finished, 0) })
+}
+
+/// `object -> TypeSpec`: the type that the object `x` is, an S7 class as its
+/// host class.
+pub(crate) fn type_value(x: SEXP) -> TypeSpec {
     if inherits(x, "r8_trait") {
         return TypeSpec::Trait(one_string(member(x, "name")).unwrap_or_default());
     }
@@ -50,8 +55,8 @@ pub(crate) fn type_spec(finished: SEXP, path: &str, raised: &mut Raised) -> Type
 
 /// `list(ns, package) -> NamespaceSpec`: the namespace of the declaring code,
 /// as `observed_namespace()` gives it, with the package that the registry
-/// refuses it for (`Registry::check_owner()`). Its text is the value as R's `paste0()` writes it, an
-/// `NA` as `NA`, and R code for one that is no scalar.
+/// refuses it for (`Registry::check_owner()`). Its text is the value as R's
+/// `paste0()` writes it, an `NA` as `NA`, and R code for one that is no scalar.
 fn namespace_spec(x: SEXP) -> NamespaceSpec {
     let ns = member(x, "ns");
     let name = one_string(ns);
@@ -98,7 +103,7 @@ fn rules_spec(x: SEXP, raised: &mut Raised) -> Read<Vec<RuleDef>> {
 
 /// `(call, parameters, conditions) -> FunctionSpec`: the call of
 /// `new_function()` that `function_call()` observes, with the parameters that
-/// the reader of formals gives.
+/// `capture()` gives of its formals.
 /// spec: R8/class-system#typed-functions
 pub(crate) fn function_spec<V>(
     call: SEXP,

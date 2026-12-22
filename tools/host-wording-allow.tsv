@@ -104,11 +104,11 @@
 3	r/src/rust/src/literal.rs
 2	r/src/rust/src/message.rs
 28	r/src/rust/src/oracle/encoder.rs
-32	r/src/rust/src/params.rs
+2	r/src/rust/src/params.rs
 8	r/src/rust/src/pins.rs
 3	r/src/rust/src/progress.rs
 17	r/src/rust/src/r8d.rs
-26	r/src/rust/src/reader.rs
+21	r/src/rust/src/reader.rs
 2	r/src/rust/src/report.rs
 40	r/src/rust/src/rust_stored.rs
 57	r/src/rust/src/rview.rs
