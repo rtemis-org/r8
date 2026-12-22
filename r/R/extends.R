@@ -180,7 +180,13 @@ r8next_impl <- function(...) {
   formal_names <- names(formals(caller))
   trait_name <- provider[[1L]]
   method <- provider[[2L]]
-  after <- provider[[3L]]
+  running <- provider[[3L]]
+  # The type of a method of an S3 generic without a trait is its own text.
+  after <- if (nzchar(running) && !is.null(.r8_traits[[trait_name]])) {
+    key_text(running)
+  } else {
+    running
+  }
   dispatch <- method_dispatch(trait_name, method) %||% formal_names[[1L]]
   values <- lapply(dispatch, get, envir = frame)
   fn <- if (length(chosen) > 0L) {
@@ -189,10 +195,10 @@ r8next_impl <- function(...) {
     if (!nzchar(after)) {
       NULL
     } else {
-      select_tuple(trait_name, method, values, above = after)
+      select_tuple(trait_name, method, values, above = running)
     }
   } else {
-    next_in_chain(trait_name, method, values[[1L]], after)
+    next_in_chain(trait_name, method, values[[1L]], running, after)
   }
   if (
     is.null(fn) &&
@@ -279,13 +285,15 @@ method_dispatch <- function(trait_name, method) {
 #' @param trait_name Character: The trait's qualified name.
 #' @param method Character: The method name.
 #' @param x The value of the dispatched argument.
-#' @param after Character: The type that provides the running impl, or
-#'   `""` for the trait's default implementation.
+#' @param running Character: The key of the running impl, or the type of a
+#'   method of an S3 generic; `""` for the trait's default implementation.
+#' @param after Character: The type that provides the running impl.
+#'
 #' @return The impl function, or `NULL`.
 #'
 #' @keywords internal
 #' @noRd
-next_in_chain <- function(trait_name, method, x, after) {
+next_in_chain <- function(trait_name, method, x, running, after) {
   type <- value_type_text(x)
   if (nzchar(after)) {
     chain <- chain_keys(x)
@@ -303,7 +311,7 @@ next_in_chain <- function(trait_name, method, x, after) {
     # The method of an S3 generic that implement() declares for an R8 type.
     return(s3_impl_in_chain(trait_name, type, after = after))
   }
-  select_tuple(trait_name, method, list(x), above = after)
+  select_tuple(trait_name, method, list(x), above = running)
 } # /R8::next_in_chain
 
 
@@ -348,12 +356,15 @@ chain_keys <- function(x) {
 #' @noRd
 chosen_impl <- function(trait_name, method, dispatch, values, chosen) {
   positions <- impl_tuple(chosen, dispatch, trait_name)
-  key <- tuple_key(positions)
-  slot <- paste(trait_name, key, sep = "|")
   # The methods of an S3 generic that implement() declares for R8 types.
   s3 <- is.null(.r8_traits[[trait_name]])
-  impls <- if (s3) .r8_s3_impls else .r8_impl_of
-  if (!exists(slot, envir = impls, inherits = FALSE)) {
+  impls <- if (s3) .r8_s3_impls else .r8_impls
+  key <- if (s3) {
+    method_key(trait_name, positions)
+  } else {
+    r8_impl_key(trait_name, attr(positions, "ir"))
+  }
+  if (!exists(key, envir = impls, inherits = FALSE)) {
     r8_fail(
       "impl_missing",
       trait_name = trait_name,
@@ -374,8 +385,8 @@ chosen_impl <- function(trait_name, method, dispatch, values, chosen) {
     }
   }
   if (s3) {
-    return(.r8_s3_impls[[slot]])
+    return(.r8_s3_impls[[key]])
   }
-  .r8_impls[[paste(trait_name, method, key, sep = "|")]] %||%
+  .r8_impls[[key]][[method]] %||%
     default_impl(trait_name, method)
 } # /R8::chosen_impl

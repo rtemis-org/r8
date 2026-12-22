@@ -645,3 +645,13 @@ test_that("an S7 class is a host class of the system s7", {
     class = "r8_error_host_class_s7_invalid"
   )
 })
+
+test_that("r8next_impl() continues an impl on a class whose name holds a comma", {
+  declare_in("hck2", {
+    pair <- generic("pair", params(x, y), dispatch = c("x", "y"))
+    implement(pair, "hc,a", "hcb") <- function(x, y) paste(r8next_impl(), "+")
+    implement(pair, "hc,a") <- function(x, y) "any"
+    a <- structure(1, class = "hc,a")
+    expect_identical(pair(a, structure(1, class = "hcb")), "any +")
+  })
+})

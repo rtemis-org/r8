@@ -580,7 +580,8 @@ struct Signature {
     required: Vec<bool>,
     slots: Vec<Slot>,
     returned: Returned,
-    /// The return types that methods declare, by the key of their tuple.
+    /// The return types that methods declare, by the text of their impl's
+    /// key.
     narrowed: Vec<(Box<str>, FieldType, Test)>,
     /// The rules of a function over its typed parameters, and those
     /// parameters as fields.
@@ -596,8 +597,8 @@ struct Signature {
 }
 
 impl Signature {
-    /// The return type of a method whose impl's tuple has the key `tuple`: the
-    /// type that the impl declares, or the method's.
+    /// The return type of the method of the impl whose key has the text
+    /// `tuple`: the type that the impl declares, or the method's.
     fn return_type(&self, tuple: &[u8]) -> Option<&FieldType> {
         if let Some((_, t, _)) = self.narrowed.iter().find(|(k, _, _)| k.as_bytes() == tuple) {
             return Some(t);
@@ -689,7 +690,7 @@ pub(crate) fn tuple_key<'a>(positions: impl Iterator<Item = &'a TypeRef>) -> Str
 }
 
 /// The return types that the impls of the trait `q` declare for `method`,
-/// with the key of each impl's tuple.
+/// with the text of each impl's key.
 fn impl_return_types<'a>(
     docs: &'a Snapshot,
     q: &QualifiedName,
@@ -699,8 +700,7 @@ fn impl_return_types<'a>(
         .into_iter()
         .filter_map(|(_, imp)| {
             let own = imp.methods.iter().find(|i| i.name().as_str() == method)?;
-            let positions = std::iter::once(&imp.target).chain(&imp.type_args);
-            Some((tuple_key(positions), own.return_type()?))
+            Some((rtemis_r8::ir::ImplKey::from(imp).text(), own.return_type()?))
         })
         .collect()
 }
@@ -1009,7 +1009,7 @@ unsafe fn signature_test(
     if check { CHECK } else { convert }
 }
 
-/// Tests a result against the return type of the impl whose tuple key is
+/// Tests a result against the return type of the impl whose key's text is
 /// `tuple`, a CHARSXP, or else of the method `key`: an outcome, or `SELF` for
 /// a method that returns `Self`.
 ///
@@ -1608,7 +1608,7 @@ fn problems_of(
 /// Validates a result that the test did not pass.
 ///
 /// @param key The method's key, a symbol.
-/// @param tuple Character: The tuple key of the impl that returned it.
+/// @param tuple Character: The text of the key of the impl that returned it.
 /// @param value The result.
 /// @return `NULL` when the result is in its stored form; a list of the
 ///   result in its stored form; or the problems, of class `r8_problems`.
@@ -2242,30 +2242,9 @@ fn r8_converter_text(target: crate::utf8::Utf8, table: bool) -> Result<List> {
     Ok(crate::text::text_to_r(&text))
 }
 
-/// The return types that the methods of a generic or trait method declare.
-///
-/// @param trait_name Character: The qualified trait name.
-/// @param method Character: The method.
-/// @return List: `tuple`, the tuple keys, and `notation`, the notations.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_method_returns(trait_name: crate::utf8::Utf8, method: crate::utf8::Utf8) -> Result<List> {
-    let trait_name: &str = &trait_name;
-    let method: &str = &method;
-    let q = QualifiedName::parse(trait_name).map_err(|e| Error::Other(e.to_string()))?;
-    let docs = crate::declare::registry().snapshot();
-    let (tuple, ty): (Vec<String>, Vec<String>) = impl_return_types(&docs, &q, method)
-        .into_iter()
-        .map(|(k, t)| (k, rtemis_r8::ir::notation::notation(t)))
-        .unzip();
-    Ok(list!(tuple = tuple, notation = ty))
-}
-
 extendr_module! {
     mod signature;
     fn r8_type_notation;
-    fn r8_method_returns;
     fn r8_generic_text;
     fn r8_function_text;
     fn r8_trait_text;

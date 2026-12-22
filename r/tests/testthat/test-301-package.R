@@ -403,7 +403,7 @@ scenario(
         "kept <- table[['entries']]",
         "s <- Signal(name = 'a', values = c(3, 4))",
         "strip <- Strip(lo = 1, hi = 4, label = 's', weights = c(1, 2), number = 7L)",
-        "method <- function() get('pkgr::Norm|magnitude|pkgr::Signal', envir = R8:::.r8_impls)",
+        "method <- function() R8:::.r8_impls[['10:pkgr::Normn12:pkgr::Signal']][['magnitude']]",
         "f <- method()",
         "# A compiled method, its closure, a function's body, a codec, and a method",
         "# in R that continues to a compiled one.",

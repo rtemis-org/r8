@@ -800,9 +800,9 @@ r8_check_namespaces <- function(package, namespaces, imports = character()) .Cal
 #'   for a value of no R8 type.
 #' @param chains List: For each argument of no R8 type, its class vector
 #'   as `.class2()` gives it; `NULL` for a value of an R8 type.
-#' @param above Optional Character: The positions of the running impl, for
-#'   the next impl.
-#' @return Character: the providing impl's positions; `NULL` when no impl
+#' @param above Optional Character: The key of the running impl, for the next
+#'   impl.
+#' @return Character: the providing impl's key; `NULL` when no impl
 #'   applies: after a running impl, the trait's default implementation is
 #'   next, and otherwise the call has no method; otherwise
 #'   a list: `kind` (`"ambiguous"` or `"stale"`), `tuple` and `other` (the two
@@ -861,6 +861,26 @@ r8_method_missing_refusal <- function(trait_name, method, types, chains, values,
 #' @noRd
 r8_position_of_field_type <- function(x) .Call(wrap__r8_position_of_field_type, x)
 
+#' The text of the key of the impl of a trait for types.
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param types List: The type of each position in the IR; for `R8::From`,
+#'   the target, then the source.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_impl_key <- function(trait_name, types) .Call(wrap__r8_impl_key, trait_name, types)
+
+#' The impl of `R8::From` of the first of several sources that has one.
+#'
+#' @param target Character: The qualified name of the type to convert to.
+#' @param sources Character: Qualified type names, class names, and base
+#'   kinds.
+#' @return Character: the impl's key and its source; `NULL` for none.
+#' @keywords internal
+#' @noRd
+r8_from_key <- function(target, sources) .Call(wrap__r8_from_key, target, sources)
+
 #' The positions of the impl that a key names.
 #'
 #' @param key Character: The text of the impl's key.
@@ -901,16 +921,18 @@ r8_field_type_classes <- function() .Call(wrap__r8_field_type_classes)
 #' @noRd
 r8_dispatch_ambiguities <- function(trait_name) .Call(wrap__r8_dispatch_ambiguities, trait_name)
 
-#' The types whose impl of a trait defines a method.
+#' The types whose impl of a trait defines a method, or omits it.
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param method Character: The method name.
-#' @return Character: The position of each impl that defines the method, in
-#'   the order of the declarations: a qualified type name, or a host class's
-#'   name in double quotes.
+#' @param defines Logical: The impls that define the method; `FALSE` for
+#'   those that omit it.
+#' @return Character: The position of each such impl, in the order of the
+#'   declarations: a qualified type name, or a host class's name in double
+#'   quotes.
 #' @keywords internal
 #' @noRd
-r8_impl_types <- function(trait_name, method) .Call(wrap__r8_impl_types, trait_name, method)
+r8_impl_types <- function(trait_name, method, defines) .Call(wrap__r8_impl_types, trait_name, method, defines)
 
 #' Checks a trait declaration in its namespace and registers it.
 #'
@@ -2577,15 +2599,6 @@ r8_builtin_threads <- function() .Call(wrap__r8_builtin_threads)
 #' @noRd
 r8_type_notation <- function(type) .Call(wrap__r8_type_notation, type)
 
-#' The return types that the methods of a generic or trait method declare.
-#'
-#' @param trait_name Character: The qualified trait name.
-#' @param method Character: The method.
-#' @return List: `tuple`, the tuple keys, and `notation`, the notations.
-#' @keywords internal
-#' @noRd
-r8_method_returns <- function(trait_name, method) .Call(wrap__r8_method_returns, trait_name, method)
-
 #' The text of a generic (`rtemis_r8::callable::generic_text()`): its
 #' signature from its trait's method, and its methods from the trait's impls.
 #'
@@ -2660,7 +2673,7 @@ r8_argument_missing <- function(key, name) .Call(wrap__r8_argument_missing, key,
 #' Validates a result that the test did not pass.
 #'
 #' @param key The method's key, a symbol.
-#' @param tuple Character: The tuple key of the impl that returned it.
+#' @param tuple Character: The text of the key of the impl that returned it.
 #' @param value The result.
 #' @return `NULL` when the result is in its stored form; a list of the
 #'   result in its stored form; or the problems, of class `r8_problems`.

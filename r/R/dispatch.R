@@ -782,7 +782,7 @@ dispatch_key <- function(x) {
 #' @param trait_name Character: The trait's qualified name.
 #' @param method Character: The method name.
 #' @param args List: The values of the dispatched arguments.
-#' @param above Optional Character: The tuple key of the running impl, for
+#' @param above Optional Character: The key of the running impl, for
 #'   `r8next_impl()`.
 #'
 #' @return The impl function, or `NULL` when no impl applies and no impl
@@ -806,16 +806,9 @@ select_tuple <- function(trait_name, method, args, above = NULL) {
   a <- dispatch_args(args)
   types <- a[["types"]]
   chains <- a[["chains"]]
-  above_positions <- if (!is.null(above)) {
-    strsplit(above, ",", fixed = TRUE)[[1L]]
-  }
-  r <- r8_dispatch_select(trait_name, types, chains, above_positions)
+  r <- r8_dispatch_select(trait_name, types, chains, above)
   if (is.character(r)) {
-    key <- if (length(r) == 1L) r else tuple_key(r)
-    return(
-      .r8_impls[[paste(trait_name, method, key, sep = "|")]] %||%
-        default_impl(trait_name, method)
-    )
+    return(.r8_impls[[r]][[method]] %||% default_impl(trait_name, method))
   }
   if (is.null(r)) {
     return(

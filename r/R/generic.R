@@ -907,13 +907,8 @@ r8method <- function(...) {
       attr(generic, "r8_dispatch"),
       attr(generic, "r8_method")
     )
-    key <- paste(
-      attr(generic, "r8_trait"),
-      attr(generic, "r8_method"),
-      tuple_key(positions),
-      sep = "|"
-    )
-    fn <- .r8_impls[[key]]
+    key <- r8_impl_key(attr(generic, "r8_trait"), attr(positions, "ir"))
+    fn <- .r8_impls[[key]][[attr(generic, "r8_method")]]
     if (is.null(fn)) {
       r8_fail(
         "generic_method_missing",
@@ -926,11 +921,19 @@ r8method <- function(...) {
   }
   type <- types[[1L]]
   if (inherits(generic, "r8_converter")) {
-    source <- unclass(From(type))[["source"]]
+    from <- unclass(From(type))
     target <- attr(converter_target(generic), "r8_name")
-    fn <- .r8_impls[[paste("R8::From", source, target, sep = "|")]]
+    key <- r8_impl_key(
+      "R8::From",
+      list(list(kind = "named", name = target), from[["source_ir"]])
+    )
+    fn <- .r8_impls[[key]][["from"]]
     if (is.null(fn)) {
-      r8_fail("from_impl_missing", target = target, sources = source)
+      r8_fail(
+        "from_impl_missing",
+        target = target,
+        sources = from[["source"]]
+      )
     }
     attr(fn, "r8_provider") <- NULL
     return(fn)
@@ -944,11 +947,11 @@ r8method <- function(...) {
     generic_name <- paste0(target[["package"]], "::", target[["name"]])
     .r8_s3_impls[[paste(generic_name, type_name, sep = "|")]]
   } else {
-    .r8_impls[[impl_slot(
+    named_impl_fn(
       unclass(target[["trait"]])[["name"]],
       target[["method"]],
       type_name
-    )]]
+    )
   }
   if (is.null(fn)) {
     r8_fail(

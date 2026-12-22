@@ -102,8 +102,8 @@ argument_abort <- function(key, res, env) {
 #'
 #' @param key Character: `"Trait|method"` for a method, or the function's
 #'   qualified name.
-#' @param tuple Character: The tuple key of the impl, its types joined by
-#'   commas, `""` for the trait's default implementation; read for a method.
+#' @param tuple Character: The key of the impl, `""` for the trait's default
+#'   implementation; read for a method.
 #' @param res The problems, of class `r8_problems`.
 #'
 #' @return Does not return; signals `r8_result_error`.
@@ -116,7 +116,7 @@ result_abort <- function(key, tuple, res) {
     res[["errors"]],
     paste0(key_method(key), "()"),
     tuple = if (method && nzchar(tuple)) {
-      strsplit(tuple, ",", fixed = TRUE)[[1L]]
+      r8_key_positions(tuple)
     },
     trait_default = method && !nzchar(tuple),
     key = "value_problems_result",

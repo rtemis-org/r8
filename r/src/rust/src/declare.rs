@@ -558,6 +558,59 @@ pub(crate) fn impl_key(text: &str) -> Result<rtemis_r8::ir::ImplKey> {
     rtemis_r8::ir::ImplKey::parse(text).map_err(fail)
 }
 
+/// The text of the key of the impl of a trait for types.
+///
+/// @param trait_name Character: The trait's qualified name.
+/// @param types List: The type of each position in the IR; for `R8::From`,
+///   the target, then the source.
+/// @return Character.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_impl_key(trait_name: crate::utf8::Utf8, types: Robj) -> Result<String> {
+    let types: Vec<rtemis_r8::ir::TypeRef> =
+        crate::irde::from_r(unsafe { types.get() }).map_err(|e| fail(e.to_string()))?;
+    let mut types = types.into_iter();
+    let key = rtemis_r8::ir::ImplKey {
+        r#trait: QualifiedName::parse(&trait_name).map_err(|e| fail(e.to_string()))?,
+        target: types.next().unwrap_or(rtemis_r8::ir::TypeRef::Any),
+        type_args: types.collect(),
+    };
+    Ok(key.text())
+}
+
+/// The impl of `R8::From` of the first of several sources that has one.
+///
+/// @param target Character: The qualified name of the type to convert to.
+/// @param sources Character: Qualified type names, class names, and base
+///   kinds.
+/// @return Character: the impl's key and its source; `NULL` for none.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_from_key(target: crate::utf8::Utf8, sources: Vec<String>) -> Result<Robj> {
+    use rtemis_r8::ir::TypeRef;
+    let target = QualifiedName::parse(&target).map_err(|e| fail(e.to_string()))?;
+    let from = QualifiedName::parse(rtemis_r8::diagnostic::dispatch::FROM)
+        .map_err(|e| fail(e.to_string()))?;
+    let docs = snapshot()?;
+    let impls: Vec<_> = docs
+        .trait_impls(&from)
+        .filter(|(_, i)| matches!(&i.target, TypeRef::Named { name } if *name == target))
+        .filter_map(|(_, i)| Some((i.type_args.first()?.to_string(), i)))
+        .collect();
+    let found = sources.into_iter().find_map(|s| {
+        impls
+            .iter()
+            .find(|(name, _)| *name == s)
+            .map(|(_, i)| (*i, s))
+    });
+    Ok(match found {
+        Some((i, source)) => vec![rtemis_r8::ir::ImplKey::from(i).text(), source].into(),
+        None => ().into(),
+    })
+}
+
 /// The positions of the impl that a key names.
 ///
 /// @param key Character: The text of the impl's key.
@@ -837,9 +890,9 @@ fn r8_method_missing_refusal(
 ///   for a value of no R8 type.
 /// @param chains List: For each argument of no R8 type, its class vector
 ///   as `.class2()` gives it; `NULL` for a value of an R8 type.
-/// @param above Optional Character: The positions of the running impl, for
-///   the next impl.
-/// @return Character: the providing impl's positions; `NULL` when no impl
+/// @param above Optional Character: The key of the running impl, for the next
+///   impl.
+/// @return Character: the providing impl's key; `NULL` when no impl
 ///   applies: after a running impl, the trait's default implementation is
 ///   next, and otherwise the call has no method; otherwise
 ///   a list: `kind` (`"ambiguous"` or `"stale"`), `tuple` and `other` (the two
@@ -869,23 +922,18 @@ fn r8_dispatch_select(
             .map(|(_, i)| i)
             .collect();
     let args = dispatch_args(&types, &chains)?;
-    let above = match crate::utf8::all(&above) {
-        Some(v) => Some(
+    let above = match crate::utf8::one(&above) {
+        Some(key) => Some(
             impls
                 .iter()
-                .position(|i| {
-                    tuple_strings(i, arity)
-                        .iter()
-                        .map(Some)
-                        .eq(v.iter().map(Option::as_ref))
-                })
+                .position(|i| rtemis_r8::ir::ImplKey::from(*i).text() == key)
                 .ok_or_else(|| fail("the running impl is not registered"))?,
         ),
         None => None,
     };
     let none: Vec<String> = Vec::new();
     let (kind, tuple, other, meet, stale) = match select(&*docs, &impls, arity, &args, above) {
-        Selection::Impl(k) => return Ok(Robj::from(tuple_strings(impls[k], arity))),
+        Selection::Impl(k) => return Ok(Robj::from(rtemis_r8::ir::ImplKey::from(impls[k]).text())),
         Selection::None => return Ok(Robj::from(())),
         Selection::Ambiguous(a, b) => {
             let (ta, tb) = (
@@ -943,23 +991,29 @@ pub(crate) fn from_sources(target: &str) -> Result<Vec<rtemis_r8::ir::TypeRef>> 
         .collect())
 }
 
-/// The types whose impl of a trait defines a method.
+/// The types whose impl of a trait defines a method, or omits it.
 ///
 /// @param trait_name Character: The trait's qualified name.
 /// @param method Character: The method name.
-/// @return Character: The position of each impl that defines the method, in
-///   the order of the declarations: a qualified type name, or a host class's
-///   name in double quotes.
+/// @param defines Logical: The impls that define the method; `FALSE` for
+///   those that omit it.
+/// @return Character: The position of each such impl, in the order of the
+///   declarations: a qualified type name, or a host class's name in double
+///   quotes.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_impl_types(trait_name: crate::utf8::Utf8, method: crate::utf8::Utf8) -> Result<Vec<String>> {
+fn r8_impl_types(
+    trait_name: crate::utf8::Utf8,
+    method: crate::utf8::Utf8,
+    defines: bool,
+) -> Result<Vec<String>> {
     let method: &str = &method;
     let tr = QualifiedName::parse(&trait_name).map_err(|e| fail(e.to_string()))?;
     let docs = snapshot()?;
     Ok(docs
         .trait_impls(&tr)
-        .filter(|(_, i)| i.methods.iter().any(|m| m.name().as_str() == method))
+        .filter(|(_, i)| i.methods.iter().any(|m| m.name().as_str() == method) == defines)
         .map(|(_, i)| position_string(&i.target))
         .collect())
 }
@@ -1496,6 +1550,8 @@ extendr_module! {
     fn r8_dispatch_select;
     fn r8_method_missing_refusal;
     fn r8_position_of_field_type;
+    fn r8_impl_key;
+    fn r8_from_key;
     fn r8_key_positions;
     fn r8_base_keys;
     fn r8_field_type_classes;

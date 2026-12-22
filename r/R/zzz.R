@@ -450,24 +450,24 @@ r8convert <- function(
     return(r8upcast(x, type))
   }
   sources <- from_sources(x, ancestors)
-  for (s in sources) {
-    fn <- .r8_impls[[paste("R8::From", s, target, sep = "|")]]
-    if (!is.null(fn)) {
-      out <- from_call(fn, x, verbosity, reorder_levels, round_to_microsecond)
-      if (!is_value(out) || !identical(value_type(out), target)) {
-        r8_fail(
-          "from_impl_result",
-          source = if (grepl("::", s, fixed = TRUE)) {
-            paste0("`", s, "`")
-          } else {
-            encodeString(s, quote = "\"")
-          },
-          target = target,
-          received = out
-        )
-      }
-      return(out)
+  found <- r8_from_key(target, sources)
+  if (!is.null(found)) {
+    s <- found[[2L]]
+    fn <- .r8_impls[[found[[1L]]]][["from"]]
+    out <- from_call(fn, x, verbosity, reorder_levels, round_to_microsecond)
+    if (!is_value(out) || !identical(value_type(out), target)) {
+      r8_fail(
+        "from_impl_result",
+        source = if (grepl("::", s, fixed = TRUE)) {
+          paste0("`", s, "`")
+        } else {
+          encodeString(s, quote = "\"")
+        },
+        target = target,
+        received = out
+      )
     }
+    return(out)
   }
   if (r8 && identical(target, "R8::Raven") && inherits(x, "r8_table")) {
     return(r8to_raven(x, verbosity = verbosity))
@@ -548,13 +548,8 @@ from_impl <- function(x, target) {
   } else {
     character()
   }
-  for (s in from_sources(x, ancestors)) {
-    fn <- .r8_impls[[paste("R8::From", s, target, sep = "|")]]
-    if (!is.null(fn)) {
-      return(fn)
-    }
-  }
-  NULL
+  found <- r8_from_key(target, from_sources(x, ancestors))
+  if (!is.null(found)) .r8_impls[[found[[1L]]]][["from"]]
 } # /R8::from_impl
 
 

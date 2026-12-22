@@ -186,7 +186,6 @@ register_package <- function(ns, warn = TRUE) {
 load_tables <- function() {
   list(
     .r8_impls,
-    .r8_impl_of,
     .r8_defaults,
     .r8_s3_impls,
     .r8_traits,
@@ -760,14 +759,15 @@ register_compiled_method <- function(trait_name, key, method, pkg) {
     ),
     envir = asNamespace("R8")
   )
-  positions <- r8_key_positions(key)
+  fns <- .r8_impls[[key]] %||% list()
   if (identical(trait_name, "R8::From")) {
-    # The type, then the source.
-    put_impl("R8::From", positions[[2L]], positions[[1L]], fn)
+    fns[[method]] <- fn
+    put_impl("R8::From", key, fns)
     return(invisible(NULL))
   }
   # A compiled impl of `format_line` returns `NULL` for Rust's `None`, which
   # takes the core's line (`line_method()`, `impl_line()`).
   attr(fn, "r8_compiled") <- TRUE
-  register_method(t, method, tuple_key(positions), fn)
+  fns[[method]] <- fn
+  install_impl(t, key, key_text(key), fns)
 } # /R8::register_compiled_method

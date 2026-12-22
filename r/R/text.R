@@ -296,7 +296,7 @@ c.r8_text <- function(...) {
 #' @keywords internal
 #' @noRd
 display_types <- function() {
-  r8_impl_types("R8::Display", "format")
+  r8_impl_types("R8::Display", "format", TRUE)
 } # /R8::display_types
 
 
@@ -308,7 +308,7 @@ display_types <- function() {
 #' @keywords internal
 #' @noRd
 line_types <- function() {
-  r8_impl_types("R8::Display", "format_line")
+  r8_impl_types("R8::Display", "format_line", TRUE)
 } # /R8::line_types
 
 
@@ -324,7 +324,7 @@ line_types <- function() {
 #' @keywords internal
 #' @noRd
 display_impl <- function(x, method = "format") {
-  .r8_impls[[paste("R8::Display", method, value_type(x), sep = "|")]]
+  named_impl_fn("R8::Display", method, value_type(x))
 } # /R8::display_impl
 
 
