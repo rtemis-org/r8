@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Tests of tools/check-host-wording.py: which allowances rise above their
-committed floor without a raise note, the codes that it reads from the
-catalog, and the comparison of R8.io's copy of the helper of conditions. Run
-from the repository root; the recipe `check-host-wording` of the justfile runs
-it first.
+committed floor without a raise note, the totals that have an allowance, the
+codes that it reads from the catalog, and the comparison of R8.io's copy of the
+helper of conditions. Run from the repository root; the recipe
+`check-host-wording` of the justfile runs it first.
 spec: R8/cleanup#the-guard-of-the-hosts
 """
 
@@ -18,7 +18,7 @@ assert spec is not None and spec.loader is not None
 guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 
-NOTE = "# raised 2026-12-12: A decision"
+NOTE = "# raised 2026-12-12: A reason"
 
 
 def keys(
@@ -29,7 +29,7 @@ def keys(
 
 def main() -> int:
     floor = {
-        "host:r/R:lines": 100,
+        "host:r/R:codes": 100,
         "host:r/R:wording": 10,
         "host:r/R:descriptions": 5,
         "r/R/a.R": 4,
@@ -43,11 +43,11 @@ def main() -> int:
         # A key above its floor needs a note.
         ({**held, "r/R/a.R": 5}, {}, ["r/R/a.R"]),
         ({**held, "r/R/a.R": 5}, {"r/R/a.R": NOTE}, []),
-        # A raised total of lines leaves a new key of descriptions free while
+        # A raised total of codes leaves a new key of descriptions free while
         # the total of descriptions holds.
         (
-            {**held, "host:r/R:lines": 120, "r/R/b.R:descriptions": 2},
-            {"host:r/R:lines": NOTE},
+            {**held, "host:r/R:codes": 120, "r/R/b.R:descriptions": 2},
+            {"host:r/R:codes": NOTE},
             [],
         ),
         # A new key of descriptions under a raised total of descriptions
@@ -84,6 +84,11 @@ def main() -> int:
         if got != want:
             print(f"test-check-host-wording: case {i + 1} gives {got}, not {want}")
             failed += 1
+    # A host's lines of code have no allowance.
+    totals = guard.keys_of({}, {"r/R": guard.Count(lines=9)})
+    if "host:r/R:codes" not in totals or "host:r/R:lines" in totals:
+        print(f"test-check-host-wording: the totals are {sorted(totals)}")
+        failed += 1
     # The catalog's entries, on one line and wrapped by rustfmt.
     catalog = """
     record("calcs_none", Declaration, Severity::Error),
@@ -128,8 +133,8 @@ def main() -> int:
     # The closings that R passes to a record count; the default and the
     # argument passed on do not.
     closings = [
-        ("    closing = res[[\"suggestions\"]],", True),
-        ("    closing = c(res[[\"suggestions\"]], hints),", True),
+        ('    closing = res[["suggestions"]],', True),
+        ('    closing = c(res[["suggestions"]], hints),', True),
         ("  closing = NULL,", False),
         ("    closing = closing,", False),
         ("    closings = x,", False),

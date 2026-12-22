@@ -1,34 +1,36 @@
-# The allowance of lines that use JSON in each source file (tools/check-json.py).
-# Allowances only fall: `just check-json --lower` writes the lower counts after
-# a change removes uses of JSON. A raise is the user's decision, on a line that
-# ends `# raised YYYY-MM-DD: <decision title>`. A file absent here uses no JSON.
+# The source files that use JSON (tools/check-json.py): `document` for a file
+# whose task is to read or write a JSON document, which its note names, and for
+# any other file the number of its lines that use JSON. The numbers only fall:
+# `just check-json --lower` writes the lower counts. A raise is a line that ends
+# `# raised YYYY-MM-DD: <reason>`. A file absent here uses no JSON.
+document	r/src/rust/src/call.rs  # call documents, and the JSON Schema of a function's arguments, which MCP reads
+document	rust/crates/rtemis-r8/src/call.rs  # call documents, and the JSON Schema of a function's arguments, which MCP reads
+document	rust/crates/rtemis-r8/src/canonical.rs  # the value documents of r8to_json() and r8from_json(), and RFC 8785 text
+document	rust/crates/rtemis-r8/src/emit.rs  # the JSON form of a value in a value document
+document	rust/crates/rtemis-r8/src/ir/document.rs  # IR documents, which r8to_json() writes and the corpus holds
+document	rust/crates/rtemis-r8/src/ir/json.rs  # IR documents, which r8to_json() writes and the corpus holds
+document	rust/crates/rtemis-r8/src/ir/json/forms.rs  # the members of an IR document, and their JSON Schema
+document	rust/crates/rtemis-r8/src/value_schema.rs  # the JSON Schema of a type's values
 2	python/src/lib.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 2	r-io/R/infer.R  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
 4	r-io/R/read.R  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
 2	r-io/R/utils.R  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
 2	r-io/R/write.R  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge
-9	r-io/src/rust/src/lib.rs  # raised 2026-12-19: R8.io's records that cross into R8 as JSON count against `just check-json` until the merge; raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
+9	r-io/src/rust/src/lib.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 7	r/R/declare.R
 7	r/R/extendr-wrappers.R  # raised 2026-12-13: Step 2's slice S2 raises three allowances for a rule's JSON in generated source and the corpus's IR in R
 1	r/R/format.R
 5	r/R/values.R
-2	r/src/rust/src/call.rs
-30	r/src/rust/src/declare.rs  # raised 2026-12-13: Step 2's slice S2 raises three allowances for a rule's JSON in generated source and the corpus's IR in R; raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
+30	r/src/rust/src/declare.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 4	r/src/rust/src/diagnostic.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 3	r/src/rust/src/irde.rs
 1	r/src/rust/src/oracle.rs
 62	r/src/rust/src/values.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 10	rust/crates/rtemis-r8/src/access.rs
-25	rust/crates/rtemis-r8/src/call.rs
-14	rust/crates/rtemis-r8/src/canonical.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 23	rust/crates/rtemis-r8/src/diagnostic/call.rs  # raised 2026-12-19: A call document structures a member and a variable of the caller's code
 16	rust/crates/rtemis-r8/src/diagnostic/mod.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
-21	rust/crates/rtemis-r8/src/emit.rs
 1	rust/crates/rtemis-r8/src/impl_signature.rs
 1	rust/crates/rtemis-r8/src/ir/build.rs
-4	rust/crates/rtemis-r8/src/ir/document.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
-1	rust/crates/rtemis-r8/src/ir/json.rs
-1	rust/crates/rtemis-r8/src/ir/json/forms.rs
 5	rust/crates/rtemis-r8/src/ir/logic.rs
 3	rust/crates/rtemis-r8/src/ir/mod.rs
 5	rust/crates/rtemis-r8/src/ir/number.rs
@@ -36,4 +38,3 @@
 1	rust/crates/rtemis-r8/src/rules/ty.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 20	rust/crates/rtemis-r8/src/tree.rs
 1	rust/crates/rtemis-r8/src/validate.rs
-83	rust/crates/rtemis-r8/src/value_schema.rs

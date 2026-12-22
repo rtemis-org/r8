@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Tests of tools/check-json.py: the result of a check against the
-allowances, the allowances that `--lower` writes, each line's comment kept,
-the raises that need a mark, the floors read from the committed versions, and
-the lines of Rust that use JSON.
+allowances, the document files, which are not counted and name their document,
+the allowances that `--lower` writes, each line's comment kept, the raises that
+need a mark, the floors read from the committed versions, and the lines of Rust
+that use JSON.
 A case of `main()` runs on an allowance file in a temporary directory, on
 given counts and floors, in place of the repository's; the floors are read
 from a repository in a temporary directory. Run from the repository root; the
@@ -26,7 +27,7 @@ assert spec is not None and spec.loader is not None
 guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 
-NOTE = "# raised 2026-12-13: A decision"
+NOTE = "# raised 2026-12-13: A reason"
 
 
 # The floors of the cases of `main()`: r/R/a.R's allowance of 9 is a raise.
@@ -57,6 +58,9 @@ def run(allow: str, counts: dict[str, int], argv: list[str]) -> tuple[int, str, 
 def main() -> int:
     marked = f"9\tr/R/a.R  {NOTE}\n5\tr/R/b.R\n"
     unmarked = "9\tr/R/a.R\n5\tr/R/b.R\n"
+    document = f"document\tr/R/d.R  # JSON Schema\n{marked}"
+    unnamed = f"document\tr/R/d.R\n{marked}"
+    held = {"r/R/a.R": 9, "r/R/b.R": 5}
     cases = [
         # Every count at its allowance passes, and the file is unchanged.
         ("at", marked, {"r/R/a.R": 9, "r/R/b.R": 5}, [], 0, marked),
@@ -87,6 +91,13 @@ def main() -> int:
         ("over, lower", marked, {"r/R/a.R": 10, "r/R/b.R": 5}, ["--lower"], 1, marked),
         # A file without an allowance that uses JSON fails.
         ("absent", marked, {"r/R/a.R": 9, "r/R/b.R": 5, "r/R/c.R": 1}, [], 1, marked),
+        # A document file is not counted, and `--lower` keeps its line.
+        ("document", document, {**held, "r/R/d.R": 80}, ["--lower"], 0, document),
+        # A document file whose line names no document fails.
+        ("unnamed", unnamed, {**held, "r/R/d.R": 80}, [], 1, unnamed),
+        # A document file that uses no JSON passes, and `--lower` drops it.
+        ("unused", document, held, [], 0, document),
+        ("unused, lower", document, held, ["--lower"], 0, marked),
         # A raise above the committed floor without a mark fails.
         ("unmarked", unmarked, {"r/R/a.R": 9, "r/R/b.R": 5}, [], 1, unmarked),
     ]
@@ -107,9 +118,9 @@ def r_lines() -> int:
     """The cases of `R_JSON` for R8.io's crossings: a call of `R8::.raise()`,
     which passes a record's JSON text, and R8's own `.raise()`."""
     cases = [
-        ("    R8::.raise(res[[\"record\"]])", True),
+        ('    R8::.raise(res[["record"]])', True),
         ("  R8::.raise(io_record(.key, facts), data = data)", True),
-        ("    facts[[\"received\"]] <- R8::.received_json(facts[[\"received\"]])", True),
+        ('    facts[["received"]] <- R8::.received_json(facts[["received"]])', True),
         ("  .raise(record)", False),
         ("  R8::.raise_record(x)", False),
     ]
@@ -208,8 +219,10 @@ def committed() -> int:
         "8\tr/R/a.R\n5\tr/R/b.R\n2\tr/R/c.R\n",
         "8\tr/R/a.R\n2\tr/R/c.R\n",
         f"9\tr/R/a.R  {NOTE}\n2\tr/R/c.R\n",
+        # A version that lists a file as `document` holds the floor 0 for it.
+        f"document\tr/R/c.R  # JSON Schema\n9\tr/R/a.R  {NOTE}\n",
     ]
-    want = ({"r/R/a.R": 8, "r/R/b.R": 0, "r/R/c.R": 2}, 10)
+    want = ({"r/R/a.R": 8, "r/R/b.R": 0, "r/R/c.R": 0}, 9)
     env = {
         **os.environ,
         "GIT_AUTHOR_NAME": "test",

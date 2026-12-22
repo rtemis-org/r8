@@ -1,24 +1,33 @@
 #!/usr/bin/env python3
-"""Checks that JSON stays within R8's exports.
+"""Checks that R8 uses JSON for its documents alone.
 
-JSON is R8's codec of exports alone: documents, schemas, and files that leave
-R8 for a reader that needs JSON. The IR, identity (hashes and comparisons),
-in-memory state, and the crossings between hosts and packages are typed.
-This check counts, in each source file of the crates, the bindings, and the R
-packages, the lines that use JSON, and compares each count with its allowance
-in tools/json-allow.tsv: a file over its allowance, or a file without one that
-uses JSON, fails. Comment lines and test modules are not counted.
+JSON is the format of documents for readers that need JSON: JSON Schema, MCP,
+`r8to_json()` and `r8from_json()`, call documents, and the conformance corpus.
+R8 uses it for nothing internal. A user's own JSON is data, stored as its type
+declares. This rule does not choose the internal form: use the simplest one
+that keeps every value, and let a benchmark decide where speed matters.
 
-The allowances only fall. After a change removes uses of JSON, `--lower`
-writes each file's lower count and drops the files at zero; it never raises
-an allowance. A raise is the user's decision, written in tools/json-allow.tsv
-by hand: its line ends `# raised YYYY-MM-DD: <decision title>`, and an
-allowance above the lowest value that every committed version of the file has
-held since the file appeared there fails without one. A file absent from every
-committed version, such as a file moved, takes its allowance without a raise
-while the total of the allowances is at most the lowest total of a committed
-version. Run from the repository root; `tools/test-check-json.py` tests the
-lower and the raises.
+tools/json-allow.tsv lists the source files of the crates, the bindings, and
+the R packages that use JSON, in two kinds:
+
+- A document file, whose task is to read or write a JSON document: a line of
+  the word `document`, the path, and the document's name, `# <document>`. Its
+  lines are not counted.
+- Any other file: the number of its lines that use JSON, outside comments and
+  test modules, each an internal use left to remove or a document's code beside
+  another task. A file over its number, and a file absent from the list that
+  uses JSON, fail.
+
+The numbers only fall. After a change removes uses of JSON, `--lower` writes
+each lower count and drops the files that use none. A raise is written by hand
+on a line that ends `# raised YYYY-MM-DD: <reason>`, which the orchestrating
+session or the user approves: a number above the lowest value that every
+committed version of the list has held since the file appeared there fails
+without one, a version that lists the file as `document` holding 0. A file
+that no committed version counts, such as a file moved, takes its number
+without a raise while the total of the numbers is at most the lowest total of
+a committed version. Run from the repository root; `tools/test-check-json.py`
+tests the check.
 spec: R8/cleanup#the-guard-of-json
 """
 
@@ -132,16 +141,12 @@ def counts() -> dict[str, int]:
     return out
 
 
-def read_allow() -> tuple[dict[str, int], dict[str, str]]:
-    """The allowance of each file, from tools/json-allow.tsv, and the comment
-    that ends its line, such as the mark of a raise."""
-    return parse_allow(ALLOW.read_text(encoding="utf-8"))
-
-
-def parse_allow(text: str) -> tuple[dict[str, int], dict[str, str]]:
-    """The allowance of each file in the text of an allowance file, and the
-    comment that ends its line."""
+def parse_allow(text: str) -> tuple[dict[str, int], set[str], dict[str, str]]:
+    """The allowance of each counted file in the text of an allowance file,
+    its document files, and the comment that ends each line, such as the mark
+    of a raise or the name of a document."""
     out: dict[str, int] = {}
+    documents: set[str] = set()
     notes: dict[str, str] = {}
     for line in text.splitlines():
         entry, _, note = line.partition("#")
@@ -149,35 +154,41 @@ def parse_allow(text: str) -> tuple[dict[str, int], dict[str, str]]:
         if not entry:
             continue
         n, path = entry.split("\t", 1)
-        out[path] = int(n)
-        if note:
+        if n == "document":
+            documents.add(path)
+        else:
+            out[path] = int(n)
+        if note.strip():
             notes[path] = "#" + note
-    return out, notes
+    return out, documents, notes
 
 
 HEADER = """\
-# The allowance of lines that use JSON in each source file (tools/check-json.py).
-# Allowances only fall: `just check-json --lower` writes the lower counts after
-# a change removes uses of JSON. A raise is the user's decision, on a line that
-# ends `# raised YYYY-MM-DD: <decision title>`. A file absent here uses no JSON.
+# The source files that use JSON (tools/check-json.py): `document` for a file
+# whose task is to read or write a JSON document, which its note names, and for
+# any other file the number of its lines that use JSON. The numbers only fall:
+# `just check-json --lower` writes the lower counts. A raise is a line that ends
+# `# raised YYYY-MM-DD: <reason>`. A file absent here uses no JSON.
 """
 
 
-def write_allow(allow: dict[str, int], notes: dict[str, str]) -> None:
-    """Writes the allowances, one file a line, in the order of the paths, each
-    with the comment that ends its line."""
+def write_allow(
+    allow: dict[str, int], documents: set[str], notes: dict[str, str]
+) -> None:
+    """Writes the document files and then the allowances above 0, one file a
+    line, in the order of the paths, each with the comment that ends its line."""
+    lines = [("document", p) for p in sorted(documents)]
+    lines += [(str(n), p) for p, n in sorted(allow.items()) if n]
     body = "".join(
-        f"{n}\t{p}" + (f"  {notes[p]}" if p in notes else "") + "\n"
-        for p, n in sorted(allow.items())
-        if n
+        f"{n}\t{p}" + (f"  {notes[p]}" if p in notes else "") + "\n" for n, p in lines
     )
     ALLOW.write_text(HEADER + body, encoding="utf-8")
 
 
 def floors() -> tuple[dict[str, int], int | None]:
     """For each file, the lowest allowance that the committed versions of
-    tools/json-allow.tsv have held since it appeared, a version without it
-    after it appeared holding 0; and the lowest total of the allowances of a
+    tools/json-allow.tsv have held since it appeared, a version that does not
+    count it after it appeared holding 0; and the lowest total of the allowances of a
     committed version, `None` before the first one. The versions are read
     through one `git cat-file --batch`."""
     path = ALLOW.as_posix()
@@ -203,7 +214,7 @@ def floors() -> tuple[dict[str, int], int | None]:
         if header.endswith("missing"):
             continue
         size = int(header.split()[2])
-        allow, _ = parse_allow(data[at : at + size].decode("utf-8"))
+        allow, _, _ = parse_allow(data[at : at + size].decode("utf-8"))
         at += size + 1
         for p, n in out.items():
             out[p] = min(n, allow.get(p, 0))
@@ -223,7 +234,7 @@ def unraised(
 ) -> list[tuple[str, int, int | None]]:
     """Each allowance of `allow` that rises above `floor`, the lowest values of
     the committed versions, without a line that ends `# raised YYYY-MM-DD:
-    <decision title>` in `notes`: its file, its allowance, and its floor. A
+    <reason>` in `notes`: its file, its allowance, and its floor. A
     file without a floor takes its allowance while the total of `allow` is at
     most `total_floor`, so that a file moves without a raise. Before the first
     committed version, every allowance is a first one."""
@@ -239,17 +250,23 @@ def unraised(
 
 
 def main(argv: list[str]) -> int:
-    now = counts()
-    allow, notes = read_allow()
+    found = counts()
+    allow, documents, notes = parse_allow(ALLOW.read_text(encoding="utf-8"))
+    unused = documents - found.keys()
+    now = {p: n for p, n in found.items() if p not in documents}
     over = {p: (n, allow.get(p, 0)) for p, n in now.items() if n > allow.get(p, 0)}
     under = {p: (now.get(p, 0), n) for p, n in allow.items() if now.get(p, 0) < n}
     if "--lower" in argv:
         for p, (n, _) in under.items():
             allow[p] = n
-        write_allow(allow, notes)
-        print(f"check-json: lowered {len(under)} allowances")
-        under = {}
+        documents -= unused
+        write_allow(allow, documents, notes)
+        print(f"check-json: lowered {len(under) + len(unused)} allowances")
+        under, unused = {}, set()
     failed = bool(over)
+    for p in sorted(documents - notes.keys()):
+        print(f"check-json: the line of {p} names no document: end it `# <document>`")
+        failed = True
     for p, a, base in unraised(allow, notes, *floors()):
         was = (
             f"its lowest committed allowance of {base}"
@@ -258,7 +275,7 @@ def main(argv: list[str]) -> int:
         )
         print(
             f"check-json: the allowance {a} of {p} is above {was}, "
-            "without `# raised YYYY-MM-DD: <decision title>`"
+            "without `# raised YYYY-MM-DD: <reason>`"
         )
         failed = True
     for p, (n, a) in sorted(over.items()):
@@ -267,8 +284,15 @@ def main(argv: list[str]) -> int:
         print(
             f"check-json: {p} uses JSON on {n} lines, under its allowance of {a}: run `just check-json --lower`"
         )
+    for p in sorted(unused):
+        print(
+            f"check-json: the document file {p} uses no JSON: run `just check-json --lower`"
+        )
     total = sum(now.values())
-    print(f"check-json: {total} lines in {len(now)} files use JSON")
+    print(
+        f"check-json: {total} lines in {len(now)} files use JSON, "
+        f"beside {len(documents)} document files"
+    )
     return 1 if failed else 0
 
 

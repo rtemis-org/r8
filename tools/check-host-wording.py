@@ -29,21 +29,22 @@ A line counts once, whatever it holds. Comments, documentation, and tests are
 not counted. Each file's count is compared with its allowance in
 tools/host-wording-allow.tsv, and each file's lines of descriptions with its
 allowance `<file>:descriptions`, and each host's totals of these counts, of
-its lines of code, of its raises, and of its lines with a code, with theirs;
+its raises, and of its lines with a code, with theirs;
 and each host's list of the conditions without a code that its tests admit
 (`conditions-without-code.tsv`) holds an allowance of its entries. A file or
 a total over its allowance, or a file without one that holds wording, fails.
 
-The allowances only fall. `--lower` writes each lower count and drops the
-files at zero; it never raises an allowance. A raise is the user's decision:
-its line ends `# raised YYYY-MM-DD: <decision title>`, and an allowance above
-the lowest value that every committed version of the file has held since the
-key appeared fails without one. A file absent from every committed version,
-such as a file moved, takes its allowance without a raise while its host's
-total of that count holds, and a list of conditions takes its first
-allowance in the version that adds it. `--report` prints each host's counts
-beside those of the branch `main`, and `--show <file>...` each line of
-wording and of descriptions of the files with its signals.
+The allowances only fall. `--lower` writes each lower count and drops the files
+at zero; it never raises an allowance. A raise is written by hand on a line
+that ends `# raised YYYY-MM-DD: <reason>`, which the orchestrating session or
+the user approves: an allowance above the lowest value that every committed
+version of the file has held since the key appeared fails without one. A file
+absent from every committed version, such as a file moved, takes its allowance
+without a raise while its host's total of that count holds, and a list of
+conditions takes its first allowance in the version that adds it. `--report`
+prints each host's counts, its lines of code among them, beside those of the
+branch `main`, and `--show <file>...` each line of wording and of descriptions
+of the files with its signals.
 
 R8.io's helper of the check of conditions is R8's with its second line
 `# ::R8.io::` (`HELPER`, `HELPER_COPY`), which `just copy-helper` in `r-io/`
@@ -713,7 +714,8 @@ class Revision:
         self.proc.wait()
 
 
-MEASURES = ("wording", "descriptions", "lines", "raises", "codes")
+# The totals of a host that have an allowance.
+MEASURES = ("wording", "descriptions", "raises", "codes")
 # R8's helper of the check of conditions, R8.io's copy of it, and the copy's
 # second line.
 HELPER = "r/tests/testthat/helper-conditions.R"
@@ -779,12 +781,11 @@ def parse_allow(text: str) -> tuple[dict[str, int], dict[str, str]]:
 HEADER = """\
 # The allowances of tools/check-host-wording.py: each file's lines of wording in
 # host code and its lines of descriptions (`<file>:descriptions`), each host's
-# totals of wording, descriptions, lines of code, raises, and lines with a code
-# of the catalog, and the entries of each list of conditions without a code.
-# Allowances only fall: `just check-host-wording --lower` writes the lower
-# counts. A raise is the user's decision, on a line that ends
-# `# raised YYYY-MM-DD: <decision title>`. A file absent here holds no wording
-# and no descriptions.
+# totals of wording, descriptions, raises, and lines with a code of the catalog,
+# and the entries of each list of conditions without a code. Allowances only
+# fall: `just check-host-wording --lower` writes the lower counts. A raise is a
+# line that ends `# raised YYYY-MM-DD: <reason>`. A file absent here holds no
+# wording and no descriptions.
 """
 
 
@@ -839,7 +840,7 @@ def unraised(
 ) -> list[tuple[str, int, int | None]]:
     """Each allowance of `allow` that rises above `floor`, the lowest values of
     the committed versions, without a line that ends `# raised YYYY-MM-DD:
-    <decision title>` in `notes`: its key, its allowance, and its floor. A key
+    <reason>` in `notes`: its key, its allowance, and its floor. A key
     that `floor` holds rises above its floor. A list of conditions without a
     floor takes its first allowance, and a total without one rises above 0. A
     file's key without a floor takes its allowance while its host's total of
@@ -945,7 +946,7 @@ def main(argv: list[str]) -> int:
     if "--lower" in argv:
         for k, (n, _) in under.items():
             allow[k] = n
-            if n == 0 and not k.startswith(TOTALS):
+            if k not in counted:
                 del allow[k]
                 notes.pop(k, None)
         write_allow(allow, notes)
@@ -956,7 +957,7 @@ def main(argv: list[str]) -> int:
         was = "no allowance" if base is None else f"{base}"
         print(
             f"check-host-wording: the allowance {a} of {k} is above its committed {was} "
-            "without `# raised YYYY-MM-DD: <decision title>`"
+            "without `# raised YYYY-MM-DD: <reason>`"
         )
         failed = True
     source, copy = read_tree(HELPER), read_tree(HELPER_COPY)

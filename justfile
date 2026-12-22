@@ -116,12 +116,12 @@ ci-wasm32:
 # open a new minor version. The workspace crates, the binding crates, R8, and
 # R8.io share the major and minor version (`just check-versions`).
 
-# Check that each source file of the crates, the bindings, and the R packages uses JSON on at most its allowance of lines (tools/json-allow.tsv); `--lower` writes the lower counts after a change removes uses of JSON
+# Check that R8 uses JSON for its documents alone: each source file of the crates, the bindings, and the R packages that is not listed as a document file uses JSON on at most its allowance of lines (tools/json-allow.tsv); `--lower` writes the lower counts after a change removes uses of JSON
 check-json *args:
     python3 tools/test-check-json.py
     python3 tools/check-json.py {{ args }}
 
-# Check that each file of host code (R, the bindings, Python, and C) holds at most its allowance of lines of wording, and each host its totals (tools/host-wording-allow.tsv); `--lower` writes the lower counts, `--report` prints each host's counts against main, and `--show <file>...` lists each line of wording
+# Check that each file of host code (R, the bindings, Python, and C) holds at most its allowance of lines of wording, and each host its totals of wording, descriptions, raises, and codes (tools/host-wording-allow.tsv); `--lower` writes the lower counts, `--report` prints each host's counts, its lines of code among them, against main, and `--show <file>...` lists each line of wording
 check-host-wording *args:
     python3 tools/test-check-host-wording.py
     python3 tools/check-host-wording.py {{ args }}
