@@ -786,15 +786,7 @@ declaring_namespace <- function(env) {
         ns = ns
       )
     }
-    if (!environmentIsLocked(top)) {
-      if (is.null(table)) {
-        table <- new.env(parent = emptyenv())
-        table[["entries"]] <- list()
-        assign(".__r8__", table, envir = top)
-        begin_code(top, pkg)
-      }
-      table[["namespace"]] <- ns
-    }
+    keep_namespace(top, ns)
     return(ns)
   }
   ns <- given_namespace(top)
@@ -806,6 +798,38 @@ declaring_namespace <- function(env) {
   }
   ns
 } # /R8::declaring_namespace
+
+
+# %% keep_namespace ----
+#' Keep the namespace of a package's declarations in the package's table
+#'
+#' Makes the table where the namespace has none, and then begins the package's
+#' code (`begin_code()`). The table is made once for each loaded namespace, so
+#' the code begins once for each load, at its first declaration of any kind and
+#' before the core reads the registry for it; a later declaration finds the
+#' table. A locked namespace keeps nothing.
+#'
+#' @param top Environment: The package's namespace.
+#' @param ns Character: The namespace of its declarations, a valid name.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+keep_namespace <- function(top, ns) {
+  if (environmentIsLocked(top)) {
+    return(invisible(NULL))
+  }
+  table <- get0(".__r8__", envir = top, inherits = FALSE)
+  if (is.null(table)) {
+    table <- new.env(parent = emptyenv())
+    table[["entries"]] <- list()
+    assign(".__r8__", table, envir = top)
+    begin_code(top, getNamespaceName(top))
+  }
+  table[["namespace"]] <- ns
+  invisible(NULL)
+} # /R8::keep_namespace
 
 
 # %% given_namespace ----
@@ -832,6 +856,10 @@ given_namespace <- function(top) {
 # %% observed_namespace ----
 #' What R observes of the namespace of a declaration
 #'
+#' A valid namespace of a package is kept first (`keep_namespace()`), so that
+#' the core checks the declaration against the registry without the package's
+#' earlier code.
+#'
 #' @param env Environment: Where the declaration is made.
 #'
 #' @return List, as the core's builders read it: `ns`, the namespace as stated,
@@ -844,8 +872,12 @@ observed_namespace <- function(env) {
   kept <- if (isNamespace(top)) {
     get0(".__r8__", envir = top, inherits = FALSE)[["namespace"]]
   }
+  ns <- kept %||% unname(given_namespace(top))
+  if (is.null(kept) && isNamespace(top) && is_name(ns)) {
+    keep_namespace(top, ns)
+  }
   list(
-    ns = kept %||% unname(given_namespace(top)),
+    ns = ns,
     package = declaring_package(env)
   )
 } # /R8::observed_namespace
@@ -925,10 +957,6 @@ record_declaration <- function(env, entry) {
   top <- topenv(env)
   if (!isNamespace(top) || environmentIsLocked(top)) {
     return(invisible(FALSE))
-  }
-  if (!exists(".__r8__", envir = top, inherits = FALSE)) {
-    assign(".__r8__", new.env(parent = emptyenv()), envir = top)
-    top[[".__r8__"]][["entries"]] <- list()
   }
   table <- top[[".__r8__"]]
   table[["entries"]] <- c(table[["entries"]], list(entry))
