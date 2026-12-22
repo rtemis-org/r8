@@ -272,13 +272,18 @@ impl Build for Tagged<'_> {
         indices: Value,
         indptr: Value,
         data: Value,
+        dimnames: Option<Value>,
     ) -> Result<Value, R8dError> {
-        Ok(json!({
+        let mut m = json!({
             "shape": shape,
             "indptr": indptr,
             "indices": indices,
             "data": data,
-        }))
+        });
+        if let Some(d) = dimnames {
+            m["dimnames"] = d;
+        }
+        Ok(m)
     }
 
     fn table(&mut self, table: TableNode<'_>, columns: Value) -> Result<Value, R8dError> {

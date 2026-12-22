@@ -14,7 +14,7 @@ use super::{
     encode_footer, is_scalar, place_of, pointer, unwrap_option,
 };
 use crate::access::{
-    Access, Form as HostForm, HostZone, MISSING_CODE, Storage, Unnamed, column_type,
+    Access, Dimnames, Form as HostForm, HostZone, MISSING_CODE, Storage, Unnamed, column_type,
 };
 use crate::file::{Replacement, WriteError};
 use crate::ir::{Column as ColumnDecl, FieldDef, FieldType, TypeDef, VariantKind};
@@ -1131,16 +1131,27 @@ impl<'l, S: Write> Describe<'l, S> {
             ));
         }
         self.vector(element, m.data, m.len)?;
-        match &m.dimnames {
+        self.dimnames(&m.shape, &m.dimnames)
+    }
+
+    /// The names of the dimensions of the extents `shape`: 0 where none has
+    /// names, and else 1, then for each dimension 0, or 1 and a buffer of its
+    /// names.
+    fn dimnames<'a, A: Access<'a>>(
+        &mut self,
+        shape: &[u64],
+        dimnames: &Option<Dimnames<A>>,
+    ) -> Result<(), R8dError> {
+        match dimnames {
             Some(dn) if dn.iter().any(Option::is_some) => {
-                if dn.len() != m.shape.len() {
+                if dn.len() != shape.len() {
                     return Err(value_error(
                         "r8d_value",
                         format!(
                             "{} names {} dimensions of {}",
                             self.place(),
                             dn.len(),
-                            m.shape.len()
+                            shape.len()
                         ),
                     ));
                 }
@@ -1150,7 +1161,7 @@ impl<'l, S: Write> Describe<'l, S> {
                         self.desc.u8(0);
                         continue;
                     };
-                    if names.len as u64 != m.shape[k] {
+                    if names.len as u64 != shape[k] {
                         return Err(value_error(
                             "r8d_value",
                             format!(
@@ -1158,7 +1169,7 @@ impl<'l, S: Write> Describe<'l, S> {
                                 self.place(),
                                 names.len,
                                 k + 1,
-                                m.shape[k]
+                                shape[k]
                             ),
                         ));
                     }
@@ -1196,8 +1207,9 @@ impl<'l, S: Write> Describe<'l, S> {
         Ok(())
     }
 
-    /// A sparse matrix: its extents, the number of its values, and its row
-    /// indices, its column offsets, and its values, each a buffer.
+    /// A sparse matrix: its extents, the number of its values, its row
+    /// indices, its column offsets, and its values, each a buffer, and the names
+    /// of its dimensions.
     fn sparse<'a, A: Access<'a>>(&mut self, element: &FieldType, v: A) -> Result<(), R8dError> {
         let s = v.sparse(element).map_err(|e| self.host(e))?;
         if s.indices.len() != s.len || s.indptr.len() as u64 != s.shape[1].saturating_add(1) {
@@ -1236,7 +1248,8 @@ impl<'l, S: Write> Describe<'l, S> {
                 ),
             ));
         }
-        self.vector(element, s.data, s.len)
+        self.vector(element, s.data, s.len)?;
+        self.dimnames(&s.shape, &s.dimnames)
     }
 
     /// A table: its rows, each column's name and form, its metadata, and a

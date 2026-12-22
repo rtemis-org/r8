@@ -3262,6 +3262,9 @@ impl<'l> Validator<'l, '_> {
             Ok(s) => s,
             Err(f) => return self.form(f, path),
         };
+        for f in s.problems {
+            self.form(f, path);
+        }
         if !is_csc_well_formed(s.shape, &s.indptr, &s.indices, s.len as u64) {
             return self.form(Form::new("sparse_form", CSC_FORM), path);
         }

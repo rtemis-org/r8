@@ -1891,8 +1891,102 @@
         }
       },
       "expect": {
-        "bytes": "iVI4RA0KGgoBAAAAAQAAAAAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAAAAAAAABBAAnIxAnIyBQAAAAYAAAABAAAAAgAAAAMAAAAEAAAAAgAAAAAAAAABAAAAAAAAAAEAAAADAAAAAAAAAAAA+D8AAAAAAAAEQAAAAAAAAAxABWZpbGVzBUdyaWRzAQVmaWxlcwAFR3JpZHMAAQAEAW0ACAIAAAAFcGxhaW4ACAEAAAABYQAJAQAAAAFzAAoCAAAAAAAHIFQScfYGFz3wugiyX0wgEO6J+XIMhbfGlAxDQX4AGAn4pacCAgEBAAECAAMCAQIAAwIDeAAAAAAAAABFO11CiVI4RA0KGgo=",
-        "hash": "sha256:605b31ea64a20e6a052c57da97df39e25109dc1416dc3dc1595b6638b9d106ee"
+        "bytes": "iVI4RA0KGgoBAAAAAQAAAAAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAAAAAAAABBAAnIxAnIyBQAAAAYAAAABAAAAAgAAAAMAAAAEAAAAAgAAAAAAAAABAAAAAAAAAAEAAAADAAAAAAAAAAAA+D8AAAAAAAAEQAAAAAAAAAxABWZpbGVzBUdyaWRzAQVmaWxlcwAFR3JpZHMAAQAEAW0ACAIAAAAFcGxhaW4ACAEAAAABYQAJAQAAAAFzAAoCAAAAAAAHIFQScfYGFz3wugiyX0wgEO6J+XIMhbfGlAxDQX4AGAn4pacCAgEBAAECAAMCAQIAAwIDAHkAAAAAAAAAyge1JolSOEQNChoK",
+        "hash": "sha256:7e181ede428668714d4fc111270b669ac554c1d9583d46f86f82887e6399d22f"
+      }
+    },
+    {
+      "id": "sparse-names",
+      "description": "The names of a sparse matrix follow its slots.",
+      "op": "r8d_write",
+      "type": "files::Grids",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "m": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            null
+          ]
+        },
+        "plain": {
+          "shape": [
+            1,
+            2
+          ],
+          "data": {
+            "$integer": [
+              5,
+              6
+            ]
+          }
+        },
+        "a": {
+          "shape": [
+            2,
+            1,
+            2
+          ],
+          "data": {
+            "$integer": [
+              1,
+              2,
+              3,
+              4
+            ]
+          }
+        },
+        "s": {
+          "shape": [
+            3,
+            2
+          ],
+          "indptr": {
+            "$integer": [
+              0,
+              1,
+              3
+            ]
+          },
+          "indices": {
+            "$integer": [
+              2,
+              0,
+              1
+            ]
+          },
+          "data": [
+            1.5,
+            2.5,
+            3.5
+          ],
+          "dimnames": [
+            [
+              "g1",
+              "g2",
+              "g3"
+            ],
+            null
+          ]
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoBAAAAAQAAAAAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAAAAAAAABBAAnIxAnIyBQAAAAYAAAABAAAAAgAAAAMAAAAEAAAAAgAAAAAAAAABAAAAAAAAAAEAAAADAAAAAAAAAAAA+D8AAAAAAAAEQAAAAAAAAAxAAmcxAmcyAmczBWZpbGVzBUdyaWRzAQVmaWxlcwAFR3JpZHMAAQAEAW0ACAIAAAAFcGxhaW4ACAEAAAABYQAJAQAAAAFzAAoCAAAAAAAIIFQScfYGFz3wugiyX0wgEO6J+XIMhbfGlAxDQX4AGAn4pacJ/L8mOgICAQEAAQIAAwIBAgADAgMBAQCAAAAAAAAAAJsCVM+JUjhEDQoaCg==",
+        "hash": "sha256:3615195f78e9bb802e3509cecf01ce097ad37c56436d6250a48b18174ee601f6"
       }
     },
     {

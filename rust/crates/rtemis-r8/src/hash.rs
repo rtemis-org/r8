@@ -60,7 +60,8 @@
 //! - Sparse matrix, `R8S2`: the SHA-256 of `"R8S2"`, the element tag, the rows
 //!   and columns (`u64` each), the number of stored values (`u64`), the
 //!   SHA-256 of the column offsets and that of the row indices (`u64` each),
-//!   and the digest of the stored values as one run.
+//!   the digest of the stored values as one run, then the names of its two
+//!   dimensions, as a dense matrix's.
 //!
 //! The blocks of runs whose cells the host holds as one array (doubles,
 //! integers, date-times held as seconds, a factor's codes) are digested on the
@@ -72,7 +73,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use sha2::{Digest, Sha256};
 
-use crate::access::{Access, Codes, Positions, SemiNode, Table, is_na_real, micros_nearest};
+use crate::access::{
+    Access, Codes, Dimnames, Positions, SemiNode, Table, is_na_real, micros_nearest,
+};
 use crate::ir::{Column, FieldDef, FieldType, TypeDef, VariantKind};
 use crate::metadata::TableMetadata;
 use crate::name::QualifiedName;
@@ -829,14 +832,16 @@ pub(crate) fn dense_digest<'a, A: Access<'a>>(
         h.update(x.to_le_bytes());
     }
     h.update(run_digest(element, d.data, d.len, threads));
+    put_dimnames(&mut h, d.shape.len(), &d.dimnames);
+    h.finalize().into()
+}
+
+/// Writes the names of the `rank` dimensions of a matrix or an array to `h`: per
+/// dimension a `u8`, 0 without names and 1 with, followed by its names.
+fn put_dimnames<'a, A: Access<'a>>(h: &mut Sha256, rank: usize, dimnames: &Option<Dimnames<A>>) {
     let mut names = Vec::new();
-    for i in 0..d.shape.len() {
-        match d
-            .dimnames
-            .as_ref()
-            .and_then(|dn| dn.get(i))
-            .and_then(|x| x.as_ref())
-        {
+    for i in 0..rank {
+        match dimnames.as_ref().and_then(|dn| dn.get(i)?.as_ref()) {
             Some(dim) => {
                 h.update([1]);
                 dim.each_block(|block| {
@@ -850,7 +855,6 @@ pub(crate) fn dense_digest<'a, A: Access<'a>>(
             None => h.update([0]),
         }
     }
-    h.finalize().into()
 }
 
 /// The digest of a sparse matrix of `element`, `R8S2`.
@@ -881,6 +885,7 @@ pub(crate) fn sparse_digest<'a, A: Access<'a>>(
         h.update(d.finalize());
     }
     h.update(run_digest(element, s.data, s.len, threads));
+    put_dimnames(&mut h, s.shape.len(), &s.dimnames);
     h.finalize().into()
 }
 

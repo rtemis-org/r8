@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::Value;
 
-use crate::access::{Access, Indices, MISSING_CODE, SemiNode, base64_encode};
+use crate::access::{Access, Dimnames, Indices, MISSING_CODE, SemiNode, base64_encode};
 use crate::canonical::{civil_datetime_text, date_text, datetime_text};
 use crate::ir::{FieldDef, FieldType, TableDef, TypeDef, VariantKind};
 use crate::name::QualifiedName;
@@ -758,27 +758,6 @@ impl<'l, S: Sink> Emitter<'l, S> {
             }
             w.end_array();
         };
-        let write_dimnames = |w: &mut S| {
-            if let Some(dn) = &d.dimnames {
-                w.key("dimnames");
-                w.begin_array();
-                for names in dn {
-                    match names {
-                        Some(n) => {
-                            w.begin_array();
-                            n.each_block(|block| {
-                                for s in block {
-                                    w.string(s);
-                                }
-                            });
-                            w.end_array();
-                        }
-                        None => w.null(),
-                    }
-                }
-                w.end_array();
-            }
-        };
         self.w.begin_object();
         // Sorted: data, dimnames, shape; declared: shape, data, dimnames.
         if !self.w.writes_sorted_members() {
@@ -786,11 +765,36 @@ impl<'l, S: Sink> Emitter<'l, S> {
         }
         self.w.key("data");
         self.sequence(element, d.data, d.len);
-        write_dimnames(&mut self.w);
+        self.dimnames(&d.dimnames);
         if self.w.writes_sorted_members() {
             write_shape(&mut self.w);
         }
         self.w.end_object();
+    }
+
+    /// The member `dimnames` of a matrix or an array, where it has names.
+    fn dimnames<'a, A: Access<'a>>(&mut self, dimnames: &Option<Dimnames<A>>) {
+        let Some(dn) = dimnames else {
+            return;
+        };
+        let w = &mut self.w;
+        w.key("dimnames");
+        w.begin_array();
+        for names in dn {
+            match names {
+                Some(n) => {
+                    w.begin_array();
+                    n.each_block(|block| {
+                        for s in block {
+                            w.string(s);
+                        }
+                    });
+                    w.end_array();
+                }
+                None => w.null(),
+            }
+        }
+        w.end_array();
     }
 
     fn sparse<'a, A: Access<'a>>(&mut self, element: &FieldType, v: A) {
@@ -816,10 +820,12 @@ impl<'l, S: Sink> Emitter<'l, S> {
             w.end_array();
         };
         self.w.begin_object();
-        // Sorted: data, indices, indptr, shape.
+        // Sorted: data, dimnames, indices, indptr, shape; declared: shape,
+        // indptr, indices, data, dimnames.
         if self.w.writes_sorted_members() {
             self.w.key("data");
             self.sequence(element, s.data, s.len);
+            self.dimnames(&s.dimnames);
             indices(&mut self.w, "indices", &s.indices);
             indices(&mut self.w, "indptr", &s.indptr);
             ints(&mut self.w, "shape", &s.shape);
@@ -829,6 +835,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
             indices(&mut self.w, "indices", &s.indices);
             self.w.key("data");
             self.sequence(element, s.data, s.len);
+            self.dimnames(&s.dimnames);
         }
         self.w.end_object();
     }

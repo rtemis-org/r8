@@ -39,7 +39,7 @@ use super::exact::ExactSum;
 use super::search::{Items, Searches};
 use super::ty::{Ty, TypeLookup};
 use crate::access::{
-    Access, Dense, Names, Read, SemiNode, Sparse, Table, absent_at, infer_column_type,
+    Access, Dense, Dimnames, Names, Read, SemiNode, Sparse, Table, absent_at, infer_column_type,
     valid_civil_datetime, valid_date, valid_posixct,
 };
 use crate::canonical::{
@@ -1491,19 +1491,19 @@ impl<'a, A: Access<'a>> Extent<'a, A> {
     /// The names of the dimension at `at`, 0 for the rows and 1 for the
     /// columns, of the value `a`: a reference to the host's strings where the
     /// host holds them in one vector. Absent for a dimension of a matrix
-    /// without names, as every dimension of a sparse matrix is, which R8 stores
-    /// without them; `None` for a dimension that the value does not have, and
+    /// without names; `None` for a dimension that the value does not have, and
     /// for the rows of a table.
     fn names<'l>(self, a: A, at: usize) -> Option<Result<Val<'l, A>, Absent>> {
         let held = |names: Names<A>| Val::R(names.seq, Some(&*NAMES));
+        let of = |dimnames: Option<Dimnames<A>>| {
+            dimnames
+                .and_then(|names| names.into_iter().nth(at).flatten())
+                .map(held)
+                .ok_or(Absent)
+        };
         match self {
-            Extent::Dense(d) if at < d.shape.len() => Some(
-                d.dimnames
-                    .and_then(|names| names.into_iter().nth(at).flatten())
-                    .map(held)
-                    .ok_or(Absent),
-            ),
-            Extent::Sparse(_) => Some(Err(Absent)),
+            Extent::Dense(d) if at < d.shape.len() => Some(of(d.dimnames)),
+            Extent::Sparse(s) => Some(of(s.dimnames)),
             Extent::Table(t) if at == 1 => Some(Ok(match a.column_names() {
                 Some(names) => held(names),
                 None => Val::V(Scalar::Array(

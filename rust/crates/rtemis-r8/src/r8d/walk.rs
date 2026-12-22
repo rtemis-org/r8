@@ -85,14 +85,15 @@ pub trait Build {
     ) -> Result<Self::Value, R8dError>;
 
     /// A sparse matrix in compressed sparse column form from its extents, its
-    /// row indices and column offsets, vectors of integers from 0, and its
-    /// values.
+    /// row indices and column offsets, vectors of integers from 0, its values,
+    /// and the names of its dimensions, as [`Build::dense`] takes them.
     fn sparse(
         &mut self,
         shape: [u64; 2],
         indices: Self::Value,
         indptr: Self::Value,
         data: Self::Value,
+        dimnames: Option<Self::Value>,
     ) -> Result<Self::Value, R8dError>;
 
     /// A table from the list of its columns, in order.
@@ -174,7 +175,7 @@ impl Build for Check {
     fn dense(&mut self, _: (), _: &[u64], _: Option<()>) -> Result<(), R8dError> {
         Ok(())
     }
-    fn sparse(&mut self, _: [u64; 2], _: (), _: (), _: ()) -> Result<(), R8dError> {
+    fn sparse(&mut self, _: [u64; 2], _: (), _: (), _: (), _: Option<()>) -> Result<(), R8dError> {
         Ok(())
     }
     fn table(&mut self, _: TableNode<'_>, _: ()) -> Result<(), R8dError> {
@@ -727,10 +728,17 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
             return Err(self.bad("is a matrix of a type that a `.r8d` file does not hold"));
         }
         let data = self.vector(element, n)?;
-        let dimnames = match self.r.u8()? {
+        let dimnames = self.dimnames(&shape)?;
+        self.b.dense(data, &shape, dimnames)
+    }
+
+    /// The names of the dimensions of the extents `shape`, a list of an absent
+    /// value or names for each; `None` where none has names.
+    fn dimnames(&mut self, shape: &[u64]) -> Result<Option<B::Value>, R8dError> {
+        Ok(match self.r.u8()? {
             0 => None,
             1 => {
-                let mut list = self.b.list(rank)?;
+                let mut list = self.b.list(shape.len())?;
                 let mut any = false;
                 for (k, &extent) in shape.iter().enumerate() {
                     let x = match self.r.u8()? {
@@ -758,12 +766,11 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
                     "holds the byte {b} for the names of its dimensions"
                 )));
             }
-        };
-        self.b.dense(data, &shape, dimnames)
+        })
     }
 
-    /// A sparse matrix: its extents, the number of its values, and its three
-    /// buffers.
+    /// A sparse matrix: its extents, the number of its values, its three
+    /// buffers, and the names of its dimensions.
     fn sparse(&mut self, element: &FieldType) -> Result<B::Value, R8dError> {
         let nrow = self.r.uv()?;
         let ncol = self.r.uv()?;
@@ -780,7 +787,8 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
             b.vector(c)
         })?;
         let data = self.vector(element, nnz)?;
-        self.b.sparse([nrow, ncol], indices, indptr, data)
+        let dimnames = self.dimnames(&[nrow, ncol])?;
+        self.b.sparse([nrow, ncol], indices, indptr, data, dimnames)
     }
 
     /// A table: its rows, its columns' names and forms, its metadata, and a

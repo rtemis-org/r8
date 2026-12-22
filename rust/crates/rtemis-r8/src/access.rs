@@ -333,7 +333,7 @@ pub enum Unnamed {
     NotValue(String),
 }
 
-/// The names of a dense matrix's or array's dimensions: per dimension, a
+/// The names of the dimensions of a matrix or an array: per dimension, a
 /// handle over its names, or `None` for a dimension without names.
 pub type Dimnames<A> = Vec<Option<Names<A>>>;
 
@@ -419,6 +419,41 @@ pub fn same_dimnames<'a, A: Access<'a>>(x: &Option<Dimnames<A>>, y: &Option<Dimn
     }
 }
 
+/// The names of the dimensions of the matrix document `m`, of either form,
+/// whose extents are `shape`; `None` where no dimension has names. Names that do
+/// not fit the extents are a problem ([`dimnames_form`]).
+fn document_dimnames<'a, N: Node<'a>>(
+    m: N,
+    shape: &[u64],
+    problems: &mut Vec<Form>,
+) -> Option<Dimnames<JsonOf<N>>> {
+    let dn = m.get("dimnames")?;
+    let ok = dn.array_len().is_some_and(|n| {
+        n == shape.len()
+            && shape.iter().enumerate().all(|(i, &len)| {
+                let names = dn.item(i).expect("an item below the array's length");
+                names.is_null()
+                    || names.array_len().is_some_and(|a| {
+                        a as u64 == len
+                            && (0..a).all(|j| names.item(j).is_some_and(Node::is_string))
+                    })
+            })
+    });
+    if !ok {
+        problems.push(dimnames_form());
+    }
+    let names: Dimnames<JsonOf<N>> = (0..dn.array_len()?)
+        .map(|i| {
+            let names = dn.item(i).expect("an item below the array's length");
+            names.array_len().map(|len| Names {
+                seq: JsonOf::V(names),
+                len,
+            })
+        })
+        .collect();
+    names.iter().any(Option::is_some).then_some(names)
+}
+
 /// A dense matrix or array: its shape and a sequence handle over its values
 /// in column-major order.
 pub struct Dense<A> {
@@ -448,6 +483,21 @@ pub struct Sparse<A> {
     pub indptr: Indices<A>,
     /// The row index of each value.
     pub indices: Indices<A>,
+    /// The names of the rows and of the columns, when the matrix has them, as
+    /// a dense matrix holds them.
+    pub dimnames: Option<Dimnames<A>>,
+    /// Problems with the host form that leave the data readable.
+    pub problems: Vec<Form>,
+}
+
+/// The problem of names that do not fit the dimensions of a matrix or an
+/// array, of either form.
+pub fn dimnames_form() -> Form {
+    Form::new(
+        "matrix_form",
+        "`dimnames` holds, per dimension, null or one string per index",
+    )
+    .at("/dimnames")
 }
 
 /// A sequence handle over the offsets or the row indices of a sparse
@@ -2889,40 +2939,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
             .get("data")
             .filter(|d| d.is_array())
             .ok_or_else(|| Form::new("matrix_form", "`data` is an array"))?;
-        let dn = m.get("dimnames");
-        if let Some(dn) = dn {
-            let ok = dn.array_len().is_some_and(|n| {
-                n == shape.len()
-                    && shape.iter().enumerate().all(|(i, &len)| {
-                        let names = dn.item(i).expect("an item below the array's length");
-                        names.is_null()
-                            || names.array_len().is_some_and(|a| {
-                                a as u64 == len
-                                    && (0..a).all(|j| names.item(j).is_some_and(Node::is_string))
-                            })
-                    })
-            });
-            if !ok {
-                problems.push(
-                    Form::new(
-                        "matrix_form",
-                        "`dimnames` holds, per dimension, null or one string per index",
-                    )
-                    .at("/dimnames"),
-                );
-            }
-        }
-        let dimnames = dn.filter(|d| d.is_array()).map(|d| {
-            (0..d.array_len().unwrap_or(0))
-                .map(|i| {
-                    let names = d.item(i).expect("an item below the array's length");
-                    names.array_len().map(|len| Names {
-                        seq: JsonOf::V(names),
-                        len,
-                    })
-                })
-                .collect()
-        });
+        let dimnames = document_dimnames(m, &shape, &mut problems);
         Ok(Dense {
             shape,
             len: data.array_len().unwrap_or(0),
@@ -2966,6 +2983,18 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
             ));
         };
         let len = |v: N| v.array_len().unwrap_or(0);
+        let mut problems = Vec::new();
+        if m.entries()
+            .unwrap_or_default()
+            .iter()
+            .any(|(k, _)| !matches!(*k, "shape" | "indptr" | "indices" | "data" | "dimnames"))
+        {
+            problems.push(Form::new(
+                "sparse_form",
+                "a sparse matrix holds `shape`, `indptr`, `indices`, `data`, and optionally `dimnames`",
+            ));
+        }
+        let dimnames = document_dimnames(m, &shape, &mut problems);
         Ok(Sparse {
             shape,
             data: JsonOf::V(data),
@@ -2978,6 +3007,8 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
                 seq: JsonOf::V(indices),
                 len: len(indices),
             },
+            dimnames,
+            problems,
         })
     }
 

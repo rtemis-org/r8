@@ -956,6 +956,178 @@
       "type": "ns::T"
     },
     {
+      "description": "The names of each dimension, as a dense matrix has them.",
+      "expect": {
+        "valid": true
+      },
+      "id": "sparse-names",
+      "input": {
+        "s": {
+          "data": [
+            1.5,
+            2,
+            3
+          ],
+          "indices": [
+            0,
+            2,
+            1
+          ],
+          "indptr": [
+            0,
+            2,
+            3
+          ],
+          "shape": [
+            3,
+            2
+          ],
+          "dimnames": [
+            [
+              "g1",
+              "g2",
+              "g3"
+            ],
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        }
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
+      "description": "A name for each row, no more and no fewer.",
+      "expect": {
+        "errors": [
+          {
+            "code": "matrix_form",
+            "path": "/s/dimnames"
+          }
+        ]
+      },
+      "id": "sparse-names-length",
+      "input": {
+        "s": {
+          "data": [
+            1.5,
+            2,
+            3
+          ],
+          "indices": [
+            0,
+            2,
+            1
+          ],
+          "indptr": [
+            0,
+            2,
+            3
+          ],
+          "shape": [
+            3,
+            2
+          ],
+          "dimnames": [
+            [
+              "g1",
+              "g2"
+            ],
+            null
+          ]
+        }
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
+      "description": "A name is a string.",
+      "expect": {
+        "errors": [
+          {
+            "code": "matrix_form",
+            "path": "/s/dimnames"
+          }
+        ]
+      },
+      "id": "sparse-names-missing",
+      "input": {
+        "s": {
+          "data": [
+            1.5,
+            2,
+            3
+          ],
+          "indices": [
+            0,
+            2,
+            1
+          ],
+          "indptr": [
+            0,
+            2,
+            3
+          ],
+          "shape": [
+            3,
+            2
+          ],
+          "dimnames": [
+            [
+              "g1",
+              null,
+              "g3"
+            ],
+            null
+          ]
+        }
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
+      "description": "A member that a sparse matrix does not have.",
+      "expect": {
+        "errors": [
+          {
+            "code": "sparse_form",
+            "path": "/s"
+          }
+        ]
+      },
+      "id": "sparse-other-member",
+      "input": {
+        "s": {
+          "data": [
+            1.5,
+            2,
+            3
+          ],
+          "indices": [
+            0,
+            2,
+            1
+          ],
+          "indptr": [
+            0,
+            2,
+            3
+          ],
+          "shape": [
+            3,
+            2
+          ],
+          "names": [
+            "g1"
+          ]
+        }
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
       "description": "Row indices are non-negative whole numbers.",
       "expect": {
         "errors": [

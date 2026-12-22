@@ -136,11 +136,16 @@ function denseDigest(element, v) {
   out.ascii("R8M2"); out.u8(tag); out.u32(v.shape.length);
   v.shape.forEach((d) => out.u64(d));
   out.raw(runDigest(tag, v.data));
+  dimnames(out, v);
+  return digest(out.done());
+}
+
+// The names of the dimensions of a matrix or an array, of either form.
+function dimnames(out, v) {
   v.shape.forEach((_, i) => {
     const names = v.dimnames?.[i];
     if (names) { out.u8(1); names.forEach((n) => out.str(n)); } else out.u8(0);
   });
-  return digest(out.done());
 }
 
 // R8S2: a sparse matrix.
@@ -153,6 +158,7 @@ function sparseDigest(element, v) {
     out.raw(digest(b.done()));
   }
   out.raw(runDigest(tag, v.data));
+  dimnames(out, v);
   return digest(out.done());
 }
 

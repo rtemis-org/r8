@@ -521,6 +521,83 @@
               "description": "y has the column types of x."
             }
           ]
+        },
+        {
+          "kind": "struct",
+          "name": "SparsePair",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "a",
+              "type": {
+                "kind": "sparse_matrix",
+                "element": {
+                  "kind": "double"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "b",
+              "type": {
+                "kind": "matrix",
+                "element": {
+                  "kind": "double"
+                }
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "CELLS",
+              "invariant": {
+                "===": [
+                  {
+                    "colnames": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "colnames": [
+                      {
+                        "val": [
+                          "b"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "a and b have the same columns."
+            },
+            {
+              "id": "GENES",
+              "invariant": {
+                "!": [
+                  {
+                    "is_null": [
+                      {
+                        "rownames": [
+                          {
+                            "val": [
+                              "a"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "a has row names."
+            }
+          ]
         }
       ],
       "traits": [
@@ -1920,6 +1997,185 @@
       },
       "expect": {
         "valid": true
+      }
+    },
+    {
+      "id": "sparse-names",
+      "description": "The names of a sparse matrix, compared with a dense one's.",
+      "op": "decode",
+      "type": "ns::SparsePair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            2
+          ],
+          "indptr": [
+            0,
+            1,
+            2
+          ],
+          "indices": [
+            0,
+            1
+          ],
+          "data": [
+            1,
+            2
+          ],
+          "dimnames": [
+            [
+              "g1",
+              "g2"
+            ],
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            null,
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "sparse-names-differ",
+      "description": "A sparse matrix of other column names.",
+      "op": "decode",
+      "type": "ns::SparsePair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            2
+          ],
+          "indptr": [
+            0,
+            1,
+            2
+          ],
+          "indices": [
+            0,
+            1
+          ],
+          "data": [
+            1,
+            2
+          ],
+          "dimnames": [
+            [
+              "g1",
+              "g2"
+            ],
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            null,
+            [
+              "c2",
+              "c1"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "CELLS"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sparse-names-absent",
+      "description": "A sparse matrix without names has none to compare, and `is.null()` states it.",
+      "op": "decode",
+      "type": "ns::SparsePair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            2
+          ],
+          "indptr": [
+            0,
+            1,
+            2
+          ],
+          "indices": [
+            0,
+            1
+          ],
+          "data": [
+            1,
+            2
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            null,
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "GENES"
+          }
+        ]
       }
     }
   ]

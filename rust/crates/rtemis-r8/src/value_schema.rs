@@ -197,7 +197,8 @@ impl Writer<'_> {
                         "shape": {"type": "array", "prefixItems": [dim(*nrow), dim(*ncol)], "minItems": 2, "maxItems": 2},
                         "indptr": ints,
                         "indices": ints,
-                        "data": {"type": "array", "items": self.ty(element)}
+                        "data": {"type": "array", "items": self.ty(element)},
+                        "dimnames": dimnames()
                     },
                     "required": ["shape", "indptr", "indices", "data"],
                     "additionalProperties": false,
@@ -345,7 +346,7 @@ impl Writer<'_> {
             "properties": {
                 "shape": shape,
                 "data": {"type": "array", "items": self.element(element)},
-                "dimnames": {"type": "array", "items": {"anyOf": [{"type": "null"}, {"type": "array", "items": {"type": "string"}}]}}
+                "dimnames": dimnames()
             },
             "required": ["shape", "data"],
             "additionalProperties": false
@@ -644,4 +645,10 @@ pub fn json_schema_with(ty: &QualifiedName, lookup: &dyn TypeLookup, closed: boo
         out.insert("$defs".into(), Value::Object(w.defs.into_iter().collect()));
     }
     Value::Object(out)
+}
+
+/// The schema of the names of the dimensions of a matrix or an array: an item
+/// for each dimension, which is null or an array of names.
+fn dimnames() -> Value {
+    json!({"type": "array", "items": {"anyOf": [{"type": "null"}, {"type": "array", "items": {"type": "string"}}]}})
 }

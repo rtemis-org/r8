@@ -904,6 +904,10 @@ impl<'a> Access<'a> for HostJson<'a> {
                 seq: self.wrap(s.indices.seq),
                 len: s.indices.len,
             },
+            dimnames: s
+                .dimnames
+                .map(|v| v.into_iter().map(|n| n.map(|n| self.names(n))).collect()),
+            problems: s.problems,
         })
     }
 

@@ -126,7 +126,7 @@
     {
       "description": "A sparse matrix.",
       "expect": {
-        "hash": "sha256:1e9fcca4d521b2c87debba845abfada0a3feb56f44ba588d96f7b6a9cf53d268"
+        "hash": "sha256:39112409073ea907cd285fafb697b28a4bfb4a3dd41b7033c904e12b2aa83700"
       },
       "id": "sparse",
       "input": {
@@ -149,6 +149,124 @@
           "shape": [
             3,
             2
+          ]
+        }
+      },
+      "op": "hash",
+      "type": "h::Sp"
+    },
+    {
+      "description": "The names of the rows and of the columns of a sparse matrix are part of the value.",
+      "expect": {
+        "hash": "sha256:152e86a4a17253f84eb0c699b1f3a4c862e2e8210d5b351d17725ced59b1b8b4"
+      },
+      "id": "sparse-names",
+      "input": {
+        "s": {
+          "data": [
+            1.5,
+            0,
+            3
+          ],
+          "indices": [
+            0,
+            2,
+            1
+          ],
+          "indptr": [
+            0,
+            2,
+            3
+          ],
+          "shape": [
+            3,
+            2
+          ],
+          "dimnames": [
+            [
+              "g1",
+              "g2",
+              "g3"
+            ],
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        }
+      },
+      "op": "hash",
+      "type": "h::Sp"
+    },
+    {
+      "description": "The names of one dimension alone.",
+      "expect": {
+        "hash": "sha256:e837259e0f404698c17ab3759779d666add9650d340e5f955738baa6dea01cef"
+      },
+      "id": "sparse-column-names",
+      "input": {
+        "s": {
+          "data": [
+            1.5,
+            0,
+            3
+          ],
+          "indices": [
+            0,
+            2,
+            1
+          ],
+          "indptr": [
+            0,
+            2,
+            3
+          ],
+          "shape": [
+            3,
+            2
+          ],
+          "dimnames": [
+            null,
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        }
+      },
+      "op": "hash",
+      "type": "h::Sp"
+    },
+    {
+      "description": "Names of no dimension are no names: the hash of `sparse`.",
+      "expect": {
+        "hash": "sha256:39112409073ea907cd285fafb697b28a4bfb4a3dd41b7033c904e12b2aa83700"
+      },
+      "id": "sparse-no-names",
+      "input": {
+        "s": {
+          "data": [
+            1.5,
+            0,
+            3
+          ],
+          "indices": [
+            0,
+            2,
+            1
+          ],
+          "indptr": [
+            0,
+            2,
+            3
+          ],
+          "shape": [
+            3,
+            2
+          ],
+          "dimnames": [
+            null,
+            null
           ]
         }
       },

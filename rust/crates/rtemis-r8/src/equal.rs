@@ -380,6 +380,7 @@ impl Eq<'_> {
                     && x.len == y.len
                     && x.indptr.same(&y.indptr)
                     && x.indices.same(&y.indices)
+                    && same_dimnames(&x.dimnames, &y.dimnames)
                     && self.sequence(element, x.data, y.data, x.len)
             }
             _ => false,
