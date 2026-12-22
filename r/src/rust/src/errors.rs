@@ -26,9 +26,9 @@ use crate::rview::{is_na_real, number_elt, sexptype, string_elt, xlen};
 /// R8's own code, whose record the core words ([`MessageRefusal::record`]).
 type Result<T> = std::result::Result<T, MessageRefusal>;
 
-/// A double as R's `as.character()` writes it: 15 significant digits, in fixed
-/// notation where it is no wider than the scientific one.
-fn r_double(x: f64) -> String {
+/// `double -> text`: `x` as R's `as.character()` writes it, 15 significant
+/// digits in fixed notation where it is no wider than the scientific one.
+fn as_character(x: f64) -> String {
     r_number(x, 15)
 }
 
@@ -104,7 +104,7 @@ fn fact_text(key: &str, name: &str, x: SEXP) -> std::result::Result<String, Fact
             i32::MIN => "NA".to_string(),
             i => i.to_string(),
         },
-        SEXPTYPE::REALSXP => r_double(crate::rview::real_elt(x, 0)),
+        SEXPTYPE::REALSXP => as_character(crate::rview::real_elt(x, 0)),
         SEXPTYPE::LGLSXP => match unsafe { *extendr_ffi::LOGICAL(x) } {
             0 => "FALSE".to_string(),
             i32::MIN => "NA".to_string(),
@@ -178,7 +178,8 @@ impl<'a> Facts<'a> {
             SEXPTYPE::REALSXP => (0..n)
                 .map(|i| {
                     let v = crate::rview::real_elt(x, i);
-                    ((!is_na_real(v) && !v.is_nan()).then_some(v), r_double(v))
+                    let text = as_character(v);
+                    ((!is_na_real(v) && !v.is_nan()).then_some(v), text)
                 })
                 .collect(),
             _ => Vec::new(),
@@ -873,7 +874,7 @@ extendr_module! {
 
 #[cfg(test)]
 mod tests {
-    use super::r_double;
+    use super::as_character;
 
     use rtemis_r8::diagnostic::catalog;
 
@@ -997,7 +998,7 @@ mod tests {
             (1000.0, "1000"),
         ];
         for (x, want) in cases {
-            assert_eq!(r_double(x), want, "{x}");
+            assert_eq!(as_character(x), want, "{x}");
         }
     }
 }

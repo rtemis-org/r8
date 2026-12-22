@@ -888,15 +888,6 @@ r8_declare_impl <- function(ir, namespace) .Call(wrap__r8_declare_impl, ir, name
 #' @noRd
 r8_ir_json <- function(x) .Call(wrap__r8_ir_json, x)
 
-#' Each double as the fewest digits that identify it, in the form of R8's
-#' canonical JSON (ECMAScript's `Number.prototype.toString`).
-#'
-#' @param x Double: Finite numbers.
-#' @return Character.
-#' @keywords internal
-#' @noRd
-r8_number_texts <- function(x) .Call(wrap__r8_number_texts, x)
-
 #' The RFC 8785 canonical text of JSON text.
 #'
 #' @param json Character: JSON text.
