@@ -1180,12 +1180,7 @@ r8_exports_unspellable <- function(ptr, ns) .Call(wrap__r8_exports_unspellable, 
 r8_exports_document <- function(ptr, ns) .Call(wrap__r8_exports_document, ptr, ns)
 
 #' Compares the types and traits of an exports table with the registered
-#' declarations. A type of the record compares by declaration hash and by its
-#' parent, which the hash excludes, and a trait by its hash
-#' (`identity::trait_hash()`). The Rust hashes read the registry with
-#' the record's types in place of its namespace's types of the same names,
-#' and the R hashes read the registry alone. A codec whose type has no
-#' declaration in the record is an error.
+#' declarations.
 #'
 #' @param ptr The external pointer that `r8_exports` returned.
 #' @param ns Character: The package's namespace.
@@ -1195,6 +1190,22 @@ r8_exports_document <- function(ptr, ns) .Call(wrap__r8_exports_document, ptr, n
 #' @keywords internal
 #' @noRd
 r8_exports_compare <- function(ptr, ns) .Call(wrap__r8_exports_compare, ptr, ns)
+
+#' The refusal `declarations_differ_exports` of a package whose R
+#' declarations differ from its exports table, or `NULL` where they agree
+#' (`rtemis_r8::exports::declarations_refused()`).
+#'
+#' @param ptr The external pointer that `r8_exports` returned, or `NULL` for
+#'   a package without exports.
+#' @param ns Character: The package's namespace.
+#' @param package Character: The registering package.
+#' @param rust_stored Character: The qualified names of the types that the
+#'   package declares with `storage = "rust"`.
+#' @return `NULL`, or an object of class `r8_refused`, which the caller
+#'   raises through `unwrap()`.
+#' @keywords internal
+#' @noRd
+r8_exports_refused <- function(ptr, ns, package, rust_stored) .Call(wrap__r8_exports_refused, ptr, ns, package, rust_stored)
 
 #' The traits that the impl entries of an exports table name.
 #'
@@ -1223,17 +1234,18 @@ r8_impl_signatures_refused <- function(ptr, package) .Call(wrap__r8_impl_signatu
 #' Registers an exports table: declares the impls its impl entries make and
 #' keeps the codecs of its Rust-stored types and its impl functions,
 #' replacing the package's earlier entries. The types are the package's R
-#' declarations, registered before, which `r8_exports_compare()` checks
+#' declarations, registered before, which `r8_exports_refused()` checks
 #' against the table.
 #'
 #' @param ptr The external pointer that `r8_exports` returned.
 #' @param package Character: The registering package.
 #' @param ns Character: The package's namespace.
 #' @return List: of each impl function, `trait_name`; `tuple`, the key of its
-#'   positions; and `method`. `changed` holds the types of other packages whose
-#'   registered declarations do not refine those that the code was compiled
-#'   against: `type_name`, and `message`, of each difference. Or the
-#'   `r8_refused` list of the registry's refusal of an impl.
+#'   positions; and `method`. `codecs` holds the qualified names of the types
+#'   whose codecs the table carries. `changed` holds the types of other
+#'   packages whose registered declarations do not refine those that the code
+#'   was compiled against: `type_name`, and `message`, of each difference. Or
+#'   the `r8_refused` list of the registry's refusal of an impl.
 #' @keywords internal
 #' @noRd
 r8_register_exports <- function(ptr, package, ns) .Call(wrap__r8_register_exports, ptr, package, ns)

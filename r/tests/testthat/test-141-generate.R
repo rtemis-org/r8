@@ -506,42 +506,24 @@ test_that("a Rust-stored type constructs values once its codec is registered", {
   expect_error(r8from_json(S, '{"x": 1}'), class = "r8_error_codec_missing")
 })
 
-test_that("registration lists every difference between R declarations and the exports", {
-  compared <- list(
-    type_name = c("p::A", "p::B", "p::C", "p::D"),
-    status = c("missing", "differs", "same", "same"),
-    codec = c(TRUE, FALSE, TRUE, FALSE)
-  )
-  err <- expect_error(
-    R8:::check_exports("p", compared, rust_stored = c("p::D")),
-    class = "r8_error_declarations_differ_exports"
-  )
-  msg <- conditionMessage(err)
-  expect_match(
-    msg,
-    "`p::A` is declared in the compiled exports and has no R declaration.",
-    fixed = TRUE
-  )
-  expect_match(msg, "The R declaration of `p::B` differs", fixed = TRUE)
-  expect_match(
-    msg,
-    "`p::C` has a codec in the compiled exports; its R declaration takes storage = \"rust\".",
-    fixed = TRUE
-  )
-  expect_match(
-    msg,
-    "`p::D` is declared with storage = \"rust\"; the compiled exports carry no codec for it.",
-    fixed = TRUE
-  )
-  expect_match(msg, "R8::r8document_rust()", fixed = TRUE)
-  expect_null(R8:::check_exports(
-    "p",
-    list(type_name = "p::A", status = "same", codec = TRUE),
-    rust_stored = "p::A"
-  ))
+test_that("a type declared with storage = \"rust\" is refused without exports", {
+  expect_null(R8:::check_exports("p", NULL, "", character()))
   expect_error(
-    R8:::check_exports("p", NULL, rust_stored = "p::A"),
-    class = "r8_error_declarations_differ_exports"
+    R8:::check_exports("p", NULL, "", rust_stored = "p::A"),
+    "`p::A` is declared with storage = \"rust\"; the compiled exports carry no codec for it.",
+    class = "r8_error_declarations_differ_exports",
+    fixed = TRUE
+  )
+})
+
+test_that("a trait of a namespace that no package declares is refused as such", {
+  # R gives the empty text for a namespace without an owner.
+  expect_identical(R8:::r8_namespace_owner("nowhere"), "")
+  expect_error(
+    R8:::check_trait_registered("nowhere::Area", "p"),
+    "`nowhere::Area`, which is not registered: no installed package declares the namespace `nowhere`.",
+    class = "r8_error_impl_trait_unregistered",
+    fixed = TRUE
   )
 })
 

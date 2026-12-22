@@ -456,23 +456,22 @@ messages! {
         owner: Option<String>,
         /// The version of `owner`.
         version: Option<String>,
-        /// The installed package that declares the namespace, where one does.
-        provider: Option<String>,
-        /// The trait's namespace.
-        namespace: String,
-        /// Whether `provider` exports the trait by its name.
-        by_name: bool,
+        /// The installed packages that declare the namespace; the message
+        /// names the first.
+        providers: Vec<String>,
+        /// Those of `providers` that export the trait by its name.
+        exporting: Vec<String>,
     }
     |m, s| {
-        let namespace = &m.namespace;
-        let why = match (&m.owner, &m.provider) {
+        let namespace = m.name.split_once("::").map_or("", |(ns, _)| ns);
+        let why = match (&m.owner, m.providers.first()) {
             (Some(owner), _) => format!(
                 "package '{owner}' {} is loaded and declares no such trait.",
                 m.version.as_deref().unwrap_or_default()
             ),
             (None, Some(provider)) => format!(
                 "package '{provider}' declares the namespace `{namespace}` and is not loaded. Import from it in NAMESPACE, so that it loads first: {}.",
-                if m.by_name {
+                if m.exporting.contains(provider) {
                     format!("importFrom({provider}, {})", short_name(&m.name))
                 } else {
                     format!("import({provider})")
@@ -929,6 +928,36 @@ mod tests {
             )
         );
         assert!(!KEYS.contains(&"impl_signatures_differ"));
+    }
+
+    /// An unregistered trait is explained by the loaded package that owns its
+    /// namespace, then by the first installed package that declares it, which
+    /// is imported from by the trait's name where it exports the name.
+    #[test]
+    fn an_unregistered_trait_names_the_package_that_declares_it() {
+        let text = |owner: Option<&str>, providers: &[&str], exporting: &[&str]| {
+            let strings = |x: &[&str]| x.iter().map(|p| p.to_string()).collect();
+            ImplTraitUnregistered {
+                pkg: Some("pk".into()),
+                name: "own::Area".into(),
+                owner: owner.map(str::to_string),
+                version: owner.map(|_| "1.2".into()),
+                providers: strings(providers),
+                exporting: strings(exporting),
+            }
+            .text(&RSyntax)
+        };
+        let ends = |t: String, end: &str| assert!(t.ends_with(end), "{t}");
+        ends(
+            text(Some("a"), &["a"], &["a"]),
+            "package 'a' 1.2 is loaded and declares no such trait.",
+        );
+        ends(text(None, &["a", "b"], &["a"]), ": importFrom(a, Area).");
+        ends(text(None, &["a", "b"], &["b"]), ": import(a).");
+        ends(
+            text(None, &[], &[]),
+            "no installed package declares the namespace `own`.",
+        );
     }
 
     /// The differences of a package's functions whose bodies are in Rust are

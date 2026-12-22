@@ -21,14 +21,14 @@
 0	host:r-io/src/rust/src:descriptions
 5	host:r-io/src/rust/src:raises
 29	host:r-io/src/rust/src:wording  # raised 2026-12-19: R8.io's codes in the core's catalog raise eight of R8.io's allowances
-276	host:r/R:codes  # raised 2026-12-21: B-fix D1, an S4 generic whose dispatch reaches no S3 method is refused (trait_generic_s4)
+275	host:r/R:codes  # raised 2026-12-21: B-fix D1, an S4 generic whose dispatch reaches no S3 method is refused (trait_generic_s4)
 136	host:r/R:descriptions  # raised 2026-12-21: format_line slice 3, the description of Display's format_line
 14	host:r/R:raises
-458	host:r/R:wording  # raised 2026-12-21: keys of the default implementations that an omitted method takes
+457	host:r/R:wording  # raised 2026-12-21: keys of the default implementations that an omitted method takes
 106	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
 86	host:r/src/rust/src:raises
-663	host:r/src/rust/src:wording
+662	host:r/src/rust/src:wording
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
 0	host:r/src:descriptions
 0	host:r/src:raises
@@ -70,7 +70,7 @@
 6	r/R/params.R
 2	r/R/r8d.R
 4	r/R/rds.R
-7	r/R/register.R
+6	r/R/register.R
 4	r/R/report.R
 3	r/R/report.R:descriptions
 2	r/R/reshape.R
@@ -101,7 +101,7 @@
 31	r/src/rust/src/declare.rs
 2	r/src/rust/src/diagnostic.rs
 64	r/src/rust/src/errors.rs
-81	r/src/rust/src/exports.rs
+80	r/src/rust/src/exports.rs
 4	r/src/rust/src/fieldtype.rs
 8	r/src/rust/src/format.rs
 1	r/src/rust/src/interrupt.rs

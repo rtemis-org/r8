@@ -239,14 +239,13 @@ register_exports <- function(pkg, entries = list()) {
     error = function(e) NULL
   )
   if (is.null(ptr)) {
-    check_exports(pkg, NULL, rust_stored)
+    check_exports(pkg, NULL, "", rust_stored)
     check_functions(pkg, NULL, "", in_rust, in_r)
     return(list(n = 0L))
   }
   namespace <- declaring_namespace(asNamespace(pkg))
   claim_namespace(namespace, pkg)
-  compared <- r8_exports_compare(ptr, namespace)
-  check_exports(pkg, compared, rust_stored)
+  check_exports(pkg, ptr, namespace, rust_stored)
   for (name in r8_exports_traits(ptr)) {
     check_trait_registered(name, pkg)
   }
@@ -267,7 +266,7 @@ register_exports <- function(pkg, entries = list()) {
       rm(list = n, envir = .r8_codecs)
     }
   }
-  for (n in compared[["type_name"]][compared[["codec"]]]) {
+  for (n in fns[["codecs"]]) {
     assign(n, pkg, envir = .r8_codecs)
   }
   clear_compiled_functions(pkg)
@@ -364,7 +363,8 @@ check_signatures <- function(ptr, pkg) {
 #'
 #' A package that names another package's trait as `pkg::Trait` and imports
 #' nothing from that package evaluates the name when it is installed, and
-#' loads without the other package.
+#' loads without the other package. R gives the packages that declare the
+#' trait's namespace, and the core decides which one the message names.
 #'
 #' @param name Character: The trait's qualified name.
 #' @param pkg Character: The package that implements it.
@@ -381,18 +381,16 @@ check_trait_registered <- function(name, pkg) {
   }
   namespace <- sub("::.*$", "", name)
   owner <- r8_namespace_owner(namespace)
-  provider <- r8_namespace_providers()[[namespace]]
+  providers <- as.character(r8_namespace_providers()[[namespace]])
+  short <- sub("^.*::", "", name)
   r8_fail(
     "impl_trait_unregistered",
     pkg = pkg,
     name = name,
     owner = owner,
     version = if (nzchar(owner)) as.character(utils::packageVersion(owner)),
-    provider = if (length(provider) > 0L) provider[[1L]],
-    namespace = namespace,
-    by_name = !nzchar(owner) &&
-      length(provider) > 0L &&
-      file_exports_name(provider[[1L]], sub("^.*::", "", name))
+    providers = providers,
+    exporting = Filter(function(p) file_exports_name(p, short), providers)
   )
 } # /R8::check_trait_registered
 
@@ -475,9 +473,13 @@ check_functions <- function(pkg, ptr, ns, in_rust, in_r) {
 # %% check_exports ----
 #' Check a package's compiled exports against its R declarations
 #'
+#' The core compares the declarations and decides each difference
+#' (`exports::compare_declarations()`, `exports::declarations_refused()`).
+#'
 #' @param pkg Character: The package.
-#' @param compared Optional list: `r8_exports_compare()` of the package's
-#'   exports, or `NULL` for a package without exports.
+#' @param ptr The external pointer of the package's exports, or `NULL` for a
+#'   package without exports.
+#' @param ns Character: The package's namespace.
 #' @param rust_stored Character: The qualified names the package declares with
 #'   `storage = "rust"`.
 #'
@@ -486,27 +488,8 @@ check_functions <- function(pkg, ptr, ns, in_rust, in_r) {
 #'
 #' @keywords internal
 #' @noRd
-check_exports <- function(pkg, compared, rust_stored) {
-  names <- compared[["type_name"]]
-  status <- compared[["status"]]
-  codec <- compared[["codec"]]
-  declared <- status != "missing"
-  undeclared <- names[status == "missing"]
-  differing <- names[status == "differs"]
-  codec_not_rust <- names[codec & declared & !names %in% rust_stored]
-  rust_without_codec <- setdiff(rust_stored, names[codec])
-  if (
-    length(c(undeclared, differing, codec_not_rust, rust_without_codec)) > 0L
-  ) {
-    r8_fail(
-      "declarations_differ_exports",
-      pkg = pkg,
-      undeclared = undeclared,
-      differing = differing,
-      codec_not_rust = codec_not_rust,
-      rust_without_codec = rust_without_codec
-    )
-  }
+check_exports <- function(pkg, ptr, ns, rust_stored) {
+  unwrap(r8_exports_refused(ptr, ns, pkg, as.character(rust_stored)))
   invisible(NULL)
 } # /R8::check_exports
 

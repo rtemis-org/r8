@@ -6,7 +6,7 @@
 //! (`R8.h`). `r8register()` fetches the table through R8's C routine
 //! `exports` (`src/view.c`), as an external pointer tagged with the symbol
 //! `r8_exports`, compares the table's types with the package's R
-//! declarations ([`r8_exports_compare`]), and passes it to
+//! declarations ([`r8_exports_refused`]), and passes it to
 //! [`r8_register_exports`], which declares the impls of its impl entries and
 //! keeps its function pointers. An impl's R method passes the pointer that
 //! [`r8_impl_fn`] returns to R8's C routine `invoke`, which calls it. The
@@ -35,7 +35,7 @@ use rtemis_r8::diagnostic::messages::r_package::{
     FunctionSignaturesDiffer, ImplDiffering, ImplSignaturesDiffer,
 };
 use rtemis_r8::diagnostic::records::RecordHolder;
-use rtemis_r8::exports::ImplRow;
+use rtemis_r8::exports::{ComparedDeclaration, ImplRow};
 use rtemis_r8::impl_signature::SignatureMismatch;
 use rtemis_r8::ir::{IrDocument, MethodDef, TraitDef, TypeDef, TypeRef};
 use rtemis_r8::name::{Name, QualifiedName};
@@ -560,33 +560,11 @@ fn r8_exports_document(ptr: Robj, ns: crate::utf8::Utf8) -> Result<Robj> {
     crate::irser::declaration_to_r(&doc, &*reg).map_err(|e| fail(e.to_string()))
 }
 
-/// The parent that a declaration extends.
-fn parent_of(t: &TypeDef) -> Option<&QualifiedName> {
-    match t {
-        TypeDef::Struct(s) => s.extends.as_ref(),
-        TypeDef::Enum(_) | TypeDef::Table(_) => None,
-    }
-}
-
-/// Compares the types and traits of an exports table with the registered
-/// declarations. A type of the record compares by declaration hash and by its
-/// parent, which the hash excludes, and a trait by its hash
-/// (`identity::trait_hash()`). The Rust hashes read the registry with
-/// the record's types in place of its namespace's types of the same names,
-/// and the R hashes read the registry alone. A codec whose type has no
-/// declaration in the record is an error.
-///
-/// @param ptr The external pointer that `r8_exports` returned.
-/// @param ns Character: The package's namespace.
-/// @return List: `type_name`, the qualified names of the types and traits of
-///   the record; `status`, `"same"`, `"differs"`, or `"missing"` (no registered
-///   declaration); and `codec`, whether the table carries the type's codec.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_exports_compare(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
-    let ns: &str = &ns;
-    let e = &exports_of(&ptr)?;
+/// The types and traits of an exports table, each compared with its
+/// registered declaration (`rtemis_r8::exports::compare_declarations()`). A
+/// codec whose type has no declaration in the record is an error.
+fn compared(ptr: &Robj, ns: &str) -> Result<Vec<ComparedDeclaration>> {
+    let e = &exports_of(ptr)?;
     let Declarations { types, traits, .. } = record_declarations(e, ns)?;
     let namespace = Name::new(ns).map_err(|e| fail(e.to_string()))?;
     let mut codecs = Vec::new();
@@ -600,69 +578,75 @@ fn r8_exports_compare(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
         codecs.push(name);
     }
     let reg = crate::declare::snapshot()?;
-    let mut overlay = rtemis_r8::rules::DocumentSet::clone(&reg);
-    for t in &types {
-        overlay.put_type(&namespace, t.clone());
-    }
-    let lookup_r: &dyn rtemis_r8::rules::TypeLookup = &*reg;
-    let lookup_rust: &dyn rtemis_r8::rules::TypeLookup = &overlay;
-    let hash_r = |q: &QualifiedName| {
-        lookup_r
-            .find(q)
-            .map(|_| rtemis_r8::identity::declaration_hash(q, lookup_r))
-    };
-    let mut names = Vec::new();
-    let mut status = Vec::new();
-    let mut codec = Vec::new();
-    for t in &types {
-        let name = format!("{ns}::{}", t.name());
-        let q = QualifiedName::parse(&name).map_err(|e| fail(e.to_string()))?;
-        let s = match &hash_r(&q) {
-            None => "missing",
-            Some(h)
-                if *h == rtemis_r8::identity::declaration_hash(&q, lookup_rust)
-                    && lookup_r.find(&q).and_then(parent_of) == parent_of(t) =>
-            {
-                "same"
-            }
-            Some(_) => "differs",
-        };
-        codec.push(codecs.contains(&name));
-        names.push(name);
-        status.push(s);
-    }
-    for t in &traits {
-        let q = QualifiedName {
-            namespace: namespace.clone(),
-            name: t.name.clone(),
-        };
-        let rust = rtemis_r8::identity::trait_hash(t);
-        let s = match lookup_r.trait_of(&q).map(rtemis_r8::identity::trait_hash) {
-            None => "missing",
-            Some(h) if h == rust => "same",
-            Some(_) => "differs",
-        };
-        names.push(q.to_string());
-        status.push(s);
-        codec.push(false);
-    }
+    Ok(rtemis_r8::exports::compare_declarations(
+        &namespace, &types, &traits, &codecs, &reg,
+    ))
+}
+
+/// Compares the types and traits of an exports table with the registered
+/// declarations.
+///
+/// @param ptr The external pointer that `r8_exports` returned.
+/// @param ns Character: The package's namespace.
+/// @return List: `type_name`, the qualified names of the types and traits of
+///   the record; `status`, `"same"`, `"differs"`, or `"missing"` (no registered
+///   declaration); and `codec`, whether the table carries the type's codec.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_exports_compare(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
+    let found = compared(&ptr, &ns)?;
+    let names: Vec<&str> = found.iter().map(|c| c.name.as_str()).collect();
+    let status: Vec<&str> = found.iter().map(|c| c.status.name()).collect();
+    let codec: Vec<bool> = found.iter().map(|c| c.codec).collect();
     Ok(list!(type_name = names, status = status, codec = codec))
+}
+
+/// The refusal `declarations_differ_exports` of a package whose R
+/// declarations differ from its exports table, or `NULL` where they agree
+/// (`rtemis_r8::exports::declarations_refused()`).
+///
+/// @param ptr The external pointer that `r8_exports` returned, or `NULL` for
+///   a package without exports.
+/// @param ns Character: The package's namespace.
+/// @param package Character: The registering package.
+/// @param rust_stored Character: The qualified names of the types that the
+///   package declares with `storage = "rust"`.
+/// @return `NULL`, or an object of class `r8_refused`, which the caller
+///   raises through `unwrap()`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_exports_refused(
+    ptr: Robj,
+    ns: crate::utf8::Utf8,
+    package: crate::utf8::Utf8,
+    rust_stored: Vec<String>,
+) -> Result<Robj> {
+    let found = if ptr.is_null() {
+        Vec::new()
+    } else {
+        compared(&ptr, &ns)?
+    };
+    let d = rtemis_r8::exports::declarations_refused(&package, &found, &rust_stored, &RSyntax);
+    Ok(d.map_or_else(|| Robj::from(()), |d| crate::table::refusal(&d)))
 }
 
 /// Registers an exports table: declares the impls its impl entries make and
 /// keeps the codecs of its Rust-stored types and its impl functions,
 /// replacing the package's earlier entries. The types are the package's R
-/// declarations, registered before, which `r8_exports_compare()` checks
+/// declarations, registered before, which `r8_exports_refused()` checks
 /// against the table.
 ///
 /// @param ptr The external pointer that `r8_exports` returned.
 /// @param package Character: The registering package.
 /// @param ns Character: The package's namespace.
 /// @return List: of each impl function, `trait_name`; `tuple`, the key of its
-///   positions; and `method`. `changed` holds the types of other packages whose
-///   registered declarations do not refine those that the code was compiled
-///   against: `type_name`, and `message`, of each difference. Or the
-///   `r8_refused` list of the registry's refusal of an impl.
+///   positions; and `method`. `codecs` holds the qualified names of the types
+///   whose codecs the table carries. `changed` holds the types of other
+///   packages whose registered declarations do not refine those that the code
+///   was compiled against: `type_name`, and `message`, of each difference. Or
+///   the `r8_refused` list of the registry's refusal of an impl.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -770,7 +754,7 @@ fn r8_register_exports(
         package.to_string(),
         Owned {
             impls: keys.clone(),
-            types: names,
+            types: names.clone(),
         },
     );
     let trait_names: Vec<String> = keys.iter().map(|k| k.0.clone()).collect();
@@ -780,6 +764,7 @@ fn r8_register_exports(
         trait_name = trait_names,
         tuple = tuples,
         method = methods,
+        codecs = names,
         changed = list!(type_name = changed_type, message = changed_message)
     ))
 }
@@ -1391,6 +1376,7 @@ extendr_module! {
     fn r8_exports_unspellable;
     fn r8_exports_document;
     fn r8_exports_compare;
+    fn r8_exports_refused;
     fn r8_exports_traits;
     fn r8_impl_signatures_refused;
     fn r8_register_exports;

@@ -508,8 +508,12 @@ test_that("the signatures of compiled impls are those of their traits", {
       "cat('after', status(), '\\n')",
       "shifted <- generic('shifted', params(x, by = arg(type_double(infinite = TRUE), 1)), description = 'Another text.', return_type = 'Self')",
       "cat('described', status(), '\\n')",
-      "e <- tryCatch(R8:::check_exports('p', list(type_name = 'p::f', status = 'missing', codec = FALSE, hash = ''), character()), error = conditionMessage)",
-      "cat('absent', grepl('`p::f` is declared in the compiled exports and has no R declaration', e, fixed = TRUE), '\\n')"
+      # The registration compares the exports with the declarations, with
+      # `shifted` declared without its default and no type stored in Rust.
+      "shifted <- generic('shifted', params(x, by = arg(type_double(infinite = TRUE))), return_type = 'Self')",
+      "e <- tryCatch(R8:::check_exports('r8pkgR', ptr, 'pkgr', character()), error = identity)",
+      "cat('refused', class(e)[1], '\\n')",
+      "cat(conditionMessage(e), '\\n')"
     )
   )
   info <- paste(out, collapse = "\n")
@@ -532,7 +536,16 @@ test_that("the signatures of compiled impls are those of their traits", {
   expect_true("before same " %in% out, info = info)
   expect_true("after differs " %in% out, info = info)
   expect_true("described same " %in% out, info = info)
-  expect_true("absent TRUE " %in% out, info = info)
+  expect_true(
+    "refused r8_error_declarations_differ_exports " %in% out,
+    info = info
+  )
+  for (line in c(
+    "- The R declaration of `pkgr::shifted` differs from its declaration in the compiled exports.",
+    "- `pkgr::Signal` has a codec in the compiled exports; its R declaration takes storage = \"rust\"."
+  )) {
+    expect_true(line %in% out, info = paste(line, info, sep = "\n"))
+  }
   # The result type of a method that returns a narrower type than its generic.
   out <- run_r(
     lib,

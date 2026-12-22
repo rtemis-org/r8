@@ -7,14 +7,16 @@
 //! passes the rows and the codec tables here.
 
 use crate::abi::Codec;
-use crate::diagnostic::messages::r_package::FunctionDifference;
+use crate::diagnostic::Diagnostic;
+use crate::diagnostic::messages::r_package::{DeclarationsDifferExports, FunctionDifference};
 use crate::impl_signature::SignatureMismatch;
 use crate::ir::dispatch::tuple_text;
 use crate::ir::{
-    FieldDef, FieldType, ImplDef, ImplMethod, MethodDef, ParamDef, TypeDef, TypeRef,
+    FieldDef, FieldType, ImplDef, ImplMethod, MethodDef, ParamDef, TraitDef, TypeDef, TypeRef,
     TypedImplMethod, VariantKind,
 };
-use crate::name::{MethodName, QualifiedName};
+use crate::name::{MethodName, Name, QualifiedName};
+use crate::problem::Syntax;
 use crate::rules::{DocumentSet, TypeLookup};
 
 /// One impl entry of an exports table, its strings read.
@@ -93,6 +95,148 @@ pub fn resolve_methods(
         }
     }
     Ok(())
+}
+
+/// How the registered declaration of a type or a trait compares with the
+/// package's compiled one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeclarationStatus {
+    /// The two agree.
+    Same,
+    /// The two differ.
+    Differs,
+    /// No declaration of the name is registered.
+    Missing,
+}
+
+impl DeclarationStatus {
+    /// `self` -> its name: `"same"`, `"differs"`, or `"missing"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            DeclarationStatus::Same => "same",
+            DeclarationStatus::Differs => "differs",
+            DeclarationStatus::Missing => "missing",
+        }
+    }
+
+    /// `equal`, whether the registered declaration equals the compiled one,
+    /// or `None` for no registered declaration -> the status.
+    fn of(equal: Option<bool>) -> DeclarationStatus {
+        match equal {
+            None => DeclarationStatus::Missing,
+            Some(true) => DeclarationStatus::Same,
+            Some(false) => DeclarationStatus::Differs,
+        }
+    }
+}
+
+/// A type or a trait of a package's compiled exports, compared with the
+/// registered declaration of its name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ComparedDeclaration {
+    /// The qualified name.
+    pub name: String,
+    /// How the two compare.
+    pub status: DeclarationStatus,
+    /// Whether the exports carry a codec of the type.
+    pub codec: bool,
+}
+
+/// The parent that a declaration extends.
+fn parent_of(t: &TypeDef) -> Option<&QualifiedName> {
+    match t {
+        TypeDef::Struct(s) => s.extends.as_ref(),
+        TypeDef::Enum(_) | TypeDef::Table(_) => None,
+    }
+}
+
+/// `types` and `traits`, the declarations of a package's exports in the
+/// namespace `ns`, `codecs`, the qualified names of its codecs, and
+/// `registered` -> each declaration compared with the registered one, the
+/// types first. A type compares by its declaration hash and by its parent,
+/// which the hash excludes, and a trait by its hash. The compiled hashes read
+/// `registered` with `types` in place of its types of the same names, and the
+/// registered hashes read `registered` alone.
+pub fn compare_declarations(
+    ns: &Name,
+    types: &[TypeDef],
+    traits: &[TraitDef],
+    codecs: &[String],
+    registered: &DocumentSet,
+) -> Vec<ComparedDeclaration> {
+    use crate::identity::{declaration_hash, trait_hash};
+    let mut overlay = registered.clone();
+    for t in types {
+        overlay.put_type(ns, t.clone());
+    }
+    let named = |name: &Name| QualifiedName {
+        namespace: ns.clone(),
+        name: name.clone(),
+    };
+    let of_types = types.iter().map(|t| {
+        let q = named(t.name());
+        let equal = registered.find(&q).map(|r| {
+            parent_of(r) == parent_of(t)
+                && declaration_hash(&q, registered) == declaration_hash(&q, &overlay)
+        });
+        let name = q.to_string();
+        ComparedDeclaration {
+            codec: codecs.contains(&name),
+            status: DeclarationStatus::of(equal),
+            name,
+        }
+    });
+    let of_traits = traits.iter().map(|t| {
+        let q = named(&t.name);
+        let equal = (registered.trait_of(&q)).map(|r| trait_hash(r) == trait_hash(t));
+        ComparedDeclaration {
+            name: q.to_string(),
+            status: DeclarationStatus::of(equal),
+            codec: false,
+        }
+    });
+    of_types.chain(of_traits).collect()
+}
+
+/// `package`, `compared`, the declarations of its exports
+/// ([`compare_declarations()`]), none for a package without exports, and
+/// `rust_stored`, the qualified names of the types that the package declares
+/// with their values stored in Rust -> the refusal
+/// `declarations_differ_exports`, or `None` where the two agree: every
+/// declaration of the exports is registered and equal, a type has a codec
+/// where its values are stored in Rust, and no other type has one.
+pub fn declarations_refused(
+    package: &str,
+    compared: &[ComparedDeclaration],
+    rust_stored: &[String],
+    s: &dyn Syntax,
+) -> Option<Diagnostic> {
+    let names = |keep: &dyn Fn(&ComparedDeclaration) -> bool| -> Vec<String> {
+        (compared.iter().filter(|c| keep(c)))
+            .map(|c| c.name.clone())
+            .collect()
+    };
+    let m = DeclarationsDifferExports {
+        pkg: package.to_string(),
+        undeclared: names(&|c| c.status == DeclarationStatus::Missing),
+        differing: names(&|c| c.status == DeclarationStatus::Differs),
+        codec_not_rust: names(&|c| {
+            c.codec && c.status != DeclarationStatus::Missing && !rust_stored.contains(&c.name)
+        }),
+        rust_without_codec: (rust_stored.iter())
+            .filter(|n| !compared.iter().any(|c| c.codec && c.name == **n))
+            .cloned()
+            .collect(),
+    };
+    let agree = [
+        &m.undeclared,
+        &m.differing,
+        &m.codec_not_rust,
+        &m.rust_without_codec,
+    ]
+    .iter()
+    .all(|v| v.is_empty());
+    (!agree).then(|| Diagnostic::message(&m, s))
 }
 
 /// A method whose signature differs from its trait's declaration.
@@ -514,6 +658,87 @@ mod tests {
         )
         .unwrap();
         DocumentSet::from(vec![doc])
+    }
+
+    /// A type compares by its hash and its parent, and a trait by its hash;
+    /// a name without a registered declaration is missing.
+    #[test]
+    fn each_compiled_declaration_is_compared_with_the_registered_one() {
+        let doc = |lo: &str, params: [&str; 1]| -> crate::ir::IrDocument {
+            let st = |name: &str, kind: &str| {
+                serde_json::json!({
+                    "kind": "struct", "name": name, "version": 1, "description": "",
+                    "fields": [{"name": "lo", "type": {"kind": kind}}],
+                })
+            };
+            crate::ir::json::test_support::from_value(
+                serde_json::json!({
+                    "$ir": 1, "namespace": "p",
+                    "types": [st("Same", "double"), st("Other", lo)],
+                    "traits": [{
+                        "name": "Label", "description": "",
+                        "methods": [{"name": "label", "description": "", "params": params}],
+                    }],
+                    "impls": [],
+                }),
+                &crate::rules::NoLookup,
+            )
+            .unwrap()
+        };
+        let set = DocumentSet::from(vec![doc("double", ["x"])]);
+        let compiled = doc("integer", ["y"]);
+        let ns = Name::new("p").unwrap();
+        let codecs = ["p::Same".to_string()];
+        let compare = |set: &DocumentSet| -> Vec<(String, &'static str, bool)> {
+            compare_declarations(&ns, &compiled.types, &compiled.traits, &codecs, set)
+                .into_iter()
+                .map(|c| (c.name, c.status.name(), c.codec))
+                .collect()
+        };
+        let row = |name: &str, status, codec| (format!("p::{name}"), status, codec);
+        assert_eq!(
+            compare(&set),
+            [
+                row("Same", "same", true),
+                row("Other", "differs", false),
+                row("Label", "differs", false),
+            ]
+        );
+        assert!((compare(&declared()).iter().take(2)).all(|c| c.1 == "missing"));
+    }
+
+    /// Each difference is one line, in the order missing, differing, a codec
+    /// of a type stored in the host, and a type stored in Rust without one;
+    /// declarations that agree give no refusal.
+    #[test]
+    fn the_declarations_that_differ_are_refused() {
+        use DeclarationStatus::{Differs, Missing, Same};
+        let c = |name: &str, status, codec| ComparedDeclaration {
+            name: name.into(),
+            status,
+            codec,
+        };
+        let compared = [
+            c("p::A", Missing, true),
+            c("p::B", Differs, false),
+            c("p::C", Same, true),
+            c("p::D", Same, false),
+        ];
+        let s = &crate::problem::RSyntax;
+        let stored = ["p::D".to_string()];
+        let d = declarations_refused("p", &compared, &stored, s).unwrap();
+        assert_eq!(d.code, "declarations_differ_exports");
+        assert_eq!(
+            d.detail.as_deref(),
+            Some(
+                "- `p::A` is declared in the compiled exports and has no R declaration.\n- The R declaration of `p::B` differs from its declaration in the compiled exports.\n- `p::C` has a codec in the compiled exports; its R declaration takes storage = \"rust\".\n- `p::D` is declared with storage = \"rust\"; the compiled exports carry no codec for it.\nR8::r8document_rust() regenerates R/r8-types.R from the declarations in Rust."
+            )
+        );
+        let agree = [c("p::D", Same, true), c("p::E", Same, false)];
+        assert!(declarations_refused("p", &agree, &stored, s).is_none());
+        assert!(declarations_refused("p", &[], &[], s).is_none());
+        let d = declarations_refused("p", &[], &stored, s).unwrap();
+        assert!(d.detail.unwrap().contains("carry no codec"));
     }
 
     #[test]
