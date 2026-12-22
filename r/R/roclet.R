@@ -323,14 +323,14 @@ method_block <- function(block, blocks, env) {
   target <- if (converter) {
     list(kind = "converter")
   } else {
-    classify_generic(generic, tname)
+    unwrap(r8_generic_target(observed_generic(generic), tname))
   }
   topic <- NULL
   if (converter) {
     topic <- topic_of(blocks, generic) %||%
       topic_of(blocks, converter_target(generic))
   } else if (identical(target[["kind"]], "trait")) {
-    trait_ns <- sub("::.*", "", unclass(target[["trait"]])[["name"]])
+    trait_ns <- sub("::.*", "", target[["trait_name"]])
     if (identical(trait_ns, declaring_namespace(env))) {
       topic <- topic_of(blocks, generic)
     }

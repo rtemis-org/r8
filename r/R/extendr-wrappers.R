@@ -3264,7 +3264,9 @@ r8_new_trait <- function(call) .Call(wrap__r8_new_trait, call)
 #' @noRd
 r8_new_generic <- function(call) .Call(wrap__r8_new_generic, call)
 
-#' What a call of `implement()` declares (`rtemis_r8::ir::build::implement()`).
+#' What a call of `implement()` declares (`rtemis_r8::ir::build::implement()`);
+#' a method of an S3 generic claims the namespace of its type for the declaring
+#' package, as the registration of an impl does (`r8_new_impl()`).
 #'
 #' @param call List: The call, as `implement_call()` observes it.
 #' @return List: `kind`, which is `"conversion"`; `"trait"`, with `trait_name`
@@ -3275,17 +3277,19 @@ r8_new_generic <- function(call) .Call(wrap__r8_new_generic, call)
 #' @noRd
 r8_implement <- function(call) .Call(wrap__r8_implement, call)
 
-#' What refuses a method of `[` for a table type
-#' (`rtemis_r8::ir::build::check_table_method()`).
+#' What a method of a generic belongs to
+#' (`rtemis_r8::ir::build::generic_target()`), as `r8method()` and `r8rd()` read
+#' it.
 #' spec: R8/class-system#generics-and-methods-in-r
 #'
-#' @param name Character: The generic's name.
-#' @param type A registered R8 type object.
-#' @return `NULL` for a method that passes, or the `r8_refused` list of the
+#' @param generic What `observed_generic()` gives.
+#' @param type_name Optional Character: The method's type, for messages.
+#' @return List, as `r8_implement()` gives it for a trait's method and for an
+#'   S3 generic's, without a `type_name`; or the `r8_refused` list of the
 #'   refusal.
 #' @keywords internal
 #' @noRd
-r8_check_table_method <- function(name, type) .Call(wrap__r8_check_table_method, name, type)
+r8_generic_target <- function(generic, type_name) .Call(wrap__r8_generic_target, generic, type_name)
 
 #' A call of a typed function's compiled body that runs.
 #'

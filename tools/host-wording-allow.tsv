@@ -50,7 +50,7 @@
 1	r/R/format.R
 3	r/R/function.R
 15	r/R/generate.R
-24	r/R/generic.R
+13	r/R/generic.R
 5	r/R/identity.R
 8	r/R/integrate.R
 1	r/R/join.R

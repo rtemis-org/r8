@@ -182,102 +182,6 @@ generic_formals <- function(f) {
 } # /R8::generic_formals
 
 
-# %% formals_fit ----
-#' Whether a method's formals fit its generic's
-#'
-#' A method of a generic without `...` has exactly the generic's formals, in
-#' order, since the generic passes no other argument. A method of a generic
-#' with `...` has the generic's formals in order, `...` included, and may add
-#' named arguments after them.
-#'
-#' @param own Character: The method's formal argument names.
-#' @param gen_args Character: The generic's formal argument names
-#'   (`generic_formals()`).
-#'
-#' @return Logical.
-#'
-#' @keywords internal
-#' @noRd
-formals_fit <- function(own, gen_args) {
-  if ("..." %in% gen_args) {
-    identical(own[seq_along(gen_args)], gen_args)
-  } else {
-    identical(own, gen_args)
-  }
-} # /R8::formals_fit
-
-
-# %% check_method_formals ----
-#' Abort unless a method's formals fit its generic's
-#'
-#' The formals fit as `formals_fit()` states.
-#'
-#' @param fn Function: The method.
-#' @param gen_args Character: The generic's formal argument names; `NULL` for a
-#'   generic that states none, which a method of one formal or more fits.
-#' @param label Character: The generic's name, for the message.
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-check_method_formals <- function(fn, gen_args, label) {
-  if (!is.function(fn)) {
-    r8_fail(
-      "method_not_function",
-      label = label
-    )
-  }
-  fmls <- formals(fn)
-  own <- names(fmls) %||% character()
-  for (a in own) {
-    if (is.call(fmls[[a]]) && calls_arg(fmls[[a]], environment(fn))) {
-      r8_fail(
-        "method_param_typed",
-        label = label,
-        a = a
-      )
-    }
-  }
-  fits <- if (is.null(gen_args)) {
-    length(own) > 0L
-  } else {
-    formals_fit(own, gen_args)
-  }
-  if (!fits) {
-    r8_fail(
-      "method_formals",
-      label = label,
-      dots = "..." %in% gen_args,
-      formals = gen_args %||% character()
-    )
-  }
-  invisible(NULL)
-} # /R8::check_method_formals
-
-
-# %% check_table_method ----
-#' Check that a table type is given no method of `[`
-#'
-#' `head()`, `tail()`, `unique()`, `na.omit()`, and `split()` read the rows of a
-#' table by `[`, which is R8's own method for every table type; a struct and an
-#' enum take one. spec: R8/class-system#generics-and-methods-in-r
-#'
-#' @param name Character: The generic's name.
-#' @param type The type.
-#'
-#' @return `NULL`, invisibly; refuses with `table_method_reserved`.
-#'
-#' @keywords internal
-#' @noRd
-check_table_method <- function(name, type) {
-  if (inherits(type, "r8_table_type") && ensure_registered(type)) {
-    unwrap(r8_check_table_method(name, type))
-  }
-  invisible(NULL)
-} # /R8::check_table_method
-
-
 # %% generic ----
 #' Declare a generic
 #'
@@ -485,132 +389,6 @@ implement_call <- function(given, return_type, value, env) {
 } # /R8::implement_call
 
 
-# %% classify_generic ----
-#' What `implement()` declares for a generic
-#'
-#' Classifies a generic by identity with known functions: a generic of R8
-#' (from `generic()` or a trait); a generic that a standard trait maps; an S3
-#' generic of another package; or a function `implement()` refuses.
-#'
-#' @param g Function: The generic.
-#' @param type_name Optional Character: The name of the method's type,
-#'   qualified for a type of R8, for messages; `NULL` where the call names no
-#'   single type.
-#'
-#' @return A list: `kind` `"trait"` with `trait` and `method`, or `kind`
-#'   `"s3"` with `name`, `package` (`""` for a generic outside a package),
-#'   and `fn`, the generic.
-#'
-#' @keywords internal
-#' @noRd
-classify_generic <- function(g, type_name = NULL) {
-  if (!is.function(g)) {
-    r8_fail(
-      "implement_generic_invalid",
-      type_name = type_name
-    )
-  }
-  if (inherits(g, "r8_generic")) {
-    trait <- .r8_traits[[attr(g, "r8_trait")]]
-    if (is.null(trait)) {
-      r8_fail(
-        "generic_trait_unregistered",
-        trait_name = attr(g, "r8_trait")
-      )
-    }
-    return(list(kind = "trait", trait = trait, method = attr(g, "r8_method")))
-  }
-  standard <- list(
-    list(fn = base::format, trait = "R8::Display", method = "format"),
-    list(fn = format_line, trait = "R8::Display", method = "format_line"),
-    list(fn = utils::str, trait = "R8::Debug", method = "str"),
-    list(fn = base::dim, trait = "R8::Shape", method = "dim"),
-    list(fn = base::print, trait = "R8::Print", method = "print")
-  )
-  for (s in standard) {
-    if (identical(g, s[["fn"]])) {
-      return(list(
-        kind = "trait",
-        trait = .r8_traits[[s[["trait"]]]],
-        method = s[["method"]]
-      ))
-    }
-  }
-  refused <- list(
-    list(
-      fns = list(base::`$`, base::`[[`, base::`@`, base::as.list),
-      refused = "read"
-    ),
-    list(
-      fns = list(
-        base::`$<-`,
-        base::`[[<-`,
-        base::`[<-`,
-        base::`@<-`,
-        base::`names<-`,
-        base::`length<-`,
-        base::`dim<-`,
-        base::`levels<-`
-      ),
-      refused = "write"
-    ),
-    list(fns = list(base::`==`, base::`!=`), refused = "equality"),
-    list(
-      fns = list(base::`<`, base::`<=`, base::`>`, base::`>=`),
-      refused = "order"
-    ),
-    list(
-      fns = c(
-        lapply(
-          c("+", "-", "*", "/", "^", "%%", "%/%", "&", "|", "!", "%*%"),
-          get,
-          envir = baseenv()
-        ),
-        list(methods::Ops, methods::Arith, methods::Compare, methods::Logic)
-      ),
-      refused = "operator"
-    )
-  )
-  for (r in refused) {
-    if (any(vapply(r[["fns"]], identical, logical(1), g))) {
-      r8_fail(
-        "implement_generic_refused",
-        refused = r[["refused"]],
-        type_name = type_name
-      )
-    }
-  }
-  if (is_s4_generic(g)) {
-    r8_fail(
-      "implement_generic_s4",
-      fact = g@generic
-    )
-  }
-  info <- s3_generic_info(g)
-  if (!is.null(info)) {
-    return(list(
-      kind = "s3",
-      name = info[["name"]],
-      package = info[["package"]],
-      fn = g
-    ))
-  }
-  if (identical(g, r8convert) || identical(g, r8converter)) {
-    r8_fail(
-      "implement_generic_convert",
-      type_name = type_name
-    )
-  }
-  if (identical(g, base::nrow) || identical(g, base::ncol)) {
-    r8_fail(
-      "implement_follows_dim",
-      type_name = type_name
-    )
-  }
-  r8_fail("implement_not_generic")
-} # /R8::classify_generic
-
-
 # %% observed_generic ----
 #' What R observes of an object given as a generic
 #'
@@ -790,10 +568,7 @@ known_function <- function(f) {
         merge = TRUE
       )
     },
-    s3 = {
-      target <- c(declared[c("name", "package")], fn = generic)
-      declare_s3_method(target, types[[1L]], value, env)
-    }
+    s3 = declare_s3_method(declared, generic, value, env)
   )
   if (identical(declared[["trait_name"]], "R8::Print")) {
     r8_note(
@@ -809,8 +584,9 @@ known_function <- function(f) {
 # %% declare_s3_method ----
 #' Declare an S3 method of another package's generic for an R8 type
 #'
-#' @param target List: `name` and `package` of the generic.
-#' @param type An R8 type object.
+#' @param declared List: What `r8_implement()` gives: the `name` and the
+#'   `package` of the generic, and the `type_name`.
+#' @param generic Function: The generic.
 #' @param fn Function: The method.
 #' @param env Environment: Where the method is declared.
 #'
@@ -818,36 +594,25 @@ known_function <- function(f) {
 #'
 #' @keywords internal
 #' @noRd
-declare_s3_method <- function(target, type, fn, env) {
-  type_name <- attr(type, "r8_name")
-  namespace <- declaring_namespace(env)
-  claim_namespace(namespace, declaring_package(env))
-  if (!identical(namespace, sub("::.*", "", type_name))) {
-    r8_fail(
-      "s3_method_orphan",
-      package = target[["package"]],
-      name = target[["name"]],
-      type_name = type_name,
-      namespace = namespace
-    )
-  }
-  check_table_method(target[["name"]], type)
-  check_method_formals(fn, generic_formals(target[["fn"]]), target[["name"]])
+declare_s3_method <- function(declared, generic, fn, env) {
+  type_name <- declared[["type_name"]]
   entry <- list(
     kind = "s3method",
-    name = target[["name"]],
-    package = target[["package"]],
+    name = declared[["name"]],
+    package = declared[["package"]],
     type_name = type_name,
     fn = fn,
-    namespace = namespace
+    namespace = sub("::.*", "", type_name)
   )
-  if (!nzchar(target[["package"]])) {
+  if (!nzchar(entry[["package"]])) {
     # A generic outside a package, found in its own environment; such code
     # is not recorded for r8register().
-    entry[["envir"]] <- environment(target[["fn"]])
+    entry[["envir"]] <- environment(generic)
   }
-  register_s3_method(entry)
-  record_declaration(env, entry)
+  suspendInterrupts({
+    register_s3_method(entry)
+    record_declaration(env, entry)
+  })
   invisible(NULL)
 } # /R8::declare_s3_method
 
@@ -866,17 +631,13 @@ register_s3_method <- function(entry) {
   trait_name <- paste0(entry[["package"]], "::", entry[["name"]])
   # The S3 method is the stamped impl, from which r8next_impl() reads its
   # provider; a replacement method's result is checked.
-  fn <- entry[["fn"]]
-  attr(fn, "r8_provider") <- c(
+  own <- entry[["fn"]]
+  attr(own, "r8_provider") <- c(
     trait_name,
     entry[["name"]],
     entry[["type_name"]]
   )
-  assign(
-    paste(trait_name, entry[["type_name"]], sep = "|"),
-    fn,
-    envir = .r8_s3_impls
-  )
+  fn <- own
   if (endsWith(entry[["name"]], "<-")) {
     fn <- replacement_method(fn, paste(trait_name, entry[["name"]], sep = "|"))
   }
@@ -904,6 +665,12 @@ register_s3_method <- function(entry) {
       envir = table
     )
   }
+  # R8 holds the method once R does.
+  assign(
+    paste(trait_name, entry[["type_name"]], sep = "|"),
+    own,
+    envir = .r8_s3_impls
+  )
   invisible(NULL)
 } # /R8::register_s3_method
 
@@ -994,13 +761,13 @@ r8method <- function(...) {
     refuse_argument("type", type, "method_type")
   }
   type_name <- attr(type, "r8_name")
-  target <- classify_generic(generic, type_name)
+  target <- unwrap(r8_generic_target(observed_generic(generic), type_name))
   fn <- if (identical(target[["kind"]], "s3")) {
     generic_name <- paste0(target[["package"]], "::", target[["name"]])
     .r8_s3_impls[[paste(generic_name, type_name, sep = "|")]]
   } else {
     named_impl_fn(
-      unclass(target[["trait"]])[["name"]],
+      target[["trait_name"]],
       target[["method"]],
       type_name
     )

@@ -6,11 +6,11 @@
 use extendr_api::prelude::*;
 use extendr_ffi::{SEXP, SEXPTYPE};
 use rtemis_r8::ir::build::{
-    BuiltDeclaration, DispatchSpec, ExistingFunction, GenericIdentity, GenericSpec, GivenPosition,
-    ImplFormal, ImplFunction, ImplementGeneric, ImplementSpec, Implemented, Instruction, Members,
-    MethodParams, MethodSpec, Observed, RFunction, RFunctionKind, ReturnSpec, TraitMethodSpec,
-    TraitSpec, TypeSpec, check_generic, check_method, check_table_method, check_trait, generic_def,
-    implement, trait_def,
+    BuiltDeclaration, DispatchSpec, ExistingFunction, GenericIdentity, GenericSpec, GenericTarget,
+    GivenPosition, ImplFormal, ImplFunction, ImplementGeneric, ImplementSpec, Implemented,
+    Instruction, Members, MethodParams, MethodSpec, Observed, RFunction, RFunctionKind, ReturnSpec,
+    TraitMethodSpec, TraitSpec, TypeSpec, check_generic, check_method, check_trait, generic_def,
+    generic_target, implement, trait_def,
 };
 use rtemis_r8::ir::{RulesOf, TraitDef};
 use rtemis_r8::name::QualifiedName;
@@ -306,7 +306,9 @@ fn r8_new_generic(call: Robj) -> extendr_api::Result<Robj> {
     }
 }
 
-/// What a call of `implement()` declares (`rtemis_r8::ir::build::implement()`).
+/// What a call of `implement()` declares (`rtemis_r8::ir::build::implement()`);
+/// a method of an S3 generic claims the namespace of its type for the declaring
+/// package, as the registration of an impl does (`r8_new_impl()`).
 ///
 /// @param call List: The call, as `implement_call()` observes it.
 /// @return List: `kind`, which is `"conversion"`; `"trait"`, with `trait_name`
@@ -346,44 +348,70 @@ fn r8_implement(call: Robj) -> Robj {
     let snapshot = crate::declare::registry().snapshot();
     match implement(&spec, &*snapshot) {
         Ok(Implemented::Conversion) => list!(kind = "conversion").into(),
-        Ok(Implemented::Impl { trait_name, method }) => {
-            let trait_name = trait_name.to_string();
-            list!(kind = "trait", trait_name = trait_name, method = method).into()
-        }
+        Ok(Implemented::Impl { trait_name, method }) => trait_target(&trait_name, &method),
         Ok(Implemented::S3Method {
             name,
             package,
             type_name,
-        }) => list!(
-            kind = "s3",
-            name = name,
-            package = package.unwrap_or_default(),
-            type_name = type_name.to_string()
-        )
-        .into(),
+        }) => {
+            // The registry holds no method of an S3 generic, so the claim of the
+            // namespace is all that it registers of the declaration.
+            let registry = crate::declare::registry();
+            let namespace = type_name.namespace.as_str();
+            let declaring = spec.namespace.package.as_deref().unwrap_or_default();
+            if let Err(e) = registry.check_owner(namespace, declaring) {
+                return crate::declare::refused::<List>(e).into();
+            }
+            registry.claim(namespace, declaring);
+            list!(
+                kind = "s3",
+                name = name,
+                package = package.unwrap_or_default(),
+                type_name = type_name.to_string()
+            )
+            .into()
+        }
         Err(e) => refused_call("", &[e], &Raised::new()),
     }
 }
 
-/// What refuses a method of `[` for a table type
-/// (`rtemis_r8::ir::build::check_table_method()`).
+/// What a method of a generic belongs to
+/// (`rtemis_r8::ir::build::generic_target()`), as `r8method()` and `r8rd()` read
+/// it.
 /// spec: R8/class-system#generics-and-methods-in-r
 ///
-/// @param name Character: The generic's name.
-/// @param type A registered R8 type object.
-/// @return `NULL` for a method that passes, or the `r8_refused` list of the
+/// @param generic What `observed_generic()` gives.
+/// @param type_name Optional Character: The method's type, for messages.
+/// @return List, as `r8_implement()` gives it for a trait's method and for an
+///   S3 generic's, without a `type_name`; or the `r8_refused` list of the
 ///   refusal.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_check_table_method(name: &str, r#type: Robj) -> extendr_api::Result<Robj> {
+fn r8_generic_target(generic: Robj, type_name: Robj) -> extendr_api::Result<Robj> {
+    let (generic, type_name) = unsafe { (generic.get(), type_name.get()) };
     let snapshot = crate::declare::snapshot()?;
-    let checked = type_object_name(unsafe { r#type.get() })
-        .map_or(Ok(()), |q| check_table_method(name, &q, &*snapshot));
-    Ok(match checked {
-        Ok(()) => ().into(),
+    let type_name = one_string(type_name);
+    let target = generic_target(&generic_identity(generic), type_name.as_deref(), &*snapshot);
+    Ok(match target {
+        Ok(GenericTarget::Trait { trait_name, method }) => trait_target(&trait_name, &method),
+        Ok(GenericTarget::S3 { name, package }) => {
+            let package = package.unwrap_or_default();
+            list!(kind = "s3", name = name, package = package).into()
+        }
         Err(e) => refused_call("", &[e], &Raised::new()),
     })
+}
+
+/// `(trait, method) -> list`: the method of a trait, as R reads the target of a
+/// generic.
+fn trait_target(trait_name: &QualifiedName, method: &str) -> Robj {
+    list!(
+        kind = "trait",
+        trait_name = trait_name.to_string(),
+        method = method
+    )
+    .into()
 }
 
 extendr_module! {
@@ -393,5 +421,5 @@ extendr_module! {
     fn r8_new_trait;
     fn r8_new_generic;
     fn r8_implement;
-    fn r8_check_table_method;
+    fn r8_generic_target;
 }

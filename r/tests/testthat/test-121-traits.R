@@ -556,11 +556,39 @@ test_that("the core checks a trait's name before R evaluates its methods", {
     describe <- summary
     implement(describe, stop("read")) <- function(x) 1
   })
-  expect_refused(
-    "coreclaim",
-    list(namespace_owned = implemented),
-    built_in_core
+  expect_refused("coreclaim", list(namespace_owned = implemented))
+})
+
+test_that("implement() of an S3 generic claims the namespace of the type for its package", {
+  # Code outside a package leaves the namespace to a package.
+  A <- declare_in("coreclaims3", new_struct("A"))
+  expect_identical(r8_namespace_owner("coreclaims3"), "")
+  method <- function(package) {
+    testthat::with_mocked_bindings(
+      declare_in(
+        "coreclaims3",
+        implement(summary, A) <- function(object, ...) package
+      ),
+      declaring_package = function(env) package,
+      .package = "R8"
+    )
+  }
+  refuse <- function(...) stop("an S3 method of the test")
+  testthat::with_mocked_bindings(
+    expect_error(method("pkgA"), "of the test", fixed = TRUE),
+    register_class_s3 = refuse,
+    .package = "R8"
   )
+  # R8 holds no method that R lacks.
+  expect_error(
+    r8method(summary, A),
+    class = "r8_error_generic_method_missing"
+  )
+  method("pkgA")
+  expect_identical(r8_namespace_owner("coreclaims3"), "pkgA")
+  expect_identical(summary(A()), "pkgA")
+  expect_error(method("pkgB"), class = "r8_error_namespace_owned")
+  expect_identical(summary(A()), "pkgA")
 })
 
 test_that("a masked function refuses a trait before it is registered", {
