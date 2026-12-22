@@ -4,14 +4,13 @@
 //! and [`TraitDecl`], the declaration of a trait in Rust.
 //! spec: R8/class-system#signatures-of-impls-in-rust
 
-use rtemis_r8::derive::{Constraints, FieldValue, constrain, literal_of};
+use rtemis_r8::derive::{Constraints, FieldValue, constrain};
 use rtemis_r8::ir::{
-    FieldType, FunctionDef, MethodDef, Param, ParamDef, RequiredField, ReturnType, SelfMarker,
-    TraitDef,
+    FieldType, FunctionDef, Literal, MethodDef, Param, ParamDef, RequiredField, ReturnType,
+    SelfMarker, TraitDef,
 };
 use rtemis_r8::name::{MethodName, Name};
 use rtemis_r8::rules::DocumentSet;
-use rtemis_r8::tree::Tree;
 
 /// The R8 type of a Rust parameter type.
 #[derive(Debug, Clone, PartialEq)]
@@ -34,56 +33,79 @@ impl ParamType {
     }
 }
 
-/// What the attributes of a parameter state beside its Rust type.
+/// What the attributes of a parameter state beside its Rust type: its
+/// constraints, its default as a literal of its owned type
+/// (`rtemis_r8::derive::param_default`), and its description.
 #[doc(hidden)]
 #[derive(Default)]
-pub struct Facts {
+pub struct ParamAttrs {
     pub constraints: Constraints,
-    pub default: Option<Tree>,
+    pub default: Option<Box<Literal>>,
     pub description: &'static str,
 }
 
-/// A parameter of a method, its default read by its type against the
-/// declarations that `register` adds, the named types that the parameter's
-/// Rust type reaches ([`rtemis_r8::derive::literal_of`]).
+/// A parameter's default is an expression of the parameter's owned type
+/// (`FromR::Default`, `Borrowed::Default`), which rustc checks: a value of
+/// another type, `None` on a parameter that is no `Option`, and a default on
+/// a parameter that takes none (`Sexp`, `Dots`) are compile errors.
+///
+/// ```compile_fail,E0308
+/// use rtemis_r8_api as r8;
+/// #[r8::methods(trait = "demo::shifted")]
+/// pub trait Shifted {
+///     fn shifted(&self, #[r8(default = 1)] by: f64) -> Self;
+/// }
+/// ```
+///
+/// ```compile_fail,E0308
+/// use rtemis_r8_api as r8;
+/// #[r8::methods(trait = "demo::shifted")]
+/// pub trait Shifted {
+///     fn shifted(&self, #[r8(default = None)] by: f64) -> Self;
+/// }
+/// ```
+///
+/// ```compile_fail,E0308
+/// use rtemis_r8_api as r8;
+/// #[r8::methods(trait = "demo::shifted")]
+/// pub trait Shifted {
+///     fn shifted(&self, #[r8(default = 1.0)] by: r8::Sexp) -> Self;
+/// }
+/// ```
+#[cfg(doctest)]
+struct RefusedDefaults;
+
+/// A parameter of a method or a function.
 ///
 /// # Panics
 ///
-/// When a constraint does not apply to the parameter's type, a parameter
-/// without a type has one, or the default is no value of the type.
+/// When a constraint does not apply to the parameter's type, or a parameter
+/// without a type has a constraint or a default.
 #[doc(hidden)]
-pub fn param(name: &str, ty: ParamType, facts: Facts, register: fn(&mut DocumentSet)) -> ParamDef {
+pub fn param(name: &str, ty: ParamType, attrs: ParamAttrs) -> ParamDef {
     let (name, ty) = match ty {
         ParamType::Dots => ("...", None),
         ParamType::Untyped => (name, None),
         ParamType::Typed(t) => (
             name,
             Some(
-                constrain(t, facts.constraints, false)
+                constrain(t, attrs.constraints, false)
                     .unwrap_or_else(|e| panic!("parameter `{name}`: {e}")),
             ),
         ),
     };
-    if ty.is_none() && (facts.default.is_some() || facts.constraints != Constraints::default()) {
+    if ty.is_none() && (attrs.default.is_some() || attrs.constraints != Constraints::default()) {
         panic!("parameter `{name}`: a parameter without a type has no constraints and no default");
     }
-    let default = match (&facts.default, &ty) {
-        (Some(d), Some(t)) => {
-            Some(Box::new(literal_of(d, t, register).unwrap_or_else(|e| {
-                panic!("parameter `{name}`: the default is invalid: {e}")
-            })))
-        }
-        _ => None,
-    };
     Param {
         name: name.to_string(),
         dispatch: false,
         ty,
-        default,
+        default: attrs.default,
         host_default: None,
         decided_default: false,
         compute: None,
-        description: facts.description.into(),
+        description: attrs.description.into(),
         columns_of: None,
     }
     .into()

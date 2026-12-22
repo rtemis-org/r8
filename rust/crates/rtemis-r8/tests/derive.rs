@@ -1011,3 +1011,19 @@ fn a_default_without_a_literal_panics_and_withholds_a_sensitive_value() {
     );
     let _ = (Pin { pin: 1 }, Count { n: 1 });
 }
+
+/// A parameter's default is the literal of its value, the null of an option
+/// included, since a parameter without a default is required; a value
+/// without a literal panics, naming the parameter.
+#[test]
+fn a_parameters_default_is_its_values_literal() {
+    use rtemis_r8::derive::param_default;
+    use rtemis_r8::ir::Literal;
+    assert_eq!(*param_default("by", 1.0_f64), 1.0_f64.to_literal().unwrap());
+    assert_eq!(*param_default::<Option<f64>>("frame", None), Literal::Null);
+    let p = std::panic::catch_unwind(|| param_default("n", i32::MIN)).unwrap_err();
+    assert_eq!(
+        p.downcast_ref::<String>().unwrap(),
+        "the default of parameter `n`: -2147483648 is R's NA_integer_ and has no R8 form"
+    );
+}

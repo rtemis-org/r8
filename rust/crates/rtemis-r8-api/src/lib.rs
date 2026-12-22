@@ -147,7 +147,7 @@
 //!     fn shifted(
 //!         &self,
 //!         /// The distance.
-//!         #[r8(default = "1")]
+//!         #[r8(default = 1.0)]
 //!         by: f64,
 //!     ) -> Self;
 //! }
@@ -263,7 +263,7 @@ pub mod traits;
 pub use api::{Error, Jumped, Result};
 pub use borrowed::Borrowed;
 pub use buffer::{Buffer, Element, Logical};
-pub use call::{Dots, FromR, IntoR, Receiver, Sexp};
+pub use call::{Dots, FromR, IntoR, NoDefault, Receiver, Sexp};
 pub use dispatch::{Any, Position, PositionEntry};
 pub use exports::{FunctionRow, ImplSet, MethodRow};
 pub use field::Field;

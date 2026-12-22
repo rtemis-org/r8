@@ -7,9 +7,7 @@ use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 use syn::{Error, FnArg, Pat, Result, Token, TraitItem, Type};
 
-use crate::{
-    c_str, constraint, default_tree, description, field_name, is_valid_qualified_name, valid_name,
-};
+use crate::{c_str, constraint, description, field_name, is_valid_qualified_name, valid_name};
 
 /// The arguments of `#[r8::methods]`.
 pub struct Args {
@@ -485,14 +483,15 @@ pub(crate) fn optional_borrowed_type(ty: &Type) -> Option<&Type> {
 }
 
 /// The conversion of a borrowed parameter of type `ty` from the argument
-/// `__r8_args[index]` into the holder `hold`, the expression that lends it, and
-/// its R8 type; `None` for a parameter of another type.
+/// `__r8_args[index]` into the holder `hold`, the expression that lends it,
+/// its R8 type, and the owned type of its default (`Borrowed::Default`);
+/// `None` for a parameter of another type.
 pub(crate) fn borrowed_param_conversion(
     ty: &Type,
     hold: &Ident,
     index: usize,
     name: &str,
-) -> Option<(Tokens, Tokens, Tokens)> {
+) -> Option<(Tokens, Tokens, Tokens, Tokens)> {
     let api = quote! { ::rtemis_r8_api };
     if let Some(x) = borrowed_type(ty) {
         return Some((
@@ -501,6 +500,7 @@ pub(crate) fn borrowed_param_conversion(
             },
             quote! { <#x as #api::Borrowed>::lend(&#hold) },
             quote! { <#x as #api::Borrowed>::param_type() },
+            quote! { <#x as #api::Borrowed>::Default },
         ));
     }
     let x = optional_borrowed_type(ty)?;
@@ -510,6 +510,7 @@ pub(crate) fn borrowed_param_conversion(
         },
         quote! { #hold.as_ref().map(|h| <#x as #api::Borrowed>::lend(h)) },
         quote! { #api::borrowed::optional_type::<#x>() },
+        quote! { ::std::option::Option<<#x as #api::Borrowed>::Default> },
     ))
 }
 
@@ -587,43 +588,37 @@ pub(crate) fn unbound(tokens: Tokens) -> Tokens {
         .collect()
 }
 
-/// The construction of the `Facts` of a parameter: its constraints, its
-/// default, and its description.
-pub(crate) fn facts(p: &syn::PatType) -> Result<(Tokens, bool)> {
-    let api = quote! { ::rtemis_r8_api };
-    let mut constraints = Vec::new();
-    let mut default = quote! { ::std::option::Option::None };
-    let mut stated = false;
-    for a in p.attrs.iter().filter(|a| a.path().is_ident("r8")) {
-        a.parse_nested_meta(|meta| {
-            let key = meta
-                .path
-                .get_ident()
-                .map(|i| i.to_string())
-                .unwrap_or_default();
-            // The name is read by `param_name()`.
-            if key == "name" {
-                let _: syn::LitStr = meta.value()?.parse()?;
-                return Ok(());
-            }
-            stated = true;
-            if constraint(&meta, &key, &mut constraints)? {
-                return Ok(());
-            }
-            if key != "default" {
-                return Err(meta.error("a parameter takes a constraint, `default`, or `name`"));
-            }
-            let s: syn::LitStr = meta.value()?.parse()?;
-            let tree =
-                default_tree(&s)?.unwrap_or_else(|| crate::tree_tokens(&serde_json::Value::Null));
-            default = quote! { ::std::option::Option::Some(#tree) };
-            Ok(())
-        })?;
-    }
-    let desc = description(&p.attrs);
-    Ok((
+/// The attributes of a parameter beside its name: its constraints, its
+/// default, an expression of the parameter's owned type, and its
+/// description; `stated` when it has a constraint or a default.
+pub(crate) struct ParamAttrs {
+    constraints: Vec<Tokens>,
+    default: Option<syn::Expr>,
+    description: String,
+    pub(crate) stated: bool,
+}
+
+impl ParamAttrs {
+    /// The construction of the parameter's `rtemis_r8_api::signature::ParamAttrs`,
+    /// its default bound as a value of `owned`, the owned type of the
+    /// parameter (`FromR::Default`, `Borrowed::Default`), so that rustc checks
+    /// it, and read into its literal by `rtemis_r8::derive::param_default()`.
+    /// spec: R8/class-system#signatures-of-impls-in-rust
+    pub(crate) fn tokens(&self, name: &str, owned: &Tokens) -> Tokens {
+        let api = quote! { ::rtemis_r8_api };
+        let constraints = &self.constraints;
+        let desc = &self.description;
+        let default = match &self.default {
+            Some(e) => quote_spanned! { e.span() =>
+                ::std::option::Option::Some(#api::rtemis_r8::derive::param_default(#name, {
+                    let __r8_default: #owned = #e;
+                    __r8_default
+                }))
+            },
+            None => quote! { ::std::option::Option::None },
+        };
         quote! {
-            #api::signature::Facts {
+            #api::signature::ParamAttrs {
                 constraints: #api::rtemis_r8::derive::Constraints {
                     #(#constraints,)*
                     ..::std::default::Default::default()
@@ -631,9 +626,42 @@ pub(crate) fn facts(p: &syn::PatType) -> Result<(Tokens, bool)> {
                 default: #default,
                 description: #desc,
             }
-        },
-        stated,
-    ))
+        }
+    }
+}
+
+/// Reads the attributes of the parameter `p`: its constraints, `default`,
+/// and its doc comment; `name` is read by [`param_name`].
+pub(crate) fn param_attrs(p: &syn::PatType) -> Result<ParamAttrs> {
+    let mut out = ParamAttrs {
+        constraints: Vec::new(),
+        default: None,
+        description: description(&p.attrs),
+        stated: false,
+    };
+    for a in p.attrs.iter().filter(|a| a.path().is_ident("r8")) {
+        a.parse_nested_meta(|meta| {
+            let key = meta
+                .path
+                .get_ident()
+                .map(|i| i.to_string())
+                .unwrap_or_default();
+            if key == "name" {
+                let _: syn::LitStr = meta.value()?.parse()?;
+                return Ok(());
+            }
+            out.stated = true;
+            if constraint(&meta, &key, &mut out.constraints)? {
+                return Ok(());
+            }
+            if key != "default" {
+                return Err(meta.error("a parameter takes a constraint, `default`, or `name`"));
+            }
+            out.default = Some(meta.value()?.parse()?);
+            Ok(())
+        })?;
+    }
+    Ok(out)
 }
 
 fn method(of: &Trait, f: &syn::TraitItemFn, attrs: &MethodAttrs) -> Result<Method> {
@@ -689,7 +717,7 @@ fn method(of: &Trait, f: &syn::TraitItemFn, attrs: &MethodAttrs) -> Result<Metho
         let name = param_name(p, &name.ident)?;
         let arg = format_ident!("__r8_arg_{}", k);
         let index = k + 1;
-        let (facts, stated) = facts(p)?;
+        let given = param_attrs(p)?;
         let mut named_type = p.ty.to_token_stream();
         match &*p.ty {
             // `&Y`: the argument of a dispatched position.
@@ -705,7 +733,7 @@ fn method(of: &Trait, f: &syn::TraitItemFn, attrs: &MethodAttrs) -> Result<Metho
                         ),
                     ));
                 }
-                if stated {
+                if given.stated {
                     return Err(Error::new_spanned(
                         p,
                         "a dispatched parameter takes no constraint and no default",
@@ -724,11 +752,13 @@ fn method(of: &Trait, f: &syn::TraitItemFn, attrs: &MethodAttrs) -> Result<Metho
             // `&[T]`, `&str`, and an `Option` of one: borrowed from the R
             // value for the call.
             ty if borrowed_type(ty).is_some() || optional_borrowed_type(ty).is_some() => {
-                let (hold, lend, param_type) = borrowed_param_conversion(ty, &arg, index, &name)
-                    .expect("a borrowed parameter");
+                let (hold, lend, param_type, owned) =
+                    borrowed_param_conversion(ty, &arg, index, &name)
+                        .expect("a borrowed parameter");
                 convert.push(hold);
                 args.push(lend);
-                params.push(quote! { #sign::param(#name, #param_type, #facts, |_: &mut #api::rtemis_r8::rules::DocumentSet| {}) });
+                let declared = given.tokens(&name, &owned);
+                params.push(quote! { #sign::param(#name, #param_type, #declared) });
             }
             // `&T` and `Option<&T>`: a value of a Rust-stored type, borrowed
             // from its state, or built from its fields.
@@ -751,14 +781,14 @@ fn method(of: &Trait, f: &syn::TraitItemFn, attrs: &MethodAttrs) -> Result<Metho
                         let #arg = unsafe { #api::call::optional_arg::<#of_t>(__r8_args[#index], #name) }?;
                     });
                     args.push(quote! { #arg.as_deref() });
+                    let declared = given.tokens(&name, &quote! { ::std::option::Option<#elem> });
                     params.push(quote! {
                         #sign::param(
                             #name,
                             #api::ParamType::Typed(#api::rtemis_r8::ir::FieldType::Option {
                                 inner: ::std::boxed::Box::new(#field),
                             }),
-                            #facts,
-                            <#elem as #api::rtemis_r8::derive::FieldValue>::register,
+                            #declared,
                         )
                     });
                 } else {
@@ -766,8 +796,9 @@ fn method(of: &Trait, f: &syn::TraitItemFn, attrs: &MethodAttrs) -> Result<Metho
                         let #arg = unsafe { #api::Receiver::<#of_t>::from_named_arg(__r8_args[#index], #name) }?;
                     });
                     args.push(quote! { &*#arg });
+                    let declared = given.tokens(&name, &elem.to_token_stream());
                     params.push(quote! {
-                        #sign::param(#name, #api::ParamType::Typed(#field), #facts, <#elem as #api::rtemis_r8::derive::FieldValue>::register)
+                        #sign::param(#name, #api::ParamType::Typed(#field), #declared)
                     });
                 }
                 register.push(quote! {
@@ -787,8 +818,9 @@ fn method(of: &Trait, f: &syn::TraitItemFn, attrs: &MethodAttrs) -> Result<Metho
                 });
                 args.push(quote! { #arg });
                 let ty = unbound(ty.to_token_stream());
+                let declared = given.tokens(&name, &quote! { <#ty as #api::FromR>::Default });
                 params.push(quote! {
-                    #sign::param(#name, <#ty as #api::FromR>::param_type(), #facts, <#ty as #api::FromR>::register)
+                    #sign::param(#name, <#ty as #api::FromR>::param_type(), #declared)
                 });
                 register.push(quote! { <#ty as #api::FromR>::register(__r8_set); });
             }

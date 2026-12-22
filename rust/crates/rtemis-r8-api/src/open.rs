@@ -337,6 +337,7 @@ impl<P: RustStored + Extensible> Field for SubtypeValue<P> {
 }
 
 impl<P: RustStored + Extensible> FromR for SubtypeValue<P> {
+    type Default = SubtypeValue<P>;
     fn param_type() -> ParamType {
         ParamType::Typed(<Self as FieldValue>::field_type())
     }
@@ -450,6 +451,7 @@ impl<D: TraitObject + ?Sized + 'static> Field for ImplementorValue<D> {
 }
 
 impl<D: TraitObject + ?Sized> FromR for ImplementorValue<D> {
+    type Default = ImplementorValue<D>;
     fn param_type() -> ParamType {
         ParamType::Typed(implementor_type::<D>())
     }

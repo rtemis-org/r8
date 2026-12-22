@@ -910,7 +910,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "rtemis-r8-parser",
- "serde_json",
  "syn 2.0.119",
 ]
 

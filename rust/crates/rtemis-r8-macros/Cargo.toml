@@ -22,4 +22,3 @@ quote = "1"
 # crate compiles, pinned at the version that the core pins.
 rtemis-r8-parser = { path = "../rtemis-r8-parser", version = "=0.7.0" }
 syn = { version = "2", features = ["full"] }
-serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }

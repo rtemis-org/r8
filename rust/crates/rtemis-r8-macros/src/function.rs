@@ -8,7 +8,9 @@ use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 use syn::{Error, FnArg, Pat, Result, Type};
 
-use crate::methods::{borrowed_param_conversion, facts, optional_reference, param_name, unbound};
+use crate::methods::{
+    borrowed_param_conversion, optional_reference, param_attrs, param_name, unbound,
+};
 use crate::{c_str, description, field_name, valid_name};
 
 /// The arguments of `#[r8::function]`.
@@ -112,12 +114,14 @@ pub fn expand(args: &Args, mut item: syn::ItemFn) -> Result<Tokens> {
         };
         let name = param_name(p, &pat.ident)?;
         let arg = format_ident!("__r8_arg_{}", k);
-        let (facts, _) = facts(p)?;
+        let given = param_attrs(p)?;
         let ty = &*p.ty;
-        if let Some((hold, lend, param_type)) = borrowed_param_conversion(ty, &arg, k, &name) {
+        if let Some((hold, lend, param_type, owned)) = borrowed_param_conversion(ty, &arg, k, &name)
+        {
             convert.push(hold);
             call_args.push(lend);
-            params.push(quote! { #sign::param(#name, #param_type, #facts, |_: &mut #api::rtemis_r8::rules::DocumentSet| {}) });
+            let declared = given.tokens(&name, &owned);
+            params.push(quote! { #sign::param(#name, #param_type, #declared) });
             continue;
         }
         match ty {
@@ -141,14 +145,14 @@ pub fn expand(args: &Args, mut item: syn::ItemFn) -> Result<Tokens> {
                         let #arg = unsafe { #api::call::optional_arg::<#elem>(__r8_args[#k], #name) }?;
                     });
                     call_args.push(quote! { #arg.as_deref() });
+                    let declared = given.tokens(&name, &quote! { ::std::option::Option<#elem> });
                     params.push(quote! {
                         #sign::param(
                             #name,
                             #api::ParamType::Typed(#api::rtemis_r8::ir::FieldType::Option {
                                 inner: ::std::boxed::Box::new(#field),
                             }),
-                            #facts,
-                            <#elem as #api::rtemis_r8::derive::FieldValue>::register,
+                            #declared,
                         )
                     });
                 } else {
@@ -156,8 +160,9 @@ pub fn expand(args: &Args, mut item: syn::ItemFn) -> Result<Tokens> {
                         let #arg = unsafe { #api::Receiver::<#elem>::from_named_arg(__r8_args[#k], #name) }?;
                     });
                     call_args.push(quote! { &*#arg });
+                    let declared = given.tokens(&name, &elem);
                     params.push(quote! {
-                        #sign::param(#name, #api::ParamType::Typed(#field), #facts, <#elem as #api::rtemis_r8::derive::FieldValue>::register)
+                        #sign::param(#name, #api::ParamType::Typed(#field), #declared)
                     });
                 }
                 register.push(quote! {
@@ -178,8 +183,9 @@ pub fn expand(args: &Args, mut item: syn::ItemFn) -> Result<Tokens> {
                     let #arg = unsafe { <#ty as #api::FromR>::from_arg(__r8_args[#k], #name) }?;
                 });
                 call_args.push(quote! { #arg });
+                let declared = given.tokens(&name, &quote! { <#ty as #api::FromR>::Default });
                 params.push(quote! {
-                    #sign::param(#name, <#ty as #api::FromR>::param_type(), #facts, <#ty as #api::FromR>::register)
+                    #sign::param(#name, <#ty as #api::FromR>::param_type(), #declared)
                 });
                 register.push(quote! { <#ty as #api::FromR>::register(__r8_set); });
             }

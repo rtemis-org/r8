@@ -1,5 +1,7 @@
 # Reviewed findings of style_scan.py: CATEGORY[:term] path[:line]  # reason
 INFORMAL rust/crates/rtemis-r8/src/diagnostic/messages/mod.rs  # reason: the macro name `messages!` in the doc comments of the module that declares it, which INFORMAL reads as an exclamation
 INFORMAL rust/crates/rtemis-r8-macros/src/lib.rs  # reason: the macro name `r8::exports!` in the doc comments of the crate that declares it, which INFORMAL reads as an exclamation
+INFORMAL rust/crates/rtemis-r8-api/src/lib.rs  # reason: the macro name `r8::exports!` in the examples of the crate's doc comments, which INFORMAL reads as an exclamation
+INFORMAL rust/crates/rtemis-r8-api/src/open.rs  # reason: the macro name `r8::exports!` in an example of a doc comment, which INFORMAL reads as an exclamation
 WRAP r/tests/testthat/fixtures/messages.txt  # reason: the golden file of every catalog message as R prints it, which R8_UPDATE_MESSAGES writes line by line from the samples
 SPELLING:colour r/tests/testthat/fixtures/messages.txt  # reason: the sample of unknown_field names a field `colour` that the type lacks, so the message shows the misspelled name it refuses

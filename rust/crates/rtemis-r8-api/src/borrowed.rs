@@ -28,6 +28,13 @@ pub trait Borrowed {
     /// elements, or a copy where R holds them otherwise.
     type Holder;
 
+    /// The owned type of the parameter's default, `#[r8(default = expr)]`,
+    /// which rustc checks against `expr`: `Vec<f64>` for `[f64]`, `Vec<i32>`
+    /// for `[i32]`, `Bytes` for `[u8]`, `Vec<bool>` for `[bool]`, and
+    /// `String` for `str`. Its field type is the parameter's.
+    /// spec: R8/class-system#signatures-of-impls-in-rust
+    type Default;
+
     /// The R8 type of the parameter.
     fn param_type() -> ParamType;
 
@@ -117,9 +124,10 @@ unsafe fn slice_of<T: Element>(x: SEXP, name: &str) -> Result<Slice<T>> {
 }
 
 macro_rules! borrowed_slice {
-    ($($t:ty),*) => {$(
+    ($($t:ty => $d:ty),*) => {$(
         impl Borrowed for [$t] {
             type Holder = Slice<$t>;
+            type Default = $d;
             fn param_type() -> ParamType {
                 ParamType::Typed(<$t as ElementType>::buffer_type())
             }
@@ -132,12 +140,13 @@ macro_rules! borrowed_slice {
         }
     )*};
 }
-borrowed_slice!(f64, i32, u8);
+borrowed_slice!(f64 => Vec<f64>, i32 => Vec<i32>, u8 => rtemis_r8::derive::Bytes);
 
 /// R's logicals are 32 bits wide, so a slice of `bool` is a copy, which the
 /// check of the call has kept free of `NA`.
 impl Borrowed for [bool] {
     type Holder = Vec<bool>;
+    type Default = Vec<bool>;
     fn param_type() -> ParamType {
         ParamType::Typed(<crate::buffer::Logical as ElementType>::buffer_type())
     }
@@ -177,6 +186,7 @@ unsafe extern "C" {
 
 impl Borrowed for str {
     type Holder = Text;
+    type Default = String;
     fn param_type() -> ParamType {
         ParamType::Typed(<String as FieldValue>::field_type())
     }

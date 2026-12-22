@@ -24,8 +24,7 @@ use crate::compiled::Snapshot;
 use crate::identity::{Digest, declaration_hash};
 use crate::ir::{FieldType, InheritedChange, Literal, LiteralError, StructDef, TypeDef};
 use crate::name::{Name, QualifiedName};
-use crate::rules::{DocumentSet, NoLookup, TypeLookup};
-use crate::tree::Tree;
+use crate::rules::{DocumentSet, TypeLookup};
 use crate::validate::ValueError;
 
 #[doc(hidden)]
@@ -533,23 +532,6 @@ pub fn member(m: &mut [(Box<str>, Literal)], cursor: &mut usize, name: &str) -> 
 #[cfg(all(doctest, feature = "macros"))]
 struct RefusedByTheDerive;
 
-/// The literal of `tree`, the JSON form that an attribute of a parameter
-/// writes, as a value of `ty`: read without a lookup, and where that fails,
-/// against the declarations that `register` adds, the named types that the
-/// Rust type of the parameter reaches. spec: R8/class-system#types-declared-in-rust
-#[doc(hidden)]
-pub fn literal_of(
-    tree: &Tree,
-    ty: &FieldType,
-    register: impl FnOnce(&mut DocumentSet),
-) -> Result<Literal, LiteralError> {
-    Literal::from_tree(tree, ty, &NoLookup).or_else(|_| {
-        let mut set = DocumentSet::default();
-        register(&mut set);
-        Literal::from_tree(tree, ty, &set)
-    })
-}
-
 /// The default of the field `field` of type `ty`, from `#[r8(default =
 /// expr)]`: `value`, an expression of the field's Rust type that rustc
 /// checks, as its literal ([`FieldValue::to_literal`]); none for the null of
@@ -568,7 +550,7 @@ pub fn default_literal<T: FieldValue>(
     ty: &FieldType,
     value: T,
 ) -> Option<Box<Literal>> {
-    let l = literal_or_panic(field, sensitive, &value);
+    let l = literal_or_panic(&format!("field `{field}`"), sensitive, &value);
     crate::ir::field_default(Some(Box::new(l)), ty)
 }
 
@@ -590,15 +572,39 @@ pub fn inherited_default<P: Extensible, T: FieldValue>(
     _accessor: fn(&P::Interface) -> &T,
     value: T,
 ) -> Option<Box<Literal>> {
-    Some(Box::new(literal_or_panic(field, sensitive, &value)))
+    Some(Box::new(literal_or_panic(
+        &format!("field `{field}`"),
+        sensitive,
+        &value,
+    )))
 }
 
-/// The literal of the default `value` of the field `field`.
-fn literal_or_panic<T: FieldValue>(field: &str, sensitive: bool, value: &T) -> Literal {
+/// The default of the parameter `param` of `#[r8::methods]` or
+/// `#[r8::function]`, from `#[r8(default = expr)]`: `value`, of the
+/// parameter's owned type (`FromR::Default` or `Borrowed::Default` of
+/// `rtemis-r8-api`), which rustc checks, as its literal. The null of an
+/// option stays a default, since a parameter without one is required.
+///
+/// # Panics
+///
+/// As [`default_literal`].
+/// spec: R8/class-system#signatures-of-impls-in-rust
+#[doc(hidden)]
+pub fn param_default<T: FieldValue>(param: &str, value: T) -> Box<Literal> {
+    Box::new(literal_or_panic(
+        &format!("parameter `{param}`"),
+        false,
+        &value,
+    ))
+}
+
+/// The literal of the default `value` of `owner`, a field or a parameter
+/// named as a message names it (``field `x` ``).
+fn literal_or_panic<T: FieldValue>(owner: &str, sensitive: bool, value: &T) -> Literal {
     value.to_literal().unwrap_or_else(|e| {
         panic!(
             "the default of {}",
-            refusal::field_refusal(&format!("field `{field}`"), sensitive, &e)
+            refusal::field_refusal(owner, sensitive, &e)
         )
     })
 }

@@ -178,10 +178,10 @@ pub trait Refit {
         /// The figure.
         figure: ImplementorValue<dyn Figure>,
         /// The frame.
-        #[r8(default = "null")]
+        #[r8(default = None)]
         frame: Option<&Interval>,
         /// Weights, whose sum is added to the upper end of the frame.
-        #[r8(default = "null", min = 0)]
+        #[r8(default = None, min = 0)]
         weights: Option<r8::Buffer<f64>>,
     ) -> Panel;
 }

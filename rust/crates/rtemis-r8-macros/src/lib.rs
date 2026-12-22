@@ -112,71 +112,6 @@ fn binding_ident(ident: &syn::Ident) -> syn::Ident {
     format_ident!("__r8_field_{}", field_name(ident))
 }
 
-/// The construction of the tree of a default, JSON text; `None` for `null`.
-fn default_tree(s: &syn::LitStr) -> Result<Option<Tokens>> {
-    let v: serde_json::Value = serde_json::from_str(&s.value())
-        .map_err(|e| Error::new_spanned(s, format!("a default is JSON text: {e}")))?;
-    Ok((!v.is_null()).then(|| tree_tokens(&v)))
-}
-
-/// A literal attribute value as JSON text: numbers (a leading `-` allowed),
-/// strings, and booleans.
-fn json_literal(e: &Expr) -> Result<String> {
-    match e {
-        Expr::Lit(l) => match &l.lit {
-            Lit::Int(i) => Ok(i.base10_digits().to_string()),
-            Lit::Float(f) => Ok(f.base10_digits().to_string()),
-            Lit::Str(s) => Ok(format!("{:?}", s.value())),
-            Lit::Bool(b) => Ok(b.value.to_string()),
-            other => Err(Error::new_spanned(
-                other,
-                "expected a number, a string, or a logical",
-            )),
-        },
-        Expr::Unary(u) if matches!(u.op, UnOp::Neg(_)) => {
-            Ok(format!("-{}", json_literal(&u.expr)?))
-        }
-        other => Err(Error::new_spanned(other, "expected a literal")),
-    }
-}
-
-/// The construction of a `serde_json::Number`.
-fn number_tokens(n: &serde_json::Number) -> Tokens {
-    let ir = quote! { ::rtemis_r8::ir };
-    if let Some(u) = n.as_u64() {
-        quote! { #ir::Number::U64(#u) }
-    } else if let Some(i) = n.as_i64() {
-        quote! { #ir::Number::I64(#i) }
-    } else {
-        let f = n.as_f64().expect("a JSON number is finite");
-        quote! { #ir::Number::F64(#f) }
-    }
-}
-
-/// The construction of an `rtemis_r8::tree::Tree` of a JSON value, its
-/// numbers kept as written.
-fn tree_tokens(v: &serde_json::Value) -> Tokens {
-    use serde_json::Value as V;
-    let t = quote! { ::rtemis_r8::tree::Tree };
-    match v {
-        V::Null => quote! { #t::Null },
-        V::Bool(b) => quote! { #t::Bool(#b) },
-        V::Number(n) => {
-            let n = number_tokens(n);
-            quote! { #t::Num(#n) }
-        }
-        V::String(s) => quote! { #t::Str(#s.into()) },
-        V::Array(a) => {
-            let items = a.iter().map(tree_tokens);
-            quote! { #t::Array(::std::boxed::Box::new([#(#items),*])) }
-        }
-        V::Object(m) => {
-            let (k, x): (Vec<_>, Vec<_>) = m.iter().map(|(k, x)| (k, tree_tokens(x))).unzip();
-            quote! { #t::Object(::std::boxed::Box::new([#((#k.into(), #x)),*])) }
-        }
-    }
-}
-
 /// Checks the rule text `s`, an `invariant` or a `when`, with r8's parser
 /// when the crate compiles; a refusal is a compile error at the attribute
 /// ([`refusal_text`]). The core parses the text again when it builds the
@@ -369,9 +304,20 @@ fn type_attrs(attrs: &[Attribute]) -> Result<TypeAttrs> {
 
 /// A numeric attribute value, a literal number with an optional `-`.
 fn number_attr(e: &Expr) -> Result<f64> {
-    json_literal(e)?
-        .parse::<f64>()
-        .map_err(|_| Error::new_spanned(e, "expected a number"))
+    let (negative, number) = match e {
+        Expr::Unary(u) if matches!(u.op, UnOp::Neg(_)) => (true, &*u.expr),
+        e => (false, e),
+    };
+    let x = match number {
+        Expr::Lit(l) => match &l.lit {
+            Lit::Int(i) => i.base10_digits().parse::<f64>().ok(),
+            Lit::Float(f) => f.base10_digits().parse::<f64>().ok(),
+            _ => None,
+        },
+        _ => None,
+    };
+    x.map(|x| if negative { -x } else { x })
+        .ok_or_else(|| Error::new_spanned(e, "expected a number"))
 }
 
 /// Reads the attribute `key` of a field or a parameter as a constraint of
@@ -1392,8 +1338,14 @@ fn rust_stored_impl(
 /// attributes of a parameter are those of a derived field's constraints and
 /// `default`, its doc comment is its description, `#[r8(name = "label<-")]`
 /// gives a method another name in R, whose identifier is the method's, and
-/// `tag = "type"` beside `trait` gives the trait a tag member. An accessor of
-/// a field that each implementing struct has is marked `#[r8(field)]`:
+/// `tag = "type"` beside `trait` gives the trait a tag member. A parameter's
+/// `default` is a Rust expression of its owned type, which rustc checks: the
+/// parameter's type for a value (`FromR::Default`), `T` for `&T` and
+/// `Option<T>` for `Option<&T>`, `String` for `&str`, `Vec<f64>`, `Vec<i32>`,
+/// `Vec<bool>`, and `Bytes` for the slices (`Borrowed::Default`); `None` is
+/// the default of an `Option`, and `Dots` and `Sexp` take no default. An
+/// accessor of a field that each implementing struct has is marked
+/// `#[r8(field)]`:
 ///
 /// ```text
 /// #[r8::methods(trait = "ns::shifted")]
@@ -1401,7 +1353,7 @@ fn rust_stored_impl(
 ///     fn shifted(
 ///         &self,
 ///         /// The distance.
-///         #[r8(min = 0, default = "1")]
+///         #[r8(min = 0, default = 1.0)]
 ///         by: f64,
 ///     ) -> Self;
 /// }

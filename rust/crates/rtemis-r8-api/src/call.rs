@@ -38,6 +38,13 @@ use crate::sys::{self, SEXP};
     note = "a parameter is a `bool`, an `i32`, an `f64`, a `String`, a `Buffer`, a `SubtypeValue`, an `ImplementorValue`, an `Option` of one, a `Sexp`, a `Dots`, or `&T` or `Option<&T>` of a Rust-stored type `T`"
 )]
 pub trait FromR: Sized {
+    /// The owned type of the parameter's default, `#[r8(default = expr)]`,
+    /// which rustc checks against `expr`: `Self` for a value of a field type,
+    /// `Option<T::Default>` for `Option<T>`, and [`NoDefault`] for `Dots` and
+    /// `Sexp`. Its field type is the parameter's.
+    /// spec: R8/class-system#signatures-of-impls-in-rust
+    type Default;
+
     /// The R8 type of the parameter.
     fn param_type() -> ParamType;
 
@@ -55,6 +62,7 @@ pub trait FromR: Sized {
 macro_rules! from_field {
     ($($t:ty),*) => {$(
         impl FromR for $t {
+            type Default = $t;
             fn param_type() -> ParamType {
                 ParamType::Typed(<$t as FieldValue>::field_type())
             }
@@ -67,6 +75,7 @@ macro_rules! from_field {
 from_field!(bool, i32, String);
 
 impl FromR for f64 {
+    type Default = f64;
     fn param_type() -> ParamType {
         ParamType::Typed(<f64 as FieldValue>::field_type())
     }
@@ -90,6 +99,7 @@ impl FromR for f64 {
 }
 
 impl<T: FromR> FromR for Option<T> {
+    type Default = Option<T::Default>;
     fn param_type() -> ParamType {
         T::param_type().optional()
     }
@@ -107,6 +117,7 @@ impl<T: FromR> FromR for Option<T> {
 }
 
 impl<T: ElementType> FromR for Buffer<T> {
+    type Default = Buffer<T>;
     fn param_type() -> ParamType {
         ParamType::Typed(T::buffer_type())
     }
@@ -114,6 +125,13 @@ impl<T: ElementType> FromR for Buffer<T> {
         unsafe { Buffer::from_r(x) }.map_err(|e| api::argument_error(name, e))
     }
 }
+
+/// The owned type of the default of a parameter that takes none, `Dots` and
+/// `Sexp`: a type without values, so that `#[r8(default = expr)]` on such a
+/// parameter is a compile error (E0308).
+/// spec: R8/class-system#signatures-of-impls-in-rust
+#[derive(Debug, Clone, Copy)]
+pub enum NoDefault {}
 
 /// The arguments R passed as `...`, a list.
 #[derive(Debug, Clone, Copy)]
@@ -132,6 +150,7 @@ impl Dots {
 }
 
 impl FromR for Dots {
+    type Default = NoDefault;
     fn param_type() -> ParamType {
         ParamType::Dots
     }
@@ -751,6 +770,7 @@ impl IntoR for Sexp {
 }
 
 impl FromR for Sexp {
+    type Default = NoDefault;
     fn param_type() -> ParamType {
         ParamType::Untyped
     }
@@ -846,5 +866,51 @@ unsafe fn call(
 impl From<Error> for Jumped {
     fn from(e: Error) -> Self {
         Jumped::Error(e)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::borrowed::Borrowed;
+    use crate::buffer::Logical;
+
+    fn owned<T: FromR>()
+    where
+        T::Default: FieldValue,
+    {
+        let default = <T::Default as FieldValue>::field_type();
+        assert_eq!(T::param_type(), ParamType::Typed(default));
+    }
+
+    fn lent<X: Borrowed + ?Sized>()
+    where
+        X::Default: FieldValue,
+    {
+        let default = <X::Default as FieldValue>::field_type();
+        assert_eq!(X::param_type(), ParamType::Typed(default));
+    }
+
+    /// The owned type of each parameter type's default has the parameter's
+    /// field type, so that the literal of a default that rustc accepts is a
+    /// value of the parameter's type.
+    #[test]
+    fn the_default_of_a_parameter_has_the_parameters_type() {
+        owned::<bool>();
+        owned::<i32>();
+        owned::<f64>();
+        owned::<String>();
+        owned::<Option<f64>>();
+        owned::<Option<String>>();
+        owned::<Buffer<f64>>();
+        owned::<Buffer<i32>>();
+        owned::<Buffer<u8>>();
+        owned::<Buffer<Logical>>();
+        owned::<Option<Buffer<f64>>>();
+        lent::<[f64]>();
+        lent::<[i32]>();
+        lent::<[u8]>();
+        lent::<[bool]>();
+        lent::<str>();
     }
 }
