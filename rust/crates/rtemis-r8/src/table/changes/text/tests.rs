@@ -64,9 +64,9 @@ fn rule(table: Option<&str>, position: i64, id: Option<&str>, kept: bool) -> Rul
     }
 }
 
-const DOUBLE: &str = "optional double [-Inf, Inf] or NaN";
-const TEXT: &str = "optional character";
-const INTEGER: &str = "optional integer";
+const DOUBLE: &str = "double [-Inf, Inf], NaN, or NA";
+const TEXT: &str = "character or NA";
+const INTEGER: &str = "integer or NA";
 
 fn set() -> Changes {
     Changes {
@@ -148,7 +148,7 @@ fn a_retype_that_the_short_notation_hides_writes_the_full_notations() {
             Some("sbp"),
             "retyped",
             Some("double [0, 300]"),
-            Some("optional double"),
+            Some("double or NA"),
         )],
         ..Changes::default()
     };
@@ -156,7 +156,7 @@ fn a_retype_that_the_short_notation_hides_writes_the_full_notations() {
         lines(&c, &ascii())[3..],
         [
             "  column  change   type",
-            "  sbp     retyped  double [0, 300] -> optional double",
+            "  sbp     retyped  double [0, 300] -> double or NA",
         ]
     );
 }

@@ -529,7 +529,7 @@ impl Envelope<'_> {
         };
         let mut seen = std::collections::BTreeSet::new();
         for (q, _) in &other {
-            for c in crate::update::changes(q, &made, lookup) {
+            for c in crate::update::changes(q, &made, lookup, &crate::problem::Neutral) {
                 let at = format!("{path}/{}", pointer_token(&c.type_name));
                 if c.effect == crate::update::Effect::Meaning
                     && c.code != "version_changed"

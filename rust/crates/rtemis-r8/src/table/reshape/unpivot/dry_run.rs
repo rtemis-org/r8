@@ -91,10 +91,11 @@ pub(super) fn describe<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
     rows: usize,
+    s: &dyn crate::problem::Syntax,
 ) -> UnpivotChanges {
     let x_types: Vec<(String, String)> = typed_columns(&x_def.columns, x_def.open, x)
         .into_iter()
-        .map(|t| (t.name.into_owned(), notation(&t.ty)))
+        .map(|t| (t.name.into_owned(), notation(&t.ty, s)))
         .collect();
     // The value column of each stacked column of `x`, by its place, with
     // its type.
@@ -104,9 +105,9 @@ pub(super) fn describe<'a, A: Access<'a>>(
     for col in &c.columns {
         let ty_to = match &col.source {
             Source::Repeated(_) => continue,
-            Source::Names => Some(notation(&c.names_type)),
+            Source::Names => Some(notation(&c.names_type, s)),
             Source::Values(v) => {
-                let ty = c.value_types[g].as_ref().map(notation);
+                let ty = c.value_types[g].as_ref().map(|t| notation(t, s));
                 g += 1;
                 for &i in &v.columns {
                     stacked[i] = Some((col.name.as_str(), ty.clone()));

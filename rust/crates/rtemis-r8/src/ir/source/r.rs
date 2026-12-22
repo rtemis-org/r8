@@ -184,7 +184,7 @@ impl SourceError {
                 &DefaultNotWritable {
                     q: q.clone(),
                     name: name.clone(),
-                    ty: crate::ir::notation::notation(ty),
+                    ty: crate::ir::notation::notation(ty, s),
                     clause: cause.clause().to_string(),
                 },
                 s,
@@ -1274,7 +1274,7 @@ fn generic_roxygen(m: &MethodDef, description: &str, what: &str) -> Vec<String> 
         ),
         Some(ReturnType::Type(t)) => format!(
             "The result of the method: {}.",
-            crate::ir::notation::notation(t).replace('`', "")
+            crate::ir::notation::notation(t, &crate::problem::RSyntax).replace('`', "")
         ),
     };
     lines.push(format!("#' @return {value}"));

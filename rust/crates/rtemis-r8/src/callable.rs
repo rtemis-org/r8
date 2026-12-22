@@ -585,7 +585,7 @@ mod tests {
         n.default = Some("10L".into());
         n.description = "The number of rows drawn.".into();
         let mut seed = p("seed");
-        seed.ty = Some("optional integer".into());
+        seed.ty = Some("integer or NA".into());
         seed.default = Some("NULL".into());
         let sig = Signature {
             name: "draw".into(),
@@ -600,7 +600,7 @@ mod tests {
                 "  x     vector of double",
                 "  n     integer [0, Inf)",
                 "    The number of rows drawn.",
-                "  seed  optional integer",
+                "  seed  integer or NA",
                 "  -> double",
             ]
         );

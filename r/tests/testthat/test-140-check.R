@@ -215,7 +215,7 @@ test_that("r8check() holds data against the columns and the rules of a type", {
     of$rule,
     c("id", "age", "sbp", "dbp", "ward", "PRESSURES", "rule 2")
   )
-  expect_identical(of$requirement[[2L]], "optional double [0, 130]")
+  expect_identical(of$requirement[[2L]], "double [0, 130] or NA")
   # The texts of `ward` read as the factor of its levels: a missing text and
   # a text that names no level are refused at their rows, and the rule reads
   # the texts.

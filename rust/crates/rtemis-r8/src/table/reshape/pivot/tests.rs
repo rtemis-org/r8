@@ -549,6 +549,7 @@ fn the_dry_run_describes_each_column_and_the_cells() {
         &call("test", &["score"]),
         None,
         &NoTypes,
+        &crate::problem::Neutral,
     )
     .unwrap();
     assert_eq!((d.rows, d.rows_after), (5, 3));
@@ -579,7 +580,7 @@ fn the_dry_run_describes_each_column_and_the_cells() {
     );
     assert_eq!(
         d.columns[6].ty_to.as_deref(),
-        Some("optional double [0, Inf)")
+        Some("double [0, Inf) or null")
     );
     assert_eq!(d.columns[7].ty_to.as_deref(), Some("double [0, Inf)"));
     assert_eq!(
@@ -673,7 +674,12 @@ fn a_stated_type_of_a_count_or_a_sum_holds_where_a_cell_has_no_row() {
     let types: Vec<String> = p.columns[1..]
         .iter()
         .enumerate()
-        .map(|(k, _)| notation(p.meta.stored_type(k + 1).expect("a stored type")))
+        .map(|(k, _)| {
+            crate::ir::notation::notation(
+                p.meta.stored_type(k + 1).expect("a stored type"),
+                &crate::problem::Neutral,
+            )
+        })
         .collect();
     assert_eq!(
         types,
@@ -682,7 +688,7 @@ fn a_stated_type_of_a_count_or_a_sum_holds_where_a_cell_has_no_row() {
             "integer [0, Inf)",
             "double [0, Inf)",
             "double [0, Inf)",
-            "optional double [0, Inf)",
+            "double [0, Inf) or null",
             "double [0, Inf)",
         ]
     );
@@ -721,7 +727,7 @@ fn each_refusal_has_a_code_of_the_catalog_and_suggestions_in_their_form() {
         },
         PivotRefusal::NamesType {
             name: "value".into(),
-            ty: "double".into(),
+            ty: Box::new(FieldType::Double(Default::default())),
             kind: Some(ColumnKind::Double),
         },
         PivotRefusal::NamesMissing {
@@ -731,7 +737,7 @@ fn each_refusal_has_a_code_of_the_catalog_and_suggestions_in_their_form() {
         },
         PivotRefusal::ValueType {
             name: "j".into(),
-            ty: "R8::json()".into(),
+            ty: Box::new(FieldType::SemiStructured),
         },
         PivotRefusal::Columns {
             columns: 200_000,
@@ -1117,7 +1123,15 @@ fn codes_of(def: &TableDef, v: &Value, c: &Pivot<'_>) -> [String; 4] {
     };
     [
         pivot(Json::new(v), def, c, None, &NoTypes).err(),
-        dry_run(Json::new(v), def, c, None, &NoTypes).err(),
+        dry_run(
+            Json::new(v),
+            def,
+            c,
+            None,
+            &NoTypes,
+            &crate::problem::Neutral,
+        )
+        .err(),
         explain(Json::new(v), def, c, None, &info).err(),
         traced(Json::new(v), def, c, None, &info).result.err(),
     ]

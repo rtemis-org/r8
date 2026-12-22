@@ -495,10 +495,10 @@ test_that("r8dry_run() gives a computed date-time the zone that the call gives i
   expect_identical(
     ch$type_to[ch$change == "added"],
     c(
-      "optional date-time in UTC",
-      "optional date-time in Asia/Tokyo",
+      "date-time in UTC or NA",
+      "date-time in Asia/Tokyo or NA",
       "date-time in any zone",
-      "optional date-time, zone unset"
+      "date-time or NA, zone unset"
     )
   )
   s <- as.data.frame(
@@ -508,7 +508,7 @@ test_that("r8dry_run() gives a computed date-time the zone that the call gives i
   )
   expect_identical(
     s$type_to[s$change == "added"],
-    "optional date-time in Asia/Tokyo"
+    "date-time in Asia/Tokyo or NA"
   )
   refuses(
     r8dry_run(r8set(r, list(z = calc(if (late) t1 else tokyo)))),

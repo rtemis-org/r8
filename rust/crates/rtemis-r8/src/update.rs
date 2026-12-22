@@ -18,6 +18,7 @@ use crate::ir::{
     VariantKind,
 };
 use crate::name::QualifiedName;
+use crate::problem::Syntax;
 use crate::rules::{DocumentSet, TypeLookup};
 
 /// A difference between two declarations of a type.
@@ -230,15 +231,18 @@ pub fn read_declaration_record(
 }
 
 /// What differs between the declaration of `ty` in `made` and the registered
-/// one, the named types that its fields hold included.
+/// one, the named types that its fields hold included, with the types in the
+/// notation of `s`.
 pub fn changes(
     ty: &QualifiedName,
     made: &dyn TypeLookup,
     registered: &dyn TypeLookup,
+    s: &dyn Syntax,
 ) -> Vec<Change> {
     let mut c = Comparison {
         made,
         registered,
+        s,
         seen: HashSet::new(),
         out: Vec::new(),
     };
@@ -249,6 +253,8 @@ pub fn changes(
 struct Comparison<'a> {
     made: &'a dyn TypeLookup,
     registered: &'a dyn TypeLookup,
+    /// The host's spelling of the missing value in the notation of a type.
+    s: &'a dyn Syntax,
     seen: HashSet<QualifiedName>,
     out: Vec<Change>,
 }
@@ -548,7 +554,7 @@ impl Comparison<'_> {
                 TypeChange::Column => ("field_removed", Effect::Meaning),
                 TypeChange::Constraint => ("constraint_changed", Effect::Form),
             };
-            let (before, after) = (notation(&was.ty), notation(&is.ty));
+            let (before, after) = (notation(&was.ty, self.s), notation(&is.ty, self.s));
             let message = if before == after {
                 format!("the type of `{at}{name}` is declared otherwise")
             } else {
@@ -760,7 +766,7 @@ mod tests {
         let q = QualifiedName::parse("files::Visits").unwrap();
         let was = visits("");
         let added = |extra: &str| {
-            let c = changes(&q, &was, &visits(extra));
+            let c = changes(&q, &was, &visits(extra), &Neutral);
             assert_eq!(c.len(), 1, "{c:?}");
             assert_eq!(c[0].code, "column_added");
             (c[0].effect, c[0].message.clone())
@@ -796,7 +802,12 @@ mod tests {
         };
         let was = visit("");
         let added = |rest: &str| {
-            let c = changes(&q, &was, &visit(&format!(r#", {{"name": "w", {rest}}}"#)));
+            let c = changes(
+                &q,
+                &was,
+                &visit(&format!(r#", {{"name": "w", {rest}}}"#)),
+                &Neutral,
+            );
             assert_eq!(c.len(), 1, "{c:?}");
             assert_eq!(c[0].code, "field_added");
             (c[0].effect, c[0].message.clone())
@@ -829,13 +840,13 @@ mod tests {
                 crate::ir::IrDocument::from_json(&doc, &crate::rules::NoLookup).unwrap(),
             ])
         };
-        let c = changes(&q, &arm(""), &arm(r#", "missing": true"#));
+        let c = changes(&q, &arm(""), &arm(r#", "missing": true"#), &Neutral);
         assert_eq!(
             c,
             [change(
                 "constraint_changed",
                 "files::Arm",
-                "`a` was factor of any levels, and is optional factor of any levels",
+                "`a` was factor of any levels, and is factor of any levels or null",
                 Effect::Form
             )]
         );

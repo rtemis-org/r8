@@ -1942,7 +1942,7 @@ impl DecodeFault {
                 .to_string(),
             DecodeFault::NotAtomic(element) => format!(
                 "the decoder reads an array of {} as an atomic vector, which stores no such element",
-                notation(element)
+                notation(element, s)
             ),
         }
     }

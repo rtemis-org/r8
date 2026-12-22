@@ -145,7 +145,7 @@ impl Texts {
                 Of::Column(c) => {
                     let declared = columns.iter().find(|d| d.field().name.as_str() == c);
                     let requirement = declared
-                        .map_or_else(String::new, |d| notation(&d.field().ty).replace('`', ""));
+                        .map_or_else(String::new, |d| notation(&d.field().ty, s).replace('`', ""));
                     (c.clone(), requirement, None)
                 }
             };
@@ -299,6 +299,7 @@ fn value_message(e: &ValueError, s: &dyn Syntax) -> String {
             Some(crate::problem::Problem::RepeatedValue) => {
                 crate::problem::repeated_value_text(e.found.as_ref(), s)
             }
+            Some(crate::problem::Problem::Typed(p)) => p.text(s),
             _ => e.message.clone(),
         },
     }

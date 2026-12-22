@@ -75,8 +75,8 @@ pub enum PivotRefusal {
     NamesType {
         /// The column.
         name: String,
-        /// Its type, in the notation of types.
-        ty: String,
+        /// Its type.
+        ty: Box<FieldType>,
         /// Its kind, `None` for a type that no table holds.
         kind: Option<ColumnKind>,
     },
@@ -93,8 +93,8 @@ pub enum PivotRefusal {
     ValueType {
         /// The column.
         name: String,
-        /// Its type, in the notation of types.
-        ty: String,
+        /// Its type.
+        ty: Box<FieldType>,
     },
     /// More new columns than the setting `pivot_max_columns`.
     Columns {
@@ -440,7 +440,7 @@ impl Refusal for PivotRefusal {
                 text(why.text(s))
             }
             PivotRefusal::NamesType { ty, .. } | PivotRefusal::ValueType { ty, .. } => {
-                text(ty.clone())
+                text(crate::ir::notation::notation(ty, s))
             }
             PivotRefusal::NamesMissing { count, rows, .. } => text(format!(
                 "{} missing of {}",

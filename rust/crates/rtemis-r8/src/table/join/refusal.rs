@@ -13,6 +13,7 @@ use super::{How, MustMatch, Relationship, Side};
 use crate::diagnostic::call::{CallExpr, call, field_type, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::FieldType;
+use crate::ir::notation::notation;
 use crate::memory::MemoryRefusal;
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
@@ -188,8 +189,8 @@ pub enum JoinRefusal {
         table: Side,
         /// The column.
         name: String,
-        /// Its type, in the notation of types.
-        ty: String,
+        /// Its type.
+        ty: Box<FieldType>,
     },
     /// Two keys of kinds that do not compare.
     KeyKinds {
@@ -734,9 +735,10 @@ impl Refusal for JoinRefusal {
                 format!("{} does not read as a table.", s.name(table.name()))
             }
             JoinRefusal::KeyType { table, name, ty } => format!(
-                "Key {} of {} is of `{ty}`, a type whose cells a join does not compare.",
+                "Key {} of {} is of `{}`, a type whose cells a join does not compare.",
                 s.name(name),
-                s.name(table.name())
+                s.name(table.name()),
+                notation(ty, s)
             ),
             JoinRefusal::KeyKinds {
                 x,
@@ -1047,7 +1049,7 @@ impl Refusal for JoinRefusal {
             JoinRefusal::KeyUnread { why, .. } | JoinRefusal::TableUnread { why, .. } => {
                 text(why.text(s))
             }
-            JoinRefusal::KeyType { ty, .. } => text(ty.clone()),
+            JoinRefusal::KeyType { ty, .. } => text(notation(ty, s)),
             JoinRefusal::KeyKinds { y_kind, .. } | JoinRefusal::OuterKinds { y_kind, .. } => {
                 text(kind_text(*y_kind).to_string())
             }
@@ -1254,7 +1256,7 @@ impl Refusal for JoinRefusal {
                             "convert the column {} of {} to {}, the type of the key of {}, with {}, refusing a value that the conversion would change",
                             s.name(y),
                             s.name("y"),
-                            crate::ir::notation::notation(x_type),
+                            crate::ir::notation::notation(x_type, s),
                             s.name("x"),
                             s.call(&call("R8::to_raven", &[]))
                         )),
@@ -1401,7 +1403,7 @@ mod tests {
             JoinRefusal::KeyType {
                 table: Side::X,
                 name: "id".into(),
-                ty: "R8::json()".into(),
+                ty: Box::new(FieldType::SemiStructured),
             },
             JoinRefusal::KeyKinds {
                 x: "id".into(),
@@ -1700,7 +1702,10 @@ mod tests {
             words,
             [format!(
                 "convert the column `f` of `y` to {}, the type of the key of `x`, with r8to_raven(), refusing a value that the conversion would change",
-                crate::ir::notation::notation(&x_type(crate::problem::SUGGESTED + 1))
+                crate::ir::notation::notation(
+                    &x_type(crate::problem::SUGGESTED + 1),
+                    &crate::problem::RSyntax
+                )
             )]
         );
         assert_eq!(

@@ -962,7 +962,7 @@ fn standing(id: SEXP) -> Standing {
         let registered = ancestors == after
             && (hash == crate::construct::registry_declaration_hash(&q, lookup)
                 || value_declarations(id).is_some_and(|made| {
-                    rtemis_r8::update::changes(&q, &*made, lookup)
+                    rtemis_r8::update::changes(&q, &*made, lookup, &rtemis_r8::problem::RSyntax)
                         .iter()
                         .all(|c| c.effect == Effect::None)
                 }));
@@ -1290,7 +1290,7 @@ pub(crate) fn other(x: SEXP) -> Option<OtherDeclaration> {
     lookup.find(&q)?;
     let made = value_declarations(id);
     let mut changes = match &made {
-        Some(m) => rtemis_r8::update::changes(&q, &**m, lookup),
+        Some(m) => rtemis_r8::update::changes(&q, &**m, lookup, &rtemis_r8::problem::RSyntax),
         None => Vec::new(),
     };
     // A removed variant matters to its values.

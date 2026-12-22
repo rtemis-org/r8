@@ -1126,7 +1126,7 @@ impl<'l, S: Write> Describe<'l, S> {
                 format!(
                     "{} is a matrix of {}, which a `.r8d` file does not hold",
                     self.place(),
-                    crate::ir::notation::notation(element)
+                    crate::ir::notation::notation(element, &crate::problem::Neutral)
                 ),
             ));
         }
@@ -1244,7 +1244,7 @@ impl<'l, S: Write> Describe<'l, S> {
                 format!(
                     "{} is a sparse matrix of {}, which a `.r8d` file does not hold",
                     self.place(),
-                    crate::ir::notation::notation(element)
+                    crate::ir::notation::notation(element, &crate::problem::Neutral)
                 ),
             ));
         }

@@ -693,16 +693,16 @@ fn the_error_of_a_computed_field_withholds_a_sensitive_fields_value() {
 /// a factor's levels where values are withheld.
 #[test]
 fn the_notation_of_a_column_withholds_levels() {
-    let ty = json!({"kind": "factor", "levels": ["SECRET-8", "b"], "ordered": true});
-    let ty = json!({"kind": "option", "inner": ty});
+    let ty =
+        json!({"kind": "factor", "levels": ["SECRET-8", "b"], "ordered": true, "missing": true});
     let ty: FieldType = serde_json::from_value(ty).unwrap();
     let text = |sensitive: bool, hidden: bool| {
         let syntax = &RSyntax;
         column_notation(&ty, sensitive, &ValuesHidden { syntax, hidden })
     };
-    assert_eq!(text(false, false), notation(&ty));
+    assert_eq!(text(false, false), notation(&ty, &RSyntax));
     for withheld in [text(true, false), text(false, true)] {
-        assert_eq!(withheld, "optional ordered factor of 2 levels");
+        assert_eq!(withheld, "ordered factor of 2 levels or NA");
     }
 }
 

@@ -733,7 +733,7 @@ test_that("the messages name the id columns taken by default, the optional types
   )
   expect_match(
     out$types,
-    "`v2` of `sbp`: double [0, Inf) to optional double [0, Inf)",
+    "`v2` of `sbp`: double [0, Inf) to double [0, Inf) or NA",
     fixed = TRUE
   )
   expect_length(out$rules, 1L)
@@ -772,11 +772,11 @@ test_that("an entry of a count or a sum keeps its stated type where a cell has n
   expect_identical(
     types$type,
     c(
-      "optional integer",
+      "integer or NA",
       "integer [0, Inf)",
       "integer [0, Inf)",
       "double [0, Inf)",
-      "optional double [0, Inf)"
+      "double [0, Inf) or NA"
     )
   )
   expect_identical(out$value$n_b, c(1L, 0L))

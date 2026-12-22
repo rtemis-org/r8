@@ -188,7 +188,7 @@ test_that("r8infer() gives the types of a table in memory and what they rest on"
   expect_s3_class(rep, "R8::InferenceReport")
   expect_identical(rep$rows, 40L)
   expect_identical(names(rep$types), names(raw))
-  expect_identical(format(rep$types$glucose), "<r8 field type> optional double")
+  expect_identical(format(rep$types$glucose), "<r8 field type> double or NA")
   expect_identical(
     format(rep$types$sex),
     "<r8 field type> factor {\"F\", \"M\"}"
@@ -217,12 +217,12 @@ test_that("a column of text of a table in memory reads as a file's column of the
   expect_identical(
     vapply(rep$types, format, ""),
     c(
-      n = "<r8 field type> optional integer",
-      x = "<r8 field type> optional double",
-      day = "<r8 field type> optional date",
-      zip = "<r8 field type> optional character",
+      n = "<r8 field type> integer or NA",
+      x = "<r8 field type> double or NA",
+      day = "<r8 field type> date or NA",
+      zip = "<r8 field type> character or NA",
       mixed = "<r8 field type> character",
-      none = "<r8 field type> optional character"
+      none = "<r8 field type> character or NA"
     )
   )
   expect_identical(
@@ -516,7 +516,7 @@ test_that("r8set_types() keeps the types and the rules of the columns that it le
   # A column of text that is inferred as text keeps its type too.
   y <- r8set_types(x, infer_types = "strict", verbosity = 0L)
   expect_identical(types(y)[["s"]], types(x)[["s"]])
-  expect_identical(types(y)[["n"]], "optional integer")
+  expect_identical(types(y)[["n"]], "integer or NA")
   expect_identical(r8rules(y), r8rules(x))
   # A converted column satisfies the rules that read it: a rule over texts reads
   # no integer.

@@ -132,7 +132,7 @@ test_that("a write keeps a stored type, which r8set() replaces with `types`", {
     list(k = c(-1L, NA, 2L)),
     types = list(k = type_integer(na = TRUE))
   )
-  expect_identical(r8columns(s)$type[[1L]], "optional integer")
+  expect_identical(r8columns(s)$type[[1L]], "integer or NA")
   expect_identical(r8hash(r8set(r, list(k = r$k))), r8hash(r))
   expect_identical(
     r8hash(r8set(
@@ -197,7 +197,7 @@ test_that("r8set() with `types` of a factor of other levels changes the column's
   expect_identical(levels(s$f), c("lo", "hi", "mid"))
   expect_identical(
     r8columns(s)$type[[6L]],
-    "optional factor {\"lo\", \"hi\", \"mid\"}"
+    "factor {\"lo\", \"hi\", \"mid\"} or NA"
   )
   expect_false(identical(r8hash(s), r8hash(r)))
   back <- r8set(
@@ -282,7 +282,7 @@ test_that("a write of another zone, a stated zone into an unset column, or the r
     types = list(t = type_posixct(zone = "Asia/Tokyo", na = TRUE))
   )
   expect_identical(unclass(s$t)[1:3], unclass(r$t)[1:3])
-  expect_identical(r8columns(s)$type[[7L]], "optional date-time in Asia/Tokyo")
+  expect_identical(r8columns(s)$type[[7L]], "date-time in Asia/Tokyo or NA")
   expect_false(identical(r8hash(s), r8hash(r)))
 })
 
@@ -394,7 +394,7 @@ test_that("a written column has no unit and no description but its declaration's
   expect_no_message(kept$i <- c(4L, 5L, 6L))
   expect_identical(
     r8columns(r)$type[[3L]],
-    "optional double [-Inf, Inf] or NaN"
+    "double [-Inf, Inf], NaN, or NA"
   )
 })
 
@@ -642,7 +642,7 @@ test_that("r8set(x, types = ) converts a column that no entry of values sets, as
   r <- r8to_raven(data.frame(n = c(1L, NA, 3L), d = c(1, 2, 3)))
   y <- unconverted(r8set(r, types = list(n = type_double(na = TRUE))))
   expect_identical(y$n, c(1, NA, 3))
-  expect_identical(r8columns(y)$type[[1L]], "optional double")
+  expect_identical(r8columns(y)$type[[1L]], "double or NA")
   expect_identical(
     y,
     r8set(r, list(n = r$n), types = list(n = type_double(na = TRUE)))
@@ -660,7 +660,7 @@ test_that("r8set(x, types = ) converts a column that no entry of values sets, as
   )
   p <- r8dry_run(r8set(r, types = list(n = type_double(na = TRUE))))
   ch <- as.data.frame(p$columns)
-  expect_identical(ch$type_to[[1L]], "optional double")
+  expect_identical(ch$type_to[[1L]], "double or NA")
   expect_identical(r$n, c(1L, NA, 3L))
 })
 

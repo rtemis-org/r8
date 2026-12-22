@@ -673,13 +673,19 @@ fn calc_type_declared_problem(
     declared: &FieldType,
     type_name: &QualifiedName,
 ) -> ValueError {
+    use crate::rules::fault::{Part, phrase};
+    let what = phrase![
+        "the column's declared type, ",
+        Part::Notation(Box::new(declared.clone())),
+        ", which ",
+        Part::TypeName(type_name.to_string()),
+        " gives it",
+    ];
     ValueError {
         code: "calc_type_declared",
         path: format!("/{name}"),
-        message: format!(
-            "the column's declared type, {}, which `{type_name}` gives it",
-            crate::ir::notation::notation(declared)
-        ),
+        message: what.text(&crate::problem::Neutral),
+        problem: Some(crate::problem::Problem::Typed(what)),
         ..Default::default()
     }
 }
@@ -885,6 +891,21 @@ mod tests {
         assert_eq!(
             e[0].message,
             "the column's declared type, double, which `pkg::T` gives it"
+        );
+        // The type in the words of each host: `null` in the message, and `NA`
+        // in the item of R's refusal.
+        let q = QualifiedName::parse("pkg::T").unwrap();
+        let admits = FieldType::Option {
+            inner: Box::new(double()),
+        };
+        let e = calc_type_declared_problem("a", &admits, &q);
+        assert_eq!(
+            e.message,
+            "the column's declared type, double or null, which `pkg::T` gives it"
+        );
+        assert_eq!(
+            crate::diagnostic::problems::Item::of(&e, &crate::problem::RSyntax).expected,
+            "the column's declared type, double or NA, which `pkg::T` gives it"
         );
         let a = assigned(
             &def,

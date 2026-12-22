@@ -607,7 +607,7 @@ fn column_name(c: &ColumnChange, arrow: &str) -> String {
 /// result does not hold it, its type after for a column added, and `a -> b`
 /// where its short notation changes, or in full notation where a column
 /// `retyped` changes its type and not its short notation, such as `double
-/// [0, 300] -> optional double`; `unknown` for a type that the value lacks.
+/// [0, 300] -> double or NA`; `unknown` for a type that the value lacks.
 fn column_type(c: &ColumnChange, arrow: &str) -> (String, Role) {
     let short = |t: &Option<String>| {
         t.as_deref()

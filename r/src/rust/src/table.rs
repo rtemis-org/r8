@@ -2201,11 +2201,16 @@ fn kept_description(h: &Held, columns: &[usize], call: ExtractCall) -> Result<Ro
         call,
     )
     .map_err(|e| fail(e.to_string()))?;
-    let d =
-        rtemis_r8::table::extract::dry_run(&e, h.def(), &h.names, h.rows, RView::Whole(h.x), |k| {
-            RView::Whole(h.column(k))
-        })
-        .map_err(|f| fail(f.into_message()))?;
+    let d = rtemis_r8::table::extract::dry_run(
+        &e,
+        h.def(),
+        &h.names,
+        h.rows,
+        RView::Whole(h.x),
+        |k| RView::Whole(h.column(k)),
+        &RSyntax,
+    )
+    .map_err(|f| fail(f.into_message()))?;
     // Each column keeps the name of the column of `x` that it comes from.
     let text = |f: fn(&KeptColumn) -> &str| -> Robj {
         d.columns.iter().map(f).collect::<Strings>().into()
@@ -2876,7 +2881,7 @@ fn notations<'t, E: Into<TableNotRead>>(
         let t = t.map_err(columns_failure)?;
         let s = match last.as_ref().filter(|p| **p == t) {
             Some(_) => unsafe { STRING_ELT(out.get(), i as R_xlen_t - 1) },
-            None => crate::construct::mkchar(&notation(&t)),
+            None => crate::construct::mkchar(&notation(&t, &RSyntax)),
         };
         unsafe { SET_STRING_ELT(out.get(), i as R_xlen_t, s) };
         last = Some(t);
@@ -4166,7 +4171,15 @@ fn summary_dry_columns(summary: &Summary<'_>) -> Robj {
         };
         put(&name, Some(c.name));
         put(&from, c.from);
-        put(&ty, Some(&c.ty.as_ref().map(notation).unwrap_or_default()));
+        put(
+            &ty,
+            Some(
+                &c.ty
+                    .as_ref()
+                    .map(|t| notation(t, &RSyntax))
+                    .unwrap_or_default(),
+            ),
+        );
     }
     let mut replaced = vec![false; summary.keys];
     replaced.resize(n, true);
@@ -5083,7 +5096,7 @@ fn r8_column_types(columns: Robj) -> Robj {
     (0..n)
         .map(|i| {
             crate::rview::infer_column(unsafe { VECTOR_ELT(l, i as R_xlen_t) })
-                .map_or_else(Rstr::na, |t| Rstr::from(notation(&t)))
+                .map_or_else(Rstr::na, |t| Rstr::from(notation(&t, &RSyntax)))
         })
         .collect::<Strings>()
         .into()

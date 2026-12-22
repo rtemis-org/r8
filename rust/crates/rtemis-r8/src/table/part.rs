@@ -378,7 +378,10 @@ pub fn computed_type_problem(
     Some(ValueError {
         code: "column_type_changed",
         path: format!("/{name}"),
-        message: format!("{}, the column's type", crate::ir::notation::notation(held)),
+        message: format!(
+            "{}, the column's type",
+            crate::ir::notation::notation(held, &crate::problem::Neutral)
+        ),
         segments: vec![crate::problem::Segment::Column(name.to_string())],
         problem: Some(crate::problem::Problem::ColumnType {
             held: Box::new(held.clone()),

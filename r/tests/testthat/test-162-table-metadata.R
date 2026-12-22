@@ -30,10 +30,10 @@ raven_json <- function(columns, cells) {
 
 test_that("a factor column's type states its levels, in their order, and its flag", {
   lo_hi <- raven(f = factor(c("lo", "hi"), levels = c("lo", "hi")))
-  expect_identical(r8columns(lo_hi)$type, "optional factor {\"lo\", \"hi\"}")
+  expect_identical(r8columns(lo_hi)$type, "factor {\"lo\", \"hi\"} or NA")
   expect_identical(
     format(r8schema(lo_hi))[[2L]],
-    "  f: optional factor {\"lo\", \"hi\"}"
+    "  f: factor {\"lo\", \"hi\"} or NA"
   )
   ordered <- raven(
     f = factor(c("lo", "hi"), levels = c("lo", "hi"), ordered = TRUE)
@@ -66,9 +66,9 @@ test_that("a date-time column's type states its zone, or that it is unset", {
   utc <- raven(t = .POSIXct(c(1, 2), tz = "UTC"))
   unset <- raven(t = .POSIXct(c(1, 2), tz = ""))
   absent <- raven(t = no_tzone(.POSIXct(c(1, 2))))
-  expect_identical(r8columns(tokyo)$type, "optional date-time in Asia/Tokyo")
-  expect_identical(r8columns(unset)$type, "optional date-time, zone unset")
-  expect_identical(r8columns(absent)$type, "optional date-time, zone unset")
+  expect_identical(r8columns(tokyo)$type, "date-time in Asia/Tokyo or NA")
+  expect_identical(r8columns(unset)$type, "date-time or NA, zone unset")
+  expect_identical(r8columns(absent)$type, "date-time or NA, zone unset")
   expect_false(r8equal(tokyo, utc))
   expect_false(r8equal(tokyo, unset))
   expect_identical(
@@ -115,11 +115,11 @@ test_that("a column of another kind holds the default of its kind", {
   expect_identical(
     r8columns(x)$type,
     c(
-      "optional logical",
-      "optional integer",
-      "optional double [-Inf, Inf] or NaN",
-      "optional character",
-      "optional date"
+      "logical or NA",
+      "integer or NA",
+      "double [-Inf, Inf], NaN, or NA",
+      "character or NA",
+      "date or NA"
     )
   )
   expect_identical(r8validate(x), x)
@@ -207,11 +207,11 @@ test_that("R's own column types are the types of a column given none", {
   expect_identical(
     vapply(own, function(t) format(t), ""),
     c(
-      l = "<r8 field type> optional logical",
-      i = "<r8 field type> optional integer",
-      x = "<r8 field type> optional double [-Inf, Inf] or NaN",
-      s = "<r8 field type> optional character",
-      day = "<r8 field type> optional date"
+      l = "<r8 field type> logical or NA",
+      i = "<r8 field type> integer or NA",
+      x = "<r8 field type> double [-Inf, Inf], NaN, or NA",
+      s = "<r8 field type> character or NA",
+      day = "<r8 field type> date or NA"
     )
   )
   # A column given R's own type stores no type: the value, its hash, and its
@@ -266,7 +266,7 @@ test_that("a document that lists a column's default type stores none", {
     c(x = "[1.5]")
   )
   read <- r8from_json(R8::Raven, doc)
-  expect_identical(r8columns(read)$type, "optional double")
+  expect_identical(r8columns(read)$type, "double or NA")
   expect_match(
     r8to_json(read),
     '"$columns":{"x":{"kind":"option","inner":{"kind":"double"}}}',
@@ -277,8 +277,8 @@ test_that("a document that lists a column's default type stores none", {
 test_that("a column given a type keeps it through the operations on rows and columns", {
   d <- data.frame(ratio = c(0.5, NA, 0.25), n = c(3, 4, 5))
   x <- r8to_raven(d, types = list(ratio = type_double(na = TRUE)))
-  r_double <- "optional double [-Inf, Inf] or NaN"
-  expect_identical(r8columns(x)$type, c("optional double", r_double))
+  r_double <- "double [-Inf, Inf], NaN, or NA"
+  expect_identical(r8columns(x)$type, c("double or NA", r_double))
   kept <- list(
     filter = x[c(TRUE, FALSE, TRUE), ],
     sort = r8sort(x, "n", descending = "n"),
@@ -288,19 +288,19 @@ test_that("a column given a type keeps it through the operations on rows and col
   )
   for (k in names(kept)) {
     ty <- r8columns(kept[[k]])
-    expect_identical(ty$type[ty$name == "ratio"], "optional double", info = k)
+    expect_identical(ty$type[ty$name == "ratio"], "double or NA", info = k)
   }
   renamed <- r8rename(x, "ratio", "share")
-  expect_identical(r8columns(renamed)$type, c("optional double", r_double))
+  expect_identical(r8columns(renamed)$type, c("double or NA", r_double))
   # A new column takes the type of its vector; a replaced column keeps its
   # type.
   added <- r8set(x, list(half = calc(n / 2)))
   expect_identical(
     r8columns(added)$type,
-    c("optional double", r_double, r_double)
+    c("double or NA", r_double, r_double)
   )
   replaced <- r8set(x, list(ratio = c(1, 2, 3)))
-  expect_identical(r8columns(replaced)$type[[1L]], "optional double")
+  expect_identical(r8columns(replaced)$type[[1L]], "double or NA")
   # A raven of a raven keeps its types.
   expect_true(r8equal(r8to_raven(x), x))
   # Its cells are checked against the type.
@@ -340,7 +340,7 @@ test_that("an open column holds the open type, and its vector holds its levels o
   x <- r8to_raven(d, types = open)
   expect_identical(
     r8columns(x)$type,
-    c("optional factor of any levels", "optional date-time in any zone")
+    c("factor of any levels or NA", "date-time in any zone or NA")
   )
   expect_identical(levels(x$grade), c("b", "a"))
   expect_identical(attr(x$seen, "tzone"), "Asia/Tokyo")

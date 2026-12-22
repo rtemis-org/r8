@@ -37,7 +37,7 @@ test_that("type_civil_datetime() declares a field type of its own", {
       columns = list(seen = type_civil_datetime(na = TRUE))
     )
   )
-  expect_output(print(r8schema(T)), "seen: optional civil date-time")
+  expect_output(print(r8schema(T)), "seen: civil date-time or NA")
 })
 
 test_that("r8as_civil() reads text, with a space or T, seconds, and a fraction", {
@@ -472,7 +472,7 @@ test_that("a raven keeps a civil column through its operations", {
   expect_identical(r$seen, x)
   expect_identical(
     as.data.frame(r8columns(r))$type,
-    c("optional civil date-time", "optional integer")
+    c("civil date-time or NA", "integer or NA")
   )
   expect_identical(r8filter(r, rule(n > 2))$seen, x[3:4])
   expect_identical(r8sort(r, "seen")$seen, x[c(1, 2, 4, 3)])
@@ -618,7 +618,7 @@ test_that("a calc and a summary of civil date-times give civil date-times", {
   expect_identical(s$lo, x[c(1, 4)])
   expect_identical(s$hi, x[c(2, 4)])
   p <- as.data.frame(r8dry_run(r8set(r, list(z = calc(seen))))[["columns"]])
-  expect_identical(p$type_to[p$change == "added"], "optional civil date-time")
+  expect_identical(p$type_to[p$change == "added"], "civil date-time or NA")
 })
 
 test_that("a typed function returns civil date-times to a map and a calc", {

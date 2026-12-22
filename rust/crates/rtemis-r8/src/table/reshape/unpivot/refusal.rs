@@ -12,6 +12,7 @@
 use crate::diagnostic::call::{CallExpr, call, field_type, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::FieldType;
+use crate::ir::notation::notation;
 use crate::memory::MemoryRefusal;
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
@@ -58,8 +59,8 @@ pub enum UnpivotRefusal {
     ColumnType {
         /// The column.
         name: String,
-        /// Its type, in the notation of types.
-        ty: String,
+        /// Its type.
+        ty: Box<FieldType>,
     },
     /// Entries of a list of different numbers of columns.
     EntryLengths {
@@ -342,9 +343,10 @@ impl Refusal for UnpivotRefusal {
                 format!("{} does not read as a table.", s.name("x"))
             }
             UnpivotRefusal::ColumnType { name, ty } => format!(
-                "Column {} of {} is of `{ty}`, a type whose cells an unpivot does not stack.",
+                "Column {} of {} is of `{}`, a type whose cells an unpivot does not stack.",
                 s.name(name),
-                s.name("x")
+                s.name("x"),
+                notation(ty, s)
             ),
             UnpivotRefusal::EntryLengths { .. } => format!(
                 "The entries of {} name different numbers of columns.",
@@ -519,7 +521,7 @@ impl Refusal for UnpivotRefusal {
             UnpivotRefusal::ColumnUnread { why, .. } | UnpivotRefusal::TableUnread { why } => {
                 text(why.text(s))
             }
-            UnpivotRefusal::ColumnType { ty, .. } => text(ty.clone()),
+            UnpivotRefusal::ColumnType { ty, .. } => text(notation(ty, s)),
             UnpivotRefusal::EntryLengths { entries } => text(
                 entries
                     .iter()
@@ -599,7 +601,7 @@ impl Refusal for UnpivotRefusal {
                         },
                         names_text(columns, s),
                         s.name("x"),
-                        crate::ir::notation::notation(t),
+                        crate::ir::notation::notation(t, s),
                         s.call(&call("R8::to_raven", &[]))
                     )),
                 }
@@ -822,7 +824,7 @@ mod tests {
             },
             UnpivotRefusal::ColumnType {
                 name: "a".into(),
-                ty: "R8::json()".into(),
+                ty: Box::new(FieldType::SemiStructured),
             },
             UnpivotRefusal::EntryLengths {
                 entries: vec![("sbp".into(), 3), ("dbp".into(), 2)],
@@ -1077,7 +1079,7 @@ mod tests {
             texts(60),
             [format!(
                 "convert the column `b` of `x` to {} with r8to_raven()",
-                crate::ir::notation::notation(&factor(60))
+                crate::ir::notation::notation(&factor(60), &crate::problem::RSyntax)
             )]
         );
     }

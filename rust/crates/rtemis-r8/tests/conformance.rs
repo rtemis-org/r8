@@ -19,6 +19,11 @@ use rtemis_r8::rules::DocumentSet;
 use rtemis_r8::validate::validate;
 use serde_json::Value;
 
+/// The notation of `t` in the words of the corpus.
+fn neutral(t: &rtemis_r8::ir::FieldType) -> String {
+    rtemis_r8::ir::notation::notation(t, &rtemis_r8::problem::Neutral)
+}
+
 /// A member that a runner reads from its case: the value, or why it is absent
 /// or does not read.
 trait Needed<T> {
@@ -1730,7 +1735,6 @@ fn run_rules_of(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
 fn run_columns(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::access::{Access, Json};
     use rtemis_r8::ir::TypeDef;
-    use rtemis_r8::ir::notation::notation;
     use rtemis_r8::rules::TypeLookup;
     use rtemis_r8::table::columns::{COLUMN_NAMES, columns};
     let Some(docs) = ir else {
@@ -1764,7 +1768,7 @@ fn run_columns(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         let mut m = serde_json::Map::new();
         m.insert("name".into(), name.into());
         m.insert("base_type".into(), row.base_type.into());
-        m.insert("type".into(), notation(&row.ty).into());
+        m.insert("type".into(), neutral(&row.ty).into());
         for (k, v) in COLUMN_NAMES[3..7].iter().zip(row.facts()) {
             m.insert((*k).into(), v.map_or(Value::Null, Value::from));
         }
@@ -1821,7 +1825,6 @@ fn run_schema(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
 /// holds and its unit, and whose own rules are `input.rules`.
 fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::access::ColumnFacts;
-    use rtemis_r8::ir::notation::notation;
     use rtemis_r8::ir::{FieldType, RuleDef, TypeDef};
     use rtemis_r8::metadata::{TableMetadata, is_default};
     use rtemis_r8::rules::TypeLookup;
@@ -1962,9 +1965,9 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         Ok(a) => {
             let mut got = serde_json::json!({
                 "columns": sources(&a.columns),
-                "stored_types": a.stored_types.iter().map(|t| t.as_ref().map(notation)).collect::<Vec<_>>(),
+                "stored_types": a.stored_types.iter().map(|t| t.as_ref().map(neutral)).collect::<Vec<_>>(),
                 "keeps_identity": a.keeps_identity,
-                "types": (0..a.meta.len()).map(|k| a.meta.stored_type(k).map(notation)).collect::<Vec<_>>(),
+                "types": (0..a.meta.len()).map(|k| a.meta.stored_type(k).map(neutral)).collect::<Vec<_>>(),
                 "units": (0..a.meta.len()).map(|k| a.meta.facts(k).and_then(|f| f.unit.clone())).collect::<Vec<_>>(),
                 "part": part_json(&a.part),
             });
@@ -2521,7 +2524,6 @@ fn run_filter(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
 fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::diagnostic::Refusal;
     use rtemis_r8::ir::TypeDef;
-    use rtemis_r8::ir::notation::notation;
     use rtemis_r8::metadata::ColumnKind;
     use rtemis_r8::plan::{headline, mermaid};
     use rtemis_r8::rules::TypeLookup;
@@ -2640,6 +2642,7 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         rtemis_r8::access::Json::new(yv),
         y,
         &call,
+        &rtemis_r8::problem::Neutral,
     );
     // The plan refuses as the join refuses.
     let info = PlanCall {
@@ -2796,7 +2799,7 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                                 ColumnKind::of(&def[at].ty).and_then(ColumnKind::default_type)
                             })
                         };
-                        (c.name.clone(), serde_json::json!(ty.as_ref().map(notation)))
+                        (c.name.clone(), serde_json::json!(ty.as_ref().map(neutral)))
                     })
                     .collect();
                 got["types"] = Value::Object(types);
@@ -2835,7 +2838,6 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
 fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::diagnostic::Refusal;
     use rtemis_r8::ir::TypeDef;
-    use rtemis_r8::ir::notation::notation;
     use rtemis_r8::plan::{headline, mermaid};
     use rtemis_r8::rules::TypeLookup;
     use rtemis_r8::table::reshape::unpivot::{PlanCall, UnpivotChanges, dry_run, explain};
@@ -2899,7 +2901,12 @@ fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         threads: 1,
     };
     let want = &case["expect"];
-    let dried = dry_run(rtemis_r8::access::Json::new(input), def, &call);
+    let dried = dry_run(
+        rtemis_r8::access::Json::new(input),
+        def,
+        &call,
+        &rtemis_r8::problem::Neutral,
+    );
     let info = PlanCall {
         x: &ty,
         host: "r",
@@ -3037,7 +3044,7 @@ fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                     .iter()
                     .enumerate()
                     .map(|(i, c)| {
-                        let t = u.meta.stored_type(i).map(notation);
+                        let t = u.meta.stored_type(i).map(neutral);
                         (c.name.clone(), serde_json::json!(t))
                     })
                     .collect();
@@ -3126,7 +3133,6 @@ fn memory_limit(options: &Value) -> rtemis_r8::memory::MemoryLimit {
 
 fn run_pivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::diagnostic::Refusal;
-    use rtemis_r8::ir::notation::notation;
     use rtemis_r8::ir::{FieldType, Logic, TypeDef};
     use rtemis_r8::rules::TypeLookup;
     use rtemis_r8::table::NONE;
@@ -3199,7 +3205,7 @@ fn run_pivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         PivotError::Aggregates(e) => format!("aggregates: {e:?}"),
     };
     let want = &case["expect"];
-    let dried = dry_run(x, def, &call, fill, docs);
+    let dried = dry_run(x, def, &call, fill, docs, &rtemis_r8::problem::Neutral);
     let info = PlanCall {
         x: &ty,
         host: "r",
@@ -3324,7 +3330,7 @@ fn run_pivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                     .iter()
                     .enumerate()
                     .map(|(i, c)| {
-                        let t = p.meta.stored_type(i).map(notation);
+                        let t = p.meta.stored_type(i).map(neutral);
                         (c.name.clone(), serde_json::json!(t))
                     })
                     .collect();
@@ -3537,7 +3543,7 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
                     .columns
                     .iter()
                     .map(|c| {
-                        let text = c.ty.as_ref().map(rtemis_r8::ir::notation::notation);
+                        let text = c.ty.as_ref().map(neutral);
                         (c.name.to_string(), serde_json::json!(text))
                     })
                     .collect();
@@ -3686,7 +3692,7 @@ fn run_update(
         Ok(d) => DocumentSet::from(vec![d]),
         Err(e) => return Some(format!("the input does not read: {e}")),
     };
-    let mut got: Vec<Value> = changes(&ty, &read, &registered)
+    let mut got: Vec<Value> = changes(&ty, &read, &registered, &rtemis_r8::problem::Neutral)
         .iter()
         .map(|c| {
             let effect = match c.effect {

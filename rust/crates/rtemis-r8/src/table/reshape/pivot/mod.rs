@@ -51,7 +51,6 @@ use std::sync::Arc;
 use crate::access::{Access, ColumnFacts};
 use crate::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use crate::diagnostic::tables::Check;
-use crate::ir::notation::notation;
 use crate::ir::{FieldType, Logic, TableDef};
 use crate::memory::{
     Budget, GROUPING, MemoryLimit, MemoryShare, Need, bytes, cell_bytes, try_vec, try_with_capacity,
@@ -337,16 +336,18 @@ pub fn pivot<'a, A: Access<'a>>(
 
 /// The description of the result that [`pivot()`] gives, without a cell of a
 /// new column, or its refusal: the same checks, which read the id columns and
-/// the names column. spec: R8/reshape#the-dry-run
+/// the names column. The types are in the notation of `s`.
+/// spec: R8/reshape#the-dry-run
 pub fn dry_run<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
     call: &Pivot<'_>,
     fill: Option<A>,
     lookup: &dyn TypeLookup,
+    s: &dyn crate::problem::Syntax,
 ) -> Result<PivotChanges, PivotError> {
     let c = check(x, x_def, call, fill, lookup, &mut ())?;
-    Ok(dry_run::describe(&c, x, x_def))
+    Ok(dry_run::describe(&c, x, x_def, s))
 }
 
 /// The plan of the pivot that [`pivot()`] gives, every node `pending`, or its
@@ -1169,7 +1170,7 @@ fn check<'a, A: Access<'a>>(
         _ => {
             return Err(PivotRefusal::NamesType {
                 name: names_key.name.clone(),
-                ty: notation(&names_key.ty),
+                ty: Box::new(names_key.ty.clone()),
                 kind: names_kind,
             }
             .into());
@@ -1183,7 +1184,7 @@ fn check<'a, A: Access<'a>>(
         if ColumnKind::of(&key.ty).is_none() {
             return Err(PivotRefusal::ValueType {
                 name: key.name.clone(),
-                ty: notation(&key.ty),
+                ty: Box::new(key.ty.clone()),
             }
             .into());
         }

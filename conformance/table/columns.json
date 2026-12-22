@@ -131,7 +131,7 @@
           {
             "name": "Age (years)",
             "base_type": "integer",
-            "type": "optional integer",
+            "type": "integer or null",
             "unit": null,
             "description": null,
             "of": null,
@@ -200,7 +200,7 @@
           {
             "name": "g",
             "base_type": "factor",
-            "type": "optional factor {\"a\", \"b\"}",
+            "type": "factor {\"a\", \"b\"} or null",
             "unit": null,
             "description": null,
             "of": null,
@@ -311,7 +311,7 @@
           {
             "name": "n",
             "base_type": "integer",
-            "type": "optional integer",
+            "type": "integer or null",
             "unit": null,
             "description": null,
             "of": null,

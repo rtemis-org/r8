@@ -145,7 +145,7 @@
           }
         ],
         "stored_types": [
-          "optional double [-Inf, Inf] or NaN"
+          "double [-Inf, Inf], NaN, or null"
         ],
         "keeps_identity": true,
         "types": [
@@ -234,7 +234,7 @@
           }
         ],
         "stored_types": [
-          "optional double [-Inf, Inf] or NaN"
+          "double [-Inf, Inf], NaN, or null"
         ],
         "keeps_identity": false,
         "types": [
@@ -311,7 +311,7 @@
           }
         ],
         "stored_types": [
-          "optional double [-Inf, Inf] or NaN"
+          "double [-Inf, Inf], NaN, or null"
         ],
         "keeps_identity": false,
         "types": [
@@ -395,7 +395,7 @@
           }
         ],
         "stored_types": [
-          "optional double [-Inf, Inf] or NaN"
+          "double [-Inf, Inf], NaN, or null"
         ],
         "keeps_identity": true,
         "types": [
@@ -471,7 +471,7 @@
           }
         ],
         "stored_types": [
-          "optional double [-Inf, Inf] or NaN"
+          "double [-Inf, Inf], NaN, or null"
         ],
         "keeps_identity": false,
         "types": [
@@ -703,7 +703,7 @@
           }
         ],
         "stored_types": [
-          "optional double [-Inf, Inf] or NaN"
+          "double [-Inf, Inf], NaN, or null"
         ],
         "keeps_identity": false,
         "types": [

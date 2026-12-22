@@ -96,7 +96,7 @@ pub fn argument_missing(
     let relation = Relation::CallArgumentMissing {
         function: generic,
         parameter: parameter.to_string(),
-        notation: ty.map(crate::ir::notation::notation),
+        notation: ty.map(|t| crate::ir::notation::notation(t, s)),
         description: description.to_string(),
     };
     Some(super::Diagnostic::refusal(&relation, s))

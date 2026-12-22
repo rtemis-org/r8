@@ -1896,12 +1896,15 @@ fn r8_argument_rules(fun: &str, values: List) -> Result<Robj> {
 fn r8_type_notation(r#type: Robj) -> Result<String> {
     let ty: FieldType = crate::irde::from_r(unsafe { r#type.get() })
         .map_err(|e| Error::Other(format!("the type does not read: {e}")))?;
-    Ok(rtemis_r8::ir::notation::notation(&ty))
+    Ok(rtemis_r8::ir::notation::notation(
+        &ty,
+        &rtemis_r8::problem::RSyntax,
+    ))
 }
 
 /// A notation as the console shows it, without the backticks of its names.
 fn plain_notation(t: &FieldType) -> String {
-    rtemis_r8::ir::notation::notation(t).replace('`', "")
+    rtemis_r8::ir::notation::notation(t, &rtemis_r8::problem::RSyntax).replace('`', "")
 }
 
 /// The element type of the `type_vec()` form that declares the dispatched

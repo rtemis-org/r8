@@ -113,7 +113,7 @@ fn fix_of(
     let call = |t: &crate::ir::FieldType| {
         crate::diagnostic::call::field_type(t).map(|d| {
             crate::diagnostic::call::suggested(d)
-                .map_or_else(|| crate::ir::notation::notation(t), |d| s.call(&d))
+                .map_or_else(|| crate::ir::notation::notation(t, s), |d| s.call(&d))
         })
     };
     match p? {
@@ -148,7 +148,7 @@ fn fix_of(
             ))
         }
         Problem::ColumnType { held, computed } => {
-            let held = crate::ir::notation::notation(held);
+            let held = crate::ir::notation::notation(held, s);
             let written = crate::diagnostic::call::field_type(computed)?;
             Some(match crate::diagnostic::call::suggested(written) {
                 Some(c) => format!(
@@ -157,7 +157,7 @@ fn fix_of(
                 ),
                 None => format!(
                     "give {subject} an expression of {held}, or state its new type, {}, in `calc(expr, type = )`",
-                    crate::ir::notation::notation(computed)
+                    crate::ir::notation::notation(computed, s)
                 ),
             })
         }
@@ -440,6 +440,7 @@ impl Item {
             Problem::Quoted { text, withheld } => {
                 item.expected = crate::problem::quoted(text, withheld, s).to_string();
             }
+            Problem::Typed(p) => item.expected = p.text(s),
             // A computed field's fault or error of evaluation.
             Problem::Rule(_) | Problem::Evaluation(_) => {
                 item.expected = problem.sentence(&[], None, None, None, s);
@@ -1256,7 +1257,7 @@ mod tests {
             Item::of(&one, &crate::problem::RSyntax).fix,
             Some(format!(
                 "declare `site` as {} for several values",
-                crate::ir::notation::notation(&vec)
+                crate::ir::notation::notation(&vec, &crate::problem::RSyntax)
             ))
         );
         let held = FieldType::Integer(Default::default());
@@ -1274,8 +1275,8 @@ mod tests {
             Item::of(&changed, &crate::problem::RSyntax).fix,
             Some(format!(
                 "give `site` an expression of {}, or state its new type, {}, in `calc(expr, type = )`",
-                crate::ir::notation::notation(&held),
-                crate::ir::notation::notation(&factor)
+                crate::ir::notation::notation(&held, &crate::problem::RSyntax),
+                crate::ir::notation::notation(&factor, &crate::problem::RSyntax)
             ))
         );
     }

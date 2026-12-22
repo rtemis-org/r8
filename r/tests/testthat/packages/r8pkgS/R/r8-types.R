@@ -108,7 +108,7 @@ peak <- R8::generic(
 #' The generic `pkgs::side`, declared in Rust.
 #'
 #' @param x A value, whose type selects the method.
-#' @return The result of the method: optional double.
+#' @return The result of the method: double or NA.
 #' @export
 side <- R8::generic(
   "side",

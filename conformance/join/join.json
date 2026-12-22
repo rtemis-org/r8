@@ -599,12 +599,12 @@
           ]
         },
         "types": {
-          "patient_id": "optional integer",
-          "sbp": "optional double",
-          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-          "day": "optional date",
-          "sex": "optional factor {\"f\", \"m\"}",
-          "age": "optional integer"
+          "patient_id": "integer or null",
+          "sbp": "double or null",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+          "day": "date or null",
+          "sex": "factor {\"f\", \"m\"} or null",
+          "age": "integer or null"
         },
         "keeps_type": false,
         "messages": [
@@ -618,32 +618,32 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "kept",
-              "type": "optional integer",
-              "type_to": "optional integer"
+              "type": "integer or null",
+              "type_to": "integer or null"
             },
             {
               "table": "x",
               "column": "sbp",
               "to": "sbp",
               "change": "kept",
-              "type": "optional double",
-              "type_to": "optional double"
+              "type": "double or null",
+              "type_to": "double or null"
             },
             {
               "table": "x",
               "column": "ward",
               "to": "ward",
               "change": "kept",
-              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null"
             },
             {
               "table": "x",
               "column": "day",
               "to": "day",
               "change": "kept",
-              "type": "optional date",
-              "type_to": "optional date"
+              "type": "date or null",
+              "type_to": "date or null"
             },
             {
               "table": "y",
@@ -651,7 +651,7 @@
               "to": "patient_id",
               "change": "merged",
               "type": "integer",
-              "type_to": "optional integer"
+              "type_to": "integer or null"
             },
             {
               "table": "y",
@@ -659,7 +659,7 @@
               "to": "sex",
               "change": "retyped",
               "type": "factor {\"f\", \"m\"}",
-              "type_to": "optional factor {\"f\", \"m\"}"
+              "type_to": "factor {\"f\", \"m\"} or null"
             },
             {
               "table": "y",
@@ -667,7 +667,7 @@
               "to": "age",
               "change": "retyped",
               "type": "integer",
-              "type_to": "optional integer"
+              "type_to": "integer or null"
             }
           ],
           "by_default": false,
@@ -787,10 +787,10 @@
           ]
         },
         "types": {
-          "patient_id": "optional integer",
-          "sbp": "optional double",
-          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-          "day": "optional date",
+          "patient_id": "integer or null",
+          "sbp": "double or null",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+          "day": "date or null",
           "sex": "factor {\"f\", \"m\"}",
           "age": "integer"
         },
@@ -910,10 +910,10 @@
           ]
         },
         "types": {
-          "patient_id": "optional integer",
-          "sbp": "optional double",
-          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-          "day": "optional date",
+          "patient_id": "integer or null",
+          "sbp": "double or null",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+          "day": "date or null",
           "sex": "factor {\"f\", \"m\"}",
           "age": "integer"
         },
@@ -927,32 +927,32 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "kept",
-              "type": "optional integer",
-              "type_to": "optional integer"
+              "type": "integer or null",
+              "type_to": "integer or null"
             },
             {
               "table": "x",
               "column": "sbp",
               "to": "sbp",
               "change": "kept",
-              "type": "optional double",
-              "type_to": "optional double"
+              "type": "double or null",
+              "type_to": "double or null"
             },
             {
               "table": "x",
               "column": "ward",
               "to": "ward",
               "change": "kept",
-              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null"
             },
             {
               "table": "x",
               "column": "day",
               "to": "day",
               "change": "kept",
-              "type": "optional date",
-              "type_to": "optional date"
+              "type": "date or null",
+              "type_to": "date or null"
             },
             {
               "table": "y",
@@ -960,7 +960,7 @@
               "to": "patient_id",
               "change": "merged",
               "type": "integer",
-              "type_to": "optional integer"
+              "type_to": "integer or null"
             },
             {
               "table": "y",
@@ -1108,12 +1108,12 @@
           ]
         },
         "types": {
-          "patient_id": "optional integer",
-          "sbp": "optional double",
-          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-          "day": "optional date",
-          "sex": "optional factor {\"f\", \"m\"}",
-          "age": "optional integer"
+          "patient_id": "integer or null",
+          "sbp": "double or null",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+          "day": "date or null",
+          "sex": "factor {\"f\", \"m\"} or null",
+          "age": "integer or null"
         },
         "keeps_type": false,
         "messages": [
@@ -1215,10 +1215,10 @@
           ]
         },
         "types": {
-          "patient_id": "optional integer",
-          "sbp": "optional double",
-          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-          "day": "optional date"
+          "patient_id": "integer or null",
+          "sbp": "double or null",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+          "day": "date or null"
         },
         "keeps_type": true,
         "messages": [],
@@ -1230,32 +1230,32 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "kept",
-              "type": "optional integer",
-              "type_to": "optional integer"
+              "type": "integer or null",
+              "type_to": "integer or null"
             },
             {
               "table": "x",
               "column": "sbp",
               "to": "sbp",
               "change": "kept",
-              "type": "optional double",
-              "type_to": "optional double"
+              "type": "double or null",
+              "type_to": "double or null"
             },
             {
               "table": "x",
               "column": "ward",
               "to": "ward",
               "change": "kept",
-              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null"
             },
             {
               "table": "x",
               "column": "day",
               "to": "day",
               "change": "kept",
-              "type": "optional date",
-              "type_to": "optional date"
+              "type": "date or null",
+              "type_to": "date or null"
             },
             {
               "table": "y",
@@ -1510,10 +1510,10 @@
           ]
         },
         "types": {
-          "patient_id": "optional integer",
-          "sbp": "optional double",
-          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-          "day": "optional date"
+          "patient_id": "integer or null",
+          "sbp": "double or null",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+          "day": "date or null"
         },
         "keeps_type": true,
         "messages": []
@@ -1578,8 +1578,8 @@
           ]
         },
         "types": {
-          "patient_id": "optional integer",
-          "sbp": "optional double",
+          "patient_id": "integer or null",
+          "sbp": "double or null",
           "age": "integer"
         },
         "keeps_type": false,
@@ -1703,9 +1703,9 @@
           "patient_id": "integer",
           "sex": "factor {\"f\", \"m\"}",
           "age": "integer",
-          "sbp": "optional double",
-          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-          "day": "optional date"
+          "sbp": "double or null",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+          "day": "date or null"
         },
         "keeps_type": false,
         "messages": [],
@@ -1741,7 +1741,7 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "merged",
-              "type": "optional integer",
+              "type": "integer or null",
               "type_to": "integer"
             },
             {
@@ -1749,24 +1749,24 @@
               "column": "sbp",
               "to": "sbp",
               "change": "kept",
-              "type": "optional double",
-              "type_to": "optional double"
+              "type": "double or null",
+              "type_to": "double or null"
             },
             {
               "table": "y",
               "column": "ward",
               "to": "ward",
               "change": "kept",
-              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null"
             },
             {
               "table": "y",
               "column": "day",
               "to": "day",
               "change": "kept",
-              "type": "optional date",
-              "type_to": "optional date"
+              "type": "date or null",
+              "type_to": "date or null"
             }
           ],
           "by_default": false,
@@ -2156,11 +2156,11 @@
           ]
         },
         "types": {
-          "patient_id": "optional integer",
-          "sbp": "optional double",
-          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-          "day": "optional date",
-          "value": "optional double"
+          "patient_id": "integer or null",
+          "sbp": "double or null",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+          "day": "date or null",
+          "value": "double or null"
         },
         "keeps_type": false,
         "messages": [],
@@ -2418,11 +2418,11 @@
           ]
         },
         "types": {
-          "patient_id": "optional integer",
-          "sbp": "optional double",
-          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-          "day": "optional date",
-          "floor": "optional integer"
+          "patient_id": "integer or null",
+          "sbp": "double or null",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+          "day": "date or null",
+          "floor": "integer or null"
         },
         "keeps_type": false,
         "messages": [],
@@ -2434,48 +2434,48 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "kept",
-              "type": "optional integer",
-              "type_to": "optional integer"
+              "type": "integer or null",
+              "type_to": "integer or null"
             },
             {
               "table": "x",
               "column": "sbp",
               "to": "sbp",
               "change": "kept",
-              "type": "optional double",
-              "type_to": "optional double"
+              "type": "double or null",
+              "type_to": "double or null"
             },
             {
               "table": "x",
               "column": "ward",
               "to": "ward",
               "change": "kept",
-              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null"
             },
             {
               "table": "x",
               "column": "day",
               "to": "day",
               "change": "kept",
-              "type": "optional date",
-              "type_to": "optional date"
+              "type": "date or null",
+              "type_to": "date or null"
             },
             {
               "table": "y",
               "column": "name",
               "to": "ward",
               "change": "merged",
-              "type": "optional character",
-              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+              "type": "character or null",
+              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null"
             },
             {
               "table": "y",
               "column": "floor",
               "to": "floor",
               "change": "kept",
-              "type": "optional integer",
-              "type_to": "optional integer"
+              "type": "integer or null",
+              "type_to": "integer or null"
             }
           ],
           "by_default": false,
@@ -2799,11 +2799,11 @@
           ]
         },
         "types": {
-          "patient_id": "optional integer",
-          "sbp": "optional double",
-          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-          "day": "optional date",
-          "head": "optional character"
+          "patient_id": "integer or null",
+          "sbp": "double or null",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+          "day": "date or null",
+          "head": "character or null"
         },
         "keeps_type": false,
         "messages": []
@@ -2971,11 +2971,11 @@
           ]
         },
         "types": {
-          "patient_id": "optional integer",
-          "sbp": "optional double",
-          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-          "day": "optional date",
-          "head": "optional character"
+          "patient_id": "integer or null",
+          "sbp": "double or null",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+          "day": "date or null",
+          "head": "character or null"
         },
         "keeps_type": false,
         "messages": []
@@ -3079,11 +3079,11 @@
           ]
         },
         "types": {
-          "patient_id": "optional integer",
-          "sbp": "optional double",
-          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-          "day": "optional date",
-          "label": "optional character"
+          "patient_id": "integer or null",
+          "sbp": "double or null",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+          "day": "date or null",
+          "label": "character or null"
         },
         "keeps_type": false,
         "messages": [],
@@ -3095,48 +3095,48 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "kept",
-              "type": "optional integer",
-              "type_to": "optional integer"
+              "type": "integer or null",
+              "type_to": "integer or null"
             },
             {
               "table": "x",
               "column": "sbp",
               "to": "sbp",
               "change": "kept",
-              "type": "optional double",
-              "type_to": "optional double"
+              "type": "double or null",
+              "type_to": "double or null"
             },
             {
               "table": "x",
               "column": "ward",
               "to": "ward",
               "change": "kept",
-              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null"
             },
             {
               "table": "x",
               "column": "day",
               "to": "day",
               "change": "kept",
-              "type": "optional date",
-              "type_to": "optional date"
+              "type": "date or null",
+              "type_to": "date or null"
             },
             {
               "table": "y",
               "column": "patient_id",
               "to": "patient_id",
               "change": "merged",
-              "type": "optional double or NaN",
-              "type_to": "optional integer"
+              "type": "double, NaN, or null",
+              "type_to": "integer or null"
             },
             {
               "table": "y",
               "column": "label",
               "to": "label",
               "change": "kept",
-              "type": "optional character",
-              "type_to": "optional character"
+              "type": "character or null",
+              "type_to": "character or null"
             }
           ],
           "by_default": false,
@@ -3280,9 +3280,9 @@
           ]
         },
         "types": {
-          "patient_id": "optional double or NaN",
-          "label": "optional character",
-          "label_y": "optional character"
+          "patient_id": "double, NaN, or null",
+          "label": "character or null",
+          "label_y": "character or null"
         },
         "keeps_type": false,
         "messages": []
@@ -3665,11 +3665,11 @@
           ]
         },
         "types": {
-          "patient_id": "optional integer",
-          "sbp": "optional double",
-          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-          "day": "optional date",
-          "sbp_r": "optional double"
+          "patient_id": "integer or null",
+          "sbp": "double or null",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+          "day": "date or null",
+          "sbp_r": "double or null"
         },
         "keeps_type": false,
         "messages": [],
@@ -3681,48 +3681,48 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "kept",
-              "type": "optional integer",
-              "type_to": "optional integer"
+              "type": "integer or null",
+              "type_to": "integer or null"
             },
             {
               "table": "x",
               "column": "sbp",
               "to": "sbp",
               "change": "kept",
-              "type": "optional double",
-              "type_to": "optional double"
+              "type": "double or null",
+              "type_to": "double or null"
             },
             {
               "table": "x",
               "column": "ward",
               "to": "ward",
               "change": "kept",
-              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null"
             },
             {
               "table": "x",
               "column": "day",
               "to": "day",
               "change": "kept",
-              "type": "optional date",
-              "type_to": "optional date"
+              "type": "date or null",
+              "type_to": "date or null"
             },
             {
               "table": "y",
               "column": "patient_id",
               "to": "patient_id",
               "change": "merged",
-              "type": "optional integer",
-              "type_to": "optional integer"
+              "type": "integer or null",
+              "type_to": "integer or null"
             },
             {
               "table": "y",
               "column": "sbp",
               "to": "sbp_r",
               "change": "renamed",
-              "type": "optional double",
-              "type_to": "optional double"
+              "type": "double or null",
+              "type_to": "double or null"
             }
           ],
           "by_default": false,
@@ -4306,12 +4306,12 @@
           ]
         },
         "types": {
-          "patient_id": "optional integer",
-          "sbp": "optional double",
-          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-          "day": "optional date",
-          "sex": "optional factor {\"f\", \"m\"}",
-          "age": "optional integer"
+          "patient_id": "integer or null",
+          "sbp": "double or null",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+          "day": "date or null",
+          "sex": "factor {\"f\", \"m\"} or null",
+          "age": "integer or null"
         },
         "keeps_type": false,
         "messages": [
@@ -4326,32 +4326,32 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "kept",
-              "type": "optional integer",
-              "type_to": "optional integer"
+              "type": "integer or null",
+              "type_to": "integer or null"
             },
             {
               "table": "x",
               "column": "sbp",
               "to": "sbp",
               "change": "kept",
-              "type": "optional double",
-              "type_to": "optional double"
+              "type": "double or null",
+              "type_to": "double or null"
             },
             {
               "table": "x",
               "column": "ward",
               "to": "ward",
               "change": "kept",
-              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null"
             },
             {
               "table": "x",
               "column": "day",
               "to": "day",
               "change": "kept",
-              "type": "optional date",
-              "type_to": "optional date"
+              "type": "date or null",
+              "type_to": "date or null"
             },
             {
               "table": "y",
@@ -4359,7 +4359,7 @@
               "to": "patient_id",
               "change": "merged",
               "type": "integer",
-              "type_to": "optional integer"
+              "type_to": "integer or null"
             },
             {
               "table": "y",
@@ -4367,7 +4367,7 @@
               "to": "sex",
               "change": "retyped",
               "type": "factor {\"f\", \"m\"}",
-              "type_to": "optional factor {\"f\", \"m\"}"
+              "type_to": "factor {\"f\", \"m\"} or null"
             },
             {
               "table": "y",
@@ -4375,7 +4375,7 @@
               "to": "age",
               "change": "retyped",
               "type": "integer",
-              "type_to": "optional integer"
+              "type_to": "integer or null"
             }
           ],
           "by_default": true,
@@ -4632,11 +4632,11 @@
           ]
         },
         "types": {
-          "patient_id": "optional integer",
-          "sbp": "optional double",
-          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
-          "day": "optional date",
-          "value": "optional double"
+          "patient_id": "integer or null",
+          "sbp": "double or null",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
+          "day": "date or null",
+          "value": "double or null"
         },
         "keeps_type": false,
         "messages": [

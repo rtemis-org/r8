@@ -316,7 +316,7 @@ test_that("r8to_raven() of a named list makes the columns of a raven", {
     as.list(r8columns(r)[c("name", "type")]),
     list(
       name = c("ratio", "grade"),
-      type = c("optional double", "factor of any levels")
+      type = c("double or NA", "factor of any levels")
     )
   )
   expect_identical(names(r8rules(r)), "POSITIVE")
@@ -990,8 +990,8 @@ test_that("the columns of a table have units and descriptions", {
   expect_identical(
     r8columns(r8to_raven(iris))$type,
     c(
-      rep("optional double [-Inf, Inf] or NaN", 4L),
-      "optional factor {\"setosa\", \"versicolor\", \"virginica\"}"
+      rep("double [-Inf, Inf], NaN, or NA", 4L),
+      "factor {\"setosa\", \"versicolor\", \"virginica\"} or NA"
     )
   )
   r <- r8to_raven(v)
@@ -2061,7 +2061,7 @@ test_that("r8schema() of a table gives its columns, which declare a table type",
     expect_s3_class(r8convert(d, Iris), "schema1::Iris")
     expect_identical(r8schema(Iris), Iris)
     expect_true(
-      "  Sepal.Length: optional double [-Inf, Inf] or NaN [cm]" %in%
+      "  Sepal.Length: double [-Inf, Inf], NaN, or NA [cm]" %in%
         format(Iris)
     )
     expect_true("    The species." %in% format(Iris))
@@ -2255,7 +2255,7 @@ test_that("a table holds no row names, and r8to_raven() keeps or drops them", {
 
 test_that("a raven's column of doubles admits Inf and NaN", {
   d <- data.frame(ratio = c(1, Inf, NaN), b = c(2, 3, 4))
-  permissive <- "optional double [-Inf, Inf] or NaN"
+  permissive <- "double [-Inf, Inf], NaN, or NA"
   r <- r8to_raven(d)
   expect_identical(r$ratio, d$ratio)
   expect_identical(r8columns(r)[["type"]], rep(permissive, 2L))
@@ -2330,7 +2330,7 @@ test_that("a raven's column of doubles admits Inf and NaN", {
 
 test_that("a raven keeps a column type that says less than its vector's", {
   d <- data.frame(ratio = c(1, Inf, NaN), b = c(2, 3, 4))
-  permissive <- "optional double [-Inf, Inf] or NaN"
+  permissive <- "double [-Inf, Inf], NaN, or NA"
   # A type that says less refuses them; operations, documents, saved values,
   # and the hash keep it.
   finite <- list(ratio = type_double(na = TRUE))
@@ -2339,8 +2339,8 @@ test_that("a raven keeps a column type that says less than its vector's", {
     data.frame(ratio = c(1, NA, 3), b = c(2, 3, 4)),
     types = finite
   )
-  expect_identical(r8columns(f)[["type"]], c("optional double", permissive))
-  expect_identical(r8columns(f[2:3, ])[["type"]][[1L]], "optional double")
+  expect_identical(r8columns(f)[["type"]], c("double or NA", permissive))
+  expect_identical(r8columns(f[2:3, ])[["type"]][[1L]], "double or NA")
   expect_true(r8equal(r8from_json(R8::Raven, r8to_json(f)), f))
   expect_true(r8equal(unserialize(serialize(f, NULL)), f))
   plain <- Raven(ratio = c(1, NA, 3), b = c(2, 3, 4))

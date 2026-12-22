@@ -244,7 +244,7 @@ test_that("the keys of a summary keep their types, as the id columns of a pivot 
   ch <- as.data.frame(d$columns)
   cs <- r8columns(s)
   expect_identical(ch$type_to[match(cs$name, ch$to)], cs$type)
-  expect_identical(cs$type[[1L]], "optional character")
+  expect_identical(cs$type[[1L]], "character or NA")
 })
 
 test_that("a summary by many keys finds each by its name and keeps its type and facts", {
@@ -263,7 +263,7 @@ test_that("a summary by many keys finds each by its name and keeps its type and 
   expect_identical(cs$name, c(keys, "n"))
   expect_identical(
     cs$type[match(c("c2", "c38"), cs$name)],
-    c("double [0, Inf)", "optional double [-Inf, Inf] or NaN")
+    c("double [0, Inf)", "double [-Inf, Inf], NaN, or NA")
   )
   expect_identical(cs$unit[match("c4", cs$name)], "kg")
   expect_identical(cs$description[[1L]], "Last")
@@ -1628,7 +1628,7 @@ test_that("a column of numbers computed on several threads is the column of one 
   expect_identical(e4$e, exp(w * 10))
   expect_identical(
     r8columns(e4)$type[[4L]],
-    "optional double [-Inf, Inf] or NaN"
+    "double [-Inf, Inf], NaN, or NA"
   )
 })
 

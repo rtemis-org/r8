@@ -163,6 +163,7 @@ pub(super) fn describe<'a, A: Access<'a>>(
     (x, x_def, x_type): (A, &TableDef, &str),
     (y, y_def): (A, &TableDef),
     call: &super::Join<'_>,
+    s: &dyn crate::problem::Syntax,
 ) -> Result<JoinChanges, super::JoinRefusal> {
     let Matched {
         xs,
@@ -185,7 +186,7 @@ pub(super) fn describe<'a, A: Access<'a>>(
     let types_of = |t: A, def: &TableDef| -> Vec<(String, String)> {
         typed_columns(&def.columns, def.open, t)
             .into_iter()
-            .map(|c| (c.name.into_owned(), notation(&c.ty)))
+            .map(|c| (c.name.into_owned(), notation(&c.ty, s)))
             .collect()
     };
     let (x_types, y_types) = (types_of(x, x_def), types_of(y, y_def));
@@ -213,7 +214,7 @@ pub(super) fn describe<'a, A: Access<'a>>(
             .changes
             .iter()
             .find(|c| c.name == name)
-            .map(|c| notation(&c.to))
+            .map(|c| notation(&c.to, s))
             .or_else(|| before.clone())
     };
     let mut out = Vec::with_capacity(xs.names.len() + ys.names.len());
@@ -312,8 +313,8 @@ pub(super) fn describe<'a, A: Access<'a>>(
         .map(|(a, b)| JoinKey {
             x: a.name.clone(),
             y: b.name.clone(),
-            type_x: notation(&a.ty),
-            type_y: notation(&b.ty),
+            type_x: notation(&a.ty, s),
+            type_y: notation(&b.ty, s),
         })
         .collect();
     Ok(JoinChanges {

@@ -477,7 +477,8 @@ pub fn join<'a, A: Access<'a>>(
 /// The dry run of the join that [`join()`] gives: the same keys, matches, and
 /// checks, which refuse as the join refuses, and the description of the
 /// result in place of its rows ([`JoinChanges`]), whose type is `x_type`, the
-/// qualified name of the type of `x`, where the result keeps it.
+/// qualified name of the type of `x`, where the result keeps it. The types are
+/// in the notation of `s`.
 /// spec: R8/joins#the-dry-run
 pub fn dry_run<'a, A: Access<'a>>(
     x: A,
@@ -486,9 +487,10 @@ pub fn dry_run<'a, A: Access<'a>>(
     y: A,
     y_def: &TableDef,
     call: &Join<'_>,
+    s: &dyn crate::problem::Syntax,
 ) -> Result<JoinChanges, JoinRefusal> {
     run(x, x_def, y, y_def, call, &mut (), |m, _| {
-        dry_run::describe(m, (x, x_def, x_type), (y, y_def), call)
+        dry_run::describe(m, (x, x_def, x_type), (y, y_def), call, s)
     })?
 }
 
@@ -1049,7 +1051,7 @@ fn ordered_kinds<'a, A: Access<'a>>(
             let kind = ColumnKind::of(&c.ty).ok_or_else(|| JoinRefusal::KeyType {
                 table: side,
                 name: c.name.clone(),
-                ty: crate::ir::notation::notation(&c.ty),
+                ty: Box::new(c.ty.clone()),
             })?;
             if matches!(Family::of(kind), Family::Logical | Family::Label) {
                 return Err(JoinRefusal::OrderedType {
@@ -1461,7 +1463,7 @@ fn pairs_of<'a, A: Access<'a>>(
         ColumnKind::of(&c.ty).ok_or_else(|| JoinRefusal::KeyType {
             table: side,
             name: c.name.clone(),
-            ty: crate::ir::notation::notation(&c.ty),
+            ty: Box::new(c.ty.clone()),
         })
     };
     let mut out = Vec::with_capacity(xs.keys.len());
@@ -1849,7 +1851,7 @@ mod tests {
         j.table
             .meta
             .stored_type(i)
-            .map(crate::ir::notation::notation)
+            .map(|t| crate::ir::notation::notation(t, &crate::problem::Neutral))
     }
 
     #[test]
@@ -1910,7 +1912,7 @@ mod tests {
         let j = typed_join(true, How::Left, MustMatch::None);
         assert_eq!(stored(&j, 0), None);
         assert_eq!(stored(&j, 1), None);
-        assert_eq!(stored(&j, 2).as_deref(), Some("optional double [0, Inf)"));
+        assert_eq!(stored(&j, 2).as_deref(), Some("double [0, Inf) or null"));
         // `must_match` of `x` leaves no row of `x` alone.
         let (x, _, y, yv) = typed(false);
         let xv = json!({"$length": 2, "id": [3, 1], "age": [60, 40]});
@@ -1923,11 +1925,11 @@ mod tests {
         let j = join(Json::new(&xv), &x, Json::new(&yv), &y, &c).unwrap();
         assert_eq!(stored(&j, 2).as_deref(), Some("double [0, Inf)"));
         // A full join fills both tables; its key holds the union of the keys'
-        // types, the optional integer of `y` without the bound of `x`.
+        // types, the integer or null of `y` without the bound of `x`.
         let j = typed_join(true, How::Full, MustMatch::None);
         assert_eq!(stored(&j, 0), None);
-        assert_eq!(stored(&j, 1).as_deref(), Some("optional integer [0, Inf)"));
-        assert_eq!(stored(&j, 2).as_deref(), Some("optional double [0, Inf)"));
+        assert_eq!(stored(&j, 1).as_deref(), Some("integer [0, Inf) or null"));
+        assert_eq!(stored(&j, 2).as_deref(), Some("double [0, Inf) or null"));
         // An inner join fills neither; a raven stores the declared types.
         let j = typed_join(false, How::Inner, MustMatch::None);
         assert!(!j.table.keeps_type);
@@ -2024,8 +2026,8 @@ mod tests {
                         "{} {}: {} to {}",
                         c.table.map_or("key", Side::name),
                         c.name,
-                        crate::ir::notation::notation(&c.from),
-                        crate::ir::notation::notation(&c.to)
+                        crate::ir::notation::notation(&c.from, &crate::problem::Neutral),
+                        crate::ir::notation::notation(&c.to, &crate::problem::Neutral)
                     )
                 })
                 .collect()
@@ -2034,7 +2036,7 @@ mod tests {
         let j = typed_join(true, How::Left, MustMatch::None);
         assert_eq!(
             listed(&j),
-            ["y crp: double [0, Inf) to optional double [0, Inf)"]
+            ["y crp: double [0, Inf) to double [0, Inf) or null"]
         );
         assert_eq!(j.table.types.x_unmatched, 1);
         // A full join changes the key, which takes the lab of patient 9, and
@@ -2043,9 +2045,9 @@ mod tests {
         assert_eq!(
             listed(&j),
             [
-                "key id: integer [1, Inf) to optional integer",
-                "x age: integer [0, Inf) to optional integer [0, Inf)",
-                "y crp: double [0, Inf) to optional double [0, Inf)",
+                "key id: integer [1, Inf) to integer or null",
+                "x age: integer [0, Inf) to integer [0, Inf) or null",
+                "y crp: double [0, Inf) to double [0, Inf) or null",
             ]
         );
         // An inner join, and a join whose `must_match` leaves no row alone,
@@ -2818,10 +2820,18 @@ mod tests {
         assert_eq!((missing.count, &missing.rows), (1, &vec![2]));
         // The dry run counts the point of `x` and the interval of `y` that
         // miss a value.
-        let o = dry_run(Json::new(&xv), &x, "probe::Doses", Json::new(&yv), &y, &c)
-            .unwrap()
-            .ordered
-            .unwrap();
+        let o = dry_run(
+            Json::new(&xv),
+            &x,
+            "probe::Doses",
+            Json::new(&yv),
+            &y,
+            &c,
+            &crate::problem::Neutral,
+        )
+        .unwrap()
+        .ordered
+        .unwrap();
         assert_eq!(o.condition, "at in [start, end]");
         assert_eq!((o.x_missing, o.y_missing), (1, 1));
         let d = missing.record(&crate::problem::Neutral);
@@ -2972,7 +2982,15 @@ mod tests {
         (x, xv, y, yv): &(TableDef, Value, TableDef, Value),
         c: &Join<'_>,
     ) -> Result<JoinChanges, JoinRefusal> {
-        dry_run(Json::new(xv), x, "probe::X", Json::new(yv), y, c)
+        dry_run(
+            Json::new(xv),
+            x,
+            "probe::X",
+            Json::new(yv),
+            y,
+            c,
+            &crate::problem::Neutral,
+        )
     }
 
     /// The columns of a dry run as lines: table, name, change, name after,
@@ -3002,10 +3020,10 @@ mod tests {
         assert_eq!(
             changed(&d),
             [
-                "x id kept id | optional integer -> optional integer",
-                "x sbp kept sbp | optional double -> optional double",
-                "y id merged id | optional integer -> optional integer",
-                "y age kept age | optional integer -> optional integer",
+                "x id kept id | integer or null -> integer or null",
+                "x sbp kept sbp | double or null -> double or null",
+                "y id merged id | integer or null -> integer or null",
+                "y age kept age | integer or null -> integer or null",
             ]
         );
         assert_eq!(
@@ -3013,8 +3031,8 @@ mod tests {
             [JoinKey {
                 x: "id".into(),
                 y: "id".into(),
-                type_x: "optional integer".into(),
-                type_y: "optional integer".into(),
+                type_x: "integer or null".into(),
+                type_y: "integer or null".into(),
             }]
         );
         assert!(!d.by_default);
@@ -3086,10 +3104,10 @@ mod tests {
         assert_eq!(
             changed(&d),
             [
-                "x id retyped id | integer [1, Inf) -> optional integer",
-                "x age retyped age | integer [0, Inf) -> optional integer [0, Inf)",
-                "y patient merged id | optional integer -> optional integer",
-                "y crp retyped crp | double [0, Inf) -> optional double [0, Inf)",
+                "x id retyped id | integer [1, Inf) -> integer or null",
+                "x age retyped age | integer [0, Inf) -> integer [0, Inf) or null",
+                "y patient merged id | integer or null -> integer or null",
+                "y crp retyped crp | double [0, Inf) -> double [0, Inf) or null",
             ]
         );
         // Patient 2 has no lab, and the lab of patient 9 no patient.
@@ -3423,9 +3441,17 @@ mod tests {
         let (explained, traced) = plans(&c);
         let codes = [
             run(&c).err().map(|r| r.code()),
-            dry_run(Json::new(&xv), &x, "probe::X", Json::new(&yv), &y, &c)
-                .err()
-                .map(|r| r.code()),
+            dry_run(
+                Json::new(&xv),
+                &x,
+                "probe::X",
+                Json::new(&yv),
+                &y,
+                &c,
+                &crate::problem::Neutral,
+            )
+            .err()
+            .map(|r| r.code()),
             explained.err().map(|r| r.code()),
             traced.result.err().map(|r| r.code()),
         ];

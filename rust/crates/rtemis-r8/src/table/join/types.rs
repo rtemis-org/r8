@@ -11,7 +11,7 @@
 //!
 //! ```text
 //! The join changes the types of 2 columns. [join_types]
-//!   `age` of `y`: double [0, Inf) to optional double [0, Inf)
+//!   `age` of `y`: double [0, Inf) to double [0, Inf) or NA
 //!   `id`, a key: integer [1, Inf) to integer [0, Inf)
 //!   1 row of `x` matches no row of `y`, and 2 rows of `y` match no row of `x`.
 //!   Suggestion: r8join(x, y, by, how = "full", must_match = "both") requires every row of both tables to match, and keeps the types
@@ -234,7 +234,7 @@ mod tests {
         let lines: Vec<&str> = detail.lines().collect();
         assert_eq!(lines.len(), 2);
         assert!(lines[0].starts_with("  `age` of `y`: "), "{detail}");
-        assert!(lines[0].contains(" to optional "), "{detail}");
+        assert!(lines[0].ends_with(" or NA"), "{detail}");
         assert_eq!(lines[1], "  1 row of `x` matches no row of `y`.");
         let said: Vec<String> = d.suggestions.iter().map(|g| g.text(&RSyntax)).collect();
         assert!(

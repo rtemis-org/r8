@@ -247,12 +247,12 @@ impl Setting {
     /// The notation of the value's declared type
     /// ([`crate::ir::notation::notation`]), such as `integer [1, Inf), whole
     /// doubles admitted`; a theme is `` theme of `r8theme()` ``.
-    pub fn type_notation(&self) -> String {
+    pub fn type_notation(&self, s: &dyn crate::problem::Syntax) -> String {
         self.argument
             .and_then(crate::arguments::field_type)
             .map_or_else(
                 || "theme of `r8theme()`".to_string(),
-                |t| crate::ir::notation::notation(&t),
+                |t| crate::ir::notation::notation(&t, s),
             )
     }
 
@@ -622,11 +622,15 @@ mod tests {
             }
         }
         assert_eq!(
-            setting("n_threads").unwrap().type_notation(),
+            setting("n_threads")
+                .unwrap()
+                .type_notation(&crate::problem::Neutral),
             "integer [1, Inf), whole doubles admitted"
         );
         assert_eq!(
-            setting("theme").unwrap().type_notation(),
+            setting("theme")
+                .unwrap()
+                .type_notation(&crate::problem::Neutral),
             "theme of `r8theme()`"
         );
     }
@@ -724,7 +728,10 @@ mod tests {
         assert!(detail.ends_with("\n  Direct stores leave the reference counts of the strings below their references, which `SET_STRING_ELT()` keeps. R8 stores strings directly on R 4.6 and earlier, the versions on which it checked the stores, and through `SET_STRING_ELT()` on a newer R. The startup message of `library(R8)` states the setting where it is `\"direct\"` at attach, and no call signals it."));
         let (major, minor) = R_CHECKED;
         assert!(detail.contains(&format!("on R {major}.{minor} and earlier")));
-        assert_eq!(s.type_notation(), "character {\"api\", \"direct\"}");
+        assert_eq!(
+            s.type_notation(&crate::problem::Neutral),
+            "character {\"api\", \"direct\"}"
+        );
     }
 
     #[test]

@@ -424,15 +424,17 @@ fn relation_refusal(r: &rtemis_r8::diagnostic::relations::Relation) -> Robj {
 fn typed_entry(f: SEXP) -> Result<std::result::Result<(CalcEntries, String, Robj), Robj>> {
     let fobj = unsafe { Robj::from_sexp(f) };
     with_declaration(&fobj, |name, def| {
-        Ok(match rtemis_r8::rules::each::map_entry(&name, def) {
-            Ok(expr) => {
-                let functions: Robj = List::from_pairs([(name.as_str(), fobj.clone())]).into();
-                Ok((CalcEntries::of_logic(expr), name, functions))
-            }
-            Err(e) => Err(relation_refusal(
-                &e.relation(name, crate::diagnostic::received_of(f)),
-            )),
-        })
+        Ok(
+            match rtemis_r8::rules::each::map_entry(&name, def, &rtemis_r8::problem::RSyntax) {
+                Ok(expr) => {
+                    let functions: Robj = List::from_pairs([(name.as_str(), fobj.clone())]).into();
+                    Ok((CalcEntries::of_logic(expr), name, functions))
+                }
+                Err(e) => Err(relation_refusal(
+                    &e.relation(name, crate::diagnostic::received_of(f)),
+                )),
+            },
+        )
     })
 }
 

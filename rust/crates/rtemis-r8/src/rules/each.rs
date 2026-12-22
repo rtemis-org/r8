@@ -374,9 +374,13 @@ impl ArgumentsRefusal {
 /// each())`, whose first parameter, `item`, takes each selected column. The
 /// map refuses what [`map_signature`] refuses, then a function whose return
 /// type is `Self` or no scalar of a column, of `option()` or not
-/// ([`MapNeed::ScalarReturn`]).
+/// ([`MapNeed::ScalarReturn`]), which the refusal writes in the syntax `s`.
 /// spec: R8/raven#summaries
-pub fn map_entry(name: &str, def: Option<&FunctionDef>) -> Result<Logic, NotMappable> {
+pub fn map_entry(
+    name: &str,
+    def: Option<&FunctionDef>,
+    s: &dyn crate::problem::Syntax,
+) -> Result<Logic, NotMappable> {
     let sig = map_signature(def)?;
     let scalar = |returns| NotMappable {
         need: MapNeed::ScalarReturn,
@@ -386,7 +390,7 @@ pub fn map_entry(name: &str, def: Option<&FunctionDef>) -> Result<Logic, NotMapp
         return Err(scalar("its own type".to_string()));
     };
     if sig.kind().is_none() {
-        return Err(scalar(crate::ir::notation::notation(returns)));
+        return Err(scalar(crate::ir::notation::notation(returns, s)));
     }
     let item = sig.item;
     Ok(Logic::Call {
@@ -1443,14 +1447,16 @@ mod tests {
     /// the order that the declaration is read.
     #[test]
     fn a_map_calls_a_function_of_a_typed_item_and_a_scalar_result() {
-        let need = |def: Option<&FunctionDef>| map_entry("demo::f", def).map_err(|e| e.need);
+        let need = |def: Option<&FunctionDef>| {
+            map_entry("demo::f", def, &crate::problem::Neutral).map_err(|e| e.need)
+        };
         let scalar = function(json!({
             "name": "f",
             "params": [{"name": "x", "type": {"kind": "double"}}, "k"],
             "return_type": {"kind": "option", "inner": {"kind": "double"}},
         }));
         assert_eq!(
-            map_entry("demo::f", Some(&scalar)),
+            map_entry("demo::f", Some(&scalar), &crate::problem::Neutral),
             Ok(logic(json!({"call": ["demo::f", "x", {"each": []}]})))
         );
         assert_eq!(need(None), Err(MapNeed::ItemType));
@@ -1465,7 +1471,7 @@ mod tests {
             "params": [{"name": "x", "type": {"kind": "double"}}],
             "return_type": {"kind": "vec", "element": {"kind": "double"}},
         }));
-        let refused = map_entry("demo::f", Some(&vector)).unwrap_err();
+        let refused = map_entry("demo::f", Some(&vector), &crate::problem::Neutral).unwrap_err();
         assert_eq!(refused.need, MapNeed::ScalarReturn);
         assert!(refused.returns.is_some_and(|r| r.contains("vec")));
         let own = function(json!({
@@ -1473,7 +1479,7 @@ mod tests {
             "params": [{"name": "x", "type": {"kind": "double"}}],
             "return_type": "Self",
         }));
-        let refused = map_entry("demo::f", Some(&own)).unwrap_err();
+        let refused = map_entry("demo::f", Some(&own), &crate::problem::Neutral).unwrap_err();
         assert_eq!(refused.need, MapNeed::ScalarReturn);
         assert_eq!(refused.returns.as_deref(), Some("its own type"));
     }

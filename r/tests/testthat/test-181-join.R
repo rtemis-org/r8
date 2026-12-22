@@ -467,7 +467,7 @@ test_that("a left join keeps the type of x where each row of x appears once", {
   facts <- r8columns(left)
   expect_identical(
     facts$type,
-    c("integer [1, Inf)", "double [0, 400]", "optional double [0, Inf)")
+    c("integer [1, Inf)", "double [0, 400]", "double [0, Inf) or NA")
   )
   expect_identical(facts$unit, c(NA, "mmHg", "a"))
   expect_identical(facts$description[[3L]], "Age.")
@@ -504,7 +504,7 @@ test_that("the key of a full join admits the keys of both tables", {
   expect_identical(full$id, c(1L, 2L, 0L))
   expect_identical(
     r8columns(full)$type,
-    c("integer [0, Inf)", "optional double", "optional double")
+    c("integer [0, Inf)", "double or NA", "double or NA")
   )
   # Every row of y matches: the key is that of x, and x's columns are whole.
   b2 <- B(id = 2L, b = 3)
@@ -517,7 +517,7 @@ test_that("the key of a full join admits the keys of both tables", {
   ))
   expect_identical(
     r8columns(kept)$type,
-    c("integer [1, Inf)", "double", "optional double")
+    c("integer [1, Inf)", "double", "double or NA")
   )
 })
 
@@ -760,7 +760,7 @@ test_that("a join that changes column types lists them, with the rows that match
     conditionMessage(m),
     paste0(
       "The join changes the type of 1 column. [join_types]\n",
-      "  `age` of `y`: double [0, Inf) to optional double [0, Inf)\n",
+      "  `age` of `y`: double [0, Inf) to double [0, Inf) or NA\n",
       "  1 row of `x` matches no row of `y`.\n",
       "  Suggestion: r8join(x, y = y, by = \"patient_id\", must_match = \"x\") ",
       "requires every row of `x` to match a row of `y`, and keeps the types;\n",
@@ -783,12 +783,12 @@ test_that("a join that changes column types lists them, with the rows that match
   )
   expect_match(
     conditionMessage(m),
-    "`patient_id`, a key: integer [1, Inf) to optional integer",
+    "`patient_id`, a key: integer [1, Inf) to integer or NA",
     fixed = TRUE
   )
   expect_match(
     conditionMessage(m),
-    "`age` of `x`: double [0, Inf) to optional double [0, Inf)",
+    "`age` of `x`: double [0, Inf) to double [0, Inf) or NA",
     fixed = TRUE
   )
   expect_match(
@@ -840,8 +840,8 @@ test_that("the dry run of a join gives its rows, columns, and matches, and build
     data.frame(
       x = "patient_id",
       y = "patient_id",
-      type_x = "optional integer",
-      type_y = "optional integer"
+      type_x = "integer or NA",
+      type_y = "integer or NA"
     )
   )
   # The visit without a patient matches none; patient 1 has two visits, and
@@ -959,7 +959,7 @@ test_that("a dry run refuses as the join refuses, and gives the types, the resul
   expect_identical(ch$change, c("kept", "kept", "merged", "retyped"))
   expect_identical(
     ch$type_to[[4L]],
-    "optional double [0, Inf)"
+    "double [0, Inf) or NA"
   )
   expect_identical(d$join$result_type, value_type(tv))
   expect_match(d$join$result_type, "::DryVisits", fixed = TRUE)
@@ -979,7 +979,7 @@ test_that("a dry run refuses as the join refuses, and gives the types, the resul
   f <- r8dry_run(r8join(tv, tp, by = "patient_id", how = "full"))
   fc <- as.data.frame(f$columns)
   expect_identical(fc$change, c("kept", "retyped", "merged", "retyped"))
-  expect_identical(fc$type_to[1:2], c("integer [1, Inf)", "optional double"))
+  expect_identical(fc$type_to[1:2], c("integer [1, Inf)", "double or NA"))
   expect_identical(f$rows_after, 4L)
   expect_identical(f$join$result_type, "R8::Raven")
   expect_identical(f$join$rules$kept, c(FALSE, FALSE))
@@ -1469,7 +1469,7 @@ scenario(
   "the columns a join fills with missing cells take the optional form of their types",
   situation = "A user joins visits to a table of patients whose age the type declares as a number from 0, and some visits are of patients the table lacks.",
   risk = "The result's age column holds missing cells while its type says that every cell is a number, so a later check or a writer that trusts the type fails on cells the user did not write.",
-  result = "The column of age takes the type optional double from 0: it keeps its bound for the cells present and admits the missing ones. One message lists the column with its two types, counts the visits that match no patient, and names must_match and how = \"inner\", which keep the type; a join whose must_match requires every visit to match keeps the type as declared, without a message.",
+  result = "The column of age takes the type double or NA from 0: it keeps its bound for the cells present and admits the missing ones. One message lists the column with its two types, counts the visits that match no patient, and names must_match and how = \"inner\", which keep the type; a join whose must_match requires every visit to match keeps the type as declared, without a message.",
   code = {
     Patients <- declared(
       "ScenarioAges",
@@ -1482,7 +1482,7 @@ scenario(
     )
     expect_match(
       conditionMessage(m),
-      "`age` of `y`: double [0, Inf) to optional double [0, Inf)",
+      "`age` of `y`: double [0, Inf) to double [0, Inf) or NA",
       fixed = TRUE
     )
     expect_match(
@@ -1490,7 +1490,7 @@ scenario(
       "2 rows of `x` match no row of `y`.",
       fixed = TRUE
     )
-    expect_identical(r8columns(out)$type[[3L]], "optional double [0, Inf)")
+    expect_identical(r8columns(out)$type[[3L]], "double [0, Inf) or NA")
     v <- Raven(patient_id = c(1L, 2L), sbp = c(120, 118))
     kept <- expect_silent(r8join(v, p, by = "patient_id", must_match = "x"))
     expect_identical(r8columns(kept)$type[[3L]], "double [0, Inf)")

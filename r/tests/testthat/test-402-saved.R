@@ -139,7 +139,7 @@ scenario(
     checked <- r8to_raven(d, types = list(ratio = type_double(na = TRUE)))
     expect_identical(
       r8columns(checked[2:3, ])$type[[2L]],
-      "optional double"
+      "double or NA"
     )
     path <- tempfile(fileext = ".rds")
     on.exit(unlink(path))

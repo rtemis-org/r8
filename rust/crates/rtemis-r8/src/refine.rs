@@ -24,7 +24,7 @@ use crate::rules::text::text_in;
 
 /// A difference for which the registered declaration of a type does not
 /// refine the compiled one.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Difference {
     /// The stable code, such as `field_removed`.
     pub code: &'static str,
@@ -36,9 +36,16 @@ pub struct Difference {
 
 /// What differs: a sentence, or a rule that the compiled declaration holds
 /// and the registered one does not, whose text the host's syntax writes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 enum What {
     Sentence(String),
+    /// The field or column `at` of a type that the registered declaration
+    /// does not refine.
+    Type {
+        at: String,
+        compiled: Box<FieldType>,
+        declared: Box<FieldType>,
+    },
     RuleRemoved {
         id: Option<Name>,
         invariant: Logic,
@@ -55,6 +62,15 @@ impl Difference {
     pub fn message(&self, s: &dyn Syntax) -> String {
         match &self.what {
             What::Sentence(t) => t.clone(),
+            What::Type {
+                at,
+                compiled,
+                declared,
+            } => format!(
+                "`{at}` is compiled as {}, and declared as {}",
+                notation(compiled, s),
+                notation(declared, s)
+            ),
             What::RuleRemoved {
                 id,
                 invariant,
@@ -358,16 +374,15 @@ impl Comparison<'_> {
 
     fn field(&mut self, of: &str, at: &str, have: &FieldDef, want: &FieldDef) {
         if let Some(code) = self.within(&have.ty, &want.ty) {
-            self.report(
+            self.out.push(Difference {
                 code,
-                of,
-                format!(
-                    "`{at}{}` is compiled as {}, and declared as {}",
-                    want.name,
-                    notation(&want.ty),
-                    notation(&have.ty)
-                ),
-            );
+                type_name: of.to_string(),
+                what: What::Type {
+                    at: format!("{at}{}", want.name),
+                    compiled: Box::new(want.ty.clone()),
+                    declared: Box::new(have.ty.clone()),
+                },
+            });
         }
         if have.unit != want.unit {
             let text = |u: &Option<Box<str>>| match u {

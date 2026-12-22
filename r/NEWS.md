@@ -47,7 +47,7 @@
 - `r8summarize(by = )` keeps the type of each key column, the declared type of a column of a declared table type and the stored type of a raven's column, as `r8pivot()` keeps the types of its id columns; its dry run gives the same types.
 - The nearest name that a refusal suggests is one edit away from a name of two characters or more: a name of one character has no nearest name.
 - The suggestions of a refusal of `r8join()` write the keys of the call as values, `by = "patient_id"`.
-- The row of a dry run whose change is `retyped` writes both types in full where their short notations are equal, `double [0, 300] -> optional double`.
+- The row of a dry run whose change is `retyped` writes both types in full where their short notations are equal, `double [0, 300] -> double or NA`.
 - The refusal of a typed function that returns several values, in `r8map()` over columns and in `calc()`, states its return type and suggests a map over the tables of the groups, `r8map(split(x, x[[key]]), f)`.
 - The refusal of `r8to_raven()` of a value without a method lists the classes that convert to a raven through `From`, a named list among them; a list column of `r8to_raven()` and `Raven()` is refused at its column (`column_type`).
 - The plan of a refused `r8join()`, `r8pivot()`, or `r8unpivot()` that `r8bench()` records holds the refusal's code in the failed stage's `meta$code`, beside its headline in `meta$message`.

@@ -151,8 +151,8 @@ impl SignatureMismatch {
                 declared,
             } => format!(
                 "its parameter `{name}` is {}, and in the declaration {}",
-                type_text(stated.as_ref()),
-                type_text(declared.as_ref())
+                type_text(stated.as_ref(), s),
+                type_text(declared.as_ref(), s)
             ),
             SignatureMismatch::DecidedParamType {
                 name,
@@ -160,10 +160,13 @@ impl SignatureMismatch {
                 declared,
             } => format!(
                 "its parameter `{name}` is {}, and in the declaration {}, whose value the function decides where a call omits it",
-                type_text(stated.as_ref()),
-                type_text(Some(&FieldType::Option {
-                    inner: Box::new(bare(declared))
-                }))
+                type_text(stated.as_ref(), s),
+                type_text(
+                    Some(&FieldType::Option {
+                        inner: Box::new(bare(declared))
+                    }),
+                    s
+                )
             ),
             SignatureMismatch::Default { name, stated, ty } => {
                 let text = match (stated, ty) {
@@ -178,12 +181,12 @@ impl SignatureMismatch {
             }
             SignatureMismatch::ReturnsOther { stated, target } => format!(
                 "it returns {}, and the declaration the type of its first argument, {target}",
-                notation(stated)
+                notation(stated, s)
             ),
             SignatureMismatch::Returns { stated, declared } => format!(
                 "it returns {}, and the declaration {}",
-                notation(stated),
-                notation(declared)
+                notation(stated, s),
+                notation(declared, s)
             ),
             SignatureMismatch::Tag {
                 stated,
@@ -198,8 +201,8 @@ impl SignatureMismatch {
             }
             SignatureMismatch::Accessor { stated, declared } => format!(
                 "its accessor gives {}, and the declaration requires {}",
-                notation(stated),
-                notation(declared)
+                notation(stated, s),
+                notation(declared, s)
             ),
         }
     }
@@ -251,8 +254,8 @@ fn names(params: &[ParamDef]) -> Vec<String> {
 }
 
 /// The notation of a parameter's type, or that it has none.
-fn type_text(t: Option<&FieldType>) -> String {
-    t.map_or_else(|| "without a type".to_string(), notation)
+fn type_text(t: Option<&FieldType>, s: &dyn Syntax) -> String {
+    t.map_or_else(|| "without a type".to_string(), |t| notation(t, s))
 }
 
 fn check_params(have: &MethodDef, want: &MethodDef, out: &mut Vec<SignatureMismatch>) {
@@ -876,7 +879,7 @@ mod tests {
         assert_eq!(
             function_found(plain, want),
             [
-                "its parameter `k` is integer, and in the declaration optional integer, whose value the function decides where a call omits it"
+                "its parameter `k` is integer, and in the declaration integer or NA, whose value the function decides where a call omits it"
             ]
         );
     }

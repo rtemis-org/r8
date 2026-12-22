@@ -1,77 +1,49 @@
 //! The notation of a field type: one line of text that a host's printed
 //! signatures and documentation show, such as `integer [0, Inf)` or
-//! `optional vector of double`. The names of types, classes, and patterns are
-//! in backticks, which a host writes as code or as a link.
+//! `optional vector of double`. A type that admits a missing value ends in `or`
+//! and the host's word for it ([`Syntax::missing_value()`]), before the first
+//! clause after a comma: `date-time in UTC or NA, rounded to the microsecond`.
+//! `optional` is an option of a whole object, whose absence is the host's null.
+//! The names of types, classes, and patterns are in backticks, which a host
+//! writes as code or as a link.
 //! spec: R8/class-system#notation-of-a-type
 
 use super::decl::ColumnDef;
 use super::types::{CharacterType, DoubleType, FieldType, IntegerType};
 use crate::problem::{LISTED, Syntax, column_levels, hides_content, number_text};
 
-/// The notation of `t`.
+/// The notation of `t` in the words of the host whose syntax is `s`.
 ///
 /// Bounds are an interval, closed `[` or open `(` at each end; allowed values
 /// are a set, of which the first [`LISTED`] are listed.
-pub fn notation(t: &FieldType) -> String {
+pub fn notation(t: &FieldType, s: &dyn Syntax) -> String {
+    let (present, missing) = t.split_missing();
+    if missing {
+        return atom(&present, Some(s.missing_value()));
+    }
     match t {
-        FieldType::Logical => "logical".into(),
-        FieldType::Integer(i) => integer(i),
-        FieldType::Position => "position".into(),
-        FieldType::Double(d) => double(d),
-        FieldType::Character(c) => format!("character{}", strings(c)),
         FieldType::Raw => "raw".into(),
-        FieldType::Date => "date".into(),
-        FieldType::Posixct {
-            zone,
-            round_to_microsecond,
-        } => {
-            let zone = zone
-                .as_ref()
-                .map_or_else(|| ", zone unset".into(), |z| format!(" in {z}"));
-            format!("date-time{zone}{}", rounding_clause(*round_to_microsecond))
-        }
-        FieldType::PosixctOpen {
-            round_to_microsecond,
-        } => format!(
-            "date-time in any zone{}",
-            rounding_clause(*round_to_microsecond)
-        ),
-        FieldType::CivilDatetime => "civil date-time".into(),
-        FieldType::Factor {
-            levels,
-            ordered,
-            missing,
-        } => format!(
-            "{}{}factor{}",
-            if *missing { "optional " } else { "" },
-            if *ordered { "ordered " } else { "" },
-            string_set(levels),
-        ),
-        FieldType::FactorOpen { ordered, missing } => format!(
-            "{}{}factor of any levels",
-            if *missing { "optional " } else { "" },
-            if *ordered { "ordered " } else { "" },
-        ),
+        FieldType::Position => "position".into(),
         FieldType::Matrix {
             element,
             nrow,
             ncol,
-        } => matrix("matrix", element, *nrow, *ncol),
+        } => matrix("matrix", element, *nrow, *ncol, s),
         FieldType::SparseMatrix {
             element,
             nrow,
             ncol,
-        } => matrix("sparse matrix", element, *nrow, *ncol),
+        } => matrix("sparse matrix", element, *nrow, *ncol, s),
         FieldType::Array { element, dim } => {
             let extents = dim.as_ref().map_or_else(String::new, |d| {
                 let d: Vec<String> = d.iter().map(u32::to_string).collect();
                 format!("{} ", d.join(" x "))
             });
-            format!("{extents}array of {}", notation(element))
+            format!("{extents}array of {}", item(element, s))
         }
         FieldType::MatrixOf { of } => format!("matrix with the columns of `{of}`"),
         FieldType::TableOf { of } => format!("table with the columns of `{of}`"),
-        FieldType::Table { columns, open, .. } => table(columns, *open),
+        FieldType::Table { columns, open, .. } => table(columns, *open, s),
         FieldType::SemiStructured => "semi-structured".into(),
         FieldType::HostClass { class, .. } => format!("object of class `{class}`"),
         FieldType::Vec {
@@ -88,14 +60,24 @@ pub fn notation(t: &FieldType) -> String {
                 (None, None) => String::new(),
             };
             let distinct = if *unique { ", distinct" } else { "" };
-            format!("vector of {}{length}{distinct}", notation(element))
+            format!("vector of {}{length}{distinct}", item(element, s))
         }
-        FieldType::Option { inner } => format!("optional {}", notation(inner)),
-        FieldType::BtreeMap { value, keys } => map("map", value, keys),
-        FieldType::IndexMap { value, keys } => map("ordered map", value, keys),
+        FieldType::Option { inner } => format!("optional {}", notation(inner, s)),
+        FieldType::BtreeMap { value, keys } => map("map", value, keys, s),
+        FieldType::IndexMap { value, keys } => map("ordered map", value, keys, s),
         FieldType::Named { name } => format!("`{name}`"),
         FieldType::Dyn { r#trait } => format!("implementor of `{trait}`"),
         FieldType::Subtype { of } => format!("subtype of `{of}`"),
+        FieldType::Logical
+        | FieldType::Integer(_)
+        | FieldType::Double(_)
+        | FieldType::Character(_)
+        | FieldType::Date
+        | FieldType::Posixct { .. }
+        | FieldType::PosixctOpen { .. }
+        | FieldType::CivilDatetime
+        | FieldType::Factor { .. }
+        | FieldType::FactorOpen { .. } => atom(t, None),
     }
 }
 
@@ -104,7 +86,7 @@ pub fn notation(t: &FieldType) -> String {
 /// of 2 levels`, where the column is `sensitive` or `s` hides values.
 /// spec: R8/class-system#validation-messages
 pub fn column_notation(t: &FieldType, sensitive: bool, s: &dyn Syntax) -> String {
-    let text = notation(t);
+    let text = notation(t, s);
     let factor = match t {
         FieldType::Option { inner } => inner,
         t => t,
@@ -116,6 +98,81 @@ pub fn column_notation(t: &FieldType, sensitive: bool, s: &dyn Syntax) -> String
         }
         _ => text,
     }
+}
+
+/// The notation of `t` as the element of a vector, a matrix, an array, or a
+/// map, in parentheses where it admits a missing value.
+fn item(t: &FieldType, s: &dyn Syntax) -> String {
+    if t.admits_missing() {
+        format!("({})", notation(t, s))
+    } else {
+        notation(t, s)
+    }
+}
+
+/// The notation of the atomic type or the factor type `t`, which admits the
+/// missing value `missing`: the type with its constraints, the other values it
+/// admits, and its clauses.
+fn atom(t: &FieldType, missing: Option<&str>) -> String {
+    let mut clauses = "";
+    let mut nan = None;
+    let mut out = match t {
+        FieldType::Logical => "logical".into(),
+        FieldType::Integer(i) => {
+            if i.whole_doubles {
+                clauses = ", whole doubles admitted";
+            }
+            integer(i)
+        }
+        FieldType::Double(d) => {
+            nan = d.nan.then_some("NaN");
+            if d.integers {
+                clauses = ", integers admitted";
+            }
+            double(d)
+        }
+        FieldType::Character(c) => format!("character{}", strings(c)),
+        FieldType::Date => "date".into(),
+        FieldType::Posixct {
+            zone,
+            round_to_microsecond,
+        } => {
+            clauses = match (zone, round_to_microsecond) {
+                (None, false) => ", zone unset",
+                (None, true) => ", zone unset, rounded to the microsecond",
+                (Some(_), false) => "",
+                (Some(_), true) => ", rounded to the microsecond",
+            };
+            zone.as_ref()
+                .map_or_else(|| "date-time".into(), |z| format!("date-time in {z}"))
+        }
+        FieldType::PosixctOpen {
+            round_to_microsecond,
+        } => {
+            if *round_to_microsecond {
+                clauses = ", rounded to the microsecond";
+            }
+            "date-time in any zone".into()
+        }
+        FieldType::CivilDatetime => "civil date-time".into(),
+        FieldType::Factor {
+            levels, ordered, ..
+        } => format!("{}{}", factor(*ordered), string_set(levels)),
+        FieldType::FactorOpen { ordered, .. } => format!("{} of any levels", factor(*ordered)),
+        // `split_missing()` and `notation()` give an atomic type or a factor.
+        _ => return String::new(),
+    };
+    match (nan, missing) {
+        (Some(a), Some(b)) => out.push_str(&format!(", {a}, or {b}")),
+        (Some(a), None) | (None, Some(a)) => out.push_str(&format!(" or {a}")),
+        (None, None) => {}
+    }
+    out.push_str(clauses);
+    out
+}
+
+fn factor(ordered: bool) -> &'static str {
+    if ordered { "ordered factor" } else { "factor" }
 }
 
 /// An interval with the ends `lower` and `upper`, each its text and whether
@@ -165,9 +222,6 @@ fn integer(t: &IntegerType) -> String {
     if let Some(v) = &t.values {
         out.push_str(&set(v.iter().map(i32::to_string)));
     }
-    if t.whole_doubles {
-        out.push_str(", whole doubles admitted");
-    }
     out
 }
 
@@ -184,22 +238,7 @@ fn double(t: &DoubleType) -> String {
     if let Some(v) = &t.values {
         out.push_str(&set(v.iter().map(|x| number_text(*x))));
     }
-    if t.nan {
-        out.push_str(" or NaN");
-    }
-    if t.integers {
-        out.push_str(", integers admitted");
-    }
     out
-}
-
-/// The clause of a date-time type that declares rounding to the microsecond.
-fn rounding_clause(round_to_microsecond: bool) -> &'static str {
-    if round_to_microsecond {
-        ", rounded to the microsecond"
-    } else {
-        ""
-    }
 }
 
 /// The constraints of a string: its values and its pattern.
@@ -214,8 +253,14 @@ fn strings(t: &CharacterType) -> String {
     out
 }
 
-fn matrix(what: &str, element: &FieldType, nrow: Option<u32>, ncol: Option<u32>) -> String {
-    let of = notation(element);
+fn matrix(
+    what: &str,
+    element: &FieldType,
+    nrow: Option<u32>,
+    ncol: Option<u32>,
+    s: &dyn Syntax,
+) -> String {
+    let of = item(element, s);
     let count = |n: u32, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
     match (nrow, ncol) {
         (Some(r), Some(c)) => format!("{r} x {c} {what} of {of}"),
@@ -225,14 +270,14 @@ fn matrix(what: &str, element: &FieldType, nrow: Option<u32>, ncol: Option<u32>)
     }
 }
 
-fn table(columns: &[ColumnDef], open: bool) -> String {
+fn table(columns: &[ColumnDef], open: bool, s: &dyn Syntax) -> String {
     let what = if open { "open table" } else { "table" };
     if columns.is_empty() {
         return what.into();
     }
     let items: Vec<String> = columns
         .iter()
-        .map(|c| format!("{} ({})", c.field.name, notation(&c.field.ty)))
+        .map(|c| format!("{} ({})", c.field.name, notation(&c.field.ty, s)))
         .collect();
     let word = if items.len() == 1 {
         "column"
@@ -242,19 +287,20 @@ fn table(columns: &[ColumnDef], open: bool) -> String {
     format!("{what} with the {word} {}", items.join(", "))
 }
 
-fn map(what: &str, value: &FieldType, keys: &CharacterType) -> String {
+fn map(what: &str, value: &FieldType, keys: &CharacterType, s: &dyn Syntax) -> String {
     let k = strings(keys);
     let keys = if k.is_empty() {
         String::new()
     } else {
         format!(" with keys{k}")
     };
-    format!("{what} of {}{keys}", notation(value))
+    format!("{what} of {}{keys}", item(value, s))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::problem::{Neutral, RSyntax};
     use serde_json::json;
 
     #[test]
@@ -357,7 +403,7 @@ mod tests {
                     {"name": "k", "type": {"kind": "integer"}},
                     {"name": "l", "type": {"kind": "option", "inner": {"kind": "character"}}},
                 ]}),
-                "open table with the columns k (integer), l (optional character)",
+                "open table with the columns k (integer), l (character or null)",
             ),
             (
                 json!({"kind": "host_class", "host": "r", "class": "lm", "system": "s3"}),
@@ -380,10 +426,55 @@ mod tests {
                 "implementor of `ns::Fit`",
             ),
             (json!({"kind": "named", "name": "ns::R"}), "`ns::R`"),
+            (
+                json!({"kind": "option", "inner": {"kind": "double", "min": 0.0}}),
+                "double [0, Inf) or null",
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "double", "nan": true, "integers": true}}),
+                "double, NaN, or null, integers admitted",
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "integer", "whole_doubles": true}}),
+                "integer or null, whole doubles admitted",
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "posixct", "zone": "UTC", "round_to_microsecond": true}}),
+                "date-time in UTC or null, rounded to the microsecond",
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "posixct"}}),
+                "date-time or null, zone unset",
+            ),
+            (
+                json!({"kind": "factor", "levels": ["I", "II"], "missing": true}),
+                "factor {\"I\", \"II\"} or null",
+            ),
+            (
+                json!({"kind": "factor_open", "missing": true}),
+                "factor of any levels or null",
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "factor_open", "missing": true}}),
+                "optional factor of any levels or null",
+            ),
+            (
+                json!({"kind": "vec", "element": {"kind": "option", "inner": {"kind": "double"}}, "min_length": 3, "max_length": 3}),
+                "vector of (double or null), length 3",
+            ),
+            (
+                json!({"kind": "matrix", "element": {"kind": "option", "inner": {"kind": "double"}}, "ncol": 2}),
+                "matrix of (double or null) with 2 columns",
+            ),
+            (
+                json!({"kind": "index_map", "value": {"kind": "option", "inner": {"kind": "character"}}}),
+                "ordered map of (character or null)",
+            ),
         ];
         for (ir, want) in cases {
             let t: FieldType = serde_json::from_value(ir).unwrap();
-            assert_eq!(notation(&t), want);
+            assert_eq!(notation(&t, &Neutral), want);
+            assert_eq!(notation(&t, &RSyntax), want.replace("null", "NA"));
         }
     }
 }

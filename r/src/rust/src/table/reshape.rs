@@ -125,7 +125,12 @@ unsafe extern "C" fn unpivot_dry_run(
         let selections = selections_list(&call.considering);
         call.run(|x, h, args| {
             match args.with_call(|c| {
-                rtemis_r8::table::reshape::unpivot::dry_run(RView::Whole(x), h.def(), c)
+                rtemis_r8::table::reshape::unpivot::dry_run(
+                    RView::Whole(x),
+                    h.def(),
+                    c,
+                    &rtemis_r8::problem::RSyntax,
+                )
             }) {
                 Ok(d) => {
                     let rows_after = d.rows_after as f64;

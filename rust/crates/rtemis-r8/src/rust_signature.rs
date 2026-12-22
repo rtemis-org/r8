@@ -130,10 +130,10 @@ pub fn function_signature(f: &FunctionDef) -> String {
             checks.push(if decided {
                 format!(
                     "`{name}` is {}, or `None` where a call omits it and the body decides it",
-                    notation(t)
+                    notation(t, &crate::problem::Neutral)
                 )
             } else {
-                format!("`{name}` is {}", notation(t))
+                format!("`{name}` is {}", notation(t, &crate::problem::Neutral))
             });
         }
         if ty.is_none() {
@@ -158,7 +158,10 @@ pub fn function_signature(f: &FunctionDef) -> String {
     }
     let result = match &f.return_type {
         Some(ReturnType::Type(t)) => {
-            checks.push(format!("the result is {}", notation(t)));
+            checks.push(format!(
+                "the result is {}",
+                notation(t, &crate::problem::Neutral)
+            ));
             rust_type(t, Place::Result)
         }
         _ => None,

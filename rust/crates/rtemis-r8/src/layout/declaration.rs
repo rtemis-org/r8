@@ -49,8 +49,8 @@ pub fn description_lines(text: Option<&str>) -> Vec<String> {
 }
 
 /// `type -> text`: the notation of `t`, without the backticks of its names.
-pub fn plain(t: &FieldType) -> String {
-    crate::ir::notation::notation(t).replace('`', "")
+pub fn plain(t: &FieldType, s: &dyn Syntax) -> String {
+    crate::ir::notation::notation(t, s).replace('`', "")
 }
 
 /// `(field, lookup, syntax) -> text`: the default of the field `f` on one
@@ -113,7 +113,7 @@ pub fn field_line(indent: &str, f: &FieldDef, default: Option<String>, s: &dyn S
     let mut line = format!(
         "{indent}{}: {}",
         s.call(&variable(f.name.as_str())),
-        plain(&f.ty)
+        plain(&f.ty, s)
     );
     if let Some(u) = f.unit.as_deref().filter(|u| !u.is_empty()) {
         line.push_str(&format!(" [{u}]"));
@@ -267,7 +267,7 @@ pub fn field_type_lines(ty: &FieldType, lookup: &dyn TypeLookup, s: &dyn Syntax)
         rules,
     } = ty
     else {
-        return vec![format!("<r8 field type> {}", plain(ty))];
+        return vec![format!("<r8 field type> {}", plain(ty, s))];
     };
     let mut lines = vec!["<r8 field type> table".to_string()];
     column_lines(&mut lines, columns, *open, lookup, s);
@@ -301,10 +301,10 @@ pub enum TypeText {
 impl TypeText {
     /// `TypeText -> text`: the name, or the field type's notation without the
     /// backticks of its names.
-    pub fn text(&self) -> String {
+    pub fn text(&self, s: &dyn Syntax) -> String {
         match self {
             TypeText::Name(n) => n.clone(),
-            TypeText::Field(t) => plain(t),
+            TypeText::Field(t) => plain(t, s),
         }
     }
 }
@@ -440,7 +440,7 @@ pub enum DeclarationObject {
 
 /// The lines of parameters: one per parameter, `name: type = default`, each
 /// followed by its description when it has one.
-fn param_lines(p: &ParamsText) -> Vec<String> {
+fn param_lines(p: &ParamsText, s: &dyn Syntax) -> Vec<String> {
     let mut lines = Vec::new();
     for q in &p.params {
         let shown = match q.name.as_deref() {
@@ -450,7 +450,7 @@ fn param_lines(p: &ParamsText) -> Vec<String> {
         };
         let mut line = format!("  {shown}");
         if let Some(t) = &q.ty {
-            line.push_str(&format!(": {}", t.text()));
+            line.push_str(&format!(": {}", t.text(s)));
         }
         if let Some(d) = q.default.as_deref().filter(|d| !d.is_empty()) {
             line.push_str(&format!(" = {d}"));
@@ -488,7 +488,7 @@ pub fn object_lines(o: &DeclarationObject, s: &dyn Syntax) -> Vec<String> {
                 } else {
                     "<r8 field> "
                 },
-                ty.text()
+                ty.text(s)
             );
             if let Some(d) = default {
                 head.push_str(&format!(" = {d}"));
@@ -533,7 +533,7 @@ pub fn object_lines(o: &DeclarationObject, s: &dyn Syntax) -> Vec<String> {
         } => {
             let mut head = "<r8 variant>".to_string();
             if let Some(of) = of {
-                head.push_str(&format!(" of {}", of.text()));
+                head.push_str(&format!(" of {}", of.text(s)));
             } else if members.is_empty() {
                 head.push_str(" unit");
             }
@@ -544,13 +544,13 @@ pub fn object_lines(o: &DeclarationObject, s: &dyn Syntax) -> Vec<String> {
                     Some((column, default)) => format!(
                         "{}{}{}",
                         if *column { "<r8 column> " } else { "" },
-                        m.ty.text(),
+                        m.ty.text(s),
                         default
                             .as_deref()
                             .map(|d| format!(" = {d}"))
                             .unwrap_or_default()
                     ),
-                    None => m.ty.text(),
+                    None => m.ty.text(s),
                 };
                 lines.push(format!("  {}: {text}", m.name.as_deref().unwrap_or("NA")));
             }
@@ -558,7 +558,7 @@ pub fn object_lines(o: &DeclarationObject, s: &dyn Syntax) -> Vec<String> {
         }
         DeclarationObject::Params(p) => {
             lines.push("<r8 params>".to_string());
-            lines.extend(param_lines(p));
+            lines.extend(param_lines(p, s));
         }
         DeclarationObject::TraitMethod {
             description,
@@ -570,9 +570,9 @@ pub fn object_lines(o: &DeclarationObject, s: &dyn Syntax) -> Vec<String> {
         } => {
             lines.push("<r8 trait method>".to_string());
             lines.extend(description_lines(description.as_deref()));
-            lines.extend(param_lines(params));
+            lines.extend(param_lines(params, s));
             if let Some(r) = returns {
-                lines.push(format!("  returns {}", r.text()));
+                lines.push(format!("  returns {}", r.text(s)));
             }
             if dispatch.len() > 1 {
                 lines.push(format!("  dispatches on {}", dispatch.join(", ")));
@@ -587,7 +587,7 @@ pub fn object_lines(o: &DeclarationObject, s: &dyn Syntax) -> Vec<String> {
         DeclarationObject::ImplMethod { formals, returns } => {
             lines.push(format!("<r8 impl method> function({})", formals.join(", ")));
             if let Some(r) = returns {
-                lines.push(format!("  returns {}", r.text()));
+                lines.push(format!("  returns {}", r.text(s)));
             }
         }
         DeclarationObject::HostClass {

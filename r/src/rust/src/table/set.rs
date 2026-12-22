@@ -653,14 +653,14 @@ impl Call {
                     return (at, name, None);
                 }
                 let t = match column {
-                    Err(k) => notation(&kinds[k].0),
+                    Err(k) => notation(&kinds[k].0, &RSyntax),
                     // A replaced column keeps its type, unless `types` states
                     // one.
                     Ok(v) => match self.types.get(name) {
-                        Some(t) => notation(t),
+                        Some(t) => notation(t, &RSyntax),
                         None => held_column_type(&self.h, name)
                             .or_else(|| crate::rview::infer_column(v))
-                            .map_or_else(String::new, |t| notation(&t)),
+                            .map_or_else(String::new, |t| notation(&t, &RSyntax)),
                     },
                 };
                 (at, name, Some(t))

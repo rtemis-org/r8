@@ -31,7 +31,7 @@ column of one of these types stores no type, so
 A factor's type states its levels (\code{\link[=type_factor]{type_factor()}}) and a date-time's its
 zone (\code{\link[=type_posixct]{type_posixct()}}), so neither kind has a constructor here. Messages,
 prints, and the R source that R8 writes state the type itself, such as
-\verb{optional double [-Inf, Inf] or NaN}. Each is a field type like any other:
+\verb{double [-Inf, Inf], NaN, or NA}. Each is a field type like any other:
 \code{type_r_double()} admits a missing value, \code{type_double()} does not.
 }
 \examples{

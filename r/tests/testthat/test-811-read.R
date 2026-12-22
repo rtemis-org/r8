@@ -70,12 +70,12 @@ test_that("a raven of a read stores the types of its vectors and no other", {
   expect_identical(
     r8columns(x)$type,
     c(
-      "optional integer",
-      "optional double [-Inf, Inf] or NaN",
-      "optional logical",
-      "optional date",
-      "optional date-time, zone unset",
-      "optional character"
+      "integer or NA",
+      "double [-Inf, Inf], NaN, or NA",
+      "logical or NA",
+      "date or NA",
+      "date-time or NA, zone unset",
+      "character or NA"
     )
   )
 })
@@ -736,7 +736,7 @@ test_that("an inferred column of doubles reads NaN and the infinite values", {
   same_type(rep$types$y, type_double(infinite = TRUE))
   expect_identical(
     rep$columns$type[[1L]],
-    "optional double [-Inf, Inf] or NaN"
+    "double [-Inf, Inf], NaN, or NA"
   )
   expect_identical(
     r8set_types(raw, types = rep$types)$x,

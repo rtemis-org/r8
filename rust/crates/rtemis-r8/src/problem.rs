@@ -414,6 +414,9 @@ pub enum Problem {
         /// The text without the content.
         withheld: String,
     },
+    /// A problem of a value's form, as a sentence of typed parts, such as the
+    /// types that it names, which the host's syntax writes.
+    Typed(crate::rules::fault::Phrase),
     /// More problems than a list of problems holds (`error_limit`), which
     /// holds the first [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT).
     /// spec: R8/cleanup#typed-messages
@@ -914,6 +917,11 @@ pub trait Syntax: std::fmt::Debug {
     /// ([`crate::rules::text::text_in`]).
     /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
     fn notation(&self) -> Notation;
+    /// The missing value of an atomic type or a factor type, as the notation of
+    /// a type names it after `or`: `NA` in R, and `null` in the host-neutral
+    /// syntax, as r8's rule text writes it.
+    /// spec: R8/class-system#notation-of-a-type
+    fn missing_value(&self) -> &'static str;
     /// The host's language, as a sentence names it after `in`: `R` in R, and
     /// `the host's language` in the host-neutral syntax, so that a message
     /// of a function of the host, such as `calc_host_function`, names the
@@ -982,6 +990,7 @@ impl Syntax for ValuesHidden<'_> {
         lit(x: &Lit) -> String;
         name(n: &str) -> String;
         base() -> u64;
+        missing_value() -> &'static str;
         call(e: &crate::diagnostic::call::CallExpr) -> String;
         call_line(e: &crate::diagnostic::call::CallExpr) -> String;
         function(qualified: &str) -> String;
@@ -1083,7 +1092,7 @@ impl Problem {
             }
             Problem::VariantName(of) => format!("a variant name of `{of}`"),
             Problem::Type(ft) => {
-                format!("a value of type {}", crate::ir::notation::notation(ft))
+                format!("a value of type {}", crate::ir::notation::notation(ft, s))
             }
             Problem::Implementor(tr) => {
                 crate::diagnostic::facts::implementor_expected(&tr.to_string())
@@ -1194,7 +1203,7 @@ impl Problem {
             Problem::ColumnType { held, .. } => {
                 format!(
                     "be {}, the column's type",
-                    crate::ir::notation::notation(held)
+                    crate::ir::notation::notation(held, s)
                 )
             }
             Problem::NonEmptyKey => "be a key that is not empty".to_string(),
@@ -1212,6 +1221,7 @@ impl Problem {
             | Problem::UnnamedType(_)
             | Problem::Text(_)
             | Problem::Quoted { .. }
+            | Problem::Typed(_)
             | Problem::ErrorLimit { .. }
             | Problem::Rule(_)
             | Problem::Evaluation(_) => return None,
@@ -1317,7 +1327,10 @@ impl Problem {
             Problem::SemiStructured { forms, .. } => forms.clone(),
             Problem::OneValue(_) => "one value".to_string(),
             Problem::ColumnType { held, .. } => {
-                format!("{}, the column's type", crate::ir::notation::notation(held))
+                format!(
+                    "{}, the column's type",
+                    crate::ir::notation::notation(held, s)
+                )
             }
             Problem::NonEmptyKey => "a key that is not empty".to_string(),
             Problem::Required { .. }
@@ -1334,6 +1347,7 @@ impl Problem {
             | Problem::UnnamedType(_)
             | Problem::Text(_)
             | Problem::Quoted { .. }
+            | Problem::Typed(_)
             | Problem::ErrorLimit { .. }
             | Problem::Rule(_)
             | Problem::Evaluation(_) => return None,
@@ -1455,6 +1469,7 @@ impl Problem {
                 Problem::Quoted { text, withheld } => {
                     format!("{subject}: {}", quoted(text, withheld, s))
                 }
+                Problem::Typed(p) => format!("{subject}: {}", p.text(s)),
                 Problem::ErrorLimit { total, listed } => format!(
                     "{subject} has {} problems; the first {} are listed",
                     crate::message::group_digits(*total),
@@ -1546,6 +1561,9 @@ impl Syntax for Neutral {
         rtemis_r8_parser::r8_spelling(op, form)
     }
     /// r8's notation, which r8's parser reads back.
+    fn missing_value(&self) -> &'static str {
+        "null"
+    }
     fn notation(&self) -> Notation {
         Notation::R8
     }

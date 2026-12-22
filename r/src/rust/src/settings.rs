@@ -431,7 +431,7 @@ fn r8_setting_text(key: &str, value: Robj, source: i32) -> Result<Robj> {
         ["message", "type", "value", "source", "rule"],
         [
             Robj::from(crate::diagnostic::record_r(&d)),
-            Robj::from(s.type_notation()),
+            Robj::from(s.type_notation(&rtemis_r8::problem::RSyntax)),
             Robj::from(s.value_text(written.as_deref(), at)),
             Robj::from(from),
             Robj::from(s.r_rule()),

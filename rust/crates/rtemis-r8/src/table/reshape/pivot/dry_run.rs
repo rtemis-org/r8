@@ -97,11 +97,15 @@ pub struct PivotChanges {
 
 /// The type `t` of a column of the result as the description writes it, the
 /// default of its kind `kind` where `None`.
-fn shown(t: &Option<FieldType>, kind: Option<ColumnKind>) -> Option<String> {
+fn shown(
+    t: &Option<FieldType>,
+    kind: Option<ColumnKind>,
+    s: &dyn crate::problem::Syntax,
+) -> Option<String> {
     t.clone()
         .or_else(|| kind.and_then(ColumnKind::default_type))
         .as_ref()
-        .map(notation)
+        .map(|t| notation(t, s))
 }
 
 /// The description of the result of the checked pivot `c` of `x`.
@@ -110,6 +114,7 @@ pub(super) fn describe<'a, A: Access<'a>>(
     c: &Checked<'a, A>,
     x: A,
     x_def: &TableDef,
+    s: &dyn crate::problem::Syntax,
 ) -> PivotChanges {
     let p = &c.pivoted;
     let x_types: Vec<(String, FieldType)> = typed_columns(&x_def.columns, x_def.open, x)
@@ -137,8 +142,8 @@ pub(super) fn describe<'a, A: Access<'a>>(
                 column: Some(name.clone()),
                 to: at_by.map(|_| name.clone()),
                 change,
-                ty: Some(notation(ty)),
-                ty_to: at_by.and_then(|k| shown(&c.types[k], ColumnKind::of(ty))),
+                ty: Some(notation(ty, s)),
+                ty_to: at_by.and_then(|k| shown(&c.types[k], ColumnKind::of(ty), s)),
             }
         })
         .collect();
@@ -157,7 +162,7 @@ pub(super) fn describe<'a, A: Access<'a>>(
             to: Some(col.name.clone()),
             change: Change::Added,
             ty: None,
-            ty_to: shown(&c.types[k], kind),
+            ty_to: shown(&c.types[k], kind, s),
         });
     }
     let dropped: Vec<usize> = p.rules.rules.iter().map(|r| r.position).collect();

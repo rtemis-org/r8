@@ -506,12 +506,12 @@ pub(crate) enum DeclErrorKind {
     /// description.
     RequiredFieldForm { field: String },
     /// `NULL` as the default of the parameter or the field `param` of the type
-    /// `ty`, written in the type notation, an option of a scalar type where
+    /// `ty`, an option of a scalar type where
     /// `missing`; `whole` is the type of a field whose option is
     /// `optional(T)`.
     DefaultNull {
         param: String,
-        ty: String,
+        ty: Box<FieldType>,
         missing: bool,
         whole: Option<Box<FieldType>>,
     },
@@ -1163,7 +1163,8 @@ impl DeclErrorKind {
                 missing,
                 whole,
             } => format!(
-                "the default of `{param}` is `NULL`, which is no value of the type {ty}; its default is {}a value of the type{}",
+                "the default of `{param}` is `NULL`, which is no value of the type {}; its default is {}a value of the type{}",
+                super::notation::notation(ty, s),
                 if *missing {
                     "its missing value, `NA`, or "
                 } else {
@@ -1728,17 +1729,19 @@ mod tests {
             (
                 K::DefaultNull {
                     param: s("n"),
-                    ty: s("optional integer"),
+                    ty: Box::new(FieldType::Option {
+                        inner: Box::new(FieldType::Integer(Default::default())),
+                    }),
                     missing: true,
                     whole: None,
                 },
                 "default_null",
-                "the default of `n` is `NULL`, which is no value of the type optional integer; its default is its missing value, `NA`, or a value of the type",
+                "the default of `n` is `NULL`, which is no value of the type integer or null; its default is its missing value, `NA`, or a value of the type",
             ),
             (
                 K::DefaultNull {
                     param: s("n"),
-                    ty: s("integer"),
+                    ty: Box::new(FieldType::Integer(Default::default())),
                     missing: false,
                     whole: None,
                 },
@@ -1748,7 +1751,12 @@ mod tests {
             (
                 K::DefaultNull {
                     param: s("w"),
-                    ty: s("vector of logical"),
+                    ty: Box::new(FieldType::Vec {
+                        element: Box::new(FieldType::Logical),
+                        min_length: None,
+                        max_length: None,
+                        unique: false,
+                    }),
                     missing: false,
                     whole: Some(Box::new(FieldType::Vec {
                         element: Box::new(FieldType::Logical),

@@ -391,7 +391,7 @@ scenario(
     expect_true("quiet TRUE " %in% out, info = info)
     expect_true("class r8_warning_compiled_against " %in% out, info = info)
     expect_true(
-      "- `name` is compiled as character, and declared as optional character" %in%
+      "- `name` is compiled as character, and declared as character or NA" %in%
         out,
       info = info
     )

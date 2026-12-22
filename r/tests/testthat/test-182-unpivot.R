@@ -716,9 +716,9 @@ test_that("the value column takes the facts that its stacked columns share", {
     facts$type,
     c(
       "integer [1, Inf)",
-      "optional double [50, 250]",
+      "double [50, 250] or NA",
       "factor {\"sbp_v1\", \"sbp_v2\"}",
-      "optional double [0, 300]"
+      "double [0, 300] or NA"
     )
   )
   expect_length(run$types, 0L)
@@ -730,11 +730,11 @@ test_that("the value column takes the facts that its stacked columns share", {
   run <- said(r8unpivot(v, c("sbp_v1", "sbp_v2", "sbp_v3")))
   facts <- r8columns(run$value)
   expect_identical(facts$description[[3L]], NA_character_)
-  expect_identical(facts$type[[3L]], "optional double [0, 300]")
+  expect_identical(facts$type[[3L]], "double [0, 300] or NA")
   expect_length(run$types, 1L)
   expect_match(
     run$types,
-    "`sbp_v3` in `value`: optional double [50, 250] to optional double [0, 300]",
+    "`sbp_v3` in `value`: double [50, 250] or NA to double [0, 300] or NA",
     fixed = TRUE
   )
   # drop_missing stores the form of the type that admits no missing cell.

@@ -100,7 +100,7 @@ test_that("a field and a column print their type, default, and facts", {
       sensitive = TRUE
     )),
     c(
-      "<r8 field> optional double",
+      "<r8 field> double or NA",
       "  unit: g",
       "  sensitive",
       "  computed: a / 2"
@@ -108,7 +108,7 @@ test_that("a field and a column print their type, default, and facts", {
   )
   expect_identical(
     lines(field(type_double(na = TRUE), context = TRUE)),
-    c("<r8 field> optional double", "  filled from the context")
+    c("<r8 field> double or NA", "  filled from the context")
   )
   expect_identical(
     lines(field(t$Resampler, default = t$Resampler@KFold())),
@@ -161,7 +161,7 @@ test_that("a rule and a variant print in the notation of rules", {
       "  A variant.",
       "  a: fmt3::Interval",
       "  b: integer = 3L",
-      "  c: optional double",
+      "  c: double or NA",
       "  rule: b > 1L"
     )
   )
@@ -228,7 +228,7 @@ test_that("a type object prints its fields, defaults, and rules", {
       "  How cases are split.",
       "  KFold",
       "    n: integer [2, Inf) = 10L",
-      "    seed: optional integer [0, Inf) = NA",
+      "    seed: integer [0, Inf) or NA = NA",
       "    rule: n < 100L",
       "  Custom: fmt5::Interval",
       "  Loocv"

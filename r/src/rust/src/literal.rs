@@ -99,7 +99,7 @@ pub(crate) fn semi_structured(l: &Literal) -> Result<Robj> {
 fn kind(l: &Literal, ft: &FieldType) -> Error {
     fail(format!(
         "a default of type {} holds {}",
-        rtemis_r8::ir::notation::notation(ft),
+        rtemis_r8::ir::notation::notation(ft, &rtemis_r8::problem::RSyntax),
         l.kind()
     ))
 }
@@ -253,7 +253,7 @@ impl Literals<'_> {
                 r
             }
             other => {
-                let t = rtemis_r8::ir::notation::notation(other);
+                let t = rtemis_r8::ir::notation::notation(other, &rtemis_r8::problem::RSyntax);
                 return Err(fail(format!("{t} is no scalar type")));
             }
         })

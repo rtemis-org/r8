@@ -77,9 +77,9 @@ test_that("the dry runs of a selection, a drop, a set, a rename, a cleaning, and
   }
   id <- "x|id|id|kept|integer|integer"
   w <- "x|w|w|kept|double [0, Inf)|double [0, Inf)"
-  a <- "optional double [-Inf, Inf] or NaN"
+  a <- "double [-Inf, Inf], NaN, or NA"
   extra <- paste0("x|Extra A|Extra A|kept|", a, "|", a)
-  note <- "x|note|note|kept|optional character|optional character"
+  note <- "x|note|note|kept|character or NA|character or NA"
   renamed <- paste0("x|Extra A|extra_a|renamed|", a, "|", a)
   expect_identical(
     rows(r8dry_run(r8select(x, c("w", "Extra A")))),
@@ -87,13 +87,13 @@ test_that("the dry runs of a selection, a drop, a set, a rename, a cleaning, and
       "x|id|NA|dropped|integer|NA",
       w,
       extra,
-      "x|note|NA|dropped|optional character|NA",
+      "x|note|NA|dropped|character or NA|NA",
       "2 2"
     )
   )
   expect_identical(
     rows(r8dry_run(r8drop(x, "note"))),
-    c(id, w, extra, "x|note|NA|dropped|optional character|NA", "2 2")
+    c(id, w, extra, "x|note|NA|dropped|character or NA|NA", "2 2")
   )
   expect_identical(
     rows(r8dry_run(r8set(
@@ -209,7 +209,7 @@ test_that("r8dry_run() of r8set() gives the columns added, replaced, and retyped
   expect_identical(ch$column, c("sex", "sbp", NA, NA))
   expect_identical(ch$to, c("sex", "sbp", "high", "w"))
   expect_identical(ch$change, c("kept", "retyped", "added", "added"))
-  expect_identical(ch$type_to[3:4], c("optional logical", "optional integer"))
+  expect_identical(ch$type_to[3:4], c("logical or NA", "integer or NA"))
   expect_identical(p$rows_after, 2L)
   same <- changed(r8dry_run(r8set(r, list(sbp = calc(sbp / 10)))))
   expect_identical(same$change, c("kept", "replaced"))
@@ -264,7 +264,7 @@ test_that("r8dry_run() of a summary and a map leaves the rows it cannot know, an
   expect_identical(ch$change, c("kept", "dropped", "dropped", "added", "added"))
   expect_identical(
     ch$type_to[4:5],
-    c("optional integer", "optional double [-Inf, Inf] or NaN")
+    c("integer or NA", "double [-Inf, Inf], NaN, or NA")
   )
   expect_identical(
     r8dry_run(r8summarize(r, list(n = calc(n()))))$rows_after,

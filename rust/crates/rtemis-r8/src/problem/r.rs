@@ -924,6 +924,9 @@ impl Syntax for RSyntax {
             _ => r_spelling(op, form),
         }
     }
+    fn missing_value(&self) -> &'static str {
+        "NA"
+    }
     fn notation(&self) -> super::Notation {
         super::Notation::R
     }

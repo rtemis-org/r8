@@ -827,7 +827,7 @@ optional <- function(type) {
 #' A factor's type states its levels ([type_factor()]) and a date-time's its
 #' zone ([type_posixct()]), so neither kind has a constructor here. Messages,
 #' prints, and the R source that R8 writes state the type itself, such as
-#' `optional double [-Inf, Inf] or NaN`. Each is a field type like any other:
+#' `double [-Inf, Inf], NaN, or NA`. Each is a field type like any other:
 #' `type_r_double()` admits a missing value, `type_double()` does not.
 #'
 #' @return An `r8_field_type`.

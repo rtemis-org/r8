@@ -276,6 +276,7 @@ pub struct ExtractChanges {
 /// stores for it, or the default of the kind of its cells
 /// ([`column_type()`](crate::access::column_type)). It reads the extract and
 /// the kinds of the cells of the result's extra columns, and makes no result.
+/// The types are in the notation of `s`.
 ///
 /// An error is the type of a column that does not read: a factor column
 /// whose metadata states no levels. spec: R8/raven#operations
@@ -286,6 +287,7 @@ pub fn dry_run<'a, A: Access<'a>, S: AsRef<str>>(
     rows_after: u64,
     x: A,
     cells: impl Fn(usize) -> A,
+    s: &dyn crate::problem::Syntax,
 ) -> Read<ExtractChanges> {
     // The declared column of each column of `x` that the result's type
     // declares, by its position in `x`.
@@ -305,8 +307,8 @@ pub fn dry_run<'a, A: Access<'a>, S: AsRef<str>>(
         .map(|(p, &k)| {
             let name = names[k].as_ref();
             let ty = match declared[k] {
-                Some(t) => notation(t),
-                None => notation(&*column_type(&e.meta, p, name, None, x, cells(k))?),
+                Some(t) => notation(t, s),
+                None => notation(&*column_type(&e.meta, p, name, None, x, cells(k))?, s),
             };
             Ok(KeptColumn {
                 name: name.to_string(),
@@ -760,7 +762,7 @@ mod tests {
         let v = visits_value(true);
         let x = crate::access::Json::new(&v);
         // An extra column's type is the default of its kind, an option.
-        let (double, text) = ("double", "optional character");
+        let (double, text) = ("double", "character or null");
         let describe = |columns: &[usize], call| {
             let e = extract_of(
                 &def,
@@ -773,7 +775,7 @@ mod tests {
                 call,
             )
             .unwrap();
-            dry_run(&e, &def, &NAMES, 2, x, |_| x).unwrap()
+            dry_run(&e, &def, &NAMES, 2, x, |_| x, &crate::problem::Neutral).unwrap()
         };
         // The type kept: the declared columns in declared order, then `note`.
         let d = describe(&[2, 1, 0], ExtractCall::Select);
@@ -808,7 +810,7 @@ mod tests {
             ExtractCall::Select,
         )
         .unwrap();
-        let d = dry_run(&e, &def, &NAMES, 2, x, |_| x);
+        let d = dry_run(&e, &def, &NAMES, 2, x, |_| x, &crate::problem::Neutral);
         assert!(d.is_err_and(|f| f.message().contains("`note`")));
         // A declared column reads no cells.
         let e = extract_of(
@@ -822,7 +824,7 @@ mod tests {
             ExtractCall::Select,
         )
         .unwrap();
-        assert!(dry_run(&e, &def, &NAMES, 2, x, |_| x).is_ok());
+        assert!(dry_run(&e, &def, &NAMES, 2, x, |_| x, &crate::problem::Neutral).is_ok());
     }
 
     #[test]
@@ -848,10 +850,13 @@ mod tests {
             ExtractCall::Select,
         )
         .unwrap();
-        let d = dry_run(&e, &def, &reversed, 0, x, |_| x).unwrap();
+        let d = dry_run(&e, &def, &reversed, 0, x, |_| x, &crate::problem::Neutral).unwrap();
         let from: Vec<usize> = d.columns.iter().map(|c| c.from).collect();
         assert_eq!(from, (0..20).collect::<Vec<_>>());
-        let double = notation(&FieldType::Double(DoubleType::default()));
+        let double = notation(
+            &FieldType::Double(DoubleType::default()),
+            &crate::problem::Neutral,
+        );
         assert!(d.columns.iter().all(|c| c.ty == double));
         assert_eq!(d.columns[0].name, "c19");
     }

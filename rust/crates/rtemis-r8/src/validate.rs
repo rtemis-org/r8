@@ -32,6 +32,7 @@ use crate::ir::{
 };
 use crate::name::{Name, QualifiedName};
 use crate::problem::{Held, Lit, NameOrder, Problem, Segment, listed_values};
+use crate::rules::fault::{Part, phrase};
 use crate::rules::{CompiledRule, Outcome, RowRule, RowScope, RuleError, Shown, TypeLookup};
 
 /// A problem in a value.
@@ -1436,6 +1437,12 @@ impl<'l, 'c> Validator<'l, 'c> {
 impl<'l> Validator<'l, '_> {
     fn error(&mut self, code: &'static str, path: &P, message: String) {
         self.report(code, path, Problem::Text(message), None, None);
+    }
+
+    /// [`Validator::error`] of a sentence that names a type, whose missing
+    /// value each host writes in its own form.
+    fn typed(&mut self, code: &'static str, path: &P, what: crate::rules::fault::Phrase) {
+        self.report(code, path, Problem::Typed(what), None, None);
     }
 
     /// A problem at `path`: its parts, the nearest allowed name or value
@@ -3405,16 +3412,15 @@ impl<'l> Validator<'l, '_> {
                     // levels or its zone.
                     let ty = match meta.stored_type(i) {
                         Some(st) => {
-                            self.error(
-                                "column_type",
-                                &P::Col(path, f.name.as_str()),
-                                format!(
-                                    "column `{}` is declared {}, and the table's metadata gives it the type {}",
-                                    f.name,
-                                    crate::ir::notation::notation(&f.ty),
-                                    crate::ir::notation::notation(st)
-                                ),
-                            );
+                            let what = phrase![
+                                "column ",
+                                Part::TypeName(f.name.to_string()),
+                                " is declared ",
+                                Part::Notation(Box::new(f.ty.clone())),
+                                ", and the table's metadata gives it the type ",
+                                Part::Notation(Box::new(st.clone())),
+                            ];
+                            self.typed("column_type", &P::Col(path, f.name.as_str()), what);
                             continue;
                         }
                         None => std::borrow::Cow::Borrowed(&f.ty),
@@ -3496,20 +3502,21 @@ impl<'l> Validator<'l, '_> {
                             }
                         });
                     if let Some((_, kind)) = held {
-                        let text = if given {
-                            format!(
-                                "column `{k}` holds {}, which the type given for it, {}, does not admit",
-                                kind.noun(),
-                                crate::ir::notation::notation(&ft)
-                            )
+                        let (before, after) = if given {
+                            (", which the type given for it, ", ", does not admit")
                         } else {
-                            format!(
-                                "column `{k}` holds {}, and the table's metadata gives it the type {}",
-                                kind.noun(),
-                                crate::ir::notation::notation(&ft)
-                            )
+                            (", and the table's metadata gives it the type ", "")
                         };
-                        self.error("column_type", &P::Col(path, k), text);
+                        let what = phrase![
+                            "column ",
+                            Part::TypeName(k.to_string()),
+                            " holds ",
+                            kind.noun(),
+                            before,
+                            Part::Notation(Box::new(ft.clone().into_owned())),
+                            after,
+                        ];
+                        self.typed("column_type", &P::Col(path, k), what);
                         continue;
                     }
                     let text = matches!(unwrap_option(&ft).0, FieldType::Character(_));

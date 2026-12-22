@@ -44,7 +44,6 @@ use std::sync::atomic::Ordering;
 
 use crate::access::{Access, ColumnFacts};
 use crate::diagnostic::rules_dropped::{Lacking, RulesDropped};
-use crate::ir::notation::notation;
 use crate::ir::{FieldType, TableDef};
 use crate::memory::{MemoryRefusal, try_reserve, try_with_capacity};
 use crate::metadata::{ColumnKind, TableMetadata};
@@ -267,15 +266,17 @@ pub fn unpivot<'a, A: Access<'a>>(
 
 /// The description of the result that [`unpivot()`] gives, without its
 /// cells, or the refusal of the call: the same checks, and a count of the
-/// rows that `drop_missing` keeps. spec: R8/reshape#the-dry-run
+/// rows that `drop_missing` keeps. The types are in the notation of `s`.
+/// spec: R8/reshape#the-dry-run
 pub fn dry_run<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
     call: &Unpivot<'_>,
+    s: &dyn crate::problem::Syntax,
 ) -> Result<UnpivotChanges, UnpivotRefusal> {
     let c = check(x, x_def, call, &mut ())?;
     let rows = rows_after(&c, call)?;
-    Ok(dry_run::describe(&c, x, x_def, rows))
+    Ok(dry_run::describe(&c, x, x_def, rows, s))
 }
 
 /// The plan of the unpivot that [`unpivot()`] gives, every node `pending`,
@@ -670,7 +671,7 @@ fn check<'a, A: Access<'a>>(
         for c in keys {
             let kind = ColumnKind::of(&c.ty).ok_or_else(|| UnpivotRefusal::ColumnType {
                 name: c.name.clone(),
-                ty: notation(&c.ty),
+                ty: Box::new(c.ty.clone()),
             })?;
             kinds.push((kind, &c.name));
         }
@@ -1255,7 +1256,7 @@ mod tests {
             let def: TableDef = crate::ir::json::test_support::from_value(
                 json!({"name": "T", "version": 1, "open": false, "columns": [
                     {"name": "f1", "type": factor, "sensitive": marked},
-                    {"name": "f2", "type": {"kind": "option", "inner": factor}},
+                    {"name": "f2", "type": {"kind": "factor", "levels": ["SECRET", "b"], "missing": true}},
                 ]}),
                 &crate::rules::NoLookup,
             )
@@ -1266,7 +1267,7 @@ mod tests {
             let d = u.types.record(&crate::problem::Neutral).unwrap();
             let text = d.detail.unwrap();
             assert_eq!(text.contains("SECRET"), !marked, "{text}");
-            let count = "factor of 2 levels to optional factor of 2 levels";
+            let count = "factor of 2 levels to factor of 2 levels or null";
             assert_eq!(text.contains(count), marked, "{text}");
         }
     }
@@ -1402,10 +1403,10 @@ mod tests {
         use crate::access::Json;
         let (def, v) = visits();
         let mut c = call(Columns::One(&["sbp_v1", "sbp_v2"]));
-        let d = dry_run(Json::new(&v), &def, &c).unwrap();
+        let d = dry_run(Json::new(&v), &def, &c, &crate::problem::Neutral).unwrap();
         assert_eq!((d.rows, d.rows_after), (3, 6));
         c.drop_missing = true;
-        let d = dry_run(Json::new(&v), &def, &c).unwrap();
+        let d = dry_run(Json::new(&v), &def, &c, &crate::problem::Neutral).unwrap();
         assert_eq!(d.rows_after, 3);
         assert_eq!(
             d.columns.iter().map(|c| c.change).collect::<Vec<_>>(),
@@ -1518,11 +1519,15 @@ mod tests {
                     Some(want)
                 );
                 assert_eq!(
-                    dry_run(by_tree, &def, &c).unwrap().rows_after,
+                    dry_run(by_tree, &def, &c, &crate::problem::Neutral)
+                        .unwrap()
+                        .rows_after,
                     want.len() as u64
                 );
                 assert_eq!(
-                    dry_run(by_value, &def, &c).unwrap().rows_after,
+                    dry_run(by_value, &def, &c, &crate::problem::Neutral)
+                        .unwrap()
+                        .rows_after,
                     want.len() as u64
                 );
                 // The tree holds arrays of doubles, scanned on the call's
@@ -1572,7 +1577,9 @@ mod tests {
         let (explained, traced) = plans(&c);
         let codes = [
             run(&c).err().map(|r| r.code()),
-            dry_run(Json::new(&v), &def, &c).err().map(|r| r.code()),
+            dry_run(Json::new(&v), &def, &c, &crate::problem::Neutral)
+                .err()
+                .map(|r| r.code()),
             explained.err().map(|r| r.code()),
             traced.result.err().map(|r| r.code()),
         ];

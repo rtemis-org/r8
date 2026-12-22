@@ -1449,6 +1449,11 @@ pub fn short_notation(notation: &str) -> String {
         let rest = rest
             .strip_suffix(", rounded to the microsecond")
             .unwrap_or(rest);
+        // The clause of an unset zone follows the missing value.
+        let rest = [" or NA", " or null"]
+            .into_iter()
+            .find_map(|m| rest.strip_suffix(m).or_else(|| rest.strip_prefix(m)))
+            .unwrap_or(rest);
         match rest {
             ", zone unset" => Some("zone unset".to_string()),
             " in any zone" => Some("any zone".to_string()),
@@ -1479,6 +1484,8 @@ pub fn short_notation(notation: &str) -> String {
 /// is `t`, `None` where `t` is no type's notation.
 fn notation_label(t: &str) -> Option<String> {
     let t = t.strip_prefix("optional ").unwrap_or(t);
+    // An element that admits a missing value is in parentheses.
+    let t = t.strip_prefix('(').unwrap_or(t);
     // The word `w` leads `t`, alone or before a space or a comma.
     let leads = |w: &str| {
         t.strip_prefix(w)
@@ -1490,7 +1497,7 @@ fn notation_label(t: &str) -> Option<String> {
         "civil_datetime".into()
     } else if leads("date-time") {
         "POSIXct".into()
-    } else if t == "date" {
+    } else if leads("date") {
         "Date".into()
     } else if leads("factor") || leads("ordered factor") {
         "factor".into()
@@ -2418,12 +2425,17 @@ mod tests {
             json!({"kind": "matrix", "element": {"kind": "double"}, "nrow": 2, "ncol": 3}),
             json!({"kind": "array", "element": {"kind": "integer"}, "dim": [2, 3, 4]}),
             json!({"kind": "named", "name": "pkg::Visit"}),
-            json!({"kind": "option", "inner": {"kind": "posixct", "zone": "UTC"}}),
+            json!({"kind": "option", "inner": {"kind": "date"}}),
+            json!({"kind": "option", "inner": {"kind": "double", "nan": true}}),
+            json!({"kind": "option", "inner": {"kind": "posixct", "round_to_microsecond": true}}),
+            json!({"kind": "option", "inner": {"kind": "posixct", "zone": "UTC", "round_to_microsecond": true}}),
             json!({"kind": "option", "inner": {"kind": "factor", "levels": ["x"]}}),
         ];
         for ir in types {
             let t: FieldType = serde_json::from_value(ir.clone()).unwrap();
-            let notation = crate::ir::notation::notation(&t);
+            let notation = crate::ir::notation::notation(&t, &crate::problem::RSyntax);
+            assert_eq!(short_notation(&notation), short_type(&t, None), "{ir}");
+            let notation = crate::ir::notation::notation(&t, &crate::problem::Neutral);
             assert_eq!(short_notation(&notation), short_type(&t, None), "{ir}");
         }
         assert_eq!(

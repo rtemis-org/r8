@@ -463,7 +463,7 @@
               "column": "value",
               "to": null,
               "change": "dropped",
-              "type": "optional double",
+              "type": "double or null",
               "type_to": null
             },
             {
@@ -492,7 +492,7 @@
               "to": "hba1c",
               "change": "added",
               "type": null,
-              "type_to": "optional double [0, Inf)"
+              "type_to": "double [0, Inf) or null"
             },
             {
               "column": null,
@@ -506,7 +506,7 @@
               "to": "tg",
               "change": "added",
               "type": null,
-              "type_to": "optional double [0, Inf)"
+              "type_to": "double [0, Inf) or null"
             }
           ],
           "names": [
