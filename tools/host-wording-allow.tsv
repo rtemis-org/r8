@@ -24,7 +24,7 @@
 276	host:r/R:codes  # raised 2026-12-21: B-fix D1, an S4 generic whose dispatch reaches no S3 method is refused (trait_generic_s4)
 136	host:r/R:descriptions  # raised 2026-12-21: format_line slice 3, the description of Display's format_line
 14	host:r/R:raises
-456	host:r/R:wording  # raised 2026-12-21: B-fix D1, the raise of trait_generic_s4
+458	host:r/R:wording  # raised 2026-12-21: keys of the default implementations that an omitted method takes
 106	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
 86	host:r/src/rust/src:raises
@@ -84,7 +84,7 @@
 56	r/R/table.R:descriptions
 10	r/R/text.R
 1	r/R/text.R:descriptions
-60	r/R/traits.R  # raised 2026-12-21: B-fix D1, the raise of trait_generic_s4
+62	r/R/traits.R  # raised 2026-12-21: keys of the default implementations that an omitted method takes
 13	r/R/types.R
 5	r/R/utils.R
 33	r/R/values.R  # raised 2026-12-19: The closings that R passes to a record count against R's wording until step 7
