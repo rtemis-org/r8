@@ -13,6 +13,7 @@ use super::{
     Item, arguments_headline, detail, group, headline, of_result, options_headline,
     replace_rules_suggestion, result_headline, suggestions,
 };
+use crate::diagnostic::call::{CallExpr, call, logical, variable};
 use crate::diagnostic::facts::{Takes, WrongKind, implementor_expected};
 use crate::diagnostic::given::{
     GivenContext, GivenFacts, flags_closing, is_time_nan, suggestions_of_given,
@@ -455,7 +456,7 @@ pub fn record(
     for t in hints
         .chain(column_lines)
         .chain(admits)
-        .chain(declaration_hint(errors))
+        .chain(declaration_hint(errors, s))
         .chain(context.closing.iter().map(|c| c.text(s)))
     {
         if !t.is_empty() && !texts.contains(&t) {
@@ -695,7 +696,14 @@ fn column_closing(
             _ => None,
         })
         .unwrap_or(false);
-    let k = crate::report::code_path(&[Segment::Column(c.name.clone())], s);
+    // The call that gives the column of the table `x` as one of another type.
+    let replace = |x: CallExpr| {
+        let of = |what: &str| CallExpr::record([(c.name.as_str(), variable(what))]);
+        s.call(&call(
+            "R8::set",
+            &[("", x), ("", of("value")), ("types", of("T"))],
+        ))
+    };
     if !declared {
         const ANY_TYPE: [&str; 3] = ["column_length", "not_microsecond", "unknown_attributes"];
         let write = matches!(op, Some("$" | "[[" | "[" | "[," | "r8set" | "r8set_types"));
@@ -711,7 +719,8 @@ fn column_closing(
             return Vec::new();
         }
         return vec![format!(
-            "r8set(x, list({k} = value), types = list({k} = T)) replaces the column with one of the type T"
+            "{} replaces the column with one of the type T",
+            replace(variable("x"))
         )];
     }
     if op == Some("[,") {
@@ -723,7 +732,8 @@ fn column_closing(
             c.name, c.of
         ),
         format!(
-            "r8set(r8to_raven(x), list({k} = value), types = list({k} = T)) replaces the column, in a raven, with one of the type T"
+            "{} replaces the column, in a raven, with one of the type T",
+            replace(call("R8::to_raven", &[("", variable("x"))]))
         ),
     ]
 }
@@ -731,7 +741,7 @@ fn column_closing(
 /// The calls that write and read a document of another declaration, where a
 /// problem of `errors` is a document that does not hold its declarations
 /// (`declaration_changed` at `/$declarations`).
-fn declaration_hint(errors: &[ValueError]) -> Vec<String> {
+fn declaration_hint(errors: &[ValueError], s: &dyn Syntax) -> Vec<String> {
     if !errors
         .iter()
         .any(|e| e.code == "declaration_changed" && e.path == "/$declarations")
@@ -739,10 +749,24 @@ fn declaration_hint(errors: &[ValueError]) -> Vec<String> {
         return Vec::new();
     }
     vec![
-        "r8to_json(x, declarations = TRUE) writes a document that holds its declarations"
-            .to_string(),
-        "r8from_json(type, json, declaration = \"any\") reads it as one of the registered"
-            .to_string(),
+        format!(
+            "{} writes a document that holds its declarations",
+            s.call(&call(
+                "R8::to_json",
+                &[("", variable("x")), ("declarations", logical(true))]
+            ))
+        ),
+        format!(
+            "{} reads it as one of the registered",
+            s.call(&call(
+                "R8::from_json",
+                &[
+                    ("", variable("type")),
+                    ("", variable("json")),
+                    ("declaration", CallExpr::from("any")),
+                ]
+            ))
+        ),
     ]
 }
 
@@ -1082,6 +1106,27 @@ mod tests {
                 "r8to_raven(x, rownames_to = \"id\") keeps the row names in the column `id`",
             ]
         );
+        // The call is written in the host's syntax.
+        let (_, _, suggestions) = lines(&record(&e, &c, &NONE, &types(), &crate::problem::Neutral));
+        assert!(
+            !suggestions[0].contains("r8set"),
+            "R's name in the neutral syntax: {}",
+            suggestions[0]
+        );
+        c.column = None;
+        let mut e = problem("$declarations", "declaration_changed", "m");
+        e.path = "/$declarations".into();
+        let (_, _, suggestions) = lines(&record(&[e], &c, &NONE, &types(), &RSyntax));
+        for call in [
+            "r8to_json(x, declarations = TRUE) writes a document that holds its declarations",
+            "r8from_json(type, json, declaration = \"any\") reads it as one of the registered",
+        ] {
+            assert!(suggestions.iter().any(|x| x == call), "{suggestions:?}");
+        }
+        c.column = Some(ColumnWritten {
+            name: "z".into(),
+            of: "demo::T".into(),
+        });
         // A rule that ran leaves no line of rules not evaluated.
         let ran = [problem("a", "rule_violation", "m")];
         let (_, detail, _) = lines(&record(&ran, &c, &NONE, &types(), &RSyntax));
