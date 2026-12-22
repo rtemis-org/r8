@@ -1093,6 +1093,16 @@ impl DocumentSet {
         out
     }
 
+    /// Takes the document of the namespace `ns` out of the set, with the
+    /// marks of its stale structs.
+    pub fn take_namespace(&mut self, ns: &crate::name::Name) -> Option<crate::ir::IrDocument> {
+        let d = self.docs.iter().position(|d| &d.namespace == ns)?;
+        let doc = self.docs.remove(d);
+        self.stale.retain(|q| &q.namespace != ns);
+        self.reindex();
+        Some(doc)
+    }
+
     /// Removes the document at `d` when it declares nothing.
     pub fn remove_document_if_empty(&mut self, d: usize) {
         let doc = &self.docs[d];

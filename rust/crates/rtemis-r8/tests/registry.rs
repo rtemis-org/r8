@@ -156,3 +156,97 @@ fn a_record_holds_the_type_and_the_types_it_reaches() {
     assert_eq!(rtemis_r8::record::decode(&bytes).unwrap().len(), 2);
     assert!(r.type_record(&q("ns::Missing")).is_none());
 }
+
+/// A document of declarations, put in the order of its kinds.
+fn declare(r: &Registry, json: &str) -> Vec<String> {
+    let doc = IrDocument::from_json(json, &rtemis_r8::rules::NoLookup).unwrap();
+    let ns = &doc.namespace;
+    r.claim(ns.as_str(), &format!("pkg_{ns}"));
+    let mut out = Vec::new();
+    out.extend((doc.types.into_iter()).map(|t| r.declare_type(ns, t)));
+    out.extend((doc.traits.into_iter()).map(|t| r.declare_trait(ns, t)));
+    out.extend((doc.impls.into_iter()).map(|i| r.declare_impl(ns, i)));
+    (out.into_iter())
+        .flat_map(|o| o.unwrap().problems)
+        .map(|p| p.code.to_string())
+        .collect()
+}
+
+/// A package's namespace of the types A and B, `extra` fields of B, the
+/// traits `traits`, and the impls `impls`.
+fn package(traits: &str, impls: &str) -> String {
+    let s = |n: &str| GOOD.replace(r#""S""#, &format!("{n:?}"));
+    format!(
+        r#"{{"$ir": 1, "namespace": "pa", "types": [{}, {}], "traits": [{traits}], "impls": [{impls}]}}"#,
+        s("A"),
+        s("B")
+    )
+}
+
+fn algo(name: &str) -> String {
+    format!(
+        r#"{{"name": "{name}", "tag": "algorithm", "methods": [{{"name": "run", "params": ["x"]}}]}}"#
+    )
+}
+
+fn impl_json(tr: &str, target: &str) -> String {
+    format!(
+        r#"{{"trait": "{tr}", "target": {{"kind": "named", "name": "{target}"}}, "methods": ["run"], "tag_value": "a"}}"#
+    )
+}
+
+#[test]
+fn a_new_version_of_a_package_is_checked_without_the_earlier_one() {
+    let r = Registry::new();
+    let first = package(&algo("Algo"), &impl_json("pa::Algo", "pa::A"));
+    assert_eq!(declare(&r, &first), Vec::<String>::new());
+    // pb implements pa's trait, and extends pa's type.
+    let kid = r#"{"kind": "struct", "name": "Kid", "version": 1, "extends": "pa::A", "fields": [{"name": "x", "type": {"kind": "double"}, "inherited_from": "pa::A"}]}"#;
+    r.claim("pb", "pkg_pb");
+    let pb = Name::new("pb").unwrap();
+    let kid = r.declare_type(&pb, ty(kid)).unwrap();
+    assert_eq!(kid.problems, []);
+    let theirs = impl_json("pa::Algo", "pb::Kid").replace(r#""a""#, r#""kid""#);
+    let doc = format!(r#"{{"$ir": 1, "namespace": "pb", "impls": [{theirs}]}}"#);
+    assert_eq!(declare(&r, &doc), Vec::<String>::new());
+
+    let impls = |r: &Registry| -> Vec<String> {
+        let docs = r.snapshot();
+        let all = docs.documents().iter().flat_map(|d| &d.impls);
+        all.map(|i| format!("{} {}", i.r#trait, i.target)).collect()
+    };
+    // The tag value moves to another type.
+    let token = r.save();
+    let before = r.generation();
+    let gone = r.withdraw("pkg_pa");
+    assert_eq!(gone.len(), 1);
+    assert!(r.generation() > before);
+    assert_eq!(impls(&r), ["pa::Algo pb::Kid"]);
+    let moved = package(&algo("Algo"), &impl_json("pa::Algo", "pa::B"));
+    assert_eq!(declare(&r, &moved), Vec::<String>::new());
+    r.reinstate("pkg_pa");
+    assert_eq!(impls(&r), ["pa::Algo pb::Kid", "pa::Algo pa::B"]);
+    // A failed load brings the whole of the earlier version back.
+    r.restore(token).unwrap();
+    assert_eq!(impls(&r), ["pa::Algo pa::A", "pa::Algo pb::Kid"]);
+
+    // A trait of another name keeps the method, and the version lacks B: the
+    // earlier trait and type return, and no impl of the package does.
+    let token = r.save();
+    r.withdraw("pkg_pa");
+    let renamed = package(&algo("New"), "").replace(r#""B""#, r#""C""#);
+    assert_eq!(declare(&r, &renamed), Vec::<String>::new());
+    r.reinstate("pkg_pa");
+    r.release(token).unwrap();
+    assert_eq!(impls(&r), ["pa::Algo pb::Kid"]);
+    let docs = r.snapshot();
+    for t in ["pa::A", "pa::B", "pa::C", "pb::Kid"] {
+        assert!(docs.find(&q(t)).is_some(), "{t}");
+    }
+    let traits = docs.documents().iter().flat_map(|d| &d.traits);
+    assert_eq!(
+        traits.map(|t| t.name.as_str()).collect::<Vec<_>>(),
+        ["New", "Algo"]
+    );
+    assert!(docs.stale_types().is_empty());
+}

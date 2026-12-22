@@ -10,7 +10,7 @@
 //! no snapshot is alive.
 //! spec: R8/class-system#registry
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::compiled::Snapshot;
@@ -227,6 +227,18 @@ impl State {
             self.owners
                 .insert(namespace.to_string(), Owner::of(package));
         }
+    }
+
+    /// The namespaces `package` owns, sorted.
+    fn namespaces_of(&self, package: &str) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .owners
+            .iter()
+            .filter(|(_, o)| matches!(o, Owner::Package(p) if p == package))
+            .map(|(ns, _)| ns.clone())
+            .collect();
+        out.sort();
+        out
     }
 
     /// `(namespace, package, declaration's put) -> outcome`: the owner's
@@ -970,15 +982,7 @@ impl Registry {
 
     /// The namespaces `package` owns, sorted.
     pub fn namespaces_of(&self, package: &str) -> Vec<String> {
-        let state = self.state();
-        let mut out: Vec<String> = state
-            .owners
-            .iter()
-            .filter(|(_, o)| matches!(o, Owner::Package(p) if p == package))
-            .map(|(ns, _)| ns.clone())
-            .collect();
-        out.sort();
-        out
+        self.state().namespaces_of(package)
     }
 
     /// The declaration record of the registered type `q` and of every
@@ -1008,6 +1012,70 @@ impl Registry {
         };
         state.saved.push(saved);
         SaveToken(token)
+    }
+
+    /// `package -> the impls taken`: takes the documents of the namespaces
+    /// that `package` owns out of the registry, so that the declarations of
+    /// its new version are checked against what a fresh session holds; the
+    /// package keeps the namespaces. The save that precedes the call holds
+    /// the documents, for `reinstate()` and `restore()`.
+    /// spec: R8/class-system#registry
+    pub fn withdraw(&self, package: &str) -> Vec<ImplDef> {
+        let mut state = self.state();
+        let mut impls = Vec::new();
+        for ns in state.namespaces_of(package) {
+            let Ok(ns) = Name::new(&ns) else { continue };
+            if state.docs().namespace(&ns).is_none() {
+                continue;
+            }
+            if let Some(doc) = state.docs_mut().take_namespace(&ns) {
+                impls.extend(doc.impls);
+                state.bump_generation();
+            }
+        }
+        impls
+    }
+
+    /// `package -> nothing`: puts back, unchecked, the types, the traits, and
+    /// the functions of `package` that the most recent save holds and its new
+    /// version lacks: live values, the structs that extend a type, and the
+    /// impls of other packages read them. A name that the new version
+    /// declares, as whichever kind, stays the new version's, and an impl
+    /// does not return.
+    /// spec: R8/class-system#registry
+    pub fn reinstate(&self, package: &str) {
+        let mut state = self.state();
+        let Some(saved) = state.saved.last().map(|s| Arc::clone(&s.documents)) else {
+            return;
+        };
+        for ns in state.namespaces_of(package) {
+            let Some(doc) = (saved.documents().iter()).find(|d| d.namespace.as_str() == ns) else {
+                continue;
+            };
+            let ns = &doc.namespace;
+            let declared: HashSet<Name> = (state.docs().namespace(ns).into_iter())
+                .flat_map(|d| {
+                    (d.types.iter().map(TypeDef::name))
+                        .chain(d.traits.iter().map(|t| &t.name))
+                        .chain(d.functions.iter().map(|f| &f.name))
+                })
+                .cloned()
+                .collect();
+            let left = (doc.types.iter().map(|t| Declaration::Type(t.clone())))
+                .chain((doc.traits.iter()).map(|t| Declaration::Trait(t.clone())))
+                .chain((doc.functions.iter()).map(|f| Declaration::Function(f.clone())));
+            for d in left {
+                let name = match &d {
+                    Declaration::Type(t) => t.name(),
+                    Declaration::Trait(t) => &t.name,
+                    Declaration::Function(f) => &f.name,
+                    Declaration::Impl(_) => continue,
+                };
+                if !declared.contains(name) {
+                    state.put_unchecked(ns, d);
+                }
+            }
+        }
     }
 
     /// Restores the state the most recent save holds, which `token` names.
