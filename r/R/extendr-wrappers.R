@@ -134,6 +134,21 @@ r8_items_calls <- function(run) .Call(wrap__r8_items_calls, run)
 #' @noRd
 r8_items_plan_end <- function(run, status, item, message) .Call(wrap__r8_items_plan_end, run, status, item, message)
 
+#' `call -> what R binds`: declares the typed function of a call of
+#' `new_function()` (`rtemis_r8::ir::build::function()`) and registers it with
+#' the claim of its namespace.
+#' spec: R8/class-system#typed-functions
+#'
+#' @param call List: The call, as `function_call()` observes it.
+#' @param reader List: The helpers that `param_reader()` gives.
+#' @return List: `qname`, the function's qualified name; `namespace`; `params`,
+#'   an `r8_params`; and `rust`, whether the body is in the package's Rust
+#'   code; or the first refusal, as an `r8_refused` list or the condition that
+#'   R raised at it.
+#' @keywords internal
+#' @noRd
+r8_new_function <- function(call, reader) .Call(wrap__r8_new_function, call, reader)
+
 #' The functions that `implement()` reads by their identity
 #' (`rtemis_r8::problem::r::KNOWN_FUNCTIONS`), in the order in which
 #' `observed_generic()` numbers them.

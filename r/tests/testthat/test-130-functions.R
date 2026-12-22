@@ -472,6 +472,87 @@ test_that("the first refused part of a declaration gives the refusal", {
   expect_identical(conditionMessage(observed[["rules"]]), "no rules")
 })
 
+test_that("the core builds the declaration that new_function() registers", {
+  # The declarations are made outside any package's namespace.
+  outside <- new.env(parent = globalenv())
+  # `built()`: what the core's builder gives for the arguments of a call.
+  built <- function(name, fn, ...) {
+    args <- utils::modifyList(
+      list(
+        name = name,
+        fn = fn,
+        rules = list(),
+        return_type = NULL,
+        description = "",
+        typed = "mixed",
+        env = outside
+      ),
+      list(...)
+    )
+    out <- r8_new_function(do.call(function_call, args), param_reader())
+    if (inherits(out, "condition")) {
+      stop(out)
+    }
+    unwrap(out)
+  }
+  op <- options(r8.namespace = "fn8")
+  on.exit(options(op))
+  cases <- list(
+    plain = list(fn = function(x, y = length(x)) x),
+    none = list(fn = function() 1),
+    typed = list(
+      fn = function(
+        x = arg(type_vec(type_double()), description = "The values."),
+        ...,
+        lo = arg(type_double(), 0),
+        n = arg(type_integer(), NULL, description = "The length of `x`."),
+        w = arg(optional(type_vec(type_double()))),
+        by = arg(default = "a")
+      ) {
+        x
+      },
+      rules = list(low = rule(lo <= 1)),
+      return_type = type_vec(type_double()),
+      description = "Clips."
+    ),
+    closed = list(
+      fn = function(x, ..., n = arg(type_double(na = TRUE), NA)) {
+        if (...length() > 0L) {
+          .refuse_dots(...)
+        }
+        x
+      }
+    )
+  )
+  for (name in names(cases)) {
+    args <- c(list(name = name), cases[[name]])
+    f <- do.call(new_function, args, envir = outside)
+    qname <- paste0("fn8::", name)
+    record <- r8_function_record(qname)
+    out <- do.call(built, args)
+    expect_identical(r8_function_record(qname), record, label = name)
+    expect_identical(out[["qname"]], qname)
+    expect_false(out[["rust"]])
+    expect_identical(
+      formals(f),
+      as.pairlist(with_stored_defaults(out[["params"]])[["formals"]]),
+      label = name
+    )
+    expect_identical(out[["params"]][["closed"]], name == "closed")
+  }
+  refuses <- function(code, ...) {
+    expect_error(built(...), class = paste0("r8_error_", code))
+  }
+  refuses("function_name_invalid", "2a", sum)
+  refuses("not_host_function", "f", sum)
+  typed <- declare_in("fn8", new_function("g", function(x) x))
+  refuses("not_host_function", "f", typed)
+  refuses("param_type_invalid", "f", function(x = arg(1)) x)
+  refuses("return_type_invalid", "f", function(x) x, return_type = 1)
+  refuses("not_rules", "f", function(x) x, rules = 1)
+  refuses("declaration_failed", "f", function(n = arg(type_integer(), "a")) n)
+})
+
 test_that("a declaration refuses what is no typed function", {
   refuses <- function(expr, code) {
     expect_error(expr, class = paste0("r8_error_", code))

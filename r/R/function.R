@@ -932,8 +932,9 @@ rust_place <- function(fn) {
 #' @return List, as the core's builder of functions reads it: the arguments;
 #'   `namespace` (`observed_namespace()`); `rust`, the place of `rust()` in the
 #'   body (`rust_place()`); `refuses_dots`, whether the body refuses the entries
-#'   of `...` first (`dots_guard()`); and `return_type` and `rules` as read, or
-#'   the condition raised.
+#'   of `...` first (`dots_guard()`); `formals`, the parameters, and `scope`,
+#'   where they are declared, of a function that is not typed; and
+#'   `return_type` and `rules` as read, or the condition raised.
 #'
 #' @keywords internal
 #' @noRd
@@ -946,13 +947,17 @@ function_call <- function(
   typed,
   env
 ) {
-  declared <- is.function(fn) && !is.primitive(fn)
+  declared <- is.function(fn) &&
+    !is.primitive(fn) &&
+    !inherits(fn, "r8_function")
   list(
     name = name,
     fn = fn,
     namespace = observed_namespace(env),
     rust = if (declared) rust_place(fn),
     refuses_dots = declared && !is.null(dots_guard(fn)),
+    formals = if (declared) formals(fn),
+    scope = if (declared) environment(fn),
     return_type = tryCatch(
       if (!is.null(return_type)) param_reader()[["finish"]](return_type),
       error = identity

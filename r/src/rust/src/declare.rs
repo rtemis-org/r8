@@ -219,12 +219,9 @@ fn r8_declare_trait(ir: Robj, namespace: crate::utf8::Utf8, qname: &str) -> Resu
 /// Checks the trait declaration `def` in its namespace and registers it, as
 /// `r8_declare_trait()` does.
 pub(crate) fn declare_trait(def: rtemis_r8::ir::TraitDef, namespace: &str) -> Result<Robj> {
-    let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
+    let ns = namespace_name(namespace)?;
     let out = ok_or_return!(registry().declare_trait(&ns, def), refused);
-    if out.changed {
-        crate::construct::record_registry_change();
-    }
-    Ok(refused_or_null(out.refusal(&RSyntax)))
+    Ok(registered(&out))
 }
 
 /// Checks a function declaration in its namespace and registers it.
@@ -240,13 +237,38 @@ pub(crate) fn declare_trait(def: rtemis_r8::ir::TraitDef, namespace: &str) -> Re
 #[extendr]
 fn r8_declare_function(ir: Robj, namespace: crate::utf8::Utf8, qname: &str) -> Result<Robj> {
     with_declaration(&ir, qname, |def: rtemis_r8::ir::FunctionDef| {
-        let ns = Name::new(&*namespace).map_err(|e| fail(e.to_string()))?;
+        let ns = namespace_name(&namespace)?;
         let out = ok_or_return!(registry().declare_function(&ns, def), refused);
-        if out.changed {
-            crate::construct::record_registry_change();
-        }
-        Ok(refused_or_null(out.refusal(&RSyntax)))
+        Ok(registered(&out))
     })
+}
+
+/// `(namespace, package, declaration) -> refusal or NULL`: registers the
+/// function declared for `package`, `""` outside a package, with the claim of
+/// its namespace ([`rtemis_r8::registry::Registry::declare_function_for`]).
+/// spec: R8/class-system#registry
+pub(crate) fn declare_function_for(
+    namespace: &str,
+    package: &str,
+    def: rtemis_r8::ir::FunctionDef,
+) -> Result<Robj> {
+    let ns = namespace_name(namespace)?;
+    let out = ok_or_return!(registry().declare_function_for(&ns, package, def), refused);
+    Ok(registered(&out))
+}
+
+/// The name of a namespace, which R or the core's builder has checked.
+fn namespace_name(namespace: &str) -> Result<Name> {
+    Name::new(namespace).map_err(|e| fail(e.to_string()))
+}
+
+/// The refusal of a declaration given to the registry, or `NULL` for one that
+/// passed, whose change of the registry is recorded.
+fn registered(out: &rtemis_r8::registry::Outcome) -> Robj {
+    if out.changed {
+        crate::construct::record_registry_change();
+    }
+    refused_or_null(out.refusal(&RSyntax))
 }
 
 /// The IR document of a registered function, as JSON text: its namespace and

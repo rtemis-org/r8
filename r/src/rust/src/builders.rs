@@ -8,14 +8,16 @@
 use extendr_api::prelude::*;
 use extendr_ffi::{SEXP, SEXPTYPE, VECTOR_ELT};
 use rtemis_r8::ir::build::{
-    BodySpec, FunctionSpec, GenericIdentity, GenericTarget, NamespaceSpec, ParamSpec, RFunction,
-    RFunctionKind, TextSpec, TypeSpec, generic_target,
+    BodySpec, Boundary, FunctionSpec, GenericIdentity, GenericTarget, Instruction, NamespaceSpec,
+    Observed, ParamSpec, RFunction, RFunctionKind, TextSpec, TypeSpec, function, generic_target,
 };
 use rtemis_r8::ir::{DeclError, RuleDef};
+use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::problem::r::KNOWN_FUNCTIONS;
 use rtemis_r8::registry::RegistryError;
 
+use crate::params::{capture, params_list};
 use crate::reader::{Read, is_true, member, one_string};
 use crate::rview::{inherits, is_null, sexptype};
 
@@ -105,11 +107,7 @@ fn rules_spec(x: SEXP, raised: &mut Raised) -> Read<Vec<RuleDef>> {
 /// `new_function()` that `function_call()` observes, with the parameters that
 /// `capture()` gives of its formals.
 /// spec: R8/class-system#typed-functions
-pub(crate) fn function_spec<V>(
-    call: SEXP,
-    params: Vec<ParamSpec<V>>,
-    raised: &mut Raised,
-) -> FunctionSpec<V> {
+fn function_spec<V>(call: SEXP, params: Vec<ParamSpec<V>>, raised: &mut Raised) -> FunctionSpec<V> {
     let of = |key: &str| member(call, key);
     let return_type = of("return_type");
     FunctionSpec {
@@ -143,6 +141,61 @@ pub(crate) fn refused_call(qname: &str, refusals: &[DeclError], raised: &Raised)
         Some(d) => crate::table::refusal(&d),
         None => crate::declare::declaration_refused(qname, refusals),
     }
+}
+
+/// `call -> what R binds`: declares the typed function of a call of
+/// `new_function()` (`rtemis_r8::ir::build::function()`) and registers it with
+/// the claim of its namespace.
+/// spec: R8/class-system#typed-functions
+///
+/// @param call List: The call, as `function_call()` observes it.
+/// @param reader List: The helpers that `param_reader()` gives.
+/// @return List: `qname`, the function's qualified name; `namespace`; `params`,
+///   an `r8_params`; and `rust`, whether the body is in the package's Rust
+///   code; or the first refusal, as an `r8_refused` list or the condition that
+///   R raised at it.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_new_function(call: Robj, reader: Robj) -> extendr_api::Result<Robj> {
+    let call = unsafe { call.get() };
+    let mut c = capture(
+        member(call, "formals"),
+        member(call, "scope"),
+        unsafe { reader.get() },
+        true,
+    );
+    let spec = function_spec(call, c.spec.clone(), &mut c.raised);
+    let namespace = spec.namespace.clone();
+    // A refusal of the name or of the namespace names no function.
+    let part = |x: Option<&str>| x.and_then(|x| Name::new(x).ok());
+    let qname = part(namespace.name.as_deref())
+        .zip(part(spec.name.as_deref()))
+        .map(|(namespace, name)| QualifiedName { namespace, name }.to_string())
+        .unwrap_or_default();
+    let snapshot = crate::declare::snapshot()?;
+    let built = match function(spec, Observed::R, &*snapshot) {
+        Ok(built) => built,
+        Err(refusals) => return Ok(refused_call(&qname, &refusals, &c.raised)),
+    };
+    let positional = built.decl.positional;
+    let package = namespace.package.as_deref().unwrap_or_default();
+    let refusal = crate::declare::declare_function_for(&namespace.text, package, built.decl)?;
+    if !is_null(unsafe { refusal.get() }) {
+        return Ok(refusal);
+    }
+    // A function's declaration has one instruction.
+    let Some(&Instruction::BindFunction { in_rust, closed }) = built.instructions.first() else {
+        return Ok(().into());
+    };
+    let boundary = Boundary { positional, closed };
+    Ok(list!(
+        qname = qname,
+        namespace = namespace.text,
+        params = params_list(&c, boundary),
+        rust = in_rust
+    )
+    .into())
 }
 
 /// The functions that `implement()` reads by their identity
@@ -231,6 +284,7 @@ fn r8_generic_target(generic: Robj, type_name: Robj) -> Robj {
 
 extendr_module! {
     mod builders;
+    fn r8_new_function;
     fn r8_known_functions;
     fn r8_generic_target;
 }
