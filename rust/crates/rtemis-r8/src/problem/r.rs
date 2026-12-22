@@ -509,6 +509,90 @@ pub fn datetime_source(x: &str) -> String {
     }
 }
 
+/// `double -> source`: `x` as R source that R's parser reads back to the same
+/// double on every platform, and the same text on every machine. A finite
+/// number is the shortest decimal of at most 15 significant digits whose
+/// exponent, applied to those digits as a whole number, is within ±22, so
+/// that R's reader computes it by one exact product or quotient: fixed for a
+/// decimal exponent from -6 to 14 (`0.000001`, `2147483648`), and otherwise
+/// scientific with a signed exponent (`1e-7`, `1e+20`), the text of
+/// [`crate::problem::number_text`] for every such number below 10^15. Any other
+/// finite number is R's hexadecimal form, `0x1.3333333333334p-2`; a
+/// subnormal number is `0x0.0000000000001p-1022`, which R reads exactly,
+/// where R on aarch64 misreads the text `0x1p-1074` of R's `%a`. Zero keeps
+/// its sign (`-0`), and the others are `NaN`, `Inf`, and `-Inf`.
+/// spec: R8/cleanup#the-r-source-that-the-core-writes
+pub fn r_double(x: f64) -> String {
+    if x.is_nan() {
+        return "NaN".to_string();
+    }
+    if x.is_infinite() {
+        return if x > 0.0 { "Inf" } else { "-Inf" }.to_string();
+    }
+    let sign = if x.is_sign_negative() { "-" } else { "" };
+    let a = x.abs();
+    if a == 0.0 {
+        return format!("{sign}0");
+    }
+    match short_decimal(a) {
+        Some(d) => format!("{sign}{d}"),
+        None => format!("{sign}{}", hex_double(a)),
+    }
+}
+
+/// `positive finite double -> decimal`: the shortest decimal of at most 15
+/// significant digits that reads back to `a`, in [`r_double`]'s form; `None`
+/// where it needs more digits or its exponent, applied to its digits as a
+/// whole number, lies outside ±22.
+fn short_decimal(a: f64) -> Option<String> {
+    let (digits, k) = (0..15usize).find_map(|p| {
+        let s = format!("{a:.p$e}");
+        if s.parse::<f64>().ok()? != a {
+            return None;
+        }
+        let (m, e) = s.split_once('e')?;
+        Some((m.replace('.', ""), e.parse::<i32>().ok()?))
+    })?;
+    let n = i32::try_from(digits.len()).ok()?;
+    if !(-22..=22).contains(&(k - (n - 1))) {
+        return None;
+    }
+    Some(if (-6..15).contains(&k) {
+        if k < 0 {
+            format!("0.{}{digits}", "0".repeat(usize::try_from(-k - 1).ok()?))
+        } else if k + 1 >= n {
+            format!("{digits}{}", "0".repeat(usize::try_from(k + 1 - n).ok()?))
+        } else {
+            let (whole, frac) = digits.split_at(usize::try_from(k + 1).ok()?);
+            format!("{whole}.{frac}")
+        }
+    } else {
+        let (first, rest) = digits.split_at(1);
+        let dot = if rest.is_empty() { "" } else { "." };
+        let esign = if k < 0 { '-' } else { '+' };
+        format!("{first}{dot}{rest}e{esign}{}", k.unsigned_abs())
+    })
+}
+
+/// `positive finite double -> hexadecimal`: `a` in R's hexadecimal form, the
+/// 52 bits of its fraction in hexadecimal digits without trailing zeros:
+/// `0x1.<digits>p<exponent>` for a normal number and
+/// `0x0.<digits>p-1022` for a subnormal one.
+fn hex_double(a: f64) -> String {
+    let bits = a.to_bits();
+    let field = i32::try_from((bits >> 52) & 0x7ff).unwrap_or(0);
+    let frac = format!("{:013x}", bits & ((1u64 << 52) - 1));
+    let frac = frac.trim_end_matches('0');
+    let dot = if frac.is_empty() { "" } else { "." };
+    if field == 0 {
+        format!("0x0{dot}{frac}p-1022")
+    } else {
+        let e = field - 1023;
+        let esign = if e < 0 { '-' } else { '+' };
+        format!("0x1{dot}{frac}p{esign}{}", e.unsigned_abs())
+    }
+}
+
 /// `type -> type`: `t` under its options, the type of the R form that holds
 /// a value of `t` or its missing value.
 fn bare(t: &crate::ir::FieldType) -> &crate::ir::FieldType {
@@ -520,10 +604,9 @@ fn bare(t: &crate::ir::FieldType) -> &crate::ir::FieldType {
 
 /// `(literal, type, present) -> source`: one item of a vector of the scalar
 /// type `ty` as R source inside the vector: `TRUE` or `FALSE`, an integer
-/// with `L`, a double in the fewest digits that identify it with `NaN`,
-/// `Inf`, and `-Inf`, a position from 1 with `L`, a string in R's print form,
-/// and of a date, a date-time, or a civil date-time the string that its
-/// reader takes. A missing item is `NA` where the vector holds an item that
+/// with `L`, a double as [`r_double`] writes it, a position from 1 with `L`,
+/// a string in R's print form, and of a date, a date-time, or a civil
+/// date-time the string that its reader takes. A missing item is `NA` where the vector holds an item that
 /// is `present`, and the typed `NA` of the vector's storage otherwise, as
 /// R's `deparse()` writes it. `None` for an item of another kind.
 fn r_item(l: &crate::ir::Literal, ty: &crate::ir::FieldType, present: bool) -> Option<String> {
@@ -544,11 +627,7 @@ fn r_item(l: &crate::ir::Literal, ty: &crate::ir::FieldType, present: bool) -> O
         ) => "NA_character_".to_string(),
         (T::Logical, L::Logical(b)) => if *b { "TRUE" } else { "FALSE" }.to_string(),
         (T::Integer(_), L::Integer(i)) => format!("{i}L"),
-        (T::Double(_), L::Double(x)) => match x.get() {
-            v if v.is_nan() => "NaN".to_string(),
-            v if v.is_infinite() => if v > 0.0 { "Inf" } else { "-Inf" }.to_string(),
-            v => super::number_text(v),
-        },
+        (T::Double(_), L::Double(x)) => r_double(x.get()),
         (T::Position, L::Integer(p)) => format!("{}L", i64::from(*p) + 1),
         (T::Character(_), L::Character(s)) => r_string(s),
         (T::Date, L::Date(days)) => r_string(&date_text(i64::from(*days))),
@@ -799,7 +878,7 @@ impl Syntax for RSyntax {
         format!("{i}L")
     }
     fn double(&self, x: f64) -> String {
-        super::number_text(x)
+        r_double(x)
     }
     fn string(&self, s: &str) -> String {
         r_string(s)
@@ -1311,7 +1390,7 @@ mod tests {
                 Some(&names)
             )
             .as_deref(),
-            Some("c(a = 0.3333333333333333, `b c` = NA, `NA` = 2)")
+            Some("c(a = 0x1.5555555555555p-2, `b c` = NA, `NA` = 2)")
         );
         assert_eq!(
             datetimes_source(&[L::Null], None).as_deref(),
@@ -1534,6 +1613,93 @@ mod tests {
             "trial$`a/b`"
         );
         assert_eq!(r_path(&[Form("/$columns".into())]), "");
+    }
+
+    /// `hexadecimal text -> double`: the reading of [`hex_double`]'s form,
+    /// for the round trip of [`r_double`].
+    fn read_hex(t: &str) -> f64 {
+        let (neg, t) = t.strip_prefix('-').map_or((false, t), |t| (true, t));
+        let (m, e) = t.strip_prefix("0x").unwrap().split_once('p').unwrap();
+        let (lead, frac) = m.split_once('.').unwrap_or((m, ""));
+        let frac = u64::from_str_radix(&format!("{frac:0<13}"), 16).unwrap();
+        let e: i32 = e.parse().unwrap();
+        let bits = if lead == "0" {
+            assert_eq!(e, -1022);
+            frac
+        } else {
+            (u64::try_from(e + 1023).unwrap() << 52) | frac
+        };
+        let x = f64::from_bits(bits);
+        if neg { -x } else { x }
+    }
+
+    #[test]
+    fn writes_doubles_that_read_back() {
+        let cases: [(f64, &str); 34] = [
+            (0.0, "0"),
+            (-0.0, "-0"),
+            (0.1, "0.1"),
+            (-2.5, "-2.5"),
+            (100.0, "100"),
+            (0.0001, "0.0001"),
+            (1e-6, "0.000001"),
+            (1e-7, "1e-7"),
+            (1e14, "100000000000000"),
+            (1e15, "1e+15"),
+            (1e20, "1e+20"),
+            (1e22, "1e+22"),
+            (1e23, "0x1.52d02c7e14af6p+76"),
+            (1e-22, "1e-22"),
+            (1.5e-21, "1.5e-21"),
+            (1.5e-22, "0x1.6aad80c11872cp-73"),
+            (1e300, "0x1.7e43c8800759cp+996"),
+            (0.123_456_789_012_345, "0.123456789012345"),
+            (0.123_456_789_012_345_6, "0x1.f9add3746f659p-4"),
+            (123_456_789_012_345e-22, "1.23456789012345e-8"),
+            (0.1 + 0.2, "0x1.3333333333334p-2"),
+            (2_147_483_647.0, "2147483647"),
+            (2_147_483_648.0, "2147483648"),
+            (9_007_199_254_740_991.0, "0x1.fffffffffffffp+52"),
+            (9_007_199_254_740_992.0, "0x1p+53"),
+            (f64::MAX, "0x1.fffffffffffffp+1023"),
+            (f64::MIN_POSITIVE, "0x1p-1022"),
+            (f64::from_bits(1), "0x0.0000000000001p-1022"),
+            (f64::from_bits(1 << 51), "0x0.8p-1022"),
+            (-f64::from_bits(1), "-0x0.0000000000001p-1022"),
+            (
+                f64::from_bits(0x000f_ffff_ffff_ffff),
+                "0x0.fffffffffffffp-1022",
+            ),
+            (f64::NAN, "NaN"),
+            (f64::INFINITY, "Inf"),
+            (f64::NEG_INFINITY, "-Inf"),
+        ];
+        for (x, text) in cases {
+            assert_eq!(r_double(x), text, "{x:e}");
+        }
+        // Every finite text reads back to its double's bits, the sign of zero
+        // included: a decimal by Rust's reader, which rounds correctly, and
+        // the hexadecimal form by its definition.
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        for _ in 0..20_000 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let x = f64::from_bits(state);
+            if !x.is_finite() {
+                continue;
+            }
+            let t = r_double(x);
+            let back = if t.contains("0x") {
+                read_hex(&t)
+            } else {
+                t.parse().unwrap()
+            };
+            assert_eq!(back.to_bits(), x.to_bits(), "{t}");
+        }
+        for i in [1.0, 0.5, 3.25, 12.0, 1e-3, 65_536.0] {
+            assert!(!r_double(i).contains("0x"), "{i}");
+        }
     }
 
     #[test]

@@ -308,14 +308,14 @@ test_that("a default prints in one exact R form in a field and in its type", {
     '  p: date-time in UTC = as.POSIXct("2026-01-01 10:00:00", tz = "UTC")' %in%
       out
   )
-  expect_true("  v: vector of double = c(1, 0.30000000000000004)" %in% out)
+  expect_true("  v: vector of double = c(1, 0x1.3333333333334p-2)" %in% out)
   expect_identical(
     format(field(type_date(), default = as.Date("2026-01-01")))[[1L]],
     '<r8 field> date = as.Date("2026-01-01")'
   )
   expect_identical(
     format(field(type_vec(type_double()), default = c(1, 0.1 + 0.2)))[[1L]],
-    "<r8 field> vector of double = c(1, 0.30000000000000004)"
+    "<r8 field> vector of double = c(1, 0x1.3333333333334p-2)"
   )
   # A string in R's print form: a control in octal, a combining mark as it
   # is, and a bidirectional control as `\u`, beside which a control is `\u`

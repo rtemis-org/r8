@@ -611,3 +611,30 @@ test_that("generated code compares by tokens, so formatting keeps it current", {
   expect_false(R8:::same_code(character(), b))
   expect_false(R8:::same_code("S <- (", b))
 })
+
+test_that("R reads each number of the generator's corpus back to its double", {
+  # Each row is a text of the core's `r_double()` and the bits of the double it
+  # writes, as 16 hexadecimal digits: decimals of at most 15 digits whose
+  # exponent lies within ±22, R's hexadecimal form of every other finite
+  # double, the subnormals as `0x0.<digits>p-1022`, and `-0`. The core's
+  # test `writes_doubles_that_read_back` checks the text of each of its own
+  # cases.
+  # spec: R8/cleanup#the-r-source-that-the-core-writes
+  corpus <- utils::read.delim(
+    test_path("fixtures", "r-double.tsv"),
+    colClasses = "character"
+  )
+  expect_gt(nrow(corpus), 100L)
+  double_of <- function(bits) {
+    bytes <- strtoi(substring(bits, seq(1L, 15L, 2L), seq(2L, 16L, 2L)), 16L)
+    readBin(as.raw(bytes), "double", endian = "big")
+  }
+  for (i in seq_len(nrow(corpus))) {
+    expect_identical(
+      eval(str2lang(corpus$text[[i]]), baseenv()),
+      double_of(corpus$bits[[i]]),
+      num.eq = FALSE,
+      info = corpus$text[[i]]
+    )
+  }
+})

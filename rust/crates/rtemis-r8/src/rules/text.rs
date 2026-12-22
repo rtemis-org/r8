@@ -719,8 +719,8 @@ mod tests {
     /// A double of the host-neutral text has a fraction or an exponent, so
     /// that r8's text reads it back as a double: `.0` within the range of an
     /// integer, and an exponent beyond it, where the digits alone are an
-    /// integer out of range. R writes its shortest exact text, which R reads
-    /// as a double.
+    /// integer out of range. R writes the text of
+    /// [`crate::problem::r::r_double`], which R reads back as the same double.
     #[test]
     fn a_neutral_double_has_a_fraction_or_an_exponent() {
         use crate::problem::r::RSyntax;
@@ -733,7 +733,7 @@ mod tests {
             (3e9, "3e9", "3000000000"),
             (-1.5e10, "-1.5e10", "-15000000000"),
             (1e21, "1e21", "1e+21"),
-            (1e300, "1e300", "1e+300"),
+            (1e300, "1e300", "0x1.7e43c8800759cp+996"),
             (0.05, "0.05", "0.05"),
             (1.5e-7, "1.5e-7", "1.5e-7"),
         ] {

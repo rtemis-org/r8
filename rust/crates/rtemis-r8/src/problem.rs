@@ -776,8 +776,8 @@ pub trait Syntax: std::fmt::Debug {
     /// The literal of the double `x` of an expression of the rule dialect,
     /// which the host's reader of rule text reads back as the double: in the
     /// host-neutral syntax always with a fraction or an exponent, `100.0`,
-    /// `3e9`, `1e21` ([`crate::rules::text`]); in R its shortest exact text,
-    /// `100`, which R reads as a double.
+    /// `3e9`, `1e21` ([`crate::rules::text`]); in R the text of
+    /// [`r::r_double`], `100`, which R reads back as the same double.
     /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
     fn double(&self, x: f64) -> String;
     /// The literal of the string `s` of an expression of the rule dialect, in
