@@ -6,7 +6,8 @@
 
 use std::path::Path;
 
-use rtemis_r8::call::arguments_schema;
+use rtemis_r8::access::Json;
+use rtemis_r8::call::{arguments_schema, write_call};
 use rtemis_r8::ir::IrDocument;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::Neutral;
@@ -124,6 +125,60 @@ fn null_at_a_parameter_of_no_option_suggests_omitting_it() {
         message("/arguments/n"),
         "`/n` must be a value of type integer; omit `n`, whose value the function decides."
     );
+}
+
+#[test]
+fn a_call_is_written_from_the_values_in_place() {
+    let option = |ty: Value| json!({"kind": "option", "inner": ty});
+    let doc = json!({"$ir": 1, "namespace": "ns",
+        "types": [
+          {"kind": "struct", "name": "Unit", "description": "", "version": 3, "fields": [
+            {"name": "of", "type": {"kind": "character"}}]},
+          {"kind": "struct", "name": "Limits", "description": "", "version": 2, "fields": [
+            {"name": "lo", "type": {"kind": "double"}},
+            {"name": "hi", "type": option(json!({"kind": "double"})), "default": 9},
+            {"name": "unit", "type": option(json!({"kind": "named", "name": "ns::Unit"}))}]}],
+        "functions": [{"name": "f", "description": "", "params": [
+            {"name": "x", "type": {"kind": "vec", "element": option(json!({"kind": "double"}))}},
+            {"name": "limits", "type": {"kind": "named", "name": "ns::Limits"}},
+            {"name": "\u{ff5e}", "type": option(json!({"kind": "integer"}))}]}]});
+    let docs = DocumentSet::from(vec![
+        IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup).unwrap(),
+    ]);
+    let written = |limits: Value| {
+        let (x, none) = (json!([1.0, null, -0.0]), Value::Null);
+        let arguments = [
+            ("x", Json::new(&x)),
+            ("\u{ff5e}", Json::new(&none)),
+            ("limits", Json::new(&limits)),
+        ];
+        write_call(&q("ns::f"), &arguments, &docs)
+    };
+    let text = |types: &str, limits: &str| {
+        format!(
+            "{{\"$function\":\"ns::f\",\"$types\":{types},\
+             \"arguments\":{{\"limits\":{limits},\"x\":[1,null,0],\"\u{ff5e}\":null}}}}"
+        )
+    };
+    // A field that the value omits is left out, and its type is not among
+    // `"$types"`; a member `null` is a value.
+    assert_eq!(
+        written(json!({"lo": 1})),
+        text("{\"ns::Limits\":2}", "{\"lo\":1}")
+    );
+    assert_eq!(
+        written(json!({"unit": {"of": "mg"}, "lo": 1, "hi": null})),
+        text(
+            "{\"ns::Limits\":2,\"ns::Unit\":3}",
+            "{\"hi\":null,\"lo\":1,\"unit\":{\"of\":\"mg\"}}"
+        )
+    );
+    // The reader gives the omitted field its default.
+    let mut cache = rtemis_r8::validate::RuleCache::new();
+    let text = written(json!({"lo": 1}));
+    let call = rtemis_r8::call::read_call(&text, &[q("ns::f")], &docs, &mut cache).unwrap();
+    let limits = call.arguments.iter().find(|(k, _)| k == "limits").unwrap();
+    assert_eq!(limits.1.to_value()["hi"], json!(9.0));
 }
 
 /// Problems as `(path, message)`.

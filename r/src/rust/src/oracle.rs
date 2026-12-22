@@ -17,7 +17,11 @@ use serde_json::Value;
 use crate::construct::registry_declaration_hash;
 use crate::declare::registry;
 use crate::value_errors::value_errors;
-use crate::values::{Decoder, Encoder, fail};
+use crate::values::{Decoder, fail};
+
+mod encoder;
+
+use encoder::Encoder;
 
 /// Encodes the fields `x` of a value of a named type to their JSON form and
 /// validates it.

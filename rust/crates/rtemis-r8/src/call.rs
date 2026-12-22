@@ -20,13 +20,14 @@
 use crate::problem::pointer_token;
 use serde_json::{Map, Value, json};
 
-use crate::access::JsonOf;
+use crate::access::{Access, JsonOf};
 use crate::canonical::{Envelope, collect_contained_types, document_error, fill_defaults};
+use crate::emit::{Emitter, Writer};
 use crate::ir::{FieldDef, FieldType, FunctionDef, ParamDef, ReturnType};
 use crate::name::QualifiedName;
 use crate::problem::{Neutral, Problem, Segment};
 use crate::rules::{Outcome, TypeLookup};
-use crate::tree::{Tree, TreeRef};
+use crate::tree::{Tree, TreeRef, member_order};
 use crate::validate::{ErrorList, RuleCache, ValueError, validate_field_access};
 
 /// The parameters of `def` that a document cannot hold, by name: those
@@ -618,32 +619,48 @@ fn rule_problems(
     errors.extend(list.into_errors());
 }
 
-/// The text of the document of a call of `f` with `arguments`, each a
-/// parameter's name and its argument's JSON form, in RFC 8785 form, with
-/// `"$types"` holding the version of every named type that the arguments
-/// contain. The arguments are written as given; [`read_call`] checks the
-/// text.
-pub fn write_call(
+/// `(f, arguments, lookup) -> text`: the document of a call of `f` in RFC 8785
+/// form, each argument a parameter's name and its valid value in any host
+/// form, written in place, with `"$types"` holding the version of every named
+/// type that the arguments contain. A field that a value omits is left out,
+/// and a parameter without a type is `null`; [`read_call`] checks the text.
+/// spec: R8/class-system#typed-functions
+pub fn write_call<'a, A: Access<'a>>(
     f: &QualifiedName,
-    arguments: &[(String, Value)],
+    arguments: &[(&str, A)],
     lookup: &dyn TypeLookup,
 ) -> String {
-    let mut found = std::collections::BTreeMap::new();
-    let mut args = Map::new();
-    let def = lookup.function_of(f);
+    let params = lookup.function_of(f).map_or(&[][..], |d| &d.params);
+    let mut arguments = arguments.to_vec();
+    arguments.sort_by(|a, b| member_order(a.0, b.0));
+    // The arguments first, which collects the contained types.
+    let mut e = Emitter::new(lookup, String::new(), true);
+    e.skip_omitted = true;
+    e.w.begin_object();
     for (k, v) in arguments {
-        if let Some(ty) = def
-            .and_then(|d| d.params.iter().find(|p| p.name() == k))
-            .and_then(ParamDef::ty)
-        {
-            collect_contained_types(crate::access::Json::new(v), ty, lookup, &mut found);
+        e.w.key(k);
+        match (params.iter().find(|p| p.name() == k)).and_then(ParamDef::ty) {
+            Some(ty) => e.value(ty, v),
+            None => e.w.null(),
         }
-        args.insert(k.clone(), v.clone());
     }
-    let doc = json!({
-        "$function": f.to_string(),
-        "$types": found,
-        "arguments": args,
-    });
-    crate::canonical::canonical_text(&doc)
+    e.w.end_object();
+    let mut types: Vec<_> = e.contained.iter().collect();
+    types.sort_by(|a, b| member_order(a.0, b.0));
+    let mut w = Writer::new(String::new(), true);
+    w.begin_object();
+    w.key("$function");
+    w.string(&f.to_string());
+    w.key("$types");
+    w.begin_object();
+    for (k, version) in types {
+        w.key(k);
+        w.number(f64::from(*version));
+    }
+    w.end_object();
+    w.key("arguments");
+    let mut out = w.out;
+    out.push_str(&e.w.out);
+    out.push('}');
+    out
 }

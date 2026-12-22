@@ -8,6 +8,7 @@ use extendr_api::{Error, Result};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::tree::TreeRef;
 
+use crate::rview::RView;
 use crate::value_errors::value_errors;
 use crate::values::Decoder;
 
@@ -171,7 +172,9 @@ fn r8_read_call(text: crate::utf8::Utf8, admitted: crate::utf8::Utf8s) -> Result
 }
 
 /// The document of a call of a registered function with the arguments
-/// `values`, checked as `r8_read_call()` checks a document.
+/// `values`, written from the R objects in place
+/// (`rtemis_r8::call::write_call()`) and checked as `r8_read_call()` checks a
+/// document.
 ///
 /// @param name Character: The function's qualified name.
 /// @param values List: The arguments, by parameter name.
@@ -196,7 +199,7 @@ fn r8_write_call(name: crate::utf8::Utf8, values: List) -> Result<List> {
         {
             Some(ty) => {
                 // The R value is validated first, so that a problem names its
-                // parameter as a call's would; the encoder reads valid values.
+                // parameter as a call's would; the core writes valid values.
                 let found = crate::signature::errors_of(unsafe { x.get() }, ty, &docs, Some(k));
                 if !found.is_empty() {
                     errors.extend(found.into_iter().map(|mut e| {
@@ -205,16 +208,9 @@ fn r8_write_call(name: crate::utf8::Utf8, values: List) -> Result<List> {
                     }));
                     continue;
                 }
-                let mut enc = crate::values::Encoder {
-                    lookup: &*docs,
-                    errors: Vec::new(),
-                    host_only: Vec::new(),
-                };
-                let v = enc.value(&x, ty, &format!("/arguments/{k}"));
-                errors.extend(enc.errors);
-                args.push((k.to_string(), v));
+                args.push((k, RView::Whole(unsafe { x.get() })));
             }
-            None => args.push((k.to_string(), serde_json::Value::Null)),
+            None => args.push((k, RView::Missing)),
         }
     }
     if !errors.is_empty() {

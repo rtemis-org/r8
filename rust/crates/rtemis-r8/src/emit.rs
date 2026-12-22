@@ -450,6 +450,10 @@ pub struct Emitter<'l, S: Sink> {
     pub w: S,
     /// The named types the value contains, with their versions.
     pub contained: BTreeMap<String, u32>,
+    /// Leaves out a field whose member the value omits
+    /// ([`Access::is_omitted`]), in place of its default or `null`: the form
+    /// of the arguments of a call document, whose reader gives the default.
+    pub skip_omitted: bool,
 }
 
 fn unwrap_option(ft: &FieldType) -> &FieldType {
@@ -476,6 +480,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
             lookup,
             w: sink,
             contained: BTreeMap::new(),
+            skip_omitted: false,
         }
     }
 
@@ -1046,11 +1051,14 @@ impl<'l, S: Sink> Emitter<'l, S> {
         }
         self.w.begin_object();
         for (k, field) in members {
-            self.w.key(k);
             match field {
                 Some(i) => {
                     let f = &fields[i];
                     let x = v.member_at(i, k);
+                    if self.skip_omitted && x.is_omitted() {
+                        continue;
+                    }
+                    self.w.key(k);
                     match &f.default {
                         Some(d) if crate::access::takes_default(x, f) => {
                             self.value(&f.ty, crate::ir::LiteralRef::new(d))
@@ -1059,6 +1067,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
                     }
                 }
                 None => {
+                    self.w.key(k);
                     let s = extras.iter().find(|e| e.0 == k).map(|e| e.1.clone());
                     self.w.string(&s.unwrap_or_default());
                 }

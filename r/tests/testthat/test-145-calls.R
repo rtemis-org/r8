@@ -274,6 +274,43 @@ test_that("r8call_to_json() writes a document that reads back", {
     )
   )
   expect_identical(r8call_from_json(list(clip), doc)[["value"]], c(0, 1))
+  # A field without a value and without a default is left out, a missing value
+  # is `null`, the names of a sorted map are in the order of the document, and
+  # a text that names a level is written as that level of a factor.
+  Limits <- declare_in("call5", {
+    new_struct(
+      "Limits",
+      fields = list(
+        lo = type_double(),
+        hi = field(type_option(type_double()), default = 9),
+        range = type_option(Range)
+      )
+    )
+  })
+  limits <- declare_in("call5", {
+    new_function(
+      "limits",
+      function(
+        x = arg(Limits),
+        of = arg(type_btree_map(type_double())),
+        side = arg(type_factor(c("left", "right")))
+      ) {
+        x@lo
+      }
+    )
+  })
+  expect_identical(
+    unclass(r8call_to_json(
+      limits,
+      Limits(lo = 1, hi = NA_real_),
+      of = c(b = 1, a = 2),
+      side = "right"
+    )),
+    paste0(
+      '{"$function":"call5::limits","$types":{"call5::Limits":1},',
+      '"arguments":{"of":{"a":2,"b":1},"side":["right"],"x":{"hi":null,"lo":1}}}'
+    )
+  )
   # Arguments by position, every parameter included.
   expect_match(
     r8call_to_json(clip, 1, 0, 1, 1L, NULL, TRUE),
