@@ -562,6 +562,10 @@ pub const MAX_NESTING: u32 = 100;
 
 const ENVELOPE: [&str; 4] = ["$type", "$types", "$declarations", "$ir"];
 
+/// The most rules that a [`RuleCache`] holds: more than the rules of one
+/// table of some thousands of columns, each with several of its own.
+const RULE_CACHE_LIMIT: usize = 16_384;
+
 /// The compiled rules of tables' metadata, kept between validations: the
 /// rules that a raven holds of its own, beside those of its type. The rules
 /// of a declared type are compiled with the type ([`crate::compiled`]).
@@ -572,7 +576,9 @@ const ENVELOPE: [&str; 4] = ["$type", "$types", "$declarations", "$ir"];
 /// validation read is freed after it, and another rule, or the same rule
 /// over columns of other types, may take its address. A cache is valid for
 /// the lookup it was used with while that lookup is unchanged; a caller that
-/// changes its lookup clears the cache.
+/// changes its lookup clears the cache. A cache of `RULE_CACHE_LIMIT` rules
+/// is cleared before it takes another, since the tables whose rules it holds
+/// may be freed.
 #[derive(Debug, Default)]
 pub struct RuleCache {
     row_rules: HashMap<usize, Compiled<RowRule>>,
@@ -684,6 +690,9 @@ impl RuleCache {
             return c.compiled.clone();
         }
         let compiled = RowRule::compile(rule, scope, lookup).map(Arc::new);
+        if self.row_rules.len() >= RULE_CACHE_LIMIT {
+            self.row_rules.clear();
+        }
         self.row_rules
             .insert(key, Compiled::new(rule, find, compiled.clone()));
         compiled
@@ -4943,6 +4952,35 @@ mod tests {
         assert_eq!(entry.compiled.as_ref().err(), Some(errors));
         let again = cache.get_or_compile_in(rule, &scope, &crate::rules::NoLookup);
         assert_eq!(again.err().as_ref(), Some(errors));
+    }
+
+    /// A cache of the most rules that it holds is cleared before it takes
+    /// another, and compiles a rule that it held again.
+    #[test]
+    fn the_cache_of_rules_has_a_limit() {
+        use super::RULE_CACHE_LIMIT;
+        let rule = crate::ir::RuleDef {
+            id: None,
+            invariant: crate::ir::Logic::Bool(true),
+            when: None,
+            description: None,
+            inherited_from: None,
+        };
+        let rules = vec![rule; RULE_CACHE_LIMIT + 1];
+        let columns: Vec<crate::ir::ColumnDef> = Vec::new();
+        let scope: &[crate::ir::ColumnDef] = &columns;
+        let mut cache = RuleCache::new();
+        let mut get = |i: usize| {
+            let r = cache.get_or_compile_in(&rules[i], &scope, &crate::rules::NoLookup);
+            assert!(r.is_ok());
+            cache.row_rules.len()
+        };
+        for i in 0..RULE_CACHE_LIMIT {
+            assert_eq!(get(i), i + 1);
+        }
+        assert_eq!(get(0), RULE_CACHE_LIMIT);
+        assert_eq!(get(RULE_CACHE_LIMIT), 1);
+        assert_eq!(get(0), 2);
     }
 
     /// A list of errors holds the first `ERROR_LIMIT`, counts the others
