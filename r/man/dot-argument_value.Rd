@@ -4,7 +4,7 @@
 \alias{.argument_value}
 \title{Check an argument of one value against its declared type}
 \usage{
-.argument_value(x, arg, type, ..., hints = NULL)
+.argument_value(x, arg, type, ...)
 }
 \arguments{
 \item{x}{The argument.}
@@ -17,9 +17,6 @@
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
-
-\item{hints}{Optional Character: Suggestions of the argument, each beginning
-with its action.}
 }
 \value{
 \code{x} in its stored form, where the type takes it; otherwise signals

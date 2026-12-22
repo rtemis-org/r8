@@ -74,9 +74,6 @@ pub enum SiteSuggestion {
         /// The column of the row names.
         column: String,
     },
-    /// A suggestion that a package of R8's runtime words, which begins with
-    /// its action.
-    Text(String),
 }
 
 impl SiteSuggestion {
@@ -146,7 +143,6 @@ impl SiteSuggestion {
                 ),
                 format!("keeps the row names in the column {}", s.name(column)),
             ),
-            SiteSuggestion::Text(t) => Suggestion::words(t.clone()),
         }
     }
 
@@ -410,7 +406,6 @@ mod tests {
                 },
                 "r8to_raven(x, rownames_to = \"id\") keeps the row names in the column `id`",
             ),
-            (SiteSuggestion::Text("set `n` to 1".into()), "set `n` to 1"),
         ];
         for (suggestion, line) in cases {
             assert_eq!(suggestion.text(&RSyntax), line, "{suggestion:?}");

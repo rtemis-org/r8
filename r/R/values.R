@@ -261,20 +261,18 @@ refuse_argument <- function(arg, x, expected) {
 #'   (`rtemis_r8::arguments`), such as `"flag"`, or the type.
 #' @param facts Optional list: The facts of the key's suggestions: `of`, the
 #'   table's name in the call, for `"column_names"`.
-#' @param hints Optional character: Suggestions of a package of R8's runtime,
-#'   each beginning with its action, after those of the key.
 #'
 #' @return `x` in its stored form, where the type takes it; otherwise signals
 #'   `value_problems_argument`.
 #'
 #' @keywords internal
 #' @noRd
-argument_value <- function(x, arg, key, facts = NULL, hints = NULL) {
+argument_value <- function(x, arg, key, facts = NULL) {
   res <- r8_argument_value(x, arg, key, facts)
   if (!inherits(res, "r8_problems")) {
     return(res)
   }
-  refuse_argument_problems(arg, res, hints)
+  refuse_argument_problems(arg, res)
 } # /R8::argument_value
 
 
@@ -284,20 +282,17 @@ argument_value <- function(x, arg, key, facts = NULL, hints = NULL) {
 #' @param arg Character: The argument's name.
 #' @param res The problems, of class `r8_problems`, which hold the suggestions
 #'   of the site, as `r8_argument_value()` gives them.
-#' @param hints Optional character: Suggestions of a package of R8's runtime,
-#'   each beginning with its action, after those of `res`.
 #'
 #' @return Does not return; signals `value_problems_argument`.
 #'
 #' @keywords internal
 #' @noRd
-refuse_argument_problems <- function(arg, res, hints = NULL) {
+refuse_argument_problems <- function(arg, res) {
   # The type is R8's own: the hints of the inputs, which change a declared
   # type, do not apply.
   value_abort(
     res[["errors"]],
     key = "value_problems_argument",
-    closing = hints,
     input_hints = FALSE
   )
 } # /R8::refuse_argument_problems
@@ -380,8 +375,6 @@ argument_rules <- function(fun, values) {
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
-#' @param hints Optional Character: Suggestions of the argument, each beginning
-#'   with its action.
 #'
 #' @return `x` in its stored form, where the type takes it; otherwise signals
 #'   `r8_error_value_problems_argument`.
@@ -392,11 +385,11 @@ argument_rules <- function(fun, values) {
 #'
 #' @keywords internal
 #' @export
-.argument_value <- function(x, arg, type, ..., hints = NULL) {
+.argument_value <- function(x, arg, type, ...) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  argument_value(x, arg, type, hints = hints)
+  argument_value(x, arg, type)
 } # /R8::.argument_value
 
 
@@ -765,10 +758,6 @@ type_diagnostic_problems <- NULL
 #'   `"value_problems_argument"` for the arguments of a call,
 #'   `"value_problems_option"` for options, and `"value_problems_result"` for a
 #'   result.
-#' @param closing Optional character: Suggestions of a package of R8's
-#'   runtime, each beginning with its action, after those that the problems
-#'   decide and those of the site that `errors` holds
-#'   (`rtemis_r8::diagnostic::problems::SiteSuggestion`).
 #' @param flags Optional character \{"raven", "calc"\}: Where a table's extra
 #'   columns of doubles took a type that refuses non-finite values, which a
 #'   closing admits: `r8to_raven(x, types = )` or `calc(type = )`.
@@ -805,7 +794,6 @@ value_abort <- function(
   tuple = NULL,
   trait_default = FALSE,
   key = "value_problems",
-  closing = NULL,
   flags = NULL,
   column = NULL,
   column_of = NULL,
@@ -832,7 +820,6 @@ value_abort <- function(
     flags = flags,
     column = column,
     column_of = column_of,
-    closing = closing,
     `function` = fun
   )
   # The fact is present only for an impl's method.

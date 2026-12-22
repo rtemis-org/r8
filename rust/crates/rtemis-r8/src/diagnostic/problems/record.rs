@@ -315,9 +315,9 @@ impl Context {
     /// (`T@v`); `assign_op` with `assign_names`, or else `tuple`
     /// or `trait_default` ([`Source::Impl`], [`Source::TraitDefault`]);
     /// `type_name` and `variant`; `flags`
-    /// (`"raven"` or `"calc"`); `column` with `column_of`; `closing`, the
-    /// texts of a package of R8's runtime ([`SiteSuggestion::Text`]);
-    /// `hide_values`; and the facts of [`given_context()`].
+    /// (`"raven"` or `"calc"`); `column` with `column_of`; `hide_values`;
+    /// and the facts of [`given_context()`]; no closing, since the binding
+    /// finds the site's closings with the problems.
     pub fn of_facts(site: Site, src: &dyn FactSource) -> Result<Context, FactError> {
         let type_name = text(src, "type_name")?;
         let variant = text(src, "variant")?.unwrap_or_default();
@@ -353,12 +353,7 @@ impl Context {
                 Some(_) => return Err(FactError::new(src.key(), "flags", FactProblem::Unknown)),
             },
             column,
-            closing: absent(src.optional_strings("closing"))?
-                .unwrap_or_default()
-                .into_iter()
-                .flatten()
-                .map(SiteSuggestion::Text)
-                .collect(),
+            closing: Vec::new(),
             hide_values: optional_flag(src, "hide_values")?,
             given: given_context(src)?,
         })
@@ -901,7 +896,9 @@ mod tests {
             name: "a".into(),
             of: "demo::T".into(),
         });
-        c.closing = vec![SiteSuggestion::Text("the site's closing".into())];
+        c.closing = vec![SiteSuggestion::RownamesTo {
+            column: "id".into(),
+        }];
         let two = [
             problem("a", "type_mismatch", "m"),
             problem("b", "type_mismatch", "m"),
@@ -914,7 +911,7 @@ mod tests {
             [
                 "give a transformed column a name other than `a`, which `demo::T` declares",
                 "r8set(r8to_raven(x), list(a = value), types = list(a = T)) replaces the column, in a raven, with one of the type T",
-                "the site's closing",
+                "r8to_raven(x, rownames_to = \"id\") keeps the row names in the column `id`",
             ]
         );
         // A column that the type does not declare is replaced with its type.
@@ -929,7 +926,7 @@ mod tests {
             suggestions,
             [
                 "r8set(x, list(z = value), types = list(z = T)) replaces the column with one of the type T",
-                "the site's closing",
+                "r8to_raven(x, rownames_to = \"id\") keeps the row names in the column `id`",
             ]
         );
         // A rule that ran leaves no line of rules not evaluated.

@@ -30,7 +30,7 @@
 136	host:r/R:descriptions  # raised 2026-12-21: format_line slice 3, the description of Display's format_line; raised 2026-12-19: The raises of the message `rule_aggregate_na`
 13283	host:r/R:lines  # raised 2026-12-21: 7a-2, R passes the trait's default implementation as its own fact trait_default, so that an impl's tuple is never empty; raised 2026-12-21: format_line slice 5, impl_line() and a compiled impl's NULL as the core's line; raised 2026-12-21: format_line slice 4, core_line(), the core's one-line text with or without the header's brackets, for format_line.default() and obj_sum(); raised 2026-12-21: the frame lookups, R8's refusal reads the mark of a missing argument passed through; raised 2026-12-21: B-fix D1, an S4 generic whose dispatch reaches no S3 method is refused (trait_generic_s4); raised 2026-12-21: format_line slice 3, format_line's generic, its impl's S3 method, and the merge of one method's impl; raised 2026-12-21: cs batch 1, R8's namespace stored at load (L3) and binds_names() reads a qualified head (L2); raised 2026-12-21: B-fix-2 D6: TYPE_CONSTRUCTORS lists every exported type constructor
 14	host:r/R:raises
-580	host:r/R:wording  # raised 2026-12-21: B-fix D1, the raise of trait_generic_s4; raised 2026-12-19: The closings that R passes to a record count against R's wording until step 7
+579	host:r/R:wording  # raised 2026-12-21: B-fix D1, the raise of trait_generic_s4; raised 2026-12-19: The closings that R passes to a record count against R's wording until step 7
 106	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
 33401	host:r/src/rust/src:lines  # raised 2026-12-21: The raise of slice 4g, the binding's refusal of constants that R's source cannot spell and its typed defaults; raised 2026-12-21: format_line slice 4, the binding passes header_brackets and writes a line as a markdown code span through the core; raised 2026-12-21: Q22, R's reader reads `{` of one expression as that expression and refuses another (rule_braces_not_one_expression); raised 2026-12-21: the name r8_version of startup_text(), whose longer call rustfmt wraps onto two lines; raised 2026-12-21: 14b-4b, with_fields() and a write refuse an unregistered type, an object that is no value, and an unknown field or column as their records; raised 2026-12-21: format_line slice 3, the binding of format_line and of the core's check of an impl's line; raised 2026-12-21: format_line slice 2, the binding passes a received value's one-line text; raised 2026-12-21: The raise of E1a, the facts of rtemis-r8-api's typed records; raised 2026-12-20: The raise of 14b-3, a service's refusal reaches R as its record; raised 2026-12-20: a rule without a compiled form is refused; raised 2026-12-20: The raise of 14b-4a, view.c's refusals worded by the core; raised 2026-12-20: The raise of 14b-6a, a reader's decoding failure as its record
@@ -95,7 +95,7 @@
 60	r/R/traits.R  # raised 2026-12-21: B-fix D1, the raise of trait_generic_s4
 13	r/R/types.R
 5	r/R/utils.R
-34	r/R/values.R  # raised 2026-12-19: The closings that R passes to a record count against R's wording until step 7
+33	r/R/values.R  # raised 2026-12-19: The closings that R passes to a record count against R's wording until step 7
 5	r/R/values.R:descriptions
 1	r/R/variant.R
 16	r/R/zzz.R
