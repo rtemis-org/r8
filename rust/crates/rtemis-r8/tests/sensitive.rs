@@ -6,7 +6,7 @@
 mod common;
 
 use rtemis_r8::access::Json;
-use rtemis_r8::ir::{FieldType, IrDocument, check_document};
+use rtemis_r8::ir::{FieldType, IrDocument, Literal, LiteralRef, check_document};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::Shown;
 use rtemis_r8::validate::{Options, RuleCache, ValueError, check_field_access, validate};
@@ -114,6 +114,49 @@ fn a_value_checked_alone_as_a_sensitive_fields_is_withheld() {
     let shown = found(&check(false), "SECRET");
     assert_eq!(shown.len(), 1);
     assert!(shown[0].3);
+}
+
+/// The allowed value nearest to a mistyped one is the value itself, so that a
+/// `sensitive` field withholds it with the value: of a set of values, of a
+/// factor's levels, and of the database's zones. The allowed values, which the
+/// declaration states, stay.
+#[test]
+fn the_nearest_allowed_value_of_a_sensitive_field_is_withheld() {
+    let mistyped = Literal::Character("postive".into());
+    let cells = Literal::List(Box::new([mistyped.clone()]));
+    let time = Literal::Datetime {
+        micros: 0,
+        zone: Some("Europe/Pariss".into()),
+    };
+    for (ty, value, code) in [
+        (
+            json!({"kind": "character", "values": ["positive", "negative"]}),
+            &mistyped,
+            "not_in_values",
+        ),
+        (
+            json!({"kind": "factor", "levels": ["positive", "negative"]}),
+            &cells,
+            "not_a_level",
+        ),
+        (json!({"kind": "posixct"}), &time, "zone_unknown"),
+    ] {
+        let ty: FieldType = serde_json::from_value(ty).unwrap();
+        for sensitive in [true, false] {
+            let options = Options {
+                sensitive,
+                ..Options::default()
+            };
+            let mut cache = RuleCache::new();
+            let value = LiteralRef::new(value);
+            let errors = check_field_access(value, &ty, &document(), &mut cache, options).errors;
+            assert_eq!((errors.len(), errors[0].code), (1, code));
+            let e = &errors[0];
+            assert_eq!(e.message.contains("nearest"), !sensitive, "{}", e.message);
+            assert_eq!(e.found == Some(Shown::Sensitive), sensitive, "{code}");
+            assert!(e.nearest.is_none() || !sensitive, "{code}");
+        }
+    }
 }
 
 /// A document's text that is no date or date-time is the value found, not a

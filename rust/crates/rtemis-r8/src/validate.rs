@@ -215,6 +215,31 @@ impl ValueError {
         }
     }
 
+    /// The nearest allowed name or value as a message in the syntax `s` states
+    /// it: `None` where `s` hides the value found, since the allowed value
+    /// nearest to a mistyped one gives it away. The nearest name of a field, a
+    /// column, or an argument, whose problem finds no value, stays.
+    /// spec: R8/class-system#validation-messages
+    pub fn nearest_shown(&self, s: &dyn crate::problem::Syntax) -> Option<&str> {
+        let hidden = self.found.as_ref().is_some_and(|f| s.hides(f));
+        self.nearest.as_deref().filter(|_| !hidden)
+    }
+
+    /// Withholds the value found ([`Shown::Sensitive`]), for a value within a
+    /// `sensitive` field, and with it the nearest allowed value or zone, which
+    /// gives it away; a problem that finds no value, such as an unknown field,
+    /// keeps its nearest name. spec: R8/class-system#validation-messages
+    fn withhold(&mut self) {
+        if self.found.is_none() {
+            return;
+        }
+        self.found = Some(Shown::Sensitive);
+        self.nearest = None;
+        if let Some(Problem::KnownZone { nearest }) = &mut self.problem {
+            *nearest = None;
+        }
+    }
+
     /// The problem's sentence in the syntax `s` ([`Problem::sentence`]), at
     /// its segments, with its value found, its nearest name or value, and its
     /// action; `None` for a problem without its typed parts.
@@ -233,7 +258,7 @@ impl ValueError {
             p.sentence(
                 segments,
                 self.found.as_ref(),
-                self.nearest.as_deref(),
+                self.nearest_shown(s),
                 self.suggestion.as_ref(),
                 s,
             )
@@ -1336,8 +1361,8 @@ impl<'l> Validator<'l, '_> {
 
     /// A problem at `path`: its parts, the nearest allowed name or value
     /// `nearest`, and its message in the host-neutral syntax. A value found
-    /// within a `sensitive` field is withheld. A problem past the limit is
-    /// counted alone.
+    /// within a `sensitive` field is withheld ([`ValueError::withhold`]). A
+    /// problem past the limit is counted alone.
     fn report(
         &mut self,
         code: &'static str,
@@ -1362,11 +1387,6 @@ impl<'l> Validator<'l, '_> {
         if !self.tally(path.element()) {
             return;
         }
-        let found = if self.sensitive > 0 {
-            found.map(|_| Shown::Sensitive)
-        } else {
-            found
-        };
         let mut e = ValueError {
             code,
             path: path.render(),
@@ -1378,6 +1398,9 @@ impl<'l> Validator<'l, '_> {
             noun: self.noun,
             ..ValueError::default()
         };
+        if self.sensitive > 0 {
+            e.withhold();
+        }
         e.message = e.sentence(&crate::problem::Neutral).unwrap_or_default();
         self.errors.push(e);
     }
@@ -3894,7 +3917,7 @@ impl<'l> Validator<'l, '_> {
             let mut e = e.clone();
             let withheld = self.sensitive > 0 && !matches!(e.found, None | Some(Shown::Sensitive));
             if withheld {
-                e.found = Some(Shown::Sensitive);
+                e.withhold();
             }
             if !prefix.is_empty() {
                 e.segments = prefix.iter().cloned().chain(e.segments).collect();

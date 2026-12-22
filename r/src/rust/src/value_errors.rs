@@ -289,7 +289,7 @@ fn r8_value_errors_frame(x: Robj, #[extendr(default = "list()")] facts: Robj) ->
             .into(),
         errors
             .iter()
-            .map(|e| e.nearest.clone())
+            .map(|e| e.nearest_shown(&r).map(str::to_string))
             .collect::<Vec<_>>()
             .into(),
         hint.into(),

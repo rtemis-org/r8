@@ -476,7 +476,7 @@ pub fn record(
             // `r8rules()` indexes it. spec: R8/class-system#positions
             rule_index: e.rule_index.map(|i| i as u64 + 1),
             message: e.sentence(&neutral).unwrap_or_else(|| e.message.clone()),
-            suggestion: e.nearest.clone(),
+            suggestion: e.nearest_shown(&neutral).map(str::to_string),
         })
         .collect();
     // spec: R8/class-system#r8s-own-typed-functions
@@ -785,8 +785,9 @@ mod tests {
 
     /// Under `hide_values`, no part of the record holds the content of a value
     /// found: of a bound, an allowed set, a repeated value, a rule's fields, and
-    /// the operands of a rule's error; the requirement, the nearest allowed
-    /// value, and a length that a rule read stay.
+    /// the operands of a rule's error, nor the allowed value nearest to one; the
+    /// requirement, the nearest name of a field, and a length that a rule read
+    /// stay.
     /// spec: R8/class-system#validation-messages
     #[test]
     fn a_record_that_hides_values_states_the_requirement_and_no_value() {
@@ -799,7 +800,11 @@ mod tests {
         };
         let level = Problem::Level {
             levels: vec![Lit::Str("id-1".into())],
-            total: 1,
+            total: 2,
+        };
+        let name = Problem::UnknownField {
+            of: "demo::T".into(),
+            names: Vec::new(),
         };
         let read = Diagnosis {
             fields: vec![
@@ -825,8 +830,13 @@ mod tests {
                 "not_a_level",
                 level,
                 Shown::string("id-1234"),
-                Some("id-1"),
+                Some("id-near"),
             ),
+            ValueError {
+                problem: Some(name),
+                nearest: Some("age".into()),
+                ..problem("agee", "unknown_field", "")
+            },
             found(
                 "u",
                 "not_unique",
@@ -849,16 +859,23 @@ mod tests {
             format!("{:?}", record(&errors, &c, &NONE, &NoLookup, &RSyntax))
         };
         let (shown, hidden) = (text(false), text(true));
-        for part in ["lo = 1234", "id-1234", "compare 1234 and", "found 1234"] {
+        for part in [
+            "lo = 1234",
+            "id-1234",
+            "compare 1234 and",
+            "found 1234",
+            "id-near",
+        ] {
             assert!(shown.contains(part), "{part}: {shown}");
         }
         assert!(!hidden.contains("1234"), "{hidden}");
+        assert!(!hidden.contains("id-near"), "{hidden}");
         for part in [
             "at least 5000",
             "length(w) = 3",
             "cannot compare a number and a string",
             "a string appears more than once",
-            "give \\\"id-1\\\", the nearest allowed value of `s`",
+            "rename `agee` to `age`",
         ] {
             assert!(hidden.contains(part), "{part}: {hidden}");
         }

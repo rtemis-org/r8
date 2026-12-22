@@ -1075,7 +1075,7 @@ test_that("options(r8.show_values = FALSE) hides the value found in every refusa
     expect_true(shows(shown), info = u)
     expect_false(shows(hidden), info = u)
     # The place, the code, and the requirement stay.
-    columns <- c("code", "path", "expected", "where", "suggestion")
+    columns <- c("code", "path", "expected", "where")
     expect_identical(
       hidden[["problems"]][columns],
       shown[["problems"]][columns],
@@ -1085,11 +1085,12 @@ test_that("options(r8.show_values = FALSE) hides the value found in every refusa
   }
   options(r8.show_values = FALSE)
   e <- tryCatch(use[["constructor"]](), r8_error = identity)
-  expect_match(
-    conditionMessage(e),
-    "give \"id-987653\", the nearest allowed value of `id`",
-    fixed = TRUE
-  )
+  # The allowed value nearest to a mistyped one gives it away; the nearest name
+  # of a field stays.
+  expect_no_match(conditionMessage(e), "nearest", fixed = TRUE)
+  expect_identical(e[["problems"]][["suggestion"]], rep(NA_character_, 3L))
+  named <- tryCatch(r8conform(list(ids = "a"), t[["S"]]), r8_error = identity)
+  expect_true("id" %in% named[["problems"]][["suggestion"]])
   messages <- e[["problems"]][["message"]]
   expect_identical(messages[[1L]], "`n` must be at least 0.")
   expect_match(
