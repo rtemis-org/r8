@@ -486,9 +486,179 @@ scenario(
 scenario(
   "E26",
   "a package is updated and leaves out an impl",
-  situation = "pa 1.0.0 implements a trait for its type, in R or in its Rust code, and a method of base R's rev() with it. pa 2.0.0 leaves the impl out. The user installs pa 2.0.0 and loads it in the same session.",
-  risk = "The impl in R of pa 1.0.0 still answers, without a message.",
-  result = "A call gives what a fresh session gives: no method serves the value, and rev() is base R's.",
+  situation = "pa 1.0.0 implements traits and generics for its types and for a class of R, one of them with a method of base R's rev(). pa 2.0.0 leaves impls out, gives the tag value of one to another type, renames a trait, requires a field, and changes a struct whose child it lacks. The user installs pa 2.0.0 and loads it in the same session, or loads a version whose Rust code leaves an impl out, or one without Rust code.",
+  risk = "The impls of pa 1.0.0 still answer, or R8 refuses pa 2.0.0 for what pa 1.0.0 declared.",
+  result = "Every call gives what a fresh session gives. A value of a type that pa 2.0.0 lacks still prints. A method that another package registered since stays.",
   how = "installed",
-  open = "R8 keeps an impl that the new version of a package lacks: one in R runs its earlier code, and one in Rust is an error that says to load the package again."
+  code = {
+    skip_unless_packages()
+    skip_if_not_installed("pkgbuild")
+    struct <- function(name, fields = "x = R8::type_double()", more = "") {
+      form <- "%s <- R8::new_struct('%s', fields = list(%s)%s)"
+      sprintf(form, name, name, fields, more)
+    }
+    trait <- function(name, methods, more = "") {
+      methods <- sprintf("%s = R8::trait_method(R8::params(x))", methods)
+      methods <- paste(methods, collapse = ", ")
+      form <- "%s <- R8::new_trait('%s', methods = list(%s)%s)"
+      sprintf(form, name, name, methods, more)
+    }
+    impl <- function(name, type, methods, text, more = "") {
+      methods <- sprintf("%s = function(x) '%s'", methods, text)
+      methods <- paste(methods, collapse = ", ")
+      form <- "R8::impl(%s, target = %s, methods = list(%s)%s)"
+      sprintf(form, name, type, methods, more)
+    }
+    wide <- struct("Wide", "x = R8::type_double(), w = R8::type_double()")
+    algo <- trait("Algo", "run", ", tag = 'algorithm'")
+    size <- "size <- R8::generic('size', R8::params(x))"
+    in_r <- function(version, code) {
+      exports <- sub(" <- .*", "", grep("^[A-Za-z]+ <- ", code, value = TRUE))
+      source <- tempfile("src")
+      install_version(write_package(source, "pa", code, exports, version))
+    }
+    first <- in_r(
+      "1.0.0",
+      c(
+        struct("Point"),
+        wide,
+        struct("Child", "y = R8::type_double()", ", extends = Point"),
+        trait("Weighed", c("kept", "rev")),
+        impl("Weighed", "Point", c("kept", "rev"), "one"),
+        trait("Turned", c("turn", "t")),
+        impl("Turned", "Wide", c("turn", "t"), "one"),
+        algo,
+        impl("Algo", "Point", "run", "one", ", tag_value = 'a'"),
+        trait("Old", "describe"),
+        impl("Old", "Point", "describe", "one"),
+        trait("Sized", "area"),
+        impl("Sized", "Point", "area", "one"),
+        size,
+        "R8::implement(size, Point) <- function(x) 'one'",
+        "R8::implement(size, 'data.frame') <- function(x) 'one'",
+        "R8::implement(summary, Point) <- function(object, ...) 'one'",
+        "R8::implement(unique, Point) <- function(x, incomparables, ...) 'one'"
+      )
+    )
+    second <- in_r(
+      "2.0.0",
+      c(
+        struct("Point", "x = R8::type_double(), z = R8::type_double()"),
+        wide,
+        trait("Weighed", c("kept", "rev")),
+        trait("Turned", "turn"),
+        impl("Turned", "Wide", "turn", "two"),
+        algo,
+        impl("Algo", "Wide", "run", "two", ", tag_value = 'a'"),
+        trait("New", "describe"),
+        impl("New", "Wide", "describe", "two"),
+        trait(
+          "Sized",
+          "area",
+          ", required_fields = list(w = R8::type_double())"
+        ),
+        impl("Sized", "Wide", "area", "two"),
+        size
+      )
+    )
+    calls <- c(
+      "p <- pa::Point(x = 2, z = 3)",
+      "w <- pa::Wide(x = 2, w = 3)",
+      "say('kept', pa::Weighed@kept(p))",
+      "say('rev', rev(p))",
+      "say('turn', c(pa::Turned@turn(w), pa::Algo@run(w), pa::New@describe(w), pa::Sized@area(w)))",
+      "say('turned t', t(w))",
+      "say('run', pa::Algo@run(p))",
+      "say('size', pa::size(p))",
+      "say('size frame', pa::size(data.frame(a = 1)))",
+      "say('summary', summary(object = p))"
+    )
+    update <- function(lib) {
+      load <- "invisible(loadNamespace('pa', lib.loc = %s))"
+      c("unloadNamespace('pa')", sprintf(load, deparse(lib)))
+    }
+    load <- "invisible(loadNamespace('pa'))"
+    fresh <- said(second, c(load, calls))
+    out <- said(
+      first,
+      c(
+        load,
+        "child <- pa::Child(x = 1, y = 2)",
+        "registerS3method('unique', 'pa::Point', function(x, ...) 'other')",
+        update(second),
+        calls,
+        "say('child', child)",
+        "say('unique', unique(p))",
+        update(first),
+        "say('first', c(rev(pa::Point(x = 2)), summary(pa::Point(x = 2))))"
+      )
+    )
+    expect_identical(out[names(fresh)], fresh[names(fresh)])
+    expect_said(
+      out,
+      kept = "method_missing",
+      turn = "^two two two two *$",
+      child = "Child",
+      unique = "^other$",
+      first = "^one one *$"
+    )
+
+    in_rust <- function(impls) {
+      code <- trait("Weighed", c("kept", "rev"))
+      path <- write_package(tempfile("src"), "pa", code, c("Point", "Weighed"))
+      write_rust(
+        path,
+        c(
+          "use rtemis_r8::R8;",
+          "use rtemis_r8_api as r8;",
+          "/// A point.",
+          "#[derive(R8, Clone)]",
+          "#[r8(namespace = \"pa\", version = 1, storage = \"rust\")]",
+          "pub struct Point { pub x: f64 }",
+          "/// Weights.",
+          "#[r8::methods(trait = \"pa::Weighed\")]",
+          "pub trait Weighed { fn kept(&self) -> f64; fn rev(&self) -> f64; }",
+          "impl Weighed for Point { fn kept(&self) -> f64 { self.x } fn rev(&self) -> f64 { self.x } }",
+          sprintf(
+            "r8::exports! { package = \"pa\", namespace = \"pa\", types = [Point]%s }",
+            impls
+          )
+        )
+      )
+      generate_types(path)
+      install_version(path)
+    }
+    with_impl <- in_rust(", impls = [Point: Weighed]")
+    without <- in_rust("")
+    calls <- function(label) {
+      c(
+        "p <- pa::Point(x = 2)",
+        sprintf("say('%s kept', pa::Weighed@kept(p))", label),
+        sprintf("say('%s rev', rev(p))", label)
+      )
+    }
+    code <- c(struct("Point"), trait("Weighed", c("kept", "rev")))
+    out <- said(
+      with_impl,
+      c(
+        load,
+        calls("first"),
+        update(without),
+        calls("without"),
+        update(in_r(
+          "3.0.0",
+          c(code, impl("Weighed", "Point", c("kept", "rev"), "R"))
+        )),
+        calls("R")
+      )
+    )
+    expect_said(
+      out,
+      `first kept` = "^2$",
+      `without kept` = "method_missing",
+      `without rev` = "not_by_name",
+      `R kept` = "^R$",
+      `R rev` = "^R$"
+    )
+  }
 )

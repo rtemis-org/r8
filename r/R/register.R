@@ -30,7 +30,14 @@
 #' the package's namespace. `r8register()`, called from the package's
 #' `.onLoad()`, registers them in the session: it checks each declaration
 #' again and makes its types, traits, and impls available. Registering a
-#' package again replaces its declarations.
+#' package again replaces its declarations. A version of the package without an
+#' impl that the session holds from an earlier one takes the impl out; the
+#' types, traits, and typed functions that it lacks stay, for the values and
+#' the packages that use them. R keeps the compiled code of the first load of a
+#' version: a session that loads a compiled version, then another, then the
+#' first again runs the compiled code of the second. `pkgload::load_all()` runs
+#' the package's code before `.onLoad()`, so that its declarations are checked
+#' beside those of the earlier load.
 #'
 #' `r8register()` is the last call of `.onLoad()`. A registration that signals
 #' an error, or a warning that a handler turns into one, brings back what R8
@@ -156,12 +163,15 @@ register_package <- function(ns, warn = TRUE) {
   exports <- register_exports(pkg, entries)
   clear_variants()
   check_namespaces(pkg)
+  # Live values and other packages read the types that this version lacks.
+  r8_load_reinstate(pkg)
   # A handler may turn a warning into an error, which the load's failure
   # follows.
   if (warn) {
     stale_elsewhere(pkg)
     warn_changed_types(exports[["changed"]], pkg)
   }
+  release_s3_methods(load[["withdrawn"]])
   # R takes no S3 method back, so the methods register once nothing is left
   # that refuses the package.
   suspendInterrupts({
@@ -186,6 +196,7 @@ register_package <- function(ns, warn = TRUE) {
 load_tables <- function() {
   list(
     .r8_impls,
+    .r8_impl_methods,
     .r8_defaults,
     .r8_s3_impls,
     .r8_traits,
@@ -201,16 +212,19 @@ load_tables <- function() {
 #'
 #' Copies the bindings of R's tables (`load_tables()`), and begins the load of
 #' the binding, which holds the registry and what the registration replaces of
-#' the package's compiled code (`r8_load_begin()`). The pointers of the
-#' package's earlier compiled methods leave their table uncleared, so that the
-#' table holds the pointers that the registration makes. The S3 methods to
-#' register start empty.
+#' the package's compiled code, and withdraws the package's declarations
+#' (`r8_load_begin()`), so that the registration is checked against what a fresh
+#' session holds. The pointers of the package's earlier compiled methods leave
+#' their table uncleared, so that the table holds the pointers that the
+#' registration makes. The S3 methods to register start empty. An error brings
+#' back what R8 held (`fail_load()`).
 #'
 #' @param pkg Character: The package.
 #'
 #' @return List, for `end_load()` or `fail_load()`: `package`; `tables`, the
 #'   copies; `ptrs`, the earlier pointers; `methods`, the S3 methods that a
-#'   registration around this one holds; and `token`, the binding's.
+#'   registration around this one holds; `token`, the binding's; and
+#'   `withdrawn`, the S3 methods of the impls withdrawn (`withdraw_impls()`).
 #'
 #' @keywords internal
 #' @noRd
@@ -219,15 +233,155 @@ begin_load <- function(pkg) {
     package = pkg,
     tables = lapply(load_tables(), as.list, all.names = TRUE),
     ptrs = .r8_compiled_ptrs[[pkg]],
-    methods = .r8_loading[["methods"]],
-    token = r8_load_begin(pkg)
+    methods = .r8_loading[["methods"]]
+  )
+  begun <- r8_load_begin(pkg)
+  load[["token"]] <- begun[["token"]]
+  done <- FALSE
+  on.exit(
+    if (!done) {
+      fail_load(load)
+    }
   )
   if (!is.null(load[["ptrs"]])) {
     rm(list = pkg, envir = .r8_compiled_ptrs)
   }
   assign("methods", list(), envir = .r8_loading)
+  load[["withdrawn"]] <- withdraw_impls(
+    pkg,
+    begun[["trait_name"]],
+    begun[["key"]]
+  )
+  done <- TRUE
   load
 } # /R8::begin_load
+
+
+# %% withdraw_impls ----
+#' Take the impls of a package out of R's tables
+#'
+#' The impls that the registry withdrew, and the methods of S3 generics without
+#' a trait for the types of the package's namespaces, which `implement()`
+#' declares in the type's namespace alone.
+#'
+#' @param pkg Character: The package.
+#' @param trait_names,keys Character: The trait and the key of each impl that
+#'   the registry withdrew.
+#'
+#' @return List: For each S3 method that these impls gave R, a list of the
+#'   `name` of its generic, the generic's `package`, the `position` it serves,
+#'   and the impl's `provider`.
+#'
+#' @keywords internal
+#' @noRd
+withdraw_impls <- function(pkg, trait_names, keys) {
+  methods <- list()
+  for (i in seq_along(keys)) {
+    generics <- unclass(.r8_traits[[trait_names[[i]]]])[["generics"]]
+    for (m in names(generics)) {
+      if (!inherits(generics[[m]], "r8_generic")) {
+        methods[[length(methods) + 1L]] <- list(
+          name = m,
+          package = s3_generic_info(generics[[m]])[["package"]],
+          position = r8_key_positions(keys[[i]])[[1L]],
+          provider = c(trait_names[[i]], m, keys[[i]])
+        )
+      }
+    }
+  }
+  s3 <- names(.r8_s3_impls)
+  s3 <- s3[
+    sub("::.*", "", sub(".*[|]", "", s3)) %in% r8_package_namespaces(pkg)
+  ]
+  for (n in s3) {
+    provider <- attr(.r8_s3_impls[[n]], "r8_provider")
+    methods[[length(methods) + 1L]] <- list(
+      name = provider[[2L]],
+      package = sub("::.*", "", provider[[1L]]),
+      position = provider[[3L]],
+      provider = provider
+    )
+  }
+  rm(list = s3, envir = .r8_s3_impls)
+  rm(list = intersect(keys, names(.r8_impls)), envir = .r8_impls)
+  rm(list = intersect(keys, names(.r8_impl_methods)), envir = .r8_impl_methods)
+  clear_dispatch()
+  methods
+} # /R8::withdraw_impls
+
+
+# %% release_s3_methods ----
+#' Give up the S3 methods that a package's new version lacks
+#'
+#' R takes no S3 method back. A method of an impl withdrawn that the
+#' registration does not hold, and that R still has from that impl, is
+#' replaced: by the method of another impl of the trait on the class's name, as
+#' `omitted_method()` gives it, and otherwise by one that continues to the
+#' next method, as a call does in a session without the impl. The methods of a
+#' generic whose package is unloaded left with it.
+#'
+#' @param methods List: What `withdraw_impls()` returned.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+release_s3_methods <- function(methods) {
+  held <- lapply(.r8_loading[["methods"]], function(h) c(h[[1L]], h[[2L]]))
+  for (m in methods) {
+    class <- m[["position"]]
+    if (is_host_key(class)) {
+      class <- host_key_class(class)
+    }
+    package <- m[["package"]] %||% ""
+    again <- list(c(m[["name"]], class)) %in% held
+    if (again || !nzchar(package) || !isNamespaceLoaded(package)) {
+      next
+    }
+    ns <- asNamespace(package)
+    now <- utils::getS3method(m[["name"]], class, optional = TRUE, envir = ns)
+    now <- attr(now, "r8_provider")
+    # A default implementation of the trait has no key.
+    own <- m[["provider"]]
+    if (!identical(now, own) && !identical(now, c(own[1:2], ""))) {
+      next
+    }
+    t <- unclass(.r8_traits[[own[[1L]]]])
+    generic <- t[["generics"]][[m[["name"]]]]
+    if (
+      !is.null(generic) &&
+        !inherits(generic, "r8_generic") &&
+        m[["position"]] %in%
+          c(
+            r8_impl_types(own[[1L]], m[["name"]], TRUE),
+            r8_impl_types(own[[1L]], m[["name"]], FALSE)
+          )
+    ) {
+      fn <- omitted_method(t, m[["name"]], m[["position"]])
+      register_class_method(t, m[["name"]], m[["position"]], fn)
+    } else {
+      fn <- next_method
+      attr(fn, "r8_provider") <- c(own[1:2], "")
+      register_class_s3(m[["name"]], class, fn, envir = ns)
+    }
+  }
+  invisible(NULL)
+} # /R8::release_s3_methods
+
+
+# %% next_method ----
+#' An S3 method that continues to the next one
+#'
+#' @param x The object.
+#' @param ... The arguments of the generic.
+#'
+#' @return What the next method gives.
+#'
+#' @keywords internal
+#' @noRd
+next_method <- function(x, ...) {
+  NextMethod()
+} # /R8::next_method
 
 
 # %% register_class_s3 ----
@@ -448,11 +602,15 @@ register_exports <- function(pkg, entries = list()) {
   # and brings them back when it fails.
   r8_clear_functions(pkg)
   # R_GetCCallable() raises an error for a package that registered no
-  # exports.
-  ptr <- tryCatch(
-    .Call(.r8_native[["exports"]], pkg),
-    error = function(e) NULL
-  )
+  # exports, and gives a package's exports after the package unloads, also to a
+  # version of it without compiled code.
+  info <- asNamespace(pkg)[[".__NAMESPACE__."]]
+  ptr <- if (length(info[["DLLs"]]) > 0L) {
+    tryCatch(
+      .Call(.r8_native[["exports"]], pkg),
+      error = function(e) NULL
+    )
+  }
   if (is.null(ptr)) {
     check_exports(pkg, NULL, "", rust_stored)
     check_functions(pkg, NULL, "", in_rust, in_r)

@@ -19,6 +19,7 @@
 use std::cell::RefCell;
 
 use extendr_api::prelude::*;
+use rtemis_r8::ir::ImplKey;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::registry::SaveToken;
 
@@ -54,15 +55,18 @@ pub(crate) fn keep<T>(package: &str, slot: impl FnOnce(&mut Load) -> &mut Option
     });
 }
 
-/// Begins a load of `package`: saves the registry and holds what the load
-/// replaces of the package's compiled code.
+/// Begins a load of `package`: saves the registry, withdraws the package's
+/// declarations from it, and holds what the load replaces of the package's
+/// compiled code.
 ///
 /// @param package Character: The package.
-/// @return Double: The load's token, for `r8_load_fail()` or `r8_load_end()`.
+/// @return List: `token`, the load's, for `r8_load_fail()` or `r8_load_end()`;
+///   and, for each impl withdrawn, `trait_name` and `key`, the text of its
+///   key.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_load_begin(package: crate::utf8::Utf8) -> f64 {
+fn r8_load_begin(package: crate::utf8::Utf8) -> List {
     let token = registry().save().0;
     LOADS.with(|l| {
         l.borrow_mut().push(Load {
@@ -74,7 +78,27 @@ fn r8_load_begin(package: crate::utf8::Utf8) -> f64 {
             ended: Vec::new(),
         });
     });
-    token as f64
+    let impls = registry().withdraw(&package);
+    crate::construct::record_registry_change();
+    list!(
+        token = token as f64,
+        trait_name = (impls.iter().map(|i| i.r#trait.to_string())).collect::<Vec<_>>(),
+        key = (impls.iter().map(|i| ImplKey::from(i).text())).collect::<Vec<_>>()
+    )
+}
+
+/// Puts back the types, the traits, and the functions that the package had
+/// before the innermost load and its new version lacks
+/// (`Registry::reinstate()`).
+///
+/// @param package Character: The package.
+/// @return `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_load_reinstate(package: crate::utf8::Utf8) {
+    registry().reinstate(&package);
+    crate::construct::record_registry_change();
 }
 
 /// The load `token`, the innermost, removed from the loads.
@@ -163,6 +187,7 @@ fn r8_load_end(token: f64) -> Robj {
 extendr_module! {
     mod load;
     fn r8_load_begin;
+    fn r8_load_reinstate;
     fn r8_load_fail;
     fn r8_load_end;
 }

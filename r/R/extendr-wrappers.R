@@ -1829,12 +1829,28 @@ write_table_file <- function(columns, path, label, format, delimiter, descriptor
 
 #' Begins a load of `package`: saves the registry and holds what the load
 #' replaces of the package's compiled code.
+
+#' Begins a load of `package`: saves the registry, withdraws the package's
+#' declarations from it, and holds what the load replaces of the package's
+#' compiled code.
 #'
 #' @param package Character: The package.
-#' @return Double: The load's token, for `r8_load_fail()` or `r8_load_end()`.
+#' @return List: `token`, the load's, for `r8_load_fail()` or `r8_load_end()`;
+#'   and, for each impl withdrawn, `trait_name` and `key`, the text of its
+#'   key.
 #' @keywords internal
 #' @noRd
 r8_load_begin <- function(package) .Call(wrap__r8_load_begin, package)
+
+#' Puts back the types, the traits, and the functions that the package had
+#' before the innermost load and its new version lacks
+#' (`Registry::reinstate()`).
+#'
+#' @param package Character: The package.
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_load_reinstate <- function(package) .Call(wrap__r8_load_reinstate, package)
 
 #' Ends the load `token`, the innermost, which failed: restores the registry
 #' and puts back what the load replaced of the package's compiled code.

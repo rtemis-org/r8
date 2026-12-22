@@ -226,7 +226,7 @@ fn a_new_version_of_a_package_is_checked_without_the_earlier_one() {
     assert_eq!(declare(&r, &moved), Vec::<String>::new());
     r.reinstate("pkg_pa");
     assert_eq!(impls(&r), ["pa::Algo pb::Kid", "pa::Algo pa::B"]);
-    // A failed load brings the whole of the earlier version back.
+    // A failed load brings the declarations of version 1 back whole.
     r.restore(token).unwrap();
     assert_eq!(impls(&r), ["pa::Algo pa::A", "pa::Algo pb::Kid"]);
 

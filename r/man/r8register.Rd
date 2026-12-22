@@ -23,7 +23,12 @@ A package's top-level \code{new_struct()}, \code{new_enum()}, \code{new_trait()}
 the package's namespace. \code{r8register()}, called from the package's
 \code{.onLoad()}, registers them in the session: it checks each declaration
 again and makes its types, traits, and impls available. Registering a
-package again replaces its declarations.
+package again replaces its declarations. A version of the package without an
+impl that the session holds from an earlier one takes the impl out; the
+types, traits, and typed functions that it lacks stay, for the values and
+the packages that use them. \code{pkgload::load_all()} runs the package's code
+before \code{.onLoad()}, so that its declarations are checked beside those of the
+earlier load.
 }
 \details{
 \code{r8register()} is the last call of \code{.onLoad()}. A registration that signals
