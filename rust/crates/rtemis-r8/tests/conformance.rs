@@ -1910,6 +1910,9 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     };
     let errors = |e: Vec<rtemis_r8::validate::ValueError>| {
         let got = sorted_errors(e.into_iter().map(|e| (e.path, e.code.to_string(), None)));
+        if case["expect"].get("errors").is_none() {
+            return Some(format!("errors {got:?}, expected {}", case["expect"]));
+        }
         let want = expected_errors(&case["expect"]);
         (got != want).then(|| format!("errors {got:?}, expected {want:?}"))
     };

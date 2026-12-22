@@ -74,7 +74,6 @@ pub mod catalog;
 pub mod conversions;
 pub mod dispatch;
 pub mod facts;
-pub mod facts_dropped;
 pub mod given;
 pub mod host_calls;
 pub mod join_rules;

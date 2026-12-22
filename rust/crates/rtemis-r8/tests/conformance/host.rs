@@ -854,6 +854,16 @@ impl<'a> Access<'a> for HostJson<'a> {
                 stated: f.stated,
             });
         }
+        // R's logical `NA` for a factor of declared levels: missing cells.
+        if declared.is_some() && self.all_missing() {
+            let n = self.node().and_then(Value::as_array).map_or(0, Vec::len);
+            return Ok(Factor {
+                levels: Vec::new(),
+                codes: Codes::Owned(vec![MISSING_CODE; n]),
+                problems: Vec::new(),
+                stated: false,
+            });
+        }
         let Some((levels, codes, own)) = self.facts().and_then(|f| f.factor.as_ref()) else {
             return Err(untagged("a factor", "$factor"));
         };

@@ -29,7 +29,6 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 use crate::access::ColumnFacts;
-use crate::diagnostic::facts_dropped::FactsDropped;
 use crate::ir::{ColumnDef, FieldDef, FieldType, RuleDef, TableDef};
 use crate::metadata::{
     Part as ColumnPart, TableMetadata, column_order, is_default, retarget_facts,
@@ -37,6 +36,7 @@ use crate::metadata::{
 use crate::name::{Name, QualifiedName};
 use crate::name_index::NameIndex;
 use crate::rules::rule_reads;
+use crate::table::facts_dropped::FactsDropped;
 use crate::table::part::computed_type_problem;
 use crate::validate::ValueError;
 
@@ -1011,11 +1011,15 @@ mod tests {
     #[test]
     fn a_write_of_cells_keeps_the_facts_and_a_write_of_a_column_lists_them() {
         let def = table(&[], true, vec![]);
-        let mut dose = ColumnFacts::default();
-        dose.unit = Some("mg".to_string());
-        dose.description = Some("Dose given".to_string());
-        let mut text = ColumnFacts::default();
-        text.of = Some("dose".to_string());
+        let dose = ColumnFacts {
+            unit: Some("mg".to_string()),
+            description: Some("Dose given".to_string()),
+            ..ColumnFacts::default()
+        };
+        let text = ColumnFacts {
+            of: Some("dose".to_string()),
+            ..ColumnFacts::default()
+        };
         let mut b = TableMetadata::builder(2);
         b.push(None, dose.clone());
         b.push(None, text.clone());

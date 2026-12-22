@@ -57,7 +57,7 @@ use std::ffi::c_int;
 
 use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject, Throttle};
-use rtemis_r8::diagnostic::facts_dropped::FactsDropped;
+use rtemis_r8::table::facts_dropped::FactsDropped;
 use rtemis_r8::diagnostic::host_calls::HostCalls;
 use rtemis_r8::diagnostic::join_rules::JoinRules;
 use rtemis_r8::diagnostic::rules_dropped::RulesDropped;

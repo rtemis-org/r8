@@ -118,12 +118,14 @@ pub(super) fn zone_of(
     held: &dyn Fn(usize) -> Zone,
     decides: Decides<'_>,
     stateable: bool,
-) -> Result<Zone, (&'static str, Fault)> {
+) -> Result<Zone, (&'static str, Box<Fault>)> {
     let mut found: Vec<(Supply, Source)> = Vec::new();
     collect_supplies(e, cells, held, &mut found);
     if let Decides::Stated(z) = decides {
         return match found.as_slice() {
-            [(Supply::One(of), _)] if of != z => Err(("zone_mismatch", other_zone(&found[0], z))),
+            [(Supply::One(of), _)] if of != z => {
+                Err(("zone_mismatch", Box::new(other_zone(&found[0], z))))
+            }
             _ => Ok(z.clone()),
         };
     }
@@ -131,7 +133,7 @@ pub(super) fn zone_of(
         [] => Ok(None),
         [(Supply::One(z), _)] => Ok(z.clone()),
         _ if decides == Decides::Any => Ok(None),
-        _ => Err(("rule_zone", fault(&found, stateable))),
+        _ => Err(("rule_zone", Box::new(fault(&found, stateable)))),
     }
 }
 

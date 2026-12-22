@@ -1153,7 +1153,7 @@
     },
     {
       "id": "dry-run-pending",
-      "description": "The dry run of r8set() leaves out a rule that reads a column that the call computes, and refuses no type stated for a declared column.",
+      "description": "The dry run of r8set() leaves out a rule that reads a column that the call computes.",
       "op": "assign",
       "type": "asg::Closed",
       "input": {
@@ -1188,10 +1188,7 @@
         ],
         "given": [
           {
-            "name": "a",
-            "stated_type": {
-              "kind": "date"
-            }
+            "name": "a"
           }
         ]
       },

@@ -313,7 +313,7 @@ pub(super) fn reads_any(
             ArgValue::Cells { expr, .. } => reads_any(expr, element, test),
             ArgValue::Constant(_) | ArgValue::Default(_) | ArgValue::Decided => false,
         }),
-        Expr::IsNull(x) | Expr::IsNa(x) => reads_any(x, element, test),
+        Expr::IsNull(x) | Expr::IsNa(x) | Expr::IsNan(x) => reads_any(x, element, test),
         Expr::IsVariant { value, .. } | Expr::Levels { value, .. } => {
             reads_any(value, element, test)
         }

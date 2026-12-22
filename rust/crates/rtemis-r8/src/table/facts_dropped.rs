@@ -90,11 +90,15 @@ mod tests {
 
     #[test]
     fn the_message_lists_each_fact_that_the_result_lacks() {
-        let mut held = ColumnFacts::default();
-        held.unit = Some("mg".into());
-        held.description = Some("Dose given".into());
-        let mut kept = ColumnFacts::default();
-        kept.unit = Some("g".into());
+        let held = ColumnFacts {
+            unit: Some("mg".into()),
+            description: Some("Dose given".into()),
+            ..ColumnFacts::default()
+        };
+        let kept = ColumnFacts {
+            unit: Some("g".into()),
+            ..ColumnFacts::default()
+        };
         let mut d = FactsDropped::default();
         assert!(d.record(&RSyntax).is_none());
         d.add("same", &held, Some(&held));

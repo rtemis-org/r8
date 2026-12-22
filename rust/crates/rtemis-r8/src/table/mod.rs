@@ -55,6 +55,7 @@ pub mod columns;
 pub mod convert;
 pub mod extract;
 pub mod facts;
+pub mod facts_dropped;
 pub mod gather;
 mod input;
 pub mod join;

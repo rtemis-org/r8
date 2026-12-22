@@ -409,7 +409,7 @@ fn rounds(x: &Expr) -> bool {
             | Op::Log2
             | Op::Log1p
             | Op::Exp => true,
-            Op::Abs | Op::Min | Op::Max | Op::FloorMod | Op::First | Op::Last | Op::Coalesce => {
+            Op::Abs | Op::Min | Op::Max | Op::FloorMod | Op::First | Op::Last => {
                 operands.iter().any(rounds)
             }
             _ => false,
@@ -938,7 +938,7 @@ impl Compiler<'_> {
         e: &Expr,
         decides: Decides<'_>,
         stateable: bool,
-    ) -> Result<Zone, (&'static str, Fault)> {
+    ) -> Result<Zone, (&'static str, Box<Fault>)> {
         let held = |k: usize| match self.names {
             Names::Columns { columns, .. } => columns.held_zone(&self.cells[k].name),
             Names::Fields(_) => None,
@@ -1826,7 +1826,7 @@ impl Compiler<'_> {
                 let zone = if kind == Kind::DateTime {
                     match self.zone_of(&e, Decides::parameter(ty), false) {
                         Ok(z) => z,
-                        Err((code, fault)) => return self.error(code, &at, fault),
+                        Err((code, fault)) => return self.error(code, &at, *fault),
                     }
                 } else {
                     None
@@ -2281,7 +2281,10 @@ impl Compiler<'_> {
                         "rule_type",
                         path,
                         Fault::wrong(Shape::Operand, Operator::IsNull, "tests", "an absent field")
-                            .found(phrase!["a field whose missing value is ", missing()])
+                            .found(phrase![
+                                "a field whose missing value is ",
+                                expr(&Logic::Null)
+                            ])
                             .hint(phrase![Operator::IsNa, " tests a missing value"]),
                     );
                 }
@@ -3299,7 +3302,7 @@ pub fn compile_calc(
         match c.zone_of(&expr, Decides::from_stated_type(stated), true) {
             Ok(z) => zone = z,
             Err((code, fault)) => {
-                c.error(code, "", fault);
+                c.error(code, "", *fault);
             }
         }
     }
