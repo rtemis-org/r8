@@ -378,3 +378,133 @@ test_that("attributes are refused at a write, a variant, a result, and a column"
   expect_identical(e$problems$code, "unknown_attributes")
   expect_true("remove the names with `unname(x)`" %in% suggestions_of(e))
 })
+
+# `Node`, a struct that holds itself: in an option, in a list, and beside a
+# factor, a list of factors, and a list of vectors.
+node_type <- function(ns) {
+  declare_in(ns, {
+    Node <- new_struct("Node", fields = list(x = type_double()))
+    level <- type_factor(c("lo", "hi"))
+    new_struct(
+      "Node",
+      fields = list(
+        x = type_double(min = 0),
+        below = type_option(Node),
+        all = type_option(type_vec(Node)),
+        g = type_option(level),
+        gs = type_option(type_vec(level)),
+        v = type_option(type_vec(type_vec(type_double())))
+      )
+    )
+  })
+}
+
+test_that("nested structs are constructed from lists at every depth", {
+  Node <- node_type("cf11")
+  x <- unconverted(r8conform(
+    list(
+      x = 1,
+      below = list(x = 2, below = list(x = 3, g = c("hi", "lo"))),
+      all = list(list(x = 4), list(x = 5, all = list(list(x = 6))))
+    ),
+    Node
+  ))
+  expect_identical(
+    x$below$below,
+    Node(x = 3, g = factor(c("hi", "lo"), levels = c("lo", "hi")))
+  )
+  expect_identical(x$all[[1L]], Node(x = 4))
+  expect_identical(x$all[[2L]]$all, list(Node(x = 6)))
+  # A value of the struct is taken as given, beside lists.
+  y <- unconverted(r8conform(
+    list(x = 1, all = list(Node(x = 2), list(x = 3))),
+    Node
+  ))
+  expect_identical(y$all, list(Node(x = 2), Node(x = 3)))
+})
+
+test_that("a fault of a nested struct is refused at the struct, by its own path", {
+  Node <- node_type("cf12")
+  refused <- function(given) {
+    e <- tryCatch(r8conform(given, Node), error = identity)
+    expect_s3_class(e, "r8_error_value_problems")
+    e$problems[c("path", "code")]
+  }
+  one <- function(path, code) list(path = path, code = code)
+  expect_identical(
+    as.list(refused(list(x = 1, below = list(x = 2, below = list(x = -3))))),
+    one("/x", "below_min")
+  )
+  # The first struct with a fault ends the call, before its parent's faults.
+  expect_identical(
+    as.list(refused(list(
+      x = -1,
+      all = list(list(x = 2), list(x = 3, g = "mid"))
+    ))),
+    one("/g/0", "not_a_level")
+  )
+  # A list without a name of its own for each member is no struct's list.
+  expect_identical(
+    as.list(refused(list(x = 1, below = list(1)))),
+    one("/below", "type_mismatch")
+  )
+})
+
+test_that("the elements of a list take the step of their type", {
+  Node <- node_type("cf13")
+  methods::setClass(
+    "Rle",
+    methods::representation(values = "ANY", lengths = "integer"),
+    where = environment()
+  )
+  methods::setAs(
+    "Rle",
+    "vector",
+    function(from) rep(from@values, from@lengths),
+    where = environment()
+  )
+  rle_of <- function(values, lengths) {
+    methods::new("Rle", values = values, lengths = lengths)
+  }
+  level <- function(x) factor(x, levels = c("lo", "hi"))
+  x <- unconverted(r8conform(
+    list(
+      x = 1,
+      g = rle_of(c("hi", "lo"), 2:1),
+      gs = list("lo", rle_of("hi", 2L), level("hi")),
+      v = list(rle_of(c(1, 2), 2:1), 3)
+    ),
+    Node
+  ))
+  expect_identical(x$g, level(c("hi", "hi", "lo")))
+  expect_identical(x$gs, list(level("lo"), level(c("hi", "hi")), level("hi")))
+  expect_identical(x$v, list(c(1, 1, 2), 3))
+})
+
+test_that("the steps of a struct's fields are read once in a call", {
+  Node <- node_type("cf14")
+  asked <- character()
+  steps <- R8:::r8_conform_fields
+  testthat::local_mocked_bindings(
+    r8_conform_fields = function(name) {
+      asked <<- c(asked, name)
+      steps(name)
+    },
+    .package = "R8"
+  )
+  r8conform(list(x = 1, all = lapply(1:20 + 0, function(i) list(x = i))), Node)
+  expect_identical(asked, "cf14::Node")
+})
+
+test_that("a type that is not registered is refused", {
+  token <- R8:::r8_registry_save()
+  Gone <- declare_in(
+    "cf15",
+    new_struct("Gone", fields = list(x = type_double()))
+  )
+  R8:::r8_registry_restore(token)
+  expect_error(
+    r8conform(list(x = 1), Gone),
+    class = "r8_error_unknown_type"
+  )
+})

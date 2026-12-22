@@ -655,6 +655,19 @@ r8_declare_records <- function(records, source, check) .Call(wrap__r8_declare_re
 #' @noRd
 r8_type_ir <- function(name) .Call(wrap__r8_type_ir, name)
 
+#' The step of each field of a struct in `r8conform()`
+#' (`rtemis_r8::conform::conform_fields()`).
+#' spec: R8/class-system#traits-equality-and-conformance-in-r
+#'
+#' @param name Character: The struct's qualified name.
+#' @return Named list: By field, in order, `NULL` for a value taken as given,
+#'   or a list of `kind` (`"factor"`, `"elements"`, or `"struct"`) and the
+#'   members of the step; or for a type that the registry does not hold, the
+#'   refusal `unknown_type` of class `r8_refused` (`unknown_type()`).
+#' @keywords internal
+#' @noRd
+r8_conform_fields <- function(name) .Call(wrap__r8_conform_fields, name)
+
 #' The absent fields of a struct value that resolution fills, each named by
 #' its field and holding its policy, `"context"` or `"computed"`.
 #'

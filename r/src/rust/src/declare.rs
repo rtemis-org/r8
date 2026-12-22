@@ -11,6 +11,7 @@ use std::sync::{Arc, OnceLock};
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::conform::ConformStep;
 use rtemis_r8::diagnostic::messages::r_package::PackageDeclarationsDisagree;
 use rtemis_r8::diagnostic::records::RecordHolder;
 use rtemis_r8::ir::{IR_VERSION, IrDocument, TypeDef};
@@ -971,8 +972,48 @@ fn r8_type_ir(name: crate::utf8::Utf8) -> Result<Robj> {
     let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
     let reg = registry().snapshot();
     let def = rtemis_r8::rules::TypeLookup::find(&*reg, &q)
-        .ok_or_else(|| fail(format!("`{name}` is not registered")))?;
+        .ok_or_else(|| fail(format!("`{q}` is not registered")))?;
     crate::irser::declaration_to_r(def, &*reg).map_err(|e| fail(e.to_string()))
+}
+
+/// A step of `r8conform()` as R applies it (`rtemis_r8::conform::ConformStep`):
+/// `NULL` for a value taken as given, and otherwise a list of `kind` and its
+/// members: `"factor"` with `levels` and `ordered`, `"elements"` with `step`,
+/// the step of each element, and `"struct"` with `name`.
+fn conform_step_to_r(step: &ConformStep) -> Robj {
+    match step {
+        ConformStep::AsGiven => Robj::from(()),
+        ConformStep::Factor { levels, ordered } => {
+            let levels: Vec<&str> = levels.iter().map(|l| &**l).collect();
+            list!(kind = "factor", levels = levels, ordered = *ordered).into()
+        }
+        ConformStep::Elements(of) => list!(kind = "elements", step = conform_step_to_r(of)).into(),
+        ConformStep::Struct(name) => list!(kind = "struct", name = name.to_string()).into(),
+    }
+}
+
+/// The step of each field of a struct in `r8conform()`
+/// (`rtemis_r8::conform::conform_fields()`).
+/// spec: R8/class-system#traits-equality-and-conformance-in-r
+///
+/// @param name Character: The struct's qualified name.
+/// @return Named list: By field, in order, `NULL` for a value taken as given,
+///   or a list of `kind` (`"factor"`, `"elements"`, or `"struct"`) and the
+///   members of the step; or for a type that the registry does not hold, the
+///   refusal `unknown_type` of class `r8_refused` (`unknown_type()`).
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_conform_fields(name: crate::utf8::Utf8) -> Result<Robj> {
+    let q = QualifiedName::parse(&name).map_err(|e| fail(e.to_string()))?;
+    let reg = registry().snapshot();
+    let Some(fields) = rtemis_r8::conform::conform_fields(&q, &*reg) else {
+        return Ok(unknown_type(&name));
+    };
+    let steps = fields
+        .iter()
+        .map(|(name, step)| (name.as_str(), conform_step_to_r(step)));
+    Ok(List::from_pairs(steps).into())
 }
 
 /// The absent fields of a struct value that resolution fills, each named by
@@ -1384,6 +1425,7 @@ extendr_module! {
     fn r8_is_registered;
     fn r8_declare_records;
     fn r8_type_ir;
+    fn r8_conform_fields;
     fn r8_pending_fields;
     fn r8_claim_namespace;
     fn r8_name_problem;

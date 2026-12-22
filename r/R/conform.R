@@ -20,64 +20,78 @@ has_unique_names <- function(x) {
 
 
 # %% conform_value ----
-#' Conform one value to a field type
+#' Conform one value to a field's type
 #'
 #' Makes the changes of an R object that keep every value, which a call that
 #' names its type makes without a message: an `Rle` expanded, a `POSIXlt` read
-#' as a `POSIXct`, a character vector read as a factor of the declared levels,
-#' and a struct constructed from a list whose members each have a name of
-#' their own. A text outside the declared levels becomes a level after them,
-#' which construction refuses as `not_a_level`, naming the text. Every other
-#' form, its attributes included, reaches construction as given, which decides
-#' each change and each refusal under the permissions of the call.
+#' as a `POSIXct`, and the step that the core gives for the field's type
+#' (`r8_conform_fields()`): a character vector read as a factor of the declared
+#' levels, each element of a list conformed, and a struct constructed from a
+#' list whose members each have a name of their own. A text outside the
+#' declared levels becomes a level after them, which construction refuses as
+#' `not_a_level`, naming the text. Every other form, its attributes included,
+#' reaches construction as given, which decides each change and each refusal
+#' under the permissions of the call.
 #'
 #' @param x The value.
-#' @param type An IR field type (a list).
+#' @param step Optional list: The step of the field's type, or `NULL` for a
+#'   value taken as given.
+#' @param known Environment: The fields' steps of each struct that the call
+#'   reached, by qualified name (`conform_fields()`).
 #'
 #' @return The conformed value.
 #'
 #' @keywords internal
 #' @noRd
-conform_value <- function(x, type) {
-  if (is.null(x)) {
-    return(NULL)
-  }
-  kind <- type[["kind"]]
-  if (kind == "option") {
-    return(conform_value(x, type[["inner"]]))
-  }
+conform_value <- function(x, step, known) {
   if (inherits(x, "Rle")) {
     x <- methods::as(x, "vector")
   }
   if (inherits(x, "POSIXlt")) {
     x <- as.POSIXct(x)
   }
-  if (kind == "factor" && is.character(x) && !is.object(x)) {
-    declared <- unlist(type[["levels"]])
-    texts <- unique(x[!is.na(x)])
-    return(factor(
-      x,
-      levels = c(declared, setdiff(texts, declared)),
-      ordered = isTRUE(type[["ordered"]])
-    ))
-  }
-  if (kind == "vec" && is.list(x) && !is.object(x)) {
-    x[] <- lapply(x, conform_value, type = type[["element"]])
+  if (is.null(step) || is.object(x)) {
     return(x)
   }
-  if (
-    kind == "named" &&
-      is.list(x) &&
-      !is.object(x) &&
-      has_unique_names(x)
-  ) {
-    ir <- tryCatch(r8_type_ir(type[["name"]]), error = function(e) NULL)
-    if (identical(ir[["kind"]], "struct")) {
-      return(conform_struct(x, type[["name"]]))
+  switch(
+    step[["kind"]],
+    factor = if (is.character(x)) {
+      declared <- step[["levels"]]
+      texts <- unique(x[!is.na(x)])
+      x <- factor(
+        x,
+        levels = c(declared, setdiff(texts, declared)),
+        ordered = step[["ordered"]]
+      )
+    },
+    elements = if (is.list(x)) {
+      x[] <- lapply(x, conform_value, step = step[["step"]], known = known)
+    },
+    struct = if (is.list(x) && has_unique_names(x)) {
+      x <- conform_struct(x, step[["name"]], known)
     }
-  }
+  )
   x
 } # /R8::conform_value
+
+
+# %% conform_fields ----
+#' The steps of a struct's fields, read once in a call
+#'
+#' @param qname Character: The struct's qualified name.
+#' @param known Environment: The steps that the call has read, by qualified
+#'   name, which takes those of `qname`.
+#'
+#' @return Named list: `r8_conform_fields()` of `qname`.
+#'
+#' @keywords internal
+#' @noRd
+conform_fields <- function(qname, known) {
+  if (is.null(known[[qname]])) {
+    assign(qname, unwrap(r8_conform_fields(qname)), envir = known)
+  }
+  known[[qname]]
+} # /R8::conform_fields
 
 
 # %% conform_struct ----
@@ -90,18 +104,18 @@ conform_value <- function(x, type) {
 #'
 #' @param x List: The members, each named once.
 #' @param qname Character: The struct's qualified name.
+#' @param known Environment: As `conform_value()` takes it.
 #'
 #' @return An R8 value.
 #'
 #' @keywords internal
 #' @noRd
-conform_struct <- function(x, qname) {
-  ir <- r8_type_ir(qname)
-  names <- vapply(ir[["fields"]], function(f) f[["name"]], character(1))
-  for (k in seq_along(ir[["fields"]])) {
-    name <- names[[k]]
-    if (!is.null(x[[name]])) {
-      x[name] <- list(conform_value(x[[name]], ir[["fields"]][[k]][["type"]]))
+conform_struct <- function(x, qname, known) {
+  fields <- conform_fields(qname, known)
+  for (name in names(fields)) {
+    value <- x[[name]]
+    if (!is.null(value)) {
+      x[name] <- list(conform_value(value, fields[[name]], known))
     }
   }
   res <- unwrap(r8_new_value(x, qname, ""))
@@ -240,7 +254,8 @@ r8conform <- function(
   if (isTRUE(found)) {
     x <- fields_bare(x)
   }
-  value <- conform_struct(x, attr(type, "r8_name"))
+  known <- new.env(parent = emptyenv())
+  value <- conform_struct(x, attr(type, "r8_name"), known)
   .Call(.r8_c_inform, verbosity)
   value
 } # /R8::r8conform
