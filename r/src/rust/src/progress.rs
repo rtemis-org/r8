@@ -472,9 +472,9 @@ impl Progress {
 
     /// Writes the line `text` of the kind `line`, `map_started` or
     /// `map_completed`, through R8's `map_line()`, which signals its record and
-    /// prints it under the command's throttle, by the map's kind; `wall` and
-    /// `cpu`, the seconds of an end line, which a counted end line adds to the
-    /// command's summary.
+    /// gives it to the hook's `message` or prints it under the command's
+    /// throttle, by the map's kind; `wall` and `cpu`, the seconds of an end
+    /// line, which a counted end line adds to the command's summary.
     fn say(
         &self,
         line: Line,
@@ -488,7 +488,7 @@ impl Progress {
         let record = Robj::from(crate::message::progress(line, text));
         let nested = Robj::from(self.nested);
         let (wall, cpu) = (Robj::from(wall), Robj::from(cpu));
-        hook_call(&say, &[&record, &phase, &nested, &wall, &cpu]).map(|_| ())
+        hook_call(&say, &[&record, &phase, &nested, &wall, &cpu, &self.hook]).map(|_| ())
     }
 
     /// The size of the map at a report: its columns, groups, and calls, or its

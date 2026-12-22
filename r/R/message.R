@@ -50,16 +50,10 @@
   }
   hook <- getOption("r8.progress")
   time <- Sys.time()
-  r8_progress_clear()
-  if (is.list(hook) && is.function(hook[["message"]])) {
-    hook[["message"]](list(
-      level = "info",
-      phase = phase,
-      text = x,
-      caller = caller,
-      time = time
-    ))
+  if (hook_takes_lines(hook)) {
+    hook_line(hook, x, caller, phase, time)
   } else {
+    r8_progress_clear()
     message(r8_message_line(
       format(time, "%Y-%m-%d %H:%M:%S"),
       x,
@@ -69,6 +63,46 @@
   }
   invisible(NULL)
 } # /R8::.message
+
+
+# %% hook_takes_lines ----
+#' Whether the value of the option `r8.progress` takes R8's lines
+#'
+#' @param hook The value of the option.
+#'
+#' @return Logical: Whether it is a list whose `message` is a function.
+#'
+#' @keywords internal
+#' @noRd
+hook_takes_lines <- function(hook) {
+  is.list(hook) && is.function(hook[["message"]])
+} # /R8::hook_takes_lines
+
+
+# %% hook_line ----
+#' Give a line of R8 to the `message` of the progress hook
+#'
+#' @param hook List: The hook (`hook_takes_lines()`).
+#' @param text Character: The line's text.
+#' @param caller Character: The qualified name of the function that writes it.
+#' @param phase Character \{"start", "end"\}: The line's phase.
+#' @param time POSIXct: The line's time.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+hook_line <- function(hook, text, caller, phase, time = Sys.time()) {
+  r8_progress_clear()
+  hook[["message"]](list(
+    level = "info",
+    phase = phase,
+    text = text,
+    caller = caller,
+    time = time
+  ))
+  invisible(NULL)
+} # /R8::hook_line
 
 
 # %% map_line ----
@@ -90,17 +124,19 @@
 #' @param wall Numeric: The map's wall seconds, for an end line.
 #' @param cpu Numeric: The CPU seconds of the process over the map, for an end
 #'   line.
+#' @param hook The option `r8.progress` as the map read it.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-map_line <- function(record, phase, nested, wall = 0, cpu = 0) {
+map_line <- function(record, phase, nested, wall, cpu, hook) {
   fields <- list(phase = phase, nested = nested, wall = wall, cpu = cpu)
   progress_line(
     progress_condition(record, "R8::map", fields),
     phase,
-    function(c) r8_map_throttle(phase, nested, wall, cpu)
+    function(c) r8_map_throttle(phase, nested, wall, cpu),
+    hook
   )
 } # /R8::map_line
 
@@ -118,16 +154,21 @@ map_line <- function(record, phase, nested, wall = 0, cpu = 0) {
 #' @param phase Character \{"start", "end"\}: The line's phase.
 #' @param throttle Function: The answer for a line that no handler took, as
 #'   `r8_signal_info()` takes it.
+#' @param hook The value of the option `r8.progress`.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-progress_line <- function(cond, phase, throttle = function(c) 1L) {
-  hook <- getOption("r8.progress")
-  if (is.list(hook) && is.function(hook[["message"]])) {
+progress_line <- function(
+  cond,
+  phase,
+  throttle = function(c) 1L,
+  hook = getOption("r8.progress")
+) {
+  if (hook_takes_lines(hook)) {
     r8_signal_info(cond, function(c) 0L)
-    .message(cond[["headline"]], cond[["function_name"]], phase = phase)
+    hook_line(hook, cond[["headline"]], cond[["function_name"]], phase)
   } else {
     r8_signal_info(cond, throttle)
   }

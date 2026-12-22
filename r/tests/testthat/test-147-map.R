@@ -661,6 +661,45 @@ test_that("a jump out of the hook or of a call ends a map over items aborted, wi
   ran_in_r(expect_identical(r8map(x, inner, by = "g")[["a"]], 3))
 })
 
+test_that("a map reads the option r8.progress once", {
+  # A hook that removes itself as the map begins takes the map's end, its
+  # plan, and its end line.
+  for (of_table in c(FALSE, TRUE)) {
+    log <- recorder()
+    hook <- planned(log)
+    begin <- hook[["begin"]]
+    hook[["begin"]] <- function(total, label, kind) {
+      options(r8.progress = NULL)
+      begin(total, label, kind)
+    }
+    phases <- character()
+    hook[["message"]] <- function(event) phases <<- c(phases, event[["phase"]])
+    slow_first <- declared(new_function(
+      "slow_only",
+      function(v = arg(type_vec(type_double()))) {
+        Sys.sleep(0.02)
+        v[[1L]]
+      },
+      return_type = type_double()
+    ))
+    said <- capture.output(
+      type = "message",
+      with_hook(
+        hook,
+        if (of_table) {
+          x <- Raven(g = 1:20, a = as.double(1:20))
+          ran_in_r(r8map(x, slow_first, by = "g"))
+        } else {
+          r8map(as.double(1:20), slow)
+        }
+      )
+    )
+    expect_identical(said, character())
+    expect_identical(phases, c("start", "end"))
+    expect_identical(statuses_of(log), c("completed", "completed"))
+  }
+})
+
 test_that("rtemis.core draws the progress of a map under its own", {
   skip_if_not_installed("rtemis.core")
   begin <- getExportedValue("rtemis.core", "progress_begin")
