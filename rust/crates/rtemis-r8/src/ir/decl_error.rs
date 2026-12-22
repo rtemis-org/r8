@@ -254,8 +254,13 @@ pub(crate) enum DeclErrorKind {
     DecidedOption { param: String, scalar: bool },
     /// A default that the function decides, without a description.
     DecidedDescription { param: String },
-    /// A default other than `null` at an option of a type that is no scalar.
-    OptionDefault { param: String },
+    /// A default other than `null` at a field or a parameter of an option of
+    /// the type `inner`, which is no scalar.
+    OptionDefault {
+        item: Item,
+        name: String,
+        inner: Box<FieldType>,
+    },
     /// A default on a column of a table.
     ColumnDefault { column: String },
     /// A column of a table of the type `ty`, which no column takes: positions,
@@ -813,10 +818,17 @@ impl DeclErrorKind {
             K::DecidedDescription { param } => format!(
                 "the default of parameter `{param}` is decided by the function, and its description states the rule"
             ),
-            K::OptionDefault { param } => format!(
-                "parameter `{param}` is an option of a type other than a scalar, whose one default is `{}`",
-                absent(s)
-            ),
+            K::OptionDefault { item, name, inner } => {
+                let null = absent(s);
+                let of = written(inner).map_or_else(
+                    || format!("the type without {}", s.function("R8::option")),
+                    |t| format!("`{}`", s.call(&t)),
+                );
+                format!(
+                    "{} `{name}` is an option of a type other than a scalar, whose one default is `{null}`; declare `{name}` of {of} to keep its default, or without the default for a value that may be `{null}`",
+                    item.noun()
+                )
+            }
             K::ColumnDefault { column } => format!("column `{column}` of a table has no default"),
             K::TableColumn { column, ty } if super::check::is_position(ty) => {
                 format!("column `{column}` of a table holds no {POSITION_COLUMN}")
@@ -1189,16 +1201,23 @@ fn absent(s: &dyn Syntax) -> String {
     s.shown(&crate::rules::Shown::Absent)
 }
 
+/// `T` -> its type as a declaration writes it, or `None` where the call is not
+/// written in full ([`crate::diagnostic::call::suggested`]).
+fn written(ty: &FieldType) -> Option<crate::diagnostic::call::CallExpr> {
+    use crate::diagnostic::call;
+    call::suggested(match ty {
+        FieldType::Named { name } => call::type_object(&name.to_string()),
+        t => call::field_type(t)?,
+    })
+}
+
 /// `T` -> the clause that names `optional(T)`, with `T` as a declaration writes
 /// it, or in words where the call is not written in full
 /// ([`crate::diagnostic::call::suggested`]).
 fn may_be_null(ty: &FieldType, s: &dyn Syntax) -> String {
     use crate::diagnostic::call;
-    let written = match ty {
-        FieldType::Named { name } => Some(call::type_object(&name.to_string())),
-        t => call::field_type(t),
-    };
-    let option = written.and_then(|t| call::suggested(call::call("R8::option", &[("type", t)])));
+    let option =
+        written(ty).and_then(|t| call::suggested(call::call("R8::option", &[("type", t)])));
     match option {
         Some(c) => format!(
             "; `{}` declares a field that may be `{}`",
@@ -1278,6 +1297,32 @@ mod tests {
     use super::*;
     use crate::name::QualifiedName;
     use crate::problem::Neutral;
+
+    /// A default at an option of a type other than a scalar names the member
+    /// and the two ways out, in the host's words, and an inner type that a
+    /// sentence does not write in full by the constructor to leave out.
+    #[test]
+    fn a_default_of_an_option_names_the_two_ways_out() {
+        use crate::problem::RSyntax;
+        let kind = |item, inner| DeclErrorKind::OptionDefault {
+            item,
+            name: "w".to_string(),
+            inner: Box::new(inner),
+        };
+        let doubles: FieldType =
+            serde_json::from_str(r#"{"kind": "vec", "element": {"kind": "double"}}"#).unwrap();
+        assert_eq!(
+            kind(Item::Field, doubles.clone()).sentence(&RSyntax),
+            "field `w` is an option of a type other than a scalar, whose one default is `NULL`; declare `w` of `type_vec(type_double())` to keep its default, or without the default for a value that may be `NULL`"
+        );
+        let neutral = kind(Item::Parameter, doubles).sentence(&Neutral);
+        assert!(
+            neutral.starts_with(
+                "parameter `w` is an option of a type other than a scalar, whose one default is `null`; "
+            ),
+            "{neutral}"
+        );
+    }
 
     /// Each kind of the IR's other modules gives its code and the sentence
     /// that its site writes, word for word.

@@ -101,7 +101,7 @@ scenario(
           "Node",
           fields = list(
             v = type_double(),
-            nx = field(optional(Node), default = Node(v = 1))
+            nx = field(type_vec(Node), default = list(Node(v = 1)))
           )
         )
       }),

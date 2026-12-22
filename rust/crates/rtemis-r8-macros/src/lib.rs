@@ -42,14 +42,15 @@
 //!
 //! The derive builds the declaration as `rtemis_r8::ir` values. A default is
 //! a Rust expression of the field's type, `default = 0.1`, `default =
-//! String::from("cm")`, `default = Some(vec![1.0])`, or `default =
+//! String::from("cm")`, `default = vec![1.0]`, or `default =
 //! Kernel::Linear`, which rustc checks: a value of another type is a
 //! compile error at the expression, and an inherited field's default has the
 //! type of the parent's accessor of the field
 //! (`rtemis_r8::derive::Extensible::Interface`), so that a name the parent
 //! lacks is a compile error too. The expression runs each time the
 //! declaration builds, and its literal (`FieldValue::to_literal()`) is the
-//! default.
+//! default. A field of an `Option` of a type other than a scalar takes no
+//! default but `None`, which the check of the declaration refuses.
 //!
 //! `#[r8(storage = "rust")]` on a struct also implements `rtemis_r8_api::RustStoredStruct`, and
 //! on an enum `rtemis_r8_api::RustStoredEnum`; on both, `rtemis_r8_api::RustStored`, so

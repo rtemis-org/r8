@@ -103,29 +103,29 @@
 == admits
   document {"$type":"demo::Admits","$types":{"demo::Admits":1},"$declarations":{"demo::Admits":"sha256:f2f951de1b5175410e05439291e3d412ba5269ee51cc79becdaeeec84acf6b07"},"count":3,"amount":[1,2.5]}
 == odd nan
-  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:d1d8ba2560794fb56bfde7c4c8b993fc075e6019629c9778c67dd0734ceba779"},"a":"NaN","b":1,"w":null}
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:1b22bde8cac5eb0eae48fa74a27fe1fcc6f2fa16801e97ac948782904d617c54"},"a":"NaN","b":1,"w":null}
 == odd b nan
   error nan_value at "/b" rule None index None: `/b` must be a number; found NaN.
     sentence Some("`/b` must be a number; found NaN.")
     fix None
 == odd inf
-  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:d1d8ba2560794fb56bfde7c4c8b993fc075e6019629c9778c67dd0734ceba779"},"a":"Infinity","b":0,"w":null}
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:1b22bde8cac5eb0eae48fa74a27fe1fcc6f2fa16801e97ac948782904d617c54"},"a":"Infinity","b":0,"w":null}
 == odd read nan at a
-  value Odd { a: NaN, b: 1.0, w: Some([1.0]) }
-  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:d1d8ba2560794fb56bfde7c4c8b993fc075e6019629c9778c67dd0734ceba779"},"a":"NaN","b":1,"w":[1]}
+  value Odd { a: NaN, b: 1.0, w: Some(1.0) }
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:1b22bde8cac5eb0eae48fa74a27fe1fcc6f2fa16801e97ac948782904d617c54"},"a":"NaN","b":1,"w":1}
 == odd read nan at b
   error nan_value at "/b" rule None index None: `/b` must be a number; found NaN.
     sentence Some("`/b` must be a number; found NaN.")
     fix None
 == odd read negative zero
-  value Odd { a: -0.0, b: -0.0, w: Some([1.0]) }
-  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:d1d8ba2560794fb56bfde7c4c8b993fc075e6019629c9778c67dd0734ceba779"},"a":0,"b":0,"w":[1]}
+  value Odd { a: -0.0, b: -0.0, w: Some(1.0) }
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:1b22bde8cac5eb0eae48fa74a27fe1fcc6f2fa16801e97ac948782904d617c54"},"a":0,"b":0,"w":1}
 == odd read w null
   value Odd { a: 1.0, b: 1.0, w: None }
-  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:d1d8ba2560794fb56bfde7c4c8b993fc075e6019629c9778c67dd0734ceba779"},"a":1,"b":1,"w":null}
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:1b22bde8cac5eb0eae48fa74a27fe1fcc6f2fa16801e97ac948782904d617c54"},"a":1,"b":1,"w":null}
 == odd read w absent
-  value Odd { a: 1.0, b: 1.0, w: Some([1.0]) }
-  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:d1d8ba2560794fb56bfde7c4c8b993fc075e6019629c9778c67dd0734ceba779"},"a":1,"b":1,"w":[1]}
+  value Odd { a: 1.0, b: 1.0, w: Some(1.0) }
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:1b22bde8cac5eb0eae48fa74a27fe1fcc6f2fa16801e97ac948782904d617c54"},"a":1,"b":1,"w":1}
 == i8 -128
   literal Integer(-128)
 == i16 32767

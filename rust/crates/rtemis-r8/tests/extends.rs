@@ -424,12 +424,45 @@ fn a_subtype_field_admits_the_struct_and_its_descendants() {
     );
 }
 
+/// A declaration read from a record, and a child that gives an inherited
+/// field a default, pass the check of every declaration: an option of a
+/// vector takes no default but `null`.
+#[test]
+fn an_option_of_a_vector_takes_no_default_from_a_record_or_a_child() {
+    use rtemis_r8::record::{self, Declaration, DeclarationRef};
+    let def = |default: serde_json::Value| {
+        st(
+            json!({"kind": "struct", "name": "A", "version": 1, "fields": [
+                {"name": "o", "type": {"kind": "option", "inner": {"kind": "vec", "element": {"kind": "double"}}},
+                 "default": default}
+            ]}),
+        )
+    };
+    let given = TypeDef::Struct(def(json!([1])));
+    let bytes = record::encode([(&name("ns"), DeclarationRef::Type(&given))]);
+    let read = record::decode(&bytes).unwrap().remove(0);
+    let Declaration::Type(TypeDef::Struct(read)) = read.declaration else {
+        panic!("a struct");
+    };
+    assert_eq!(codes_of(&Registry::new(), read.clone()), ["option_default"]);
+    let a = def(json!(null));
+    let mut c = st(json!({"kind": "struct", "name": "C", "version": 1, "fields": []}));
+    let change = InheritedChange {
+        name: name("o"),
+        default: Some(read.fields[0].default.clone()),
+        sensitive: false,
+        description: None,
+    };
+    extend(&mut c, &q("ns::A"), &a, &[change]).unwrap();
+    assert_eq!(codes_of(&registry_of(vec![a]), c), ["option_default"]);
+}
+
 #[test]
 fn a_child_removes_the_default_only_of_a_field_that_a_value_may_omit() {
     let a = st(
         json!({"kind": "struct", "name": "A", "version": 1, "fields": [
             {"name": "o", "type": {"kind": "option", "inner": {"kind": "vec", "element": {"kind": "double"}}},
-             "default": [1]},
+             "default": null},
             {"name": "d", "type": {"kind": "double"}, "default": 1},
             {"name": "s", "type": {"kind": "option", "inner": {"kind": "double"}}, "default": 1}
         ]}),

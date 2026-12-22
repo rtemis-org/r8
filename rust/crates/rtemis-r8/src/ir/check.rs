@@ -482,7 +482,10 @@ impl Checker<'_> {
                 f.extensions.iter().flat_map(|m| m.keys()),
                 &format!("{fpath}/extensions"),
             );
-            if let Some(d) = &f.default {
+            if let Some(d) = &f.default
+                && (matches!(at, FieldsAt::Column)
+                    || !self.option_default(Item::Field, f.name.as_str(), &f.ty, d, &fpath))
+            {
                 // A default whose type lies outside this document is checked
                 // by the registry.
                 for e in crate::validate::validate_field_access(
@@ -1178,17 +1181,39 @@ impl Checker<'_> {
                 );
             }
         }
-        if let (Some(FieldType::Option { inner }), Some(d)) = (&q.ty, &q.default)
-            && !inner.is_scalar()
-            && !matches!(**d, crate::ir::Literal::Null)
-        {
+        if let (Some(ty), Some(d)) = (&q.ty, &q.default) {
+            self.option_default(Item::Parameter, &q.name, ty, d, path);
+        }
+    }
+
+    /// An option of a type other than a scalar takes no default but `null`, at
+    /// a field and at a parameter alike: `null` is a value of the option, which
+    /// a document writes for the absent value, and one omitted takes the
+    /// default. Gives whether the default is refused.
+    /// spec: R8/class-system#types
+    fn option_default(
+        &mut self,
+        item: Item,
+        name: &str,
+        ty: &FieldType,
+        default: &crate::ir::Literal,
+        path: &str,
+    ) -> bool {
+        let FieldType::Option { inner } = ty else {
+            return false;
+        };
+        let refused = !inner.is_scalar() && !matches!(default, crate::ir::Literal::Null);
+        if refused {
             self.report(
                 &format!("{path}/default"),
                 K::OptionDefault {
-                    param: q.name.to_string(),
+                    item,
+                    name: name.to_string(),
+                    inner: inner.clone(),
                 },
             );
         }
+        refused
     }
 
     fn table_def(&mut self, t: &TableDef, path: &str) {

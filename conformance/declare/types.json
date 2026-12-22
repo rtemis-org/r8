@@ -3170,15 +3170,17 @@
               {
                 "name": "nx",
                 "type": {
-                  "kind": "option",
-                  "inner": {
+                  "kind": "vec",
+                  "element": {
                     "kind": "named",
                     "name": "t::N"
                   }
                 },
-                "default": {
-                  "v": 1
-                },
+                "default": [
+                  {
+                    "v": 1
+                  }
+                ],
                 "description": ""
               }
             ]
@@ -3217,21 +3219,27 @@
               {
                 "name": "nx",
                 "type": {
-                  "kind": "option",
-                  "inner": {
+                  "kind": "vec",
+                  "element": {
                     "kind": "named",
                     "name": "t::N"
                   }
                 },
-                "default": {
-                  "v": 1,
-                  "nx": {
-                    "v": 2,
-                    "nx": {
-                      "v": 3
-                    }
+                "default": [
+                  {
+                    "v": 1,
+                    "nx": [
+                      {
+                        "v": 2,
+                        "nx": [
+                          {
+                            "v": 3
+                          }
+                        ]
+                      }
+                    ]
                   }
-                },
+                ],
                 "description": ""
               }
             ]
@@ -3263,13 +3271,13 @@
               {
                 "name": "b",
                 "type": {
-                  "kind": "option",
-                  "inner": {
+                  "kind": "vec",
+                  "element": {
                     "kind": "named",
                     "name": "t::B"
                   }
                 },
-                "default": {},
+                "default": [{}],
                 "description": ""
               }
             ]
@@ -3283,13 +3291,13 @@
               {
                 "name": "a",
                 "type": {
-                  "kind": "option",
-                  "inner": {
+                  "kind": "vec",
+                  "element": {
                     "kind": "named",
                     "name": "t::A"
                   }
                 },
-                "default": {},
+                "default": [{}],
                 "description": ""
               }
             ]

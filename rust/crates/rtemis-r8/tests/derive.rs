@@ -396,8 +396,8 @@ struct Odd {
     #[r8(nan, infinite)]
     a: f64,
     b: f64,
-    #[r8(default = Some(vec![1.0]))]
-    w: Option<Vec<f64>>,
+    #[r8(default = Some(1.0))]
+    w: Option<f64>,
 }
 
 /// A chain of `n` values of `Every`, each holding the next.
@@ -934,28 +934,13 @@ fn a_variant_holds_the_payload_of_its_kind() {
     );
 }
 
-/// A chain whose default tail is a value of its own type.
+/// A chain whose default tail holds a value of its own type.
 #[derive(R8, Debug, Clone, PartialEq)]
 #[r8(namespace = "demo", version = 1)]
 struct Link {
     value: f64,
-    #[r8(default = Some(Box::new(Link { value: 0.0, tail: None })))]
-    tail: Option<Box<Link>>,
-}
-
-impl FieldValue for Box<Link> {
-    fn field_type() -> FieldType {
-        Link::field_type()
-    }
-    fn to_literal(&self) -> Result<rtemis_r8::ir::Literal, String> {
-        self.as_ref().to_literal()
-    }
-    fn from_literal(l: rtemis_r8::ir::Literal) -> Result<Self, String> {
-        Link::from_literal(l).map(Box::new)
-    }
-    fn register(set: &mut DocumentSet) {
-        Link::register(set);
-    }
+    #[r8(default = vec![Link { value: 0.0, tail: vec![] }])]
+    tail: Vec<Link>,
 }
 
 /// A default of the type that the field reaches back to is the literal of
@@ -966,10 +951,10 @@ fn a_default_of_a_recursive_type_is_its_expressions_literal() {
     let TypeDef::Struct(def) = Link::type_def() else {
         panic!("a struct");
     };
-    let leaf = Link {
+    let leaf = vec![Link {
         value: 0.0,
-        tail: None,
-    };
+        tail: vec![],
+    }];
     assert_eq!(
         def.fields[1].default.as_deref(),
         Some(&leaf.to_literal().unwrap())
@@ -977,6 +962,30 @@ fn a_default_of_a_recursive_type_is_its_expressions_literal() {
     assert_eq!(Link::type_def(), TypeDef::Struct(def));
     let set = Link::declarations();
     assert!(set.find(&Link::qualified_name()).is_some());
+}
+
+/// An option of a vector with a default beside `null`.
+#[derive(R8, Debug, Clone, PartialEq)]
+#[r8(namespace = "demo", version = 1)]
+struct Weighted {
+    #[r8(default = Some(vec![1.0]))]
+    w: Option<Vec<f64>>,
+}
+
+/// The declaration that a derive builds passes the check of every
+/// declaration: a field that is an option of a vector takes no default but
+/// `null`.
+#[test]
+fn a_derived_option_of_a_vector_takes_no_default() {
+    let codes = |set: &DocumentSet| -> Vec<(&str, String)> {
+        let errors = rtemis_r8::ir::check_document(&set.documents()[0]);
+        errors.iter().map(|e| (e.code, e.path.clone())).collect()
+    };
+    assert_eq!(
+        codes(&Weighted::declarations()),
+        [("option_default", "/types/0/fields/0/default".to_string())]
+    );
+    assert_eq!(codes(&Odd::declarations()), []);
 }
 
 #[derive(R8, Debug, Clone, PartialEq)]

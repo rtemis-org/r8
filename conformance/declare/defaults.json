@@ -303,6 +303,41 @@
       }
     },
     {
+      "id": "option-field-default",
+      "description": "A default other than null at a field of an option of a vector and of a map; null, no default, and a default at an option of a scalar are taken.",
+      "op": "declare",
+      "input": {
+        "$ir": 1, "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct", "name": "T", "description": "", "version": 1,
+            "fields": [
+              { "name": "weights", "type": { "kind": "option", "inner": { "kind": "vec", "element": { "kind": "double" } } }, "description": "", "default": [1, 2] },
+              { "name": "rates", "type": { "kind": "option", "inner": { "kind": "btree_map", "value": { "kind": "double" } } }, "description": "", "default": { "a": 1 } },
+              { "name": "null", "type": { "kind": "option", "inner": { "kind": "vec", "element": { "kind": "double" } } }, "description": "", "default": null },
+              { "name": "none", "type": { "kind": "option", "inner": { "kind": "vec", "element": { "kind": "double" } } }, "description": "" },
+              { "name": "cost", "type": { "kind": "option", "inner": { "kind": "double" } }, "description": "", "default": 1 }
+            ]
+          },
+          {
+            "kind": "enum", "name": "E", "description": "", "version": 1, "tag": "type",
+            "variants": [
+              { "name": "V", "description": "", "kind": "struct", "fields": [
+              { "name": "weights", "type": { "kind": "option", "inner": { "kind": "vec", "element": { "kind": "double" } } }, "description": "", "default": [1, 2] }
+              ] }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          { "code": "option_default", "path": "/types/0/fields/0/default" },
+          { "code": "option_default", "path": "/types/0/fields/1/default" },
+          { "code": "option_default", "path": "/types/1/variants/0/fields/0/default" }
+        ]
+      }
+    },
+    {
       "id": "option-default",
       "description": "A default other than null at an option of a vector, whose one default is null.",
       "op": "declare",

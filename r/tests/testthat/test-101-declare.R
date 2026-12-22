@@ -1058,6 +1058,37 @@ test_that("a default outside its type in R is a declaration error", {
     structure(list(), class = "lm"),
     "declaration_failed"
   )
+  # An option of a whole object takes no default but `NULL`, and one of an
+  # atomic type, which states `na = TRUE`, takes a value.
+  e <- tryCatch(
+    declare_in(
+      "dftx",
+      new_struct(
+        "Fit",
+        fields = list(
+          w = field(optional(type_vec(type_double())), default = c(1, 2))
+        )
+      )
+    ),
+    error = identity
+  )
+  expect_match(
+    conditionMessage(e),
+    paste(
+      "field `w` is an option of a type other than a scalar, whose one default",
+      "is `NULL`; declare `w` of `type_vec(type_double())` to keep its default,",
+      "or without the default for a value that may be `NULL`"
+    ),
+    fixed = TRUE
+  )
+  Cost <- declare_in(
+    "dftx",
+    new_struct(
+      "Cost",
+      fields = list(x = field(type_double(na = TRUE), default = 1))
+    )
+  )
+  expect_identical(Cost()$x, 1)
   # A declaration holds no table; its message names the two ways out.
   expect_error(
     declare_in(
