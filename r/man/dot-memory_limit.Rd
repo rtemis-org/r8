@@ -14,7 +14,7 @@ that is not a number of bytes is refused (\code{value_problems_option}).
 }
 \description{
 For packages of R8's runtime that check the memory of their own calls in
-their own Rust core, such as R8.io's readers: returns the setting
+their own Rust core, such as a reader of files: returns the setting
 \code{memory_limit} as \code{\link[=r8setting]{r8setting()}} lists its sources, without reading the
 machine. The option \code{r8.memory_limit}, then the environment variable
 \code{R8_MEMORY_LIMIT} as R8 read it when it loaded, then the built-in limit,

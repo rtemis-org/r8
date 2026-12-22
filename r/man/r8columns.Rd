@@ -24,7 +24,7 @@ A table states up to four facts of a column:
 \itemize{
 \item \code{unit}, the unit of its values, and \code{description}, a text. \code{\link[=r8set]{r8set()}} sets both.
 \item \code{of}, for a column of texts, the column whose original texts it holds.
-\code{R8.io::r8read_table(keep_text_in = "crp")} gives \code{crp.text} the fact \code{of = "crp"}, and \code{\link[=r8set]{r8set()}} sets it. A column loses \code{of} where the column that it
+\code{r8read_table(keep_text_in = "crp")} gives \code{crp.text} the fact \code{of = "crp"}, and \code{\link[=r8set]{r8set()}} sets it. A column loses \code{of} where the column that it
 names is removed or receives new values, and follows that column under another
 name.
 \item \code{source_name}, the name that the column had before \code{\link[=r8clean_names]{r8clean_names()}} with

@@ -11,7 +11,7 @@
 function gives it, or the lines of a text, which the caller words.}
 
 \item{caller}{Character: The qualified name of the function that writes it,
-such as \code{"R8io::read_table"}, which the line writes as R names it,
+such as \code{"R8::read_table"}, which the line writes as R names it,
 \code{r8read_table}.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
@@ -46,7 +46,7 @@ gray and each name in backticks teal. The event of the hook is a list of
 \code{level} (\code{"info"}), \code{phase}, \code{text}, \code{caller}, and \code{time}.
 }
 \examples{
-.message("2 columns read.", "R8io::read_table")
+.message("2 columns read.", "R8::read_table")
 
 }
 \keyword{internal}

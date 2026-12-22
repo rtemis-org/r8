@@ -37,6 +37,14 @@ and value attributes take the prefix \code{r8_}; \code{R8_} prefixes the environ
 variable \code{R8_OUTPUT_TYPE}.
 }
 
+\section{Table files}{
+
+\code{\link[=r8read_table]{r8read_table()}} reads a CSV, TSV, or Parquet file as a value of a table type,
+\code{\link[=r8check_file]{r8check_file()}} reports what in a file does not read as a type,
+\code{\link[=r8set_types]{r8set_types()}} reads the texts of a table as the values of their types, and
+\code{\link[=r8write_table]{r8write_table()}} writes a table.
+}
+
 \section{Settings}{
 
 \code{\link[=r8setting]{r8setting()}}: the values that R8's functions take where an argument such as

@@ -19,7 +19,7 @@ column that its type declares, raises the error of \code{\link[=r8set]{r8set()}}
 }
 \description{
 For packages built on R8 that make a table of data of another form, such as
-R8.io's readers: the table \code{x} in which each column that \code{facts} names has
+\code{r8read_table()}: the table \code{x} in which each column that \code{facts} names has
 those facts in place of its own, and every other column keeps its own.
 }
 \examples{

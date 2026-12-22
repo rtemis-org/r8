@@ -4,7 +4,7 @@
 \alias{r8arguments}
 \title{The arguments of R8's functions}
 \description{
-Each function of R8 and R8.io with optional parameters takes an empty \code{...}
+Each function of R8 with optional parameters takes an empty \code{...}
 after its required parameters, which marks the end of its positional
 parameters, as Python's bare \code{*} does: \code{r8set(x, values, ..., by = NULL, n_threads = NULL, reorder_levels = FALSE, round_to_microsecond = FALSE, verbosity = 1L)}.
 }

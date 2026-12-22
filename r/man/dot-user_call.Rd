@@ -7,12 +7,12 @@
 .user_call()
 }
 \value{
-The call, or \code{NULL} where no function of R8 or R8.io called the
+The call, or \code{NULL} where no function of R8 called the
 function that calls \code{.user_call()}.
 }
 \description{
 For packages of R8's runtime that raise conditions of their own: the call
-of the outermost frame of a function of R8 or R8.io whose caller is not one,
+of the outermost frame of a function of R8 whose caller is not one,
 as R8's conditions name it.
 }
 \examples{

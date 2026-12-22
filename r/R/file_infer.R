@@ -467,7 +467,11 @@ whole_instants <- function(columns, types) {
   beyond <- lapply(columns[at], function(v) {
     if (inherits(v, "POSIXct")) which(abs(as.numeric(v)) > (2^52 - 1) / 1e6)
   })
-  given <- Map(function(v, far) replace(unname(v), far, NA), columns[at], beyond)
+  given <- Map(
+    function(v, far) replace(unname(v), far, NA),
+    columns[at],
+    beyond
+  )
   rounds <- at[vapply(at, function(k) rounds_to_microsecond(types[[k]]), NA)]
   out <- r8to_raven(
     list_frame(given),

@@ -113,7 +113,7 @@ therefore converts a column and states its new unit:
 differs from the one that the expression gives is refused (\code{unit_differs}).
 
 \code{of} names, for a column of texts, the column whose original texts it holds.
-\code{R8.io::r8read_table(keep_text_in = "crp")} gives such a column: \code{crp.text}
+\code{r8read_table(keep_text_in = "crp")} gives such a column: \code{crp.text}
 holds the texts, such as \code{"<0.3"}, that \code{crp} cannot hold as numbers.
 }
 
@@ -144,7 +144,7 @@ entry of \code{values} sets converts that column of \code{x} to the type:
 \code{r8set(x, list(age = x$age), types = list(age = type_double(na = TRUE)))},
 with the same checks and messages. A column with missing values converts to
 a type with \code{na = TRUE} alone. A column of texts converted to another kind
-is refused; \code{R8.io::r8set_types()} reads texts as the values of their types.
+is refused; \code{r8set_types()} reads texts as the values of their types.
 A name of \code{types} that is neither a vector of \code{values} nor such a column is
 refused (\code{types_without_vector}). A \code{\link[=calc]{calc()}} of another kind
 than the column it replaces, such as \code{age + 1} for an integer \code{age}, is

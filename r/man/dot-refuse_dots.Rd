@@ -15,7 +15,7 @@ the code \code{call_arguments_unmatched}, or of class \code{r8_declaration_error
 and the code \code{calc_after_aggregates}.
 }
 \description{
-Each function of R8 and R8.io with optional parameters takes an empty \code{...}
+Each function of R8 with optional parameters takes an empty \code{...}
 after its required parameters, which marks the end of its positional
 parameters: every parameter after it takes its argument by its full name
 alone. The function's first statement, \code{if (...length() > 0L) .refuse_dots(...)}, calls this before it evaluates any argument, and a

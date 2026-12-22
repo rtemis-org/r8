@@ -18,7 +18,7 @@ does not decode.
 }
 \description{
 For a package that decides the types of a table's columns in its own build of
-the crate \code{rtemis-r8}, such as R8.io's reader of files: gives the types that a
+the crate \code{rtemis-r8}, such as a reader of files: gives the types that a
 record of column types holds (\verb{rtemis_r8::record::encode_column_types()}), each
 with its column's name, in the record's order.
 }

@@ -44,8 +44,10 @@ own \code{rules}; its values belong to the parent's class, and impls of the
 parent apply to them where the child has none.}
 
 \item{defaults}{Named list: The child's defaults of inherited fields, by
-field name. \code{NULL} removes the default of a field that admits an
-absent value.}
+field name: a value of the field's type, or \code{NA} where the type has
+\code{na = TRUE}. \code{NULL} removes the default of a field of \code{\link[=optional]{optional()}}, and is
+refused for a field that is required without a default
+(\code{default_removed}).}
 
 \item{storage}{Character \{"r", "rust"\}: Where values hold their fields.
 \code{"rust"}: a Rust-stored type, whose values the codec in the package's
@@ -85,8 +87,8 @@ from reading values of the type (\code{\link[=r8register]{r8register()}}, sectio
 packages use"). A new required field and a tightened bound or rule break
 code that constructs values. Every change of a struct's fields or rules
 requires the structs that extend it to be built again.
-\item A new field that admits an absent value is the change that breaks the
-least. For a change of another kind, consider a new type, with a conversion
+\item A new field that a call may leave out, by a default such as \code{NA}, or of
+\code{\link[=optional]{optional()}}, is the change that breaks the least. For a change of another kind, consider a new type, with a conversion
 (\code{\link[=r8convert]{r8convert()}}), and leave the published one as it is.
 \item When a published type has to change, raise the package's version, and the
 type's \code{version} when its values take another meaning or its earlier
@@ -95,8 +97,8 @@ reverse dependencies, and give their maintainers time to release. The CRAN
 Repository Policy asks for at least two weeks.
 \item A value carries the declaration that it was made under. One made before a
 change, such as a saved one, is refused where it is used until \code{\link[=r8update]{r8update()}}
-gives its value under the new declaration, which it does for a new optional
-field and for another order of fields, and does not for another unit, kind
+gives its value under the new declaration, which it does for a new field
+that a call may leave out and for another order of fields, and does not for another unit, kind
 of type, or \code{version}, and for a removed field.
 \item A package that depends on the new declaration requires it: a minimum version
 in the \code{DESCRIPTION} field \code{Imports}, such as \verb{Imports: pa (>= 2.0.0)}, and,

@@ -23,7 +23,9 @@ field(
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
-\item{default}{Optional: The default value, used when the field is absent.}
+\item{default}{Optional: The default value, used when the field is absent: a
+value of the type, or \code{NA} where the type has \code{na = TRUE}. \code{NULL} is
+refused for a type that does not admit it (\code{default_null}).}
 
 \item{description}{Character: What the field holds.}
 
@@ -56,8 +58,16 @@ An \code{r8_field}.
 The facts of one field of a struct, a struct variant, or a table. A bare
 field type is the short form of \code{field(type)}.
 }
+\details{
+A constructor call gives each field that has no \code{default}, \code{compute}, or
+\code{context}, one of a type with \code{na = TRUE} included, so that a missing
+measurement is stated as \code{NA} and one left out is refused (\code{missing_field}).
+\code{default = NA} makes such a field one that a call may leave out. A field of
+\code{\link[=optional]{optional()}} that a call leaves out is \code{NULL}.
+}
 \examples{
 field(type_double(exclusive_min = 0), default = 1, description = "Cost.")
+field(type_double(na = TRUE), default = NA)
 field(type_double(na = TRUE), compute = calc(dose_mg / 1000))
 field(type_integer(min = 1L, na = TRUE), context = TRUE)
 

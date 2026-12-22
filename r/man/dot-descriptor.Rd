@@ -4,7 +4,7 @@
 \alias{.descriptor}
 \title{The descriptor of a table value}
 \usage{
-.descriptor(x, file, ..., key = FALSE, caller = "R8io::write_table")
+.descriptor(x, file, ..., key = FALSE, caller = "R8::write_table")
 }
 \arguments{
 \item{x}{An R8 value of a table type.}
@@ -32,7 +32,7 @@ raises \code{r8_file_error}.
 }
 \description{
 For a package that writes the cells of a table to a file of another form,
-such as R8.io's writer of CSV and Parquet files: the table's descriptor, the
+such as a CSV or Parquet file: the table's descriptor, the
 bytes that a \code{.r8h} file beside a CSV or TSV file holds, and a Parquet file
 under its key \code{r8} in base64. It holds the value's type, the declarations it
 was made under, the rows, each column's name and form, the table's metadata,
