@@ -207,6 +207,8 @@ def read_suite(log):
     refuse("a-host-only-value-present", "A host-only field stated as holding a value.", retail(fit, b'\x01m\x00', b'\x01m\x01'), "r8d_cells")
     parts_ = B['parts-in-a-vector']
     refuse("a-count-beyond-the-file", "A count of elements beyond the bytes that the description holds.", retail(parts_, b'\x02\x01a\x00\x01b\x00', b'\x7f\x01a\x00\x01b\x00'), "r8d_footer")
+    marks = B['values-without-fields']
+    refuse("an-item-byte-of-1", "The byte of an item without fields other than 0.", retail(marks, b'\x03\x00\x00\x00', b'\x03\x00\x00\x01'), "r8d_cells")
     grid = B['a-matrix-of-no-names']
     refuse("names-of-no-dimension", "A matrix that states names of its dimensions and holds none.", retail(grid, b'\x02\x02\x00', b'\x02\x02\x01\x00\x00'), "r8d_cells")
     nodes = B['nodes-of-a-recursive-type']

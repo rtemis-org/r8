@@ -441,6 +441,25 @@ test_that("the message of a read names each concrete type whose declaration diff
   expect_length(gregexpr("another declaration", text, fixed = TRUE)[[1L]], 1L)
 })
 
+test_that("a list and a map of a struct without fields read back identical", {
+  file <- tempfile(fileext = ".r8d")
+  on.exit(unlink(file), add = TRUE)
+  e <- declare_in("r8d_marks", {
+    Marker <- new_struct("Marker")
+    Marks <- new_struct(
+      "Marks",
+      fields = list(
+        named = type_index_map(Marker),
+        marks = type_vec(Marker)
+      )
+    )
+    environment()
+  })
+  mark <- e$Marker()
+  x <- e$Marks(named = list(a = mark, b = mark), marks = list(mark, mark, mark))
+  expect_identical(round_trip(x, file), x)
+})
+
 test_that("a write that fails leaves the file that exists as it was, and no new file", {
   Fit <- declare_in("r8d_failed", {
     new_struct(

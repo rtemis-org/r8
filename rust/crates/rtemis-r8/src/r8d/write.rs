@@ -433,6 +433,19 @@ impl<'l, S: Write> Describe<'l, S> {
         }
     }
 
+    /// The node of an item of a list or a map: a node of no bytes, such as
+    /// that of a struct without fields, is the byte 0, so that a count of
+    /// items is at most the number of bytes that follow it.
+    /// spec: R8/r8d#layout
+    fn item<'a, A: Access<'a>>(&mut self, ft: &'l FieldType, v: A) -> Result<(), R8dError> {
+        let start = self.desc.0.len();
+        self.node(ft, v)?;
+        if self.desc.0.len() == start {
+            self.desc.u8(0);
+        }
+        Ok(())
+    }
+
     fn node_of<'a, A: Access<'a>>(&mut self, ft: &'l FieldType, v: A) -> Result<(), R8dError> {
         match ft {
             FieldType::Option { inner } => {
@@ -497,7 +510,7 @@ impl<'l, S: Write> Describe<'l, S> {
                     return self.vector(element, v, n);
                 }
                 for i in 0..n {
-                    self.at(Step::Index(i), |d| d.node(element, v.item(i)))?;
+                    self.at(Step::Index(i), |d| d.item(element, v.item(i)))?;
                 }
                 Ok(())
             }
@@ -882,7 +895,7 @@ impl<'l, S: Write> Describe<'l, S> {
             } else {
                 Step::Key(k.into_owned())
             };
-            self.at(step, |d| d.node(value, x))?;
+            self.at(step, |d| d.item(value, x))?;
         }
         Ok(())
     }

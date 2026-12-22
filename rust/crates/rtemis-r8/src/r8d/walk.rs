@@ -247,9 +247,9 @@ pub(super) fn build<B: Build>(
     w.root()
 }
 
-/// The least number of bytes of the node of a value of `ft`, by which a
-/// count of such nodes is checked against the bytes that remain before
-/// anything is allocated; at least 1.
+/// The least number of bytes of the node of an item of `ft` in a list or a map
+/// ([`Walk::item()`]), by which a count of items is checked against the bytes
+/// that remain before anything is allocated; at least 1.
 fn least_bytes(ft: &FieldType, lookup: &dyn TypeLookup, depth: u32) -> usize {
     let least = match ft {
         FieldType::Logical | FieldType::Character(_) => 1,
@@ -360,6 +360,22 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
         }
     }
 
+    /// The node of an item of a list or a map: a node of no bytes is the
+    /// byte 0. spec: R8/r8d#layout
+    fn item(&mut self, ft: &'w FieldType) -> Result<B::Value, R8dError> {
+        let left = self.r.b.len();
+        let x = self.node(ft)?;
+        if self.r.b.len() == left {
+            match self.r.u8()? {
+                0 => {}
+                b => {
+                    return Err(self.bad(format!("holds the byte {b} for a value without fields")));
+                }
+            }
+        }
+        Ok(x)
+    }
+
     fn node_of(&mut self, ft: &'w FieldType) -> Result<B::Value, R8dError> {
         match ft {
             FieldType::Option { inner } => match self.r.u8()? {
@@ -400,7 +416,7 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
                 let n = self.count_nodes(element)?;
                 let mut list = self.b.list(n)?;
                 for i in 0..n {
-                    let x = self.at(Step::Index(i), |w| w.node(element))?;
+                    let x = self.at(Step::Index(i), |w| w.item(element))?;
                     self.b.put(&mut list, i, x)?;
                 }
                 Ok(list)
@@ -685,7 +701,7 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
             let n = n as usize;
             let mut list = self.b.list(n)?;
             for i in 0..n {
-                let x = self.at(Step::Index(i), |w| w.node(value))?;
+                let x = self.at(Step::Index(i), |w| w.item(value))?;
                 self.b.put(&mut list, i, x)?;
             }
             list

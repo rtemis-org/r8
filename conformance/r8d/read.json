@@ -453,6 +453,18 @@
       }
     },
     {
+      "id": "read-values-without-fields",
+      "description": "The file of the write case `values-without-fields`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAAAQAAAAFhAWIFZmlsZXMFTWFya3MCBWZpbGVzAAZNYXJrZXIAAQAAAAAFZmlsZXMABU1hcmtzAAEAAwVuYW1lZAATFAVmaWxlcwZNYXJrZXIAAANvbmUAFAVmaWxlcwZNYXJrZXIABW1hcmtzABAUBWZpbGVzBk1hcmtlcgAAAAABBC5zHYUCAAADAAAAhQAAAAAAAACUyUXViVI4RA0KGgo="
+      },
+      "expect": {
+        "type": "files::Marks",
+        "hash": "sha256:8d122b720b1c08600eab36c2b184e5675145d36d914768aea90e919915f05049"
+      }
+    },
+    {
       "id": "not-a-file-of-r8",
       "description": "Bytes without the magic of `.r8d`.",
       "op": "r8d_read",
@@ -747,6 +759,17 @@
       },
       "expect": {
         "refused": "r8d_footer"
+      }
+    },
+    {
+      "id": "an-item-byte-of-1",
+      "description": "The byte of an item without fields other than 0.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAAAQAAAAFhAWIFZmlsZXMFTWFya3MCBWZpbGVzAAZNYXJrZXIAAQAAAAAFZmlsZXMABU1hcmtzAAEAAwVuYW1lZAATFAVmaWxlcwZNYXJrZXIAAANvbmUAFAVmaWxlcwZNYXJrZXIABW1hcmtzABAUBWZpbGVzBk1hcmtlcgAAAAABBC5zHYUCAAADAAABhQAAAAAAAACXSi4niVI4RA0KGgo="
+      },
+      "expect": {
+        "refused": "r8d_cells"
       }
     },
     {

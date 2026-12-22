@@ -939,6 +939,51 @@
             "description": ""
           }
         ]
+      },
+      {
+        "kind": "struct",
+        "name": "Marker",
+        "description": "",
+        "version": 1,
+        "fields": []
+      },
+      {
+        "kind": "struct",
+        "name": "Marks",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "named",
+            "type": {
+              "kind": "index_map",
+              "value": {
+                "kind": "named",
+                "name": "files::Marker"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "one",
+            "type": {
+              "kind": "named",
+              "name": "files::Marker"
+            },
+            "description": ""
+          },
+          {
+            "name": "marks",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "files::Marker"
+              }
+            },
+            "description": ""
+          }
+        ]
       }
     ],
     "traits": [
@@ -2484,6 +2529,41 @@
       },
       "expect": {
         "refused": "zones_differ"
+      }
+    },
+    {
+      "id": "values-without-fields",
+      "description": "A map and a list of a struct without fields, the last node of the file: each item is the byte 0, and a field of the struct has no byte.",
+      "op": "r8d_write",
+      "type": "files::Marks",
+      "input": {
+        "named": {
+          "$map": {
+            "entries": [
+              [
+                "a",
+                {}
+              ],
+              [
+                "b",
+                {}
+              ]
+            ]
+          }
+        },
+        "one": {},
+        "marks": [
+          {},
+          {},
+          {}
+        ]
+      },
+      "requires": [
+        "name_order"
+      ],
+      "expect": {
+        "bytes": "iVI4RA0KGgoBAAAAAQAAAAFhAWIFZmlsZXMFTWFya3MCBWZpbGVzAAZNYXJrZXIAAQAAAAAFZmlsZXMABU1hcmtzAAEAAwVuYW1lZAATFAVmaWxlcwZNYXJrZXIAAANvbmUAFAVmaWxlcwZNYXJrZXIABW1hcmtzABAUBWZpbGVzBk1hcmtlcgAAAAABBC5zHYUCAAADAAAAhQAAAAAAAACUyUXViVI4RA0KGgo=",
+        "hash": "sha256:8d122b720b1c08600eab36c2b184e5675145d36d914768aea90e919915f05049"
       }
     }
   ]

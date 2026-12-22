@@ -939,6 +939,51 @@
             "description": ""
           }
         ]
+      },
+      {
+        "kind": "struct",
+        "name": "Marker",
+        "description": "",
+        "version": 1,
+        "fields": []
+      },
+      {
+        "kind": "struct",
+        "name": "Marks",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "named",
+            "type": {
+              "kind": "index_map",
+              "value": {
+                "kind": "named",
+                "name": "files::Marker"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "one",
+            "type": {
+              "kind": "named",
+              "name": "files::Marker"
+            },
+            "description": ""
+          },
+          {
+            "name": "marks",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "files::Marker"
+              }
+            },
+            "description": ""
+          }
+        ]
       }
     ],
     "traits": [
