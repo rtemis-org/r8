@@ -692,14 +692,14 @@ pub enum TableRefusal {
         /// The value, as the host describes it.
         received: Received,
     },
-    /// A column to bind whose type, flags, levels, or zone differ from the first
+    /// A column to bind whose type, levels, or zone differ from the first
     /// value's.
     BindColumn {
         /// The value's place, from 1.
         k: u64,
         /// The column.
         column: String,
-        /// What differs: `type`, `infinite`, `nan`, `levels`, or `zone`.
+        /// What differs: `type`, `levels`, or `zone`.
         differs: String,
         /// The first value's levels or zone, as text, where those differ.
         first: Option<String>,
@@ -1073,19 +1073,13 @@ impl Refusal for TableRefusal {
             TableRefusal::BindColumn {
                 k, column, differs, ..
             } => {
-                let what = match differs.as_str() {
-                    "type" => "type",
-                    "infinite" => "admission of infinite values",
-                    "nan" => "admission of NaN",
-                    other => other,
-                };
                 let verb = if differs == "levels" {
                     "differ"
                 } else {
                     "differs"
                 };
                 format!(
-                    "The {what} of column {} of value {k} {verb} from the first value's.",
+                    "The {differs} of column {} of value {k} {verb} from the first value's.",
                     s.name(column)
                 )
             }
