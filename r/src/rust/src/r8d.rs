@@ -233,9 +233,14 @@ fn resolve_declarations(
     };
     // The declaration of a type binds the types that its fields name, and not
     // the concrete types of its `type_dyn()` and `type_subtype()` values, so
-    // each value within is compared with the registry too.
+    // each value within a value of a type that reaches such a field is
+    // compared with the registry too.
+    let registered = crate::value::is_of_registered_declaration(id, q, &*registry);
+    if registered && !registered_reaches_unnamed(q, &*registry) {
+        return Ok(MadeUnder(vec![registry]));
+    }
     let within = crate::value::declarations_within(xs);
-    if crate::value::is_of_registered_declaration(id, q, &*registry)
+    if registered
         && within
             .as_ref()
             .is_some_and(|w| !w.iter().any(crate::value::Within::is_other))
@@ -264,6 +269,17 @@ fn resolve_declarations(
         )));
     }
     Ok(made)
+}
+
+/// Whether a value of the registered type `q` may hold a value of a type that
+/// its declaration does not name (`rtemis_r8::identity::reach()`), at any
+/// depth: decided once for a type and a generation of the registry, which
+/// `registry` is.
+fn registered_reaches_unnamed(q: &QualifiedName, registry: &dyn TypeLookup) -> bool {
+    static CACHE: crate::construct::PerType<bool> = std::sync::OnceLock::new();
+    crate::construct::per_type(&CACHE, q, || {
+        rtemis_r8::identity::reach(q, registry).unnamed
+    })
 }
 
 /// The declarations that a value and the values within it were made under:
@@ -344,11 +360,15 @@ fn matches_registry(contents: &Contents, registry: &DocumentSet) -> bool {
 /// The lines of a read's message on each declaration that is not the
 /// registered one: that of the type of the value `x`, and that of each
 /// concrete type of `contents`, whose values the `type_dyn()` and
-/// `type_subtype()` fields of `x` hold. spec: R8/r8d#files-in-r
+/// `type_subtype()` fields of `x` hold; the values within `x` are walked only
+/// where the file holds a concrete type. spec: R8/r8d#files-in-r
 fn declaration_lines(x: SEXP, contents: &Contents, registry: &DocumentSet) -> Vec<String> {
     let q = &contents.type_name;
-    let within = crate::value::declarations_within(x).unwrap_or_default();
     let mut lines: Vec<String> = declaration_line(x, q, registry).into_iter().collect();
+    if contents.concrete.is_empty() {
+        return lines;
+    }
+    let within = crate::value::declarations_within(x).unwrap_or_default();
     let concrete = within
         .iter()
         .filter(|w| w.q != *q && contents.concrete.contains(&w.q));

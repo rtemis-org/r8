@@ -408,6 +408,7 @@ linear_holder <- function(ns, extra = list()) {
       "Holder",
       fields = list(model = type_dyn(Model), models = type_vec(type_dyn(Model)))
     )
+    Study <- new_struct("Study", fields = list(holders = type_vec(Holder)))
     environment()
   })
 }
@@ -422,6 +423,10 @@ test_that("a write keeps the fields of a value of another declaration inside one
   y <- round_trip(x, file)
   expect_identical(y$model$note, "kept")
   expect_identical(y$models[[1L]]$note, "kept")
+  # A type whose own fields name every type reaches the type_dyn() fields of
+  # `Holder`.
+  z <- round_trip(before$Study(holders = list(x)), file)
+  expect_identical(z$holders[[1L]]$model$note, "kept")
   # A file holds one declaration of each type.
   x$models <- list(now$Linear(slope = 2))
   e <- refuses(r8write(x, file, overwrite = TRUE), "r8d_value")
