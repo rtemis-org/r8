@@ -551,6 +551,26 @@ test_that("the core builds the declaration that new_function() registers", {
   refuses("return_type_invalid", "f", function(x) x, return_type = 1)
   refuses("not_rules", "f", function(x) x, rules = 1)
   refuses("declaration_failed", "f", function(n = arg(type_integer(), "a")) n)
+  refuses("param_evaluation_failed", "f", function(x = arg(stop("no"))) x)
+  refuses("param_name_reserved", "f", function(quote) 1)
+  refuses(
+    "rust_body_outside_package",
+    "f",
+    function(x = arg(type_double())) rust()
+  )
+  # No type is evaluated where a part before the parameters is refused.
+  evaluated <- FALSE
+  noted <- function() {
+    evaluated <<- TRUE
+    type_double()
+  }
+  refuses("function_name_invalid", "2a", function(x = arg(noted())) x)
+  expect_false(evaluated)
+  # An option without a stated default takes `NULL`: one declaration.
+  built("opt", function(w = arg(optional(type_vec(type_double())))) w)
+  record <- r8_function_record("fn8::opt")
+  built("opt", function(w = arg(optional(type_vec(type_double())), NULL)) w)
+  expect_identical(r8_function_record("fn8::opt"), record)
 })
 
 test_that("a declaration refuses what is no typed function", {

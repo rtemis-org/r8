@@ -248,16 +248,16 @@ fn r8_declare_function(ir: Robj, namespace: crate::utf8::Utf8, qname: &str) -> R
 /// its namespace ([`rtemis_r8::registry::Registry::declare_function_for`]).
 /// spec: R8/class-system#registry
 pub(crate) fn declare_function_for(
-    namespace: &str,
+    namespace: &Name,
     package: &str,
     def: rtemis_r8::ir::FunctionDef,
 ) -> Result<Robj> {
-    let ns = namespace_name(namespace)?;
-    let out = ok_or_return!(registry().declare_function_for(&ns, package, def), refused);
+    let declared = registry().declare_function_for(namespace, package, def);
+    let out = ok_or_return!(declared, refused);
     Ok(registered(&out))
 }
 
-/// The name of a namespace, which R or the core's builder has checked.
+/// The name of a namespace, which R has checked.
 fn namespace_name(namespace: &str) -> Result<Name> {
     Name::new(namespace).map_err(|e| fail(e.to_string()))
 }

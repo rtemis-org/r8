@@ -25,7 +25,7 @@ mod params;
 mod refusal;
 
 pub use function::{
-    BodySpec, BuiltDeclaration, FunctionSpec, Instruction, NamespaceSpec, function,
+    BodySpec, BuiltDeclaration, FunctionSpec, Instruction, NamespaceSpec, check_function, function,
 };
 pub use generic::{
     GenericIdentity, GenericTarget, KnownAs, RFunction, RFunctionKind, generic_target,

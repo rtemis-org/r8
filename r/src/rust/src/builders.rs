@@ -9,17 +9,17 @@ use extendr_api::prelude::*;
 use extendr_ffi::{SEXP, SEXPTYPE, VECTOR_ELT};
 use rtemis_r8::ir::build::{
     BodySpec, Boundary, FunctionSpec, GenericIdentity, GenericTarget, Instruction, NamespaceSpec,
-    Observed, ParamSpec, RFunction, RFunctionKind, TextSpec, TypeSpec, function, generic_target,
+    Observed, RFunction, RFunctionKind, TextSpec, TypeSpec, check_function, function,
+    generic_target,
 };
 use rtemis_r8::ir::{DeclError, RuleDef};
-use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::problem::r::KNOWN_FUNCTIONS;
 use rtemis_r8::registry::RegistryError;
 
 use crate::params::{capture, params_list};
 use crate::reader::{Read, is_true, member, one_string};
-use crate::rview::{inherits, is_null, sexptype};
+use crate::rview::{RView, inherits, is_null, sexptype};
 
 /// The conditions that R raised while it read the parts of a call, by the
 /// path of each part in the declaration.
@@ -103,18 +103,17 @@ fn rules_spec(x: SEXP, raised: &mut Raised) -> Read<Vec<RuleDef>> {
     crate::reader::rules(x, "/rules")
 }
 
-/// `(call, parameters, conditions) -> FunctionSpec`: the call of
-/// `new_function()` that `function_call()` observes, with the parameters that
-/// `capture()` gives of its formals.
+/// `(call, conditions) -> FunctionSpec`: the call of `new_function()` that
+/// `function_call()` observes, without its parameters.
 /// spec: R8/class-system#typed-functions
-fn function_spec<V>(call: SEXP, params: Vec<ParamSpec<V>>, raised: &mut Raised) -> FunctionSpec<V> {
+fn function_spec<'p>(call: SEXP, raised: &mut Raised) -> FunctionSpec<'p, RView<'static>> {
     let of = |key: &str| member(call, key);
     let return_type = of("return_type");
     FunctionSpec {
         name: one_string(of("name")),
         namespace: namespace_spec(of("namespace")),
         body: body_spec(of("fn"), of("rust")),
-        params,
+        params: &[],
         refuses_dots: is_true(of("refuses_dots")),
         return_type: (!is_null(return_type))
             .then(|| type_spec(return_type, "/return_type", raised)),
@@ -145,7 +144,8 @@ pub(crate) fn refused_call(qname: &str, refusals: &[DeclError], raised: &Raised)
 
 /// `call -> what R binds`: declares the typed function of a call of
 /// `new_function()` (`rtemis_r8::ir::build::function()`) and registers it with
-/// the claim of its namespace.
+/// the claim of its namespace. The types of its parameters are evaluated after
+/// the core accepts the parts before them, such as the name and the namespace.
 /// spec: R8/class-system#typed-functions
 ///
 /// @param call List: The call, as `function_call()` observes it.
@@ -159,39 +159,40 @@ pub(crate) fn refused_call(qname: &str, refusals: &[DeclError], raised: &Raised)
 #[extendr]
 fn r8_new_function(call: Robj, reader: Robj) -> extendr_api::Result<Robj> {
     let call = unsafe { call.get() };
+    let mut raised = Raised::new();
+    let mut spec = function_spec(call, &mut raised);
+    let name = match check_function(&spec) {
+        Ok(name) => name,
+        Err(refusals) => return Ok(refused_call("", &refusals, &raised)),
+    };
     let mut c = capture(
         member(call, "formals"),
         member(call, "scope"),
         unsafe { reader.get() },
         true,
     );
-    let spec = function_spec(call, c.spec.clone(), &mut c.raised);
-    let namespace = spec.namespace.clone();
-    // A refusal of the name or of the namespace names no function.
-    let part = |x: Option<&str>| x.and_then(|x| Name::new(x).ok());
-    let qname = part(namespace.name.as_deref())
-        .zip(part(spec.name.as_deref()))
-        .map(|(namespace, name)| QualifiedName { namespace, name }.to_string())
-        .unwrap_or_default();
+    raised.append(&mut c.raised);
+    spec.params = &c.spec;
+    let package = spec.namespace.package.clone().unwrap_or_default();
+    let qname = name.to_string();
     let snapshot = crate::declare::snapshot()?;
     let built = match function(spec, Observed::R, &*snapshot) {
         Ok(built) => built,
-        Err(refusals) => return Ok(refused_call(&qname, &refusals, &c.raised)),
+        Err(refusals) => return Ok(refused_call(&qname, &refusals, &raised)),
+    };
+    // A function's declaration has one instruction.
+    let [Instruction::BindFunction { in_rust, closed }] = built.instructions[..] else {
+        unreachable!()
     };
     let positional = built.decl.positional;
-    let package = namespace.package.as_deref().unwrap_or_default();
-    let refusal = crate::declare::declare_function_for(&namespace.text, package, built.decl)?;
+    let refusal = crate::declare::declare_function_for(&name.namespace, &package, built.decl)?;
     if !is_null(unsafe { refusal.get() }) {
         return Ok(refusal);
     }
-    // A function's declaration has one instruction.
-    let Some(&Instruction::BindFunction { in_rust, closed }) = built.instructions.first() else {
-        return Ok(().into());
-    };
     let boundary = Boundary { positional, closed };
     Ok(list!(
         qname = qname,
-        namespace = namespace.text,
+        namespace = name.namespace.to_string(),
         params = params_list(&c, boundary),
         rust = in_rust
     )

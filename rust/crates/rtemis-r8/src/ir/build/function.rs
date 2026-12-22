@@ -18,7 +18,7 @@ use crate::diagnostic::messages::r_package::{
 };
 use crate::ir::check::DeclError;
 use crate::ir::decl::{FunctionDef, ReturnType, RuleDef, Typed};
-use crate::name::Name;
+use crate::name::{Name, QualifiedName};
 use crate::rules::TypeLookup;
 
 /// The namespace of a declaration, as its host observes it.
@@ -86,7 +86,7 @@ pub enum BodySpec {
 /// The call that declares a typed function; `V` is the host's value of a
 /// constant default ([`Access`]).
 #[derive(Debug, Clone, PartialEq)]
-pub struct FunctionSpec<V> {
+pub struct FunctionSpec<'p, V> {
     /// The function's name, where the call gives one string.
     pub name: Option<String>,
     /// The namespace of the declaration.
@@ -94,7 +94,7 @@ pub struct FunctionSpec<V> {
     /// The function given.
     pub body: BodySpec,
     /// The function's parameters; empty for [`BodySpec::Other`].
-    pub params: Vec<ParamSpec<V>>,
+    pub params: &'p [ParamSpec<V>],
     /// The body refuses the entries of `...` before its other code, so that
     /// `...` before another parameter is the closed boundary, as `"*"` is.
     pub refuses_dots: bool,
@@ -135,29 +135,27 @@ pub enum Instruction {
     },
 }
 
-/// `(call, host, registry) -> declaration and instructions`: a typed
-/// function's declaration, or each refusal of the first part that has one, in
-/// the order of the parts: the name, the function given, `typed`, the
-/// description, the namespace, the body, the parameters
-/// ([`check_params`]), their types and defaults, the return type, and the
-/// rules that do not read. The registry checks the declaration as a whole,
-/// what its rules state included, and claims the namespace
-/// ([`crate::registry::Registry::declare_function_for`]).
-/// spec: R8/class-system#typed-functions
-pub fn function<'a, V: Access<'a>>(
-    spec: FunctionSpec<V>,
-    observed: Observed,
-    lookup: &dyn TypeLookup,
-) -> Result<BuiltDeclaration<FunctionDef>, Vec<DeclError>> {
+/// The parts of a call before its parameters.
+struct Head {
+    qname: QualifiedName,
+    typed: Typed,
+    description: String,
+    in_rust: bool,
+}
+
+/// The parts of the call `spec` before its parameters, or the refusal of the
+/// first part that has one.
+fn head<V>(spec: &FunctionSpec<'_, V>) -> Result<Head, Vec<DeclError>> {
     let at = |path: &'static str| move |m: ArgumentRefusal| vec![refused(path, m)];
     let name = match spec.name.as_deref().map(Name::new) {
         Some(Ok(n)) => n,
         _ => {
-            let name = GivenName(spec.name);
+            let name = GivenName(spec.name.clone());
             return Err(at("/name")(FunctionNameInvalid { name }.into()));
         }
     };
-    if let BodySpec::Other(received) = spec.body {
+    if let BodySpec::Other(received) = &spec.body {
+        let received = received.clone();
         return Err(at("")(ArgumentRefusal::not_host_function("fn", received)));
     }
     let typed = match spec.typed.as_deref() {
@@ -165,37 +163,74 @@ pub fn function<'a, V: Access<'a>>(
         Some("strict") => Typed::Strict,
         _ => return Err(at("/typed")(TypedInvalid {}.into())),
     };
-    let TextSpec::Text(description) = spec.description else {
+    let TextSpec::Text(description) = &spec.description else {
         return Err(at("/description")(DescriptionInvalid {}.into()));
     };
     let namespace = spec.namespace.check().map_err(at(""))?;
+    let qname = QualifiedName { namespace, name };
     let in_rust = spec.body == BodySpec::Rust;
     if spec.body == BodySpec::RustInPart {
         return Err(at("")(RustBodyPartial {}.into()));
     }
     if in_rust && spec.namespace.package.is_none() {
-        let qname = format!("{namespace}::{name}");
+        let qname = qname.to_string();
         return Err(at("")(RustBodyOutsidePackage { qname }.into()));
     }
-    let mut boundary = check_params(&spec.params, ParamsOf::Function, observed)?;
+    Ok(Head {
+        qname,
+        typed,
+        description: description.clone(),
+        in_rust,
+    })
+}
+
+/// `call -> qualified name`: the name of the function that a call declares,
+/// or the refusal of the first part before the parameters that has one: the
+/// name, the function given, `typed`, the description, the namespace, and the
+/// body. A host checks these before it evaluates the types of the parameters,
+/// whose member `params` this does not read.
+/// spec: R8/class-system#typed-functions
+pub fn check_function<V>(spec: &FunctionSpec<'_, V>) -> Result<QualifiedName, Vec<DeclError>> {
+    head(spec).map(|h| h.qname)
+}
+
+/// `(call, host, registry) -> declaration and instructions`: a typed
+/// function's declaration, or each refusal of the first part that has one, in
+/// the order of the parts: those of [`check_function`], the parameters
+/// ([`check_params`]), their types and defaults, the return type, and the
+/// rules that do not read. The registry checks the declaration as a whole,
+/// what its rules state included, and claims the namespace
+/// ([`crate::registry::Registry::declare_function_for`]).
+/// spec: R8/class-system#typed-functions
+pub fn function<'a, V: Access<'a>>(
+    spec: FunctionSpec<'_, V>,
+    observed: Observed,
+    lookup: &dyn TypeLookup,
+) -> Result<BuiltDeclaration<FunctionDef>, Vec<DeclError>> {
+    let Head {
+        qname,
+        typed,
+        description,
+        in_rust,
+    } = head(&spec)?;
+    let mut boundary = check_params(spec.params, ParamsOf::Function, observed)?;
     // The body that refuses the entries of `...` ends the positional
     // parameters. spec: R8/class-system#keyword-only-parameters
     boundary.closed |= spec.refuses_dots && boundary.positional.is_some();
-    let built = params_within(&spec.params, boundary, &[], "/params", observed, lookup)?;
+    let built = params_within(spec.params, boundary, &[], "/params", observed, lookup)?;
     let return_type = match spec.return_type {
         None => None,
         Some(TypeSpec::Type(t)) => Some(ReturnType::Type(Box::new(t))),
         Some(TypeSpec::Invalid(e)) => return Err(vec![DeclError::of_build("/return_type", e)]),
         Some(_) => {
-            return Err(at("/return_type")(
-                ReturnTypeInvalid { self_type: false }.into(),
-            ));
+            let m = ReturnTypeInvalid { self_type: false };
+            return Err(vec![refused("/return_type", m)]);
         }
     };
     let rules = spec.rules.map_err(|e| vec![e])?;
     Ok(BuiltDeclaration {
         decl: FunctionDef {
-            name,
+            name: qname.name,
             description,
             params: built.params,
             positional: built.boundary.positional,
@@ -221,7 +256,8 @@ mod tests {
     use crate::problem::RSyntax;
     use crate::rules::DocumentSet;
 
-    type Spec = FunctionSpec<LiteralRef<'static>>;
+    type Param = ParamSpec<LiteralRef<'static>>;
+    type Spec = FunctionSpec<'static, LiteralRef<'static>>;
 
     fn double() -> TypeSpec {
         TypeSpec::Type(
@@ -230,7 +266,7 @@ mod tests {
     }
 
     /// `x = arg(type_double(), default)`.
-    fn typed(name: &str, default: Option<Literal>) -> ParamSpec<LiteralRef<'static>> {
+    fn typed(name: &str, default: Option<Literal>) -> Param {
         ParamSpec::Named {
             name: name.into(),
             value: ParamValue::Arg(Box::new(ArgSpec {
@@ -252,6 +288,10 @@ mod tests {
         }
     }
 
+    fn params(given: impl Into<Vec<Param>>) -> &'static [Param] {
+        Box::leak(given.into().into_boxed_slice())
+    }
+
     /// `clip <- new_function("clip", function(x = arg(type_double())) x)` in
     /// the package `demo`.
     fn clip() -> Spec {
@@ -264,7 +304,7 @@ mod tests {
                 owner: None,
             },
             body: BodySpec::Host,
-            params: vec![typed("x", None)],
+            params: params([typed("x", None)]),
             refuses_dots: false,
             return_type: None,
             rules: Ok(Vec::new()),
@@ -330,14 +370,14 @@ mod tests {
             "",
         ),
         (
-            |s| s.params.push(ParamSpec::Empty),
+            |s| s.params = params([typed("x", None), ParamSpec::Empty]),
             "params_argument_empty",
             "/1",
         ),
         (
             |s| {
-                s.params
-                    .push(typed("n", Some(Literal::Character("a".into()))));
+                let n = typed("n", Some(Literal::Character("a".into())));
+                s.params = params([typed("x", None), n]);
             },
             "default_invalid",
             "/params/1/default",
@@ -381,6 +421,14 @@ mod tests {
                 "default_invalid" | "field_type" | "declaration_not_read"
             );
             assert_eq!(own.as_deref(), (!listed).then_some(code));
+            // The parts before the parameters are refused without them.
+            let mut s = clip();
+            change(&mut s);
+            s.params = &[];
+            let before = check_function(&s).err().map(|e| e[0].code);
+            let after = ["/params", "/1", "/return_type", "/rules"];
+            let later = after.iter().any(|p| path.starts_with(p));
+            assert_eq!(before, (!later).then_some(code));
         }
     }
 
@@ -436,8 +484,11 @@ mod tests {
     #[test]
     fn a_call_builds_the_declaration_that_the_registry_holds() {
         let mut s = clip();
-        s.params
-            .extend([ParamSpec::Open, ParamSpec::Bare("n".into())]);
+        s.params = params([
+            typed("x", None),
+            ParamSpec::Open,
+            ParamSpec::Bare("n".into()),
+        ]);
         s.return_type = Some(double());
         s.description = TextSpec::Text("Limits values.".into());
         let b = built(s.clone()).unwrap();
@@ -471,9 +522,9 @@ mod tests {
 
     #[test]
     fn a_body_that_refuses_the_entries_of_dots_closes_the_boundary() {
-        let bound = |params: Vec<ParamSpec<LiteralRef<'static>>>, body: BodySpec| {
+        let bound = |given: Vec<Param>, body: BodySpec| {
             let mut s = clip();
-            s.params = params;
+            s.params = params(given);
             s.refuses_dots = true;
             s.body = body;
             let b = built(s).unwrap();
