@@ -136,7 +136,8 @@ r8_items_plan_end <- function(run, status, item, message) .Call(wrap__r8_items_p
 
 #' `call -> what R binds`: declares the typed function of a call of
 #' `new_function()` (`rtemis_r8::ir::build::function()`) and registers it with
-#' the claim of its namespace.
+#' the claim of its namespace. The types of its parameters are evaluated after
+#' the core accepts the parts before them, such as the name and the namespace.
 #' spec: R8/class-system#typed-functions
 #'
 #' @param call List: The call, as `function_call()` observes it.
@@ -144,7 +145,7 @@ r8_items_plan_end <- function(run, status, item, message) .Call(wrap__r8_items_p
 #' @return List: `qname`, the function's qualified name; `namespace`; `params`,
 #'   an `r8_params`; and `rust`, whether the body is in the package's Rust
 #'   code; or the first refusal, as an `r8_refused` list or the condition that
-#'   R raised at it.
+#'   R raised at it, or the interrupt that ended the reading of the types.
 #' @keywords internal
 #' @noRd
 r8_new_function <- function(call, reader) .Call(wrap__r8_new_function, call, reader)
@@ -2061,7 +2062,7 @@ r8_message_styled <- function(message, severity, style) .Call(wrap__r8_message_s
 #'   dispatched on; a function's may be none, and begin with `...`.
 #' @param formals Logical: `x` is a function's formals.
 #' @return An `r8_params`; the `r8_refused` list of the first refusal; or the
-#'   condition that R raised at it.
+#'   condition that R raised at it, or the interrupt that ended the reading.
 #' @keywords internal
 #' @noRd
 r8_read_params <- function(x, env, reader, generic, formals) .Call(wrap__r8_read_params, x, env, reader, generic, formals)

@@ -377,7 +377,7 @@ read_in <- function(x, env, generic, formals) {
   }
   p <- r8_read_params(x, env, param_reader(), generic, formals)
   if (inherits(p, "condition")) {
-    stop(p)
+    raise_condition(p)
   }
   unwrap(p)
 } # /R8::read_in
@@ -387,8 +387,8 @@ read_in <- function(x, env, generic, formals) {
 #' The parameters of R8's own declarations made before its shared object loads
 #'
 #' R8's files declare the standard traits when they are sourced, at install
-#' and in `load_all()`, before `.onLoad`; their parameters are bare names and
-#' the dots, which this reads without the reader in Rust.
+#' and in `load_all()`, before `.onLoad`; their parameters are bare names, with
+#' the dots last, which this reads without the reader in Rust.
 #'
 #' @param x List or pairlist: The arguments of `params()`, or formals.
 #' @param env Environment: Where the parameters are declared.
@@ -411,10 +411,7 @@ bare_params <- function(x, env, formals) {
   if (!formals && !is.null(names(x)) && any(nzchar(names(x)))) {
     stop("R8's shared object is not loaded: a parameter with a default.")
   }
-  closed <- any(nms == "*")
-  nms[nms == "*"] <- "..."
   n <- length(nms)
-  dots <- match("...", nms)
   structure(
     list(
       names = nms,
@@ -424,8 +421,8 @@ bare_params <- function(x, env, formals) {
       texts = character(n),
       descriptions = character(n),
       columns_of = character(n),
-      positional = if (!is.na(dots) && dots < n) dots - 1L,
-      closed = closed,
+      positional = NULL,
+      closed = FALSE,
       env = env
     ),
     class = "r8_params"
@@ -457,12 +454,7 @@ bare_params <- function(x, env, formals) {
 #' @noRd
 params_ir <- function(p, dispatch, qname, at) {
   if (is.null(.r8_reader[["loaded"]])) {
-    nms <- p[["names"]]
-    k <- p[["positional"]]
-    if (!is.null(k)) {
-      nms <- c(nms[-(k + 1L)], if (!p[["closed"]]) "...")
-    }
-    return(dispatch_params(nms, dispatch))
+    return(dispatch_params(p[["names"]], dispatch))
   }
   unwrap(r8_params_ir(p, dispatch, at, qname))
 } # /R8::params_ir

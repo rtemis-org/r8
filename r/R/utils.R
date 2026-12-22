@@ -170,6 +170,26 @@ unwrap <- function(res) {
 } # /R8::unwrap
 
 
+# %% raise_condition ----
+#' Raise a condition that R raised inside a call of the binding
+#'
+#' @param cond Condition: An error, or the user's interrupt, which the handlers
+#'   of `interrupt` around the call take, and which otherwise returns to the top
+#'   level, as R's own does.
+#'
+#' @return Nothing: the call does not return.
+#'
+#' @keywords internal
+#' @noRd
+raise_condition <- function(cond) {
+  if (inherits(cond, "interrupt")) {
+    signalCondition(cond)
+    invokeRestart("abort")
+  }
+  stop(cond)
+} # /R8::raise_condition
+
+
 # %% frame_call ----
 #' The call of a frame as the user wrote it
 #'

@@ -46,13 +46,25 @@ pub(crate) fn type_spec(finished: SEXP, path: &str, raised: &mut Raised) -> Type
 /// `object -> TypeSpec`: the type that the object `x` is, an S7 class as its
 /// host class.
 pub(crate) fn type_value(x: SEXP) -> TypeSpec {
+    match type_kind(x) {
+        TypeSpec::Unread => {
+            crate::fieldtype::field_type(x).map_or_else(TypeSpec::Invalid, TypeSpec::Type)
+        }
+        other => other,
+    }
+}
+
+/// `object -> TypeSpec`: whether the object `x` is a type, by its class: the
+/// check of the parameters takes the type unread, whose cost is that of its
+/// columns for a table type.
+pub(crate) fn type_kind(x: SEXP) -> TypeSpec {
     if inherits(x, "r8_trait") {
-        return TypeSpec::Trait(one_string(member(x, "name")).unwrap_or_default());
+        return one_string(member(x, "name")).map_or(TypeSpec::Other, TypeSpec::Trait);
     }
-    if !inherits(x, "r8_type") && !inherits(x, "r8_field_type") {
-        return TypeSpec::Other;
+    if inherits(x, "r8_type") || inherits(x, "r8_field_type") {
+        return TypeSpec::Unread;
     }
-    crate::fieldtype::field_type(x).map_or_else(TypeSpec::Invalid, TypeSpec::Type)
+    TypeSpec::Other
 }
 
 /// `list(ns, package) -> NamespaceSpec`: the namespace of the declaring code,
@@ -153,7 +165,7 @@ pub(crate) fn refused_call(qname: &str, refusals: &[DeclError], raised: &Raised)
 /// @return List: `qname`, the function's qualified name; `namespace`; `params`,
 ///   an `r8_params`; and `rust`, whether the body is in the package's Rust
 ///   code; or the first refusal, as an `r8_refused` list or the condition that
-///   R raised at it.
+///   R raised at it, or the interrupt that ended the reading of the types.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -165,12 +177,16 @@ fn r8_new_function(call: Robj, reader: Robj) -> extendr_api::Result<Robj> {
         Ok(name) => name,
         Err(refusals) => return Ok(refused_call("", &refusals, &raised)),
     };
-    let mut c = capture(
+    let mut c = match capture(
         member(call, "formals"),
         member(call, "scope"),
         unsafe { reader.get() },
         true,
-    );
+        type_value,
+    ) {
+        Ok(c) => c,
+        Err(interrupt) => return Ok(interrupt),
+    };
     raised.append(&mut c.raised);
     spec.params = &c.spec;
     let package = spec.namespace.package.clone().unwrap_or_default();

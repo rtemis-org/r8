@@ -43,15 +43,10 @@ fn read<T: serde::de::DeserializeOwned>(x: SEXP, path: &str) -> Read<T> {
     crate::irde::from_r(x).map_err(|e| e.problem_at(path))
 }
 
-/// The member `key` of a named list, or `NULL`.
+/// The member `key` of a named list, or `NULL`, which a list without names
+/// and an object that is no list give too.
 pub(crate) fn member(x: SEXP, key: &str) -> SEXP {
-    let names = attr(x, sym_names());
-    for i in 0..xlen(x) {
-        if string_elt(names, i).as_deref() == Some(key) {
-            return unsafe { VECTOR_ELT(x, i as isize) };
-        }
-    }
-    crate::rview::nil()
+    crate::rview::list_member(x, key).unwrap_or_else(crate::rview::nil)
 }
 
 /// The names and elements of a list: `""` for an element without a name.

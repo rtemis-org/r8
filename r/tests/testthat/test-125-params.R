@@ -48,6 +48,7 @@ test_that("the IR of parameters holds types, constant, decided, and host default
         label = arg(type_character(na = TRUE)),
         seed = 1L,
         gain = arg(type_double(na = TRUE), NA),
+        rate = 1,
         "..."
       )
     )
@@ -76,7 +77,8 @@ test_that("the IR of parameters holds types, constant, decided, and host default
       host_default = list(host = "r", text = "1L")
     )
   )
-  expect_identical(ir[[9L]], "...")
+  expect_identical(ir[[9L]][["host_default"]], list(host = "r", text = "1"))
+  expect_identical(ir[[10L]], "...")
   # A constant default is the formal's value, the missing value of an option
   # of a scalar in its stored form; an untyped default stays an expression.
   expect_identical(
@@ -95,8 +97,18 @@ test_that("the IR of parameters holds types, constant, decided, and host default
       label = ,
       seed = 1L,
       gain = NA_real_,
+      rate = 1,
       ... =
     ))
+  )
+  # A generic of two dispatched parameters marks each in its IR.
+  g <- declare_in(
+    "par1",
+    generic("combine", params(x, y), dispatch = c("x", "y"))
+  )
+  expect_identical(
+    method_ir(g)[["params"]],
+    list(list(name = "x", dispatch = TRUE), list(name = "y", dispatch = TRUE))
   )
 })
 
@@ -237,11 +249,49 @@ test_that("a type is evaluated once, and a condition of R stands at its type", {
   })
   expect_false(forced)
   expect_identical(p[["formals"]][["m"]], quote(n))
+  # Nor is the default of arg() without a type, which may be one.
+  f <- function(Type) params(x, n = arg(default = Type))
+  p <- f({
+    forced <- TRUE
+    1
+  })
+  expect_false(forced)
+  expect_identical(p[["formals"]][["n"]], quote(Type))
+  expect_false(isNamespaceLoaded("stats4"))
+  p <- params(x, n = arg(default = stats4::mle))
+  expect_false(isNamespaceLoaded("stats4"))
+  expect_identical(p[["formals"]][["n"]], quote(stats4::mle))
+  # A type that raises an error is evaluated once too.
+  k <- 0L
+  expect_error(
+    params(
+      x,
+      a = arg({
+        k <- k + 1L
+        stop("no type")
+      })
+    ),
+    class = "r8_error_param_evaluation_failed"
+  )
+  expect_identical(k, 1L)
   # A type object that R refuses to register raises its own condition, unless
   # an earlier part of the call is refused.
   broken <- structure(list(), class = "S7_class")
-  raised <- expect_error(params(x, n = arg(broken)))
-  expect_false(inherits(raised, "r8_error_param_type_invalid"))
+  raises <- function(expr, code) {
+    expect_error(expr, class = paste0("r8_error_", code))
+  }
+  raises(params(x, n = arg(broken)), "host_class_s7_invalid")
+  raises(params(x, a = arg(1), b = arg(broken)), "param_type_invalid")
+  raises(params(x, a = arg(broken), b = arg(1)), "host_class_s7_invalid")
+  raises(
+    params(x, a = arg(broken, description = 1)),
+    "param_description_invalid"
+  )
+  # An object of a type's class that holds no type is none.
+  raises(
+    params(x, n = arg(structure(list(1), class = "r8_trait"))),
+    "param_type_invalid"
+  )
   expect_error(
     params(x, `a b` = arg(broken)),
     class = "r8_error_param_name_invalid"
@@ -250,6 +300,34 @@ test_that("a type is evaluated once, and a condition of R stands at its type", {
     params(x, n = arg(broken), n),
     class = "r8_error_param_declared_twice"
   )
+})
+
+test_that("an interrupt while a type is evaluated ends the declaration", {
+  skip_on_os("windows")
+  # A script that starts this file with `&` ignores SIGINT.
+  later <- FALSE
+  read <- function() {
+    params(
+      x,
+      a = arg({
+        tools::pskill(Sys.getpid(), tools::SIGINT)
+        for (i in seq_len(200L)) {
+          Sys.sleep(0.01)
+        }
+        type_integer()
+      }),
+      b = arg({
+        later <<- TRUE
+        type_integer()
+      })
+    )
+  }
+  out <- tryCatch(read(), interrupt = function(cnd) "interrupted")
+  expect_identical(out, "interrupted")
+  expect_false(later)
+  # The functions that the interrupted call names are read by the next one.
+  p <- params(x, n = arg(type_integer()))
+  expect_identical(p[["types"]][[2L]], type_integer())
 })
 
 test_that("a declaration states every parameter that does not read", {
@@ -349,6 +427,16 @@ test_that("a constant default is checked against its type at the declaration", {
   expect_match(
     conditionMessage(e),
     "the default of `n` is `NULL`, which is no value of the type ",
+    fixed = TRUE
+  )
+  # The IR leaves out the boundary `"*"`, which holds no place in the path.
+  e <- refused(
+    generic("f1", params(x, "*", a = arg(type_integer(), "a"))),
+    "declaration_failed"
+  )
+  expect_match(
+    conditionMessage(e),
+    " at /methods/0/params/1/default]",
     fixed = TRUE
   )
   e <- refused(

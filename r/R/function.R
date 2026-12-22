@@ -200,7 +200,10 @@ function_params <- function(fn) {
 #' `texts`, the text of each default; `type_object`, whether a name or
 #' `pkg::name` gives a type; `finish`, a type with an S7 class as its host class
 #' and an R8 type registered, or the condition raised; and base R's `c` and `-`,
-#' which a constant default calls.
+#' which a constant default calls. A helper that evaluates the caller's code
+#' gives the condition of an interrupt, which ends the reading: the reader calls
+#' it at the top level of R's evaluation, where an interrupt that no handler
+#' takes would be an error.
 #'
 #' @return List, as `r8_read_params()` takes it.
 #'
@@ -214,12 +217,15 @@ param_reader <- function() {
   failed <- function(cond) conditionMessage(cond)
   reader <- list(
     lookup = function(names, env) {
-      mget(
-        names,
-        envir = env,
-        mode = "function",
-        inherits = TRUE,
-        ifnotfound = list(NULL)
+      tryCatch(
+        mget(
+          names,
+          envir = env,
+          mode = "function",
+          inherits = TRUE,
+          ifnotfound = list(NULL)
+        ),
+        interrupt = identity
       )
     },
     info = function(f, name) {
@@ -234,21 +240,32 @@ param_reader <- function() {
       info
     },
     qualified = function(e, env) {
-      f <- tryCatch(eval(e, env), error = function(cond) NULL)
-      if (is.function(f)) f
+      f <- tryCatch(
+        eval(e, env),
+        error = function(cond) NULL,
+        interrupt = identity
+      )
+      if (is.function(f) || inherits(f, "interrupt")) f
     },
     evaluate = function(e, env) {
-      tryCatch(list(eval(e, env)), error = failed)
+      tryCatch(list(eval(e, env)), error = failed, interrupt = identity)
     },
     matched = function(f, e, env) {
       tryCatch(as.list(match.call(f, e, envir = env))[-1L], error = failed)
     },
     texts = function(x) vapply(x, deparse1, "", collapse = "\n"),
     type_object = function(e, env) {
-      x <- if (is.name(e)) {
-        get0(as.character(e), envir = env)
-      } else {
-        tryCatch(eval(e, baseenv()), error = function(cond) NULL)
+      x <- tryCatch(
+        if (is.name(e)) {
+          get0(as.character(e), envir = env)
+        } else {
+          eval(e, baseenv())
+        },
+        error = function(cond) NULL,
+        interrupt = identity
+      )
+      if (inherits(x, "interrupt")) {
+        return(x)
       }
       inherits(x, c("r8_type", "r8_field_type", "r8_trait"))
     },
@@ -263,7 +280,8 @@ param_reader <- function() {
           }
           list(type)
         },
-        error = identity
+        error = identity,
+        interrupt = identity
       )
     },
     c = base::c,

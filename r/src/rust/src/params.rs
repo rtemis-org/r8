@@ -10,36 +10,26 @@
 //!
 //! spec: R8/class-system#parameters
 
-use std::ffi::CStr;
-
 use extendr_api::prelude::*;
 use extendr_ffi::{
-    CAR, CDR, PRINTNAME, R_BaseEnv, R_CHAR, R_MissingArg, R_NilValue, R_tryEvalSilent,
-    Rf_allocVector, Rf_install, Rf_lcons, Rf_protect, Rf_unprotect, SET_VECTOR_ELT, SEXP, SEXPTYPE,
-    TAG, VECTOR_ELT,
+    CAR, CDR, R_BaseEnv, R_MissingArg, R_NilValue, R_tryEvalSilent, Rf_allocVector, Rf_install,
+    Rf_lcons, Rf_protect, Rf_unprotect, SET_VECTOR_ELT, SEXP, SEXPTYPE, TAG, VECTOR_ELT,
 };
 use rtemis_r8::ir::build::{
     ArgSpec, Boundary, ConstantKind, DefaultSpec, DefaultValue, Observed, ParamSpec, ParamValue,
     ParamsOf, TextSpec, TypeSpec, check_params, params,
 };
 
-use crate::builders::{Raised, refused_call, type_spec, type_value};
-use crate::fieldtype::deparse;
+use crate::builders::{Raised, refused_call, type_kind, type_spec, type_value};
+use crate::fieldtype::{deparse, symbol_name};
 use crate::reader::{entries, is_true, member, one_string};
-use crate::rview::{RView, attrib_count, inherits, is_null, sexptype, string_elt, strings, xlen};
+use crate::rview::{RView, attrib_count, inherits, is_null, nil, sexptype, strings, xlen};
 
 /// The classes of an object that is a type.
 const TYPE_CLASSES: [&str; 3] = ["r8_type", "r8_field_type", "r8_trait"];
 
 /// The specification of a parameter, whose constant default is an R vector.
 type Spec = ParamSpec<RView<'static>>;
-
-/// The name of a symbol.
-fn symbol_name(s: SEXP) -> String {
-    unsafe { CStr::from_ptr(R_CHAR(PRINTNAME(s))) }
-        .to_string_lossy()
-        .into_owned()
-}
 
 /// The elements of a pairlist, by tag: `""` for an element without one.
 pub(crate) fn pairs(mut p: SEXP) -> Vec<(String, SEXP)> {
@@ -61,10 +51,6 @@ pub(crate) fn pairs(mut p: SEXP) -> Vec<(String, SEXP)> {
 
 fn missing() -> SEXP {
     unsafe { R_MissingArg }
-}
-
-fn nil() -> SEXP {
-    unsafe { R_NilValue }
 }
 
 fn is_call(x: SEXP) -> bool {
@@ -156,6 +142,8 @@ struct Reader {
     known: Vec<(SEXP, Known)>,
     /// The objects that the reader keeps for its call.
     kept: Vec<Robj>,
+    /// The interrupt that a helper caught, after which none runs.
+    interrupt: Option<SEXP>,
 }
 
 impl Reader {
@@ -167,17 +155,23 @@ impl Reader {
     }
 
     /// `f(args)` of the helper `name`, evaluated in the declaring environment;
-    /// `NULL` where it raises an error.
+    /// `NULL` where it raises an error, and from the interrupt that a helper
+    /// caught on.
     fn run(&mut self, name: &str, args: &[SEXP]) -> SEXP {
-        let c = call(self.helper(name), args);
-        match try_eval(unsafe { c.get() }, self.env) {
-            Some(out) => {
-                let s = unsafe { out.get() };
-                self.kept.push(out);
-                s
-            }
-            None => nil(),
+        if self.interrupt.is_some() {
+            return nil();
         }
+        let c = call(self.helper(name), args);
+        let Some(out) = try_eval(unsafe { c.get() }, self.env) else {
+            return nil();
+        };
+        let s = unsafe { out.get() };
+        self.kept.push(out);
+        if inherits(s, "interrupt") {
+            self.interrupt = Some(s);
+            return nil();
+        }
+        s
     }
 
     /// What R8 holds of the function `f`, which the name `name` gives or
@@ -207,7 +201,8 @@ impl Reader {
             formals: of("formals").map(entries).unwrap_or_default(),
         };
         self.known.push((f, k.clone()));
-        if !name.is_empty() {
+        // An interrupted call gives nothing to keep.
+        if !name.is_empty() && !is_null(info) {
             unsafe {
                 extendr_ffi::R_PreserveObject(f);
                 extendr_ffi::R_PreserveObject(info);
@@ -240,16 +235,16 @@ impl Reader {
         }
     }
 
-    /// `arg()`, when `e` calls it under any name, or `None` (`is_arg()` in
-    /// R).
-    fn arg_call(&mut self, e: SEXP) -> Option<Known> {
+    /// `arg()` and what R8 holds of it, when `e` calls it under any name, or
+    /// `None` (`is_arg()` in R).
+    fn arg_call(&mut self, e: SEXP) -> Option<(SEXP, Known)> {
         if !is_call(e) {
             return None;
         }
         let head = unsafe { CAR(e) };
         let f = self.called_function(head)?;
         let k = self.known_function(f, &head_name(head));
-        (k.kind == "arg").then_some(k)
+        (k.kind == "arg").then_some((f, k))
     }
 
     /// Whether `e` calls `arg()`, at any depth (`calls_arg()`).
@@ -265,14 +260,9 @@ impl Reader {
             .any(|(_, a)| is_call(a) && self.calls_arg(a))
     }
 
-    /// The value of `e` where the parameters are declared, or the message of
-    /// its error.
+    /// The value of `e` where the parameters are declared, evaluated once, or
+    /// the message of its error.
     fn evaluate(&mut self, e: SEXP) -> std::result::Result<SEXP, String> {
-        if let Some(v) = try_eval(e, self.env) {
-            let s = unsafe { v.get() };
-            self.kept.push(v);
-            return Ok(s);
-        }
         let env = self.env;
         let res = self.run("evaluate", &[e, env]);
         if sexptype(res) == SEXPTYPE::VECSXP && xlen(res) == 1 {
@@ -340,10 +330,19 @@ struct Objects {
 /// `(arguments, environment, helpers, formals) -> specifications`: `x`, the
 /// arguments of `params()` unevaluated, or a function's `formals`, a
 /// pairlist, declared in `env`; `reader` holds the helpers of
-/// `param_reader()`. The type of every argument is evaluated once, that of an
-/// argument after a refused one included.
+/// `param_reader()`, and `type_of` gives the specification of a type object
+/// (`type_value()`, or `type_kind()` for a capture that is only checked). The
+/// type of every argument is evaluated once, that of an argument after a
+/// refused one included. The interrupt of an evaluation, a condition of R,
+/// ends the capture.
 /// spec: R8/class-system#parameters
-pub(crate) fn capture(x: SEXP, env: SEXP, reader: SEXP, formals: bool) -> Captured {
+pub(crate) fn capture(
+    x: SEXP,
+    env: SEXP,
+    reader: SEXP,
+    formals: bool,
+    type_of: fn(SEXP) -> TypeSpec,
+) -> std::result::Result<Captured, Robj> {
     let helpers = entries(reader);
     let mut r = Reader {
         env,
@@ -353,6 +352,7 @@ pub(crate) fn capture(x: SEXP, env: SEXP, reader: SEXP, formals: bool) -> Captur
         found: Vec::new(),
         known: Vec::new(),
         kept: Vec::new(),
+        interrupt: None,
     };
     let given = if formals { pairs(x) } else { entries(x) };
     // The functions that the expressions call, looked up once.
@@ -395,6 +395,7 @@ pub(crate) fn capture(x: SEXP, env: SEXP, reader: SEXP, formals: bool) -> Captur
                         r: &mut r,
                         declared: &declared,
                         path: format!("/{i}/type"),
+                        type_of,
                         raised: &mut raised,
                         objects: &mut objects,
                     };
@@ -405,13 +406,16 @@ pub(crate) fn capture(x: SEXP, env: SEXP, reader: SEXP, formals: bool) -> Captur
         })
         .unzip();
     write_texts(&mut r, &mut spec, &objects);
-    Captured {
+    if let Some(interrupt) = r.interrupt {
+        return Err(unsafe { Robj::from_sexp(interrupt) });
+    }
+    Ok(Captured {
         spec,
         raised,
         objects,
         env,
         _kept: r.kept,
-    }
+    })
 }
 
 fn named(name: &str, value: ParamValue<RView<'static>>) -> Spec {
@@ -448,11 +452,9 @@ fn write_texts(r: &mut Reader, spec: &mut [Spec], objects: &[Objects]) {
         return;
     }
     let list = list_of(&defaults);
-    let texts = r.run("texts", &[unsafe { list.get() }]);
-    for (j, d) in spec.iter_mut().filter_map(default_mut).enumerate() {
-        if let Some(t) = string_elt(texts, j) {
-            d.text = t.into_owned();
-        }
+    let texts = strings(r.run("texts", &[unsafe { list.get() }]));
+    for (d, t) in spec.iter_mut().filter_map(default_mut).zip(texts) {
+        d.text = t.map(|t| t.into_owned()).unwrap_or_default();
     }
 }
 
@@ -534,22 +536,19 @@ struct Argument<'r> {
     declared: &'r [String],
     /// The path of the argument's type.
     path: String,
+    type_of: fn(SEXP) -> TypeSpec,
     raised: &'r mut Raised,
     objects: &'r mut Objects,
 }
 
 impl Argument<'_> {
     fn value(&mut self, e: SEXP) -> ParamValue<RView<'static>> {
-        let Some(k) = self.r.arg_call(e) else {
+        let Some((f, k)) = self.r.arg_call(e) else {
             if self.r.calls_arg(e) {
                 return ParamValue::Nested { expr: deparse(e) };
             }
-            return ParamValue::Default(self.default(e));
+            return ParamValue::Default(self.default(e, true));
         };
-        let f = self
-            .r
-            .called_function(unsafe { CAR(e) })
-            .unwrap_or_else(nil);
         let all = match match_call(self.r, &k, f, e) {
             Ok(all) => all,
             Err(condition) => return ParamValue::Unmatched { condition },
@@ -575,10 +574,11 @@ impl Argument<'_> {
                 .is_some_and(crate::fieldtype::is_whole_option);
             whole.then(nil)
         });
+        let typed = ty.is_some();
         ParamValue::Arg(Box::new(ArgSpec {
             others,
             ty,
-            default: default.map(|e| self.default(e)),
+            default: default.map(|e| self.default(e, typed)),
             description,
             columns_of,
         }))
@@ -604,7 +604,7 @@ impl Argument<'_> {
             }
         }
         self.objects.ty = Some(x);
-        type_value(x)
+        (self.type_of)(x)
     }
 
     /// The string that the expression `e` gives, evaluated where it is not
@@ -619,11 +619,12 @@ impl Argument<'_> {
         }
     }
 
-    /// The default `e`, whose text `write_texts()` writes. The name of a
-    /// parameter is not looked up as a type: `params()` evaluates no default,
-    /// and the lookup of a name evaluates the argument of a function that
-    /// calls `params()`.
-    fn default(&mut self, e: SEXP) -> DefaultSpec<RView<'static>> {
+    /// The default `e`, whose text `write_texts()` writes. It is looked up as
+    /// a type where `no_type`: the default of `arg()` without a type may be
+    /// one. The lookup of a name forces the argument of a function that calls
+    /// `params()`, and that of `pkg::name` loads the package, so that neither
+    /// such a default nor the name of a parameter is looked up.
+    fn default(&mut self, e: SEXP, no_type: bool) -> DefaultSpec<RView<'static>> {
         let symbol = (sexptype(e) == SEXPTYPE::SYMSXP).then(|| symbol_name(e));
         let parameter = symbol.as_ref().is_some_and(|s| self.declared.contains(s));
         let (value, constant) = constant_value(self.r, e);
@@ -632,7 +633,7 @@ impl Argument<'_> {
         DefaultSpec {
             text: String::new(),
             calls_arg: self.r.calls_arg(e),
-            is_type: !parameter && visible_type(self.r, e),
+            is_type: no_type && !parameter && visible_type(self.r, e),
             symbol,
             value,
         }
@@ -754,17 +755,21 @@ fn constant_value(r: &mut Reader, e: SEXP) -> (DefaultValue<RView<'static>>, Opt
 ///   dispatched on; a function's may be none, and begin with `...`.
 /// @param formals Logical: `x` is a function's formals.
 /// @return An `r8_params`; the `r8_refused` list of the first refusal; or the
-///   condition that R raised at it.
+///   condition that R raised at it, or the interrupt that ended the reading.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_read_params(x: Robj, env: Robj, reader: Robj, generic: bool, formals: bool) -> Robj {
-    let c = capture(
+    let c = match capture(
         unsafe { x.get() },
         unsafe { env.get() },
         unsafe { reader.get() },
         formals,
-    );
+        type_kind,
+    ) {
+        Ok(c) => c,
+        Err(interrupt) => return interrupt,
+    };
     let of = if generic {
         ParamsOf::Method
     } else {
