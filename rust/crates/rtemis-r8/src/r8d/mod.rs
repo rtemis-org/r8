@@ -1169,8 +1169,8 @@ pub const TIMED: f64 = 0.2;
 /// raven, the descriptor that the read takes, `by`, and, for a table, its
 /// rows and its columns, with the columns of the file, `of`, where the read
 /// selects some; the time of the read where it is [`TIMED`] or more; then
-/// `declaration`, a line on the declaration of the value's type, the record's
-/// detail, where the host gives one: `Read visits.r8d as labkit::Visits: 1,204 rows x 12
+/// `declarations`, a line on each declaration that is not the registered one,
+/// the record's detail: `Read visits.r8d as labkit::Visits: 1,204 rows x 12
 /// columns.`, `Read wide.r8d as a raven: 10,000 rows x 2 of 3,000 columns, in
 /// 0.31 s.`, `Read fit.r8d as labkit::Fit.`, or `Read visits.csv as a raven
 /// by its descriptor visits.csv.r8h: 3 rows x 3 columns.`
@@ -1183,7 +1183,7 @@ pub fn read_message(
     shape: Option<(u64, u64)>,
     of: Option<u64>,
     seconds: f64,
-    declaration: Option<&str>,
+    declarations: &[String],
 ) -> crate::diagnostic::Diagnostic {
     use crate::message::{duration, group_digits, pluralize};
     let time = if seconds >= TIMED {
@@ -1214,7 +1214,7 @@ pub fn read_message(
         None => format!("Read {label} as {what}{time}."),
     };
     crate::diagnostic::Diagnostic {
-        detail: declaration.map(|line| format!("  {line}")),
+        detail: (!declarations.is_empty()).then(|| format!("  {}", declarations.join("\n  "))),
         ..crate::diagnostic::progress::Progress::FileRead.record(text, None)
     }
 }
@@ -1248,7 +1248,7 @@ mod tests {
                 Some((1204, 12)),
                 None,
                 0.01,
-                None
+                &[]
             )
             .headline,
             "Read v.r8d as labkit::Visits: 1,204 rows x 12 columns."
@@ -1261,7 +1261,7 @@ mod tests {
                 Some((10_000, 2)),
                 Some(3000),
                 0.31,
-                None
+                &[]
             )
             .headline,
             "Read w.r8d as a raven: 10,000 rows x 2 of 3,000 columns, in 310 ms."
@@ -1273,16 +1273,16 @@ mod tests {
             Some((1, 1)),
             Some(1),
             0.0,
-            Some("A line."),
+            &["A line.".to_string(), "Another.".to_string()],
         );
         assert_eq!(two.headline, "Read w.r8d as a raven: 1 row x 1 column.");
-        assert_eq!(two.detail.as_deref(), Some("  A line."));
+        assert_eq!(two.detail.as_deref(), Some("  A line.\n  Another."));
         assert_eq!(
-            read_message("f.r8d", Some("labkit::Fit"), None, None, None, 0.0, None).headline,
+            read_message("f.r8d", Some("labkit::Fit"), None, None, None, 0.0, &[]).headline,
             "Read f.r8d as labkit::Fit."
         );
         assert_eq!(
-            read_message("f.r8d", Some("labkit::Fit"), None, None, None, 0.5, None).headline,
+            read_message("f.r8d", Some("labkit::Fit"), None, None, None, 0.5, &[]).headline,
             "Read f.r8d as labkit::Fit, in 500 ms."
         );
         assert_eq!(
@@ -1293,7 +1293,7 @@ mod tests {
                 Some((3, 3)),
                 None,
                 0.0,
-                None
+                &[]
             )
             .headline,
             "Read v.csv as a raven by its descriptor v.csv.r8h: 3 rows x 3 columns."

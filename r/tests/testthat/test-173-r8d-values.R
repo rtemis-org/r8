@@ -426,6 +426,21 @@ test_that("a write keeps the fields of a value of another declaration inside one
   )
 })
 
+test_that("the message of a read names each concrete type whose declaration differs", {
+  file <- tempfile(fileext = ".r8d")
+  on.exit(unlink(file), add = TRUE)
+  e <- linear_holder("r8d_concrete", list(note = type_character()))
+  linear <- e$Linear(slope = 1, note = "a")
+  r8write(e$Holder(model = linear, models = list(linear)), file, verbosity = 0L)
+  linear_holder("r8d_concrete")
+  m <- expect_message(r8read(file), class = "r8_info_file_read")
+  text <- conditionMessage(m)
+  expect_match(text, "another declaration of `r8d_concrete::Linear`", fixed = TRUE)
+  expect_no_match(text, "another declaration of `r8d_concrete::Holder`", fixed = TRUE)
+  # Two values of one declaration are one line.
+  expect_length(gregexpr("another declaration", text, fixed = TRUE)[[1L]], 1L)
+})
+
 test_that("a write that fails leaves the file that exists as it was, and no new file", {
   Fit <- declare_in("r8d_failed", {
     new_struct(

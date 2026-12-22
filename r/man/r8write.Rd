@@ -50,10 +50,10 @@ A file holds the declarations of the value's type and of the type of each
 value of the registered declarations where the file's declarations of those
 types are the same, and otherwise a value made under the file's
 declarations, as \code{readRDS()} gives a saved value; \code{\link[=r8update]{r8update()}} converts it
-to the registered declarations, and the message of the read names them. A
-read of some columns of a table, \code{columns}, gives the value that
-\code{\link[=r8select]{r8select()}} gives of the whole value, and reads the cells of those columns
-alone.
+to the registered declarations, and the message of the read names each type
+whose declaration differs. A read of some columns of a table, \code{columns},
+gives the value that \code{\link[=r8select]{r8select()}} gives of the whole value, and reads the
+cells of those columns alone.
 
 A file holds no value of a host-only field: \code{r8write()} refuses a value
 that holds one, and \code{\link[=r8write_rds]{r8write_rds()}} writes it. A file holds a checksum of

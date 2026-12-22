@@ -18,10 +18,10 @@
 #' value of the registered declarations where the file's declarations of those
 #' types are the same, and otherwise a value made under the file's
 #' declarations, as `readRDS()` gives a saved value; [r8update()] converts it
-#' to the registered declarations, and the message of the read names them. A
-#' read of some columns of a table, `columns`, gives the value that
-#' [r8select()] gives of the whole value, and reads the cells of those columns
-#' alone.
+#' to the registered declarations, and the message of the read names each type
+#' whose declaration differs. A read of some columns of a table, `columns`,
+#' gives the value that [r8select()] gives of the whole value, and reads the
+#' cells of those columns alone.
 #'
 #' A file holds no value of a host-only field: `r8write()` refuses a value
 #' that holds one, and [r8write_rds()] writes it. A file holds a checksum of

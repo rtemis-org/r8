@@ -341,8 +341,23 @@ fn matches_registry(contents: &Contents, registry: &DocumentSet) -> bool {
         })
 }
 
-/// The line of a read's message on the declaration of the value's type `q`
-/// of `x`, where it is not the registered one.
+/// The lines of a read's message on each declaration that is not the
+/// registered one: that of the type of the value `x`, and that of each
+/// concrete type of `contents`, whose values the `type_dyn()` and
+/// `type_subtype()` fields of `x` hold. spec: R8/r8d#files-in-r
+fn declaration_lines(x: SEXP, contents: &Contents, registry: &DocumentSet) -> Vec<String> {
+    let q = &contents.type_name;
+    let within = crate::value::declarations_within(x).unwrap_or_default();
+    let mut lines: Vec<String> = declaration_line(x, q, registry).into_iter().collect();
+    let concrete = within
+        .iter()
+        .filter(|w| w.q != *q && contents.concrete.contains(&w.q));
+    lines.extend(concrete.filter_map(|w| declaration_line(w.value, &w.q, registry)));
+    lines
+}
+
+/// The line of a read's message on the declaration of the type `q` of the
+/// value `x`, where it is not the registered one.
 fn declaration_line(x: SEXP, q: &QualifiedName, registry: &DocumentSet) -> Option<String> {
     if registry.find(q).is_none() {
         Some(format!(
@@ -393,7 +408,7 @@ fn read_value(reader: &mut Reader<File>, label: &str, start: Instant) -> Result<
     if !errors.is_empty() {
         return crate::construct::problems(&errors);
     }
-    let declaration = declaration_line(unsafe { x.get() }, &q, &registry);
+    let declarations = declaration_lines(unsafe { x.get() }, &contents, &registry);
     let message = rtemis_r8::r8d::read_message(
         label,
         Some(&q.to_string()),
@@ -401,7 +416,7 @@ fn read_value(reader: &mut Reader<File>, label: &str, start: Instant) -> Result<
         None,
         None,
         start.elapsed().as_secs_f64(),
-        declaration.as_deref(),
+        &declarations,
     );
     Ok(list!(value = x, message = crate::diagnostic::record_r(&message)).into())
 }
@@ -557,11 +572,7 @@ fn table_value(
         if !errors.is_empty() {
             return crate::construct::problems(&errors);
         }
-        let declaration = if keeps_type {
-            declaration_line(x.get(), &q, &registry)
-        } else {
-            None
-        };
+        let declaration = keeps_type.then(|| declaration_line(x.get(), &q, &registry));
         let message = rtemis_r8::r8d::read_message(
             label,
             (q != raven).then(|| q.to_string()).as_deref(),
@@ -569,7 +580,7 @@ fn table_value(
             Some((rows, order.len() as u64)),
             (!every).then_some(names.len() as u64),
             start.elapsed().as_secs_f64(),
-            declaration.as_deref(),
+            declaration.flatten().as_slice(),
         );
         Ok(list!(value = x, message = crate::diagnostic::record_r(&message)).into())
     }
