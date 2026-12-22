@@ -898,9 +898,8 @@ const R8_EXPORTED: [&str; 2] = ["partial_cmp", "to_raven"];
 /// The record of a call of a trait's method that no impl serves
 /// (`rtemis_r8::diagnostic::dispatch::method_missing_refusal()`), with the conversion of a
 /// named list of columns for `R8::Tabular`
-/// (`rtemis_r8::diagnostic::dispatch::conversions()`) and the constructor of
-/// R8's class of R that a suggestion names: `new_function()` for
-/// `r8_function`, `calc()` for `r8_calc`, and `each()` for `r8_each`.
+/// (`rtemis_r8::diagnostic::dispatch::conversions()`); the core's record adds
+/// the constructor of each of R8's classes of R that a suggestion names.
 ///
 /// A dispatched parameter whose strings name the columns of another
 /// dispatched parameter (`columns_of`), and which received positions, takes
@@ -927,8 +926,6 @@ fn r8_method_missing_refusal(
     values: List,
     via: Robj,
 ) -> Result<List> {
-    use rtemis_r8::diagnostic::Suggestion;
-    use rtemis_r8::diagnostic::call::call;
     use rtemis_r8::rules::TypeLookup;
     let tr = QualifiedName::parse(&trait_name).map_err(|e| fail(e.to_string()))?;
     let docs = snapshot()?;
@@ -1001,28 +998,6 @@ fn r8_method_missing_refusal(
             }
         }
         d.suggestions.splice(0..0, positions);
-    }
-    for (class, function, gloss) in [
-        (
-            "r8_function",
-            "R8::new_function",
-            "declares a typed function",
-        ),
-        (
-            "r8_calc",
-            "R8::calc",
-            "writes an expression over a table's columns",
-        ),
-        (
-            "r8_each",
-            "R8::each",
-            "selects columns by name, base type, or pattern",
-        ),
-    ] {
-        if d.suggestions.iter().any(|x| x.gloss.contains(class)) {
-            d.suggestions
-                .push(Suggestion::call(call(function, &[]), gloss));
-        }
     }
     Ok(crate::diagnostic::record_r(&d))
 }

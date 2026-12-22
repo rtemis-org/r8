@@ -731,9 +731,8 @@ r8_dispatch_select <- function(trait_name, types, chains, above) .Call(wrap__r8_
 #' The record of a call of a trait's method that no impl serves
 #' (`rtemis_r8::diagnostic::dispatch::method_missing_refusal()`), with the conversion of a
 #' named list of columns for `R8::Tabular`
-#' (`rtemis_r8::diagnostic::dispatch::conversions()`) and the constructor of
-#' R8's class of R that a suggestion names: `new_function()` for
-#' `r8_function`, `calc()` for `r8_calc`, and `each()` for `r8_each`.
+#' (`rtemis_r8::diagnostic::dispatch::conversions()`); the core's record adds
+#' the constructor of each of R8's classes of R that a suggestion names.
 #'
 #' A dispatched parameter whose strings name the columns of another
 #' dispatched parameter (`columns_of`), and which received positions, takes

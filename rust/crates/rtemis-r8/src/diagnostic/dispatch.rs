@@ -6,7 +6,7 @@
 
 use super::{Diagnostic, Kind, Object, Received, Severity, Suggestion};
 use crate::ir::dispatch::{Arg, applying, arg_text, positions};
-use crate::ir::{ImplDef, TraitDef};
+use crate::ir::{ImplDef, TraitDef, TypeRef};
 use crate::problem::{Syntax, or_list, others};
 use crate::rules::TypeLookup;
 
@@ -15,6 +15,27 @@ const LISTED: usize = 6;
 
 /// The most classes that a suggestion lists.
 const CLASSES: usize = 8;
+
+/// R's classes of R8 that a constructor of R8 builds: each class, the
+/// constructor, and what it does. A refusal whose suggestion names one of
+/// these classes adds a call of its constructor ([`method_missing_refusal`]).
+const CONSTRUCTED: [(&str, &str, &str); 3] = [
+    (
+        "r8_function",
+        "R8::new_function",
+        "declares a typed function",
+    ),
+    (
+        "r8_calc",
+        "R8::calc",
+        "writes an expression over a table's columns",
+    ),
+    (
+        "r8_each",
+        "R8::each",
+        "selects columns by name, base type, or pattern",
+    ),
+];
 
 /// The trait of R8 whose impls give named columns.
 pub const TABULAR: &str = "R8::Tabular";
@@ -75,7 +96,8 @@ pub fn conversions(trait_name: &str, args: &[Arg], argument: &str) -> Vec<Sugges
 /// serves. Expected lists the methods, nearest first (the most positions
 /// that apply); a suggestion names, for each position where the nearest
 /// methods differ from the call in that position alone, the classes they take
-/// there.
+/// there, and a call of the constructor of each of R's classes of R8 that
+/// such a suggestion names ([`CONSTRUCTED`]), in that list's order.
 pub fn method_missing_refusal(
     lookup: &dyn TypeLookup,
     t: &TraitDef,
@@ -144,9 +166,12 @@ pub fn method_missing_refusal(
     // For each position, the classes there of the methods that apply in
     // every other position.
     let mut suggestions = Vec::new();
+    // The types that the suggestions name, for the constructors of R8's classes.
+    let mut named: Vec<&TypeRef> = Vec::new();
     if arity > 1 {
         for d in 0..arity {
             let mut classes: Vec<String> = Vec::new();
+            let mut types: Vec<&TypeRef> = Vec::new();
             for k in 0..impls.len() {
                 let only_d = fits[k]
                     .iter()
@@ -157,6 +182,7 @@ pub fn method_missing_refusal(
                     && !classes.contains(c)
                 {
                     classes.push(c.clone());
+                    types.extend(positions(impls[k], arity).get(d).copied());
                 }
             }
             if classes.is_empty() {
@@ -164,6 +190,8 @@ pub fn method_missing_refusal(
             }
             let more = classes.len().saturating_sub(CLASSES);
             classes.truncate(CLASSES);
+            types.truncate(CLASSES);
+            named.extend(types);
             if more > 0 {
                 classes.push(others(more));
             }
@@ -179,6 +207,12 @@ pub fn method_missing_refusal(
             )));
         }
     }
+    suggestions.extend(
+        CONSTRUCTED
+            .iter()
+            .filter(|(class, ..)| named.iter().any(|t| is_r_class(t, class)))
+            .map(|&(_, function, gloss)| Suggestion::call(super::call::call(function, &[]), gloss)),
+    );
     Diagnostic {
         code: "method_missing".to_string(),
         kind: Kind::Dispatch,
@@ -196,6 +230,11 @@ pub fn method_missing_refusal(
         cause: None,
     }
     .checked()
+}
+
+/// `true` when `t` is R's class `class`.
+fn is_r_class(t: &TypeRef, class: &str) -> bool {
+    matches!(t, TypeRef::HostClass { host, class: c, .. } if host == "r" && c == class)
 }
 
 #[cfg(test)]
@@ -246,7 +285,74 @@ mod tests {
             "No method of `m()` serves (x: list, f: function). [method_missing]\n    \
              Expected: one of the 2 methods of `m()`: (list, r8_function), (data.frame, r8_calc)\n    \
              Received: x: list, f: function\n  \
-             Suggestion: give `f` of r8_function, which the methods for this `x` take"
+             Suggestion: give `f` of r8_function, which the methods for this `x` take;\n              \
+             new_function() declares a typed function"
         );
+    }
+
+    /// The refusal of `m(x = list, f = function)` by a generic whose impls take
+    /// `(target, class)` for each pair of `impls`.
+    fn refusal(impls: &[(&str, &str)]) -> String {
+        let host = |c: &str| json!({"kind": "host_class", "host": "r", "class": c, "system": "s3"});
+        let impls: Vec<_> = impls
+            .iter()
+            .map(|&(target, class)| {
+                json!({"trait": "demo::m", "type_args": [host(class)], "target": host(target),
+                    "methods": []})
+            })
+            .collect();
+        let doc = crate::ir::IrDocument::from_json(
+            &json!({
+                "$ir": 1, "namespace": "demo",
+                "traits": [{"name": "m", "description": "", "generic": true, "methods": [{
+                    "name": "m", "description": "",
+                    "params": [{"name": "x", "dispatch": true}, {"name": "f", "dispatch": true}]
+                }]}],
+                "impls": impls
+            })
+            .to_string(),
+            &crate::rules::NoLookup,
+        )
+        .unwrap();
+        let docs = DocumentSet::from(vec![doc]);
+        let tr = QualifiedName::parse("demo::m").unwrap();
+        let t = docs.trait_of(&tr).unwrap().clone();
+        let impls: Vec<&ImplDef> = crate::ir::dispatch::impls_by_namespace(&docs, &tr)
+            .into_iter()
+            .map(|(_, i)| i)
+            .collect();
+        let args = [
+            Arg::Classes(vec!["list".into()]),
+            Arg::Classes(vec!["function".into()]),
+        ];
+        method_missing_refusal(&docs, &t, "m", &impls, &args, &RSyntax).render(&RSyntax)
+    }
+
+    /// Each of R's classes of R8 that a suggestion names adds its
+    /// constructor's call, once, in the order of [`CONSTRUCTED`]; a class
+    /// that Expected alone names, and a class of another name, add none.
+    #[test]
+    fn a_suggested_class_of_r8_adds_its_constructor() {
+        let calls = [
+            "new_function() declares a typed function",
+            "calc() writes an expression over a table's columns",
+            "each() selects columns by name, base type, or pattern",
+        ];
+        for (i, (class, _, _)) in CONSTRUCTED.iter().enumerate() {
+            let text = refusal(&[("list", class)]);
+            for (j, call) in calls.iter().enumerate() {
+                assert_eq!(text.matches(call).count(), usize::from(i == j), "{text}");
+            }
+        }
+        let all = refusal(&[
+            ("list", "r8_each"),
+            ("list", "r8_calc"),
+            ("list", "r8_function"),
+        ]);
+        let at: Vec<usize> = calls.iter().map(|c| all.find(c).unwrap()).collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "{all}");
+        let unnamed = refusal(&[("data.frame", "r8_calc"), ("list", "my_r8_calc")]);
+        assert!(unnamed.contains("(data.frame, r8_calc)"), "{unnamed}");
+        assert!(calls.iter().all(|c| !unnamed.contains(c)), "{unnamed}");
     }
 }
