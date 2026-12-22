@@ -382,14 +382,23 @@ test_that("a written column has no unit and no description but its declaration's
     class = "r8_info_facts_dropped"
   )
   expect_no_message(r8set(kept, list(d = c(1, 2, 3)), verbosity = 0))
-  expect_match(conditionMessage(m), "r8set(x, unit = c(\"d\" = \"kg\")", fixed = TRUE)
+  expect_match(
+    conditionMessage(m),
+    "r8set(x, unit = c(\"d\" = \"kg\")",
+    fixed = TRUE
+  )
   # A fact that the call removes is not listed.
   expect_no_message(
     r8set(kept, list(d = c(1, 2, 3)), unit = c(d = NA), description = c(d = NA))
   )
   # A column that keeps its facts gives no message.
   expect_no_message(
-    r8set(kept, list(d = c(1, 2, 3)), unit = c(d = "g"), description = c(d = "M"))
+    r8set(
+      kept,
+      list(d = c(1, 2, 3)),
+      unit = c(d = "g"),
+      description = c(d = "M")
+    )
   )
   expect_no_message(kept$i <- c(4L, 5L, 6L))
   expect_identical(
@@ -421,8 +430,15 @@ test_that("a write of cells keeps the unit, the description, and `of`", {
   every <- r
   expect_message(every[, "dose"] <- 5, class = "r8_info_facts_dropped")
   expect_true(all(is.na(r8columns(every)$unit)))
-  m <- expect_message(r[["dose"]] <- c(7, 8, 9), class = "r8_info_facts_dropped")
-  expect_match(conditionMessage(m), "  `dose_text`: `of`, \"dose\"", fixed = TRUE)
+  m <- expect_message(
+    r[["dose"]] <- c(7, 8, 9),
+    class = "r8_info_facts_dropped"
+  )
+  expect_match(
+    conditionMessage(m),
+    "  `dose_text`: `of`, \"dose\"",
+    fixed = TRUE
+  )
   expect_true(all(is.na(r8columns(r)$of)))
 })
 
@@ -492,7 +508,11 @@ test_that("calc(type = ) of a declared column is its declaration's type", {
   # vector.
   for (dry in list(
     quote(r8dry_run(r8set(x, list(a = calc(a * 2, type = type_double()))))),
-    quote(r8dry_run(r8set(x, list(a = c(2, 4)), types = list(a = type_double())))),
+    quote(r8dry_run(r8set(
+      x,
+      list(a = c(2, 4)),
+      types = list(a = type_double())
+    ))),
     quote(r8dry_run(r8set(x, types = list(a = type_double()))))
   )) {
     d <- expect_error(eval(dry), class = "r8_error_value_problems")

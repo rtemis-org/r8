@@ -133,7 +133,10 @@ test_that("a rule tests the missing value of a factor field with is.na()", {
   })
   lo <- factor("lo", levels = c("lo", "hi"))
   expect_true(is.na(t$Arm(dose = NA, mg = 0L)$dose))
-  e <- expect_error(t$Arm(dose = lo, mg = 0L), class = "r8_error_value_problems")
+  e <- expect_error(
+    t$Arm(dose = lo, mg = 0L),
+    class = "r8_error_value_problems"
+  )
   expect_identical(e$problems$code, "rule_violation")
   # is.na() takes one value: a factor of two cells is refused.
   e <- expect_error(

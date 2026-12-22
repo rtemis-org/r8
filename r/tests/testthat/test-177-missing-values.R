@@ -372,7 +372,11 @@ test_that("a rule tests an absent field, a missing value, and NaN apart", {
     }),
     "declaration_failed"
   )
-  expect_match(conditionMessage(e), "`is.na()` tests a missing value", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "`is.na()` tests a missing value",
+    fixed = TRUE
+  )
   e <- refuses(
     declare_in("miss6", {
       new_struct(
@@ -383,7 +387,11 @@ test_that("a rule tests an absent field, a missing value, and NaN apart", {
     }),
     "declaration_failed"
   )
-  expect_match(conditionMessage(e), "`is.null()` tests an absent field", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "`is.null()` tests an absent field",
+    fixed = TRUE
+  )
   # `is.nan()` is true of `NaN` alone, where `is.na()` is true of both.
   F <- declare_in("miss6", {
     new_struct(
