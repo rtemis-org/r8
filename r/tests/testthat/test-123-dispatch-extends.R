@@ -222,6 +222,11 @@ test_that("r8next_impl() continues from the provider, level by level", {
       class = "r8_error_next_impl_missing"
     )
     expect_error(r8next_impl(), class = "r8_error_next_impl_outside_impl")
+    # The method of an S3 generic of another package, by its type.
+    implement(summary, A) <- function(object, ...) "A"
+    implement(summary, B) <- function(object, ...) "B"
+    implement(summary, C) <- function(object, ...) r8next_impl(A)
+    expect_identical(summary(C(a = 1, b = 2, c = 3)), "A")
   })
 })
 

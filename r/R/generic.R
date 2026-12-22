@@ -814,15 +814,19 @@ declare_s3_method <- function(target, type, fn, env) {
 #' @noRd
 register_s3_method <- function(entry) {
   trait_name <- paste0(entry[["package"]], "::", entry[["name"]])
-  put_impl(trait_name, entry[["name"]], entry[["type_name"]], entry[["fn"]])
   # The S3 method is the stamped impl, from which r8next_impl() reads its
   # provider; a replacement method's result is checked.
-  fn <- .r8_impls[[paste(
+  fn <- entry[["fn"]]
+  attr(fn, "r8_provider") <- c(
     trait_name,
     entry[["name"]],
-    entry[["type_name"]],
-    sep = "|"
-  )]]
+    entry[["type_name"]]
+  )
+  assign(
+    paste(trait_name, entry[["type_name"]], sep = "|"),
+    fn,
+    envir = .r8_s3_impls
+  )
   if (endsWith(entry[["name"]], "<-")) {
     fn <- replacement_method(fn, paste(trait_name, entry[["name"]], sep = "|"))
   }
@@ -936,22 +940,16 @@ r8method <- function(...) {
   }
   type_name <- attr(type, "r8_name")
   target <- classify_generic(generic, type_name)
-  key <- if (identical(target[["kind"]], "s3")) {
-    paste(
-      paste0(target[["package"]], "::", target[["name"]]),
-      target[["name"]],
-      type_name,
-      sep = "|"
-    )
+  fn <- if (identical(target[["kind"]], "s3")) {
+    generic_name <- paste0(target[["package"]], "::", target[["name"]])
+    .r8_s3_impls[[paste(generic_name, type_name, sep = "|")]]
   } else {
-    paste(
+    .r8_impls[[impl_slot(
       unclass(target[["trait"]])[["name"]],
       target[["method"]],
-      type_name,
-      sep = "|"
-    )
+      type_name
+    )]]
   }
-  fn <- .r8_impls[[key]]
   if (is.null(fn)) {
     r8_fail(
       "generic_method_missing",

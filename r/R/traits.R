@@ -6,6 +6,12 @@
 # a trait looks up the impl for the qualified type of its first argument.
 .r8_impls <- new.env(parent = emptyenv())
 
+# The methods that implement() declares for an R8 type of an S3 generic of
+# another package, which has no trait, by `"package::generic|type"`, each
+# stamped with its provider: the generic's qualified name, its name, and the
+# type.
+.r8_s3_impls <- new.env(parent = emptyenv())
+
 # The dispatch cache: by `"Trait|method"`, an environment of the selected
 # impl of the method by qualified type, or by `class:` and the class of an
 # object of another class; `r8_find_impl()` fills it from `.r8_impls` on a
@@ -623,12 +629,16 @@ replacement_abort <- function(key, x, out) {
   method <- substr(key, at + 1L, nchar(key))
   r8 <- is_value(x)
   type <- if (r8) value_type(x) else class(x)[1L]
+  t <- .r8_traits[[trait_name]]
   fn <- tryCatch(
-    impl_in_chain(trait_name, method, type, r8 = r8),
+    if (is.null(t)) {
+      s3_impl_in_chain(trait_name, type)
+    } else if (r8) {
+      select_tuple(trait_name, method, list(x))
+    },
     error = function(e) NULL
   )
   provider <- attr(fn, "r8_provider")[3L]
-  t <- .r8_traits[[trait_name]]
   # A generic is named by its method, which differs from its trait's name
   # for a replacement generic.
   what <- if (is.null(t)) {
@@ -935,67 +945,43 @@ stale_abort <- function(type, parent, key = "type_stale") {
 } # /R8::stale_abort
 
 
-# %% impl_in_chain ----
-#' The impl of a trait method for a type, through `extends`
+# %% s3_impl_in_chain ----
+#' The impl of an S3 generic without a trait for a type, through `extends`
 #'
-#' The nearest of `type` and its ancestors with an impl of the trait provides
-#' the method, or the trait's default implementation when that impl omits it;
-#' without such a type, the call has no method. With `after`, the search starts
-#' at the parent of `after`, for `r8next_impl()`, and the trait's default
-#' implementation follows the last impl.
+#' The nearest of `type` and its ancestors with a method that `implement()`
+#' declared (`.r8_s3_impls`). With `after`, the search starts at the parent of
+#' `after`, for `r8next_impl()`.
 #'
-#' @param trait_name Character: The trait's qualified name.
-#' @param method Character: The method name.
-#' @param type Character: The qualified type name, or a class.
-#' @param r8 Logical: `type` is an R8 type, whose ancestors are searched.
+#' @param generic Character: The generic's qualified name.
+#' @param type Character: The qualified type name.
 #' @param after Optional Character: The type whose impl is running.
 #'
 #' @return The impl function, or `NULL`.
 #'
 #' @keywords internal
 #' @noRd
-impl_in_chain <- function(trait_name, method, type, r8 = TRUE, after = NULL) {
-  chain <- type
-  own <- is.null(after) &&
-    exists(
-      paste(trait_name, type, sep = "|"),
-      envir = .r8_impl_of,
-      inherits = FALSE
-    )
-  if (r8 && !own) {
-    a <- ancestry(type)
-    if (isTRUE(a[["stale"]])) {
-      stale_abort(type, a[["parent"]], "type_stale_dispatch")
-    }
-    chain <- c(type, a[["ancestors"]])
-    if (!is.null(after)) {
-      at <- match(after, chain)
-      chain <- if (is.na(at)) character() else chain[-seq_len(at)]
-    }
-  } else if (!is.null(after)) {
-    chain <- character()
+s3_impl_in_chain <- function(generic, type, after = NULL) {
+  own <- if (is.null(after)) .r8_s3_impls[[paste(generic, type, sep = "|")]]
+  if (!is.null(own)) {
+    return(own)
   }
-  default <- .r8_impls[[paste(trait_name, method, "", sep = "|")]]
+  a <- ancestry(type)
+  if (isTRUE(a[["stale"]])) {
+    stale_abort(type, a[["parent"]], "type_stale_dispatch")
+  }
+  chain <- c(type, a[["ancestors"]])
+  if (!is.null(after)) {
+    at <- match(after, chain)
+    chain <- if (is.na(at)) character() else chain[-seq_len(at)]
+  }
   for (t in chain) {
-    if (
-      exists(
-        paste(trait_name, t, sep = "|"),
-        envir = .r8_impl_of,
-        inherits = FALSE
-      )
-    ) {
-      return(
-        .r8_impls[[paste(trait_name, method, t, sep = "|")]] %||% default
-      )
+    fn <- .r8_s3_impls[[paste(generic, t, sep = "|")]]
+    if (!is.null(fn)) {
+      return(fn)
     }
   }
-  # After the running impl, the default follows unless it is running; a call
-  # that no impl serves has no method.
-  if (is.null(after) || !nzchar(after)) {
-    return(NULL)
-  }
-  default
-} # /R8::impl_in_chain
+  NULL
+} # /R8::s3_impl_in_chain
 
 
 # %% r8_find_impl ----
@@ -1074,7 +1060,7 @@ via_from <- function(trait_name, method, args, key) {
   if (is.null(from)) {
     return(NULL)
   }
-  impl <- impl_in_chain(trait_name, method, target)
+  impl <- .r8_impls[[impl_slot(trait_name, method, target)]]
   function(x, ...) {
     a <- list(...)
     converted <- from_call(

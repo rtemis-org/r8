@@ -187,6 +187,7 @@ load_tables <- function() {
   list(
     .r8_impls,
     .r8_impl_of,
+    .r8_s3_impls,
     .r8_traits,
     .r8_codecs,
     .r8_compiled_methods,
