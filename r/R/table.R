@@ -783,9 +783,15 @@ check_types <- function(types) {
   ) {
     refuse_argument("types", types, "column_types")
   }
-  for (k in keys) {
-    if (!r8_is_column_type(types[[k]])) {
-      refuse_argument(paste0("types$", backtick(k)), types[[k]], "column_type")
+  for (i in seq_along(types)) {
+    # By position: `types[[name]]` scans the names, which costs the square of
+    # the count of columns over the loop.
+    if (!r8_is_column_type(types[[i]])) {
+      refuse_argument(
+        paste0("types$", backtick(keys[[i]])),
+        types[[i]],
+        "column_type"
+      )
     }
   }
   types
