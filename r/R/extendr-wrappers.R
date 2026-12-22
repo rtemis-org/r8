@@ -210,6 +210,19 @@ r8_read_call <- function(text, admitted) .Call(wrap__r8_read_call, text, admitte
 #' @noRd
 r8_write_call <- function(name, values) .Call(wrap__r8_write_call, name, values)
 
+#' `expression -> expression`: the argument `x` of a call as a message writes
+#' it: a name and a call as they are, with `<class>` in place of each data
+#' object, such as `<data.frame>` in a call that `do.call()` builds. Under
+#' `options(r8.show_values = FALSE)` every value that is the argument itself
+#' is written so.
+#' spec: R8/class-system#values-withheld
+#'
+#' @param x The argument's expression.
+#' @return A name or a call, or the value itself where a message shows it.
+#' @keywords internal
+#' @noRd
+r8_written_argument <- function(x) .Call(wrap__r8_written_argument, x)
+
 #' `r8as_civil()`: the civil date-times of `x`. A character vector reads as
 #' the texts of civil date-times (`civil::parse()`), and an
 #' `r8_civil_datetime` is returned as given, each without a zone. A `POSIXct`

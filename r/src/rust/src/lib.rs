@@ -61,6 +61,7 @@ extendr_module! {
     use alloc;
     use bench;
     use call;
+    use caller;
     use civil;
     use construct;
     use conversion;
@@ -97,6 +98,7 @@ extendr_module! {
     use alloc;
     use bench;
     use call;
+    use caller;
     use civil;
     use construct;
     use conversion;

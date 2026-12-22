@@ -1096,6 +1096,13 @@ pub fn caller_code(text: &str, lengths: &[usize]) -> Option<CallExpr> {
         .then(|| source(text))
 }
 
+/// The text of a data object of the class `class` in the caller's code, where
+/// a call that a program built holds the object itself: `<data.frame>`.
+/// spec: R8/class-system#values-withheld
+pub fn data_object(class: &str) -> String {
+    format!("<{class}>")
+}
+
 /// The items of a vector that a writer writes, each by `write`: every item of
 /// its code, and in its one-line text (`line`) the first
 /// [`crate::problem::LISTED`] of more items, then `and n more`

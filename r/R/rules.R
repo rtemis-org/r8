@@ -147,7 +147,9 @@
 #' `sum(p)`, and the failing elements `.x` of an `all()`. A field declared
 #' `field(..., sensitive = TRUE)` shows as `<sensitive>`, and
 #' `options(r8.show_values = FALSE)` hides the content of every value found in a
-#' refusal of a value, and leaves its length, dimensions, or kind. The
+#' refusal of a value, and leaves its length, dimensions, or kind. R itself
+#' keeps and prints the condition's `call`, which holds the data where
+#' `do.call()` builds the call; `conditionMessage()` gives R8's text alone. The
 #' condition's field
 #' `problems` is a data frame of the problems: `code`, `path`, `rule`,
 #' `message`, `rule_index` (the rule's position among its type's rules, from
@@ -1114,16 +1116,20 @@ deparsed <- function(e) {
 
 
 # %% deparse_one_line ----
-#' The text of a value or an expression, as R writes it, on one line
+#' The text of an argument of a call, as R writes it, on one line
 #'
-#' @param x The value or the expression.
+#' A data object that the call holds, as `do.call()` builds one, is written by
+#' its class: `<data.frame>` (`r8_written_argument()`).
+#'
+#' @param x The argument's expression.
 #'
 #' @return Character: One string.
 #'
 #' @keywords internal
 #' @noRd
 deparse_one_line <- function(x) {
-  paste(deparse(x, width.cutoff = 60L, nlines = 2L), collapse = " ")
+  text <- deparse(r8_written_argument(x), width.cutoff = 60L, nlines = 2L)
+  gsub("`(<[^`<>]+>)`", "\\1", paste(text, collapse = " "))
 } # /R8::deparse_one_line
 
 

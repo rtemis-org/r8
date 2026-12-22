@@ -13,15 +13,16 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
+use extendr_api::Result;
 use extendr_api::prelude::*;
 use extendr_ffi::{CAR, CDR, R_GetCurrentEnv, R_MissingArg, R_NilValue, SEXP, SEXPTYPE};
-use rtemis_r8::diagnostic::call::{CallExpr, caller_code, member, variable};
+use rtemis_r8::diagnostic::call::{CallExpr, caller_code, data_object, member, variable};
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::problem::r::r_member_object;
 use rtemis_r8::validate::ValueError;
 
 use crate::fieldtype::symbol_name;
-use crate::rview::{sexptype, string_elt, xlen};
+use crate::rview::{attr, is_null, sexptype, string_elt, sym_class, sym_names, xlen};
 
 thread_local! {
     static FRAMES: RefCell<Held<SEXP>> = const { RefCell::new(Held(Vec::new())) };
@@ -96,9 +97,125 @@ fn current() -> Option<SEXP> {
 /// `name`, a parameter of the function whose body runs -> the caller's
 /// expression of its argument as [`expression()`] reads it, or `None` where
 /// no body runs in the current frame, `name` is no parameter, or its argument
-/// is missing. spec: R8/cleanup#the-calls-of-suggestions
+/// is missing. A data object within the expression, such as the table of
+/// `r8sort(<table>, "v")` in a call that `bquote()` builds, is written by the
+/// parameter's name, `r8sort(x, "v")`, and so is a call whose function is such
+/// an object.
+/// spec: R8/cleanup#the-calls-of-suggestions
 pub(crate) fn argument(name: &str) -> Option<CallExpr> {
-    language(name).and_then(|e| expression(unsafe { e.get() }))
+    let e = language(name)?;
+    if of_object(unsafe { e.get() }) {
+        return None;
+    }
+    let e = without_data(&e, &|_| name.to_string(), &of_object).ok()?;
+    expression(unsafe { e.get() })
+}
+
+/// Whether the value `x` of an expression is a data object, which its text
+/// leaves out: any value but an atomic vector without a class, and under
+/// `options(r8.show_values = FALSE)` a vector that no literal of R's code
+/// gives, one with names or of another length than one.
+fn is_data(x: SEXP) -> bool {
+    match sexptype(x) {
+        SEXPTYPE::NILSXP | SEXPTYPE::SYMSXP | SEXPTYPE::LANGSXP => false,
+        SEXPTYPE::LGLSXP
+        | SEXPTYPE::INTSXP
+        | SEXPTYPE::REALSXP
+        | SEXPTYPE::CPLXSXP
+        | SEXPTYPE::STRSXP
+        | SEXPTYPE::RAWSXP => {
+            let named = !is_null(attr(x, sym_names()));
+            !is_null(attr(x, sym_class()))
+                || ((named || xlen(x) != 1) && crate::rview::hides_values())
+        }
+        _ => true,
+    }
+}
+
+/// Whether `x` is a call whose function is an object, which has no name to
+/// write.
+fn of_object(x: SEXP) -> bool {
+    sexptype(x) == SEXPTYPE::LANGSXP && is_data(unsafe { CAR(x) })
+}
+
+/// Whether the call `x` holds a data object ([`is_data()`]). Of `function(...)`
+/// the body alone is read, since R's parser puts its formals and its source
+/// reference in the call.
+fn holds_data(x: SEXP) -> bool {
+    (crate::params::pairs(x).into_iter().enumerate())
+        .filter(|(i, _)| is_read(x, *i))
+        .any(|(_, (_, e))| is_data(e) || (sexptype(e) == SEXPTYPE::LANGSXP && holds_data(e)))
+}
+
+/// Whether [`holds_data()`] reads the element `i` of the call `x`.
+fn is_read(x: SEXP, i: usize) -> bool {
+    i == 2 || !is_symbol(unsafe { CAR(x) }, "function")
+}
+
+/// `(expression, value -> name, call -> bool) -> expression`: the call `x`
+/// with the name that `name` gives in place of each data object that it holds
+/// ([`is_data()`]) and of each call within it that `whole` names; any other
+/// `x` as it is.
+/// spec: R8/class-system#values-withheld
+fn without_data(
+    x: &Robj,
+    name: &dyn Fn(SEXP) -> String,
+    whole: &dyn Fn(SEXP) -> bool,
+) -> Result<Robj> {
+    let call = unsafe { x.get() };
+    if sexptype(call) != SEXPTYPE::LANGSXP || !holds_data(call) {
+        return Ok(x.clone());
+    }
+    let pairs = crate::params::pairs(call).into_iter().enumerate();
+    let parts = pairs.map(|(i, (tag, e))| {
+        let part = unsafe { Robj::from_sexp(e) };
+        let part = match is_read(call, i) {
+            true if is_data(e) || whole(e) => Symbol::from_string(name(e)).into(),
+            true => without_data(&part, name, whole)?,
+            false => part,
+        };
+        Ok((tag, part))
+    });
+    call!(
+        "as.call",
+        List::from_pairs(parts.collect::<Result<Vec<_>>>()?)
+    )
+}
+
+/// `expression -> expression`: the argument `x` of a call as a message writes
+/// it: a name and a call as they are, with `<class>` in place of each data
+/// object, such as `<data.frame>` in a call that `do.call()` builds. Under
+/// `options(r8.show_values = FALSE)` every value that is the argument itself
+/// is written so.
+/// spec: R8/class-system#values-withheld
+///
+/// @param x The argument's expression.
+/// @return A name or a call, or the value itself where a message shows it.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_written_argument(x: Robj) -> Result<Robj> {
+    let class = |e: SEXP| {
+        let class = call!("class", unsafe { Robj::from_sexp(e) });
+        let first = class
+            .ok()
+            .and_then(|c| c.as_str_iter()?.next().map(str::to_string));
+        data_object(first.as_deref().unwrap_or("object"))
+    };
+    let e = unsafe { x.get() };
+    let value = !matches!(
+        sexptype(e),
+        SEXPTYPE::SYMSXP | SEXPTYPE::LANGSXP | SEXPTYPE::NILSXP
+    );
+    if is_data(e) || (value && crate::rview::hides_values()) {
+        return Ok(Symbol::from_string(class(e)).into());
+    }
+    without_data(&x, &class, &|_| false)
+}
+
+extendr_module! {
+    mod caller;
+    fn r8_written_argument;
 }
 
 /// The constructors of a column's type, each of which takes `na`.
@@ -119,8 +236,8 @@ const COLUMN_CONSTRUCTORS: [&str; 10] = [
 /// `na = TRUE`: the caller's own call of a type's constructor in a `list()`
 /// written in the call, `type_factor(levels = lv)`, with the argument added,
 /// `type_factor(levels = lv, na = TRUE)`; `None` for any other expression,
-/// such as `tys$site` and the value that `do.call()` gives, whose type the
-/// core writes in full. spec: R8/class-system#writes
+/// such as `tys$site`, the value that `do.call()` gives, and a call that holds
+/// a data object ([`is_data()`]), whose type the core writes in full. spec: R8/class-system#writes
 pub(crate) fn stated_type(column: &str) -> Option<CallExpr> {
     let types = language("types")?;
     let x = unsafe { types.get() };
@@ -129,7 +246,7 @@ pub(crate) fn stated_type(column: &str) -> Option<CallExpr> {
     }
     let elements = crate::params::pairs(unsafe { CDR(x) });
     let (_, e) = elements.into_iter().find(|(k, _)| k == column)?;
-    if sexptype(e) != SEXPTYPE::LANGSXP || !is_constructor(unsafe { CAR(e) }) {
+    if sexptype(e) != SEXPTYPE::LANGSXP || !is_constructor(unsafe { CAR(e) }) || holds_data(e) {
         return None;
     }
     let mut parts = vec![(String::new(), unsafe { Robj::from_sexp(CAR(e)) })];

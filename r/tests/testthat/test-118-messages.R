@@ -980,6 +980,81 @@ test_that("the problems of one kind in a vector are one group", {
   expect_identical(e$problems$where, c("x[1]", "x[2]"))
 })
 
+test_that("a call that a program builds shows no data object that it holds", {
+  x <- Raven(k = c("zq1", "zq1"), v = c(1, 2))
+  y <- Raven(k = c("zq1", "zq1"), w = c(1, 2))
+  marked <- declare_in("inl1", {
+    Keys <- new_table_type(
+      "Keys",
+      columns = list(
+        k = column(type_character(), sensitive = TRUE),
+        w = type_double()
+      )
+    )
+    Keys(k = c("zq1", "zq1"), w = c(1, 2))
+  })
+  f <- declare_in("inl2", {
+    new_function(
+      "f",
+      function(d = arg(type_table(columns = list(k = type_integer())))) d
+    )
+  })
+  message <- function(e) conditionMessage(expect_error(e, class = "r8_error"))
+  one <- "one_to_one"
+  op <- options(r8.show_values = NULL)
+  on.exit(options(op), add = TRUE)
+  for (hidden in c(FALSE, TRUE)) {
+    options(r8.show_values = if (hidden) FALSE)
+    # The other argument of a join holds the key's marked column, or the option
+    # withholds the values.
+    right <- if (hidden) y else marked
+    built <- list(
+      value = message(do.call(
+        r8join,
+        list(x, right, by = "k", relationship = one)
+      )),
+      call = message(eval(bquote(
+        r8join(
+          r8sort(.(x), "v"),
+          r8sort(.(right), "w"),
+          by = "k",
+          relationship = .(one)
+        )
+      ))),
+      extra = message(do.call(r8join, list(x, x, right, by = "k"))),
+      nested = message(eval(bquote(r8join(.(x), .(x), r8sort(.(right), "w"))))),
+      frame = message(do.call(r8sort, list(x, "v", as.data.frame(right))))
+    )
+    for (n in names(built)) {
+      expect_no_match(built[[n]], "structure(", fixed = TRUE, info = n)
+      expect_no_match(built[[n]], "zq1", fixed = TRUE, info = n)
+    }
+    expect_match(
+      built[["call"]],
+      "r8join(r8sort(x, \"v\"), y = r8sort(y, \"w\")",
+      fixed = TRUE
+    )
+    expect_match(built[["frame"]], "`<data.frame>`", fixed = TRUE)
+  }
+  # A call whose function is an object is written by the parameter's name in a
+  # suggestion, and with the function's class as an unmatched argument.
+  whole <- message(eval(bquote(
+    r8join(.(r8sort)(.(x), "v"), y, by = "k", relationship = "one_to_one")
+  )))
+  expect_match(whole, "r8join(x, y = y,", fixed = TRUE)
+  extra <- message(eval(bquote(r8sort(x, "v", .(r8sort)(.(y), "w")))))
+  expect_match(extra, "`<function>(<", fixed = TRUE)
+  # Under the option, a value is no code: its class is written.
+  expect_no_match(message(do.call(r8sort, list(x, "v", "zq1"))), "zq1")
+  expect_no_match(message(do.call(r8sort, list(x, "v", c(zq1 = 1)))), "zq1")
+  expect_no_match(message(do.call(f, list(y))), "zq1")
+  expect_no_match(message(do.call(r8call_to_json, list(y))), "zq1")
+  # A name and a call that the caller wrote stay.
+  expect_match(message(r8sort(x, "v", c(a, b))), "`c(a, b)`", fixed = TRUE)
+  options(r8.show_values = NULL)
+  expect_match(message(r8sort(x, "v", 2)), "`2`", fixed = TRUE)
+})
+
 test_that("a warning is a key and facts, which the binding words", {
   expect_identical(
     r8_message(
