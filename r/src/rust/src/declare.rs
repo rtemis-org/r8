@@ -597,6 +597,11 @@ pub(crate) fn position_string(p: &rtemis_r8::ir::TypeRef) -> String {
     }
 }
 
+/// The IR of a position as R lists (`irser`).
+pub(crate) fn position_ir(p: &rtemis_r8::ir::TypeRef) -> Result<Robj> {
+    crate::irser::to_r(p).map_err(|e| fail(e.to_string()))
+}
+
 /// The positions of an impl as text (`position_string()`).
 fn tuple_strings(imp: &rtemis_r8::ir::ImplDef, arity: usize) -> Vec<String> {
     rtemis_r8::ir::dispatch::positions(imp, arity)
@@ -772,8 +777,7 @@ fn r8_position_of_field_type(x: Robj) -> Result<Robj> {
         Err(NoPosition::Other) => return Ok(Robj::from(())),
     };
     let key = position_string(&p);
-    let ir = crate::irser::to_r(&p).map_err(|e| fail(e.to_string()))?;
-    Ok(list!(key = key, ir = ir).into())
+    Ok(list!(key = key, ir = position_ir(&p)?).into())
 }
 
 /// The classes of R, without a package, whose objects a field type states

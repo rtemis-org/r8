@@ -86,7 +86,7 @@
 6	r/src/rust/src/call.rs
 10	r/src/rust/src/construct.rs
 11	r/src/rust/src/corpus.rs
-28	r/src/rust/src/declare.rs
+27	r/src/rust/src/declare.rs
 1	r/src/rust/src/diagnostic.rs
 63	r/src/rust/src/errors.rs
 80	r/src/rust/src/exports.rs

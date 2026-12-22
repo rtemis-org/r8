@@ -8,7 +8,7 @@ use extendr_ffi::SEXP;
 use rtemis_r8::ir::build::{
     HostClassSpec, PositionSpec, S7Class, checked_host_class, positions, s7_host_class,
 };
-use rtemis_r8::ir::{BaseShape, ClassSystem, FieldType, TypeRef};
+use rtemis_r8::ir::{BaseShape, ClassSystem, FieldType};
 
 use crate::builders::{Raised, refused_call};
 use crate::reader::{entries, is_true, member, names_of, one_string, type_object_name};
@@ -150,10 +150,8 @@ fn r8_positions(types: Robj, dispatch: Robj, label: &str) -> extendr_api::Result
         Err(e) => return Ok(refused_call("", &[e], &Raised::new())),
     };
     let key: Vec<String> = named.iter().map(crate::declare::position_string).collect();
-    let ir = named
-        .iter()
-        .map(|p: &TypeRef| crate::irser::to_r(p).map_err(|e| Error::Other(e.to_string())))
-        .collect::<extendr_api::Result<Vec<Robj>>>()?;
+    let ir = named.iter().map(crate::declare::position_ir);
+    let ir = ir.collect::<extendr_api::Result<Vec<Robj>>>()?;
     Ok(list!(key = key, ir = List::from_values(ir)).into())
 }
 
