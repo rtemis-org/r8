@@ -2310,12 +2310,25 @@ r8_declare <- function(kind, name, description, version, tag, members, rules, na
 #' @noRd
 r8_ft_table <- function(columns, open, rules) .Call(wrap__r8_ft_table, columns, open, rules)
 
-#' The canonical JSON text of the default `x` of a field of type `type`, the
-#' document form of its literal, or `""` when `x` is not a default of that
-#' type.
+#' The JSON text of the default whose document form is `form`, of a field of
+#' type `type`, in R8's JSON form, which `json_ir()` reads back to the same
+#' literal: an integer where no declared type decides a number's kind as
+#' `{"$integer": n}`; `""` where `form` is no value of the type. The defaults
+#' of the types of the exports table `ptr` read by those types
+#' (`render_lookup()`).
+#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 #' @keywords internal
 #' @noRd
-r8_default_canonical <- function(x, type) .Call(wrap__r8_default_canonical, x, type)
+r8_default_canonical <- function(form, type, ptr, ns) .Call(wrap__r8_default_canonical, form, type, ptr, ns)
+
+#' Whether two defaults of a field of type `type` are one literal (`==`):
+#' `a`, an R value as `field(default = )` reads it where `value` is `TRUE`, or
+#' a document form, and `b`, a document form, as `r8_exports_document()` gives
+#' them. `NA` where either is no value of the type.
+#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+#' @keywords internal
+#' @noRd
+r8_default_same <- function(a, b, type, value, ptr, ns) .Call(wrap__r8_default_same, a, b, type, value, ptr, ns)
 
 #' The rows of a table held against rules, against a table type, or against both:
 #' the type's columns and rules, then the rules given.

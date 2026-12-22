@@ -110,6 +110,7 @@ r8document_rust <- function(..., path = ".", check = FALSE) {
   }
   unwrap(r8_exports_unspellable(ptr, namespace))
   doc <- r8_exports_document(ptr, namespace)
+  .r8_render_refs[["ptr"]] <- ptr
   .r8_render_refs[["map"]] <- c(
     foreign_refs(doc, path),
     replacement_refs(doc[["traits"]], namespace)
@@ -124,6 +125,7 @@ r8document_rust <- function(..., path = ".", check = FALSE) {
   )
   on.exit(
     {
+      .r8_render_refs[["ptr"]] <- NULL
       .r8_render_refs[["map"]] <- NULL
       .r8_render_refs[["types"]] <- NULL
     },
@@ -569,8 +571,11 @@ render_extends <- function(t, ns) {
     parent[["fields"]],
     vapply(parent[["fields"]], function(f) f[["name"]], character(1))
   )
-  default_ir <- function(f) {
-    if (is.null(f[["default"]])) "" else canonical_ir(f[["default"]])
+  same_default <- function(f, p) {
+    if (is.null(f[["default"]]) || is.null(p[["default"]])) {
+      return(is.null(f[["default"]]) && is.null(p[["default"]]))
+    }
+    isTRUE(default_same(f[["default"]], p[["default"]], f[["type"]], ns))
   }
   defaults <- character()
   for (f in t[["fields"]]) {
@@ -591,7 +596,7 @@ render_extends <- function(t, ns) {
         field = f[["name"]]
       )
     }
-    if (!identical(default_ir(f), default_ir(p))) {
+    if (!same_default(f, p)) {
       defaults <- c(
         defaults,
         paste0(
@@ -1482,11 +1487,12 @@ braced_branches <- function(text) {
 #'
 #' Logical, integer, double, and character values, vectors of them, and the unit
 #' variants of an enum of the namespace render as R values; the R value of a
-#' scalar or a vector is kept when its JSON form as a default is the same
-#' canonical JSON. Every other default renders as `R8::json_ir()` of the
-#' document form of the default by its type, which writes an integer of a value
-#' of `type_semi_structured()` as `{"$integer": n}`, or, for a type outside the
-#' registry, of its JSON text.
+#' scalar or a vector is kept when it reads as the same literal of the field's
+#' type (`r8_default_same()`). Every other default renders as `R8::json_ir()` of
+#' its document form in R8's JSON form, which writes an integer where no
+#' declared type decides a number's kind as `{"$integer": n}`
+#' (`r8_default_canonical()`), each read against the registry and the types of
+#' the exports table that `r8document_rust()` renders.
 #' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 #'
 #' @param x The default, as `r8_exports_document()` returns it.
@@ -1498,7 +1504,6 @@ braced_branches <- function(text) {
 #' @keywords internal
 #' @noRd
 render_default <- function(x, type, ns) {
-  target <- canonical_ir(x)
   base <- if (identical(type[["kind"]], "option")) type[["inner"]] else type
   kind <- base[["kind"]]
   scalar <- function(v, k) {
@@ -1528,28 +1533,32 @@ render_default <- function(x, type, ns) {
   }
   if (!is.null(text) && !identical(kind, "named")) {
     value <- eval(parse(text = text, keep.source = FALSE)[[1L]], baseenv())
-    if (!identical(r8_default_canonical(value, type), target)) {
+    if (!isTRUE(default_same(value, x, type, ns, value = TRUE))) {
       text <- NULL
     }
   }
-  json <- if (is.null(text)) r8_default_canonical(x, type) else ""
-  text %||% render_json_ir(if (nzchar(json)) json else r8_ir_json(x))
+  text %||%
+    render_json_ir(r8_default_canonical(x, type, .r8_render_refs[["ptr"]], ns))
 } # /R8::render_default
 
 
-# %% canonical_ir ----
-#' The canonical JSON text of an IR value
+# %% default_same ----
+#' Whether two defaults of a field are one literal of its type
 #'
-#' @param x An IR value, as `r8_exports_document()` returns it or an R declaration
-#'   builds it.
+#' @param a The R value of a default where `value`, or a default as
+#'   `r8_exports_document()` returns it.
+#' @param b A default as `r8_exports_document()` returns it.
+#' @param type List: The field's IR type.
+#' @param ns Character: The namespace.
+#' @param value Logical: `a` is an R value.
 #'
-#' @return Character.
+#' @return Logical: `NA` where either is no value of the type.
 #'
 #' @keywords internal
 #' @noRd
-canonical_ir <- function(x) {
-  r8_canonical_json(r8_ir_json(x))
-} # /R8::canonical_ir
+default_same <- function(a, b, type, ns, value = FALSE) {
+  r8_default_same(a, b, type, value, .r8_render_refs[["ptr"]], ns)
+} # /R8::default_same
 
 
 # %% render_json_ir ----

@@ -544,6 +544,21 @@ fn record_document(ptr: &Robj, ns: &str, traits: bool) -> Result<IrDocument> {
     })
 }
 
+/// The lookup of the defaults of a declaration that `r8document_rust()`
+/// renders: the registry, with the types of the record of the exports table
+/// `ptr` in the namespace `ns` where `ptr` is not `NULL`.
+pub(crate) fn render_lookup(ptr: &Robj, ns: &str) -> Result<rtemis_r8::rules::DocumentSet> {
+    let reg = crate::declare::snapshot()?;
+    let mut lookup = rtemis_r8::rules::DocumentSet::clone(&reg);
+    if !ptr.is_null() {
+        let doc = record_document(ptr, ns, false)?;
+        for t in doc.types {
+            lookup.put_type(&doc.namespace, t);
+        }
+    }
+    Ok(lookup)
+}
+
 /// The IR document of the declarations of an exports table's record,
 /// as the R lists the declaration functions build.
 ///

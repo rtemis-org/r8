@@ -8,17 +8,24 @@
 # declares types in R, renders their IR, declares the rendering again in the
 # same namespace, and compares the IR: the round trip from IR to R to IR.
 
+# The JSON text of the IR document of the declarations `types` and `traits`,
+# each its IR, in the namespace `ns`, which `r8_ir_same()` reads.
+ir_document <- function(ns, types = list(), traits = list()) {
+  R8:::r8_ir_json(list(
+    `$ir` = 1L,
+    namespace = ns,
+    types = unname(types),
+    traits = unname(traits)
+  ))
+}
+
 # Renders the declarations of `types` (in order) from their IR, declares the
-# rendering in `ns`, with the objects of `traits`, by name, in reach, and returns
-# the canonical IR before and after.
+# rendering in `ns`, with the objects of `traits`, by name, in reach, and
+# returns whether the IR after reads to the same declarations as the IR before
+# (`r8_ir_same()`), with the rendered lines.
 round_trip <- function(ns, types, traits = list()) {
-  before <- vapply(
-    types,
-    function(t) R8:::canonical_ir(R8:::type_ir(t)),
-    character(1)
-  )
-  lines <- unlist(lapply(types, function(t) {
-    ir <- R8:::type_ir(t)
+  before <- lapply(types, R8:::type_ir)
+  lines <- unlist(lapply(before, function(ir) {
     if (ir[["kind"]] == "struct") {
       R8:::render_struct(ir, ns, rust_stored = FALSE)
     } else {
@@ -30,15 +37,11 @@ round_trip <- function(ns, types, traits = list()) {
   op <- options(r8.namespace = ns)
   on.exit(options(op))
   eval(parse(text = text, keep.source = FALSE), envir = env)
-  after <- vapply(
-    types,
-    function(t) {
-      name <- R8:::type_ir(t)[["name"]]
-      R8:::canonical_ir(R8:::type_ir(env[[name]]))
-    },
-    character(1)
+  after <- lapply(before, function(ir) R8:::type_ir(env[[ir[["name"]]]]))
+  list(
+    same = R8:::r8_ir_same(ir_document(ns, before), ir_document(ns, after)),
+    text = text
   )
-  list(before = unname(before), after = unname(after), text = text)
 }
 
 test_that("every field type renders as R that declares the same IR", {
@@ -118,9 +121,8 @@ test_that("every field type renders as R that declares the same IR", {
     list(P, K, S)
   })
   rt <- round_trip("gen_types", types)
-  expect_identical(
-    rt[["after"]],
-    rt[["before"]],
+  expect_true(
+    rt[["same"]],
     info = paste(rt[["text"]], collapse = "\n")
   )
 })
@@ -156,9 +158,8 @@ test_that("a struct that extends another renders with its own members", {
     list(Range, Window, Pane, Plain)
   })
   rt <- round_trip("gen_extends", types)
-  expect_identical(
-    rt[["after"]],
-    rt[["before"]],
+  expect_true(
+    rt[["same"]],
     info = paste(rt[["text"]], collapse = "\n")
   )
   text <- paste(rt[["text"]], collapse = "\n")
@@ -201,7 +202,7 @@ test_that("a field of any implementor of a trait renders as type_dyn()", {
   })
   traits <- stats::setNames(ns[["traits"]], c("Figure", "width"))
   rt <- round_trip("gen_dyn", ns[["types"]], traits)
-  expect_identical(rt[["after"]], rt[["before"]])
+  expect_true(rt[["same"]])
   text <- paste(rt[["text"]], collapse = "\n")
   expect_match(text, "R8::type_dyn(Figure)", fixed = TRUE)
   expect_match(text, "R8::type_option(R8::type_dyn(width))", fixed = TRUE)
@@ -283,9 +284,11 @@ test_that("a trait and a generic render as R that declares the same IR", {
   on.exit(options(op))
   eval(parse(text = text, keep.source = FALSE), envir = env)
   after <- lapply(traits[["names"]], ir_of)
-  expect_identical(
-    vapply(after, R8:::canonical_ir, ""),
-    vapply(before, R8:::canonical_ir, ""),
+  expect_true(
+    R8:::r8_ir_same(
+      ir_document("gen_traits", traits = before),
+      ir_document("gen_traits", traits = after)
+    ),
     info = paste(text, collapse = "\n")
   )
   code <- paste(text, collapse = "\n")
@@ -432,9 +435,8 @@ test_that("field facts, defaults, and rules render as R that declares the same I
     list(K, P, S)
   })
   rt <- round_trip("gen_facts", types)
-  expect_identical(
-    rt[["after"]],
-    rt[["before"]],
+  expect_true(
+    rt[["same"]],
     info = paste(rt[["text"]], collapse = "\n")
   )
   text <- paste(rt[["text"]], collapse = "\n")
@@ -444,7 +446,7 @@ test_that("field facts, defaults, and rules render as R that declares the same I
   expect_match(text, "when = is_variant(k, \"Poly\")", fixed = TRUE)
   expect_match(
     text,
-    "default = R8::json_ir('{\"x\":0.0,\"y\":0.0}')",
+    "default = R8::json_ir('{\"x\":0,\"y\":0}')",
     fixed = TRUE
   )
   expect_match(text, "`&&`(n > 0, n < 9, name != \"\")", fixed = TRUE)

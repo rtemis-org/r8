@@ -642,22 +642,68 @@ fn r8_ft_table(columns: Robj, open: Robj, rules: Robj) -> extendr_api::Result<Ro
     })
 }
 
-/// The canonical JSON text of the default `x` of a field of type `type`, the
-/// document form of its literal, or `""` when `x` is not a default of that
-/// type.
+/// The literal of the default whose document form, as `r8_exports_document()`
+/// gives it, is `form`, of a field of type `ty`.
+fn literal_of_form(form: Robj, ty: &FieldType, lookup: &dyn TypeLookup) -> Option<Literal> {
+    let tree: rtemis_r8::tree::Tree = crate::irde::from_r(unsafe { form.get() }).ok()?;
+    Literal::from_tree(&tree, ty, lookup).ok()
+}
+
+/// The JSON text of the default whose document form is `form`, of a field of
+/// type `type`, in R8's JSON form, which `json_ir()` reads back to the same
+/// literal: an integer where no declared type decides a number's kind as
+/// `{"$integer": n}`; `""` where `form` is no value of the type. The defaults
+/// of the types of the exports table `ptr` read by those types
+/// (`render_lookup()`).
+/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_default_canonical(x: Robj, r#type: Robj) -> extendr_api::Result<String> {
-    let snapshot = crate::declare::snapshot()?;
+fn r8_default_canonical(
+    form: Robj,
+    r#type: Robj,
+    ptr: Robj,
+    ns: crate::utf8::Utf8,
+) -> extendr_api::Result<String> {
+    let lookup = crate::exports::render_lookup(&ptr, &ns)?;
     let Ok(ty) = crate::irde::from_r::<FieldType>(unsafe { r#type.get() }) else {
         return Ok(String::new());
     };
-    Ok(default_value(unsafe { x.get() }, &ty, &*snapshot, "", "")
-        .ok()
-        .and_then(|l| l.to_tree(&ty, &*snapshot).ok())
+    Ok(literal_of_form(form, &ty, &lookup)
+        .and_then(|l| l.to_tree(&ty, &lookup).ok())
         .map(|t| rtemis_r8::canonical::canonical_text(&t.to_value()))
         .unwrap_or_default())
+}
+
+/// Whether two defaults of a field of type `type` are one literal (`==`):
+/// `a`, an R value as `field(default = )` reads it where `value` is `TRUE`, or
+/// a document form, and `b`, a document form, as `r8_exports_document()` gives
+/// them. `NA` where either is no value of the type.
+/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_default_same(
+    a: Robj,
+    b: Robj,
+    r#type: Robj,
+    value: bool,
+    ptr: Robj,
+    ns: crate::utf8::Utf8,
+) -> extendr_api::Result<Rbool> {
+    let lookup = crate::exports::render_lookup(&ptr, &ns)?;
+    let Ok(ty) = crate::irde::from_r::<FieldType>(unsafe { r#type.get() }) else {
+        return Ok(Rbool::na());
+    };
+    let a = if value {
+        default_value(unsafe { a.get() }, &ty, &lookup, "", "").ok()
+    } else {
+        literal_of_form(a, &ty, &lookup)
+    };
+    Ok(match (a, literal_of_form(b, &ty, &lookup)) {
+        (Some(a), Some(b)) => Rbool::from(a == b),
+        _ => Rbool::na(),
+    })
 }
 
 /// The required fields of `new_trait(required_fields = )`: each a field type,
@@ -835,4 +881,5 @@ extendr_module! {
     fn r8_declare;
     fn r8_ft_table;
     fn r8_default_canonical;
+    fn r8_default_same;
 }
