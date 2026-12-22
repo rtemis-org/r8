@@ -6,8 +6,9 @@
 // rust/crates/rtemis-r8/src/canonical.rs, rust/crates/rtemis-r8/src/identity.rs,
 // rust/crates/rtemis-r8/src/plan/hash.rs, and rust/crates/rtemis-r8/src/hash.rs.
 // It fills the `expect` of every `canonical`, `hash`, `identity`, and
-// `plan_hash` case of the suites given, the `hash` of each expected result table
-// (`expect.value`), and, for each `document_read` case, the hashes of
+// `plan_hash` case of the suites given, the `plan_hash` of the plan of each
+// `plan` case and of each `join` case without an ordered match, the `hash` of
+// each expected result table (`expect.value`), and, for each `document_read` case, the hashes of
 // `$declarations` in its text and the hash of a valid case's value, which the
 // runners then compare with their own results.
 //
@@ -18,7 +19,7 @@
 // second reading that keeps each number's source text, so that a number keeps
 // the text it was written with, such as `10.0`.
 //
-// Run: node conformance/tools/reference-canonical.mjs conformance/canonical/*.json conformance/hash/*.json conformance/identity/*.json conformance/plan/plan.json conformance/table/*.json conformance/document/*.json
+// Run: node conformance/tools/reference-canonical.mjs conformance/canonical/*.json conformance/hash/*.json conformance/identity/*.json conformance/plan/plan.json conformance/join/join.json conformance/table/*.json conformance/document/*.json
 // Round trips: node conformance/tools/reference-canonical.mjs --round-trip
 
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -826,6 +827,65 @@ function planPreimage(input, find, docs) {
   return w.done();
 }
 
+// The columns that the entries of a `plan` case compute, each its name and its
+// expression: an entry with `each` of named columns computes one column for
+// each, whose name it takes, and any other entry the column of its name.
+function computed(entries) {
+  const each = (e) => {
+    if (Array.isArray(e)) return e.map(each).find((x) => x !== undefined);
+    if (e === null || typeof e !== "object") return undefined;
+    if (e.each !== undefined) return e.each;
+    return each(Object.values(e));
+  };
+  const at = (e, column) => {
+    if (Array.isArray(e)) return e.map((x) => at(x, column));
+    if (e === null || typeof e !== "object") return e;
+    if (e.each !== undefined) return { val: [column] };
+    return Object.fromEntries(Object.entries(e).map(([k, x]) => [k, at(x, column)]));
+  };
+  return entries.flatMap(({ name, expr }) => {
+    const selected = each(expr);
+    if (selected === undefined) return [{ column: name, expr }];
+    const [form, columns] = selected;
+    if (form !== "names") throw new Error(`an \`each\` of the form ${form}`);
+    return columns.map((c) => ({ column: c, expr: at(expr, c) }));
+  });
+}
+
+// The typed functions that the expression `e` calls.
+function called(e) {
+  if (e === null || typeof e !== "object") return [];
+  const inner = Object.values(e).flatMap(called);
+  return e.call === undefined ? inner : [e.call[0], ...inner];
+}
+
+// The input of the plan hash of the call that a `plan` or a `join` case
+// states, with the defaults of its options (conformance/README.md); `null`
+// for a join with an ordered match.
+function planInput(c, docs) {
+  const o = c.options;
+  if (c.op === "plan" && o.typed !== undefined) return { function: o.function, kind: "list", typed: o.typed };
+  if (c.op === "plan") {
+    const expressions = computed(o.entries);
+    return {
+      function: o.function, kind: "table", table: c.type, by: o.by ?? [], summary: o.summary ?? true,
+      expressions, functions: expressions.flatMap((e) => called(e.expr)),
+    };
+  }
+  if (["asof", "point", "point_y", "endpoints", "endpoints_y", "bounds"].some((k) => o[k] !== undefined)) return null;
+  const names = (q) => declared(docs, "types", q).columns.map((x) => x.name);
+  const by = o.by ?? names(c.type).filter((n) => names(o.type_y).includes(n));
+  return {
+    function: "R8::join", kind: "join", x: c.type, y: o.type_y, by, by_y: o.by_y ?? by,
+    how: o.how ?? "left", relationship: o.relationship ?? "many_to_one", must_match: o.must_match ?? "none",
+    suffix_y: o.suffix_y ?? null, ordered: null,
+  };
+}
+
+// The plans within the expectation `v`: each object with `plan_hash`.
+const plansOf = (v) => v === null || typeof v !== "object" ? []
+  : [...(v.plan_hash === undefined ? [] : [v]), ...Object.values(v).flatMap(plansOf)];
+
 // ------------------------------------------------------------------ files
 
 // JSON.stringify(v, null, 2), each `Num` written as its source text.
@@ -914,6 +974,13 @@ for (const path of process.argv.slice(2)) {
     if (c.op === "plan_hash") {
       const p = planPreimage(c.input, find, docs);
       e.expect = { preimage: p.toString("hex"), hash: sha256(p) };
+    }
+    if (c.op === "plan" || c.op === "join") {
+      const input = plansOf(c.expect).length > 0 ? planInput(c, docs) : null;
+      if (input !== null) {
+        const h = sha256(planPreimage(input, find, docs));
+        plansOf(e.expect).forEach((p) => { p.plan_hash = h; });
+      }
     }
     if (c.op === "document_read") {
       const { text, expect } = documentRead(c, find, hash);
