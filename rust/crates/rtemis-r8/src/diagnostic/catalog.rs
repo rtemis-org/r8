@@ -258,7 +258,6 @@ pub static ENTRIES: &[Entry] = &[
     record("impl_targets_for_one", Declaration, Severity::Error),
     record("impl_targets_invalid", Declaration, Severity::Error),
     record("impl_trait_unregistered", Declaration, Severity::Error),
-    record("impl_type_invalid", Declaration, Severity::Error),
     record("impl_types_count", Declaration, Severity::Error),
     record("impl_without_type", Declaration, Severity::Error),
     record("implement_follows_dim", Declaration, Severity::Error),

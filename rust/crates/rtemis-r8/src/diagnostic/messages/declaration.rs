@@ -444,20 +444,6 @@ messages! {
         m.n_types
     );
 
-    /// The type of an impl is neither a type object, a class, nor a list of
-    /// them.
-    ImplTypeInvalid = "impl_type_invalid" {
-        /// The trait method's name.
-        name: String,
-        /// Its dispatched arguments.
-        dispatch: Vec<String>,
-    }
-    |m, s| format!(
-        "`type` is an R8 type object or a class, or a list of them, one per dispatched argument of `{}` ({}).",
-        m.name,
-        m.dispatch.join(", ")
-    );
-
     /// An impl defines methods that its trait does not declare.
     UnknownImplMethod = "unknown_impl_method" {
         /// The methods that the trait does not declare.
