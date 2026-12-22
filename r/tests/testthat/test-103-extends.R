@@ -91,6 +91,16 @@ test_that("extends and defaults refuse what a child cannot declare", {
       new_struct("B", extends = A, defaults = list(a = 1, a = 2)),
       class = "r8_error_members_named_twice"
     )
+    # Without its default, a field that admits NA is required as well.
+    e <- expect_error(
+      new_struct("B", extends = A, defaults = list(o = NULL)),
+      class = "r8_error_declaration_failed"
+    )
+    expect_match(
+      conditionMessage(e),
+      "`o` is required without a default, so that a child removes none; its default in the child is `NA` or another value of its type. [default_removed",
+      fixed = TRUE
+    )
     B <- new_struct("B", extends = A, defaults = list(o = NA))
     expect_identical(B()$o, NA_real_)
     expect_identical(formals(B)$o, NA_real_)

@@ -405,6 +405,37 @@ pub fn field_default(d: Option<Box<Literal>>, ty: &FieldType) -> Option<Box<Lite
     })
 }
 
+/// The refusal of R's `NULL` as the default of the field `field` of type
+/// `ty`, declared at `path` (`default_null`): `NULL` is a value of an option of
+/// a type other than a scalar, where it is no default
+/// ([`field_default`]), of `type_semi_structured()`, and of a class of a host;
+/// `None` for these. The refusal at a type whose option is `optional(T)` names
+/// that option, except for a column (`in_table`), whose cells alone may be
+/// missing. spec: R8/class-system#typed-literals
+pub fn field_default_null(
+    ty: &FieldType,
+    field: &str,
+    path: &str,
+    in_table: bool,
+) -> Option<DeclError> {
+    let missing = match ty {
+        FieldType::Option { inner } if inner.is_scalar() => true,
+        FieldType::Option { .. } | FieldType::SemiStructured | FieldType::HostClass { .. } => {
+            return None;
+        }
+        _ => false,
+    };
+    Some(DeclError::of_kind(
+        path,
+        K::DefaultNull {
+            param: field.to_string(),
+            ty: super::notation::notation(ty),
+            missing,
+            whole: (!missing && !ty.is_scalar() && !in_table).then(|| Box::new(ty.clone())),
+        },
+    ))
+}
+
 /// A field that every implementor of a trait has: a struct field of this
 /// name whose type fits `ty` ([`super::fit::fits`]).
 #[derive(Debug, Clone, PartialEq)]
@@ -701,6 +732,8 @@ pub fn null_default(
                 K::DefaultNull {
                     param: param.to_string(),
                     ty: super::notation::notation(ty),
+                    missing: true,
+                    whole: None,
                 },
             ))
         }

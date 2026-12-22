@@ -34,7 +34,8 @@
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
 #' @param default Optional: The default value, used when the field is absent: a
-#'   value of the type, or `NA` where the type has `na = TRUE`.
+#'   value of the type, or `NA` where the type has `na = TRUE`. `NULL` is
+#'   refused for a type that does not admit it (`default_null`).
 #' @param description Character: What the field holds.
 #' @param sensitive Logical: Withhold the value in prints, in messages, and in
 #'   the problems of a refusal or a report, which show `<sensitive>` in its
@@ -560,8 +561,10 @@ check_copied_parts <- function(
 #'   own `rules`; its values belong to the parent's class, and impls of the
 #'   parent apply to them where the child has none.
 #' @param defaults Named list: The child's defaults of inherited fields, by
-#'   field name. `NULL` removes the default of a field that admits an
-#'   absent value.
+#'   field name: a value of the field's type, or `NA` where the type has
+#'   `na = TRUE`. `NULL` removes the default of a field of [optional()], and is
+#'   refused for a field that is required without a default
+#'   (`default_removed`).
 #' @param storage Character \{"r", "rust"\}: Where values hold their fields.
 #'   `"rust"`: a Rust-stored type, whose values the codec in the package's
 #'   compiled exports builds and holds. Its constructor signals

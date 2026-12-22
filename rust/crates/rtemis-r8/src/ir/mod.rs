@@ -42,8 +42,8 @@ pub use decl::{
     BaseElement, BaseShape, ClassSystem, Column, ColumnDef, CopySource, EnumDef, FieldDef,
     FunctionDef, HostDefault, ImplDef, ImplMethod, MethodDef, NullArgument, Param, ParamDef,
     RequiredField, ReturnType, RuleDef, SelfMarker, StructDef, TableDef, TraitDef, TypeRef, Typed,
-    TypedImplMethod, VariantDef, VariantKind, copy_refusal, field_default, like_columns,
-    null_default, same_rules,
+    TypedImplMethod, VariantDef, VariantKind, copy_refusal, field_default, field_default_null,
+    like_columns, null_default, same_rules,
 };
 pub use document::{IR_VERSION, IrDocument, ReadError, TypeDef};
 pub use double::{ConstantError, Double};

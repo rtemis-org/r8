@@ -425,11 +425,13 @@ fn a_subtype_field_admits_the_struct_and_its_descendants() {
 }
 
 #[test]
-fn a_child_removes_the_default_of_an_option_field_only() {
+fn a_child_removes_the_default_only_of_a_field_that_a_value_may_omit() {
     let a = st(
         json!({"kind": "struct", "name": "A", "version": 1, "fields": [
-            {"name": "o", "type": {"kind": "option", "inner": {"kind": "double"}}, "default": 1},
-            {"name": "d", "type": {"kind": "double"}, "default": 1}
+            {"name": "o", "type": {"kind": "option", "inner": {"kind": "vec", "element": {"kind": "double"}}},
+             "default": [1]},
+            {"name": "d", "type": {"kind": "double"}, "default": 1},
+            {"name": "s", "type": {"kind": "option", "inner": {"kind": "double"}}, "default": 1}
         ]}),
     );
     let change = |n: &str| InheritedChange {
@@ -445,16 +447,29 @@ fn a_child_removes_the_default_of_an_option_field_only() {
     let r = registry_of(vec![a.clone(), c]);
     assert!(r.stale_types().is_empty());
     let mut d = own();
-    let errors = extend(&mut d, &q("ns::A"), &a, &[change("d"), change("d")]).unwrap_err();
+    let errors = extend(
+        &mut d,
+        &q("ns::A"),
+        &a,
+        &[change("d"), change("s"), change("d")],
+    )
+    .unwrap_err();
     let codes: Vec<_> = errors.iter().map(|e| e.code).collect();
     assert_eq!(
         codes,
-        ["default_removed", "default_removed", "duplicate_field"]
+        [
+            "default_removed",
+            "default_removed",
+            "default_removed",
+            "duplicate_field"
+        ]
     );
-    // A lowered child that drops a required field's default disagrees.
-    let mut e = own();
-    extend(&mut e, &q("ns::A"), &a, &[]).unwrap();
-    e.fields[1].default = None;
-    let r = registry_of(vec![a]);
-    assert_eq!(codes_of(&r, e), ["extends_field_changed"]);
+    // A lowered child that lacks the default of such a field disagrees.
+    for i in [1, 2] {
+        let mut e = own();
+        extend(&mut e, &q("ns::A"), &a, &[]).unwrap();
+        e.fields[i].default = None;
+        let r = registry_of(vec![a.clone()]);
+        assert_eq!(codes_of(&r, e), ["extends_field_changed"]);
+    }
 }

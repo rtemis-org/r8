@@ -154,11 +154,19 @@ fn field_def(
     }
     let ty = field_type(member(x, "type")).map_err(|e| DeclError::of_build(type_path, e))?;
     let d = member(x, "default");
-    // `NA` is the default of a field of an option of a scalar type, and a
-    // `NULL` is no default (`rtemis_r8::ir::field_default()`).
-    let default = if is_true(member(x, "has_default")) && !is_null(d) {
-        let d = default_value(d, &ty, lookup, &format!("{path}/default"), n.as_str())?;
-        rtemis_r8::ir::field_default(Some(Box::new(d)), &ty)
+    // `NA` is the default of a field of an option of a scalar type; `NULL`
+    // is no default of a type that admits it, and refused at another
+    // (`rtemis_r8::ir::field_default_null()`).
+    let default = if is_true(member(x, "has_default")) {
+        let at = format!("{path}/default");
+        if !is_null(d) {
+            let d = default_value(d, &ty, lookup, &at, n.as_str())?;
+            rtemis_r8::ir::field_default(Some(Box::new(d)), &ty)
+        } else if let Some(e) = rtemis_r8::ir::field_default_null(&ty, n.as_str(), &at, in_table) {
+            return Err(e);
+        } else {
+            None
+        }
     } else {
         None
     };
@@ -603,7 +611,7 @@ fn extend(
         let n = name(&n, &path)?;
         let default = match p.fields.iter().find(|f| f.name == n) {
             // `NULL` removes the default, which the lowering admits for a
-            // field of an option only.
+            // field that is not required without one.
             Some(_) if is_null(x) => Some(None),
             Some(f) => Some(Some(Box::new(default_value(
                 x,

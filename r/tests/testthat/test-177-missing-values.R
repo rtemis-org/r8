@@ -149,6 +149,63 @@ test_that("a field that admits NA is given unless it has a default, compute, or 
   expect_identical(r8read(file, verbosity = 0L), x)
 })
 
+test_that("NULL is refused as the default of a field whose type does not admit it", {
+  for (type in list(
+    type_double(),
+    type_double(na = TRUE),
+    type_vec(type_double()),
+    type_factor(c("a", "b"), na = TRUE)
+  )) {
+    e <- expect_error(
+      declare_in(
+        "miss1d",
+        new_struct("D", fields = list(x = field(type, default = NULL)))
+      ),
+      class = "r8_error_declaration_failed"
+    )
+    expect_match(conditionMessage(e), "default_null at /fields/0/default")
+  }
+  # The refusal names `optional(T)` where it is the option of the type: not at
+  # an atomic type, whose missing value is `NA`, nor in a column.
+  names_option <- function(make) {
+    e <- expect_error(
+      declare_in("miss1e", {
+        Dose <- new_struct("Dose", fields = list(mg = type_double()))
+        eval(make)
+      }),
+      class = "r8_error_declaration_failed"
+    )
+    m <- conditionMessage(e)
+    if (grepl("optional(", m, fixed = TRUE)) {
+      sub(".*`(optional[^`]*)`.*", "\\1", m)
+    }
+  }
+  at <- function(type) {
+    names_option(bquote(
+      new_struct("D", fields = list(x = field(.(type), default = NULL)))
+    ))
+  }
+  expect_identical(
+    at(quote(type_vec(type_double(min = 0)))),
+    "optional(type_vec(type_double(min = 0)))"
+  )
+  expect_identical(at(quote(Dose)), "optional(Dose)")
+  expect_identical(at(quote(type_matrix())), "optional()")
+  expect_null(at(quote(type_double())))
+  expect_null(at(quote(type_double(na = TRUE))))
+  expect_null(names_option(quote(new_table_type(
+    "Tab",
+    columns = list(g = column(type_factor("a"), default = NULL))
+  ))))
+  D <- declare_in("miss1d", {
+    new_struct(
+      "D",
+      fields = list(x = field(optional(type_raw()), default = NULL))
+    )
+  })
+  expect_null(D()$x)
+})
+
 test_that("a child gives a default to a field that its parent requires", {
   t <- declare_in("miss1c", {
     Dose <- new_struct("Dose", fields = list(mg = type_double(na = TRUE)))

@@ -123,10 +123,11 @@ pub fn extend(
                     fields: parent.fields.iter().map(|p| p.name.to_string()).collect(),
                 },
             ),
-            Some(p) if matches!(c.default, Some(None)) && !is_option(p) => report(
+            Some(p) if matches!(c.default, Some(None)) && required_without_default(p) => report(
                 format!("/defaults/{i}"),
                 K::DefaultRemoved {
                     field: c.name.to_string(),
+                    missing: is_scalar_option(&p.ty),
                 },
             ),
             Some(_) => {}
@@ -199,13 +200,22 @@ fn field_agrees(c: &FieldDef, p: &FieldDef, parent_name: &QualifiedName) -> bool
     expected.default = c.default.clone();
     expected.description = c.description.clone();
     expected.sensitive = c.sensitive;
-    c == &expected
-        && (c.sensitive || !p.sensitive)
-        && (c.default.is_some() || p.default.is_none() || is_option(p))
+    c == &expected && (c.sensitive || !p.sensitive) && (!c.is_required() || p.is_required())
 }
 
-fn is_option(f: &FieldDef) -> bool {
-    matches!(f.ty, super::types::FieldType::Option { .. })
+/// Whether the parent's field `p` without its default is one that a value
+/// states, so that a child removes no default of it.
+fn required_without_default(p: &FieldDef) -> bool {
+    FieldDef {
+        default: None,
+        ..p.clone()
+    }
+    .is_required()
+}
+
+/// Whether `ty` is an option of a scalar type, whose missing value is `NA`.
+fn is_scalar_option(ty: &super::types::FieldType) -> bool {
+    matches!(ty, super::types::FieldType::Option { inner } if inner.is_scalar())
 }
 
 /// The order of inherited members within one declaration, which needs no

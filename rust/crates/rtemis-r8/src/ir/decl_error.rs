@@ -9,6 +9,7 @@ use super::build::{BuildError, ParamRefusal};
 use super::check::{POSITION_COLUMN, RESERVED_VARIANT};
 use super::decl::TypeRef;
 use super::dispatch::tuple_text;
+use super::types::FieldType;
 use crate::diagnostic::messages::Message;
 use crate::name::NameError;
 use crate::problem::{Syntax, and_list, neutral_string};
@@ -431,7 +432,7 @@ pub(crate) enum DeclErrorKind {
         fields: Vec<String>,
     },
     /// The removal of the default of a field that is no option.
-    DefaultRemoved { field: String },
+    DefaultRemoved { field: String, missing: bool },
     /// `extends` naming an enum, or a table (`table`).
     ExtendsNotStruct { parent: String, table: bool },
     /// `extends` naming no registered type; the sentence names the child
@@ -499,9 +500,16 @@ pub(crate) enum DeclErrorKind {
     /// A required field of a trait that states more than its type and its
     /// description.
     RequiredFieldForm { field: String },
-    /// `NULL` as the default of the parameter `param` of the type `ty`, an
-    /// option of a scalar type, written in the type notation.
-    DefaultNull { param: String, ty: String },
+    /// `NULL` as the default of the parameter or the field `param` of the type
+    /// `ty`, written in the type notation, an option of a scalar type where
+    /// `missing`; `whole` is the type of a field whose option is
+    /// `optional(T)`.
+    DefaultNull {
+        param: String,
+        ty: String,
+        missing: bool,
+        whole: Option<Box<FieldType>>,
+    },
     /// An argument that declares a parameter and does not read, a message of
     /// its own code.
     Param { refusal: ParamRefusal },
@@ -1058,8 +1066,13 @@ impl DeclErrorKind {
                         .join(", ")
                 }
             ),
-            K::DefaultRemoved { field } => format!(
-                "`{field}` admits no absent value; a child removes the default of a field that admits one, by `na = TRUE` or `optional()`"
+            K::DefaultRemoved { field, missing } => format!(
+                "`{field}` is required without a default, so that a child removes none; its default in the child is {}",
+                if *missing {
+                    "`NA` or another value of its type"
+                } else {
+                    "a value of its type"
+                }
             ),
             K::ExtendsNotStruct { parent, table } => format!(
                 "`{parent}` is {}; `extends` names a struct",
@@ -1134,11 +1147,44 @@ impl DeclErrorKind {
             K::RequiredFieldForm { field } => format!(
                 "required field `{field}` has a type and a description; its default, fill policy, sensitivity, unit, and extensions belong to a struct's field"
             ),
-            K::DefaultNull { param, ty } => format!(
-                "the default of `{param}` is `NULL`, which is no value of the type {ty}; its default is its missing value, `NA`, or a value of the type"
+            K::DefaultNull {
+                param,
+                ty,
+                missing,
+                whole,
+            } => format!(
+                "the default of `{param}` is `NULL`, which is no value of the type {ty}; its default is {}a value of the type{}",
+                if *missing {
+                    "its missing value, `NA`, or "
+                } else {
+                    ""
+                },
+                whole
+                    .as_deref()
+                    .map(|t| may_be_null(t, s))
+                    .unwrap_or_default()
             ),
             K::Param { refusal } => refusal.text(s),
         }
+    }
+}
+
+/// `T` -> the clause that names `optional(T)`, with `T` as a declaration writes
+/// it, or in words where the call is not written in full
+/// ([`crate::diagnostic::call::suggested`]).
+fn may_be_null(ty: &FieldType, s: &dyn Syntax) -> String {
+    use crate::diagnostic::call;
+    let written = match ty {
+        FieldType::Named { name } => Some(call::type_object(&name.to_string())),
+        t => call::field_type(t),
+    };
+    let option = written.and_then(|t| call::suggested(call::call("R8::option", &[("type", t)])));
+    match option {
+        Some(c) => format!("; `{}` declares a field that may be `NULL`", s.call(&c)),
+        None => format!(
+            "; `{}` of the type declares a field that may be `NULL`",
+            s.function("R8::option")
+        ),
     }
 }
 
@@ -1380,9 +1426,20 @@ mod tests {
                 "`z` is not a field of `pkg::P`, whose fields are none",
             ),
             (
-                K::DefaultRemoved { field: s("x") },
+                K::DefaultRemoved {
+                    field: s("x"),
+                    missing: false,
+                },
                 "default_removed",
-                "`x` admits no absent value; a child removes the default of a field that admits one, by `na = TRUE` or `optional()`",
+                "`x` is required without a default, so that a child removes none; its default in the child is a value of its type",
+            ),
+            (
+                K::DefaultRemoved {
+                    field: s("x"),
+                    missing: true,
+                },
+                "default_removed",
+                "`x` is required without a default, so that a child removes none; its default in the child is `NA` or another value of its type",
             ),
             (
                 K::ExtendsNotStruct {
@@ -1652,9 +1709,36 @@ mod tests {
                 K::DefaultNull {
                     param: s("n"),
                     ty: s("optional integer"),
+                    missing: true,
+                    whole: None,
                 },
                 "default_null",
                 "the default of `n` is `NULL`, which is no value of the type optional integer; its default is its missing value, `NA`, or a value of the type",
+            ),
+            (
+                K::DefaultNull {
+                    param: s("n"),
+                    ty: s("integer"),
+                    missing: false,
+                    whole: None,
+                },
+                "default_null",
+                "the default of `n` is `NULL`, which is no value of the type integer; its default is a value of the type",
+            ),
+            (
+                K::DefaultNull {
+                    param: s("w"),
+                    ty: s("vector of logical"),
+                    missing: false,
+                    whole: Some(Box::new(FieldType::Vec {
+                        element: Box::new(FieldType::Logical),
+                        min_length: None,
+                        max_length: None,
+                        unique: false,
+                    })),
+                },
+                "default_null",
+                "the default of `w` is `NULL`, which is no value of the type vector of logical; its default is a value of the type; `option(vec(logical()))` declares a field that may be `NULL`",
             ),
             (
                 K::MemberNotRead {
