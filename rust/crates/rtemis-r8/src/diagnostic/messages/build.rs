@@ -10,7 +10,7 @@
 use super::{Fact, FactError, FactSource};
 use crate::diagnostic::Diagnostic;
 use crate::ir::Number;
-use crate::ir::build::BuildError;
+use crate::ir::build::{BuildError, NaRmMistake};
 use crate::problem::Syntax;
 use crate::rules::read::{Kind, PathFound, ReadFault, TagFound};
 
@@ -52,7 +52,7 @@ pub const KEYS: &[&str] = &[
     "rule_braces_not_one_expression",
     "unknown_rule_function",
     "rule_compares_na",
-    "rule_na_rm_invalid",
+    "rule_na_rm",
     "unknown_rule_argument",
     "default_not_value",
     "column_outside_table",
@@ -127,8 +127,10 @@ fn read(key: &str, src: &dyn FactSource) -> Result<BuildError, FactError> {
         "rule_compares_na" => BuildError::MissingComparison {
             expr: text("expr")?,
         },
-        "rule_na_rm_invalid" => BuildError::NaRm {
+        "rule_na_rm" => BuildError::NaRm {
             rule_function: text("rule_function")?,
+            mistake: NaRmMistake::from_name(&text("mistake")?)
+                .ok_or_else(|| FactError::new(key, "mistake", super::FactProblem::Unknown))?,
         },
         "unknown_rule_argument" => BuildError::RuleArgument {
             rule_function: text("rule_function")?,

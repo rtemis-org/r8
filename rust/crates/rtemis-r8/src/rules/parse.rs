@@ -323,7 +323,7 @@ mod tests {
             SourceSpan { start: 0, end: 3 }
         );
         assert_eq!(
-            refuses("cost < sums(x)", "rule_operator"),
+            refuses("cost < sums(x)", "unknown_rule_function"),
             SourceSpan { start: 7, end: 11 }
         );
         refuses("if a { b }", "rule_if_without_else");

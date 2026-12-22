@@ -411,7 +411,7 @@
         "text": "cost < sums(x)"
       },
       "expect": {
-        "code": "rule_operator",
+        "code": "unknown_rule_function",
         "at": [7, 11]
       }
     },

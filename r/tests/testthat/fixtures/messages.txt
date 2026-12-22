@@ -2658,10 +2658,30 @@ class: r8_error_rule_invariant_string r8_declaration_error r8_error error condit
 kind: declaration
 A rule's first argument is its invariant, an R expression; the ID and the description are named: rule(lo < hi, description = "lo is below hi.", id = "LO_HI"). [rule_invariant_string]
 
-## rule_na_rm_invalid (error)
-class: r8_error_rule_na_rm_invalid r8_declaration_error r8_error error condition
+## rule_na_rm (error)
+class: r8_error_rule_na_rm r8_declaration_error r8_error error condition
 kind: declaration
-`na.rm` of `mean()` is TRUE or FALSE: mean(x, na.rm = TRUE) leaves out the missing cells. [rule_na_rm_invalid]
+`na.rm` of `mean()` is TRUE or FALSE: mean(x, na.rm = TRUE) leaves out the missing cells. [rule_na_rm]
+
+## rule_na_rm (error)
+class: r8_error_rule_na_rm r8_declaration_error r8_error error condition
+kind: declaration
+`sum()` of rules takes `na.rm` once. [rule_na_rm]
+
+## rule_na_rm (error)
+class: r8_error_rule_na_rm r8_declaration_error r8_error error condition
+kind: declaration
+`na_count()` of rules takes no argument `na.rm`. [rule_na_rm]
+
+## rule_na_rm (error)
+class: r8_error_rule_na_rm r8_declaration_error r8_error error condition
+kind: declaration
+`n()` of rules takes no argument `na.rm`. [rule_na_rm]
+
+## rule_na_rm (error)
+class: r8_error_rule_na_rm r8_declaration_error r8_error error condition
+kind: declaration
+`na_rm()` is no function of R8 rules: `na.rm = TRUE` is the last argument of an aggregate, as in sum(x, na.rm = TRUE). [rule_na_rm]
 
 ## rule_name_invalid (error)
 class: r8_error_rule_name_invalid r8_argument_error r8_value_error r8_error error condition
@@ -3099,16 +3119,6 @@ kind: declaration
 class: r8_error_unknown_rule_argument r8_declaration_error r8_error error condition
 kind: declaration
 `quantile()` of rules takes `probs` and `na.rm` and no argument `type`: one probability, by the linear interpolation of R's type 7. [unknown_rule_argument]
-
-## unknown_rule_argument (error)
-class: r8_error_unknown_rule_argument r8_declaration_error r8_error error condition
-kind: declaration
-`na_count()` of rules takes no argument `na.rm`. [unknown_rule_argument]
-
-## unknown_rule_argument (error)
-class: r8_error_unknown_rule_argument r8_declaration_error r8_error error condition
-kind: declaration
-`n()` of rules takes no argument `na.rm`. [unknown_rule_argument]
 
 ## unknown_rule_function (error)
 class: r8_error_unknown_rule_function r8_declaration_error r8_error error condition

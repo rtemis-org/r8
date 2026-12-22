@@ -21,6 +21,46 @@ use crate::problem::Syntax;
 use crate::rules::read::ReadFault;
 use crate::validate::compiled_pattern;
 
+/// The mistake of an `na.rm` that R's reader of rules refuses under
+/// `rule_na_rm`, the code of r8's parser for the same mistakes.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NaRmMistake {
+    /// `na.rm` other than `TRUE` or `FALSE`.
+    NotLogical,
+    /// A second `na.rm` of one call.
+    Repeated,
+    /// `na.rm` of a function that takes none, such as `n()`.
+    NotAllowed,
+    /// `na_rm()` written as a function.
+    AsFunction,
+}
+
+impl NaRmMistake {
+    /// Every mistake, in the order of [`NaRmMistake::name`].
+    pub const ALL: [NaRmMistake; 4] = [
+        NaRmMistake::NotLogical,
+        NaRmMistake::Repeated,
+        NaRmMistake::NotAllowed,
+        NaRmMistake::AsFunction,
+    ];
+
+    /// The name of the mistake in a message's facts, such as `repeated`.
+    pub fn name(self) -> &'static str {
+        match self {
+            NaRmMistake::NotLogical => "not_logical",
+            NaRmMistake::Repeated => "repeated",
+            NaRmMistake::NotAllowed => "not_allowed",
+            NaRmMistake::AsFunction => "as_function",
+        }
+    }
+
+    /// The mistake of the name `name`.
+    pub fn from_name(name: &str) -> Option<NaRmMistake> {
+        NaRmMistake::ALL.into_iter().find(|m| m.name() == name)
+    }
+}
+
 /// An argument of a declaration function that does not build.
 #[derive(Debug, Clone, PartialEq)]
 pub enum BuildError {
@@ -177,10 +217,13 @@ pub enum BuildError {
         /// The comparison, as the host writes it.
         expr: String,
     },
-    /// `na.rm` of an aggregate that is not `TRUE` or `FALSE`.
+    /// An `na.rm` that R's reader of rules refuses (`rule_na_rm`).
+    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
     NaRm {
-        /// The aggregate.
+        /// The function whose call holds `na.rm`, or `na_rm`.
         rule_function: String,
+        /// What the `na.rm` gets wrong.
+        mistake: NaRmMistake,
     },
     /// A named argument that a function of rules does not take.
     RuleArgument {
@@ -363,20 +406,28 @@ impl Message for BuildError {
             BuildError::MissingComparison { expr } => format!(
                 "`{expr}` compares with NA, which is missing for every value; is.na() tests a missing value."
             ),
-            BuildError::NaRm { rule_function: f } => format!(
-                "`na.rm` of `{f}()` is TRUE or FALSE: {f}(x, na.rm = TRUE) leaves out the missing cells."
-            ),
+            BuildError::NaRm {
+                rule_function: f,
+                mistake,
+            } => match mistake {
+                NaRmMistake::NotLogical => format!(
+                    "`na.rm` of `{f}()` is TRUE or FALSE: {f}(x, na.rm = TRUE) leaves out the missing cells."
+                ),
+                NaRmMistake::Repeated => format!("`{f}()` of rules takes `na.rm` once."),
+                NaRmMistake::NotAllowed => format!("`{f}()` of rules takes no argument `na.rm`."),
+                NaRmMistake::AsFunction => "`na_rm()` is no function of R8 rules: `na.rm = TRUE` is \
+                     the last argument of an aggregate, as in sum(x, na.rm = TRUE)."
+                    .to_string(),
+            },
             BuildError::RuleArgument {
                 rule_function: function,
                 argument,
             } => {
-                // An aggregate that takes `na.rm` refuses it only when it is
-                // repeated; any other function takes no `na.rm`.
+                // An aggregate that takes `na.rm` names it beside the argument
+                // it refuses; any other function takes no `na.rm`.
                 let na_rm_allowed = crate::rules::spelling::r_operator(function)
                     .is_some_and(crate::rules::spelling::is_na_rm_allowed);
-                if argument == "na.rm" && na_rm_allowed {
-                    format!("`{function}()` of rules takes `na.rm` once.")
-                } else if function == "quantile" {
+                if function == "quantile" {
                     format!(
                         "`quantile()` of rules takes `probs` and `na.rm` and no argument `{argument}`: one probability, by the linear interpolation of R's type 7."
                     )
@@ -472,7 +523,7 @@ impl BuildError {
         "unknown_rule_function",
         "elementwise_condition_missing",
         "rule_compares_na",
-        "rule_na_rm_invalid",
+        "rule_na_rm",
         "unknown_rule_argument",
         "default_not_value",
         "column_outside_table",
@@ -532,7 +583,7 @@ impl BuildError {
             BuildError::UnknownFunction { .. } => "unknown_rule_function",
             BuildError::ElementwiseConditionMissing { .. } => "elementwise_condition_missing",
             BuildError::MissingComparison { .. } => "rule_compares_na",
-            BuildError::NaRm { .. } => "rule_na_rm_invalid",
+            BuildError::NaRm { .. } => "rule_na_rm",
             BuildError::RuleArgument { .. } => "unknown_rule_argument",
             BuildError::DefaultNotValue => "default_not_value",
             BuildError::ColumnOutsideTable => "column_outside_table",
@@ -1124,6 +1175,48 @@ fn elementwise_condition_missing(op: super::Operator, operand: &Logic) -> BuildE
     BuildError::ElementwiseConditionMissing { op, form }
 }
 
+/// Whether R's call of `rule_function`, the function `op` of the dialect, leaves
+/// out the missing cells by its argument `na.rm`, whose constant is `value`
+/// (`None` where it is no constant), where `repeated` states that the call
+/// gives `na.rm` before; otherwise the refusal of its mistake (`rule_na_rm`).
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+pub fn na_rm_argument(
+    rule_function: &str,
+    op: super::Operator,
+    repeated: bool,
+    value: Option<&Logic>,
+) -> Built<bool> {
+    let mistake = if !crate::rules::spelling::is_na_rm_allowed(op) {
+        NaRmMistake::NotAllowed
+    } else if repeated {
+        NaRmMistake::Repeated
+    } else if let Some(Logic::Bool(b)) = value {
+        return Ok(*b);
+    } else {
+        NaRmMistake::NotLogical
+    };
+    Err(BuildError::NaRm {
+        rule_function: rule_function.to_string(),
+        mistake,
+    })
+}
+
+/// The refusal of R's call of `name`, no function of the dialect, with the
+/// function `nearest` to it: `na_rm()` is the mistake of an `na.rm`
+/// (`rule_na_rm`), and another name an unknown function
+/// (`unknown_rule_function`).
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+pub fn unknown_function(name: String, nearest: Option<String>) -> BuildError {
+    if name == "na_rm" {
+        BuildError::NaRm {
+            rule_function: name,
+            mistake: NaRmMistake::AsFunction,
+        }
+    } else {
+        BuildError::UnknownFunction { name, nearest }
+    }
+}
+
 /// The call of the function `op` of the dialect on `operands`, as R's reader
 /// of rules builds it: `elementwise_condition_missing` for `all()` or `any()`
 /// of one operand, whose suggestion writes `op` of the field that the operand
@@ -1267,6 +1360,7 @@ mod tests {
             BuildError::MissingComparison { expr: text() },
             BuildError::NaRm {
                 rule_function: text(),
+                mistake: NaRmMistake::NotLogical,
             },
             BuildError::RuleArgument {
                 rule_function: text(),
@@ -1300,6 +1394,37 @@ mod tests {
                 "`{c}` is no entry of the catalog"
             );
         }
+    }
+
+    /// Each mistake of `na.rm` is `rule_na_rm`, as in r8's parser, and reads
+    /// back from its name.
+    #[test]
+    fn each_mistake_of_na_rm_is_rule_na_rm() {
+        let e = |f: &str, mistake| BuildError::NaRm {
+            rule_function: f.into(),
+            mistake,
+        };
+        for m in NaRmMistake::ALL {
+            assert_eq!(e("sum", m).code(), "rule_na_rm");
+            assert_eq!(NaRmMistake::from_name(m.name()), Some(m));
+        }
+        assert_eq!(
+            e("sum", NaRmMistake::NotLogical).to_string(),
+            "`na.rm` of `sum()` is TRUE or FALSE: sum(x, na.rm = TRUE) leaves out the missing cells."
+        );
+        assert_eq!(
+            e("sum", NaRmMistake::Repeated).to_string(),
+            "`sum()` of rules takes `na.rm` once."
+        );
+        assert_eq!(
+            e("n", NaRmMistake::NotAllowed).to_string(),
+            "`n()` of rules takes no argument `na.rm`."
+        );
+        assert_eq!(
+            e("na_rm", NaRmMistake::AsFunction).to_string(),
+            "`na_rm()` is no function of R8 rules: `na.rm = TRUE` is the last argument of an \
+             aggregate, as in sum(x, na.rm = TRUE)."
+        );
     }
 
     #[test]

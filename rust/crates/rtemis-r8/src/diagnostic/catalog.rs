@@ -125,6 +125,7 @@ pub const RULE_CODES: &[&str] = &[
     "rule_when",
     "rule_zone",
     "too_deep",
+    "unknown_rule_function",
     "val_in_text",
 ];
 
@@ -361,7 +362,7 @@ pub static ENTRIES: &[Entry] = &[
     ),
     record("rule_invariant_string", Declaration, Severity::Error),
     record("rule_description_invalid", Declaration, Severity::Error),
-    record("rule_na_rm_invalid", Declaration, Severity::Error),
+    record("rule_na_rm", Declaration, Severity::Error),
     record("rule_operand_invalid", Declaration, Severity::Error),
     record("rule_operation", Declaration, Severity::Error),
     record("rule_operator", Declaration, Severity::Error),

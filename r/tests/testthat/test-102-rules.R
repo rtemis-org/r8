@@ -662,7 +662,7 @@ test_that("an aggregate takes na.rm once", {
     rule(sum(x, na.rm = TRUE, na.rm = FALSE) > 0),
     "`sum()` of rules takes `na.rm` once.",
     fixed = TRUE,
-    class = "r8_error_unknown_rule_argument"
+    class = "r8_error_rule_na_rm"
   )
 })
 
@@ -684,7 +684,7 @@ test_that("na.rm follows an aggregate that takes it, and na_rm() is written else
   for (w in written) {
     read <- r8_logic(parse(text = w, keep.source = FALSE)[[1L]])
     expect_s3_class(read, "r8_refused")
-    expect_identical(read[["record"]][["code"]], "unknown_rule_function")
+    expect_identical(read[["record"]][["code"]], "rule_na_rm")
   }
 })
 

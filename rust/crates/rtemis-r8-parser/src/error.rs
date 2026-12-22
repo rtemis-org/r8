@@ -178,7 +178,8 @@ pub enum ParseErrorKind {
     RecursionLimitExceeded,
     /// `val()`, an outside value, which r8's text writes as a constant.
     ValCall,
-    /// A function of no operator of the dialect.
+    /// A function of no operator of the dialect (`unknown_rule_function`, the
+    /// code of R's reader for the same mistake).
     FunctionUnknown {
         /// The function's name.
         name: Box<str>,
@@ -296,10 +297,10 @@ impl ParseErrorKind {
         "rule_na_rm",
         "rule_negation_ambiguous",
         "rule_number",
-        "rule_operator",
         "rule_path",
         "rule_syntax",
         "too_deep",
+        "unknown_rule_function",
         "val_in_text",
     ];
 
@@ -312,7 +313,7 @@ impl ParseErrorKind {
             K::IfWithoutElse { .. } => "rule_if_without_else",
             K::TooDeep | K::RecursionLimitExceeded => "too_deep",
             K::ValCall => "val_in_text",
-            K::FunctionUnknown { .. } => "rule_operator",
+            K::FunctionUnknown { .. } => "unknown_rule_function",
             K::NaRmAsFunction { .. }
             | K::NaRmNotLast { .. }
             | K::NaRmRepeated { .. }

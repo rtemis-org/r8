@@ -156,7 +156,7 @@ test_that("calc() holds an expression of the dialect", {
   )
   refuses(
     calc(mean(x, na.rm = NA)),
-    "rule_na_rm_invalid"
+    "rule_na_rm"
   )
 })
 
@@ -488,7 +488,7 @@ test_that("quantile() takes one probability, and na_count() no na.rm", {
     "expression_problems"
   )
   refuses(calc(quantile(age, 0.9, type = 8)), "unknown_rule_argument")
-  refuses(calc(na_count(sbp, na.rm = TRUE)), "unknown_rule_argument")
+  refuses(calc(na_count(sbp, na.rm = TRUE)), "rule_na_rm")
   refuses(r8summarize(x, list(s = calc(sd(sex)))), "expression_problems")
 })
 
@@ -501,7 +501,7 @@ test_that("a summary reads cells within aggregates, and is named apart from its 
   )
   refuses(
     calc(n(na.rm = TRUE)),
-    "unknown_rule_argument"
+    "rule_na_rm"
   )
   refuses(
     r8summarize(x, list(n = calc(n())), by = "wards"),

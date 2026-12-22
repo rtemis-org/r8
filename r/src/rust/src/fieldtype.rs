@@ -19,7 +19,7 @@ use extendr_ffi::{CAR, CDR, INTEGER, LOGICAL, PRINTNAME, R_CHAR, REAL, SEXP, SEX
 use rtemis_r8::ir::build::{self, Bounds, BuildError};
 use rtemis_r8::ir::{FieldType, Logic, Operator};
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::rules::spelling::{SPELLINGS, is_na_rm_allowed, r_operator};
+use rtemis_r8::rules::spelling::{SPELLINGS, r_operator};
 
 use crate::rview::{attr_string, inherits, is_null, sexptype, string_elt, sym_r8_name, xlen};
 
@@ -1623,18 +1623,15 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                         "probs" if op == Operator::Quantile && operands.len() == 1 => {
                             operands.push(logic(*v)?)
                         }
-                        "na.rm" if is_na_rm_allowed(op) => {
-                            // A rule takes one `na.rm`; a second is refused.
-                            if std::mem::replace(&mut na_rm_given, true) {
-                                return Err(BuildError::RuleArgument {
-                                    rule_function,
-                                    argument: "na.rm".to_string(),
-                                });
-                            }
-                            skip = match literal(*v) {
-                                Some(Ok(Logic::Bool(b))) => b,
-                                _ => return Err(BuildError::NaRm { rule_function }),
-                            };
+                        "na.rm" => {
+                            let value = literal(*v).and_then(Result::ok);
+                            let repeated = std::mem::replace(&mut na_rm_given, true);
+                            skip = build::na_rm_argument(
+                                &rule_function,
+                                op,
+                                repeated,
+                                value.as_ref(),
+                            )?;
                         }
                         other => {
                             return Err(BuildError::RuleArgument {
@@ -1662,10 +1659,10 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                 }
                 build::function_call(op, operands)
             }
-            None => Err(BuildError::UnknownFunction {
-                nearest: nearest_function(&rule_function),
-                name: rule_function,
-            }),
+            None => Err(build::unknown_function(
+                rule_function.clone(),
+                nearest_function(&rule_function),
+            )),
         },
     }
 }
