@@ -149,6 +149,17 @@ impl DeclError {
         )
     }
 
+    /// The message under whose own code the problem is raised, where it is the
+    /// refusal of an argument that declares a parameter
+    /// ([`super::build::check_params`]); `None` for a problem of a
+    /// declaration, which `declaration_failed` lists.
+    pub fn own_message(&self) -> Option<&dyn crate::diagnostic::messages::Message> {
+        match self.kind.as_deref() {
+            Some(K::Param { refusal }) => Some(refusal.message()),
+            _ => None,
+        }
+    }
+
     /// The message in the syntax `s`: the fault's sentence for a rule's
     /// expression, and the kind's sentence in `s` for a typed problem, such
     /// as R's `` `&&`(...) `` where the host-neutral text writes `and(...)`.

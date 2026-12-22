@@ -5,7 +5,7 @@
 //! host words it through its own syntax.
 //! spec: R8/cleanup#typed-messages
 
-use super::build::BuildError;
+use super::build::{BuildError, ParamRefusal};
 use super::check::{POSITION_COLUMN, RESERVED_VARIANT};
 use super::decl::TypeRef;
 use super::dispatch::tuple_text;
@@ -499,6 +499,9 @@ pub(crate) enum DeclErrorKind {
     /// `NULL` as the default of the parameter `param` of the type `ty`, an
     /// option of a scalar type, written in the type notation.
     DefaultNull { param: String, ty: String },
+    /// An argument that declares a parameter and does not read, a message of
+    /// its own code.
+    Param { refusal: ParamRefusal },
 }
 
 impl DeclErrorKind {
@@ -634,6 +637,7 @@ impl DeclErrorKind {
             K::LikeNotTable { .. } => "field_type",
             K::RequiredFieldForm { .. } => "required_field_form",
             K::DefaultNull { .. } => "default_null",
+            K::Param { refusal } => refusal.code(),
         }
     }
 
@@ -1126,6 +1130,7 @@ impl DeclErrorKind {
             K::DefaultNull { param, ty } => format!(
                 "the default of `{param}` is `NULL`, which is no value of the type {ty}; its default is its missing value, `NA`, or a value of the type"
             ),
+            K::Param { refusal } => refusal.text(s),
         }
     }
 }

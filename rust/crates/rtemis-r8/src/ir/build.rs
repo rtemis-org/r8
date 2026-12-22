@@ -19,6 +19,14 @@ use crate::problem::Syntax;
 use crate::rules::read::ReadFault;
 use crate::validate::compiled_pattern;
 
+mod params;
+
+pub(crate) use params::ParamRefusal;
+pub use params::{
+    ArgSpec, Boundary, ConstantKind, DefaultSpec, DefaultValue, Observed, ParamSpec, ParamValue,
+    Params, ParamsOf, TextSpec, TypeSpec, check_params, params,
+};
+
 /// The mistake of an `na.rm` that R's reader of rules refuses under
 /// `rule_na_rm`, the code of r8's parser for the same mistakes.
 /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
