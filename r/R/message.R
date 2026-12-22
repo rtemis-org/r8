@@ -57,7 +57,7 @@
   } else {
     r8_progress_clear()
     message(r8_message_line(
-      format(time, "%Y-%m-%d %H:%M:%S"),
+      message_time(time),
       x,
       caller,
       message_style()
@@ -65,6 +65,20 @@
   }
   invisible(NULL)
 } # /R8::.message
+
+
+# %% message_time ----
+#' The time of a line of R8 as the line writes it
+#'
+#' @param time POSIXct: The time.
+#'
+#' @return Character: `<date> <time>`, to the second.
+#'
+#' @keywords internal
+#' @noRd
+message_time <- function(time = Sys.time()) {
+  format(time, "%Y-%m-%d %H:%M:%S")
+} # /R8::message_time
 
 
 # %% hook_takes_lines ----
@@ -204,7 +218,7 @@ progress_line <- function(
 #' @noRd
 progress_condition <- function(record, caller, fields = list()) {
   line <- r8_message_line(
-    format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+    message_time(),
     c(record[["headline"]], record[["detail"]]),
     caller,
     message_style()
