@@ -18,6 +18,8 @@
             "identity",
             "plan_hash",
             "dispatch",
+            "resolve",
+            "upcast",
             "refine",
             "update",
             "filter",

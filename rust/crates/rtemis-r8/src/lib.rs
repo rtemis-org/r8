@@ -146,6 +146,7 @@ pub mod record;
 pub mod refine;
 pub mod registry;
 pub mod report;
+pub mod resolution;
 #[cfg(feature = "resources")]
 pub mod resources;
 pub mod rules;

@@ -968,3 +968,22 @@ pub(crate) fn most_specific(ranks: &[Option<Vec<usize>>], above: Option<usize>) 
         [a, b, ..] => Selection::Ambiguous(*a, *b),
     }
 }
+
+/// The tuple of the more specific position of each of the tuples `a` and `b`,
+/// of the ranks `ra` and `rb` for a call, whose impl resolves the call's
+/// ambiguity; `None` where the call ranks the two equally in every position,
+/// as it does two classes of one name in two packages.
+pub(crate) fn meet(
+    a: &[&TypeRef],
+    ra: &[usize],
+    b: &[&TypeRef],
+    rb: &[usize],
+) -> Option<Vec<TypeRef>> {
+    (ra != rb).then(|| {
+        a.iter()
+            .zip(b)
+            .zip(ra.iter().zip(rb))
+            .map(|((&x, &y), (rx, ry))| if ry < rx { y } else { x }.clone())
+            .collect()
+    })
+}

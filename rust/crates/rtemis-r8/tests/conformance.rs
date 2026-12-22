@@ -10,8 +10,11 @@
 use std::path::{Path, PathBuf};
 
 use rtemis_r8::canonical::{canonical, canonical_text, content_hash};
-use rtemis_r8::ir::{IrDocument, check_document, check_trait, check_type};
+use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::ir::dispatch::Arg;
+use rtemis_r8::ir::{ImplKey, IrDocument, TypeRef, check_document, check_trait, check_type};
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::resolution::{DispatchRefusal, MethodProvider, Upcast};
 use rtemis_r8::rules::DocumentSet;
 use rtemis_r8::validate::validate;
 use serde_json::Value;
@@ -205,6 +208,145 @@ fn run_declare(input: &Value, expect: &Value) -> Option<String> {
     }
 }
 
+/// The kind of a dispatched argument, as a case of `dispatch` or `resolve`
+/// writes it.
+fn dispatched(a: &Value) -> Option<Arg> {
+    let host = || {
+        a["host"]
+            .as_str()
+            .map_or_else(|| "r".into(), str::to_string)
+    };
+    Some(match a {
+        Value::String(s) => Arg::Type(QualifiedName::parse(s).ok()?),
+        Value::Object(o) if o.contains_key("base") => Arg::Base {
+            host: host(),
+            storage: o["base"]["storage"].as_str()?.to_string(),
+            dims: o["base"]["dims"].as_u64()? as usize,
+        },
+        Value::Object(o) if o.contains_key("altered") => Arg::Altered,
+        Value::Object(o) if o.contains_key("other_declaration") => {
+            Arg::OtherDeclaration(QualifiedName::parse(o["other_declaration"].as_str()?).ok()?)
+        }
+        Value::Object(o) => Arg::Classes {
+            host: host(),
+            classes: o["classes"]
+                .as_array()?
+                .iter()
+                .map(|c| c.as_str().map(str::to_string))
+                .collect::<Option<_>>()?,
+        },
+        _ => Arg::Other,
+    })
+}
+
+/// The refusal `r` as a case of `resolve` or `upcast` states it: its code, the
+/// position it names, the two impls of an ambiguous call with their meet, and
+/// the ancestors that an upcast could name.
+fn refusal_value(r: &DispatchRefusal) -> Value {
+    let mut out = serde_json::json!({ "refusal": r.code() });
+    match r {
+        DispatchRefusal::ObjectAltered { position }
+        | DispatchRefusal::OtherDeclaration { position, .. }
+        | DispatchRefusal::RunningDoesNotApply { position }
+        | DispatchRefusal::ImplDoesNotApply { position } => out["position"] = (*position).into(),
+        DispatchRefusal::Ambiguous(a) => {
+            out["impls"] = serde_json::json!([key_value(&a.first), key_value(&a.second)]);
+            if let Some(m) = &a.meet {
+                out["meet"] = serde_json::to_value(m).unwrap();
+            }
+        }
+        DispatchRefusal::NotAncestor { ancestors } => {
+            out["ancestors"] = ancestors.iter().map(ToString::to_string).collect();
+        }
+        _ => {}
+    }
+    out
+}
+
+/// The types that an impl names, as a case writes them.
+fn key_value(k: &ImplKey) -> Value {
+    k.types()
+        .map(|t| serde_json::to_value(t).unwrap())
+        .collect()
+}
+
+/// Runs one `resolve` case: what a call of the method of the trait `type`
+/// runs, with `after` what follows that provider, and with `named` the
+/// provider of the impl of those types.
+fn run_resolve(
+    ir: Option<&DocumentSet>,
+    tr: &Value,
+    input: &Value,
+    want: &Value,
+) -> Option<String> {
+    let Some(docs) = ir else {
+        return Some("a `resolve` case needs the suite's `ir`".into());
+    };
+    let docs = Snapshot::new(std::sync::Arc::new(docs.clone()));
+    let tr = need!(type_name(tr), "`type`");
+    let method = need!(input["method"].as_str(), "`method`");
+    let args: Option<Vec<Arg>> = need!(input["args"].as_array(), "`args`")
+        .iter()
+        .map(dispatched)
+        .collect();
+    let args = need!(args, "an argument of `args`");
+    let key = |v: &Value| -> Result<ImplKey, String> {
+        let types: Vec<TypeRef> = serde_json::from_value(v.clone()).map_err(|e| e.to_string())?;
+        let mut types = types.into_iter();
+        Ok(ImplKey {
+            r#trait: tr.clone(),
+            target: types.next().ok_or("no type")?,
+            type_args: types.collect(),
+        })
+    };
+    let provider = |p: &MethodProvider| match p {
+        MethodProvider::Impl(k) => serde_json::json!({ "impl": key_value(k) }),
+        MethodProvider::Default => serde_json::json!({ "default": true }),
+    };
+    let found = if let Some(after) = input.get("after") {
+        let running = if after == "default" {
+            MethodProvider::Default
+        } else {
+            MethodProvider::Impl(need!(key(after), "`after`"))
+        };
+        docs.next_impl(&tr, method, &running, &args).map(|p| {
+            p.as_ref()
+                .map_or_else(|| serde_json::json!({ "none": true }), provider)
+        })
+    } else if let Some(named) = input.get("named") {
+        docs.named_impl(&need!(key(named), "`named`"), method, &args)
+            .map(|p| provider(&p))
+    } else {
+        docs.resolve(&tr, method, &args).map(|m| {
+            let mut out = provider(&m.provider);
+            if let Some(k) = &m.from {
+                out["from"] = key_value(k);
+            }
+            out
+        })
+    };
+    let got = found.unwrap_or_else(|r| refusal_value(&r));
+    (got != *want).then(|| format!("resolved {got}, expected {want}"))
+}
+
+/// Runs one `upcast` case: how a value of the type `type` becomes one of the
+/// type `input`.
+fn run_upcast(ir: Option<&DocumentSet>, ty: &Value, input: &Value, want: &Value) -> Option<String> {
+    let Some(docs) = ir else {
+        return Some("an `upcast` case needs the suite's `ir`".into());
+    };
+    let docs = Snapshot::new(std::sync::Arc::new(docs.clone()));
+    let ty = need!(type_name(ty), "`type`");
+    let to = need!(type_name(input), "`input`");
+    let got = match docs.check_upcast(&ty, &to) {
+        Ok(Upcast::Same) => serde_json::json!({ "same": true }),
+        Ok(Upcast::Fields(n)) => serde_json::json!({ "fields": n }),
+        Ok(Upcast::ToRaven) => serde_json::json!({ "raven": true }),
+        Err(r) => refusal_value(&r),
+    };
+    (got != *want).then(|| format!("upcast {got}, expected {want}"))
+}
+
 /// Runs one `dispatch` case: selects the impl for a call of the trait `type`, whose
 /// arguments' types are `input`, among the impls of the suite's IR.
 fn run_dispatch(
@@ -213,7 +355,7 @@ fn run_dispatch(
     input: &Value,
     expect: &Value,
 ) -> Option<String> {
-    use rtemis_r8::ir::dispatch::{Arg, Selection, impls_by_namespace, positions, select};
+    use rtemis_r8::ir::dispatch::{Selection, impls_by_namespace, positions, select};
     use rtemis_r8::rules::TypeLookup;
     let Some(docs) = ir else {
         return Some("a `dispatch` case needs the suite's `ir`".into());
@@ -223,26 +365,10 @@ fn run_dispatch(
         return Some(format!("`{tr}` is not declared in the suite's `ir`"));
     };
     let arity = t.dispatch_arity();
-    let arg = |a: &Value| -> Option<Arg> {
-        Some(match a {
-            Value::String(s) => Arg::Type(QualifiedName::parse(s).ok()?),
-            Value::Object(o) if o.contains_key("base") => Arg::Base {
-                host: "r".to_string(),
-                storage: o["base"]["storage"].as_str()?.to_string(),
-                dims: o["base"]["dims"].as_u64()? as usize,
-            },
-            Value::Object(o) => Arg::Classes {
-                host: "r".to_string(),
-                classes: o["classes"]
-                    .as_array()?
-                    .iter()
-                    .map(|c| c.as_str().map(str::to_string))
-                    .collect::<Option<_>>()?,
-            },
-            _ => Arg::Other,
-        })
-    };
-    let args: Option<Vec<Arg>> = need!(input.as_array(), "`input`").iter().map(arg).collect();
+    let args: Option<Vec<Arg>> = need!(input.as_array(), "`input`")
+        .iter()
+        .map(dispatched)
+        .collect();
     let args = need!(
         args.ok_or_else(|| Why("does not read".to_string())),
         "an argument of `input`"
@@ -576,6 +702,10 @@ fn conformance_corpus() {
                 "dispatch" => {
                     run_dispatch(ir.as_ref(), &case["type"], &case["input"], &case["expect"])
                 }
+                "resolve" => {
+                    run_resolve(ir.as_ref(), &case["type"], &case["input"], &case["expect"])
+                }
+                "upcast" => run_upcast(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
                 "update" => run_update(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
                 "filter" => run_filter(ir.as_ref(), case),
                 "join" => run_join(ir.as_ref(), case),

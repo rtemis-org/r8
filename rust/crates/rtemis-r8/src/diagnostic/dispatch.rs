@@ -43,6 +43,11 @@ pub const TABULAR: &str = "R8::Tabular";
 /// The trait of R8 whose impls convert a value of a source type to a type.
 pub const FROM: &str = "R8::From";
 
+/// The method that a value without an impl of its trait reaches through an
+/// impl of [`FROM`]: the method of [`TABULAR`] that gives a table, for a value
+/// that converts to [`crate::ir::dispatch::RAVEN`].
+pub const TO_RAVEN: &str = "to_raven";
+
 /// The record `d` of `method_missing` for a method of the type `target` that
 /// a value reaches through an impl of [`FROM`] to `target`, as `to_raven()`
 /// reaches the method of `R8::Raven` for a named list of columns: Expected

@@ -28,6 +28,8 @@ use serde_json::Value;
 /// `requires` facts, other than a `conform` case, holds a host's form.
 const NOT_VALUES: &[&str] = &[
     "dispatch",
+    "resolve",
+    "upcast",
     "refine",
     "update",
     "check",

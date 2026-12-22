@@ -1,0 +1,1475 @@
+{
+  "$corpus": 1,
+  "description": "What a call of a trait's method runs, the provider that follows a running one or that a continuation names, and the relation of a type to the ancestor that an upcast names.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "R8",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Raven",
+          "description": "",
+          "version": 1,
+          "open": true,
+          "columns": []
+        }
+      ],
+      "traits": [
+        {
+          "name": "Tabular",
+          "description": "",
+          "methods": [
+            {
+              "name": "to_raven",
+              "description": "",
+              "params": [
+                "x",
+                "..."
+              ]
+            }
+          ]
+        },
+        {
+          "name": "From",
+          "description": "",
+          "extra_type_params": 1,
+          "methods": [
+            {
+              "name": "from",
+              "description": "",
+              "params": [
+                "x"
+              ]
+            }
+          ]
+        }
+      ],
+      "impls": [
+        {
+          "trait": "R8::Tabular",
+          "target": {
+            "kind": "named",
+            "name": "R8::Raven"
+          },
+          "methods": [
+            "to_raven"
+          ]
+        },
+        {
+          "trait": "R8::From",
+          "target": {
+            "kind": "named",
+            "name": "R8::Raven"
+          },
+          "methods": [
+            "from"
+          ],
+          "type_args": [
+            {
+              "kind": "host_class",
+              "host": "r",
+              "class": "list",
+              "system": "implicit"
+            }
+          ]
+        },
+        {
+          "trait": "R8::From",
+          "target": {
+            "kind": "named",
+            "name": "R8::Raven"
+          },
+          "methods": [
+            "from"
+          ],
+          "type_args": [
+            {
+              "kind": "host_class",
+              "host": "r",
+              "class": "data.frame",
+              "system": "s3"
+            }
+          ]
+        },
+        {
+          "trait": "R8::From",
+          "target": {
+            "kind": "named",
+            "name": "core::A"
+          },
+          "methods": [
+            "from"
+          ],
+          "type_args": [
+            {
+              "kind": "host_class",
+              "host": "r",
+              "class": "data.frame",
+              "system": "s3"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "$ir": 1,
+      "namespace": "core",
+      "types": [
+        {
+          "kind": "struct",
+          "name": "A",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "a",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "A1",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "a",
+              "type": {
+                "kind": "double"
+              },
+              "description": "",
+              "inherited_from": "core::A"
+            },
+            {
+              "name": "a1",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ],
+          "extends": "core::A"
+        },
+        {
+          "kind": "struct",
+          "name": "A2",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "a",
+              "type": {
+                "kind": "double"
+              },
+              "description": "",
+              "inherited_from": "core::A"
+            },
+            {
+              "name": "a1",
+              "type": {
+                "kind": "double"
+              },
+              "description": "",
+              "inherited_from": "core::A1"
+            },
+            {
+              "name": "a2",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ],
+          "extends": "core::A1"
+        },
+        {
+          "kind": "struct",
+          "name": "B",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "b",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Visits",
+          "description": "",
+          "version": 1,
+          "open": true,
+          "columns": []
+        }
+      ],
+      "traits": [
+        {
+          "name": "Describe",
+          "description": "",
+          "methods": [
+            {
+              "name": "describe",
+              "description": "",
+              "params": [
+                "x"
+              ],
+              "has_default_impl": true
+            },
+            {
+              "name": "label",
+              "description": "",
+              "params": [
+                "x"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Combine",
+          "description": "",
+          "methods": [
+            {
+              "name": "combine",
+              "description": "",
+              "params": [
+                {
+                  "name": "x",
+                  "dispatch": true
+                },
+                {
+                  "name": "y",
+                  "dispatch": true
+                }
+              ],
+              "has_default_impl": true
+            }
+          ]
+        },
+        {
+          "name": "Shape",
+          "description": "",
+          "methods": [
+            {
+              "name": "shape",
+              "description": "",
+              "params": [
+                {
+                  "name": "x",
+                  "dispatch": true
+                },
+                {
+                  "name": "y",
+                  "dispatch": true
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "impls": [
+        {
+          "trait": "core::Describe",
+          "target": {
+            "kind": "named",
+            "name": "core::A"
+          },
+          "methods": [
+            "describe",
+            "label"
+          ]
+        },
+        {
+          "trait": "core::Describe",
+          "target": {
+            "kind": "named",
+            "name": "core::A1"
+          },
+          "methods": [
+            "label"
+          ]
+        },
+        {
+          "trait": "core::Describe",
+          "target": {
+            "kind": "named",
+            "name": "core::A2"
+          },
+          "methods": [
+            "describe",
+            "label"
+          ]
+        },
+        {
+          "trait": "core::Describe",
+          "target": {
+            "kind": "named",
+            "name": "R8::Raven"
+          },
+          "methods": [
+            "describe",
+            "label"
+          ]
+        },
+        {
+          "trait": "core::Describe",
+          "target": {
+            "kind": "named",
+            "name": "core::Visits"
+          },
+          "methods": [
+            "describe",
+            "label"
+          ]
+        },
+        {
+          "trait": "core::Describe",
+          "target": {
+            "kind": "host_class",
+            "host": "r",
+            "class": "data.frame",
+            "system": "s3"
+          },
+          "methods": [
+            "describe",
+            "label"
+          ]
+        },
+        {
+          "trait": "core::Describe",
+          "target": {
+            "kind": "host_class",
+            "host": "r",
+            "package": "p",
+            "class": "track",
+            "system": "s4"
+          },
+          "methods": [
+            "describe",
+            "label"
+          ]
+        },
+        {
+          "trait": "core::Describe",
+          "target": {
+            "kind": "host_class",
+            "host": "r",
+            "package": "q",
+            "class": "track",
+            "system": "s4"
+          },
+          "methods": [
+            "describe",
+            "label"
+          ]
+        },
+        {
+          "trait": "core::Combine",
+          "target": {
+            "kind": "named",
+            "name": "core::A"
+          },
+          "methods": [
+            "combine"
+          ],
+          "type_args": [
+            {
+              "kind": "named",
+              "name": "core::B"
+            }
+          ]
+        },
+        {
+          "trait": "core::Combine",
+          "target": {
+            "kind": "named",
+            "name": "core::A1"
+          },
+          "methods": [
+            "combine"
+          ],
+          "type_args": [
+            {
+              "kind": "named",
+              "name": "core::B"
+            }
+          ]
+        },
+        {
+          "trait": "core::Shape",
+          "target": {
+            "kind": "base",
+            "shape": "matrix",
+            "element": "double"
+          },
+          "methods": [
+            "shape"
+          ],
+          "type_args": [
+            {
+              "kind": "named",
+              "name": "core::B"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "$ir": 1,
+      "namespace": "pa",
+      "types": [
+        {
+          "kind": "struct",
+          "name": "B3",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "b",
+              "type": {
+                "kind": "double"
+              },
+              "description": "",
+              "inherited_from": "core::B"
+            },
+            {
+              "name": "b3",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ],
+          "extends": "core::B"
+        }
+      ],
+      "impls": [
+        {
+          "trait": "core::Combine",
+          "target": {
+            "kind": "named",
+            "name": "core::A"
+          },
+          "methods": [
+            "combine"
+          ],
+          "type_args": [
+            {
+              "kind": "named",
+              "name": "pa::B3"
+            }
+          ]
+        },
+        {
+          "trait": "core::Shape",
+          "target": {
+            "kind": "base",
+            "shape": "matrix"
+          },
+          "methods": [
+            "shape"
+          ],
+          "type_args": [
+            {
+              "kind": "named",
+              "name": "pa::B3"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "impl-defines",
+      "description": "The nearest impl defines the method.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          "core::A"
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "core::A"
+          }
+        ]
+      }
+    },
+    {
+      "id": "impl-omits-default",
+      "description": "An impl that omits the method takes the default, before the parent's impl.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          "core::A1"
+        ]
+      },
+      "expect": {
+        "default": true
+      }
+    },
+    {
+      "id": "impl-omits-one-method",
+      "description": "The same impl provides the method that it defines.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "label",
+        "args": [
+          "core::A1"
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "core::A1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-impl-below-omitting",
+      "description": "The impl of a descendant defines the method that its parent's omits.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          "core::A2"
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "core::A2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-impl-despite-default",
+      "description": "A default implementation serves no type without an impl.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          "core::B"
+        ]
+      },
+      "expect": {
+        "refusal": "method_missing"
+      }
+    },
+    {
+      "id": "host-class",
+      "description": "A class vector takes the impl of its first class that has one.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          {
+            "classes": [
+              "tbl",
+              "data.frame"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "host_class",
+            "host": "r",
+            "class": "data.frame",
+            "system": "s3"
+          }
+        ]
+      }
+    },
+    {
+      "id": "host-class-of-another-host",
+      "description": "A class of another host has no impl.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          {
+            "host": "python",
+            "classes": [
+              "tbl",
+              "data.frame"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "refusal": "method_missing"
+      }
+    },
+    {
+      "id": "host-classes-of-one-name",
+      "description": "Two classes of one name in two packages rank equally, so no impl resolves the call.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          {
+            "classes": [
+              "track"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "refusal": "dispatch_ambiguous",
+        "impls": [
+          [
+            {
+              "kind": "host_class",
+              "host": "r",
+              "package": "p",
+              "class": "track",
+              "system": "s4"
+            }
+          ],
+          [
+            {
+              "kind": "host_class",
+              "host": "r",
+              "package": "q",
+              "class": "track",
+              "system": "s4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "table-own-impl",
+      "description": "A table takes its own type's impl before the raven's.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          "core::Visits"
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "core::Visits"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ambiguous-meet",
+      "description": "Two impls, each more specific in one position, name their meet.",
+      "op": "resolve",
+      "type": "core::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "core::A1",
+          "pa::B3"
+        ]
+      },
+      "expect": {
+        "refusal": "dispatch_ambiguous",
+        "impls": [
+          [
+            {
+              "kind": "named",
+              "name": "core::A1"
+            },
+            {
+              "kind": "named",
+              "name": "core::B"
+            }
+          ],
+          [
+            {
+              "kind": "named",
+              "name": "core::A"
+            },
+            {
+              "kind": "named",
+              "name": "pa::B3"
+            }
+          ]
+        ],
+        "meet": [
+          {
+            "kind": "named",
+            "name": "core::A1"
+          },
+          {
+            "kind": "named",
+            "name": "pa::B3"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ambiguous-meet-base",
+      "description": "The meet reads the element of a base kind.",
+      "op": "resolve",
+      "type": "core::Shape",
+      "input": {
+        "method": "shape",
+        "args": [
+          {
+            "base": {
+              "storage": "double",
+              "dims": 2
+            }
+          },
+          "pa::B3"
+        ]
+      },
+      "expect": {
+        "refusal": "dispatch_ambiguous",
+        "impls": [
+          [
+            {
+              "kind": "base",
+              "shape": "matrix",
+              "element": "double"
+            },
+            {
+              "kind": "named",
+              "name": "core::B"
+            }
+          ],
+          [
+            {
+              "kind": "base",
+              "shape": "matrix"
+            },
+            {
+              "kind": "named",
+              "name": "pa::B3"
+            }
+          ]
+        ],
+        "meet": [
+          {
+            "kind": "base",
+            "shape": "matrix",
+            "element": "double"
+          },
+          {
+            "kind": "named",
+            "name": "pa::B3"
+          }
+        ]
+      }
+    },
+    {
+      "id": "trait-unregistered",
+      "description": "A trait that no document declares.",
+      "op": "resolve",
+      "type": "core::Absent",
+      "input": {
+        "method": "describe",
+        "args": [
+          "core::A"
+        ]
+      },
+      "expect": {
+        "refusal": "trait_unregistered"
+      }
+    },
+    {
+      "id": "method-unknown",
+      "description": "A name that is no method of the trait.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "absent",
+        "args": [
+          "core::A"
+        ]
+      },
+      "expect": {
+        "refusal": "unknown_trait_method"
+      }
+    },
+    {
+      "id": "argument-altered",
+      "description": "An object with the class of an R8 value that is none.",
+      "op": "resolve",
+      "type": "core::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "core::A",
+          {
+            "altered": true
+          }
+        ]
+      },
+      "expect": {
+        "refusal": "object_altered_dispatch",
+        "position": 1
+      }
+    },
+    {
+      "id": "argument-of-another-declaration",
+      "description": "A value made under another declaration of its type.",
+      "op": "resolve",
+      "type": "core::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "core::A",
+          {
+            "other_declaration": "core::B"
+          }
+        ]
+      },
+      "expect": {
+        "refusal": "declaration_changed_dispatch",
+        "position": 1
+      }
+    },
+    {
+      "id": "argument-count",
+      "description": "A call of another number of arguments than the trait dispatches on.",
+      "op": "resolve",
+      "type": "core::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "core::A"
+        ]
+      },
+      "expect": {
+        "refusal": "method_missing"
+      }
+    },
+    {
+      "id": "from-converts",
+      "description": "A value without an impl of Tabular converts to a raven by From.",
+      "op": "resolve",
+      "type": "R8::Tabular",
+      "input": {
+        "method": "to_raven",
+        "args": [
+          {
+            "base": {
+              "storage": "list",
+              "dims": 0
+            }
+          }
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "R8::Raven"
+          }
+        ],
+        "from": [
+          {
+            "kind": "named",
+            "name": "R8::Raven"
+          },
+          {
+            "kind": "host_class",
+            "host": "r",
+            "class": "list",
+            "system": "implicit"
+          }
+        ]
+      }
+    },
+    {
+      "id": "from-class",
+      "description": "The source is the first class that converts to a raven, not to another type.",
+      "op": "resolve",
+      "type": "R8::Tabular",
+      "input": {
+        "method": "to_raven",
+        "args": [
+          {
+            "classes": [
+              "tbl",
+              "data.frame"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "R8::Raven"
+          }
+        ],
+        "from": [
+          {
+            "kind": "named",
+            "name": "R8::Raven"
+          },
+          {
+            "kind": "host_class",
+            "host": "r",
+            "class": "data.frame",
+            "system": "s3"
+          }
+        ]
+      }
+    },
+    {
+      "id": "from-direct",
+      "description": "A table has an impl and converts by none.",
+      "op": "resolve",
+      "type": "R8::Tabular",
+      "input": {
+        "method": "to_raven",
+        "args": [
+          "core::Visits"
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "R8::Raven"
+          }
+        ]
+      }
+    },
+    {
+      "id": "from-none",
+      "description": "A value that no From impl converts has no method.",
+      "op": "resolve",
+      "type": "R8::Tabular",
+      "input": {
+        "method": "to_raven",
+        "args": [
+          "core::A"
+        ]
+      },
+      "expect": {
+        "refusal": "method_missing"
+      }
+    },
+    {
+      "id": "from-of-tabular-alone",
+      "description": "No other trait converts its argument.",
+      "op": "resolve",
+      "type": "core::Shape",
+      "input": {
+        "method": "shape",
+        "args": [
+          {
+            "base": {
+              "storage": "list",
+              "dims": 0
+            }
+          },
+          "core::B"
+        ]
+      },
+      "expect": {
+        "refusal": "method_missing"
+      }
+    },
+    {
+      "id": "next-after-child",
+      "description": "The parent's impl follows the child's.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "label",
+        "args": [
+          "core::A2"
+        ],
+        "after": [
+          {
+            "kind": "named",
+            "name": "core::A2"
+          }
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "core::A1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "next-omits-default",
+      "description": "The next impl omits the method, and the default stands for it.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          "core::A2"
+        ],
+        "after": [
+          {
+            "kind": "named",
+            "name": "core::A2"
+          }
+        ]
+      },
+      "expect": {
+        "default": true
+      }
+    },
+    {
+      "id": "next-default-last",
+      "description": "The default follows the last impl.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          "core::A"
+        ],
+        "after": [
+          {
+            "kind": "named",
+            "name": "core::A"
+          }
+        ]
+      },
+      "expect": {
+        "default": true
+      }
+    },
+    {
+      "id": "next-none",
+      "description": "Nothing follows the last impl of a method without a default.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "label",
+        "args": [
+          "core::A"
+        ],
+        "after": [
+          {
+            "kind": "named",
+            "name": "core::A"
+          }
+        ]
+      },
+      "expect": {
+        "none": true
+      }
+    },
+    {
+      "id": "next-after-default",
+      "description": "Nothing follows the default.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          "core::A2"
+        ],
+        "after": "default"
+      },
+      "expect": {
+        "none": true
+      }
+    },
+    {
+      "id": "next-raven",
+      "description": "The raven's impl follows that of another table type.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          "core::Visits"
+        ],
+        "after": [
+          {
+            "kind": "named",
+            "name": "core::Visits"
+          }
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "R8::Raven"
+          }
+        ]
+      }
+    },
+    {
+      "id": "next-of-two",
+      "description": "The impl of both parents follows, for the arguments that the running impl holds.",
+      "op": "resolve",
+      "type": "core::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "core::A1",
+          "core::B"
+        ],
+        "after": [
+          {
+            "kind": "named",
+            "name": "core::A1"
+          },
+          {
+            "kind": "named",
+            "name": "core::B"
+          }
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "core::A"
+          },
+          {
+            "kind": "named",
+            "name": "core::B"
+          }
+        ]
+      }
+    },
+    {
+      "id": "next-does-not-apply",
+      "description": "A running impl that no longer applies to its argument.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          "core::B"
+        ],
+        "after": [
+          {
+            "kind": "named",
+            "name": "core::A"
+          }
+        ]
+      },
+      "expect": {
+        "refusal": "next_impl_not_descendant",
+        "position": 0
+      }
+    },
+    {
+      "id": "next-does-not-apply-second",
+      "description": "A running impl of two positions that no longer applies to the second.",
+      "op": "resolve",
+      "type": "core::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "core::A1",
+          "core::A"
+        ],
+        "after": [
+          {
+            "kind": "named",
+            "name": "core::A1"
+          },
+          {
+            "kind": "named",
+            "name": "core::B"
+          }
+        ]
+      },
+      "expect": {
+        "refusal": "next_impl_not_descendant",
+        "position": 1
+      }
+    },
+    {
+      "id": "next-unregistered",
+      "description": "A running impl that is not registered.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          "core::B"
+        ],
+        "after": [
+          {
+            "kind": "named",
+            "name": "core::B"
+          }
+        ]
+      },
+      "expect": {
+        "refusal": "impl_missing"
+      }
+    },
+    {
+      "id": "next-of-from",
+      "description": "An impl of From has no next impl.",
+      "op": "resolve",
+      "type": "R8::From",
+      "input": {
+        "method": "from",
+        "args": [
+          "R8::Raven"
+        ],
+        "after": [
+          {
+            "kind": "named",
+            "name": "R8::Raven"
+          },
+          {
+            "kind": "host_class",
+            "host": "r",
+            "class": "data.frame",
+            "system": "s3"
+          }
+        ]
+      },
+      "expect": {
+        "refusal": "next_impl_of_from"
+      }
+    },
+    {
+      "id": "named",
+      "description": "The impl that a continuation names.",
+      "op": "resolve",
+      "type": "core::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "core::A1",
+          "pa::B3"
+        ],
+        "named": [
+          {
+            "kind": "named",
+            "name": "core::A"
+          },
+          {
+            "kind": "named",
+            "name": "pa::B3"
+          }
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "core::A"
+          },
+          {
+            "kind": "named",
+            "name": "pa::B3"
+          }
+        ]
+      }
+    },
+    {
+      "id": "named-omits",
+      "description": "The named impl omits the method, and the default stands for it.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          "core::A2"
+        ],
+        "named": [
+          {
+            "kind": "named",
+            "name": "core::A1"
+          }
+        ]
+      },
+      "expect": {
+        "default": true
+      }
+    },
+    {
+      "id": "named-does-not-apply",
+      "description": "The named impl does not apply to the second argument.",
+      "op": "resolve",
+      "type": "core::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "core::A1",
+          "core::B"
+        ],
+        "named": [
+          {
+            "kind": "named",
+            "name": "core::A"
+          },
+          {
+            "kind": "named",
+            "name": "pa::B3"
+          }
+        ]
+      },
+      "expect": {
+        "refusal": "impl_does_not_apply",
+        "position": 1
+      }
+    },
+    {
+      "id": "named-missing",
+      "description": "The named impl is not declared.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          "core::A"
+        ],
+        "named": [
+          {
+            "kind": "named",
+            "name": "core::B"
+          }
+        ]
+      },
+      "expect": {
+        "refusal": "impl_missing"
+      }
+    },
+    {
+      "id": "named-of-from",
+      "description": "An impl of From names no impl to continue to.",
+      "op": "resolve",
+      "type": "R8::From",
+      "input": {
+        "method": "from",
+        "args": [
+          "R8::Raven"
+        ],
+        "named": [
+          {
+            "kind": "named",
+            "name": "R8::Raven"
+          },
+          {
+            "kind": "host_class",
+            "host": "r",
+            "class": "data.frame",
+            "system": "s3"
+          }
+        ]
+      },
+      "expect": {
+        "refusal": "next_impl_of_from"
+      }
+    },
+    {
+      "id": "upcast-same",
+      "description": "A value of the type named.",
+      "op": "upcast",
+      "type": "core::A",
+      "input": "core::A",
+      "expect": {
+        "same": true
+      }
+    },
+    {
+      "id": "upcast-parent",
+      "description": "The fields of the parent.",
+      "op": "upcast",
+      "type": "core::A2",
+      "input": "core::A1",
+      "expect": {
+        "fields": 2
+      }
+    },
+    {
+      "id": "upcast-grandparent",
+      "description": "The fields of the parent's parent.",
+      "op": "upcast",
+      "type": "core::A2",
+      "input": "core::A",
+      "expect": {
+        "fields": 1
+      }
+    },
+    {
+      "id": "upcast-child",
+      "description": "A descendant is no ancestor.",
+      "op": "upcast",
+      "type": "core::A",
+      "input": "core::A1",
+      "expect": {
+        "refusal": "not_ancestor",
+        "ancestors": []
+      }
+    },
+    {
+      "id": "upcast-apart",
+      "description": "A type outside the chain.",
+      "op": "upcast",
+      "type": "core::A2",
+      "input": "core::B",
+      "expect": {
+        "refusal": "not_ancestor",
+        "ancestors": [
+          "core::A1",
+          "core::A"
+        ]
+      }
+    },
+    {
+      "id": "upcast-raven",
+      "description": "A table converts to a raven.",
+      "op": "upcast",
+      "type": "core::Visits",
+      "input": "R8::Raven",
+      "expect": {
+        "raven": true
+      }
+    },
+    {
+      "id": "upcast-struct-to-raven",
+      "description": "A struct is no raven.",
+      "op": "upcast",
+      "type": "core::A",
+      "input": "R8::Raven",
+      "expect": {
+        "refusal": "not_ancestor",
+        "ancestors": []
+      }
+    }
+  ]
+}

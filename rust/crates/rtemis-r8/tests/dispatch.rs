@@ -6,9 +6,10 @@
 mod common;
 
 use rtemis_r8::ir::dispatch::{Arg, Selection, ambiguities, impls_by_namespace, positions, select};
-use rtemis_r8::ir::{ImplDef, TraitDef, TypeDef};
+use rtemis_r8::ir::{ImplDef, ImplKey, TraitDef, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::registry::Registry;
+use rtemis_r8::resolution::{DispatchRefusal, StaleType};
 use rtemis_r8::rules::TypeLookup;
 use serde_json::json;
 
@@ -568,4 +569,44 @@ fn a_snapshot_lists_the_impls_of_a_trait_of_its_own_declarations() {
     assert_eq!(r.snapshot().trait_impls(&tr).count(), 4);
     r.restore(before).unwrap();
     assert_eq!(r.snapshot().trait_impls(&tr).count(), 0);
+}
+
+#[test]
+fn a_stale_type_is_refused_by_a_call_and_by_an_upcast() {
+    let r = registry();
+    let a = struct_of("A", "z", None);
+    assert!(r.declare_type(&name("core"), a).is_ok());
+    let docs = r.snapshot();
+    let stale = StaleType {
+        type_name: q("core::A1"),
+        parent: Some(q("core::A")),
+    };
+    let args = [Arg::Type(q("core::A1")), Arg::Type(q("core::B"))];
+    let call = docs
+        .resolve(&q("core::Combine"), "combine", &args)
+        .unwrap_err();
+    assert_eq!(call, DispatchRefusal::TypeStale(stale.clone()));
+    assert_eq!(call.code(), "type_stale_dispatch");
+    let upcast = docs
+        .check_upcast(&q("core::A1"), &q("core::A"))
+        .unwrap_err();
+    assert_eq!(upcast, DispatchRefusal::UpcastOfStale(stale));
+    assert_eq!(upcast.code(), "type_stale");
+}
+
+#[test]
+fn a_declared_method_is_that_of_the_impl_itself() {
+    let mut i = imp("core::A", "core::B");
+    let key = ImplKey::from(&i);
+    let find = |i: &ImplDef, key: &ImplKey| {
+        let r = registry();
+        r.declare_impl(&name("core"), i.clone()).unwrap();
+        r.snapshot().declared_method(key, "combine").is_some()
+    };
+    // An impl that omits the method declares none.
+    assert!(!find(&i, &key));
+    i.methods = vec![rtemis_r8::name::MethodName::new("combine").unwrap().into()];
+    assert!(find(&i, &key));
+    // A descendant's key names no impl.
+    assert!(!find(&i, &ImplKey::from(&imp("core::A1", "core::B"))));
 }
