@@ -903,31 +903,6 @@ r8_check_upcast <- function(source, target, type) .Call(wrap__r8_check_upcast, s
 #' @noRd
 r8_method_missing_refusal <- function(trait_name, method, types, chains, values) .Call(wrap__r8_method_missing_refusal, trait_name, method, types, chains, values)
 
-#' The dispatched position that a field type names, for a base kind or a
-#' class of R's that a field type states (`base_position()`): `type_vec()` of
-#' a base element without constraints, a matrix or an array of one, a matrix
-#' or an array of any element (`type_matrix()` and `type_array()` without an
-#' element type), and `type_vec()` of `type_factor_open()`, `type_date()`,
-#' `type_civil_datetime()`, or `type_posixct_open()`, the S3 classes
-#' `factor`, `Date`, `r8_civil_datetime`, and `POSIXct`, which match by
-#' class. A scalar type of these kinds names no position, since R holds one
-#' value as a vector of one: the result names its `type_vec()` form, which R
-#' states in the refusal `dispatched_position_scalar`. A factor of stated
-#' levels and a date-time of a stated or unset zone constrain their class, as
-#' `type_double(min = 0)` constrains a double, and name no position;
-#' `type_factor_open()` is the one spelling of the class `factor`, whose
-#' objects hold missing codes or none, so `type_factor_open(na = TRUE)`
-#' names none.
-#' spec: R8/class-system#host-classes
-#'
-#' @param x An `r8_field_type`.
-#' @return List: `key`, the position's key, and `ir`, its IR; for a scalar
-#'   type, `scalar`, the R call of its `type_vec()` form; `NULL` for another
-#'   field type; an `r8_refused` for an object that states none.
-#' @keywords internal
-#' @noRd
-r8_position_of_field_type <- function(x) .Call(wrap__r8_position_of_field_type, x)
-
 #' The text of the key of the impl of a trait for types.
 #'
 #' @param trait_name Character: The trait's qualified name.
@@ -979,16 +954,6 @@ r8_key_positions <- function(key) .Call(wrap__r8_key_positions, key)
 #' @keywords internal
 #' @noRd
 r8_base_keys <- function(type_of, dims) .Call(wrap__r8_base_keys, type_of, dims)
-
-#' The classes of R, without a package, whose objects a field type states
-#' (`rtemis_r8::ir::dispatch::FIELD_TYPE_CLASSES`), which a dispatched
-#' position names by the field type.
-#' spec: R8/class-system#host-classes
-#'
-#' @return Character.
-#' @keywords internal
-#' @noRd
-r8_field_type_classes <- function() .Call(wrap__r8_field_type_classes)
 
 #' The ambiguous pairs among a trait's registered impls.
 #'

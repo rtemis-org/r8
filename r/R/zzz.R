@@ -235,8 +235,8 @@ FROM_IR <- list(
 #' @rdname standard_traits
 #' @export
 From <- function(source) {
-  pos <- position_of(source)
-  p <- pos[["ir"]]
+  position <- impl_tuple(list(source), "x", "From()")
+  key <- as.vector(position)
   structure(
     list(
       name = "R8::From",
@@ -245,13 +245,8 @@ From <- function(source) {
       defaults = list(),
       # The key of the source's impls: a qualified type name, a class, or a
       # base kind (`vector of double`).
-      source = switch(
-        p[["kind"]],
-        named = p[["name"]],
-        host_class = p[["class"]],
-        pos[["key"]]
-      ),
-      source_ir = p,
+      source = if (is_host_key(key)) host_key_class(key) else key,
+      source_ir = attr(position, "ir")[[1L]],
       source_given = observed_position(source)
     ),
     class = c("r8_from_trait", "r8_trait")

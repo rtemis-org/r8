@@ -777,7 +777,7 @@ known_function <- function(f) {
   }
   single <- length(types) == 1L && is.null(names(types))
   if (single && is.null(types[[1L]])) {
-    position_of(NULL)
+    impl_tuple(list(NULL), "x", "")
   }
   if (single && !is_position(types[[1L]])) {
     r8_fail("implement_type_invalid")

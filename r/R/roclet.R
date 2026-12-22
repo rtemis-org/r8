@@ -314,10 +314,9 @@ method_block <- function(block, blocks, env) {
   }
   tname <- if (is.character(type)) {
     type
-  } else if (base) {
-    position_of(type)[["key"]]
   } else if (host) {
-    unclass(as_host_class(type))[["class"]]
+    key <- as.vector(impl_tuple(list(type), "x", gname))
+    if (base) key else host_key_class(key)
   } else {
     sub("^.*::", "", attr(type, "r8_name"))
   }

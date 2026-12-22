@@ -223,7 +223,7 @@ param_reader <- function() {
       tryCatch(
         {
           if (inherits(type, S7_KINDS)) {
-            type <- s7_host_class(type)
+            type <- host_class(type)
           }
           if (inherits(type, "r8_type")) {
             ensure_registered(type)

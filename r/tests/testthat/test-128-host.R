@@ -973,162 +973,165 @@ test_that("a method's own return type is that of its class, of two packages or o
   })
 })
 
-# The value of `expr`, or the class and the message of the condition that
-# refuses it.
-outcome_of <- function(expr) {
-  tryCatch(expr, error = function(e) c(class(e), conditionMessage(e)))
+# What `expr`, a class of `host_class()` or positions of `impl_tuple()`, states:
+# for a class its system, its package, and its name; for another position its
+# key; or the code of the refusal.
+stated <- function(expr) {
+  x <- tryCatch(expr, error = identity)
+  if (inherits(x, "error")) {
+    return(sub("^r8_error_", "", class(x)[[1L]]))
+  }
+  text <- function(p, key) {
+    parts <- c(p[["system"]], p[["package"]], p[["class"]])
+    if (is.null(p[["system"]])) key else paste(parts[nzchar(parts)], collapse = " ")
+  }
+  if (inherits(x, "r8_host_class")) {
+    return(text(unclass(x)))
+  }
+  unlist(Map(text, attr(x, "ir"), as.vector(x), USE.NAMES = FALSE))
 }
 
-# The core gives each call of `calls`, of `host_class()`, the class or the
-# refusal that R's own code gives.
-expect_classes_alike <- function(calls) {
-  in_core <- function(class, package = "", system = NULL) {
-    structure(
-      unwrap(r8_checked_host_class(class, package, system)),
-      class = c("r8_host_class", "r8_field_type")
-    )
-  }
-  for (call in calls) {
-    by_core <- call
-    by_core[[1L]] <- in_core
+# Each call of `calls` states what its name says.
+expect_stated <- function(calls, env = parent.frame()) {
+  for (i in seq_along(calls)) {
+    info <- deparse1(calls[[i]])
     expect_identical(
-      outcome_of(eval(by_core)),
-      outcome_of(eval(call)),
-      info = deparse1(call)
+      stated(eval(calls[[i]], env)),
+      names(calls)[[i]],
+      info = info
     )
   }
 }
 
-# The core gives the types `types` the positions or the refusal that R's own
-# code gives.
-expect_positions_alike <- function(types, dispatch = "x") {
-  in_core <- function() {
-    named <- unwrap(
-      r8_positions(lapply(types, observed_position), dispatch, "`f()`")
-    )
-    structure(named[["key"]], ir = named[["ir"]])
-  }
-  ordered <- function(x) {
-    attr(x, "ir") <- positions_ordered(attr(x, "ir"))
-    x
-  }
-  expect_identical(
-    ordered(outcome_of(in_core())),
-    ordered(outcome_of(impl_tuple(types, dispatch, "`f()`"))),
-    info = deparse1(types)
-  )
-}
-
-test_that("the core checks the class that host_class() names as R does", {
-  expect_classes_alike(alist(
-    host_class("lm"),
-    host_class("lm", package = "stats"),
-    host_class("matrix"),
-    host_class("NULL", system = "implicit"),
-    host_class("dgCMatrix", package = "Matrix", system = "s4"),
-    host_class("Metrics", system = "s7"),
-    host_class("Metrics", package = "rtemis", system = "s7"),
-    host_class(""),
-    host_class(NA_character_),
-    host_class(c("a", "b")),
-    host_class(1),
-    host_class("lm", package = NA_character_),
-    host_class("lm", package = 1),
-    host_class("pkg::A"),
-    host_class("a::b::c"),
-    host_class("pkg::"),
-    host_class("ANY"),
-    host_class("r8_value"),
-    host_class("GRanges", system = "s4"),
-    host_class("matrix", system = "s3"),
-    host_class("matrix", package = "base", system = "s4"),
-    host_class("matrix", package = "base"),
-    host_class("frame", system = "implicit")
+test_that("host_class() names a class, or is refused under its code", {
+  expect_stated(alist(
+    `s3 lm` = host_class("lm"),
+    `s3 stats lm` = host_class("lm", package = "stats"),
+    `implicit matrix` = host_class("matrix"),
+    `implicit NULL` = host_class("NULL", system = "implicit"),
+    `s4 Matrix dgCMatrix` = host_class(
+      "dgCMatrix",
+      package = "Matrix",
+      system = "s4"
+    ),
+    `s7 Metrics` = host_class("Metrics", system = "s7"),
+    `s7 rtemis rtemis::Metrics` = host_class(
+      "Metrics",
+      package = "rtemis",
+      system = "s7"
+    ),
+    host_class_class_invalid = host_class(""),
+    host_class_class_invalid = host_class(NA_character_),
+    host_class_class_invalid = host_class(c("a", "b")),
+    host_class_class_invalid = host_class(1),
+    host_class_package_invalid = host_class("lm", package = NA_character_),
+    host_class_package_invalid = host_class("lm", package = 1),
+    host_class_qualified = host_class("pkg::A"),
+    host_class_qualified = host_class("a::b::c"),
+    host_class_qualified = host_class("pkg::"),
+    host_class_any = host_class("ANY"),
+    host_class_r8_value = host_class("r8_value"),
+    host_class_s4_package_missing = host_class("GRanges", system = "s4"),
+    host_class_implicit_system = host_class("matrix", system = "s3"),
+    host_class_implicit_system = host_class(
+      "matrix",
+      package = "base",
+      system = "s4"
+    ),
+    host_class_implicit_package = host_class("matrix", package = "base"),
+    host_class_not_implicit = host_class("frame", system = "implicit")
   ))
 })
 
-test_that("the core names the dispatched position of each object as R does", {
-  named <- declare_in("corepos1", new_struct("A"))
-  accepted <- list(
-    named,
-    "lm",
-    host_class("dgCMatrix", package = "Matrix", system = "s4"),
-    host_class("factor", package = "pkg"),
-    type_matrix(),
-    type_array(),
-    type_matrix(type = type_double()),
-    type_array(type = type_integer()),
-    type_vec(type_character()),
-    type_vec(type_factor_open()),
-    type_vec(type_date())
+test_that("each object names its dispatched position, or is refused under its code", {
+  A <- declare_in("corepos1", new_struct("A"))
+  objects <- alist(
+    `corepos1::A` = A,
+    `s3 lm` = "lm",
+    `s4 Matrix dgCMatrix` = host_class(
+      "dgCMatrix",
+      package = "Matrix",
+      system = "s4"
+    ),
+    `s3 pkg factor` = host_class("factor", package = "pkg"),
+    `matrix` = type_matrix(),
+    `array` = type_array(),
+    `matrix of double` = type_matrix(type = type_double()),
+    `array of integer` = type_array(type = type_integer()),
+    `vector of character` = type_vec(type_character()),
+    `s3 factor` = type_vec(type_factor_open()),
+    `s3 Date` = type_vec(type_date()),
+    dispatched_position_invalid = 1,
+    dispatched_position_invalid = NA_character_,
+    dispatched_position_invalid = c("a", "b"),
+    dispatched_position_invalid = function(x) x,
+    host_class_class_invalid = "",
+    host_class_qualified = "pkg::A",
+    dispatched_position_field_type = "factor",
+    dispatched_position_field_type = "matrix",
+    dispatched_position_field_type = host_class("Date"),
+    dispatched_position_scalar = type_double(),
+    dispatched_position_scalar = type_date(),
+    dispatched_position_constrained = type_vec(type_double(min = 0)),
+    dispatched_position_constrained = type_matrix(
+      type = type_double(),
+      nrow = 2L
+    ),
+    dispatched_position_constrained = type_double(na = TRUE),
+    host_class_s4_old_class = methods::getClass("data.frame"),
+    dispatched_position_null = NULL
   )
-  refused <- list(
-    1,
-    NA_character_,
-    c("a", "b"),
-    function(x) x,
-    "",
-    "pkg::A",
-    "factor",
-    "matrix",
-    host_class("Date"),
-    type_double(),
-    type_date(),
-    type_vec(type_double(min = 0)),
-    type_matrix(type = type_double(), nrow = 2L),
-    type_double(na = TRUE),
-    methods::getClass("data.frame")
-  )
-  for (x in c(accepted, refused)) {
-    expect_positions_alike(list(x))
-  }
-  expect_positions_alike(list(NULL))
-  for (x in accepted) {
-    expect_type(impl_tuple(list(x), "x", "`f()`"), "character")
-  }
-  for (x in refused) {
-    expect_error(impl_tuple(list(x), "x", "`f()`"), class = "r8_error")
-  }
+  expect_stated(lapply(objects, function(x) {
+    bquote(impl_tuple(list(.(x)), "x", "`f()`"))
+  }))
 })
 
-test_that("the core matches the types of an impl to its arguments as R does", {
-  xy <- c("x", "y")
-  for (types in list(
-    list("lm"),
-    list("lm", "glm"),
-    list(y = "lm"),
-    list(y = "lm", "glm"),
-    list("glm", x = "lm"),
-    list(),
-    list(z = "lm"),
-    list(z = 1, w = "lm", z = 2),
-    list(x = "lm", x = "glm"),
-    list("lm", "glm", "aov"),
-    list(x = "lm", "glm", 1),
-    list(x = 1, "glm", "aov"),
-    list("lm", 1)
-  )) {
-    expect_positions_alike(types, xy)
-  }
+test_that("the types of an impl are matched to its arguments as R matches a call's", {
+  of <- function(types) stated(impl_tuple(types, c("x", "y"), "`f()`"))
+  expect_identical(of(list("lm")), c("s3 lm", "any"))
+  expect_identical(of(list("lm", "glm")), c("s3 lm", "s3 glm"))
+  expect_identical(of(list(y = "lm")), c("any", "s3 lm"))
+  expect_identical(of(list(y = "lm", "glm")), c("s3 glm", "s3 lm"))
+  expect_identical(of(list("glm", x = "lm")), c("s3 lm", "s3 glm"))
+  expect_identical(of(list()), "impl_without_type")
+  expect_identical(of(list(z = "lm")), "impl_argument_not_dispatched")
+  expect_identical(
+    of(list(z = 1, w = "lm", z = 2)),
+    "impl_argument_not_dispatched"
+  )
+  expect_identical(of(list(x = "lm", x = "glm")), "impl_argument_twice")
+  expect_identical(of(list("lm", "glm", "aov")), "impl_types_count")
+  expect_identical(of(list(x = "lm", "glm", 1)), "impl_types_count")
+  expect_identical(
+    of(list(x = 1, "glm", "aov")),
+    "dispatched_position_invalid"
+  )
+  expect_identical(of(list("lm", 1)), "dispatched_position_invalid")
 })
 
-test_that("the core reads the class objects of S4 and of S7 as R does", {
+test_that("a class object of S4 and of S7 names its class", {
   skip_if_not_installed("Matrix")
   skip_if_not_installed("S7")
   s7 <- function(name) getExportedValue("S7", name)
+  position <- function(x) stated(impl_tuple(list(x), "x", "`f()`"))
+  expect_identical(
+    position(
+      methods::getClass("CsparseMatrix", where = asNamespace("Matrix"))
+    ),
+    "s4 Matrix CsparseMatrix"
+  )
   Metrics <- s7("new_class")("Metrics", package = NULL)
   Packaged <- s7("new_class")("Packaged", package = "rtemis")
-  expect_positions_alike(list(
-    methods::getClass("CsparseMatrix", where = asNamespace("Matrix"))
-  ))
+  expect_identical(position(Metrics), "s7 Metrics")
+  expect_identical(stated(host_class(Metrics)), "s7 Metrics")
+  expect_identical(position(Packaged), "s7 rtemis rtemis::Packaged")
+  expect_identical(stated(host_class(Packaged)), "s7 rtemis rtemis::Packaged")
   for (x in list(
-    Metrics,
-    Packaged,
     s7("class_double"),
     s7("new_union")(s7("class_double"), s7("class_character")),
     s7("new_S3_class")("lm")
   )) {
-    expect_positions_alike(list(x))
-    expect_classes_alike(list(bquote(host_class(.(x)))))
+    expect_identical(position(x), "host_class_s7_invalid")
+    expect_identical(stated(host_class(x)), "host_class_s7_invalid")
   }
 })

@@ -403,7 +403,7 @@ return_type_ir <- function(x, self) {
     return(list(kind = "named", name = attr(x, "r8_name")))
   }
   if (inherits(x, S7_KINDS)) {
-    x <- s7_host_class(x)
+    x <- host_class(x)
   }
   if (inherits(x, "r8_field_type")) {
     return(unclass(x))

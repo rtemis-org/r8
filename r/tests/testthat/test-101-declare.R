@@ -717,7 +717,10 @@ test_that("field-type arguments are checked at their call, with the core's messa
   expect_error(type_vec(1), class = "r8_error_not_field_type")
   # A class of R8's that a list holds by hand states no form of it.
   forged <- structure(list(kind = 1), class = "r8_field_type")
-  expect_error(position_of(forged), class = "r8_error_not_field_type")
+  expect_error(
+    impl_tuple(list(forged), "x", "`f()`"),
+    class = "r8_error_dispatched_position_invalid"
+  )
   expect_error(
     new_struct("Forged", fields = list(a = optional(forged))),
     class = "r8_error"
