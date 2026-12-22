@@ -1220,13 +1220,9 @@ fn tzone_form(x: SEXP) -> Read<()> {
     }
     Err(Form::type_mismatch(
         r_kind_of(ValueKind::ZoneAttribute),
-        Some(Shown::Kind(
-            match (sexptype(tz) == SEXPTYPE::STRSXP, xlen(tz)) {
-                (false, _) => "a POSIXct whose `tzone` is no text".to_string(),
-                (true, 1) => "a POSIXct whose `tzone` is NA".to_string(),
-                (true, n) => format!("a POSIXct whose `tzone` holds {n} strings"),
-            },
-        )),
+        Some(Shown::Kind(rtemis_r8::problem::r::tzone_found(
+            (sexptype(tz) == SEXPTYPE::STRSXP).then(|| xlen(tz) as u64),
+        ))),
     ))
 }
 

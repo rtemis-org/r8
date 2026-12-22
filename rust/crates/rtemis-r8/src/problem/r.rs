@@ -1299,9 +1299,34 @@ impl Writer for RSyntax {
     }
 }
 
+/// `strings -> text`: a `POSIXct` whose `tzone` states no zone, as the line
+/// Received writes it: `strings` is the number of its strings, `None` for an
+/// attribute that is no character vector; one string is `NA`.
+/// spec: R8/class-system#values-in-r
+pub fn tzone_found(strings: Option<u64>) -> String {
+    match strings {
+        None => "a POSIXct whose `tzone` is no text".to_string(),
+        Some(1) => "a POSIXct whose `tzone` is NA".to_string(),
+        Some(n) => format!(
+            "a POSIXct whose `tzone` holds {}",
+            crate::message::pluralize(n, "string", "strings")
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `tzone` that states no zone reads as what it holds.
+    #[test]
+    fn a_tzone_without_a_zone_reads_as_what_it_holds() {
+        let of = |n: Option<u64>| tzone_found(n).replace("a POSIXct whose `tzone` ", "");
+        assert_eq!(of(None), "is no text");
+        assert_eq!(of(Some(1)), "is NA");
+        assert_eq!(of(Some(3)), "holds 3 strings");
+        assert_eq!(of(Some(0)), "holds 0 strings");
+    }
 
     /// R's literal of each kind of a declaration's default, and none for an
     /// empty vector or a kind without one; the host-neutral syntax has none.

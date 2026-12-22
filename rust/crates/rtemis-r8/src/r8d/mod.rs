@@ -216,11 +216,36 @@ impl From<crate::access::Form> for R8dError {
     }
 }
 
+/// The line of a read's message for a value of the type `q`, which the
+/// registry does not hold. spec: R8/r8d#files-in-r
+pub fn unregistered_line(q: &QualifiedName) -> String {
+    format!("`{q}` is not registered: the value has the declaration that the file holds.")
+}
+
 impl R8dError {
     /// [`R8dError::Value`] of the code `r8d_value`: the value cannot be written,
     /// for the reason `why`.
     pub fn value(why: impl Into<String>) -> R8dError {
         R8dError::Value("r8d_value", why.into())
+    }
+
+    /// The refusal of a value made under a declaration that this version of R8
+    /// does not read: a value of the type `q`, or, for `None`, a value within
+    /// the one written. spec: R8/r8d#files
+    pub fn unread_declaration(q: Option<&QualifiedName>) -> R8dError {
+        let what = match q {
+            Some(q) => format!("it is a value of `{q}`"),
+            None => "it holds a value".to_string(),
+        };
+        R8dError::value(what + " made under a declaration that this version of R8 does not read")
+    }
+
+    /// The refusal of a value that holds values of the type `q` made under two
+    /// declarations. spec: R8/r8d#files
+    pub fn two_declarations(q: &QualifiedName) -> R8dError {
+        R8dError::value(format!(
+            "it holds values of `{q}` made under two declarations, and a file holds one declaration of each type"
+        ))
     }
 
     /// [`R8dError::Build`] of the code `r8d_value`: the host cannot build the
@@ -1238,6 +1263,33 @@ fn read_up_to<S: Read>(source: &mut S, buf: &mut [u8]) -> Result<usize, R8dError
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each refusal of a value by the declarations it was made under names
+    /// the type, or states that a value within it is meant.
+    #[test]
+    fn the_declarations_of_a_value_refuse_its_write() {
+        let q = QualifiedName::parse("demo::Fit").unwrap();
+        let why = |e: R8dError| match e {
+            R8dError::Value("r8d_value", why) => why,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            why(R8dError::unread_declaration(Some(&q))),
+            "it is a value of `demo::Fit` made under a declaration that this version of R8 does not read"
+        );
+        assert_eq!(
+            why(R8dError::unread_declaration(None)),
+            "it holds a value made under a declaration that this version of R8 does not read"
+        );
+        assert_eq!(
+            why(R8dError::two_declarations(&q)),
+            "it holds values of `demo::Fit` made under two declarations, and a file holds one declaration of each type"
+        );
+        assert_eq!(
+            unregistered_line(&q),
+            "`demo::Fit` is not registered: the value has the declaration that the file holds."
+        );
+    }
 
     #[test]
     fn the_message_of_a_read_states_the_columns_read_of_the_files() {

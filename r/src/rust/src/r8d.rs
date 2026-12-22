@@ -228,9 +228,6 @@ fn resolve_declarations(
     q: &QualifiedName,
 ) -> std::result::Result<MadeUnder, R8dError> {
     let registry = crate::declare::registry().snapshot();
-    let unread = |what: String| {
-        R8dError::value(what + " made under a declaration that this version of R8 does not read")
-    };
     // The declaration of a type binds the types that its fields name, and not
     // the concrete types of its `type_dyn()` and `type_subtype()` values, so
     // each value within a value of a type that reaches such a field is
@@ -248,14 +245,14 @@ fn resolve_declarations(
         return Ok(MadeUnder(vec![registry]));
     }
     let Some(own) = crate::value::value_declarations(id) else {
-        return Err(unread(format!("it is a value of `{q}`")));
+        return Err(R8dError::unread_declaration(Some(q)));
     };
     let held = within.and_then(|w| {
         let docs: Option<Vec<_>> = w.iter().map(|w| w.declarations()).collect();
         Some((w, docs?))
     });
     let Some((within, docs)) = held else {
-        return Err(unread("it holds a value".to_string()));
+        return Err(R8dError::unread_declaration(None));
     };
     let mut made = MadeUnder(vec![own]);
     made.0.extend(docs);
@@ -263,10 +260,7 @@ fn resolve_declarations(
         .iter()
         .find(|w| rtemis_r8::identity::declaration_hash(&w.q, &made) != w.hash)
     {
-        return Err(R8dError::value(format!(
-            "it holds values of `{}` made under two declarations, and a file holds one declaration of each type",
-            w.q
-        )));
+        return Err(R8dError::two_declarations(&w.q));
     }
     Ok(made)
 }
@@ -380,9 +374,7 @@ fn declaration_lines(x: SEXP, contents: &Contents, registry: &DocumentSet) -> Ve
 /// value `x`, where it is not the registered one.
 fn declaration_line(x: SEXP, q: &QualifiedName, registry: &DocumentSet) -> Option<String> {
     if registry.find(q).is_none() {
-        Some(format!(
-            "`{q}` is not registered: the value has the declaration that the file holds."
-        ))
+        Some(rtemis_r8::r8d::unregistered_line(q))
     } else {
         crate::value::other(x).map(|o| o.sentence(&RSyntax))
     }

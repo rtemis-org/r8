@@ -58,6 +58,17 @@ pub fn display(micros: i64) -> String {
     )
 }
 
+/// The text of a number of microseconds since 1970-01-01T00:00:00 for
+/// display: that of its civil date-time ([`display()`]) for a whole number,
+/// and the number with its unit for another, which is no civil date-time.
+pub fn display_number(micros: f64) -> String {
+    if micros.is_finite() && micros.fract() == 0.0 {
+        display(micros as i64)
+    } else {
+        format!("{micros} microseconds")
+    }
+}
+
 /// The civil date-time of a text: a date `YYYY-MM-DD`, `T` or a space, and a
 /// time of day `HH:MM`, with seconds `:SS` and a fraction of at most six
 /// digits optional, without an offset or a zone; `None` for any other text
@@ -240,6 +251,14 @@ mod tests {
 
     fn at(text: &str) -> i64 {
         parse(text).expect("a civil date-time")
+    }
+
+    /// A number of microseconds that is no civil date-time keeps its number.
+    #[test]
+    fn a_number_of_microseconds_displays() {
+        assert_eq!(display_number(500_000.0), "1970-01-01 00:00:00.5");
+        assert_eq!(display_number(1.5), "1.5 microseconds");
+        assert_eq!(display_number(f64::INFINITY), "inf microseconds");
     }
 
     #[test]

@@ -366,7 +366,7 @@ fn r8_with_zone(x: Robj, zone: Robj) -> Robj {
     r
 }
 
-/// The texts of the civil date-times `x` (`civil::display()`): the date and
+/// The texts of the civil date-times `x` (`civil::display_number()`): the date and
 /// the time of day, `YYYY-MM-DD HH:MM:SS`, with the fraction of a second where
 /// it is not zero; `NA` for a missing value. The binding reads the doubles
 /// without a check of their class, which R's methods of `r8_civil_datetime`
@@ -380,10 +380,7 @@ fn r8_with_zone(x: Robj, zone: Robj) -> Robj {
 fn r8_civil_format(x: Robj) -> Strings {
     let xs = unsafe { x.get() };
     Strings::from_values(numbers(xs).map(|m| match m {
-        Some(m) if m.is_finite() && m.fract() == 0.0 => {
-            Rstr::from(rtemis_r8::civil::display(m as i64))
-        }
-        Some(m) => Rstr::from(format!("{m} microseconds")),
+        Some(m) => Rstr::from(rtemis_r8::civil::display_number(m)),
         None => Rstr::na(),
     }))
 }
