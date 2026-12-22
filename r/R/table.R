@@ -2004,6 +2004,7 @@ generic_companion <- function(g, which) {
 #' r[rule(w > 70), "w"] <- 70
 #' r
 #' @rdname table_cells
+#' @aliases table_cells
 #' @export
 `[<-.r8_table` <- function(x, i, j, ..., value) {
   if (nargs() == 4L && !missing(j)) {

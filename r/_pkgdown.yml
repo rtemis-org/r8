@@ -20,3 +20,168 @@ navbar:
       icon: fa-book
       href: https://docs.rtemis.org/r/r8/
       target: _self
+reference:
+- title: "Make and read tables"
+  desc: "Tables of R8, their conversion, and what they hold."
+  contents:
+  - Raven
+  - r8to_raven
+  - r8to_data_frame
+  - r8columns
+  - r8clean_names
+  - r8check
+- title: "Work on tables"
+  desc: "Rows, columns, groups, joins, and shapes."
+  contents:
+  - r8filter
+  - r8drop
+  - r8rename
+  - r8set
+  - table_cells
+  - r8sort
+  - r8summarize
+  - r8map
+  - r8pivot
+  - r8unpivot
+  - r8join
+  - r8join_asof
+  - r8join_overlap
+- title: "Expressions over columns"
+  desc: "What a call computes from columns, and its preview."
+  contents:
+  - calc
+  - calcs
+  - each
+  - val
+  - r8dry_run
+  - r8explain
+- title: "Table files"
+  desc: "CSV, TSV, and Parquet files, and the types of their columns."
+  contents:
+  - r8read_table
+  - r8write_table
+  - r8infer
+  - r8set_types
+  - limits
+- title: "R8 data files, RDS, and JSON"
+  desc: "Values and declarations in files and documents."
+  contents:
+  - r8write
+  - r8write_rds
+  - r8to_json
+  - r8from_json
+  - r8to_json_schema
+- title: "Declare types"
+  desc: "Structs, enums, tables, and their members."
+  contents:
+  - new_struct
+  - new_enum
+  - new_table_type
+  - field
+  - column
+  - variant
+  - rule
+- title: "Types of fields and columns"
+  desc: "One value of each type; `type_vec()` and the maps hold several."
+  contents:
+  - type_logical
+  - type_integer
+  - type_double
+  - type_character
+  - type_date
+  - type_posixct
+  - type_posixct_open
+  - type_civil_datetime
+  - type_factor
+  - type_factor_open
+  - type_position
+  - type_raw
+  - type_vec
+  - type_matrix
+  - type_array
+  - type_sparse_matrix
+  - type_btree_map
+  - type_index_map
+  - type_table
+  - type_semi_structured
+  - type_dyn
+  - type_subtype
+  - type_r
+  - host_class
+  - optional
+- title: "Values of declared types"
+  desc: "Their fields, equality, checks, and variants."
+  contents:
+  - r8_value_fields
+  - r8_value_guards
+  - Ops.r8_value
+  - r8validate
+  - r8hash
+  - r8equal
+  - r8size
+  - r8inspect
+  - r8is_variant
+  - r8variant_name
+  - r8ancestors
+  - r8upcast
+  - r8resolve
+  - r8rules
+  - r8schema
+- title: "Convert values"
+  desc: "Conversions between types, declarations, and time zones."
+  contents:
+  - r8conform
+  - r8convert
+  - r8converter
+  - r8update
+  - r8as_civil
+  - r8as_instant
+  - r8with_zone
+- title: "Functions, generics, and traits"
+  desc: "Typed functions and methods, and their dispatch."
+  contents:
+  - new_function
+  - generic
+  - new_trait
+  - trait_method
+  - implement
+  - impl
+  - impl_method
+  - params
+  - arg
+  - standard_traits
+  - r8method
+  - r8next_impl
+  - r8ambiguities
+  - r8clear_dispatch
+  - r8call_to_json
+  - r8call_from_json
+  - r8check_call
+- title: "Print and format"
+  desc: "The text of values and declarations."
+  contents:
+  - format_line
+  - r8_value_text
+  - r8text
+  - r8span
+  - r8theme
+  - r8css
+  - r8_format
+  - format.r8_trait
+- title: "Packages and Rust"
+  desc: "Declarations in a package, and its code in Rust."
+  contents:
+  - r8register
+  - r8rd
+  - rust
+  - r8rust_signature
+  - r8document_rust
+- title: "Settings, conditions, and the runtime"
+  desc: "What holds for every call."
+  contents:
+  - r8setting
+  - r8arguments
+  - r8diagnostic
+  - r8bench
+  - r8runtime_version
+  - shared_names

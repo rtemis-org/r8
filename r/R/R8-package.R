@@ -10,6 +10,53 @@
 #' A type system for R whose runtime is the 'rtemis-r8' 'Rust' crate, shared
 #' with other host languages.
 #'
+#' @section Help by task:
+#' - Make and read tables: [Raven()], [r8to_raven()], [r8to_data_frame()],
+#'   [r8columns()], [r8clean_names()], [r8check()].
+#' - Work on tables: [r8filter()], [r8select()], [r8drop()], [r8rename()],
+#'   [r8set()], [cells of a table][table_cells], [r8sort()], [r8summarize()],
+#'   [r8map()], [r8pivot()], [r8unpivot()], [r8join()], [r8join_asof()],
+#'   [r8join_overlap()].
+#' - Expressions over columns: [calc()], [calcs()], [each()], [val()],
+#'   [r8dry_run()], [r8explain()].
+#' - Table files: [r8read_table()], [r8check_file()], [r8write_table()],
+#'   [r8infer()], [r8set_types()], [limits()].
+#' - R8 data files, RDS, and JSON: [r8write()], [r8read()], [r8write_rds()],
+#'   [r8read_rds()], [r8to_json()], [r8from_json()], [r8to_json_schema()].
+#' - Declare types: [new_struct()], [new_enum()], [new_table_type()],
+#'   [field()], [column()], [variant()], [rule()].
+#' - Types of fields and columns: [type_logical()], [type_integer()],
+#'   [type_double()], [type_character()], [type_date()], [type_posixct()],
+#'   [type_posixct_open()], [type_civil_datetime()], [type_factor()],
+#'   [type_factor_open()], [type_position()], [type_raw()], [type_vec()],
+#'   [type_matrix()], [type_array()], [type_sparse_matrix()],
+#'   [type_btree_map()], [type_index_map()], [type_table()],
+#'   [type_semi_structured()], [type_dyn()], [type_subtype()],
+#'   [R's own column types][type_r], [host_class()], [optional()].
+#' - Values of declared types: [fields of a value][r8_value_fields],
+#'   [guards of a value][r8_value_guards],
+#'   [comparison of values][Ops.r8_value], [r8validate()], [r8hash()],
+#'   [r8equal()], [r8size()], [r8inspect()], [r8is_variant()],
+#'   [r8variant_name()], [r8ancestors()], [r8upcast()], [r8resolve()],
+#'   [r8rules()], [r8schema()].
+#' - Convert values: [r8conform()], [r8convert()], [r8converter()],
+#'   [r8update()], [r8as_civil()], [r8as_instant()], [r8with_zone()].
+#' - Functions, generics, and traits: [new_function()], [generic()],
+#'   [new_trait()], [trait_method()], [implement()], [impl()], [impl_method()],
+#'   [params()], [arg()], [the standard traits][standard_traits], [r8method()],
+#'   [r8next_impl()], [r8ambiguities()], [r8clear_dispatch()],
+#'   [r8call_to_json()], [r8call_from_json()], [r8check_call()].
+#' - Print and format: [format_line()],
+#'   [print and format of a value][r8_value_text], [r8text()], [r8span()],
+#'   [r8theme()], [r8css()], [print and format of a declaration][r8_format],
+#'   [print of a trait][format.r8_trait].
+#' - Packages and Rust: [r8register()], [r8rd()], [rust()],
+#'   [r8rust_signature()], [r8document_rust()].
+#' - Settings, conditions, and the runtime: [r8setting()],
+#'   [the arguments of R8's functions][r8arguments], [r8diagnostic()],
+#'   [r8bench()], [r8runtime_version()],
+#'   [names shared with other packages][R8-shared-names].
+#'
 #' @section Runtime:
 #' [r8runtime_version()].
 #'

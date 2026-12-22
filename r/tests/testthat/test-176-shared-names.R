@@ -63,3 +63,73 @@ test_that("each name of the help page of shared names is an export of R8", {
   expect_true(length(named) >= 9L)
   expect_true(all(sub("^R8::", "", named) %in% getNamespaceExports("R8")))
 })
+
+# The pages that help lists, by the topics that lead to each: the pages of
+# R8 but those of the keyword `internal`.
+help_topics <- function() {
+  tag <- function(rd, name) {
+    found <- Filter(function(x) identical(attr(x, "Rd_tag"), name), rd)
+    vapply(found, function(x) paste(unlist(x), collapse = ""), "")
+  }
+  pages <- unclass(tools::Rd_db("R8"))
+  internal <- vapply(
+    pages,
+    function(rd) "internal" %in% trimws(tag(rd, "\\keyword")),
+    NA
+  )
+  lapply(pages[!internal], tag, name = "\\alias")
+}
+
+# The page of each topic of `topics`, `NA` for a topic without one.
+page_of <- function(topics, pages) {
+  vapply(
+    topics,
+    function(t) {
+      names(pages)[vapply(pages, function(p) t %in% p, NA)][1L]
+    },
+    "",
+    USE.NAMES = FALSE
+  )
+}
+
+test_that("the help index by task names every page of R8 once", {
+  pages <- help_topics()
+  links <- function(x) {
+    if (identical(attr(x, "Rd_tag"), "\\link")) {
+      to <- attr(x, "Rd_option")
+      topic <- if (is.null(to)) paste(unlist(x), collapse = "") else to
+      return(sub("^=", "", as.character(topic)))
+    }
+    if (is.list(x)) unlist(lapply(x, links))
+  }
+  sections <- Filter(
+    function(x) {
+      identical(attr(x, "Rd_tag"), "\\section") &&
+        identical(paste(unlist(x[[1L]]), collapse = ""), "Help by task")
+    },
+    tools::Rd_db("R8")[["R8-package.Rd"]]
+  )
+  expect_length(sections, 1L)
+  topics <- links(sections[[1L]][[2L]])
+  found <- page_of(topics, pages)
+  expect_identical(topics[is.na(found)], character())
+  expect_identical(setdiff(names(pages), found), character())
+  # Functions of one page stand beside each other.
+  expect_identical(anyDuplicated(rle(found)[["values"]]), 0L)
+  # The site's index has the same tasks and pages; the file is no part of the
+  # built package.
+  site <- test_path("..", "..", "_pkgdown.yml")
+  skip_if_not(file.exists(site), "the source tree of R8")
+  lines <- readLines(site)
+  lines <- lines[-seq_len(match("reference:", lines))]
+  tasks <- grep("^- title: ", lines, value = TRUE)
+  items <- sub("^  - ", "", grep("^  - ", lines, value = TRUE))
+  expect_identical(
+    page_of(gsub("[\"`]", "", items), pages),
+    unique(found)
+  )
+  text <- paste(unlist(sections[[1L]][[2L]]), collapse = "")
+  for (task in sub("^- title: \"(.*)\"$", "\\1", tasks)) {
+    expect_match(text, paste0(task, ":"), fixed = TRUE)
+  }
+})
