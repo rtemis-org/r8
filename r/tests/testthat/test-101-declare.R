@@ -1057,7 +1057,7 @@ test_that("variant() refuses parts it would drop", {
   })
 })
 
-test_that("a fill policy is a struct field's, of type type_option()", {
+test_that("a fill policy is a struct field's, whose type admits an absent value", {
   declare_in("fill1", {
     expect_error(
       new_struct("A", fields = list(a = field(type_double(), context = TRUE))),

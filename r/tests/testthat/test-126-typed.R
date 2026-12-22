@@ -442,7 +442,7 @@ test_that("containers, matrices, tables, and host classes go to the validator", 
           type_option(type_matrix(type = type_double(), ncol = 2L)),
           NULL
         ),
-        g = arg(type_factor(levels = c("a", "b"), na = TRUE), NULL),
+        g = arg(type_option(type_factor(levels = c("a", "b"))), NULL),
         d = arg(
           type_option(type_table(columns = list(k = type_integer()))),
           NULL

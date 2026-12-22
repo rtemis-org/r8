@@ -276,7 +276,7 @@ scenario(
   "a function that a summary calls for each group is checked as a direct call",
   situation = "A user summarizes each ward's blood pressure with a trimmed mean of their own, where one ward has a missing reading, and writes the same summary with R's own mean(x, trim =).",
   risk = "The function receives cells that its declaration refuses, a missing cell is dropped without notice, or an R function runs with a meaning that the expression does not show.",
-  result = "The function is called once for each group with the group's cells and checked as each direct call is: a missing cell is the call's error, with the ward, and a function of type_option() cells receives it. An R function that is not a typed function is refused, with new_function().",
+  result = "The function is called once for each group with the group's cells and checked as each direct call is: a missing cell is the call's error, with the ward, and a function whose parameter's type has `na = TRUE` receives it. An R function that is not a typed function is refused, with new_function().",
   code = {
     trimmed <- new_function(
       "trimmed",

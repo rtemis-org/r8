@@ -221,7 +221,7 @@ test_that("r8call_from_json() runs a call that holds and raises one that does no
     doc_of("call4", '{"x": [], "hi": 1, "w": null}')
   )
   expect_identical(out[["n"]], 0L)
-  # null is the value null, which a parameter whose type is not type_option()
+  # null is the value null, which a parameter whose type admits no absent value
   # refuses; the suggestion is to omit the argument.
   e <- expect_error(
     r8call_from_json(

@@ -2,7 +2,7 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# The missing value of `type_option()` of a scalar type: R's typed `NA`, which
+# The missing value of an atomic type with `na = TRUE`: R's typed `NA`, which
 # R's logical `NA` gives for every atomic type, at one value, in a vector, and
 # in a column, on every path that a value enters and leaves by.
 # spec: R8/class-system#values-in-r
@@ -137,7 +137,7 @@ test_that("a map and a matrix of NA alone hold the type's missing values", {
   )
   expect_match(
     conditionMessage(e),
-    "admit a missing value with `type_option()` in the type",
+    "admit a missing value with `na = TRUE` in the type",
     fixed = TRUE
   )
 })
@@ -317,18 +317,34 @@ test_that("a column of NA alone takes the type given for it", {
   expect_identical(x$day, as.Date(c(NA, NA)))
 })
 
+test_that("type_option() of an atomic type is refused with the type's own call", {
+  e <- refuses(type_option(type_double(min = 0)), "option_atomic")
+  expect_match(
+    conditionMessage(e),
+    "write `type_double(min = 0, na = TRUE)`.",
+    fixed = TRUE
+  )
+  e <- refuses(type_option(type_date(na = TRUE)), "option_atomic")
+  expect_match(
+    conditionMessage(e),
+    "`type_date(na = TRUE)` admits its missing value already.",
+    fixed = TRUE
+  )
+  expect_s3_class(type_option(type_vec(type_double())), "r8_field_type")
+})
+
 test_that("NA is refused where the type admits no missing value", {
   t <- missing_types("miss10")
   e <- refuses(t$Strict(dose = NA, mg = 1), "value_problems")
   expect_identical(e$problems$code, "na_value")
   expect_identical(
     e$problems$hint,
-    "admit a missing value with `type_option()` in the type"
+    "admit a missing value with `na = TRUE` in the type"
   )
   e <- refuses(t$Strict(dose = 1, mg = c(NA, NA)), "value_problems")
   expect_match(
     conditionMessage(e),
-    "admit a missing value with `type_option()` in the type",
+    "admit a missing value with `na = TRUE` in the type",
     fixed = TRUE
   )
   e <- refuses(t$Visit(dose = TRUE), "value_problems")
@@ -352,7 +368,7 @@ test_that("NA is refused where the type admits no missing value", {
   )
   expect_match(
     conditionMessage(e),
-    "admit a missing value with `type_option()` in the type",
+    "admit a missing value with `na = TRUE` in the type",
     fixed = TRUE
   )
 })
@@ -362,7 +378,7 @@ scenario(
   "an empty column of a file is a column of missing values of its declared type",
   situation = "A user reads a CSV file in which the column `dose` is empty in every row, which `read.csv()` reads as a logical vector of `NA`, and converts it with `r8to_raven(types = list(dose = type_double(na = TRUE)))`; another file of the same study has doses in that column.",
   risk = "The column is refused as logical, or kept as logical, so that the two tables of one study hold the column in two types and do not bind or compare.",
-  result = "The column is stored as a double column of `NA_real_`, without a message, and the table equals one built from `NA_real_`; a column of `NA` and `TRUE` is refused, and a column of `NA` alone given a type without `type_option()` is refused with the suggestion to admit a missing value.",
+  result = "The column is stored as a double column of `NA_real_`, without a message, and the table equals one built from `NA_real_`; a column of `NA` and `TRUE` is refused, and a column of `NA` alone given a type without `na = TRUE` is refused with the suggestion to admit a missing value.",
   code = {
     path <- tempfile(fileext = ".csv")
     on.exit(unlink(path), add = TRUE)
@@ -390,7 +406,7 @@ scenario(
   "NA is the missing value of every type that admits one",
   situation = "A user records a visit whose date and dose are not known, writing `Visit(day = NA, dose = NA)` for fields declared `type_date(na = TRUE)` and `type_double(na = TRUE)`, as R code writes a missing value of any type.",
   risk = "The value is refused because `NA` is a logical, or it is stored as a logical that a later comparison, document, or file reads as another type than the declared one.",
-  result = "The value stores `as.Date(NA)` and `NA_real_`, equals and hashes as the value built from the typed `NA` or with the fields omitted, writes `null` in its document, and reads back typed from the document and from a `.r8d` file; `NA` given for a field of no `type_option()` is refused with the suggestion to admit a missing value.",
+  result = "The value stores `as.Date(NA)` and `NA_real_`, equals and hashes as the value built from the typed `NA` or with the fields omitted, writes `null` in its document, and reads back typed from the document and from a `.r8d` file; `NA` given for a field whose type has no `na = TRUE` is refused with the suggestion to admit a missing value.",
   code = {
     t <- missing_types("missF35")
     v <- t$Visit(day = NA, dose = NA)

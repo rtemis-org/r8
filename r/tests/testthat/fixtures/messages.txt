@@ -162,7 +162,7 @@ class: r8_error_calc_call_failed r8_called_error r8_error error condition
 kind: called
 `top` calls `fac10::top_any()` in the group `site` = "u", which failed. [calc_call_failed]
        Cause: `x` fails its declared type. [value_problems_argument]
-  Suggestion: admit a missing code with `missing = TRUE` in the factor type
+  Suggestion: admit a missing code with `na = TRUE` in the factor type
 
 ## calc_call_failed (error)
 class: r8_error_calc_call_failed r8_called_error r8_error error condition
@@ -193,106 +193,106 @@ kind: called
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `stats::mad(weight)`: `stats::mad()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
-  Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) stats::mad(x), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type and the type of `x`
-suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) stats::mad(x), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
+  Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type and the type of `x`
+suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(dbl)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
-  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
+  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(int)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
-  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_option(type_integer())))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_option(type_integer())))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
+  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_integer(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_integer(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(chr)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
-  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_option(type_character())))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_option(type_character())))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
+  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_character(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_character(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(lgl)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
-  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_option(type_logical())))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_option(type_logical())))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
+  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_logical(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_logical(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(fct)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
-  Suggestion: cells <- new_function("cells", function(v = arg(type_factor_open(missing = TRUE))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_factor_open(missing = TRUE))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
+  Suggestion: cells <- new_function("cells", function(v = arg(type_factor_open(na = TRUE))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_factor_open(na = TRUE))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(day)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
-  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_option(type_date())))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_option(type_date())))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
+  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_date(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_date(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(at)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
-  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_option(type_posixct(zone = "UTC"))))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_option(type_posixct(zone = \"UTC\"))))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
+  Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_posixct(zone = "UTC", na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_posixct(zone = \"UTC\", na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `stats::mad(dbl, constant = 1)`: `stats::mad()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
-  Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE)))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE)))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
+  Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `spread(dbl)`: `spread()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
-  Suggestion: spread <- new_function("spread", function(v = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE)))), trim = arg(type_double(), default = 0.1)) sd(v)/mean(v, trim = trim), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = "spread <- new_function(\"spread\", function(v = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE)))), trim = arg(type_double(), default = 0.1)) sd(v)/mean(v, trim = trim), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
+  Suggestion: spread <- new_function("spread", function(v = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), trim = arg(type_double(), default = 0.1)) sd(v)/mean(v, trim = trim), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "spread <- new_function(\"spread\", function(v = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), trim = arg(type_double(), default = 0.1)) sd(v)/mean(v, trim = trim), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `mad(each(base_type = "double"))`: `mad()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
-  Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) stats::mad(x), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) stats::mad(x), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
+  Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `stats::mad(dbl)`: `stats::mad()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
-  Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) stats::mad(x), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type and the type of `x`
-suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) stats::mad(x), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
+  Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type and the type of `x`
+suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `mode_of(arm)`: `mode_of()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
-  Suggestion: mode_of <- new_function("mode_of", function(x = arg(type_factor_open(missing = TRUE))) names(which.max(table(x))), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = "mode_of <- new_function(\"mode_of\", function(x = arg(type_factor_open(missing = TRUE))) names(which.max(table(x))), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
+  Suggestion: mode_of <- new_function("mode_of", function(x = arg(type_factor_open(na = TRUE))) names(which.max(table(x))), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "mode_of <- new_function(\"mode_of\", function(x = arg(type_factor_open(na = TRUE))) names(which.max(table(x))), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `type_double()`: `type_double()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
-  Suggestion: type_double <- new_function("type_double", function() R8::type_double(), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = "type_double <- new_function(\"type_double\", function() R8::type_double(), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
+  Suggestion: type_double <- new_function("type_double", function() R8::type_double(), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
+suggestion: list(call = "type_double <- new_function(\"type_double\", function() R8::type_double(), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `stats::weighted.mean(sbp, trim = 0.1)`: `stats::weighted.mean()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
-  Suggestion: weighted.mean <- new_function("weighted.mean", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE)))), trim = arg(type_double())) stats::weighted.mean(x, trim = trim), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type and the type of `x`
-suggestion: list(call = "weighted.mean <- new_function(\"weighted.mean\", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE)))), trim = arg(type_double())) stats::weighted.mean(x, trim = trim), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
+  Suggestion: weighted.mean <- new_function("weighted.mean", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), trim = arg(type_double())) stats::weighted.mean(x, trim = trim), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type and the type of `x`
+suggestion: list(call = "weighted.mean <- new_function(\"weighted.mean\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), trim = arg(type_double())) stats::weighted.mean(x, trim = trim), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calcs_calc (error)
 class: r8_error_calcs_calc r8_declaration_error r8_error error condition
@@ -3768,7 +3768,7 @@ The result of `f()` from its method for `ty11::A` fails its return type. [value_
   the result [missing_value]
     Expected: a value of type integer [0, Inf)
     Received: NULL
-  Suggestion: admit a missing value with `type_option()` in the type
+  Suggestion: admit a missing value with `na = TRUE` in the type
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
@@ -3857,7 +3857,7 @@ The result of `none()` fails its return type. [value_problems_result]
   the result [missing_value]
     Expected: a value of type double
     Received: NULL
-  Suggestion: admit a missing value with `type_option()` in the type
+  Suggestion: admit a missing value with `na = TRUE` in the type
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
@@ -3898,7 +3898,7 @@ The result of `h()` fails its return type. [value_problems_result]
   the result [nan_value]
     Expected: a date
     Received: NaN
-  Suggestion: give NA for NaN with `x[is.nan(x)] <- NA`, a missing value that `type_option()` in the type admits
+  Suggestion: give NA for NaN with `x[is.nan(x)] <- NA`, a missing value that `na = TRUE` in the type admits
 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
@@ -3907,7 +3907,7 @@ The result of `h()` fails its return type. [value_problems_result]
   the result [nan_value]
     Expected: a date-time
     Received: NaN
-  Suggestion: give NA for NaN with `x[is.nan(x)] <- NA`, a missing value that `type_option()` in the type admits
+  Suggestion: give NA for NaN with `x[is.nan(x)] <- NA`, a missing value that `na = TRUE` in the type admits
 
 ## value_without_identity (error)
 class: r8_error_value_without_identity r8_type_error r8_error error condition

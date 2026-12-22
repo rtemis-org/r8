@@ -224,7 +224,7 @@
     },
     {
       "id": "kinds-of-columns",
-      "description": "The base type of each column is its type without type_option() and without its constraints, and its type is written in R8's notation.",
+      "description": "The base type of each column is its type without its option and without its constraints, and its type is written in R8's notation.",
       "op": "columns",
       "type": "tab::Open",
       "input": {

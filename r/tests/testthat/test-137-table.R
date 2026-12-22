@@ -751,7 +751,7 @@ test_that("rbind() binds values of one table", {
     rbind(Raven(x = 1, f = factor("a")), Raven(x = 1L, f = factor("b"))),
     "bind_column"
   )
-  expect_match(conditionMessage(e), "type_integer()", fixed = TRUE)
+  expect_match(conditionMessage(e), "type_integer(na = TRUE)", fixed = TRUE)
   refuses(
     rbind(
       Raven(x = 1),
@@ -858,7 +858,7 @@ test_that("r8columns() gives each column's base type, which each() selects", {
       "civil_datetime"
     )
   )
-  # The base type leaves out type_option(), the bounds, the levels, and the
+  # The base type leaves out `na = TRUE`, the bounds, the levels, and the
   # zone; a declared column takes the base type of its declared type.
   V <- new_table_type(
     "BaseTypes",

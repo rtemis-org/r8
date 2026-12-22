@@ -759,7 +759,7 @@ test_that("a call in calc() is checked as a direct call", {
     fixed = TRUE
   )
   expect_s3_class(e$parent, "r8_argument_error")
-  # A function of type_option() cells receives them.
+  # A function of cells with `na = TRUE` receives them.
   expect_identical(
     ran_in_r(r8summarize(x, list(n = calc(present(sbp))), by = "sex"))$n,
     c(4L, 2L)

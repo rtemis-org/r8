@@ -296,7 +296,7 @@ test_that("nan_value: NaN in a date, a date-time, or a civil date-time", {
   expect_no_match(conditionMessage(e), "nan = TRUE", fixed = TRUE)
 })
 
-test_that("missing_value: a missing cell of a factor outside type_option()", {
+test_that("missing_value: a missing cell of a factor type without `na = TRUE`", {
   ok <- factor("ED", levels = c("ED", "ICU"))
   given <- factor(NA, levels = c("ED", "ICU"))
   types <- list(

@@ -222,31 +222,31 @@ test_that("an R object gets a hint for a lossless conversion", {
         "`n` [na_value]\n",
         "    Expected: an integer, as type_integer() requires\n",
         "    Received: NA\n",
-        "  Suggestion: admit a missing value with `type_option()` in the type"
+        "  Suggestion: admit a missing value with `na = TRUE` in the type"
       ),
       fixed = TRUE
     )
     expect_identical(
       e$problems$hint,
-      "admit a missing value with `type_option()` in the type"
+      "admit a missing value with `na = TRUE` in the type"
     )
     # R's logical NA, the missing value of every atomic type: the same
-    # refusal at a field of no option.
+    # refusal at a field that admits none.
     e <- tryCatch(P(n = NA, s = "a"), error = identity)
     expect_identical(e$problems$code, "na_value")
     expect_identical(
       e$problems$hint,
-      "admit a missing value with `type_option()` in the type"
+      "admit a missing value with `na = TRUE` in the type"
     )
-    # A missing element of a vector of a type without type_option().
+    # A missing element of a vector of a type without `na = TRUE`.
     V <- new_struct("V", fields = list(v = type_vec(type_double())))
     e <- tryCatch(V(v = c(1, NA)), error = identity)
     expect_identical(e$problems$code, "missing_value")
     expect_identical(
       e$problems$hint,
-      "admit a missing value with `type_option()` in the type"
+      "admit a missing value with `na = TRUE` in the type"
     )
-    # A missing cell of a column of a type without type_option().
+    # A missing cell of a column of a type without `na = TRUE`.
     e <- tryCatch(
       r8to_raven(
         data.frame(r = c(1, NA)),
@@ -256,7 +256,7 @@ test_that("an R object gets a hint for a lossless conversion", {
     )
     expect_match(
       conditionMessage(e),
-      "admit a missing value with `type_option()` in the type",
+      "admit a missing value with `na = TRUE` in the type",
       fixed = TRUE
     )
     e <- tryCatch(P(n = 1L, s = factor("a")), error = identity)
@@ -289,7 +289,7 @@ test_that("a long type is its one-line text in Expected and whole or in words in
   # A missing cell of a factor column whose stated type admits none: Expected
   # lists the first 5 levels; where the call holds no expression of the type,
   # as through do.call(), the suggestion writes the call whole up to 50
-  # values and states the action in words past them.
+  # values, `na = TRUE` among them, and states the action in words past them.
   refusal <- function(n) {
     lv <- sprintf("L%03d", seq_len(n))
     x <- r8to_raven(data.frame(id = 1:3))
@@ -317,15 +317,15 @@ test_that("a long type is its one-line text in Expected and whole or in words in
     ),
     fixed = TRUE
   )
-  e <- refusal(50L)
+  e <- refusal(49L)
   expect_match(
     conditionMessage(e),
-    "and 45 more)) requires\n    Received: NA\n  Suggestion: r8set(x, types = list(site = type_factor(levels = c(\"L001\", ",
+    "and 44 more)) requires\n    Received: NA\n  Suggestion: r8set(x, types = list(site = type_factor(levels = c(\"L001\", ",
     fixed = TRUE
   )
   expect_match(
     conditionMessage(e),
-    "\"L050\"), na = TRUE))) admits the missing values",
+    "\"L049\"), na = TRUE))) admits the missing values",
     fixed = TRUE
   )
 })
@@ -341,37 +341,37 @@ test_that("a suggestion writes the call with the caller's expressions of its arg
     sub("^  Suggestion: ", "", grep("Suggestion", lines, value = TRUE))
   }
   refused <- function(expr) suggested(tryCatch(expr, error = identity))
-  admits <- function(x, ty) {
+  full <- "type_factor(levels = c(\"L001\", \"L002\", \"L003\"), na = TRUE)"
+  admits <- function(x, ty = full) {
     sprintf(
-      "r8set(%s, types = list(site = type_option(%s))) admits the missing values",
+      "r8set(%s, types = list(site = %s)) admits the missing values",
       x,
       ty
     )
   }
-  # The element of a list() written in the call, and the member of a name or
-  # a call that gives the list.
+  # A constructor's call in a list() written in the call takes `na = TRUE`;
+  # the type that a name or another call gives is written in full.
   expect_identical(
     refused(r8set(
       dat,
       list(site = site),
       types = list(site = type_factor(levels = lv))
     )),
-    admits("dat", "type_factor(levels = lv)")
+    admits("dat", "type_factor(levels = lv, na = TRUE)")
   )
   expect_identical(
     refused(r8set(dat, list(site = site), types = tys)),
-    admits("dat", "tys$site")
+    admits("dat")
   )
   expect_identical(
     refused(r8set(dat, list(site = site), types = make_types())),
-    admits("dat", "make_types()$site")
+    admits("dat")
   )
-  # A call of an operator or a keyword that gives the list is written in
-  # parentheses, as R reads the member.
+  # So is the type that a call of an operator or a keyword gives.
   flag <- TRUE
   expect_identical(
     refused(r8set(dat, list(site = site), types = if (flag) tys else tys)),
-    admits("dat", "(if (flag) tys else tys)$site")
+    admits("dat")
   )
   expect_identical(
     refused(r8set(
@@ -379,7 +379,7 @@ test_that("a suggestion writes the call with the caller's expressions of its arg
       list(site = site),
       types = tys
     )),
-    admits("r8to_raven(data.frame(id = 1:3))", "tys$site")
+    admits("r8to_raven(data.frame(id = 1:3))")
   )
   # A call that writes more than 50 values keeps the parameter's name, so that
   # no suggestion grows with the caller's code.
@@ -387,7 +387,7 @@ test_that("a suggestion writes the call with the caller's expressions of its arg
     "r8set(r8to_raven(data.frame(id = rep_len(c(%s), 3L))), list(site = site), types = tys)",
     paste(1:60, collapse = ", ")
   )
-  expect_identical(refused(eval(str2lang(long))), admits("x", "tys$site"))
+  expect_identical(refused(eval(str2lang(long))), admits("x"))
   # Code that R writes on more than one line, such as a `{` of two statements,
   # keeps the parameter's name, as does code of more than 500 characters: a
   # suggestion writes only code that parses, on one line.
@@ -400,17 +400,17 @@ test_that("a suggestion writes the call with the caller's expressions of its arg
       list(site = site),
       types = tys
     )),
-    admits("x", "tys$site")
+    admits("x")
   )
   wide <- sprintf(
     "r8set(r8to_raven(data.frame(id = 1:3, note = \"%s\")), list(site = site), types = tys)",
     strrep("a", 600L)
   )
-  expect_identical(refused(eval(str2lang(wide))), admits("x", "tys$site"))
+  expect_identical(refused(eval(str2lang(wide))), admits("x"))
   # do.call() gives values, not expressions: the parameter's name and the type.
   expect_identical(
     refused(do.call(r8set, list(dat, list(site = site), types = tys))),
-    admits("x", "type_factor(levels = c(\"L001\", \"L002\", \"L003\"))")
+    admits("x")
   )
   # A body that an R error ended leaves no frame that the next call reads.
   expect_error(r8map(
@@ -424,7 +424,7 @@ test_that("a suggestion writes the call with the caller's expressions of its arg
   ))
   expect_identical(
     refused(r8set(dat, list(site = site), types = tys)),
-    admits("dat", "tys$site")
+    admits("dat")
   )
   # A refusal inside a body that another body reaches through an R function
   # names the inner call's arguments.
@@ -438,13 +438,13 @@ test_that("a suggestion writes the call with the caller's expressions of its arg
   )
   expect_identical(
     refused(r8map(Raven(g = c(1L, 2L), v = c(1, 2)), inner, by = "g")),
-    admits("dat", "tys$site")
+    admits("dat")
   )
   f <- function(d) r8set(d, list(site = site), types = tys)
-  expect_identical(refused(f(dat)), admits("d", "tys$site"))
+  expect_identical(refused(f(dat)), admits("d"))
   expect_identical(
     refused(r8dry_run(r8set(dat, list(site = site), types = tys))),
-    admits("dat", "tys$site")
+    admits("dat")
   )
 })
 
