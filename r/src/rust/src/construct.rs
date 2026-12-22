@@ -1450,6 +1450,9 @@ fn formal_defaults(
                 if let Some(d) = declared
                     && extendr_ffi::R_compute_identical(CAR(a), d.get(), STRICT) != Rboolean::FALSE
                 {
+                    // A default that a package saved, whose value the
+                    // declaration's default states.
+                    crate::value::admit(CAR(a));
                     SET_VECTOR_ELT(out, k as R_xlen_t, CAR(a));
                 }
                 a = CDR(a);
@@ -1962,9 +1965,12 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
         given.push((k, vs, as_is));
     }
     // The fields changed, with paths from the value's root, a sensitive
-    // field's value withheld, and the rules that read a field changed.
+    // field's value withheld, and the rules that read a field changed. A value
+    // that no codec has checked is checked whole, with its new fields, so that
+    // a write may repair one that a codec refuses.
     // spec: R8/class-system#validation
-    let changed: Vec<bool> = new.iter().map(Option::is_some).collect();
+    let unchecked = crate::value::is_unchecked(xs);
+    let changed: Vec<bool> = new.iter().map(|v| unchecked || v.is_some()).collect();
     let view = crate::rview::ChangedFields {
         old: xs,
         new: &new,
@@ -2004,13 +2010,12 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
         stored.push((k, s));
     }
     let id = crate::value::identity(&q, variant.as_deref(), lookup).map_err(|(_, m)| fail(m))?;
-    crate::rust_stored::build(xs).map_err(|f| fail(f.text()))?;
     // A Rust-stored value: the codec builds the new state, one field at a
     // time, and the new value reads its fields from it on demand, keeping the
     // fields the old value has read, except the replaced ones. The check has
     // read the old value's fields that the rules of the change name, and no
     // other.
-    if crate::rust_stored::state_of(xs).is_some() {
+    if !unchecked && crate::rust_stored::state_of(xs).is_some() {
         let mut value = x.clone();
         for ((name, _), (k, s)) in changes.iter().zip(&stored) {
             let from = unsafe { value.get() };
@@ -2045,7 +2050,8 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
             SET_VECTOR_ELT(out, k as R_xlen_t, s);
         }
         // The codec of a Rust-stored type builds the value, as at its
-        // construction: a value in R's form is of a session without the codec.
+        // construction: a value without a state is of a stream or of a session
+        // without the codec.
         // spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
         let r = if codec.is_none() {
             Ok(own(crate::value::new(out, id)))

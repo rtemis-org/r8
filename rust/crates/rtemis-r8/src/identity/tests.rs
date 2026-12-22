@@ -263,3 +263,89 @@ fn a_function_hash_excludes_descriptions_and_reads_its_types() {
     assert_eq!(function_hash(&f("a"), &docs), function_hash(&bare, &docs));
     assert_ne!(function_hash(&bare, &docs), function_hash(&bare, &NoLookup));
 }
+
+/// The types that a value may hold: those that its declaration names, and,
+/// through a map, a vector, or an option, those of `type_dyn()` and
+/// `type_subtype()`, which it does not name.
+#[test]
+fn a_types_reach_states_the_types_it_names_and_whether_it_holds_others() {
+    use crate::ir::{EnumDef, StructDef, VariantDef};
+    struct Types(Vec<TypeDef>);
+    impl TypeLookup for Types {
+        fn find(&self, name: &QualifiedName) -> Option<&TypeDef> {
+            self.0.iter().find(|t| t.name() == &name.name)
+        }
+    }
+    let name = |s: &str| crate::name::Name::new(s).unwrap();
+    let structure = |s: &str, ty: FieldType| {
+        TypeDef::Struct(StructDef {
+            name: name(s),
+            description: String::new(),
+            version: 1,
+            fields: vec![FieldDef::new(name("a"), ty)],
+            extends: None,
+            rules: Vec::new(),
+            extensions: Default::default(),
+        })
+    };
+    let named = |s: &str| FieldType::Named { name: q(s) };
+    let map = |ty: FieldType| FieldType::BtreeMap {
+        value: Box::new(FieldType::Option {
+            inner: Box::new(ty),
+        }),
+        keys: CharacterType::default(),
+    };
+    let subtype = FieldType::Subtype { of: q("p::A") };
+    let variant = |s: &str, kind: VariantKind| VariantDef {
+        name: name(s),
+        description: String::new(),
+        kind,
+    };
+    let types = Types(vec![
+        structure("A", FieldType::Logical),
+        structure("B", map(named("p::A"))),
+        structure("C", map(subtype.clone())),
+        structure("D", named("p::C")),
+        // A type that reaches itself.
+        structure("E", map(named("p::E"))),
+        TypeDef::Enum(EnumDef {
+            name: name("F"),
+            description: String::new(),
+            tag: name("kind"),
+            version: 1,
+            variants: vec![
+                variant("U", VariantKind::Unit),
+                variant("N", VariantKind::Newtype { of: q("p::B") }),
+                variant(
+                    "S",
+                    VariantKind::Struct {
+                        fields: vec![FieldDef::new(
+                            name("x"),
+                            FieldType::Dyn { r#trait: q("p::T") },
+                        )],
+                        rules: Vec::new(),
+                    },
+                ),
+            ],
+            extensions: Default::default(),
+        }),
+    ]);
+    for (ty, reached, unnamed) in [
+        ("p::A", vec!["p::A"], false),
+        ("p::B", vec!["p::A", "p::B"], false),
+        ("p::C", vec!["p::C"], true),
+        ("p::D", vec!["p::C", "p::D"], true),
+        ("p::E", vec!["p::E"], false),
+        ("p::F", vec!["p::A", "p::B", "p::F"], true),
+        // A type outside the lookup is reached by its name.
+        ("p::G", vec!["p::G"], false),
+    ] {
+        let found = reach(&q(ty), &types);
+        let names: Vec<String> = found.types.iter().map(ToString::to_string).collect();
+        assert_eq!((names, found.unnamed), (own(&reached), unnamed), "{ty}");
+    }
+
+    fn own(names: &[&str]) -> Vec<String> {
+        names.iter().map(ToString::to_string).collect()
+    }
+}

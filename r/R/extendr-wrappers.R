@@ -2925,14 +2925,16 @@ r8_value_variants <- function(x) .Call(wrap__r8_value_variants, x)
 #' @noRd
 r8_sha256 <- function(x, n) .Call(wrap__r8_sha256, x, n)
 
-#' What differs between the declaration that a value was made under and the
-#' registered one.
+#' Why a value is not used: what differs between the declaration that it was
+#' made under and the registered one, or the refusal of a codec on which it
+#' depends, which checks it here at its first use ([`admit()`]).
 #'
 #' @param x An R8 value.
 #' @return List: `message`, character; `changes`, character, what differs;
 #'   `keeps_meaning`, logical, whether `r8update()` converts the value; or
-#'   `NULL` for a value of the registered declaration and for one whose type is
-#'   not registered.
+#'   `record`, the record of a codec's refusal; or `NULL` for a value of the
+#'   registered declaration that its codecs admit, and for one whose type is not
+#'   registered.
 #' @keywords internal
 #' @noRd
 r8_value_other <- function(x) .Call(wrap__r8_value_other, x)
@@ -3013,8 +3015,9 @@ r8_value_identity <- function(x) .Call(wrap__r8_value_identity, x)
 #'
 #' @param x,y R8 values.
 #' @return Logical: One value; `list(message = )` when a value, or one that it
-#'   holds, is of another declaration than the registered one, and
-#'   `list(stale = )`, the parent, for a stale type.
+#'   holds, is of another declaration than the registered one;
+#'   `list(stale = )`, the parent, for a stale type; and the refusal of class
+#'   `r8_refused` of a value that a codec on which it depends refuses.
 #' @keywords internal
 #' @noRd
 r8_values_equal <- function(x, y) .Call(wrap__r8_values_equal, x, y)

@@ -69,6 +69,9 @@ struct CodecPtr {
     current: Option<u64>,
     /// The package that registered the codec.
     package: String,
+    /// The number of the registration that gave the codec, from 1, or that put
+    /// it back (`Compiled::put()`).
+    number: u64,
 }
 
 // The tables are static data of loaded shared objects, read on R's main
@@ -94,6 +97,8 @@ struct Compiled {
     types: HashMap<String, CodecPtr>,
     /// The entries each package registered, for their replacement.
     owned: HashMap<String, Owned>,
+    /// The registrations of codecs so far in the session, which number each.
+    registrations: u64,
 }
 
 /// The impl functions and the codecs that one package registered.
@@ -116,7 +121,11 @@ impl Compiled {
         }
     }
 
-    /// Adds the entries of `package`, which holds none.
+    /// Adds the entries of `package`, which holds none. Its codecs take the
+    /// number of a registration, also where a failed load puts them back, so
+    /// that a value that the codec of the failed load checked is checked again;
+    /// and the change of the registry ends what the identities state of the
+    /// values (`crate::value::current()`).
     fn put(&mut self, package: &str, entries: Entries) {
         self.owned.insert(
             package.to_string(),
@@ -126,7 +135,14 @@ impl Compiled {
             },
         );
         self.impls.extend(entries.impls);
-        self.types.extend(entries.types);
+        if entries.types.is_empty() {
+            return;
+        }
+        self.registrations += 1;
+        crate::construct::record_registry_change();
+        let number = self.registrations;
+        let numbered = |(n, v): (String, CodecPtr)| (n, CodecPtr { number, ..v });
+        self.types.extend(entries.types.into_iter().map(numbered));
     }
 }
 
@@ -163,6 +179,45 @@ pub(crate) fn codec(name: &str) -> std::result::Result<Option<*const Codec>, Cod
         v.current = Some(now);
     }
     Ok(Some(v.table))
+}
+
+/// `(type, declarations) -> number`: the number of the latest registration of
+/// a codec on which a value of the type `q` depends, which the identity of a
+/// value states once the value is checked (`crate::value::admit()`): of the
+/// types that the declaration names, or of every codec where a field may hold a
+/// value of a type that it does not name; 0 where no codec is registered. The
+/// number of a registration rises and is never given twice, so that a value
+/// checked under an earlier codec, less strict than the latest one of its type,
+/// is checked again.
+/// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
+pub(crate) fn codec_number(q: &QualifiedName, lookup: &dyn rtemis_r8::rules::TypeLookup) -> u64 {
+    let c = compiled_entries().lock().unwrap_or_else(|e| e.into_inner());
+    if c.types.is_empty() {
+        return 0;
+    }
+    let reach = rtemis_r8::identity::reach(q, lookup);
+    let number = |v: &CodecPtr| v.number;
+    let latest = if reach.unnamed {
+        c.types.values().map(number).max()
+    } else {
+        let named = reach.types.iter().map(ToString::to_string);
+        named.filter_map(|t| c.types.get(&t)).map(number).max()
+    };
+    latest.unwrap_or(0)
+}
+
+/// `(type, number) -> codec`: the codec of the type `name` ([`codec()`]) that a
+/// registration after `number` gave; `None` where the type has none, or one of
+/// that registration or before.
+pub(crate) fn codec_after(
+    name: &str,
+    number: u64,
+) -> std::result::Result<Option<*const Codec>, CodecStale> {
+    let later = {
+        let c = compiled_entries().lock().unwrap_or_else(|e| e.into_inner());
+        c.types.get(name).is_some_and(|v| v.number > number)
+    };
+    if later { codec(name) } else { Ok(None) }
 }
 
 /// The registered Rust-stored types and whether each codec table holds
@@ -737,6 +792,7 @@ fn r8_register_exports(
                 table: v,
                 current: None,
                 package: package.to_string(),
+                number: 0,
             },
         ));
     }

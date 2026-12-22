@@ -1010,6 +1010,44 @@ pub(crate) fn walk(
     }
 }
 
+/// The types whose values a value of one type may hold ([`reach()`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reach {
+    /// The types that the declaration names, the type itself included.
+    pub types: std::collections::BTreeSet<QualifiedName>,
+    /// Whether a field may hold a value of a type that the declaration does
+    /// not name ([`FieldType::may_hold_unnamed()`]).
+    pub unnamed: bool,
+}
+
+/// `(ty, declarations) -> Reach`: the types whose values a value of `ty` may
+/// hold, by which a host finds the codecs that a value of `ty` depends on.
+/// The set of [`declaration_hash()`] is `types` alone, since a declaration
+/// does not depend on the types that implement a trait or extend a struct.
+/// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
+pub fn reach(ty: &QualifiedName, lookup: &dyn TypeLookup) -> Reach {
+    let mut found = Reach {
+        types: Default::default(),
+        unnamed: false,
+    };
+    walk(ty, lookup, &mut |q, def| {
+        if !found.types.insert(q.clone()) {
+            return false;
+        }
+        let unnamed = |fields: &[FieldDef]| fields.iter().any(|f| f.ty.may_hold_unnamed());
+        found.unnamed |= match def {
+            Some(TypeDef::Struct(s)) => unnamed(&s.fields),
+            Some(TypeDef::Enum(e)) => e
+                .variants
+                .iter()
+                .any(|v| matches!(&v.kind, VariantKind::Struct { fields, .. } if unnamed(fields))),
+            Some(TypeDef::Table(_)) | None => false,
+        };
+        true
+    });
+    found
+}
+
 // -------------------------------------------------------------- comparison
 
 /// Whether two declarations of a type are the same: equal by `==` once each

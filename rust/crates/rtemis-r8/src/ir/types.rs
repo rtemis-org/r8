@@ -750,6 +750,22 @@ impl FieldType {
         }
     }
 
+    /// `ty -> bool`: whether a value of the type may hold a value of a type
+    /// that the declaration does not name: an implementor of the trait of
+    /// `type_dyn()`, or a descendant of the struct of `type_subtype()`, also
+    /// within an option, a vector, or a map.
+    /// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
+    pub fn may_hold_unnamed(&self) -> bool {
+        match self {
+            FieldType::Dyn { .. } | FieldType::Subtype { .. } => true,
+            FieldType::Option { inner: ty }
+            | FieldType::Vec { element: ty, .. }
+            | FieldType::BtreeMap { value: ty, .. }
+            | FieldType::IndexMap { value: ty, .. } => ty.may_hold_unnamed(),
+            _ => false,
+        }
+    }
+
     /// `true` for the base types that hold one value: logical, integer,
     /// position, double, character, date, date-time, and civil date-time.
     pub fn is_scalar(&self) -> bool {

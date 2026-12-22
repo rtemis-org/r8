@@ -3,7 +3,10 @@
 //! refuses where it is odd, with the package's code `pkgr_odd`, at
 //! construction, at a write of the field, at a read of a document, and at an
 //! upcast of a `pkgr::Batch`, which extends it; and `pkgr::Tally`, whose codec
-//! reads its `Count` through R8's values of the host.
+//! reads its `Count` through R8's values of the host. [`runs()`] counts the
+//! reads of an [`Even`], one for each run of the codec of a `Count`.
+
+use std::sync::atomic::{AtomicI32, Ordering};
 
 use rtemis_r8::R8;
 use rtemis_r8::derive::FieldValue;
@@ -16,9 +19,18 @@ use rtemis_r8_api::sys::SEXP;
 #[derive(Clone, Copy)]
 pub struct Even(pub i32);
 
+/// The calls of [`Even::of()`].
+static RUNS: AtomicI32 = AtomicI32::new(0);
+
+/// `() -> count`: the integers that the codecs read as an [`Even`] so far.
+pub fn runs() -> i32 {
+    RUNS.load(Ordering::Relaxed)
+}
+
 impl Even {
     /// `n -> Even`: `n`, refused with the code `pkgr_odd` where it is odd.
     fn of(n: i32) -> r8::Result<Self> {
+        RUNS.fetch_add(1, Ordering::Relaxed);
         if n % 2 == 0 {
             Ok(Even(n))
         } else {

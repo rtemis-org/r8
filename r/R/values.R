@@ -68,10 +68,14 @@ value_names <- function(x) .Call(.r8_c_names, x)
 # %% require_current ----
 #' Check that a value is of the registered declaration of its type
 #'
+#' A value that a codec on which it depends has not checked, such as one that
+#' `readRDS()` gave, is checked here, once.
+#'
 #' @param x An R8 value.
 #'
 #' @return `NULL`, invisibly; a value of another declaration raises
-#'   `r8_other_declaration_error`.
+#'   `r8_other_declaration_error`, and one that a codec refuses the codec's
+#'   refusal (`codec_state_build_failed`).
 #'
 #' @keywords internal
 #' @noRd
@@ -79,9 +83,10 @@ require_current <- function(x) invisible(.Call(.r8_c_require, x))
 
 
 # %% other_abort ----
-#' Signal that a value is of another declaration than the registered one
+#' Signal that a value is of another declaration, or that a codec refuses it
 #'
-#' Called by the C routine `require`.
+#' Called by the C routine `require` for a value that is not known to be one to
+#' use: `r8_value_other()` checks one that no codec has checked.
 #'
 #' @param x The value.
 #' @param ... Not used.
@@ -89,9 +94,10 @@ require_current <- function(x) invisible(.Call(.r8_c_require, x))
 #'   generic or the trait, and the method, of a dispatched call whose argument
 #'   `x` is; `NULL` for a value that a call reads.
 #'
-#' @return `NULL` for a value whose type is not registered; otherwise does not
-#'   return: signals `declaration_changed` for a value that a call reads, and
-#'   `declaration_changed_dispatch` for an argument of a dispatched call.
+#' @return `NULL` for a value that its codecs admit and for one whose type is
+#'   not registered; otherwise does not return: signals `declaration_changed` for
+#'   a value that a call reads, `declaration_changed_dispatch` for an argument of
+#'   a dispatched call, and the refusal of a codec for either.
 #'
 #' @keywords internal
 #' @noRd
@@ -99,6 +105,9 @@ other_abort <- function(x, ..., trait_name = NULL, method = NULL) {
   other <- r8_value_other(x)
   if (is.null(other)) {
     return(invisible(NULL))
+  }
+  if (!is.null(other[["record"]])) {
+    r8_raise(other[["record"]])
   }
   if (is.null(trait_name)) {
     r8_fail(

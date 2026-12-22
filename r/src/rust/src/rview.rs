@@ -1254,12 +1254,28 @@ impl<'a> RView<'a> {
     }
 }
 
-/// Whether `x` is a value of the type `name` itself, of the registered
-/// declaration; a descendant's class
-/// vector also names its ancestors, so `inherits()` does not decide it.
-pub(crate) fn is_type(x: SEXP, name: &QualifiedName) -> bool {
-    crate::value::type_name(x).is_some_and(|t| *t == *name.to_string().as_str())
-        && crate::value::usable(x)
+/// `(x, type) -> nothing, or the error`: whether `x` is a value of the type
+/// `name` itself, of the registered declaration, which the codec of the type
+/// does not refuse; a descendant's class vector also names its ancestors, so
+/// `inherits()` does not decide it. A codec's refusal is the error under its
+/// own code, such as `codec_state_build_failed`, from the one run of the codec
+/// that decides it; any other error is [`not_named_type_error()`].
+pub(crate) fn check_type(x: SEXP, name: &QualifiedName) -> Read<()> {
+    let refused = if crate::value::type_name(x).is_some_and(|t| *t == *name.to_string().as_str()) {
+        match crate::value::usable(x) {
+            Ok(()) => return Ok(()),
+            Err(refused) => refused,
+        }
+    } else {
+        None
+    };
+    Err(match refused {
+        Some(d) => {
+            let entry = rtemis_r8::diagnostic::catalog::record_entry(&d.code);
+            Form::new(entry.map_or("internal", |e| e.code), d.headline)
+        }
+        None => not_named_type_error(Some(x), name),
+    })
 }
 
 /// How the object `x`, which is not a value of the named type `name`, relates
@@ -2567,7 +2583,7 @@ impl<'a> Access<'a> for RView<'a> {
     fn record(self, name: &QualifiedName) -> Read<()> {
         match self {
             RView::Draft(..) | RView::Fields(..) | RView::Changed(..) => Ok(()),
-            RView::Whole(x) if is_type(x, name) => Ok(()),
+            RView::Whole(x) => check_type(x, name),
             other => Err(not_named_type_error(other.sexp(), name)),
         }
     }
@@ -2646,9 +2662,12 @@ impl<'a> Access<'a> for RView<'a> {
         match self {
             RView::Draft(_, v, _) | RView::Fields(_, v) => Ok(Cow::Borrowed(v)),
             RView::Changed(c) => Ok(Cow::Borrowed(c.variant)),
-            RView::Whole(x) if is_type(x, name) => crate::value::variant(x).ok_or_else(|| {
-                Form::new("missing_tag", format!("the `{name}` value has no variant"))
-            }),
+            RView::Whole(x) => {
+                check_type(x, name)?;
+                crate::value::variant(x).ok_or_else(|| {
+                    Form::new("missing_tag", format!("the `{name}` value has no variant"))
+                })
+            }
             other => Err(not_named_type_error(other.sexp(), name)),
         }
     }

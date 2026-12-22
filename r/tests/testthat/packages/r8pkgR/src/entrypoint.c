@@ -16,12 +16,14 @@ SEXP r8pkgr_variant(SEXP x);
 SEXP r8pkgr_double(SEXP x);
 SEXP r8pkgr_doubles(SEXP x);
 SEXP r8pkgr_read(SEXP x, SEXP form);
+SEXP r8pkgr_codec_runs(void);
 
 static const R_CallMethodDef call_methods[] = {
     {"r8pkgr_variant", (DL_FUNC) &r8pkgr_variant, 1},
     {"r8pkgr_double", (DL_FUNC) &r8pkgr_double, 1},
     {"r8pkgr_doubles", (DL_FUNC) &r8pkgr_doubles, 1},
     {"r8pkgr_read", (DL_FUNC) &r8pkgr_read, 2},
+    {"r8pkgr_codec_runs", (DL_FUNC) &r8pkgr_codec_runs, 0},
     {NULL, NULL, 0},
 };
 

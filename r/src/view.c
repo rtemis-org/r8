@@ -610,8 +610,9 @@ SEXP r8_c_names(SEXP x);
 SEXP r8_c_get(SEXP x, SEXP name);
 SEXP r8_c_fields(SEXP x, SEXP at);
 
-// The identity of a value, or R_NilValue (value.c), and whether an identity is
-// of the registered declaration (value.rs).
+// The identity of a value, or R_NilValue (value.c), and whether the values of an
+// identity are of the registered declaration and checked under the codecs on
+// which they depend (value.rs), a comparison that runs no codec.
 SEXP r8_value_id(SEXP x);
 int r8_identity_current(SEXP id);
 
@@ -1171,8 +1172,9 @@ static SEXP r8_c_set(SEXP x, SEXP name, SEXP value, SEXP op) {
   return out;
 }
 
-// Whether `x` is a value of another declaration than the registered one, or a
-// list without a class that holds one, within `levels` lists.
+// Whether `x` is a value of another declaration than the registered one, or one
+// that no codec has checked, or a list without a class that holds one, within
+// `levels` lists.
 static int holds_other(SEXP x, int levels) {
   SEXP id = r8_value_id(x);
   if (id != R_NilValue) {
@@ -1434,8 +1436,9 @@ static SEXP r8_construct_frame(SEXP env, SEXP names, SEXP required, SEXP type_na
 // and its `typeof()`, from a table of installed symbols. R8's
 // `dispatch_key()` computes the same keys. Returns R_NilValue for a language
 // object, whose class depends on its head, for a key longer than 255 bytes, and
-// for a value of another declaration than the registered one: such values are
-// not cached.
+// for a value of another declaration than the registered one, and for one that no
+// codec has checked, which `select_tuple()` checks at the value's first dispatch:
+// such values are not cached.
 static SEXP dispatch_key(SEXP x) {
   static SEXP package_sym = NULL;
   static SEXP implicit[3][32];
@@ -2599,8 +2602,9 @@ static SEXP r8_is_variant(SEXP x, SEXP variant, SEXP variants) {
 }
 
 // NULL for a value of the registered declaration of its type and for any other
-// object; R8's `other_abort()` raises the error for a value of another
-// declaration.
+// object. For any other value, R8's `other_abort()` raises the error of one of
+// another declaration, and checks one that no codec has checked, which it
+// returns for or whose refusal it raises.
 static SEXP r8_require(SEXP x) {
   SEXP id = r8_value_id(x);
   if (id != R_NilValue && !r8_identity_current(id)) {

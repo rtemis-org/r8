@@ -72,7 +72,7 @@ r8equal <- function(x, y) {
   if (!is_value(y)) {
     refuse_argument("y", y, "value")
   }
-  res <- r8_values_equal(x, y)
+  res <- unwrap(r8_values_equal(x, y))
   if (is.list(res)) {
     if (!is.null(res[["stale"]])) {
       stale_abort(value_type(x), res[["stale"]])

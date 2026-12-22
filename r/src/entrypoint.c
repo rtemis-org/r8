@@ -33,14 +33,17 @@ void r8_set_compiled_functions(void *open, void *suspend, void *close, void *is_
 void r8_pin_library(const void *address);
 void r8_init_values(DllInfo *dll);
 SEXP r8_identity(SEXP sym, SEXP type, SEXP variant, SEXP names, SEXP cls, SEXP record,
-                 int registered);
-SEXP r8_held_identity(SEXP sym, SEXP variant, SEXP record);
+                 int registered, double checked);
+SEXP r8_held_identity(SEXP sym, SEXP variant, SEXP record, double checked);
+SEXP r8_checked_identity(SEXP id, double checked);
+void r8_value_set_identity(SEXP x, SEXP id);
 SEXP r8_value_id(SEXP x);
 SEXP r8_value_fields(SEXP x);
 SEXP r8_value_new(SEXP fields, SEXP id);
 int r8_fields_fit(SEXP fields);
 void r8_set_value_functions(void *identity, void *held, void *id, void *fields, void *value,
-                            void *fit, void *viewed, void *bare, void *table);
+                            void *fit, void *viewed, void *bare, void *table,
+                            void *checked, void *set_identity);
 SEXP r8_table_identity(SEXP base, SEXP names, SEXP metadata);
 void r8_init_fields(DllInfo *dll);
 SEXP r8_field_viewed(SEXP x);
@@ -76,7 +79,8 @@ void R_init_R8(DllInfo *dll) {
                            (void *) r8_value_id, (void *) r8_value_fields,
                            (void *) r8_value_new, (void *) r8_fields_fit,
                            (void *) r8_field_viewed, (void *) r8_field_bare,
-                           (void *) r8_table_identity);
+                           (void *) r8_table_identity, (void *) r8_checked_identity,
+                           (void *) r8_value_set_identity);
     r8_set_interrupt_functions((void *) r8_check_interrupt);
     r8_set_compiled_functions((void *) r8_in_scope, (void *) r8_scope_suspend,
                               (void *) r8_scope_close, (void *) r8_jump_held,

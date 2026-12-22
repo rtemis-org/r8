@@ -716,3 +716,196 @@ test_that("r8update() raises a codec's refusal of the value it makes", {
   expect_true("odd TRUE pkgr_odd TRUE " %in% out, info = info)
   expect_true("list TRUE pkgr_odd TRUE " %in% out, info = info)
 })
+
+# Values of `pkgr::Count` that a session without r8pkgR saves, where `Count`
+# is declared in R and stored in R: `n` odd, which the codec of r8pkgR
+# refuses, and `n` even, each also inside a `Bag`.
+save_counts <- function(lib, rds) {
+  run_r(
+    lib,
+    c(
+      "suppressPackageStartupMessages(library(R8))",
+      COUNT,
+      BAG,
+      "odd <- Count(n = 1233L); even <- Count(n = 1234L)",
+      sprintf(
+        "saveRDS(list(odd = odd, even = even, bag_odd = Bag(c = odd, k = 1L), bag_even = Bag(c = even, k = 1L)), %s)",
+        deparse(rds)
+      ),
+      "cat('saved', '\\n')"
+    )
+  )
+}
+# The declaration of `Count` in R, which r8pkgR's repeats, and a struct that
+# holds one.
+COUNT <- "op <- options(r8.namespace = 'pkgr'); Count <- new_struct('Count', fields = list(n = field(type_integer(), description = 'The count, even.')), description = 'A count of pairs.', version = 1L); options(op)"
+BAG <- "options(r8.namespace = 'bags'); Bag <- new_struct('Bag', fields = list(c = Count, k = type_integer()))"
+
+# `runs()` counts the runs of the codec of `Count`, `ran(x)` those that `x`
+# makes, and `why(x)` gives `accepted`, `refused` for the codec's refusal, or
+# the message of another error.
+CODEC_RUNS <- c(
+  "say <- function(...) cat(..., '\\n')",
+  "runs <- function() .Call('r8pkgr_codec_runs', PACKAGE = 'r8pkgR')",
+  "ran <- function(x) { n <- runs(); force(x); runs() - n }",
+  "why <- function(x) tryCatch({ x; 'accepted' }, error = function(e) if (grepl('1233 is odd', conditionMessage(e), fixed = TRUE) && grepl('pkgr_odd', conditionMessage(e), fixed = TRUE)) 'refused' else conditionMessage(e))"
+)
+
+test_that("a value that no codec has checked is checked once, at its first use, in both storages", {
+  skip_if(
+    !nzchar(Sys.getenv("R8_PACKAGE_TESTS")),
+    "set R8_PACKAGE_TESTS to install the test packages"
+  )
+  lib <- install_test_packages()
+  rds <- tempfile(fileext = ".rds")
+  first <- save_counts(lib, rds)
+  expect_true("saved " %in% first, info = paste(first, collapse = "\n"))
+  out <- run_r(
+    lib,
+    c(
+      "suppressPackageStartupMessages({ library(R8); library(r8pkgR) })",
+      CODEC_RUNS,
+      BAG,
+      sprintf("saved <- function() readRDS(%s)", deparse(rds)),
+      # A value that Rust stored, whose bytes are edited as a damaged file's.
+      "bytes <- function(x) writeBin(x, raw(), endian = 'little')",
+      "rust <- function(n, wrap = identity) { b <- serialize(wrap(Count(n = 1234L)), NULL, xdr = FALSE); p <- bytes(1234L); at <- which(vapply(seq_len(length(b) - 3L), function(i) all(b[i + 0:3] == p), NA)); stopifnot(length(at) == 1L); b[at + 0:3] <- bytes(n); unserialize(b) }",
+      "made <- list(R = function(n) saved()[[if (n == 1233L) 'odd' else 'even']], Rust = rust)",
+      "bag <- function(c) Bag(c = c, k = 1L)",
+      "bags <- list(R = function(n) saved()[[if (n == 1233L) 'bag_odd' else 'bag_even']], Rust = function(n) rust(n, bag))",
+      "size <- generic('size', params(x)); implement(size, Count) <- function(x) x$n; implement(size, Bag) <- function(x) x$c$n",
+      "held <- new_function('held', function(c = arg(Count)) c$n); held_bag <- new_function('held_bag', function(b = arg(Bag)) b$c$n)",
+      "Sack <- new_struct('Sack', fields = list(b = Bag))",
+      "four <- Count(n = 4L); bag_four <- bag(four)",
+      "use <- list(validate = r8validate, field = bag, argument = function(x) held(x), dispatch = function(x) size(x), equal = function(x) r8equal(x, four), hash = r8hash, update = r8update, document = r8to_json)",
+      "for (s in names(made)) for (u in names(use)) {",
+      "  f <- use[[u]]; odd <- made[[s]](1233L); even <- made[[s]](1234L)",
+      "  say(s, u, why(f(odd)), why(f(odd)), ran(f(even)), ran(f(even)), odd$n, even$n)",
+      "}",
+      # The same uses of a value that holds the one to check.
+      "use$field <- function(x) Sack(b = x); use$argument <- function(x) held_bag(x); use$equal <- function(x) r8equal(x, bag_four)",
+      "for (s in names(bags)) for (u in names(use)) {",
+      "  f <- use[[u]]; odd <- bags[[s]](1233L); even <- bags[[s]](1234L)",
+      "  say(s, 'bag', u, why(f(odd)), why(f(odd)), ran(f(even)), ran(f(even)), odd$c$n, even$c$n)",
+      "}",
+      # Uses that build further values, whose runs are not counted.
+      "for (s in names(made)) say(s, 'default', why(new_struct('D', fields = list(c = field(Count, default = made[[s]](1233L)), k = type_integer()))(k = 1L)), why(new_struct('D', fields = list(c = field(Count, default = made[[s]](1234L)), k = type_integer()))(k = 1L)))",
+      "for (s in names(bags)) say(s, 'bag default', why(new_struct('E', fields = list(b = field(Bag, default = bags[[s]](1233L)), k = type_integer()))(k = 1L)), why(new_struct('E', fields = list(b = field(Bag, default = bags[[s]](1234L)), k = type_integer()))(k = 1L)))",
+      "for (s in names(made)) say(s, 'compiled', why(count_n(c = made[[s]](1233L))), count_n(c = made[[s]](1234L)))",
+      # A value built in the session is checked by its construction.
+      "say('built', ran(r8validate(four)), ran(Bag(c = four, k = 1L)))",
+      # Another holder of one value has it checked.
+      "x <- saved()$even; l <- list(x); say('shared', ran(r8validate(x)), ran(r8validate(l[[1L]])))",
+      # A refused value prints its fields and the codec's refusal.
+      "p <- utils::capture.output(print(saved()$odd)); say('print', any(grepl('1233', p)), any(grepl('1233 is odd [pkgr_odd]', p, fixed = TRUE)))",
+      # A value inside another is refused at its path, and one admitted alone
+      # is not checked again inside the other.
+      "b <- saved()$bag_odd; e <- tryCatch(r8validate(b), error = identity); say('nested', b$c$n, e$problems$path, e$problems$code)",
+      "b <- saved()$bag_even; say('nested_once', ran(r8validate(b$c)), ran(r8validate(b)), ran(r8hash(b)))",
+      # A write repairs a value, and one that leaves it invalid is refused.
+      "x <- saved()$odd; x$n <- 1236L; say('repaired', x$n, why(r8validate(x)))",
+      "b <- saved()$bag_odd; say('unrepaired', why(b$k <- 2L), b$k); b$c$n <- 1236L; say('repaired_nested', b$c$n, why(r8validate(b)))",
+      # A `Tally` holds any subtype of `Count`: a package loaded later has a
+      # codec on which it may depend, and the value's own codecs do not run.
+      "t <- Tally(count = four); library(r8pkgS); say('later', ran(r8validate(t)), ran(r8validate(four)))",
+      # A codec registered again, which may be stricter, checks each value again.
+      "unloadNamespace('r8pkgS'); unloadNamespace('r8pkgR'); suppressPackageStartupMessages(library(r8pkgR))",
+      "say('again', ran(r8validate(four)), ran(r8validate(four)))"
+    )
+  )
+  info <- paste(out, collapse = "\n")
+  uses <- c(
+    "validate",
+    "field",
+    "argument",
+    "dispatch",
+    "equal",
+    "hash",
+    "update",
+    "document"
+  )
+  # Two refusals, one run of the codec at the first use of an admitted value
+  # and none at the second, and the fields as the file holds them, for a value
+  # and for one that another value holds.
+  for (s in c("R", "Rust")) {
+    for (u in uses) {
+      expect_true(
+        paste(s, u, "refused refused 1 0 1233 1234 ") %in% out,
+        info = paste(s, u, info)
+      )
+      expect_true(
+        paste(s, "bag", u, "refused refused 1 0 1233 1234 ") %in% out,
+        info = paste(s, "bag", u, info)
+      )
+    }
+    expect_true(paste(s, "default refused accepted ") %in% out, info = info)
+    expect_true(
+      paste(s, "bag default refused accepted ") %in% out,
+      info = info
+    )
+    expect_true(paste(s, "compiled refused 1234 ") %in% out, info = info)
+  }
+  expect_true("built 0 0 " %in% out, info = info)
+  expect_true("shared 1 0 " %in% out, info = info)
+  expect_true("print TRUE TRUE " %in% out, info = info)
+  expect_true(
+    "nested 1233 /c codec_state_build_failed " %in% out,
+    info = info
+  )
+  expect_true("nested_once 1 0 0 " %in% out, info = info)
+  expect_true("repaired 1236 accepted " %in% out, info = info)
+  expect_true("unrepaired refused 1 " %in% out, info = info)
+  expect_true("repaired_nested 1236 accepted " %in% out, info = info)
+  expect_true("later 0 0 " %in% out, info = info)
+  expect_true("again 1 0 " %in% out, info = info)
+})
+
+test_that("a value read or built before its codec's package loads, and one sent to a worker, are checked there", {
+  skip_if(
+    !nzchar(Sys.getenv("R8_PACKAGE_TESTS")),
+    "set R8_PACKAGE_TESTS to install the test packages"
+  )
+  skip_if_not_installed("mirai")
+  lib <- install_test_packages()
+  rds <- tempfile(fileext = ".rds")
+  first <- save_counts(lib, rds)
+  expect_true("saved " %in% first, info = paste(first, collapse = "\n"))
+  checks <- c(
+    "say(at, why(r8validate(v$odd)), ran(r8validate(v$even)), ran(r8validate(v$even)))",
+    "say(at, 'bag', why(r8validate(v$bag_odd)), ran(r8validate(v$bag_even)), ran(r8validate(v$bag_even)))"
+  )
+  out <- run_r(
+    lib,
+    c(
+      "suppressPackageStartupMessages(library(R8))",
+      CODEC_RUNS,
+      # The declaration of `Count` in R, which the package's repeats: without a
+      # codec, `r8validate()` admits both values.
+      COUNT,
+      BAG,
+      "odd <- Count(n = 1233L); even <- Count(n = 1234L)",
+      "built <- list(odd = odd, even = even, bag_odd = Bag(c = Count(n = 1233L), k = 1L), bag_even = Bag(c = Count(n = 1234L), k = 1L))",
+      sprintf("read <- readRDS(%s)", deparse(rds)),
+      "say('without', why(r8validate(read$odd)), why(r8validate(built$odd)), why(r8validate(read$bag_odd)))",
+      "suppressPackageStartupMessages(library(r8pkgR))",
+      "at <- 'built'; v <- built",
+      checks,
+      "at <- 'read'; v <- read",
+      checks,
+      "mirai::daemons(1)",
+      sprintf("v <- readRDS(%s)[c('odd', 'even')]", deparse(rds)),
+      "m <- mirai::mirai({ library(r8pkgR); runs <- function() .Call('r8pkgr_codec_runs', PACKAGE = 'r8pkgR'); n <- runs(); e <- tryCatch(R8::r8validate(v$odd), error = conditionMessage); n <- c(n, runs()); R8::r8validate(v$even); n <- c(n, runs()); R8::r8validate(v$even); list(grepl('1233 is odd [pkgr_odd]', e, fixed = TRUE), diff(c(n, runs())), v$even) }, v = v)[]",
+      "say('worker', m[[1]], m[[2]])",
+      "say('back', ran(r8validate(m[[3]])), ran(r8validate(m[[3]])))",
+      "invisible(mirai::daemons(0))"
+    )
+  )
+  info <- paste(out, collapse = "\n")
+  expect_true("without accepted accepted accepted " %in% out, info = info)
+  for (at in c("built", "read")) {
+    expect_true(paste(at, "refused 1 0 ") %in% out, info = info)
+    expect_true(paste(at, "bag refused 1 0 ") %in% out, info = info)
+  }
+  expect_true("worker TRUE 1 1 0 " %in% out, info = info)
+  expect_true("back 1 0 " %in% out, info = info)
+})

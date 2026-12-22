@@ -835,8 +835,9 @@ fn r8_value_hash(x: Robj, n_threads: i32) -> Result<Robj> {
 ///
 /// @param x,y R8 values.
 /// @return Logical: One value; `list(message = )` when a value, or one that it
-///   holds, is of another declaration than the registered one, and
-///   `list(stale = )`, the parent, for a stale type.
+///   holds, is of another declaration than the registered one;
+///   `list(stale = )`, the parent, for a stale type; and the refusal of class
+///   `r8_refused` of a value that a codec on which it depends refuses.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -854,6 +855,10 @@ fn r8_values_equal(x: Robj, y: Robj) -> Result<Robj> {
         if lookup.is_stale(&q) {
             let parent = lookup.ancestors(&q).first().map(|p| p.to_string());
             return Ok(list!(stale = parent.unwrap_or_default()).into());
+        }
+        let refused = [xs, ys].into_iter().find_map(crate::value::refusal);
+        if let Some(d) = refused {
+            return Ok(crate::table::refusal(&d));
         }
         let (eq, met) = crate::value::meeting(|| {
             rtemis_r8::equal::equal_access(

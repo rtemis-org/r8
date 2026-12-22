@@ -138,8 +138,10 @@ scenario(
     info <- paste(out, collapse = "\n")
     expect_true("fields 2 1 " %in% out, info = info)
     expect_true(
-      "width `x`: `pkgr::Interval` has 1 cross-field rule violation; rule `ordered` [rule_violation]; Expected: lo <= hi; Received: lo = 2, hi = 1 [value_problems] " %in%
+      any(startsWith(
         out,
+        "width `pkgr::Interval` has 1 cross-field rule violation. [value_problems]"
+      )),
       info = info
     )
     expect_true(
@@ -153,8 +155,10 @@ scenario(
     )
     expect_true("validate TRUE " %in% out, info = info)
     expect_true(
-      "nested `x`: `pkgr::Panel` has 1 cross-field rule violation; rule `ordered` [rule_violation]; Expected: lo <= hi; Received: lo = 3, hi = 1 [value_problems] " %in%
+      any(startsWith(
         out,
+        "nested `pkgr::Panel` has 1 cross-field rule violation. [value_problems]"
+      )),
       info = info
     )
     expect_true("random TRUE TRUE " %in% out, info = info)

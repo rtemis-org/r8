@@ -6,6 +6,8 @@
 //! [`r8pkgr_double()`] and [`r8pkgr_doubles()`], for the tests of
 //! `type_mismatch` of an R object of another type or length; and
 //! [`r8pkgr_read()`], for the tests of `na_value` and `string_not_utf8`.
+//! [`r8pkgr_codec_runs()`] takes no argument, and counts the runs of a codec,
+//! for the tests of the check of a value at its first use.
 
 use rtemis_r8_api as r8;
 use rtemis_r8_api::sys::{self, R_xlen_t, SEXP};
@@ -86,6 +88,17 @@ pub unsafe extern "C" fn r8pkgr_read(x: SEXP, form: SEXP) -> SEXP {
         Err(e) => vec![e.code, e.message],
     };
     unsafe { strings(&out) }
+}
+
+/// `() -> integer`: the runs of the codec of `pkgr::Count` so far
+/// ([`crate::even::runs()`]); registered in `src/entrypoint.c`.
+///
+/// # Safety
+///
+/// R calls it on its main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8pkgr_codec_runs() -> SEXP {
+    unsafe { sys::Rf_ScalarInteger(crate::even::runs()) }
 }
 
 /// `out -> character`: the R character vector of the strings `out`.

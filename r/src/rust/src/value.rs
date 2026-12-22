@@ -14,6 +14,7 @@ use extendr_ffi::{
 use std::sync::Arc;
 
 use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::tables::SerializedFault::{Column, Declarations, Metadata, Part};
 use rtemis_r8::diagnostic::tables::{self, SerializedFault, SerializedPart};
 use rtemis_r8::identity::Digest;
@@ -42,6 +43,12 @@ static FIT: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 static VIEWED: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 static BARE: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 static TABLE: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
+static CHECKED: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
+static SET_IDENTITY: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
+
+/// The number that stands for a check under any registration of codecs, for
+/// `r8_held_identity()`.
+const ANY_CHECK: f64 = -1.0;
 
 /// The elements of an identity (`value.c`).
 const ID_TYPE: isize = 0;
@@ -56,10 +63,11 @@ const ID_METADATA: isize = 7;
 ///
 /// # Safety
 ///
-/// `identity`, `held`, `id`, `fields`, `value`, `fit`, `viewed`, `bare`, and `table` are
-/// `r8_identity()`, `r8_held_identity()`, `r8_value_id()`, `r8_value_fields()`,
-/// `r8_value_new()`, `r8_fields_fit()`, `r8_field_viewed()`,
-/// `r8_field_bare()`, and `r8_table_identity()`.
+/// `identity`, `held`, `id`, `fields`, `value`, `fit`, `viewed`, `bare`, `table`,
+/// `checked`, and `set_identity` are `r8_identity()`, `r8_held_identity()`,
+/// `r8_value_id()`, `r8_value_fields()`, `r8_value_new()`, `r8_fields_fit()`,
+/// `r8_field_viewed()`, `r8_field_bare()`, `r8_table_identity()`,
+/// `r8_checked_identity()`, and `r8_value_set_identity()`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn r8_set_value_functions(
     identity: *mut (),
@@ -71,6 +79,8 @@ pub unsafe extern "C" fn r8_set_value_functions(
     viewed: *mut (),
     bare: *mut (),
     table: *mut (),
+    checked: *mut (),
+    set_identity: *mut (),
 ) {
     IDENTITY.store(identity, Ordering::Release);
     HELD.store(held, Ordering::Release);
@@ -81,6 +91,8 @@ pub unsafe extern "C" fn r8_set_value_functions(
     VIEWED.store(viewed, Ordering::Release);
     BARE.store(bare, Ordering::Release);
     TABLE.store(table, Ordering::Release);
+    CHECKED.store(checked, Ordering::Release);
+    SET_IDENTITY.store(set_identity, Ordering::Release);
 }
 
 fn load_fn(f: &AtomicPtr<()>) -> *mut () {
@@ -252,7 +264,9 @@ pub(crate) fn field_names<'a>(
 }
 
 /// The identity of the values of the registered type `q`, of the variant
-/// `variant` for an enum; an error is a code and a message. The session holds
+/// `variant` for an enum, that the registered codecs admit, as a value has it
+/// that R8 makes, whose fields are checked and whose state its codec builds; an
+/// error is a code and a message. The session holds
 /// it (`identities` in `value.c`), so it needs no protection. R allocates a new
 /// one in the caller's frame.
 pub(crate) fn identity(
@@ -295,6 +309,7 @@ pub(crate) fn identity(
     // The vectors are R allocations, from which R may jump: no lock is held.
     let record = || rtemis_r8::canonical::declaration_record(q, lookup);
     let hash = crate::construct::registry_declaration_hash(q, lookup);
+    let checked = crate::exports::codec_number(q, lookup);
     let id = new_identity(
         q,
         variant,
@@ -304,8 +319,9 @@ pub(crate) fn identity(
         &lookup.ancestors(q),
         &record,
         true,
+        checked,
     );
-    set_stamp(id, g, true);
+    set_stamp(id, g, Standing::Current);
     let mut guard = m.lock().unwrap_or_else(|e| e.into_inner());
     if guard.0 == g {
         let of = guard.1.entry(q.clone()).or_default();
@@ -315,7 +331,8 @@ pub(crate) fn identity(
 }
 
 /// An identity of the parts given (`r8_identity()` in `value.c`), whose
-/// declaration is `hash` with the ancestors `ancestors`, the nearest first.
+/// declaration is `hash` with the ancestors `ancestors`, the nearest first, and
+/// whose values are checked under the registration `checked` of codecs.
 #[allow(clippy::too_many_arguments)]
 fn new_identity(
     q: &QualifiedName,
@@ -326,14 +343,15 @@ fn new_identity(
     ancestors: &[QualifiedName],
     record: &dyn Fn() -> Vec<u8>,
     registered: bool,
+    checked: u64,
 ) -> SEXP {
     let qname = q.to_string();
     let ancestors: Vec<String> = ancestors.iter().map(ToString::to_string).collect();
     let ancestors: Vec<&str> = ancestors.iter().map(String::as_str).collect();
     unsafe {
-        let held: unsafe extern "C" fn(SEXP, SEXP, SEXP) -> SEXP =
+        let held: unsafe extern "C" fn(SEXP, SEXP, SEXP, f64) -> SEXP =
             std::mem::transmute(load_fn(&HELD));
-        let f: unsafe extern "C" fn(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, i32) -> SEXP =
+        let f: unsafe extern "C" fn(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, i32, f64) -> SEXP =
             std::mem::transmute(load_fn(&IDENTITY));
         let ty = Rf_protect(strings(&[&qname]));
         let sym = type_symbol(ty);
@@ -346,10 +364,11 @@ fn new_identity(
         let p = Rf_protect(record_pointer(hash, &ancestors));
         // The record is written for a declaration that the session does not
         // hold.
-        if held(sym, var, p) == R_NilValue {
+        if held(sym, var, p, ANY_CHECK) == R_NilValue {
             extendr_ffi::R_SetExternalPtrProtected(p, raw(&record()));
         }
-        let id = f(sym, ty, var, names, cls, p, i32::from(registered));
+        let registered = i32::from(registered);
+        let id = f(sym, ty, var, names, cls, p, registered, checked as f64);
         Rf_unprotect(5);
         id
     }
@@ -503,9 +522,9 @@ pub unsafe extern "C" fn r8_declaration_record_check(
     else {
         return serialized_refused(ty.as_deref(), Part(SerializedPart::State));
     };
-    let held: unsafe extern "C" fn(SEXP, SEXP, SEXP) -> SEXP =
+    let held: unsafe extern "C" fn(SEXP, SEXP, SEXP, f64) -> SEXP =
         unsafe { std::mem::transmute(load_fn(&HELD)) };
-    let held = unsafe { held(sym, std::ptr::null_mut(), record) != R_NilValue };
+    let held = unsafe { held(sym, std::ptr::null_mut(), record, ANY_CHECK) != R_NilValue };
     let reason = std::panic::catch_unwind(|| -> Option<DeclarationRecordError> {
         if held {
             return rtemis_r8::record::check_header(bytes)
@@ -591,7 +610,7 @@ pub(crate) fn identity_under(
     let record = || rtemis_r8::canonical::declaration_record(q, lookup);
     let ancestors = lookup.ancestors(q);
     Ok(new_identity(
-        q, variant, &fields, &cls, hash, &ancestors, &record, false,
+        q, variant, &fields, &cls, hash, &ancestors, &record, false, 0,
     ))
 }
 
@@ -886,48 +905,197 @@ pub(crate) fn is_of_registered_declaration(
     identity(q, None, lookup).is_ok_and(|registered| registered == base)
 }
 
-fn set_stamp(id: SEXP, generation: u64, current: bool) {
+/// What an identity's values are against the registry, which the stamp of the
+/// identity holds as its number at a generation (`value.c`).
+/// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    /// Of another declaration than the registered one of their type.
+    Other = 0,
+    /// Of the registered declaration, and checked under the codecs on which
+    /// they depend.
+    Current = 1,
+    /// Of the registered declaration, and not checked under the latest codec
+    /// on which they depend: values read from a stream, and values made before
+    /// that codec was registered. Storage is no part of a declaration, so a
+    /// value of the type stored in R has the declaration of one stored in Rust.
+    Unchecked = 2,
+}
+
+/// The number of the registration of codecs that the values of the identity
+/// `id` are checked under.
+fn checked_under(id: SEXP) -> u64 {
+    unsafe { *extendr_ffi::REAL(VECTOR_ELT(id, ID_STAMP)).add(2) as u64 }
+}
+
+fn set_stamp(id: SEXP, generation: u64, standing: Standing) {
     unsafe {
         let stamp = extendr_ffi::REAL(VECTOR_ELT(id, ID_STAMP));
         *stamp = generation as f64;
-        *stamp.add(1) = f64::from(u8::from(current));
+        *stamp.add(1) = f64::from(standing as u8);
     }
 }
 
-/// Whether the identity `id` is of the registered declaration of its type, or
-/// of one whose differences have no part in a value. It allocates no R memory; the identity holds the answer until the registry
-/// changes.
-pub(crate) fn current(id: SEXP) -> bool {
+/// `identity -> Standing`: a comparison of the declaration of `id` with the
+/// registered one, or with one whose differences have no part in a value, and of
+/// the number of its check with that of the latest codec on which its values
+/// depend ([`crate::exports::codec_number()`]). It allocates no R memory and
+/// runs no codec; the identity holds the answer until the registry changes.
+fn standing(id: SEXP) -> Standing {
     let g = GENERATION.load(Ordering::Relaxed);
     unsafe {
         let stamp = extendr_ffi::REAL(VECTOR_ELT(id, ID_STAMP));
         if *stamp == g as f64 {
-            return *stamp.add(1) == 1.0;
+            return match *stamp.add(1) {
+                1.0 => Standing::Current,
+                2.0 => Standing::Unchecked,
+                _ => Standing::Other,
+            };
         }
     }
     let name = string_elt(unsafe { VECTOR_ELT(id, ID_TYPE) }, 0).unwrap_or_default();
-    let is = QualifiedName::parse(&name).is_ok_and(|q| {
+    let found = QualifiedName::parse(&name).map_or(Standing::Other, |q| {
         let docs = crate::declare::registry().snapshot();
         let lookup: &dyn TypeLookup = &*docs;
         let made = declared(unsafe { VECTOR_ELT(id, ID_RECORD) });
         let Some((hash, ancestors)) = made.filter(|_| lookup.find(&q).is_some()) else {
-            return false;
+            return Standing::Other;
         };
         let after: Vec<String> = lookup
             .ancestors(&q)
             .iter()
             .map(ToString::to_string)
             .collect();
-        ancestors == after
+        let registered = ancestors == after
             && (hash == crate::construct::registry_declaration_hash(&q, lookup)
                 || value_declarations(id).is_some_and(|made| {
                     rtemis_r8::update::changes(&q, &*made, lookup)
                         .iter()
                         .all(|c| c.effect == Effect::None)
-                }))
+                }));
+        if !registered {
+            Standing::Other
+        } else if checked_under(id) < crate::exports::codec_number(&q, lookup) {
+            Standing::Unchecked
+        } else {
+            Standing::Current
+        }
     });
-    set_stamp(id, g, is);
-    is
+    set_stamp(id, g, found);
+    found
+}
+
+/// Whether the values of the identity `id` are of the registered declaration of
+/// their type, and checked under the codecs on which they depend
+/// ([`standing()`]).
+pub(crate) fn current(id: SEXP) -> bool {
+    standing(id) == Standing::Current
+}
+
+/// Whether the value `x` is of the registered declaration of its type, and a
+/// codec on which it depends has not checked it.
+pub(crate) fn is_unchecked(x: SEXP) -> bool {
+    id(x).is_some_and(|id| standing(id) == Standing::Unchecked)
+}
+
+/// What the codecs on which a value depends find in it ([`admit()`]).
+pub(crate) enum Admission {
+    /// Each admits the value of its type, or none is registered.
+    Admitted,
+    /// The value or one that it holds fails its type or is refused, which the
+    /// validator states at its path.
+    Invalid,
+    /// The codec of the value's type refuses its fields.
+    Refused(Box<Diagnostic>),
+}
+
+/// `x -> Admission`: checks a value under the codecs on which it depends, once:
+/// the values that it holds first, then its own fields, from which the codec of
+/// its type builds a state (`crate::rust_stored::check()`); and gives the value
+/// the identity of a checked one, in place, so that a later use compares two
+/// numbers. A value of another declaration, or with no codec to ask, is
+/// admitted without a read of its fields.
+///
+/// An object of R that another variable, list, or environment also holds is one
+/// value, and each holder sees the same value before and after: the same
+/// fields, names, class, declaration, serialized form, and hash, since the
+/// two identities differ in the number alone. A copy of a value in R's form that
+/// was made before the check is checked at its own first use. A jump of R out
+/// of a codec, or a value that is refused, leaves the values checked before it
+/// with the identity of a checked one, and every value that holds the one it
+/// ended at without, so that no value has that identity before all that it
+/// holds.
+///
+/// The check runs a package's code: a caller holds no lock and no borrow. A
+/// jump of R out of it is held for the frame that opened the scope
+/// (`crate::interrupt::interruptible()`), which continues it, and outside a
+/// scope it is the refusal `host_call_failed`.
+/// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
+pub(crate) fn admit(x: SEXP) -> Admission {
+    if !is_unchecked(x) {
+        return Admission::Admitted;
+    }
+    let docs = crate::declare::registry().snapshot();
+    crate::rust_stored::catch_jump(|| admit_all(x, &docs))
+        .unwrap_or_else(|| Admission::Refused(crate::rust_stored::field_unread()))
+}
+
+/// [`admit()`] of the object `x`, a value or a list that holds some, without its
+/// protection. The nesting of a value bounds the recursion ([`fit()`]).
+fn admit_all(x: SEXP, docs: &Snapshot) -> Admission {
+    if crate::rview::sexptype(x) != SEXPTYPE::VECSXP || (is_value(x) && !is_unchecked(x)) {
+        return Admission::Admitted;
+    }
+    // Read before a codec runs, which may register another.
+    let of = type_name(x)
+        .and_then(|t| QualifiedName::parse(&t).ok())
+        .map(|q| (crate::exports::codec_number(&q, docs), q));
+    let held = (0..crate::rview::xlen(x)).all(|i| {
+        let e = unsafe { VECTOR_ELT(x, i as isize) };
+        matches!(admit_all(e, docs), Admission::Admitted)
+    });
+    if !held {
+        return Admission::Invalid;
+    }
+    let (Some(id), Some((number, q))) = (id(x), of) else {
+        return Admission::Admitted;
+    };
+    let found = crate::rust_stored::check(x, &q, checked_under(id), docs);
+    if matches!(found, Admission::Admitted) {
+        let checked: unsafe extern "C" fn(SEXP, f64) -> SEXP =
+            unsafe { std::mem::transmute(load_fn(&CHECKED)) };
+        let set: unsafe extern "C" fn(SEXP, SEXP) =
+            unsafe { std::mem::transmute(load_fn(&SET_IDENTITY)) };
+        unsafe { set(x, checked(id, number as f64)) };
+    }
+    found
+}
+
+/// `x -> Option<refusal>`: the refusal of the value `x` by a codec on which it
+/// depends, the codec's own (`codec_state_build_failed`), or, for a value that
+/// it holds, the record of the problems at their paths (`value_problems`);
+/// `None` for a value that [`admit()`] admits.
+pub(crate) fn refusal(x: SEXP) -> Option<Box<Diagnostic>> {
+    match admit(x) {
+        Admission::Admitted => None,
+        Admission::Refused(d) => Some(d),
+        Admission::Invalid => {
+            let name = type_name(x)?;
+            let q = QualifiedName::parse(&name).ok()?;
+            let docs = crate::declare::registry().snapshot();
+            let errors = crate::rust_stored::catch_jump(|| {
+                crate::construct::with_cache(|cache| {
+                    let v = crate::rview::RView::Whole(x);
+                    crate::checks::validate_access(v, &q, &*docs, cache)
+                })
+            });
+            let Some(errors) = errors else {
+                return Some(crate::rust_stored::field_unread());
+            };
+            let refused = || crate::rust_stored::value_refusal(&errors, &name, &*docs);
+            (!errors.is_empty()).then(|| Box::new(refused()))
+        }
+    }
 }
 
 /// [`current`] for R8's C code; 1 or 0.
@@ -965,7 +1133,7 @@ thread_local! {
 
 /// Records that `x` was read as a value of the type that it names.
 pub(crate) fn meet(x: SEXP) {
-    if id(x).is_some_and(|id| !current(id)) {
+    if id(x).is_some_and(|id| standing(id) == Standing::Other) {
         MET.set(Some(x));
     }
 }
@@ -978,10 +1146,34 @@ pub(crate) fn meeting<T>(f: impl FnOnce() -> T) -> (T, Option<SEXP>) {
     (out, MET.take())
 }
 
-/// Whether the value `x` is one to use: of the registered declaration of its
-/// type.
-pub(crate) fn usable(x: SEXP) -> bool {
-    id(x).is_some_and(|id| LOOKING.get() || current(id))
+/// `x -> nothing, or why not`: whether the validator reads the value `x` as one
+/// of its type: one of the registered declaration that the codec of its type
+/// does not refuse, which is checked here at its first use ([`admit()`]). The
+/// error is the codec's refusal, or `None` for a value of another declaration
+/// and for an object that is no value. The validator, which reads the fields
+/// after this answer, states the problems of an [`Admission::Invalid`] one at
+/// their paths.
+///
+/// `Access::record()` and `Access::variant()` ask it, through
+/// `crate::rview::check_type()`. Every other walk that asks it reads a checked
+/// value, or none for which this function runs a codec: a hash, a document, and
+/// the literal of a default follow a validation of the same value; an equality
+/// follows [`refusal()`] of both; `r8resolve()` follows `require_current()`;
+/// and a layout and a write of a `.r8d` file read an unchecked value under
+/// [`looking()`], as a file's reader does.
+pub(crate) fn usable(x: SEXP) -> std::result::Result<(), Option<Box<Diagnostic>>> {
+    let id = id(x).ok_or(None)?;
+    if LOOKING.get() {
+        return Ok(());
+    }
+    match standing(id) {
+        Standing::Current => Ok(()),
+        Standing::Other => Err(None),
+        Standing::Unchecked => match admit(x) {
+            Admission::Admitted | Admission::Invalid => Ok(()),
+            Admission::Refused(d) => Err(Some(d)),
+        },
+    }
 }
 
 /// The declarations that a value was made under: of its type and of every type
@@ -1057,9 +1249,10 @@ pub(crate) fn declarations_within(x: SEXP) -> Option<Vec<Within>> {
 }
 
 /// What differs for the value `x` of a registered type; `None` for one of the
-/// registered declaration and for one whose type is not registered.
+/// registered declaration, checked under its codecs or not, and for one whose
+/// type is not registered.
 pub(crate) fn other(x: SEXP) -> Option<OtherDeclaration> {
-    let id = id(x).filter(|&id| !current(id))?;
+    let id = id(x).filter(|&id| standing(id) == Standing::Other)?;
     let q = QualifiedName::parse(&type_name(x)?).ok()?;
     let docs = crate::declare::registry().snapshot();
     let lookup: &dyn TypeLookup = &*docs;
@@ -1091,30 +1284,36 @@ pub(crate) fn other(x: SEXP) -> Option<OtherDeclaration> {
     })
 }
 
-/// What differs between the declaration that a value was made under and the
-/// registered one.
+/// Why a value is not used: what differs between the declaration that it was
+/// made under and the registered one, or the refusal of a codec on which it
+/// depends, which checks it here at its first use ([`admit()`]).
 ///
 /// @param x An R8 value.
 /// @return List: `message`, character; `changes`, character, what differs;
 ///   `keeps_meaning`, logical, whether `r8update()` converts the value; or
-///   `NULL` for a value of the registered declaration and for one whose type is
-///   not registered.
+///   `record`, the record of a codec's refusal; or `NULL` for a value of the
+///   registered declaration that its codecs admit, and for one whose type is not
+///   registered.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_value_other(x: Robj) -> Robj {
-    match other(unsafe { x.get() }) {
-        None => ().into(),
-        Some(o) => {
+fn r8_value_other(x: Robj) -> Result<Robj> {
+    crate::interrupt::interruptible(unsafe { x.get() }, || {
+        let xs = unsafe { x.get() };
+        if let Some(o) = other(xs) {
             let changes: Vec<&str> = o.changes.iter().map(|c| c.message.as_str()).collect();
-            list!(
+            return Ok(list!(
                 message = o.message(&RSyntax),
                 changes = changes,
                 keeps_meaning = o.keeps_meaning()
             )
-            .into()
+            .into());
         }
-    }
+        Ok(refusal(xs).map_or_else(
+            || ().into(),
+            |d| list!(record = crate::diagnostic::record_r(&d)).into(),
+        ))
+    })
 }
 
 /// Why a value is not updated.
@@ -1176,7 +1375,7 @@ fn update_value(
     let Some(def) = lookup.find(&q) else {
         return Err(Refused::Unregistered(q.to_string()));
     };
-    let is_current = current(id);
+    let is_current = standing(id) != Standing::Other;
     if let Some(o) = other(x) {
         if !o.keeps_meaning() {
             return Err(Refused::Other(format!(
@@ -1280,6 +1479,19 @@ fn update_value(
     Ok(Some(out))
 }
 
+/// `x -> Option<refusal>`: the refusal of the first value among `x`, a value or
+/// a list that holds some, that a codec does not admit ([`refusal()`]).
+fn refusal_within(x: SEXP) -> Option<Box<Diagnostic>> {
+    if is_value(x) {
+        return refusal(x);
+    }
+    let n = match crate::rview::sexptype(x) {
+        SEXPTYPE::VECSXP => crate::rview::xlen(x),
+        _ => 0,
+    };
+    (0..n).find_map(|i| refusal_within(unsafe { VECTOR_ELT(x, i as isize) }))
+}
+
 /// The value of `x` under the registered declarations of its type and of the
 /// types that it holds.
 ///
@@ -1308,7 +1520,12 @@ fn r8_update_value(x: Robj, differences: bool) -> Result<List> {
         let mut found = rtemis_r8::update::Updated::default();
         let read = crate::rust_stored::catch_jump(|| {
             found = rtemis_r8::update::Updated::default();
-            update_value(xs, &docs, 2 * rtemis_r8::validate::MAX_NESTING, &mut found)
+            let out = update_value(xs, &docs, 2 * rtemis_r8::validate::MAX_NESTING, &mut found)?;
+            // The values that the update kept, whose codecs check them here.
+            match refusal_within(out.as_ref().map_or(xs, |v| unsafe { v.get() })) {
+                Some(d) => Err(Refused::Codec(crate::table::refusal(&d))),
+                None => Ok(out),
+            }
         });
         if matches!(read, Some(Ok(_))) {
             hold.keep();
@@ -1445,7 +1662,7 @@ extendr_module! {
 
 /// The identity of a declaration that is not the registered one, for the
 /// tests: of the hash `hash` and the ancestors `ancestors`, and of an empty
-/// record.
+/// record, whose values are checked under the registration `checked` of codecs.
 #[cfg(feature = "oracle")]
 pub(crate) fn other_identity(
     q: &QualifiedName,
@@ -1454,8 +1671,19 @@ pub(crate) fn other_identity(
     class: &[&str],
     hash: Digest,
     ancestors: &[QualifiedName],
+    checked: u64,
 ) -> SEXP {
-    new_identity(q, variant, names, class, hash, ancestors, &Vec::new, false)
+    new_identity(
+        q,
+        variant,
+        names,
+        class,
+        hash,
+        ancestors,
+        &Vec::new,
+        false,
+        checked,
+    )
 }
 
 /// A character vector, unprotected.

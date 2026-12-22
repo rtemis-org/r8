@@ -167,7 +167,10 @@ fn r8_any_value(
     };
     let names: Vec<&str> = fields.names().map(Iterator::collect).unwrap_or_default();
     let class = [type_name, "r8_value"];
-    let id = crate::value::other_identity(&q, variant, &names, &class, hash, &ancestors);
+    // A value of the registered declaration is one that its codecs admit; one
+    // that they have not checked comes from a stream.
+    let checked = crate::exports::codec_number(&q, &*docs);
+    let id = crate::value::other_identity(&q, variant, &names, &class, hash, &ancestors, checked);
     let plain = List::from_values(fields.values());
     Ok(unsafe { Robj::from_sexp(crate::value::new(plain.get(), id)) })
 }

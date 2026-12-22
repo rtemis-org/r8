@@ -841,8 +841,8 @@ impl Encoder<'_> {
         let xs = unsafe { x.get() };
         // A field of a named type admits exactly that type: a descendant's
         // class vector also names its ancestors.
-        if !crate::rview::is_type(xs, name) {
-            return self.form(crate::rview::not_named_type_error(Some(xs), name), path);
+        if let Err(e) = crate::rview::check_type(xs, name) {
+            return self.form(e, path);
         }
         let variant = crate::value::variant(xs).unwrap_or_default();
         self.members(x, name, &variant, path)

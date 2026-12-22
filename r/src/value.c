@@ -11,9 +11,10 @@
 // the object a list as any other. A Rust-stored value is of the class `r8_rust`
 // (rust_stored.c).
 //
-// An identity is a list that every value of one declaration, and of one variant
-// of an enum, shares, kept for the session in `identities`, which holds the
-// list of a type's identities under the symbol of its qualified name:
+// An identity is a list that every value of one declaration, of one variant of
+// an enum, and of one check by the codecs shares, kept for the session in
+// `identities`, which holds the list of a type's identities under the symbol of
+// its qualified name:
 //
 //   type         the qualified name, one string
 //   variant      the variant of an enum, one string, or NULL
@@ -27,8 +28,10 @@
 //                declarations that its values were made under, a raw vector
 //                (`rtemis_r8::canonical::declaration_record`); and its address
 //                holds those declarations decoded, once value.rs reads them
-//   stamp        c(generation, current), what value.rs found at a generation
-//                of the registry
+//   stamp        c(generation, standing, checked): what value.rs found at a
+//                generation of the registry (`Standing`), and the number of the
+//                latest registration of codecs that the values are checked
+//                under, 0 for none, as for a value read from a stream
 //   base         in a table's value, the identity of its type, or NULL
 //   metadata     in a table's value, an external pointer to its metadata, the
 //                type that each column stores and the facts of each column
@@ -59,6 +62,10 @@ enum {
   ID_METADATA,
   ID_LENGTH
 };
+
+// The number that stands for a check under any registration of codecs in a
+// search of the identities that the session holds.
+#define ANY_CHECK -1.0
 
 static R_altrep_class_t value_class;
 
@@ -120,14 +127,17 @@ static int same_declaration(SEXP a, SEXP b) {
 // The identity that the session holds of the values of the type whose qualified
 // name is the symbol `sym`, of the variant `variant`, R_NilValue for a struct,
 // or of any variant where `variant` is NULL, whose declaration is that of the
-// record pointer `record`; R_NilValue when it holds none. A value read from a
-// stream names its type by a symbol, which R interns as it reads it.
-SEXP r8_held_identity(SEXP sym, SEXP variant, SEXP record) {
+// record pointer `record` and whose values are checked under the registration
+// `checked` of codecs, or under any for ANY_CHECK; R_NilValue when it holds
+// none. A value read from a stream names its type by a symbol, which R interns
+// as it reads it.
+SEXP r8_held_identity(SEXP sym, SEXP variant, SEXP record, double checked) {
   SEXP held = r8_get_var(sym, identities, R_NilValue);
   R_xlen_t n = held == R_NilValue ? 0 : XLENGTH(held);
   for (R_xlen_t i = 0; i < n; i++) {
     SEXP id = VECTOR_ELT(held, i);
-    if (same_declaration(VECTOR_ELT(id, ID_RECORD), record) &&
+    if ((checked == ANY_CHECK || REAL(VECTOR_ELT(id, ID_STAMP))[2] == checked) &&
+        same_declaration(VECTOR_ELT(id, ID_RECORD), record) &&
         (variant == NULL || same_strings(VECTOR_ELT(id, ID_VARIANT), variant))) {
       return id;
     }
@@ -139,13 +149,16 @@ SEXP r8_held_identity(SEXP sym, SEXP variant, SEXP record) {
 // the variant `variant` or R_NilValue, whose fields are `names`, with the record
 // pointer `record`, which names its declaration: the one that the session holds,
 // or a new one, which takes the record that the identities of its type and
-// declaration hold, or `record` for the first of them. `cls` is the class
-// vector of its values; that of a registered declaration (`registered`)
-// replaces another that the identity holds, which an object read from a stream
-// gave it.
+// declaration hold, or `record` for the first of them, and the vectors of names
+// and of the class that those of its variant hold, where they are equal, so that
+// a value whose identity another one replaces (`r8_value_set_identity()`) holds
+// the vectors of its identity (`has_attributes()`). `cls` is the class vector of
+// its values; that of a registered declaration (`registered`) replaces another
+// that the identity holds, which an object read from a stream gave it. Its
+// values are checked under the registration `checked` of codecs.
 SEXP r8_identity(SEXP sym, SEXP type, SEXP variant, SEXP names, SEXP cls, SEXP record,
-                 int registered) {
-  SEXP found = r8_held_identity(sym, variant, record);
+                 int registered, double checked) {
+  SEXP found = r8_held_identity(sym, variant, record, checked);
   if (found != R_NilValue) {
     SEXP like = VECTOR_ELT(found, ID_LIKE);
     if (registered && !same_strings(Rf_getAttrib(like, R_ClassSymbol), cls)) {
@@ -154,7 +167,14 @@ SEXP r8_identity(SEXP sym, SEXP type, SEXP variant, SEXP names, SEXP cls, SEXP r
     return found;
   }
   SEXP held = PROTECT(r8_get_var(sym, identities, R_NilValue));
-  SEXP same = r8_held_identity(sym, NULL, record);
+  SEXP same = r8_held_identity(sym, NULL, record, ANY_CHECK);
+  SEXP other = r8_held_identity(sym, variant, record, ANY_CHECK);
+  if (other != R_NilValue) {
+    SEXP own = VECTOR_ELT(other, ID_NAMES);
+    SEXP own_cls = Rf_getAttrib(VECTOR_ELT(other, ID_LIKE), R_ClassSymbol);
+    names = same_strings(own, names) ? own : names;
+    cls = same_strings(own_cls, cls) ? own_cls : cls;
+  }
   R_xlen_t n = held == R_NilValue ? 0 : XLENGTH(held);
   SEXP id = PROTECT(Rf_allocVector(VECSXP, ID_LENGTH));
   SET_VECTOR_ELT(id, ID_TYPE, type);
@@ -162,10 +182,11 @@ SEXP r8_identity(SEXP sym, SEXP type, SEXP variant, SEXP names, SEXP cls, SEXP r
   SET_VECTOR_ELT(id, ID_NAMES, names);
   SET_VECTOR_ELT(id, ID_RECORD, same == R_NilValue ? record : VECTOR_ELT(same, ID_RECORD));
   SET_VECTOR_ELT(id, ID_LIKE, like_list(names, cls));
-  SEXP stamp = Rf_allocVector(REALSXP, 2);
+  SEXP stamp = Rf_allocVector(REALSXP, 3);
   SET_VECTOR_ELT(id, ID_STAMP, stamp);
   REAL(stamp)[0] = -1;
   REAL(stamp)[1] = 0;
+  REAL(stamp)[2] = checked;
   MARK_NOT_MUTABLE(type);
   if (variant != R_NilValue) {
     MARK_NOT_MUTABLE(variant);
@@ -199,6 +220,16 @@ SEXP r8_table_identity(SEXP base, SEXP names, SEXP metadata) {
   MARK_NOT_MUTABLE(names);
   UNPROTECT(1);
   return id;
+}
+
+// The identity of the values of the declaration and the variant of `id`, an
+// identity of `identities`, that are checked under the registration `checked` of
+// codecs.
+SEXP r8_checked_identity(SEXP id, double checked) {
+  SEXP type = VECTOR_ELT(id, ID_TYPE);
+  SEXP cls = Rf_getAttrib(VECTOR_ELT(id, ID_LIKE), R_ClassSymbol);
+  return r8_identity(Rf_installTrChar(STRING_ELT(type, 0)), type, VECTOR_ELT(id, ID_VARIANT),
+                     VECTOR_ELT(id, ID_NAMES), cls, VECTOR_ELT(id, ID_RECORD), 0, checked);
 }
 
 // Whether the attributes of `x`, which R code can set, are those of a value of
@@ -251,6 +282,19 @@ SEXP r8_value_id(SEXP x) {
   }
   SEXP id = R_altrep_inherits(v, value_class) ? R_altrep_data2(v) : r8_rust_stored_id(v);
   return id != R_NilValue && has_attributes(x, id) ? id : R_NilValue;
+}
+
+// Sets the identity of the value `x`, in place, to `id`, one of the same
+// declaration and variant (value.rs, `admit()`). A copy of a Rust-stored value
+// shares the pointer that holds the identity, and a copy of an R-stored value
+// keeps its own.
+void r8_value_set_identity(SEXP x, SEXP id) {
+  SEXP v = r8_value_object(x);
+  if (R_altrep_inherits(v, value_class)) {
+    R_set_altrep_data2(v, id);
+  } else {
+    R_SetExternalPtrTag(R_altrep_data1(v), id);
+  }
 }
 
 // The list from which the fields of `x` are read: the fields of an R-stored
@@ -437,7 +481,8 @@ SEXP r8_identity_of_state(SEXP state, SEXP attr, R_xlen_t n) {
     }
   }
   PROTECT(metadata);
-  SEXP id = r8_identity(sym, type, variant, declared, cls, VECTOR_ELT(state, 2), 0);
+  // No codec has checked the fields of a stream.
+  SEXP id = r8_identity(sym, type, variant, declared, cls, VECTOR_ELT(state, 2), 0, 0);
   if (parts == 4) {
     id = r8_table_identity(id, names, metadata);
   }

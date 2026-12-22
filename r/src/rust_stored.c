@@ -11,9 +11,9 @@
 // with one element per field, the field's R value once read and the unfilled
 // marker before; `get_field` fills it on the first read of each field, with
 // `data1` as the owner of any view. A value read from a stream has its fields in
-// data2 and no state, which the codec builds from them when compiled code first
-// asks for it (rust_stored.rs, `build()`). Once an element was written, data1
-// is R_NilValue and data2 the list of the elements: the object is a list as any
+// data2 and no state, which the codec builds from them when R8 first uses the
+// value (rust_stored.rs, `check()`). Once an element was written, data1 is
+// R_NilValue and data2 the list of the elements: the object is a list as any
 // other.
 
 #include <stddef.h>

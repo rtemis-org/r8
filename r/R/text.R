@@ -371,7 +371,11 @@ value_text <- function(x, summary = NULL, table_style = NULL) {
   }
   other <- r8_value_other(x)
   if (!is.null(other)) {
-    note <- sub("^made", "Made", other[["message"]])
+    note <- if (is.null(other[["record"]])) {
+      paste0(sub("^made", "Made", other[["message"]]), ".")
+    } else {
+      other[["record"]][["headline"]]
+    }
     # The fields of a saved Rust-stored value read under its own declaration only.
     layout <- tryCatch(
       layout_value(x, summary = summary, table_style = table_style),
@@ -379,7 +383,7 @@ value_text <- function(x, summary = NULL, table_style = NULL) {
     )
     return(c(
       layout,
-      r8text(r8span(paste0(note, "."), "summary"))
+      r8text(r8span(note, "summary"))
     ))
   }
   f <- display_impl(x)

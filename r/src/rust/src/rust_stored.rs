@@ -25,6 +25,7 @@ use rtemis_r8::rules::TypeLookup;
 
 use crate::declare::registry;
 use crate::rview::xlen;
+use crate::value::Admission;
 
 static WRAP: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 static STREAMED_FIELDS: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
@@ -238,57 +239,51 @@ fn streamed_fields(x: SEXP) -> Option<SEXP> {
     (!fields.is_null()).then_some(fields)
 }
 
-/// Builds the state of a Rust-stored value that a stream gave, once its fields
-/// are validated; a value that has its state, or whose type has no codec, stays
-/// as it is.
-pub(crate) fn build(x: SEXP) -> Result<(), Failed> {
-    let Some(fields) = streamed_fields(x) else {
-        return Ok(());
+/// `(x, type, number, declarations) -> Admission`: whether the codec of the
+/// type `q` that a registration after `number` gave admits the value `x`, whose
+/// nested values are checked: its fields pass the validator, and the codec
+/// builds a state from them. A value that a stream gave without a state takes
+/// that state, and any other keeps its form, whose state is dropped. A type
+/// without such a codec admits `x` unread. A codec whose type was declared
+/// otherwise after its registration refuses it (`codec_stale`).
+/// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
+pub(crate) fn check(x: SEXP, q: &QualifiedName, number: u64, lookup: &dyn TypeLookup) -> Admission {
+    let vt = match crate::exports::codec_after(&q.to_string(), number) {
+        Ok(Some(vt)) => vt,
+        Ok(None) => return Admission::Admitted,
+        Err(e) => return Admission::Refused(Box::new(Diagnostic::message(&e, &RSyntax))),
     };
-    let name = crate::value::type_name(x).unwrap_or_default();
-    let q = QualifiedName::parse(&name).map_err(NameError::type_fault)?;
-    let docs = registry().snapshot();
-    let lookup: &dyn TypeLookup = &*docs;
-    if lookup.find(&q).is_none() {
-        return Err(Relation::unknown_type_fault(&name, &RSyntax).into());
-    }
-    let Some(vt) = crate::exports::codec(&name).map_err(|e| (e.key(), e.text(&RSyntax)))? else {
-        return Ok(());
-    };
-    let variant = crate::value::variant(x);
-    let id = crate::value::id(x).ok_or_else(|| {
-        let received = crate::diagnostic::received_of(x);
-        Failed::from(Diagnostic::refusal(
-            &Relation::ValueWithoutIdentity { received },
-            &RSyntax,
-        ))
-    })?;
-    let registered = crate::value::identity(&q, variant.as_deref(), lookup)?;
-    let names = |id: SEXP| unsafe { Robj::from_sexp(crate::value::names_of(id)) };
-    if !crate::value::current(id) || names(id) != names(registered) {
-        return Err(Failed::from((
-            "declaration_changed",
-            format!("the declaration of `{q}` differs from the one the value was saved with"),
-        )));
-    }
-    let errors = crate::construct::with_cache(|cache| {
-        let v = crate::rview::RView::Whole(x);
-        crate::checks::validate_access(v, &q, lookup, cache)
+    // `x` itself reads as a value of its type, which this check decides.
+    let errors = crate::value::looking(|| {
+        crate::construct::with_cache(|cache| {
+            crate::checks::validate_access(crate::rview::RView::Whole(x), q, lookup, cache)
+        })
     });
-    if !errors.is_empty() {
-        return Err(value_refused(&errors, &q.to_string(), lookup));
+    if errors.is_none_or(|e| !e.is_empty()) {
+        return Admission::Invalid;
     }
-    let state = match variant.as_deref() {
+    let streamed = streamed_fields(x);
+    let fields = streamed.unwrap_or_else(|| crate::value::fields(x));
+    let state = match crate::value::variant(x).as_deref() {
         None => from_fields(vt, fields),
         Some(v) => from_variant(vt, v, fields),
+    };
+    match state {
+        Err(d) => return Admission::Refused(Box::new(codec_refusal(q, &d))),
+        Ok(state) if streamed.is_some() => {
+            let f = GIVE.load(Ordering::Acquire);
+            assert!(!f.is_null(), "R8 is loaded through R_init_R8()");
+            let f: unsafe extern "C" fn(SEXP, *const Codec, *mut c_void) =
+                unsafe { std::mem::transmute(f) };
+            unsafe { f(x, vt, state) };
+        }
+        Ok(state) => {
+            if let Some(d) = unsafe { (*vt).drop } {
+                unsafe { d(state) };
+            }
+        }
     }
-    .map_err(|d| codec_refused(&q, &d))?;
-    let f = GIVE.load(Ordering::Acquire);
-    assert!(!f.is_null(), "R8 is loaded through R_init_R8()");
-    let f: unsafe extern "C" fn(SEXP, *const Codec, *mut c_void) =
-        unsafe { std::mem::transmute(f) };
-    unsafe { f(x, vt, state) };
-    Ok(())
+    Admission::Admitted
 }
 
 /// An empty error report, for a callee to fill.
@@ -448,6 +443,14 @@ pub(crate) fn jumped(text: &str) -> Failed {
             message: text.to_string(),
         })
     }
+}
+
+/// The refusal of a value whose field R left by a jump as it was read.
+pub(crate) fn field_unread() -> Box<Diagnostic> {
+    let m = HostCallFailed {
+        message: "R raised an error while a field was read".to_string(),
+    };
+    Box::new(Diagnostic::message(&m, &RSyntax))
 }
 
 /// The value of `f`, a batch of calls of compiled bodies whose calls are at
@@ -665,12 +668,13 @@ impl Failed {
 
 /// The refusal of the codec of `q`, the codec's record `d`, as
 /// `codec_state_build_failed` with the codec's code and message as facts.
-fn codec_refused(q: &QualifiedName, d: &Diagnostic) -> Failed {
-    Failed::of(&CodecStateBuildFailed {
+fn codec_refusal(q: &QualifiedName, d: &Diagnostic) -> Diagnostic {
+    let m = CodecStateBuildFailed {
         type_name: q.to_string(),
         code: d.code.clone(),
         message: d.headline.clone(),
-    })
+    };
+    Diagnostic::message(&m, &RSyntax)
 }
 
 /// The refusal of the value of the type `label` whose problems are
@@ -680,6 +684,15 @@ pub(crate) fn value_refused(
     label: &str,
     lookup: &dyn TypeLookup,
 ) -> Failed {
+    value_refusal(errors, label, lookup).into()
+}
+
+/// The record of [`value_refused()`].
+pub(crate) fn value_refusal(
+    errors: &[rtemis_r8::validate::ValueError],
+    label: &str,
+    lookup: &dyn TypeLookup,
+) -> Diagnostic {
     use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
     record(
         errors,
@@ -688,7 +701,6 @@ pub(crate) fn value_refused(
         lookup,
         &RSyntax,
     )
-    .into()
 }
 
 /// The refusal of a null pointer among `arguments` of the service `service`,
@@ -1148,7 +1160,7 @@ pub unsafe extern "C" fn r8_api_value_of_fields(
             let x = value_of_fields(&q, c_text(variant).as_deref(), fields.cast(), &*docs, true)
                 .map_err(|r| match r {
                     ValueRefused::R8(failed) => failed,
-                    ValueRefused::Codec(d) => codec_refused(&q, &d),
+                    ValueRefused::Codec(d) => codec_refusal(&q, &d).into(),
                 })?;
             validate(x, &q, &*docs)?;
             unsafe { *value = x.cast() };
@@ -1326,9 +1338,9 @@ pub unsafe extern "C" fn r8_api_upcast_state(
 /// `type_name`. `state_not_lent` reports any other value of the type, or of a
 /// registered subtype with `upcast`, whose fields the module may read, and
 /// `pins::check()`'s codes one whose fields it may not; the record of
-/// `type_mismatch` any other object. The state of a value read
-/// before its codec was registered is built first; a value whose state cannot
-/// be built is the codec's error.
+/// `type_mismatch` any other object. A value that no codec has checked, such as
+/// one read from a stream, is checked first, which builds its state
+/// (`crate::value::admit()`); a value that a codec refuses is that refusal.
 fn lend(
     value: Sexp,
     type_name: *const c_char,
@@ -1351,8 +1363,13 @@ fn lend(
             format!("the value was {}", o.message(&RSyntax)),
         )));
     }
-    if state_of(x).is_none() {
-        catch_jump(|| build(x)).ok_or_else(|| jumped("R could not allocate the value"))??;
+    if let Some(d) = crate::value::refusal(x) {
+        // A held jump is the protocol signal `unwind`, not the record.
+        return Err(if is_jump_held() {
+            jumped(&d.headline)
+        } else {
+            Failed::Record(d)
+        });
     }
     let name = unsafe { CStr::from_ptr(type_name) };
     if let Some((s, vt)) = state_of(x) {
