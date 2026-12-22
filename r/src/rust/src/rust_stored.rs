@@ -689,20 +689,19 @@ pub(crate) fn value_refused(
     value_refusal(errors, label, lookup).into()
 }
 
-/// The record of [`value_refused()`].
+/// The record of [`value_refused()`], which withholds the values that a violated
+/// rule read under `options(r8.show_values = FALSE)`.
 pub(crate) fn value_refusal(
     errors: &[rtemis_r8::validate::ValueError],
     label: &str,
     lookup: &dyn TypeLookup,
 ) -> Diagnostic {
     use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
-    record(
-        errors,
-        &Context::of(Site::Value, label),
-        &NoObjects,
-        lookup,
-        &RSyntax,
-    )
+    let context = Context {
+        hide_values: crate::rview::hides_values(),
+        ..Context::of(Site::Value, label)
+    };
+    record(errors, &context, &NoObjects, lookup, &RSyntax)
 }
 
 /// The refusal of a null pointer among `arguments` of the service `service`,

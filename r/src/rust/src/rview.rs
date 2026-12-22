@@ -111,6 +111,14 @@ pub(crate) fn option(tag: SEXP) -> SEXP {
     }
     unsafe { Rf_GetOption1(tag) }
 }
+/// `() -> bool`: whether `options(r8.show_values = FALSE)` withholds the values
+/// that a violated rule read from every message and record. Any other value of
+/// the option shows them, as R's `isFALSE()` reads it.
+/// spec: R8/class-system#validation-messages
+pub(crate) fn hides_values() -> bool {
+    let x = option(symbol!(c"r8.show_values"));
+    sexptype(x) == SEXPTYPE::LGLSXP && xlen(x) == 1 && unsafe { LOGICAL_ELT(x, 0) } == 0
+}
 pub(crate) fn sym_r8_n_threads() -> SEXP {
     symbol!(c"r8.n_threads")
 }

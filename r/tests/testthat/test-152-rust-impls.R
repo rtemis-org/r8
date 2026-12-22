@@ -892,6 +892,43 @@ test_that("a value that no codec has checked is checked once, at its first use, 
   expect_true("again 1 0 " %in% out, info = info)
 })
 
+test_that("options(r8.show_values = FALSE) withholds the values that a rule read from every refusal of a value", {
+  skip_if(
+    !nzchar(Sys.getenv("R8_PACKAGE_TESTS")),
+    "set R8_PACKAGE_TESTS to install the test packages"
+  )
+  out <- run_r(
+    install_test_packages(),
+    c(
+      "suppressPackageStartupMessages({ library(R8); library(r8pkgR) })",
+      # An `Interval` whose `lo`, 1234, is above its `hi`, as a damaged file
+      # holds it.
+      "bytes <- function(x) writeBin(x, raw(), endian = 'little')",
+      "bad <- function() { b <- serialize(Interval(lo = 1234, hi = 5678), NULL, xdr = FALSE); p <- bytes(5678); at <- which(vapply(seq_len(length(b) - 7L), function(i) all(b[i + 0:7] == p), NA)); stopifnot(length(at) == 1L); b[at + 0:7] <- bytes(1); unserialize(b) }",
+      "good <- Interval(lo = 0, hi = 1); low <- 1234; panel <- Panel(range = good, frame = good, figure = Square(side = 1))",
+      "file <- tempfile(fileext = '.r8d')",
+      "use <- list(dispatch = function() width(bad()), update = function() r8update(bad()), equal = function() r8equal(bad(), good), write = function() r8write(bad(), file, verbosity = 0L), made = function() moved(panel, low, 1), validate = function() r8validate(bad()))",
+      # Every text of a condition and of its parents.
+      "texts <- function(e) if (!is.null(e)) c(conditionMessage(e), utils::capture.output(print(e)), utils::capture.output(print(e$problems)), as.character(r8to_json(r8diagnostic(e))), deparse(unclass(e)), texts(e$parent))",
+      "shows <- function(e) any(grepl('1234', texts(e), fixed = TRUE))",
+      "for (u in names(use)) {",
+      "  shown <- tryCatch(use[[u]](), error = identity)",
+      "  op <- options(r8.show_values = FALSE); hidden <- tryCatch(use[[u]](), error = identity)",
+      "  again <- tryCatch(.raise(as.character(r8to_json(r8diagnostic(hidden)))), error = identity); options(op)",
+      "  cat(u, hidden$code, grepl('Expected: lo <= hi', conditionMessage(hidden), fixed = TRUE), shows(shown), shows(hidden), again$code, shows(again), '\\n')",
+      "}"
+    )
+  )
+  # The rule stays in the message, the value shows by default, and it is in no
+  # text of the condition under the option, nor of one raised from its JSON.
+  for (u in c("dispatch", "update", "equal", "write", "made", "validate")) {
+    expect_true(
+      paste(u, "value_problems TRUE TRUE FALSE value_problems FALSE ") %in% out,
+      info = paste(c(u, out), collapse = "\n")
+    )
+  }
+})
+
 test_that("a value read or built before its codec's package loads, and one sent to a worker, are checked there", {
   skip_if(
     !nzchar(Sys.getenv("R8_PACKAGE_TESTS")),
