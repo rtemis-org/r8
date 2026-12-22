@@ -45,7 +45,9 @@ has_unique_names <- function(x) {
 #' @noRd
 conform_value <- function(x, step, known) {
   if (inherits(x, "Rle")) {
-    x <- methods::as(x, "vector")
+    # The class of the values, such as a factor's, stays, which S4Vectors'
+    # coercion to a vector drops.
+    x <- rep(methods::slot(x, "values"), methods::slot(x, "lengths"))
   }
   if (inherits(x, "POSIXlt")) {
     x <- as.POSIXct(x)

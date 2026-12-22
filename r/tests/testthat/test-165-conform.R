@@ -450,17 +450,49 @@ test_that("a fault of a nested struct is refused at the struct, by its own path"
   )
 })
 
-test_that("the elements of a list take the step of their type", {
-  Node <- node_type("cf13")
+test_that("an Rle keeps the class of its values", {
+  S <- declare_in(
+    "cf_rle",
+    new_struct(
+      "S",
+      fields = list(g = type_factor(c("lo", "hi")), d = type_vec(type_double()))
+    )
+  )
   methods::setClass(
     "Rle",
     methods::representation(values = "ANY", lengths = "integer"),
     where = environment()
   )
+  # The coercion of S4Vectors, which drops the class of the values.
   methods::setAs(
     "Rle",
     "vector",
-    function(from) rep(from@values, from@lengths),
+    function(from) as.vector(rep(from@values, from@lengths)),
+    where = environment()
+  )
+  rle_of <- function(values) {
+    methods::new("Rle", values = values, lengths = rep(2L, length(values)))
+  }
+  problem <- function(g, d) {
+    e <- tryCatch(r8conform(list(g = g, d = d), S), error = identity)
+    e$problems[c("path", "code")]
+  }
+  expect_identical(
+    as.list(problem(rle_of(factor(c("hi", "lo"), c("hi", "lo"))), 1)),
+    list(path = "/g", code = "levels_order")
+  )
+  p <- problem("lo", rle_of(as.Date("2026-01-01")))
+  expect_identical(p$path, "/d")
+  given <- list(g = rle_of(factor("hi", c("lo", "hi"))), d = rle_of(1))
+  x <- unconverted(r8conform(given, S))
+  expect_identical(x$g, factor(c("hi", "hi"), c("lo", "hi")))
+})
+
+test_that("the elements of a list take the step of their type", {
+  Node <- node_type("cf13")
+  methods::setClass(
+    "Rle",
+    methods::representation(values = "ANY", lengths = "integer"),
     where = environment()
   )
   rle_of <- function(values, lengths) {
