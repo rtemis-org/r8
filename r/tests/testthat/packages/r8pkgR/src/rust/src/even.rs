@@ -97,5 +97,6 @@ pub struct Tally {
     /// The count.
     pub count: SubtypeValue<Count>,
     /// A note, a field that holds no value.
+    #[r8(default = None)]
     pub note: Option<String>,
 }

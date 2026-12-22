@@ -386,8 +386,7 @@ pub fn given_suggestions(
 /// another declaration; the site's closings; and, for a write after which a
 /// rule fails its check, the replacement of the raven's rules. A typed
 /// argument that is no R8 table, or no tabular value, refused at its root, is
-/// the record of the plain export's refusal ([`WrongKind`]), which keeps the
-/// problems. `lookup` finds the types whose rules and columns the record
+/// the record of the plain export's refusal ([`WrongKind`]). `lookup` finds the types whose rules and columns the record
 /// names, and `s` writes the record in the host's syntax.
 pub fn record(
     errors: &[ValueError],

@@ -103,6 +103,7 @@ pub struct Probe {
     #[r8(pattern = "^[a-z]+$")]
     pub label: String,
     /// An optional seed.
+    #[r8(default = None)]
     pub seed: Option<i32>,
     /// Weights.
     pub weights: Buffer<f64>,

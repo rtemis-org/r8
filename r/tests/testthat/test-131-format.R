@@ -37,7 +37,10 @@ format_types <- function(ns) {
         KFold = variant(
           fields = list(
             n = field(type_integer(min = 2L), default = 10L),
-            seed = type_integer(min = 0L, na = TRUE)
+            seed = field(
+              type_integer(min = 0L, na = TRUE),
+              default = NA
+            )
           ),
           rules = list(rule(n < 100L))
         ),
@@ -225,7 +228,7 @@ test_that("a type object prints its fields, defaults, and rules", {
       "  How cases are split.",
       "  KFold",
       "    n: integer [2, Inf) = 10L",
-      "    seed: optional integer [0, Inf)",
+      "    seed: optional integer [0, Inf) = NA",
       "    rule: n < 100L",
       "  Custom: fmt5::Interval",
       "  Loocv"

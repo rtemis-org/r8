@@ -388,7 +388,7 @@ declare_report <- function() {
     new_struct(
       "Report",
       fields = list(
-        type = type_character(na = TRUE),
+        type = field(type_character(na = TRUE), default = NA),
         rows = type_integer(min = 0L),
         rules = report_rules_type,
         problems = report_problems_type

@@ -586,12 +586,12 @@ declare_diagnostic <- function() {
       "DiagnosticReceived",
       fields = list(
         kind = type_character(values = r8_received_kinds()),
-        class = text,
-        length = size,
-        rows = size,
-        columns = size,
-        text = text,
-        at = type_position(na = TRUE)
+        class = field(text, default = NA),
+        length = field(size, default = NA),
+        rows = field(size, default = NA),
+        columns = field(size, default = NA),
+        text = field(text, default = NA),
+        at = field(type_position(na = TRUE), default = NA)
       ),
       description = "The object that a call received, as a record describes it: its kind, class, and sizes, a whole number each; its text; and the position of one element in its argument."
     ),
@@ -602,7 +602,7 @@ declare_diagnostic <- function() {
     new_struct(
       "DiagnosticSuggestion",
       fields = list(
-        call = type_character(na = TRUE),
+        call = field(type_character(na = TRUE), default = NA),
         gloss = type_character()
       ),
       description = "An action of a record: its call as the line of the host that wrote it, missing for an action in words, and its gloss."
@@ -613,7 +613,10 @@ declare_diagnostic <- function() {
     "type_diagnostic_cause",
     new_struct(
       "DiagnosticCause",
-      fields = list(code = text, headline = type_character()),
+      fields = list(
+        code = field(text, default = NA),
+        headline = type_character()
+      ),
       description = "The error that caused an error of a function that R8 called."
     ),
     envir = ns

@@ -34,6 +34,6 @@ Resampler <- R8::new_struct(
   fields = list(
     method = R8::field(Method),
     n_resamples = R8::type_integer(min = 1L),
-    seed = R8::type_integer(na = TRUE)
+    seed = R8::field(R8::type_integer(na = TRUE), default = NA)
   )
 )

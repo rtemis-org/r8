@@ -156,7 +156,7 @@ test_that("a struct that extends another renders with its own members", {
         around = optional(type_vec(type_subtype(Window)))
       ),
       extends = Window,
-      defaults = list(unit = NULL)
+      defaults = list(unit = NA)
     )
     Plain <- new_struct("Plain", extends = Range)
     list(Range, Window, Pane, Plain)
@@ -168,7 +168,7 @@ test_that("a struct that extends another renders with its own members", {
   )
   text <- paste(rt[["text"]], collapse = "\n")
   expect_match(text, "extends = Range,\n  defaults = list(lo = 0", fixed = TRUE)
-  expect_match(text, "defaults = list(unit = NULL)", fixed = TRUE)
+  expect_match(text, "defaults = list(unit = NA)", fixed = TRUE)
   expect_match(text, "R8::type_subtype(Range)", fixed = TRUE)
   # The roxygen block documents the inherited arguments of the constructor.
   expect_match(text, "#' @param lo The lower end.\n#' @param hi", fixed = TRUE)

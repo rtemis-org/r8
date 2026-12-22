@@ -48,6 +48,7 @@ conformance_r_types <- function() {
         ),
         seed = field(
           type_integer(na = TRUE),
+          default = NA,
           description = "An optional seed."
         ),
         weights = field(type_vec(type_double()), description = "Weights."),

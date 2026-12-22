@@ -134,6 +134,7 @@ Probe <- R8::new_struct(
     ),
     seed = R8::field(
       R8::type_integer(na = TRUE),
+      default = NA,
       description = "An optional seed."
     ),
     weights = R8::field(
@@ -187,6 +188,7 @@ Interval <- R8::new_struct(
     ),
     unit = R8::field(
       R8::type_character(na = TRUE),
+      default = NA,
       description = "The unit of the ends."
     )
   ),
@@ -256,7 +258,7 @@ Strip <- R8::new_struct(
   description = "A numbered band without a default unit.",
   version = 1L,
   extends = Band,
-  defaults = list(unit = NULL),
+  defaults = list(unit = NA),
   storage = "rust"
 )
 
@@ -426,6 +428,7 @@ Tally <- R8::new_struct(
     count = R8::field(R8::type_subtype(Count), description = "The count."),
     note = R8::field(
       R8::type_character(na = TRUE),
+      default = NA,
       description = "A note, a field that holds no value."
     )
   ),

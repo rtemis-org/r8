@@ -99,8 +99,8 @@ declare_file_report <- function() {
     new_struct(
       "Limits",
       fields = list(
-        below = type_double(min = 0, max = 1, na = TRUE),
-        above = type_double(min = 1, na = TRUE)
+        below = field(type_double(min = 0, max = 1, na = TRUE), default = NA),
+        above = field(type_double(min = 1, na = TRUE), default = NA)
       ),
       description = "The factors of the limits of a column of numbers: `<0.3` reads as 0.3 times `below`, from 0 to 1, and `>1000` as 1000 times `above`, finite and 1 or more, so that a limit reads as a value on its side."
     )

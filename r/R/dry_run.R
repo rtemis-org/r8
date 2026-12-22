@@ -276,7 +276,7 @@ declare_changes <- function() {
         x = type_vec(type_character()),
         y = type_vec(type_character()),
         condition = type_character(),
-        max_distance = type_character(na = TRUE),
+        max_distance = field(type_character(na = TRUE), default = NA),
         x_missing = count,
         y_missing = count
       ),
@@ -314,7 +314,10 @@ declare_changes <- function() {
       fields = list(
         call = type_character(),
         rows = type_integer(min = 0L),
-        rows_after = type_integer(min = 0L, na = TRUE),
+        rows_after = field(
+          type_integer(min = 0L, na = TRUE),
+          default = NA
+        ),
         columns = changes_columns_type,
         selections = optional(changes_selections_type),
         facts = optional(changes_facts_type),

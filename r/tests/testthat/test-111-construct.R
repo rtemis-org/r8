@@ -106,7 +106,7 @@ test_that("scalars construct identically on both paths", {
     s = "abc",
     dt = as.Date("2024-01-02"),
     ct = as.POSIXct("2024-01-02 03:04:05", tz = "UTC"),
-    o = NULL,
+    o = NA,
     dflt = NULL
   )
   same_construction(S, base)

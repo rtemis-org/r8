@@ -22,6 +22,7 @@ pub struct Interval {
     #[r8(default = 1.0)]
     pub hi: f64,
     /// The unit of the ends.
+    #[r8(default = None)]
     pub unit: Option<String>,
 }
 
