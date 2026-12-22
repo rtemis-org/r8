@@ -32,7 +32,7 @@ refused, naming the parameter to use.}
 
 \item{types}{Optional named list: The types of columns, by name, as
 \code{columns} of \code{\link[R8:new_table_type]{R8::new_table_type()}} takes them, or \verb{$types} of \code{\link[=r8infer]{r8infer()}}:
-\code{list(id = type_integer(), glucose = type_option(type_double(min = 0)))}.}
+\code{list(id = type_integer(), glucose = type_double(min = 0, na = TRUE))}.}
 
 \item{infer_types}{Character \{"none", "strict", "smart"\}: How the other columns
 of text are read.}
@@ -77,7 +77,7 @@ table that \code{r8set_types()} then takes.
 raw <- data.frame(id = c("1", "2", "3"), glucose = c("5.4", "pending", "6.1"))
 r8set_types(
   raw,
-  types = list(id = R8::type_integer(), glucose = R8::type_option(R8::type_double())),
+  types = list(id = R8::type_integer(), glucose = R8::type_double(na = TRUE)),
   na_strings_in = list(glucose = "pending")
 )
 

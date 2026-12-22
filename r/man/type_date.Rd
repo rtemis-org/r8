@@ -4,7 +4,14 @@
 \alias{type_date}
 \title{Date field type}
 \usage{
-type_date()
+type_date(..., na = FALSE)
+}
+\arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
+\item{na}{Logical: If TRUE, admit the missing value, \code{as.Date(NA)}.}
 }
 \value{
 An \code{r8_field_type}.
@@ -14,7 +21,7 @@ One calendar date from 0000-01-01 to 9999-12-31, a \code{Date} of length 1 in R;
 \code{type_vec(type_date())} declares a vector of dates. A \code{Date} of a
 subclass, such as \code{data.table}'s \code{IDate}, is stored as a \code{Date}, with a
 message that names the classes given (\code{class_dropped}). \code{NA} is a missing
-value, which \code{\link[=type_option]{type_option()}} admits; any other \code{NaN}, such as the \code{mean()} of
+value, which \code{na = TRUE} admits; any other \code{NaN}, such as the \code{mean()} of
 no dates, is refused (\code{nan_value}).
 }
 \examples{

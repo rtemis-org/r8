@@ -555,7 +555,7 @@ fn required(t: Option<FieldType>, kind: ColumnKind) -> Option<FieldType> {
     })
 }
 
-/// The type `t` without `type_option()`.
+/// The type `t` without its option.
 fn inner(t: &FieldType) -> &FieldType {
     match t {
         FieldType::Option { inner } => inner,

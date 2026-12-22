@@ -84,11 +84,11 @@ fn zone_from_name(
     })
 }
 
-/// The problems of the values of `x` against `type_vec(type_option(element))`,
-/// whose attributes, such as names, the conversion keeps and the check does
-/// not read, and whose zone it does not read where `zone_unread`, for
-/// `r8as_civil()`, which replaces the zone with its argument `zone` or reads
-/// it and refuses a name outside the IANA database with its own refusal
+/// The problems of the values of `x` against a vector of `element` with
+/// `na = TRUE`, whose attributes, such as names, the conversion keeps and the check
+/// does not read, and whose zone it does not read where `zone_unread`, for
+/// `r8as_civil()`, which replaces the zone with its argument `zone` or reads it
+/// and refuses a name outside the IANA database with its own refusal
 /// (`validate::Options::zone_unread`).
 fn check_values(x: SEXP, element: FieldType, zone_unread: bool) -> std::result::Result<(), Robj> {
     let ty = FieldType::Vec {

@@ -13,7 +13,8 @@ type_double(
   infinite = FALSE,
   nan = FALSE,
   values = NULL,
-  integers = FALSE
+  integers = FALSE,
+  na = FALSE
 )
 }
 \arguments{
@@ -43,6 +44,8 @@ raises \code{value_problems_argument}.}
 
 \item{integers}{Logical: If TRUE, an integer vector is a form of the value,
 stored as doubles without a message.}
+
+\item{na}{Logical: If TRUE, admit the missing value, \code{NA_real_}.}
 }
 \value{
 An \code{r8_field_type}.
@@ -54,8 +57,8 @@ doubles. \code{infinite = TRUE} admits the
 infinities that the bounds do not exclude, so that
 \code{type_double(min = 0, infinite = TRUE)} is \verb{[0, Inf]}. \code{nan = TRUE} admits \code{NaN},
 the result of a calculation that is undefined, which is in no range:
-\code{type_double(min = 0, max = 1, nan = TRUE)} is \verb{[0, 1] or NaN}. A missing value,
-\code{NA_real_}, is admitted by \code{\link[=type_option]{type_option()}}, as of every type. An integer is
+\code{type_double(min = 0, max = 1, nan = TRUE)} is \verb{[0, 1] or NaN}. \code{na = TRUE}
+admits the missing value, \code{NA_real_}, as for every atomic type. An integer is
 stored as a double, and the change prints an \code{r8_conversion} message
 (\code{stored_as_double}); \code{integers = TRUE} declares the conversion, which is
 then made without a message.
@@ -67,5 +70,6 @@ where it enters a field, a column, an argument, or a result that declares one.
 \examples{
 type_double(exclusive_min = 0)
 type_double(min = 0, integers = TRUE)
+type_double(min = 0, na = TRUE)
 
 }

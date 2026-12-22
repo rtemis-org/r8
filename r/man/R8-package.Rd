@@ -20,8 +20,9 @@ Each of R8's types describes one value: \code{\link[=type_double]{type_double()}
 double vector of length 1 in R, and \code{type_vec(type_double())} declares a
 vector of doubles (\code{\link[=type_vec]{type_vec()}}). A factor, a matrix, a table, and a map are
 each one value of their type, and a column's type is the type of one cell.
-\code{\link[=type_option]{type_option()}} admits a missing value: R's typed \code{NA} for one value of a
-scalar type, such as \code{NA_real_}, and \code{NULL} for any other type.
+\code{na = TRUE} in the constructor of an atomic type or a factor type admits R's
+typed \code{NA}, such as \code{NA_real_}, and \code{\link[=type_option]{type_option()}} of any other type admits
+\code{NULL}.
 }
 
 \section{Names}{

@@ -4,15 +4,15 @@
 //! `rtemis_r8::emit` writes a value's document).
 //!
 //! R forms: a scalar is a length-one atomic vector without attributes (an
-//! integer converts to a double, a whole double to an integer); `type_vec()` of a
-//! scalar is an atomic vector, otherwise an unnamed list; an absent
-//! `type_option()` is `NULL`, and a missing element of `type_vec(type_option(T))` is `NA`; a
-//! date is a `Date`, a date-time a `POSIXct`; a factor a `factor`; a matrix or
-//! array an atomic vector with `dim`; a sparse matrix a `dgCMatrix`; a table
-//! a `data.frame` with automatic row names (a tibble or a data.table is
-//! accepted); a `type_btree_map()` a named atomic vector or a named list; an
-//! `type_index_map()` a named list; `type_semi_structured()` nested lists; and a struct or
-//! enum value an R8 value of its type.
+//! integer converts to a double, a whole double to an integer); `type_vec()` of
+//! a scalar is an atomic vector, otherwise an unnamed list; an absent
+//! `type_option()` is `NULL`, and a missing element of a vector of atomic
+//! values is `NA`; a date is a `Date`, a date-time a `POSIXct`; a factor a
+//! `factor`; a matrix or array an atomic vector with `dim`; a sparse matrix a
+//! `dgCMatrix`; a table a `data.frame` with automatic row names (a tibble or a
+//! data.table is accepted); a `type_btree_map()` a named atomic vector or a
+//! named list; an `type_index_map()` a named list; `type_semi_structured()`
+//! nested lists; and a struct or enum value an R8 value of its type.
 
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};

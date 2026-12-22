@@ -1622,7 +1622,7 @@ pub fn column_type<'m, 'a, A: Access<'a>>(
 /// ordered flag, or the open factor of that flag where the levels make no type
 /// (none, a missing level, or one repeated); a date-time of the zone that its
 /// host form states ([`Access::datetime_zone`]); and the default type of any
-/// other kind ([`ColumnKind::default_type`]); each within `type_option()`,
+/// other kind ([`ColumnKind::default_type`]); each within an option,
 /// since cells may be missing. `None` for a column that no kind holds.
 /// [`column_type`] reads the stored type, then the declared type, then the
 /// kind's default, and so reads neither the levels nor the zone of the host
@@ -1722,7 +1722,7 @@ pub fn extra_columns<'a, A: Access<'a>, C: crate::ir::Column>(
 const EXPONENT: u64 = 0x7FF0_0000_0000_0000;
 
 /// Whether `v`, at a position of the type `ft`, is absent: the `null` of
-/// `ft`'s option where `ft` is a `type_option()`
+/// `ft`'s option where `ft` is an option
 /// ([`Access::is_null_of`]), and [`Access::is_absent`] otherwise.
 pub fn absent_at<'a, A: Access<'a>>(v: A, ft: &FieldType) -> bool {
     match ft {

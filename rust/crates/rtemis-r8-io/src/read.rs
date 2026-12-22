@@ -1226,7 +1226,7 @@ impl Read {
     /// a text, or a date; a double that admits `Inf` or `NaN` where a cell holds
     /// one; a date-time of the zone of [`Read::zone_of`]; a civil date-time; a
     /// factor of its levels, in order, with its ordered flag, or the open factor
-    /// where it has no level; each within `type_option()` where a cell is
+    /// where it has no level; each within an option where a cell is
     /// missing. spec: R8/io#the-crate
     pub fn column_type(&self, k: usize, spec: &ColumnSpec) -> FieldType {
         use rtemis_r8::ir::DoubleType;

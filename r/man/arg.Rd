@@ -21,17 +21,18 @@ declaration keeps: \code{\link[=r8to_json_schema]{r8to_json_schema()}} writes it
 writes it as the parameter's \verb{@param}. A default that the function
 decides requires it, to state the rule.}
 
-\item{columns_of}{Optional Character: The name of an earlier parameter, of
-a table type or of \code{type_dyn(Table)}, whose column names this parameter
-takes. The parameter is of a string, a vector of strings, or
-\code{type_option()} of either, as in \code{arg(type_vec(type_character()), columns_of = "x")}, or is a parameter without a type that takes strings
-among other forms, as \code{columns} of \code{\link[=r8select]{r8select()}} and of \code{\link[=r8unpivot]{r8unpivot()}} is:
-\code{arg(columns_of = "x")}. At a call, a column name written without
-quotes, where no variable has that name, is refused with the names as
-strings: \code{r8select(x, age)} suggests \code{c("age")}. Column positions, such
-as \code{1:2}, are refused, and for up to eight positions within the table the
-suggestion gives the names at those positions. \code{\link[=r8to_json_schema]{r8to_json_schema()}}
-writes it as \code{x-r8.columns_of}.}
+\item{columns_of}{Optional Character: The name of an earlier parameter, of a
+table type or of \code{type_dyn(Table)}, whose column names this parameter
+takes. The parameter is of a string, with \code{na = TRUE} or without it, a
+vector of strings, or an option of the vector, as in
+\code{arg(type_vec(type_character()), columns_of = "x")}, or is a parameter
+without a type that takes strings among other forms, as \code{columns} of
+\code{\link[=r8select]{r8select()}} and of \code{\link[=r8unpivot]{r8unpivot()}} is: \code{arg(columns_of = "x")}. At a call, a
+column name written without quotes, where no variable has that name, is
+refused with the names as strings: \code{r8select(x, age)} suggests \code{c("age")}.
+Column positions, such as \code{1:2}, are refused, and for up to eight positions
+within the table the suggestion gives the names at those positions.
+\code{\link[=r8to_json_schema]{r8to_json_schema()}} writes it as \code{x-r8.columns_of}.}
 }
 \value{
 In \code{\link[=params]{params()}}, a parameter's declaration. In a function that R
@@ -71,7 +72,7 @@ function decides: \code{mtry = arg(type_integer(min = 1L), NULL, description = "
 the argument or gives \code{NULL}, and decides the value, as in \code{if (is.null(mtry)) mtry <- ...}; a value given is checked against the type,
 so \code{mtry = NA_integer_} is refused.
 \item At an option of a scalar type, its missing value \code{NA}, or a value of the
-type: \code{min_gain = arg(type_option(type_double()), NA)} shows \code{min_gain = NA_real_}, and the body tests it with \code{is.na()}. At an option of another
+type: \code{min_gain = arg(type_double(na = TRUE), NA)} shows \code{min_gain = NA_real_}, and the body tests it with \code{is.na()}. At an option of another
 type, such as \code{type_option(type_vec(type_double()))}, the one default is
 \code{NULL}, the option's value null.
 }
@@ -81,10 +82,10 @@ value of the parameter's type: it takes a value as the default, so
 \code{f(n_trees = NULL)} gives \code{500L} and \code{f(min_gain = NULL)} gives \code{NA_real_};
 the body receives it where the function decides the default; and it is a
 missing required argument, \code{missing_argument}, where the parameter has no
-default. At an option of a type other than a scalar, \code{NULL} is the value
-null, which \code{arg(type_option(type))} without a default also admits.
+default. At a \code{\link[=type_option]{type_option()}}, \code{NULL} is the value null, which the parameter
+also admits without a default.
 
-At an option of a scalar type whose default is a value, such as \code{gain = arg(type_option(type_double()), 0.5)}, R's \code{NULL} and Python's \code{None}
+At an atomic type with \code{na = TRUE} whose default is a value, such as \code{gain = arg(type_double(na = TRUE), 0.5)}, R's \code{NULL} and Python's \code{None}
 differ. In R, an omitted argument and \code{NULL} give \code{0.5}, and \code{NA} gives the
 missing value; in Python, an omitted argument gives \code{0.5}, and \code{None} gives
 the missing value. Each host's null is the argument not given where the
@@ -107,8 +108,8 @@ params(
     NULL,
     description = "The square root of the number of columns, rounded down."
   ),
-  min_gain = arg(type_option(type_double()), NA),
-  gain = arg(type_option(type_double()), 0.5),
+  min_gain = arg(type_double(na = TRUE), NA),
+  gain = arg(type_double(na = TRUE), 0.5),
   weights = arg(type_option(type_vec(type_double())), NULL)
 )
 

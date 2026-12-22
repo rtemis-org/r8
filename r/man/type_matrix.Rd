@@ -11,7 +11,7 @@ type_matrix(..., type = NULL, nrow = NULL, ncol = NULL, of = NULL)
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
-\item{type}{An \code{r8_field_type} of a scalar type, or \code{type_option()} of one for
+\item{type}{An \code{r8_field_type} of an atomic type, with \code{na = TRUE} for
 missing cells; \code{NULL} for any element, in a dispatched position.}
 
 \item{nrow}{Optional Integer: The number of rows; \code{NULL} for any number.}
@@ -31,7 +31,7 @@ type. Without arguments, a matrix of any element, which a dispatched
 position of \code{\link[=implement]{implement()}} takes, after a matrix of one element type.
 }
 \examples{
-type_matrix(type = type_option(type_double()), nrow = 2L)
+type_matrix(type = type_double(na = TRUE), nrow = 2L)
 type_matrix()
 
 }

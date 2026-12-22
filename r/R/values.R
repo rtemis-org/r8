@@ -1861,17 +1861,16 @@ r8schema <- function(x) {
 #' and the root admits the document envelope. R8's facts that JSON Schema
 #' cannot state, such as rules and units, are annotations under `x-r8`.
 #'
-#' For a typed function of [new_function()], the schema is that of the
-#' arguments object of a document of a call ([r8call_from_json()]), which a
-#' tool's input schema takes: one property per parameter, with its
-#' description, and `additionalProperties: false`. A parameter without a
-#' default is required, and one of type `type_option()` admits `null`. A default
-#' written as a constant is `default`; a default written in R is optional,
-#' annotated `x-r8.host_default` with its text, which the function evaluates
-#' when it runs. The function's name, rules, and return type are annotations
-#' under `x-r8`. A function with a parameter without a type, `...`, or a
-#' parameter of type `host_class()` has no schema, and raises
-#' `r8_type_error`, which names them.
+#' For a typed function of [new_function()], the schema is that of the arguments
+#' object of a document of a call ([r8call_from_json()]), which a tool's input
+#' schema takes: one property per parameter, with its description, and
+#' `additionalProperties: false`. A parameter without a default is required, and
+#' one that admits an absent value admits `null`. A default written as a
+#' constant is `default`; a default written in R is optional, annotated
+#' `x-r8.host_default` with its text, which the function evaluates when it runs.
+#' The function's name, rules, and return type are annotations under `x-r8`. A
+#' function with a parameter without a type, `...`, or a parameter of type
+#' `host_class()` has no schema, and raises `r8_type_error`, which names them.
 #'
 #' [r8schema()] gives the schema of a value or a type as R8's type object, and
 #' [r8to_json()] writes that in R8's IR.

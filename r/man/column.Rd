@@ -17,8 +17,8 @@ column(
 )
 }
 \arguments{
-\item{type}{An \code{r8_field_type}: The column's type, a scalar, a factor, or
-\code{type_option()} of one.}
+\item{type}{An \code{r8_field_type}: The column's type, an atomic type or a
+factor type, with \code{na = TRUE} where its cells may be missing.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is
@@ -48,16 +48,16 @@ names; an integer stays an integer and a double a double.}
 An \code{r8_column}.
 }
 \description{
-The facts of one column of \code{\link[=type_table]{type_table()}}: those of a field, and whether
-the column's values are distinct and whether every table holds it. A
-column that may be absent differs from a present column with missing
-cells, which is \code{type_option()}. A bare field type or a \code{\link[=field]{field()}} is the short
-form of a column that is required and not unique.
+The facts of one column of \code{\link[=type_table]{type_table()}}: those of a field, and whether the
+column's values are distinct and whether every table holds it. A column that
+may be absent differs from a present column with missing cells, whose type
+has \code{na = TRUE}. A bare field type or a \code{\link[=field]{field()}} is the short form of a
+column that is required and not unique.
 }
 \examples{
 type_table(columns = list(
   id = column(type_character(), unique = TRUE),
-  note = column(type_option(type_character()), required = FALSE)
+  note = column(type_character(na = TRUE), required = FALSE)
 ))
 
 }

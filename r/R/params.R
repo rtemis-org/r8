@@ -95,10 +95,10 @@ arg_default <- function(default) {
 #' `f(n_trees = NULL)` gives `500L` and `f(min_gain = NULL)` gives `NA_real_`;
 #' the body receives it where the function decides the default; and it is a
 #' missing required argument, `missing_argument`, where the parameter has no
-#' default. At an option of a type other than a scalar, `NULL` is the value
-#' null, which `arg(type_option(type))` without a default also admits.
+#' default. At a [type_option()], `NULL` is the value null, which the parameter
+#' also admits without a default.
 #'
-#' At an option of a scalar type whose default is a value, such as `gain =
+#' At an atomic type with `na = TRUE` whose default is a value, such as `gain =
 #' arg(type_double(na = TRUE), 0.5)`, R's `NULL` and Python's `None`
 #' differ. In R, an omitted argument and `NULL` give `0.5`, and `NA` gives the
 #' missing value; in Python, an omitted argument gives `0.5`, and `None` gives
@@ -139,18 +139,18 @@ arg_default <- function(default) {
 #'   declaration keeps: [r8to_json_schema()] writes it, and the roclet [r8rd()]
 #'   writes it as the parameter's `@param`. A default that the function
 #'   decides requires it, to state the rule.
-#' @param columns_of Optional Character: The name of an earlier parameter, of
-#'   a table type or of `type_dyn(Table)`, whose column names this parameter
-#'   takes. The parameter is of a string, a vector of strings, or
-#'   `type_option()` of either, as in `arg(type_vec(type_character()),
-#'   columns_of = "x")`, or is a parameter without a type that takes strings
-#'   among other forms, as `columns` of [r8select()] and of [r8unpivot()] is:
-#'   `arg(columns_of = "x")`. At a call, a column name written without
-#'   quotes, where no variable has that name, is refused with the names as
-#'   strings: `r8select(x, age)` suggests `c("age")`. Column positions, such
-#'   as `1:2`, are refused, and for up to eight positions within the table the
-#'   suggestion gives the names at those positions. [r8to_json_schema()]
-#'   writes it as `x-r8.columns_of`.
+#' @param columns_of Optional Character: The name of an earlier parameter, of a
+#'   table type or of `type_dyn(Table)`, whose column names this parameter
+#'   takes. The parameter is of a string, with `na = TRUE` or without it, a
+#'   vector of strings, or an option of the vector, as in
+#'   `arg(type_vec(type_character()), columns_of = "x")`, or is a parameter
+#'   without a type that takes strings among other forms, as `columns` of
+#'   [r8select()] and of [r8unpivot()] is: `arg(columns_of = "x")`. At a call, a
+#'   column name written without quotes, where no variable has that name, is
+#'   refused with the names as strings: `r8select(x, age)` suggests `c("age")`.
+#'   Column positions, such as `1:2`, are refused, and for up to eight positions
+#'   within the table the suggestion gives the names at those positions.
+#'   [r8to_json_schema()] writes it as `x-r8.columns_of`.
 #'
 #' @return In [params()], a parameter's declaration. In a function that R
 #'   calls without a declaration, such as `function(x = arg(type_double())) x`,

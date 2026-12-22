@@ -35,7 +35,7 @@ error; \code{\link[=r8check]{r8check()}} reports it instead.
 \examples{
 op <- options(r8.namespace = "demo")
 Fit <- new_struct("FitSettings", fields = list(
-  mtry = field(type_option(type_integer(min = 1L)), context = TRUE)
+  mtry = field(type_integer(min = 1L, na = TRUE), context = TRUE)
 ))
 r8validate(Fit())
 try(r8validate(Fit(), complete = TRUE))

@@ -82,7 +82,7 @@ fn one_string(x: SEXP) -> Option<String> {
 /// The default `x` of `name`, a field or parameter of type `ty`, as the
 /// literal of its type (`rtemis_r8::ir::Literal::of()`): an R value of the
 /// type, read through the value-access trait after validation.
-/// At `type_option()`, `NULL` and, for a scalar type, its missing value, R's
+/// At an option, `NULL` and, for a scalar type, its missing value, R's
 /// `NA` of any type included, are [`Literal::Null`].
 /// spec: R8/class-system#typed-literals
 fn default_value(
@@ -566,8 +566,8 @@ fn extend(
         let path = format!("/defaults/{i}");
         let n = name(&n, &path)?;
         let default = match p.fields.iter().find(|f| f.name == n) {
-            // `NULL` removes the default, which the lowering admits for an
-            // `type_option()` field only.
+            // `NULL` removes the default, which the lowering admits for a
+            // field of an option only.
             Some(_) if is_null(x) => Some(None),
             Some(f) => Some(Some(Box::new(default_value(
                 x,

@@ -35,7 +35,7 @@
 #' @param columns Named list: The columns, each a field type, such as
 #'   `type_double(min = 0)`, or a [column()], which takes a unit, a description,
 #'   and whether the values are distinct. The cells of a column may be missing
-#'   where its type is `type_option()`. A column's name is not empty, does not
+#'   where its type has `na = TRUE`. A column's name is not empty, does not
 #'   begin with `$`, and holds no control character.
 #' @param open Logical: If `TRUE`, a value of the type may hold columns besides
 #'   the declared ones.
@@ -2306,7 +2306,7 @@ subset.r8_table <- function(x, ...) {
 #' `r8set(x, types = list(age = type_double(na = TRUE)))` is
 #' `r8set(x, list(age = x$age), types = list(age = type_double(na = TRUE)))`,
 #' with the same checks and messages. A column with missing values converts to
-#' a type in [type_option()] alone. A column of texts converted to another kind
+#' a type with `na = TRUE` alone. A column of texts converted to another kind
 #' is refused; `R8.io::r8set_types()` reads texts as the values of their types.
 #' A name of `types` that is neither a vector of `values` nor such a column is
 #' refused (`types_without_vector`). A [calc()] of another kind
@@ -2896,7 +2896,8 @@ r8summarize <- function(
 #' `r8map(metrics, calc(trimmed_mean(each(metric_names), trim = 0.2)))`. A body in
 #' Rust is called from R8's Rust code, and a body in R in one loop of R for each
 #' column. Its arguments are checked as those of a direct call: a group with a
-#' missing cell is an error unless the parameter's type is `type_option()`.
+#' missing cell is an error unless the type of the parameter's
+#' elements has `na = TRUE`.
 #' Moving its body from R to Rust changes no call.
 #'
 #' @section Expressions:
@@ -3888,7 +3889,7 @@ table_columns_arg <- function(
 #' @param x An R8 table.
 #'
 #' @section Base types:
-#' A column's base type is its R8 type without [type_option()] and without its
+#' A column's base type is its R8 type without `na = TRUE` and without its
 #' constraints, such as bounds, levels, and a zone, named by its constructor
 #' without `type_` and `_open`: `"logical"`, `"integer"`, `"double"`,
 #' `"character"`, `"factor"`, `"date"`, `"posixct"`, or `"civil_datetime"`.

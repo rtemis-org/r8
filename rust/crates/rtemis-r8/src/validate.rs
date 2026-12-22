@@ -1622,7 +1622,7 @@ impl<'l> Validator<'l, '_> {
     }
 
     /// `missing_value` of an absent value of `ft`, a type other than
-    /// `type_option()`, with `suggestion`. The problem names the type that
+    /// an option, with `suggestion`. The problem names the type that
     /// the value lacks; under `dyn(Trait)`, the words of `not_implementor`, so
     /// that a host words an absent table as the value of another kind.
     fn absent(
@@ -3790,7 +3790,7 @@ impl<'l> Validator<'l, '_> {
                 }
             } else if x.is_absent() && !option {
                 // A host's null is a value, which a field of a type other
-                // than `type_option()` lacks; the member is omitted to take a
+                // than an option lacks; the member is omitted to take a
                 // default, as in a document of a call.
                 let suggestion = f.default.is_some().then(|| {
                     crate::diagnostic::Suggestion::words(format!(
@@ -4318,7 +4318,7 @@ pub fn check_access<'a, A: Access<'a>>(
 
 /// [`check_access`] of a value under construction of the struct or the
 /// variant `ty`, whose call gives the fields marked in `given`, by position.
-/// A field with a default or of `type_option()` outside `given` holds its
+/// A field with a default or of an option outside `given` holds its
 /// declared default, or the option's missing value, and is not read: the
 /// faults of its default that the compile of the type found are reported in
 /// its place. A rule that reads no field of `given` reports the outcome over
@@ -4374,13 +4374,13 @@ pub(crate) struct DefaultsFound {
     /// For each field, the problems of its default.
     pub faults: Box<[Box<[ValueError]>]>,
     /// For each rule that reads only fields with a default or of
-    /// `type_option()`, the problems that it finds over the defaults; `None`
+    /// an option, the problems that it finds over the defaults; `None`
     /// for another rule.
     pub over: Box<[Option<Box<[ValueError]>>]>,
 }
 
 /// The faults of each default of `fields`, and the outcome of each rule of
-/// `rules` that reads only fields with a default or of `type_option()`, over
+/// `rules` that reads only fields with a default or of an option, over
 /// the defaults: what the compile of a type finds for
 /// [`CompiledObject`]. `compiled` holds the rules compiled, and `reads` the
 /// positions of the fields that each reads. The checks read `lookup`, which

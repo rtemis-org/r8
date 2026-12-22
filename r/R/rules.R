@@ -34,10 +34,10 @@
 #' `when = is_variant(kernel, "Rbf")`.
 #'
 #' @section Optional fields:
-#' A rule holds when a field it reads is absent, so a rule over an
-#' `type_option()` field applies once the field is present. `is.null(x)` tests
-#' presence and is not a read: `is.null(a) || !is.null(b)` requires `b`
-#' whenever `a` is present.
+#' A rule holds when a field it reads is absent, so a rule over a field that
+#' admits an absent value applies once the field is present. `is.null(x)` tests
+#' presence and is not a read: `is.null(a) || !is.null(b)` requires `b` whenever
+#' `a` is present.
 #'
 #' @section Rows:
 #' A rule of a [new_table_type()] or a [type_table()] reads the cells of one row by the
@@ -685,7 +685,7 @@ typed_call <- function(e, f, env, calls) {
 #' present.
 #'
 #' @section Base types:
-#' A column's base type is its R8 type without [type_option()] and without its
+#' A column's base type is its R8 type without `na = TRUE` and without its
 #' constraints, named by its constructor without `type_` and `_open`:
 #' `"logical"`, `"integer"`, `"double"`, `"character"`, `"factor"`, `"date"`,
 #' `"posixct"`, or `"civil_datetime"`. A factor of either order is
@@ -826,7 +826,7 @@ each_call <- function(s) {
 #' [r8set()] stores the column that an expression computes for every row,
 #' [r8summarize()] the value of an expression of aggregates for each group, and
 #' [r8map()] one expression over many columns under their own names.
-#' `field(type_option(T), compute = calc(expr))` declares a field that
+#' `field(type, compute = calc(expr))` declares a field that
 #' [r8resolve()] computes from the others. [calcs()] gives a list of `calc()`
 #' values of several expressions.
 #'
@@ -884,18 +884,19 @@ each_call <- function(s) {
 #' the others are missing, as are `sd()` and `var()` of one cell.
 #'
 #' @section Typed functions:
-#' A call of a name that is no function of the dialect calls a typed function
-#' of [new_function()], found where `calc()` is called and matched to its
+#' A call of a name that is no function of the dialect calls a typed function of
+#' [new_function()], found where `calc()` is called and matched to its
 #' parameters as R matches a call: `calc(trimmed_mean(sbp, trim = 0.2))`. The
-#' functions of the dialect come first, so a typed function named `mean` is
-#' not called by `mean()`. A parameter of `type_vec(T)` or of a factor takes the
+#' functions of the dialect come first, so a typed function named `mean` is not
+#' called by `mean()`. A parameter of `type_vec(T)` or of a factor takes the
 #' cells of its argument in the rows of each group, or of the table without
 #' `by`; a scalar parameter takes a constant or `val()`; an omitted parameter
 #' takes its constant default, and a default written in R is an error. The
 #' function returns one logical, integer, double, string, date, date-time, or
-#' civil date-time, or `type_option()` of one, and its value has no unit. Each call is checked as a
-#' direct call: a missing cell for a parameter of `type_vec(T)` is the call's error,
-#' with the group's keys, and a parameter of `type_vec(type_option(T))` receives the
+#' civil date-time, of a type with `na = TRUE` or without it, and its value has
+#' no unit. Each call is checked as a direct call: a missing cell for a
+#' parameter of `type_vec(type_double())` is the call's error, with the group's
+#' keys, and a parameter of `type_vec(type_double(na = TRUE))` receives the
 #' missing cells. A function whose body is [rust()] is called from R8's Rust
 #' code through the body that its package registers, with the cells of each
 #' group as an R vector, and its body runs at most once for each call: a call
@@ -907,21 +908,21 @@ each_call <- function(s) {
 #'
 #' @section Types:
 #' A computed column takes the type of its kind that admits every value of the
-#' kind: `type_option()` of `type_logical()`, `type_integer()`,
-#' `type_double(infinite = TRUE, nan = TRUE)`, `type_character()`,
-#' `type_date()`, or `type_posixct()`. `type` gives it another column type,
-#' against which its cells are checked as a column written to a table is, and
-#' which the table stores: `calc(weight / height^2, type = type_double(min =
-#' 0))`. A column that the table's type declares takes its declaration, and a
-#' `type` other than the declaration's is refused (`calc_type_declared`).
+#' kind: `type_logical()`, `type_integer()`, `type_double(infinite = TRUE, nan =
+#' TRUE)`, `type_character()`, `type_date()`, or `type_posixct()`, each with `na
+#' = TRUE`. `type` gives it another column type, against which its cells are
+#' checked as a column written to a table is, and which the table stores:
+#' `calc(weight / height^2, type = type_double(min = 0))`. A column that the
+#' table's type declares takes its declaration, and a `type` other than the
+#' declaration's is refused (`calc_type_declared`).
 #'
 #' @param expr Expression: The expression, over the columns of a table.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
 #' @param type Optional `r8_field_type`: The column type of the computed column,
-#'   as [r8columns()] lists column types: a scalar type, a factor type, or
-#'   `type_option()` of one.
+#'   as [r8columns()] lists column types: an atomic type or a factor
+#'   type, with `na = TRUE` where its cells may be missing.
 #' @param names Optional Character: The exact names of the computed columns,
 #'   one for each column that the expression's [each()] selects, in selection
 #'   order, or one for an expression without [each()]; for an unnamed entry.

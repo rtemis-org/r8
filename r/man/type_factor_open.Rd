@@ -4,7 +4,7 @@
 \alias{type_factor_open}
 \title{Factor field type of open levels}
 \usage{
-type_factor_open(..., ordered = FALSE, missing = FALSE)
+type_factor_open(..., ordered = FALSE, na = FALSE)
 }
 \arguments{
 \item{...}{Must be empty. Marks the end of the positional parameters:
@@ -13,7 +13,7 @@ refused, naming the parameter to use.}
 
 \item{ordered}{Logical: An ordered factor.}
 
-\item{missing}{Logical: If TRUE, admit \code{NA} among the factor's codes.}
+\item{na}{Logical: If TRUE, admit \code{NA} among the factor's codes.}
 }
 \value{
 An \code{r8_field_type}.
@@ -32,13 +32,13 @@ dispatched position, \code{type_vec(type_factor_open())} names the class
 \code{factor}, and the scalar type is refused with that form as its suggestion.
 }
 \details{
-\code{missing = TRUE} admits \code{NA} among the codes, as for \code{\link[=type_factor]{type_factor()}}: a
-parameter of \code{type_factor_open(missing = TRUE)} takes the cells of any
+\code{na = TRUE} admits \code{NA} among the codes, as for \code{\link[=type_factor]{type_factor()}}: a
+parameter of \code{type_factor_open(na = TRUE)} takes the cells of any
 factor column with missing cells.
 }
 \examples{
 type_factor_open()
-type_factor_open(missing = TRUE)
+type_factor_open(na = TRUE)
 op <- options(r8.namespace = "demo")
 Ranges <- new_table_type("Ranges", columns = list(
   seqnames = type_factor_open(),

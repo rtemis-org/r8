@@ -237,7 +237,7 @@ pub enum Problem {
     Code(u64),
     /// A value, not a missing one, as the type `.0` requires: a field, an
     /// argument, a result, a cell, or an element of a type other than
-    /// `type_option()`, worded by [`present_text`]. spec: R8/class-system#validation
+    /// an option, worded by [`present_text`]. spec: R8/class-system#validation
     Present(Box<crate::ir::FieldType>),
     /// A code of one of the levels of a factor, not the missing code, which
     /// the factor type admits with `na = TRUE` ([`missing_code_remedy`]).

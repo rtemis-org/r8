@@ -29,7 +29,7 @@ An \code{r8_field_type}.
 scalar \code{T}, such as \code{\link[=type_double]{type_double()}}, and a list otherwise. Each of R8's
 types describes one value, so a vector is declared with \code{type_vec()}:
 \code{type_double()} is one double, and \code{type_vec(type_double())} a vector of
-doubles. \code{type_vec(type_option(T))} admits \code{NA} elements.
+doubles, whose elements may be \code{NA} where it is \code{type_vec(type_double(na = TRUE))}.
 }
 \examples{
 type_vec(type_double(min = 0), min_length = 1L)

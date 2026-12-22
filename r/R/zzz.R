@@ -242,8 +242,9 @@ r8partial_cmp <- unclass(PartialOrd)[["generics"]][["partial_cmp"]]
 #'   holds the row names of a data frame, as R stores them, or the numbers of
 #'   the rows of a value of another class, `1:n`; `NULL` for no such column.
 #' @param drop_rownames Logical: Drop row names other than the default integers.
-#' @param types Optional named list: A column type for each column by name: a
-#'   scalar, a factor, or `type_option()` of one. The other columns of an R8
+#' @param types Optional named list: A column type for each column by name: an
+#'   atomic type or a factor type, with `na = TRUE` where its cells may be
+#'   missing. The other columns of an R8
 #'   table keep their types. The changes of storage that these types determine
 #'   are made without a message.
 #' @param rules Optional list of [rule()]: The raven's rules, each over one row,

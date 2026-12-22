@@ -1130,7 +1130,8 @@ value_type_text <- function(x) {
 #' @param required_fields Named list: The fields every implementor has, each a
 #'   field type, an R8 type object, or `field(type, description = )`. An
 #'   implementor is a struct whose field of each name has a type that fits the
-#'   required one: the same type; `T` or `type_option(T)` for `type_option(T)`; a subtype
+#'   required one: the same type; a type that admits no absent value,
+#'   for the same type that admits one; a subtype
 #'   of the struct for `type_subtype()`; an implementor of the trait for `type_dyn()`. A
 #'   constraint narrows nothing, so a field of `type_double(min = 0)` fits
 #'   `type_double(min = 0)` only. Code that receives a `type_dyn()` value of the
@@ -1596,8 +1597,10 @@ impl <- function(
 #' return_type = GLMNETModel)))`, where `train` is declared with
 #' `return_type = type_subtype(Model)`. The same type fits; a struct, or
 #' `type_subtype()` of it, fits `type_subtype()` of a struct it extends; a type with an
-#' impl of the trait fits `type_dyn()` of it; and `T` or `type_option(T)` fits
-#' `type_option(T)`. A constraint narrows nothing: `type_double(min = 0)` fits
+#' impl of the trait fits `type_dyn()` of it; and a type that
+#' admits no absent value fits the same type that admits one, as `type_double()`
+#' fits `type_double(na = TRUE)`. A constraint narrows nothing:
+#' `type_double(min = 0)` fits
 #' `type_double(min = 0)` only. `implement(generic, Type, return_type = T) <-
 #' fn` declares the same for a generic.
 #'

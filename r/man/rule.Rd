@@ -55,10 +55,10 @@ A rule reads any fields by name, and nested fields with \code{$}:
 
 \section{Optional fields}{
 
-A rule holds when a field it reads is absent, so a rule over an
-\code{type_option()} field applies once the field is present. \code{is.null(x)} tests
-presence and is not a read: \code{is.null(a) || !is.null(b)} requires \code{b}
-whenever \code{a} is present.
+A rule holds when a field it reads is absent, so a rule over a field that
+admits an absent value applies once the field is present. \code{is.null(x)} tests
+presence and is not a read: \code{is.null(a) || !is.null(b)} requires \code{b} whenever
+\code{a} is present.
 }
 
 \section{Rows}{

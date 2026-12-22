@@ -7,23 +7,31 @@
 type_option(type)
 }
 \arguments{
-\item{type}{An \code{r8_field_type} or an R8 type: The type when present.}
+\item{type}{An \code{r8_field_type} or an R8 type other than an atomic type: The
+type when present.}
 }
 \value{
 An \code{r8_field_type}.
 }
 \description{
-\verb{Option<T>}: a value of \code{T}, or its missing value. For one value of a scalar
-\code{T}, a logical, an integer, a double, a character, a date, a date-time, or a
-civil date-time, the missing value is R's typed \code{NA} of \code{T}'s storage, such
-as \code{NA_real_}, and a logical \code{NA} given for it is stored as the typed \code{NA}.
-For any other \code{T}, such as a vector, a factor, or a struct, it is \code{NULL}. The
-element type of a vector, a map, or a table's column that is an option
-admits \code{NA} elements or cells; a factor value with \code{NA} among its codes is
-of a factor type with \code{missing = TRUE} (\code{\link[=type_factor]{type_factor()}}). A struct field of this type may declare who
-fills a missing value, with \code{\link[=field]{field()}}'s \code{compute} or \code{context}.
+\verb{Option<T>}: a value of \code{T}, or \code{NULL}, where the value of \code{T} is a whole
+object, such as a vector, a factor, a matrix, a table, or a struct. A field
+of this type may declare who fills an absent value, with \code{\link[=field]{field()}}'s
+\code{compute} or \code{context}.
+}
+\details{
+One value of an atomic type, a logical, an integer, a double, a character, a
+date, a date-time, or a civil date-time, is missing as R's typed \code{NA}, such
+as \code{NA_real_}, which \code{na = TRUE} in the type's constructor admits:
+\code{type_double(min = 0, na = TRUE)}. A logical \code{NA} given for it is stored as
+the typed \code{NA}. \code{type_option()} of an atomic type is refused with that call
+(\code{option_atomic}). The elements of a vector, the values of a map, and the
+cells of a table's column of such a type may be \code{NA}, and
+\code{type_factor(levels, na = TRUE)} admits \code{NA} among a factor's codes.
 }
 \examples{
-type_option(type_integer(min = 1L))
+type_option(type_vec(type_double()))
+type_integer(min = 1L, na = TRUE)
+try(type_option(type_integer(min = 1L)))
 
 }

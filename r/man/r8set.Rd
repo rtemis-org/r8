@@ -140,10 +140,10 @@ doubles for an integer column are stored as integers with a message, and a
 vector of another type is refused. \code{types} states a new type, \code{r8set(x, list(age = c(40.5, 52)), types = list(age = type_double()))}, and
 \code{calc(type = )} the new type of an expression. A name of \code{types} that no
 entry of \code{values} sets converts that column of \code{x} to the type:
-\code{r8set(x, types = list(age = type_option(type_double())))} is
-\code{r8set(x, list(age = x$age), types = list(age = type_option(type_double())))},
+\code{r8set(x, types = list(age = type_double(na = TRUE)))} is
+\code{r8set(x, list(age = x$age), types = list(age = type_double(na = TRUE)))},
 with the same checks and messages. A column with missing values converts to
-a type in \code{\link[=type_option]{type_option()}} alone. A column of texts converted to another kind
+a type with \code{na = TRUE} alone. A column of texts converted to another kind
 is refused; \code{R8.io::r8set_types()} reads texts as the values of their types.
 A name of \code{types} that is neither a vector of \code{values} nor such a column is
 refused (\code{types_without_vector}). A \code{\link[=calc]{calc()}} of another kind

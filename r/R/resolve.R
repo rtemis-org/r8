@@ -20,9 +20,9 @@ pending_fields <- function(x) {
 # %% r8resolve ----
 #' Resolve a value's pending fields
 #'
-#' Fills the absent fields of type `type_option()` that a struct declares with a
-#' fill policy: a field of `field(type_option(T), context = TRUE)` from
-#' `context`, and a field of `field(type_option(T), compute = calc(expr))` from its
+#' Fills the absent fields that a struct declares with a fill policy: a field of
+#' `field(type, context = TRUE)` from `context`, and a field of
+#' `field(type, compute = calc(expr))` from its
 #' expression over the other fields, in dependency order. The result is a new
 #' value, validated; `x` is unchanged. A context field missing from
 #' `context` stays absent.

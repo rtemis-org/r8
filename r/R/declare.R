@@ -33,10 +33,10 @@
 #'   differences.
 #' @param unit Optional Character: A unit code, by convention UCUM, such as
 #'   `"mg"`; `NULL` for no unit.
-#' @param compute Optional `r8_calc`: For a field of type `type_option()`, its
-#'   value as an expression over the other fields, a [calc()], which
+#' @param compute Optional `r8_calc`: For a field that admits an absent value,
+#'   its value as an expression over the other fields, a [calc()], which
 #'   `r8resolve()` fills.
-#' @param context Logical: For a field of type `type_option()`, `r8resolve(x,
+#' @param context Logical: For a field that admits an absent value, `r8resolve(x,
 #'   context)` fills the value from `context`. At most one of `compute` and
 #'   `context` is given.
 #' @param extensions Optional named list: Namespaced extensions, such as
@@ -117,14 +117,14 @@ calc_call <- function(e, env, arg) {
 # %% column ----
 #' Declare a table column
 #'
-#' The facts of one column of [type_table()]: those of a field, and whether
-#' the column's values are distinct and whether every table holds it. A
-#' column that may be absent differs from a present column with missing
-#' cells, which is `type_option()`. A bare field type or a [field()] is the short
-#' form of a column that is required and not unique.
+#' The facts of one column of [type_table()]: those of a field, and whether the
+#' column's values are distinct and whether every table holds it. A column that
+#' may be absent differs from a present column with missing cells, whose type
+#' has `na = TRUE`. A bare field type or a [field()] is the short form of a
+#' column that is required and not unique.
 #'
-#' @param type An `r8_field_type`: The column's type, a scalar, a factor, or
-#'   `type_option()` of one.
+#' @param type An `r8_field_type`: The column's type, an atomic type or a
+#'   factor type, with `na = TRUE` where its cells may be missing.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -572,7 +572,8 @@ check_copied_parts <- function(
 #'   own `rules`; its values belong to the parent's class, and impls of the
 #'   parent apply to them where the child has none.
 #' @param defaults Named list: The child's defaults of inherited fields, by
-#'   field name. `NULL` removes the default of a `type_option()` field.
+#'   field name. `NULL` removes the default of a field that admits an
+#'   absent value.
 #' @param storage Character \{"r", "rust"\}: Where values hold their fields.
 #'   `"rust"`: a Rust-stored type, whose values the codec in the package's
 #'   compiled exports builds and holds. Its constructor signals
@@ -592,8 +593,8 @@ check_copied_parts <- function(
 #'   packages use"). A new required field and a tightened bound or rule break
 #'   code that constructs values. Every change of a struct's fields or rules
 #'   requires the structs that extend it to be built again.
-#' - A new field of type `type_option()` is the change that breaks the least. For a
-#'   change of another kind, consider a new type, with a conversion
+#' - A new field that admits an absent value is the change that breaks the
+#'   least. For a change of another kind, consider a new type, with a conversion
 #'   ([r8convert()]), and leave the published one as it is.
 #' - When a published type has to change, raise the package's version, and the
 #'   type's `version` when its values take another meaning or its earlier

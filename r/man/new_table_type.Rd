@@ -32,7 +32,7 @@ openness of it: a table type that holds rules, or that is open, needs
 \item{columns}{Named list: The columns, each a field type, such as
 \code{type_double(min = 0)}, or a \code{\link[=column]{column()}}, which takes a unit, a description,
 and whether the values are distinct. The cells of a column may be missing
-where its type is \code{type_option()}. A column's name is not empty, does not
+where its type has \code{na = TRUE}. A column's name is not empty, does not
 begin with \code{$}, and holds no control character.}
 
 \item{open}{Logical: If \code{TRUE}, a value of the type may hold columns besides

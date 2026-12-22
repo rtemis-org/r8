@@ -59,10 +59,10 @@ pub struct CompiledObject {
     /// object; empty for a field without a default and for a valid default.
     default_faults: Box<[Box<[ValueError]>]>,
     /// For each rule that reads only fields with a default or of
-    /// `type_option()`, the problems that it finds over the defaults, within
+    /// an option, the problems that it finds over the defaults, within
     /// the object; `None` for another rule.
     over_defaults: Box<[Option<Box<[ValueError]>>]>,
-    /// For each field whose type is a table with rules, or `type_option()`
+    /// For each field whose type is a table with rules, or an option
     /// of one, the rules compiled against the table's columns, as
     /// [`CompiledType::row_rules`] gives a table type's; `None` for another
     /// field. Empty when no field is such a table.
@@ -138,7 +138,7 @@ impl CompiledObject {
     }
 
     /// The rules of the field at `field`, compiled against its columns, where
-    /// its type is a table with rules or `type_option()` of one.
+    /// its type is a table with rules or an option of one.
     pub fn table_rows(&self, field: usize) -> Option<&[Option<Arc<RowRule>>]> {
         self.tables.get(field)?.as_deref()
     }
@@ -162,7 +162,7 @@ impl CompiledObject {
 
     /// The problems that the rule at `rule` finds over the defaults, found at
     /// the compile, where it reads only fields with a default or of
-    /// `type_option()`.
+    /// an option.
     pub fn over_defaults(&self, rule: usize) -> Option<&[ValueError]> {
         self.over_defaults.get(rule)?.as_deref()
     }

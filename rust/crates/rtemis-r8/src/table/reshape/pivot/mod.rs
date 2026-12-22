@@ -592,7 +592,7 @@ fn unread_refusal(e: NotGrouped, argument: impl Fn(&str) -> &'static str) -> Piv
     }
 }
 
-/// The type `t` without `type_option()`.
+/// The type `t` without its option.
 fn inner(t: &FieldType) -> &FieldType {
     match t {
         FieldType::Option { inner } => inner,

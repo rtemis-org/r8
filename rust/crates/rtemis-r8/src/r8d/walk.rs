@@ -37,7 +37,7 @@ pub trait Build {
     /// dimension.
     fn absent(&mut self) -> Result<Self::Value, R8dError>;
 
-    /// The `null` of the field type `ft`, a `type_option()`: [`Build::absent`],
+    /// The `null` of the field type `ft`, an option: [`Build::absent`],
     /// or a host's own form of it, such as R's typed `NA` at one value of an
     /// option of a scalar type.
     fn null_of(&mut self, ft: &FieldType) -> Result<Self::Value, R8dError> {

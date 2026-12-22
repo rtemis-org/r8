@@ -188,7 +188,7 @@ fn as_double(t: &IntegerType) -> DoubleType {
     }
 }
 
-/// The type `ty` within `type_option()`, and whether it is an option.
+/// The type `ty` within an option, and whether it is an option.
 fn inner_of(ty: &FieldType) -> (&FieldType, bool) {
     match ty {
         FieldType::Option { inner } => (inner, true),

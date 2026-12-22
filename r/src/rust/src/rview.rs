@@ -3156,7 +3156,7 @@ pub(crate) fn vector_type(col: SEXP) -> Option<FieldType> {
 /// for a logical, an integer, a double, a text, and a date; a factor of
 /// exactly its levels, unused ones included, or the open factor where its
 /// levels make no type, whose check of the cells refuses those levels; a
-/// date-time of its zone; each within `type_option()`. `None` for a vector
+/// date-time of its zone; each with `na = TRUE`. `None` for a vector
 /// that is no column. spec: R8/class-system#table-metadata
 pub(crate) fn infer_column(col: SEXP) -> Option<FieldType> {
     let v = RView::Whole(col);

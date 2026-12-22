@@ -4,7 +4,14 @@
 \alias{type_logical}
 \title{Logical field type}
 \usage{
-type_logical()
+type_logical(..., na = FALSE)
+}
+\arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
+\item{na}{Logical: If TRUE, admit the missing value, \code{NA}.}
 }
 \value{
 An \code{r8_field_type}.
@@ -12,10 +19,10 @@ An \code{r8_field_type}.
 \description{
 One logical value, \code{TRUE} or \code{FALSE}: a logical vector of length 1 in R.
 R8's types are scalars: \code{type_vec(type_logical())} declares a vector of
-logical values, and \code{type_option(type_logical())} admits the missing value,
-\code{NA}.
+logical values, and \code{type_logical(na = TRUE)} admits the missing value, \code{NA}.
 }
 \examples{
 type_logical()
+type_logical(na = TRUE)
 
 }

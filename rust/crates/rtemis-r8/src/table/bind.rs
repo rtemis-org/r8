@@ -44,7 +44,7 @@ const LISTED_LEVELS: usize = 8;
 /// which `same(k, Some(i))` compares; its levels, which `same_levels(k, i)`
 /// compares, where a column that the type declares, or that the first value
 /// stores, as an unordered `type_factor_open()`, alone or within
-/// `type_option()`, takes the combined levels and any other is refused
+/// an option, takes the combined levels and any other is refused
 /// (`BindColumn` of levels, the first eight of each value's `levels(k, i)`
 /// and their number, with the call that resolves it: the open factor of an
 /// unordered column, or, for an ordered column whose levels are the first

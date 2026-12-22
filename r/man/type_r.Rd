@@ -24,8 +24,8 @@ An \code{r8_field_type}.
 }
 \description{
 The type that a raven's column of R's vector of each kind has when no type
-is given (\code{\link[=r8to_raven]{r8to_raven()}}): \code{type_option()} of a logical, an integer, a
-double that admits \code{Inf} and \code{NaN}, a character of any text, or a date. A
+is given (\code{\link[=r8to_raven]{r8to_raven()}}): a logical, an integer, a double that admits \code{Inf}
+and \code{NaN}, a character of any text, or a date, each with \code{na = TRUE}. A
 column of one of these types stores no type, so
 \code{r8to_raven(x, types = list(v = type_r_double()))} is \code{r8to_raven(x)}.
 A factor's type states its levels (\code{\link[=type_factor]{type_factor()}}) and a date-time's its

@@ -948,7 +948,7 @@ mod tests {
     }
 
     /// The table `name` of the columns `columns`, each `(name, type)`, each
-    /// within `type_option()`.
+    /// within an option.
     fn def(name: &str, columns: &[(&str, serde_json::Value)]) -> crate::ir::TableDef {
         let columns: Vec<serde_json::Value> = columns
             .iter()

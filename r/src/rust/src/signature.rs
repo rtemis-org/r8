@@ -1133,7 +1133,7 @@ impl ArgumentChanges {
 }
 
 /// Whether `x`, an object of no R8 type, is of a host class with an impl of the
-/// trait of a parameter of type `type_dyn()`, or `type_option()` of one: such a
+/// trait of a parameter of type `type_dyn()`, or an option of one: such a
 /// parameter takes it through the impl, as a field of `type_dyn()` does not.
 fn host_implementor(x: SEXP, ty: &FieldType, docs: &Snapshot) -> bool {
     match ty {

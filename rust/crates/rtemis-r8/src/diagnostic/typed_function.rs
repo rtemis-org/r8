@@ -89,7 +89,7 @@ pub struct CalcHostFunction {
 
 /// The type of a parameter of a typed function that takes the cells of a
 /// column of type `column` in the rows of a group: a vector of the column's
-/// base type, `type_option()` of it where the column admits a missing cell, a
+/// base type, an option of it where the column admits a missing cell, a
 /// double with the infinities and `NaN` that the column admits, and a
 /// date-time in the column's zone; a factor column gives `type_factor_open()`
 /// of its order, which takes the cells as one factor, with `na = TRUE`

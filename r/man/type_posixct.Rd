@@ -4,7 +4,7 @@
 \alias{type_posixct}
 \title{Date-time field type}
 \usage{
-type_posixct(..., zone = NULL, round_to_microsecond = FALSE)
+type_posixct(..., zone = NULL, round_to_microsecond = FALSE, na = FALSE)
 }
 \arguments{
 \item{...}{Must be empty. Marks the end of the positional parameters:
@@ -16,6 +16,8 @@ refused, naming the parameter to use.}
 
 \item{round_to_microsecond}{Logical: If TRUE, a date-time below the
 microsecond is rounded to the nearest microsecond without a message.}
+
+\item{na}{Logical: If TRUE, admit the missing value, \code{NA}, as a \code{POSIXct}.}
 }
 \value{
 An \code{r8_field_type}.
@@ -45,7 +47,7 @@ reads the session's zone.
 A \code{POSIXct} of a subclass, or of the classes \code{c("POSIXt", "POSIXct")}, is
 stored with the classes \code{c("POSIXct", "POSIXt")}, with a message that names
 the classes given (\code{class_dropped}, \code{class_reordered}). \code{NA} is a missing
-value, which \code{\link[=type_option]{type_option()}} admits; any other \code{NaN} is refused
+value, which \code{na = TRUE} admits; any other \code{NaN} is refused
 (\code{nan_value}).
 
 A double of seconds that is not a whole number of microseconds, such as

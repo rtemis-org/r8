@@ -4,7 +4,14 @@
 \alias{type_integer}
 \title{Integer field type}
 \usage{
-type_integer(..., min = NULL, max = NULL, values = NULL, whole_doubles = FALSE)
+type_integer(
+  ...,
+  min = NULL,
+  max = NULL,
+  values = NULL,
+  whole_doubles = FALSE,
+  na = FALSE
+)
 }
 \arguments{
 \item{...}{Must be empty. Marks the end of the positional parameters:
@@ -21,6 +28,8 @@ no upper bound. An integer below \code{k} is \code{max = k - 1L}.}
 
 \item{whole_doubles}{Logical: If TRUE, a double of whole numbers in range
 is a form of the value, stored as integers without a message.}
+
+\item{na}{Logical: If TRUE, admit the missing value, \code{NA_integer_}.}
 }
 \value{
 An \code{r8_field_type}.
@@ -28,7 +37,7 @@ An \code{r8_field_type}.
 \description{
 One integer from -2147483647 to 2147483647: an integer vector of length 1 in
 R. R8's types are scalars: \code{type_vec(type_integer())} declares a vector of
-integers, and \code{type_option(type_integer())} admits the missing value,
+integers, and \code{type_integer(na = TRUE)} admits the missing value,
 \code{NA_integer_}. A double that is finite, whole, and in range is stored as an
 integer, and the change prints an \code{r8_conversion} message
 (\code{stored_as_integer}); a double of another value is refused. \code{whole_doubles = TRUE} declares the conversion, which
@@ -39,5 +48,6 @@ writes as \code{10} rather than \code{10L}. \code{-0} is stored as \code{0L}, an
 \examples{
 type_integer(min = 1L)
 type_integer(min = 0L, whole_doubles = TRUE)
+type_integer(min = 0L, na = TRUE)
 
 }

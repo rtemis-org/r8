@@ -332,7 +332,7 @@ impl<'c> Cells<'c> {
         self.form
     }
 
-    /// The type of the cells, `type_option()` removed: a factor's levels and
+    /// The type of the cells, without its option: a factor's levels and
     /// a date-time's zone are in it.
     pub fn ty(&self) -> &'c FieldType {
         unwrap_option(self.ty)

@@ -36,7 +36,8 @@ another member, which holds a variant's name.}
 \item{required_fields}{Named list: The fields every implementor has, each a
 field type, an R8 type object, or \code{field(type, description = )}. An
 implementor is a struct whose field of each name has a type that fits the
-required one: the same type; \code{T} or \code{type_option(T)} for \code{type_option(T)}; a subtype
+required one: the same type; a type that admits no absent value,
+for the same type that admits one; a subtype
 of the struct for \code{type_subtype()}; an implementor of the trait for \code{type_dyn()}. A
 constraint narrows nothing, so a field of \code{type_double(min = 0)} fits
 \code{type_double(min = 0)} only. Code that receives a \code{type_dyn()} value of the

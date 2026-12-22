@@ -31,8 +31,9 @@ the rows of a value of another class, \code{1:n}; \code{NULL} for no such column
 
 \item{drop_rownames}{Logical: Drop row names other than the default integers.}
 
-\item{types}{Optional named list: A column type for each column by name: a
-scalar, a factor, or \code{type_option()} of one. The other columns of an R8
+\item{types}{Optional named list: A column type for each column by name: an
+atomic type or a factor type, with \code{na = TRUE} where its cells may be
+missing. The other columns of an R8
 table keep their types. The changes of storage that these types determine
 are made without a message.}
 
@@ -84,7 +85,7 @@ factor's type holds its levels, in their order, and its ordered flag; a
 date-time's type holds its zone, or an unset zone; and the type of doubles
 admits \code{Inf} and \code{NaN}.
 
-\code{types} gives a column another column type, such as \code{type_option(type_double())},
+\code{types} gives a column another column type, such as \code{type_double(na = TRUE)},
 which refuses \code{Inf} and \code{NaN}, or \code{type_factor_open()}, a factor of any levels.
 The column's cells are checked against it, and the raven keeps it through
 operations, documents, and saved values. A type equal to that of the vector's
@@ -104,7 +105,7 @@ A value of another class numbers its rows as those default integers.
 r8to_raven(iris)
 r8to_raven(
   list(id = 1:3, dose = c(2.5, NA, 4)),
-  types = list(dose = type_option(type_double(min = 0)))
+  types = list(dose = type_double(min = 0, na = TRUE))
 )
 r8to_raven(mtcars, rownames_to = "model")
 r8to_raven(iris[51:53, ], drop_rownames = TRUE)
@@ -112,7 +113,7 @@ r8to_raven(data.frame(ratio = c(1, Inf, NaN)))
 r8columns(
   r8to_raven(
     data.frame(ratio = c(0.5, NA), grade = factor(c("b", "a"))),
-    types = list(ratio = type_option(type_double()), grade = type_factor_open())
+    types = list(ratio = type_double(na = TRUE), grade = type_factor_open())
   )
 )
 bp <- r8to_raven(

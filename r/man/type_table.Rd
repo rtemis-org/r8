@@ -28,8 +28,8 @@ in place of \code{columns}, \code{open}, and \code{rules}.}
 An \code{r8_field_type}.
 }
 \description{
-A \code{data.frame} of equal-length columns, each a scalar type, a factor, or
-\code{type_option()} of one, with automatic row names. An open table also accepts
+A \code{data.frame} of equal-length columns, each of an atomic type or a factor
+type, with \code{na = TRUE} where a cell may be missing, with automatic row names. An open table also accepts
 columns its declaration does not name. A table's rules run once per row
 and read the row's columns by name. With \code{of}, a table whose columns are
 the fields of a struct. \code{\link[=new_table_type]{new_table_type()}} declares a table type with a name,

@@ -133,7 +133,7 @@ units, and descriptions of the columns of a named type.
 The columns of a table that the join fills with missing cells, those of
 \code{y} in a left join, of \code{x} in a right join, and of both in a full join,
 take the optional form of their types, \code{type_double(min = 0)} becoming
-\code{type_option(type_double(min = 0))}, unless \code{must_match} requires the
+\code{type_double(min = 0, na = TRUE)}, unless \code{must_match} requires the
 other table's rows to match. The key of a right and a full join stores the
 least type that admits the cells of both keys. Each column keeps the unit
 and the description of its table, and a key those of \code{x}. The types follow

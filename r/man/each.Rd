@@ -56,7 +56,7 @@ present.
 
 \section{Base types}{
 
-A column's base type is its R8 type without \code{\link[=type_option]{type_option()}} and without its
+A column's base type is its R8 type without \code{na = TRUE} and without its
 constraints, named by its constructor without \code{type_} and \verb{_open}:
 \code{"logical"}, \code{"integer"}, \code{"double"}, \code{"character"}, \code{"factor"}, \code{"date"},
 \code{"posixct"}, or \code{"civil_datetime"}. A factor of either order is

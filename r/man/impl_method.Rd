@@ -21,8 +21,10 @@ returns, which fits the return type of the trait's method:
 \code{impl(Train, target = GLMNET, methods = list(train = impl_method(fn, return_type = GLMNETModel)))}, where \code{train} is declared with
 \code{return_type = type_subtype(Model)}. The same type fits; a struct, or
 \code{type_subtype()} of it, fits \code{type_subtype()} of a struct it extends; a type with an
-impl of the trait fits \code{type_dyn()} of it; and \code{T} or \code{type_option(T)} fits
-\code{type_option(T)}. A constraint narrows nothing: \code{type_double(min = 0)} fits
+impl of the trait fits \code{type_dyn()} of it; and a type that
+admits no absent value fits the same type that admits one, as \code{type_double()}
+fits \code{type_double(na = TRUE)}. A constraint narrows nothing:
+\code{type_double(min = 0)} fits
 \code{type_double(min = 0)} only. \code{implement(generic, Type, return_type = T) <- fn} declares the same for a generic.
 }
 \examples{

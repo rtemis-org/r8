@@ -40,7 +40,7 @@
 //!   and the magic bytes again.
 //!
 //! A node holds no tag of its kind: the declarations decide the form of each
-//! node from its type. A value of `type_option()` is a byte, 0 for an absent
+//! node from its type. A value of an option is a byte, 0 for an absent
 //! value and 1 before a present one. A value of a scalar type is its cell, a
 //! text its length and UTF-8 bytes, a date or a date-time its form's byte
 //! first, and a date-time of `type_posixct_open()` its zone after it. A value
@@ -661,7 +661,7 @@ impl Buffer {
     }
 }
 
-/// The type of `ty` with `type_option()` removed.
+/// The type of `ty` without its option.
 fn unwrap_option(ty: &FieldType) -> &FieldType {
     match ty {
         FieldType::Option { inner } => inner,

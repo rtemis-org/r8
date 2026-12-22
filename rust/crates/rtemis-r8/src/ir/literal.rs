@@ -38,7 +38,7 @@ pub type Members = Box<[(Box<str>, Literal)]>;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Literal {
     /// No value, by its position: the `null` of a member, which is the
-    /// missing value of a `type_option()`, or a missing item of a sequence.
+    /// missing value of an option, or a missing item of a sequence.
     Null,
     /// A value of `type_logical()`.
     Logical(bool),

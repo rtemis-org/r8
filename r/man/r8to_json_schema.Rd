@@ -30,17 +30,16 @@ and the root admits the document envelope. R8's facts that JSON Schema
 cannot state, such as rules and units, are annotations under \code{x-r8}.
 }
 \details{
-For a typed function of \code{\link[=new_function]{new_function()}}, the schema is that of the
-arguments object of a document of a call (\code{\link[=r8call_from_json]{r8call_from_json()}}), which a
-tool's input schema takes: one property per parameter, with its
-description, and \code{additionalProperties: false}. A parameter without a
-default is required, and one of type \code{type_option()} admits \code{null}. A default
-written as a constant is \code{default}; a default written in R is optional,
-annotated \code{x-r8.host_default} with its text, which the function evaluates
-when it runs. The function's name, rules, and return type are annotations
-under \code{x-r8}. A function with a parameter without a type, \code{...}, or a
-parameter of type \code{host_class()} has no schema, and raises
-\code{r8_type_error}, which names them.
+For a typed function of \code{\link[=new_function]{new_function()}}, the schema is that of the arguments
+object of a document of a call (\code{\link[=r8call_from_json]{r8call_from_json()}}), which a tool's input
+schema takes: one property per parameter, with its description, and
+\code{additionalProperties: false}. A parameter without a default is required, and
+one that admits an absent value admits \code{null}. A default written as a
+constant is \code{default}; a default written in R is optional, annotated
+\code{x-r8.host_default} with its text, which the function evaluates when it runs.
+The function's name, rules, and return type are annotations under \code{x-r8}. A
+function with a parameter without a type, \code{...}, or a parameter of type
+\code{host_class()} has no schema, and raises \code{r8_type_error}, which names them.
 
 \code{\link[=r8schema]{r8schema()}} gives the schema of a value or a type as R8's type object, and
 \code{\link[=r8to_json]{r8to_json()}} writes that in R8's IR.

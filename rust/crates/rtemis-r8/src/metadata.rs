@@ -61,7 +61,7 @@ pub enum ColumnKind {
 }
 
 impl ColumnKind {
-    /// The kind of the column type `ty`, within `type_option()` too; `None`
+    /// The kind of the column type `ty`, within an option too; `None`
     /// for a type that is no column type ([`crate::ir::is_column_type`]).
     pub fn of(ty: &FieldType) -> Option<ColumnKind> {
         let inner = match ty {
@@ -84,7 +84,7 @@ impl ColumnKind {
     }
 
     /// The type of a column of this kind that stores none, R's own type of
-    /// the kind: `type_option()` of a logical, an integer, a double that
+    /// the kind: an option of a logical, an integer, a double that
     /// admits infinite values and NaN, a text of any value, a date, a
     /// date-time of an unset zone, or a civil date-time. `None` for a factor,
     /// whose type states its levels and is stored.
@@ -131,7 +131,7 @@ impl ColumnKind {
     }
 
     /// The base type of a column of this kind: its type without
-    /// `type_option()` and without its constraints, named by its constructor
+    /// an option and without its constraints, named by its constructor
     /// without `type_` and `_open`, one of [`ColumnKind::BASE_TYPES`]; a
     /// factor of either order is `factor`, and a date-time of any zone
     /// `posixct`. spec: R8/raven#selections
