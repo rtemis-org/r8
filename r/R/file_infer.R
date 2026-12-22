@@ -62,6 +62,11 @@ limits <- function(..., below = NULL, above = NULL) {
 #' A text with a digit that does not fit is listed in `unread`, where
 #' [r8set_types()] stops until `recode_in`, `na_strings_in`, or `limits` names it.
 #'
+#' `r8infer()` stores no value: the type of a column of date-times states its zone,
+#' also where a value holds a fraction of a microsecond, such as that of
+#' `Sys.time()`. [r8to_raven()] and [r8set_types()] refuse such a value
+#' (`not_microsecond`) unless the type has `round_to_microsecond = TRUE`.
+#'
 #' @param x A value of `type_dyn(Tabular)`: a data frame, an R8 table, or an object
 #'   of another class that implements [Tabular]. [r8to_raven()]
 #'   makes a table of a named list of columns.
@@ -262,6 +267,10 @@ r8set_types <- function(
     names(types) |
     (!identical(infer_types, "none") & vapply(columns, is.character, NA))
   label <- deparse_or(substitute(x), "x")
+  columns[read_here] <- whole_instants(
+    columns[read_here],
+    declared[["types"]]
+  )
   read <- read_columns(
     columns[read_here],
     declared,
@@ -423,7 +432,7 @@ check_file_types <- function(types, columns) {
 #'
 #' A read holds a date as whole days and a date-time as whole microseconds. A
 #' date between two days (`not_integer`) and a date-time below the microsecond
-#' (`not_microsecond`) are refused as [r8to_raven()] refuses them, and a
+#' (`not_microsecond`) that [r8set_types()] reads are refused as [r8to_raven()] refuses them, and a
 #' date-time of a type with `round_to_microsecond = TRUE` is rounded as
 #' [r8to_raven()] rounds it. A date-time beyond the range of [type_posixct()]
 #' passes as given, since a missing code may name it. spec: R8/io#the-package
@@ -528,7 +537,6 @@ read_columns <- function(
   verbosity = 1L
 ) {
   keep_text_in <- check_column_names(keep_text_in, "keep_text_in")
-  columns <- whole_instants(columns, declared[["types"]])
   cell <- cell_arguments(
     infer_types,
     na_strings,

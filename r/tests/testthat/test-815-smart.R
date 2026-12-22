@@ -487,14 +487,13 @@ test_that("r8set_types() keeps the types and the rules of the columns that it le
   )
 })
 
-test_that("a date-time below the microsecond is refused by a read, as r8to_raven() refuses it", {
+test_that("a date-time below the microsecond is refused by r8set_types(), as r8to_raven() refuses it", {
   below <- .POSIXct(c(1, 1.0000005), tz = "UTC")
   raw <- data.frame(at = below, n = c("1", "2"))
   for (call in list(
     quote(r8set_types(raw, types = list(at = type_posixct(zone = "UTC")))),
     quote(r8set_types(raw, types = list(at = type_character()))),
     quote(r8set_types(raw, types = list(n = type_integer()))),
-    quote(r8infer(raw)),
     quote(r8to_raven(raw))
   )) {
     e <- expect_error(eval(call), class = "r8_value_error")
@@ -502,13 +501,18 @@ test_that("a date-time below the microsecond is refused by a read, as r8to_raven
   }
   # So is a date between two days.
   e <- expect_error(
-    r8infer(data.frame(d = .Date(1.5))),
+    r8set_types(data.frame(d = .Date(1.5)), types = list(d = type_date())),
     class = "r8_value_error"
   )
   expect_identical(
     e$problems$code,
     tryCatch(r8to_raven(data.frame(d = .Date(1.5))), error = identity)$problems$code
   )
+  # r8infer() stores no value, and gives the type with its zone.
+  rep <- r8infer(raw)
+  same_type(rep$types$at, type_posixct(zone = "UTC"))
+  same_type(rep$types$n, type_integer())
+  same_type(r8infer(data.frame(d = .Date(1.5)))$types$d, type_date())
   # A type that rounds takes it, as r8to_raven() does.
   rounds <- list(at = type_posixct(zone = "UTC", round_to_microsecond = TRUE))
   expect_identical(

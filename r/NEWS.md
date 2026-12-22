@@ -376,7 +376,7 @@
 - `verbosity` of `r8read_table()` and `r8set_types()` is `type_integer(min = 0L, whole_doubles = TRUE)`: `verbosity = 2` is stored as an integer without a message.
 - `r8set_types()` keeps the zone of a `POSIXct` column: a declared type of another zone, or of an unset one, is refused as `r8to_raven()` refuses it (`zone_mismatch`), `type_posixct_open()` takes the zone, and `type_date()` reads midnight in the column's own zone. A date-time whose zone is unset reads as no date.
 - `r8set_types()` keeps the types, with their constraints, and the rules of an R8 table's columns that the call leaves as they are.
-- `r8set_types()` and `r8infer()` refuse a `POSIXct` below the microsecond (`not_microsecond`) and a `Date` between two days, as `r8to_raven()` does; a type with `round_to_microsecond = TRUE` rounds the former.
+- `r8set_types()` refuses a `POSIXct` below the microsecond (`not_microsecond`) and a `Date` between two days, as `r8to_raven()` does; a type with `round_to_microsecond = TRUE` rounds the former. `r8infer()`, which stores no value, reports the type of such a column.
 - A raven that `r8read_table()` reads with a `type_table()` keeps the rules of the type as its own; a rule over an optional column that the file lacks is left, with the message `rules_dropped`.
 - A civil date-time of a Parquet file or of a table in memory that is read as text is `2024-01-31 10:00:00`, the text that `r8write_table()` writes, and `recode_in` names it so.
 - A date-time with an offset outside the range of `type_posixct()`, such as `9999-12-31T00:00:00Z`, reads as text without a type, and does not read as a declared date-time; `na_strings_in = list(at = "9999-12-31T00:00:00Z")` makes the cell missing, also in a Parquet file.
