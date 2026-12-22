@@ -687,3 +687,82 @@ fn an_in_of_mixed_items_agrees_between_the_compiled_and_eager_paths() {
         }
     }
 }
+
+/// A diagnosis shows a table that a `dyn()` value holds, and one of a table
+/// type, by its rows and columns, as it shows a table field.
+/// spec: R8/class-system#rules
+#[test]
+fn a_diagnosis_shows_a_table_that_states_its_type_by_its_size() {
+    use rtemis_r8::access::Json;
+    use rtemis_r8::rules::Shown;
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../conformance/decode/dyn.json"
+    ))
+    .unwrap();
+    let suite: Value = serde_json::from_str(&text).unwrap();
+    let doc =
+        IrDocument::from_json(&suite["ir"][0].to_string(), &rtemis_r8::rules::NoLookup).unwrap();
+    let docs = rtemis_r8::rules::DocumentSet::from(vec![doc.clone()]);
+    for (ty, value) in [
+        (
+            "Sized",
+            json!({"data": {"$type": "ns::Cohort", "$length": 3, "age": [1, 2, 3]}, "n": 4}),
+        ),
+        (
+            "Named",
+            json!({"data": {"$length": 3, "age": [1, 2, 3]}, "n": 4}),
+        ),
+    ] {
+        let fields = &struct_of(&doc, ty).fields;
+        let rule = rule_of(&doc, ty, "ROWS");
+        let shown = rule.diagnose_access(Json::new(&value), fields, &docs, &[]);
+        assert_eq!(shown.fields[0].1, Shown::Dim(vec![3, 1]), "{ty}");
+    }
+}
+
+/// A rule compiles where its evaluation reads the value: `nrow()` of a
+/// `dyn()` value, which a table can be, and no operator of a vector or a
+/// matrix over a value that is neither.
+/// spec: R8/class-system#rules
+#[test]
+fn an_operator_is_refused_over_a_type_that_it_cannot_read() {
+    let table = json!({"kind": "dyn", "trait": "R8::Table"});
+    let of = |x: &Value| json!({"kind": "vec", "element": x});
+    let raw = json!({"kind": "raw"});
+    let subtype = json!({"kind": "subtype", "of": "ns::T"});
+    for (ty, op, compiles) in [
+        (&table, "nrow", true),
+        (&table, "ncol", true),
+        (&table, "n_unique", false),
+        (&table, "dim", false),
+        (&table, "length", false),
+        (&of(&table), "length", true),
+        (&of(&table), "n_unique", false),
+        (&subtype, "nrow", false),
+        (&raw, "length", true),
+        (&raw, "n_unique", false),
+        (&raw, "nrow", false),
+    ] {
+        let doc = json!({"$ir": 1, "namespace": "ns", "types": [
+            {"kind": "struct", "name": "T", "version": 1, "fields": [{"name": "x", "type": ty}]}
+        ]});
+        let doc = IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup).unwrap();
+        let fields = &struct_of(&doc, "T").fields;
+        let rule = serde_json::from_value(json!({"invariant": {"===": [
+            {op: [{"val": ["x"]}]},
+            if op == "dim" { json!([1]) } else { json!(1) }
+        ]}}))
+        .unwrap();
+        let compiled = CompiledRule::compile(&rule, fields, &doc);
+        assert_eq!(compiled.is_ok(), compiles, "{op} of {ty}");
+        // `length()` of a raw vector counts its bytes: "AQ==" is one byte.
+        if let (true, Ok(rule)) = (*ty == raw, compiled) {
+            for (bytes, outcome) in [("AQ==", Outcome::Holds), ("AQI=", violated(&[""]))] {
+                let value = json!({"x": bytes});
+                let found = rule.check_access(rtemis_r8::access::Json::new(&value), fields, &doc);
+                assert_eq!(found.unwrap(), outcome);
+            }
+        }
+    }
+}

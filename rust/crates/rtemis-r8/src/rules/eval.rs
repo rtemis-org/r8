@@ -27,6 +27,7 @@
 //! result holds. An operand that decides an `and` or an `or` decides it over
 //! an error of another operand too. Conditional positions take logicals only.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 
 use super::compile::{Collection, Expr, Op, Root, Step, VariantTag};
@@ -34,13 +35,16 @@ use super::diagnose::shown_scalar;
 use super::eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 use super::exact::ExactSum;
 use super::ty::{Ty, TypeLookup};
-use crate::access::{Access, SemiNode, absent_at, valid_civil_datetime, valid_date, valid_posixct};
+use crate::access::{
+    Access, Read, SemiNode, absent_at, valid_civil_datetime, valid_date, valid_posixct,
+};
 use crate::canonical::{
     civil_datetime_micros, civil_datetime_text, date_days, date_text, datetime_micros,
     datetime_text,
 };
 use crate::emit::number_text;
 use crate::ir::{FieldDef, FieldType, Operator, TypeDef, VariantKind};
+use crate::name::QualifiedName;
 
 /// An expression read an absent value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -601,16 +605,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     /// `dyn()` or a `subtype()` value's fields are those of its concrete type.
     fn fields_of(&self, ty: Option<&'l FieldType>, cur: A) -> Option<&'l [FieldDef]> {
         let lookup = self.lookup;
-        let concrete;
-        let name = match ty.map(unwrap_option) {
-            None => return Some(self.scope),
-            Some(FieldType::Named { name }) => name,
-            Some(ft @ (FieldType::Dyn { .. } | FieldType::Subtype { .. })) => {
-                concrete = crate::access::concrete(cur, ft, lookup)?.ok()?.0;
-                &concrete
-            }
-            _ => return None,
+        let Some(ft) = ty else {
+            return Some(self.scope);
         };
+        let name = &*self.type_name(cur, ft)?;
         match lookup.find(name)? {
             TypeDef::Struct(s) => Some(&s.fields),
             TypeDef::Enum(e) => {
@@ -785,10 +783,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             } => {
                 let v = val!(self.eval(value));
                 if let Val::R(a, Some(ft)) = &v
-                    && let FieldType::Named { name } = unwrap_option(ft)
-                    && let Some(TypeDef::Enum(def)) = self.lookup.find(name)
+                    && let Some(name) = self.type_name(*a, ft)
+                    && let Some(TypeDef::Enum(def)) = self.lookup.find(&name)
                 {
-                    return match a.variant(name, def) {
+                    return match a.variant(&name, def) {
                         Ok(n) => present(Scalar::Bool(n == variant.as_str())),
                         Err(f) => Err(f.into()),
                     };
@@ -1091,62 +1089,83 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     }
 
     /// `length()`, `nrow()`, `ncol()`, and `dim()` of a reference, read
-    /// without converting the value; `None` where the declared type gives no
+    /// without converting the value; `None` where the value's type gives no
     /// direct reading. A value that does not read as its type is an error that
     /// states the problem of its form.
-    fn measure(&self, op: Op, a: A, ft: &'l FieldType) -> Option<Result<Val<'l, A>, Failure>> {
+    fn measure(&self, op: Op, a: A, ft: &FieldType) -> Option<Result<Val<'l, A>, Failure>> {
         let ft = unwrap_option(ft);
-        let lookup = self.lookup;
         let n = |x: u64| Val::V(Scalar::Num(x as f64));
-        let shape = |s: &[u64]| match op {
-            Op::Nrow => s.first().map(|&x| n(x)),
-            Op::Ncol => s.get(1).map(|&x| n(x)),
-            Op::Dim => Some(Val::V(Scalar::Array(
-                s.iter().map(|&x| Scalar::Num(x as f64)).collect(),
-            ))),
+        if op == Op::Length {
+            return Some(match ft {
+                FieldType::Vec { element, .. } => {
+                    a.vec(element).map(|k| n(k as u64)).map_err(Into::into)
+                }
+                FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+                    let (levels, ordered) = ft.factor_parts()?;
+                    a.factor(levels, ordered)
+                        .map(|f| n(f.codes.len() as u64))
+                        .map_err(Into::into)
+                }
+                FieldType::Raw => a.bytes().map(|b| n(b.len() as u64)).map_err(Into::into),
+                _ => return None,
+            });
+        }
+        let (shape, table) = match self.shape(a, ft)? {
+            Ok(read) => read,
+            Err(e) => return Some(Err(e.into())),
+        };
+        let v = match op {
+            Op::Nrow => n(*shape.first()?),
+            Op::Ncol => n(*shape.get(1)?),
+            Op::Dim if !table => Val::V(Scalar::Array(
+                shape.iter().map(|&x| Scalar::Num(x as f64)).collect(),
+            )),
+            _ => return None,
+        };
+        Some(Ok(v))
+    }
+
+    /// The name of the type of `a`, a value of `ft`: the one that `ft` names,
+    /// or the one that a value of `dyn()` or `subtype()` states.
+    fn type_name<'f>(&self, a: A, ft: &'f FieldType) -> Option<Cow<'f, QualifiedName>> {
+        match unwrap_option(ft) {
+            FieldType::Named { name } => Some(Cow::Borrowed(name)),
+            ft => Some(Cow::Owned(
+                crate::access::concrete(a, ft, self.lookup)?.ok()?.0,
+            )),
+        }
+    }
+
+    /// The dimensions of `a`, a matrix, an array, or a table of the type
+    /// `ft`, and whether it is a table: a value of a table type, and one of
+    /// `dyn()` that is a table, included; `None` for a value of another type.
+    /// spec: R8/class-system#rules
+    pub fn shape(&self, a: A, ft: &FieldType) -> Option<Read<(Vec<u64>, bool)>> {
+        fn table<'a, A: Access<'a>, C: crate::ir::Column>(
+            a: A,
+            columns: &[C],
+            open: bool,
+        ) -> Read<(Vec<u64>, bool)> {
+            let t = a.table(columns, open)?;
+            Ok((vec![t.rows, t.columns.len() as u64], true))
+        }
+        let dense = |element| a.dense(element).map(|d| (d.shape.to_vec(), false));
+        let fields = |of| match self.lookup.find(of)? {
+            TypeDef::Struct(s) => Some(&s.fields),
             _ => None,
         };
-        let rows_columns = |t: crate::access::Table<'a, A>| {
-            n(if op == Op::Nrow {
-                t.rows
-            } else {
-                t.columns.len() as u64
-            })
-        };
-        let form = |f: crate::access::Form| -> Failure { f.into() };
-        Some(match (op, ft) {
-            (Op::Length, FieldType::Vec { element, .. }) => {
-                a.vec(element).map(|k| n(k as u64)).map_err(form)
+        Some(match unwrap_option(ft) {
+            FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => dense(element),
+            FieldType::MatrixOf { of } => dense(&fields(of)?.first()?.ty),
+            FieldType::SparseMatrix { element, .. } => {
+                a.sparse(element).map(|s| (s.shape.to_vec(), false))
             }
-            (Op::Length, t @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. })) => {
-                let (levels, ordered) = t.factor_parts()?;
-                a.factor(levels, ordered)
-                    .map(|f| n(f.codes.len() as u64))
-                    .map_err(form)
-            }
-            (
-                Op::Nrow | Op::Ncol | Op::Dim,
-                FieldType::Matrix { element, .. } | FieldType::Array { element, .. },
-            ) => match a.dense(element) {
-                Ok(d) => Ok(shape(&d.shape)?),
-                Err(e) => Err(form(e)),
+            FieldType::Table { columns, open, .. } => table(a, columns, *open),
+            FieldType::TableOf { of } => table(a, fields(of)?, false),
+            ft => match self.lookup.find(&*self.type_name(a, ft)?)? {
+                TypeDef::Table(t) => table(a, &t.columns, t.open),
+                _ => return None,
             },
-            (Op::Nrow | Op::Ncol | Op::Dim, FieldType::SparseMatrix { element, .. }) => {
-                match a.sparse(element) {
-                    Ok(s) => Ok(shape(&s.shape)?),
-                    Err(e) => Err(form(e)),
-                }
-            }
-            (Op::Nrow | Op::Ncol, FieldType::Table { columns, open, .. }) => {
-                a.table(columns, *open).map(rows_columns).map_err(form)
-            }
-            (Op::Nrow | Op::Ncol, FieldType::TableOf { of }) => {
-                let TypeDef::Struct(s) = lookup.find(of)? else {
-                    return None;
-                };
-                a.table(&s.fields, false).map(rows_columns).map_err(form)
-            }
-            _ => return None,
         })
     }
 

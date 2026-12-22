@@ -839,6 +839,33 @@ test_that("a parameter names the columns of an earlier parameter of a table", {
   )
 })
 
+test_that("a rule counts the rows of a table given to type_dyn(Table)", {
+  f <- declare_in("fn_rows", {
+    new_function(
+      "f",
+      function(x = arg(type_dyn(Table)), n = arg(type_integer())) nrow(x),
+      return_type = type_integer(),
+      rules = list(rule(nrow(x) >= n))
+    )
+  })
+  expect_identical(f(Raven(a = 1:3), 2L), 3L)
+  e <- expect_error(f(Raven(a = 1:3), 4L), "nrow(x) >= n", fixed = TRUE)
+  expect_match(conditionMessage(e), "3 x 1", fixed = TRUE)
+  # A vector's operator is refused at declaration: no table is a vector.
+  expect_error(
+    declare_in("fn_rows", {
+      new_function(
+        "g",
+        function(x = arg(type_dyn(Table))) x,
+        rules = list(rule(n_unique(x) > 1L))
+      )
+    }),
+    "a value that implements",
+    fixed = TRUE,
+    class = "r8_declaration_error"
+  )
+})
+
 test_that("a bare name of a column in a columns_of argument raises R8's hint", {
   # Reading a promise's expression is API from R 4.6.
   skip_if(getRversion() < "4.6.0", "R before 4.6")

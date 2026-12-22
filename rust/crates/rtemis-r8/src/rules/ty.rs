@@ -435,8 +435,17 @@ pub enum Ty {
     SemiStructured,
     /// A host-only R value, which rules cannot read.
     HostOnly,
-    /// Unknown until run time: `dyn()`, `type_raw()`, and named types the
-    /// lookup does not hold.
+    /// A value that implements the trait (`dyn()`): a struct, an enum, or a
+    /// table, whose type the value states.
+    Dyn(QualifiedName),
+    /// A value of the struct or of a type that extends it (`subtype()`), whose
+    /// type the value states.
+    Subtype(QualifiedName),
+    /// A raw vector, which a rule compares as a whole and whose bytes
+    /// `length()` counts.
+    Raw,
+    /// Unknown until run time: a member of a value that states its own type,
+    /// and of a named type the lookup does not hold.
     Any,
 }
 
@@ -457,7 +466,7 @@ impl Ty {
             },
             FieldType::Position => Ty::Position,
             FieldType::Character(_) => Ty::String,
-            FieldType::Raw => Ty::Any,
+            FieldType::Raw => Ty::Raw,
             FieldType::Date => Ty::Date,
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => Ty::Posixct,
             FieldType::CivilDatetime => Ty::Civil,
@@ -492,7 +501,8 @@ impl Ty {
                 ordered: true,
             },
             FieldType::Named { name } => Ty::Named(name.clone()),
-            FieldType::Dyn { .. } | FieldType::Subtype { .. } => Ty::Any,
+            FieldType::Dyn { r#trait } => Ty::Dyn(r#trait.clone()),
+            FieldType::Subtype { of } => Ty::Subtype(of.clone()),
         }
     }
 
@@ -521,6 +531,9 @@ impl Ty {
             Ty::Named(q) => format!("a `{q}`"),
             Ty::SemiStructured => "a semi-structured value".into(),
             Ty::HostOnly => format!("a value that only {} holds", s.host()),
+            Ty::Dyn(q) => format!("a value that implements `{q}`"),
+            Ty::Subtype(q) => format!("a value of `{q}` or of a type that extends it"),
+            Ty::Raw => "a raw vector".into(),
             Ty::Any => "a value of unknown type".into(),
         }
     }

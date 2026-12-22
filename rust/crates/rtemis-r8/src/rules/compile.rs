@@ -826,6 +826,10 @@ impl Compiler<'_> {
     fn one_value_type(&mut self, a: &Ty, b: &Ty, path: &str) -> Ty {
         match (a, b) {
             (Ty::SemiStructured, _) | (_, Ty::Any | Ty::SemiStructured) => a.clone(),
+            // Two values of which one states its own type, such as a
+            // `dyn()` and a struct.
+            (Ty::Dyn(_) | Ty::Subtype(_), Ty::Dyn(_) | Ty::Subtype(_) | Ty::Named(_))
+            | (Ty::Named(_), Ty::Dyn(_) | Ty::Subtype(_)) => Ty::Any,
             (Ty::Number { .. }, Ty::Number { .. }) => {
                 let unit = self.same_unit(a, b, path, Operator::If);
                 Ty::Number {
@@ -891,6 +895,8 @@ impl Compiler<'_> {
         fn compatible(a: &Ty, b: &Ty) -> bool {
             match (a, b) {
                 (Ty::Any | Ty::SemiStructured, _) | (_, Ty::Any | Ty::SemiStructured) => true,
+                (Ty::Dyn(_) | Ty::Subtype(_), Ty::Dyn(_) | Ty::Subtype(_) | Ty::Named(_))
+                | (Ty::Named(_), Ty::Dyn(_) | Ty::Subtype(_)) => true,
                 (Ty::Array(x), Ty::Array(y)) => compatible(x, y),
                 (Ty::Factor { .. }, Ty::Array(x)) | (Ty::Array(x), Ty::Factor { .. }) => {
                     compatible(x, &Ty::String)
@@ -1808,7 +1814,7 @@ impl Compiler<'_> {
         match ty {
             // A member of a semi-structured value is a semi-structured value.
             Ty::SemiStructured => member(Ty::SemiStructured),
-            Ty::Any => member(Ty::Any),
+            Ty::Any | Ty::Dyn(_) | Ty::Subtype(_) => member(Ty::Any),
             Ty::Table { columns, open } => match columns.iter().find(|c| c.name.as_str() == seg) {
                 // A column is a vector of its type; a factor is one already.
                 Some(c) => column(match Ty::of(&c.ty, c.unit.as_deref()) {
@@ -2549,7 +2555,7 @@ impl Compiler<'_> {
             // R's length(): the number of elements of a vector or a factor.
             Op::Length => {
                 match &t[0] {
-                    Ty::Array(_) | Ty::Factor { .. } | Ty::Any | Ty::SemiStructured => {}
+                    Ty::Array(_) | Ty::Factor { .. } | Ty::Raw | Ty::Any | Ty::SemiStructured => {}
                     Ty::String => {
                         self.error(
                             "rule_type",
@@ -2648,12 +2654,31 @@ impl Compiler<'_> {
                     Ty::Any => Some(Ty::Any),
                     _ => None,
                 };
+                // Values without a scalar reading, which are not counted as
+                // distinct.
+                let whole = |e: &Ty| match e {
+                    Ty::Dyn(_)
+                    | Ty::Subtype(_)
+                    | Ty::Raw
+                    | Ty::Matrix(_)
+                    | Ty::Map { .. }
+                    | Ty::Table { .. } => true,
+                    Ty::Named(q) => {
+                        matches!(members(self.lookup, q), Some(Members::Struct(_)))
+                    }
+                    _ => false,
+                };
+                let takes = match &t[0] {
+                    Ty::Array(_) => "a vector of scalars",
+                    _ => "a vector",
+                };
+                let element = element.filter(|e| code != Op::NUnique || !whole(e));
                 match element {
                     None => {
                         self.error(
                             "rule_type",
                             &format!("{path}/0"),
-                            Fault::wrong(Shape::Operand, op, "takes", "a vector").found(&t[0]),
+                            Fault::wrong(Shape::Operand, op, "takes", takes).found(&t[0]),
                         );
                         num
                     }
@@ -2662,7 +2687,13 @@ impl Compiler<'_> {
                 }
             }
             Op::Nrow | Op::Ncol => {
-                if !matches!(t[0], Ty::Table { .. } | Ty::Matrix(_) | Ty::Any) {
+                let sized = match &t[0] {
+                    Ty::Table { .. } | Ty::Matrix(_) | Ty::Dyn(_) | Ty::Any => true,
+                    // A table type, or a type that the lookup does not hold.
+                    Ty::Named(q) => members(self.lookup, q).is_none(),
+                    _ => false,
+                };
+                if !sized {
                     self.error(
                         "rule_type",
                         &format!("{path}/0"),
@@ -2737,7 +2768,7 @@ impl Compiler<'_> {
                 }
                 None => VariantTag::Unknown,
             },
-            Ty::Any | Ty::SemiStructured => VariantTag::Unknown,
+            Ty::Any | Ty::Dyn(_) | Ty::SemiStructured => VariantTag::Unknown,
             other => {
                 return self.error(
                     "rule_type",

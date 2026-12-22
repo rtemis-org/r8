@@ -123,6 +123,123 @@
               "kind": "unit"
             }
           ]
+        },
+        {
+          "kind": "table",
+          "name": "Cohort",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "age",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            }
+          ],
+          "open": true
+        },
+        {
+          "kind": "struct",
+          "name": "Sized",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "data",
+              "type": {
+                "kind": "dyn",
+                "trait": "ns::Plain"
+              },
+              "description": ""
+            },
+            {
+              "name": "n",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "ROWS",
+              "invariant": {
+                ">=": [
+                  {
+                    "nrow": [
+                      {
+                        "val": [
+                          "data"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "val": [
+                      "n"
+                    ]
+                  }
+                ]
+              },
+              "description": "data has n rows or more."
+            },
+            {
+              "id": "COLUMNS",
+              "invariant": {
+                "===": [
+                  {
+                    "ncol": [
+                      {
+                        "val": [
+                          "data"
+                        ]
+                      }
+                    ]
+                  },
+                  1
+                ]
+              },
+              "description": "data has one column."
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Named",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "data",
+              "type": {
+                "kind": "named",
+                "name": "ns::Cohort"
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "ROWS",
+              "invariant": {
+                ">=": [
+                  {
+                    "nrow": [
+                      {
+                        "val": [
+                          "data"
+                        ]
+                      }
+                    ]
+                  },
+                  2
+                ]
+              },
+              "description": "data has two rows or more."
+            }
+          ]
         }
       ],
       "traits": [
@@ -185,6 +302,14 @@
           "target": {
             "kind": "named",
             "name": "ns::Color"
+          },
+          "methods": []
+        },
+        {
+          "trait": "ns::Plain",
+          "target": {
+            "kind": "named",
+            "name": "ns::Cohort"
           },
           "methods": []
         }
@@ -402,6 +527,104 @@
           {
             "code": "unknown_variant",
             "path": "/plain"
+          }
+        ]
+      }
+    },
+    {
+      "id": "table-rows",
+      "description": "`nrow()` and `ncol()` of a dyn() value that is a table.",
+      "op": "decode",
+      "type": "ns::Sized",
+      "input": {
+        "data": {
+          "$type": "ns::Cohort",
+          "$length": 3,
+          "age": [
+            1,
+            2,
+            3
+          ]
+        },
+        "n": 2
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "table-rows-violated",
+      "description": "A table with fewer rows than its rule states.",
+      "op": "decode",
+      "type": "ns::Sized",
+      "input": {
+        "data": {
+          "$type": "ns::Cohort",
+          "$length": 3,
+          "age": [
+            1,
+            2,
+            3
+          ]
+        },
+        "n": 4
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "ROWS"
+          }
+        ]
+      }
+    },
+    {
+      "id": "table-rows-of-struct",
+      "description": "`nrow()` of a dyn() value that is a struct is an error of each rule.",
+      "op": "decode",
+      "type": "ns::Sized",
+      "input": {
+        "data": {
+          "$type": "ns::Cart",
+          "depth": 3
+        },
+        "n": 2
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "ROWS"
+          },
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "COLUMNS"
+          }
+        ]
+      }
+    },
+    {
+      "id": "named-table-rows",
+      "description": "`nrow()` of a field of a table type.",
+      "op": "decode",
+      "type": "ns::Named",
+      "input": {
+        "data": {
+          "$length": 1,
+          "age": [
+            1
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "ROWS"
           }
         ]
       }

@@ -454,17 +454,6 @@ fn shown_val<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
             a.factor(levels, ordered)
                 .map_or(Shown::Other, |f| Shown::Length(f.codes.len() as u64))
         }
-        FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => a
-            .dense(element)
-            .map_or(Shown::Other, |d| Shown::Dim(d.shape.clone())),
-        FieldType::SparseMatrix { element, .. } => a
-            .sparse(element)
-            .map_or(Shown::Other, |s| Shown::Dim(s.shape.to_vec())),
-        FieldType::Table { columns, open, .. } => {
-            a.table(columns, *open).map_or(Shown::Other, |t| {
-                Shown::Dim(vec![t.rows, t.columns.len() as u64])
-            })
-        }
         FieldType::Position => a.position().map_or(Shown::Other, Shown::Position),
         FieldType::Logical
         | FieldType::Integer(_)
@@ -475,7 +464,10 @@ fn shown_val<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
         | FieldType::PosixctOpen { .. } => env
             .scalar(Val::R(a, Some(ft)))
             .map_or(Shown::Other, shown_scalar),
-        _ => Shown::Other,
+        _ => match env.shape(a, ft) {
+            Some(Ok((shape, _))) => Shown::Dim(shape),
+            _ => Shown::Other,
+        },
     }
 }
 
