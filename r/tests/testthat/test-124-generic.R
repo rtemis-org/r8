@@ -515,6 +515,19 @@ test_that("a table type keeps R8's own method of `[`, by both routes", {
     visits <- Visits(id = 1:3)
     expect_true(r8equal(utils::head(visits, 2L), Visits(id = 1:2)))
   })
+  # A table type that another process declared is registered on its first use.
+  token <- r8_registry_save()
+  Sent <- declare_in(
+    "bracket3",
+    new_table_type("Sent", columns = list(id = type_integer()))
+  )
+  r8_registry_restore(token)
+  expect_false(r8_is_registered("bracket3::Sent"))
+  expect_error(
+    declare_in("bracket3", implement(`[`, Sent) <- function(x, i, ...) 1),
+    class = "r8_error_table_method_reserved"
+  )
+  expect_true(r8_is_registered("bracket3::Sent"))
 })
 
 test_that("each part of a generic that does not read is refused", {

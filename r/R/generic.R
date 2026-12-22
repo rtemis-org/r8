@@ -376,6 +376,12 @@ implement_call <- function(given, return_type, value, env) {
   unwrap(r8_check_declared("method", NULL, namespace))
   generic <- if (length(given) > 0L) given[[1L]]
   types <- given[-1L]
+  # The core reads by its name whether a type is a table type, which takes no
+  # method of `[`.
+  lapply(
+    Filter(function(t) inherits(t, "r8_table_type"), types),
+    ensure_registered
+  )
   converter <- inherits(generic, "r8_converter")
   list(
     converter = converter,
