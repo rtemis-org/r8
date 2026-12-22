@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 108 files of 1323 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 108 files of 1332 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -25,10 +25,10 @@ What each feature does, in 108 files of 1323 tests. The runtime has its own test
 | `test-118-messages.R` | The messages of a value that does not satisfy its type: the subject in R syntax, the requirement, the value found, the nearest name, hints for R objects, and the header. | 37 |
 | `test-119-representation.R` | A value as an R object: its identity and fields are in an ALTREP object, where R code does not reach, and its attributes are its names and its class. | 9 |
 | `test-120-update.R` | Values of another declaration of their type than the registered one: what reads them, what refuses them, and what r8update() does with them. The scenarios tell the same of users' work. | 22 |
-| `test-121-traits.R` | Traits: named sets of methods that types implement. | 10 |
+| `test-121-traits.R` | Traits: named sets of methods that types implement. | 14 |
 | `test-122-dispatch.R` | Generics that choose a method by the types of several arguments. | 8 |
 | `test-123-dispatch-extends.R` | Methods of a parent called on a child, the method that comes next, and the ancestor that a value holds. | 8 |
-| `test-124-generic.R` | Generics and methods in the style of R: generic(), implement() <-, and r8method(). | 14 |
+| `test-124-generic.R` | Generics and methods in the style of R: generic(), implement() <-, and r8method(). | 19 |
 | `test-125-params.R` | The parameters of generics and trait methods, with their types and defaults: params(), arg(), return types, and impl_method(). | 24 |
 | `test-126-typed.R` | Generics whose arguments and results have types, which each call checks. | 25 |
 | `test-127-replacement.R` | Generics that replace a part of a value, such as label(x) <- "a". | 10 |
