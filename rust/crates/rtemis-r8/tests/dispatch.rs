@@ -454,6 +454,12 @@ fn a_dispatched_position_on_an_r_object_is_written_as_type_vec_of_its_element() 
         assert_eq!(base_position(&factor), Err(NoPosition::Other));
         assert_eq!(base_position(&vec_of(factor)), Err(NoPosition::Other));
     }
+    // Dispatch rounds no date-time.
+    let rounded = FieldType::PosixctOpen {
+        round_to_microsecond: true,
+    };
+    assert_eq!(base_position(&rounded), Err(NoPosition::Other));
+    assert_eq!(base_position(&vec_of(rounded)), Err(NoPosition::Other));
 }
 
 #[test]

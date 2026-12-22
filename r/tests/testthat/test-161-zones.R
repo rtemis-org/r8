@@ -285,7 +285,12 @@ test_that("a dispatched position on date-times is type_vec(type_posixct_open())"
   for (zone in c("Asia/Tokyo", "UTC", "")) {
     expect_identical(describe(.POSIXct(0, tz = zone)), "an instant")
   }
-  for (type in list(type_posixct(), type_posixct(zone = "UTC"))) {
+  # A position is a class alone, and dispatch rounds no date-time.
+  for (type in list(
+    type_posixct(),
+    type_posixct(zone = "UTC"),
+    type_vec(type_posixct_open(round_to_microsecond = TRUE))
+  )) {
     expect_error(
       implement(describe, type) <- function(x) "a",
       class = "r8_error_dispatched_position_constrained"
