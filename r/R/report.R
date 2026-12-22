@@ -468,8 +468,9 @@ report_text <- function(x) {
 #'   `"posixct_open"`, `"civil_datetime"`, `"factor"`, or `"factor_open"`),
 #'   `optional`, whether cells
 #'   may be missing, `required`, whether a table has the column, the list
-#'   `levels`, `ordered`, whether a factor is ordered, and `zone`, the `tzone` of a
-#'   date-time column: its stated zone, or `""` for an unset or an open zone;
+#'   `levels`, `ordered`, whether a factor is ordered, `zone`, the `tzone` of a
+#'   date-time column: its stated zone, or `""` for an unset or an open zone, and
+#'   `sensitive`, whether the type withholds the column's values;
 #'   `types`, the field types by name; `facts`, the facts that the type states of
 #'   its columns, by name, each a list of `unit` and `description` where the
 #'   column states them, as [.tabular_facts()] gives a table's; and `open`,
@@ -527,6 +528,11 @@ report_text <- function(x) {
       if (is.null(zone)) "" else zone
     },
     ""
+  )
+  out[["sensitive"]] <- vapply(
+    columns,
+    function(c) isTRUE(c[["sensitive"]]),
+    NA
   )
   types <- lapply(columns, function(c) {
     structure(unclass(c[["type"]]), class = "r8_field_type")

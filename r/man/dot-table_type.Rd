@@ -15,8 +15,9 @@ List: \code{columns}, a data frame with the variables \code{name}, \code{kind} (
 \code{"posixct_open"}, \code{"civil_datetime"}, \code{"factor"}, or \code{"factor_open"}),
 \code{optional}, whether cells
 may be missing, \code{required}, whether a table has the column, the list
-\code{levels}, \code{ordered}, whether a factor is ordered, and \code{zone}, the \code{tzone} of a
-date-time column: its stated zone, or \code{""} for an unset or an open zone;
+\code{levels}, \code{ordered}, whether a factor is ordered, \code{zone}, the \code{tzone} of a
+date-time column: its stated zone, or \code{""} for an unset or an open zone, and
+\code{sensitive}, whether the type withholds the column's values;
 \code{types}, the field types by name; \code{facts}, the facts that the type states of
 its columns, by name, each a list of \code{unit} and \code{description} where the
 column states them, as \code{\link[=.tabular_facts]{.tabular_facts()}} gives a table's; and \code{open},

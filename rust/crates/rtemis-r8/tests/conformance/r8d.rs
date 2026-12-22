@@ -884,7 +884,14 @@ fn labels_of_a_fixed_factor_write_the_codes_of_its_levels() {
     let other = json!({"grade": ["high", "mid"], "extra": {"a": 1}, "stamps": {}});
     let e = write(Vec::new(), Json::new(&other), &q, &docs).unwrap_err();
     assert_eq!(e.code(), "levels_undeclared", "{e}");
-    assert!(e.to_string().contains("`mid`"), "{e}");
+    // The label is content of the value, which the refusal leaves out.
+    // spec: R8/class-system#values-withheld
+    assert!(
+        e.to_string()
+            .contains("holds a label that is not a level of its type"),
+        "{e}"
+    );
+    assert!(!e.to_string().contains("mid"), "{e}");
 }
 
 /// A `type_semi_structured()` value writes in one encoding: `-0` as `0` and the names

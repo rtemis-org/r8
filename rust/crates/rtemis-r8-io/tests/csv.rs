@@ -290,7 +290,7 @@ fn a_text_that_does_not_read_is_collected_once() {
     let cells: Vec<_> = r
         .unread_cells
         .iter()
-        .map(|c| (c.column, c.row, &*c.text))
+        .map(|c| (c.column, c.row, c.text.as_deref().unwrap()))
         .collect();
     assert_eq!(
         cells,

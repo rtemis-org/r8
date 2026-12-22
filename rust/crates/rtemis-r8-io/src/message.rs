@@ -2,12 +2,14 @@
 //!
 //! spec: R8/io#the-crate
 
+use rtemis_r8::ir::FieldType;
 use rtemis_r8::message::{duration, pluralize};
 use rtemis_r8::r8d::TIMED;
+use rtemis_r8::rules::Shown;
 use rtemis_r8::text::escape_controls;
 
 use crate::read::{
-    ColumnSpec, Decision, Kind, Limits, Read, Refusal, Refused, Replacement, Scalar,
+    ColumnSpec, Decision, Kind, Limits, Read, Refusal, Refused, Replacement, Scalar, UnreadCell,
 };
 use crate::stored::number_text;
 
@@ -98,14 +100,17 @@ pub fn inference_lines(
         .iter()
         .filter(|r| decided(r.column) && matches!(r.why, Replacement::Residue | Replacement::Limit))
         .map(|r| {
-            let became = match &r.value {
-                None => "missing".to_string(),
-                Some(v) => value_text(v),
+            let became = match (&r.value, read.withheld_value(r)) {
+                (Some(v), _) => value_text(v),
+                (None, Some(kind)) => s.shown(&kind),
+                (None, None) => "missing".to_string(),
             };
             format!(
-                "{} \"{}\" ({}) as {became}",
+                "{} {} ({}) as {became}",
                 s.name(&header[r.column]),
-                r.text,
+                r.text
+                    .as_ref()
+                    .map_or("texts".to_string(), |t| format!("\"{t}\"")),
                 pluralize(r.cells, "cell", "cells")
             )
         })
@@ -142,6 +147,45 @@ pub fn inference_lines(
         ));
     }
     lines
+}
+
+/// `(&Read, &UnreadCell, header, &dyn Syntax) -> text`: what a report states as
+/// found in a cell that does not read, ``crp = "<0.3"``: the mark in the place
+/// of the text of a `sensitive` column, ``crp = <sensitive>``, and nothing
+/// where the host hides values, as [`rtemis_r8::report`] states a value.
+/// spec: R8/class-system#values-withheld
+pub fn found_text(
+    read: &Read,
+    cell: &UnreadCell,
+    header: &[String],
+    s: &dyn rtemis_r8::problem::Syntax,
+) -> String {
+    let column = &header[cell.column];
+    match &cell.text {
+        Some(t) => format!("{column} = {}", quote(t)),
+        None if read.sensitive.contains(&cell.column) => {
+            format!("{column} = {}", s.shown(&Shown::Sensitive))
+        }
+        None => String::new(),
+    }
+}
+
+/// `(&FieldType, bool, &dyn Syntax) -> Option<text>`: the type of a column whose
+/// levels a report withholds, `factor of 2 levels`, where the column is
+/// `sensitive` or `s` hides values; `None` for a type that a report writes in
+/// full. spec: R8/class-system#values-withheld
+pub fn withheld_type(
+    ty: &FieldType,
+    sensitive: bool,
+    s: &dyn rtemis_r8::problem::Syntax,
+) -> Option<String> {
+    let factor = match ty {
+        FieldType::Option { inner } => inner,
+        ty => ty,
+    };
+    let withheld = sensitive || rtemis_r8::problem::hides_content(s);
+    (withheld && matches!(factor, FieldType::Factor { .. }))
+        .then(|| rtemis_r8::ir::notation::column_notation(ty, sensitive, s))
 }
 
 /// The name of a kind as a message writes it.
@@ -210,7 +254,8 @@ fn pad_to_widest(texts: &[String]) -> Vec<String> {
 }
 
 /// A text that does not read, as a report holds it: `None` for the others past the
-/// most that a column lists.
+/// most that a column lists, and for those of a column whose texts are withheld,
+/// which has no other row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnreadRow {
     /// The column.
@@ -244,8 +289,8 @@ pub struct RecodedRow {
 pub struct ReplacedRow {
     /// The column.
     pub column: String,
-    /// The text.
-    pub text: String,
+    /// The text; `None` for those of the reason `why` that are withheld.
+    pub text: Option<String>,
     /// Its value, as the host writes it; `None` for a missing cell.
     pub value: Option<String>,
     /// Its cells.
@@ -286,7 +331,13 @@ fn unread_lines(unread: &[UnreadRow]) -> Vec<String> {
     let texts = pad_to_widest(
         &shown
             .iter()
-            .map(|u| u.text.as_deref().map_or("other texts".to_string(), quote))
+            .enumerate()
+            .map(|(i, u)| match u.text.as_deref() {
+                Some(t) => quote(t),
+                // The others of a column follow its listed texts.
+                None if i > 0 && shown[i - 1].column == u.column => "other texts".to_string(),
+                None => "texts".to_string(),
+            })
             .collect::<Vec<_>>(),
     );
     let mut out: Vec<String> = shown
@@ -328,7 +379,8 @@ fn negative_limit_reason(unread: &[UnreadRow]) -> Option<String> {
 /// The message of a file or a table whose texts do not read: the texts, the
 /// arguments that complete the read, written by the host's syntax `syntax`, such
 /// as R's `recode_in = list(crp = c("<0.3" = ))`, and the factors of the limits
-/// among them. `limits` holds the factors below and above that the call gave,
+/// among them. Where the texts are withheld, the message names the arguments
+/// alone. `limits` holds the factors below and above that the call gave,
 /// which the suggested `limits(below = 0.5, above = )` keeps, so that the call
 /// pasted keeps them. The host adds the call that gives a report.
 pub fn unread_error(
@@ -369,10 +421,6 @@ pub fn unread_error(
         );
     }
     lines.extend(negative_limit_reason(unread));
-    lines.push(
-        "`recode_in` gives what each text reads as, and `na_strings_in` those that are missing:"
-            .to_string(),
-    );
     let mut by: Vec<(&str, Vec<&str>)> = Vec::new();
     for u in unread {
         let Some(t) = u.text.as_deref() else {
@@ -383,6 +431,14 @@ pub fn unread_error(
             None => by.push((&u.column, vec![t])),
         }
     }
+    let arguments =
+        "`recode_in` gives what each text reads as, and `na_strings_in` those that are missing";
+    // The arguments by their texts, which a read of withheld texts leaves out.
+    if by.is_empty() {
+        lines.push(format!("{arguments}."));
+        return lines.join("\n");
+    }
+    lines.push(format!("{arguments}:"));
     let recode = CallExpr::record(by.iter().map(|(c, texts)| {
         let mut members: Vec<(String, CallExpr)> = Vec::new();
         for t in texts.iter().take(4) {
@@ -470,7 +526,7 @@ fn replaced_lines(replaced: &[ReplacedRow]) -> Vec<String> {
             .map(|r| {
                 format!(
                     "{} as {}",
-                    quote(&r.text),
+                    r.text.as_deref().map_or("texts".to_string(), quote),
                     r.value.as_deref().unwrap_or("missing")
                 )
             })
@@ -885,6 +941,51 @@ mod tests {
             &rtemis_r8::problem::RSyntax,
         );
         assert!(!none.contains("`limits`"), "{none}");
+    }
+
+    /// Texts withheld are named as such: the message keeps the column, the
+    /// cells, and the names of the arguments, and suggests none of their
+    /// values; "other texts" stands for those past the listed ones alone.
+    #[test]
+    fn a_withheld_text_is_left_out_of_the_message_and_the_reports() {
+        let row = |column: &str, text: Option<&str>| UnreadRow {
+            column: column.into(),
+            text: text.map(str::to_string),
+            cells: 3,
+            first_row: 2,
+            form: None,
+        };
+        let s = rtemis_r8::problem::RSyntax;
+        let limits = Limits::new(Some(0.5), None).unwrap();
+        let m = unread_error("f.csv", None, 9, &[row("lab", None)], limits, &s);
+        assert_eq!(
+            m,
+            "`f.csv` does not read: 3 cells of 9 rows\n  \
+             lab  texts  3 cells, first in row 2\n\
+             `recode_in` gives what each text reads as, and `na_strings_in` those that are missing."
+        );
+        let mixed = [row("crp", None), row("lab", Some("odd")), row("lab", None)];
+        assert_eq!(
+            unread_lines(&mixed),
+            [
+                "  crp  texts        3 cells, first in row 2",
+                "  lab  \"odd\"        3 cells, first in row 2",
+                "  lab  other texts  3 cells, first in row 2"
+            ]
+        );
+        let m = unread_error("f.csv", None, 9, &mixed, limits, &s);
+        assert!(m.contains("recode_in = list(lab = c(\"odd\" = ))"), "{m}");
+        let replaced = ReplacedRow {
+            column: "crp".into(),
+            text: None,
+            value: Some("a number".into()),
+            cells: 2,
+            why: "limit".into(),
+        };
+        assert_eq!(
+            replaced_lines(&[replaced]),
+            ["  crp  texts as a number  2 cells  limit"]
+        );
     }
 
     /// A limit of a negative number does not read under any factor: the message

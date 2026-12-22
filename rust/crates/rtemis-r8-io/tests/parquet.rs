@@ -419,7 +419,7 @@ fn a_missing_code_matches_a_typed_value_by_value() {
         .replaced
         .iter()
         .filter(|x| x.why == Replacement::Missing)
-        .map(|x| (x.column, x.text.as_str(), x.cells, x.first_row))
+        .map(|x| (x.column, x.text.as_deref().unwrap(), x.cells, x.first_row))
         .collect();
     replaced.sort();
     assert_eq!(

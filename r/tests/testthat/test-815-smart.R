@@ -204,6 +204,67 @@ test_that("r8infer() gives the types of a table in memory and what they rest on"
   expect_match(paste(format(rep), collapse = "\n"), "InferenceReport")
 })
 
+test_that("options(r8.show_values = FALSE) leaves the texts of an inference out of its message and its report", {
+  f <- labs_smart()
+  half <- limits(below = 0.5)
+  texts <- c("pending", "\"?\"", "<0.3", "0.15", "\"F\"")
+  # The whole text of the message of a read, of the message and the error of a
+  # conversion, and of the print of a report.
+  stated <- function() {
+    said <- character()
+    keep <- function(m) {
+      said <<- c(said, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    }
+    withCallingHandlers(message = keep, {
+      x <- r8read_table(
+        f,
+        infer_types = "smart",
+        limits = half,
+        categorical_text_max_levels = 4L
+      )
+      raw <- r8read_table(f, infer_types = "none")
+      r8set_types(raw, infer_types = "smart", limits = half)
+      e <- tryCatch(r8set_types(raw, infer_types = "smart"), error = identity)
+      rep <- r8infer(raw, categorical_text_max_levels = 4L, limits = half)
+    })
+    expect_s3_class(e, "r8_error_cells_unread")
+    list(
+      text = paste(c(said, conditionMessage(e), format(rep)), collapse = "\n"),
+      rep = rep,
+      x = x
+    )
+  }
+  plain <- stated()
+  for (text in texts) {
+    expect_match(plain$text, text, fixed = TRUE)
+  }
+  op <- options(r8.show_values = FALSE)
+  on.exit(options(op), add = TRUE)
+  hidden <- stated()
+  for (text in c(texts, "recode_in =", "limits =")) {
+    expect_no_match(hidden$text, text, fixed = TRUE)
+  }
+  expect_match(hidden$text, "`crp` texts (5 cells) as a number", fixed = TRUE)
+  expect_match(
+    hidden$text,
+    "`glucose` texts (2 cells) as missing",
+    fixed = TRUE
+  )
+  expect_identical(
+    as.list(hidden$rep$replaced)[c("text", "value", "cells")],
+    list(
+      text = c(NA_character_, NA_character_),
+      value = c(NA, "a number"),
+      cells = c(2L, 5L)
+    )
+  )
+  # The values read, and what the next call takes as its arguments, are whole.
+  expect_true(r8equal(hidden$x, plain$x))
+  expect_identical(hidden$rep$na_strings_in, plain$rep$na_strings_in)
+  expect_identical(format(hidden$rep$types$sex), format(plain$rep$types$sex))
+})
+
 test_that("a column of text of a table in memory reads as a file's column of the same cells", {
   raw <- data.frame(
     n = c("1", "2", NA),

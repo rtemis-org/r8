@@ -72,7 +72,7 @@ fn stored_cells_keep_their_texts() {
     let replaced: Vec<(&str, Replacement, u64)> = r
         .replaced
         .iter()
-        .map(|x| (x.text.as_str(), x.why, x.first_row))
+        .map(|x| (x.text.as_deref().unwrap(), x.why, x.first_row))
         .collect();
     assert_eq!(
         replaced,

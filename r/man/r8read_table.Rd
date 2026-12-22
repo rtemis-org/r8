@@ -220,6 +220,22 @@ missing where the cell read as written. \code{\link[=r8columns]{r8columns()}} st
 is \code{of} \code{crp}, and \code{\link[=r8filter]{r8filter()}} finds the cells by their texts:
 \code{r8filter(x, rule(crp.text == "<0.3"))}. A column \code{crp.text} of the file is an
 error, as is a closed type, which holds no column that it does not declare.
+\code{crp.text} is no column of the type, and holds no mark \code{sensitive}: a print shows
+the original texts of a column that the type marks.
+}
+
+\section{Values withheld}{
+
+A column that the type marks \code{sensitive} (\code{\link[=column]{column()}}), and every column under
+\code{options(r8.show_values = FALSE)}, states none of its texts in a message, in the
+error of a read, and in the reports of \code{\link[=r8check_file]{r8check_file()}} and \code{\link[=r8infer]{r8infer()}}. The texts
+of such a column that do not read are one row of \code{unread}, whose \code{text} is missing,
+with the number of their cells and the first row; those that \code{"smart"} read as
+missing, or as limits, are one row of \code{replaced} for each reason; the type of a
+factor states the number of its levels; and the error suggests no \code{recode_in},
+which would write the texts. The texts that the call gives, such as those of
+\code{recode_in}, are stated. What the next call takes as its argument is kept in full:
+\code{types} and \code{na_strings_in} of \code{\link[=r8infer]{r8infer()}}, which the report does not print.
 }
 
 \section{Categorical columns}{

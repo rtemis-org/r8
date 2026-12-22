@@ -1505,10 +1505,12 @@ pub(super) fn write_cells<'a, A: Access<'a>, S: Write>(
                 f.levels
                     .iter()
                     .map(|l| {
+                        // The label is content, which the sentence leaves out.
+                        // spec: R8/class-system#values-withheld
                         index.get(l.as_ref()).copied().ok_or_else(|| {
                             value_error(
                                 "levels_undeclared",
-                                format!("{place} holds the label `{l}`, which is not a level of its type"),
+                                format!("{place} holds a label that is not a level of its type"),
                             )
                         })
                     })
@@ -1863,7 +1865,8 @@ fn write_positions<'a, A: Access<'a>, S: Write>(
 }
 
 /// Why the levels of an open factor cannot be written or read: none, a
-/// level twice, or a level that holds NUL.
+/// level twice, or a level that holds NUL. The sentence quotes no level, which
+/// is content of the value. spec: R8/class-system#values-withheld
 pub(super) fn check_levels<T: AsRef<str>>(levels: &[T]) -> Result<(), String> {
     if levels.is_empty() {
         return Err("is a factor of no levels".to_string());
@@ -1875,7 +1878,7 @@ pub(super) fn check_levels<T: AsRef<str>>(levels: &[T]) -> Result<(), String> {
             return Err("holds a level with the character NUL".to_string());
         }
         if !seen.insert(l) {
-            return Err(format!("holds the level `{l}` twice"));
+            return Err("holds a level twice".to_string());
         }
     }
     Ok(())

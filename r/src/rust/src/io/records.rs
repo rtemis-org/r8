@@ -141,7 +141,7 @@ fn replaced_rows(l: &List) -> Vec<rtemis_r8_io::message::ReplacedRow> {
     (0..column.len())
         .map(|i| rtemis_r8_io::message::ReplacedRow {
             column: column[i].clone().unwrap_or_default(),
-            text: text[i].clone().unwrap_or_default(),
+            text: text[i].clone(),
             value: value[i].clone(),
             cells: cells[i] as u64,
             why: why[i].clone().unwrap_or_default(),

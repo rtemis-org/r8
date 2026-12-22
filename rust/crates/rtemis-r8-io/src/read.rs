@@ -6,6 +6,7 @@ use rtemis_r8::abi::NA_DOUBLE_BITS;
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::memory::{MemoryRefusal, Need, try_with_capacity};
 use rtemis_r8::progress;
+use rtemis_r8::rules::Shown;
 
 use crate::csv::{Cell, Csv, Malformed};
 use crate::memory::{self as need, Layout};
@@ -273,6 +274,10 @@ pub struct ColumnSpec {
     /// date-time whose zone is unset (`None`) shows no midnight and reads as no
     /// date. spec: R8/io#stored-cells
     pub date_zone: Option<String>,
+    /// Whether the column is declared `sensitive`, whose texts
+    /// [`Read::withhold()`] removes.
+    /// spec: R8/class-system#values-withheld
+    pub sensitive: bool,
 }
 
 impl ColumnSpec {
@@ -292,6 +297,7 @@ impl ColumnSpec {
             infer_texts: false,
             zone: None,
             date_zone: Some("UTC".to_string()),
+            sensitive: false,
         }
     }
 
@@ -343,6 +349,12 @@ impl ColumnSpec {
     /// With whether a type declares the kind.
     pub fn declared(mut self, declared: bool) -> Self {
         self.declared = declared;
+        self
+    }
+
+    /// With whether the column is declared `sensitive`.
+    pub fn sensitive(mut self, sensitive: bool) -> Self {
+        self.sensitive = sensitive;
         self
     }
 
@@ -897,7 +909,8 @@ impl Column {
 pub struct Unread {
     /// The place of the column, from 0.
     pub column: usize,
-    /// The text; `None` for those past the most that a column lists.
+    /// The text; `None` for those past the most that a column lists, and for
+    /// all those of a column whose texts [`Read::withhold()`] removes.
     pub text: Option<String>,
     /// The number of its cells.
     pub cells: u64,
@@ -913,8 +926,8 @@ pub struct UnreadCell {
     pub column: usize,
     /// The row, from 0.
     pub row: u64,
-    /// The text.
-    pub text: String,
+    /// The text; `None` where [`Read::withhold()`] removes it.
+    pub text: Option<String>,
 }
 
 /// A text that was read as a given value.
@@ -950,9 +963,11 @@ pub enum Replacement {
 pub struct Replaced {
     /// The place of the column, from 0.
     pub column: usize,
-    /// The text.
-    pub text: String,
-    /// The value; `None` for a missing cell.
+    /// The text; `None` for those of the reason `why` that
+    /// [`Read::withhold()`] removes.
+    pub text: Option<String>,
+    /// The value; `None` for a missing cell, and for a limit whose text is
+    /// removed ([`Read::withheld_value()`]).
     pub value: Option<Scalar>,
     /// The number of its cells.
     pub cells: u64,
@@ -1097,6 +1112,9 @@ pub struct Read {
     /// date-times whose type is not declared and that read a text without an
     /// offset or a clock reading as an instant.
     pub clock_zones: Vec<(usize, String)>,
+    /// The columns declared `sensitive` whose texts [`Read::withhold()`]
+    /// removed.
+    pub sensitive: Vec<usize>,
     /// An allocation of a column that the allocator refused; a read that
     /// holds one gives no column, and its host raises the refusal
     /// `read_memory` ([`crate::memory::ReadMemory::refused()`]).
@@ -1115,6 +1133,81 @@ pub enum Placed {
 }
 
 impl Read {
+    /// `(&mut self, specs, hidden)`: removes the texts of the data from what
+    /// the read states of a column that `specs` marks `sensitive`, and of every
+    /// column where `hidden`, as `options(r8.show_values = FALSE)` asks, so
+    /// that each message, error, and report worded from the read holds none.
+    /// The texts of such a column that do not read become one entry of
+    /// `unread`, and those that `"smart"` read as missing, or as limits, one
+    /// entry of `replaced` for each reason: without its text, with the sum of
+    /// the cells and the first rows. A text that the caller gave, a missing
+    /// code or a text of [`ColumnSpec::recode`], stays.
+    /// spec: R8/class-system#values-withheld
+    pub fn withhold(&mut self, specs: &[ColumnSpec], hidden: bool) {
+        self.sensitive = (0..specs.len()).filter(|&k| specs[k].sensitive).collect();
+        if !hidden && self.sensitive.is_empty() {
+            return;
+        }
+        let withheld = |k: usize| hidden || specs[k].sensitive;
+        // The entries of a column follow one another.
+        let mut unread: Vec<Unread> = Vec::new();
+        for mut u in std::mem::take(&mut self.unread) {
+            if !withheld(u.column) {
+                unread.push(u);
+                continue;
+            }
+            match unread.last_mut().filter(|of| of.column == u.column) {
+                Some(of) => {
+                    of.cells += u.cells;
+                    of.rows.extend(u.rows);
+                    of.rows.sort_unstable();
+                    of.rows.truncate(UNREAD_ROWS);
+                }
+                None => {
+                    u.text = None;
+                    unread.push(u);
+                }
+            }
+        }
+        self.unread = unread;
+        for c in &mut self.unread_cells {
+            if withheld(c.column) {
+                c.text = None;
+            }
+        }
+        let mut replaced: Vec<Replaced> = Vec::new();
+        for mut r in std::mem::take(&mut self.replaced) {
+            if withheld(r.column) && matches!(r.why, Replacement::Residue | Replacement::Limit) {
+                // The first entry of a reason has its first row.
+                if let Some(of) = replaced
+                    .iter_mut()
+                    .find(|of| of.text.is_none() && of.column == r.column && of.why == r.why)
+                {
+                    of.cells += r.cells;
+                    continue;
+                }
+                r.text = None;
+                r.value = None;
+            }
+            replaced.push(r);
+        }
+        self.replaced = replaced;
+    }
+
+    /// `&Replaced -> Option<Shown>`: what stands in the place of the value of a
+    /// limit whose text is removed: the mark of a `sensitive` column, or the
+    /// kind of the value; `None` for every other entry.
+    /// spec: R8/class-system#values-withheld
+    pub fn withheld_value(&self, r: &Replaced) -> Option<Shown> {
+        (r.why == Replacement::Limit && r.text.is_none()).then(|| {
+            if self.sensitive.contains(&r.column) {
+                Shown::Sensitive
+            } else {
+                Shown::Kind("a number".to_string())
+            }
+        })
+    }
+
     /// The need of the host's vectors of the result in the layout `layout`,
     /// checked before they are built, with the file's text freed: a host
     /// builds them in the order of [`Read::table_columns()`] and frees each
@@ -1978,7 +2071,7 @@ fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
             .extend(c.unread_cells.into_iter().map(|(row, text)| UnreadCell {
                 column: k,
                 row,
-                text,
+                text: Some(text),
             }));
         out.recoded.extend(
             c.recoded
@@ -1994,10 +2087,10 @@ fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
         let mut replaced: Vec<Replaced> = Vec::new();
         let codes = c.spec.missing.iter().chain(&c.spec.missing_here);
         for (t, &(cells, first_row)) in codes.zip(&c.codes) {
-            if cells > 0 && !replaced.iter().any(|r| r.text == *t) {
+            if cells > 0 && !replaced.iter().any(|r| r.text.as_ref() == Some(t)) {
                 replaced.push(Replaced {
                     column: k,
-                    text: t.clone(),
+                    text: Some(t.clone()),
                     value: None,
                     cells,
                     first_row,
@@ -2008,7 +2101,7 @@ fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
         for (t, (cells, first_row)) in c.residues {
             replaced.push(Replaced {
                 column: k,
-                text: t,
+                text: Some(t),
                 value: None,
                 cells,
                 first_row,
@@ -2018,7 +2111,7 @@ fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
         for (t, (value, cells, first_row)) in c.limits {
             replaced.push(Replaced {
                 column: k,
-                text: t,
+                text: Some(t),
                 value: Some(value),
                 cells,
                 first_row,
@@ -2031,7 +2124,7 @@ fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
             if cells > 0 {
                 replaced.push(Replaced {
                     column: k,
-                    text: t.clone(),
+                    text: Some(t.clone()),
                     value: Some(v.clone()),
                     cells,
                     first_row,

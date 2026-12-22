@@ -49,7 +49,10 @@ basis of the type, \code{type_basis} (\code{inferred}, \code{kept}, \verb{few ce
 cells that fit, and its distinct values;
 \code{replaced}, a table of the texts read as missing cells or as other values;
 \code{unread}, a table of the texts that do not read; and \code{na_strings_in}, by column,
-the texts that \code{"smart"} made missing.
+the texts that \code{"smart"} made missing. \code{types} and \code{na_strings_in}, which the
+next call takes as its arguments, hold levels and texts of the data also where
+the option \code{r8.show_values} withholds them from the report's print (section
+"Values withheld" of \code{\link[=r8read_table]{r8read_table()}}).
 }
 \description{
 \code{r8infer()} decides the type of each column of text of a table, as

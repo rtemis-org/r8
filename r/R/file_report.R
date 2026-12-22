@@ -35,7 +35,7 @@ declare_file_report <- function() {
         cells = count,
         first_row = row
       ),
-      description = "The texts of a file that do not read; a missing text stands for the others of its column."
+      description = "The texts of a file that do not read; a missing text stands for the others of its column, or for all of them where they are withheld."
     )
   )
   set(
@@ -52,7 +52,7 @@ declare_file_report <- function() {
       "Replaced",
       columns = list(
         column = text,
-        text = text,
+        text = type_character(na = TRUE),
         value = type_character(na = TRUE),
         cells = count,
         first_row = row,
@@ -60,7 +60,7 @@ declare_file_report <- function() {
           values = c("missing code", "missing by smart", "limit", "recoded")
         )
       ),
-      description = "The texts that were read as missing cells or as other values: a missing value is a missing cell."
+      description = "The texts that were read as missing cells or as other values: a missing value is a missing cell, and a missing text stands for those of its reason, which are withheld."
     )
   )
   set(
@@ -219,7 +219,7 @@ file_report <- function(file, read, type, declared, limit) {
         rule = cells[["column"]],
         row = cells[["row"]],
         columns = cells[["column"]],
-        found = paste0(cells[["column"]], " = ", quote_text(cells[["text"]])),
+        found = cells[["found"]],
         code = rep("unread", nrow(cells)),
         message = paste0("must be ", unname(said[kind]))
       )[names(problems)]
@@ -321,20 +321,24 @@ type_text <- function(type) {
 #'   (`Read::column_type()`).
 #'
 #' @return A value of the table `FileColumns`: the profiles that the crate gives, with
-#'   each column's type as R8 writes it.
+#'   each column's type as R8 writes it, or, where values are withheld, a factor's
+#'   by the number of its levels, which `types` keeps.
 #'
 #' @keywords internal
 #' @noRd
 columns_table <- function(read, types = .column_types(read[["types"]])) {
   p <- read[["profiles"]]
+  type <- p[["withheld_type"]]
+  full <- is.na(type)
+  type[full] <- vapply(
+    types[p[["column"]][full]],
+    type_text,
+    "",
+    USE.NAMES = FALSE
+  )
   file_columns_type(
     column = p[["column"]],
-    type = vapply(
-      types[p[["column"]]],
-      type_text,
-      "",
-      USE.NAMES = FALSE
-    ),
+    type = type,
     type_basis = p[["type_basis"]],
     cells = as.integer(
       lengths(read[["columns"]][p[["column"]]]) - p[["missing"]]

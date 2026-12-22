@@ -19,13 +19,14 @@ use crate::interrupt::interruptible_if;
 
 /// The declared columns of a read, from the data frame `columns` of
 /// `.table_type()`, or `NULL` for none: each column's name, kind, levels,
-/// ordered flag, and zone, `""` for an unset or an open zone.
+/// ordered flag, zone, `""` for an unset or an open zone, and mark `sensitive`.
 struct Declared {
     names: Vec<String>,
     kinds: Vec<String>,
     levels: Vec<Robj>,
     ordered: Vec<bool>,
     zones: Vec<String>,
+    sensitive: Vec<bool>,
 }
 
 impl Declared {
@@ -35,6 +36,12 @@ impl Declared {
                 .and_then(|l| l.iter().find(|(k, _)| *k == name).map(|(_, v)| v))
                 .unwrap_or_else(|| ().into())
         };
+        let flags = |name: &str| -> Vec<bool> {
+            member(name)
+                .as_logical_slice()
+                .map(|s| s.iter().map(|b| b.is_true()).collect())
+                .unwrap_or_default()
+        };
         Declared {
             names: non_na_strings(&member("name")),
             kinds: non_na_strings(&member("kind")),
@@ -42,11 +49,9 @@ impl Declared {
                 .as_list()
                 .map(|l| l.values().collect())
                 .unwrap_or_default(),
-            ordered: member("ordered")
-                .as_logical_slice()
-                .map(|s| s.iter().map(|b| b.is_true()).collect())
-                .unwrap_or_default(),
+            ordered: flags("ordered"),
             zones: non_na_strings(&member("zone")),
+            sensitive: flags("sensitive"),
         }
     }
 }
@@ -126,7 +131,8 @@ pub(super) fn column_specs(
         let mut spec = ColumnSpec::new(k).declared(at.is_some());
         if let Some(i) = at {
             let zone = declared.zones.get(i).filter(|z| !z.is_empty()).cloned();
-            spec = spec.zone(zone);
+            let sensitive = declared.sensitive.get(i).copied().unwrap_or(false);
+            spec = spec.zone(zone).sensitive(sensitive);
         }
         let spec = spec
             .missing(missing.clone())
@@ -556,8 +562,26 @@ fn read_to_list(
     memory: Option<List>,
 ) -> Result<Robj> {
     let row = |r: u64| r as i32 + 1;
-    let inference =
-        rtemis_r8_io::message::inference_lines(header, &read, &rtemis_r8::problem::RSyntax);
+    use rtemis_r8::problem::Syntax;
+    let s = crate::rview::refusal_syntax();
+    // The texts that `"smart"` read as missing, by column. A report states of
+    // the data what is not withheld, and holds in full what the next call
+    // takes as its argument, `na_strings_in` as `types`, so that they are
+    // taken before the texts are removed.
+    // spec: R8/class-system#values-withheld
+    let mut residues: Vec<(String, Vec<String>)> = Vec::new();
+    for r in &read.replaced {
+        let Some(text) = r.text.as_ref().filter(|_| r.why == Replacement::Residue) else {
+            continue;
+        };
+        let column = &header[r.column];
+        match residues.iter_mut().find(|(c, _)| c == column) {
+            Some((_, texts)) => texts.push(text.clone()),
+            None => residues.push((column.clone(), vec![text.clone()])),
+        }
+    }
+    read.withhold(specs, s.hidden);
+    let inference = rtemis_r8_io::message::inference_lines(header, &read, &s);
     // The kinds of the columns whose texts a message states.
     let forms: Vec<Option<&str>> = read
         .columns
@@ -569,10 +593,15 @@ fn read_to_list(
             _ => None,
         })
         .collect();
+    let mut withheld_types: Vec<Option<String>> = Vec::new();
     let types: Robj = if profile {
         let types: Vec<rtemis_r8::ir::FieldType> = (0..header.len())
             .map(|k| read.column_type(k, &specs[k]))
             .collect();
+        withheld_types.extend(
+            (types.iter().zip(specs))
+                .map(|(t, spec)| rtemis_r8_io::message::withheld_type(t, spec.sensitive, &s)),
+        );
         Raw::from_bytes(&rtemis_r8::record::encode_column_types(
             header.iter().map(String::as_str).zip(&types),
         ))
@@ -634,7 +663,10 @@ fn read_to_list(
     let cells: Robj = list!(
         column = strings(cells.len(), |i| Some(&header[cells[i].column])),
         row = cells.iter().map(|c| row(c.row)).collect::<Vec<_>>(),
-        text = strings(cells.len(), |i| Some(&cells[i].text))
+        found = cells
+            .iter()
+            .map(|c| rtemis_r8_io::message::found_text(&read, c, header, &s))
+            .collect::<Vec<_>>()
     )
     .into();
     let recoded = &read.recoded;
@@ -668,11 +700,14 @@ fn read_to_list(
     let replaced = &read.replaced;
     let values: Vec<Option<String>> = replaced
         .iter()
-        .map(|r| r.value.as_ref().map(value_text))
+        .map(|r| {
+            let withheld = || read.withheld_value(r).map(|kind| s.shown(&kind));
+            r.value.as_ref().map(value_text).or_else(withheld)
+        })
         .collect();
     let replaced: Robj = list!(
         column = strings(replaced.len(), |i| Some(&header[replaced[i].column])),
-        text = strings(replaced.len(), |i| Some(&replaced[i].text)),
+        text = strings(replaced.len(), |i| replaced[i].text.as_deref()),
         value = strings(replaced.len(), |i| values[i].as_deref()),
         cells = replaced.iter().map(|r| r.cells as f64).collect::<Vec<_>>(),
         first_row = replaced
@@ -722,22 +757,12 @@ fn read_to_list(
         fits = profiles
             .iter()
             .map(|p| p.fits.unwrap_or(f64::NAN))
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>(),
+        withheld_type = strings(profiles.len(), |i| {
+            withheld_types.get(i).and_then(|t| t.as_deref())
+        })
     )
     .into();
-    // The texts that `"smart"` read as missing, by column.
-    let mut residues: Vec<(String, Vec<String>)> = Vec::new();
-    for r in read
-        .replaced
-        .iter()
-        .filter(|r| r.why == Replacement::Residue)
-    {
-        let column = &header[r.column];
-        match residues.iter_mut().find(|(c, _)| c == column) {
-            Some((_, texts)) => texts.push(r.text.clone()),
-            None => residues.push((column.clone(), vec![r.text.clone()])),
-        }
-    }
     let na_strings_in: Robj = {
         let mut l = List::from_values(residues.iter().map(|(_, t)| Robj::from(t.clone())));
         l.set_names(residues.iter().map(|(c, _)| c.as_str()))?;

@@ -40,7 +40,7 @@ fn replaced(r: &Read) -> Vec<(String, Option<Scalar>, u64, Replacement)> {
     r.replaced
         .iter()
         .filter(|x| x.column == 0)
-        .map(|x| (x.text.clone(), x.value.clone(), x.cells, x.why))
+        .map(|x| (x.text.clone().unwrap(), x.value.clone(), x.cells, x.why))
         .collect()
 }
 

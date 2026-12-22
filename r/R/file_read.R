@@ -88,6 +88,20 @@
 #' is `of` `crp`, and [r8filter()] finds the cells by their texts:
 #' `r8filter(x, rule(crp.text == "<0.3"))`. A column `crp.text` of the file is an
 #' error, as is a closed type, which holds no column that it does not declare.
+#' `crp.text` is no column of the type, and holds no mark `sensitive`: a print shows
+#' the original texts of a column that the type marks.
+#'
+#' @section Values withheld:
+#' A column that the type marks `sensitive` ([column()]), and every column under
+#' `options(r8.show_values = FALSE)`, states none of its texts in a message, in the
+#' error of a read, and in the reports of [r8check_file()] and [r8infer()]. The texts
+#' of such a column that do not read are one row of `unread`, whose `text` is missing,
+#' with the number of their cells and the first row; those that `"smart"` read as
+#' missing, or as limits, are one row of `replaced` for each reason; the type of a
+#' factor states the number of its levels; and the error suggests no `recode_in`,
+#' which would write the texts. The texts that the call gives, such as those of
+#' `recode_in`, are stated. What the next call takes as its argument is kept in full:
+#' `types` and `na_strings_in` of [r8infer()], which the report does not print.
 #'
 #' @section Categorical columns:
 #' `categorical_text_max_levels` reads an inferred column of text, other than one of

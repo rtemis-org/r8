@@ -21,19 +21,3 @@
 io_fail <- function(.key, ..., data = list()) {
   r8_raise(io_record(.key, list(...)), data = data)
 } # /io_fail
-
-
-# %% quote_text ----
-#' Texts in quotes, cut where they are long
-#'
-#' @param x Character.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-quote_text <- function(x) {
-  long <- !is.na(x) & nchar(x) > 40L
-  x[long] <- paste0(substr(x[long], 1L, 37L), "...")
-  encodeString(x, quote = "\"")
-} # /quote_text

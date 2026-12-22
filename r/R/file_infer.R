@@ -92,7 +92,10 @@ limits <- function(..., below = NULL, above = NULL) {
 #'   cells that fit, and its distinct values;
 #'   `replaced`, a table of the texts read as missing cells or as other values;
 #'   `unread`, a table of the texts that do not read; and `na_strings_in`, by column,
-#'   the texts that `"smart"` made missing.
+#'   the texts that `"smart"` made missing. `types` and `na_strings_in`, which the
+#'   next call takes as its arguments, hold levels and texts of the data also where
+#'   the option `r8.show_values` withholds them from the report's print (section
+#'   "Values withheld" of [r8read_table()]).
 #'
 #' @examples
 #' raw <- data.frame(
