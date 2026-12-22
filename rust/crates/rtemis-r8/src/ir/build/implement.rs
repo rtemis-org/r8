@@ -85,7 +85,9 @@ pub enum Implemented {
 /// has one source, and a method of another package's generic is of one R8
 /// type, whose namespace the declaring code owns, and takes the generic's
 /// formals. The impl of a trait checks its method and its types where it is
-/// built.
+/// built, and the source and the function of a conversion are checked where it
+/// is declared. The result claims no namespace: the host claims it for the
+/// declaring package where it registers the method.
 /// spec: R8/class-system#generics-and-methods-in-r
 pub fn implement(spec: &ImplementSpec, lookup: &dyn TypeLookup) -> Result<Implemented, DeclError> {
     let refuse = |m: ArgumentRefusal| refused("", m);
@@ -137,13 +139,11 @@ pub fn implement(spec: &ImplementSpec, lookup: &dyn TypeLookup) -> Result<Implem
         };
         return Err(refuse(m.into()));
     }
-    // A primitive that states no formals fits any.
-    if let GenericIdentity::R(f) = generic
-        && let Some(formals) = &f.formals
-    {
-        let formals: Vec<&str> = formals.iter().map(String::as_str).collect();
-        check_formals(&spec.method, &formals, &name).map_err(refuse)?;
-    }
+    let formals: Option<Vec<&str>> = match generic {
+        GenericIdentity::R(f) => (f.formals.as_ref()).map(|n| n.iter().map(|n| &**n).collect()),
+        _ => None,
+    };
+    check_formals(&spec.method, formals.as_deref(), &name).map_err(refuse)?;
     Ok(Implemented::S3Method {
         name,
         package,
@@ -220,14 +220,14 @@ mod tests {
             "implement_type_invalid",
         ),
         (
+            |s| s.generic = ImplementGeneric::Generic(GenericIdentity::NotFunction),
+            "implement_generic_invalid",
+        ),
+        (
             |s| s.types = vec![(Some("x".into()), gbm())],
             "s3_method_types",
         ),
         (|s| s.types.push((None, gbm())), "s3_method_types"),
-        (
-            |s| s.generic = ImplementGeneric::Generic(GenericIdentity::NotFunction),
-            "implement_generic_invalid",
-        ),
         (|s| s.generic = describe(), "generic_trait_unregistered"),
         (|s| s.generic = s4_generic(), "implement_generic_s4"),
         (
@@ -259,6 +259,25 @@ mod tests {
     }
 
     #[test]
+    fn the_first_refused_part_gives_the_refusal() {
+        for (i, (first, code)) in REFUSED.iter().enumerate() {
+            for (second, other) in &REFUSED[i + 1..] {
+                // A generic of R8 takes a return type and several types.
+                if *other == "generic_trait_unregistered"
+                    && ["method_return_type", "s3_method_types"].contains(code)
+                {
+                    continue;
+                }
+                let mut s = fit();
+                second(&mut s);
+                first(&mut s);
+                let e = implement(&s, &NoLookup).unwrap_err();
+                assert_eq!(e.code, *code, "before {other}");
+            }
+        }
+    }
+
+    #[test]
     fn a_method_of_an_s3_generic_takes_its_formals() {
         let of = |s: &ImplementSpec| implement(s, &NoLookup).unwrap();
         let method = |package: Option<&str>| Implemented::S3Method {
@@ -277,6 +296,13 @@ mod tests {
         };
         f.formals = None;
         assert_eq!(of(&s), method(Some("stats")));
+        for (f, code) in [
+            (Some(ImplFunction::Other), "method_not_function"),
+            (by("x,i=arg(T)"), "method_param_typed"),
+        ] {
+            s.method = f.unwrap();
+            assert_eq!(implement(&s, &NoLookup).unwrap_err().code, code);
+        }
     }
 
     #[test]

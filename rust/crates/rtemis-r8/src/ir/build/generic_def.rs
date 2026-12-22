@@ -40,8 +40,9 @@ pub struct GenericSpec<'p, V> {
 
 /// `(name, namespace, registry) -> qualified name and method`: the name of the
 /// trait of the generic that a call declares and that of its method, or the
-/// refusal of the first: a text that is no name, a namespace that the code
-/// does not declare into, and another generic of the same trait. The trait of
+/// refusal of the first: a text that is no name, a name that R8 holds, a
+/// namespace that the code does not declare into, and another generic, or a
+/// trait, that holds the name of the generic's trait. The trait of
 /// `f` is `f`, and that of a replacement generic `f<-` is `with_f`, the
 /// method's identifier in the hosts other than R. A host checks these before it
 /// evaluates the parameters, as [`super::check_trait()`] states.
@@ -58,6 +59,10 @@ pub fn check_generic(
     };
     let of_name = |e| DeclError::of_name("/name", e);
     let method = MethodName::new(name).map_err(of_name)?;
+    if reserved_method(name) == Some(None) {
+        let name = name.to_string();
+        return Err(refused("/name", GenericNameReserved { name }));
+    }
     let qname = QualifiedName {
         namespace: namespace.check()?,
         name: Name::new(method.host_identifier()).map_err(of_name)?,
@@ -70,7 +75,7 @@ pub fn check_generic(
 /// a generic's trait, or each refusal of the first part that has one, in the
 /// order of the parts: the name and the namespace ([`check_generic()`]), the
 /// call's arguments ([`super::check_method`]), the last parameter of a
-/// replacement generic, a name that R8 or a package holds, the arguments
+/// replacement generic, a name that a package holds, the arguments
 /// dispatched on, a masked function, and the types of the parameters. The
 /// registry checks the declaration as a whole.
 /// spec: R8/class-system#generics-and-methods-in-r
@@ -88,9 +93,6 @@ pub fn generic_def<'a, V: Access<'a>>(
     let replacement = method.is_replacement();
     if replacement && (names.len() < 2 || names.last() != Some(&"value")) {
         return Err(at("/params")(ReplacementGenericParams { name }.into()));
-    }
-    if reserved_method(&name) == Some(None) {
-        return Err(at("/name")(GenericNameReserved { name }.into()));
     }
     if let Some(ExistingFunction { package, function }) = spec.existing {
         return Err(at("/name")(match function.kind {
@@ -189,6 +191,11 @@ mod tests {
             "/name",
         ),
         (
+            |s| s.name = Some("levels<-".into()),
+            "generic_name_reserved",
+            "/name",
+        ),
+        (
             |s| s.namespace.owner = Some("other".into()),
             "namespace_owned",
             "",
@@ -209,17 +216,9 @@ mod tests {
             "/return_type",
         ),
         (
-            |s| *s = setter(method([bare("x"), bare("y")])),
+            |s| s.name = Some("level<-".into()),
             "replacement_generic_params",
             "/params",
-        ),
-        (
-            |s| {
-                *s = setter(method([bare("x"), bare("value")]));
-                s.name = Some("levels<-".into());
-            },
-            "generic_name_reserved",
-            "/name",
         ),
         (
             |s| s.existing = existing(s3(), Some(&["x"])),
@@ -250,6 +249,18 @@ mod tests {
             let mut s = describe();
             change(&mut s);
             assert_eq!(refusal(s, &NoLookup), (code, path.into()));
+        }
+    }
+
+    #[test]
+    fn the_first_refused_part_gives_the_refusal() {
+        for (i, (first, code, _)) in REFUSED.iter().enumerate() {
+            for (second, other, _) in &REFUSED[i + 1..] {
+                let mut s = describe();
+                second(&mut s);
+                first(&mut s);
+                assert_eq!(refusal(s, &NoLookup).0, *code, "before {other}");
+            }
         }
     }
 
@@ -312,7 +323,8 @@ mod tests {
             let mut def = generic_def(s, Observed::R, &NoLookup).unwrap().decl;
             def.generic = generic;
             let out = registry.declare_trait_for(&ns, "demo", def).unwrap();
-            out.refusal(&RSyntax).map(|d| d.code)
+            let refusal = out.refusal(&RSyntax)?;
+            Some((refusal.code, refusal.headline))
         };
         let named = || GenericSpec {
             name: Some("with_level".into()),
@@ -321,9 +333,23 @@ mod tests {
         let level = setter(method([bare("x"), bare("value")]));
         assert_eq!(code(level, true), None);
         let held = code(named(), false);
-        assert_eq!(held.as_deref(), Some("trait_name_taken"));
+        assert_eq!(held.unwrap().0, "trait_name_taken");
         let held = code(named(), true);
-        assert_eq!(held.as_deref(), Some("generic_trait_taken"));
+        assert_eq!(held.unwrap().0, "generic_trait_taken");
+        // Nor does a replacement generic take the name of a trait.
+        let mut other = named();
+        other.name = Some("with_size".into());
+        assert_eq!(code(other, false), None);
+        let size = GenericSpec {
+            name: Some("size<-".into()),
+            ..setter(method([bare("x"), bare("value")]))
+        };
+        let (held, text) = code(size, true).unwrap();
+        assert_eq!(held, "generic_trait_taken");
+        assert!(
+            text.contains("The trait `demo::with_size` is declared"),
+            "{text}"
+        );
     }
 
     #[test]

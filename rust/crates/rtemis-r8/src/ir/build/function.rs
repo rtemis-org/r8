@@ -455,6 +455,10 @@ pub(super) mod tests {
             let later = after.iter().any(|p| path.starts_with(p));
             assert_eq!(before, (!later).then_some(code));
         }
+        let mut s = clip();
+        s.masked = Some("if".into());
+        let text = built(s).unwrap_err()[0].message_in(&RSyntax);
+        assert!(text.contains("where the typed function `"), "{text}");
     }
 
     #[test]

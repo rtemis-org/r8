@@ -328,6 +328,7 @@ mod tests {
         for (package, name, refused) in [
             ("base", "$", GenericRefused::Read),
             ("base", "[[<-", GenericRefused::Write),
+            ("base", "@<-", GenericRefused::Write),
             ("base", "==", GenericRefused::Equality),
             ("base", "<", GenericRefused::Order),
             ("base", "+", GenericRefused::Operator),

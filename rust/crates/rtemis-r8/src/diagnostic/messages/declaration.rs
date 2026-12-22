@@ -49,15 +49,22 @@ messages! {
     GenericTraitTaken = "generic_trait_taken" {
         /// The generic declared.
         method: String,
-        /// The generic that holds the trait.
-        other: String,
+        /// The generic that holds the trait; `None` for a trait of its own.
+        other: Option<String>,
         /// The trait's qualified name.
         qname: String,
     }
-    |m, s| format!(
-        "The generics `{}` and `{}` share the trait `{}`: the trait of a replacement generic `f<-` is `with_f`; name the generic otherwise.",
-        m.method, m.other, m.qname
-    );
+    |m, s| {
+        let held = match &m.other {
+            Some(other) => {
+                format!("The generics `{}` and `{other}` share the trait `{}`", m.method, m.qname)
+            }
+            None => format!("The trait `{}` is declared, and the generic `{}` takes its name", m.qname, m.method),
+        };
+        format!(
+            "{held}: the trait of a replacement generic `f<-` is `with_f`; name the generic otherwise."
+        )
+    };
 
     /// A method of a generic of another package is declared outside the
     /// namespace of its type.

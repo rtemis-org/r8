@@ -138,7 +138,7 @@ const fn refused(package: &'static str, name: &'static str, why: GenericRefused)
 /// conversions, and those that follow `dim()`. The binding compares the
 /// function given with each.
 /// spec: R8/class-system#r-familiar-layer
-pub const KNOWN_FUNCTIONS: [KnownFunction; 41] = [
+pub const KNOWN_FUNCTIONS: [KnownFunction; 42] = [
     method("base", "format", "R8::Display"),
     method("R8", "format_line", "R8::Display"),
     method("utils", "str", "R8::Debug"),
@@ -151,6 +151,7 @@ pub const KNOWN_FUNCTIONS: [KnownFunction; 41] = [
     refused("base", "$<-", GenericRefused::Write),
     refused("base", "[[<-", GenericRefused::Write),
     refused("base", "[<-", GenericRefused::Write),
+    refused("base", "@<-", GenericRefused::Write),
     refused("base", "names<-", GenericRefused::Write),
     refused("base", "length<-", GenericRefused::Write),
     refused("base", "dim<-", GenericRefused::Write),

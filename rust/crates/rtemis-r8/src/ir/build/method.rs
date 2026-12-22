@@ -182,7 +182,7 @@ pub(super) fn check<'p, V>(
         description: String::new(),
     };
     if let Some(f) = &spec.default_impl {
-        check_formals(f, &checked.formals(), "the default implementation")
+        check_formals(f, Some(&checked.formals()), "the default implementation")
             .map_err(at("/default_impl"))?;
     }
     let TextSpec::Text(description) = &spec.description else {
@@ -217,9 +217,10 @@ pub fn check_method<V>(spec: &MethodSpec<'_, V>, observed: Observed) -> Result<(
 /// The check that the function `f` takes the parameters `formals` of the
 /// method `label`: the same names in the same order, and after them, where
 /// the method takes `...`, any of its own, none of them declared by `arg()`.
+/// Without `formals`, those of a primitive that states none, any names fit.
 pub(super) fn check_formals(
     f: &ImplFunction,
-    formals: &[&str],
+    formals: Option<&[&str]>,
     label: &str,
 ) -> Result<(), ArgumentRefusal> {
     let label = label.to_string();
@@ -231,7 +232,9 @@ pub(super) fn check_formals(
         return Err(MethodParamTyped { label, a }.into());
     }
     let names: Vec<&str> = own.iter().map(|f| f.name.as_str()).collect();
-    if !formals_fit(&names, formals) {
+    if let Some(formals) = formals
+        && !formals_fit(&names, formals)
+    {
         return Err(MethodFormals {
             label,
             dots: formals.contains(&"..."),

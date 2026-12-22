@@ -65,27 +65,28 @@ pub struct ExistingFunction {
 
 /// `(name, method, registry) -> nothing, or refusal`: the check that no other
 /// generic's trait holds the name of a trait, or of the trait of the generic
-/// `method`: the trait of a replacement generic `f<-` is `with_f`.
+/// `method`, and that no trait holds the name of a replacement generic's: the
+/// trait of `f<-` is `with_f`, a name that its call does not state.
 /// spec: R8/class-system#generics-and-methods-in-r
 pub(crate) fn held_by_generic(
     qname: &QualifiedName,
     method: Option<&MethodName>,
     lookup: &dyn TypeLookup,
 ) -> Result<(), DeclError> {
-    let held = lookup.trait_of(qname).filter(|t| t.generic);
-    let Some(held) = held.and_then(|t| t.methods.first()).map(|m| &m.name) else {
+    let Some(held) = lookup.trait_of(qname) else {
         return Ok(());
     };
-    let refusal: ArgumentRefusal = match method {
-        None if held.is_replacement() => TraitNameTaken {
+    let held = (held.methods.first().filter(|_| held.generic)).map(|m| &m.name);
+    let refusal: ArgumentRefusal = match (method, held) {
+        (None, Some(held)) if held.is_replacement() => TraitNameTaken {
             namespace: qname.namespace.to_string(),
             name: qname.name.to_string(),
             held_method: held.to_string(),
         }
         .into(),
-        Some(m) if m != held => GenericTraitTaken {
+        (Some(m), held) if held.map_or(m.is_replacement(), |h| h != m) => GenericTraitTaken {
             method: m.to_string(),
-            other: held.to_string(),
+            other: held.map(ToString::to_string),
             qname: qname.to_string(),
         }
         .into(),
@@ -210,7 +211,7 @@ fn trait_method<'a, V: Access<'a>>(
     let bind = match given.existing {
         Some(existing) => {
             let typed = spec.return_type.is_some();
-            check_mapped(name, existing.package, &params, dispatch.len(), typed).map_err(at)?;
+            check_mapped(name, existing.package, &params, &dispatch, typed).map_err(at)?;
             Instruction::MapGeneric {
                 dispatch: dispatch.clone(),
             }
@@ -273,17 +274,17 @@ fn check_existing<V>(
 
 /// The check that `method`, an S3 method of an existing generic of `package`,
 /// declares what that generic can do: it dispatches on its first argument,
-/// one of `arity`, and checks neither an argument nor a value, so that no
+/// the one of `dispatch`, and checks neither an argument nor a value, so that no
 /// parameter has a type or a default, and no return type is declared
 /// (`returns`).
 fn check_mapped<V>(
     method: String,
     package: String,
     params: &Checked<'_, V>,
-    arity: usize,
+    dispatch: &[String],
     returns: bool,
 ) -> Result<(), ArgumentRefusal> {
-    if arity > 1 {
+    if dispatch != &params.names()[..1] {
         return Err(S3MethodDispatch { m: method, package }.into());
     }
     let given = params.first_given();
@@ -727,6 +728,7 @@ pub(super) mod tests {
         }
         let closed = |m: &mut Method| *m = method([bare("x"), ParamSpec::Closed, bare("n")]);
         let both = |m: &mut Method| m.dispatch = on(&["x", "y"]);
+        let second = |m: &mut Method| m.dispatch = on(&["y"]);
         let returns = |m: &mut Method| m.return_type = Some(ReturnSpec::SelfType);
         let digits = |m: &mut Method| *m = method([bare("x"), typed("digits", None)]);
         for (s, code) in [
@@ -737,6 +739,7 @@ pub(super) mod tests {
             (of(s3(), Some(&["x", "y"]), same), "s3_method_formals"),
             (of(s3(), None, closed), "s3_method_boundary"),
             (of(s3(), None, both), "s3_method_dispatch"),
+            (of(s3(), None, second), "s3_method_dispatch"),
             (of(s3(), None, returns), "s3_method_typed"),
             (of(s3(), None, digits), "s3_method_typed"),
         ] {
