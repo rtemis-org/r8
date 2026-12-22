@@ -452,7 +452,11 @@ test_that("a factor's levels are withheld in a dry run and beside a stated type"
   columns <- as.data.frame(d$columns)
   expect_identical(columns$change, "retyped")
   expect_identical(columns$type_to, "factor of 2 levels")
-  expect_match(format(d), "retyped +factor \\(2 levels\\)", all = FALSE)
+  expect_match(
+    format(d),
+    "retyped.*factor of 2 levels or NA .+ factor of 2 levels ",
+    all = FALSE
+  )
   expect_no_match(paste(format(d), collapse = ""), "zq3\", \"zq4\"}")
 })
 

@@ -424,7 +424,7 @@ test_that("R's NA is the missing value of a factor type", {
   expect_silent(expect_identical(f(NA), na))
   expect_identical(f(), na)
   g <- declare_in("fac11", {
-    new_function("g", function(n = arg(type_integer())) NA, returns = G)
+    new_function("g", function(n = arg(type_integer())) NA, return_type = G)
   })
   expect_silent(expect_identical(g(1L), na))
   # A column of a table.
@@ -437,14 +437,14 @@ test_that("R's NA is the missing value of a factor type", {
   T <- declare_in("fac11", {
     new_struct("T", fields = list(f = type_factor(levels = c("I", "II"))))
   })
-  e <- refuses(T(f = NA), "value_problems")
+  e <- expect_error(T(f = NA), class = "r8_error_value_problems")
   expect_identical(e[["problems"]][["code"]], "na_value")
-  e <- refuses(T(f = c(NA, NA)), "value_problems")
+  e <- expect_error(T(f = c(NA, NA)), class = "r8_error_value_problems")
   expect_identical(e[["problems"]][["code"]], "na_value")
   O <- declare_in("fac11", {
     new_struct("O", fields = list(f = type_factor_open(na = TRUE)))
   })
-  e <- refuses(O(f = NA), "value_problems")
+  e <- expect_error(O(f = NA), class = "r8_error_value_problems")
   expect_identical(e[["problems"]][["code"]], "type_mismatch")
 })
 
