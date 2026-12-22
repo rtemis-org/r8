@@ -1675,7 +1675,7 @@ OWN_FUNCTIONS <- list(
 declare_own <- function(ns) {
   # The functions through which a body in Rust calls the typed functions of an
   # expression, the progress hook, R8's lines, the facts of the console that
-  # draws the progress line, and R8's plan of a run.
+  # draws the progress line, R8's plan of a run, and the classes of an object.
   r8_register_callers(list(
     call = call_typed_function,
     settle = call_failure,
@@ -1685,7 +1685,8 @@ declare_own <- function(ns) {
     inform = r8_inform,
     unwound = progress_unwound,
     console = progress_console,
-    plan = plan_of
+    plan = plan_of,
+    facts = dispatch_facts
   ))
   declared <- character()
   for (export in names(OWN_FUNCTIONS)) {

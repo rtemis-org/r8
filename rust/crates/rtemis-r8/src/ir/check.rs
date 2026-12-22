@@ -2176,7 +2176,10 @@ pub fn ambiguity_error(
     path_of: &dyn Fn(&super::decl::ImplDef) -> String,
 ) -> DeclError {
     let (x, y) = (impls[a.first], impls[a.second]);
-    let arity = a.meet.len();
+    let Some(meet) = &a.meet else {
+        return super::dispatch::conflict_error(x, y, &path_of(x));
+    };
+    let arity = meet.len();
     let positions = |i| {
         super::dispatch::positions(i, arity)
             .into_iter()
@@ -2189,7 +2192,7 @@ pub fn ambiguity_error(
             r#trait: x.r#trait.to_string(),
             first: positions(x),
             second: positions(y),
-            meet: a.meet.clone(),
+            meet: meet.clone(),
         },
     )
 }

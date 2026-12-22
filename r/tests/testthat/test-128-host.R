@@ -657,13 +657,17 @@ test_that("r8method() and r8next_impl() name a class with its package, and the r
     # No impl on a class of the name.
     expect_no_match(refusal("generic_method_missing"), "host_class")
     p <- host_class("hcframe", package = "hckp")
-    implement(describe, p) <- function(x) "p"
+    declare_in("hckp", {
+      implement(describe, p) <- function(x) "p"
+    })
     expect_identical(r8method(describe, p)(1), "p")
     named <- "host_class(\"hcframe\", package = \"hckp\")"
     expect_match(refusal("generic_method_missing"), named, fixed = TRUE)
     # Two packages: each function is kept, and the refusal names both.
     q <- host_class("hcframe", package = "hckq")
-    implement(describe, q) <- function(x) "q"
+    declare_in("hckq", {
+      implement(describe, q) <- function(x) "q"
+    })
     expect_identical(r8method(describe, p)(1), "p")
     expect_identical(r8method(describe, q)(1), "q")
     both <- paste0(named, ", host_class(\"hcframe\", package = \"hckq\")")
@@ -692,12 +696,17 @@ test_that("two packages' classes of one name keep their methods, and a call that
     x <- structure(1, class = "hcframe3")
     p <- host_class("hcframe3", package = "hckp")
     q <- host_class("hcframe3", package = "hckq")
-    # An exact lookup of a conversion, and a value that fits two.
+    # Each package declares the impls on its own class. An exact lookup of a
+    # conversion finds one, and a value that fits two is refused.
     Target <- new_struct("Target", fields = list(from = type_character()))
     as_target <- r8converter(Target)
-    implement(as_target, p) <- function(x) Target(from = "p")
+    declare_in("hckp", {
+      implement(as_target, p) <- function(x) Target(from = "p")
+    })
     expect_identical(r8convert(x, Target)$from, "p")
-    implement(as_target, q) <- function(x) Target(from = "q")
+    declare_in("hckq", {
+      implement(as_target, q) <- function(x) Target(from = "q")
+    })
     e <- expect_error(
       r8convert(x, Target),
       class = "r8_error_dispatch_ambiguous"
@@ -726,8 +735,14 @@ test_that("two packages' classes of one name keep their methods, and a call that
     whole <- function(text) {
       c(named, size = function(x) text, rev = function(x) text)
     }
-    impl(Sized, target = p, methods = whole("p"))
-    impl(Sized, target = q, methods = named)
+    declare_in(
+      "hckp",
+      impl(Sized, target = p, methods = whole("p"))
+    )
+    declare_in(
+      "hckq",
+      impl(Sized, target = q, methods = named)
+    )
     e <- expect_error(
       r8method(Sized@size, "hcframe3"),
       class = "r8_error_generic_method_missing"
@@ -739,20 +754,105 @@ test_that("two packages' classes of one name keep their methods, and a call that
     expect_identical(rev(x), "p")
     Sized <- sized("other default")
     expect_identical(rev(x), "p")
-    impl(Sized, target = q, methods = whole("q"))
+    declare_in(
+      "hckq",
+      impl(Sized, target = q, methods = whole("q"))
+    )
     expect_identical(rev(x), "q")
     # The impl that omits the method leaves the other's.
-    impl(Sized, target = p, methods = named)
+    declare_in(
+      "hckp",
+      impl(Sized, target = p, methods = named)
+    )
     expect_identical(rev(x), "q")
     # Of two others, the one registered last stays.
     r <- host_class("hcframe3", package = "hckr")
-    impl(Sized, target = r, methods = whole("r"))
-    impl(Sized, target = q, methods = whole("q again"))
-    impl(Sized, target = p, methods = named)
+    declare_in(
+      "hckr",
+      impl(Sized, target = r, methods = whole("r"))
+    )
+    declare_in(
+      "hckq",
+      impl(Sized, target = q, methods = whole("q again"))
+    )
+    declare_in(
+      "hckp",
+      impl(Sized, target = p, methods = named)
+    )
     expect_identical(rev(x), "q again")
-    impl(Sized, target = q, methods = named)
-    impl(Sized, target = r, methods = named)
+    declare_in(
+      "hckq",
+      impl(Sized, target = q, methods = named)
+    )
+    declare_in(
+      "hckr",
+      impl(Sized, target = r, methods = named)
+    )
     expect_identical(rev(x), "other default")
+  })
+})
+
+test_that("a second impl on an S3 class of one name in a namespace is refused", {
+  declare_in("hck5", {
+    f <- generic("f", params(x))
+    implement(f, host_class("hcframe5", package = "hckp")) <- function(x) "p"
+    e <- expect_error(
+      implement(f, host_class("hcframe5", package = "hckq")) <- function(x) "q",
+      class = "r8_error_declaration_failed"
+    )
+    expect_match(conditionMessage(e), "of the package `hckp`", fixed = TRUE)
+    expect_error(
+      implement(f, "hcframe5") <- function(x) "none",
+      "impls_conflict",
+      class = "r8_error_declaration_failed"
+    )
+    # The refused impls leave the first.
+    x <- structure(1, class = "hcframe5")
+    expect_identical(f(x), "p")
+    implement(f, host_class("hcframe5", package = "hckp")) <- function(x) "p2"
+    expect_identical(f(x), "p2")
+  })
+})
+
+test_that("an S4 class is matched by its package, and an S3 class by its name", {
+  skip_if_not_installed("Matrix")
+  declare_in("hck6", {
+    s4 <- host_class("dgCMatrix", package = "Matrix", system = "s4")
+    m <- Matrix::sparseMatrix(i = 1:2, j = 1:2, x = c(1, 2))
+    s3 <- structure(list(), class = "dgCMatrix")
+    only <- generic("only", params(x))
+    implement(only, s4) <- function(x) "S4"
+    expect_identical(only(m), "S4")
+    expect_error(only(s3), class = "r8_error_method_missing")
+    # The S4 class is nearer than the S3 class of its name.
+    both <- generic("both", params(x))
+    implement(both, "dgCMatrix") <- function(x) "S3"
+    implement(both, s4) <- function(x) paste("S4,", r8next_impl())
+    expect_identical(both(m), "S4, S3")
+    expect_identical(both(s3), "S3")
+    Held <- new_struct("Held", fields = list(m = optional(s4)))
+    expect_identical(Held(m = m)$m, m)
+    e <- expect_error(Held(m = s3), class = "r8_error_value_problems")
+    expect_match(conditionMessage(e), "`Matrix`", fixed = TRUE)
+  })
+})
+
+test_that("an object whose S4 class is removed has its own class alone", {
+  skip_if_not_installed("Matrix")
+  methods::setClass(
+    "HcGone",
+    representation(n = "numeric"),
+    where = globalenv()
+  )
+  x <- methods::new("HcGone", n = 1)
+  methods::removeClass("HcGone", where = globalenv())
+  declare_in("hck8", {
+    f <- generic("f", params(x))
+    implement(
+      f,
+      host_class("dgCMatrix", package = "Matrix", system = "s4")
+    ) <- function(x) "dgC"
+    expect_error(f(x), class = "r8_error_method_missing")
   })
 })
 

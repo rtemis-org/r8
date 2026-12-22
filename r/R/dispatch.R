@@ -285,18 +285,76 @@ IMPLICIT_CLASSES <- c(
 #' @param x An object.
 #'
 #' @return For an object with a class attribute, an S4 object, or a language
-#'   object, its class vector as `.class2()` gives it; for another, a list of
-#'   `typeof`, its type, and `dims`, the number of elements of its `dim`, from
-#'   which the core decides its base kind.
+#'   object, its class vector as `.class2()` gives it, and `s4_facts()` for an
+#'   S4 object; for another, a list of `typeof`, its type, and `dims`, the
+#'   number of elements of its `dim`, from which the core decides its base kind.
 #'
 #' @keywords internal
 #' @noRd
 dispatch_facts <- function(x) {
-  if (is.object(x) || isS4(x) || is.language(x)) {
+  if (isS4(x)) {
+    return(s4_facts(x))
+  }
+  if (is.object(x) || is.language(x)) {
     return(.class2(x))
   }
   list(typeof = typeof(x), dims = length(dim(x)))
 } # /R8::dispatch_facts
+
+
+# %% s4_facts ----
+#' The classes of an S4 object and the packages that define them
+#'
+#' The class attribute of the object states its own class and package, by which
+#' `methods::getClassDef()` finds the definition: a name without the package
+#' gives the class that R caches under the name, of whichever package, as
+#' `.class2()` does. The definition holds the package of each class that the
+#' class extends, and the class and the package for which it was recorded.
+#'
+#' @param x An S4 object.
+#'
+#' @return Character: The class vector, whose attribute `package` holds a
+#'   package for each class, `""` for every class of an object that states no
+#'   package. An object whose class R does not find has its own class alone.
+#'
+#' @keywords internal
+#' @noRd
+s4_facts <- function(x) {
+  class <- attr(x, "class", exact = TRUE)
+  own <- attr(class, "package", exact = TRUE)
+  if (is.null(own)) {
+    classes <- .class2(x)
+    return(structure(classes, package = rep("", length(classes))))
+  }
+  def <- tryCatch(
+    suppressMessages(methods::getClassDef(class)),
+    error = function(e) NULL
+  )
+  if (is.null(def)) {
+    return(structure(as.character(class), package = own))
+  }
+  # The classes of a conditional `setIs()` are left out, as `.class2()` does.
+  extended <- methods::extends(def, maybe = FALSE)[-1L]
+  # `setClassUnion()` writes the union into the class that R caches under each
+  # member's name, of whichever package. Each extension states the class that it
+  # was recorded for, and one recorded for another package's is left out.
+  extended <- extended[vapply(
+    def@contains[extended],
+    function(e) {
+      identical(attr(e@subClass, "package", exact = TRUE) %||% own, own)
+    },
+    NA
+  )]
+  packages <- vapply(
+    def@contains[extended],
+    function(e) attr(e@superClass, "package", exact = TRUE) %||% "",
+    ""
+  )
+  structure(
+    c(as.character(class), extended),
+    package = c(own, unname(packages))
+  )
+} # /R8::s4_facts
 
 
 # %% dispatch_args ----
@@ -394,12 +452,14 @@ dispatch_args <- function(args) {
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
-#' @param package Character: The package that defines the class. Left out,
-#'   the class matches the same objects, since a field and a dispatched
-#'   position read the class vector alone; `package` decides which package
-#'   may declare an impl on the class (the package it names may, beside the
-#'   package of the generic or trait), and appears where R8 prints the class.
-#'   Required for an S4 class; not taken by an implicit class.
+#' @param package Character: The package that defines the class. It decides
+#'   which package may declare an impl on the class (the package it names may,
+#'   beside the package of the generic or trait), and appears where R8 prints
+#'   the class. Required for an S4 class, which an object of the class of that
+#'   package matches, or of a class that extends it. An object states no
+#'   package of its S3 class: a field and a dispatched position match an S3
+#'   class by its name, and a second impl on a class of the same name is
+#'   refused. Not taken by an implicit class.
 #' @param system Character: The class system. Left out, an S3 class, or the
 #'   implicit class of one of the names below. `"s3"`: a name in an object's
 #'   `class` attribute. `"implicit"`: a name that `.class2()` derives from
@@ -409,7 +469,13 @@ dispatch_args <- function(args) {
 #'   `environment`, `name`, or `call`; a string naming one of these is
 #'   implicit, and `"s3"` given with one is refused. `"s4"`: a class defined
 #'   with `methods::setClass()`, which requires `package`; `r8register()`
-#'   checks at load that the package defines an S4 class of that name.
+#'   checks at load that the package defines an S4 class of that name. Where
+#'   `pkgload::load_all()` loads two packages that each define a class of one
+#'   name, R may record the wrong one as the class of an object or as the class
+#'   that a subclass extends. R's own S3 dispatch keeps the superclasses of an
+#'   S4 class by its name alone, so an S3 generic called on an object of the
+#'   second class of a name may look for the methods of the first one's
+#'   superclasses.
 #'   `"s7"`: a class of `S7::new_class()`, with `package` the package that
 #'   defines it, or `""` for a class defined outside a package; an S7 class
 #'   object given as `class` names its own name and package.
@@ -862,14 +928,16 @@ refuse_ambiguous <- function(r, trait_name, method, types, above) {
 #'
 #' Lists the pairs of registered impls of a generic or trait that are each
 #' more specific in one dispatched position, with no impl at their meet, the
-#' tuple whose impl disambiguates them. A package's tests call it to check that
+#' tuple whose impl disambiguates them, and the pairs on S3 classes of one name
+#' in two packages, which no call can tell apart. A package's tests call it to check that
 #' its impls, with those of the packages it uses, leave no call ambiguous.
 #'
 #' @param x A generic of class `r8_generic`, or a trait object.
 #'
 #' @return A data frame with one row per pair: `first` and `second`, the two
 #'   impls' tuples, `meet`, the tuple to implement, each written as
-#'   `"(ns::A, ns::B)"`, and `namespaces`, the namespaces that declare them.
+#'   `"(ns::A, ns::B)"`, `NA` for two classes of one name, and `namespaces`, the
+#'   namespaces that declare them.
 #'   Zero rows when no call is ambiguous.
 #'
 #' @examples

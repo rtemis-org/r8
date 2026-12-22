@@ -577,7 +577,7 @@ impl<'a> Access<'a> for View<'a> {
     fn semi_structured(self) -> Read<SemiNode<'a, Self>> {
         Err(self.mismatch("a JSON value"))
     }
-    fn host_class(self, _host: &str, _class: &str) -> Read<()> {
+    fn host_class(self, _host: &str, _class: &str, _package: Option<&str>) -> Read<()> {
         Err(self.mismatch("an object of the host"))
     }
 

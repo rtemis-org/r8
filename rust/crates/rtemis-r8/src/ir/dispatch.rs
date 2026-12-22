@@ -379,6 +379,66 @@ enum Order {
     Apart,
 }
 
+/// Whether every object that one of the types takes the other takes: one type,
+/// or two host classes that a call cannot tell apart, of one name and class
+/// system, since an object states the package of an S4 class alone.
+/// spec: R8/class-system#host-classes
+fn one_position(a: &TypeRef, b: &TypeRef) -> bool {
+    match (a, b) {
+        (
+            TypeRef::HostClass {
+                host: hx,
+                class: x,
+                system: sx,
+                ..
+            },
+            TypeRef::HostClass {
+                host: hy,
+                class: y,
+                system: sy,
+                ..
+            },
+        ) if *sx != ClassSystem::S4 => hx == hy && x == y && sx == sy,
+        _ => a == b,
+    }
+}
+
+/// `true` when two impls of one trait are for two tuples that no call tells
+/// apart ([`one_position()`]), such as two S3 classes of one name with
+/// different packages.
+pub fn indistinct(a: &ImplDef, b: &ImplDef) -> bool {
+    a.r#trait == b.r#trait
+        && a.type_args.len() == b.type_args.len()
+        && !same_tuple(a, b)
+        && std::iter::once((&a.target, &b.target))
+            .chain(a.type_args.iter().zip(&b.type_args))
+            .all(|(x, y)| one_position(x, y))
+}
+
+/// The refusal of the impl `imp` at `path`, for a tuple that no call tells
+/// apart from that of `other` ([`indistinct()`]).
+pub fn conflict_error(imp: &ImplDef, other: &ImplDef, path: &str) -> DeclError {
+    let packages = std::iter::once((&imp.target, &other.target))
+        .chain(imp.type_args.iter().zip(&other.type_args))
+        .find_map(|(x, y)| match (x, y) {
+            (
+                TypeRef::HostClass { class, package, .. },
+                TypeRef::HostClass { package: held, .. },
+            ) if package != held => Some((class.clone(), package.clone(), held.clone())),
+            _ => None,
+        });
+    let (class, package, held) = packages.unwrap_or_default();
+    DeclError::of_kind(
+        path,
+        K::ImplsConflict {
+            r#trait: imp.r#trait.to_string(),
+            class,
+            package,
+            held,
+        },
+    )
+}
+
 fn order(lookup: &dyn TypeLookup, a: &TypeRef, b: &TypeRef) -> Order {
     use TypeRef::{Any, Base, HostClass, Named};
     match (a, b) {
@@ -414,6 +474,8 @@ fn order(lookup: &dyn TypeLookup, a: &TypeRef, b: &TypeRef) -> Order {
                 Order::Apart
             }
         }
+        _ if one_position(a, b) => Order::Equal,
+        // Every object of an S4 class has the S3 class of its name.
         (
             HostClass {
                 host: hx,
@@ -427,21 +489,28 @@ fn order(lookup: &dyn TypeLookup, a: &TypeRef, b: &TypeRef) -> Order {
                 system: sy,
                 ..
             },
-        ) if hx == hy && x == y && sx == sy => Order::Equal,
+        ) if hx == hy && x == y => match (sx, sy) {
+            (ClassSystem::S4, ClassSystem::S3) => Order::Below,
+            (ClassSystem::S3, ClassSystem::S4) => Order::Above,
+            _ => Order::Apart,
+        },
         _ => Order::Apart,
     }
 }
 
 /// Two impls of a trait that are each more specific in some position, with
-/// no impl declared at their meet, the tuple whose impl disambiguates them.
+/// no impl declared at their meet, the tuple whose impl disambiguates them, or
+/// that no call can tell apart ([`indistinct()`]), which have no meet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ambiguity {
-    /// The position of the first impl in the list given.
+    /// The position of the first impl in the list given; of two that no call
+    /// can tell apart, the later one.
     pub first: usize,
     /// The position of the second impl.
     pub second: usize,
-    /// The positionwise more specific tuple.
-    pub meet: Vec<TypeRef>,
+    /// The positionwise more specific tuple; `None` for two impls that no call
+    /// can tell apart.
+    pub meet: Option<Vec<TypeRef>>,
 }
 
 /// The ambiguous pairs among `impls`, the impls of one trait of `arity`
@@ -459,6 +528,14 @@ pub fn ambiguities(
     for i in 0..impls.len() {
         for j in (i + 1)..impls.len() {
             if !pair(i, j) || tuples[i].len() != arity || tuples[j].len() != arity {
+                continue;
+            }
+            if indistinct(impls[i], impls[j]) {
+                out.push(Ambiguity {
+                    first: j,
+                    second: i,
+                    meet: None,
+                });
                 continue;
             }
             let mut below = false;
@@ -484,12 +561,12 @@ pub fn ambiguities(
             }
             let declared = tuples
                 .iter()
-                .any(|t| t.iter().zip(&meet).all(|(x, y)| *x == y));
+                .any(|t| t.iter().zip(&meet).all(|(x, y)| one_position(x, y)));
             if !declared {
                 out.push(Ambiguity {
                     first: i,
                     second: j,
-                    meet,
+                    meet: Some(meet),
                 });
             }
         }
@@ -735,6 +812,26 @@ pub fn base_keys(storage: &str, dims: usize) -> Vec<String> {
     out
 }
 
+/// A class of an object of a host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObjectClass {
+    /// The class's name.
+    pub name: String,
+    /// The package that defines the class, where the object states it, as an
+    /// S4 object of R does for its class and each class that it extends;
+    /// empty for another object.
+    pub package: String,
+}
+
+impl From<String> for ObjectClass {
+    fn from(name: String) -> ObjectClass {
+        ObjectClass {
+            name,
+            package: String::new(),
+        }
+    }
+}
+
 /// The type of a call's argument in one dispatched position.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Arg {
@@ -746,7 +843,7 @@ pub enum Arg {
         host: String,
         /// The object's classes, the most specific first: R's class vector,
         /// or the method resolution order of a Python class.
-        classes: Vec<String>,
+        classes: Vec<ObjectClass>,
     },
     /// An object of the host without a class: the name of its storage, as
     /// the host's implicit class names it (`double`, `list`, `function`), and
@@ -800,7 +897,7 @@ pub const TABLE: &str = "R8::Table";
 enum Chain {
     Type(Vec<QualifiedName>),
     /// An object's host and its classes.
-    Host(String, Vec<String>),
+    Host(String, Vec<ObjectClass>),
     /// An object of a base kind: its host, its storage, and its shape.
     Base(String, String, BaseShape),
     None,
@@ -860,7 +957,9 @@ pub fn applying(
 pub fn arg_text(a: &Arg) -> String {
     match a {
         Arg::Type(t) | Arg::OtherDeclaration(t) => t.to_string(),
-        Arg::Classes { classes, .. } => classes.first().cloned().unwrap_or_default(),
+        Arg::Classes { classes, .. } => {
+            classes.first().map_or_else(String::new, |c| c.name.clone())
+        }
         Arg::Base { storage, dims, .. } => base_keys(storage, *dims)
             .into_iter()
             .next()
@@ -870,15 +969,28 @@ pub fn arg_text(a: &Arg) -> String {
     }
 }
 
-/// The rank of an impl's position for an argument: its index in the
-/// argument's chain, or the top for any; `None` when the position does not
-/// apply.
+/// The rank of an impl's position for an argument, lower where it is more
+/// specific: its index in the argument's chain, or the top for any; `None`
+/// when the position does not apply. An S4 class applies to an object that
+/// states its package, and ranks before the S3 class of its name, which
+/// applies to every object of the name.
 fn rank(p: &TypeRef, chain: &Chain) -> Option<usize> {
     match (p, chain) {
         (TypeRef::Any, _) => Some(usize::MAX),
         (TypeRef::Named { name }, Chain::Type(c)) => c.iter().position(|x| x == name),
-        (TypeRef::HostClass { host, class, .. }, Chain::Host(h, c)) if host == h => {
-            c.iter().position(|x| x == class)
+        (
+            TypeRef::HostClass {
+                host,
+                package,
+                class,
+                system,
+            },
+            Chain::Host(h, c),
+        ) if host == h => {
+            let s4 = *system == ClassSystem::S4;
+            c.iter()
+                .position(|x| x.name == *class && (!s4 || x.package == *package))
+                .map(|i| 2 * i + usize::from(!s4))
         }
         // An implicit class names one base kind without `dim`, such as
         // `list` or `function`.
@@ -973,6 +1085,24 @@ pub(crate) fn most_specific(ranks: &[Option<Vec<usize>>], above: Option<usize>) 
         [] => Selection::None,
         [k] => Selection::Impl(*k),
         [a, b, ..] => Selection::Ambiguous(*a, *b),
+    }
+}
+
+/// `(a, b, args) -> types`: the types whose impl resolves a call with `args`
+/// that the impls `a` and `b` of a trait of `arity` dispatched positions both
+/// serve ([`Selection::Ambiguous`]); `None` where no impl resolves it, as for
+/// two classes of one name that the call cannot tell apart.
+pub fn ambiguous_meet(
+    lookup: &dyn TypeLookup,
+    a: &ImplDef,
+    b: &ImplDef,
+    arity: usize,
+    args: &[Arg],
+) -> Option<Vec<TypeRef>> {
+    let tuples = [positions(a, arity), positions(b, arity)];
+    match ranks(lookup, &tuples, args).as_slice() {
+        [Some(ra), Some(rb)] => meet(&tuples[0], ra, &tuples[1], rb),
+        _ => None,
     }
 }
 

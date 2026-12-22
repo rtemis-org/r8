@@ -89,7 +89,13 @@ fn rows() -> Vec<(&'static str, Problem)> {
             ),
         ),
         ("r.value_of.class_alone", point(ValueRelation::ClassAlone)),
-        ("r.host_class", Problem::HostClass("lm".to_string())),
+        (
+            "r.host_class",
+            Problem::HostClass {
+                class: "lm".to_string(),
+                package: None,
+            },
+        ),
         ("python.logical", py(K::Logical)),
         ("python.integer", py(K::Integer)),
         ("python.double", py(K::Double)),

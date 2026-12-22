@@ -1875,8 +1875,15 @@ impl<'l> Validator<'l, '_> {
                 }
             }
             FieldType::SemiStructured => self.semi_structured(v, path, MAX_NESTING - self.nesting),
-            FieldType::HostClass { host, class, .. } => {
-                if let Err(f) = v.host_class(host, class) {
+            FieldType::HostClass {
+                host,
+                package,
+                class,
+                system,
+            } => {
+                // An object states the package of an S4 class alone.
+                let package = (*system == crate::ir::ClassSystem::S4).then_some(&**package);
+                if let Err(f) = v.host_class(host, class, package) {
                     self.form(f, path);
                 }
             }

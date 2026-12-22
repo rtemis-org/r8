@@ -362,6 +362,20 @@
           "target": {
             "kind": "host_class",
             "host": "r",
+            "package": "p",
+            "class": "route",
+            "system": "s3"
+          },
+          "methods": [
+            "describe",
+            "label"
+          ]
+        },
+        {
+          "trait": "core::Describe",
+          "target": {
+            "kind": "host_class",
+            "host": "r",
             "package": "q",
             "class": "track",
             "system": "s4"
@@ -482,6 +496,20 @@
               "kind": "named",
               "name": "pa::B3"
             }
+          ]
+        },
+        {
+          "trait": "core::Describe",
+          "target": {
+            "kind": "host_class",
+            "host": "r",
+            "package": "pa",
+            "class": "route",
+            "system": "s3"
+          },
+          "methods": [
+            "describe",
+            "label"
           ]
         }
       ]
@@ -628,7 +656,132 @@
     },
     {
       "id": "host-classes-of-one-name",
-      "description": "Two classes of one name in two packages rank equally, so no impl resolves the call.",
+      "description": "Two S3 classes of one name in two packages, which an object does not tell apart, rank equally, so no impl resolves the call.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          {
+            "classes": [
+              "route"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "refusal": "dispatch_ambiguous",
+        "impls": [
+          [
+            {
+              "kind": "host_class",
+              "host": "r",
+              "package": "p",
+              "class": "route",
+              "system": "s3"
+            }
+          ],
+          [
+            {
+              "kind": "host_class",
+              "host": "r",
+              "package": "pa",
+              "class": "route",
+              "system": "s3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "s4-class-of-its-package",
+      "description": "An S4 class matches by its name and the package that defines it.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          {
+            "classes": [
+              {
+                "name": "track",
+                "package": "q"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "host_class",
+            "host": "r",
+            "package": "q",
+            "class": "track",
+            "system": "s4"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s4-superclass-of-its-package",
+      "description": "An object of a class that extends an S4 class of a package takes that class's impl.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          {
+            "classes": [
+              {
+                "name": "run",
+                "package": "app"
+              },
+              {
+                "name": "track",
+                "package": "q"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "host_class",
+            "host": "r",
+            "package": "q",
+            "class": "track",
+            "system": "s4"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s4-class-of-another-package",
+      "description": "A class of the same name from another package matches no S4 position.",
+      "op": "resolve",
+      "type": "core::Describe",
+      "input": {
+        "method": "describe",
+        "args": [
+          {
+            "classes": [
+              {
+                "name": "track",
+                "package": "other"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "refusal": "method_missing"
+      }
+    },
+    {
+      "id": "s4-class-without-a-package",
+      "description": "An object that states no package is of no S4 class.",
       "op": "resolve",
       "type": "core::Describe",
       "input": {
@@ -642,27 +795,7 @@
         ]
       },
       "expect": {
-        "refusal": "dispatch_ambiguous",
-        "impls": [
-          [
-            {
-              "kind": "host_class",
-              "host": "r",
-              "package": "p",
-              "class": "track",
-              "system": "s4"
-            }
-          ],
-          [
-            {
-              "kind": "host_class",
-              "host": "r",
-              "package": "q",
-              "class": "track",
-              "system": "s4"
-            }
-          ]
-        ]
+        "refusal": "method_missing"
       }
     },
     {

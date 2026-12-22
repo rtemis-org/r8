@@ -296,46 +296,92 @@ fn classes(x: SEXP) -> String {
         .join(", ")
 }
 
-/// Whether the class vector of `x`, as R's `.class2()` gives it, holds
-/// `class`, which is what a dispatched position of that class matches. The
-/// implicit classes of an object without a class attribute are read from its
-/// type and `dim` attribute; R gives those of an S4 object and of a language
-/// object.
-/// `base::.class2`, looked up once and kept for the session.
-fn class2() -> Option<extendr_api::Robj> {
-    use extendr_api::prelude::*;
-    static F: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    let p = *F.get_or_init(|| match R!("base::.class2") {
-        Ok(f) => {
-            let x = unsafe { f.get() };
-            unsafe { extendr_ffi::R_PreserveObject(x) };
-            x as usize
-        }
-        Err(_) => 0,
-    });
-    (p != 0).then(|| unsafe { Robj::from_sexp(p as SEXP) })
+/// The class that an S4 object states in its class attribute, and the package
+/// that defines it.
+pub(crate) struct S4Class<'a> {
+    class: Cow<'a, str>,
+    package: Cow<'a, str>,
 }
 
-pub(crate) fn is_host_class(x: SEXP, class: &str) -> bool {
-    if inherits(x, class) {
-        return true;
+impl S4Class<'_> {
+    pub(crate) fn is(&self, class: &str, package: &str) -> bool {
+        self.class == class && self.package == package
     }
-    let object = !is_null(attr(x, sym_class()));
-    let s4 = unsafe { extendr_ffi::Rf_isS4(x) } == extendr_ffi::Rboolean::TRUE;
-    if s4 || sexptype(x) == SEXPTYPE::LANGSXP {
-        use extendr_api::prelude::*;
-        let x = unsafe { Robj::from_sexp(x) };
-        // The call evaluates its argument, which quotes a language object.
-        let x = lang!("quote", x);
-        return class2()
-            .and_then(|f| f.as_function())
-            .and_then(|f| f.call(pairlist!(x)).ok())
-            .is_some_and(|c| {
-                c.as_str_iter()
-                    .is_some_and(|mut names| names.any(|n| n == class))
-            });
+}
+
+fn is_s4(x: SEXP) -> bool {
+    unsafe { extendr_ffi::Rf_isS4(x) == extendr_ffi::Rboolean::TRUE }
+}
+
+/// The class of `x`; `None` for an object that is not S4 or states no package.
+pub(crate) fn s4_class_of<'a>(x: SEXP) -> Option<S4Class<'a>> {
+    if !is_s4(x) {
+        return None;
     }
-    if object {
+    let class = attr(x, sym_class());
+    Some(S4Class {
+        class: attr_string(x, sym_class())?,
+        package: attr_string(class, symbol!(c"package"))?,
+    })
+}
+
+/// An object whose classes are asked for one or several times: the vector that
+/// R8's `dispatch_facts()` gives is read at the first question that needs it.
+/// An error or an interrupt of that call is held as a jump, which the frame of
+/// the walk continues (`crate::interrupt::interruptible_if()`).
+/// spec: R8/class-system#host-classes
+pub(crate) struct HostObject {
+    x: SEXP,
+    facts: std::cell::OnceCell<extendr_api::Robj>,
+}
+
+impl HostObject {
+    pub(crate) fn new(x: SEXP) -> HostObject {
+        HostObject {
+            x,
+            facts: std::cell::OnceCell::new(),
+        }
+    }
+
+    fn facts(&self) -> &extendr_api::Robj {
+        self.facts.get_or_init(|| {
+            let f = element(&crate::typed_calls::callers(), "facts");
+            crate::typed_calls::call_quoted(&f, self.x)
+        })
+    }
+
+    /// Whether the object is of the class `class`, or of one that extends it,
+    /// which is what a dispatched position of that class matches: for
+    /// `package`, an S4 class that the package defines, and otherwise a name
+    /// of the class vector. The implicit classes of an object without a class
+    /// attribute are read from its type and `dim` attribute; R gives those of
+    /// an S4 object and of a language object.
+    pub(crate) fn has_class(&self, class: &str, package: Option<&str>) -> bool {
+        use extendr_api::GetSexp;
+        let x = self.x;
+        let facts = |package: Option<&str>| {
+            let facts = unsafe { self.facts().get() };
+            let packages = strings(attr(facts, symbol!(c"package")));
+            strings(facts).iter().enumerate().any(|(i, c)| {
+                let of = packages.get(i).and_then(|p| p.as_deref());
+                c.as_deref() == Some(class) && (package.is_none() || package == of)
+            })
+        };
+        match package {
+            Some(p) => {
+                s4_class_of(x).is_some_and(|c| c.is(class, p)) || (is_s4(x) && facts(package))
+            }
+            None if inherits(x, class) => true,
+            None if is_s4(x) || sexptype(x) == SEXPTYPE::LANGSXP => facts(None),
+            None => is_plain_class(x, class),
+        }
+    }
+}
+
+/// Whether `class` names the implicit class of `x`, an object that is not S4
+/// and whose class attribute, where it has one, does not hold the class.
+fn is_plain_class(x: SEXP, class: &str) -> bool {
+    if !is_null(attr(x, sym_class())) {
         return false;
     }
     match (class, xlen(attr(x, sym_dim()))) {
@@ -1801,12 +1847,23 @@ impl<'a> Access<'a> for RView<'a> {
         }
     }
 
-    fn host_class(self, host: &str, class: &str) -> Read<()> {
+    fn host_class(self, host: &str, class: &str, package: Option<&str>) -> Read<()> {
         match self.sexp() {
-            Some(x) if host == "r" && is_host_class(x, class) => Ok(()),
+            Some(x) if host == "r" && HostObject::new(x).has_class(class, package) => Ok(()),
             _ => Err(Form::type_mismatch(
-                Problem::HostClass(class.to_string()),
-                Some(Shown::Kind(self.description())),
+                Problem::HostClass {
+                    class: class.to_string(),
+                    package: package.map(str::to_string),
+                },
+                Some(Shown::Kind(
+                    self.sexp()
+                        .and_then(|x| Some((classes(x), s4_class_of(x)?.package)))
+                        .filter(|_| package.is_some())
+                        .map_or_else(
+                            || self.description(),
+                            |(class, of)| rtemis_r8::problem::s4_object_text(&class, &of),
+                        ),
+                )),
             )),
         }
     }

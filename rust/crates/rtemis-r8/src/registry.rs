@@ -469,6 +469,11 @@ impl State {
             &def,
             "",
         ));
+        let held = self.docs().namespace(ns).into_iter().flat_map(|d| &d.impls);
+        found.extend(
+            held.filter(|i| crate::ir::dispatch::indistinct(&def, i))
+                .map(|i| crate::ir::dispatch::conflict_error(&def, i, "")),
+        );
         let docs = self.docs_mut();
         let d = docs.document_position(ns);
         let impls = docs.impls_mut(d);
@@ -830,7 +835,9 @@ impl Registry {
     /// [`Registry::check_namespaces`], with the impls of these namespaces
     /// also checked against the registry: an impl of a trait of another
     /// namespace against the trait (`impl_arity`), an impl of the same tuple
-    /// in another namespace (`duplicate_impl`), and two impls of one trait
+    /// in another namespace (`duplicate_impl`), two impls for classes of a
+    /// host that a call cannot tell apart (`impls_conflict`), and two
+    /// impls of one trait
     /// that are each more specific in a position, with no impl at their meet
     /// (`dispatch_ambiguous`), for pairs of impls of these namespaces or of
     /// one of them and one of `imports`, the namespaces of the packages a

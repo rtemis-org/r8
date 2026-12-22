@@ -1098,8 +1098,10 @@ pub trait Access<'a>: Copy + 'a {
     /// spec: R8/class-system#free-form-values
     fn semi_structured(self) -> Read<SemiNode<'a, Self>>;
     /// A present value of a host-only field, an object of the class `class`
-    /// of the host `host`.
-    fn host_class(self, host: &str, class: &str) -> Read<()>;
+    /// of the host `host`; with `package`, an object that states that the
+    /// package defines the class, as an S4 object of R does.
+    /// spec: R8/class-system#host-classes
+    fn host_class(self, host: &str, class: &str, package: Option<&str>) -> Read<()>;
 
     /// A `vec()` of `element`: the number of items.
     fn vec(self, element: &FieldType) -> Read<usize>;
@@ -2668,7 +2670,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         }
     }
 
-    fn host_class(self, _host: &str, _class: &str) -> Read<()> {
+    fn host_class(self, _host: &str, _class: &str, _package: Option<&str>) -> Read<()> {
         Err(Form::new(
             "host_only",
             "a host-only R value has no JSON form; the member is null or omitted",

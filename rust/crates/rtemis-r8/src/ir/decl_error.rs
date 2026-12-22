@@ -416,6 +416,17 @@ pub(crate) enum DeclErrorKind {
         tuple: Vec<TypeRef>,
         namespace: String,
     },
+    /// An impl of a class of a host that a call cannot tell apart from the
+    /// class of another impl of the trait.
+    ImplsConflict {
+        r#trait: String,
+        /// The name of the two classes.
+        class: String,
+        /// The package that the impl states, empty for none.
+        package: String,
+        /// The package that the other impl states, empty for none.
+        held: String,
+    },
     /// A field of a child declaration that its parent declares.
     FieldInherited { field: String, parent: String },
     /// A field named twice among a child's changed defaults.
@@ -614,6 +625,7 @@ impl DeclErrorKind {
             K::ImplAllAny { .. } => "impl_all_any",
             K::ImplTypeParam { .. } => "impl_type_param",
             K::DuplicateImpl { .. } => "duplicate_impl",
+            K::ImplsConflict { .. } => "impls_conflict",
             K::FieldInherited { .. } | K::DefaultNamedTwice { .. } => "duplicate_field",
             K::ExtendsOrder(_) => "extends_order",
             K::RuleInherited { .. } | K::TableRuleRepeated { .. } => "duplicate_rule",
@@ -1029,6 +1041,22 @@ impl DeclErrorKind {
                 "the impl of `{trait}` for ({}) is also declared in the namespace `{namespace}`; a trait has one impl per tuple of types",
                 tuple_text(tuple)
             ),
+            K::ImplsConflict {
+                r#trait,
+                class,
+                package,
+                held,
+            } => {
+                let of = |p: &str| match p {
+                    "" => "without a package".to_string(),
+                    p => format!("of the package `{p}`"),
+                };
+                format!(
+                    "`{trait}` has an impl for the class `{class}` {}, and an object does not state the package of its class: a call cannot tell it from the class `{class}` {}",
+                    of(held),
+                    of(package)
+                )
+            }
             K::FieldInherited { field, parent } => format!(
                 "field `{field}` is inherited from `{parent}`; change its default with `defaults =`"
             ),
@@ -1359,6 +1387,16 @@ mod tests {
                 },
                 "duplicate_impl",
                 "the impl of `pkg::T` for (pkg::A) is also declared in the namespace `other`; a trait has one impl per tuple of types",
+            ),
+            (
+                K::ImplsConflict {
+                    r#trait: s("pkg::T"),
+                    class: s("Track"),
+                    package: s("audio"),
+                    held: s(""),
+                },
+                "impls_conflict",
+                "`pkg::T` has an impl for the class `Track` without a package, and an object does not state the package of its class: a call cannot tell it from the class `Track` of the package `audio`",
             ),
             (
                 K::FieldInherited {

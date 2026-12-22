@@ -331,11 +331,11 @@ mod tests {
         let args = [
             Arg::Classes {
                 host: "r".into(),
-                classes: vec!["list".into()],
+                classes: vec!["list".to_string().into()],
             },
             Arg::Classes {
                 host: "r".into(),
-                classes: vec!["function".into()],
+                classes: vec!["function".to_string().into()],
             },
         ];
         method_missing_refusal(&docs, &t, "m", &impls, &args, &RSyntax).render(&RSyntax)

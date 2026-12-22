@@ -234,7 +234,8 @@ messages! {
         tuple: Vec<String>,
         /// The types of the other impl.
         other: Vec<String>,
-        /// The types of an impl more specific than both.
+        /// The types of an impl more specific than both; none for two impls
+        /// for classes of one name that the call cannot tell apart.
         meet: Vec<String>,
     }
     |m, s| {
@@ -244,13 +245,18 @@ messages! {
             .map(|t| t.as_deref().unwrap_or("a value of no R8 type"))
             .collect();
         format!(
-            "The call of `{}` (method `{}`) on ({}) is ambiguous{}: the impls for ({}) and for ({}) are each more specific in one position; {}.",
+            "The call of `{}` (method `{}`) on ({}) is ambiguous{}: the impls for ({}) and for ({}) {}; {}.",
             m.trait_name,
             m.method,
             types.join(", "),
             if m.above { " after the running impl" } else { "" },
             m.tuple.join(", "),
             m.other.join(", "),
+            if m.meet.is_empty() {
+                "are for classes of one name, whose package the object does not state"
+            } else {
+                "are each more specific in one position"
+            },
             if m.above {
                 format!(
                     "name the impl to continue to, as {}",
@@ -259,6 +265,8 @@ messages! {
                         &[("", type_object("Type")), ("", elided())]
                     ))
                 )
+            } else if m.meet.is_empty() {
+                "unload one of the packages that declare them".to_string()
             } else {
                 format!("implement it for ({})", m.meet.join(", "))
             }

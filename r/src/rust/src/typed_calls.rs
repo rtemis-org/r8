@@ -245,7 +245,8 @@ thread_local! {
 /// calls the progress hook; `say`, `.message()`; `inform`, `r8_inform()`;
 /// `unwound`, `progress_unwound()`; `console`, `progress_console()`, the
 /// facts from which the binding decides whether the session draws the
-/// progress line; and `plan`, `plan_of()`.
+/// progress line; `plan`, `plan_of()`; and `facts`, `dispatch_facts()`, the
+/// classes of an object.
 ///
 /// @param callers List: The functions, by these names.
 /// @return `NULL`.
@@ -667,6 +668,17 @@ enum Settle {
 fn call_in_r(f: &Function, args: Pairlist) -> Called {
     let call = unsafe { Robj::from_sexp(Rf_lcons(f.get(), args.get())) };
     eval_holding_jump(unsafe { call.get() }, unsafe { R_GlobalEnv })
+}
+
+/// The value of `f(x)`, one of R8's functions in R at an object that the call
+/// quotes, or `NULL` where R left the call, whose jump is held.
+pub(crate) fn call_quoted(f: &Robj, x: SEXP) -> Robj {
+    let x = unsafe { Robj::from_sexp(x) };
+    let x = lang!("quote", x);
+    match f.as_function().map(|f| call_in_r(&f, pairlist!(x))) {
+        Some(Called::Value(v)) => unsafe { Robj::from_sexp(v) },
+        _ => ().into(),
+    }
 }
 
 /// The most calls of a function whose body is R code that one call of R8's

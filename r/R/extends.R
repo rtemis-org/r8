@@ -372,18 +372,21 @@ chosen_impl <- function(trait_name, method, dispatch, values, chosen) {
       classes = if (!s3) r8_classes_named(key, NULL)
     )
   }
-  for (i in seq_along(positions)) {
-    p <- positions[[i]]
-    v <- values[[i]]
-    if (!identical(p, "any") && !p %in% chain_keys(v)) {
-      r8_fail(
-        "impl_does_not_apply",
-        trait_name = trait_name,
-        positions = positions,
-        arg = dispatch[[i]],
-        type = value_type_text(v)
-      )
-    }
+  applies <- if (s3) {
+    mapply(function(p, v) p %in% c("any", chain_keys(v)), positions, values)
+  } else {
+    a <- dispatch_args(values)
+    r8_impl_applies(trait_name, key, a[["types"]], a[["chains"]])
+  }
+  if (!all(applies)) {
+    i <- which(!applies)[[1L]]
+    r8_fail(
+      "impl_does_not_apply",
+      trait_name = trait_name,
+      positions = positions,
+      arg = dispatch[[i]],
+      type = value_type_text(values[[i]])
+    )
   }
   if (s3) {
     return(.r8_s3_impls[[key]])

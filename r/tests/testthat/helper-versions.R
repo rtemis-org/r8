@@ -10,13 +10,15 @@
 #   code     Character: The lines of its R code.
 #   exports  Character: The names it exports.
 #   imports  Character: The packages it imports, beside R8.
+#   s4       Character: The S4 classes it exports.
 write_package <- function(
   dir,
   name,
   code,
   exports,
   version = "1.0.0",
-  imports = character()
+  imports = character(),
+  s4 = character()
 ) {
   path <- file.path(dir, name)
   unlink(path, recursive = TRUE)
@@ -38,7 +40,8 @@ write_package <- function(
   writeLines(
     c(
       sprintf("import(%s)", imports),
-      sprintf("export(%s)", exports)
+      sprintf("export(%s)", exports),
+      sprintf("exportClasses(%s)", s4)
     ),
     file.path(path, "NAMESPACE")
   )

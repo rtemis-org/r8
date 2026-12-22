@@ -45,7 +45,8 @@ use rtemis_r8::diagnostic::problems::{
     GivenArgument, SiteSuggestion, argument_suggestions, rule_suggestions,
 };
 use rtemis_r8::ir::{
-    DoubleType, FieldDef, FieldType, IntegerType, ParamDef, ReturnType, RuleDef, TypeRef,
+    ClassSystem, DoubleType, FieldDef, FieldType, IntegerType, ParamDef, ReturnType, RuleDef,
+    TypeRef,
 };
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::Segment;
@@ -87,8 +88,9 @@ enum Test {
     /// of a named type does (`Test::Type`): its content was checked when it
     /// was made.
     Admitted(Admits, RefCell<Vec<Box<str>>>),
-    /// An object whose class attribute holds the class.
-    Class(Box<str>),
+    /// An object whose class attribute holds the class, of the package given
+    /// for an S4 class, whose subclasses the validator decides.
+    Class(Box<str>, Option<Box<str>>),
     /// A vector of logicals, integers, or doubles.
     Vector(VectorTest),
     Option(Box<Test>),
@@ -111,9 +113,15 @@ impl Test {
                 Admits::Implements(r#trait.clone()),
                 RefCell::new(Vec::new()),
             ),
-            FieldType::HostClass { host, class, .. } if &**host == "r" => {
-                Test::Class(class.clone())
-            }
+            FieldType::HostClass {
+                host,
+                class,
+                package,
+                system,
+            } if &**host == "r" => Test::Class(
+                class.clone(),
+                (*system == ClassSystem::S4).then(|| package.clone()),
+            ),
             FieldType::Option { inner } => Test::Option(Box::new(Test::of(inner))),
             FieldType::Vec {
                 element,
@@ -204,7 +212,10 @@ impl Test {
                     _ => CHECK,
                 }
             }
-            Test::Class(class) => outcome(inherits(x, class), PASS),
+            Test::Class(class, None) => outcome(inherits(x, class), PASS),
+            Test::Class(class, Some(package)) => {
+                outcome(s4_class_of(x).is_some_and(|c| c.is(class, package)), PASS)
+            }
             Test::Vector(v) => outcome(v.admits(x), PASS),
             Test::Check => CHECK,
         }
@@ -1140,13 +1151,18 @@ fn host_implementor(x: SEXP, ty: &FieldType, docs: &Snapshot) -> bool {
     match ty {
         FieldType::Option { inner } => !is_null(x) && host_implementor(x, inner, docs),
         FieldType::Dyn { r#trait } => {
+            let object = HostObject::new(x);
             type_of(x).is_none()
                 && !is_null(x)
                 && rtemis_r8::ir::dispatch::impls_by_namespace(docs, r#trait)
                     .into_iter()
                     .any(|(_, i)| {
-                        matches!(&i.target, TypeRef::HostClass { host, class, .. }
-                            if host == "r" && is_host_class(x, class))
+                        matches!(&i.target, TypeRef::HostClass { host, class, package, system }
+                        if host == "r"
+                            && object.has_class(
+                                class,
+                                (*system == ClassSystem::S4).then_some(package.as_str()),
+                            ))
                     })
         }
         _ => false,

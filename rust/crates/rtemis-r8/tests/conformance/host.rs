@@ -745,8 +745,8 @@ impl<'a> Access<'a> for HostJson<'a> {
         })
     }
 
-    fn host_class(self, host: &str, class: &str) -> Read<()> {
-        self.j.host_class(host, class)
+    fn host_class(self, host: &str, class: &str, package: Option<&str>) -> Read<()> {
+        self.j.host_class(host, class, package)
     }
 
     fn vec(self, element: &FieldType) -> Read<usize> {

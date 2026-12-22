@@ -408,7 +408,7 @@ impl<'a> Access<'a> for PyView<'a> {
     }
 
     /// A host-only value is an object of a class of R.
-    fn host_class(self, host: &str, class: &str) -> Read<()> {
+    fn host_class(self, host: &str, class: &str, _package: Option<&str>) -> Read<()> {
         Err(Form::new(
             "host_only",
             format!(

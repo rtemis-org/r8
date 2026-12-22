@@ -293,7 +293,12 @@ pub enum Problem {
     OneZone,
     /// An object of the host's class (`type_host()`), the class written as a
     /// literal of the host.
-    HostClass(String),
+    HostClass {
+        /// The class's name.
+        class: String,
+        /// The package that defines it, where the check compares it.
+        package: Option<String>,
+    },
     /// One value, as a scalar field holds; the field's type where the check
     /// knows it, whose vector a message suggests for several values.
     OneValue(Option<Box<crate::ir::FieldType>>),
@@ -571,6 +576,12 @@ pub fn positioned(segments: &[Segment], hidden: bool) -> Vec<Segment> {
         s => s.clone(),
     };
     segments.iter().map(position).collect()
+}
+
+/// An object of the S4 class `class`, a literal of the host, that `package`
+/// defines, as a message names what a field takes and what it was given.
+pub fn s4_object_text(class: &str, package: &str) -> String {
+    format!("an object of the S4 class {class} of the package `{package}`")
 }
 
 impl Problem {
@@ -1083,8 +1094,12 @@ impl Problem {
             Problem::WholeMicroseconds => "a whole number of microseconds".to_string(),
             Problem::AtLeastOneLevel => "a factor of at least one level".to_string(),
             Problem::OneZone => "date-times in one zone, which the map's vector holds".to_string(),
-            Problem::HostClass(class) => {
-                format!("an object of class {}", s.lit(&Lit::Str(class.clone())))
+            Problem::HostClass { class, package } => {
+                let class = s.lit(&Lit::Str(class.clone()));
+                match package {
+                    None => format!("an object of class {class}"),
+                    Some(p) => s4_object_text(&class, p),
+                }
             }
             _ => return None,
         })
@@ -1173,7 +1188,7 @@ impl Problem {
             | Problem::WholeMicroseconds
             | Problem::AtLeastOneLevel
             | Problem::OneZone
-            | Problem::HostClass(_) => format!("be {}", self.kind_words(s)?),
+            | Problem::HostClass { .. } => format!("be {}", self.kind_words(s)?),
             Problem::SemiStructured { forms, .. } => format!("be {forms}"),
             Problem::OneValue(_) => "be one value".to_string(),
             Problem::ColumnType { held, .. } => {
@@ -1295,7 +1310,7 @@ impl Problem {
             | Problem::WholeMicroseconds
             | Problem::AtLeastOneLevel
             | Problem::OneZone
-            | Problem::HostClass(_) => match noun {
+            | Problem::HostClass { .. } => match noun {
                 Some(n) => n.to_string(),
                 None => self.kind_words(s)?,
             },

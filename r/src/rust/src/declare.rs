@@ -617,7 +617,7 @@ fn r8_classes_named(key: crate::utf8::Utf8, method: Robj) -> Result<Vec<String>>
 /// @param types,chains What `dispatch_args()` gives for the object.
 /// @return Character: the impl's key; `NULL` for none; otherwise a list:
 ///   `kind` (`"ambiguous"`), `tuple` and `other` (the sources of two impls
-///   that the object fits equally), and `meet` (one of them).
+///   that the object fits equally), and `meet`, empty.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -649,7 +649,7 @@ fn r8_from_key(target: crate::utf8::Utf8, types: Robj, chains: List) -> Result<R
             kind = "ambiguous",
             tuple = source(&a.first),
             other = source(&a.second),
-            meet = source(&a.first)
+            meet = Vec::<String>::new()
         )
         .into(),
         // `r8ancestors()` or the selection of a method refused a stale type.
@@ -798,6 +798,30 @@ fn r8_base_keys(type_of: &str, dims: i32) -> Vec<String> {
     rtemis_r8::ir::dispatch::base_keys(storage_of(type_of), dims.max(0) as usize)
 }
 
+/// The classes of the names `names` of an object, with the packages that the
+/// attribute `package` of `chain` gives, as R8's `dispatch_facts()` sets it for
+/// an S4 object.
+fn object_classes(
+    names: Vec<Option<String>>,
+    chain: &Robj,
+) -> Vec<rtemis_r8::ir::dispatch::ObjectClass> {
+    let packages = chain
+        .get_attrib("package")
+        .and_then(|p| crate::utf8::all(&p))
+        .unwrap_or_default();
+    let mut packages = packages.into_iter();
+    names
+        .into_iter()
+        .map(|name| (name, packages.next().flatten()))
+        .filter_map(|(name, package)| {
+            Some(rtemis_r8::ir::dispatch::ObjectClass {
+                name: name?,
+                package: package.unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
 /// The arguments of dispatch from the R8 type of each argument, `NA` for an
 /// object of no R8 type, and the chain or the facts of each such object.
 fn dispatch_args(types: &Robj, chains: &List) -> Result<Vec<rtemis_r8::ir::dispatch::Arg>> {
@@ -810,7 +834,7 @@ fn dispatch_args(types: &Robj, chains: &List) -> Result<Vec<rtemis_r8::ir::dispa
             None if chain.is_list() => base_arg(&chain),
             None => crate::utf8::all(&chain).map_or(Arg::Other, |c| Arg::Classes {
                 host: "r".to_string(),
-                classes: c.into_iter().flatten().collect(),
+                classes: object_classes(c, &chain),
             }),
             Some(s) => QualifiedName::parse(&s).map_or(Arg::Other, Arg::Type),
         })
@@ -943,7 +967,8 @@ fn r8_method_missing_refusal(
 ///   next, and otherwise the call has no method; otherwise
 ///   a list: `kind` (`"ambiguous"` or `"stale"`), `tuple` and `other` (the two
 ///   impls of an ambiguous pair), `meet` (their positionwise more specific
-///   tuple), and `stale` (a stale type).
+///   tuple; empty for two classes that the call cannot tell apart), and
+///   `stale` (a stale type).
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -954,7 +979,7 @@ fn r8_dispatch_select(
     above: Robj,
 ) -> Result<Robj> {
     let trait_name: &str = &trait_name;
-    use rtemis_r8::ir::dispatch::{Selection, select};
+    use rtemis_r8::ir::dispatch::{Selection, ambiguous_meet, select};
     use rtemis_r8::rules::TypeLookup;
     let tr = QualifiedName::parse(trait_name).map_err(|e| fail(e.to_string()))?;
     let docs = snapshot()?;
@@ -989,24 +1014,10 @@ fn r8_dispatch_select(
                 tuple_strings(impls[a], arity),
                 tuple_strings(impls[b], arity),
             );
-            let meet = ta
+            let meet = ambiguous_meet(&*docs, impls[a], impls[b], arity, &args)
+                .unwrap_or_default()
                 .iter()
-                .zip(&tb)
-                .zip(rtemis_r8::ir::dispatch::positions(impls[a], arity))
-                .zip(rtemis_r8::ir::dispatch::positions(impls[b], arity))
-                .map(|(((x, y), px), py)| {
-                    let below =
-                        |p: &rtemis_r8::ir::TypeRef, q: &rtemis_r8::ir::TypeRef| match (p, q) {
-                            (rtemis_r8::ir::TypeRef::Any, _) => false,
-                            (_, rtemis_r8::ir::TypeRef::Any) => true,
-                            (
-                                rtemis_r8::ir::TypeRef::Named { name: n },
-                                rtemis_r8::ir::TypeRef::Named { name: m },
-                            ) => rtemis_r8::rules::TypeLookup::is_subtype(&*docs, n, m),
-                            _ => false,
-                        };
-                    if below(py, px) { y.clone() } else { x.clone() }
-                })
+                .map(position_string)
                 .collect();
             ("ambiguous", ta, tb, meet, None)
         }
@@ -1093,12 +1104,42 @@ fn r8_impls_defining(
         .collect())
 }
 
+/// Whether an impl applies to a call, by the core's order
+/// (`rtemis_r8::ir::dispatch::applying()`).
+///
+/// @param trait_name Character: The trait's qualified name.
+/// @param key Character: The impl's key.
+/// @param types,chains What `dispatch_args()` gives for the dispatched
+///   arguments.
+/// @return Logical: for each dispatched argument, whether the impl's position
+///   takes it.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_impl_applies(
+    trait_name: crate::utf8::Utf8,
+    key: crate::utf8::Utf8,
+    types: Robj,
+    chains: List,
+) -> Result<Vec<bool>> {
+    let tr = QualifiedName::parse(&trait_name).map_err(|e| fail(e.to_string()))?;
+    let docs = snapshot()?;
+    let key = impl_key(&key)?;
+    let args = dispatch_args(&types, &chains)?;
+    let held = docs.trait_impls(&tr).find(|(_, i)| key.names(i));
+    // An impl that is not registered takes no argument.
+    Ok(held.map_or_else(
+        || vec![false; args.len()],
+        |(_, i)| rtemis_r8::ir::dispatch::applying(&*docs, &[i], args.len(), &args).concat(),
+    ))
+}
+
 /// The ambiguous pairs among a trait's registered impls.
 ///
 /// @param trait_name Character: The trait's qualified name.
 /// @return data.frame: `first`, `second`, and `meet`, each a tuple as
-///   `"(ns::A, ns::B)"`, and `namespaces`, the namespaces that declare the
-///   pair.
+///   `"(ns::A, ns::B)"`, `NA` for the meet of two impls that no call can tell
+///   apart, and `namespaces`, the namespaces that declare the pair.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1113,7 +1154,11 @@ fn r8_dispatch_ambiguities(trait_name: crate::utf8::Utf8) -> Result<Robj> {
     for a in rtemis_r8::ir::dispatch::ambiguities(&*docs, &impls, arity, &|_, _| true) {
         first.push(text(tuple_strings(impls[a.first], arity)));
         second.push(text(tuple_strings(impls[a.second], arity)));
-        meet.push(text(a.meet.iter().map(position_string).collect()));
+        meet.push(
+            a.meet
+                .as_ref()
+                .map(|m| text(m.iter().map(position_string).collect())),
+        );
         let (na, nb) = (&found[a.first].0, &found[a.second].0);
         namespaces.push(if na == nb {
             na.to_string()
@@ -1641,6 +1686,7 @@ extendr_module! {
     fn r8_field_type_classes;
     fn r8_dispatch_ambiguities;
     fn r8_impls_defining;
+    fn r8_impl_applies;
     fn r8_impl_types;
     fn r8_declare_trait;
     fn r8_declare_function;

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use rtemis_r8::canonical::{canonical, canonical_text, content_hash};
 use rtemis_r8::compiled::Snapshot;
-use rtemis_r8::ir::dispatch::Arg;
+use rtemis_r8::ir::dispatch::{Arg, ObjectClass};
 use rtemis_r8::ir::{ImplKey, IrDocument, TypeRef, check_document, check_trait, check_type};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::resolution::{DispatchRefusal, MethodProvider, Upcast};
@@ -232,7 +232,15 @@ fn dispatched(a: &Value) -> Option<Arg> {
             classes: o["classes"]
                 .as_array()?
                 .iter()
-                .map(|c| c.as_str().map(str::to_string))
+                .map(|c| {
+                    Some(match c {
+                        Value::Object(c) => ObjectClass {
+                            name: c["name"].as_str()?.to_string(),
+                            package: c["package"].as_str()?.to_string(),
+                        },
+                        c => c.as_str()?.to_string().into(),
+                    })
+                })
                 .collect::<Option<_>>()?,
         },
         _ => Arg::Other,

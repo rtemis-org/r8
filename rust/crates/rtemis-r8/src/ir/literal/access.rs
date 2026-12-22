@@ -179,7 +179,7 @@ impl<'a> Access<'a> for LiteralRef<'a> {
         }
     }
 
-    fn host_class(self, _host: &str, _class: &str) -> Read<()> {
+    fn host_class(self, _host: &str, _class: &str, _package: Option<&str>) -> Read<()> {
         Err(Form::new(
             "host_only",
             "a literal holds no host-only value; the member is null or omitted",

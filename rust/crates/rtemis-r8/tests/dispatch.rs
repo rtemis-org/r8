@@ -5,7 +5,9 @@
 
 mod common;
 
-use rtemis_r8::ir::dispatch::{Arg, Selection, ambiguities, impls_by_namespace, positions, select};
+use rtemis_r8::ir::dispatch::{
+    Arg, ObjectClass, Selection, ambiguities, impls_by_namespace, positions, select,
+};
 use rtemis_r8::ir::{ImplDef, ImplKey, TraitDef, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::registry::Registry;
@@ -156,7 +158,7 @@ fn a_host_class_of_the_declaring_package_is_its_own() {
     assert!(codes(&ok).is_empty(), "{:?}", ok.problems);
     // A class of another package, or of none, is the trait's namespace's to
     // implement.
-    for target in ["class:pb/frame", "class:data.frame"] {
+    for target in ["class:pb/table", "class:data.frame"] {
         let out = r.declare_impl(&name("pa"), imp(target, "core::B")).unwrap();
         assert_eq!(codes(&out), ["impl_orphan"], "{target}");
     }
@@ -532,7 +534,7 @@ fn an_impl_of_a_class_of_one_host_applies_to_no_object_of_another() {
     let call = |a: Arg| select(&*docs, &impls, 2, &[a, Arg::Other], None);
     let classes = |host: &str| Arg::Classes {
         host: host.into(),
-        classes: vec!["Table".into()],
+        classes: vec!["Table".to_string().into()],
     };
     let list = |host: &str| Arg::Base {
         host: host.into(),
@@ -546,6 +548,117 @@ fn an_impl_of_a_class_of_one_host_applies_to_no_object_of_another() {
     assert_eq!(call(classes("other")), Selection::None);
     // No pair of them is ambiguous.
     assert!(ambiguities(&*docs, &impls, 2, &|_, _| true).is_empty());
+}
+
+/// An impl of `core::Combine` for the class `Track` of `package`.
+fn track(package: &str, system: &str) -> ImplDef {
+    common::from_value(
+        json!({"trait": "core::Combine", "target": {"kind": "host_class", "host": "r",
+            "package": package, "class": "Track", "system": system},
+            "type_args": [{"kind": "any"}], "methods": []}),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap()
+}
+
+/// An object of the classes `classes`, each a name and its package.
+fn object(classes: &[(&str, &str)]) -> Arg {
+    Arg::Classes {
+        host: "r".into(),
+        classes: classes
+            .iter()
+            .map(|(name, package)| ObjectClass {
+                name: name.to_string(),
+                package: package.to_string(),
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn an_impl_of_an_s4_class_applies_to_the_class_of_its_package() {
+    let impls = [track("gps", "s4"), track("audio", "s4"), track("", "s3")];
+    let impls: Vec<&ImplDef> = impls.iter().collect();
+    let docs = registry().snapshot();
+    let call = |impls: &[&ImplDef], a: Arg| select(&*docs, impls, 2, &[a, Arg::Other], None);
+    for (package, k) in [("gps", 0), ("audio", 1)] {
+        // The class itself, and an object of a subclass of another package.
+        let own = object(&[("Track", package)]);
+        let sub = object(&[("Run", "app"), ("Track", package)]);
+        assert_eq!(call(&impls, own), Selection::Impl(k));
+        assert_eq!(call(&impls, sub), Selection::Impl(k));
+    }
+    // An S3 object, or a class of a third package, has the S3 class alone.
+    assert_eq!(call(&impls, object(&[("Track", "")])), Selection::Impl(2));
+    assert_eq!(call(&impls, object(&[("Track", "x")])), Selection::Impl(2));
+    assert_eq!(call(&impls[..2], object(&[("Track", "")])), Selection::None);
+    // After the S4 class, the S3 class of its name is next.
+    let args = [object(&[("Track", "gps")]), Arg::Other];
+    assert_eq!(
+        select(&*docs, &impls, 2, &args, Some(0)),
+        Selection::Impl(2)
+    );
+    assert!(ambiguities(&*docs, &impls, 2, &|_, _| true).is_empty());
+}
+
+#[test]
+fn a_second_impl_of_a_class_that_a_call_cannot_tell_apart_is_refused() {
+    let r = registry();
+    let declare = |ns: &str, i: ImplDef| codes(&r.declare_impl(&name(ns), i).unwrap());
+    let none: [&str; 0] = [];
+    assert_eq!(declare("core", track("gps", "s3")), none);
+    assert_eq!(declare("core", track("audio", "s3")), ["impls_conflict"]);
+    // The refused impl is absent, and two S4 classes are two positions.
+    assert_eq!(r.snapshot().trait_impls(&q("core::Combine")).count(), 1);
+    assert_eq!(declare("core", track("gps", "s4")), none);
+    assert_eq!(declare("core", track("audio", "s4")), none);
+}
+
+#[test]
+fn an_impl_at_the_meet_disambiguates_by_the_name_of_an_s3_class() {
+    use rtemis_r8::ir::TypeRef;
+    let at = |package: &str, second: TypeRef| {
+        let mut i = track(package, "s3");
+        i.type_args = vec![second];
+        i
+    };
+    let first = at("gps", TypeRef::Any);
+    let mut second = at("", TypeRef::Named { name: q("core::B") });
+    second.target = TypeRef::Any;
+    let meet = at("audio", TypeRef::Named { name: q("core::B") });
+    let docs = registry().snapshot();
+    let count = |impls: &[&ImplDef]| ambiguities(&*docs, impls, 2, &|_, _| true).len();
+    assert_eq!(count(&[&first, &second]), 1);
+    assert_eq!(count(&[&first, &second, &meet]), 0);
+}
+
+#[test]
+fn two_packages_impls_of_one_class_name_are_refused_against_an_import_and_ambiguous_at_a_call() {
+    let r = registry();
+    let x = track("pa", "s3");
+    let y = track("pb", "s3");
+    assert!(codes(&r.declare_impl(&name("pa"), x).unwrap()).is_empty());
+    assert!(codes(&r.declare_impl(&name("pb"), y).unwrap()).is_empty());
+    let found = |imports: &[String]| -> Vec<String> {
+        r.check_namespaces_with(&["pb".to_string()], imports)
+            .into_iter()
+            .map(|(_, e)| e.code.to_string())
+            .collect()
+    };
+    assert!(found(&[]).is_empty());
+    assert_eq!(found(&["pa".to_string()]), ["impls_conflict"]);
+    let docs = r.snapshot();
+    let refused = docs
+        .resolve(
+            &q("core::Combine"),
+            "combine",
+            &[object(&[("Track", "")]), Arg::Other],
+        )
+        .unwrap_err();
+    assert!(
+        matches!(&refused, DispatchRefusal::Ambiguous(a) if a.meet.is_none()),
+        "{refused:?}"
+    );
 }
 
 #[test]
@@ -632,7 +745,13 @@ fn a_key_without_an_impl_gives_the_declared_classes_of_its_name() {
         if target == "class:p/frame" {
             i.methods = vec![rtemis_r8::name::MethodName::new("combine").unwrap().into()];
         }
-        let out = r.declare_impl(&name("core"), i).unwrap();
+        // The class of the package `q` is that package's to declare.
+        let ns = if target == "class:q/frame" {
+            "q"
+        } else {
+            "core"
+        };
+        let out = r.declare_impl(&name(ns), i).unwrap();
         assert!(codes(&out).is_empty(), "{:?}", out.problems);
     }
     let docs = r.snapshot();
