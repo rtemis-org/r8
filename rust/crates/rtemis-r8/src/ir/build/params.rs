@@ -549,7 +549,7 @@ fn string(s: &Option<TextSpec>) -> &str {
 /// The name and the default of the parameter that `s` declares, and whether
 /// the default may not be a type: `arg(default = T)` alone gives a default
 /// that is one.
-fn default_of<V>(s: &ParamSpec<V>) -> Option<(&str, &DefaultSpec<V>, bool)> {
+pub(super) fn default_of<V>(s: &ParamSpec<V>) -> Option<(&str, &DefaultSpec<V>, bool)> {
     match s {
         ParamSpec::Named {
             name,
@@ -680,7 +680,7 @@ pub(super) fn params_within<'a, V: Access<'a>>(
 
 /// The name of the parameter that a checked argument declares; `None` for a
 /// boundary.
-fn name_of<V>(s: &ParamSpec<V>) -> Option<&str> {
+pub(super) fn name_of<V>(s: &ParamSpec<V>) -> Option<&str> {
     match s {
         ParamSpec::Bare(n) | ParamSpec::Named { name: n, .. } => Some(n),
         _ => None,

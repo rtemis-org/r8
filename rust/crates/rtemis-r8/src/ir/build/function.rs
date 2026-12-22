@@ -2,6 +2,7 @@
 //! captured it, to the declaration and what the host binds.
 //! spec: R8/class-system#typed-functions
 
+use super::method::return_type;
 use super::params::{Observed, ParamSpec, ParamsOf, TextSpec, TypeSpec};
 use super::params::{check_params, params_within};
 use super::refusal::{ArgumentRefusal, refused};
@@ -11,13 +12,12 @@ use crate::diagnostic::messages::GivenName;
 use crate::diagnostic::messages::declaration::{
     DescriptionInvalid, FunctionNameInvalid, TypedInvalid,
 };
-use crate::diagnostic::messages::params::ReturnTypeInvalid;
 use crate::diagnostic::messages::r_package::{
     NamespaceInvalid, NamespaceOptionInvalid, NamespaceOwned, RustBodyOutsidePackage,
     RustBodyPartial,
 };
 use crate::ir::check::DeclError;
-use crate::ir::decl::{FunctionDef, ReturnType, RuleDef, Typed};
+use crate::ir::decl::{FunctionDef, RuleDef, Typed};
 use crate::name::{Name, QualifiedName};
 use crate::rules::TypeLookup;
 
@@ -39,7 +39,7 @@ pub struct NamespaceSpec {
 impl NamespaceSpec {
     /// The name of the namespace, or its refusal: a text that is no name,
     /// and a namespace of another package.
-    fn check(&self) -> Result<Name, ArgumentRefusal> {
+    pub(super) fn check(&self) -> Result<Name, ArgumentRefusal> {
         let given = GivenName(self.name.clone());
         let name = match self.name.as_deref().map(Name::new) {
             Some(Ok(n)) => n,
@@ -133,6 +133,21 @@ pub enum Instruction {
         /// argument.
         closed: bool,
     },
+    /// Binds a generic of R8 for a trait's method: a function of the host that
+    /// finds the impl of its dispatched arguments and calls it.
+    BindGeneric {
+        /// The method's position in the trait, from 0.
+        method: usize,
+        /// The generic refuses the entries of `...` before it evaluates an
+        /// argument.
+        closed: bool,
+    },
+    /// Binds the existing generic of the host as that of a trait's method:
+    /// an impl of the trait registers a method of it.
+    MapGeneric {
+        /// The method's position in the trait, from 0.
+        method: usize,
+    },
 }
 
 /// The parts of a call before its parameters.
@@ -218,15 +233,10 @@ pub fn function<'a, V: Access<'a>>(
     // parameters. spec: R8/class-system#keyword-only-parameters
     boundary.closed |= spec.refuses_dots && boundary.positional.is_some();
     let built = params_within(spec.params, boundary, &[], "/params", observed, lookup)?;
-    let return_type = match spec.return_type {
-        None => None,
-        Some(TypeSpec::Type(t)) => Some(ReturnType::Type(Box::new(t))),
-        Some(TypeSpec::Invalid(e)) => return Err(vec![DeclError::of_build("/return_type", e)]),
-        Some(_) => {
-            let m = ReturnTypeInvalid { self_type: false };
-            return Err(vec![refused("/return_type", m)]);
-        }
-    };
+    let return_type = (spec.return_type)
+        .map(|t| return_type(t, false, "/return_type"))
+        .transpose()
+        .map_err(|e| vec![e])?;
     let rules = spec.rules.map_err(|e| vec![e])?;
     Ok(BuiltDeclaration {
         decl: FunctionDef {
@@ -248,25 +258,25 @@ pub fn function<'a, V: Access<'a>>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::diagnostic::facts::Takes;
     use crate::ir::build::{ArgSpec, BuildError, DefaultSpec, DefaultValue, ParamValue};
-    use crate::ir::{Literal, LiteralRef, ParamDef};
+    use crate::ir::{Literal, LiteralRef, ParamDef, ReturnType};
     use crate::problem::RSyntax;
     use crate::rules::DocumentSet;
 
-    type Param = ParamSpec<LiteralRef<'static>>;
+    pub(in crate::ir::build) type Param = ParamSpec<LiteralRef<'static>>;
     type Spec = FunctionSpec<'static, LiteralRef<'static>>;
 
-    fn double() -> TypeSpec {
+    pub(in crate::ir::build) fn double() -> TypeSpec {
         TypeSpec::Type(
             crate::ir::build::double(Default::default(), false, false, None, false).unwrap(),
         )
     }
 
     /// `x = arg(type_double(), default)`.
-    fn typed(name: &str, default: Option<Literal>) -> Param {
+    pub(in crate::ir::build) fn typed(name: &str, default: Option<Literal>) -> Param {
         ParamSpec::Named {
             name: name.into(),
             value: ParamValue::Arg(Box::new(ArgSpec {
@@ -288,7 +298,7 @@ mod tests {
         }
     }
 
-    fn params(given: impl Into<Vec<Param>>) -> &'static [Param] {
+    pub(in crate::ir::build) fn params(given: impl Into<Vec<Param>>) -> &'static [Param] {
         Box::leak(given.into().into_boxed_slice())
     }
 

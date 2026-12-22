@@ -9,6 +9,7 @@ use crate::diagnostic::messages::declaration::{
 };
 use crate::ir::check::DeclError;
 use crate::name::QualifiedName;
+use crate::problem::r::KNOWN_FUNCTIONS;
 use crate::rules::TypeLookup;
 
 /// The identity of the object given as a generic.
@@ -83,6 +84,23 @@ pub enum KnownAs {
     Convert,
     /// A function whose value follows the method of `dim()`.
     FollowsDim,
+}
+
+/// `method's name -> the trait that defines it`: whether R8 holds a method's
+/// name for itself: the methods of its standard traits, and the functions
+/// that read, write, and compare its values, which no trait defines.
+/// `dim` is free: a method of that name maps base R's generic.
+/// spec: R8/class-system#traits
+pub(super) fn reserved_method(name: &str) -> Option<Option<&'static str>> {
+    let known = KNOWN_FUNCTIONS.iter().find(|k| k.name == name)?;
+    match known.known_as {
+        KnownAs::Method { method: "dim", .. } => None,
+        KnownAs::Method { trait_name, .. } => Some(Some(trait_name)),
+        KnownAs::Refused(
+            GenericRefused::Read | GenericRefused::Write | GenericRefused::Equality,
+        ) => Some(None),
+        _ => None,
+    }
 }
 
 /// What a method for a type is declared on.
@@ -170,7 +188,6 @@ mod tests {
     use super::*;
     use crate::diagnostic::messages::Message;
     use crate::problem::RSyntax;
-    use crate::problem::r::KNOWN_FUNCTIONS;
     use crate::rules::{DocumentSet, NoLookup};
 
     fn plain(known: Option<KnownAs>) -> GenericIdentity {

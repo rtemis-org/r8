@@ -49,13 +49,19 @@ refusals! {
         ParamNameQuoted, ParamNameReserved, ParamNameReservedPrefix, ParamTypeInvalid,
         ParamTypeIsDeclaration, ParamTypeTrait, ParamValueEmpty, ParamsArgumentEmpty,
         ParamsArgumentUnnamed, ParamsBoundaryBoth, ParamsBoundaryLast, ParamsBoundaryTwice,
-        ParamsDotsBare, ParamsDotsTyped, ParamsEmpty, ParamsFirstNotName, ReturnTypeInvalid,
-        UnknownArgParameter,
+        ParamsDotsBare, ParamsDotsTyped, ParamsEmpty, ParamsFirstNotName, ParamsInvalid,
+        ReturnTypeInvalid, UnknownArgParameter,
     }
     declaration {
-        DescriptionInvalid, FunctionNameInvalid, GenericTraitUnregistered, ImplementFollowsDim,
+        BaseMasked, DescriptionInvalid, DispatchCount, DispatchInvalid, DispatchNameReserved,
+        FunctionNameInvalid, GenericTraitUnregistered, ImplementFollowsDim,
         ImplementGenericConvert, ImplementGenericInvalid, ImplementGenericRefused,
-        ImplementGenericS4, ImplementNotGeneric, TypedInvalid,
+        ImplementGenericS4, ImplementNotGeneric, MembersNamedTwice, MembersNotList,
+        MembersUnnamed, MethodDefault, MethodFormals, MethodNameReserved, MethodNameTaken,
+        MethodNotFunction, MethodNotTraitMethod, MethodParamTyped, MethodVerbosity,
+        ReplacementGenericDispatch, S3MethodBoundary, S3MethodDispatch, S3MethodFormals,
+        S3MethodTyped, TraitGenericS4, TraitNameInvalid, TraitNameTaken, TypedInvalid,
+        UnknownDispatchArgument,
     }
     r_package {
         NamespaceInvalid, NamespaceOptionInvalid, NamespaceOwned, RustBodyOutsidePackage,

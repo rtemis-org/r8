@@ -21,8 +21,11 @@ use crate::validate::compiled_pattern;
 
 mod function;
 mod generic;
+mod member;
+mod method;
 mod params;
 mod refusal;
+mod trait_def;
 
 pub use function::{
     BodySpec, BuiltDeclaration, FunctionSpec, Instruction, NamespaceSpec, check_function, function,
@@ -30,11 +33,17 @@ pub use function::{
 pub use generic::{
     GenericIdentity, GenericTarget, KnownAs, RFunction, RFunctionKind, generic_target,
 };
+pub use member::Members;
+pub use method::{
+    DispatchSpec, ImplFormal, ImplFunction, MAX_DISPATCH, MethodParams, MethodSpec, ReturnSpec,
+    check_method,
+};
 pub use params::{
     ArgSpec, Boundary, ConstantKind, DefaultSpec, DefaultValue, Observed, ParamSpec, ParamValue,
     Params, ParamsOf, TextSpec, TypeSpec, check_params, params,
 };
 pub(crate) use refusal::ArgumentRefusal;
+pub use trait_def::{ExistingFunction, TraitMethodSpec, TraitSpec, trait_def};
 
 /// The mistake of an `na.rm` that R's reader of rules refuses under
 /// `rule_na_rm`, the code of r8's parser for the same mistakes.
