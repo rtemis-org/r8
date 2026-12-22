@@ -40,6 +40,14 @@ round_trip <- function(ns, types, traits = list()) {
   )
 }
 
+# The names of the declarations of the registry's namespace `ns` in the order
+# of the file that the core writes of them.
+document_order <- function(ns) {
+  lines <- R8:::render_document(list(namespace = ns), ns, character())
+  heads <- grep("^[^ #][^ ]* <- R8::", lines, value = TRUE)
+  sub(" <- R8::.*$", "", heads)
+}
+
 test_that("every field type renders as R that declares the same IR", {
   types <- declare_in("gen_types", {
     P <- new_struct("P", fields = list(x = type_double(), y = type_double()))
@@ -166,13 +174,10 @@ test_that("a struct that extends another renders with its own members", {
   expect_match(text, "#' @param lo The lower end.\n#' @param hi", fixed = TRUE)
   # A type is declared after its parent and the structs whose subtypes it
   # holds.
-  irs <- lapply(types, R8:::type_ir)
-  order <- vapply(
-    R8:::type_order(rev(irs), "gen_extends"),
-    function(t) t[["name"]],
-    ""
-  )
-  expect_identical(order, c("Range", "Plain", "Window", "Pane"))
+  order <- document_order("gen_extends")
+  expect_lt(match("Range", order), match("Window", order))
+  expect_lt(match("Window", order), match("Pane", order))
+  expect_lt(match("Range", order), match("Plain", order))
 })
 
 test_that("a field of any implementor of a trait renders as type_dyn()", {
@@ -208,11 +213,12 @@ test_that("a field of any implementor of a trait renders as type_dyn()", {
     c("gen_dyn::Figure", "gen_dyn::width")
   )
   # A trait of another namespace is found among the imported packages.
+  Figure <- traits[["Figure"]]
+  declare_in("gen_dyn_other", {
+    Holder <- new_struct("Holder", fields = list(figure = type_dyn(Figure)))
+  })
   expect_error(
-    R8:::render_type(
-      list(kind = "dyn", trait = "elsewhere::Figure"),
-      "gen_dyn"
-    ),
+    R8:::declaration_lines("Holder", "gen_dyn_other"),
     class = "r8_error_namespace_not_imported"
   )
 })
@@ -273,7 +279,11 @@ test_that("a trait and a generic render as R that declares the same IR", {
   })
   ir_of <- function(n) R8:::r8_trait_ir(paste0("gen_traits::", n))
   before <- lapply(traits[["names"]], ir_of)
-  text <- unlist(lapply(before, R8:::render_trait, ns = "gen_traits"))
+  text <- unlist(lapply(
+    traits[["names"]],
+    R8:::declaration_lines,
+    ns = "gen_traits"
+  ))
   text <- unlist(strsplit(text, "\n", fixed = TRUE))
   env <- list2env(traits[["objects"]], parent = globalenv())
   op <- options(r8.namespace = "gen_traits")
@@ -306,12 +316,7 @@ test_that("a trait and a generic render as R that declares the same IR", {
     expect_match(code, part, fixed = TRUE)
   }
   # A declaration follows those it names.
-  types <- list(R8:::type_ir(traits[["objects"]][["P"]]))
-  order <- vapply(
-    R8:::type_order(c(rev(before), types), "gen_traits"),
-    function(t) t[["name"]],
-    ""
-  )
+  order <- document_order("gen_traits")
   expect_lt(match("P", order), match("tune", order))
   expect_lt(match("Figure", order), match("tune", order))
 })
@@ -449,7 +454,7 @@ test_that("a rule renders in R's notation, each branch of an if in braces, and r
   # the check that rule() reads it back to the same expression.
   r <- function(json) {
     x <- R8:::r8_logic(call("json_ir", json))
-    text <- R8:::render_logic(x)
+    text <- R8:::unwrap(R8:::r8_rule_source(x))
     expect_identical(R8:::r8_logic(str2lang(text)), x, info = text)
     text
   }
@@ -598,7 +603,7 @@ test_that("an expression that R's rule text reads back to no rule has no source"
   # `<` of three operands, which the text writes as the function of its key,
   # `` `<`(1, 2, 3) ``, and which every reader refuses.
   expect_error(
-    R8:::render_logic(list("<" = list(1, 2, 3))),
+    R8:::unwrap(R8:::r8_rule_source(list("<" = list(1, 2, 3)))),
     class = "r8_error_rule_not_writable"
   )
 })

@@ -3,12 +3,11 @@
 # 2026- EDG rtemis.org
 
 # The generator of R/r8-types.R: the R declarations of the types and traits a
-# package declares in Rust, read from the IR document of the package's compiled
-# exports (R8.h). Each field type and default renders as the R declaration
-# call that compiles to it, a default without an R form as json_ir(), and each
-# rule in R's notation as the core writes it. The generated file is checked by
-# declaring it and comparing the declaration hash of every type with the
-# exports' hash.
+# package declares in Rust, which the core writes from the declarations of the
+# package's compiled exports (R8.h), each default checked by R's read-back
+# (r8_document_source()). R finds the objects of other namespaces and the
+# generics that R holds. The generated file is checked by declaring it and
+# comparing the declaration hash of every type with the exports' hash.
 # spec: R8/class-system#types-declared-in-rust
 
 # %% r8document_rust ----
@@ -43,6 +42,10 @@
 #' array that holds an array or a missing value, or a string that holds U+0000, is
 #' refused (`rule_constant_unspellable`), and one that R's rule text reads back
 #' to no rule (`rule_not_writable`); such a declaration reads from its record.
+#' A default without an R literal (`default_not_writable`), a member that the
+#' R declaration calls do not take, such as a parameter's `columns_of`
+#' (`members_not_renderable`), and a table type (`table_type_not_writable`)
+#' are refused as well, and the generator writes no file.
 #'
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -156,8 +159,7 @@ r8document_rust <- function(..., path = ".", check = FALSE) {
 # While r8document_rust() renders: `ptr`, the package's exports table, and
 # `map`, the R objects of the types and traits of other namespaces that the
 # rendered file names and those of its replacement generics, by qualified
-# name. `bare` is TRUE while a message renders a declaration, which names
-# each type and trait without its namespace.
+# name.
 .r8_render_refs <- new.env(parent = emptyenv())
 
 
@@ -315,6 +317,12 @@ verify_document <- function(lines, namespace, ptr, own_traits) {
 # %% render_document ----
 #' The lines of R/r8-types.R
 #'
+#' The core writes the file from the declarations of the exports table being
+#' rendered, each after those it names, and checks each default by R's
+#' read-back (`r8_document_source()`). A part without R source is refused
+#' with its record.
+#' spec: R8/cleanup#the-r-source-that-the-core-writes
+#'
 #' @param doc List: The IR document.
 #' @param pkg Character: The package.
 #' @param codecs Character: The qualified names of the types with a codec.
@@ -324,32 +332,45 @@ verify_document <- function(lines, namespace, ptr, own_traits) {
 #' @keywords internal
 #' @noRd
 render_document <- function(doc, pkg, codecs) {
-  ns <- doc[["namespace"]]
-  declarations <- type_order(c(doc[["types"]], doc[["traits"]]), ns)
-  blocks <- lapply(declarations, function(t) {
-    rust_stored <- paste0(ns, "::", t[["name"]]) %in% codecs
-    if (is.null(t[["kind"]])) {
-      render_trait(t, ns)
-    } else {
-      declaration_lines(t[["name"]], ns, rust_stored)
-    }
-  })
-  text <- c(
-    "# r8-types.R",
-    paste0("# ::", pkg, "::"),
-    "# R8::r8document_rust() writes this file from the R8 declarations in",
-    "# the package's Rust code, and replaces it when they change.",
-    unlist(lapply(blocks, function(b) c("", b)))
-  )
-  # One element per line: a rendered argument spans several lines.
-  unlist(lapply(text, function(l) {
-    if (nzchar(l)) strsplit(l, "\n", fixed = TRUE)[[1L]] else ""
-  }))
+  unwrap(r8_document_source(
+    .r8_render_refs[["ptr"]],
+    doc[["namespace"]],
+    pkg,
+    codecs,
+    .r8_render_refs[["map"]],
+    s3_generics(doc[["traits"]])
+  ))
 } # /R8::render_document
 
 
+# %% s3_generics ----
+#' The methods of traits that extend a generic that R holds
+#'
+#' A method of a trait whose name is a generic of the base packages, of the
+#' imports, or of R8 is called by that generic, and the generated file binds
+#' no generic of it (`existing_generic()`).
+#'
+#' @param traits List: The IR of the document's traits.
+#'
+#' @return Character: The methods' names.
+#'
+#' @keywords internal
+#' @noRd
+s3_generics <- function(traits) {
+  methods <- unlist(lapply(traits, function(t) {
+    if (!isTRUE(t[["generic"]])) {
+      vapply(t[["methods"]], function(m) m[["name"]], character(1))
+    }
+  }))
+  as.character(Filter(
+    function(m) !is.null(existing_generic(m, globalenv())),
+    unique(methods)
+  ))
+} # /R8::s3_generics
+
+
 # %% declaration_lines ----
-#' The lines of a struct's or an enum's declaration
+#' The lines of a struct's, an enum's, or a trait's declaration
 #'
 #' The core writes the lines from the declaration of `ns::name` that the
 #' exports table being rendered holds over the registry, or that the registry
@@ -358,64 +379,30 @@ render_document <- function(doc, pkg, codecs) {
 #' record.
 #' spec: R8/cleanup#the-r-source-that-the-core-writes
 #'
-#' @param name Character: The type's name.
+#' @param name Character: The declaration's name.
 #' @param ns Character: The namespace.
 #' @param rust_stored Logical: The type has a codec.
+#' @param generics Character: The methods that extend a generic that R holds.
 #'
 #' @return Character: The lines.
 #'
 #' @keywords internal
 #' @noRd
-declaration_lines <- function(name, ns, rust_stored = FALSE) {
+declaration_lines <- function(
+  name,
+  ns,
+  rust_stored = FALSE,
+  generics = character()
+) {
   unwrap(r8_declaration_source(
     .r8_render_refs[["ptr"]],
     ns,
     name,
     rust_stored,
-    .r8_render_refs[["map"]]
+    .r8_render_refs[["map"]],
+    generics
   ))
 } # /R8::declaration_lines
-
-
-# %% type_order ----
-#' Declarations in an order that declares each after those it names
-#'
-#' @param types List: The IR declarations of types and traits.
-#' @param ns Character: The namespace.
-#'
-#' @return List: The declarations, reordered.
-#'
-#' @keywords internal
-#' @noRd
-type_order <- function(types, ns) {
-  names <- vapply(types, function(t) t[["name"]], character(1))
-  deps <- lapply(types, function(t) {
-    refs <- unique(named_refs(t))
-    local <- startsWith(refs, paste0(ns, "::"))
-    intersect(substring(refs[local], nchar(ns) + 3L), names)
-  })
-  names(deps) <- names
-  out <- character()
-  visit <- function(n, path) {
-    if (n %in% out) {
-      return(invisible(NULL))
-    }
-    if (n %in% path) {
-      r8_fail(
-        "declarations_cycle",
-        path = c(path, n)
-      )
-    }
-    for (d in deps[[n]]) {
-      visit(d, c(path, n))
-    }
-    out <<- c(out, n)
-  }
-  for (n in names) {
-    visit(n, character())
-  }
-  types[match(out, names)]
-} # /R8::type_order
 
 
 # %% named_refs ----
@@ -469,41 +456,6 @@ dyn_traits <- function(x) {
 } # /R8::dyn_traits
 
 
-# %% check_renderable ----
-#' Abort for IR members that have no argument in the R declaration calls
-#'
-#' @param x List: An IR declaration.
-#' @param members Character: The members to check.
-#' @param declaration Optional Character: The qualified name of the
-#'   declaration, where `x` is one, for the message.
-#' @param field Optional Character: The field's name, where `x` is a field,
-#'   for the message.
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-check_renderable <- function(x, members, declaration = NULL, field = NULL) {
-  present <- members[vapply(
-    members,
-    function(m) {
-      v <- x[[m]]
-      !is.null(v) && !identical(v, FALSE) && length(v) > 0L
-    },
-    logical(1)
-  )]
-  if (length(present) > 0L) {
-    r8_fail(
-      "members_not_renderable",
-      declaration = declaration,
-      field = field,
-      present = present
-    )
-  }
-  invisible(NULL)
-} # /R8::check_renderable
-
-
 # %% replacement_refs ----
 #' The R objects of the replacement generics that a document declares
 #'
@@ -530,836 +482,6 @@ replacement_refs <- function(traits, ns) {
   }
   out
 } # /R8::replacement_refs
-
-
-# %% render_arg ----
-#' A typed parameter as `arg()`
-#'
-#' @param p List: The IR parameter.
-#' @param ns Character: The namespace.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-render_arg <- function(p, ns) {
-  type <- p[["type"]]
-  default <- if (!is.null(p[["default"]])) {
-    render_default(p[["default"]], type, ns)
-  } else if (identical(type[["kind"]], "option") && "default" %in% names(p)) {
-    # An absent value is the default NULL of an optional parameter.
-    "NULL"
-  }
-  paste0(
-    "R8::arg(",
-    paste(c(render_type(type, ns), default), collapse = ", "),
-    ")"
-  )
-} # /R8::render_arg
-
-
-# %% params_in_r_order ----
-#' The parameters of a method in the order of R's formals
-#'
-#' The IR holds `...` last and the number of parameters before it in
-#' `positional`; R's formals hold `...` after those parameters, and `params()`
-#' writes an empty `...` that ends them as `"*"`.
-#'
-#' spec: R8/class-system#keyword-only-parameters
-#'
-#' @param m List: The IR method.
-#'
-#' @return List: The parameters, with `"*"` in place of an empty `...`.
-#'
-#' @keywords internal
-#' @noRd
-params_in_r_order <- function(m) {
-  params <- m[["params"]]
-  k <- m[["positional"]]
-  if (is.null(k)) {
-    return(params)
-  }
-  names <- vapply(params, function(p) if (is.list(p)) p[["name"]] else p, "")
-  dots <- names == "..."
-  rest <- params[!dots]
-  boundary <- if (any(dots)) params[dots] else list("*")
-  c(rest[seq_len(k)], boundary, rest[seq_along(rest) > k])
-} # /R8::params_in_r_order
-
-
-# %% render_params ----
-#' The parameters of a method as `params()`
-#'
-#' @param params List: The parameters, in the order of R's formals
-#'   (`params_in_r_order()`).
-#' @param ns Character: The namespace.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-render_params <- function(params, ns) {
-  args <- vapply(
-    params,
-    function(p) {
-      name <- if (is.list(p)) p[["name"]] else p
-      if (name %in% c("...", "*")) {
-        paste0("\"", name, "\"")
-      } else if (is.list(p) && !is.null(p[["type"]])) {
-        paste0(backtick(name), " = ", render_arg(p, ns))
-      } else {
-        backtick(name)
-      }
-    },
-    character(1)
-  )
-  paste0("R8::params(", paste(args, collapse = ", "), ")")
-} # /R8::render_params
-
-
-# %% render_method ----
-#' The arguments of `generic()` and `trait_method()` that a method's IR states
-#'
-#' @param m List: The IR method.
-#' @param ns Character: The namespace.
-#'
-#' @return Character: The arguments.
-#'
-#' @keywords internal
-#' @noRd
-render_method <- function(m, ns) {
-  marked <- Filter(
-    function(p) is.list(p) && isTRUE(p[["dispatch"]]),
-    m[["params"]]
-  )
-  ret <- m[["return_type"]]
-  c(
-    render_params(params_in_r_order(m), ns),
-    if (nzchar(m[["description"]] %||% "")) {
-      paste0("description = ", deparse_string(m[["description"]]))
-    },
-    if (length(marked) > 0L) {
-      names <- vapply(marked, function(p) p[["name"]], character(1))
-      paste0("dispatch = ", r_vector(vapply(names, deparse_string, "")))
-    },
-    if (identical(ret, "Self")) {
-      "return_type = \"Self\""
-    } else if (!is.null(ret)) {
-      paste0("return_type = ", render_type(ret, ns))
-    }
-  )
-} # /R8::render_method
-
-
-# %% render_trait ----
-#' The lines of a trait's declaration
-#'
-#' A trait of one method with the trait's name is a `generic()`; any other is
-#' a `new_trait()`, with a binding for each generic that it makes.
-#'
-#' @param t List: The IR declaration.
-#' @param ns Character: The namespace.
-#'
-#' @return Character: The lines.
-#'
-#' @keywords internal
-#' @noRd
-render_trait <- function(t, ns) {
-  qname <- paste0(ns, "::", t[["name"]])
-  check_renderable(t, "supertraits", declaration = qname)
-  call_lines <- function(binding, fn, args) {
-    c(
-      paste0(backtick(binding), " <- R8::", fn, "("),
-      paste0("  ", args, c(rep(",", length(args) - 1L), "")),
-      ")"
-    )
-  }
-  if (isTRUE(t[["generic"]])) {
-    m <- t[["methods"]][[1L]]
-    # A generic's description is its method's.
-    m[["description"]] <- generic_description(t)
-    return(c(
-      generic_roxygen(
-        m,
-        ns,
-        paste0("The generic `", qname, "`, declared in Rust.")
-      ),
-      call_lines(
-        m[["name"]],
-        "generic",
-        c(deparse_string(m[["name"]]), render_method(m, ns))
-      )
-    ))
-  }
-  methods <- vapply(
-    t[["methods"]],
-    function(m) {
-      paste0(
-        backtick(m[["name"]]),
-        " = R8::trait_method(",
-        paste(render_method(m, ns), collapse = ", "),
-        ")"
-      )
-    },
-    character(1)
-  )
-  required <- vapply(
-    t[["required_fields"]],
-    function(f) paste0(backtick(f[["name"]]), " = ", render_field(f, ns)),
-    character(1)
-  )
-  args <- c(
-    deparse_string(t[["name"]]),
-    paste0(
-      "methods = list(\n    ",
-      paste(methods, collapse = ",\n    "),
-      "\n  )"
-    ),
-    if (nzchar(t[["description"]] %||% "")) {
-      paste0("description = ", deparse_string(t[["description"]]))
-    },
-    if (!is.null(t[["tag"]])) paste0("tag = ", deparse_string(t[["tag"]])),
-    if (length(required) > 0L) {
-      paste0("required_fields = list(", paste(required, collapse = ", "), ")")
-    }
-  )
-  # A method of an S3 generic is called by that generic.
-  own <- Filter(
-    function(m) is.null(existing_generic(m[["name"]], globalenv())),
-    t[["methods"]]
-  )
-  c(
-    roxygen_block(c(list(kind = "trait"), t), qname),
-    "#' @return The trait object.",
-    "#' @export",
-    call_lines(t[["name"]], "new_trait", args),
-    unlist(lapply(own, function(m) {
-      c(
-        "",
-        generic_roxygen(m, ns, paste0("A generic of the trait `", qname, "`.")),
-        paste0(
-          backtick(m[["name"]]),
-          " <- ",
-          backtick(t[["name"]]),
-          "@",
-          backtick(m[["name"]])
-        )
-      )
-    }))
-  )
-} # /R8::render_trait
-
-
-# %% generic_description ----
-#' The description of a generic that Rust declares
-#'
-#' @param t List: The IR of its trait.
-#'
-#' @return Character: The description of the Rust trait's method, or else of the
-#'   trait.
-#'
-#' @keywords internal
-#' @noRd
-generic_description <- function(t) {
-  own <- t[["methods"]][[1L]][["description"]] %||% ""
-  if (nzchar(own)) own else t[["description"]] %||% ""
-} # /R8::generic_description
-
-
-# %% generic_roxygen ----
-#' The roxygen block of a generic
-#'
-#' @param m List: The IR method.
-#' @param ns Character: The namespace.
-#' @param what Character: The sentence that says what it is.
-#'
-#' @return Character: The lines.
-#'
-#' @keywords internal
-#' @noRd
-generic_roxygen <- function(m, ns, what) {
-  d <- m[["description"]] %||% ""
-  dispatched <- dispatch_names(m[["params"]])
-  params <- vapply(
-    params_in_r_order(m),
-    function(p) {
-      name <- if (is.list(p)) p[["name"]] else p
-      text <- if (is.list(p)) p[["description"]] %||% "" else ""
-      if (identical(name, "*")) {
-        name <- "..."
-        text <- paste(
-          "Must be empty. Marks the end of the positional parameters: every",
-          "parameter after it is passed by its full name; an entry here is",
-          "refused, naming the parameter to use."
-        )
-      }
-      if (!nzchar(text)) {
-        text <- if (identical(name, "...")) {
-          "Arguments of the method."
-        } else if (name %in% dispatched) {
-          "A value, whose type selects the method."
-        } else {
-          paste0("The parameter `", name, "`.")
-        }
-      }
-      paste0("#' @param ", name, " ", roxygen_text(text))
-    },
-    character(1)
-  )
-  ret <- m[["return_type"]]
-  value <- if (endsWith(m[["name"]], "<-")) {
-    "The value with the replacement, of its type."
-  } else if (is.null(ret)) {
-    "The result of the method."
-  } else if (identical(ret, "Self")) {
-    paste0("A value of the type of `", dispatched[[1L]], "`.")
-  } else {
-    paste0(
-      "The result of the method: ",
-      plain_notation(r8_type_notation(ret)),
-      "."
-    )
-  }
-  c(
-    paste0("#' ", m[["name"]]),
-    "#'",
-    if (nzchar(d)) {
-      c(
-        paste0("#' ", strsplit(roxygen_text(d), "\n", fixed = TRUE)[[1L]]),
-        "#'"
-      )
-    },
-    paste0("#' ", what),
-    "#'",
-    params,
-    paste0("#' @return ", value),
-    "#' @export"
-  )
-} # /R8::generic_roxygen
-
-
-# %% roxygen_block ----
-#' The title and description lines of a type's roxygen block
-#'
-#' @param t List: The IR declaration.
-#' @param qname Character: The qualified name.
-#'
-#' @return Character: The lines.
-#'
-#' @keywords internal
-#' @noRd
-roxygen_block <- function(t, qname) {
-  d <- t[["description"]] %||% ""
-  c(
-    paste0("#' ", t[["name"]]),
-    "#'",
-    if (nzchar(d)) {
-      c(
-        paste0("#' ", strsplit(roxygen_text(d), "\n", fixed = TRUE)[[1L]]),
-        "#'"
-      )
-    },
-    paste0("#' The ", t[["kind"]], " `", qname, "`, declared in Rust."),
-    "#'"
-  )
-} # /R8::roxygen_block
-
-
-# %% roxygen_text ----
-#' Text for a roxygen comment, with Rd's `%` escaped
-#'
-#' @param x Character: The text.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-roxygen_text <- function(x) {
-  gsub("%", "\\%", x, fixed = TRUE)
-} # /R8::roxygen_text
-
-
-# %% render_field ----
-#' A field as `field(...)`, or as its bare type when it has no other facts
-#'
-#' @param f List: The IR field.
-#' @param ns Character: The namespace.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-render_field <- function(f, ns) {
-  check_renderable(f, "inherited_from", field = f[["name"]])
-  type <- render_type(f[["type"]], ns)
-  args <- c(
-    if (!is.null(f[["default"]])) {
-      paste0("default = ", render_default(f[["default"]], f[["type"]], ns))
-    },
-    if (nzchar(f[["description"]] %||% "")) {
-      paste0("description = ", deparse_string(f[["description"]]))
-    },
-    if (isTRUE(f[["sensitive"]])) "sensitive = TRUE",
-    if (!is.null(f[["unit"]])) paste0("unit = ", deparse_string(f[["unit"]])),
-    switch(
-      f[["resolve"]][["policy"]] %||% "",
-      computed = paste0(
-        "compute = calc(",
-        render_logic(f[["resolve"]][["expr"]]),
-        ")"
-      ),
-      context = "context = TRUE"
-    ),
-    if (isTRUE(f[["unique"]])) "unique = TRUE",
-    if (isFALSE(f[["required"]])) "required = FALSE",
-    if (length(f[["extensions"]]) > 0L) {
-      paste0("extensions = ", deparse_value(f[["extensions"]]))
-    }
-  )
-  if (length(args) == 0L) {
-    return(type)
-  }
-  # A column's own facts take column(); everything else is field().
-  fn <- if (isTRUE(f[["unique"]]) || isFALSE(f[["required"]])) {
-    "column"
-  } else {
-    "field"
-  }
-  paste0("R8::", fn, "(", paste(c(type, args), collapse = ", "), ")")
-} # /R8::render_field
-
-
-# %% render_type ----
-#' A field type as the R call that declares it
-#'
-#' @param t List: The IR field type.
-#' @param ns Character: The namespace.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-render_type <- function(t, ns) {
-  kind <- t[["kind"]]
-  call <- function(fn, ...) {
-    args <- c(...)
-    paste0("R8::", fn, "(", paste(args, collapse = ", "), ")")
-  }
-  arg <- function(name, value) {
-    if (is.null(value)) NULL else paste0(name, " = ", value)
-  }
-  int <- function(x) if (is.null(x)) NULL else r_number(x, integer = TRUE)
-  dbl <- function(x) if (is.null(x)) NULL else r_number(x)
-  ints <- function(x) {
-    if (is.null(x)) NULL else r_vector(vapply(x, r_number, "", integer = TRUE))
-  }
-  bounds <- function(f) {
-    c(
-      arg("min", f(t[["min"]])),
-      arg("max", f(t[["max"]])),
-      arg("exclusive_min", f(t[["exclusive_min"]])),
-      arg("exclusive_max", f(t[["exclusive_max"]]))
-    )
-  }
-  strings <- function(x) {
-    if (is.null(x)) NULL else r_vector(vapply(x, deparse_string, ""))
-  }
-  switch(
-    kind,
-    logical = call("type_logical"),
-    raw = call("type_raw"),
-    date = call("type_date"),
-    position = call("type_position"),
-    posixct = call(
-      "type_posixct",
-      arg("zone", if (!is.null(t[["zone"]])) deparse_string(t[["zone"]])),
-      if (isTRUE(t[["round_to_microsecond"]])) "round_to_microsecond = TRUE"
-    ),
-    posixct_open = call(
-      "type_posixct_open",
-      if (isTRUE(t[["round_to_microsecond"]])) "round_to_microsecond = TRUE"
-    ),
-    semi_structured = call("type_semi_structured"),
-    integer = call(
-      "type_integer",
-      bounds(int),
-      arg("values", ints(t[["values"]])),
-      if (isTRUE(t[["whole_doubles"]])) "whole_doubles = TRUE"
-    ),
-    double = call(
-      "type_double",
-      bounds(dbl),
-      if (isTRUE(t[["infinite"]])) "infinite = TRUE",
-      if (isTRUE(t[["nan"]])) "nan = TRUE",
-      arg(
-        "values",
-        if (!is.null(t[["values"]])) {
-          r_vector(vapply(t[["values"]], r_number, ""))
-        }
-      ),
-      if (isTRUE(t[["integers"]])) "integers = TRUE"
-    ),
-    character = call(
-      "type_character",
-      arg(
-        "pattern",
-        if (!is.null(t[["pattern"]])) deparse_string(t[["pattern"]])
-      ),
-      arg("values", strings(t[["values"]]))
-    ),
-    factor = call(
-      "type_factor",
-      arg("levels", strings(t[["levels"]])),
-      if (isTRUE(t[["ordered"]])) "ordered = TRUE",
-      if (isTRUE(t[["missing"]])) "missing = TRUE"
-    ),
-    factor_open = call(
-      "type_factor_open",
-      if (isTRUE(t[["ordered"]])) "ordered = TRUE",
-      if (isTRUE(t[["missing"]])) "missing = TRUE"
-    ),
-    host_class = call(
-      "host_class",
-      deparse_string(t[["class"]]),
-      if (nzchar(t[["package"]] %||% "")) {
-        arg("package", deparse_string(t[["package"]]))
-      },
-      if (identical(t[["system"]], "s4")) "system = \"s4\""
-    ),
-    vec = call(
-      "type_vec",
-      render_type(t[["element"]], ns),
-      arg("min_length", int(t[["min_length"]])),
-      arg("max_length", int(t[["max_length"]])),
-      if (isTRUE(t[["unique"]])) "unique = TRUE"
-    ),
-    option = call("type_option", render_type(t[["inner"]], ns)),
-    btree_map = ,
-    index_map = call(
-      paste0("type_", kind),
-      render_type(t[["value"]], ns),
-      if (length(t[["keys"]]) > 0L) {
-        arg(
-          "keys",
-          render_type(c(list(kind = "character"), t[["keys"]]), ns)
-        )
-      }
-    ),
-    named = type_ref(t[["name"]], ns),
-    subtype = call("type_subtype", type_ref(t[["of"]], ns)),
-    dyn = call("type_dyn", type_ref(t[["trait"]], ns)),
-    matrix = call(
-      "type_matrix",
-      arg("type", render_type(t[["element"]], ns)),
-      arg("nrow", int(t[["nrow"]])),
-      arg("ncol", int(t[["ncol"]]))
-    ),
-    matrix_of = call("type_matrix", arg("of", type_ref(t[["of"]], ns))),
-    array = call(
-      "type_array",
-      arg("type", render_type(t[["element"]], ns)),
-      arg("dim", ints(t[["dim"]]))
-    ),
-    sparse_matrix = call(
-      "type_sparse_matrix",
-      arg("type", render_type(t[["element"]], ns)),
-      arg("nrow", int(t[["nrow"]])),
-      arg("ncol", int(t[["ncol"]]))
-    ),
-    table = call(
-      "type_table",
-      paste0(
-        "columns = list(",
-        paste(
-          vapply(
-            t[["columns"]],
-            function(f) {
-              paste0(backtick(f[["name"]]), " = ", render_field(f, ns))
-            },
-            ""
-          ),
-          collapse = ", "
-        ),
-        ")"
-      ),
-      if (isTRUE(t[["open"]])) "open = TRUE",
-      if (length(t[["rules"]]) > 0L) {
-        arg("rules", render_rules(t[["rules"]], ""))
-      }
-    ),
-    table_of = call("type_table", arg("of", type_ref(t[["of"]], ns))),
-    r8_fail(
-      "field_type_not_renderable",
-      kind = kind
-    )
-  )
-} # /R8::render_type
-
-
-# %% type_ref ----
-#' The R object of a named type or trait
-#'
-#' A type of the namespace `ns` is the object the rendered file defines, and a
-#' trait of it the object of the trait's name that the package defines; a type
-#' or a trait of another namespace is the exported object that
-#' `foreign_refs()` found, such as `r8resample::Resampler`.
-#'
-#' @param qname Character: The qualified name.
-#' @param ns Character: The namespace.
-#'
-#' @return Character: The object as R source.
-#'
-#' @keywords internal
-#' @noRd
-type_ref <- function(qname, ns) {
-  if (isTRUE(.r8_render_refs[["bare"]])) {
-    return(backtick(sub("^.*::", "", qname)))
-  }
-  foreign <- .r8_render_refs[["map"]]
-  if (qname %in% names(foreign)) {
-    return(foreign[[qname]])
-  }
-  prefix <- paste0(ns, "::")
-  if (startsWith(qname, prefix)) {
-    return(backtick(substring(qname, nchar(prefix) + 1L)))
-  }
-  r8_fail("namespace_not_imported", q = qname, ns = sub("::[^:]*$", "", qname))
-} # /R8::type_ref
-
-
-# %% render_rules ----
-#' The R list of rules
-#'
-#' @param rules List: The IR rules.
-#' @param indent Character: The indentation of the enclosing call's arguments.
-#'
-#' @return Character: One string, possibly over several lines.
-#'
-#' @keywords internal
-#' @noRd
-render_rules <- function(rules, indent) {
-  items <- vapply(
-    rules,
-    function(r) {
-      paste0(
-        "R8::rule(",
-        paste(
-          c(
-            render_logic(r[["invariant"]]),
-            if (!is.null(r[["when"]])) {
-              paste0("when = ", render_logic(r[["when"]]))
-            },
-            if (!is.null(r[["description"]])) {
-              paste0("description = ", deparse_string(r[["description"]]))
-            },
-            if (!is.null(r[["id"]])) {
-              paste0("id = ", deparse_string(r[["id"]]))
-            }
-          ),
-          collapse = ", "
-        ),
-        ")"
-      )
-    },
-    character(1)
-  )
-  if (!nzchar(indent)) {
-    return(paste0("list(", paste(items, collapse = ", "), ")"))
-  }
-  paste0(
-    "list(\n",
-    paste0(indent, "  ", items, collapse = ",\n"),
-    "\n",
-    indent,
-    ")"
-  )
-} # /R8::render_rules
-
-
-# %% render_logic ----
-#' A rule's expression as the R expression that `rule()` reads back to it
-#'
-#' Writes the expression's source in R's notation through the core
-#' (`r8_rule_source()`), each branch of an `if` in braces, which air keeps as
-#' it is, so that a generated file compares the same after air formats it
-#' (`same_code()`). An expression that R's rule text reads back to no rule is
-#' refused (`rule_not_writable`).
-#' spec: R8/cleanup#the-r-source-that-the-core-writes
-#'
-#' @param x The expression, as `r8_exports_document()` returns it.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-render_logic <- function(x) {
-  unwrap(r8_rule_source(x))
-} # /R8::render_logic
-
-
-# %% render_default ----
-#' A default value as the R value that declares it
-#'
-#' Logical, integer, double, and character values, vectors of them, and the unit
-#' variants of an enum of the namespace render as R values; the R value of a
-#' scalar or a vector is kept when it reads as the same literal of the field's
-#' type (`r8_default_same()`). Every other default renders as `R8::json_ir()` of
-#' its document form in R8's JSON form, which writes an integer where no
-#' declared type decides a number's kind as `{"$integer": n}`
-#' (`r8_default_canonical()`), each read against the registry and the types of
-#' the exports table that `r8document_rust()` renders.
-#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
-#'
-#' @param x The default, as `r8_exports_document()` returns it.
-#' @param type List: The field's IR type.
-#' @param ns Character: The namespace.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-render_default <- function(x, type, ns) {
-  base <- if (identical(type[["kind"]], "option")) type[["inner"]] else type
-  kind <- base[["kind"]]
-  scalar <- function(v, k) {
-    if (inherits(v, "r8_json_ir") || !is.atomic(v) || length(v) != 1L) {
-      return(NULL)
-    }
-    switch(
-      k,
-      logical = if (is.logical(v)) deparse(v),
-      integer = if (is.numeric(v)) r_number(v, integer = TRUE),
-      double = if (is.numeric(v)) r_number(v),
-      character = if (is.character(v)) deparse_string(v),
-      NULL
-    )
-  }
-  text <- if (kind %in% c("logical", "integer", "double", "character")) {
-    scalar(x, kind)
-  } else if (identical(kind, "vec") && is.list(x) && length(x) > 0L) {
-    items <- lapply(x, scalar, k = base[["element"]][["kind"]])
-    if (all(!vapply(items, is.null, logical(1)))) {
-      r_vector(unlist(items))
-    }
-  } else if (identical(kind, "named") && is.character(x) && length(x) == 1L) {
-    # A unit variant of an enum, written as the variant's name; the
-    # declaration of the file checks it.
-    paste0(type_ref(base[["name"]], ns), "@", backtick(x))
-  }
-  if (!is.null(text) && !identical(kind, "named")) {
-    value <- eval(parse(text = text, keep.source = FALSE)[[1L]], baseenv())
-    if (!isTRUE(default_same(value, x, type, ns, value = TRUE))) {
-      text <- NULL
-    }
-  }
-  text %||%
-    render_json_ir(r8_default_canonical(x, type, .r8_render_refs[["ptr"]], ns))
-} # /R8::render_default
-
-
-# %% default_same ----
-#' Whether two defaults of a field are one literal of its type
-#'
-#' @param a The R value of a default where `value`, or a default as
-#'   `r8_exports_document()` returns it.
-#' @param b A default as `r8_exports_document()` returns it.
-#' @param type List: The field's IR type.
-#' @param ns Character: The namespace.
-#' @param value Logical: `a` is an R value.
-#'
-#' @return Logical: `NA` where either is no value of the type.
-#'
-#' @keywords internal
-#' @noRd
-default_same <- function(a, b, type, ns, value = FALSE) {
-  r8_default_same(a, b, type, value, .r8_render_refs[["ptr"]], ns)
-} # /R8::default_same
-
-
-# %% render_json_ir ----
-#' `R8::json_ir()` of JSON text
-#'
-#' @param text Character: JSON text.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-render_json_ir <- function(text) {
-  quoted <- if (!grepl("['\\\\]", text)) {
-    paste0("'", text, "'")
-  } else {
-    deparse_string(text)
-  }
-  paste0("R8::json_ir(", quoted, ")")
-} # /R8::render_json_ir
-
-
-# %% r_number ----
-#' A number as R source, in the fewest digits that read back exactly
-#'
-#' @param x Numeric: One number.
-#' @param integer Logical: Write an integer literal.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-r_number <- function(x, integer = FALSE) {
-  x <- as.numeric(unclass(x))
-  if (integer) {
-    return(paste0(format(as.integer(x)), "L"))
-  }
-  for (d in 15:17) {
-    s <- sprintf("%.*g", d, x)
-    if (as.numeric(s) == x) {
-      break
-    }
-  }
-  s
-} # /R8::r_number
-
-
-# %% r_vector ----
-#' Values as R source of a vector
-#'
-#' @param x Character: The values as R source.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-r_vector <- function(x) {
-  if (length(x) == 1L) x else paste0("c(", paste(x, collapse = ", "), ")")
-} # /R8::r_vector
-
-
-# %% deparse_string ----
-#' A string as R source
-#'
-#' @param x Character: One string.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-deparse_string <- function(x) {
-  encodeString(x, quote = "\"")
-} # /R8::deparse_string
-
-
-# %% deparse_value ----
-#' A value as R source, on one line
-#'
-#' @param x The value.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-deparse_value <- function(x) {
-  paste(deparse(x, width.cutoff = 500L), collapse = " ")
-} # /R8::deparse_value
 
 
 # %% backtick ----

@@ -291,23 +291,27 @@ test_that("the flags are members of the IR, printed, and generated", {
     format(type_posixct_open(round_to_microsecond = TRUE)),
     "<r8 field type> date-time in any zone, rounded to the microsecond"
   )
-  render <- function(x) R8:::render_type(unclass(x), "as8")
-  expect_identical(
-    render(type_integer(min = 0L, whole_doubles = TRUE)),
-    "R8::type_integer(min = 0L, whole_doubles = TRUE)"
-  )
-  expect_identical(
-    render(type_double(integers = TRUE)),
-    "R8::type_double(integers = TRUE)"
-  )
-  expect_identical(
-    render(type_posixct(zone = "UTC", round_to_microsecond = TRUE)),
-    "R8::type_posixct(zone = \"UTC\", round_to_microsecond = TRUE)"
-  )
-  expect_identical(
-    render(type_posixct_open(round_to_microsecond = TRUE)),
-    "R8::type_posixct_open(round_to_microsecond = TRUE)"
-  )
+  # The generator writes each flag in the declaration's lines.
+  declare_in("as8_written", {
+    W <- new_struct(
+      "W",
+      fields = list(
+        i = type_integer(min = 0L, whole_doubles = TRUE),
+        d = type_double(integers = TRUE),
+        t = type_posixct(zone = "UTC", round_to_microsecond = TRUE),
+        o = type_posixct_open(round_to_microsecond = TRUE)
+      )
+    )
+  })
+  text <- paste(R8:::declaration_lines("W", "as8_written"), collapse = "\n")
+  for (part in c(
+    "i = R8::type_integer(min = 0L, whole_doubles = TRUE)",
+    "d = R8::type_double(integers = TRUE)",
+    "t = R8::type_posixct(zone = \"UTC\", round_to_microsecond = TRUE)",
+    "o = R8::type_posixct_open(round_to_microsecond = TRUE)"
+  )) {
+    expect_match(text, part, fixed = TRUE)
+  }
 })
 
 test_that("a value made under a flag reads back from JSON", {

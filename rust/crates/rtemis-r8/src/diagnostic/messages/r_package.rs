@@ -114,13 +114,6 @@ messages! {
         s.function("R8::new_function")
     );
 
-    /// A field type of the compiled exports has no R declaration call.
-    FieldTypeNotRenderable = "field_type_not_renderable" {
-        /// The kind of the field type.
-        kind: String,
-    }
-    |m, s| format!("The field type `{}` has no R declaration call.", m.kind);
-
     /// The R declarations rendered from the compiled exports differ from
     /// those exports.
     RenderedDeclarationsDiffer = "rendered_declarations_differ" {

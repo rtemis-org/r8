@@ -1041,12 +1041,13 @@ pub fn enum_source(
     Ok(split_lines(lines))
 }
 
-/// `(method, declaration) -> check`: the refusal of the first member of `m`,
-/// or of one of its parameters, that R's declaration calls do not take: a
-/// method's rules, `stochastic`, and `has_default_impl`, and a parameter's
+/// `(method, declaration, its parameters alone) -> check`: the refusal of
+/// the first member of `m`, or of one of its parameters, that R's
+/// declaration calls do not take: a method's rules, `stochastic`, and
+/// `has_default_impl`, unless `params_only`, and a parameter's
 /// `host_default`, `decided_default`, `compute`, and `columns_of`
 /// (`members_not_renderable`, naming the method and the parameter).
-fn method_members(m: &MethodDef, q: &str) -> Result<(), SourceError> {
+fn method_members(m: &MethodDef, q: &str, params_only: bool) -> Result<(), SourceError> {
     let refused = |param: Option<&str>, present: Vec<&str>| SourceError::Members {
         declaration: Some(q.to_string()),
         field: None,
@@ -1062,7 +1063,7 @@ fn method_members(m: &MethodDef, q: &str) -> Result<(), SourceError> {
     .into_iter()
     .flatten()
     .collect();
-    if !own.is_empty() {
+    if !own.is_empty() && !params_only {
         return Err(refused(None, own));
     }
     for p in &m.params {
@@ -1126,12 +1127,13 @@ fn formals(m: &MethodDef) -> Vec<Formal<'_>> {
 /// `(method, context) -> source`: the parameters of `m` as `params()`, in the
 /// order of R's formals: `...` and `"*"` as strings, a typed parameter as
 /// `name = arg(type, default)` with its default checked by the host's
-/// read-back, and every other parameter by its name. A member of the method
-/// or of a parameter that R's declaration calls do not take is refused
-/// (`members_not_renderable`).
+/// read-back, and every other parameter by its name. A member of a parameter
+/// that R's declaration calls do not take is refused
+/// (`members_not_renderable`); the method's own members are its declaration's
+/// ([`trait_source`]).
 /// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn params_source(m: &MethodDef, cx: &SourceContext) -> Result<String, SourceError> {
-    method_members(m, cx.q.unwrap_or_default())?;
+    method_members(m, cx.q.unwrap_or_default(), true)?;
     let args = (formals(m).iter())
         .map(|f| {
             let name = f.name();
@@ -1164,6 +1166,7 @@ fn param_source(p: &Param, cx: &SourceContext) -> Result<String, SourceError> {
 /// `trait_method()` that `m` states: its parameters, its description, the
 /// parameters it dispatches on where it marks them, and its return type.
 fn method_args(m: &MethodDef, cx: &SourceContext) -> Result<Vec<String>, SourceError> {
+    method_members(m, cx.q.unwrap_or_default(), false)?;
     let mut args = vec![params_source(m, cx)?];
     if !m.description.is_empty() {
         args.push(format!("description = {}", r_string(&m.description)));
@@ -2208,6 +2211,14 @@ mod tests {
         );
         assert_eq!(
             params_source(&method("near", 0), &bare()).as_deref(),
+            Ok("params(x, y, by)")
+        );
+        // A method's own members are its declaration's: the parameters of a
+        // stochastic method are written.
+        let mut stochastic = method("near", 0);
+        stochastic.stochastic = true;
+        assert_eq!(
+            params_source(&stochastic, &bare()).as_deref(),
             Ok("params(x, y, by)")
         );
     }

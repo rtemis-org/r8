@@ -8,7 +8,7 @@
 //! problems do.
 //! spec: R8/class-system#declaring-types
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use extendr_api::prelude::*;
 use extendr_ffi::{SEXP, SEXPTYPE, VECTOR_ELT};
@@ -649,63 +649,6 @@ fn literal_of_form(form: Robj, ty: &FieldType, lookup: &dyn TypeLookup) -> Optio
     Literal::from_tree(&tree, ty, lookup).ok()
 }
 
-/// The JSON text of the default whose document form is `form`, of a field of
-/// type `type`, in R8's JSON form, which `json_ir()` reads back to the same
-/// literal: an integer where no declared type decides a number's kind as
-/// `{"$integer": n}`; `""` where `form` is no value of the type. The defaults
-/// of the types of the exports table `ptr` read by those types
-/// (`render_lookup()`).
-/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_default_canonical(
-    form: Robj,
-    r#type: Robj,
-    ptr: Robj,
-    ns: crate::utf8::Utf8,
-) -> extendr_api::Result<String> {
-    let lookup = crate::exports::render_lookup(&ptr, &ns)?;
-    let Ok(ty) = crate::irde::from_r::<FieldType>(unsafe { r#type.get() }) else {
-        return Ok(String::new());
-    };
-    Ok(literal_of_form(form, &ty, &lookup)
-        .and_then(|l| l.to_tree(&ty, &lookup).ok())
-        .map(|t| rtemis_r8::canonical::canonical_text(&t.to_value()))
-        .unwrap_or_default())
-}
-
-/// Whether two defaults of a field of type `type` are one literal (`==`):
-/// `a`, an R value as `field(default = )` reads it where `value` is `TRUE`, or
-/// a document form, and `b`, a document form, as `r8_exports_document()` gives
-/// them. `NA` where either is no value of the type.
-/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_default_same(
-    a: Robj,
-    b: Robj,
-    r#type: Robj,
-    value: bool,
-    ptr: Robj,
-    ns: crate::utf8::Utf8,
-) -> extendr_api::Result<Rbool> {
-    let lookup = crate::exports::render_lookup(&ptr, &ns)?;
-    let Ok(ty) = crate::irde::from_r::<FieldType>(unsafe { r#type.get() }) else {
-        return Ok(Rbool::na());
-    };
-    let a = if value {
-        default_value(unsafe { a.get() }, &ty, &lookup, "", "").ok()
-    } else {
-        literal_of_form(a, &ty, &lookup)
-    };
-    Ok(match (a, literal_of_form(b, &ty, &lookup)) {
-        (Some(a), Some(b)) => Rbool::from(a == b),
-        _ => Rbool::na(),
-    })
-}
-
 /// `(default, type, context) -> source`: the R source of the default whose
 /// document form is `form`, of a field or a parameter of type `type` in the
 /// context `context` (`field`, `inherited`, or `parameter`), as the core
@@ -769,7 +712,7 @@ fn r8_default_source(
 /// parameter's `NULL`), which must give `l`. A text that R does not evaluate
 /// is `NotEvaluated`, and a value read as another literal or refused
 /// `ReadsOther`. spec: R8/cleanup#the-r-source-that-the-core-writes
-fn read_back(
+pub(crate) fn read_back(
     l: &rtemis_r8::ir::Literal,
     ty: &FieldType,
     context: rtemis_r8::ir::source::r::DefaultContext,
@@ -792,18 +735,54 @@ fn read_back(
     }
 }
 
-/// `(exports, namespace, name, codec, bindings) -> lines`: the lines of the
-/// declaration of the struct or the enum `ns::name` in `R/r8-types.R`, as the
-/// core writes them (`ir::source::r::struct_source()` and `enum_source()`),
-/// each default checked by its read-back (`read_back()`). The declaration and
-/// a struct's parent are read from the types of the exports table `ptr`
-/// over the registry, and from the registry alone where `ptr` is `NULL`
-/// (`render_lookup()`); `bindings` is a named character vector of the R
-/// object of each type or trait of another namespace, by qualified name
-/// (`foreign_refs()`, `replacement_refs()`), or `NULL`. A part without R
+/// `named character -> map`: the R object of each type or trait of another
+/// namespace by its qualified name, from R's named character vector
+/// (`foreign_refs()`, `replacement_refs()`), or none for `NULL`.
+fn bindings_map(bindings: &Robj) -> extendr_api::Result<HashMap<QualifiedName, String>> {
+    let mut map = HashMap::new();
+    if !bindings.is_null() {
+        let objects = bindings.as_str_vector().unwrap_or_default();
+        for (k, v) in bindings.names().into_iter().flatten().zip(objects) {
+            let key = QualifiedName::parse(k).map_err(crate::values::fail)?;
+            map.insert(key, v.to_string());
+        }
+    }
+    Ok(map)
+}
+
+/// `character -> set`: the strings of an R character vector, none for
+/// `NULL`.
+fn string_set(x: &Robj) -> HashSet<String> {
+    (x.as_str_vector().unwrap_or_default().into_iter())
+        .map(str::to_string)
+        .collect()
+}
+
+/// `(lines or refusal) -> R`: the lines, or the `r8_refused` list of the
+/// refusal's record, which the R caller raises through `unwrap()`.
+fn lines_or_refused(
+    lines: std::result::Result<Vec<String>, rtemis_r8::ir::source::r::SourceError>,
+) -> Robj {
+    match lines {
+        Ok(lines) => Robj::from(lines),
+        Err(e) => crate::table::refusal(&e.record(&RSyntax)),
+    }
+}
+
+/// `(exports, namespace, name, codec, bindings, generics) -> lines`: the
+/// lines of the declaration of the struct, the enum, or the trait `ns::name`
+/// in `R/r8-types.R`, as the core writes them
+/// (`ir::source::r::struct_source()`, `enum_source()`, and
+/// `trait_source()`), each default checked by its read-back (`read_back()`).
+/// The declaration and a struct's parent are read from the types of the
+/// exports table `ptr` over the registry, and from the registry alone where
+/// `ptr` is `NULL` (`render_lookup()`); `bindings` is a named character
+/// vector of the R object of each type or trait of another namespace, by
+/// qualified name, or `NULL`; `generics` names the methods that extend a
+/// generic that R holds, which the file binds no generic of. A part without R
 /// source is the `r8_refused` list of its record, which the R caller raises
-/// through `unwrap()`; `NULL` where the lookup holds no struct or enum of
-/// that name.
+/// through `unwrap()`; `NULL` where the lookup holds no struct, enum, or
+/// trait of that name.
 /// spec: R8/cleanup#the-r-source-that-the-core-writes
 /// @keywords internal
 /// @noRd
@@ -814,21 +793,18 @@ fn r8_declaration_source(
     name: crate::utf8::Utf8,
     rust_stored: bool,
     bindings: Robj,
+    generics: Robj,
 ) -> extendr_api::Result<Robj> {
     use rtemis_r8::ir::TypeDef;
-    use rtemis_r8::ir::source::r::{References, SourceContext, enum_source, struct_source};
+    use rtemis_r8::ir::source::r::{
+        References, SourceContext, enum_source, struct_source, trait_source,
+    };
     let lookup = crate::exports::render_lookup(&ptr, &ns)?;
     let namespace = Name::new(&*ns).map_err(crate::values::fail)?;
     let name = Name::new(&*name).map_err(crate::values::fail)?;
     let q = QualifiedName::new(namespace.clone(), name);
-    let mut map = std::collections::HashMap::new();
-    if !bindings.is_null() {
-        let objects = bindings.as_str_vector().unwrap_or_default();
-        for (k, v) in bindings.names().into_iter().flatten().zip(objects) {
-            let key = QualifiedName::parse(k).map_err(crate::values::fail)?;
-            map.insert(key, v.to_string());
-        }
-    }
+    let map = bindings_map(&bindings)?;
+    let generics = string_set(&generics);
     let check = |l: &rtemis_r8::ir::Literal, ty: &FieldType, context, text: &str| {
         read_back(l, ty, context, text, &lookup)
     };
@@ -849,12 +825,77 @@ fn r8_declaration_source(
             struct_source(t, parent, rust_stored, &namespace, &cx)
         }
         Some(TypeDef::Enum(t)) => enum_source(t, rust_stored, &namespace, &cx),
-        _ => return Ok(Robj::from(())),
+        _ => match lookup.trait_of(&q) {
+            Some(t) => trait_source(t, &namespace, &|m: &str| generics.contains(m), &cx),
+            None => return Ok(Robj::from(())),
+        },
     };
-    match lines {
-        Ok(lines) => Ok(Robj::from(lines)),
-        Err(e) => Ok(crate::table::refusal(&e.record(&RSyntax))),
-    }
+    Ok(lines_or_refused(lines))
+}
+
+/// `(exports, namespace, package, codecs, bindings, generics) -> lines`: the
+/// lines of `R/r8-types.R`, as the core writes them
+/// (`ir::source::r::document_source()`): the declarations of the record of
+/// the exports table `ptr` in the namespace `ns`, or of the registry's
+/// namespace `ns` where `ptr` is `NULL`, each after those it names, each
+/// default checked by its read-back (`read_back()`). `codecs` holds the
+/// qualified names of the types with a codec, `bindings` the R object of
+/// each type or trait of another namespace by qualified name, and `generics`
+/// the names of the methods that extend a generic that R holds. A part
+/// without R source is the `r8_refused` list of its record, which the R
+/// caller raises through `unwrap()`; `NULL` where `ptr` is `NULL` and the
+/// registry holds no declaration of `ns`.
+/// spec: R8/cleanup#the-r-source-that-the-core-writes
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_document_source(
+    ptr: Robj,
+    ns: crate::utf8::Utf8,
+    package: crate::utf8::Utf8,
+    codecs: Robj,
+    bindings: Robj,
+    generics: Robj,
+) -> extendr_api::Result<Robj> {
+    use rtemis_r8::ir::TypeDef;
+    use rtemis_r8::ir::source::r::{DocumentFacts, References, SourceContext, document_source};
+    let lookup = crate::exports::render_lookup(&ptr, &ns)?;
+    let namespace = Name::new(&*ns).map_err(crate::values::fail)?;
+    let doc = if ptr.is_null() {
+        let Some(doc) = lookup.namespace(&namespace).cloned() else {
+            return Ok(Robj::from(()));
+        };
+        doc
+    } else {
+        crate::exports::record_document(&ptr, &ns, true)?
+    };
+    let map = bindings_map(&bindings)?;
+    let codecs = string_set(&codecs);
+    let generics = string_set(&generics);
+    let check = |l: &rtemis_r8::ir::Literal, ty: &FieldType, context, text: &str| {
+        read_back(l, ty, context, text, &lookup)
+    };
+    let cx = SourceContext {
+        refs: References::Package {
+            namespace: &namespace,
+            bindings: &map,
+        },
+        check: &check,
+        q: None,
+    };
+    let rust_stored = |q: &QualifiedName| codecs.contains(&q.to_string());
+    let s3_generic = |m: &str| generics.contains(m);
+    let parent = |p: &QualifiedName| match lookup.find(p) {
+        Some(TypeDef::Struct(s)) => Some(s),
+        _ => None,
+    };
+    let facts = DocumentFacts {
+        package: &package,
+        rust_stored: &rust_stored,
+        s3_generic: &s3_generic,
+        parent: &parent,
+    };
+    Ok(lines_or_refused(document_source(&doc, &facts, &cx)))
 }
 
 /// `text -> value`: R's value of the one expression `text`, which R's
@@ -1041,8 +1082,7 @@ extendr_module! {
     fn r8_required_fields;
     fn r8_declare;
     fn r8_ft_table;
-    fn r8_default_canonical;
     fn r8_default_source;
     fn r8_declaration_source;
-    fn r8_default_same;
+    fn r8_document_source;
 }

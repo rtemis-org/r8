@@ -304,11 +304,14 @@ test_that("a violation shows the rule in R and the values it read", {
 test_that("the generator renders the element .x of all() as R", {
   r <- rule(all(train, all(.x, .x <= n_cases)), description = "m", id = "A")
   expect_identical(
-    R8:::render_logic(r[["invariant"]]),
+    R8:::unwrap(R8:::r8_rule_source(r[["invariant"]])),
     "all(train, all(.x, .x <= n_cases))"
   )
   r <- rule(all(items, .x$w > 0), description = "m", id = "B")
-  expect_identical(R8:::render_logic(r[["invariant"]]), "all(items, .x$w > 0)")
+  expect_identical(
+    R8:::unwrap(R8:::r8_rule_source(r[["invariant"]])),
+    "all(items, .x$w > 0)"
+  )
 })
 
 test_that("a rule needs neither an ID nor a description", {
@@ -365,20 +368,28 @@ test_that("a rule needs neither an ID nor a description", {
 })
 
 test_that("the generator writes a rule's optional members by name", {
-  r <- rule(
-    lo < hi,
-    when = lo > 0,
-    description = "lo is below hi.",
-    id = "LO_HI"
+  declare_in("rulesgen", {
+    G <- new_struct(
+      "G",
+      fields = list(lo = type_double(), hi = type_double()),
+      rules = list(
+        rule(
+          lo < hi,
+          when = lo > 0,
+          description = "lo is below hi.",
+          id = "LO_HI"
+        ),
+        rule(hi < 10)
+      )
+    )
+  })
+  text <- paste(R8:::declaration_lines("G", "rulesgen"), collapse = "\n")
+  expect_match(
+    text,
+    'R8::rule(lo < hi, when = lo > 0, description = "lo is below hi.", id = "LO_HI"),',
+    fixed = TRUE
   )
-  expect_identical(
-    R8:::render_rules(list(r), ""),
-    'list(R8::rule(lo < hi, when = lo > 0, description = "lo is below hi.", id = "LO_HI"))'
-  )
-  expect_identical(
-    R8:::render_rules(list(rule(lo < hi)), ""),
-    "list(R8::rule(lo < hi))"
-  )
+  expect_match(text, "R8::rule(hi < 10)\n  )", fixed = TRUE)
 })
 
 test_that("the name of a rule in a list is its ID", {

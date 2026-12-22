@@ -1212,33 +1212,21 @@ r8_exports_compare <- function(ptr, ns) .Call(wrap__r8_exports_compare, ptr, ns)
 #' @noRd
 r8_exports_traits <- function(ptr) .Call(wrap__r8_exports_traits, ptr)
 
-#' The impls of an exports table whose signatures differ from the
-#' declarations of their traits, which the R caller writes as R declarations
-#' for `r8_impl_signatures_refused()`.
-#'
-#' @param ptr The external pointer that `r8_exports` returned.
-#' @param package Character: The registering package.
-#' @return List: One element per method, accessor, or tag member that differs,
-#'   each a list of `member` and, for a method, `signature`, its IR as
-#'   compiled code has it.
-#' @keywords internal
-#' @noRd
-r8_exports_signatures <- function(ptr, package) .Call(wrap__r8_exports_signatures, ptr, package)
-
 #' The refusal `impl_signatures_differ` of the impls of an exports table
-#' whose signatures differ from the declarations of their traits, in the
-#' order of `r8_exports_signatures()`.
+#' whose signatures differ from the declarations of their traits, each
+#' method's parameters as an R declaration states them, written by the core
+#' with R8's functions and the names of types bare
+#' (`ir::source::r::params_source()`, `References::Bare`), and none where the
+#' core writes no R source of them; `NULL` where every impl agrees.
+#' spec: R8/cleanup#the-r-source-that-the-core-writes
 #'
 #' @param ptr The external pointer that `r8_exports` returned.
 #' @param package Character: The registering package.
-#' @param declared Character: The parameters of each impl as an R
-#'   declaration states them, `NA` where no signature is known
-#'   (`render_params()`).
 #' @return An object of class `r8_refused`, which the caller raises through
-#'   `unwrap()`.
+#'   `unwrap()`, or `NULL`.
 #' @keywords internal
 #' @noRd
-r8_impl_signatures_refused <- function(ptr, package, declared) .Call(wrap__r8_impl_signatures_refused, ptr, package, declared)
+r8_impl_signatures_refused <- function(ptr, package) .Call(wrap__r8_impl_signatures_refused, ptr, package)
 
 #' Registers an exports table: declares the impls its impl entries make and
 #' keeps the codecs of its Rust-stored types and its impl functions,
@@ -2315,17 +2303,6 @@ r8_declare <- function(kind, name, description, version, tag, members, rules, na
 #' @noRd
 r8_ft_table <- function(columns, open, rules) .Call(wrap__r8_ft_table, columns, open, rules)
 
-#' The JSON text of the default whose document form is `form`, of a field of
-#' type `type`, in R8's JSON form, which `json_ir()` reads back to the same
-#' literal: an integer where no declared type decides a number's kind as
-#' `{"$integer": n}`; `""` where `form` is no value of the type. The defaults
-#' of the types of the exports table `ptr` read by those types
-#' (`render_lookup()`).
-#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
-#' @keywords internal
-#' @noRd
-r8_default_canonical <- function(form, type, ptr, ns) .Call(wrap__r8_default_canonical, form, type, ptr, ns)
-
 #' `(default, type, context) -> source`: the R source of the default whose
 #' document form is `form`, of a field or a parameter of type `type` in the
 #' context `context` (`field`, `inherited`, or `parameter`), as the core
@@ -2345,31 +2322,41 @@ r8_default_canonical <- function(form, type, ptr, ns) .Call(wrap__r8_default_can
 #' @noRd
 r8_default_source <- function(form, type, context, ptr, ns, q, name) .Call(wrap__r8_default_source, form, type, context, ptr, ns, q, name)
 
-#' `(exports, namespace, name, codec, bindings) -> lines`: the lines of the
-#' declaration of the struct or the enum `ns::name` in `R/r8-types.R`, as the
-#' core writes them (`ir::source::r::struct_source()` and `enum_source()`),
-#' each default checked by its read-back (`read_back()`). The declaration and
-#' a struct's parent are read from the types of the exports table `ptr`
-#' over the registry, and from the registry alone where `ptr` is `NULL`
-#' (`render_lookup()`); `bindings` is a named character vector of the R
-#' object of each type or trait of another namespace, by qualified name
-#' (`foreign_refs()`, `replacement_refs()`), or `NULL`. A part without R
+#' `(exports, namespace, name, codec, bindings, generics) -> lines`: the
+#' lines of the declaration of the struct, the enum, or the trait `ns::name`
+#' in `R/r8-types.R`, as the core writes them
+#' (`ir::source::r::struct_source()`, `enum_source()`, and
+#' `trait_source()`), each default checked by its read-back (`read_back()`).
+#' The declaration and a struct's parent are read from the types of the
+#' exports table `ptr` over the registry, and from the registry alone where
+#' `ptr` is `NULL` (`render_lookup()`); `bindings` is a named character
+#' vector of the R object of each type or trait of another namespace, by
+#' qualified name, or `NULL`; `generics` names the methods that extend a
+#' generic that R holds, which the file binds no generic of. A part without R
 #' source is the `r8_refused` list of its record, which the R caller raises
-#' through `unwrap()`; `NULL` where the lookup holds no struct or enum of
-#' that name.
+#' through `unwrap()`; `NULL` where the lookup holds no struct, enum, or
+#' trait of that name.
 #' spec: R8/cleanup#the-r-source-that-the-core-writes
 #' @keywords internal
 #' @noRd
-r8_declaration_source <- function(ptr, ns, name, rust_stored, bindings) .Call(wrap__r8_declaration_source, ptr, ns, name, rust_stored, bindings)
+r8_declaration_source <- function(ptr, ns, name, rust_stored, bindings, generics) .Call(wrap__r8_declaration_source, ptr, ns, name, rust_stored, bindings, generics)
 
-#' Whether two defaults of a field of type `type` are one literal (`==`):
-#' `a`, an R value as `field(default = )` reads it where `value` is `TRUE`, or
-#' a document form, and `b`, a document form, as `r8_exports_document()` gives
-#' them. `NA` where either is no value of the type.
-#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+#' `(exports, namespace, package, codecs, bindings, generics) -> lines`: the
+#' lines of `R/r8-types.R`, as the core writes them
+#' (`ir::source::r::document_source()`): the declarations of the record of
+#' the exports table `ptr` in the namespace `ns`, or of the registry's
+#' namespace `ns` where `ptr` is `NULL`, each after those it names, each
+#' default checked by its read-back (`read_back()`). `codecs` holds the
+#' qualified names of the types with a codec, `bindings` the R object of
+#' each type or trait of another namespace by qualified name, and `generics`
+#' the names of the methods that extend a generic that R holds. A part
+#' without R source is the `r8_refused` list of its record, which the R
+#' caller raises through `unwrap()`; `NULL` where `ptr` is `NULL` and the
+#' registry holds no declaration of `ns`.
+#' spec: R8/cleanup#the-r-source-that-the-core-writes
 #' @keywords internal
 #' @noRd
-r8_default_same <- function(a, b, type, value, ptr, ns) .Call(wrap__r8_default_same, a, b, type, value, ptr, ns)
+r8_document_source <- function(ptr, ns, package, codecs, bindings, generics) .Call(wrap__r8_document_source, ptr, ns, package, codecs, bindings, generics)
 
 #' The rows of a table held against rules, against a table type, or against both:
 #' the type's columns and rules, then the rules given.

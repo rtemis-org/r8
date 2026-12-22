@@ -250,7 +250,7 @@ register_exports <- function(pkg, entries = list()) {
   for (name in r8_exports_traits(ptr)) {
     check_trait_registered(name, pkg)
   }
-  check_signatures(ptr, r8_exports_signatures(ptr, pkg), pkg)
+  check_signatures(ptr, pkg)
   check_functions(pkg, ptr, namespace, in_rust, in_r)
   fns <- unwrap(r8_register_exports(ptr, pkg, namespace))
   assign(
@@ -341,8 +341,11 @@ warn_changed_types <- function(changed, pkg) {
 # %% check_signatures ----
 #' Check the signatures of a package's compiled impls
 #'
+#' The core compares each impl's signature with its trait's declaration and
+#' writes the parameters that each method's signature states as an R
+#' declaration (`r8_impl_signatures_refused()`).
+#'
 #' @param ptr The external pointer of the package's exports.
-#' @param problems List: `r8_exports_signatures()` of the package's exports.
 #' @param pkg Character: The package.
 #'
 #' @return `NULL`, invisibly; signals `r8_declaration_error` listing each
@@ -350,26 +353,9 @@ warn_changed_types <- function(changed, pkg) {
 #'
 #' @keywords internal
 #' @noRd
-check_signatures <- function(ptr, problems, pkg) {
-  if (length(problems) == 0L) {
-    return(invisible(NULL))
-  }
-  .r8_render_refs[["bare"]] <- TRUE
-  on.exit(.r8_render_refs[["bare"]] <- NULL)
-  # The parameters as R declares them; the result of a method is of one
-  # impl, and its declaration of all. R's generator writes them.
-  declared <- vapply(
-    problems,
-    function(p) {
-      sig <- p[["signature"]]
-      if (is.null(sig)) {
-        return(NA_character_)
-      }
-      gsub("R8::", "", render_params(sig[["params"]], ""), fixed = TRUE)
-    },
-    ""
-  )
-  unwrap(r8_impl_signatures_refused(ptr, pkg, declared))
+check_signatures <- function(ptr, pkg) {
+  unwrap(r8_impl_signatures_refused(ptr, pkg))
+  invisible(NULL)
 } # /R8::check_signatures
 
 

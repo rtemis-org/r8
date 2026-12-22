@@ -490,7 +490,7 @@ test_that("the signatures of compiled impls are those of their traits", {
     c(
       session,
       in_r,
-      "cat('agree', length(R8:::r8_exports_signatures(ptr, 'r8pkgR')), '\\n')",
+      "cat('agree', is.null(R8:::r8_impl_signatures_refused(ptr, 'r8pkgR')), '\\n')",
       # Other declarations of the generics and the trait that R declares.
       "width <- generic('width', params(x, digits = arg(type_integer())))",
       "middle <- generic('middle', params(x), return_type = type_double())",
@@ -498,9 +498,7 @@ test_that("the signatures of compiled impls are those of their traits", {
       "`upper<-` <- generic('upper<-', params(x, value = arg(type_integer())))",
       "total <- generic('total', params(x), return_type = type_double(min = 0))",
       "Norm <- new_trait('Norm', methods = list(magnitude = trait_method(params(x)), ratio = trait_method(params(x, to = arg(type_double()))), distance = trait_method(params(x, y = arg(Band)))))",
-      "p <- R8:::r8_exports_signatures(ptr, 'r8pkgR')",
-      "cat('members', sort(vapply(p, function(x) x$member, '')), '\\n')",
-      "e <- tryCatch(R8:::check_signatures(ptr, p, 'r8pkgR'), error = identity)",
+      "e <- tryCatch(R8:::check_signatures(ptr, 'r8pkgR'), error = identity)",
       "cat('class', class(e)[1], '\\n')",
       "cat(conditionMessage(e), '\\n')",
       # Another declaration of a generic that Rust declares.
@@ -515,11 +513,7 @@ test_that("the signatures of compiled impls are those of their traits", {
     )
   )
   info <- paste(out, collapse = "\n")
-  expect_true("agree 0 " %in% out, info = info)
-  expect_true(
-    "members distance middle overlap ratio upper<- width " %in% out,
-    info = info
-  )
+  expect_true("agree TRUE " %in% out, info = info)
   expect_true("class r8_error_impl_signatures_differ " %in% out, info = info)
   for (line in c(
     "- `width` of `pkgr::width` for `pkgr::Interval`: it takes the parameters (x), and the declaration (x, digits). Its parameters are declared in R as params(x).",

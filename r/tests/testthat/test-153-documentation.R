@@ -21,7 +21,7 @@ test_that("the generator names a type of another namespace by its package's expo
       "desc('R8, r8pkgA (>= 0.0.1)')",
       "refs <- R8:::foreign_refs(doc, p)",
       "assign('map', refs, envir = R8:::.r8_render_refs)",
-      "cat('ref', refs[['pkga::Orientation']], R8:::render_type(field_t$type, 'model'), '\\n')",
+      "cat('ref', refs[['pkga::Orientation']], '\\n')",
       "op <- options(r8.namespace = 'model')",
       "Fit <- R8::new_struct('Fit', fields = list(orientation = r8pkgA::Orientation))",
       "options(op)",
@@ -48,7 +48,7 @@ test_that("the generator names a type of another namespace by its package's expo
   )
   info <- paste(out, collapse = "\n")
   expect_true(
-    "ref r8pkgA::Orientation r8pkgA::Orientation " %in% out,
+    "ref r8pkgA::Orientation " %in% out,
     info = info
   )
   expect_true("rendered TRUE " %in% out, info = info)

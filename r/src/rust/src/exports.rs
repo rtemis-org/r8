@@ -449,60 +449,43 @@ fn impls_differing(
     Ok(out)
 }
 
-/// The impls of an exports table whose signatures differ from the
-/// declarations of their traits, which the R caller writes as R declarations
-/// for `r8_impl_signatures_refused()`.
-///
-/// @param ptr The external pointer that `r8_exports` returned.
-/// @param package Character: The registering package.
-/// @return List: One element per method, accessor, or tag member that differs,
-///   each a list of `member` and, for a method, `signature`, its IR as
-///   compiled code has it.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_exports_signatures(ptr: Robj, package: crate::utf8::Utf8) -> Result<List> {
-    let reg = crate::declare::snapshot()?;
-    let lookup: &dyn rtemis_r8::rules::TypeLookup = &*reg;
-    let mut out: Vec<Robj> = Vec::new();
-    for (i, signature) in impls_differing(&ptr, &package, &reg)? {
-        let signature = match signature {
-            Some(m) => {
-                crate::irser::declaration_to_r(&m, lookup).map_err(|e| fail(e.to_string()))?
-            }
-            None => Robj::from(()),
-        };
-        out.push(list!(member = i.member, signature = signature).into());
-    }
-    Ok(List::from_values(out))
-}
-
 /// The refusal `impl_signatures_differ` of the impls of an exports table
-/// whose signatures differ from the declarations of their traits, in the
-/// order of `r8_exports_signatures()`.
+/// whose signatures differ from the declarations of their traits, each
+/// method's parameters as an R declaration states them, written by the core
+/// with R8's functions and the names of types bare
+/// (`ir::source::r::params_source()`, `References::Bare`), and none where the
+/// core writes no R source of them; `NULL` where every impl agrees.
+/// spec: R8/cleanup#the-r-source-that-the-core-writes
 ///
 /// @param ptr The external pointer that `r8_exports` returned.
 /// @param package Character: The registering package.
-/// @param declared Character: The parameters of each impl as an R
-///   declaration states them, `NA` where no signature is known
-///   (`render_params()`).
 /// @return An object of class `r8_refused`, which the caller raises through
-///   `unwrap()`.
+///   `unwrap()`, or `NULL`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_impl_signatures_refused(
-    ptr: Robj,
-    package: crate::utf8::Utf8,
-    declared: Strings,
-) -> Result<Robj> {
+fn r8_impl_signatures_refused(ptr: Robj, package: crate::utf8::Utf8) -> Result<Robj> {
+    use rtemis_r8::ir::source::r::{References, SourceContext, params_source};
     let reg = crate::declare::snapshot()?;
-    let declared = declared.iter().map(|d| (!d.is_na()).then(|| d.to_string()));
-    let impls = (impls_differing(&ptr, &package, &reg)?
-        .into_iter()
-        .zip(declared))
-    .map(|((i, _), declared)| ImplDiffering { declared, ..i });
-    let d = ImplSignaturesDiffer::record(&package, impls.collect(), &RSyntax);
+    let impls = impls_differing(&ptr, &package, &reg)?;
+    if impls.is_empty() {
+        return Ok(Robj::from(()));
+    }
+    let check = |l: &rtemis_r8::ir::Literal, ty: &rtemis_r8::ir::FieldType, context, text: &str| {
+        crate::reader::read_back(l, ty, context, text, &reg)
+    };
+    let cx = SourceContext {
+        refs: References::Bare,
+        check: &check,
+        q: None,
+    };
+    let impls = (impls.into_iter())
+        .map(|(i, m)| ImplDiffering {
+            declared: m.and_then(|m| params_source(&m, &cx).ok()),
+            ..i
+        })
+        .collect();
+    let d = ImplSignaturesDiffer::record(&package, impls, &RSyntax);
     Ok(crate::table::refusal(&d))
 }
 
@@ -532,7 +515,7 @@ fn r8_exports_unspellable(ptr: Robj, ns: crate::utf8::Utf8) -> Result<Robj> {
 /// The IR document of the types of the record of the exports table `ptr`,
 /// whose package declares into the namespace `ns`, and of its traits where
 /// `traits`.
-fn record_document(ptr: &Robj, ns: &str, traits: bool) -> Result<IrDocument> {
+pub(crate) fn record_document(ptr: &Robj, ns: &str, traits: bool) -> Result<IrDocument> {
     let Declarations {
         types, traits: t, ..
     } = record_declarations(&exports_of(ptr)?, ns)?;
@@ -1409,7 +1392,6 @@ extendr_module! {
     fn r8_exports_document;
     fn r8_exports_compare;
     fn r8_exports_traits;
-    fn r8_exports_signatures;
     fn r8_impl_signatures_refused;
     fn r8_register_exports;
     fn r8_impl_fn;
