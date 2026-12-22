@@ -2663,7 +2663,9 @@ impl<'l> Validator<'l, '_> {
             // label of a declared level, as R's character vector: the texts
             // are stored as the levels they name, a change of storage that
             // keeps each value. spec: R8/class-system#validation
-            (FieldType::Factor { .. }, Some(Storage::Atomic)) => {
+            // A host's missing values of no type of their own keep nothing
+            // that their storage changes.
+            (FieldType::Factor { .. }, Some(Storage::Atomic)) if !v.all_missing() => {
                 self.change("stored_as_factor", path, Converted::Factor { count });
             }
             _ => {}
@@ -2878,6 +2880,17 @@ impl<'l> Validator<'l, '_> {
         path: &P,
     ) -> Option<usize> {
         let (declared, ordered) = ty.factor_parts().unwrap_or((None, false));
+        // A host's vector of missing values of no type of their own, for a
+        // factor type that admits none: refused once, as an atomic type
+        // refuses it.
+        if !cells_optional
+            && !column
+            && v.all_missing()
+            && v.vec(&FieldType::Logical).is_ok_and(|n| n > 0)
+        {
+            self.form(crate::access::Form::na_value(ty), path);
+            return None;
+        }
         let f = match v.factor(declared, ordered) {
             Ok(f) => f,
             Err(e) => {
@@ -3466,12 +3479,14 @@ impl<'l> Validator<'l, '_> {
                     // missing values counted, for a stored type alone, once
                     // for each such column. A column of missing values of no
                     // type of their own is a column of missing cells of a
-                    // scalar type, which a type of no option refuses cell by
-                    // cell.
+                    // scalar type or of a factor of declared levels, which a
+                    // type of no option refuses cell by cell.
                     let held = meta
                         .stored_type(i)
                         .and_then(crate::metadata::ColumnKind::of)
-                        .filter(|_| !(unwrap_option(&ft).0.is_scalar() && x.all_missing()))
+                        .filter(|_| {
+                            !(unwrap_option(&ft).0.takes_untyped_missing() && x.all_missing())
+                        })
                         .and_then(|a| Some((a, v.column_kind(k, *x).ok()?)))
                         .filter(|(a, b)| {
                             if given {

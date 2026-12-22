@@ -1503,6 +1503,13 @@ pub(crate) fn logical_na_alone(x: SEXP) -> bool {
     all
 }
 
+/// Whether `x` is R's logical `NA`, one or several, the missing value of a
+/// factor type of declared levels as of an atomic type. `logical(0)` holds no
+/// missing value. spec: R8/class-system#values-in-r
+pub(crate) fn factor_na_alone(x: SEXP) -> bool {
+    sexptype(x) == SEXPTYPE::LGLSXP && xlen(x) > 0 && logical_na_alone(x)
+}
+
 /// The items `start..end` of the logical vector `x` read as items of another
 /// scalar type: `NA` is a missing item, and another value is no value of the
 /// type, whose kind `expected` is.
@@ -1756,6 +1763,8 @@ impl<'a> Access<'a> for RView<'a> {
             FieldType::Factor { .. } if t == SEXPTYPE::STRSXP && is_null(attr(x, sym_class())) => {
                 &[]
             }
+            // The missing cells of a factor, as R's logical `NA`.
+            FieldType::Factor { .. } if factor_na_alone(x) => &[],
             // A matrix stores the names of its dimensions without their own
             // names. The cached factorizations of a `dgCMatrix`, which its
             // values determine, are not reported.
@@ -2335,6 +2344,18 @@ impl<'a> Access<'a> for RView<'a> {
         // spec: R8/class-system#validation
         if sexptype(x) == SEXPTYPE::STRSXP && declared.is_some() && is_null(attr(x, sym_class())) {
             return texts_as_factor(x);
+        }
+        // R's logical `NA`, one or several, given for a factor of declared
+        // levels: each a missing cell, which the validator refuses
+        // (`na_value`) where the type admits none.
+        // spec: R8/class-system#values-in-r
+        if declared.is_some() && factor_na_alone(x) {
+            return Ok(Factor {
+                levels: Vec::new(),
+                codes: Codes::Owned(vec![rtemis_r8::access::MISSING_CODE; xlen(x)]),
+                problems: Vec::new(),
+                stated: false,
+            });
         }
         if sexptype(x) != SEXPTYPE::INTSXP || !inherits(x, "factor") {
             return Err(Form::type_mismatch(
@@ -3214,8 +3235,10 @@ pub(crate) fn build_metadata<'n, C: rtemis_r8::ir::Column>(
         match given {
             Some(t) => {
                 // A column of `NA` alone is of the kind of a type that admits
-                // missing cells of a scalar type.
-                let missing = unwrap_option(&t).is_scalar() && col.is_some_and(all_missing_logical);
+                // missing cells of a scalar type or of a factor of declared
+                // levels.
+                let missing = unwrap_option(&t).takes_untyped_missing()
+                    && col.is_some_and(all_missing_logical);
                 let held = col.filter(|_| !missing).and_then(column_kind);
                 b.push_given(t, held, facts)
             }

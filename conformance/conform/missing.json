@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "R's logical NA, the missing value of every atomic type: one value, and a vector of NA alone, given for an option of a scalar type.",
+  "description": "R's logical NA, the missing value of every atomic type and of every factor type of declared levels: one value, and a vector of NA alone.",
   "ir": {
     "$ir": 1,
     "namespace": "conform_missing",
@@ -136,6 +136,58 @@
             "description": ""
           }
         ]
+      },
+      {
+        "kind": "struct",
+        "name": "Staged",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "stage",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "I",
+                "II"
+              ],
+              "missing": true
+            },
+            "description": ""
+          },
+          {
+            "name": "grade",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "I",
+                "II"
+              ],
+              "ordered": true,
+              "missing": true
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "StrictStage",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "stage",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "I",
+                "II"
+              ]
+            },
+            "description": ""
+          }
+        ]
       }
     ]
   },
@@ -264,6 +316,65 @@
           {
             "code": "missing_value",
             "path": "/ws/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "na-is-missing-cells-of-a-factor",
+      "description": "A logical vector of NA alone given for a factor type that admits missing codes is missing cells of the type's levels, stored without a change.",
+      "op": "conform",
+      "type": "conform_missing::Staged",
+      "requires": [
+        "untyped_missing"
+      ],
+      "input": {
+        "stage": {
+          "$na": [
+            null
+          ]
+        },
+        "grade": {
+          "$na": [
+            null,
+            null
+          ]
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "stage": [
+            null
+          ],
+          "grade": [
+            null,
+            null
+          ]
+        }
+      }
+    },
+    {
+      "id": "na-for-a-factor-that-admits-none-is-refused",
+      "description": "A logical vector of NA alone given for a factor type that admits no missing code is refused once, as an atomic type refuses it.",
+      "op": "conform",
+      "type": "conform_missing::StrictStage",
+      "requires": [
+        "untyped_missing"
+      ],
+      "input": {
+        "stage": {
+          "$na": [
+            null,
+            null
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "na_value",
+            "path": "/stage"
           }
         ]
       }

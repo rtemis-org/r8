@@ -504,7 +504,11 @@ type_civil_datetime <- function(..., na = FALSE) {
 #' result, and a column of a table, as `na = TRUE` of [type_double()] admits a
 #' missing number. A parameter that takes the cells of a factor column with
 #' missing cells, as a typed function in [calc()] does, is of a factor type
-#' with `na = TRUE`. A factor is one value, as a vector is: [optional()] of
+#' with `na = TRUE`. R's logical `NA`, one or several, given for such a type is
+#' stored as missing cells of the type's levels, as an `NA` given for a double
+#' is stored as `NA_real_`: `x$stage <- NA`, and `default = NA` in [field()].
+#' [type_factor_open()] takes a factor, whose levels it holds.
+#' A factor is one value, as a vector is: [optional()] of
 #' a factor admits `NULL` for the whole factor. A column has no `NULL`, and
 #' refuses `optional()` of a factor type (`table_column`).
 #'

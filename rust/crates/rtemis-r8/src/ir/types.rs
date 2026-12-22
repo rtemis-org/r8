@@ -818,6 +818,14 @@ impl FieldType {
         )
     }
 
+    /// `true` for the types whose missing value is a host's missing value of
+    /// no type of its own, R's logical `NA`: the atomic types, and a factor
+    /// type of declared levels. `type_factor_open()`, whose levels each value
+    /// carries, is not one. spec: R8/class-system#values-in-r
+    pub fn takes_untyped_missing(&self) -> bool {
+        self.is_scalar() || matches!(self, FieldType::Factor { .. })
+    }
+
     /// `true` for a factor type, of fixed or open levels.
     pub fn is_factor(&self) -> bool {
         matches!(

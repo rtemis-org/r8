@@ -425,6 +425,7 @@
 - `==` and `!=` in a rule refuse a power of a double (`x^2 == 2`), and `abs()`, `min()`, `max()`, and `if` over a computed double (`abs(mean(x)) == 1`), as they refuse `sqrt(x) == 2` (`rule_float_equality`).
 - `is.nan(x)` in a rule and in `calc()` is `TRUE` of `NaN` alone.
 - `is.null()` in a rule over a field whose missing value is `NA`, such as `type_double(na = TRUE)`, is refused with the suggestion `is.na()`, and `is.na()` over a field of `optional(T)` with the suggestion `is.null()`.
+- R's `NA` is the missing value of `type_factor(levels, na = TRUE)`, as of an atomic type: a field, a parameter, a result, an assignment, a default, and a column take it and store it as a factor of the type's levels; a factor type without `na = TRUE` refuses it as `na_value`.
 
 # R8 0.6.0
 

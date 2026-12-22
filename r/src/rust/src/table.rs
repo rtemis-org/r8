@@ -1170,9 +1170,9 @@ pub(crate) fn unit_problems(x: SEXP, ty: &FieldType, lookup: &dyn TypeLookup) ->
 }
 
 /// The columns `columns`, a named list, with each column of `NA` alone whose
-/// type in `given` is an option of a scalar type in the stored form of that
-/// type, or `None` where no column is: R's logical `NA` is the missing value of
-/// every atomic type, which a column of no other value holds as a logical
+/// type in `given` is an option of a scalar type, or of a factor type of
+/// declared levels, in the stored form of that type, or `None` where no column is: R's logical `NA` is the missing value of
+/// each of them, which a column of no other value holds as a logical
 /// vector, as `read.csv()` reads an empty column. spec: R8/class-system#values-in-r
 fn missing_columns(columns: SEXP, given: &HashMap<String, FieldType>) -> Option<Robj> {
     let mut out: Option<Robj> = None;
@@ -1181,10 +1181,16 @@ fn missing_columns(columns: SEXP, given: &HashMap<String, FieldType>) -> Option<
         let Some(FieldType::Option { inner, .. }) = given.get(k) else {
             continue;
         };
-        if !inner.is_scalar() || !crate::rview::all_missing_logical(col) {
+        if !inner.takes_untyped_missing() || !crate::rview::all_missing_logical(col) {
             continue;
         }
-        let Some(typed) = crate::construct::atomic(col, inner, true) else {
+        let typed = match inner.factor_parts() {
+            // A column of no cell is no missing cell of a factor.
+            Some(_) if !crate::rview::factor_na_alone(col) => None,
+            Some((levels, ordered)) => crate::construct::factor(col, levels, ordered, true),
+            None => crate::construct::atomic(col, inner, true),
+        };
+        let Some(typed) = typed else {
             continue;
         };
         // The new column, protected while the list is made, which then holds

@@ -689,8 +689,8 @@ fn list_items(x: SEXP, element: &FieldType, lookup: &dyn TypeLookup) -> Result<O
 
 /// The stored form of the factor `x` of the levels `declared`, or of its own
 /// levels without them, its codes mapped by label, or `None` when `x` is in
-/// it; a character vector of labels of `declared` is stored as the factor of
-/// those levels. With `own_vector`, the stored form shares no vector. The vector is
+/// it; a character vector of labels of `declared`, and R's logical `NA`, are
+/// stored as the factor of those levels. With `own_vector`, the stored form shares no vector. The vector is
 /// unprotected: the caller protects it or stores it in a protected object
 /// before the next allocation, as a table's columns are held in one protected
 /// list (`crate::table::NewColumns`).
@@ -711,6 +711,11 @@ pub(crate) fn factor(
     // spec: R8/class-system#validation
     if sexptype(x) == SEXPTYPE::STRSXP {
         return declared.map(|d| texts_to_factor(x, d, class));
+    }
+    // R's logical `NA`, which the validator admits for declared levels: each
+    // a missing cell. spec: R8/class-system#values-in-r
+    if crate::rview::factor_na_alone(x) {
+        return declared.map(|d| missing_factor(xlen(x), d, class));
     }
     let levels = attr(x, sym_levels());
     let current: Vec<String> = strings(levels)
@@ -802,6 +807,24 @@ fn texts_to_factor(x: SEXP, declared: &[Box<str>], class: &[&str]) -> SEXP {
                 })
             };
         }
+        let levels = Rf_protect(crate::value::strings(
+            &declared.iter().map(|l| &**l).collect::<Vec<&str>>(),
+        ));
+        Rf_setAttrib(v, sym_levels(), levels);
+        let class_names = Rf_protect(crate::value::strings(class));
+        Rf_setAttrib(v, sym_class(), class_names);
+        Rf_unprotect(3);
+        v
+    }
+}
+
+/// The factor of `n` missing cells, of the levels `declared` and the class
+/// `class`. The vector is unprotected, as [`factor()`] returns it.
+/// spec: R8/class-system#values-in-r
+fn missing_factor(n: usize, declared: &[Box<str>], class: &[&str]) -> SEXP {
+    unsafe {
+        let v = Rf_protect(Rf_allocVector(SEXPTYPE::INTSXP, n as R_xlen_t));
+        crate::rview::slice_mut(INTEGER(v), n).fill(NA_INT);
         let levels = Rf_protect(crate::value::strings(
             &declared.iter().map(|l| &**l).collect::<Vec<&str>>(),
         ));

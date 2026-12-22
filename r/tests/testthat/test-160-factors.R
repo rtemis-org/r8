@@ -347,6 +347,68 @@ test_that("na = TRUE admits NA among a factor's codes, in every entry path", {
   )
 })
 
+test_that("R's NA is the missing value of a factor type", {
+  G <- type_factor(levels = c("I", "II"), na = TRUE)
+  S <- declare_in("fac11", {
+    new_struct(
+      "S",
+      fields = list(
+        stage = G,
+        grade = field(
+          type_factor(levels = c("a", "b"), ordered = TRUE, na = TRUE),
+          default = NA
+        )
+      )
+    )
+  })
+  na <- factor(NA, levels = c("I", "II"))
+  # A field, a vector of NA alone, and a stated default, without a message.
+  expect_silent(s <- S(stage = NA))
+  expect_identical(s$stage, na)
+  expect_identical(s$grade, factor(NA, levels = c("a", "b"), ordered = TRUE))
+  expect_silent(two <- S(stage = c(NA, NA)))
+  expect_identical(two$stage, factor(c(NA, NA), levels = c("I", "II")))
+  # An assignment.
+  v <- S(stage = factor("I", levels = c("I", "II")))
+  expect_silent(v$stage <- NA)
+  expect_identical(v$stage, na)
+  expect_true(r8equal(v, s))
+  expect_identical(r8hash(v), r8hash(s))
+  # A parameter, its default, and a result.
+  f <- declare_in("fac11", {
+    new_function(
+      "f",
+      function(x = arg(G, NA)) x,
+      returns = G
+    )
+  })
+  expect_silent(expect_identical(f(NA), na))
+  expect_identical(f(), na)
+  g <- declare_in("fac11", {
+    new_function("g", function(n = arg(type_integer())) NA, returns = G)
+  })
+  expect_silent(expect_identical(g(1L), na))
+  # A column of a table.
+  expect_silent(
+    r <- r8to_raven(data.frame(stage = c(NA, NA)), types = list(stage = G))
+  )
+  expect_identical(r$stage, factor(c(NA, NA), levels = c("I", "II")))
+  # A type that admits none refuses NA as an atomic type does; a type of open
+  # levels has none to store it with.
+  T <- declare_in("fac11", {
+    new_struct("T", fields = list(f = type_factor(levels = c("I", "II"))))
+  })
+  e <- refuses(T(f = NA), "value_problems")
+  expect_identical(e[["problems"]][["code"]], "na_value")
+  e <- refuses(T(f = c(NA, NA)), "value_problems")
+  expect_identical(e[["problems"]][["code"]], "na_value")
+  O <- declare_in("fac11", {
+    new_struct("O", fields = list(f = type_factor_open(na = TRUE)))
+  })
+  e <- refuses(O(f = NA), "value_problems")
+  expect_identical(e[["problems"]][["code"]], "type_mismatch")
+})
+
 test_that("a parameter of na = TRUE takes the cells of a factor column with missing cells", {
   d <- r8to_raven(data.frame(
     site = c("u", "u", "v", "v"),

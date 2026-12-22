@@ -1075,8 +1075,8 @@ pub trait Access<'a>: Copy + 'a {
     }
 
     /// The value is a host's vector of missing values of no type of their
-    /// own, which are the missing items of a sequence of any scalar type: R's
-    /// logical vector whose every element is `NA`, as `c(NA, NA)` and an empty
+    /// own, which are the missing items of a sequence of any scalar type, and
+    /// the missing cells of a factor of declared levels: R's logical vector whose every element is `NA`, as `c(NA, NA)` and an empty
     /// column of `read.csv()`. `false` in a host without such a vector.
     /// spec: R8/class-system#values-in-r
     fn all_missing(self) -> bool {

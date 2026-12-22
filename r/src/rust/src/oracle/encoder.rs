@@ -464,6 +464,17 @@ impl Encoder<'_> {
             },
             FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
                 let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+                // R's logical `NA`: the missing cells of a factor of declared
+                // levels, read as the factor that stores them.
+                if crate::rview::factor_na_alone(unsafe { x.get() }) {
+                    if !ft.factor_missing() {
+                        return self.form(Form::na_value(ft), path);
+                    }
+                    let made = unsafe { crate::construct::factor(x.get(), levels, ordered, false) };
+                    if let Some(made) = made.map(|v| unsafe { Robj::from_sexp(v) }) {
+                        return self.factor(&made, levels, ordered, path);
+                    }
+                }
                 self.factor(x, levels, ordered, path)
             }
             FieldType::Vec { element, .. } => {
