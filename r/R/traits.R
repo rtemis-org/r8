@@ -210,19 +210,47 @@ observed_impl <- function(fn) {
 } # /R8::observed_impl
 
 
+# %% observed_checks ----
+#' The return type and the rules of a call that declares, as read
+#'
+#' The evaluation of either can raise a condition, which stands in the part's
+#' place: the core refuses the parts in their order, and R raises the condition
+#' where that part's refusal is the first.
+#'
+#' @param return_type,rules The arguments of the call, as given.
+#' @param self Logical: If TRUE, admit `"Self"`, a method's return type.
+#'
+#' @return List of `return_type`: `NULL`, `"Self"`, or a list of the type
+#'   (`param_reader()`); and `rules`, as `as_rules()` gives them; or the
+#'   condition raised in the place of either.
+#'
+#' @keywords internal
+#' @noRd
+observed_checks <- function(return_type, rules, self = FALSE) {
+  list(
+    return_type = tryCatch(
+      if (is.null(return_type) || self && identical(return_type, "Self")) {
+        return_type
+      } else {
+        param_reader()[["finish"]](return_type)
+      },
+      error = identity
+    ),
+    rules = tryCatch(as_rules(rules), error = identity)
+  )
+} # /R8::observed_checks
+
+
 # %% method_call ----
 #' What R observes of a call of `trait_method()`
 #'
-#' The evaluation of the rules or of the return type can raise a condition,
-#' which stands in the part's place, as `function_call()` states.
-#'
 #' @param params,description,default_impl,stochastic,dispatch,return_type,rules
-#'   The arguments of [trait_method()], as given, `stochastic` checked.
+#'   The arguments of [trait_method()], as given.
 #'
 #' @return An `r8_trait_method`: a list, as the core's builder of traits reads
 #'   it, of the arguments, with `names`, those in `params` where it is no
 #'   `r8_params`; `impl`, what `observed_impl()` gives of `default_impl`; and
-#'   `return_type` and `rules` as read, or the condition raised.
+#'   `return_type` and `rules` (`observed_checks()`).
 #'
 #' @keywords internal
 #' @noRd
@@ -235,7 +263,7 @@ method_call <- function(
   return_type,
   rules
 ) {
-  structure(
+  parts <- c(
     list(
       params = params,
       names = if (is.character(params)) {
@@ -247,19 +275,11 @@ method_call <- function(
       default_impl = default_impl,
       impl = if (!is.null(default_impl)) observed_impl(default_impl),
       stochastic = stochastic,
-      dispatch = dispatch,
-      return_type = tryCatch(
-        if (is.null(return_type) || identical(return_type, "Self")) {
-          return_type
-        } else {
-          param_reader()[["finish"]](return_type)
-        },
-        error = identity
-      ),
-      rules = tryCatch(as_rules(rules), error = identity)
+      dispatch = dispatch
     ),
-    class = "r8_trait_method"
+    observed_checks(return_type, rules, self = TRUE)
   )
+  structure(parts, class = "r8_trait_method")
 } # /R8::method_call
 
 
@@ -289,6 +309,10 @@ observed_existing <- function(name, env) {
 # %% trait_call ----
 #' What R observes of a call of `new_trait()`
 #'
+#' The core refuses the name and the namespace (`r8_check_declared()`) before
+#' this evaluates another argument, whose types are registered when they are
+#' evaluated.
+#'
 #' @param name,methods,description,tag,required_fields The arguments of
 #'   [new_trait()], as given, each method as `method_call()` gives it.
 #' @param env Environment: Where the trait is declared.
@@ -303,6 +327,8 @@ observed_existing <- function(name, env) {
 #' @keywords internal
 #' @noRd
 trait_call <- function(name, methods, description, tag, required_fields, env) {
+  namespace <- observed_namespace(env)
+  unwrap(r8_check_declared("trait", name, namespace))
   observed <- function(tm, m) {
     p <- if (inherits(tm, "r8_trait_method")) tm[["params"]]
     list(
@@ -317,7 +343,7 @@ trait_call <- function(name, methods, description, tag, required_fields, env) {
   }
   list(
     name = name,
-    namespace = observed_namespace(env),
+    namespace = namespace,
     description = description,
     methods = methods,
     tag = tag,
@@ -658,7 +684,8 @@ check_base_names <- function(env, method) {
     r8_fail(
       "base_masked",
       n = masked,
-      method = method
+      method = method,
+      typed = FALSE
     )
   }
   invisible(NULL)

@@ -26,7 +26,7 @@ built_in_core <- function(ns, code) {
       return_type,
       rules
     )
-    unwrap_declared(r8_check_method(call))
+    table_result(unwrap_declared(r8_check_method(call)))
     call
   }
   new_trait <- function(
@@ -83,17 +83,32 @@ built_in_core <- function(ns, code) {
   eval(code, env)
 }
 
-# Each call of `calls` is refused in the namespace `ns` with one class and one
-# message by R's code and by the core's builders.
-expect_refused_alike <- function(ns, calls) {
-  refusal <- function(expr) {
-    e <- tryCatch(expr, error = identity)
-    list(class(e), if (inherits(e, "error")) conditionMessage(e))
+# The class and the message of the condition that refuses `expr`.
+refusal_of <- function(expr) {
+  e <- tryCatch(expr, error = identity)
+  c(class(e), if (inherits(e, "error")) conditionMessage(e))
+}
+
+# The core's builders refuse each call of `calls` in the namespace `ns` under
+# the code, or with the text, that names it.
+expect_refused_by_core <- function(ns, calls) {
+  for (i in seq_along(calls)) {
+    by_core <- refusal_of(built_in_core(ns, calls[[i]]))
+    expect_true(
+      any(grepl(names(calls)[[i]], by_core, fixed = TRUE)),
+      info = paste(c(deparse1(calls[[i]]), by_core), collapse = "\n")
+    )
   }
+}
+
+# So do they, with the class and the message of R's own code.
+expect_refused_alike <- function(ns, calls) {
+  expect_refused_by_core(ns, calls)
   for (call in calls) {
-    by_r <- refusal(declare_in(ns, eval(call)))
-    by_core <- refusal(built_in_core(ns, call))
-    expect_true("error" %in% by_r[[1L]], info = deparse1(call))
-    expect_identical(by_core, by_r, info = deparse1(call))
+    expect_identical(
+      refusal_of(built_in_core(ns, call)),
+      refusal_of(declare_in(ns, eval(call))),
+      info = deparse1(call)
+    )
   }
 }

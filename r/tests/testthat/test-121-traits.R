@@ -409,6 +409,23 @@ test_that("the core's builder gives the declaration of new_trait()", {
   }
   expect_identical(built[["mapped"]], c(TRUE, TRUE))
   expect_identical(built[["dispatch"]], list("x", "object"))
+  # What R binds: a generic for each name that no package holds, whose
+  # arguments dispatched on are in the order of the parameters.
+  built <- built_in_core("corebuilt", calls[["Fit"]])
+  expect_identical(built[["mapped"]], c(FALSE, FALSE))
+  expect_identical(built[["dispatch"]], list(c("spec", "x"), c("x", "y")))
+  mixed <- quote(new_trait(
+    "Mixed",
+    methods = list(
+      fit = trait_method(params(x)),
+      summary = trait_method(params(object, "..."))
+    ),
+    required_fields = NULL
+  ))
+  expect_identical(
+    built_in_core("corebuilt", mixed)[["mapped"]],
+    c(FALSE, TRUE)
+  )
 })
 
 test_that("the core's builder refuses a trait as new_trait() does", {
@@ -420,55 +437,125 @@ test_that("the core's builder refuses a trait as new_trait() does", {
     t(methods = as.call(c(quote(list), stats::setNames(list(method), name))))
   }
   calls <- list(
-    quote(new_trait("2a")),
-    quote(new_trait(c("a", "b"))),
-    one(m(), "print"),
-    one(m(), "as.list"),
-    one(m(), ""),
-    one(1),
-    one(m(), "nrow"),
-    one(quote(trait_method(params(object))), "show"),
-    one(m(), "summary"),
-    one(quote(trait_method(params(object, "*", y))), "summary"),
-    one(quote(trait_method(params(x, "..."), dispatch = 1))),
-    one(quote(trait_method(params(value)))),
-    one(m(dispatch = c("x", "z"))),
-    one(m(dispatch = "y"), "level<-"),
-    one(quote(trait_method(
+    trait_name_invalid = quote(new_trait("2a")),
+    trait_name_invalid = quote(new_trait(c("a", "b"))),
+    method_name_reserved = one(m(), "print"),
+    method_name_reserved = one(m(), "as.list"),
+    members_unnamed = one(m(), ""),
+    method_not_trait_method = one(1),
+    method_name_taken = one(m(), "nrow"),
+    trait_generic_s4 = one(quote(trait_method(params(object))), "show"),
+    s3_method_formals = one(m(), "summary"),
+    s3_method_boundary = one(
+      quote(trait_method(params(object, "*", y))),
+      "summary"
+    ),
+    dispatch_invalid = one(quote(trait_method(params(x, "..."), dispatch = 1))),
+    dispatch_name_reserved = one(quote(trait_method(params(value)))),
+    unknown_dispatch_argument = one(m(dispatch = c("x", "z"))),
+    replacement_generic_dispatch = one(m(dispatch = "y"), "level<-"),
+    dispatch_count = one(quote(trait_method(
       params(a, b, c, d),
       dispatch = c("a", "b", "c", "d")
     ))),
-    one(quote(trait_method(params(object, "...", y = 1))), "summary"),
-    one(
+    s3_method_typed = one(
+      quote(trait_method(params(object, "...", y = 1))),
+      "summary"
+    ),
+    s3_method_typed = one(
       quote(trait_method(params(x, y, "..."), return_type = type_double())),
       "merge"
     ),
-    one(
+    s3_method_dispatch = one(
       quote(trait_method(params(x, y, "..."), dispatch = c("x", "y"))),
       "merge"
     ),
-    one(m(default_impl = quote(function(x, y = 1 + 1) x))),
-    one(m(default_impl = quote(function(x, y = arg(type_double())) x))),
-    one(m(default_impl = quote(function(x) x))),
-    one(m(default_impl = "x")),
-    one(quote(trait_method(
+    method_default = one(m(default_impl = quote(function(x, y = 1 + 1) x))),
+    method_param_typed = one(m(
+      default_impl = quote(function(x, y = arg(type_double())) x)
+    )),
+    method_formals = one(m(default_impl = quote(function(x) x))),
+    method_not_function = one(m(default_impl = "x")),
+    method_verbosity = one(quote(trait_method(
       params(x, "..."),
       default_impl = function(x, ..., verbosity = 1L) x
     ))),
-    one(quote(trait_method("x"))),
-    one(quote(trait_method(function(x, y) x))),
-    one(m(return_type = "Other")),
-    one(m(return_type = quote(stop("no type")))),
-    one(m(rules = quote(list(1)))),
-    one(quote(trait_method(params(x, n = arg(type_integer(), 1.5))))),
-    t(methods = 1),
-    t(required_fields = quote(list(type_double()))),
-    t(
+    params_invalid = one(quote(trait_method("x"))),
+    params_invalid = one(quote(trait_method(function(x, y) x))),
+    return_type_invalid = one(m(return_type = "Other")),
+    `no type` = one(m(return_type = quote(stop("no type")))),
+    not_rule = one(m(rules = quote(list(1)))),
+    members_not_list = t(methods = 1),
+    members_unnamed = t(required_fields = quote(list(type_double()))),
+    declaration_failed = t(
       required_fields = quote(list(a = field(type_double(), sensitive = TRUE)))
     ),
-    t(tag = "a", required_fields = quote(list(a = type_double())))
+    declaration_failed = t(
+      tag = "a",
+      required_fields = quote(list(a = type_double()))
+    )
   )
   expect_refused_alike("corerefused", calls)
+  # R's code gives these another code or another text.
+  n <- quote(trait_method(params(x, n = arg(type_integer(), 1.5))))
+  calls <- list(
+    "in the method `fit`" = one(n),
+    "in the method `score`" = t(
+      methods = bquote(list(fit = .(m()), score = .(n)))
+    ),
+    "name_pattern at /methods/0/name" = one(m(), "a b"),
+    "name_pattern at /methods/0/name" = one(m(), "+"),
+    "name_pattern at /tag" = t(tag = "2a"),
+    declaration_not_read = t(tag = 1),
+    method_name_reserved = one(m(), "!="),
+    description_invalid = t(description = 1),
+    description_invalid = one(m(description = NA_character_)),
+    members_not_list = t(required_fields = character()),
+    params_invalid = one(quote(trait_method(list(names = "x")))),
+    params_invalid = one(quote(trait_method(data.frame(names = "x")))),
+    value_problems_argument = one(m(stochastic = "yes")),
+    value_problems_argument = one(m(stochastic = NA)),
+    # The first refused part of a method, of the methods, and of the trait.
+    method_not_function = one(m(default_impl = 1, return_type = "Other")),
+    return_type_invalid = one(m(return_type = "Other", dispatch = "z")),
+    method_not_trait_method = t(
+      methods = quote(list(fit = 1)),
+      required_fields = 1
+    ),
+    members_not_list = t(required_fields = 1, tag = 1)
+  )
+  expect_refused_by_core("corerefused", calls)
+})
+
+test_that("the core checks a trait's name before R evaluates its methods", {
+  declare_in("coretaken", generic("level<-", params(x, value)))
+  calls <- list(
+    trait_name_invalid = quote(new_trait("2a", methods = stop("read"))),
+    trait_name_taken = quote(new_trait("with_level", tag = stop("read"))),
+    generic_name_invalid = quote(generic("a.b", params = stop("read"))),
+    generic_trait_taken = quote(generic("with_level", stop("read")))
+  )
+  expect_refused_by_core("coretaken", calls)
+  testthat::local_mocked_bindings(
+    declaring_package = function(env) "pkgA",
+    .package = "R8"
+  )
+  expect_identical(r8_namespace_owner("coreclaim"), "")
+  built_in_core("coreclaim", quote(new_trait("T")))
+  expect_identical(r8_namespace_owner("coreclaim"), "pkgA")
+  testthat::local_mocked_bindings(
+    declaring_package = function(env) "pkgB",
+    .package = "R8"
+  )
+  calls <- list(
+    namespace_owned = quote(new_trait("T", methods = stop("read"))),
+    namespace_owned = quote(generic("g", stop("read"))),
+    namespace_owned = quote({
+      describe <- summary
+      implement(describe, stop("read")) <- function(x) 1
+    })
+  )
+  expect_refused_by_core("coreclaim", calls)
 })
 
 test_that("a masked function refuses a trait before it is registered", {
@@ -485,14 +572,4 @@ test_that("a masked function refuses a trait before it is registered", {
     class = "r8_error_base_masked"
   )
   expect_identical(r8_namespace_owner("coremasked"), "")
-  # Each part that is not one string has the refusal of a description.
-  for (call in list(
-    quote(new_trait("T", description = 1)),
-    quote(trait_method(params(x), description = NA_character_))
-  )) {
-    expect_error(
-      built_in_core("coremasked", call),
-      class = "r8_error_description_invalid"
-    )
-  }
 })

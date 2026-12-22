@@ -22,7 +22,7 @@ use rtemis_r8::ir::build::{
 
 use crate::builders::{Raised, refused_call, type_kind, type_spec, type_value};
 use crate::fieldtype::{deparse, symbol_name};
-use crate::reader::{entries, is_true, member, one_string};
+use crate::reader::{entries, is_true, member, names_of, one_string};
 use crate::rview::{RView, attrib_count, inherits, is_null, nil, sexptype, strings, xlen};
 
 /// The classes of an object that is a type.
@@ -851,14 +851,12 @@ fn text_of(s: &Option<TextSpec>) -> String {
 
 /// `(r8_params, reader) -> specifications`: the parameters that
 /// `params_list()` wrote, whose arguments the core has checked, each type as
-/// `type_of` reads it.
+/// `type_of` reads it; none for an object that is no `r8_params`.
 pub(crate) fn specs_of(p: SEXP, type_of: fn(SEXP) -> TypeSpec) -> Vec<Spec> {
-    let texts = |key: &str| {
-        let xs = strings(member(p, key));
-        xs.into_iter()
-            .map(|s| s.map(|s| s.into_owned()).unwrap_or_default())
-            .collect::<Vec<String>>()
-    };
+    if !inherits(p, "r8_params") {
+        return Vec::new();
+    }
+    let texts = |key: &str| names_of(member(p, key));
     let (types, constants) = (member(p, "types"), member(p, "constants"));
     let closed = is_true(member(p, "closed"));
     let (defaults, descriptions, columns_of) =

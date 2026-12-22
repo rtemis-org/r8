@@ -457,28 +457,39 @@ test_that("the core's builder refuses a generic as generic() does", {
   expect_refused_alike(
     "corerefused2",
     list(
-      quote(generic("a.b", params(x))),
-      quote(generic(1, params(x))),
-      quote(generic("default", params(x))),
-      quote(generic("g", "x")),
-      quote(generic("g<-", params(x))),
-      quote(generic("levels<-", params(x, value))),
-      quote(generic("summary", params(object))),
-      quote(generic("nrow", params(x))),
-      quote(generic("with_level", params(x))),
-      quote(generic("g", params(value))),
-      quote(generic("g", params(x), dispatch = "y")),
-      quote(generic("g", params(x), return_type = "Other")),
-      quote(generic("g", params(x), rules = 1)),
-      quote(generic("g", params(x, n = arg(type_integer(), 1.5)))),
-      quote(generic(
+      generic_name_invalid = quote(generic("a.b", params(x))),
+      generic_name_invalid = quote(generic(1, params(x))),
+      generic_name_invalid = quote(generic("default", params(x))),
+      params_invalid = quote(generic("g", "x")),
+      replacement_generic_params = quote(generic("g<-", params(x))),
+      generic_name_reserved = quote(generic("levels<-", params(x, value))),
+      generic_exists = quote(generic("summary", params(object))),
+      generic_name_taken = quote(generic("nrow", params(x))),
+      generic_trait_taken = quote(generic("with_level", params(x))),
+      dispatch_name_reserved = quote(generic("g", params(value))),
+      unknown_dispatch_argument = quote(generic(
+        "g",
+        params(x),
+        dispatch = "y"
+      )),
+      return_type_invalid = quote(generic(
+        "g",
+        params(x),
+        return_type = "Other"
+      )),
+      not_rules = quote(generic("g", params(x), rules = 1)),
+      declaration_failed = quote(generic(
+        "g",
+        params(x, n = arg(type_integer(), 1.5))
+      )),
+      declaration_failed = quote(generic(
         "g",
         params(x, n = arg(type_integer(), 0L)),
         rules = list(
           rule(n > 0L)
         )
       )),
-      quote({
+      base_masked = quote({
         `if` <- function(...) NULL
         generic("g", params(x))
       })
@@ -558,17 +569,35 @@ test_that("the core reads what a call of implement() declares", {
 test_that("the core refuses a call of implement() as R's code does", {
   A <- declare_in("coreimpl2", new_struct("A"))
   calls <- list(
-    quote(implement(g, NULL) <- function(object, ...) 1),
-    quote(implement(g, list()) <- function(object, ...) 1),
-    quote(implement(g, "data.frame") <- function(object, ...) 1),
-    quote(implement(g, A, A) <- function(object, ...) 1),
-    quote(implement(g, object = A) <- function(object, ...) 1),
-    quote(implement(g, A) <- function(x, ...) 1),
-    quote(implement(g, A) <- 1),
-    quote(implement(g, A, return_type = "Self") <- function(object, ...) 1)
+    dispatched_position_null = quote(
+      implement(g, NULL) <- function(object, ...) 1
+    ),
+    implement_type_invalid = quote(
+      implement(g, list()) <- function(object, ...) 1
+    ),
+    method_other_system = quote(
+      implement(g, "data.frame") <- function(object, ...) 1
+    ),
+    s3_method_types = quote(implement(g, A, A) <- function(object, ...) 1),
+    s3_method_types = quote(
+      implement(g, object = A) <- function(object, ...) 1
+    ),
+    method_formals = quote(implement(g, A) <- function(x, ...) 1),
+    method_not_function = quote(implement(g, A) <- 1),
+    method_return_type = quote(
+      implement(g, A, return_type = "Self") <- function(object, ...) 1
+    )
   )
   others <- lapply(
-    alist(1, nrow, sum, r8convert, methods::show, `$`, function(x) x),
+    alist(
+      implement_generic_invalid = 1,
+      implement_follows_dim = nrow,
+      method_formals = sum,
+      implement_generic_convert = r8convert,
+      implement_generic_s4 = methods::show,
+      implement_generic_refused = `$`,
+      implement_not_generic = function(x) x
+    ),
     function(g) {
       substitute(
         {
@@ -600,5 +629,6 @@ test_that("the core refuses a call of implement() as R's code does", {
   })
   expect_refused_alike("coreimpl2", c(calls, others))
   # A method for the type of another namespace.
+  names(calls)[[6L]] <- "s3_method_orphan"
   expect_refused_alike("coreimpl3", calls[6L])
 })

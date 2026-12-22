@@ -866,10 +866,6 @@ rust_place <- function(fn) {
 # %% function_call ----
 #' What R observes of a call of `new_function()`
 #'
-#' The evaluation of the rules or of the return type can raise a condition,
-#' which stands in the part's place: the core refuses the parts in their order,
-#' and R raises the condition where that part's refusal is the first.
-#'
 #' @param name,fn,rules,return_type,description,typed The arguments of
 #'   `new_function()`, as given.
 #' @param env Environment: Where the function is declared.
@@ -880,7 +876,7 @@ rust_place <- function(fn) {
 #'   of `...` first (`dots_guard()`); `masked`, a function of base R that the
 #'   environment of `fn` masks (`masked_base_name()`); `formals`, the
 #'   parameters, and `scope`, where they are declared, of a function that is not
-#'   typed; and `return_type` and `rules` as read, or the condition raised.
+#'   typed; and `return_type` and `rules` (`observed_checks()`).
 #'
 #' @keywords internal
 #' @noRd
@@ -896,7 +892,7 @@ function_call <- function(
   declared <- is.function(fn) &&
     !is.primitive(fn) &&
     !inherits(fn, "r8_function")
-  list(
+  parts <- list(
     name = name,
     fn = fn,
     namespace = observed_namespace(env),
@@ -905,14 +901,10 @@ function_call <- function(
     masked = if (declared) masked_base_name(environment(fn)),
     formals = if (declared) formals(fn),
     scope = if (declared) environment(fn),
-    return_type = tryCatch(
-      if (!is.null(return_type)) param_reader()[["finish"]](return_type),
-      error = identity
-    ),
-    rules = tryCatch(as_rules(rules), error = identity),
     description = description,
     typed = typed
   )
+  c(parts, observed_checks(return_type, rules))
 } # /R8::function_call
 
 

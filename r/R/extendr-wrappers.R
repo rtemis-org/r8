@@ -3243,12 +3243,29 @@ r8_roles <- function() .Call(wrap__r8_roles)
 #' @noRd
 r8_text_encode <- function(text, output_type, theme, depth, html_classes, inline) .Call(wrap__r8_text_encode, text, output_type, theme, depth, html_classes, inline)
 
+#' What refuses the name or the namespace of a call that declares, before R
+#' evaluates the call's other arguments, whose types a refused declaration
+#' leaves unregistered (`rtemis_r8::ir::build::check_trait()`,
+#' `check_generic()`, and `NamespaceSpec::check()`).
+#' spec: R8/class-system#traits-equality-and-conformance-in-r
+#'
+#' @param kind Character: What the call declares: `"trait"`, `"generic"`, or
+#'   `"method"`, the call of `implement()`, which gives no name.
+#' @param name The name given.
+#' @param namespace List: What `observed_namespace()` gives.
+#' @return `NULL` for a call that passes, or the `r8_refused` list of the
+#'   refusal.
+#' @keywords internal
+#' @noRd
+r8_check_declared <- function(kind, name, namespace) .Call(wrap__r8_check_declared, kind, name, namespace)
+
 #' What refuses a call of `trait_method()` by itself
-#' (`rtemis_r8::ir::build::check_method()`).
+#' (`rtemis_r8::ir::build::check_method()`), then its flag `stochastic`, which
+#' is a value of the type of R8's flags.
 #'
 #' @param call List: The call, as `method_call()` observes it.
 #' @return `NULL` for a call that passes; the `r8_refused` list of the first
-#'   refusal; or the condition that R raised at it.
+#'   refusal; the `r8_problems` of the flag; or the condition that R raised.
 #' @keywords internal
 #' @noRd
 r8_check_method <- function(call) .Call(wrap__r8_check_method, call)

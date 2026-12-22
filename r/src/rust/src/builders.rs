@@ -12,13 +12,13 @@ use rtemis_r8::ir::build::{
     Observed, RFunction, RFunctionKind, TextSpec, TypeSpec, check_function, function,
     generic_target,
 };
-use rtemis_r8::ir::{DeclError, RuleDef};
+use rtemis_r8::ir::{DeclError, RuleDef, RulesOf, declaration_refusal};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::problem::r::KNOWN_FUNCTIONS;
 use rtemis_r8::registry::RegistryError;
 
 use crate::params::{capture, params_list};
-use crate::reader::{Read, is_true, member, one_string};
+use crate::reader::{Read, is_true, member, names_of, one_string};
 use crate::rview::{RView, inherits, is_null, sexptype};
 
 /// The conditions that R raised while it read the parts of a call, by the
@@ -147,23 +147,29 @@ fn function_spec<'p>(call: SEXP, raised: &mut Raised) -> FunctionSpec<'p, RView<
     }
 }
 
-/// `(name, refusals, conditions) -> condition or r8_refused list`: what R
-/// raises for a call that a builder refuses: the condition that R raised at
-/// the first refusal's path, the refusal under its own code, or
-/// `declaration_failed` of the declaration `qname` for every problem; `NULL`
+/// [`refused_parts()`] of a declaration that shows no rule and no method.
+pub(crate) fn refused_call(qname: &str, refusals: &[DeclError], raised: &Raised) -> Robj {
+    refused_parts(qname, &RulesOf::default(), refusals, raised)
+}
+
+/// `(name, parts, refusals, conditions) -> condition or r8_refused list`: what
+/// R raises for a call that a builder refuses: the condition that R raised at
+/// the first refusal's path, or the core's refusal of the declaration `qname`,
+/// which shows its `parts` (`rtemis_r8::ir::declaration_refusal()`); `NULL`
 /// for none.
 /// spec: R8/class-system#typed-functions
-pub(crate) fn refused_call(qname: &str, refusals: &[DeclError], raised: &Raised) -> Robj {
-    let Some(first) = refusals.first() else {
-        return ().into();
-    };
-    if let Some((_, c)) = raised.iter().find(|(path, _)| *path == first.path) {
+pub(crate) fn refused_parts(
+    qname: &str,
+    parts: &RulesOf,
+    refusals: &[DeclError],
+    raised: &Raised,
+) -> Robj {
+    let first = refusals.first().map(|e| &e.path);
+    if let Some((_, c)) = raised.iter().find(|(path, _)| Some(path) == first) {
         return unsafe { Robj::from_sexp(*c) };
     }
-    match first.own_record(&RSyntax) {
-        Some(d) => crate::table::refusal(&d),
-        None => crate::declare::declaration_refused(qname, refusals),
-    }
+    let refusal = declaration_refusal(qname, refusals, Some(parts), &RSyntax);
+    crate::declare::refused_or_null(refusal)
 }
 
 /// `call -> what R binds`: declares the typed function of a call of
@@ -275,12 +281,7 @@ pub(crate) fn generic_identity(x: SEXP) -> GenericIdentity {
             .and_then(|i| KNOWN_FUNCTIONS.get(usize::try_from(i).ok()?.checked_sub(1)?))
             .map(|k| k.known_as),
         kind,
-        formals: (!is_null(formals)).then(|| {
-            crate::rview::strings(formals)
-                .into_iter()
-                .map(|s| s.map(|s| s.into_owned()).unwrap_or_default())
-                .collect()
-        }),
+        formals: (!is_null(formals)).then(|| names_of(formals)),
     })
 }
 

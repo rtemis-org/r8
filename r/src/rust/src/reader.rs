@@ -77,6 +77,14 @@ pub(crate) fn one_string(x: SEXP) -> Option<String> {
         .flatten()
 }
 
+/// `character -> names`: the elements of a character vector, an `NA` as an
+/// empty name; none for another object.
+pub(crate) fn names_of(x: SEXP) -> Vec<String> {
+    let all = crate::rview::strings(x).into_iter();
+    all.map(|s| s.map(|s| s.into_owned()).unwrap_or_default())
+        .collect()
+}
+
 /// The default `x` of `name`, a field or parameter of type `ty`, as the
 /// literal of its type (`rtemis_r8::ir::Literal::of()`): an R value of the
 /// type, read through the value-access trait after validation.
@@ -233,13 +241,16 @@ fn field_members(
 }
 
 /// `list -> members`: the required fields of `new_trait()`, for the core's
-/// builder of traits.
+/// builder of traits; none for `NULL`.
 /// spec: R8/class-system#required-fields-of-traits
 pub(crate) fn required_fields(
     x: SEXP,
     lookup: &impl TypeLookup,
 ) -> rtemis_r8::ir::build::Members<Read<FieldDef>> {
     use rtemis_r8::ir::build::Members;
+    if is_null(x) {
+        return Members::List(Vec::new());
+    }
     if sexptype(x) != SEXPTYPE::VECSXP {
         return Members::NotList;
     }

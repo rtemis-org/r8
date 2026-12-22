@@ -455,6 +455,9 @@ generic <- function(
 # %% generic_call ----
 #' What R observes of a call of `generic()`
 #'
+#' The core refuses the name and the namespace before this evaluates another
+#' argument, as `trait_call()` states.
+#'
 #' @param name,params,description,dispatch,return_type,rules The arguments of
 #'   [generic()], as given.
 #' @param env Environment: Where the generic is declared.
@@ -477,11 +480,12 @@ generic_call <- function(
   rules,
   env
 ) {
-  named <- is.character(name) && length(name) == 1L && !is.na(name)
+  namespace <- observed_namespace(env)
+  unwrap(r8_check_declared("generic", name, namespace))
   own <- identical(environmentName(topenv(env)), "R8")
   list(
     name = name,
-    namespace = observed_namespace(env),
+    namespace = namespace,
     method = method_call(
       params,
       description,
@@ -491,7 +495,7 @@ generic_call <- function(
       return_type,
       rules
     ),
-    existing = if (named && nzchar(name) && !own) observed_existing(name, env),
+    existing = if (!own) observed_existing(name, env),
     masked = if (inherits(params, "r8_params")) {
       masked_base_name(params[["env"]])
     }
@@ -501,6 +505,9 @@ generic_call <- function(
 
 # %% implement_call ----
 #' What R observes of a call of `implement()`
+#'
+#' The core refuses the namespace before this evaluates an argument, as
+#' `trait_call()` states.
 #'
 #' @param given List: The generic and the types, as given.
 #' @param return_type The return type, as given.
@@ -518,6 +525,8 @@ generic_call <- function(
 #' @keywords internal
 #' @noRd
 implement_call <- function(given, return_type, value, env) {
+  namespace <- observed_namespace(env)
+  unwrap(r8_check_declared("method", NULL, namespace))
   generic <- if (length(given) > 0L) given[[1L]]
   types <- given[-1L]
   is_type <- vapply(types, inherits, NA, "r8_type")
@@ -543,7 +552,7 @@ implement_call <- function(given, return_type, value, env) {
     types = type_names,
     returns = !is.null(return_type),
     impl = observed_impl(value),
-    namespace = observed_namespace(env)
+    namespace = namespace
   )
 } # /R8::implement_call
 
