@@ -1387,7 +1387,7 @@ fn r8_registry_save() -> f64 {
 /// @param token Double: The token of `r8_registry_save()`.
 /// @return `NULL`, or for a token other than the most recent save's, the
 ///   record of R8's failure `internal` (`Check::RegistryOrder`), of class
-///   `r8_refused`, which `r8register()` raises.
+///   `r8_refused`.
 /// @keywords internal
 /// @noRd
 #[extendr]

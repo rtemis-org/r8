@@ -35,8 +35,10 @@ built_in_core <- function(ns, code) {
 # Each call of `calls`, over the objects `parts` in the namespace `ns`, declares
 # the impl that its name states: the positions of its key; its methods, first
 # those of earlier calls; and after `has`, those that the class has already.
+# The entries that R binds, by the call's name.
 expect_impls <- function(ns, parts, calls) {
   bind <- bind_impl
+  entries <- list()
   for (i in seq_along(calls)) {
     entry <- NULL
     testthat::with_mocked_bindings(
@@ -58,6 +60,8 @@ expect_impls <- function(ns, parts, calls) {
     )
     info <- deparse1(calls[[i]])
     expect_identical(text, names(calls)[[i]], info = info)
+    expect_identical(entry[["namespace"]], ns, info = info)
+    entries[[text]] <- entry
     # R holds the impl's functions under the key that the registry holds.
     expect_setequal(
       names(.r8_impls[[entry[["key"]]]]),
@@ -71,4 +75,5 @@ expect_impls <- function(ns, parts, calls) {
       }
     }
   }
+  invisible(entries)
 }

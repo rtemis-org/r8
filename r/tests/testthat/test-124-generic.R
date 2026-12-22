@@ -227,7 +227,7 @@ test_that("implement() refuses the functions R8 owns, operators, and non-generic
 })
 
 
-test_that("the core reads each function as implement() does", {
+test_that("implement() reads what each function belongs to", {
   GBM <- gbm_types("gen10")[["GBM"]]
   # What implement(g, GBM) declares, for a method of the generic's formals.
   target <- function(g) {
@@ -306,7 +306,8 @@ test_that("the core reads each function as implement() does", {
         trait("R8::Shape", "dim"),
         trait("R8::Print", "print")
       ),
-      # Those that read, change, compare, or calculate with values.
+      # Those that read, change, compare, or calculate with values, whose
+      # groups the core's tests state.
       rep(list("implement_generic_refused"), 33L),
       rep(list("implement_generic_convert"), 2L),
       rep(list("implement_follows_dim"), 2L)
@@ -656,7 +657,7 @@ test_that("the core reads what a call of implement() declares", {
   )
 })
 
-test_that("the core refuses a call of implement() as R's code does", {
+test_that("the core refuses each call of implement() under its code", {
   A <- declare_in("coreimpl2", new_struct("A"))
   calls <- list(
     dispatched_position_null = quote(

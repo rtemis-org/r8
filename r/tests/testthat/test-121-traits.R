@@ -849,7 +849,26 @@ test_that("impl() declares the impl that its call states", {
       methods = list(from = function(x) x)
     ))
   )
-  expect_impls("coreimpls", impl_parts("coreimpls"), calls)
+  entries <- expect_impls("coreimpls", impl_parts("coreimpls"), calls)
+  # The key of a class holds its package and its system, and a package's load
+  # reads the S4 classes of the entry.
+  frame <- unclass(host_class("frame", package = "pkg"))
+  sparse <- host_class("dgCMatrix", package = "Matrix", system = "s4")
+  sparse <- unclass(sparse)
+  A <- list(kind = "named", name = "coreimpls::A")
+  key <- function(name) entries[[name]][["key"]]
+  classes <- function(name) {
+    lapply(entries[[name]][["s4_classes"]], `[`, c("package", "class"))
+  }
+  One <- "coreimpls::One"
+  expect_identical(key("\"frame\": fit"), r8_impl_key(One, list(frame)))
+  expect_identical(key("\"dgCMatrix\": fit"), r8_impl_key(One, list(sparse)))
+  from <- "coreimpls::A, \"dgCMatrix\": from"
+  expect_identical(key(from), r8_impl_key("R8::From", list(A, sparse)))
+  s4 <- list(list(package = "Matrix", class = "dgCMatrix"))
+  expect_identical(classes("\"dgCMatrix\": fit"), s4)
+  expect_identical(classes(from), s4)
+  expect_identical(classes("\"frame\": fit"), list())
 })
 
 test_that("implement() declares the impl that its call states, with the methods of earlier calls", {
@@ -892,7 +911,17 @@ test_that("implement() declares the impl that its call states, with the methods 
       function(x) A(a = 1)
   )
   expect_impls("coreimpls2", parts, calls)
-  expect_identical(parts[["label"]](parts[["B"]](a = 1, b = 2)), "B")
+  b <- parts[["B"]](a = 1, b = 2)
+  expect_identical(parts[["label"]](b), "B")
+  # A method that a later call keeps holds the return type of its own call.
+  calls <- alist(
+    `coreimpls2::B: label fit` = implement(fit, B, return_type = B) <-
+      function(x, n = 1L) A(a = 1),
+    `coreimpls2::B: fit label` = implement(label, B) <- function(x) "kept"
+  )
+  expect_impls("coreimpls2", parts, calls)
+  expect_identical(parts[["label"]](b), "kept")
+  expect_error(parts[["fit"]](b), class = "r8_error_value_problems_result")
 })
 
 test_that("a call that declares no impl is refused under its code", {

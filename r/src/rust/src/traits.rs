@@ -127,7 +127,7 @@ fn existing_function(x: SEXP) -> Option<ExistingFunction> {
 /// spec: R8/class-system#traits-equality-and-conformance-in-r
 ///
 /// @param kind Character: What the call declares: `"trait"`, `"generic"`, or
-///   `"method"`, the call of `implement()`, which gives no name.
+///   `"method"`, a call of `implement()` or `impl()`, which gives no name.
 /// @param name The name given.
 /// @param namespace List: What `observed_namespace()` gives.
 /// @return `NULL` for a call that passes, or the `r8_refused` list of the

@@ -363,6 +363,28 @@ mod tests {
     }
 
     #[test]
+    fn each_known_function_is_refused_with_its_group() {
+        for (refused, names) in [
+            (GenericRefused::Read, "$ [[ @ as.list"),
+            (
+                GenericRefused::Write,
+                "$<- [[<- [<- @<- names<- length<- dim<- levels<-",
+            ),
+            (GenericRefused::Equality, "== !="),
+            (GenericRefused::Order, "< <= > >="),
+            (
+                GenericRefused::Operator,
+                "+ - * / ^ %% %/% & | ! %*% Ops Arith Compare Logic",
+            ),
+        ] {
+            let of_group =
+                |k: &&crate::problem::r::KnownFunction| k.known_as == KnownAs::Refused(refused);
+            let group = KNOWN_FUNCTIONS.iter().filter(of_group).map(|k| k.name);
+            assert_eq!(group.collect::<Vec<_>>().join(" "), names);
+        }
+    }
+
+    #[test]
     fn each_known_function_is_listed_once_and_names_a_method_of_a_trait() {
         for (i, k) in KNOWN_FUNCTIONS.iter().enumerate() {
             let same =

@@ -625,7 +625,7 @@ r8_registry_save <- function() .Call(wrap__r8_registry_save)
 #' @param token Double: The token of `r8_registry_save()`.
 #' @return `NULL`, or for a token other than the most recent save's, the
 #'   record of R8's failure `internal` (`Check::RegistryOrder`), of class
-#'   `r8_refused`, which `r8register()` raises.
+#'   `r8_refused`.
 #' @keywords internal
 #' @noRd
 r8_registry_restore <- function(token) .Call(wrap__r8_registry_restore, token)
@@ -3219,7 +3219,7 @@ r8_css_text <- function(theme, named) .Call(wrap__r8_css_text, theme, named)
 #' spec: R8/class-system#traits-equality-and-conformance-in-r
 #'
 #' @param kind Character: What the call declares: `"trait"`, `"generic"`, or
-#'   `"method"`, the call of `implement()`, which gives no name.
+#'   `"method"`, a call of `implement()` or `impl()`, which gives no name.
 #' @param name The name given.
 #' @param namespace List: What `observed_namespace()` gives.
 #' @return `NULL` for a call that passes, or the `r8_refused` list of the

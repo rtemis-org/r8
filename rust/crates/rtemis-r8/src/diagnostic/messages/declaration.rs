@@ -1637,8 +1637,9 @@ impl Fact for GenericRefused {
 
 /// The kind of a declaration whose members a list holds, the fact
 /// `owner_kind` of the messages of members, as the host gives it: `"named"`
-/// for a declaration of a name (a type, a trait, or a table type), `"variant"`
-/// for a variant of an enum, and `"impl"` for an impl.
+/// for a declaration of a name (a type, a trait, or a table type), and
+/// `"variant"` for a variant of an enum. The core's builder of impls alone names
+/// an impl.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MembersOwner {
     /// A declaration of a name.
@@ -1666,7 +1667,6 @@ impl Fact for MembersOwner {
         match src.string(name)?.as_str() {
             "named" => Ok(MembersOwner::Named),
             "variant" => Ok(MembersOwner::Variant),
-            "impl" => Ok(MembersOwner::Impl),
             _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
         }
     }

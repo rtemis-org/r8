@@ -2089,8 +2089,8 @@ trait_method_ir <- function(t, m) {
 #' Check that a package defines an S4 class
 #'
 #' Checks `host_class(class, package = , system = "s4")` when the package's
-#' namespace is loaded: at the impl's declaration, and in `r8register()`
-#' at the declaring package's load.
+#' namespace is loaded, in `r8register()` at the declaring package's load. The
+#' declaration of an impl reads `lacks_s4_class()` through `impl_observer()`.
 #'
 #' @param class Character: The class name.
 #' @param package Character: The package.
