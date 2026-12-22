@@ -419,11 +419,22 @@ scenario(
     declare_visits(list(
       arm = column(type_character(na = TRUE), required = FALSE)
     ))
-    expect_message(
+    m <- expect_message(
       v <- r8read(file),
       "`arm` was added as a column that a value may lack; r8update() gives its value under the registered one",
       fixed = TRUE
     )
+    # The headline is the first line of the message, and the detail its second.
+    expect_match(m$headline, "2 rows x 1 column.", fixed = TRUE)
+    expect_match(
+      conditionMessage(m),
+      paste0(m$headline, "\n", m$detail, " [r8read]\n"),
+      fixed = TRUE
+    )
+    seen <- NULL
+    hook <- list(message = function(event) seen <<- event)
+    v <- with_opts(list(r8.progress = hook), r8read(file))
+    expect_identical(seen[["text"]], paste0(m$headline, "\n", m$detail))
     expect_true(r8equal(r8update(v), r8update(v)))
     expect_identical(r8update(v)[["id"]], 1:2)
     declare_visits(list(arm = type_character(na = TRUE)))

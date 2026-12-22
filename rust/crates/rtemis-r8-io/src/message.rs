@@ -13,10 +13,10 @@ use crate::stored::number_text;
 /// The most texts that the lines of an inference list.
 const LISTED: usize = 8;
 
-/// The message of a read of a table from a file: the file, the type of the
+/// The lines of the message of a read of a table from a file: the file, the type of the
 /// value, its rows and columns, and the time of the read where it is
 /// [`TIMED`] or more, the threshold of a read of a `.r8d` file too, then the
-/// lines of the inference ([`inference_lines()`]), each on a line of its own:
+/// lines of the inference ([`inference_lines()`]), indented by two spaces:
 /// `Read source.csv as a raven: 200 rows x 4 columns.`, or
 /// `Read labs.parquet as demo::Labs: 1,204,883 rows x 12 columns, in 2.4 s.`
 ///
@@ -28,36 +28,35 @@ pub fn table_read(
     columns: u64,
     seconds: f64,
     inference: &[String],
-) -> String {
+) -> Vec<String> {
     let time = if seconds >= TIMED {
         format!(", in {}", duration(seconds))
     } else {
         String::new()
     };
-    let mut text = format!(
+    let first = format!(
         "Read {label} as {}: {} x {}{time}.",
         value.unwrap_or("a raven"),
         pluralize(rows, "row", "rows"),
         pluralize(columns, "column", "columns")
     );
-    for line in inference {
-        text.push_str("\n  ");
-        text.push_str(line);
-    }
-    text
+    with_lines(first, inference)
 }
 
-/// The message of `r8set_types()` where it inferred a column of text, `None`
+/// The lines of a message: `first`, then each of `rest`, indented by two spaces.
+fn with_lines(first: String, rest: &[String]) -> Vec<String> {
+    std::iter::once(first)
+        .chain(rest.iter().map(|line| format!("  {line}")))
+        .collect()
+}
+
+/// The lines of the message of `r8set_types()` where it inferred a column of text, `None`
 /// where `inference` is empty: the table and its rows, then the lines of the
 /// inference ([`inference_lines()`]): ``x: 40 rows. integer: `age`; text: `id`.``
-pub fn types_set(label: &str, rows: u64, inference: &[String]) -> Option<String> {
+pub fn types_set(label: &str, rows: u64, inference: &[String]) -> Option<Vec<String>> {
     let (first, rest) = inference.split_first()?;
-    let mut text = format!("{label}: {}. {first}", pluralize(rows, "row", "rows"));
-    for line in rest {
-        text.push_str("\n  ");
-        text.push_str(line);
-    }
-    Some(text)
+    let first = format!("{label}: {}. {first}", pluralize(rows, "row", "rows"));
+    Some(with_lines(first, rest))
 }
 
 /// The lines of a read that inferred the kinds of columns of text, none where
@@ -756,15 +755,15 @@ mod tests {
     fn states_what_a_read_gives() {
         assert_eq!(
             table_read("source.csv", None, 200, 4, 0.01, &[]),
-            "Read source.csv as a raven: 200 rows x 4 columns."
+            ["Read source.csv as a raven: 200 rows x 4 columns."]
         );
         assert_eq!(
             table_read("labs.parquet", Some("demo::Labs"), 1_204_883, 12, 2.43, &[]),
-            "Read labs.parquet as demo::Labs: 1,204,883 rows x 12 columns, in 2.4 s."
+            ["Read labs.parquet as demo::Labs: 1,204,883 rows x 12 columns, in 2.4 s."]
         );
         assert_eq!(
             table_read("a.csv", None, 1, 1, TIMED, &[]),
-            "Read a.csv as a raven: 1 row x 1 column, in 200 ms."
+            ["Read a.csv as a raven: 1 row x 1 column, in 200 ms."]
         );
         let smart = [
             "integer: `id`; double: `crp`.".to_string(),
@@ -772,13 +771,18 @@ mod tests {
         ];
         assert_eq!(
             table_read("source.csv", None, 200, 2, 0.0, &smart),
-            "Read source.csv as a raven: 200 rows x 2 columns.\n  integer: `id`; double: `crp`.\n  Read `crp` \"<0.1\" (5 cells) as 0.05."
+            [
+                "Read source.csv as a raven: 200 rows x 2 columns.",
+                "  integer: `id`; double: `crp`.",
+                "  Read `crp` \"<0.1\" (5 cells) as 0.05."
+            ]
         );
         assert_eq!(
-            types_set("x", 40, &smart).as_deref(),
-            Some(
-                "x: 40 rows. integer: `id`; double: `crp`.\n  Read `crp` \"<0.1\" (5 cells) as 0.05."
-            )
+            types_set("x", 40, &smart).unwrap_or_default(),
+            [
+                "x: 40 rows. integer: `id`; double: `crp`.",
+                "  Read `crp` \"<0.1\" (5 cells) as 0.05."
+            ]
         );
         assert_eq!(types_set("x", 40, &[]), None);
     }

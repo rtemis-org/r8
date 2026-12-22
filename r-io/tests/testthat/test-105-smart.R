@@ -60,6 +60,24 @@ test_that("a smart read decides each column's type and writes a message", {
   )
 })
 
+test_that("each line of an inference is a line of the message, and a name's line break is escaped", {
+  f <- file_of("\"a", "b\",n", paste0("x,", 1:12))
+  m <- expect_message(r8read_table(f, infer_types = "smart"))
+  expect_match(
+    conditionMessage(m),
+    "2 columns\\.\n  text: `a\\\\nb`; integer: `n`\\. \\[r8read_table\\]\n$"
+  )
+  raw <- r8read_table(labs_smart(), infer_types = "none", verbosity = 0L)
+  seen <- NULL
+  op <- options(r8.progress = list(message = function(event) seen <<- event))
+  on.exit(options(op), add = TRUE)
+  r8set_types(raw, infer_types = "smart", limits = limits(below = 0.5))
+  expect_match(
+    seen[["text"]],
+    "^raw: 40 rows\\. text: `id`[^\n]+\n  Read `glucose` [^\n]+$"
+  )
+})
+
 test_that("a text with a digit that does not fit stops the read", {
   f <- file_of(
     "x",

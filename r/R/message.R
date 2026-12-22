@@ -17,6 +17,8 @@
 #' the line states and whose line holds no code: it is signaled to every
 #' handler, also where the hook takes the line, and prints where no handler
 #' muffles it. A text is the caller's own line, a `simpleMessage` of no code.
+#' Each element of a text is a line of its own, with the caller at the end of the
+#' last; a line break within an element is escaped, as `\\n`.
 #' A progress line that a map draws is cleared first, so that the message
 #' starts a line of its own; the map's next report draws it again. Where R8's
 #' messages show styles (`message_style()`), the timestamp and the caller are
@@ -24,7 +26,7 @@
 #' `level` (`"info"`), `phase`, `text`, `caller`, and `time`.
 #'
 #' @param x List or Character: The record of a progress line, as R8's
-#'   function gives it, or a text, which the caller words.
+#'   function gives it, or the lines of a text, which the caller words.
 #' @param caller Character: The qualified name of the function that writes it,
 #'   such as `"R8io::read_table"`, which the line writes as R names it,
 #'   `r8read_table`.
@@ -83,7 +85,8 @@ hook_takes_lines <- function(hook) {
 #' Give a line of R8 to the `message` of the progress hook
 #'
 #' @param hook List: The hook (`hook_takes_lines()`).
-#' @param text Character: The line's text.
+#' @param text Character: The lines of the text, which the event joins with
+#'   line breaks.
 #' @param caller Character: The qualified name of the function that writes it.
 #' @param phase Character \{"start", "end"\}: The line's phase.
 #' @param time POSIXct: The line's time.
@@ -97,7 +100,7 @@ hook_line <- function(hook, text, caller, phase, time = Sys.time()) {
   hook[["message"]](list(
     level = "info",
     phase = phase,
-    text = text,
+    text = paste(text, collapse = "\n"),
     caller = caller,
     time = time
   ))
@@ -168,7 +171,8 @@ progress_line <- function(
 ) {
   if (hook_takes_lines(hook)) {
     r8_signal_info(cond, function(c) 0L)
-    hook_line(hook, cond[["headline"]], cond[["function_name"]], phase)
+    text <- c(cond[["headline"]], cond[["detail"]])
+    hook_line(hook, text, cond[["function_name"]], phase)
   } else {
     r8_signal_info(cond, throttle)
   }
@@ -182,7 +186,8 @@ progress_line <- function(
 #' `r8_info`, `message`, and `condition`, whose message is the line
 #' `<timestamp> <text> [<caller>]` as `.message()` writes it, without the code,
 #' with the field `function_name`, `caller`, the record's fields `code`,
-#' `kind`, `severity`, and `headline`, the line's text, and the fields
+#' `kind`, `severity`, `headline`, the line's text, and `detail`, its second line
+#' or `NULL`, and the fields
 #' `fields`. The codes are those of the core's progress lines
 #' (`rtemis_r8::diagnostic::progress::Progress`): `file_read`,
 #' `file_written`, `map_started`, `map_completed`, and
@@ -200,11 +205,11 @@ progress_line <- function(
 progress_condition <- function(record, caller, fields = list()) {
   line <- r8_message_line(
     format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
-    record[["headline"]],
+    c(record[["headline"]], record[["detail"]]),
     caller,
     message_style()
   )
-  out <- c(record[c("code", "kind", "severity", "headline")], fields)
+  out <- c(record[c("code", "kind", "severity", "headline", "detail")], fields)
   out[["message"]] <- paste0(line, "\n")
   out[["function_name"]] <- caller
   structure(out, class = record[["class"]])

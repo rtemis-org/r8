@@ -256,23 +256,41 @@ pub fn bench_result_text(
     )
 }
 
-/// The line of a message, `<timestamp> <text> [<caller>]`, the caller as the
-/// host of the language `host` names it; without a caller, the timestamp and
-/// the text.
-pub fn line(timestamp: &str, text: &str, caller: Option<&str>, host: &str) -> String {
-    crate::text::encode_plain(&line_text(timestamp, text, caller, host))
+/// A message as text, `<timestamp> <text> [<caller>]`, whose text is `lines`,
+/// each on a line of its own, the caller at the end of the last, as the host of
+/// the language `host` names it; without a caller, the timestamp and the text.
+pub fn line(
+    timestamp: &str,
+    lines: &[impl AsRef<str>],
+    caller: Option<&str>,
+    host: &str,
+) -> String {
+    crate::text::encode_plain(&line_text(timestamp, lines, caller, host))
 }
 
 /// The line of [`line()`] in roles, by the rules of a message
 /// ([`crate::diagnostic::styled`]): the timestamp and the caller in brackets
 /// [`Role::Muted`], as rtemis writes the caller of its messages, and each
-/// name of the text in backticks [`Role::Name`].
-pub fn line_text(timestamp: &str, text: &str, caller: Option<&str>, host: &str) -> Text {
+/// name of the text in backticks [`Role::Name`]. A message has the lines that
+/// its composer gives: a line break within one, such as that of a file's
+/// name, is escaped as every control character is.
+pub fn line_text(
+    timestamp: &str,
+    lines: &[impl AsRef<str>],
+    caller: Option<&str>,
+    host: &str,
+) -> Text {
+    let mut text = Vec::with_capacity(lines.len());
     let mut spans = vec![
         Span::new(timestamp, Role::Muted),
         Span::new(" ", Role::Plain),
     ];
-    crate::diagnostic::styled::named(text, Role::Plain, &mut spans);
+    for (i, line) in lines.iter().enumerate() {
+        if i > 0 {
+            text.push(Line::new(0, std::mem::take(&mut spans)));
+        }
+        crate::diagnostic::styled::named(line.as_ref(), Role::Plain, &mut spans);
+    }
     if let Some(c) = caller.filter(|c| !c.is_empty()) {
         spans.push(Span::new(" ", Role::Plain));
         spans.push(Span::new(
@@ -280,9 +298,8 @@ pub fn line_text(timestamp: &str, text: &str, caller: Option<&str>, host: &str) 
             Role::Muted,
         ));
     }
-    Text {
-        lines: vec![Line::new(0, spans)],
-    }
+    text.push(Line::new(0, spans));
+    Text { lines: text }
 }
 
 /// The line that R prints when R8 is attached: R8's version `r8_version`,
@@ -427,6 +444,18 @@ mod tests {
     }
 
     #[test]
+    fn a_message_writes_its_lines_and_escapes_a_line_break_within_one() {
+        let lines = ["Read a.csv.", "  text: `b\nc`."];
+        assert_eq!(
+            line("T", &lines, Some("R8::read"), "R"),
+            "T Read a.csv.\n  text: `b\\nc`. [r8read]"
+        );
+        let text = line_text("T", &lines, Some("R8::read"), "R");
+        assert_eq!(text.lines[1].spans[1], Span::new("`b\nc`", Role::Name));
+        assert_eq!(line("T", &["a\nb"], None, "R"), "T a\\nb");
+    }
+
+    #[test]
     fn the_lines_of_a_map() {
         let p = place(Path::Rust, &[("pkgr::spread", true)]);
         let size = Size {
@@ -447,7 +476,7 @@ mod tests {
         assert_eq!(
             line(
                 "2026-11-27 10:04:12",
-                "r8map(): completed",
+                &["r8map(): completed"],
                 Some("R8::map"),
                 "R"
             ),

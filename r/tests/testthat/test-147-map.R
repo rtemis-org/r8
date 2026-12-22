@@ -852,6 +852,27 @@ test_that("every message of R8 reaches one channel in one layout", {
   expect_s3_class(seen[["time"]], "POSIXct")
 })
 
+test_that("a message of two lines writes two, and escapes a line break within one", {
+  lines <- c("Read labs.csv.", "  text: `a\nb`.")
+  text_of <- function(type) {
+    m <- expect_message(with_opts(
+      list(r8.output_type = type),
+      .message(lines, "R8io::read_table")
+    ))
+    conditionMessage(m)
+  }
+  expected <- "^[0-9-]+ [0-9:]+ Read labs.csv.\n  text: `a\\\\nb`. \\[r8read_table\\]\n$"
+  expect_match(text_of("plain"), expected)
+  ansi <- text_of("ansi")
+  expect_match(ansi, "\033[", fixed = TRUE)
+  expect_match(signal_plain(ansi), expected)
+  # The hook takes the lines as one text, a name as the caller gives it.
+  seen <- NULL
+  hook <- list(message = function(event) seen <<- event)
+  with_opts(list(r8.progress = hook), .message(lines, "R8io::read_table"))
+  expect_identical(seen[["text"]], "Read labs.csv.\n  text: `a\nb`.")
+})
+
 test_that("a map of no item to date-times has the zone of the return type", {
   for (zone in list("Asia/Tokyo", "UTC", NULL)) {
     at <- declared(new_function(

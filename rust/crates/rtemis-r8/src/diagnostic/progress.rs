@@ -1,6 +1,7 @@
 //! The lines of the progress of a long call: a read and a write of a file,
 //! and the start and the end of a map. Each line is a record of the kind
-//! `progress` and the severity `info`, whose headline is the line's text, as
+//! `progress` and the severity `info`, whose headline is the line's text, and
+//! whose detail is a second line of it where it has one, as
 //! [`crate::r8d::read_message`], [`crate::file::write_message`], and
 //! [`crate::message`] word it. A host
 //! signals the record's condition, of the class `r8_progress`, at every call,

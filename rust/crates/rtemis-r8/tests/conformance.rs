@@ -995,7 +995,7 @@ fn run_message(case: &Value) -> Option<String> {
     };
     let got = serde_json::json!({
         "text": text,
-        "line": line(need!(input["timestamp"].as_str(), "`input.timestamp`"), &text, input["caller"].as_str(), host),
+        "line": line(need!(input["timestamp"].as_str(), "`input.timestamp`"), &[&text], input["caller"].as_str(), host),
         "engine": place.engine().name(host),
     });
     (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))

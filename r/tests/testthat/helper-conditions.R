@@ -156,13 +156,11 @@ signal_recorded <- function(cond) {
     return(FALSE)
   }
   headline <- cond[["headline"]]
-  # A progress line holds its text without the code (`.message()`), and
-  # writes a second line of the text as `\n` inside its one line.
+  # A progress line holds its text without the code (`.message()`).
   if (identical(cond[["kind"]], "progress")) {
-    first <- strsplit(headline, "\n", fixed = TRUE)[[1L]][[1L]]
     return(
-      is.character(first) &&
-        grepl(first, signal_plain(conditionMessage(cond)), fixed = TRUE)
+      is.character(headline) &&
+        grepl(headline, signal_plain(conditionMessage(cond)), fixed = TRUE)
     )
   }
   is.character(headline) &&

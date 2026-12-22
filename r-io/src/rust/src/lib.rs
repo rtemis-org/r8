@@ -2092,7 +2092,7 @@ fn io_record(key: &str, facts: List) -> String {
     record_json(&d.unwrap_or_else(|e| e.record(&s)))
 }
 
-/// The message of a read of a table from a file
+/// The lines of the message of a read of a table from a file
 /// (`rtemis_r8_io::message::table_read()`): the file, the type of the value,
 /// its rows and columns, the time of the read from 0.2 s, and the lines of
 /// the inference.
@@ -2115,7 +2115,7 @@ fn table_read_message(
     columns: f64,
     seconds: f64,
     inference: Vec<String>,
-) -> String {
+) -> Vec<String> {
     rtemis_r8_io::message::table_read(
         label,
         value.as_str(),
@@ -2126,7 +2126,7 @@ fn table_read_message(
     )
 }
 
-/// The message of `r8set_types()` where it inferred a column of text
+/// The lines of the message of `r8set_types()` where it inferred a column of text
 /// (`rtemis_r8_io::message::types_set()`): the table, its rows, and the lines
 /// of the inference.
 ///
@@ -2140,7 +2140,7 @@ fn table_read_message(
 #[extendr]
 fn types_set_message(label: &str, rows: f64, inference: Vec<String>) -> Robj {
     match rtemis_r8_io::message::types_set(label, rows as u64, &inference) {
-        Some(text) => text.into(),
+        Some(lines) => lines.into(),
         None => ().into(),
     }
 }

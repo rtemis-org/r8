@@ -1169,8 +1169,8 @@ pub const TIMED: f64 = 0.2;
 /// raven, the descriptor that the read takes, `by`, and, for a table, its
 /// rows and its columns, with the columns of the file, `of`, where the read
 /// selects some; the time of the read where it is [`TIMED`] or more; then
-/// `declaration`, a line on the declaration of the value's type, where the
-/// host gives one: `Read visits.r8d as labkit::Visits: 1,204 rows x 12
+/// `declaration`, a line on the declaration of the value's type, the record's
+/// detail, where the host gives one: `Read visits.r8d as labkit::Visits: 1,204 rows x 12
 /// columns.`, `Read wide.r8d as a raven: 10,000 rows x 2 of 3,000 columns, in
 /// 0.31 s.`, `Read fit.r8d as labkit::Fit.`, or `Read visits.csv as a raven
 /// by its descriptor visits.csv.r8h: 3 rows x 3 columns.`
@@ -1195,7 +1195,7 @@ pub fn read_message(
         Some(by) => format!("{} by {by}", value.unwrap_or("a raven")),
         None => value.unwrap_or("a raven").to_string(),
     };
-    let mut text = match shape {
+    let text = match shape {
         Some((rows, columns)) => {
             let columns = match of {
                 Some(of) if of != columns => format!(
@@ -1213,11 +1213,10 @@ pub fn read_message(
         None if time.is_empty() => format!("Read {label} as {what}."),
         None => format!("Read {label} as {what}{time}."),
     };
-    if let Some(line) = declaration {
-        text.push_str("\n  ");
-        text.push_str(line);
+    crate::diagnostic::Diagnostic {
+        detail: declaration.map(|line| format!("  {line}")),
+        ..crate::diagnostic::progress::Progress::FileRead.record(text, None)
     }
-    crate::diagnostic::progress::Progress::FileRead.record(text, None)
 }
 
 /// Reads up to `buf.len()` bytes, fewer at the end of `source`, and returns
@@ -1267,19 +1266,17 @@ mod tests {
             .headline,
             "Read w.r8d as a raven: 10,000 rows x 2 of 3,000 columns, in 310 ms."
         );
-        assert_eq!(
-            read_message(
-                "w.r8d",
-                None,
-                None,
-                Some((1, 1)),
-                Some(1),
-                0.0,
-                Some("A line.")
-            )
-            .headline,
-            "Read w.r8d as a raven: 1 row x 1 column.\n  A line."
+        let two = read_message(
+            "w.r8d",
+            None,
+            None,
+            Some((1, 1)),
+            Some(1),
+            0.0,
+            Some("A line."),
         );
+        assert_eq!(two.headline, "Read w.r8d as a raven: 1 row x 1 column.");
+        assert_eq!(two.detail.as_deref(), Some("  A line."));
         assert_eq!(
             read_message("f.r8d", Some("labkit::Fit"), None, None, None, 0.0, None).headline,
             "Read f.r8d as labkit::Fit."
