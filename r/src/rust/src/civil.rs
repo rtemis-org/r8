@@ -12,6 +12,7 @@ use extendr_api::prelude::*;
 use extendr_ffi::{R_xlen_t, REAL, Rf_allocVector, Rf_protect, Rf_unprotect, SEXP, SEXPTYPE};
 use rtemis_r8::civil::{Refusal, Refused, Zone};
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::conversions::{Named, Subject};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::relations::Relation;
 use rtemis_r8::ir::FieldType;
@@ -90,7 +91,11 @@ fn zone_from_name(
 /// `r8as_civil()`, which replaces the zone with its argument `zone` or reads it
 /// and refuses a name outside the IANA database with its own refusal
 /// (`validate::Options::zone_unread`).
-fn check_values(x: SEXP, element: FieldType, zone_unread: bool) -> std::result::Result<(), Robj> {
+fn check_values(
+    x: SEXP,
+    element: FieldType,
+    zone_unread: bool,
+) -> std::result::Result<Vec<rtemis_r8::validate::Change>, Robj> {
     let ty = FieldType::Vec {
         element: Box::new(FieldType::Option {
             inner: Box::new(element),
@@ -102,15 +107,15 @@ fn check_values(x: SEXP, element: FieldType, zone_unread: bool) -> std::result::
     let docs = crate::declare::registry().snapshot();
     let options = rtemis_r8::validate::Options {
         zone_unread,
-        ..Default::default()
+        ..crate::conversion::options()
     };
-    let errors = crate::rview::with_attribute_check_off(|| {
-        crate::signature::check_value_with(x, &ty, &docs, Some("x"), options).errors
+    let checked = crate::rview::with_attribute_check_off(|| {
+        crate::signature::check_value_with(x, &ty, &docs, Some("x"), options)
     });
-    if errors.is_empty() {
-        Ok(())
+    if checked.errors.is_empty() {
+        Ok(checked.changes)
     } else {
-        Err(crate::construct::problems(&errors).unwrap_or_else(|e| Robj::from(e.to_string())))
+        Err(crate::construct::problems(&checked.errors).unwrap_or_else(|e| Robj::from(e.to_string())))
     }
 }
 
@@ -177,9 +182,10 @@ fn reading_refusal(
 /// reads in `zone`, whatever its own zone, a name outside the IANA database
 /// included, or in its own zone where `zone` is `NULL`, which the database
 /// names (`zone_unknown`, with its repairs); an unset zone requires `zone`.
-/// An instant between two microseconds reads at the nearer,
-/// as `type_posixct_open(round_to_microsecond = TRUE)` reads it. Names are
-/// kept. spec: R8/class-system#values-in-r
+/// An instant between two microseconds is refused (`not_microsecond`), or
+/// reads at the nearer, a tie at the even one, under the call's
+/// `round_to_microsecond`, which the call's message states
+/// (`datetime_rounded`). Names are kept. spec: R8/class-system#values-in-r
 ///
 /// @param x Character, `POSIXct`, or `r8_civil_datetime`: The values.
 /// @param zone Optional Character: A name of the IANA time zone database.
@@ -228,15 +234,13 @@ fn r8_as_civil(x: Robj, zone: Robj) -> Robj {
     } else if inherits(xs, "POSIXct")
         && matches!(sexptype(xs), SEXPTYPE::REALSXP | SEXPTYPE::INTSXP)
     {
-        if let Err(r) = check_values(
-            xs,
-            FieldType::PosixctOpen {
-                round_to_microsecond: true,
-            },
-            true,
-        ) {
-            return r;
-        }
+        let instants = FieldType::PosixctOpen {
+            round_to_microsecond: false,
+        };
+        let changes = match check_values(xs, instants, true) {
+            Ok(changes) => changes,
+            Err(r) => return r,
+        };
         let (zone, name) = match zone_given {
             Some(z) => {
                 let n = crate::fieldtype::string(unsafe { zone.get() }, "zone")
@@ -273,6 +277,10 @@ fn r8_as_civil(x: Robj, zone: Robj) -> Robj {
                     rtemis_r8::canonical::datetime_text(rtemis_r8::access::micros_nearest(r.value));
                 reading_refusal(AS_CIVIL, &name, shown, &r, xs)
             })
+        })
+        .inspect(|_| {
+            let function = Named::Function(AS_CIVIL.to_string());
+            crate::conversion::note(Subject::given_values(function), changes);
         })
     } else {
         return wrong_kind(xs, Takes::CivilSource);

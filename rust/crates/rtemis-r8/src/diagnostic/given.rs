@@ -70,12 +70,15 @@ pub fn is_time_nan(e: &ValueError) -> bool {
         )
 }
 
-/// The functions of conversion that take the permission arguments
-/// `reorder_levels` and `round_to_microsecond`, written as the host calls
-/// them.
-fn converters(s: &dyn Syntax) -> String {
+/// The functions that take the permission argument `argument`,
+/// `reorder_levels` or `round_to_microsecond`, written as the host calls
+/// them: the functions of conversion, and `R8::as_civil`, which reads
+/// date-times alone.
+fn converters(s: &dyn Syntax, argument: &str) -> String {
+    let civil = (argument == "round_to_microsecond").then_some("R8::as_civil");
     let names: Vec<String> = ["R8::convert", "R8::conform", "R8::to_raven", "R8::set"]
-        .iter()
+        .into_iter()
+        .chain(civil)
         .map(|f| format!("`{}`", s.function(f)))
         .collect();
     crate::problem::or_list(&names)
@@ -203,13 +206,13 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
             Some(format!(
                 "{words}, or with `{}` in {}",
                 on(s, "reorder_levels"),
-                converters(s)
+                converters(s, "reorder_levels")
             ))
         }
         "not_microsecond" => Some(format!(
             "{}, with `{arg}` in {}, or with `{arg}` in the type",
             HostAction::RoundMicroseconds.text(s),
-            converters(s),
+            converters(s, "round_to_microsecond"),
             arg = on(s, "round_to_microsecond")
         )),
         // The levels' code where the problem lists them all, and the words
@@ -627,8 +630,8 @@ mod tests {
         assert_eq!(
             both(&problem("not_microsecond", None), None, NONE),
             [
-                Some("round to the nearest microsecond with `.POSIXct(round(unclass(x) * 1e6) / 1e6, tz = attr(x, \"tzone\"))`, with `round_to_microsecond = TRUE` in `r8convert()`, `r8conform()`, `r8to_raven()`, or `r8set()`, or with `round_to_microsecond = TRUE` in the type".into()),
-                Some("round to the nearest microsecond, with `round_to_microsecond = true` in `R8::convert()`, `R8::conform()`, `R8::to_raven()`, or `R8::set()`, or with `round_to_microsecond = true` in the type".into()),
+                Some("round to the nearest microsecond with `.POSIXct(round(unclass(x) * 1e6) / 1e6, tz = attr(x, \"tzone\"))`, with `round_to_microsecond = TRUE` in `r8convert()`, `r8conform()`, `r8to_raven()`, `r8set()`, or `r8as_civil()`, or with `round_to_microsecond = TRUE` in the type".into()),
+                Some("round to the nearest microsecond, with `round_to_microsecond = true` in `R8::convert()`, `R8::conform()`, `R8::to_raven()`, `R8::set()`, or `R8::as_civil()`, or with `round_to_microsecond = true` in the type".into()),
             ]
         );
         assert_eq!(

@@ -615,7 +615,8 @@ test_that("a refusal that a permission argument lifts suggests it", {
       "round to the nearest microsecond with ",
       "`.POSIXct(round(unclass(x) * 1e6) / 1e6, tz = attr(x, \"tzone\"))`, ",
       "with `round_to_microsecond = TRUE` in `r8convert()`, `r8conform()`, ",
-      "`r8to_raven()`, or `r8set()`, or with `round_to_microsecond = TRUE` ",
+      "`r8to_raven()`, `r8set()`, or `r8as_civil()`, or with ",
+      "`round_to_microsecond = TRUE` ",
       "in the type"
     ),
     fixed = TRUE

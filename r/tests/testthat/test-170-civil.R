@@ -116,11 +116,21 @@ test_that("r8as_civil() reads instants as the clocks of a zone show them", {
   )
   tokyo <- r8with_zone(x, "Asia/Tokyo")
   expect_identical(r8as_civil(tokyo), r8as_civil(x, zone = "Asia/Tokyo"))
-  # An instant between two microseconds reads at the nearer one.
-  expect_identical(
-    unclass(r8as_civil(.POSIXct(0.0000014, tz = "UTC"))),
-    1
+  # An instant between two microseconds is refused, or rounded with a message.
+  between <- .POSIXct(c(0.0000014, 0.0000025, 1), tz = "UTC")
+  e <- refuses(r8as_civil(between), "value_problems_argument")
+  expect_identical(e$problems$code, "not_microsecond")
+  expect_match(conditionMessage(e), "`r8as_civil()`", fixed = TRUE)
+  m <- expect_message(
+    y <- r8as_civil(between, round_to_microsecond = TRUE),
+    class = "r8_conversion"
   )
+  expect_identical(unclass(y), c(1, 2, 1e6))
+  expect_identical(m$changes$code, "datetime_rounded")
+  expect_no_message(
+    r8as_civil(between, round_to_microsecond = TRUE, verbosity = 0)
+  )
+  expect_no_message(r8as_civil(between[3], round_to_microsecond = TRUE))
   e <- refuses(r8as_civil(.POSIXct(0, tz = "")), "zone_required")
   expect_match(conditionMessage(e), "zone = \"UTC\"", fixed = TRUE)
   refuses(

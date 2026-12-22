@@ -80,9 +80,11 @@ new_civil <- function(micros) {
 #' its instants, whatever its own `tzone`, or of its own zone where `zone` is
 #' `NULL`; an instant whose zone is unset, `tzone = ""`, requires `zone`, and
 #' an instant whose `tzone` the IANA database does not name is refused unless
-#' `zone` is given. An instant between two microseconds reads at the nearer
-#' one. An `r8_civil_datetime` is returned as given. A zone applies to instants
-#' alone: `zone` given for text or for civil date-times is refused. Names are
+#' `zone` is given. An instant between two microseconds, which
+#' `Sys.time()` may give, is refused, as construction refuses it, unless
+#' `round_to_microsecond = TRUE`. An `r8_civil_datetime` is returned as given.
+#' A zone applies to instants alone: `zone` given for text or for civil
+#' date-times is refused. Names are
 #' kept.
 #'
 #' The methods of the class format, print, subset, combine, repeat, order, and
@@ -97,6 +99,12 @@ new_civil <- function(micros) {
 #' @param zone Optional Character: A name of the IANA time zone database, such
 #'   as `"America/New_York"`, for a `POSIXct`; `NULL` for the zone of each
 #'   instant.
+#' @param round_to_microsecond Logical: If TRUE, an instant below the
+#'   microsecond is rounded to the nearest microsecond, a tie to the even
+#'   count, which a message states (`datetime_rounded`); otherwise it is
+#'   refused (`not_microsecond`).
+#' @param verbosity Integer: 0 for no message, 1 for one message of the changes
+#'   that the call makes, by kind, and 2 and above for each change.
 #'
 #' @return An `r8_civil_datetime`.
 #'
@@ -110,11 +118,30 @@ new_civil <- function(micros) {
 #' r8as_civil(as.POSIXct("2026-01-31 15:00:00", tz = "UTC"), zone = "Asia/Tokyo")
 #'
 #' @export
-r8as_civil <- function(x, ..., zone = NULL) {
+r8as_civil <- function(
+  x,
+  ...,
+  zone = NULL,
+  round_to_microsecond = FALSE,
+  verbosity = 1L
+) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  civil_result(r8_as_civil(x, zone))
+  check_flag(round_to_microsecond, "round_to_microsecond")
+  mode <- .Call(
+    .r8_c_enter,
+    verbosity,
+    TRUE, # explicit
+    FALSE, # reorder_levels
+    round_to_microsecond,
+    FALSE, # remove_attributes
+    FALSE # drop_members
+  )
+  on.exit(.Call(.r8_c_leave, mode), add = TRUE)
+  out <- civil_result(r8_as_civil(x, zone))
+  .Call(.r8_c_inform, verbosity)
+  out
 } # /R8::r8as_civil
 
 
