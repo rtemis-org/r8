@@ -544,6 +544,52 @@ fn a_group_withholds_the_cell_of_a_sensitive_key() {
     assert_eq!(group.as_deref(), Some("`token` = <sensitive>, `n` = 7"));
 }
 
+/// The levels of a factor in a refusal of a join and of an unpivot are a count
+/// where values are hidden or the column is `sensitive`, and no suggestion writes
+/// them in a call.
+#[test]
+fn the_levels_in_the_refusal_of_a_table_are_a_count_where_values_are_withheld() {
+    use rtemis_r8::diagnostic::{Diagnostic, Refusal};
+    use rtemis_r8::table::join::{How, JoinRefusal};
+    use rtemis_r8::table::reshape::unpivot::UnpivotRefusal;
+    let ty = json!({"kind": "factor", "levels": ["SECRET-8", "b"], "ordered": true});
+    let ty: FieldType = serde_json::from_value(ty).unwrap();
+    let levels = || vec!["SECRET-9".to_string(), "b".to_string()];
+    for (sensitive, hidden) in [(false, false), (false, true), (true, false)] {
+        let join = JoinRefusal::OuterLevels {
+            how: How::Full,
+            x: "f".to_string(),
+            y: "f".to_string(),
+            y_levels: levels(),
+            y_ordered: true,
+            x_type: Box::new(ty.clone()),
+            sensitive,
+        };
+        let unpivot = UnpivotRefusal::Levels {
+            entry: None,
+            column: "b".to_string(),
+            levels: levels(),
+            sensitive,
+            ordered: true,
+            columns: vec!["a".to_string(), "b".to_string()],
+            to: Box::new(ty.clone()),
+        };
+        let syntax = &RSyntax;
+        let syntax = ValuesHidden { syntax, hidden };
+        for r in [&join as &dyn Refusal, &unpivot] {
+            let text = Diagnostic::refusal(r, &syntax).render(&syntax);
+            let shown = !(sensitive || hidden);
+            for (part, there) in [
+                ("SECRET-8", shown),
+                ("SECRET-9", shown),
+                ("2 levels", !shown),
+            ] {
+                assert_eq!(text.contains(part), there, "{part}: {text}");
+            }
+        }
+    }
+}
+
 /// The levels that a factor holds beyond its type's come from the data: they are
 /// withheld in a `sensitive` field, and their number stands in their place where
 /// values are hidden.

@@ -758,6 +758,7 @@ fn check<'a, A: Access<'a>>(
                         entry,
                         column: keys[j].name.clone(),
                         levels: all[j].clone(),
+                        sensitive: keys[j].sensitive || keys[0].sensitive,
                         ordered,
                         columns: group.iter().map(|n| n.to_string()).collect(),
                         to: Box::new(keys[0].ty.clone()),

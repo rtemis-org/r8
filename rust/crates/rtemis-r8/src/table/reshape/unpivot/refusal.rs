@@ -15,7 +15,7 @@ use crate::ir::FieldType;
 use crate::memory::MemoryRefusal;
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
-use crate::problem::{Lit, Syntax, and_list, others};
+use crate::problem::{Lit, Syntax, and_list, column_levels, hides_content};
 use crate::rules::TableNotRead;
 use crate::table::join::MAX_ROWS;
 
@@ -148,6 +148,8 @@ pub enum UnpivotRefusal {
         column: String,
         /// The levels of `column`, in order.
         levels: Vec<String>,
+        /// The type of the table marks `column` or the first column `sensitive`.
+        sensitive: bool,
         /// Whether the factors are ordered.
         ordered: bool,
         /// The stacked columns, or the columns of the entry, in order, which a
@@ -560,17 +562,9 @@ impl Refusal for UnpivotRefusal {
                 },
                 &syntax,
             )),
-            UnpivotRefusal::Levels { levels, .. } => {
-                let (shown, n) = crate::problem::listed_values(levels);
-                let mut items: Vec<String> = shown
-                    .iter()
-                    .map(|l| syntax.lit(&Lit::Str(l.to_string())))
-                    .collect();
-                if n > items.len() {
-                    items.push(others(n - items.len()));
-                }
-                text(format!("the levels {}", and_list(&items)))
-            }
+            UnpivotRefusal::Levels {
+                levels, sensitive, ..
+            } => text(column_levels(levels, *sensitive || hides_content(s))),
             UnpivotRefusal::Rows { rows } => text(format!("{} rows", group_digits(*rows))),
             UnpivotRefusal::Memory {
                 memory,
@@ -750,6 +744,9 @@ impl Refusal for UnpivotRefusal {
             )
             .into_iter()
             .collect(),
+            UnpivotRefusal::Levels { sensitive, .. } if *sensitive || hides_content(s) => {
+                Vec::new()
+            }
             UnpivotRefusal::Levels {
                 ordered: true,
                 columns,
@@ -883,6 +880,7 @@ mod tests {
                 entry: None,
                 column: "b".into(),
                 levels: vec!["x".into(), "y".into()],
+                sensitive: false,
                 ordered: false,
                 columns: vec!["a".into(), "b".into()],
                 to: integer(),
@@ -1033,6 +1031,7 @@ mod tests {
             entry: None,
             column: "r2".into(),
             levels: vec!["a\"b".into(), "c\\d".into()],
+            sensitive: false,
             ordered: false,
             columns: vec!["r1".into(), "r2".into()],
             to: integer(),
@@ -1059,6 +1058,7 @@ mod tests {
                 entry: None,
                 column: "b".into(),
                 levels: vec!["L1".into()],
+                sensitive: false,
                 ordered: true,
                 columns: vec!["a".into(), "b".into()],
                 to: Box::new(factor(n)),

@@ -16,7 +16,9 @@ use crate::ir::FieldType;
 use crate::memory::MemoryRefusal;
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
-use crate::problem::{Lit, Position, Syntax, and_list, others, series};
+use crate::problem::{
+    Lit, Position, Syntax, and_list, column_levels, hides_content, neutral_of, others, series,
+};
 use crate::rules::{Shown, TableNotRead};
 
 /// The rows that a record lists at most.
@@ -226,6 +228,8 @@ pub enum JoinRefusal {
         /// The type of the key of `x`, which a conversion of the key of `y`
         /// takes.
         x_type: Box<FieldType>,
+        /// The type of `x` or of `y` marks the key `sensitive`.
+        sensitive: bool,
     },
     /// Factor keys of a right or a full join of other levels, another order
     /// of them, or another ordered flag.
@@ -243,6 +247,8 @@ pub enum JoinRefusal {
         /// The type of the key of `x`, which a conversion of the key of `y`
         /// takes.
         x_type: Box<FieldType>,
+        /// The type of `x` or of `y` marks the key `sensitive`.
+        sensitive: bool,
     },
     /// Columns of `y` outside its keys whose names `x` holds.
     Names {
@@ -968,7 +974,7 @@ impl Refusal for JoinRefusal {
             text: Some(t),
             ..Received::of(Object::Other)
         };
-        let syntax = crate::problem::Neutral;
+        let syntax = neutral_of(s);
         match self {
             JoinRefusal::SharedKeys { refusal, .. } => refusal.received(s),
             JoinRefusal::ByNone { x, y, .. } => text(format!(
@@ -1047,24 +1053,18 @@ impl Refusal for JoinRefusal {
             }
             JoinRefusal::KeyUnits { y_unit, .. } => text(y_unit.clone()),
             JoinRefusal::OuterLevels {
+                sensitive,
                 y_levels,
                 y_ordered,
                 ..
             } => {
-                let (shown, n) = crate::problem::listed_values(y_levels);
-                let mut items: Vec<String> = shown
-                    .iter()
-                    .map(|l| syntax.lit(&Lit::Str(l.to_string())))
-                    .collect();
-                if n > items.len() {
-                    items.push(others(n - items.len()));
-                }
+                let levels = column_levels(y_levels, *sensitive || hides_content(s));
                 let ordered = if *y_ordered {
                     "an ordered factor"
                 } else {
                     "a factor"
                 };
-                text(format!("{ordered} of the levels {}", and_list(&items)))
+                text(format!("{ordered} of {levels}"))
             }
             JoinRefusal::Names { names, .. } | JoinRefusal::SuffixNames { names, .. } => {
                 let names: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
@@ -1222,6 +1222,18 @@ impl Refusal for JoinRefusal {
                 s.name(table.name()),
                 crate::name::nearest_clause(name, n)
             ))],
+            // A call that writes the levels of a factor is left out where they
+            // are withheld.
+            JoinRefusal::OuterKinds {
+                sensitive, x_type, ..
+            }
+            | JoinRefusal::OuterLevels {
+                sensitive, x_type, ..
+            } if (*sensitive || hides_content(s))
+                && matches!(ColumnKind::of(x_type), Some(ColumnKind::Factor { .. })) =>
+            {
+                Vec::new()
+            }
             // The conversion where its call holds at most `SUGGESTED` values
             // (`call::suggested()`), and in words where it holds more.
             JoinRefusal::OuterKinds { y, x_type, .. }
@@ -1410,6 +1422,7 @@ mod tests {
                 x_kind: ColumnKind::Integer,
                 y_kind: ColumnKind::Double,
                 x_type: Box::new(FieldType::Integer(Default::default())),
+                sensitive: false,
             },
             JoinRefusal::OuterLevels {
                 how: How::Right,
@@ -1418,6 +1431,7 @@ mod tests {
                 y_levels: vec!["a".into(), "b".into()],
                 y_ordered: false,
                 x_type: Box::new(FieldType::Integer(Default::default())),
+                sensitive: false,
             },
             JoinRefusal::Names {
                 names: vec!["sex".into()],
@@ -1663,6 +1677,7 @@ mod tests {
                     ordered: false,
                     missing: false,
                 }),
+                sensitive: false,
             };
             Diagnostic::refusal(&r, &crate::problem::RSyntax)
         };
@@ -1715,6 +1730,7 @@ mod tests {
             y_levels: vec!["a\"b".into(), "c\\d".into()],
             y_ordered: false,
             x_type: Box::new(FieldType::Integer(Default::default())),
+            sensitive: false,
         };
         let d = Diagnostic::refusal(&r, &crate::problem::RSyntax);
         assert_eq!(

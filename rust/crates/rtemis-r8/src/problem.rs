@@ -592,6 +592,37 @@ pub fn levels_text(
     }
 }
 
+/// Whether `s` hides the content of values, as [`ValuesHidden`] does.
+/// spec: R8/class-system#validation-messages
+pub fn hides_content(s: &dyn Syntax) -> bool {
+    s.hides(&Shown::Bool(true))
+}
+
+/// The host-neutral syntax, which hides the content of values where `s` does.
+pub fn neutral_of(s: &dyn Syntax) -> ValuesHidden<'static> {
+    ValuesHidden {
+        syntax: &Neutral,
+        hidden: hides_content(s),
+    }
+}
+
+/// The levels of a factor as a refusal of a table lists them: `the levels "a"
+/// and "b"`, or their number, `2 levels`, where `hidden` withholds them, since
+/// the levels of a column may come from its data.
+/// spec: R8/class-system#validation-messages
+pub fn column_levels(levels: &[String], hidden: bool) -> String {
+    let (shown, n) = listed_values(levels);
+    if hidden {
+        return crate::message::pluralize(n as u64, "level", "levels");
+    }
+    let text = |l: &String| Neutral.lit(&Lit::Str(l.clone()));
+    let mut items: Vec<String> = shown.iter().map(text).collect();
+    if n > items.len() {
+        items.push(others(n - items.len()));
+    }
+    format!("the levels {}", and_list(&items))
+}
+
 /// The parts of `values` that a message lists: the first [`LISTED`], and
 /// their number.
 pub fn listed_values<T: Clone>(values: &[T]) -> (Vec<T>, usize) {

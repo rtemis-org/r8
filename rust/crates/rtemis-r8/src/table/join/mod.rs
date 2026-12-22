@@ -1495,6 +1495,7 @@ fn pairs_of<'a, A: Access<'a>>(
                     x_kind: a,
                     y_kind: b,
                     x_type: Box::new(cx.ty.clone()),
+                    sensitive: cx.sensitive,
                 });
             }
             if let ColumnKind::Factor { ordered } = b {
@@ -1507,6 +1508,7 @@ fn pairs_of<'a, A: Access<'a>>(
                         y_levels: y_levels.into_iter().map(str::to_string).collect(),
                         y_ordered: ordered,
                         x_type: Box::new(cx.ty.clone()),
+                        sensitive: cx.sensitive,
                     });
                 }
             }

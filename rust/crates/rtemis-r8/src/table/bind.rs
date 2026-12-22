@@ -20,7 +20,7 @@ use crate::message::group_digits;
 use crate::metadata::TableMetadata;
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
-use crate::problem::{Lit, Syntax};
+use crate::problem::{Lit, Syntax, hides_content};
 use crate::rules::Shown;
 use crate::rules::text::text_in;
 use crate::table::facts::Fact;
@@ -113,10 +113,15 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
     };
     let differing_type =
         |k: usize, i: usize| differing(k, i, "type", type_text(0, i), type_text(k, i), None);
+    let sensitive = |i: usize| declared(names[i].as_ref()).is_some_and(|c| c.field.sensitive);
     // The levels of a value's column, each a text or `NA`, the first eight
-    // and the number of all where there are more.
+    // and the number of all where there are more; their number alone where they
+    // are withheld.
     let levels_text = |k: usize, i: usize| -> String {
         let all = levels(k, i);
+        if sensitive(i) || hides_content(syntax) {
+            return format!("{} in number", group_digits(all.len() as u64));
+        }
         let shown: Vec<String> = all
             .iter()
             .take(LISTED_LEVELS)
@@ -185,7 +190,8 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
         let mut sorted = (a.clone(), b);
         sorted.0.sort_unstable();
         sorted.1.sort_unstable();
-        if sorted.0 != sorted.1 || a.iter().any(Option::is_none) {
+        let hidden = sensitive(i) || hides_content(syntax);
+        if hidden || sorted.0 != sorted.1 || a.iter().any(Option::is_none) {
             return None;
         }
         let factor = FieldType::Factor {
@@ -511,8 +517,19 @@ mod tests {
         levels: &[Vec<Option<String>>],
         zones: &[HostZone<'static>],
     ) -> Result<Vec<usize>, Box<TableRefusal>> {
+        by_levels_of(&raven(), values, levels, zones, &RSyntax)
+    }
+
+    /// [`by_levels`] of values of the table `def`, in the syntax `s`.
+    fn by_levels_of(
+        def: &TableDef,
+        values: &[(&QualifiedName, &TableMetadata)],
+        levels: &[Vec<Option<String>>],
+        zones: &[HostZone<'static>],
+        s: &dyn Syntax,
+    ) -> Result<Vec<usize>, Box<TableRefusal>> {
         bind_refusal(
-            &raven(),
+            def,
             values,
             &["a", "b"],
             |_, _| true,
@@ -523,7 +540,7 @@ mod tests {
             |_| Received::of(Object::Value),
             |_| 1,
             u64::MAX,
-            &RSyntax,
+            s,
         )
     }
 
@@ -641,6 +658,35 @@ mod tests {
                 "\"l0\", \"l1\", \"l2\", \"l3\", \"l4\", \"l5\", \"l6\", \"l7\", ... (1,200 levels)"
             )
         );
+    }
+
+    /// Where values are hidden, or where the type marks the column, the levels are
+    /// a count, and no suggestion writes them.
+    #[test]
+    fn withheld_levels_are_a_count() {
+        use crate::diagnostic::{Diagnostic, Refusal};
+        let mut def = visits();
+        def.columns[0].field.ty = FieldType::FactorOpen {
+            ordered: true,
+            missing: false,
+        };
+        let (r, m) = (q("pkg::Visits"), stored(&[None, None]));
+        let level = |l: &str| Some(l.to_string());
+        let levels = [
+            ["a", "b"].map(level).to_vec(),
+            ["b", "a"].map(level).to_vec(),
+        ];
+        for (sensitive, hidden) in [(false, false), (false, true), (true, false)] {
+            def.columns[0].field.sensitive = sensitive;
+            let syntax = &RSyntax;
+            let s = crate::problem::ValuesHidden { syntax, hidden };
+            let refused = by_levels_of(&def, &[(&r, &m), (&r, &m)], &levels, &[], &s).unwrap_err();
+            let text = Diagnostic::refusal(&*refused, &s).render(&s);
+            let shown = !(sensitive || hidden);
+            assert_eq!(text.contains("\"b\""), shown, "{text}");
+            assert_eq!(text.contains("2 in number"), !shown, "{text}");
+            assert_eq!(refused.suggestions(&s).len(), usize::from(shown));
+        }
     }
 
     #[test]
