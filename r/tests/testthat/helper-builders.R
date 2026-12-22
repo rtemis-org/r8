@@ -96,7 +96,7 @@ built_in_core <- function(ns, code) {
 expect_bound_alike <- function(built, trait) {
   by_core <- unclass(built[["trait"]])
   by_r <- unclass(trait)
-  # An empty list, with or without names, holds no part.
+  # An empty list holds no part, whether its names are absent or empty.
   given <- function(x) if (length(x) > 0L) x
   expect_identical(class(built[["trait"]]), class(trait))
   expect_identical(names(by_core), names(by_r))
