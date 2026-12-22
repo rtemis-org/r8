@@ -60,12 +60,12 @@ test_that("a smart read decides each column's type and writes a message", {
   )
 })
 
-test_that("each line of an inference is a line of the message, and a name's line break is escaped", {
-  f <- file_of("\"a", "b\",n", paste0("x,", 1:12))
+test_that("each line of an inference is a line of the message, and a file name's line break is escaped", {
+  f <- file_of("a,n", paste0("x,", 1:12), ext = "a\nb.csv")
   m <- expect_message(r8read_table(f, infer_types = "smart"))
   expect_match(
     conditionMessage(m),
-    "2 columns\\.\n  text: `a\\\\nb`; integer: `n`\\. \\[r8read_table\\]\n$"
+    "a\\\\nb\\.csv[^\n]+2 columns\\.\n  text: `a`; integer: `n`\\. \\[r8read_table\\]\n$"
   )
   raw <- r8read_table(labs_smart(), infer_types = "none", verbosity = 0L)
   seen <- NULL

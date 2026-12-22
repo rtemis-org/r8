@@ -5,7 +5,7 @@
 #' @useDynLib R8.io, .registration = TRUE
 NULL
 
-#' The message of a read of a table from a file
+#' The lines of the message of a read of a table from a file
 #' (`rtemis_r8_io::message::table_read()`): the file, the type of the value,
 #' its rows and columns, the time of the read from 0.2 s, and the lines of
 #' the inference.
@@ -22,7 +22,7 @@ NULL
 #' @noRd
 table_read_message <- function(label, value, rows, columns, seconds, inference) .Call(wrap__table_read_message, label, value, rows, columns, seconds, inference)
 
-#' The message of `r8set_types()` where it inferred a column of text
+#' The lines of the message of `r8set_types()` where it inferred a column of text
 #' (`rtemis_r8_io::message::types_set()`): the table, its rows, and the lines
 #' of the inference.
 #'
