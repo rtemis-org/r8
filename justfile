@@ -77,10 +77,11 @@ msrv-workspace:
 # for the target, as on CRAN's and CI's Linux machines; at rustc 1.88 that build
 # fails in LLVM's assembler ("Undefined temporary symbol"). The build for the
 # host holds Parquet, whose crate zstd-sys compiles C, which a build for another
-# target compiles with that target's C compiler. tools/cargo-locked.sh saves
-# Cargo.lock before the patched build and restores it after, holding the lock
-# directory src/rust/.cargo-lock.d of the binding so that builds running at the
-# same time take turns.
+# target compiles with that target's C compiler; CI's job "Install with the
+# minimum Rust version" installs the source package on Linux, Parquet included.
+# tools/cargo-locked.sh saves Cargo.lock before the patched build and restores
+# it after, holding the lock directory src/rust/.cargo-lock.d of the binding so
+# that builds running at the same time take turns.
 [private]
 msrv-bindings:
     rustup target add x86_64-unknown-linux-gnu --toolchain {{ msrv_version }}
