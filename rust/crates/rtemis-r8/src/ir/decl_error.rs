@@ -257,9 +257,12 @@ pub(crate) enum DeclErrorKind {
     OptionDefault { param: String },
     /// A default on a column of a table.
     ColumnDefault { column: String },
-    /// A factor column that admits a missing cell through `type_option()`,
-    /// of a table (`column`) or alone.
-    ColumnFactorMissing { column: Option<String> },
+    /// A factor column whose type holds the member `missing`, where the IR
+    /// writes `option()` of the factor type, of a table (`column`) or alone.
+    ColumnFactorMember { column: Option<String> },
+    /// The factor column `column` declared as `type_option()` of the factor
+    /// type, where a host declares it by the argument `na` of the factor type.
+    ColumnFactorOption { column: String },
     /// A column of a table of positions (`position`), or of a type that is no
     /// scalar.
     TableColumn { column: String, position: bool },
@@ -561,9 +564,10 @@ impl DeclErrorKind {
             K::DecidedDescription { .. } => "decided_description",
             K::OptionDefault { .. } => "option_default",
             K::ColumnDefault { .. } => "column_default",
-            K::ColumnFactorMissing { .. } => "column_factor_missing",
-            K::TableColumn { .. } => "table_column",
-            K::ColumnType { .. } => "column_type",
+            K::ColumnFactorMember { column: Some(_) }
+            | K::ColumnFactorOption { .. }
+            | K::TableColumn { .. } => "table_column",
+            K::ColumnFactorMember { column: None } | K::ColumnType { .. } => "column_type",
             K::DuplicateNewtype { .. } => "duplicate_newtype",
             K::NewtypeFieldIsTag { .. }
             | K::VariantFieldIsTag { .. }
@@ -800,12 +804,15 @@ impl DeclErrorKind {
                 "parameter `{param}` is an option of a type other than a scalar, whose one default is `null`"
             ),
             K::ColumnDefault { column } => format!("column `{column}` of a table has no default"),
-            K::ColumnFactorMissing { column } => format!(
-                "{} admits a missing cell with `type_option()` of the factor type, without `missing = TRUE`",
+            K::ColumnFactorMember { column } => format!(
+                "{} admits a missing cell by the option of its factor type, without the member `missing`",
                 column.as_deref().map_or_else(
                     || "a factor column".to_string(),
                     |c| format!("column `{c}` of a table")
                 )
+            ),
+            K::ColumnFactorOption { column } => format!(
+                "column `{column}` of a table admits a missing cell with `na = TRUE` in the factor type, without `type_option()`"
             ),
             K::TableColumn {
                 column,

@@ -116,8 +116,8 @@ pub(crate) fn style_of(
 /// function takes the kind of object that the key `expected` names
 /// (`rtemis_r8::diagnostic::facts::Takes`): its code is `not_<expected>`, its
 /// Received describes `x`, and its suggestions give what the function takes
-/// from what `x` is: for a factor type of `missing = TRUE` refused as a
-/// column type, `type_option()` of the factor type
+/// from what `x` is: for `type_option()` of a factor type refused as a column
+/// type, the factor type with `na = TRUE`
 /// (`rtemis_r8::diagnostic::facts::column_type_suggestion()`). The record's
 /// `function` comes from the call (`r8_raise()`).
 ///
@@ -143,7 +143,8 @@ fn r8_argument_refusal(arg: &str, x: Robj, expected: &str) -> Result<List> {
     // values, where one spelling states it.
     if matches!(takes, Takes::ColumnType)
         && let Ok(t) = crate::fieldtype::field_type(unsafe { x.get() })
-        && let Some(s) = rtemis_r8::diagnostic::facts::column_type_suggestion(&t)
+        && let Some(s) =
+            rtemis_r8::diagnostic::facts::column_type_suggestion(&t, &rtemis_r8::problem::RSyntax)
     {
         d.suggestions.push(s);
     }

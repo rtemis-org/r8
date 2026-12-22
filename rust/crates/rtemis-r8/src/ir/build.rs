@@ -739,11 +739,12 @@ pub fn character(pattern: Option<&str>, values: Option<Vec<String>>) -> Built<Fi
     character_type(pattern, values).map(FieldType::Character)
 }
 
-/// `type_factor(levels, ordered = , missing = )`: the levels in order, at least
+/// `type_factor(levels, ordered = , na = )`: the levels in order, at least
 /// one ([`BuildError::LevelsEmpty`]) and each distinct
 /// ([`BuildError::LevelDuplicate`]), as the declaration checks require of a
 /// document's factor (`factor_no_levels`, `duplicate_level`); with
-/// `missing`, the codes may be missing. spec: R8/class-system#ir-document
+/// `missing`, the host's argument `na`, the codes may be missing.
+/// spec: R8/class-system#ir-document
 pub fn factor(levels: Vec<String>, ordered: bool, missing: bool) -> Built<FieldType> {
     factor_of(
         levels.into_iter().map(String::into_boxed_str).collect(),
@@ -770,8 +771,8 @@ pub fn factor_of(levels: Box<[Box<str>]>, ordered: bool, missing: bool) -> Built
     })
 }
 
-/// `type_factor_open(ordered = , missing = )`: a factor whose levels each value
-/// carries; with `missing`, the codes may be missing.
+/// `type_factor_open(ordered = , na = )`: a factor whose levels each value
+/// carries; with `missing`, the host's argument `na`, the codes may be missing.
 /// spec: R8/class-system#ir-document
 pub fn factor_open(ordered: bool, missing: bool) -> FieldType {
     FieldType::FactorOpen { ordered, missing }
@@ -803,6 +804,33 @@ pub fn posixct(zone: Option<&str>, round_to_microsecond: bool) -> Built<FieldTyp
 pub fn posixct_open(round_to_microsecond: bool) -> FieldType {
     FieldType::PosixctOpen {
         round_to_microsecond,
+    }
+}
+
+/// `(type, na) -> type`: the type of the constructor of an atomic type or of a
+/// factor with its argument `na`, by which every host's constructor declares
+/// that the type admits a missing value: with `na`, `option()` of an atomic
+/// type, and a factor type whose codes may be missing.
+/// spec: R8/class-system#ir-document
+pub fn with_na(ty: FieldType, na: bool) -> FieldType {
+    if !na {
+        return ty;
+    }
+    match ty {
+        FieldType::Factor {
+            levels, ordered, ..
+        } => FieldType::Factor {
+            levels,
+            ordered,
+            missing: true,
+        },
+        FieldType::FactorOpen { ordered, .. } => FieldType::FactorOpen {
+            ordered,
+            missing: true,
+        },
+        inner => FieldType::Option {
+            inner: Box::new(inner),
+        },
     }
 }
 

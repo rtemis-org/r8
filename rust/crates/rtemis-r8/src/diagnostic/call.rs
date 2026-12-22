@@ -719,12 +719,12 @@ pub fn field_type(ty: &FieldType) -> Option<CallExpr> {
                 CallExpr::Vector(levels.iter().map(|l| CallExpr::from(&**l)).collect()),
             ));
             flag(&mut a, "ordered", *ordered);
-            flag(&mut a, "missing", *missing);
+            flag(&mut a, "na", *missing);
             "R8::factor"
         }
         FieldType::FactorOpen { ordered, missing } => {
             flag(&mut a, "ordered", *ordered);
-            flag(&mut a, "missing", *missing);
+            flag(&mut a, "na", *missing);
             "R8::factor_open"
         }
         FieldType::Vec {

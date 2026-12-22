@@ -59,17 +59,25 @@ check_flag <- function(x, arg) {
 #'
 #' One logical value, `TRUE` or `FALSE`: a logical vector of length 1 in R.
 #' R8's types are scalars: `type_vec(type_logical())` declares a vector of
-#' logical values, and `type_option(type_logical())` admits the missing value,
-#' `NA`.
+#' logical values, and `type_logical(na = TRUE)` admits the missing value, `NA`.
+#'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param na Logical: If TRUE, admit the missing value, `NA`.
 #'
 #' @return An `r8_field_type`.
 #'
 #' @examples
 #' type_logical()
+#' type_logical(na = TRUE)
 #'
 #' @export
-type_logical <- function() {
-  structure(list(kind = "logical"), class = "r8_field_type")
+type_logical <- function(..., na = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  type_result(r8_ft_atomic("logical", na))
 } # /R8::type_logical
 
 
@@ -78,7 +86,7 @@ type_logical <- function() {
 #'
 #' One integer from -2147483647 to 2147483647: an integer vector of length 1 in
 #' R. R8's types are scalars: `type_vec(type_integer())` declares a vector of
-#' integers, and `type_option(type_integer())` admits the missing value,
+#' integers, and `type_integer(na = TRUE)` admits the missing value,
 #' `NA_integer_`. A double that is finite, whole, and in range is stored as an
 #' integer, and the change prints an `r8_conversion` message
 #' (`stored_as_integer`); a double of another value is refused. `whole_doubles = TRUE` declares the conversion, which
@@ -96,12 +104,14 @@ type_logical <- function() {
 #' @param values Optional Integer: The admitted values.
 #' @param whole_doubles Logical: If TRUE, a double of whole numbers in range
 #'   is a form of the value, stored as integers without a message.
+#' @param na Logical: If TRUE, admit the missing value, `NA_integer_`.
 #'
 #' @return An `r8_field_type`.
 #'
 #' @examples
 #' type_integer(min = 1L)
 #' type_integer(min = 0L, whole_doubles = TRUE)
+#' type_integer(min = 0L, na = TRUE)
 #'
 #' @export
 type_integer <- function(
@@ -109,12 +119,13 @@ type_integer <- function(
   min = NULL,
   max = NULL,
   values = NULL,
-  whole_doubles = FALSE
+  whole_doubles = FALSE,
+  na = FALSE
 ) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  type_result(r8_ft_integer(min, max, values, whole_doubles))
+  type_result(r8_ft_integer(min, max, values, whole_doubles, na))
 } # /R8::type_integer
 
 
@@ -126,7 +137,7 @@ type_integer <- function(
 #' element. R8 holds a position counted from 0, in a file, a JSON document,
 #' and the hash, and Python reads it from 0, so one value has one record in
 #' every language: R writes `c(1L, 4L, 5L)` as `[0, 3, 4]`. A position from 1
-#' is at least 1; 0, a negative number, and `NA` outside [type_option()] are
+#' is at least 1; 0, a negative number, and, without `na = TRUE`, `NA` are
 #' refused. A whole double is stored as an integer, and the change prints an
 #' `r8_conversion` message (`stored_as_integer`).
 #'
@@ -136,6 +147,11 @@ type_integer <- function(
 #' compares a position with a position only; a comparison with a number, such
 #' as `max(p) <= n`, and arithmetic, such as `p + 1L`, are refused with the
 #' suggestion of `in_bounds()`. A table column and a matrix hold no positions.
+#'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param na Logical: If TRUE, admit the missing value, `NA_integer_`.
 #'
 #' @return An `r8_field_type`.
 #'
@@ -164,8 +180,11 @@ type_integer <- function(
 #' options(op)
 #'
 #' @export
-type_position <- function() {
-  structure(list(kind = "position"), class = "r8_field_type")
+type_position <- function(..., na = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  type_result(r8_ft_atomic("position", na))
 } # /R8::type_position
 
 
@@ -178,8 +197,8 @@ type_position <- function() {
 #' infinities that the bounds do not exclude, so that
 #' `type_double(min = 0, infinite = TRUE)` is `[0, Inf]`. `nan = TRUE` admits `NaN`,
 #' the result of a calculation that is undefined, which is in no range:
-#' `type_double(min = 0, max = 1, nan = TRUE)` is `[0, 1] or NaN`. A missing value,
-#' `NA_real_`, is admitted by [type_option()], as of every type. An integer is
+#' `type_double(min = 0, max = 1, nan = TRUE)` is `[0, 1] or NaN`. `na = TRUE`
+#' admits the missing value, `NA_real_`, as for every atomic type. An integer is
 #' stored as a double, and the change prints an `r8_conversion` message
 #' (`stored_as_double`); `integers = TRUE` declares the conversion, which is
 #' then made without a message.
@@ -205,12 +224,14 @@ type_position <- function() {
 #' @param values Optional Numeric: The admitted values.
 #' @param integers Logical: If TRUE, an integer vector is a form of the value,
 #'   stored as doubles without a message.
+#' @param na Logical: If TRUE, admit the missing value, `NA_real_`.
 #'
 #' @return An `r8_field_type`.
 #'
 #' @examples
 #' type_double(exclusive_min = 0)
 #' type_double(min = 0, integers = TRUE)
+#' type_double(min = 0, na = TRUE)
 #'
 #' @export
 type_double <- function(
@@ -222,7 +243,8 @@ type_double <- function(
   infinite = FALSE,
   nan = FALSE,
   values = NULL,
-  integers = FALSE
+  integers = FALSE,
+  na = FALSE
 ) {
   if (...length() > 0L) {
     .refuse_dots(...)
@@ -235,7 +257,8 @@ type_double <- function(
     infinite,
     nan,
     values,
-    integers
+    integers,
+    na
   ))
 } # /R8::type_double
 
@@ -245,7 +268,7 @@ type_double <- function(
 #'
 #' One string without U+0000: a character vector of length 1 in R. R8's types
 #' are scalars: `type_vec(type_character())` declares a vector of strings, and
-#' `type_option(type_character())` admits the missing value, `NA_character_`.
+#' `type_character(na = TRUE)` admits the missing value, `NA_character_`.
 #'
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -253,6 +276,7 @@ type_double <- function(
 #' @param pattern Optional Character: A regular expression in Rust `regex`
 #'   syntax that the string matches; `NULL` for any string.
 #' @param values Optional Character: The admitted values.
+#' @param na Logical: If TRUE, admit the missing value, `NA_character_`.
 #'
 #' @return An `r8_field_type`.
 #'
@@ -260,11 +284,16 @@ type_double <- function(
 #' type_character(values = c("gaussian", "binomial"))
 #'
 #' @export
-type_character <- function(..., pattern = NULL, values = NULL) {
+type_character <- function(
+  ...,
+  pattern = NULL,
+  values = NULL,
+  na = FALSE
+) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  type_result(r8_ft_character(pattern, values))
+  type_result(r8_ft_character(pattern, values, na))
 } # /R8::type_character
 
 
@@ -291,8 +320,13 @@ type_raw <- function() {
 #' `type_vec(type_date())` declares a vector of dates. A `Date` of a
 #' subclass, such as `data.table`'s `IDate`, is stored as a `Date`, with a
 #' message that names the classes given (`class_dropped`). `NA` is a missing
-#' value, which [type_option()] admits; any other `NaN`, such as the `mean()` of
+#' value, which `na = TRUE` admits; any other `NaN`, such as the `mean()` of
 #' no dates, is refused (`nan_value`).
+#'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param na Logical: If TRUE, admit the missing value, `as.Date(NA)`.
 #'
 #' @return An `r8_field_type`.
 #'
@@ -300,8 +334,11 @@ type_raw <- function() {
 #' type_date()
 #'
 #' @export
-type_date <- function() {
-  structure(list(kind = "date"), class = "r8_field_type")
+type_date <- function(..., na = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  type_result(r8_ft_atomic("date", na))
 } # /R8::type_date
 
 
@@ -332,7 +369,7 @@ type_date <- function() {
 #' A `POSIXct` of a subclass, or of the classes `c("POSIXt", "POSIXct")`, is
 #' stored with the classes `c("POSIXct", "POSIXt")`, with a message that names
 #' the classes given (`class_dropped`, `class_reordered`). `NA` is a missing
-#' value, which [type_option()] admits; any other `NaN` is refused
+#' value, which `na = TRUE` admits; any other `NaN` is refused
 #' (`nan_value`).
 #'
 #' A double of seconds that is not a whole number of microseconds, such as
@@ -349,6 +386,7 @@ type_date <- function() {
 #'   `NULL` for an unset zone.
 #' @param round_to_microsecond Logical: If TRUE, a date-time below the
 #'   microsecond is rounded to the nearest microsecond without a message.
+#' @param na Logical: If TRUE, admit the missing value, `NA`, as a `POSIXct`.
 #'
 #' @return An `r8_field_type`.
 #'
@@ -362,11 +400,16 @@ type_date <- function() {
 #' try(type_posixct(zone = "Asia/Tokio"))
 #'
 #' @export
-type_posixct <- function(..., zone = NULL, round_to_microsecond = FALSE) {
+type_posixct <- function(
+  ...,
+  zone = NULL,
+  round_to_microsecond = FALSE,
+  na = FALSE
+) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  type_result(r8_ft_posixct(zone, round_to_microsecond))
+  type_result(r8_ft_posixct(zone, round_to_microsecond, na))
 } # /R8::type_posixct
 
 
@@ -394,6 +437,7 @@ type_posixct <- function(..., zone = NULL, round_to_microsecond = FALSE) {
 #' @param round_to_microsecond Logical: If TRUE, a date-time below the
 #'   microsecond is rounded to the nearest microsecond without a message, as
 #'   for [type_posixct()].
+#' @param na Logical: If TRUE, admit the missing value, `NA`, as a `POSIXct`.
 #'
 #' @return An `r8_field_type`.
 #'
@@ -403,11 +447,11 @@ type_posixct <- function(..., zone = NULL, round_to_microsecond = FALSE) {
 #' type_posixct_open()
 #'
 #' @export
-type_posixct_open <- function(..., round_to_microsecond = FALSE) {
+type_posixct_open <- function(..., round_to_microsecond = FALSE, na = FALSE) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  type_result(r8_ft_posixct_open(round_to_microsecond))
+  type_result(r8_ft_posixct_open(round_to_microsecond, na))
 } # /R8::type_posixct_open
 
 
@@ -418,7 +462,7 @@ type_posixct_open <- function(..., round_to_microsecond = FALSE) {
 #' zone, such as the time printed on a form or a clock reading in a file
 #' without an offset. R holds it in R8's class `r8_civil_datetime`
 #' ([r8as_civil()]), a double of whole microseconds from the civil reading
-#' 1970-01-01 00:00:00, `NA` for a missing value, from 1827-04-16 00:06:12.629505
+#' 1970-01-01 00:00:00, `NA` for a missing value, which `na = TRUE` admits, from 1827-04-16 00:06:12.629505
 #' to 2112-09-17 23:53:47.370495, the range of [type_posixct()] read as civil
 #' readings; any other `NaN` is refused (`nan_value`). A document writes it as `YYYY-MM-DDTHH:MM:SS.ffffff`, without a
 #' zone. An instant reads as a civil date-time in a zone ([r8as_civil()]), and
@@ -426,6 +470,11 @@ type_posixct_open <- function(..., round_to_microsecond = FALSE) {
 #' given for this type is refused. In a dispatched position,
 #' `type_vec(type_civil_datetime())` names the class `r8_civil_datetime`, and
 #' the scalar type is refused with that form as its suggestion.
+#'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param na Logical: If TRUE, admit the missing value, `NA`.
 #'
 #' @return An `r8_field_type`.
 #'
@@ -435,8 +484,11 @@ type_posixct_open <- function(..., round_to_microsecond = FALSE) {
 #' type_civil_datetime()
 #'
 #' @export
-type_civil_datetime <- function() {
-  structure(list(kind = "civil_datetime"), class = "r8_field_type")
+type_civil_datetime <- function(..., na = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  type_result(r8_ft_atomic("civil_datetime", na))
 } # /R8::type_civil_datetime
 
 
@@ -448,14 +500,13 @@ type_civil_datetime <- function() {
 #' distinct. A factor whose levels each value carries is [type_factor_open()],
 #' and a column of any texts is [type_character()].
 #'
-#' A factor is one value, as a vector is: [type_option()] of a factor admits
-#' `NULL` for the whole factor, and `missing = TRUE` admits `NA` among its
-#' codes, the factor's counterpart of `nan = TRUE` of [type_double()]. A
-#' parameter that takes the cells of a factor column with missing cells, as a
-#' typed function in [calc()] does, is of a factor type with `missing = TRUE`.
-#' A factor column with missing cells is declared as `type_option()` of the
-#' factor type, the one spelling of a column type, and a column type refuses
-#' `missing = TRUE` (`column_factor_missing`).
+#' `na = TRUE` admits `NA` among the factor's codes, in a field, a parameter, a
+#' result, and a column of a table, as `na = TRUE` of [type_double()] admits a
+#' missing number. A parameter that takes the cells of a factor column with
+#' missing cells, as a typed function in [calc()] does, is of a factor type
+#' with `na = TRUE`. A factor is one value, as a vector is: [type_option()] of
+#' a factor admits `NULL` for the whole factor. A column has no `NULL`, and
+#' refuses `type_option()` of a factor type (`table_column`).
 #'
 #' A character vector whose texts name levels of a factor type, ordered or
 #' not, is stored as the factor of the type's levels, at construction, at a
@@ -469,25 +520,25 @@ type_civil_datetime <- function() {
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
 #' @param ordered Logical: An ordered factor.
-#' @param missing Logical: If TRUE, admit `NA` among the factor's codes.
+#' @param na Logical: If TRUE, admit `NA` among the factor's codes.
 #'
 #' @return An `r8_field_type`.
 #'
 #' @examples
 #' type_factor(levels = c("+", "-", "*"))
 #' type_factor(levels = c("low", "mid", "high"), ordered = TRUE)
-#' type_factor(levels = c("a", "b"), missing = TRUE)
+#' type_factor(levels = c("a", "b"), na = TRUE)
 #' try(type_factor())
 #'
 #' @export
-type_factor <- function(levels, ..., ordered = FALSE, missing = FALSE) {
+type_factor <- function(levels, ..., ordered = FALSE, na = FALSE) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  if (base::missing(levels)) {
+  if (missing(levels)) {
     levels <- NULL
   }
-  type_result(r8_ft_factor(levels, ordered, missing))
+  type_result(r8_ft_factor(levels, ordered, na))
 } # /R8::type_factor
 
 
@@ -506,15 +557,15 @@ type_factor <- function(levels, ..., ordered = FALSE, missing = FALSE) {
 #' dispatched position, `type_vec(type_factor_open())` names the class
 #' `factor`, and the scalar type is refused with that form as its suggestion.
 #'
-#' `missing = TRUE` admits `NA` among the codes, as for [type_factor()]: a
-#' parameter of `type_factor_open(missing = TRUE)` takes the cells of any
+#' `na = TRUE` admits `NA` among the codes, as for [type_factor()]: a
+#' parameter of `type_factor_open(na = TRUE)` takes the cells of any
 #' factor column with missing cells.
 #'
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
 #' @param ordered Logical: An ordered factor.
-#' @param missing Logical: If TRUE, admit `NA` among the factor's codes.
+#' @param na Logical: If TRUE, admit `NA` among the factor's codes.
 #'
 #' @return An `r8_field_type`.
 #'
@@ -522,7 +573,7 @@ type_factor <- function(levels, ..., ordered = FALSE, missing = FALSE) {
 #'
 #' @examples
 #' type_factor_open()
-#' type_factor_open(missing = TRUE)
+#' type_factor_open(na = TRUE)
 #' op <- options(r8.namespace = "demo")
 #' Ranges <- new_table_type("Ranges", columns = list(
 #'   seqnames = type_factor_open(),
@@ -534,11 +585,11 @@ type_factor <- function(levels, ..., ordered = FALSE, missing = FALSE) {
 #' options(op)
 #'
 #' @export
-type_factor_open <- function(..., ordered = FALSE, missing = FALSE) {
+type_factor_open <- function(..., ordered = FALSE, na = FALSE) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  type_result(r8_ft_factor_open(ordered, missing))
+  type_result(r8_ft_factor_open(ordered, na))
 } # /R8::type_factor_open
 
 

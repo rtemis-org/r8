@@ -899,7 +899,7 @@ fn read_call(
         .enumerate()
         .map(|(i, k)| {
             let elt = unsafe { VECTOR_ELT(types_arg, i as R_xlen_t) };
-            let ty = crate::fieldtype::field_type(elt).map_or(TypeArg::Other, TypeArg::Type);
+            let ty = crate::fieldtype::column_type(elt).map_or(TypeArg::Other, TypeArg::Type);
             (k.as_str(), ty)
         })
         .collect();
@@ -933,10 +933,19 @@ fn read_call(
                 SetFault::NotColumnTypes => unsafe { Robj::from_sexp(types_arg) },
                 _ => unsafe { Robj::from_sexp(arg(1)) },
             };
-            let d = fault.record(
+            let mut d = fault.record(
                 crate::diagnostic::received_of(unsafe { received.get() }),
                 &RSyntax,
             );
+            // The column type of the first element that is a field type and no
+            // column type, where one spelling states it.
+            if fault == SetFault::NotColumnTypes {
+                d.suggestions.extend((0..type_names.len()).find_map(|i| {
+                    let elt = unsafe { VECTOR_ELT(types_arg, i as R_xlen_t) };
+                    let ty = crate::fieldtype::field_type(elt).ok()?;
+                    rtemis_r8::diagnostic::facts::column_type_suggestion(&ty, &RSyntax)
+                }));
+            }
             return Ok(Err(refusal(&d)));
         }
     };

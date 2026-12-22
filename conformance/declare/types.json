@@ -2402,11 +2402,11 @@
       "expect": {
         "errors": [
           {
-            "code": "column_factor_missing",
+            "code": "table_column",
             "path": "/types/0/fields/2/type/columns/0/type"
           },
           {
-            "code": "column_factor_missing",
+            "code": "table_column",
             "path": "/types/0/fields/2/type/columns/1/type"
           }
         ]

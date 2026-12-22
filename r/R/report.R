@@ -528,6 +528,7 @@ report_text <- function(x) {
   types <- lapply(columns, function(c) {
     structure(unclass(c[["type"]]), class = "r8_field_type")
   })
+  types <- r8_declared_column_types(types)
   names(types) <- out[["name"]]
   facts <- lapply(columns, function(c) {
     f <- list(unit = c[["unit"]], description = c[["description"]])

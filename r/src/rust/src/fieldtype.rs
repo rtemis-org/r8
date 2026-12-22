@@ -130,6 +130,14 @@ pub(crate) fn field_type(x: SEXP) -> Built<FieldType> {
     }
 }
 
+/// The column type of the IR that the field type argument `x` declares in a
+/// column (`rtemis_r8::ir::column_type()`); `None` for an object that is no
+/// field type and for `type_option()` of a factor type.
+/// spec: R8/class-system#factors
+pub(crate) fn column_type(x: SEXP) -> Option<FieldType> {
+    rtemis_r8::ir::column_type(field_type(x).ok()?)
+}
+
 /// The R list of a field type, of class `r8_field_type`.
 fn field_type_list(t: &FieldType) -> Robj {
     let mut out = crate::irser::to_r(t).unwrap_or_else(|e| Robj::from(e.to_string()));
@@ -140,8 +148,9 @@ fn field_type_list(t: &FieldType) -> Robj {
 /// The types of a table's columns that the record `record` holds
 /// (`rtemis_r8::record::encode_column_types()`), as a named list of
 /// `r8_field_type` objects in the record's order, each distinct type built
-/// once. Another package gives R8 the column types that it decides in this
-/// form, such as R8.io's reader of files.
+/// once, as R declares the column's type
+/// (`rtemis_r8::ir::declared_column_type()`). Another package gives R8 the
+/// column types that it decides in this form, such as R8.io's reader of files.
 ///
 /// @param record Raw: The record.
 /// @return Named list; for a record that does not read, such as one of another
@@ -162,13 +171,39 @@ fn r8_column_types_of_record(record: Raw) -> extendr_api::Result<Robj> {
         .map(|(_, t)| {
             built
                 .entry(rtemis_r8::record::type_bytes(t))
-                .or_insert_with(|| field_type_list(t))
+                .or_insert_with(|| field_type_list(&rtemis_r8::ir::declared_column_type(t)))
                 .clone()
         })
         .collect();
     let mut out = List::from_values(values);
     out.set_names(columns.iter().map(|(n, _)| n.as_str()))?;
     Ok(out.into())
+}
+
+/// The column types `types` of a declaration as R declares them
+/// (`rtemis_r8::ir::declared_column_type()`), so that each is given back to a
+/// function that takes column types: a factor column with missing cells is
+/// `type_factor(levels, na = TRUE)`; every other type is the element given.
+///
+/// @param types List of `r8_field_type`: The columns' types in the IR.
+/// @return List of `r8_field_type`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_declared_column_types(types: List) -> List {
+    let is_factor = |x: SEXP| {
+        crate::rview::list_member(x, "inner")
+            .and_then(|i| crate::rview::list_member(i, "kind"))
+            .and_then(|k| string_elt(k, 0).map(|k| matches!(&*k, "factor" | "factor_open")))
+            .unwrap_or(false)
+    };
+    List::from_values(types.values().map(|t| {
+        let x = unsafe { t.get() };
+        let factor = is_factor(x).then(|| field_type(x).ok()).flatten();
+        factor.map_or(t, |ty| {
+            field_type_list(&rtemis_r8::ir::declared_column_type(&ty))
+        })
+    }))
 }
 
 /// An argument of a constructor as [`constructor_refusal()`] reads it: its name, the key
@@ -302,11 +337,48 @@ fn bounds(min: &Robj, max: &Robj, exclusive_min: &Robj, exclusive_max: &Robj) ->
     }
 }
 
+/// `type_logical()`, `type_position()`, `type_date()`, and
+/// `type_civil_datetime()`, the constructors of an atomic type whose one
+/// argument is `na`; `kind` is the type's kind in the IR, `"logical"`,
+/// `"position"`, `"date"`, or else `"civil_datetime"`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_ft_atomic(kind: &str, na: Robj) -> Robj {
+    let (ty, function) = match kind {
+        "logical" => (FieldType::Logical, "R8::type_logical"),
+        "position" => (FieldType::Position, "R8::type_position"),
+        "date" => (FieldType::Date, "R8::type_date"),
+        _ => (FieldType::CivilDatetime, "R8::type_civil_datetime"),
+    };
+    with_na(Ok(ty), &na).map_or_else(
+        |e| {
+            constructor_refusal(
+                function,
+                &[Arg {
+                    name: "na",
+                    key: "flag",
+                    value: &na,
+                }],
+                e,
+            )
+        },
+        |t| field_type_list(&t),
+    )
+}
+
+/// The type `built` of a constructor with its argument `na`
+/// (`rtemis_r8::ir::build::with_na()`), or the refusal of either.
+fn with_na(built: Built<FieldType>, na: &Robj) -> Built<FieldType> {
+    let ty = built?;
+    Ok(build::with_na(ty, flag(unsafe { na.get() }, "na")?))
+}
+
 /// `type_integer()`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_integer(min: Robj, max: Robj, values: Robj, whole_doubles: Robj) -> Robj {
+fn r8_ft_integer(min: Robj, max: Robj, values: Robj, whole_doubles: Robj, na: Robj) -> Robj {
     let built = (|| {
         let v = numbers(unsafe { values.get() }, "values")?;
         build::integer(
@@ -316,6 +388,7 @@ fn r8_ft_integer(min: Robj, max: Robj, values: Robj, whole_doubles: Robj) -> Rob
             flag(unsafe { whole_doubles.get() }, "whole_doubles")?,
         )
     })();
+    let built = with_na(built, &na);
     built.map_or_else(
         |e| {
             constructor_refusal(
@@ -341,6 +414,11 @@ fn r8_ft_integer(min: Robj, max: Robj, values: Robj, whole_doubles: Robj) -> Rob
                         key: "flag",
                         value: &whole_doubles,
                     },
+                    Arg {
+                        name: "na",
+                        key: "flag",
+                        value: &na,
+                    },
                 ],
                 e,
             )
@@ -363,6 +441,7 @@ fn r8_ft_double(
     nan: Robj,
     values: Robj,
     integers: Robj,
+    na: Robj,
 ) -> Robj {
     let built = (|| {
         let b = bounds(&min, &max, &exclusive_min, &exclusive_max)?;
@@ -375,6 +454,7 @@ fn r8_ft_double(
             flag(unsafe { integers.get() }, "integers")?,
         )
     })();
+    let built = with_na(built, &na);
     built.map_or_else(
         |e| {
             constructor_refusal(
@@ -420,6 +500,11 @@ fn r8_ft_double(
                         key: "flag",
                         value: &integers,
                     },
+                    Arg {
+                        name: "na",
+                        key: "flag",
+                        value: &na,
+                    },
                 ],
                 e,
             )
@@ -432,12 +517,13 @@ fn r8_ft_double(
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_character(pattern: Robj, values: Robj) -> Robj {
+fn r8_ft_character(pattern: Robj, values: Robj, na: Robj) -> Robj {
     let built = (|| {
         let p = string(unsafe { pattern.get() }, "pattern")?;
         let v = strings(unsafe { values.get() }, "values")?;
         build::character(p.as_deref(), v)
     })();
+    let built = with_na(built, &na);
     built.map_or_else(
         |e| {
             constructor_refusal(
@@ -453,6 +539,11 @@ fn r8_ft_character(pattern: Robj, values: Robj) -> Robj {
                         key: "strings",
                         value: &values,
                     },
+                    Arg {
+                        name: "na",
+                        key: "flag",
+                        value: &na,
+                    },
                 ],
                 e,
             )
@@ -464,18 +555,18 @@ fn r8_ft_character(pattern: Robj, values: Robj) -> Robj {
 /// `type_factor()`: `levels` required, a factor's levels being part of its
 /// type; `NULL` is refused with `factor_levels_missing`, which names
 /// `type_factor_open()` and `type_character()`, and levels that are none or
-/// repeat one fail the argument's type (`levels`). With `missing`, the codes
-/// may be missing. spec: R8/class-system#ir-document
+/// repeat one fail the argument's type (`levels`). With `na`, the codes may be
+/// missing. spec: R8/class-system#ir-document
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_factor(levels: Robj, ordered: Robj, missing: Robj) -> Robj {
+fn r8_ft_factor(levels: Robj, ordered: Robj, na: Robj) -> Robj {
     let built = (|| {
         let l = strings(unsafe { levels.get() }, "levels")?.ok_or(BuildError::LevelsMissing)?;
         build::factor(
             l,
             flag(unsafe { ordered.get() }, "ordered")?,
-            flag(unsafe { missing.get() }, "missing")?,
+            flag(unsafe { na.get() }, "na")?,
         )
     })();
     built.map_or_else(
@@ -494,9 +585,9 @@ fn r8_ft_factor(levels: Robj, ordered: Robj, missing: Robj) -> Robj {
                         value: &ordered,
                     },
                     Arg {
-                        name: "missing",
+                        name: "na",
                         key: "flag",
-                        value: &missing,
+                        value: &na,
                     },
                 ],
                 e,
@@ -507,15 +598,15 @@ fn r8_ft_factor(levels: Robj, ordered: Robj, missing: Robj) -> Robj {
 }
 
 /// `type_factor_open()`: a factor whose levels each value carries; with
-/// `missing`, the codes may be missing. spec: R8/class-system#ir-document
+/// `na`, the codes may be missing. spec: R8/class-system#ir-document
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_factor_open(ordered: Robj, missing: Robj) -> Robj {
+fn r8_ft_factor_open(ordered: Robj, na: Robj) -> Robj {
     let built = (|| {
         Ok::<_, BuildError>(build::factor_open(
             flag(unsafe { ordered.get() }, "ordered")?,
-            flag(unsafe { missing.get() }, "missing")?,
+            flag(unsafe { na.get() }, "na")?,
         ))
     })();
     built.map_or_else(
@@ -529,9 +620,9 @@ fn r8_ft_factor_open(ordered: Robj, missing: Robj) -> Robj {
                         value: &ordered,
                     },
                     Arg {
-                        name: "missing",
+                        name: "na",
                         key: "flag",
-                        value: &missing,
+                        value: &na,
                     },
                 ],
                 e,
@@ -549,7 +640,7 @@ fn r8_ft_factor_open(ordered: Robj, missing: Robj) -> Robj {
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_posixct(zone: Robj, round_to_microsecond: Robj) -> Robj {
+fn r8_ft_posixct(zone: Robj, round_to_microsecond: Robj, na: Robj) -> Robj {
     let built = (|| {
         let z = string(unsafe { zone.get() }, "zone")?;
         let r = flag(
@@ -558,6 +649,7 @@ fn r8_ft_posixct(zone: Robj, round_to_microsecond: Robj) -> Robj {
         )?;
         build::posixct(z.as_deref(), r)
     })();
+    let built = with_na(built, &na);
     built.map_or_else(
         |e| {
             constructor_refusal(
@@ -573,6 +665,11 @@ fn r8_ft_posixct(zone: Robj, round_to_microsecond: Robj) -> Robj {
                         key: "flag",
                         value: &round_to_microsecond,
                     },
+                    Arg {
+                        name: "na",
+                        key: "flag",
+                        value: &na,
+                    },
                 ],
                 e,
             )
@@ -587,24 +684,32 @@ fn r8_ft_posixct(zone: Robj, round_to_microsecond: Robj) -> Robj {
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_posixct_open(round_to_microsecond: Robj) -> Robj {
-    flag(
+fn r8_ft_posixct_open(round_to_microsecond: Robj, na: Robj) -> Robj {
+    let built = flag(
         unsafe { round_to_microsecond.get() },
         "round_to_microsecond",
     )
-    .map_or_else(
+    .map(build::posixct_open);
+    with_na(built, &na).map_or_else(
         |e| {
             constructor_refusal(
                 "R8::type_posixct_open",
-                &[Arg {
-                    name: "round_to_microsecond",
-                    key: "flag",
-                    value: &round_to_microsecond,
-                }],
+                &[
+                    Arg {
+                        name: "round_to_microsecond",
+                        key: "flag",
+                        value: &round_to_microsecond,
+                    },
+                    Arg {
+                        name: "na",
+                        key: "flag",
+                        value: &na,
+                    },
+                ],
                 e,
             )
         },
-        |r| field_type_list(&build::posixct_open(r)),
+        |t| field_type_list(&t),
     )
 }
 
@@ -1656,6 +1761,8 @@ extendr_module! {
     mod fieldtype;
     fn r8_nearest_name;
     fn r8_column_types_of_record;
+    fn r8_declared_column_types;
+    fn r8_ft_atomic;
     fn r8_ft_integer;
     fn r8_field;
     fn r8_ft_double;

@@ -1301,8 +1301,9 @@ r8_nearest_name <- function(name, candidates) .Call(wrap__r8_nearest_name, name,
 #' The types of a table's columns that the record `record` holds
 #' (`rtemis_r8::record::encode_column_types()`), as a named list of
 #' `r8_field_type` objects in the record's order, each distinct type built
-#' once. Another package gives R8 the column types that it decides in this
-#' form, such as R8.io's reader of files.
+#' once, as R declares the column's type
+#' (`rtemis_r8::ir::declared_column_type()`). Another package gives R8 the
+#' column types that it decides in this form, such as R8.io's reader of files.
 #'
 #' @param record Raw: The record.
 #' @return Named list; for a record that does not read, such as one of another
@@ -1312,10 +1313,29 @@ r8_nearest_name <- function(name, candidates) .Call(wrap__r8_nearest_name, name,
 #' @noRd
 r8_column_types_of_record <- function(record) .Call(wrap__r8_column_types_of_record, record)
 
+#' The column types `types` of a declaration as R declares them
+#' (`rtemis_r8::ir::declared_column_type()`), so that each is given back to a
+#' function that takes column types: a factor column with missing cells is
+#' `type_factor(levels, na = TRUE)`; every other type is the element given.
+#'
+#' @param types List of `r8_field_type`: The columns' types in the IR.
+#' @return List of `r8_field_type`.
+#' @keywords internal
+#' @noRd
+r8_declared_column_types <- function(types) .Call(wrap__r8_declared_column_types, types)
+
+#' `type_logical()`, `type_position()`, `type_date()`, and
+#' `type_civil_datetime()`, the constructors of an atomic type whose one
+#' argument is `na`; `kind` is the type's kind in the IR, `"logical"`,
+#' `"position"`, `"date"`, or else `"civil_datetime"`.
+#' @keywords internal
+#' @noRd
+r8_ft_atomic <- function(kind, na) .Call(wrap__r8_ft_atomic, kind, na)
+
 #' `type_integer()`.
 #' @keywords internal
 #' @noRd
-r8_ft_integer <- function(min, max, values, whole_doubles) .Call(wrap__r8_ft_integer, min, max, values, whole_doubles)
+r8_ft_integer <- function(min, max, values, whole_doubles, na) .Call(wrap__r8_ft_integer, min, max, values, whole_doubles, na)
 
 #' `field()`: the field type, as given or as the `named` type of an R8 type
 #' object, and the field's facts; `has_default` is `!missing(default)`.
@@ -1326,27 +1346,27 @@ r8_field <- function(type, default, has_default, description, sensitive, unit, c
 #' `type_double()`.
 #' @keywords internal
 #' @noRd
-r8_ft_double <- function(min, max, exclusive_min, exclusive_max, infinite, nan, values, integers) .Call(wrap__r8_ft_double, min, max, exclusive_min, exclusive_max, infinite, nan, values, integers)
+r8_ft_double <- function(min, max, exclusive_min, exclusive_max, infinite, nan, values, integers, na) .Call(wrap__r8_ft_double, min, max, exclusive_min, exclusive_max, infinite, nan, values, integers, na)
 
 #' `type_character()`.
 #' @keywords internal
 #' @noRd
-r8_ft_character <- function(pattern, values) .Call(wrap__r8_ft_character, pattern, values)
+r8_ft_character <- function(pattern, values, na) .Call(wrap__r8_ft_character, pattern, values, na)
 
 #' `type_factor()`: `levels` required, a factor's levels being part of its
 #' type; `NULL` is refused with `factor_levels_missing`, which names
 #' `type_factor_open()` and `type_character()`, and levels that are none or
-#' repeat one fail the argument's type (`levels`). With `missing`, the codes
-#' may be missing. spec: R8/class-system#ir-document
+#' repeat one fail the argument's type (`levels`). With `na`, the codes may be
+#' missing. spec: R8/class-system#ir-document
 #' @keywords internal
 #' @noRd
-r8_ft_factor <- function(levels, ordered, missing) .Call(wrap__r8_ft_factor, levels, ordered, missing)
+r8_ft_factor <- function(levels, ordered, na) .Call(wrap__r8_ft_factor, levels, ordered, na)
 
 #' `type_factor_open()`: a factor whose levels each value carries; with
-#' `missing`, the codes may be missing. spec: R8/class-system#ir-document
+#' `na`, the codes may be missing. spec: R8/class-system#ir-document
 #' @keywords internal
 #' @noRd
-r8_ft_factor_open <- function(ordered, missing) .Call(wrap__r8_ft_factor_open, ordered, missing)
+r8_ft_factor_open <- function(ordered, na) .Call(wrap__r8_ft_factor_open, ordered, na)
 
 #' `type_posixct()`: an instant whose zone is `zone`, a name of the IANA
 #' database bundled in R8, spelled as it spells it, or unset where `zone`
@@ -1355,14 +1375,14 @@ r8_ft_factor_open <- function(ordered, missing) .Call(wrap__r8_ft_factor_open, o
 #' nearest whole count of microseconds. spec: R8/class-system#ir-document
 #' @keywords internal
 #' @noRd
-r8_ft_posixct <- function(zone, round_to_microsecond) .Call(wrap__r8_ft_posixct, zone, round_to_microsecond)
+r8_ft_posixct <- function(zone, round_to_microsecond, na) .Call(wrap__r8_ft_posixct, zone, round_to_microsecond, na)
 
 #' `type_posixct_open()`: an instant in any zone, which keeps its zone. With
 #' `round_to_microsecond`, a date-time below the microsecond is read as the
 #' nearest whole count of microseconds. spec: R8/class-system#ir-document
 #' @keywords internal
 #' @noRd
-r8_ft_posixct_open <- function(round_to_microsecond) .Call(wrap__r8_ft_posixct_open, round_to_microsecond)
+r8_ft_posixct_open <- function(round_to_microsecond, na) .Call(wrap__r8_ft_posixct_open, round_to_microsecond, na)
 
 #' `type_vec()`.
 #' @keywords internal
@@ -1571,8 +1591,8 @@ r8_self_problems <- function(type_text, value) .Call(wrap__r8_self_problems, typ
 #' function takes the kind of object that the key `expected` names
 #' (`rtemis_r8::diagnostic::facts::Takes`): its code is `not_<expected>`, its
 #' Received describes `x`, and its suggestions give what the function takes
-#' from what `x` is: for a factor type of `missing = TRUE` refused as a
-#' column type, `type_option()` of the factor type
+#' from what `x` is: for `type_option()` of a factor type refused as a column
+#' type, the factor type with `na = TRUE`
 #' (`rtemis_r8::diagnostic::facts::column_type_suggestion()`). The record's
 #' `function` comes from the call (`r8_raise()`).
 #'
@@ -1969,9 +1989,9 @@ r8_table_new <- function(columns, type_name, own, types, rules) .Call(wrap__r8_t
 #' @noRd
 r8_table_convert <- function(x, type_name) .Call(wrap__r8_table_convert, x, type_name)
 
-#' Whether `type` is a column type: a scalar, a factor, or `type_option()` of
-#' one, that passes the checks of a field's type
-#' (`rtemis_r8::ir::check_column_type()`).
+#' Whether `type` declares a column type (`rtemis_r8::ir::column_type()`): an
+#' atomic type or a factor, with `na = TRUE` or without it, that passes the
+#' checks of a field's type (`rtemis_r8::ir::check_column_type()`).
 #'
 #' @param type Any object.
 #' @return Logical.

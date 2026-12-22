@@ -948,8 +948,8 @@ fn given_types(types: SEXP) -> Result<HashMap<String, FieldType>> {
         .into_iter()
         .enumerate()
         .map(|(i, k)| {
-            let ty = crate::fieldtype::field_type(unsafe { VECTOR_ELT(types, i as R_xlen_t) })
-                .map_err(|_| fail(format!("`types${k}` is no field type")))?;
+            let ty = crate::fieldtype::column_type(unsafe { VECTOR_ELT(types, i as R_xlen_t) })
+                .ok_or_else(|| fail(format!("`types${k}` is no column type")))?;
             Ok((k, ty))
         })
         .collect()
@@ -1203,9 +1203,9 @@ fn missing_columns(columns: SEXP, given: &HashMap<String, FieldType>) -> Option<
     out
 }
 
-/// Whether `type` is a column type: a scalar, a factor, or `type_option()` of
-/// one, that passes the checks of a field's type
-/// (`rtemis_r8::ir::check_column_type()`).
+/// Whether `type` declares a column type (`rtemis_r8::ir::column_type()`): an
+/// atomic type or a factor, with `na = TRUE` or without it, that passes the
+/// checks of a field's type (`rtemis_r8::ir::check_column_type()`).
 ///
 /// @param type Any object.
 /// @return Logical.
@@ -1213,8 +1213,8 @@ fn missing_columns(columns: SEXP, given: &HashMap<String, FieldType>) -> Option<
 /// @noRd
 #[extendr]
 fn r8_is_column_type(r#type: Robj) -> bool {
-    crate::fieldtype::field_type(unsafe { r#type.get() })
-        .is_ok_and(|t| rtemis_r8::ir::check_column_type(&t).is_empty())
+    crate::fieldtype::column_type(unsafe { r#type.get() })
+        .is_some_and(|t| rtemis_r8::ir::check_column_type(&t).is_empty())
 }
 
 /// The parts of the metadata of a value of the table `def` made from `h`, whose
@@ -4539,7 +4539,7 @@ impl CalcEntries {
             out.names.push(tag.to_string());
             out.given.push(member("names").map(texts_of));
             out.stated
-                .push(member("type").and_then(|t| crate::fieldtype::field_type(t).ok()));
+                .push(member("type").and_then(crate::fieldtype::column_type));
         }
         out
     }

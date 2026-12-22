@@ -723,10 +723,11 @@ pub enum FieldTypeForm {
         ordered: bool,
         #[serde(default, skip_serializing_if = "is_false")]
         /// The codes may be missing, R's `NA` in a factor, as
-        /// `type_factor(levels, missing = TRUE)` declares; a type of struct
+        /// `type_factor(levels, na = TRUE)` declares; a type of struct
         /// fields, typed arguments, and items of `type_vec()`. A factor
-        /// column with missing cells is `option()` of a factor type, and a
-        /// column type refuses this member (`column_factor_missing`).
+        /// column with missing cells is `option()` of a factor type in the
+        /// IR, whose column types refuse this member; a host declares it as
+        /// `type_factor(levels, na = TRUE)` too.
         missing: bool,
     },
     /// `type_factor_open(ordered = )`: a factor whose levels each value carries,
@@ -741,7 +742,7 @@ pub enum FieldTypeForm {
         ordered: bool,
         #[serde(default, skip_serializing_if = "is_false")]
         /// The codes may be missing, as for `type_factor()`:
-        /// `type_factor_open(missing = TRUE)`.
+        /// `type_factor_open(na = TRUE)`.
         missing: bool,
     },
     /// `type_matrix(type = T, nrow = , ncol = )`: a dense matrix of a scalar type.

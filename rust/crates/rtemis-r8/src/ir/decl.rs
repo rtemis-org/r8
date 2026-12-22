@@ -111,10 +111,13 @@ impl ColumnDef {
     /// columns, `unique` and `required` as declared. A fill policy is
     /// refused (`resolve_position` at `{path}/resolve`): a column takes its
     /// values from the table's rows, and only the fields of a struct or a
-    /// struct variant are filled.
-    /// spec: R8/class-system#ir-document
+    /// struct variant are filled. The column's type is the column type that the
+    /// field's type declares ([`super::column_type`]): a factor whose codes may
+    /// be missing gives a column whose cells may be missing, and
+    /// `type_option()` of a factor type is refused (`table_column` at
+    /// `{path}/type`). spec: R8/class-system#ir-document
     pub fn from_field(
-        field: FieldDef,
+        mut field: FieldDef,
         unique: bool,
         required: bool,
         path: &str,
@@ -128,6 +131,14 @@ impl ColumnDef {
                 },
             ));
         }
+        field.ty = super::column_type(field.ty).ok_or_else(|| {
+            DeclError::of_kind(
+                format!("{path}/type"),
+                K::ColumnFactorOption {
+                    column: field.name.to_string(),
+                },
+            )
+        })?;
         Ok(ColumnDef {
             field,
             unique,

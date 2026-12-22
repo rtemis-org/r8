@@ -6,6 +6,7 @@
 //! tag members of the traits a type implements) run when the registry holds
 //! every declaration, and the rule dialect is checked in M1.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use crate::validate::MAX_NESTING;
@@ -1214,7 +1215,7 @@ impl Checker<'_> {
             if is_missing_factor(&c.ty) {
                 self.report(
                     &format!("{path}/columns/{i}/type"),
-                    K::ColumnFactorMissing {
+                    K::ColumnFactorMember {
                         column: Some(c.name.to_string()),
                     },
                 );
@@ -1587,7 +1588,8 @@ fn is_position(ty: &FieldType) -> bool {
 /// names an element of another sequence, and a table column holds none. A column of `type_factor_open()` holds,
 /// in each value, the levels of that value's vector, and a bind combines
 /// them. A factor column with missing cells is `option()` of a factor type,
-/// the one spelling of a column type ([`is_missing_factor`]).
+/// the one form of the IR ([`is_missing_factor`]), which a host declares by
+/// the argument `na` of the factor's constructor ([`column_type`]).
 /// spec: R8/class-system#declaration-checks
 pub fn is_column_type(ty: &FieldType) -> bool {
     let column = |t: &FieldType| {
@@ -1597,9 +1599,56 @@ pub fn is_column_type(ty: &FieldType) -> bool {
     column(ty) || matches!(ty, FieldType::Option { inner, .. } if column(inner))
 }
 
-/// `true` for a factor type of `missing = TRUE`, or `option()` of one: as a
-/// column type, `option()` of the factor type without the member
-/// (`column_factor_missing`). spec: R8/class-system#declaration-checks
+/// `type -> column type`: the column type of the IR that a host's field type
+/// `ty` declares in a column: `option()` of a factor type for a factor whose
+/// codes may be missing (`type_factor(levels, na = TRUE)`), and `ty` itself
+/// for every other type. `None` for `option()` of a factor type, whose one
+/// spelling in a host is the argument `na` ([`declared_column_type`]): a
+/// column has a missing cell and no missing factor.
+/// spec: R8/class-system#factors
+pub fn column_type(ty: FieldType) -> Option<FieldType> {
+    let without = match ty {
+        FieldType::Option { ref inner } if inner.is_factor() => return None,
+        FieldType::Factor {
+            levels,
+            ordered,
+            missing: true,
+        } => FieldType::Factor {
+            levels,
+            ordered,
+            missing: false,
+        },
+        FieldType::FactorOpen {
+            ordered,
+            missing: true,
+        } => FieldType::FactorOpen {
+            ordered,
+            missing: false,
+        },
+        ty => return Some(ty),
+    };
+    Some(FieldType::Option {
+        inner: Box::new(without),
+    })
+}
+
+/// `column type -> type`: the field type by which a host declares the column
+/// type `ty` of the IR, the inverse of [`column_type`]: a factor whose codes
+/// may be missing for `option()` of a factor type, and `ty` itself for every
+/// other type. A host gives a column's type to its user, and writes the call
+/// of one, in this form. spec: R8/class-system#factors
+pub fn declared_column_type(ty: &FieldType) -> Cow<'_, FieldType> {
+    match ty {
+        FieldType::Option { inner } if inner.is_factor() => {
+            Cow::Owned(super::build::with_na((**inner).clone(), true))
+        }
+        ty => Cow::Borrowed(ty),
+    }
+}
+
+/// `true` for a factor type whose member `missing` is `true`, or `option()` of
+/// one: no column type of the IR, whose form is `option()` of the factor type
+/// without the member. spec: R8/class-system#declaration-checks
 pub fn is_missing_factor(ty: &FieldType) -> bool {
     match ty {
         FieldType::Option { inner } => inner.factor_missing(),
@@ -1616,7 +1665,7 @@ pub fn check_column_type(ty: &FieldType) -> Vec<DeclError> {
     if is_missing_factor(ty) {
         return vec![DeclError::of_kind(
             String::new(),
-            K::ColumnFactorMissing { column: None },
+            K::ColumnFactorMember { column: None },
         )];
     }
     if is_position(ty) {
