@@ -587,7 +587,7 @@ test_that("a codec's refusal reaches the user as compiled_error of the codec's c
       "e <- tryCatch(r8read(p), error = identity)",
       "say('file', inherits(e, 'r8_compiled_error'), e$code, grepl(basename(p), conditionMessage(e), fixed = TRUE), grepl('3 is odd', conditionMessage(e), fixed = TRUE))",
       "Bin <- new_struct('Bin', fields = list(c = field(Count, default = r_stored(Count(n = 2L), fields = list(n = 3L))), k = type_integer()))",
-      "say('default', code(Bin(k = 1L)))",
+      "say('default', code(Bin(c = NULL, k = 1L)))",
       "bin <- Bin(c = c2, k = 1L)",
       "say('default_write', code(bin$c <- NULL), bin$c$n)",
       # `arg()` takes a constant or `NULL`; a parameter whose default is a
@@ -631,8 +631,8 @@ test_that("a codec's refusal reaches the user as compiled_error of the codec's c
   # A Rust-stored value that a codec reads through R8's values of the host.
   expect_true("reader TRUE pkgr_odd TRUE " %in% out, info = info)
   expect_true("file TRUE pkgr_odd TRUE TRUE " %in% out, info = info)
-  # A declared default that the codec refuses: a field's, at construction and
-  # when `NULL` is written to the field, and a parameter's, at a call that
+  # A declared default that the codec refuses: a field's, where a construction
+  # or a write gives `NULL` for the field, and a parameter's, at a call that
   # omits the argument; a value given passes.
   expect_true("default TRUE pkgr_odd TRUE " %in% out, info = info)
   expect_true("default_write TRUE pkgr_odd TRUE 2 " %in% out, info = info)
