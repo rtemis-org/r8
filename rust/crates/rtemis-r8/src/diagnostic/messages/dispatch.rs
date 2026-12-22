@@ -128,6 +128,27 @@ messages! {
         m.after
     );
 
+    /// The impl that `r8next_impl()` continues left the registry during its
+    /// call.
+    NextImplUnregistered = "next_impl_unregistered" {
+        /// The trait's qualified name.
+        trait_name: String,
+        /// The method.
+        method: String,
+        /// The types of the running impl.
+        positions: Vec<String>,
+    }
+    |m, s| format!(
+        "The impl of `{}` (method `{}`) for ({}) calls {}, and left the registry during its call: its package registered again without it.",
+        m.trait_name,
+        m.method,
+        m.positions.join(", "),
+        s.function("R8::next_impl"),
+    ), suggests [format!(
+        "call `{}()` again, which runs an impl that is registered",
+        m.method
+    )];
+
     /// A comparison of two R8 values of two types.
     ComparisonTypesDiffer = "comparison_types_differ" {
         /// The operator.

@@ -13,8 +13,9 @@ them; it applies to the current arguments.}
 }
 \value{
 The value of the next impl. Without a next impl, with two next
-impls, and for a first argument whose type is not the provider of the
-running impl or one of its descendants, raises \code{r8_dispatch_error}.
+impls, and for a dispatched argument to which the running impl does not
+apply, such as one assigned a value of an ancestor, raises
+\code{r8_dispatch_error}.
 }
 \description{
 Called from the body of an impl, \code{r8next_impl()} calls the impl that the

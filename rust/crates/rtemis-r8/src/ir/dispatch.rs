@@ -1088,24 +1088,6 @@ pub(crate) fn most_specific(ranks: &[Option<Vec<usize>>], above: Option<usize>) 
     }
 }
 
-/// `(a, b, args) -> types`: the types whose impl resolves a call with `args`
-/// that the impls `a` and `b` of a trait of `arity` dispatched positions both
-/// serve ([`Selection::Ambiguous`]); `None` where no impl resolves it, as for
-/// two classes of one name that the call cannot tell apart.
-pub fn ambiguous_meet(
-    lookup: &dyn TypeLookup,
-    a: &ImplDef,
-    b: &ImplDef,
-    arity: usize,
-    args: &[Arg],
-) -> Option<Vec<TypeRef>> {
-    let tuples = [positions(a, arity), positions(b, arity)];
-    match ranks(lookup, &tuples, args).as_slice() {
-        [Some(ra), Some(rb)] => meet(&tuples[0], ra, &tuples[1], rb),
-        _ => None,
-    }
-}
-
 /// The tuple of the more specific position of each of the tuples `a` and `b`,
 /// of the ranks `ra` and `rb` for a call, whose impl resolves the call's
 /// ambiguity; `None` where the call ranks the two equally in every position,

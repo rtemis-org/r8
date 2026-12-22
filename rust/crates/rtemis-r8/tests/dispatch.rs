@@ -11,7 +11,7 @@ use rtemis_r8::ir::dispatch::{
 use rtemis_r8::ir::{ImplDef, ImplKey, TraitDef, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::registry::Registry;
-use rtemis_r8::resolution::{DispatchRefusal, StaleType};
+use rtemis_r8::resolution::{DispatchRefusal, MethodProvider, StaleType};
 use rtemis_r8::rules::TypeLookup;
 use serde_json::json;
 
@@ -765,6 +765,58 @@ fn a_refused_call_is_worded_from_its_facts() {
                 .to_string(),
             called
         )
+    );
+}
+
+#[test]
+fn a_refused_continuation_is_worded_from_its_facts() {
+    let r = registry();
+    let core = name("core");
+    for (x, y) in [("core::A1", "core::B"), ("core::B", "core::B")] {
+        assert!(codes(&r.declare_impl(&core, imp(x, y)).unwrap()).is_empty());
+    }
+    let (tr, docs) = (q("core::Combine"), r.snapshot());
+    let key = |x: &str, y: &str| ImplKey::from(&imp(x, y));
+    let types = |x: &str, y: &str| [Arg::Type(q(x)), Arg::Type(q(y))];
+    let s = &rtemis_r8::problem::RSyntax;
+    let next = |k: ImplKey, args: &[Arg]| {
+        let e = docs
+            .next_impl(&tr, "combine", &MethodProvider::Impl(k), args)
+            .unwrap_err();
+        e.record(&docs, &tr, "combine", args, s).unwrap().render(s)
+    };
+    let named = |k: ImplKey, args: &[Arg]| {
+        let e = docs.named_impl(&k, "combine", args).unwrap_err();
+        e.record(&docs, &tr, "combine", args, s).unwrap().render(s)
+    };
+    // The first argument that the running impl does not serve, at either
+    // position; an impl for the changed arguments does not run.
+    let running = || key("core::A1", "core::B");
+    assert_eq!(
+        next(running(), &types("core::B", "core::B")),
+        "r8next_impl() continues the impl for `core::A1` on a value of `core::B`, which is \
+         neither `core::A1` nor one of its descendants. [next_impl_not_descendant]"
+    );
+    assert_eq!(
+        next(running(), &types("core::A1", "core::A")),
+        "r8next_impl() continues the impl for `core::B` on a value of `core::A`, which is \
+         neither `core::B` nor one of its descendants. [next_impl_not_descendant]"
+    );
+    assert_eq!(
+        next(key("core::A", "core::B"), &types("core::A1", "core::B")),
+        "The impl of `core::Combine` (method `combine`) for (core::A, core::B) calls \
+         r8next_impl(), and left the registry during its call: its package registered again \
+         without it. [next_impl_unregistered]\n  Suggestion: call `combine()` again, which runs \
+         an impl that is registered"
+    );
+    assert_eq!(
+        named(key("core::A", "core::B"), &types("core::A1", "core::B")),
+        "`core::Combine` has no impl for (core::A, core::B). [impl_missing]"
+    );
+    assert_eq!(
+        named(running(), &types("core::A1", "core::A")),
+        "The impl of `core::Combine` for (core::A1, core::B) does not apply to `y`, a value of \
+         `core::A`. [impl_does_not_apply]"
     );
 }
 

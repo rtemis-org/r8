@@ -297,6 +297,7 @@ pub static ENTRIES: &[Entry] = &[
     record("next_impl_not_descendant", Dispatch, Severity::Error),
     record("next_impl_of_from", Dispatch, Severity::Error),
     record("next_impl_outside_impl", Dispatch, Severity::Error),
+    record("next_impl_unregistered", Dispatch, Severity::Error),
     record("number_invalid", Declaration, Severity::Error),
     record("numbers_not_finite", Declaration, Severity::Error),
     record("object_altered_dispatch", Dispatch, Severity::Error),

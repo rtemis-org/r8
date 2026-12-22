@@ -888,60 +888,6 @@ provider_fn <- function(trait_name, method, provider) {
 } # /R8::provider_fn
 
 
-# %% select_tuple ----
-#' The impl that follows a running one for the values of its arguments
-#'
-#' @param trait_name Character: The trait's qualified name.
-#' @param method Character: The method name.
-#' @param args List: The values of the dispatched arguments.
-#' @param above Character: The key of the running impl.
-#'
-#' @return The impl function, or `NULL` when nothing follows. An ambiguous
-#'   call or a stale argument raises `r8_dispatch_error`.
-#'
-#' @keywords internal
-#' @noRd
-select_tuple <- function(trait_name, method, args, above) {
-  for (x in args) {
-    if (is_value(x)) {
-      other_abort(x, trait_name = trait_name, method = method)
-    } else if (inherits(x, "r8_value")) {
-      r8_fail(
-        "object_altered_dispatch",
-        trait_name = trait_name,
-        method = method
-      )
-    }
-  }
-  a <- dispatch_args(args)
-  r <- r8_dispatch_select(trait_name, a[["types"]], a[["chains"]], above)
-  if (!is.list(r)) {
-    return(
-      (if (!is.null(r)) .r8_impls[[r]][[method]]) %||%
-        default_impl(trait_name, method)
-    )
-  }
-  switch(
-    r[["kind"]],
-    ambiguous = r8_fail(
-      "dispatch_ambiguous",
-      trait_name = trait_name,
-      method = method,
-      types = a[["types"]],
-      above = TRUE,
-      tuple = r[["tuple"]],
-      other = r[["other"]],
-      meet = r[["meet"]]
-    ),
-    stale = stale_abort(
-      r[["stale"]],
-      ancestry(r[["stale"]])[["parent"]],
-      "type_stale_dispatch"
-    )
-  )
-} # /R8::select_tuple
-
-
 # %% r8ambiguities ----
 #' The ambiguous pairs of impls of a generic or trait
 #'

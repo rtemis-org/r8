@@ -849,24 +849,24 @@ r8_check_namespaces <- function(package, namespaces, imports = character()) .Cal
 #' @noRd
 r8_resolve <- function(trait_name, method, types, chains) .Call(wrap__r8_resolve, trait_name, method, types, chains)
 
-#' Selects the impl that follows a running one, for `r8next_impl()`, with the
-#' core's rule of multiple dispatch.
+#' What a continuation of a running impl runs: the provider that follows it,
+#' or that of the impl that the continuation names
+#' (`rtemis_r8::compiled::Snapshot::next_impl()`, `named_impl()`).
 #'
-#' @param trait_name Character: The trait's qualified name.
-#' @param types Character: The R8 type of each dispatched argument, `NA`
-#'   for a value of no R8 type.
-#' @param chains List: For each argument of no R8 type, its class vector
-#'   as `.class2()` gives it; `NULL` for a value of an R8 type.
-#' @param above Character: The key of the running impl.
-#' @return Character: the providing impl's key; `NULL` when no impl applies,
-#'   and the trait's default implementation is next; otherwise
-#'   a list: `kind` (`"ambiguous"` or `"stale"`), `tuple` and `other` (the two
-#'   impls of an ambiguous pair), `meet` (their positionwise more specific
-#'   tuple; empty for two classes that the call cannot tell apart), and
-#'   `stale` (a stale type).
+#' @param trait_name,method Character: The trait's qualified name and the
+#'   method.
+#' @param types,chains As `r8_resolve()` takes them, of the current values of
+#'   the dispatched arguments.
+#' @param running Character: The key of the running impl, `""` for the trait's
+#'   default implementation.
+#' @param named Optional Character: The key of the impl named.
+#' @return Character: the key of the impl that defines the method, or `""` for
+#'   the trait's default implementation; `NULL` where nothing follows, or the
+#'   impl named omits a method without a default implementation. A refusal is
+#'   an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd
-r8_dispatch_select <- function(trait_name, types, chains, above) .Call(wrap__r8_dispatch_select, trait_name, types, chains, above)
+r8_next_provider <- function(trait_name, method, types, chains, running, named) .Call(wrap__r8_next_provider, trait_name, method, types, chains, running, named)
 
 #' The record of a call of a trait's method that no impl serves
 #' (`rtemis_r8::resolution::DispatchRefusal::record()`).
@@ -1003,19 +1003,6 @@ r8_impls_defining <- function(trait_name, method, position) .Call(wrap__r8_impls
 #' @keywords internal
 #' @noRd
 r8_has_s4_impl <- function(trait_name, position) .Call(wrap__r8_has_s4_impl, trait_name, position)
-
-#' Whether an impl applies to a call, by the core's order
-#' (`rtemis_r8::ir::dispatch::applying()`).
-#'
-#' @param trait_name Character: The trait's qualified name.
-#' @param key Character: The impl's key.
-#' @param types,chains What `dispatch_args()` gives for the dispatched
-#'   arguments.
-#' @return Logical: for each dispatched argument, whether the impl's position
-#'   takes it.
-#' @keywords internal
-#' @noRd
-r8_impl_applies <- function(trait_name, key, types, chains) .Call(wrap__r8_impl_applies, trait_name, key, types, chains)
 
 #' The types whose impl of a trait defines a method, or omits it.
 #'

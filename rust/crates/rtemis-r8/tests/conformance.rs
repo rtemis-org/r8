@@ -259,8 +259,10 @@ fn refusal_value(r: &DispatchRefusal) -> Value {
     match r {
         DispatchRefusal::ObjectAltered { position }
         | DispatchRefusal::OtherDeclaration { position, .. }
-        | DispatchRefusal::RunningDoesNotApply { position }
-        | DispatchRefusal::ImplDoesNotApply { position } => out["position"] = (*position).into(),
+        | DispatchRefusal::RunningDoesNotApply { position, .. }
+        | DispatchRefusal::ImplDoesNotApply { position, .. } => {
+            out["position"] = (*position).into()
+        }
         DispatchRefusal::Ambiguous(a) => {
             out["impls"] = serde_json::json!([key_value(&a.first), key_value(&a.second)]);
             if let Some(m) = &a.meet {
@@ -329,15 +331,7 @@ fn run_resolve(
         docs.named_impl(&need!(key(named), "`named`"), method, &args)
             .map(|p| provider(&p))
     } else {
-        let found = docs.resolve(&tr, method, &args);
-        // The record of a refusal has the refusal's code.
-        if let Err(r) = &found
-            && let Some(d) = r.record(&docs, &tr, method, &args, &rtemis_r8::problem::RSyntax)
-            && d.code != r.code()
-        {
-            return Some(format!("the record of {r:?} has the code `{}`", d.code));
-        }
-        found.map(|m| {
+        docs.resolve(&tr, method, &args).map(|m| {
             let mut out = provider(&m.provider);
             if let Some(k) = &m.from {
                 out["from"] = key_value(k);
@@ -345,6 +339,13 @@ fn run_resolve(
             out
         })
     };
+    // The record of a refusal has the refusal's code.
+    if let Err(r) = &found
+        && let Some(d) = r.record(&docs, &tr, method, &args, &rtemis_r8::problem::RSyntax)
+        && d.code != r.code()
+    {
+        return Some(format!("the record of {r:?} has the code `{}`", d.code));
+    }
     let got = found.unwrap_or_else(|r| refusal_value(&r));
     (got != *want).then(|| format!("resolved {got}, expected {want}"))
 }

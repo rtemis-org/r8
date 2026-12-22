@@ -152,8 +152,9 @@ r8upcast <- function(x, type, ..., verbosity = 1L) {
 #'   them; it applies to the current arguments.
 #'
 #' @return The value of the next impl. Without a next impl, with two next
-#'   impls, and for a first argument whose type is not the provider of the
-#'   running impl or one of its descendants, raises `r8_dispatch_error`.
+#'   impls, and for a dispatched argument to which the running impl does not
+#'   apply, such as one assigned a value of an ancestor, raises
+#'   `r8_dispatch_error`.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
@@ -173,32 +174,27 @@ r8next_impl <- function(...) {
   if (is.null(provider)) {
     r8_fail("next_impl_outside_impl")
   }
-  if (identical(provider[[1L]], "R8::From")) {
-    r8_fail("next_impl_of_from")
-  }
   frame <- parent.frame()
   formal_names <- names(formals(caller))
   trait_name <- provider[[1L]]
   method <- provider[[2L]]
   running <- provider[[3L]]
-  # The type of a method of an S3 generic without a trait is its own text.
-  after <- if (nzchar(running) && !is.null(.r8_traits[[trait_name]])) {
+  dispatch <- method_dispatch(trait_name, method) %||% formal_names[[1L]]
+  values <- lapply(dispatch, get, envir = frame)
+  s3 <- is.null(.r8_traits[[trait_name]])
+  fn <- if (s3) {
+    next_s3_impl(trait_name, values[[1L]], running, chosen, dispatch)
+  } else {
+    next_provider(trait_name, method, dispatch, values, running, chosen)
+  }
+  # The key of an impl, and the type of a method of an S3 generic without a
+  # trait, which is its own text.
+  after <- if (!is.null(fn)) {
+    NULL
+  } else if (nzchar(running) && !s3) {
     key_text(running)
   } else {
     running
-  }
-  dispatch <- method_dispatch(trait_name, method) %||% formal_names[[1L]]
-  values <- lapply(dispatch, get, envir = frame)
-  fn <- if (length(chosen) > 0L) {
-    chosen_impl(trait_name, method, dispatch, values, chosen)
-  } else if (length(dispatch) > 1L) {
-    if (!nzchar(after)) {
-      NULL
-    } else {
-      select_tuple(trait_name, method, values, above = running)
-    }
-  } else {
-    next_in_chain(trait_name, method, values[[1L]], running, after)
   }
   if (
     is.null(fn) &&
@@ -291,40 +287,106 @@ method_dispatch <- function(trait_name, method) {
 } # /R8::method_dispatch
 
 
-# %% next_in_chain ----
-#' The next impl of a method that dispatches on one argument
+# %% next_provider ----
+#' The function of the provider that a continuation runs
 #'
-#' @param trait_name Character: The trait's qualified name.
-#' @param method Character: The method name.
-#' @param x The value of the dispatched argument.
-#' @param running Character: The key of the running impl, or the type of a
-#'   method of an S3 generic; `""` for the trait's default implementation.
-#' @param after Character: The type that provides the running impl.
+#' The core decides what follows the running impl for the current values of the
+#' dispatched arguments, or what provides the method of the impl that the
+#' continuation names (`r8_next_provider()`).
 #'
-#' @return The impl function, or `NULL`.
+#' @param trait_name,method Character: The trait's qualified name and the
+#'   method.
+#' @param dispatch Character: The names of the dispatched arguments.
+#' @param values List: Their current values.
+#' @param running Character: The key of the running impl, `""` for the trait's
+#'   default implementation.
+#' @param chosen List: The type objects of the impl named, empty for none.
+#'
+#' @return Function, or `NULL` where nothing follows. An argument to which the
+#'   impl does not apply, an impl that is not registered, an ambiguous call,
+#'   and an impl of `From` raise `r8_dispatch_error`.
 #'
 #' @keywords internal
 #' @noRd
-next_in_chain <- function(trait_name, method, x, running, after) {
-  type <- value_type_text(x)
-  if (nzchar(after)) {
-    chain <- chain_keys(x)
-    if (!after %in% chain) {
-      r8_fail(
-        "next_impl_not_descendant",
-        after = after,
-        type = type
-      )
+next_provider <- function(
+  trait_name,
+  method,
+  dispatch,
+  values,
+  running,
+  chosen
+) {
+  named <- if (length(chosen) > 0L) {
+    r8_impl_key(
+      trait_name,
+      attr(impl_tuple(chosen, dispatch, trait_name), "ir")
+    )
+  }
+  for (x in values) {
+    if (is_value(x)) {
+      other_abort(x, trait_name = trait_name, method = method)
     }
-  } else {
-    return(NULL)
   }
-  if (is.null(.r8_traits[[trait_name]])) {
-    # The method of an S3 generic that implement() declares for an R8 type.
-    return(s3_impl_in_chain(trait_name, type, after = after))
+  a <- dispatch_args(values)
+  provider <- unwrap(
+    r8_next_provider(
+      trait_name,
+      method,
+      a[["types"]],
+      a[["chains"]],
+      running,
+      named
+    )
+  )
+  provider_fn(trait_name, method, provider)
+} # /R8::next_provider
+
+
+# %% next_s3_impl ----
+#' The next impl of a method that `implement()` declares for an S3 generic
+#'
+#' Such a method has no trait, and serves an R8 type and its descendants.
+#'
+#' @param generic Character: The S3 generic.
+#' @param x The value of the dispatched argument.
+#' @param running Character: The type of the running method.
+#' @param chosen List: The type object of the method named, empty for none.
+#' @param dispatch Character: The name of the dispatched argument.
+#'
+#' @return Function, or `NULL` where nothing follows.
+#'
+#' @keywords internal
+#' @noRd
+next_s3_impl <- function(generic, x, running, chosen, dispatch) {
+  type <- value_type_text(x)
+  chain <- chain_keys(x)
+  if (length(chosen) == 0L) {
+    if (!running %in% chain) {
+      r8_fail("next_impl_not_descendant", after = running, type = type)
+    }
+    return(s3_impl_in_chain(generic, type, after = running))
   }
-  select_tuple(trait_name, method, list(x), above = running)
-} # /R8::next_in_chain
+  positions <- impl_tuple(chosen, dispatch, generic)
+  fn <- .r8_s3_impls[[method_key(generic, positions)]]
+  if (is.null(fn)) {
+    r8_fail(
+      "impl_missing",
+      trait_name = generic,
+      positions = positions,
+      classes = NULL
+    )
+  }
+  if (!positions %in% c("any", chain)) {
+    r8_fail(
+      "impl_does_not_apply",
+      trait_name = generic,
+      positions = positions,
+      arg = dispatch,
+      type = type
+    )
+  }
+  fn
+} # /R8::next_s3_impl
 
 
 # %% chain_keys ----
@@ -349,60 +411,3 @@ chain_keys <- function(x) {
     paste0("\"", f, "\"")
   }
 } # /R8::chain_keys
-
-
-# %% chosen_impl ----
-#' The impl that `r8next_impl(Type, ...)` names
-#'
-#' @param trait_name Character: The trait's qualified name.
-#' @param method Character: The method name.
-#' @param dispatch Character: The dispatched arguments.
-#' @param values List: Their current values.
-#' @param chosen List: The types named.
-#'
-#' @return The impl function, or the trait's default implementation when the impl omits the
-#'   method. An impl that is not declared, or that does not apply to the current
-#'   arguments, raises `r8_dispatch_error`.
-#'
-#' @keywords internal
-#' @noRd
-chosen_impl <- function(trait_name, method, dispatch, values, chosen) {
-  positions <- impl_tuple(chosen, dispatch, trait_name)
-  # The methods of an S3 generic that implement() declares for R8 types.
-  s3 <- is.null(.r8_traits[[trait_name]])
-  impls <- if (s3) .r8_s3_impls else .r8_impls
-  key <- if (s3) {
-    method_key(trait_name, positions)
-  } else {
-    r8_impl_key(trait_name, attr(positions, "ir"))
-  }
-  if (!exists(key, envir = impls, inherits = FALSE)) {
-    r8_fail(
-      "impl_missing",
-      trait_name = trait_name,
-      positions = positions,
-      classes = if (!s3) r8_classes_named(key, NULL)
-    )
-  }
-  applies <- if (s3) {
-    mapply(function(p, v) p %in% c("any", chain_keys(v)), positions, values)
-  } else {
-    a <- dispatch_args(values)
-    r8_impl_applies(trait_name, key, a[["types"]], a[["chains"]])
-  }
-  if (!all(applies)) {
-    i <- which(!applies)[[1L]]
-    r8_fail(
-      "impl_does_not_apply",
-      trait_name = trait_name,
-      positions = positions,
-      arg = dispatch[[i]],
-      type = value_type_text(values[[i]])
-    )
-  }
-  if (s3) {
-    return(.r8_s3_impls[[key]])
-  }
-  .r8_impls[[key]][[method]] %||%
-    default_impl(trait_name, method)
-} # /R8::chosen_impl

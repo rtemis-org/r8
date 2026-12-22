@@ -1442,7 +1442,7 @@ static SEXP r8_construct_frame(SEXP env, SEXP names, SEXP required, SEXP type_na
 // `dispatch_key()` computes the same keys. Returns R_NilValue for a language
 // object, whose class depends on its head, for a key longer than 255 bytes, and
 // for a value of another declaration than the registered one, and for one that no
-// codec has checked, which `select_tuple()` checks at the value's first dispatch:
+// codec has checked, which `resolve_method()` checks at the value's first dispatch:
 // such values are not cached.
 static SEXP dispatch_key(SEXP x) {
   static SEXP package_sym = NULL;

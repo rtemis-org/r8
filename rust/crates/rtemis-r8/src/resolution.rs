@@ -106,14 +106,20 @@ pub enum DispatchRefusal {
     NextOfFrom,
     /// The running impl does not apply to the arguments, which it changed.
     RunningDoesNotApply {
+        /// The running impl.
+        running: Box<ImplKey>,
         /// The first position that does not apply.
         position: usize,
     },
-    /// The running impl, or the one that a continuation names, is not
-    /// registered.
-    ImplMissing,
+    /// The running impl left the registry during its call, as where its
+    /// package registered again without it.
+    RunningUnregistered(Box<ImplKey>),
+    /// The impl that a continuation names is not registered.
+    ImplMissing(Box<ImplKey>),
     /// The impl that a continuation names does not apply to the arguments.
     ImplDoesNotApply {
+        /// The impl.
+        named: Box<ImplKey>,
         /// The first position that does not apply.
         position: usize,
     },
@@ -148,7 +154,8 @@ impl DispatchRefusal {
             DispatchRefusal::Ambiguous(_) => "dispatch_ambiguous",
             DispatchRefusal::NextOfFrom => "next_impl_of_from",
             DispatchRefusal::RunningDoesNotApply { .. } => "next_impl_not_descendant",
-            DispatchRefusal::ImplMissing => "impl_missing",
+            DispatchRefusal::RunningUnregistered(_) => "next_impl_unregistered",
+            DispatchRefusal::ImplMissing(_) => "impl_missing",
             DispatchRefusal::ImplDoesNotApply { .. } => "impl_does_not_apply",
             DispatchRefusal::NotAncestor { .. } => "not_ancestor",
         }
@@ -209,12 +216,9 @@ impl<'s> Ranked<'s> {
             .unwrap_or(0)
     }
 
-    /// The index of the impl `key`, which is registered.
-    fn index_of(&self, key: &ImplKey) -> Result<usize, DispatchRefusal> {
-        self.impls
-            .iter()
-            .position(|i| key.names(i))
-            .ok_or(DispatchRefusal::ImplMissing)
+    /// The index of the impl `key`, where it is registered.
+    fn index_of(&self, key: &ImplKey) -> Option<usize> {
+        self.impls.iter().position(|i| key.names(i))
     }
 }
 
@@ -388,9 +392,12 @@ impl Snapshot {
             return Ok(None);
         };
         let ranked = self.ranked(tr, t, args)?;
-        let k = ranked.index_of(key)?;
+        let k = ranked
+            .index_of(key)
+            .ok_or_else(|| DispatchRefusal::RunningUnregistered(Box::new(key.clone())))?;
         if ranked.ranks[k].is_none() {
             return Err(DispatchRefusal::RunningDoesNotApply {
+                running: Box::new(key.clone()),
                 position: ranked.position_apart(self, k, args),
             });
         }
@@ -416,9 +423,12 @@ impl Snapshot {
             return Err(DispatchRefusal::NextOfFrom);
         }
         let ranked = self.ranked(&key.r#trait, t, args)?;
-        let k = ranked.index_of(key)?;
+        let k = ranked
+            .index_of(key)
+            .ok_or_else(|| DispatchRefusal::ImplMissing(Box::new(key.clone())))?;
         if ranked.ranks[k].is_none() {
             return Err(DispatchRefusal::ImplDoesNotApply {
+                named: Box::new(key.clone()),
                 position: ranked.position_apart(self, k, args),
             });
         }

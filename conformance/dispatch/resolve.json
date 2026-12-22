@@ -2486,6 +2486,68 @@
       }
     },
     {
+      "id": "next-does-not-apply-first",
+      "description": "A running impl of two positions that no longer applies to the first, where another impl serves the changed arguments.",
+      "op": "resolve",
+      "type": "core::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "core::A",
+          "core::B"
+        ],
+        "after": [
+          {
+            "kind": "named",
+            "name": "core::A1"
+          },
+          {
+            "kind": "named",
+            "name": "core::B"
+          }
+        ]
+      },
+      "expect": {
+        "refusal": "next_impl_not_descendant",
+        "position": 0
+      }
+    },
+    {
+      "id": "next-of-descendant",
+      "description": "An argument that is a descendant of the type that the running impl serves continues.",
+      "op": "resolve",
+      "type": "core::Combine",
+      "input": {
+        "method": "combine",
+        "args": [
+          "core::A2",
+          "core::B"
+        ],
+        "after": [
+          {
+            "kind": "named",
+            "name": "core::A1"
+          },
+          {
+            "kind": "named",
+            "name": "core::B"
+          }
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "core::A"
+          },
+          {
+            "kind": "named",
+            "name": "core::B"
+          }
+        ]
+      }
+    },
+    {
       "id": "next-does-not-apply-second",
       "description": "A running impl of two positions that no longer applies to the second.",
       "op": "resolve",
@@ -2514,7 +2576,7 @@
     },
     {
       "id": "next-unregistered",
-      "description": "A running impl that is not registered.",
+      "description": "A running impl that left the registry during its call.",
       "op": "resolve",
       "type": "core::Describe",
       "input": {
@@ -2530,7 +2592,7 @@
         ]
       },
       "expect": {
-        "refusal": "impl_missing"
+        "refusal": "next_impl_unregistered"
       }
     },
     {

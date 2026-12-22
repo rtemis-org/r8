@@ -136,6 +136,56 @@ test_that("r8next_impl() continues to the unique less specific method or the one
   })
 })
 
+test_that("r8next_impl() refuses an argument that the running impl does not serve", {
+  ty <- pair_types("md6")
+  list2env(ty, environment())
+  declare_in("md6", {
+    combine <- generic("combine", params(x, y), dispatch = c("x", "y"))
+    implement(combine, A, B) <- function(x, y) paste("A, B:", x$a, y$b)
+    implement(combine, B, B) <- function(x, y) "B, B"
+    implement(combine, A1, A) <- function(x, y) "A1, A"
+    a1 <- A1(a = 1, a1 = 2)
+    b <- B(b = 1)
+    # At the first position, and at the second, where another impl serves the
+    # changed arguments.
+    implement(combine, A1, B) <- function(x, y) {
+      x <- B(b = 2)
+      r8next_impl()
+    }
+    expect_error(
+      combine(a1, b),
+      "impl for `md6::A1` on a value of `md6::B`",
+      class = "r8_error_next_impl_not_descendant"
+    )
+    implement(combine, A1, B) <- function(x, y) {
+      y <- A(a = 2)
+      r8next_impl()
+    }
+    expect_error(
+      combine(a1, b),
+      "impl for `md6::B` on a value of `md6::A`",
+      class = "r8_error_next_impl_not_descendant"
+    )
+    # A value of the type or of a descendant continues.
+    implement(combine, A1, B) <- function(x, y) {
+      x <- A1(a = 3, a1 = 4)
+      y <- B1(b = 5, b1 = 6)
+      r8next_impl()
+    }
+    expect_identical(combine(a1, b), "A, B: 3 5")
+    # An impl of the changed arguments that the call names is refused too.
+    implement(combine, A1, B) <- function(x, y) {
+      x <- B(b = 2)
+      r8next_impl(A, B)
+    }
+    expect_error(
+      combine(a1, b),
+      "for \\(md6::A, md6::B\\) does not apply to `x`, a value of `md6::B`",
+      class = "r8_error_impl_does_not_apply"
+    )
+  })
+})
+
 test_that("a trait's methods dispatch on several arguments, with one impl per tuple", {
   ty <- pair_types("md5")
   list2env(ty, environment())

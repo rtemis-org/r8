@@ -13,14 +13,14 @@
 0	host:python/src:descriptions
 0	host:python/src:raises
 21	host:python/src:wording
-297	host:r/R:codes  # raised 2026-12-22: two bare stop() of table.R are coded refusals
+293	host:r/R:codes  # raised 2026-12-22: two bare stop() of table.R are coded refusals
 144	host:r/R:descriptions  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 11	host:r/R:raises
-479	host:r/R:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+475	host:r/R:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 73	host:r/src/rust/src:codes  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 0	host:r/src/rust/src:descriptions
 88	host:r/src/rust/src:raises  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
-629	host:r/src/rust/src:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+627	host:r/src/rust/src:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
 0	host:r/src:descriptions
 0	host:r/src:raises
@@ -36,12 +36,12 @@
 8	r/R/civil.R
 13	r/R/declare.R
 12	r/R/descriptions.R:descriptions  # raised 2026-12-19: The raises of the message `rule_aggregate_na`
-34	r/R/dispatch.R
+31	r/R/dispatch.R
 2	r/R/dots.R
 3	r/R/dry_run.R
 14	r/R/dry_run.R:descriptions  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
 5	r/R/explain.R
-8	r/R/extends.R
+7	r/R/extends.R
 9	r/R/file_infer.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 20	r/R/file_read.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 16	r/R/file_report.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
@@ -87,7 +87,7 @@
 6	r/src/rust/src/call.rs
 10	r/src/rust/src/construct.rs
 11	r/src/rust/src/corpus.rs
-30	r/src/rust/src/declare.rs
+28	r/src/rust/src/declare.rs
 1	r/src/rust/src/diagnostic.rs
 64	r/src/rust/src/errors.rs
 80	r/src/rust/src/exports.rs

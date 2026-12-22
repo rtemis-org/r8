@@ -7,7 +7,8 @@
 
 use super::messages::Message;
 use super::messages::dispatch::{
-    DispatchAmbiguous, ObjectAlteredDispatch, TraitUnregistered, TypeStaleDispatch,
+    DispatchAmbiguous, ImplDoesNotApply, ImplMissing, NextImplNotDescendant, NextImplOfFrom,
+    NextImplUnregistered, ObjectAlteredDispatch, TraitUnregistered, TypeStaleDispatch,
     UnknownTraitMethod,
 };
 use super::{Diagnostic, Kind, Object, Received, Severity, Suggestion};
@@ -72,10 +73,11 @@ pub fn position_text(t: &TypeRef) -> String {
 
 impl DispatchRefusal {
     /// The record of a call of the method `method` of the trait `tr` with the
-    /// dispatched arguments `args`, which [`Snapshot::resolve`] of `docs`
-    /// refused. `None` for a value of another declaration, whose difference
-    /// the host reads from the value, and for the refusals of a continuation
-    /// and of an upcast.
+    /// dispatched arguments `args`, or of its continuation, which
+    /// [`Snapshot::resolve`], [`Snapshot::next_impl`], or
+    /// [`Snapshot::named_impl`] of `docs` refused. `None` for a value of
+    /// another declaration, whose difference the host reads from the value,
+    /// and for the refusals of an upcast.
     /// spec: R8/class-system#multiple-dispatch
     pub fn record(
         &self,
@@ -87,6 +89,7 @@ impl DispatchRefusal {
     ) -> Option<Diagnostic> {
         let (trait_name, method_name) = (tr.to_string(), method.to_string());
         let message = |m: &dyn Message| Diagnostic::message(m, s);
+        let texts = |k: &ImplKey| k.types().map(position_text).collect();
         // The function that the user calls, for a call of any host.
         let function = Some(format!("{}::{method}", tr.namespace));
         Some(match self {
@@ -111,35 +114,73 @@ impl DispatchRefusal {
                     .map(ToString::to_string)
                     .unwrap_or_default(),
             }),
-            DispatchRefusal::Ambiguous(a) => {
-                let texts = |k: &ImplKey| k.types().map(position_text).collect();
-                message(&DispatchAmbiguous {
-                    trait_name,
-                    method: method_name,
-                    types: args
-                        .iter()
-                        .map(|a| match a {
-                            Arg::Type(t) | Arg::OtherDeclaration(t) => Some(t.to_string()),
-                            _ => None,
-                        })
-                        .collect(),
-                    above: a.above,
-                    tuple: texts(&a.first),
-                    other: texts(&a.second),
-                    meet: a.meet.iter().flatten().map(position_text).collect(),
-                })
-                .with_function(function)
-            }
+            DispatchRefusal::Ambiguous(a) => message(&DispatchAmbiguous {
+                trait_name,
+                method: method_name,
+                types: args
+                    .iter()
+                    .map(|a| match a {
+                        Arg::Type(t) | Arg::OtherDeclaration(t) => Some(t.to_string()),
+                        _ => None,
+                    })
+                    .collect(),
+                above: a.above,
+                tuple: texts(&a.first),
+                other: texts(&a.second),
+                meet: a.meet.iter().flatten().map(position_text).collect(),
+            })
+            .with_function(function),
             DispatchRefusal::MethodMissing { .. } => method_missing(docs, tr, method, args, s)?,
+            DispatchRefusal::NextOfFrom => message(&NextImplOfFrom {}),
+            DispatchRefusal::RunningDoesNotApply { running, position } => {
+                message(&NextImplNotDescendant {
+                    after: position_text(running.types().nth(*position)?),
+                    type_name: args.get(*position).map(arg_text).unwrap_or_default(),
+                })
+            }
+            DispatchRefusal::RunningUnregistered(k) => message(&NextImplUnregistered {
+                trait_name,
+                method: method_name,
+                positions: texts(k),
+            }),
+            DispatchRefusal::ImplMissing(k) => message(&ImplMissing {
+                trait_name,
+                positions: texts(k),
+                classes: Some(
+                    docs.classes_named(k, None)
+                        .iter()
+                        .map(|c| s.call(c))
+                        .collect(),
+                ),
+            }),
+            DispatchRefusal::ImplDoesNotApply { named, position } => message(&ImplDoesNotApply {
+                trait_name,
+                positions: texts(named),
+                arg: dispatched_name(docs, tr, method, *position)?,
+                type_name: args.get(*position).map(arg_text).unwrap_or_default(),
+            }),
             DispatchRefusal::OtherDeclaration { .. }
-            | DispatchRefusal::NextOfFrom
-            | DispatchRefusal::RunningDoesNotApply { .. }
-            | DispatchRefusal::ImplMissing
-            | DispatchRefusal::ImplDoesNotApply { .. }
             | DispatchRefusal::UpcastOfStale(_)
             | DispatchRefusal::NotAncestor { .. } => return None,
         })
     }
+}
+
+/// The name of the dispatched parameter at `position` of the method `method`
+/// of the trait `tr`; `None` where `docs` has none.
+fn dispatched_name(
+    docs: &Snapshot,
+    tr: &QualifiedName,
+    method: &str,
+    position: usize,
+) -> Option<String> {
+    let m = docs
+        .trait_of(tr)?
+        .methods
+        .iter()
+        .find(|m| m.name.as_str() == method)?;
+    let at = *m.dispatch_positions().get(position)?;
+    Some(m.params[at].name().to_string())
 }
 
 /// The record of a call that no method serves ([`method_missing_refusal`]),
