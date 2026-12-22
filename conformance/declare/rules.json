@@ -6643,6 +6643,107 @@
       }
     },
     {
+      "id": "float-equality-power",
+      "description": "Strict equality of a power of a double is an error, as that of a root is.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "p",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "double"
+                  }
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  "===": [
+                    {
+                      "^": [
+                        {"max": [{"val": ["p"]}]},
+                        2
+                      ]
+                    },
+                    0.15
+                  ]
+                },
+                "description": "m"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_float_equality",
+            "path": "/types/0/rules/0/invariant/===/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "float-equality-abs-mean",
+      "description": "Strict equality of an operation that gives one of its operands, over a computed double, is an error.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "p",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "double"
+                  }
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  "===": [
+                    {
+                      "abs": [{"mean": [{"val": ["p"]}]}]
+                    },
+                    0.15
+                  ]
+                },
+                "description": "m"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_float_equality",
+            "path": "/types/0/rules/0/invariant/===/0"
+          }
+        ]
+      }
+    },
+    {
       "id": "each-in-a-rule",
       "description": "A rule of a table reads each column by its name: `each()` selects the columns of a call over a table.",
       "op": "declare",

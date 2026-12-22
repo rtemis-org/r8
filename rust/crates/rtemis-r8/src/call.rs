@@ -509,9 +509,10 @@ pub(crate) fn rule_record<'a>(
 /// function or a method, declared at `path`, that read only parameters
 /// with a constant default and that those defaults violate, or that do not
 /// evaluate over them, so that every call that omits the arguments fails
-/// (`default_violates_rule`, at `{path}/rules/{i}`). The record of the defaults holds each constant
-/// default, filled at every depth (`Literal::fill_defaults()`), in declared
-/// order, as a call that gives no argument reads it. A rule that reads a
+/// (`default_violates_rule`, at `{path}/rules/{i}`). The record of the
+/// defaults holds each constant default, filled at every depth
+/// (`Literal::fill_defaults()`), in declared order, as a call that gives no
+/// argument reads it. A rule that reads a
 /// required parameter, or one whose default the function decides or is
 /// written in a host's language, is checked at each call alone, since a
 /// parameter that the record does not hold is absent and `is_na()` of it is

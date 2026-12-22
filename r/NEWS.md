@@ -422,6 +422,7 @@
 - An unnamed entry of `calcs()` over `each()` that reads another column too, such as `mean(each(xs) - baseline)`, is refused (`calc_name`), and takes a name: `change = mean(each(xs) - baseline)` gives `before_change`. Two different selections of one column each in one expression are refused (`each_two`) unless `calc(names = )` names the result.
 - `calcs()` refuses a constant given as `names` or `type`, such as `calcs(mean(sbp), names = "avg")`, as an option of `calc()` (`calcs_option`).
 - A declaration whose rule does not evaluate over the defaults that it reads, such as `rule(mean(w) > 0)` over the default `numeric()`, is refused (`default_violates_rule`), as every call that leaves the defaults would be.
+- `==` and `!=` in a rule refuse a power of a double (`x^2 == 2`), and `abs()`, `min()`, `max()`, and `if` over a computed double (`abs(mean(x)) == 1`), as they refuse `sqrt(x) == 2` (`rule_float_equality`).
 
 # R8 0.6.0
 

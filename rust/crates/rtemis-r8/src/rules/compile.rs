@@ -383,6 +383,45 @@ pub enum Expr {
     },
 }
 
+/// Whether arithmetic computed the number `x`, so that a double among its
+/// operands makes it inexact: an operation that rounds, a root, a logarithm,
+/// and a power included, or one of the operations that give one of their
+/// operands, such as `abs()`, `min()`, and `if`, over a number so computed.
+fn rounds(x: &Expr) -> bool {
+    match x {
+        Expr::Op(op, operands) | Expr::Aggregate { op, operands, .. } => match op {
+            Op::Add
+            | Op::Sub
+            | Op::Mul
+            | Op::Div
+            | Op::Pow
+            | Op::Sum
+            | Op::Mean
+            | Op::Median
+            | Op::Sd
+            | Op::Variance
+            | Op::Quantile
+            | Op::Sqrt
+            | Op::Log
+            | Op::Log10
+            | Op::Log2
+            | Op::Log1p
+            | Op::Exp => true,
+            Op::Abs | Op::Min | Op::Max | Op::FloorMod | Op::First | Op::Last | Op::Coalesce => {
+                operands.iter().any(rounds)
+            }
+            _ => false,
+        },
+        // Conditions and values alternate, and the last operand is the value
+        // of no condition.
+        Expr::If(parts) => parts
+            .iter()
+            .enumerate()
+            .any(|(i, p)| (i % 2 == 1 || i + 1 == parts.len()) && rounds(p)),
+        _ => false,
+    }
+}
+
 /// The argument of one parameter of a call of a typed function.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CallArg {
@@ -2333,32 +2372,7 @@ impl Compiler<'_> {
         // rounding difference: 0.1 + 0.2 is not 0.3.
         if matches!(code, Op::Eq | Op::Ne) {
             for (i, (e, t)) in parts.iter().enumerate() {
-                let computed = matches!(
-                    e,
-                    Expr::Op(
-                        Op::Add
-                            | Op::Sub
-                            | Op::Mul
-                            | Op::Div
-                            | Op::Sum
-                            | Op::Mean
-                            | Op::Median
-                            | Op::Sd
-                            | Op::Variance
-                            | Op::Quantile
-                            | Op::Sqrt
-                            | Op::Log
-                            | Op::Log10
-                            | Op::Log2
-                            | Op::Log1p
-                            | Op::Exp,
-                        _
-                    ) | Expr::Aggregate {
-                        op: Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance | Op::Quantile,
-                        ..
-                    }
-                );
-                if computed && matches!(t, Ty::Number { exact: false, .. }) {
+                if rounds(e) && matches!(t, Ty::Number { exact: false, .. }) {
                     self.error(
                         "rule_float_equality",
                         &format!("{path}/{i}"),
