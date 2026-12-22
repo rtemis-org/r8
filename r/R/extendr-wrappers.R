@@ -871,6 +871,15 @@ r8_position_of_field_type <- function(x) .Call(wrap__r8_position_of_field_type, 
 #' @noRd
 r8_impl_key <- function(trait_name, types) .Call(wrap__r8_impl_key, trait_name, types)
 
+#' The declared classes of the name of a class of a key, for the refusal of
+#' a key that no impl has.
+#'
+#' @param key Character: The text of the impl's key.
+#' @return Character: The calls of `host_class()` that name them.
+#' @keywords internal
+#' @noRd
+r8_classes_named <- function(key) .Call(wrap__r8_classes_named, key)
+
 #' The impl of `R8::From` of the first of several sources that has one.
 #'
 #' @param target Character: The qualified name of the type to convert to.

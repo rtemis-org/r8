@@ -913,7 +913,8 @@ r8method <- function(...) {
       r8_fail(
         "generic_method_missing",
         method = attr(generic, "r8_method"),
-        positions = positions
+        positions = positions,
+        classes = r8_classes_named(key)
       )
     }
     attr(fn, "r8_provider") <- NULL
@@ -932,7 +933,8 @@ r8method <- function(...) {
       r8_fail(
         "from_impl_missing",
         target = target,
-        sources = from[["source"]]
+        sources = from[["source"]],
+        classes = r8_classes_named(key)
       )
     }
     attr(fn, "r8_provider") <- NULL

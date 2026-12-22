@@ -646,6 +646,37 @@ test_that("an S7 class is a host class of the system s7", {
   )
 })
 
+test_that("r8method() and r8next_impl() name a class with its package, and the refusal states the classes of its name", {
+  declare_in("hck1", {
+    describe <- generic("describe", params(x))
+    refusal <- function(code) {
+      class <- paste0("r8_error_", code)
+      e <- expect_error(r8method(describe, "hcframe"), class = class)
+      conditionMessage(e)
+    }
+    # No impl on a class of the name.
+    expect_no_match(refusal("generic_method_missing"), "host_class")
+    p <- host_class("hcframe", package = "hckp")
+    implement(describe, p) <- function(x) "p"
+    expect_identical(r8method(describe, p)(1), "p")
+    named <- "host_class(\"hcframe\", package = \"hckp\")"
+    expect_match(refusal("generic_method_missing"), named, fixed = TRUE)
+    # Two packages: each function is kept, and the refusal names both.
+    q <- host_class("hcframe", package = "hckq")
+    implement(describe, q) <- function(x) "q"
+    expect_identical(r8method(describe, p)(1), "p")
+    expect_identical(r8method(describe, q)(1), "q")
+    both <- paste0(named, ", host_class(\"hcframe\", package = \"hckq\")")
+    expect_match(refusal("generic_method_missing"), both, fixed = TRUE)
+    implement(describe, "hcchild") <- function(x) r8next_impl("hcframe")
+    e <- expect_error(
+      describe(structure(1, class = c("hcchild", "hcframe"))),
+      class = "r8_error_impl_missing"
+    )
+    expect_match(conditionMessage(e), both, fixed = TRUE)
+  })
+})
+
 test_that("r8next_impl() continues an impl on a class whose name holds a comma", {
   declare_in("hck2", {
     pair <- generic("pair", params(x, y), dispatch = c("x", "y"))

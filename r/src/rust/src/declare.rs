@@ -579,6 +579,20 @@ fn r8_impl_key(trait_name: crate::utf8::Utf8, types: Robj) -> Result<String> {
     Ok(key.text())
 }
 
+/// The declared classes of the name of a class of a key, for the refusal of
+/// a key that no impl has.
+///
+/// @param key Character: The text of the impl's key.
+/// @return Character: The calls of `host_class()` that name them.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_classes_named(key: crate::utf8::Utf8) -> Result<Vec<String>> {
+    use rtemis_r8::problem::Syntax;
+    let found = snapshot()?.classes_named(&impl_key(&key)?);
+    Ok(found.iter().map(|c| RSyntax.call(c)).collect())
+}
+
 /// The impl of `R8::From` of the first of several sources that has one.
 ///
 /// @param target Character: The qualified name of the type to convert to.
@@ -1551,6 +1565,7 @@ extendr_module! {
     fn r8_method_missing_refusal;
     fn r8_position_of_field_type;
     fn r8_impl_key;
+    fn r8_classes_named;
     fn r8_from_key;
     fn r8_key_positions;
     fn r8_base_keys;

@@ -9,6 +9,14 @@ use super::{Fact, FactError, FactSource, Source, messages, string_literal};
 use crate::diagnostic::call::{call, elided, type_object, variable};
 use crate::problem::Syntax;
 
+/// The clause of a refusal that names the declared classes of the name given.
+fn of_classes(classes: &Option<Vec<String>>) -> String {
+    match classes.as_deref() {
+        None | Some([]) => String::new(),
+        Some(c) => format!("; for a class of that name, it has {}", c.join(", ")),
+    }
+}
+
 messages! {
     /// A name is not an item of an enum type of items.
     UnknownItem = "unknown_item" {
@@ -143,11 +151,15 @@ messages! {
         method: String,
         /// The types or classes of the dispatched positions.
         positions: Vec<String>,
+        /// The calls of `host_class()` of the declared classes of the same
+        /// name ([`crate::compiled::Snapshot::classes_named`]).
+        classes: Option<Vec<String>>,
     }
     |m, s| format!(
-        "`{}` has no method for ({}).",
+        "`{}` has no method for ({}){}.",
         m.method,
-        m.positions.join(", ")
+        m.positions.join(", "),
+        of_classes(&m.classes)
     );
 
     /// A trait has no impl for the types of a call.
@@ -156,11 +168,15 @@ messages! {
         trait_name: String,
         /// The types or classes of the dispatched positions.
         positions: Vec<String>,
+        /// The calls of `host_class()` of the declared classes of the same
+        /// name ([`crate::compiled::Snapshot::classes_named`]).
+        classes: Option<Vec<String>>,
     }
     |m, s| format!(
-        "`{}` has no impl for ({}).",
+        "`{}` has no impl for ({}){}.",
         m.trait_name,
-        m.positions.join(", ")
+        m.positions.join(", "),
+        of_classes(&m.classes)
     );
 
     /// An impl found for a call does not apply to one of its arguments.
@@ -188,13 +204,17 @@ messages! {
         target: String,
         /// The source's types or classes.
         sources: Vec<String>,
+        /// The calls of `host_class()` of the declared classes of the same
+        /// name ([`crate::compiled::Snapshot::classes_named`]).
+        classes: Option<Vec<String>>,
     }
     |m, s| {
         let sources: Vec<String> = m.sources.iter().map(|x| string_literal(s, x)).collect();
         format!(
-            "`{}` has no From impl for {}.",
+            "`{}` has no From impl for {}{}.",
             m.target,
-            sources.join(", ")
+            sources.join(", "),
+            of_classes(&m.classes)
         )
     };
 

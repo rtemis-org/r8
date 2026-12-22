@@ -98,6 +98,16 @@ impl Fact for Option<String> {
     }
 }
 
+/// Strings that a host gives where it has them: `None` for an absent fact.
+impl Fact for Option<Vec<String>> {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        match src.strings(name) {
+            Err(e) if e.problem == FactProblem::Missing => Ok(None),
+            found => found.map(Some),
+        }
+    }
+}
+
 impl Fact for Vec<Option<String>> {
     fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
         src.optional_strings(name)

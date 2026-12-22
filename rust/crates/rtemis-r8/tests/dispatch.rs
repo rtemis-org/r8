@@ -610,3 +610,31 @@ fn a_declared_method_is_that_of_the_impl_itself() {
     // A descendant's key names no impl.
     assert!(!find(&i, &ImplKey::from(&imp("core::A1", "core::B"))));
 }
+
+#[test]
+fn a_key_without_an_impl_gives_the_declared_classes_of_its_name() {
+    use rtemis_r8::diagnostic::call::{CallExpr, call};
+    let r = registry();
+    for (target, other) in [
+        ("class:p/frame", "core::B"),
+        ("class:q/frame", "core::B"),
+        // Another name, and another type in the second position.
+        ("class:p/track", "core::B"),
+        ("class:s/frame", "core::B1"),
+    ] {
+        let out = r.declare_impl(&name("core"), imp(target, other)).unwrap();
+        assert!(codes(&out).is_empty(), "{:?}", out.problems);
+    }
+    let docs = r.snapshot();
+    let named = |target: &str| docs.classes_named(&ImplKey::from(&imp(target, "core::B")));
+    let text = |s: &str| CallExpr::Text(s.to_string());
+    let class = |package: &str| {
+        let arguments = [("", text("frame")), ("package", text(package))];
+        call("R8::host_class", &arguments)
+    };
+    assert_eq!(named("class:frame"), [class("p"), class("q")]);
+    // A package that no impl has, and names that no class has.
+    assert_eq!(named("class:z/frame"), [class("p"), class("q")]);
+    assert!(named("class:other").is_empty());
+    assert!(named("core::A").is_empty());
+}

@@ -7,9 +7,10 @@
 //! spec: R8/class-system#multiple-dispatch
 
 use crate::compiled::Snapshot;
+use crate::diagnostic::call::{CallExpr, call};
 use crate::diagnostic::dispatch::{FROM, TABULAR, TO_RAVEN};
 use crate::ir::dispatch::{Arg, RAVEN, Selection, meet, most_specific, positions, ranks};
-use crate::ir::{ImplDef, ImplKey, ImplMethod, MethodDef, TraitDef, TypeDef, TypeRef};
+use crate::ir::{ClassSystem, ImplDef, ImplKey, ImplMethod, MethodDef, TraitDef, TypeDef, TypeRef};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 
@@ -207,6 +208,29 @@ impl<'s> Ranked<'s> {
     }
 }
 
+/// The call of `host_class()` that names the class `t`; `None` for another
+/// type.
+fn host_class(t: &TypeRef) -> Option<CallExpr> {
+    let TypeRef::HostClass {
+        package,
+        class,
+        system,
+        ..
+    } = t
+    else {
+        return None;
+    };
+    let text = |s: &str| CallExpr::Text(s.to_string());
+    let mut arguments = vec![("", text(class))];
+    if !package.is_empty() {
+        arguments.push(("package", text(package)));
+    }
+    if matches!(system, ClassSystem::S4 | ClassSystem::S7) {
+        arguments.push(("system", text(system.name())));
+    }
+    Some(call("R8::host_class", &arguments))
+}
+
 /// What provides `method` for the values that `imp` serves: `imp` where it
 /// defines the method, and otherwise the default implementation; `None` where
 /// the method has none.
@@ -394,6 +418,35 @@ impl Snapshot {
         self.trait_impls(&key.r#trait)
             .find(|(_, i)| key.names(i))
             .and_then(|(_, i)| i.methods.iter().find(|m| m.name().as_str() == method))
+    }
+
+    /// `key -> calls of host_class()`: the classes, of the positions of the
+    /// impls of the key's trait, that differ from the key's in their package
+    /// or class system alone, for the refusal of a key that no impl has.
+    /// spec: R8/class-system#host-classes
+    pub fn classes_named(&self, key: &ImplKey) -> Vec<CallExpr> {
+        let class_of = |t: &TypeRef| match t {
+            TypeRef::HostClass { class, .. } => Some(class.clone()),
+            _ => None,
+        };
+        let mut out = Vec::new();
+        for (_, i) in self.trait_impls(&key.r#trait) {
+            let found = ImplKey::from(i);
+            let pairs: Vec<_> = found.types().zip(key.types()).collect();
+            if found.type_args.len() != key.type_args.len()
+                || !pairs
+                    .iter()
+                    .all(|(a, b)| a == b || class_of(a).is_some_and(|c| Some(c) == class_of(b)))
+            {
+                continue;
+            }
+            for (a, _) in pairs.iter().filter(|(a, b)| a != b) {
+                if let Some(c) = host_class(a).filter(|c| !out.contains(c)) {
+                    out.push(c);
+                }
+            }
+        }
+        out
     }
 
     /// `(target, arg) -> the impl of R8::From`: the impl that converts a value
