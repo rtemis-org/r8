@@ -26,6 +26,12 @@ again and makes its types, traits, and impls available. Registering a
 package again replaces its declarations.
 }
 \details{
+\code{r8register()} is the last call of \code{.onLoad()}. A registration that signals
+an error, or a warning that a handler turns into one, brings back what R8
+held before it: no declaration for a package's first registration, and the
+declarations, methods, and compiled code of the earlier one otherwise. An
+error that \code{.onLoad()} raises after the call leaves the new registration.
+
 A package with compiled exports, the types and the methods of its Rust code,
 registers them after its R declarations. Every type of the exports has an R declaration with the same
 declaration hash, the type of every codec is declared with

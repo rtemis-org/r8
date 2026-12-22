@@ -13,6 +13,11 @@
 # (`clear_compiled_functions()`).
 .r8_compiled_ptrs <- new.env(parent = emptyenv())
 
+# While a package registers, `methods`: the S3 methods that the end of its
+# registration registers with R (`register_class_s3()`), each a list of the
+# arguments of `registerS3method()`. A registration within it holds its own.
+.r8_loading <- new.env(parent = emptyenv())
+
 # The packages whose `onUnload` hook clears their pointers.
 .r8_unload_hooks <- new.env(parent = emptyenv())
 
@@ -26,6 +31,12 @@
 #' `.onLoad()`, registers them in the session: it checks each declaration
 #' again and makes its types, traits, and impls available. Registering a
 #' package again replaces its declarations.
+#'
+#' `r8register()` is the last call of `.onLoad()`. A registration that signals
+#' an error, or a warning that a handler turns into one, brings back what R8
+#' held before it: no declaration for a package's first registration, and the
+#' declarations, methods, and compiled code of the earlier one otherwise. An
+#' error that `.onLoad()` raises after the call leaves the new registration.
 #'
 #' A package with compiled exports, the types and the methods of its Rust code,
 #' registers them after its R declarations. Every type of the exports has an R declaration with the same
@@ -145,14 +156,19 @@ register_package <- function(ns, warn = TRUE) {
   exports <- register_exports(pkg, entries)
   clear_variants()
   check_namespaces(pkg)
-  suspendInterrupts({
-    done <- TRUE
-    end_load(load)
-  })
+  # A handler may turn a warning into an error, which the load's failure
+  # follows.
   if (warn) {
     stale_elsewhere(pkg)
     warn_changed_types(exports[["changed"]], pkg)
   }
+  # R takes no S3 method back, so the methods register once nothing is left
+  # that refuses the package.
+  suspendInterrupts({
+    publish_s3_methods()
+    done <- TRUE
+    end_load(load)
+  })
   length(entries) + exports[["n"]]
 } # /R8::register_package
 
@@ -186,12 +202,14 @@ load_tables <- function() {
 #' the binding, which holds the registry and what the registration replaces of
 #' the package's compiled code (`r8_load_begin()`). The pointers of the
 #' package's earlier compiled methods leave their table uncleared, so that the
-#' table holds the pointers that the registration makes.
+#' table holds the pointers that the registration makes. The S3 methods to
+#' register start empty.
 #'
 #' @param pkg Character: The package.
 #'
 #' @return List, for `end_load()` or `fail_load()`: `package`; `tables`, the
-#'   copies; `ptrs`, the earlier pointers; and `token`, the binding's.
+#'   copies; `ptrs`, the earlier pointers; `methods`, the S3 methods that a
+#'   registration around this one holds; and `token`, the binding's.
 #'
 #' @keywords internal
 #' @noRd
@@ -200,13 +218,56 @@ begin_load <- function(pkg) {
     package = pkg,
     tables = lapply(load_tables(), as.list, all.names = TRUE),
     ptrs = .r8_compiled_ptrs[[pkg]],
+    methods = .r8_loading[["methods"]],
     token = r8_load_begin(pkg)
   )
   if (!is.null(load[["ptrs"]])) {
     rm(list = pkg, envir = .r8_compiled_ptrs)
   }
+  assign("methods", list(), envir = .r8_loading)
   load
 } # /R8::begin_load
+
+
+# %% register_class_s3 ----
+#' Register an S3 method with R, or hold it until the package has registered
+#'
+#' @param name Character: The generic's name.
+#' @param class Character: The class.
+#' @param fn Function: The method.
+#' @param envir Environment: Where the generic's name is found.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+register_class_s3 <- function(name, class, fn, envir) {
+  held <- .r8_loading[["methods"]]
+  if (is.null(held)) {
+    registerS3method(name, class, fn, envir = envir)
+  } else {
+    # R's error of a generic that the environment lacks, before the end.
+    get(name, envir = envir)
+    held[[length(held) + 1L]] <- list(name, class, fn, envir)
+    assign("methods", held, envir = .r8_loading)
+  }
+  invisible(NULL)
+} # /R8::register_class_s3
+
+
+# %% publish_s3_methods ----
+#' Register with R the S3 methods that a package's registration holds
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+publish_s3_methods <- function() {
+  for (m in .r8_loading[["methods"]]) {
+    do.call(registerS3method, m, quote = TRUE)
+  }
+  invisible(NULL)
+} # /R8::publish_s3_methods
 
 
 # %% end_load ----
@@ -222,6 +283,7 @@ begin_load <- function(pkg) {
 #' @keywords internal
 #' @noRd
 end_load <- function(load) {
+  assign("methods", load[["methods"]], envir = .r8_loading)
   if (unwrap(r8_load_end(load[["token"]]))) {
     r8_clear_external_ptrs(as.list(load[["ptrs"]]))
   }
@@ -245,6 +307,7 @@ end_load <- function(load) {
 #' @keywords internal
 #' @noRd
 fail_load <- function(load) {
+  assign("methods", load[["methods"]], envir = .r8_loading)
   ended <- unwrap(r8_load_fail(load[["token"]]))
   for (p in c(load[["package"]], ended)) {
     r8_clear_external_ptrs(as.list(.r8_compiled_ptrs[[p]]))

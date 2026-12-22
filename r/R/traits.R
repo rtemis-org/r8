@@ -2023,7 +2023,7 @@ register_class_method <- function(t, m, key, fn) {
     fn <- checked_s3_method(fn)
   }
   attr(fn, "r8_provider") <- provider
-  registerS3method(m, s3_class, fn, envir = s3_envir(t[["generics"]][[m]]))
+  register_class_s3(m, s3_class, fn, envir = s3_envir(t[["generics"]][[m]]))
   invisible(NULL)
 } # /R8::register_class_method
 

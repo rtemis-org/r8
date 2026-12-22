@@ -828,7 +828,7 @@ register_s3_method <- function(entry) {
   }
   fn <- checked_s3_method(fn)
   if (nzchar(entry[["package"]])) {
-    registerS3method(
+    register_class_s3(
       entry[["name"]],
       entry[["type_name"]],
       fn,
