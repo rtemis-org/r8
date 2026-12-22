@@ -533,7 +533,7 @@ fn start_name(a: &Applied, lookup: &dyn TypeLookup) -> String {
 /// The problems of the struct `s`, named `name` and declared at `path`: each
 /// rule that reads no required field and that the record of the defaults
 /// of `s`'s fields, filled at every depth (`Literal::defaults_of()`),
-/// violates, so that every
+/// violates, or over which its evaluation fails, so that every
 /// construction that leaves those fields to their defaults fails
 /// (`default_violates_rule`, at `{path}/rules/{i}`). A rule that reads a
 /// required field is checked at each construction alone. A rule whose
@@ -576,7 +576,8 @@ pub fn check_defaults(
         .collect()
 }
 
-/// A rule that a declaration's defaults violate, found by
+/// A rule that a declaration's defaults violate, or over which its evaluation
+/// fails, found by
 /// [`rules_over_defaults`].
 pub(crate) struct DefaultViolation {
     /// The rule's position among the declaration's rules.
@@ -585,18 +586,22 @@ pub(crate) struct DefaultViolation {
     pub read: Vec<String>,
     /// The violation as the start of a sentence: "the defaults violate rule
     /// 0 at n = 0", with the rule's ID for its position and its description in
-    /// parentheses, where it has them.
+    /// parentheses, where it has them; or, where the evaluation fails, "rule 0
+    /// does not evaluate over the defaults at n = 0, since `/` divides by
+    /// zero".
     pub sentence: String,
 }
 
 /// The rules among `rules`, over the fields `scope`, that read none of the
-/// names `unset` and that the record `record` violates: the check of a
+/// names `unset` and that the record `record` violates, or over which their
+/// evaluation fails, as it fails at every use that leaves the defaults: the
+/// check of a
 /// declaration's defaults, for the fields of a struct and the parameters of
 /// a function or a method, read through `record`. The record holds the
 /// defaults, filled; a name in
 /// `unset` has no constant default, so a rule that reads it is checked at
-/// each use alone. A rule that does not compile, or whose evaluation fails,
-/// is left to the declaration's other checks and to each use.
+/// each use alone. A rule that does not compile is left to the declaration's
+/// other checks.
 pub(crate) fn rules_over_defaults<'a, A: crate::access::Access<'a>>(
     rules: &[RuleDef],
     scope: &[FieldDef],
@@ -605,7 +610,7 @@ pub(crate) fn rules_over_defaults<'a, A: crate::access::Access<'a>>(
     lookup: &dyn TypeLookup,
 ) -> Vec<DefaultViolation> {
     use crate::problem::Syntax;
-    use crate::rules::{CompiledRule, Outcome};
+    use crate::rules::{CompiledRule, Outcome, Shown};
     let mut out = Vec::new();
     for (index, r) in rules.iter().enumerate() {
         let Ok(rule) = CompiledRule::compile(r, scope, lookup) else {
@@ -614,13 +619,19 @@ pub(crate) fn rules_over_defaults<'a, A: crate::access::Access<'a>>(
         if unset.iter().any(|n| rule.reads_field(n)) {
             continue;
         }
-        let Ok(Outcome::Violated { paths, .. }) = rule.check_access(view, scope, lookup) else {
-            continue;
+        let (paths, mut failed) = match rule.check_access(view, scope, lookup) {
+            Ok(Outcome::Holds) => continue,
+            Ok(Outcome::Violated { paths, .. }) => (paths, None),
+            Err(e) => (Vec::new(), Some(e)),
         };
         let at = paths.first().map_or(&[][..], Vec::as_slice);
-        let values: Vec<String> = rule
-            .diagnose_access(view, scope, lookup, at)
-            .fields
+        let fields = rule.diagnose_access(view, scope, lookup, at).fields;
+        if let Some(e) = &mut failed
+            && fields.iter().any(|(_, x)| *x == Shown::Sensitive)
+        {
+            e.withhold();
+        }
+        let values: Vec<String> = fields
             .iter()
             .map(|(segments, shown)| {
                 let p = crate::problem::pointer(segments);
@@ -634,12 +645,20 @@ pub(crate) fn rules_over_defaults<'a, A: crate::access::Access<'a>>(
         let label =
             r.id.as_ref()
                 .map_or_else(|| index.to_string(), |id| format!("`{id}`"));
-        let mut sentence = format!("the defaults violate rule {label}");
-        if let Some(d) = r.description.as_deref().filter(|d| !d.is_empty()) {
-            sentence.push_str(&format!(" ({d})"));
-        }
+        let described = match r.description.as_deref().filter(|d| !d.is_empty()) {
+            Some(d) => format!("{label} ({d})"),
+            None => label,
+        };
+        let mut sentence = match &failed {
+            None => format!("the defaults violate rule {described}"),
+            Some(_) => format!("rule {described} does not evaluate over the defaults"),
+        };
         if !values.is_empty() {
             sentence.push_str(&format!(" at {}", values.join(", ")));
+        }
+        if let Some(e) = failed {
+            let cause = e.sentence(&crate::problem::Neutral);
+            sentence.push_str(&format!(", since {cause}"));
         }
         out.push(DefaultViolation {
             index,

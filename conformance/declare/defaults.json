@@ -399,6 +399,68 @@
       }
     },
     {
+      "id": "rule-not-evaluated-over-defaults",
+      "description": "A rule whose evaluation over the defaults fails, the mean of no number, as it fails at every call that omits the argument.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "f",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "double"
+                  }
+                }
+              },
+              {
+                "name": "w",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "double"
+                  }
+                },
+                "default": []
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  ">": [
+                    {
+                      "mean": [
+                        {
+                          "val": [
+                            "w"
+                          ]
+                        }
+                      ]
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "default_violates_rule",
+            "path": "/functions/0/rules/0"
+          }
+        ]
+      }
+    },
+    {
       "id": "rules-checked-at-calls",
       "description": "Rules that each call checks alone: a rule that reads a required parameter, one that reads a default that the function decides, and one that holds over the defaults, of which the missing value of an atomic option is one.",
       "op": "declare",
@@ -693,6 +755,67 @@
           {
             "code": "default_violates_rule",
             "path": "/types/0/rules/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "struct-rule-not-evaluated-over-defaults",
+      "description": "A rule of a struct whose evaluation over the defaults fails is refused at the declaration.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Range",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "w",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "double"
+                  }
+                },
+                "default": []
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  ">": [
+                    {
+                      "mean": [
+                        {
+                          "val": [
+                            "w"
+                          ]
+                        }
+                      ]
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "default_violates_rule",
+            "path": "/types/0/rules/0"
           }
         ]
       }

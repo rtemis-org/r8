@@ -507,9 +507,9 @@ pub(crate) fn rule_record<'a>(
 
 /// The problems of the rules `rules` over the parameters `params` of a
 /// function or a method, declared at `path`, that read only parameters
-/// with a constant default and that those defaults violate, so that every
-/// call that omits the arguments fails (`default_violates_rule`, at
-/// `{path}/rules/{i}`). The record of the defaults holds each constant
+/// with a constant default and that those defaults violate, or that do not
+/// evaluate over them, so that every call that omits the arguments fails
+/// (`default_violates_rule`, at `{path}/rules/{i}`). The record of the defaults holds each constant
 /// default, filled at every depth (`Literal::fill_defaults()`), in declared
 /// order, as a call that gives no argument reads it. A rule that reads a
 /// required parameter, or one whose default the function decides or is

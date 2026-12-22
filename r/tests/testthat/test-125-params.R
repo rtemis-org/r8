@@ -402,6 +402,15 @@ test_that("a rule over constant defaults is checked at the declaration", {
     ),
     "/rules/0"
   )
+  # A rule that does not evaluate over the defaults: the mean of no number.
+  refused(
+    new_function(
+      "f5",
+      function(w = arg(type_vec(type_double()), numeric())) w,
+      rules = list(rule(mean(w) > 0))
+    ),
+    "/rules/0"
+  )
   # A struct with a required field: its rule over the other fields.
   refused(
     new_struct(
