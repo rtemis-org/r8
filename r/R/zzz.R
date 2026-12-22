@@ -638,38 +638,6 @@ print.r8_converter <- function(x, ...) {
 } # /R8::print.r8_converter
 
 
-# %% declare_conversion ----
-#' Declare a conversion through a converter
-#'
-#' `implement(converter, source) <- fn` lowers to `impl(From(source),
-#' Target, methods = list(from = fn))`.
-#'
-#' @param converter A function of class `r8_converter`.
-#' @param source An R8 type object, or Character: a class name.
-#' @param fn Function: The conversion, of one argument `x`.
-#' @param env Environment: The declaring environment.
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-declare_conversion <- function(converter, source, fn, env) {
-  target <- converter_target(converter)
-  if (!is_position(source)) {
-    r8_fail(
-      "converter_source_invalid",
-      name = attr(target, "r8_name")
-    )
-  }
-  check_method_formals(
-    fn,
-    "x",
-    paste0("r8converter(", sub("^.*::", "", attr(target, "r8_name")), ")")
-  )
-  impl_declare(From(source), target, list(from = fn), NULL, env)
-} # /R8::declare_conversion
-
-
 # %% @.r8_struct_type ----
 #' Items of a struct type
 #'
@@ -942,7 +910,7 @@ STANDARD_TRAITS <- quote({
     ),
     envir = ns
   )
-  declare_tabular(ns)
+  declare_tabular()
   declare_report()
   declare_file_report()
   declare_columns()

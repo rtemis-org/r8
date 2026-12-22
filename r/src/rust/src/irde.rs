@@ -92,25 +92,14 @@ pub(crate) fn from_r<T: de::DeserializeOwned>(x: SEXP) -> Result<T, Error> {
     rtemis_r8::semi_structured::in_host_form(|| T::deserialize(De { x, elt: None, path }))
 }
 
-/// Reads a declaration from the R object `x`: its form
-/// (`rtemis_r8::ir::json::forms`), then each default as a literal of its
-/// type, against `lookup`, such as the registry's snapshot, and each rule's
-/// expressions by `rtemis_r8::rules::read`. A default that is no value of its
-/// type is an error that names its path.
-/// spec: R8/class-system#ir-document
-pub(crate) fn declaration_from_r<T: Mirrored>(
-    x: SEXP,
-    lookup: &dyn TypeLookup,
-) -> Result<T, Error> {
-    declaration_or_problems(x, lookup)
-        .map_err(|ps| Error(rtemis_r8::ir::ReadError::Declaration(ps).to_string()))
-}
-
-/// [`declaration_from_r`], with the problems of the read, each a
+/// `R object, lookup -> declaration, or its problems`: reads the form of the
+/// declaration `x` (`rtemis_r8::ir::json::forms`), then each default as a
+/// literal of its type, against `lookup`, such as the registry's snapshot, and
+/// each rule's expressions by `rtemis_r8::rules::read`. Each problem is a
 /// `rtemis_r8::ir::DeclError` with its code at its JSON Pointer, which the
 /// declaration's check reports with its own: those of its defaults and its
 /// rules, and `declaration_not_read` for a structure that is no form of the IR.
-/// spec: R8/class-system#rules
+/// spec: R8/class-system#ir-document, R8/class-system#rules
 pub(crate) fn declaration_or_problems<T: Mirrored>(
     x: SEXP,
     lookup: &dyn TypeLookup,

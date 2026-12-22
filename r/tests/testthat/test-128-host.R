@@ -983,7 +983,11 @@ stated <- function(expr) {
   }
   text <- function(p, key) {
     parts <- c(p[["system"]], p[["package"]], p[["class"]])
-    if (is.null(p[["system"]])) key else paste(parts[nzchar(parts)], collapse = " ")
+    if (is.null(p[["system"]])) {
+      key
+    } else {
+      paste(parts[nzchar(parts)], collapse = " ")
+    }
   }
   if (inherits(x, "r8_host_class")) {
     return(text(unclass(x)))

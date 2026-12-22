@@ -459,22 +459,6 @@ host_key_class <- function(key) {
 } # /R8::host_key_class
 
 
-# %% tuple_ir ----
-#' The `target` and `type_args` of an impl's IR from its positions
-#'
-#' @param positions Character: Position keys, from `impl_tuple()`, which
-#'   carries each position's IR as the attribute `ir`.
-#'
-#' @return List: `target` and `type_args`.
-#'
-#' @keywords internal
-#' @noRd
-tuple_ir <- function(positions) {
-  pos <- attr(positions, "ir")
-  list(target = pos[[1L]], type_args = pos[-1L])
-} # /R8::tuple_ir
-
-
 # %% dispatch_key ----
 #' The key of a value in a dispatch index
 #'

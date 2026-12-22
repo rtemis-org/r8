@@ -752,72 +752,53 @@ known_function <- function(f) {
 `implement<-` <- function(..., return_type = NULL, value) {
   # The dots come first, so that R matches an argument named by a prefix of
   # another formal, such as `g`, as a position.
-  types <- list(...)
-  if (length(types) == 0L) {
-    classify_generic(NULL)
-  }
-  generic <- types[[1L]]
-  types <- types[-1L]
-  if (!any(nzchar(names(types)))) {
-    names(types) <- NULL
-  }
+  given <- list(...)
   env <- parent.frame()
-  if (!is.null(return_type) && !inherits(generic, "r8_generic")) {
-    r8_fail(
-      "method_return_type",
-      converter = inherits(generic, "r8_converter")
-    )
-  }
-  if (inherits(generic, "r8_converter")) {
-    if (length(types) != 1L) {
-      r8_fail("converter_source_count")
+  call <- implement_call(given, return_type, value, env)
+  declared <- unwrap(r8_implement(call))
+  generic <- given[[1L]]
+  types <- given[-1L]
+  switch(
+    declared[["kind"]],
+    conversion = {
+      target <- converter_target(generic)
+      name <- sub("^.*::", "", attr(target, "r8_name"))
+      # The impl `impl(From(source), target = Target)`.
+      declare_impl(
+        list(name = "R8::From", source_given = observed_position(types[[1L]])),
+        function() {
+          list(
+            converter = observed_position(target),
+            label = paste0("r8converter(", name, ")")
+          )
+        },
+        list(from = value),
+        NULL,
+        env
+      )
+    },
+    trait = {
+      if (!is.null(return_type)) {
+        value <- impl_method(value, return_type)
+      }
+      declare_impl(
+        unclass(.r8_traits[[declared[["trait_name"]]]]),
+        function() list(types = lapply(types, observed_position)),
+        stats::setNames(list(value), declared[["method"]]),
+        NULL,
+        env,
+        merge = TRUE
+      )
+    },
+    s3 = {
+      target <- c(declared[c("name", "package")], fn = generic)
+      declare_s3_method(target, types[[1L]], value, env)
     }
-    declare_conversion(generic, types[[1L]], value, env)
-    return(generic)
-  }
-  single <- length(types) == 1L && is.null(names(types))
-  if (single && is.null(types[[1L]])) {
-    impl_tuple(list(NULL), "x", "")
-  }
-  if (single && !is_position(types[[1L]])) {
-    r8_fail("implement_type_invalid")
-  }
-  host <- single && !inherits(types[[1L]], "r8_type")
-  if (!single && !inherits(generic, "r8_generic")) {
-    r8_fail("s3_method_types")
-  }
-  type <- if (single) types[[1L]] else types
-  type_name <- if (single && !host) attr(type, "r8_name")
-  target <- classify_generic(generic, type_name)
-  if (host && !identical(target[["kind"]], "trait")) {
-    r8_fail(
-      "method_other_system",
-      package = target[["package"]],
-      name = target[["name"]]
-    )
-  }
-  if (identical(target[["kind"]], "s3")) {
-    declare_s3_method(target, type, value, env)
-    return(generic)
-  }
-  t <- unclass(target[["trait"]])
-  m <- target[["method"]]
-  if (!is.null(return_type)) {
-    value <- impl_method(value, return_type)
-  }
-  impl_declare(
-    target[["trait"]],
-    type,
-    stats::setNames(list(value), m),
-    NULL,
-    env,
-    dispatch = attr(generic, "r8_dispatch"),
-    merge = TRUE
   )
-  if (identical(t[["name"]], "R8::Print")) {
+  if (identical(declared[["trait_name"]], "R8::Print")) {
     r8_note(
       "info_print_implemented",
-      type_name = type_name,
+      type_name = attr(types[[1L]], "r8_name"),
       `function` = "R8::implement"
     )
   }

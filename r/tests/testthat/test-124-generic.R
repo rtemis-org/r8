@@ -692,10 +692,10 @@ test_that("the core refuses a call of implement() as R's code does", {
       list(TYPE = A, CALL = call)
     )
   })
-  expect_refused_alike("coreimpl2", c(calls, others))
+  expect_refused("coreimpl2", c(calls, others))
   # A method that is no function, for a generic that states no formals, and
   # two types for an object that is no generic.
-  by_core <- lapply(
+  others_refused <- lapply(
     alist(
       method_not_function = {
         g <- `[`
@@ -720,8 +720,8 @@ test_that("the core refuses a call of implement() as R's code does", {
       )
     }
   )
-  expect_refused("coreimpl2", by_core, built_in_core)
+  expect_refused("coreimpl2", others_refused)
   # A method for the type of another namespace.
   names(calls)[[6L]] <- "s3_method_orphan"
-  expect_refused_alike("coreimpl3", calls[6L])
+  expect_refused("coreimpl3", calls[6L])
 })

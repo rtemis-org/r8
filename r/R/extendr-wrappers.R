@@ -646,15 +646,6 @@ r8_registry_release <- function(token) .Call(wrap__r8_registry_release, token)
 #' @noRd
 r8_trait_record <- function(name) .Call(wrap__r8_trait_record, name)
 
-#' The declaration record of an impl, read from the R lists `impl()` builds.
-#'
-#' @param ir List: The impl's declaration.
-#' @param namespace Character: The namespace of the declaring code.
-#' @return Raw: The record.
-#' @keywords internal
-#' @noRd
-r8_impl_record <- function(ir, namespace) .Call(wrap__r8_impl_record, ir, namespace)
-
 #' The declaration of a registered trait as R lists (`irser`).
 #'
 #' @param name Character: The qualified name, `namespace::Trait`.
@@ -1062,16 +1053,6 @@ r8_rules_of <- function(kind, name, member) .Call(wrap__r8_rules_of, kind, name,
 #' @keywords internal
 #' @noRd
 r8_field_type_rules <- function(type) .Call(wrap__r8_field_type_rules, type)
-
-#' Registers an impl in its namespace; an impl of the same trait for the same
-#' type replaces it.
-#'
-#' @param ir List: The impl's declaration, as `impl()` builds it.
-#' @param namespace Character: The namespace of the declaring code.
-#' @return NULL; or the `r8_refused` list of the registry's refusal.
-#' @keywords internal
-#' @noRd
-r8_declare_impl <- function(ir, namespace) .Call(wrap__r8_declare_impl, ir, namespace)
 
 #' Checks a type declaration in its namespace and registers it.
 #'

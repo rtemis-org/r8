@@ -475,25 +475,9 @@ fn r8_field_type_rules(r#type: Robj) -> Result<Robj> {
     }
 }
 
-/// Registers an impl in its namespace; an impl of the same trait for the same
-/// type replaces it.
-///
-/// @param ir List: The impl's declaration, as `impl()` builds it.
-/// @param namespace Character: The namespace of the declaring code.
-/// @return NULL; or the `r8_refused` list of the registry's refusal.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_declare_impl(ir: Robj, namespace: crate::utf8::Utf8) -> Result<Robj> {
-    let namespace: &str = &namespace;
-    let def: rtemis_r8::ir::ImplDef =
-        crate::irde::declaration_from_r(unsafe { ir.get() }, &*registry().snapshot())
-            .map_err(|e| fail(format!("the impl does not read: {e}")))?;
-    Ok(declare_impl(def, namespace)?.map_or_else(Robj::from, |()| ().into()))
-}
-
-/// Registers the impl `def` in its namespace, as `r8_declare_impl()` does;
-/// an impl whose trait's tag values it makes ambiguous is an error.
+/// Registers the impl `def` of compiled functions in its namespace, in which it
+/// replaces an impl of the same trait for the same type; a problem of the
+/// declaration, such as an ambiguous tag value of its trait, is an error.
 pub(crate) fn declare_impl(def: rtemis_r8::ir::ImplDef, namespace: &str) -> Registered<()> {
     let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
     let out = ok_or_return!(registry().declare_impl(&ns, def), |e| Err(refused(e)));
@@ -1370,26 +1354,6 @@ fn r8_trait_record(name: crate::utf8::Utf8) -> Result<Robj> {
     ))
 }
 
-/// The declaration record of an impl, read from the R lists `impl()` builds.
-///
-/// @param ir List: The impl's declaration.
-/// @param namespace Character: The namespace of the declaring code.
-/// @return Raw: The record.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_impl_record(ir: Robj, namespace: crate::utf8::Utf8) -> Result<Robj> {
-    let namespace: &str = &namespace;
-    use rtemis_r8::record::{self, DeclarationRef};
-    let def: rtemis_r8::ir::ImplDef =
-        crate::irde::declaration_from_r(unsafe { ir.get() }, &*registry().snapshot())
-            .map_err(|e| fail(format!("the impl does not read: {e}")))?;
-    let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
-    Ok(Robj::from(
-        record::encode([(&ns, DeclarationRef::Impl(&def))]).as_slice(),
-    ))
-}
-
 /// The declaration of a registered trait as R lists (`irser`).
 ///
 /// @param name Character: The qualified name, `namespace::Trait`.
@@ -1617,7 +1581,6 @@ extendr_module! {
     fn r8_registry_restore;
     fn r8_registry_release;
     fn r8_trait_record;
-    fn r8_impl_record;
     fn r8_trait_ir;
     fn r8_is_registered;
     fn r8_declare_records;
@@ -1651,7 +1614,6 @@ extendr_module! {
     fn r8_function_ir;
     fn r8_rules_of;
     fn r8_field_type_rules;
-    fn r8_declare_impl;
     fn r8_declare_type;
     fn r8_stale_types;
     fn r8_type_schema;

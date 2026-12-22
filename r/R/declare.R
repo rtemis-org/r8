@@ -240,10 +240,9 @@ result_columns <- function(columns) {
 #' @param x List: The members.
 #' @param what Character: The argument name.
 #' @param owner Optional Character: The name of the declaration the members
-#'   belong to, as its call gives it, for messages; `NULL` for a variant and an
-#'   impl.
+#'   belong to, as its call gives it, for messages; `NULL` for a variant.
 #' @param owner_kind Character: The kind of the declaration, for messages:
-#'   `"named"`, `"variant"`, or `"impl"`.
+#'   `"named"` or `"variant"`.
 #'
 #' @return `x`, invisibly.
 #'

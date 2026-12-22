@@ -505,13 +505,11 @@ data_frame_columns <- function(x) {
 #' dispatches as a raven after its own type; the impl for `data.frame` applies
 #' to tibbles and data.tables, whose class vectors hold it.
 #'
-#' @param ns Environment: R8's namespace.
-#'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-declare_tabular <- function(ns) {
+declare_tabular <- function() {
   # Each impl defines its own `to_raven`, the provided method of `Tabular`.
   to_raven_of <- function(kind) {
     force(kind)
@@ -538,23 +536,25 @@ declare_tabular <- function(ns) {
       )
     }
   }
-  impl_declare(
+  impl(
     Tabular,
-    Raven,
-    list(columns = function(x) as.list(x), to_raven = to_raven_of("table")),
-    NULL,
-    ns
+    target = Raven,
+    methods = list(
+      columns = function(x) as.list(x),
+      to_raven = to_raven_of("table")
+    )
   )
-  impl_declare(
+  impl(
     Tabular,
-    host_class("data.frame"),
-    list(columns = data_frame_columns, to_raven = to_raven_of("data_frame")),
-    NULL,
-    ns
+    target = "data.frame",
+    methods = list(
+      columns = data_frame_columns,
+      to_raven = to_raven_of("data_frame")
+    )
   )
-  impl_declare(Table, Raven, list(), NULL, ns)
+  impl(Table, target = Raven)
   # A named list of columns converts by `r8convert(x, Raven)`.
-  impl_declare(From("list"), Raven, list(from = raven_of_list), NULL, ns)
+  impl(From("list"), target = Raven, methods = list(from = raven_of_list))
   invisible(NULL)
 } # /R8::declare_tabular
 

@@ -729,11 +729,15 @@ impl_parts <- function(ns) {
   })
 }
 
-test_that("the core declares the impl of a call of impl() as R does", {
+test_that("impl() declares the impl that its call states", {
   fit <- quote(function(x, n) x)
   calls <- list(
-    bquote(impl(One, target = A, methods = list(fit = .(fit)))),
-    bquote(impl(
+    `coreimpls::A: fit` = bquote(impl(
+      One,
+      target = A,
+      methods = list(fit = .(fit))
+    )),
+    `coreimpls::A: label fit` = bquote(impl(
       One,
       target = A,
       methods = list(
@@ -741,46 +745,53 @@ test_that("the core declares the impl of a call of impl() as R does", {
         fit = impl_method(.(fit), return_type = B)
       )
     )),
-    bquote(impl(One, target = "lm", methods = list(fit = .(fit)))),
-    bquote(impl(
+    `"lm": fit` = bquote(impl(
+      One,
+      target = "lm",
+      methods = list(fit = .(fit))
+    )),
+    `"frame": fit` = bquote(impl(
       One,
       target = host_class("frame", package = "pkg"),
       methods = list(fit = .(fit))
     )),
-    bquote(impl(
+    `"dgCMatrix": fit` = bquote(impl(
       One,
       target = host_class("dgCMatrix", package = "Matrix", system = "s4"),
       methods = list(fit = .(fit))
     )),
-    bquote(impl(
+    `vector of double: fit` = bquote(impl(
       One,
       target = type_vec(type_double()),
       methods = list(fit = .(fit))
     )),
-    bquote(impl(One, target = type_matrix(), methods = list(fit = .(fit)))),
-    quote(impl(
+    `matrix: fit` = bquote(impl(
+      One,
+      target = type_matrix(),
+      methods = list(fit = .(fit))
+    )),
+    `coreimpls::A, coreimpls::B: join` = quote(impl(
       Two,
       targets = list(x = A, y = B),
       methods = list(join = function(x, y) 1)
     )),
-    quote(impl(
+    `any, "lm": join` = quote(impl(
       Two,
       targets = list(y = "lm"),
       methods = list(join = function(x, y) 1)
     )),
-    quote(impl(
+    `"lm", coreimpls::A: join` = quote(impl(
       Two,
       targets = list(y = A, x = "lm"),
       methods = list(join = function(x, y) 1)
     )),
     # `summary.lm()` is the class's own method.
-    quote(impl(
+    `"lm": caption has summary` = quote(impl(
       Summ,
       target = "lm",
       methods = list(caption = function(x) "lm")
     )),
-    # R calls the method of its generic, whose default is the method's own.
-    quote(impl(
+    `coreimpls::A: summary caption` = quote(impl(
       Summ,
       target = A,
       methods = list(
@@ -788,50 +799,74 @@ test_that("the core declares the impl of a call of impl() as R does", {
         caption = function(x) "A"
       )
     )),
-    quote(impl(From("lm"), target = A, methods = list(from = function(x) x))),
-    quote(impl(From(A), target = B, methods = list(from = function(x) x))),
-    quote(impl(
+    `coreimpls::A, "lm": from` = quote(impl(
+      From("lm"),
+      target = A,
+      methods = list(from = function(x) x)
+    )),
+    `coreimpls::B, coreimpls::A: from` = quote(impl(
+      From(A),
+      target = B,
+      methods = list(from = function(x) x)
+    )),
+    `coreimpls::A, vector of character: from` = quote(impl(
       From(type_vec(type_character())),
       target = A,
       methods = list(from = function(x) x)
     )),
-    quote(impl(
+    `coreimpls::A, "dgCMatrix": from` = quote(impl(
       From(host_class("dgCMatrix", package = "Matrix", system = "s4")),
       target = A,
       methods = list(from = function(x) x)
     ))
   )
-  expect_impls_alike("coreimpls", impl_parts("coreimpls"), calls)
+  expect_impls("coreimpls", impl_parts("coreimpls"), calls)
 })
 
-test_that("the core declares the impl of a call of implement() as R does", {
+test_that("implement() declares the impl that its call states, with the methods of earlier calls", {
   parts <- impl_parts("coreimpls2")
   parts[["fit"]] <- parts[["One"]]@fit
   parts[["label"]] <- parts[["One"]]@label
   parts[["A2"]] <- impl_parts("coreimpls3")[["A"]]
   calls <- alist(
-    implement(describe, A) <- function(x) "A",
-    implement(describe, "lm") <- function(x) "lm",
-    implement(describe, type_vec(type_integer())) <- function(x) "integer",
-    implement(combine, A, B) <- function(x, y) 1,
-    implement(combine, y = B) <- function(x, y) 1,
-    implement(combine, "lm") <- function(x, y) 1,
-    implement(combine, y = A, x = B) <- function(x, y) 1,
-    # A second method keeps the first, with its return type.
-    implement(fit, B, return_type = B) <- function(x, n) x,
-    implement(label, B) <- function(x) "B",
-    implement(fit, B) <- function(x, n) x,
-    implement(format, A) <- function(x, ...) "A",
-    implement(format_line, A) <- function(x, ...) "A",
-    implement(dim, A) <- function(x) c(1L, 1L),
-    implement(as_a, "lm") <- function(x) A(a = 1),
-    implement(as_a, type_vec(type_character())) <- function(x) A(a = 1),
-    implement(as_a, A2) <- function(x) A(a = 1)
+    `coreimpls2::A: describe` = implement(describe, A) <- function(x) "A",
+    `"lm": describe` = implement(describe, "lm") <- function(x) "lm",
+    `vector of integer: describe` = implement(
+      describe,
+      type_vec(type_integer())
+    ) <- function(x) "integer",
+    `coreimpls2::A, coreimpls2::B: combine` = implement(combine, A, B) <-
+      function(x, y) 1,
+    `any, coreimpls2::B: combine` = implement(combine, y = B) <-
+      function(x, y) 1,
+    `"lm", any: combine` = implement(combine, "lm") <- function(x, y) 1,
+    `coreimpls2::B, coreimpls2::A: combine` = implement(
+      combine,
+      y = A,
+      x = B
+    ) <- function(x, y) 1,
+    `coreimpls2::B: fit` = implement(fit, B, return_type = B) <-
+      function(x, n) x,
+    `coreimpls2::B: fit label` = implement(label, B) <- function(x) "B",
+    `coreimpls2::B: label fit` = implement(fit, B) <- function(x, n) x,
+    `coreimpls2::A: format` = implement(format, A) <- function(x, ...) "A",
+    `coreimpls2::A: format format_line` = implement(format_line, A) <-
+      function(x, ...) "A",
+    `coreimpls2::A: dim` = implement(dim, A) <- function(x) c(1L, 1L),
+    `coreimpls2::A, "lm": from` = implement(as_a, "lm") <-
+      function(x) A(a = 1),
+    `coreimpls2::A, vector of character: from` = implement(
+      as_a,
+      type_vec(type_character())
+    ) <- function(x) A(a = 1),
+    `coreimpls2::A, coreimpls3::A: from` = implement(as_a, A2) <-
+      function(x) A(a = 1)
   )
-  expect_impls_alike("coreimpls2", parts, calls)
+  expect_impls("coreimpls2", parts, calls)
+  expect_identical(parts[["label"]](parts[["B"]](a = 1, b = 2)), "B")
 })
 
-test_that("the core refuses a call that declares an impl as R does", {
+test_that("a call that declares no impl is refused under its code", {
   parts <- impl_parts("coreimpls4")
   parts[["fit"]] <- parts[["One"]]@fit
   parts[["label"]] <- parts[["One"]]@label
@@ -894,8 +929,12 @@ test_that("the core refuses a call that declares an impl as R does", {
     method_formals = implement(as_a, "lm") <- function(y) y,
     converter_source_invalid = implement(as_a, 1) <- function(x) x
   )
-  expect_impls_alike("coreimpls4", parts, calls)
-  # The registry refuses these, which the core passes to it as R does.
+  env <- list2env(parts, parent = globalenv())
+  within <- function(calls) {
+    lapply(calls, function(call) bquote(eval(quote(.(call)), .(env))))
+  }
+  expect_refused("coreimpls4", within(calls))
+  # The registry refuses these.
   calls <- alist(
     declaration_failed = impl(
       One,
@@ -906,13 +945,13 @@ test_that("the core refuses a call that declares an impl as R does", {
     ),
     declaration_failed = implement(format, Other) <- function(x, ...) "other"
   )
-  expect_impls_alike("coreimpls4", parts, calls)
+  expect_refused("coreimpls4", within(calls))
 })
 
-test_that("the core refuses what R's own code words otherwise", {
+test_that("a refusal of an impl names its part", {
   parts <- impl_parts("coreimpls6")
   refused <- function(call) {
-    env <- list2env(c(parts, declarers_in_core(identity)), parent = globalenv())
+    env <- list2env(parts, parent = globalenv())
     paste(refusal_of(declare_in("coreimpls6", eval(call, env))), collapse = " ")
   }
   expect_match(
@@ -931,26 +970,94 @@ test_that("the core refuses what R's own code words otherwise", {
   expect_match(default, "r8converter(A)", fixed = TRUE)
 })
 
-test_that("a condition that R raises while it observes an impl is raised", {
+test_that("an error while an impl is observed or bound leaves what R8 held", {
   parts <- impl_parts("coreimpls7")
-  testthat::local_mocked_bindings(
-    existing_method = function(...) stop("no table of methods"),
-    .package = "R8"
-  )
-  calls <- declarers_in_core(identity)
-  expect_error(
+  Summ <- parts[["Summ"]]
+  A <- parts[["A"]]
+  B <- parts[["B"]]
+  declare <- function(type, text) {
     declare_in(
       "coreimpls7",
-      calls[["impl"]](
-        parts[["Summ"]],
-        target = "lm",
-        methods = list(caption = function(x) "lm")
+      impl(
+        Summ,
+        target = type,
+        methods = list(
+          summary = function(object, ...) text,
+          caption = function(x) text
+        )
       )
-    ),
-    "no table of methods",
-    fixed = TRUE
+    )
+  }
+  defining <- function(type) {
+    length(r8_impls_defining("coreimpls7::Summ", "caption", type))
+  }
+  fails <- function(expr, ...) {
+    testthat::with_mocked_bindings(
+      expect_error(expr, "of the test", fixed = TRUE),
+      ...,
+      .package = "R8"
+    )
+  }
+  fails(
+    declare("coreimpls7frame", "observed"),
+    existing_method = function(...) stop("a table of the test")
   )
-  expect_false(
-    "lm" %in% r8_impls_defining("coreimpls7::Summ", "label", "\"lm\"")
+  expect_identical(defining("\"coreimpls7frame\""), 0L)
+  declare(A, "first")
+  a <- A(a = 1)
+  refuse <- function(...) stop("an S3 method of the test")
+  # The impl that the call replaces stays, and a new one leaves nothing.
+  fails(declare(A, "second"), publish_s3_methods = refuse)
+  fails(declare(B, "second"), publish_s3_methods = refuse)
+  fails(declare(B, "second"), register_class_s3 = refuse)
+  expect_identical(summary(a), "first")
+  expect_identical(Summ@caption(a), "first")
+  expect_identical(defining("coreimpls7::A"), 1L)
+  expect_identical(defining("coreimpls7::B"), 0L)
+  expect_null(utils::getS3method("summary", "coreimpls7::B", optional = TRUE))
+  # A later declaration registers as the first did.
+  declare(B, "third")
+  b <- B(a = 1, b = 2)
+  expect_identical(c(summary(b), Summ@caption(b)), c("third", "third"))
+})
+
+test_that("an interrupt while an impl is bound waits until the impl is whole", {
+  skip_on_os("windows")
+  parts <- impl_parts("coreimpls8")
+  A <- parts[["A"]]
+  Summ <- parts[["Summ"]]
+  bind <- bind_impl
+  testthat::local_mocked_bindings(
+    bind_impl = function(entry) {
+      tools::pskill(Sys.getpid(), tools::SIGINT)
+      Sys.sleep(0.05)
+      bind(entry)
+    },
+    .package = "R8"
   )
+  out <- tryCatch(
+    {
+      declare_in(
+        "coreimpls8",
+        impl(
+          Summ,
+          target = A,
+          methods = list(
+            summary = function(object, ...) "whole",
+            caption = function(x) "whole"
+          )
+        )
+      )
+      for (i in seq_len(200L)) {
+        Sys.sleep(0.01)
+      }
+      "not interrupted"
+    },
+    interrupt = function(cnd) "interrupted"
+  )
+  # A script that starts this file with `&` ignores SIGINT.
+  skip_if(identical(out, "not interrupted"), "the session ignores SIGINT")
+  expect_identical(out, "interrupted")
+  a <- A(a = 1)
+  expect_identical(c(summary(a), Summ@caption(a)), c("whole", "whole"))
 })
