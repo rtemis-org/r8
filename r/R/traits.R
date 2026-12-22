@@ -1527,7 +1527,7 @@ build_trait <- function(
       replacement = endsWith(m, "<-")
     )
     if (!is.null(existing)) {
-      if (length(dispatch) > 1L) {
+      if (!identical(dispatch, p[["names"]][[1L]])) {
         r8_fail(
           "s3_method_dispatch",
           m = m,

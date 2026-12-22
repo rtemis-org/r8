@@ -228,8 +228,25 @@ test_that("implement() refuses the functions R8 owns, operators, and non-generic
 
 
 test_that("the core reads each function as implement() does", {
+  GBM <- gbm_types("gen10")[["GBM"]]
+  # What implement(g, GBM) declares, for a method of the generic's formals.
   target <- function(g) {
-    unwrap(r8_generic_target(observed_generic(g), "gen10::GBM"))
+    generic <- observed_generic(g)
+    own <- generic[["formals"]] %||% "x"
+    declared <- unwrap(r8_implement(list(
+      converter = FALSE,
+      generic = generic,
+      types = list(GBM),
+      positions = TRUE,
+      returns = FALSE,
+      impl = list(
+        formals = own,
+        defaults = rep(NA_character_, length(own)),
+        calls_arg = logical(length(own))
+      ),
+      namespace = list(ns = "gen10", package = "")
+    )))
+    declared[setdiff(names(declared), c("kind", "type_name"))]
   }
   trait <- function(trait_name, method) {
     list(trait_name = trait_name, method = method)
@@ -302,6 +319,7 @@ test_that("the core reads each function as implement() does", {
   converter <- function(type) NULL
   local_mocked_bindings(r8converter = converter)
   expect_error(target(converter), class = "r8_error_implement_generic_convert")
+  expect_error(target(`@<-`), class = "r8_error_implement_generic_refused")
   # `[` has no formals that R states.
   expect_null(observed_generic(`[`)[["formals"]])
   expect_identical(
@@ -459,7 +477,7 @@ test_that("the core's builder refuses a generic as generic() does", {
     list(
       generic_name_invalid = quote(generic("a.b", params(x))),
       generic_name_invalid = quote(generic(1, params(x))),
-      generic_name_invalid = quote(generic("default", params(x))),
+      declaration_failed = quote(generic("default", params(x))),
       params_invalid = quote(generic("g", "x")),
       replacement_generic_params = quote(generic("g<-", params(x))),
       generic_name_reserved = quote(generic("levels<-", params(x, value))),
@@ -493,6 +511,19 @@ test_that("the core's builder refuses a generic as generic() does", {
         `if` <- function(...) NULL
         generic("g", params(x))
       })
+    )
+  )
+  # R's code gives these another code.
+  expect_refused_by_core(
+    "corerefused2",
+    list(
+      return_type_invalid = quote(
+        generic("summary", params(object), return_type = "Other")
+      ),
+      not_rules = quote(
+        generic("g", params(x, n = arg(type_integer(), 1.5)), rules = 1)
+      ),
+      description_invalid = quote(generic("g", params(x), description = 1))
     )
   )
 })
@@ -628,6 +659,34 @@ test_that("the core refuses a call of implement() as R's code does", {
     )
   })
   expect_refused_alike("coreimpl2", c(calls, others))
+  # A method that is no function, for a generic that states no formals, and
+  # two types for an object that is no generic.
+  by_core <- lapply(
+    alist(
+      method_not_function = {
+        g <- `[`
+        implement(g, A) <- 1
+      },
+      method_param_typed = {
+        g <- `[`
+        implement(g, A) <- function(x, i = arg(type_integer())) x
+      },
+      implement_generic_invalid = {
+        g <- 1
+        implement(g, A, A) <- function(x) 1
+      }
+    ),
+    function(call) {
+      substitute(
+        {
+          A <- TYPE
+          CALL
+        },
+        list(TYPE = A, CALL = call)
+      )
+    }
+  )
+  expect_refused_by_core("coreimpl2", by_core)
   # A method for the type of another namespace.
   names(calls)[[6L]] <- "s3_method_orphan"
   expect_refused_alike("coreimpl3", calls[6L])

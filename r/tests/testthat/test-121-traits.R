@@ -470,6 +470,10 @@ test_that("the core's builder refuses a trait as new_trait() does", {
       quote(trait_method(params(x, y, "..."), dispatch = c("x", "y"))),
       "merge"
     ),
+    s3_method_dispatch = one(
+      quote(trait_method(params(x, y, "..."), dispatch = "y")),
+      "merge"
+    ),
     method_default = one(m(default_impl = quote(function(x, y = 1 + 1) x))),
     method_param_typed = one(m(
       default_impl = quote(function(x, y = arg(type_double())) x)
@@ -540,9 +544,19 @@ test_that("the core checks a trait's name before R evaluates its methods", {
     trait_name_invalid = quote(new_trait("2a", methods = stop("read"))),
     trait_name_taken = quote(new_trait("with_level", tag = stop("read"))),
     generic_name_invalid = quote(generic("a.b", params = stop("read"))),
+    generic_name_reserved = quote(generic("levels<-", stop("read"))),
     generic_trait_taken = quote(generic("with_level", stop("read")))
   )
   expect_refused_by_core("coretaken", calls)
+  # Nor does a replacement generic take the name of a trait.
+  declare_in(
+    "coretaken",
+    new_trait("with_size", methods = list(size_of = trait_method(params(x))))
+  )
+  expect_refused_alike(
+    "coretaken",
+    list(generic_trait_taken = quote(generic("size<-", params(x, value))))
+  )
   testthat::local_mocked_bindings(
     declaring_package = function(env) "pkgA",
     .package = "R8"

@@ -307,7 +307,7 @@ pub(crate) fn columns(
 }
 
 /// The qualified name of an R8 type object, or `None` for another object.
-fn type_object_name(x: SEXP) -> Option<QualifiedName> {
+pub(crate) fn type_object_name(x: SEXP) -> Option<QualifiedName> {
     if !inherits(x, "r8_type") {
         return None;
     }

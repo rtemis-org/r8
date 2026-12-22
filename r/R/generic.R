@@ -516,9 +516,8 @@ generic_call <- function(
 #'
 #' @return List, as the core reads it (`r8_implement()`): `converter`, whether
 #'   the generic is one of `r8converter()`; `generic` (`observed_generic()`);
-#'   for each type `names`, `""` for one by position, `kinds`, which is
-#'   `"null"`, `"type"` for an R8 type, `"class"` for a field type or a class of
-#'   another system, or `"other"`, and `types`, the name of an R8 type;
+#'   `types`, those given, and `positions`, whether each names a dispatched
+#'   position (`is_position()`);
 #'   `returns`, whether a return type is given; `impl`, the method
 #'   (`observed_impl()`); and `namespace` (`observed_namespace()`).
 #'
@@ -529,27 +528,12 @@ implement_call <- function(given, return_type, value, env) {
   unwrap(r8_check_declared("method", NULL, namespace))
   generic <- if (length(given) > 0L) given[[1L]]
   types <- given[-1L]
-  is_type <- vapply(types, inherits, NA, "r8_type")
-  kind <- function(x) {
-    if (is.null(x)) {
-      "null"
-    } else if (inherits(x, "r8_type")) {
-      "type"
-    } else if (is_position(x)) {
-      "class"
-    } else {
-      "other"
-    }
-  }
-  type_names <- character(length(types))
-  type_names[is_type] <- vapply(types[is_type], attr, "", "r8_name")
   converter <- inherits(generic, "r8_converter")
   list(
     converter = converter,
     generic = if (!converter) observed_generic(generic),
-    names = names(types) %||% character(length(types)),
-    kinds = vapply(types, kind, ""),
-    types = type_names,
+    types = types,
+    positions = vapply(types, is_position, NA),
     returns = !is.null(return_type),
     impl = observed_impl(value),
     namespace = namespace
@@ -558,10 +542,11 @@ implement_call <- function(given, return_type, value, env) {
 
 
 # %% check_generic_trait ----
-#' Refuse a generic whose trait name another generic's trait holds
+#' Refuse a generic whose trait's name another declaration holds
 #'
 #' The trait of the generic `f` is `ns::f` and that of `f<-` is
-#' `ns::with_f`, so the generics `with_f` and `f<-` would share one trait.
+#' `ns::with_f`, so the generics `with_f` and `f<-` would share one trait, and
+#' `f<-` would take the place of a trait `with_f` that `new_trait()` declares.
 #'
 #' @param qname Character: The qualified name of the generic's trait.
 #' @param method Character: The generic's name.
@@ -576,11 +561,13 @@ check_generic_trait <- function(qname, method) {
     return(invisible(NULL))
   }
   ir <- trait_ir(t)
-  if (!isTRUE(ir[["generic"]])) {
-    return(invisible(NULL))
+  other <- if (isTRUE(ir[["generic"]])) ir[["methods"]][[1L]][["name"]]
+  taken <- if (is.null(other)) {
+    endsWith(method, "<-")
+  } else {
+    !identical(other, method)
   }
-  other <- ir[["methods"]][[1L]][["name"]]
-  if (!identical(other, method)) {
+  if (taken) {
     r8_fail(
       "generic_trait_taken",
       method = method,
@@ -653,6 +640,7 @@ classify_generic <- function(g, type_name = NULL) {
         base::`$<-`,
         base::`[[<-`,
         base::`[<-`,
+        base::`@<-`,
         base::`names<-`,
         base::`length<-`,
         base::`dim<-`,
@@ -724,7 +712,7 @@ classify_generic <- function(g, type_name = NULL) {
 #'
 #' @return `NULL` for an object that is no function; for a generic of R8, a list
 #'   of its `trait_name` and its `method`; and for any other function a list, as
-#'   the core reads it (`r8_generic_target()`): `known`, its number among the
+#'   the core reads it (`r8_implement()`): `known`, its number among the
 #'   functions that R8 knows (`known_function()`); `s4`, an S4 generic's name,
 #'   and `reaches_s3`, whether its default method dispatches in S3; `s3`, the
 #'   name that an S3 generic dispatches on, and `package`, the package that owns

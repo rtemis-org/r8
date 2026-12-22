@@ -8,9 +8,8 @@
 use extendr_api::prelude::*;
 use extendr_ffi::{SEXP, SEXPTYPE};
 use rtemis_r8::ir::build::{
-    BodySpec, Boundary, FunctionSpec, GenericIdentity, GenericTarget, Instruction, NamespaceSpec,
-    Observed, RFunction, RFunctionKind, TextSpec, TypeSpec, check_function, function,
-    generic_target,
+    BodySpec, Boundary, FunctionSpec, GenericIdentity, Instruction, NamespaceSpec, Observed,
+    RFunction, RFunctionKind, TextSpec, TypeSpec, check_function, function,
 };
 use rtemis_r8::ir::{DeclError, RuleDef, RulesOf, declaration_refusal};
 use rtemis_r8::problem::RSyntax;
@@ -285,36 +284,8 @@ pub(crate) fn generic_identity(x: SEXP) -> GenericIdentity {
     })
 }
 
-/// What `implement()` declares a method on (`rtemis_r8::ir::build::generic_target()`).
-///
-/// @param generic List or `NULL`: The generic, as `observed_generic()` observes
-///   it.
-/// @param type_name Optional Character: The qualified name of the method's type,
-///   where the call names one type.
-/// @return List: `trait_name` and `method` for a method of a trait; `name` and
-///   `package`, `""` for a generic made outside a package, for another
-///   package's S3 generic; or the `r8_refused` list of the refusal.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_generic_target(generic: Robj, type_name: Robj) -> Robj {
-    let identity = generic_identity(unsafe { generic.get() });
-    let type_name = one_string(unsafe { type_name.get() });
-    let snapshot = crate::declare::registry().snapshot();
-    match generic_target(&identity, type_name.as_deref(), &*snapshot) {
-        Ok(GenericTarget::Trait { trait_name, method }) => {
-            list!(trait_name = trait_name.to_string(), method = method).into()
-        }
-        Ok(GenericTarget::S3 { name, package }) => {
-            list!(name = name, package = package.unwrap_or_default()).into()
-        }
-        Err(e) => refused_call("", &[e], &Vec::new()),
-    }
-}
-
 extendr_module! {
     mod builders;
     fn r8_new_function;
     fn r8_known_functions;
-    fn r8_generic_target;
 }

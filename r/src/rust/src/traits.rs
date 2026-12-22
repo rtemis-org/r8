@@ -20,7 +20,9 @@ use crate::builders::{
     type_kind, type_spec, type_value,
 };
 use crate::params::{Spec, specs_of};
-use crate::reader::{entries, is_true, member, names_of, one_string, required_fields};
+use crate::reader::{
+    entries, is_true, member, names_of, one_string, required_fields, type_object_name,
+};
 use crate::rview::{RView, inherits, is_null, sexptype, strings};
 
 /// `observation -> ImplFunction`: a function that implements a method, as
@@ -310,22 +312,26 @@ fn r8_new_generic(call: Robj) -> extendr_api::Result<Robj> {
 fn r8_implement(call: Robj) -> Robj {
     let call = unsafe { call.get() };
     let of = |key: &str| member(call, key);
-    let position = |(kind, name): (String, String)| match kind.as_str() {
-        "null" => GivenPosition::Null,
-        "class" => GivenPosition::Class,
-        "type" => QualifiedName::parse(&name).map_or(GivenPosition::Other, GivenPosition::Type),
-        _ => GivenPosition::Other,
+    let position = |(i, (name, x)): (usize, (String, SEXP))| {
+        let given = if is_null(x) {
+            GivenPosition::Null
+        } else if inherits(x, "r8_type") {
+            type_object_name(x).map_or(GivenPosition::Other, GivenPosition::Type)
+        } else if crate::rview::int_elt(of("positions"), i) == 1 {
+            GivenPosition::Class
+        } else {
+            GivenPosition::Other
+        };
+        ((!name.is_empty()).then_some(name), given)
     };
-    let given = names_of(of("kinds")).into_iter().zip(names_of(of("types")));
-    let names = names_of(of("names")).into_iter();
-    let names = names.map(|n| (!n.is_empty()).then_some(n));
+    let types = entries(of("types")).into_iter().enumerate();
     let spec = ImplementSpec {
         generic: if is_true(of("converter")) {
             ImplementGeneric::Converter
         } else {
             ImplementGeneric::Generic(generic_identity(of("generic")))
         },
-        types: names.zip(given.map(position)).collect(),
+        types: types.map(position).collect(),
         returns: is_true(of("returns")),
         method: impl_function(of("impl")),
         namespace: namespace_spec(of("namespace")),
