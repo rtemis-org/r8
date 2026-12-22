@@ -14,17 +14,20 @@
 //!
 //! On the type: `#[r8(namespace = "rtemis", version = 1)]` (both required),
 //! `tag = "type"` on an enum, `extensible` on a struct that others extend,
-//! and `rule(id = "...", invariant = "<JSONLogic>",
-//! when = "<JSONLogic>", description = "...")`, repeated per rule. On a field:
+//! and `rule(id = "...", invariant = "<r8 text>",
+//! when = "<r8 text>", description = "...")`, repeated per rule. On a field:
 //! `min`, `max`, `exclusive_min` and `exclusive_max` (of a floating-point
 //! field; an integer field's bounds are inclusive), `pattern`, `infinite`,
 //! `nan`, `whole_doubles`, `integers`, `min_length`, `max_length`, `unique`,
 //! `default = "<JSON>"`, `unit`, `sensitive`, and `context`, for a field of
 //! type `Option<T>` that `r8resolve(x, context = )` fills. Doc comments are
-//! descriptions. A rule's JSONLogic reads as a document's rule reads, in
-//! R8's JSON form: a plain number is a double and `{"$integer": n}` an
-//! integer. Each form outside the dialect is a compile error that names the
-//! reader's code and the form's JSON Pointer.
+//! descriptions. A rule is r8's rule text (`lo <= hi`, `!is_null(seed)`),
+//! which `rtemis-r8-parser` checks when the crate compiles: a text that the
+//! parser refuses is a compile error at the attribute that gives the parser's
+//! code and byte range, the line of the text with a caret under the place,
+//! and, for an unexpected token, what the grammar takes. The core reads the
+//! text into the IR when the declaration builds, and the derive checks at
+//! compile time that the macros and the core use one version of the parser.
 //!
 //! A struct extends another by embedding it: its first field, marked
 //! `#[r8(extends)]`, holds the parent, a struct of `#[r8(extensible)]`, and
@@ -37,9 +40,9 @@
 //! and every struct that extends it. The types of a child's own fields are
 //! `Clone`.
 //!
-//! The derive builds the declaration as `rtemis_r8::ir` values. A rule's
-//! JSONLogic and a field's default are parsed when the crate compiles, so a
-//! text that does not read is a compile error at its attribute.
+//! The derive builds the declaration as `rtemis_r8::ir` values. A field's
+//! default is parsed when the crate compiles, so a text that does not read is
+//! a compile error at its attribute.
 //!
 //! `#[r8(storage = "rust")]` on a struct also implements `rtemis_r8_api::RustStoredStruct`, and
 //! on an enum `rtemis_r8_api::RustStoredEnum`; on both, `rtemis_r8_api::RustStored`, so
@@ -130,92 +133,6 @@ fn json_literal(e: &Expr) -> Result<String> {
     }
 }
 
-/// The operators of the rule dialect, by key, and the variants of
-/// `rtemis_r8::ir::Operator` they are: every operator of the core, in the
-/// order of its declaration, which a test of `rtemis-r8` checks against
-/// `Operator::ALL` (`rtemis-r8-parser/src/operator.rs`). `val`, a path, reads
-/// as `Logic::Path`; a key outside the list reads as `Logic::Other`, as the
-/// core's reader of documents reads it, and the compilation of the rule
-/// refuses it.
-const OPERATORS: &[(&str, &str)] = &[
-    ("===", "StrictEq"),
-    ("!==", "StrictNe"),
-    ("==", "LooseEq"),
-    ("!=", "LooseNe"),
-    ("<", "Lt"),
-    ("<=", "Le"),
-    (">", "Gt"),
-    (">=", "Ge"),
-    ("!", "Not"),
-    ("+", "Add"),
-    ("-", "Sub"),
-    ("*", "Mul"),
-    ("/", "Div"),
-    ("floor_mod", "FloorMod"),
-    ("floor_div", "FloorDiv"),
-    ("min", "Min"),
-    ("max", "Max"),
-    ("in", "In"),
-    ("cat", "Cat"),
-    ("length", "Length"),
-    ("subset", "Subset"),
-    ("non_increasing", "NonIncreasing"),
-    ("non_decreasing", "NonDecreasing"),
-    ("floor", "Floor"),
-    ("ceiling", "Ceiling"),
-    ("round", "Round"),
-    ("nrow", "Nrow"),
-    ("ncol", "Ncol"),
-    ("dim", "Dim"),
-    ("is_null", "IsNull"),
-    ("is_variant", "IsVariant"),
-    ("levels", "Levels"),
-    ("all", "All"),
-    ("any", "Any"),
-    ("if", "If"),
-    ("and", "And"),
-    ("or", "Or"),
-    ("abs", "Abs"),
-    ("sum", "Sum"),
-    ("nchar", "Nchar"),
-    ("mean", "Mean"),
-    ("pmin", "Pmin"),
-    ("pmax", "Pmax"),
-    ("sqrt", "Sqrt"),
-    ("log", "Log"),
-    ("exp", "Exp"),
-    ("is_na", "IsNa"),
-    ("^", "Pow"),
-    ("n", "N"),
-    ("count", "Count"),
-    ("median", "Median"),
-    ("na_rm", "NaRm"),
-    ("each", "Each"),
-    ("call", "Call"),
-    ("sd", "Sd"),
-    ("variance", "Variance"),
-    ("quantile", "Quantile"),
-    ("n_unique", "NUnique"),
-    ("na_count", "NaCount"),
-    ("first", "First"),
-    ("last", "Last"),
-    ("log10", "Log10"),
-    ("log2", "Log2"),
-    ("log1p", "Log1p"),
-    ("sign", "Sign"),
-    ("trunc", "Trunc"),
-    ("is_finite", "IsFinite"),
-    ("coalesce", "Coalesce"),
-    ("in_bounds", "InBounds"),
-    ("disjoint", "Disjoint"),
-    ("as_integer", "AsInteger"),
-    ("as_double", "AsDouble"),
-];
-
-/// The name of the one member of an integer's JSON form, `{"$integer": n}`,
-/// as `rtemis_r8::semi_structured::INTEGER_TAG` names it.
-const INTEGER_TAG: &str = "$integer";
-
 /// The construction of a `serde_json::Number`.
 fn number_tokens(n: &serde_json::Number) -> Tokens {
     let ir = quote! { ::rtemis_r8::ir };
@@ -253,174 +170,41 @@ fn tree_tokens(v: &serde_json::Value) -> Tokens {
     }
 }
 
-/// The construction of an `rtemis_r8::ir::Logic` tree from a parsed
-/// expression in R8's JSON form, as `rtemis_r8::ir::Logic::from_value` reads
-/// it: an operation of an operator of the dialect with its operands in an
-/// array, a path as `val` of an array of column names, a plain number as a
-/// double, and `{"$integer": n}` as an integer of R8. Each form outside the
-/// dialect is a refusal in `errors` with its code at its JSON Pointer `path`,
-/// as the reader refuses it, and its node reads as `null`.
-/// spec: R8/class-system#rules
-/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
-fn logic_tokens(v: &serde_json::Value, path: &str, errors: &mut Vec<String>) -> Tokens {
-    use serde_json::Value as V;
-    let ir = quote! { ::rtemis_r8::ir };
-    let mut refuse = |code: &str, at: &str, text: String| {
-        errors.push(format!("{text} [{code} at {at}]"));
-        quote! { #ir::Logic::Null }
-    };
-    match v {
-        V::Null => quote! { #ir::Logic::Null },
-        V::Bool(b) => quote! { #ir::Logic::Bool(#b) },
-        V::Number(n) => {
-            let x = n.as_f64().expect("a JSON number is finite");
-            // `-0.0` reads as `0.0`, as `Double::constant` reads it.
-            let x = if x == 0.0 { 0.0 } else { x };
-            quote! { #ir::Logic::Double(#ir::Double::value(#x)) }
-        }
-        V::Object(m) if m.len() == 1 && m.contains_key(INTEGER_TAG) => {
-            let n = &m[INTEGER_TAG];
-            let at = format!("{path}/{INTEGER_TAG}");
-            match n
-                .as_f64()
-                .filter(|x| x.fract() == 0.0 && x.abs() <= f64::from(i32::MAX))
-            {
-                // The bound makes the conversion exact.
-                Some(x) => {
-                    let i = x as i32;
-                    quote! { #ir::Logic::Integer(#i) }
-                }
-                None => refuse(
-                    "rule_number",
-                    &at,
-                    format!(
-                        "the member of `{{\"$integer\": n}}` is a whole number from -2147483647 \
-                         to 2147483647, found {n}; a plain number is a double"
-                    ),
-                ),
-            }
-        }
-        V::String(s) => quote! { #ir::Logic::String(#s.into()) },
-        V::Array(a) => {
-            let items: Vec<Tokens> = (a.iter().enumerate())
-                .map(|(i, x)| logic_tokens(x, &format!("{path}/{i}"), errors))
-                .collect();
-            quote! { #ir::Logic::Array(::std::boxed::Box::new([#(#items),*])) }
-        }
-        V::Object(m) => {
-            let mut members = m.iter();
-            let (Some((op, arg)), None) = (members.next(), members.next()) else {
-                return refuse(
-                    "rule_operation",
-                    path,
-                    format!(
-                        "an operation is an object of one member, found an object of {} members",
-                        m.len()
-                    ),
-                );
-            };
-            let at = format!("{path}/{}", op.replace('~', "~0").replace('/', "~1"));
-            if op == "%" {
-                return refuse(
-                    "rule_truncated_remainder",
-                    &at,
-                    "the remainder in R8 rules is floored, `floor_mod`, found `%`, JSONLogic's \
-                     truncated remainder"
-                        .into(),
-                );
-            }
-            if op == "var" {
-                return refuse(
-                    "rule_operator",
-                    &at,
-                    "a path in R8 rules is `val` of an array of names, found `var`, JSONLogic's \
-                     operator of a path"
-                        .into(),
-                );
-            }
-            let variant = OPERATORS
-                .iter()
-                .find(|(name, _)| name == op)
-                .map(|(_, v)| *v);
-            if op != "val" && variant.is_none() {
-                return refuse(
-                    "rule_operator",
-                    &at,
-                    format!("`{op}` is not an operator of R8 rules"),
-                );
-            }
-            let V::Array(args) = arg else {
-                let found = match arg {
-                    V::Null => "`null`",
-                    V::Bool(_) => "a boolean",
-                    V::Number(_) => "a number",
-                    V::String(_) => "a string",
-                    V::Array(_) => "an array",
-                    V::Object(_) => "an object",
-                };
-                return refuse(
-                    "rule_operands_form",
-                    &at,
-                    format!(
-                        "the operands of `{op}` are an array, found {found}; write \
-                         `{{\"{op}\": [x]}}`, the operand in an array"
-                    ),
-                );
-            };
-            let Some(variant) = variant else {
-                // A path, `{"val": ["visit", "sbp"]}`: one or more names,
-                // each a column name, which `FieldPath::new` reads.
-                let names: Option<Vec<&str>> = args.iter().map(V::as_str).collect();
-                return match names {
-                    Some(names) if !names.is_empty() && names.iter().all(|n| is_column_name(n)) => {
-                        quote! {
-                            match #ir::FieldPath::new(&[#(#names),*]) {
-                                ::std::result::Result::Ok(p) => #ir::Logic::Path(p),
-                                ::std::result::Result::Err(_) => #ir::Logic::Null,
-                            }
-                        }
-                    }
-                    _ => refuse(
-                        "rule_path",
-                        &at,
-                        "the operand of `val` is an array of one or more names, each a column name"
-                            .into(),
-                    ),
-                };
-            };
-            let variant = format_ident!("{}", variant);
-            let args: Vec<Tokens> = (args.iter().enumerate())
-                .map(|(i, x)| logic_tokens(x, &format!("{at}/{i}"), errors))
-                .collect();
-            quote! { #ir::Logic::Call {
-                op: #ir::Operator::#variant,
-                args: ::std::boxed::Box::new([#(#args),*]),
-            } }
-        }
-    }
+/// Checks the rule text `s`, an `invariant` or a `when`, with r8's parser
+/// when the crate compiles; a refusal is a compile error at the attribute
+/// ([`refusal_text`]). The core parses the text again when it builds the
+/// declaration (`rtemis_r8::derive::rule_logic`).
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+fn check_rule_text(s: &syn::LitStr) -> Result<()> {
+    let text = s.value();
+    rtemis_r8_parser::parse(&text)
+        .map(|_| ())
+        .map_err(|e| Error::new_spanned(s, refusal_text(&text, &e)))
 }
 
-/// Whether `s` is a column name, as `rtemis_r8::name::is_column_name` reads
-/// it: not empty, not beginning with `$`, and without a control character.
-fn is_column_name(s: &str) -> bool {
-    !s.is_empty() && !s.starts_with('$') && !s.chars().any(char::is_control)
-}
-
-/// A JSONLogic attribute, parsed when the crate compiles; each form outside
-/// the dialect is a compile error that names its code and JSON Pointer.
-fn logic_attr(s: &syn::LitStr) -> Result<Tokens> {
-    let v: serde_json::Value = serde_json::from_str(&s.value())
-        .map_err(|e| Error::new_spanned(s, format!("the JSONLogic text does not read: {e}")))?;
-    let mut errors = Vec::new();
-    let tokens = logic_tokens(&v, "", &mut errors);
-    if errors.is_empty() {
-        Ok(tokens)
-    } else {
-        Err(Error::new_spanned(
-            s,
-            format!("the rule does not read: {}", errors.join("; ")),
-        ))
+/// The text of the compile error of the refusal `e` of the rule text `text`:
+/// the parser's code and byte range, the line of the text that holds the
+/// place with a caret under each of its characters, and, for an unexpected
+/// token, what the grammar takes and the token found. The byte range counts
+/// in the text's value, after its escapes.
+fn refusal_text(text: &str, e: &rtemis_r8_parser::ParseError) -> String {
+    let span = e.span();
+    let start = (span.start as usize).min(text.len());
+    let end = (span.end as usize).clamp(start, text.len());
+    let line_start = text[..start].rfind('\n').map_or(0, |i| i + 1);
+    let line_end = text[start..].find('\n').map_or(text.len(), |i| start + i);
+    let pad = text[line_start..start].chars().count();
+    let width = text[start..end.min(line_end)].chars().count().max(1);
+    let mut out = format!(
+        "the rule text does not parse: {e}\n  {}\n  {}{}",
+        &text[line_start..line_end],
+        " ".repeat(pad),
+        "^".repeat(width)
+    );
+    if let rtemis_r8_parser::ParseErrorKind::Unexpected { expected, found } = e.kind() {
+        out.push_str(&format!("\n  expected: {expected:?}, found: {found:?}"));
     }
+    out
 }
 
 #[derive(Default)]
@@ -428,16 +212,23 @@ struct TypeAttrs {
     namespace: Option<String>,
     version: Option<u32>,
     tag: Option<String>,
-    rules: Vec<Tokens>,
+    rules: Vec<RuleAttr>,
     rust_stored: bool,
     extensible: bool,
 }
 
-/// One `rule(invariant = ..., when = ..., description = ..., id = ...)`, as the
-/// construction of an `rtemis_r8::ir::RuleDef`; the expressions are
-/// JSONLogic text, parsed when the crate compiles, and `invariant` alone is
-/// required.
-fn parse_rule(meta: &syn::meta::ParseNestedMeta) -> Result<Tokens> {
+/// One `rule(invariant = ..., when = ..., description = ..., id = ...)`:
+/// `invariant` and `when` are r8's rule text, checked when the crate compiles
+/// ([`check_rule_text`]), and `invariant` alone is required.
+struct RuleAttr {
+    id: Option<syn::LitStr>,
+    invariant: syn::LitStr,
+    when: Option<syn::LitStr>,
+    description: Option<syn::LitStr>,
+}
+
+/// Reads one `rule(...)` of the attributes.
+fn parse_rule(meta: &syn::meta::ParseNestedMeta) -> Result<RuleAttr> {
     let (mut id, mut invariant, mut when, mut description) = (None, None, None, None);
     meta.parse_nested_meta(|m| {
         let s: syn::LitStr = m.value()?.parse()?;
@@ -450,36 +241,69 @@ fn parse_rule(meta: &syn::meta::ParseNestedMeta) -> Result<Tokens> {
         }
         Ok(())
     })?;
-    let invariant = logic_attr(&invariant.ok_or_else(|| meta.error("a rule needs `invariant`"))?)?;
-    let id = match id {
-        Some(id) => {
-            if !valid_name(&id.value()) {
-                return Err(Error::new_spanned(
-                    &id,
-                    "a rule ID matches [A-Za-z][A-Za-z0-9_]*",
-                ));
-            }
-            quote! { ::std::option::Option::Some(::rtemis_r8::derive::name(#id)) }
-        }
+    let invariant = invariant.ok_or_else(|| meta.error("a rule needs `invariant`"))?;
+    check_rule_text(&invariant)?;
+    if let Some(w) = &when {
+        check_rule_text(w)?;
+    }
+    if let Some(id) = &id
+        && !valid_name(&id.value())
+    {
+        return Err(Error::new_spanned(
+            id,
+            "a rule ID matches [A-Za-z][A-Za-z0-9_]*",
+        ));
+    }
+    if let Some(m) = &description
+        && m.value().trim().is_empty()
+    {
+        return Err(Error::new_spanned(m, "a rule's description is not blank"));
+    }
+    Ok(RuleAttr {
+        id,
+        invariant,
+        when,
+        description,
+    })
+}
+
+/// The construction of the `rtemis_r8::ir::RuleDef` of the rule `r` of the
+/// type or variant `owner`. Each text is parsed into the IR by
+/// `rtemis_r8::derive::rule_logic` once a process, into a static of its own,
+/// and each build of the declaration clones the tree: a declaration builds
+/// on every call of `R8::to_document()` and `R8::from_document()`.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+fn rule_def(owner: &str, r: &RuleAttr) -> Tokens {
+    let id_text = match &r.id {
+        Some(id) => quote! { ::std::option::Option::Some(#id) },
         None => quote! { ::std::option::Option::None },
     };
-    let description = match description {
-        Some(m) => {
-            if m.value().trim().is_empty() {
-                return Err(Error::new_spanned(&m, "a rule's description is not blank"));
-            }
-            quote! { ::std::option::Option::Some(#m.to_string()) }
-        }
-        None => quote! { ::std::option::Option::None },
+    let logic = |text: &syn::LitStr| {
+        quote! {{
+            static __R8_RULE: ::std::sync::OnceLock<::rtemis_r8::ir::Logic> =
+                ::std::sync::OnceLock::new();
+            ::std::clone::Clone::clone(__R8_RULE.get_or_init(|| {
+                ::rtemis_r8::derive::rule_logic(#owner, #id_text, #text)
+            }))
+        }}
     };
-    let when = match when {
+    let invariant = logic(&r.invariant);
+    let when = match &r.when {
         Some(w) => {
-            let w = logic_attr(&w)?;
+            let w = logic(w);
             quote! { ::std::option::Option::Some(#w) }
         }
         None => quote! { ::std::option::Option::None },
     };
-    Ok(quote! {
+    let id = match &r.id {
+        Some(id) => quote! { ::std::option::Option::Some(::rtemis_r8::derive::name(#id)) },
+        None => quote! { ::std::option::Option::None },
+    };
+    let description = match &r.description {
+        Some(m) => quote! { ::std::option::Option::Some(#m.to_string()) },
+        None => quote! { ::std::option::Option::None },
+    };
+    quote! {
         ::rtemis_r8::ir::RuleDef {
             invariant: #invariant,
             when: #when,
@@ -487,7 +311,7 @@ fn parse_rule(meta: &syn::meta::ParseNestedMeta) -> Result<Tokens> {
             id: #id,
             inherited_from: ::std::option::Option::None,
         }
-    })
+    }
 }
 
 fn type_attrs(attrs: &[Attribute]) -> Result<TypeAttrs> {
@@ -725,7 +549,11 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         .ok_or_else(|| Error::new(Span::call_site(), "#[r8(version = N)] is required"))?;
     let qualified = format!("{namespace}::{type_name}");
     let desc = description(&input.attrs);
-    let rules = &attrs.rules;
+    let rules: Vec<Tokens> = attrs
+        .rules
+        .iter()
+        .map(|r| rule_def(&qualified, r))
+        .collect();
     if !input.generics.params.is_empty() {
         return Err(Error::new_spanned(
             &input.generics,
@@ -866,7 +694,9 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 let vname = vid.to_string();
                 let vdesc = description(&v.attrs);
                 let vattrs = type_attrs(&v.attrs)?;
-                let vrules = &vattrs.rules;
+                let vowner = format!("{qualified}::{vname}");
+                let vrules: Vec<Tokens> =
+                    vattrs.rules.iter().map(|r| rule_def(&vowner, r)).collect();
                 match &v.fields {
                     Fields::Unit => {
                         variant_defs.push(quote! {
@@ -1047,7 +877,9 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         _ if attrs.extensible => return Err(extends::closed_enum_error()),
         _ => quote! {},
     };
+    let parser_version = rtemis_r8_parser::VERSION;
     Ok(quote! {
+        const _: () = ::rtemis_r8::derive::assert_parser_version(#parser_version);
         #rust_stored
         #inheritance
         #members
@@ -1630,4 +1462,85 @@ pub fn exports(input: TokenStream) -> TokenStream {
     exports::expand(&args)
         .unwrap_or_else(Error::into_compile_error)
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::expand;
+    use syn::{DeriveInput, parse_quote};
+
+    /// The text of the compile error of `input`.
+    fn refusal(input: DeriveInput) -> String {
+        expand(&input).expect_err("a refusal").to_string()
+    }
+
+    #[test]
+    fn an_unexpected_token_is_refused_with_a_caret_and_its_facts() {
+        let input = parse_quote! {
+            #[r8(namespace = "demo", version = 1, rule(invariant = "lo <= )"))]
+            struct Range { lo: f64 }
+        };
+        assert_eq!(
+            refusal(input),
+            "the rule text does not parse: rule_syntax at bytes 6..7\n  lo <= )\n        ^\n  \
+             expected: Operand, found: Punctuation(\")\")"
+        );
+    }
+
+    #[test]
+    fn the_caret_counts_characters_and_stands_under_the_line_of_the_place() {
+        let input = parse_quote! {
+            #[r8(namespace = "demo", version = 1, rule(invariant = "label == \"é\"\n  && label label"))]
+            struct Labeled { label: String }
+        };
+        assert_eq!(
+            refusal(input),
+            [
+                "the rule text does not parse: rule_syntax at bytes 25..30",
+                "    && label label",
+                "             ^^^^^",
+                "  expected: OperatorOrEnd, found: Name(\"label\")",
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
+    fn a_refusal_of_when_and_a_refusal_without_facts() {
+        let input = parse_quote! {
+            #[r8(namespace = "demo", version = 1, rule(invariant = "lo < 1.0", when = "val(lo) > 0.0"))]
+            struct Range { lo: f64 }
+        };
+        assert_eq!(
+            refusal(input),
+            "the rule text does not parse: val_in_text at bytes 0..3\n  val(lo) > 0.0\n  ^^^"
+        );
+    }
+
+    #[test]
+    fn a_rule_text_reads_through_the_core_with_a_check_of_the_parsers_version() {
+        let input: DeriveInput = parse_quote! {
+            #[r8(namespace = "demo", version = 1, rule(id = "ordered", invariant = "lo <= hi"))]
+            struct Range { lo: f64, hi: f64 }
+        };
+        let out = expand(&input).expect("a rule that parses").to_string();
+        let version = format!(
+            "const _ : () = :: rtemis_r8 :: derive :: assert_parser_version (\"{}\")",
+            rtemis_r8_parser::VERSION
+        );
+        assert!(out.contains(&version), "{out}");
+        assert!(
+            out.contains(
+                "static __R8_RULE : :: std :: sync :: OnceLock < :: rtemis_r8 :: ir :: Logic >"
+            ),
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                ":: rtemis_r8 :: derive :: rule_logic (\"demo::Range\" , :: std :: option :: \
+                 Option :: Some (\"ordered\") , \"lo <= hi\")"
+            ),
+            "{out}"
+        );
+    }
 }

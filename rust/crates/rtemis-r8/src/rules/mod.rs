@@ -37,11 +37,8 @@ pub mod fault;
 mod kernel;
 pub mod key_cells;
 pub mod parallel;
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod parse;
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod parse_fault;
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod parsed;
 pub mod read;
 mod rows;

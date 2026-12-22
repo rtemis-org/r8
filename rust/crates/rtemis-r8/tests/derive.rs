@@ -30,13 +30,13 @@ enum Kernel {
 #[r8(namespace = "rtemis", version = 1)]
 #[r8(rule(
     id = "RBF_GAMMA",
-    invariant = r#"{"<=": [{"val": ["kernel", "gamma"]}, 10.0]}"#,
+    invariant = "kernel.gamma <= 10.0",
     description = "gamma is at most 10."
 ))]
 #[r8(rule(
     id = "RBF_COST",
-    invariant = r#"{"<=": [{"val": ["cost"]}, 100.0]}"#,
-    when = r#"{"is_variant": [{"val": ["kernel"]}, "Rbf"]}"#,
+    invariant = "cost <= 100.0",
+    when = r#"is_variant(kernel, "Rbf")"#,
     description = "cost is at most 100 with the Rbf kernel."
 ))]
 struct Svm {
@@ -267,14 +267,12 @@ fn a_newtype_variant_is_flattened_with_the_tag() {
 /// A rule of each operator of one kind of operand, as the derive writes it.
 #[derive(R8)]
 #[r8(namespace = "operators", version = 1)]
-#[r8(rule(invariant = r#"{"<": [{"abs": [{"val": ["x"]}]}, 10]}"#))]
-#[r8(rule(
-    invariant = r#"{"<": [{"sqrt": [{"exp": [{"log": [{"pmax": [{"val": ["x"]}, 1]}]}]}]}, 10]}"#
-))]
-#[r8(rule(invariant = r#"{"<": [{"pmin": [{"val": ["x"]}, 1]}, 2]}"#))]
-#[r8(rule(invariant = r#"{"!": [{"is_na": [{"val": ["x"]}]}]}"#))]
-#[r8(rule(invariant = r#"{"<": [{"nchar": [{"val": ["s"]}]}, 10]}"#))]
-#[r8(rule(invariant = r#"{"<": [{"mean": [{"val": ["v"]}]}, {"sum": [{"val": ["v"]}]}]}"#))]
+#[r8(rule(invariant = "abs(x) < 10.0"))]
+#[r8(rule(invariant = "sqrt(exp(log(pmax(x, 1.0)))) < 10.0"))]
+#[r8(rule(invariant = "pmin(x, 1.0) < 2.0"))]
+#[r8(rule(invariant = "!is_na(x)"))]
+#[r8(rule(invariant = "nchar(s) < 10.0"))]
+#[r8(rule(invariant = "mean(v) < sum(v)"))]
 #[allow(dead_code)]
 struct Operators {
     x: f64,
@@ -291,8 +289,8 @@ fn a_derived_rule_takes_every_operator() {
 /// Rules whose constants are `{"$integer": 10}` and `10`.
 #[derive(R8)]
 #[r8(namespace = "kinds", version = 1)]
-#[r8(rule(invariant = r#"{"<": [{"val": ["n"]}, {"$integer": 10}]}"#))]
-#[r8(rule(invariant = r#"{"<": [{"val": ["x"]}, 10]}"#))]
+#[r8(rule(invariant = "n < 10"))]
+#[r8(rule(invariant = "x < 10.0"))]
 #[allow(dead_code)]
 struct Kinds {
     n: i32,

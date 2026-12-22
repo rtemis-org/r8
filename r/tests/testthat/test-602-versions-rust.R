@@ -155,7 +155,7 @@ scenario(
     rust_first()
     pa <- pa_rust_library(pa_rust(
       "pub z: Option<f64>, #[r8(min = 0)] pub x: f64, #[r8(min = 0)] pub y: f64",
-      "#[r8(rule(id = \"order\", invariant = r#\"{\">=\": [{\"val\": [\"x\"]}, {\"val\": [\"y\"]}]}\"#))]"
+      "#[r8(rule(id = \"order\", invariant = \"x >= y\"))]"
     ))
     expect_said(
       rust_session(pa$lib),

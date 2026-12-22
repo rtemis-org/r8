@@ -2,8 +2,10 @@
 # Checks that the R packages R8 and R8.io, their binding crates r8-r and r8-io-r,
 # and the workspace crates rtemis-r8, rtemis-r8-parser, rtemis-r8-macros,
 # rtemis-r8-api, and rtemis-r8-io share one major and minor version, that the binding and the
-# crates require that version of their dependencies, that rtemis-r8 pins
-# rtemis-r8-parser at the workspace's version (`=X.Y.Z`), and that every statement
+# crates require that version of their dependencies, that rtemis-r8 and
+# rtemis-r8-macros pin rtemis-r8-parser at the workspace's version (`=X.Y.Z`),
+# so that the derive checks a rule's text with the parser that reads it, and
+# that every statement
 # of the minimum Rust version names the workspace's `rust-version`. Patch
 # versions are independent. It reports whether the
 # tree is a release tree: the rtemis-r8 and the rtemis-r8-parser of the
@@ -23,6 +25,7 @@ major_minor() { echo "$1" | cut -d. -f1,2; }
 workspace=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust/Cargo.toml | head -n 1)
 macros_req=$(sed -n 's/^rtemis-r8-macros = .*version = "\([^"]*\)".*/\1/p' rust/crates/rtemis-r8/Cargo.toml)
 parser_req=$(sed -n 's/^rtemis-r8-parser = .*version = "\([^"]*\)".*/\1/p' rust/crates/rtemis-r8/Cargo.toml)
+macros_parser_req=$(sed -n 's/^rtemis-r8-parser = .*version = "\([^"]*\)".*/\1/p' rust/crates/rtemis-r8-macros/Cargo.toml)
 r_package=$(sed -n 's/^Version: *//p' r/DESCRIPTION)
 binding=$(sed -n "s/^version = '\(.*\)'$/\1/p" r/src/rust/Cargo.toml | head -n 1)
 # A requirement is written `rtemis-r8 = '0.6'`, or as a table with `version`
@@ -52,13 +55,18 @@ check() {
 
 echo "Major and minor version: $expected (rust/Cargo.toml, workspace)"
 check "rtemis-r8-macros requirement of rtemis-r8" "$macros_req"
-check "rtemis-r8-parser requirement of rtemis-r8" "${parser_req#=}"
-if [[ "$parser_req" == "=$workspace" ]]; then
-  printf '  ok        %-40s %s\n' "rtemis-r8-parser pinned by rtemis-r8" "$parser_req"
-else
-  printf '  MISMATCH  %-40s %s (expected =%s)\n' "rtemis-r8-parser pinned by rtemis-r8" "$parser_req" "$workspace"
-  status=1
-fi
+pinned() {
+  local name=$1 value=$2
+  check "$name" "${value#=}"
+  if [[ "$value" == "=$workspace" ]]; then
+    printf '  ok        %-40s %s\n' "$name, pinned" "$value"
+  else
+    printf '  MISMATCH  %-40s %s (expected =%s)\n' "$name, pinned" "$value" "$workspace"
+    status=1
+  fi
+}
+pinned "rtemis-r8-parser requirement of rtemis-r8" "$parser_req"
+pinned "rtemis-r8-parser requirement of rtemis-r8-macros" "$macros_parser_req"
 check "R package R8 (r/DESCRIPTION)" "$r_package"
 check "binding crate r8-r" "$binding"
 check "binding requirement of rtemis-r8" "$binding_req"

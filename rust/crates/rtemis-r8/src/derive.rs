@@ -387,13 +387,13 @@ pub fn member(m: &mut [(Box<str>, Literal)], cursor: &mut usize, name: &str) -> 
 
 /// Declarations that the derive refuses when the crate compiles.
 ///
-/// A rule outside the dialect, such as JSONLogic's shorthand of one operand,
-/// which [`crate::rules::read()`] refuses as `rule_operands_form`:
+/// A rule text that r8's parser refuses, such as a parenthesis left open
+/// (`rule_syntax`):
 ///
 /// ```compile_fail
 /// use rtemis_r8::R8;
 /// #[derive(R8)]
-/// #[r8(namespace = "demo", version = 1, rule(id = "SET", invariant = r#"{"!": {"is_null": [{"val": ["lo"]}]}}"#))] // rewrite-operands: keep
+/// #[r8(namespace = "demo", version = 1, rule(id = "SET", invariant = "!is_null(lo"))]
 /// struct Range { lo: Option<f64> }
 /// ```
 ///
@@ -1116,6 +1116,56 @@ pub fn named_type(name: &str) -> FieldType {
 #[doc(hidden)]
 pub fn name(s: &str) -> Name {
     Name::new(s).expect("the derive checks names")
+}
+
+/// The tree of the rule text `text` of the rule `id` of the type `owner`,
+/// which `#[derive(R8)]` checked with r8's parser when the crate compiled:
+/// the text read into the IR by [`crate::rules::parse::parse`], the one
+/// conversion of a rule's text.
+///
+/// # Panics
+///
+/// When the text does not parse, which only a derive and a core of different
+/// parsers give, as [`assert_parser_version`] checks; the message names the
+/// type, the rule, and the refusal.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+#[doc(hidden)]
+pub fn rule_logic(owner: &str, id: Option<&str>, text: &str) -> crate::ir::Logic {
+    match crate::rules::parse::parse(text) {
+        Ok(l) => l.into_logic(),
+        Err(f) => {
+            let rule = match id {
+                Some(id) => format!("rule `{id}`"),
+                None => "a rule".to_string(),
+            };
+            panic!(
+                "type `{owner}`: {rule}, `{text}`, does not parse: {} at bytes {}..{}: {}",
+                f.code,
+                f.at.start,
+                f.at.end,
+                f.fault.sentence(&crate::problem::Neutral)
+            )
+        }
+    }
+}
+
+/// Stops the compilation of a crate whose `#[derive(R8)]` checked its rules
+/// with another version of r8's parser than the core's, `version` being the
+/// version of the macros' parser: the derive emits it as a constant.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+#[doc(hidden)]
+pub const fn assert_parser_version(version: &str) {
+    let (a, b) = (version.as_bytes(), rtemis_r8_parser::VERSION.as_bytes());
+    let mut same = a.len() == b.len();
+    let mut i = 0;
+    while same && i < a.len() {
+        same = a[i] == b[i];
+        i += 1;
+    }
+    assert!(
+        same,
+        "rtemis-r8-macros and rtemis-r8 read rule text with two versions of rtemis-r8-parser; give the two crates one version"
+    );
 }
 
 /// The sentences of a refused typed form, which the derive's generated code,

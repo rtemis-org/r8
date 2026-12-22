@@ -15,6 +15,7 @@ pub struct ParsedLogic {
 
 impl ParsedLogic {
     /// The tree.
+    #[cfg(test)]
     pub fn logic(&self) -> &Logic {
         &self.logic
     }
@@ -565,5 +566,70 @@ mod tests {
         std::fs::write(out.join("report.jsonl"), report.join("\n") + "\n").expect("the report");
         assert!(failures.is_empty(), "{failures:#?}");
         assert!(n > 90, "{n} cases");
+    }
+
+    /// Each rule that a `#[derive(R8)]` of the workspace writes in r8's text
+    /// reads as the JSONLogic that the attribute held before, so that the
+    /// declarations, and their hashes, keep their IR: the tests, the test
+    /// packages, the benchmark, and the derive's documentation.
+    #[test]
+    fn the_rules_of_the_derives_read_as_their_jsonlogic() {
+        let v = |n: &str| json!({"val": [n]});
+        let cases = [
+            (
+                "kernel.gamma <= 10.0",
+                json!({"<=": [{"val": ["kernel", "gamma"]}, 10.0]}),
+            ),
+            ("cost <= 100.0", json!({"<=": [v("cost"), 100.0]})),
+            (
+                r#"is_variant(kernel, "Rbf")"#,
+                json!({"is_variant": [v("kernel"), "Rbf"]}),
+            ),
+            ("abs(x) < 10.0", json!({"<": [{"abs": [v("x")]}, 10]})),
+            (
+                "sqrt(exp(log(pmax(x, 1.0)))) < 10.0",
+                json!({"<": [{"sqrt": [{"exp": [{"log": [{"pmax": [v("x"), 1]}]}]}]}, 10]}),
+            ),
+            (
+                "pmin(x, 1.0) < 2.0",
+                json!({"<": [{"pmin": [v("x"), 1]}, 2]}),
+            ),
+            ("!is_na(x)", json!({"!": [{"is_na": [v("x")]}]})),
+            ("nchar(s) < 10.0", json!({"<": [{"nchar": [v("s")]}, 10]})),
+            (
+                "mean(v) < sum(v)",
+                json!({"<": [{"mean": [v("v")]}, {"sum": [v("v")]}]}),
+            ),
+            ("n < 10", json!({"<": [v("n"), i(10)]})),
+            ("x < 10.0", json!({"<": [v("x"), 10]})),
+            ("lo <= hi", json!({"<=": [v("lo"), v("hi")]})),
+            (r#"label != """#, json!({"!==": [v("label"), ""]})),
+            (
+                "early_stopping_rounds < n_trees",
+                json!({"<": [v("early_stopping_rounds"), v("n_trees")]}),
+            ),
+            (
+                "!is_null(early_stopping_rounds)",
+                json!({"!": [{"is_null": [v("early_stopping_rounds")]}]}),
+            ),
+            (
+                r#"(objective == "multiclass") == !is_null(num_class)"#,
+                json!({"===": [
+                    {"===": [v("objective"), "multiclass"]},
+                    {"!": [{"is_null": [v("num_class")]}]}
+                ]}),
+            ),
+            ("seed < count", json!({"<": [v("seed"), v("count")]})),
+            ("!is_null(seed)", json!({"!": [{"is_null": [v("seed")]}]})),
+            (
+                "length(weights) == length(index)",
+                json!({"===": [{"length": [v("weights")]}, {"length": [v("index")]}]}),
+            ),
+            ("x >= y", json!({">=": [v("x"), v("y")]})),
+        ];
+        for (text, jsonlogic) in cases {
+            let read = Logic::from_value(&jsonlogic).expect("the JSONLogic of the attribute");
+            assert_eq!(parse(text).map(ParsedLogic::into_logic), Ok(read), "{text}");
+        }
     }
 }

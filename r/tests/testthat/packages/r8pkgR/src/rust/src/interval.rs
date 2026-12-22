@@ -13,7 +13,7 @@ use rtemis_r8_api::{Buffer, Dots};
 #[r8(namespace = "pkgr", version = 1, storage = "rust", extensible)]
 #[r8(rule(
     id = "ordered",
-    invariant = r#"{"<=": [{"val": ["lo"]}, {"val": ["hi"]}]}"#
+    invariant = "lo <= hi"
 ))]
 pub struct Interval {
     /// The lower end.
@@ -28,7 +28,7 @@ pub struct Interval {
 /// A labeled interval with weights.
 #[derive(R8, Clone)]
 #[r8(namespace = "pkgr", version = 1, storage = "rust", extensible)]
-#[r8(rule(id = "labeled", invariant = r#"{"!==": [{"val": ["label"]}, ""]}"#))]
+#[r8(rule(id = "labeled", invariant = r#"label != """#))]
 pub struct Band {
     #[r8(extends, inherited(lo(default = "0"), unit(default = r#""cm""#)))]
     pub base: Interval,

@@ -48,3 +48,10 @@ pub const MAX_EXPRESSION_DEPTH: u32 = 58;
 /// The least integer of R8, `-2147483647`: R's integers, whose `i32::MIN` is
 /// the missing value.
 pub const INTEGER_MIN: i32 = -i32::MAX;
+
+/// The version of this crate. `#[derive(R8)]` checks at compile time that the
+/// parser of the macros, which checks a rule's text, and the parser of the
+/// core, which reads it into the IR, are one version
+/// (`rtemis_r8::derive::assert_parser_version`).
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

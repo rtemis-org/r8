@@ -18,5 +18,8 @@ proc-macro = true
 [dependencies]
 proc-macro2 = "1"
 quote = "1"
+# The parser of rule text, which checks a rule of `#[derive(R8)]` when the
+# crate compiles, pinned at the version that the core pins.
+rtemis-r8-parser = { path = "../rtemis-r8-parser", version = "=0.7.0" }
 syn = { version = "2", features = ["full"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }

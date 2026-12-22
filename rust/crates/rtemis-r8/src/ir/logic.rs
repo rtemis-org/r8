@@ -308,43 +308,10 @@ mod tests {
         assert_eq!(all.pointer(&[1, 1, 0]), None);
     }
 
-    /// The derive macro reads the JSONLogic text of `#[r8()]` with its own
-    /// list of operators, `OPERATORS` of `rtemis-r8-macros/src/lib.rs`, since
-    /// the macro crate does not depend on this one: the list holds each
-    /// operator of the core, by its key and its variant, in the order of
-    /// [`Operator::ALL`], and no other.
+    /// The key of the remainder is `floor_mod`; JSONLogic's `%` is no key of
+    /// the dialect.
     #[test]
-    fn the_macros_list_of_operators_is_the_cores() {
-        // The crate as published holds no workspace and no source of the
-        // macros beside it; the comparison runs in the workspace, whose
-        // manifest is two directories up.
-        let workspace = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml");
-        if !std::path::Path::new(workspace).exists() {
-            return;
-        }
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../rtemis-r8-macros/src/lib.rs"
-        );
-        let source = std::fs::read_to_string(path).expect("the source of the derive macro");
-        let list = source
-            .split("const OPERATORS: &[(&str, &str)] = &[")
-            .nth(1)
-            .and_then(|rest| rest.split("];").next())
-            .expect("the list OPERATORS");
-        let listed: Vec<(String, String)> = list
-            .lines()
-            .filter_map(|line| {
-                let pair = line.trim().strip_prefix("(\"")?.strip_suffix("\"),")?;
-                let (key, variant) = pair.split_once("\", \"")?;
-                Some((key.to_string(), variant.to_string()))
-            })
-            .collect();
-        let core: Vec<(String, String)> = Operator::ALL
-            .iter()
-            .map(|o| (o.as_str().to_string(), format!("{o:?}")))
-            .collect();
-        assert_eq!(listed, core);
+    fn the_remainder_is_floor_mod() {
         assert_eq!(Operator::parse("%"), None);
         assert_eq!(Operator::parse("floor_mod"), Some(Operator::FloorMod));
     }
