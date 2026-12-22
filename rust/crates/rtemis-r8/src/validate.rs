@@ -4648,17 +4648,33 @@ pub fn compiled_pattern(pattern: &str) -> Option<Regex> {
 /// Whether a value of the named type `ty` can break a declaration that the
 /// shape of its fields does not state: the type, or a type that its fields
 /// reach, has rules, a bound, a set of values, a pattern, a length, unique
-/// elements, declared levels, or a `subtype()` or `dyn()` field. A host
+/// elements, declared levels, or a `subtype()` or `dyn()` field; or a number
+/// whose storage holds a value that the type refuses: a double that is not a
+/// finite number, unless the type admits `NaN` and the infinities, and R's
+/// missing value, unless the field or the element is optional; a vector, a
+/// matrix, or an array of logicals holds R's missing value too. A host
 /// validates a value of such a type that code it does not check made, such
 /// as a value built in Rust; a value of any other type is valid when its
-/// fields have their types.
+/// fields have their types. One missing logical, a missing string, a date or a
+/// date-time that is not a finite number, and a code outside the levels of an
+/// open factor are outside the check: Rust's `bool` and `String` hold no
+/// missing value, and the other types reach a field from C code alone.
 pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
     fn field_type(
         ft: &FieldType,
         lookup: &dyn TypeLookup,
         seen: &mut HashSet<QualifiedName>,
     ) -> bool {
+        // A vector of logicals holds R's missing value.
+        let item = |e: &FieldType, seen: &mut HashSet<QualifiedName>| {
+            matches!(e, FieldType::Logical) || field_type(e, lookup, seen)
+        };
+        let bounded = |c: &DoubleType| {
+            c.lower.is_some() || c.upper.is_some() || c.values.is_some() || !(c.nan && c.infinite)
+        };
         match ft {
+            // The storage of both holds R's missing value.
+            FieldType::Integer(_) | FieldType::Double(_) => true,
             FieldType::Logical
             | FieldType::Raw
             | FieldType::Date
@@ -4670,34 +4686,31 @@ pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
             // A stated or an unset zone constrains a date-time; levels
             // constrain a factor.
             FieldType::Posixct { .. } | FieldType::Factor { .. } | FieldType::Position => true,
-            FieldType::Integer(c) => c.min.is_some() || c.max.is_some() || c.values.is_some(),
-            FieldType::Double(c) => c.lower.is_some() || c.upper.is_some() || c.values.is_some(),
             FieldType::Character(c) => c.pattern.is_some() || c.values.is_some(),
             FieldType::Matrix {
                 element,
                 nrow,
                 ncol,
                 ..
-            } => nrow.is_some() || ncol.is_some() || field_type(element, lookup, seen),
-            FieldType::Array { element, dim } => dim.is_some() || field_type(element, lookup, seen),
+            } => nrow.is_some() || ncol.is_some() || item(element, seen),
+            FieldType::Array { element, dim } => dim.is_some() || item(element, seen),
             FieldType::SparseMatrix {
                 element,
                 nrow,
                 ncol,
                 ..
-            } => nrow.is_some() || ncol.is_some() || field_type(element, lookup, seen),
+            } => nrow.is_some() || ncol.is_some() || item(element, seen),
             FieldType::Vec {
                 element,
                 min_length,
                 max_length,
                 unique,
-            } => {
-                min_length.is_some()
-                    || max_length.is_some()
-                    || *unique
-                    || field_type(element, lookup, seen)
-            }
-            FieldType::Option { inner, .. } => field_type(inner, lookup, seen),
+            } => min_length.is_some() || max_length.is_some() || *unique || item(element, seen),
+            FieldType::Option { inner, .. } => match &**inner {
+                FieldType::Integer(c) => c.min.is_some() || c.max.is_some() || c.values.is_some(),
+                FieldType::Double(c) => bounded(c),
+                inner => field_type(inner, lookup, seen),
+            },
             FieldType::BtreeMap { value, keys } | FieldType::IndexMap { value, keys } => {
                 keys.pattern.is_some() || keys.values.is_some() || field_type(value, lookup, seen)
             }
