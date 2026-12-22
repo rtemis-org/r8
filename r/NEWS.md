@@ -415,6 +415,7 @@
 - The error of the texts that do not read states the forms of a date and of a date-time.
 - The report of `r8check_file()` holds `columns`, each column's type and the basis of the type, and `replaced`, the texts read as missing cells or as other values.
 - An installation from source requires rustc 1.89 or later.
+- `x[i, j] <- value` keeps the unit, the description, and `of` of its column; a write of a whole column that drops them, by `x$a <- value` or `r8set()`, lists them in a message (`facts_dropped`, class `r8_types`).
 
 # R8 0.6.0
 

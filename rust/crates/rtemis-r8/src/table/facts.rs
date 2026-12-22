@@ -50,6 +50,16 @@ impl Fact {
         }
     }
 
+    /// The fact as a sentence names it, such as `the unit`.
+    pub fn noun(self) -> &'static str {
+        match self {
+            Fact::Unit => "the unit",
+            Fact::Description => "the description",
+            Fact::Of => "`of`",
+            Fact::SourceName => "the source name",
+        }
+    }
+
     /// The fact in `facts`.
     pub fn of(self, facts: &ColumnFacts) -> Option<&str> {
         match self {

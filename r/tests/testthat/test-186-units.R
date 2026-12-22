@@ -91,7 +91,10 @@ test_that("a conversion to a declared type refuses a column of another unit", {
     "`dose` is in \"kg\", and `unit4::Doses` declares it in \"mg\"",
     fixed = TRUE
   )
-  mg <- r8set(kg, calcs(dose = dose * 1e6))
+  expect_message(
+    mg <- r8set(kg, calcs(dose = dose * 1e6)),
+    class = "r8_info_facts_dropped"
+  )
   expect_identical(r8convert(mg, t$Doses)[["dose"]], c(6e7, 7e7))
   corrected <- r8set(kg, unit = c(dose = "mg"))
   expect_identical(r8convert(corrected, t$Doses)[["dose"]], c(60, 70))

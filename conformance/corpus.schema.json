@@ -4111,6 +4111,9 @@
                       },
                       "description": {
                         "type": "string"
+                      },
+                      "of": {
+                        "type": "string"
                       }
                     }
                   }
@@ -4311,6 +4314,43 @@
                           "items": {
                             "type": "integer",
                             "minimum": 0
+                          }
+                        }
+                      }
+                    },
+                    "dropped": {
+                      "description": "The facts of the value that the result lacks, of each column that has one, in order; absent where it lacks none.",
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "column",
+                          "facts"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "column": {
+                            "type": "string"
+                          },
+                          "facts": {
+                            "type": "object",
+                            "minProperties": 1,
+                            "additionalProperties": false,
+                            "properties": {
+                              "unit": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "of": {
+                                "type": "string"
+                              },
+                              "source_name": {
+                                "type": "string"
+                              }
+                            }
                           }
                         }
                       }

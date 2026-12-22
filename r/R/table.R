@@ -1971,6 +1971,11 @@ generic_companion <- function(g, which) {
 #' `x[NULL, j] <- value` and `x[i, NULL] <- value` write no cell and give `x`.
 #' `x[names] <- list(...)` replaces whole columns.
 #'
+#' A write of cells keeps the unit, the description, and `of` of its column
+#' ([r8columns()]). A write of a whole column, `x$a <- value`, drops those that
+#' [r8set()] stated, with a message that lists them (`facts_dropped`, of the
+#' class `r8_types`).
+#'
 #' `x$a[i] <- value` first runs R's replacement of the column's class, such as
 #' `[<-.factor`, and then writes the whole column: `z$ward[1] <- "Nowhere"`
 #' stores `NA` with R's warning "invalid factor level, NA generated", which a

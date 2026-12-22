@@ -1013,7 +1013,10 @@ test_that("the columns of a table have units and descriptions", {
   r <- r8set(r, unit = c(age = "a"))
   r$sbp <- c(1, 2, 3)
   expect_identical(r8columns(r)$unit, c("a", NA, NA, NA))
-  r["age"] <- list(c(0.1, 0.2, 0.3))
+  expect_message(
+    r["age"] <- list(c(0.1, 0.2, 0.3)),
+    class = "r8_info_facts_dropped"
+  )
   expect_identical(r8columns(r)$unit, rep(NA_character_, 4L))
   # The unit of a declared column is its type's.
   w <- v

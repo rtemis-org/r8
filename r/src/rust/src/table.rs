@@ -2298,6 +2298,7 @@ fn assigned(
         Ok(changes) => changes,
         Err(problems) => return Ok(Err(problems)),
     };
+    crate::conversion::note_facts_dropped(a.dropped);
     let (width, m) = (h.meta.len(), a.columns.len());
     let index = NameIndex::new(def.columns.len());
     // Each given column is put in its stored form, held as it is made until

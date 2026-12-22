@@ -261,7 +261,7 @@
     },
     {
       "id": "write-drops-facts",
-      "description": "A written column has no facts; the other columns keep theirs, and the result has an identity of its own.",
+      "description": "A column written whole has no facts, which the result lists; the other columns keep theirs, and the result has an identity of its own.",
       "op": "assign",
       "type": "asg::Open",
       "input": {
@@ -331,7 +331,182 @@
           ],
           "rules": [],
           "own_rules": []
+        },
+        "dropped": [
+          {
+            "column": "a",
+            "facts": {
+              "unit": "mg"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "write-cells-keeps-facts",
+      "description": "A write of cells keeps the facts of its column and `of` of a column that names it, so the result has the identity of the value.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            },
+            "unit": "mg",
+            "description": "Dose given"
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "of": "a"
+          }
+        ],
+        "given": [
+          {
+            "name": "a"
+          }
+        ]
+      },
+      "options": {
+        "call": "write_cells",
+        "rows": [
+          0
+        ]
+      },
+      "expect": {
+        "columns": [
+          {
+            "given": 0
+          },
+          {
+            "x": 1
+          }
+        ],
+        "stored_types": [
+          "optional double [-Inf, Inf] or NaN"
+        ],
+        "keeps_identity": true,
+        "types": [
+          null,
+          null
+        ],
+        "units": [
+          "mg",
+          null
+        ],
+        "part": {
+          "columns": [
+            0
+          ],
+          "declared": [
+            "a"
+          ],
+          "rules": [],
+          "own_rules": [],
+          "rows": [
+            0
+          ]
         }
+      }
+    },
+    {
+      "id": "write-drops-of",
+      "description": "A write of a whole column lists each fact that the result lacks: those of the column, and `of` of a column that names it.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            },
+            "unit": "mg",
+            "description": "Dose given"
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "of": "a"
+          }
+        ],
+        "given": [
+          {
+            "name": "a"
+          }
+        ]
+      },
+      "options": {
+        "call": "write"
+      },
+      "expect": {
+        "columns": [
+          {
+            "given": 0
+          },
+          {
+            "x": 1
+          }
+        ],
+        "stored_types": [
+          "optional double [-Inf, Inf] or NaN"
+        ],
+        "keeps_identity": false,
+        "types": [
+          null,
+          null
+        ],
+        "units": [
+          null,
+          null
+        ],
+        "part": {
+          "columns": [
+            0
+          ],
+          "declared": [
+            "a"
+          ],
+          "rules": [],
+          "own_rules": []
+        },
+        "dropped": [
+          {
+            "column": "a",
+            "facts": {
+              "unit": "mg",
+              "description": "Dose given"
+            }
+          },
+          {
+            "column": "b",
+            "facts": {
+              "of": "a"
+            }
+          }
+        ]
       }
     },
     {

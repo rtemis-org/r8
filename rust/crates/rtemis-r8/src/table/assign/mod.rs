@@ -29,6 +29,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 use crate::access::ColumnFacts;
+use crate::diagnostic::facts_dropped::FactsDropped;
 use crate::ir::{ColumnDef, FieldDef, FieldType, RuleDef, TableDef};
 use crate::metadata::{
     Part as ColumnPart, TableMetadata, column_order, is_default, retarget_facts,
@@ -45,11 +46,13 @@ pub enum AssignCall<'a> {
     /// A write: `x$a <- value`, `x[["a"]] <- value`, `x["a"] <- list(value)`,
     /// `x[i, j] <- value`, and a host's write of fields. Each given column
     /// replaces a column that the table has, is checked against that column's
-    /// type, which it keeps, and has no facts.
+    /// type, which it keeps, and has no facts ([`Assigned::dropped`]).
     Write,
     /// `x[i, j] <- value`: a write ([`AssignCall::Write`]) of the cells of the
     /// rows `rows` of each given column, positions from 0, which may repeat a
-    /// row. The check reads those rows alone where it can ([`Part::rows`]).
+    /// row. The check reads those rows alone where it can ([`Part::rows`]),
+    /// and every column keeps its facts, since its other cells are those that
+    /// the facts describe.
     WriteCells {
         /// The rows whose cells the call writes.
         rows: &'a [u32],
@@ -150,6 +153,10 @@ pub struct Assigned<'m> {
     /// The metadata of the result, by the position of its columns; that of the
     /// table value itself where the result keeps its identity.
     pub meta: Cow<'m, TableMetadata>,
+    /// The facts of the table value that the result lacks, for the message
+    /// `facts_dropped`: those of a column that the call writes whole, and `of`
+    /// of a column that names one of them.
+    pub dropped: FactsDropped,
 }
 
 /// The kind of call, with what each kind reads beside the given columns.
@@ -238,9 +245,15 @@ pub fn assign<'m, 'n>(
             .is_some()
     };
     let changed: HashSet<&str> = given.iter().map(|g| g.name).collect();
-    // The facts of the given column `j`: the unit that `r8set()` gives a
-    // column that the table's type does not declare.
-    let facts_of = |j: usize| -> ColumnFacts {
+    let cells = matches!(call, AssignCall::WriteCells { .. });
+    // The facts of the given column `j` at the position `k` of the result: in
+    // a write of cells, those of the column that it replaces; otherwise the
+    // unit that `r8set()` gives a column that the table's type does not
+    // declare.
+    let facts_of = |k: usize, j: usize| -> ColumnFacts {
+        if cells {
+            return meta.facts(k).cloned().unwrap_or_default();
+        }
         let mut facts = ColumnFacts::default();
         if matches!(mode, Mode::Set(_)) && !declared(given[j].name) {
             facts.unit = given[j].unit.map(str::to_string);
@@ -273,12 +286,16 @@ pub fn assign<'m, 'n>(
         && in_place
         && stated.is_none()
         && current
-        && !meta.has_facts()
+        && (cells || !meta.has_facts())
         && d.at.iter().enumerate().all(|(j, &k)| {
-            facts_of(j).is_empty()
+            (cells || facts_of(k, j).is_empty())
                 && type_of(k, j).filter(|t| !is_default(t)).as_ref() == meta.stored_type(k)
         });
     let mut columns = d.columns;
+    let mut dropped = FactsDropped {
+        function: matches!(mode, Mode::Set(_)).then(|| "R8::set".to_string()),
+        ..Default::default()
+    };
     let out = if keeps_identity {
         Cow::Borrowed(meta)
     } else {
@@ -303,7 +320,7 @@ pub fn assign<'m, 'n>(
                 ColumnPart::new(None, ColumnFacts::default())
             }
             Source::X(i) => ColumnPart::At(i),
-            Source::Given(j) => ColumnPart::new(type_of(k, j), facts_of(j)),
+            Source::Given(j) => ColumnPart::new(type_of(k, j), facts_of(k, j)),
         };
         // A call that keeps every column of `x` in its place, each declared
         // one storing nothing, and adds the given columns after them extends
@@ -319,8 +336,21 @@ pub fn assign<'m, 'n>(
         };
         let composed = match stated {
             Some(facts) => composed.map_facts(|k, _| facts.get(k).cloned().unwrap_or_default()),
+            None if cells => composed,
             None => retarget_facts(composed, &|t| (!changed.contains(t)).then(|| t.to_string())),
         };
+        // The write drops the facts of a column that it writes, and `of` of a
+        // column that names one; the call itself states any other removal.
+        if meta.has_facts() && !cells {
+            for i in 0..width {
+                if let Some(held) = meta.facts(i)
+                    && (changed.contains(&*name_at(i))
+                        || held.of.as_deref().is_some_and(|t| changed.contains(t)))
+                {
+                    dropped.add(&name_at(i), held, composed.facts(i));
+                }
+            }
+        }
         // A column that the call adds goes after the table's columns, and the
         // declared columns lead.
         if in_place || def.columns.is_empty() {
@@ -349,6 +379,7 @@ pub fn assign<'m, 'n>(
         stored_types: d.stored_types,
         keeps_identity,
         meta: out,
+        dropped,
     })
 }
 
@@ -611,6 +642,7 @@ fn calc_type_declared_problem(
 mod tests {
     use super::*;
     use crate::ir::{DoubleType, FieldPath, Logic, Operator};
+    use crate::table::facts::Fact;
 
     /// A table type of the columns `columns`, each of doubles, open where
     /// `open`, with the rules `rules`.
@@ -948,5 +980,69 @@ mod tests {
         .expect("a description");
         assert!(!a.keeps_identity);
         assert_eq!(a.meta.facts(1), Some(&f));
+    }
+
+    #[test]
+    fn a_write_of_cells_keeps_the_facts_and_a_write_of_a_column_lists_them() {
+        let def = table(&[], true, vec![]);
+        let mut dose = ColumnFacts::default();
+        dose.unit = Some("mg".to_string());
+        dose.description = Some("Dose given".to_string());
+        let mut text = ColumnFacts::default();
+        text.of = Some("dose".to_string());
+        let mut b = TableMetadata::builder(2);
+        b.push(None, dose.clone());
+        b.push(None, text.clone());
+        let meta = b.finish();
+        let names = ["dose", "dose_text"];
+        let cells = AssignCall::WriteCells { rows: &[1] };
+        for current in [true, false] {
+            let a = assigned(&def, &meta, &names, &[given("dose")], current, cells)
+                .expect("a description");
+            assert_eq!(a.keeps_identity, current);
+            assert_eq!(a.meta.facts(0), Some(&dose));
+            assert_eq!(a.meta.facts(1), Some(&text));
+            assert!(a.dropped.is_empty());
+        }
+        for (call, function) in [
+            (AssignCall::Write, None),
+            (AssignCall::Set { facts: None }, Some("R8::set")),
+        ] {
+            let a =
+                assigned(&def, &meta, &names, &[given("dose")], true, call).expect("a description");
+            assert_eq!((a.meta.facts(0), a.meta.facts(1)), (None, None));
+            assert_eq!(a.dropped.function.as_deref(), function);
+            assert_eq!(
+                a.dropped.columns,
+                vec![
+                    (
+                        "dose".to_string(),
+                        vec![
+                            (Fact::Unit, "mg".to_string()),
+                            (Fact::Description, "Dose given".to_string()),
+                        ]
+                    ),
+                    (
+                        "dose_text".to_string(),
+                        vec![(Fact::Of, "dose".to_string())]
+                    ),
+                ]
+            );
+        }
+        // A unit that the call gives in place of another is no fact dropped.
+        let g = GivenColumn {
+            unit: Some("g"),
+            ..given("dose")
+        };
+        let a = assigned(
+            &def,
+            &meta,
+            &names,
+            &[g],
+            true,
+            AssignCall::Set { facts: None },
+        )
+        .expect("a description");
+        assert_eq!(a.dropped.columns[0].1.len(), 1);
     }
 }

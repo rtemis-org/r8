@@ -34,7 +34,8 @@
 //! (`note_rules()`), the column types that an unpivot widens, that a pivot
 //! makes optional, and that a conversion to a table type replaces
 //! (`note_unpivot_types()`, `note_pivot_types()`, `note_replaced()`), the type
-//! that a selection leaves (`note_type_changed()`), the calls of typed
+//! that a selection leaves (`note_type_changed()`), the facts of columns that a
+//! write of whole columns drops (`note_facts_dropped()`), the calls of typed
 //! functions whose body is R code (`note_host_calls()`), the memory of a call
 //! that needed more than half its limit (`note_memory_share()`), and the facts
 //! of a cleaning of names (`note_names_cleaned()`), are messages of the call
@@ -56,6 +57,7 @@ use std::ffi::c_int;
 
 use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject, Throttle};
+use rtemis_r8::diagnostic::facts_dropped::FactsDropped;
 use rtemis_r8::diagnostic::host_calls::HostCalls;
 use rtemis_r8::diagnostic::join_rules::JoinRules;
 use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
@@ -190,7 +192,8 @@ impl RulesNote {
 /// the types that a join changes (`join_types`), that an unpivot's value
 /// columns widen (`unpivot_types`), that a pivot's new columns make optional
 /// (`pivot_types`), or that a conversion to a table type replaces
-/// (`convert_replaced`), or the type that a selection leaves (`type_changed`).
+/// (`convert_replaced`), the type that a selection leaves (`type_changed`), or
+/// the facts of columns that a write of whole columns drops (`facts_dropped`).
 enum TypesNote {
     /// The types that a join's result changes.
     Join(JoinTypes),
@@ -203,6 +206,8 @@ enum TypesNote {
     Converted(Replaced),
     /// The type that a selection's result leaves.
     Changed(rtemis_r8::diagnostic::types::TypeChanged),
+    /// The facts of columns that a write of whole columns drops.
+    Facts(FactsDropped),
 }
 
 impl TypesNote {
@@ -215,6 +220,7 @@ impl TypesNote {
             TypesNote::Pivot(t) => t.record(s),
             TypesNote::Converted(t) => t.record(s),
             TypesNote::Changed(t) => Some(t.record(s)),
+            TypesNote::Facts(f) => f.record(s),
         }
     }
 }
@@ -446,6 +452,17 @@ pub(crate) fn note_type_changed(t: rtemis_r8::diagnostic::types::TypeChanged) {
         return;
     }
     OWN.with(|p| p.borrow_mut().notes.types = Some(TypesNote::Changed(t)));
+}
+
+/// Notes the facts of columns that a write of whole columns drops, for the
+/// call's message of the kind `types` (`facts_dropped`), which the C routine
+/// that ends the call raises as it raises the changes; a write that drops
+/// none, and `verbosity = 0`, add none. spec: R8/class-system#writes
+pub(crate) fn note_facts_dropped(f: FactsDropped) {
+    if f.is_empty() || MODE.with(Cell::get) == SILENT {
+        return;
+    }
+    OWN.with(|p| p.borrow_mut().notes.types = Some(TypesNote::Facts(f)));
 }
 
 /// Notes the column types that an unpivot's value columns widen, for the

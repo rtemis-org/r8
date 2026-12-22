@@ -1826,6 +1826,7 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::metadata::{TableMetadata, is_default};
     use rtemis_r8::rules::TypeLookup;
     use rtemis_r8::table::assign::{AssignCall, GivenColumn, Part, Source, assign, dry_run};
+    use rtemis_r8::table::facts::Fact;
     let Some(docs) = ir else {
         return Some("an `assign` case needs the suite's `ir`".into());
     };
@@ -1840,6 +1841,7 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         let mut f = ColumnFacts::default();
         f.unit = v["unit"].as_str().map(str::to_string);
         f.description = v["description"].as_str().map(str::to_string);
+        f.of = v["of"].as_str().map(str::to_string);
         f
     };
     let columns = need!(input["columns"].as_array(), "`input.columns`");
@@ -1947,7 +1949,7 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     ) {
         Err(e) => errors(e),
         Ok(a) => {
-            let got = serde_json::json!({
+            let mut got = serde_json::json!({
                 "columns": sources(&a.columns),
                 "stored_types": a.stored_types.iter().map(|t| t.as_ref().map(notation)).collect::<Vec<_>>(),
                 "keeps_identity": a.keeps_identity,
@@ -1955,6 +1957,21 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                 "units": (0..a.meta.len()).map(|k| a.meta.facts(k).and_then(|f| f.unit.clone())).collect::<Vec<_>>(),
                 "part": part_json(&a.part),
             });
+            if !a.dropped.is_empty() {
+                let of = |facts: &[(Fact, String)]| -> Value {
+                    facts
+                        .iter()
+                        .map(|(f, t)| (f.name().to_string(), Value::from(t.as_str())))
+                        .collect::<serde_json::Map<_, _>>()
+                        .into()
+                };
+                got["dropped"] = a
+                    .dropped
+                    .columns
+                    .iter()
+                    .map(|(name, facts)| serde_json::json!({"column": name, "facts": of(facts)}))
+                    .collect();
+            }
             (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
         }
     }

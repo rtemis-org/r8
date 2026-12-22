@@ -163,14 +163,9 @@ impl Replaced {
                 parts.push(format!("{} by {}", text(held), text(declared)));
             }
             for (fact, held, declared) in &c.facts {
-                let noun = match fact {
-                    Fact::Unit => "the unit",
-                    Fact::Description => "the description",
-                    Fact::Of => "`of`",
-                    Fact::SourceName => "the source name",
-                };
                 parts.push(format!(
-                    "{noun}, {}, by {}",
+                    "{}, {}, by {}",
+                    fact.noun(),
                     text(Some(held)),
                     text(declared.as_deref())
                 ));
