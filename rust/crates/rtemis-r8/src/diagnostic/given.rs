@@ -171,6 +171,11 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
             "admit NaN with `{}` in the type, where a calculation may give no number",
             on(s, "nan")
         )),
+        // The host's missing values of no levels are no factor, whatever `na` of
+        // `type_factor_open()` admits among the codes of one.
+        "na_value" if matches!(&e.problem, Some(Problem::Present(t)) if matches!(**t, crate::ir::FieldType::FactorOpen { .. })) => {
+            None
+        }
         // `optional()` of a type whose value is a whole object, whose
         // missing value is the host's null, and `na = TRUE` of an atomic type
         // and in a factor column.
@@ -613,6 +618,20 @@ mod tests {
             ),
             None
         );
+        // `NA` for `type_factor_open()`, which `na = TRUE` refuses as well.
+        for (levels, suggested) in [(None, false), (Some("a"), true)] {
+            let ty = match levels {
+                None => FieldType::FactorOpen {
+                    ordered: false,
+                    missing: false,
+                },
+                Some(l) => {
+                    crate::ir::build::factor(vec![l.to_string()], false, false).expect("a factor")
+                }
+            };
+            let e = problem("na_value", Some(Problem::Present(Box::new(ty))));
+            assert_eq!(one(e, None, NONE, &RSyntax).is_some(), suggested);
+        }
         let omit = ValueError {
             suggestion: Some(crate::diagnostic::Suggestion::words("omit the argument")),
             ..problem("missing_value", None)

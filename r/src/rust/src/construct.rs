@@ -715,7 +715,7 @@ pub(crate) fn factor(
     // R's logical `NA`, which the validator admits for declared levels: each
     // a missing cell. spec: R8/class-system#values-in-r
     if crate::rview::factor_na_alone(x) {
-        return declared.map(|d| missing_factor(xlen(x), d, class));
+        return declared.map(|d| coded_factor(xlen(x), d, class, |codes| codes.fill(NA_INT)));
     }
     let levels = attr(x, sym_levels());
     let current: Vec<String> = strings(levels)
@@ -764,18 +764,12 @@ pub(crate) fn factor(
                 v
             }
         };
-        // `v`, protected by `Rf_protect()` above, and each attribute,
-        // protected until it is set; all unprotected when `v` is returned.
+        // `v`, protected by `Rf_protect()` above, until `with_levels()` ends it.
         let lv: Vec<&str> = match declared {
             Some(d) => d.iter().map(|l| &**l).collect(),
             None => current.iter().map(String::as_str).collect(),
         };
-        let levels = Rf_protect(crate::value::strings(&lv));
-        Rf_setAttrib(v, sym_levels(), levels);
-        let class_names = Rf_protect(crate::value::strings(class));
-        Rf_setAttrib(v, sym_class(), class_names);
-        Rf_unprotect(3);
-        Some(v)
+        Some(with_levels(v, &lv, class))
     }
 }
 
@@ -791,13 +785,10 @@ fn texts_to_factor(x: SEXP, declared: &[Box<str>], class: &[&str]) -> SEXP {
         .map(|(k, l)| (&**l, k as i32 + 1))
         .collect();
     let mut by_string: HashMap<SEXP, i32> = HashMap::new();
-    let n = xlen(x);
-    unsafe {
-        let v = Rf_protect(Rf_allocVector(SEXPTYPE::INTSXP, n as R_xlen_t));
-        let out = crate::rview::slice_mut(INTEGER(v), n);
+    coded_factor(xlen(x), declared, class, |out| {
         for (i, o) in out.iter_mut().enumerate() {
-            let c = STRING_ELT(x, i as R_xlen_t);
-            *o = if c == extendr_ffi::R_NaString {
+            let c = unsafe { STRING_ELT(x, i as R_xlen_t) };
+            *o = if c == unsafe { extendr_ffi::R_NaString } {
                 NA_INT
             } else {
                 *by_string.entry(c).or_insert_with(|| {
@@ -807,27 +798,32 @@ fn texts_to_factor(x: SEXP, declared: &[Box<str>], class: &[&str]) -> SEXP {
                 })
             };
         }
-        let levels = Rf_protect(crate::value::strings(
-            &declared.iter().map(|l| &**l).collect::<Vec<&str>>(),
-        ));
-        Rf_setAttrib(v, sym_levels(), levels);
-        let class_names = Rf_protect(crate::value::strings(class));
-        Rf_setAttrib(v, sym_class(), class_names);
-        Rf_unprotect(3);
-        v
+    })
+}
+
+/// The factor of `n` cells, of the levels `declared` and the class `class`,
+/// whose codes `fill` writes. The vector is unprotected, as [`factor()`]
+/// returns it.
+fn coded_factor(
+    n: usize,
+    declared: &[Box<str>],
+    class: &[&str],
+    fill: impl FnOnce(&mut [i32]),
+) -> SEXP {
+    let levels: Vec<&str> = declared.iter().map(|l| &**l).collect();
+    unsafe {
+        let v = Rf_protect(Rf_allocVector(SEXPTYPE::INTSXP, n as R_xlen_t));
+        fill(crate::rview::slice_mut(INTEGER(v), n));
+        with_levels(v, &levels, class)
     }
 }
 
-/// The factor of `n` missing cells, of the levels `declared` and the class
-/// `class`. The vector is unprotected, as [`factor()`] returns it.
-/// spec: R8/class-system#values-in-r
-fn missing_factor(n: usize, declared: &[Box<str>], class: &[&str]) -> SEXP {
+/// The integer vector `v` with the levels `levels` and the class `class`. The
+/// caller protects `v` by `Rf_protect()`, which this ends: the vector returned
+/// is unprotected.
+unsafe fn with_levels(v: SEXP, levels: &[&str], class: &[&str]) -> SEXP {
     unsafe {
-        let v = Rf_protect(Rf_allocVector(SEXPTYPE::INTSXP, n as R_xlen_t));
-        crate::rview::slice_mut(INTEGER(v), n).fill(NA_INT);
-        let levels = Rf_protect(crate::value::strings(
-            &declared.iter().map(|l| &**l).collect::<Vec<&str>>(),
-        ));
+        let levels = Rf_protect(crate::value::strings(levels));
         Rf_setAttrib(v, sym_levels(), levels);
         let class_names = Rf_protect(crate::value::strings(class));
         Rf_setAttrib(v, sym_class(), class_names);

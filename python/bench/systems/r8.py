@@ -41,7 +41,7 @@ _gbm = {
         {
             "id": "early_stop_below_trees",
             "invariant": {"<": _paths[:2]},
-            "when": {"!": [{"is_null": [_paths[0]]}]},
+            "when": {"!": [{"is_na": [_paths[0]]}]},
             "description": "early_stopping_rounds is below n_trees.",
         },
         {
@@ -49,7 +49,7 @@ _gbm = {
             "invariant": {
                 "===": [
                     {"===": [_paths[2], "multiclass"]},
-                    {"!": [{"is_null": [{"val": ["num_class"]}]}]},
+                    {"!": [{"is_na": [{"val": ["num_class"]}]}]},
                 ]
             },
             "description": "num_class is present exactly when the objective is multiclass.",

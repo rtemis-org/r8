@@ -1342,7 +1342,9 @@ fn r8_calcs_fast(call: Robj) -> Robj {
 
 /// Whether the expression of a `calc()` value is a constant
 /// (`Logic::is_constant()`), such as a string given for an option of
-/// `calcs()`.
+/// `calcs()`, which refuses it: `calcs(names = "avg")` and
+/// `list(names = calc("avg"))`, a column named `names`, reach the reader of the
+/// entries as one value.
 ///
 /// @param expr The `expr` of an `r8_calc`.
 /// @return Logical.

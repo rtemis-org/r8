@@ -57,7 +57,6 @@ use std::ffi::c_int;
 
 use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject, Throttle};
-use rtemis_r8::table::facts_dropped::FactsDropped;
 use rtemis_r8::diagnostic::host_calls::HostCalls;
 use rtemis_r8::diagnostic::join_rules::JoinRules;
 use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
@@ -66,6 +65,7 @@ use rtemis_r8::memory::MemoryShare;
 use rtemis_r8::problem::{RSyntax, positioned};
 use rtemis_r8::rules::AggregatesNa;
 use rtemis_r8::table::convert::Replaced;
+use rtemis_r8::table::facts_dropped::FactsDropped;
 use rtemis_r8::table::join::types::JoinTypes;
 use rtemis_r8::table::join::{DefaultKeys, JoinMessages, MissingEndpoints, SortMemory};
 use rtemis_r8::table::reshape::UnpivotTypes;
