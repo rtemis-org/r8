@@ -86,6 +86,12 @@ fn on(s: &dyn Syntax, name: &str) -> String {
     named_argument(s, name, &logical(true))
 }
 
+/// The missing value of an atomic type in the host's syntax: `NA` in R.
+fn missing(s: &dyn Syntax) -> String {
+    s.literal(&crate::ir::Literal::Null, &crate::ir::FieldType::Logical)
+        .unwrap_or_else(|| "null".to_string())
+}
+
 /// The action's code in the host's syntax, after `with`, joined to `words`;
 /// `words` alone where the host has no code.
 fn with_code(words: &str, a: &HostAction, s: &dyn Syntax) -> String {
@@ -136,7 +142,15 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
         // A `null` argument of a document of a call: the core's suggestion to
         // omit it (`crate::call::read_call()`).
         "missing_value" if e.suggestion.is_some() => e.suggestion.as_ref().map(|a| a.text(s)),
-        "nan_value" | "na_value" | "missing_value" if context.own_type => None,
+        "nan_value" | "na_value" | "missing_value" | "missing_field" if context.own_type => None,
+        // A field left out whose type admits a missing value: the value, and
+        // the default that lets a call leave the field out.
+        "missing_field" if matches!(e.problem, Some(Problem::Required { na: true })) => {
+            let na = missing(s);
+            Some(format!(
+                "give `{na}`, or declare the field with `default = {na}`"
+            ))
+        }
         // A factor's missing code, which the factor type admits.
         "missing_value" if matches!(e.problem, Some(Problem::PresentCode)) => {
             Some(crate::problem::missing_code_remedy(s))
@@ -309,6 +323,8 @@ fn of_object(
 ///   value is a whole object, such as a vector or a struct, and `nan = TRUE`
 ///   for NaN, unless the type is R8's own; `x[is.nan(x)] <- NA` for the NaN of
 ///   a date or a date-time;
+/// - `NA`, or `default = NA` in the declaration, for a field left out whose
+///   type admits a missing value;
 /// - the declared levels, with `factor(x, levels = c(...))` where the problem
 ///   lists them all, for a factor of other levels, or of the declared levels
 ///   in another order, with `reorder_levels = TRUE` in the functions of
@@ -579,6 +595,12 @@ mod tests {
                 None
             );
         }
+        let left_out = || problem("missing_field", Some(Problem::Required { na: true }));
+        assert_eq!(one(left_out(), None, own, &RSyntax), None);
+        assert_eq!(
+            one(left_out(), None, NONE, &RSyntax).as_deref(),
+            Some("give `NA`, or declare the field with `default = NA`")
+        );
         // A factor's missing code takes no `na = TRUE` in R8's own type.
         assert_eq!(
             one(

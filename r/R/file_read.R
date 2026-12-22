@@ -672,7 +672,7 @@ keep_type_rules <- function(x, rules, verbosity) {
     FALSE # drop_members
   )
   on.exit(.Call(.r8_c_leave, mode), add = TRUE)
-  out <- r8_raven_with_rules(x, rules, "R8::read_table")
+  out <- r8_raven_with_rules(x, as_rules(rules), "R8::read_table")
   .Call(.r8_c_inform, verbosity)
   out
 } # /keep_type_rules

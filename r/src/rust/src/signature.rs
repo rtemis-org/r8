@@ -542,7 +542,7 @@ impl Slot {
 /// omitted argument of a document of a call is (`missing_argument`).
 fn missing_argument(name: &str) -> ValueError {
     let segments = vec![Segment::Field(name.to_string())];
-    let problem = rtemis_r8::problem::Problem::Required;
+    let problem = rtemis_r8::problem::Problem::Required { na: false };
     ValueError {
         code: "missing_argument",
         path: format!("/{name}"),

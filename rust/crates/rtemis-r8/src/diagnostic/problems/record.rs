@@ -386,8 +386,9 @@ pub fn given_suggestions(
 /// another declaration; the site's closings; and, for a write after which a
 /// rule fails its check, the replacement of the raven's rules. A typed
 /// argument that is no R8 table, or no tabular value, refused at its root, is
-/// the record of the plain export's refusal ([`WrongKind`]). `lookup` finds the types whose rules and columns the record
-/// names, and `s` writes the record in the host's syntax.
+/// the record of the plain export's refusal ([`WrongKind`]). `lookup` finds the
+/// types whose rules and columns the record names, and `s` writes the record in
+/// the host's syntax.
 pub fn record(
     errors: &[ValueError],
     context: &Context,
@@ -841,7 +842,14 @@ mod tests {
                 hide_values,
                 ..context(Site::Value)
             };
-            format!("{:?}", record(&errors, &c, &NONE, &NoLookup, &RSyntax))
+            let neutral = ValuesHidden {
+                syntax: &crate::problem::Neutral,
+                hidden: hide_values,
+            };
+            // The rows of `cnd$problems` hold each problem's sentence.
+            let rows: Vec<_> = errors.iter().map(|e| e.sentence(&neutral)).collect();
+            let d = record(&errors, &c, &NONE, &NoLookup, &RSyntax);
+            format!("{d:?} {rows:?}")
         };
         let (shown, hidden) = (text(false), text(true));
         for part in [

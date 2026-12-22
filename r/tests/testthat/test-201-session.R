@@ -483,7 +483,7 @@ scenario(
         "S",
         fields = list(
           w = type_vec(type_double()),
-          site = type_character(na = TRUE)
+          site = field(type_character(na = TRUE), default = NA)
         )
       )
     )

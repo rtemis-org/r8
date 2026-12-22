@@ -126,12 +126,12 @@ test_that("a field that admits NA is given unless it has a default, compute, or 
   o <- t$Route@Oral(mg = NA)
   expect_identical(c(o$mg, as.numeric(o$day)), c(NA_real_, NA_real_))
   # The formals show which field a call gives.
-  empty <- quote(expr = )
-  expect_identical(formals(t$Dose)$mg, empty)
+  is_empty <- function(f, name) identical(formals(f)[[name]], quote(expr = ))
+  expect_true(is_empty(t$Dose, "mg"))
   expect_identical(formals(t$Dose)$site, NA_character_)
   expect_identical(formals(t$Dose)$g, NA_real_)
   expect_null(formals(t$Dose)$weights)
-  expect_identical(formals(t$Route@Oral)$mg, empty)
+  expect_true(is_empty(t$Route@Oral, "mg"))
   expect_identical(formals(t$Route@Oral)$day, quote(as.Date(NA)))
   # A document that R8 writes states the member; one that omits it is refused.
   json <- r8to_json(x)
@@ -190,7 +190,7 @@ test_that("NULL is refused as the default of a field whose type does not admit i
     "optional(type_vec(type_double(min = 0)))"
   )
   expect_identical(at(quote(Dose)), "optional(Dose)")
-  expect_identical(at(quote(type_matrix())), "optional()")
+  expect_identical(at(quote(type_matrix(type = type_double()))), "optional()")
   expect_null(at(quote(type_double())))
   expect_null(at(quote(type_double(na = TRUE))))
   expect_null(names_option(quote(new_table_type(

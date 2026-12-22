@@ -282,7 +282,7 @@ fn texts(kind: &str, x: &Value, doc: &IrDocument, hidden: bool) -> Vec<String> {
         let mut c = Context::of(Site::Value, "ns::T");
         c.hide_values = hidden;
         let d = record(&errors, &c, &NoObjects, doc, &RSyntax);
-        out.extend([format!("{d:?}"), d.to_json(&RSyntax).to_string()]);
+        out.extend([format!("{d:?}"), d.render(&RSyntax)]);
     }
     if let TypeDef::Table(t) = &doc.types[0]
         && let Ok((_, lines)) = check_table(

@@ -80,7 +80,14 @@ conform_declare <- function(ir) {
   ns <- ir[["namespace"]]
   for (t in ir[["types"]]) {
     fields <- stats::setNames(
-      lapply(t[["fields"]], function(f) conform_type(f[["type"]])),
+      lapply(t[["fields"]], function(f) {
+        type <- conform_type(f[["type"]])
+        if ("default" %in% names(f)) {
+          stopifnot(is.null(f[["default"]]))
+          type <- field(type, default = NA)
+        }
+        type
+      }),
       vapply(t[["fields"]], `[[`, "", "name")
     )
     declare_in(ns, new_struct(t[["name"]], fields = fields))

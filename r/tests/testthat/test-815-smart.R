@@ -394,7 +394,7 @@ test_that("r8set_types() keeps the instants and the zone of a column of date-tim
   # A date is the midnight of the column's own zone: 7 pm on January 30 in New
   # York is January 31 in UTC alone.
   expect_identical(
-    set(type_date(na = TRUE), raw[2:3, , drop = FALSE]),
+    set(type_date(na = TRUE), data.frame(at = at[2:3])),
     as.Date(c("2026-01-31", NA))
   )
   expect_error(

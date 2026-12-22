@@ -282,7 +282,8 @@ pub struct SourceContext<'a> {
 
 impl SourceContext<'_> {
     /// `(default, type, context, name) -> source`: the default's text, a unit
-    /// variant of an enum as `Type@variant`, and every other default by
+    /// variant of an enum as `Type@variant`, a missing value of an atomic type
+    /// as `NA`, and every other default by
     /// [`default_source`], checked by its read-back.
     fn default_text(
         &self,
@@ -304,6 +305,10 @@ impl SourceContext<'_> {
         ) = (base, l)
         {
             return Ok(format!("{}@{}", self.refs.type_ref(tn)?, r_name(v)));
+        }
+        // R's `NA` is the missing value of every atomic type.
+        if base.is_scalar() && matches!(l, Literal::Null) {
+            return Ok("NA".to_string());
         }
         let refused = |cause| SourceError::Default {
             q: self.q.map(str::to_string),

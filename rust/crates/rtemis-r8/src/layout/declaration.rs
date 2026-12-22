@@ -56,15 +56,16 @@ pub fn plain(t: &FieldType) -> String {
 /// `(field, lookup, syntax) -> text`: the default of the field `f` on one
 /// line, cut at 60 characters: the host's literal ([`Syntax::literal()`]),
 /// the type and the variant of a value of a named type, and for a default
-/// without a literal its document text; `None` for a field without a
-/// default.
+/// without a literal its document text; the missing value of an atomic type
+/// as `NA` in R; `None` for a field without a default.
 /// spec: R8/class-system#notation-of-a-type
 pub fn default_text(f: &FieldDef, lookup: &dyn TypeLookup, s: &dyn Syntax) -> Option<String> {
-    let d = f
-        .default
-        .as_deref()
-        .filter(|d| !matches!(d, Literal::Null))?;
-    let text = literal_text(d, &f.ty, lookup, s);
+    let text = match f.default.as_deref()? {
+        Literal::Null => s
+            .literal(&Literal::Null, &FieldType::Logical)
+            .unwrap_or_else(|| "null".to_string()),
+        d => literal_text(d, &f.ty, lookup, s),
+    };
     Some(crate::message::cut_text(&text, DEFAULT_WIDTH))
 }
 

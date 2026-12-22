@@ -387,7 +387,7 @@ pub fn read_call(
                     code: "missing_argument",
                     path: format!("/arguments/{}", pointer_token(p.name())),
                     segments: vec![Segment::Field(p.name().to_string())],
-                    problem: Some(Problem::Required),
+                    problem: Some(Problem::Required { na: false }),
                     ..Default::default()
                 });
             }

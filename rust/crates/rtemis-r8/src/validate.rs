@@ -3395,7 +3395,7 @@ impl<'l> Validator<'l, '_> {
                 None => self.report(
                     "missing_column",
                     &P::Col(path, f.name.as_str()),
-                    Problem::Required,
+                    Problem::Required { na: false },
                     None,
                     None,
                 ),
@@ -3902,7 +3902,9 @@ impl<'l> Validator<'l, '_> {
                     self.report(
                         "missing_field",
                         &P::Key(path, f.name.as_str()),
-                        Problem::Required,
+                        Problem::Required {
+                            na: option || f.ty.factor_missing(),
+                        },
                         None,
                         None,
                     );

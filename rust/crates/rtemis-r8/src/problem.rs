@@ -338,8 +338,14 @@ pub enum Problem {
     },
     /// A map key that is not empty.
     NonEmptyKey,
-    /// A required field or column is absent.
-    Required,
+    /// A required field, column, or argument is absent; `na` where a field's
+    /// type admits a missing value, so that a default of one would let a value
+    /// leave the field out.
+    Required {
+        /// Whether a default of a missing value makes the field one that a
+        /// value may leave out.
+        na: bool,
+    },
     /// A name that is not a field of `of`; `names` lists the fields when
     /// there are at most [`LISTED_NAMES`].
     UnknownField {
@@ -1177,7 +1183,7 @@ impl Problem {
                 )
             }
             Problem::NonEmptyKey => "be a key that is not empty".to_string(),
-            Problem::Required
+            Problem::Required { .. }
             | Problem::Attributes(_)
             | Problem::ValueAttributes { .. }
             | Problem::UnknownField { .. }
@@ -1299,7 +1305,7 @@ impl Problem {
                 format!("{}, the column's type", crate::ir::notation::notation(held))
             }
             Problem::NonEmptyKey => "a key that is not empty".to_string(),
-            Problem::Required
+            Problem::Required { .. }
             | Problem::Attributes(_)
             | Problem::ValueAttributes { .. }
             | Problem::UnknownField { .. }
@@ -1376,7 +1382,7 @@ impl Problem {
                 t
             }
             None => match self {
-                Problem::Required => format!("{subject} is required"),
+                Problem::Required { .. } => format!("{subject} is required"),
                 Problem::UnknownField { of, names } => {
                     let mut t = format!("{subject} is not a field of `{of}`");
                     match nearest {

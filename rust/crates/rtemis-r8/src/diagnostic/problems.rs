@@ -351,7 +351,7 @@ impl Item {
         }
         let whole = host_path(seg, s).unwrap_or_else(|| "the value".to_string());
         match problem {
-            Problem::Required => {
+            Problem::Required { .. } => {
                 let what = if e.code == "missing_argument" {
                     "the argument"
                 } else {
