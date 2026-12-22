@@ -1067,8 +1067,8 @@ const CALLER_CHARACTERS: usize = 500;
 
 /// `text` and `lengths`, the caller's code and the length of each value it
 /// writes -> its [`CallExpr::Source`], or `None` where the values number more
-/// than [`crate::problem::SUGGESTED`] or the code holds more than
-/// [`CALLER_CHARACTERS`] characters, so that a suggestion keeps the
+/// than [`crate::problem::SUGGESTED`] or the code holds more than 500
+/// characters (`CALLER_CHARACTERS`), so that a suggestion keeps the
 /// parameter's name in place of code it would not write in full.
 /// spec: R8/cleanup#the-calls-of-suggestions
 pub fn caller_code(text: &str, lengths: &[usize]) -> Option<CallExpr> {

@@ -97,7 +97,8 @@ pub fn conversions(trait_name: &str, args: &[Arg], argument: &str) -> Vec<Sugges
 /// that apply); a suggestion names, for each position where the nearest
 /// methods differ from the call in that position alone, the classes they take
 /// there, and a call of the constructor of each of R's classes of R8 that
-/// such a suggestion names ([`CONSTRUCTED`]), in that list's order.
+/// such a suggestion names, in this order: `R8::new_function` for
+/// `r8_function`, `R8::calc` for `r8_calc`, and `R8::each` for `r8_each`.
 pub fn method_missing_refusal(
     lookup: &dyn TypeLookup,
     t: &TraitDef,
