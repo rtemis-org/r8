@@ -127,6 +127,26 @@ fn an_impl_claims_its_namespace_where_it_is_declared() {
 }
 
 #[test]
+fn a_refused_impl_leaves_the_earlier_one_in_its_place() {
+    let r = Registry::new();
+    let impls = [
+        impl_json("pa::Algo", "pa::A"),
+        impl_json("pa::Algo", "pa::B"),
+    ];
+    let impls = impls.join(",").replacen(r#""a""#, r#""b""#, 1);
+    assert_eq!(declare(&r, &package(&algo("Algo"), &impls)), [""; 0]);
+    let held = || r.snapshot().documents()[0].impls.clone();
+    let before = held();
+    assert_eq!(before.len(), 2);
+    // The tag value of the other impl.
+    let mut taken = before[0].clone();
+    taken.tag_value = before[1].tag_value.clone();
+    let out = r.declare_impl(&Name::new("pa").unwrap(), taken).unwrap();
+    assert!(!out.changed && !out.problems.is_empty());
+    assert_eq!(held(), before);
+}
+
+#[test]
 fn code_outside_a_package_leaves_a_namespace_to_a_package() {
     let r = Registry::new();
     r.declare_type_for(&ns(), "", ty(GOOD)).unwrap();

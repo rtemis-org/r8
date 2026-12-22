@@ -482,15 +482,10 @@ impl State {
         let docs = self.docs_mut();
         let d = docs.document_position(ns);
         let impls = docs.impls_mut(d);
-        let mut removed = Vec::new();
-        impls.retain(|i| {
-            let same =
-                i.r#trait == def.r#trait && i.type_args == def.type_args && i.target == def.target;
-            if same {
-                removed.push(i.clone());
-            }
-            !same
+        let at = impls.iter().position(|i| {
+            i.r#trait == def.r#trait && i.type_args == def.type_args && i.target == def.target
         });
+        let replaced = at.map(|at| (at, impls.remove(at)));
         impls.push(def);
         let checked = run_check(|| {
             let mut p = check_tags(&*docs, &tr, &|_| String::new());
@@ -510,7 +505,9 @@ impl State {
             other => {
                 let impls = docs.impls_mut(d);
                 impls.pop();
-                impls.extend(removed);
+                if let Some((at, i)) = replaced {
+                    impls.insert(at, i);
+                }
                 docs.remove_document_if_empty(d);
                 other.map(|p| Outcome {
                     changed: false,
