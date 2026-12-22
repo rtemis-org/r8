@@ -20,7 +20,6 @@ use super::keys::{
 };
 use crate::access::Access;
 use crate::diagnostic::tables::TableRefusal;
-use crate::ir::FieldType;
 use crate::memory::{MemoryRefusal, try_vec};
 use crate::metadata::ColumnKind;
 use crate::name_index::NameIndex;
@@ -324,11 +323,7 @@ pub fn column_keys<'a, A: Access<'a>>(
         }
         ColumnKind::Factor { .. } => {
             let held = columns.levels(k).unwrap_or_default();
-            let declared = match &columns.keys[k].ty {
-                FieldType::Option { inner } => inner.factor_parts(),
-                other => other.factor_parts(),
-            }
-            .and_then(|(levels, _)| levels);
+            let declared = (columns.keys[k].ty.factor_parts()).and_then(|(levels, _)| levels);
             // The code of each held level among the declared levels, where
             // the host holds them in another order, as JSON holds the levels
             // of its data; R holds a closed factor's declared levels.
@@ -948,11 +943,18 @@ mod tests {
     }
 
     /// The table `name` of the columns `columns`, each `(name, type)`, each
-    /// within an option.
+    /// with missing cells: a factor type with `missing`, another in an option.
     fn def(name: &str, columns: &[(&str, serde_json::Value)]) -> crate::ir::TableDef {
         let columns: Vec<serde_json::Value> = columns
             .iter()
-            .map(|(n, t)| serde_json::json!({"name": n, "type": {"kind": "option", "inner": t}}))
+            .map(|(n, t)| {
+                let mut ty = serde_json::json!({"kind": "option", "inner": t});
+                if t["kind"] == "factor" {
+                    ty = t.clone();
+                    ty["missing"] = true.into();
+                }
+                serde_json::json!({"name": n, "type": ty})
+            })
             .collect();
         crate::ir::json::test_support::from_value(
             serde_json::json!({"name": name, "version": 1, "columns": columns}),

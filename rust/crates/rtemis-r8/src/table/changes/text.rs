@@ -608,10 +608,10 @@ fn column_name(c: &ColumnChange, arrow: &str) -> String {
 /// where its short notation changes, or in full notation where a column
 /// `retyped` changes its type and not its short notation, such as `double
 /// [0, 300] -> double or NA`; `unknown` for a type that the value lacks.
-fn column_type(c: &ColumnChange, arrow: &str) -> (String, Role) {
+fn column_type(c: &ColumnChange, arrow: &str, s: &dyn crate::problem::Syntax) -> (String, Role) {
     let short = |t: &Option<String>| {
         t.as_deref()
-            .map_or_else(|| "unknown".to_string(), short_notation)
+            .map_or_else(|| "unknown".to_string(), |t| short_notation(t, s))
     };
     let one = |s: String| {
         let role = type_role(&s);
@@ -896,11 +896,12 @@ pub fn text(c: &Changes, ty: &QualifiedName, options: &LayoutOptions) -> Text {
 /// rules.
 fn join_lines(c: &Changes, j: &JoinPart, options: &LayoutOptions, lines: &mut Vec<Line>) {
     if !j.keys.is_empty() {
+        let short = |t: &str| short_notation(t, options.syntax);
         let keys: Vec<String> = j
             .keys
             .iter()
             .map(|k| {
-                let (tx, ty) = (short_notation(&k.type_x), short_notation(&k.type_y));
+                let (tx, ty) = (short(&k.type_x), short(&k.type_y));
                 match (k.x == k.y, tx == ty) {
                     (true, true) => k.x.clone(),
                     (false, true) => format!("{} = {}", k.x, k.y),
@@ -1003,7 +1004,7 @@ fn grid(c: &Changes, options: &LayoutOptions, arrow: &str, lines: &mut Vec<Line>
     specs.push(GridSpec("change", false, changes));
     let types = shown
         .iter()
-        .map(|&i| column_type(listed[i], arrow))
+        .map(|&i| column_type(listed[i], arrow, options.syntax))
         .collect();
     specs.push(GridSpec("type", true, types));
     let mut roles: Vec<Vec<Role>> = Vec::new();

@@ -1182,8 +1182,12 @@ fn missing_columns(columns: SEXP, given: &HashMap<String, FieldType>) -> Option<
         let Some(ty) = given.get(k).filter(|t| t.admits_missing()) else {
             continue;
         };
+        // The cells first: `split_missing()` copies a factor's levels.
+        if !crate::rview::all_missing_logical(col) {
+            continue;
+        }
         let (inner, _) = ty.split_missing();
-        if !inner.takes_untyped_missing() || !crate::rview::all_missing_logical(col) {
+        if !inner.takes_untyped_missing() {
             continue;
         }
         let typed = match inner.factor_parts() {

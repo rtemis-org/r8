@@ -1599,10 +1599,10 @@ impl Syntax for Neutral {
     ) -> Option<&'static str> {
         rtemis_r8_parser::r8_spelling(op, form)
     }
-    /// r8's notation, which r8's parser reads back.
     fn missing_value(&self) -> &'static str {
         "null"
     }
+    /// r8's notation, which r8's parser reads back.
     fn notation(&self) -> Notation {
         Notation::R8
     }

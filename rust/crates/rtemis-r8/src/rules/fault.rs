@@ -316,6 +316,9 @@ pub enum Part {
     /// where the member of the part, whether its column is `sensitive`, or the
     /// syntax withholds them ([`crate::ir::notation::column_notation`]).
     Notation(Box<FieldType>, bool),
+    /// The field type of a declaration in R8's notation, whose levels every
+    /// syntax writes ([`crate::ir::notation::notation`]).
+    Declared(Box<FieldType>),
     /// A refusal that another part of the core words, such as the reason that
     /// the cells of a column do not read.
     Cause(String),
@@ -434,6 +437,7 @@ impl Part {
             Part::Notation(t, sensitive) => {
                 out.push_str(&crate::ir::notation::column_notation(t, *sensitive, s));
             }
+            Part::Declared(t) => out.push_str(&crate::ir::notation::notation(t, s)),
             Part::Cause(c) => out.push_str(c),
             Part::Action(a) => out.push_str(&a.text(s)),
             Part::Argument(n, value) => ticked(out, &named_argument(s, n, value)),

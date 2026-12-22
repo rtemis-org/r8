@@ -428,6 +428,16 @@ impl Comparison<'_> {
         use FieldType as T;
         let ok = |within: bool| (!within).then_some("bound_loosened");
         match (have, want) {
+            // The missing cell of a factor column is a member of the factor type.
+            (h, w) if h.is_factor() && w.is_factor() => {
+                if h.factor_parts() != w.factor_parts() {
+                    Some("type_changed")
+                } else if h.factor_missing() && !w.factor_missing() {
+                    Some("required_to_optional")
+                } else {
+                    None
+                }
+            }
             (T::Option { inner: h }, T::Option { inner: w }) => self.within(h, w),
             (h, T::Option { inner: w }) => self.within(h, w),
             (T::Option { inner: h }, w) => Some(match self.within(h, w) {

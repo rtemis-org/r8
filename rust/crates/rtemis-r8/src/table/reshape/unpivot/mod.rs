@@ -737,7 +737,7 @@ fn check<'a, A: Access<'a>>(
         let mut recode = None;
         if let ColumnKind::Factor { ordered } = kind {
             let levels_of = |j: usize| -> Vec<String> {
-                match inner(&keys[j].ty).factor_parts() {
+                match keys[j].ty.factor_parts() {
                     Some((Some(levels), _)) => levels.iter().map(|l| l.to_string()).collect(),
                     _ => cols
                         .levels(g * k + j)
@@ -751,7 +751,7 @@ fn check<'a, A: Access<'a>>(
             if let Some(j) = (1..k).find(|&j| all[j] != all[0]) {
                 let open = keys
                     .iter()
-                    .all(|c| matches!(inner(&c.ty), FieldType::FactorOpen { .. }));
+                    .all(|c| matches!(c.ty, FieldType::FactorOpen { .. }));
                 if ordered || !open {
                     return Err(UnpivotRefusal::Levels {
                         entry,

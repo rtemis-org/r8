@@ -479,6 +479,8 @@ enum NoValue {
     Missing,
     /// An absent field: `optional()` of a type whose value is a whole object.
     Absent,
+    /// A column of a table that a path reads as a vector of cells.
+    Cells,
     /// The type admits neither, or states nothing.
     Unstated,
 }
@@ -1668,7 +1670,7 @@ impl Compiler<'_> {
                 // (`not_mappable_function`).
                 let found = match &f.return_type {
                     Some(ReturnType::Type(t)) => {
-                        phrase![Part::Notation(t.clone(), false)]
+                        phrase![Part::Declared(t.clone())]
                     }
                     Some(ReturnType::SelfType(_)) => phrase!["its own type"],
                     None => phrase!["no declared return type"],
@@ -1939,10 +1941,13 @@ impl Compiler<'_> {
             Ty::Any | Ty::Dyn(_) | Ty::Subtype(_) => member(Ty::Any),
             Ty::Table { columns, open } => match columns.iter().find(|c| c.name.as_str() == seg) {
                 // A column is a vector of its type; a factor is one already.
-                Some(c) => column(match Ty::of(&c.ty, c.unit.as_deref()) {
-                    f @ Ty::Factor { .. } => f,
-                    t => Ty::Array(Box::new(t)),
-                }),
+                Some(c) => {
+                    self.no_value = NoValue::Cells;
+                    column(match Ty::of(&c.ty, c.unit.as_deref()) {
+                        f @ Ty::Factor { .. } => f,
+                        t => Ty::Array(Box::new(t)),
+                    })
+                }
                 None if *open => column(Ty::Array(Box::new(Ty::Any))),
                 None => {
                     self.error(
@@ -2179,10 +2184,11 @@ impl Compiler<'_> {
                             .hint(phrase![Operator::IsNull, " tests an absent field"]),
                     );
                 }
-                // R's `NA` is the missing value of a factor field with `na = TRUE`.
+                // One factor, whose cell may be missing, is read as an atomic
+                // value is; a table's factor column holds several cells.
                 let factor = matches!(t, Ty::Factor { .. })
                     && matches!(e, Expr::Var { .. })
-                    && self.no_value == NoValue::Missing;
+                    && self.no_value != NoValue::Cells;
                 if !factor && !is_atomic(&t) && !matches!(t, Ty::Any | Ty::SemiStructured) {
                     return self.error(
                         "rule_type",

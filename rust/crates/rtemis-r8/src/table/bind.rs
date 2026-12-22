@@ -12,7 +12,7 @@
 use std::borrow::Cow;
 
 use crate::access::HostZone;
-use crate::diagnostic::call::{CallExpr, call, field_type, reference};
+use crate::diagnostic::call::{CallExpr, call, field_type, logical, reference};
 use crate::diagnostic::tables::TableRefusal;
 use crate::diagnostic::{Received, Suggestion};
 use crate::ir::notation::column_notation;
@@ -88,13 +88,16 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
             .map(|j| &def.columns[j])
     };
     let sensitive = |i: usize| declared(names[i].as_ref()).is_some_and(|c| c.field.sensitive);
+    let type_of = |k: usize, i: usize| {
+        declared(names[i].as_ref())
+            .map(|c| Cow::Borrowed(&c.ty))
+            .or_else(|| values[k].1.stored_type(i).map(Cow::Borrowed))
+            .or_else(|| held_type(k, i).map(Cow::Owned))
+    };
     // The type of a value's column as its call, or, for a factor whose levels
     // are withheld, as its notation with their number.
     let type_text = |k: usize, i: usize| -> String {
-        let ty = declared(names[i].as_ref())
-            .map(|c| Cow::Borrowed(&c.ty))
-            .or_else(|| values[k].1.stored_type(i).map(Cow::Borrowed))
-            .or_else(|| held_type(k, i).map(Cow::Owned));
+        let ty = type_of(k, i);
         let factor = |t: &FieldType| matches!(ColumnKind::of(t), Some(ColumnKind::Factor { .. }));
         if let Some(t) = ty.as_deref().filter(|t| factor(t))
             && (sensitive(i) || hides_content(syntax))
@@ -164,21 +167,20 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
     // whose order no call decides. spec: R8/raven#operations
     let levels_repair = |k: usize, i: usize| -> Option<Suggestion> {
         let column = names[i].as_ref();
-        let first_ty = declared(column)
-            .map(|c| Cow::Borrowed(&c.ty))
-            .or_else(|| first_meta.stored_type(i).map(Cow::Borrowed))
-            .or_else(|| held_type(0, i).map(Cow::Owned))?;
+        let first_ty = type_of(0, i)?;
+        // The type given to each value admits the missing cells of both.
+        let missing =
+            first_ty.factor_missing() || type_of(k, i).is_some_and(|t| t.factor_missing());
         let ordered = first_ty.factor_parts().is_some_and(|(_, ordered)| ordered);
         if !ordered {
+            let na = missing.then(|| ("na", logical(true)));
+            let open = call("R8::factor_open", na.as_slice());
             return Some(Suggestion::call(
                 call(
                     "R8::to_raven",
                     &[
                         ("x", reference("x")),
-                        (
-                            "types",
-                            CallExpr::record([(column, call("R8::factor_open", &[]))]),
-                        ),
+                        ("types", CallExpr::record([(column, open)])),
                     ],
                 ),
                 "declares the column's levels open in each value, which a bind combines",
@@ -195,7 +197,7 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
         let ty = FieldType::Factor {
             levels: a.into_iter().flatten().map(Box::from).collect(),
             ordered: true,
-            missing: first_ty.factor_missing(),
+            missing,
         };
         Some(Suggestion::call(
             call(
@@ -738,6 +740,17 @@ mod tests {
         let open = suggested(&closed, [ab.clone(), ba.clone()]);
         assert_eq!(open.len(), 1);
         assert!(open[0].contains("type_factor_open()"), "{open:?}");
+        // With missing cells, the open factor that admits them.
+        let missing = stored(&[
+            Some(FieldType::Factor {
+                levels: ["a", "b"].map(Box::from).into(),
+                ordered: false,
+                missing: true,
+            }),
+            None,
+        ]);
+        let open = suggested(&missing, [ab.clone(), ba.clone()]);
+        assert!(open[0].contains("type_factor_open(na = TRUE)"), "{open:?}");
         // An ordered factor whose levels are the first's in another order:
         // the first value's type, with `reorder_levels`.
         let ordered = stored(&[

@@ -2521,14 +2521,18 @@ pub fn document_columns<'a, N: Node<'a>, C: crate::ir::Column>(
         .collect()
 }
 
+/// The text of `column_type` for a column of an open table whose type
+/// `"$columns"` does not list, or lists as one of no column.
+pub(crate) fn needs_type_text(name: &str) -> String {
+    format!(
+        "column `{name}` of an open table needs its type in `$columns`: an atomic type, the option of one, or a factor type, whose member `missing` admits missing cells"
+    )
+}
+
 /// `column_type`: a column of an open table whose type `"$columns"` does not
 /// list.
 fn needs_type(name: &str) -> Form {
-    Form::new(
-        "column_type",
-        format!("column `{name}` of an open table needs its type in `$columns`: a scalar or a factor, or the option of one"),
-    )
-    .at(format!("/$columns/{}", esc(name)))
+    Form::new("column_type", needs_type_text(name)).at(format!("/$columns/{}", esc(name)))
 }
 
 /// The type `listed` that a table document lists for its column `name` in

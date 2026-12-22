@@ -801,19 +801,22 @@ impl DeclErrorKind {
                 param,
                 scalar: true,
             } => format!(
-                "parameter `{param}` is an option of a scalar type, whose default is its missing value, `null`, or a value of the type; the function receives the missing value and decides what it means"
+                "parameter `{param}` is an option of a scalar type, whose default is its missing value, `{}`, or a value of the type; the function receives the missing value and decides what it means",
+                s.missing_value()
             ),
             K::DecidedOption {
                 param,
                 scalar: false,
             } => format!(
-                "parameter `{param}` is an option, whose one default is `null`, which the function receives"
+                "parameter `{param}` is an option, whose one default is `{}`, which the function receives",
+                absent(s)
             ),
             K::DecidedDescription { param } => format!(
                 "the default of parameter `{param}` is decided by the function, and its description states the rule"
             ),
             K::OptionDefault { param } => format!(
-                "parameter `{param}` is an option of a type other than a scalar, whose one default is `null`"
+                "parameter `{param}` is an option of a type other than a scalar, whose one default is `{}`",
+                absent(s)
             ),
             K::ColumnDefault { column } => format!("column `{column}` of a table has no default"),
             K::TableColumn { column, ty } if super::check::is_position(ty) => {
@@ -1079,9 +1082,9 @@ impl DeclErrorKind {
             K::DefaultRemoved { field, missing } => format!(
                 "`{field}` is required without a default, so that a child removes none; its default in the child is {}",
                 if *missing {
-                    "`NA` or another value of its type"
+                    format!("`{}` or another value of its type", s.missing_value())
                 } else {
-                    "a value of its type"
+                    "a value of its type".to_string()
                 }
             ),
             K::ExtendsNotStruct { parent, table } => format!(
@@ -1163,12 +1166,13 @@ impl DeclErrorKind {
                 missing,
                 whole,
             } => format!(
-                "the default of `{param}` is `NULL`, which is no value of the type {}; its default is {}a value of the type{}",
+                "the default of `{param}` is `{}`, which is no value of the type {}; its default is {}a value of the type{}",
+                absent(s),
                 super::notation::notation(ty, s),
                 if *missing {
-                    "its missing value, `NA`, or "
+                    format!("its missing value, `{}`, or ", s.missing_value())
                 } else {
-                    ""
+                    String::new()
                 },
                 whole
                     .as_deref()
@@ -1178,6 +1182,12 @@ impl DeclErrorKind {
             K::Param { refusal } => refusal.text(s),
         }
     }
+}
+
+/// The host's value of an absent field: `NULL` in R, and `null` in the
+/// host-neutral syntax.
+fn absent(s: &dyn Syntax) -> String {
+    s.shown(&crate::rules::Shown::Absent)
 }
 
 /// `T` -> the clause that names `optional(T)`, with `T` as a declaration writes
@@ -1191,10 +1201,15 @@ fn may_be_null(ty: &FieldType, s: &dyn Syntax) -> String {
     };
     let option = written.and_then(|t| call::suggested(call::call("R8::option", &[("type", t)])));
     match option {
-        Some(c) => format!("; `{}` declares a field that may be `NULL`", s.call(&c)),
+        Some(c) => format!(
+            "; `{}` declares a field that may be `{}`",
+            s.call(&c),
+            absent(s)
+        ),
         None => format!(
-            "; `{}` of the type declares a field that may be `NULL`",
-            s.function("R8::option")
+            "; `{}` of the type declares a field that may be `{}`",
+            s.function("R8::option"),
+            absent(s)
         ),
     }
 }
@@ -1460,7 +1475,7 @@ mod tests {
                     missing: true,
                 },
                 "default_removed",
-                "`x` is required without a default, so that a child removes none; its default in the child is `NA` or another value of its type",
+                "`x` is required without a default, so that a child removes none; its default in the child is `null` or another value of its type",
             ),
             (
                 K::ExtendsNotStruct {
@@ -1749,7 +1764,7 @@ mod tests {
                     whole: None,
                 },
                 "default_null",
-                "the default of `n` is `NULL`, which is no value of the type integer or null; its default is its missing value, `NA`, or a value of the type",
+                "the default of `n` is `null`, which is no value of the type integer or null; its default is its missing value, `null`, or a value of the type",
             ),
             (
                 K::DefaultNull {
@@ -1759,7 +1774,7 @@ mod tests {
                     whole: None,
                 },
                 "default_null",
-                "the default of `n` is `NULL`, which is no value of the type integer; its default is a value of the type",
+                "the default of `n` is `null`, which is no value of the type integer; its default is a value of the type",
             ),
             (
                 K::DefaultNull {
@@ -1779,7 +1794,7 @@ mod tests {
                     })),
                 },
                 "default_null",
-                "the default of `w` is `NULL`, which is no value of the type vector of logical; its default is a value of the type; `option(vec(logical()))` declares a field that may be `NULL`",
+                "the default of `w` is `null`, which is no value of the type vector of logical; its default is a value of the type; `option(vec(logical()))` declares a field that may be `null`",
             ),
             (
                 K::MemberNotRead {

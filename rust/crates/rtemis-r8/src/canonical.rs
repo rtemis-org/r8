@@ -535,7 +535,10 @@ impl Envelope<'_> {
                     && c.code != "version_changed"
                     && seen.insert((at.clone(), c.message.clone()))
                 {
-                    errors.push(document_error("declaration_changed", &at, c.message));
+                    errors.push(ValueError {
+                        problem: c.typed.map(crate::problem::Problem::Typed),
+                        ..document_error("declaration_changed", &at, c.message)
+                    });
                 }
             }
         }

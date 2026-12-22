@@ -1523,11 +1523,7 @@ fn pairs_of<'a, A: Access<'a>>(
 /// The levels of the factor key `k`: those of its type, or, for
 /// `type_factor_open()`, those that its column holds.
 fn levels_of<'s, 'a, A: Access<'a>>(cols: &'s KeyColumns<'a, A>, k: usize) -> Vec<&'s str> {
-    let ty = match &cols.keys[k].ty {
-        crate::ir::FieldType::Option { inner } => inner,
-        other => other,
-    };
-    match ty.factor_parts() {
+    match cols.keys[k].ty.factor_parts() {
         Some((Some(levels), _)) => levels.iter().map(|l| &**l).collect(),
         _ => cols
             .levels(k)

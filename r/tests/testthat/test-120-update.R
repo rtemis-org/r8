@@ -456,6 +456,23 @@ test_that("a document of another declaration is refused unless it shows the same
   )
 })
 
+test_that("a document of another type of a field names both types in R's words", {
+  S <- function(type) {
+    declare_in("up19", new_struct("S", fields = list(a = type)))
+  }
+  x <- S(type_double(na = TRUE))(a = 1)
+  json <- r8to_json(x, declarations = TRUE)
+  e <- expect_error(
+    r8from_json(S(type_character(na = TRUE)), json),
+    class = "r8_error_value_problems"
+  )
+  expect_match(
+    conditionMessage(e),
+    "`a` was double or NA, and is character or NA",
+    fixed = TRUE
+  )
+})
+
 test_that("a document of a type_dyn() field holds the declaration of what it holds", {
   out <- declare_in("up17", {
     Sized <- new_trait("Sized", methods = list(size = trait_method(params(x))))

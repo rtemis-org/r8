@@ -1437,10 +1437,11 @@ pub fn short_type(ty: &FieldType, unit: Option<&str>) -> String {
 /// `R8::Changes`: the leading words of a notation name its base type, and
 /// those of a date-time and of a factor its zone and its levels, which the
 /// notation lists as the first [`crate::problem::LISTED`] and the number of
-/// the others. `short_notation(&notation(t))` equals `short_type(t, None)`
-/// for every type. A text that is no type's notation is returned as it is.
+/// the others. `short_notation(&notation(t, s), s)` equals `short_type(t, None)`
+/// for every type, where `s` is the syntax of the notation, which names its
+/// missing value. A text that is no type's notation is returned as it is.
 /// spec: R8/class-system#text-output
-pub fn short_notation(notation: &str) -> String {
+pub fn short_notation(notation: &str, s: &dyn crate::problem::Syntax) -> String {
     let t = notation.strip_prefix("optional ").unwrap_or(notation);
     let Some(label) = notation_label(t) else {
         return notation.to_string();
@@ -1450,9 +1451,9 @@ pub fn short_notation(notation: &str) -> String {
             .strip_suffix(", rounded to the microsecond")
             .unwrap_or(rest);
         // The clause of an unset zone follows the missing value.
-        let rest = [" or NA", " or null"]
-            .into_iter()
-            .find_map(|m| rest.strip_suffix(m).or_else(|| rest.strip_prefix(m)))
+        let missing = format!(" or {}", s.missing_value());
+        let rest = (rest.strip_suffix(&missing))
+            .or_else(|| rest.strip_prefix(&missing))
             .unwrap_or(rest);
         match rest {
             ", zone unset" => Some("zone unset".to_string()),
@@ -2465,24 +2466,45 @@ mod tests {
         for ir in types {
             let t: FieldType = serde_json::from_value(ir.clone()).unwrap();
             let notation = crate::ir::notation::notation(&t, &crate::problem::RSyntax);
-            assert_eq!(short_notation(&notation), short_type(&t, None), "{ir}");
+            assert_eq!(
+                short_notation(&notation, &crate::problem::RSyntax),
+                short_type(&t, None),
+                "{ir}"
+            );
             let notation = crate::ir::notation::notation(&t, &crate::problem::Neutral);
-            assert_eq!(short_notation(&notation), short_type(&t, None), "{ir}");
+            assert_eq!(
+                short_notation(&notation, &crate::problem::Neutral),
+                short_type(&t, None),
+                "{ir}"
+            );
             // The number of the levels where the notation withholds them.
             let withheld = crate::ir::notation::column_notation(&t, true, &crate::problem::RSyntax);
-            assert_eq!(short_notation(&withheld), short_type(&t, None), "{ir}");
+            assert_eq!(
+                short_notation(&withheld, &crate::problem::RSyntax),
+                short_type(&t, None),
+                "{ir}"
+            );
             let notation = crate::ir::notation::notation(&t, &crate::problem::RSyntax);
             if crate::ir::is_column_type(&t) {
                 assert_eq!(withheld_notation(&notation), withheld, "{ir}");
             }
         }
         assert_eq!(
-            short_notation("factor {\"a\", \"b\", \"c\", \"d\", \"e\", and 2 more}"),
+            short_notation(
+                "factor {\"a\", \"b\", \"c\", \"d\", \"e\", and 2 more}",
+                &crate::problem::RSyntax
+            ),
             "factor (7 levels)"
         );
-        assert_eq!(short_notation("date-time in UTC"), "POSIXct (UTC)");
+        assert_eq!(
+            short_notation("date-time in UTC", &crate::problem::RSyntax),
+            "POSIXct (UTC)"
+        );
         // A text that is no notation is kept.
-        assert_eq!(short_notation("a column"), "a column");
+        assert_eq!(
+            short_notation("a column", &crate::problem::RSyntax),
+            "a column"
+        );
     }
 
     #[test]

@@ -224,7 +224,7 @@ fn json_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
 /// to a value of that type, which the expectation states after it, with the
 /// call that gives the value of the type where one does.
 /// spec: R8/class-system#values-in-r
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ValueRelation {
     /// A value of the type made under another declaration than the registered
     /// one: what differs, and whether `update` converts it.

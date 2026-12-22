@@ -2034,6 +2034,37 @@
           }
         ]
       }
+    },
+    {
+      "id": "listed-option-of-a-factor",
+      "description": "A factor column states its missing cells in the factor type, so an option of a factor type is no column type.",
+      "op": "decode",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 1,
+        "v": [
+          "a"
+        ],
+        "$columns": {
+          "v": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "column_type",
+            "path": "/$columns/v"
+          }
+        ]
+      }
     }
   ]
 }

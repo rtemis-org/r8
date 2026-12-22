@@ -581,12 +581,18 @@ test_that("rbind() of ravens whose factor columns differ in levels suggests an o
   )
   expect_match(
     conditionMessage(e),
-    "r8to_raven(x, types = list(arm = type_factor_open()))",
+    "r8to_raven(x, types = list(arm = type_factor_open(na = TRUE)))",
     fixed = TRUE
   )
-  open <- function(x) r8to_raven(x, types = list(arm = type_factor_open()))
-  b <- rbind(open(Raven(arm = factor("a"))), open(Raven(arm = factor("b"))))
-  expect_identical(b$arm, factor(c("a", "b")))
+  # The suggested call admits a missing cell, as the columns do.
+  open <- function(x) {
+    r8to_raven(x, types = list(arm = type_factor_open(na = TRUE)))
+  }
+  b <- rbind(
+    open(Raven(arm = factor(c("a", NA)))),
+    open(Raven(arm = factor("b")))
+  )
+  expect_identical(b$arm, factor(c("a", NA, "b")))
 })
 
 test_that("rbind() of a named table and a raven suggests ravens of both", {

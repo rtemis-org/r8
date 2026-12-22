@@ -19,10 +19,11 @@ use crate::ir::{
 };
 use crate::name::QualifiedName;
 use crate::problem::Syntax;
+use crate::rules::fault::{Part, phrase};
 use crate::rules::{DocumentSet, TypeLookup};
 
 /// A difference between two declarations of a type.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Change {
     /// The stable code, such as `unit_changed`.
     pub code: &'static str,
@@ -30,6 +31,9 @@ pub struct Change {
     pub type_name: String,
     /// What differs, such as "`dose` was in `mg`, and is in `mg/kg`".
     pub message: String,
+    /// The sentence of `message` where it names field types, which each host
+    /// writes with its own missing value.
+    pub typed: Option<crate::rules::fault::Phrase>,
     /// What it means for a value made under the earlier declaration.
     pub effect: Effect,
 }
@@ -51,7 +55,7 @@ pub enum Effect {
 /// A value of a registered type made under another declaration of the type
 /// than the registered one: what differs, and whether `update` converts the
 /// value. spec: R8/class-system#values-of-another-declaration
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct OtherDeclaration {
     /// The type's qualified name.
     pub name: QualifiedName,
@@ -158,6 +162,7 @@ pub fn ancestors_changed(name: &QualifiedName, before: &[String], after: &[Strin
             text(before),
             text(after)
         ),
+        typed: None,
         effect: Effect::Form,
     }
 }
@@ -316,6 +321,7 @@ impl Comparison<'_> {
             code,
             type_name: of.to_string(),
             message,
+            typed: None,
             effect,
         });
     }
@@ -554,13 +560,22 @@ impl Comparison<'_> {
                 TypeChange::Column => ("field_removed", Effect::Meaning),
                 TypeChange::Constraint => ("constraint_changed", Effect::Form),
             };
-            let (before, after) = (notation(&was.ty, self.s), notation(&is.ty, self.s));
-            let message = if before == after {
-                format!("the type of `{at}{name}` is declared otherwise")
+            if notation(&was.ty, self.s) == notation(&is.ty, self.s) {
+                let message = format!("the type of `{at}{name}` is declared otherwise");
+                self.report(code, of, effect, message);
             } else {
-                format!("`{at}{name}` was {before}, and is {after}")
-            };
-            self.report(code, of, effect, message);
+                let typed = phrase![
+                    Part::TypeName(format!("{at}{name}")),
+                    " was ",
+                    Part::Declared(Box::new(was.ty.clone())),
+                    ", and is ",
+                    Part::Declared(Box::new(is.ty.clone())),
+                ];
+                self.report(code, of, effect, typed.text(self.s));
+                if let Some(c) = self.out.last_mut() {
+                    c.typed = Some(typed);
+                }
+            }
         }
         if was.unit != is.unit {
             let text = |u: &Option<Box<str>>| match u {
@@ -676,7 +691,7 @@ impl Comparison<'_> {
 /// under and the registered ones: the message that `r8update()` writes at
 /// `verbosity = 2` and above.
 /// spec: R8/class-system#values-of-another-declaration
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct Updated {
     /// Each type of a value made under another declaration, with the number of
     /// its values, in the order first met.
@@ -747,6 +762,7 @@ mod tests {
             code,
             type_name: of.to_string(),
             message: message.to_string(),
+            typed: None,
             effect,
         }
     }
@@ -840,7 +856,13 @@ mod tests {
                 crate::ir::IrDocument::from_json(&doc, &crate::rules::NoLookup).unwrap(),
             ])
         };
-        let c = changes(&q, &arm(""), &arm(r#", "missing": true"#), &Neutral);
+        let mut c = changes(&q, &arm(""), &arm(r#", "missing": true"#), &Neutral);
+        // The types, for the host that writes them.
+        let typed = c[0].typed.take().expect("the types");
+        assert_eq!(
+            typed.text(&crate::problem::RSyntax),
+            "`a` was factor of any levels, and is factor of any levels or NA"
+        );
         assert_eq!(
             c,
             [change(

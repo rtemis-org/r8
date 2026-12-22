@@ -296,6 +296,46 @@
           }
         ],
         "extends": "pa::Inner"
+      },
+      {
+        "kind": "struct",
+        "name": "Arms",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "tab",
+            "type": {
+              "kind": "table",
+              "columns": [
+                {
+                  "name": "arm",
+                  "type": {
+                    "kind": "factor",
+                    "levels": [
+                      "a",
+                      "b"
+                    ],
+                    "missing": true
+                  },
+                  "description": ""
+                },
+                {
+                  "name": "site",
+                  "type": {
+                    "kind": "factor",
+                    "levels": [
+                      "a",
+                      "b"
+                    ]
+                  },
+                  "description": ""
+                }
+              ]
+            },
+            "description": ""
+          }
+        ]
       }
     ]
   },
@@ -25019,6 +25059,121 @@
           {
             "code": "type_removed",
             "type": "pa::S"
+          }
+        ]
+      }
+    },
+    {
+      "id": "factor-column-loses-missing",
+      "description": "A factor column that admits missing cells, compiled so, and declared without them.",
+      "op": "refine",
+      "type": "pa::Arms",
+      "input": {
+        "$ir": 1,
+        "namespace": "pa",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Arms",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "tab",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "arm",
+                      "type": {
+                        "kind": "factor",
+                        "levels": [
+                          "a",
+                          "b"
+                        ]
+                      },
+                      "description": ""
+                    },
+                    {
+                      "name": "site",
+                      "type": {
+                        "kind": "factor",
+                        "levels": [
+                          "a",
+                          "b"
+                        ]
+                      },
+                      "description": ""
+                    }
+                  ]
+                },
+                "description": ""
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "refines": true
+      }
+    },
+    {
+      "id": "factor-column-gains-missing",
+      "description": "A factor column compiled without missing cells, and declared with them.",
+      "op": "refine",
+      "type": "pa::Arms",
+      "input": {
+        "$ir": 1,
+        "namespace": "pa",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Arms",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "tab",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "arm",
+                      "type": {
+                        "kind": "factor",
+                        "levels": [
+                          "a",
+                          "b"
+                        ],
+                        "missing": true
+                      },
+                      "description": ""
+                    },
+                    {
+                      "name": "site",
+                      "type": {
+                        "kind": "factor",
+                        "levels": [
+                          "a",
+                          "b"
+                        ],
+                        "missing": true
+                      },
+                      "description": ""
+                    }
+                  ]
+                },
+                "description": ""
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "differences": [
+          {
+            "code": "required_to_optional",
+            "type": "pa::Arms"
           }
         ]
       }
