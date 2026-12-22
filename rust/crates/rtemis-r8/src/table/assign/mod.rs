@@ -310,10 +310,7 @@ pub fn assign<'m, 'n>(
                 && type_of(k, j).filter(|t| !is_default(t)).as_ref() == meta.stored_type(k)
         });
     let mut columns = d.columns;
-    let mut dropped = FactsDropped {
-        function: matches!(mode, Mode::Set(_)).then(|| "R8::set".to_string()),
-        ..Default::default()
-    };
+    let mut dropped = FactsDropped::default();
     let out = if keeps_identity {
         Cow::Borrowed(meta)
     } else {
@@ -365,15 +362,17 @@ pub fn assign<'m, 'n>(
                 AssignCall::Set { statements, .. } => statements,
                 _ => &[],
             };
-            for i in 0..width {
+            // The result holds the columns of `x` first, each at its place, so
+            // a column that the call writes is known by its position.
+            for (i, source) in columns.iter().enumerate().take(width) {
                 let Some(held) = meta.facts(i) else {
                     continue;
                 };
-                let name = name_at(i);
                 let read = |t: &str| changed.contains(t);
-                if !given.iter().any(|g| g.name == name) && !held.of.as_deref().is_some_and(read) {
+                if matches!(source, Source::X(_)) && !held.of.as_deref().is_some_and(read) {
                     continue;
                 }
+                let name = name_at(i);
                 let lost: Vec<(Fact, String)> = changed_facts(&name, Some(held), composed.facts(i))
                     .filter(|c| c.after.is_none())
                     .filter(|c| {
@@ -386,6 +385,9 @@ pub fn assign<'m, 'n>(
                 if !lost.is_empty() {
                     dropped.columns.push((name.to_string(), lost));
                 }
+            }
+            if !dropped.is_empty() && matches!(mode, Mode::Set(_)) {
+                dropped.function = Some("R8::set".to_string());
             }
         }
         // A column that the call adds goes after the table's columns, and the
