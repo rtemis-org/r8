@@ -736,6 +736,23 @@ cache_impl <- function(key, args, impl) {
 } # /R8::cache_impl
 
 
+# %% impl_slot ----
+#' The name in `.r8_impls` of an impl's method
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method name.
+#' @param key Character: The key of the positions (`tuple_key()`), or `""` for
+#'   the trait's default implementation.
+#'
+#' @return Character.
+#'
+#' @keywords internal
+#' @noRd
+impl_slot <- function(trait_name, method, key) {
+  paste(trait_name, method, key, sep = "|")
+} # /R8::impl_slot
+
+
 # %% put_impl ----
 #' Record an impl and drop its method's cached dispatch
 #'
@@ -752,7 +769,7 @@ cache_impl <- function(key, args, impl) {
 put_impl <- function(trait_name, method, type, fn) {
   # The provider, which r8next_impl() reads from the running impl.
   attr(fn, "r8_provider") <- c(trait_name, method, type)
-  assign(paste(trait_name, method, type, sep = "|"), fn, envir = .r8_impls)
+  assign(impl_slot(trait_name, method, type), fn, envir = .r8_impls)
   if (nzchar(type)) {
     mark_impl(trait_name, type)
   }
@@ -778,7 +795,7 @@ put_impl <- function(trait_name, method, type, fn) {
 #' @keywords internal
 #' @noRd
 drop_impl <- function(trait_name, method, type) {
-  key <- paste(trait_name, method, type, sep = "|")
+  key <- impl_slot(trait_name, method, type)
   if (exists(key, envir = .r8_impls, inherits = FALSE)) {
     rm(list = key, envir = .r8_impls)
   }
@@ -1866,7 +1883,7 @@ register_impl <- function(entry) {
 #' @noRd
 omit_method <- function(t, m, key) {
   drop_impl(t[["name"]], m, key)
-  default <- .r8_impls[[paste(t[["name"]], m, "", sep = "|")]]
+  default <- .r8_impls[[impl_slot(t[["name"]], m, "")]]
   if (!is.null(default) && !inherits(t[["generics"]][[m]], "r8_generic")) {
     register_class_method(t, m, key, default)
   }
@@ -1894,7 +1911,7 @@ register_method <- function(t, m, key, fn) {
   if (!inherits(t[["generics"]][[m]], "r8_generic")) {
     # The S3 method is the stamped impl, from which r8next_impl() reads its
     # provider.
-    fn <- .r8_impls[[paste(t[["name"]], m, key, sep = "|")]]
+    fn <- .r8_impls[[impl_slot(t[["name"]], m, key)]]
     register_class_method(t, m, key, fn)
   }
   invisible(NULL)
