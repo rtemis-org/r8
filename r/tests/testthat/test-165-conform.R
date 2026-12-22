@@ -488,6 +488,31 @@ test_that("an Rle keeps the class of its values", {
   expect_identical(x$g, factor(c("hi", "hi"), c("lo", "hi")))
 })
 
+test_that("the attributes of texts given for a factor are refused, and removed under remove_attributes", {
+  S <- declare_in(
+    "cf_texts",
+    new_struct("S", fields = list(g = type_factor(c("lo", "hi"))))
+  )
+  codes <- function(expr) tryCatch(expr, error = function(e) e$problems$code)
+  labeled <- structure(c("lo", "hi"), label = "Severity")
+  named <- c(a = "lo", b = "hi")
+  square <- matrix(c("lo", "hi"), nrow = 1L)
+  for (g in list(labeled, named, square)) {
+    expect_identical(codes(S(g = g)), "unknown_attributes")
+    expect_identical(codes(r8conform(list(g = g), S)), "unknown_attributes")
+  }
+  for (g in list(labeled, named)) {
+    m <- signaled(x <- r8conform(list(g = g), S, remove_attributes = TRUE))
+    expect_length(m, 1L)
+    expect_identical(m[[1L]]$changes$code, "attributes_removed")
+    expect_identical(x$g, factor(c("lo", "hi"), levels = c("lo", "hi")))
+  }
+  expect_identical(
+    codes(r8conform(list(g = square), S, remove_attributes = TRUE)),
+    "unknown_attributes"
+  )
+})
+
 test_that("the elements of a list take the step of their type", {
   Node <- node_type("cf13")
   methods::setClass(

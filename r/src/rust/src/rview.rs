@@ -1647,6 +1647,10 @@ impl<'a> Access<'a> for RView<'a> {
             {
                 &[sym_levels, sym_class]
             }
+            // The texts of a factor's cells ([`Access::factor()`]).
+            FieldType::Factor { .. } if t == SEXPTYPE::STRSXP && is_null(attr(x, sym_class())) => {
+                &[]
+            }
             // A matrix stores its `dimnames` without their names.
             FieldType::Matrix { .. } | FieldType::Array { .. } | FieldType::MatrixOf { .. }
                 if sexptype(attr(x, sym_dim())) == SEXPTYPE::INTSXP =>

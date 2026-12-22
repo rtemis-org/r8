@@ -57,7 +57,9 @@ conform_value <- function(x, step, known) {
   }
   switch(
     step[["kind"]],
-    factor = if (is.character(x)) {
+    # Texts with attributes, such as names, a label, or `dim`, reach
+    # construction, which refuses or removes them.
+    factor = if (is.character(x) && is.null(attributes(x))) {
       declared <- step[["levels"]]
       texts <- unique(x[!is.na(x)])
       x <- factor(
