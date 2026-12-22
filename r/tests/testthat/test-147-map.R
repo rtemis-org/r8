@@ -420,6 +420,8 @@ scenario(
     skip_on_os("windows")
     # R takes an interrupt raised in the session at its next check of the
     # user's interrupt, here inside `Sys.sleep()`.
+    # A shell script's `&` starts a job that ignores SIGINT, in which these
+    # expectations fail: a script runs this file in its foreground.
     interrupt_now <- function() {
       tools::pskill(Sys.getpid(), tools::SIGINT)
       for (i in seq_len(200L)) {
@@ -553,6 +555,110 @@ test_that("a map of a table's columns counts groups times columns", {
     with_hook(list(begin = 1), r8map(c(1, 2), slow)),
     "not_progress_hook"
   )
+})
+
+# A hook of `log` (`recorder()`) that also takes the plan of the run, and whose
+# `update` runs `at_update` after it records its event.
+planned <- function(log, at_update = function() NULL) {
+  hook <- log[["hook"]]
+  update <- hook[["update"]]
+  hook[["update"]] <- function(handle, current) {
+    update(handle, current)
+    at_update()
+  }
+  hook[["stages"]] <- function(handle, plan) {
+    status <- plan$nodes[[1L]]$status
+    log[["events"]][[length(log[["events"]]) + 1L]] <-
+      list(event = "stages", status = status)
+  }
+  hook
+}
+events_of <- function(log) vapply(log[["events"]], `[[`, "", "event")
+statuses_of <- function(log) unlist(lapply(log[["events"]], `[[`, "status"))
+
+test_that("an error of the hook is the error of a map over items, with its own condition", {
+  # The hook begins at the first report after 0.2 s, and its first `update`
+  # fails.
+  log <- recorder()
+  hook <- planned(log, function() {
+    stop(errorCondition("no console", class = "hook_error"))
+  })
+  seen <- 0L
+  e <- expect_error(
+    withCallingHandlers(
+      with_hook(hook, r8map(as.double(1:20), slow)),
+      hook_error = function(cnd) seen <<- seen + 1L
+    ),
+    class = "hook_error"
+  )
+  expect_identical(conditionMessage(e), "no console")
+  expect_false(inherits(e, "r8_error_map_item_failed"))
+  expect_identical(seen, 1L)
+  expect_identical(events_of(log), c("begin", "update", "stages", "end"))
+  expect_identical(statuses_of(log), c("failed", "failed"))
+  # An error of `end` is the map's error too.
+  log <- recorder()
+  hook <- log[["hook"]]
+  hook[["end"]] <- function(handle, status) stop("no end")
+  expect_error(with_hook(hook, r8map(as.double(1:20), slow)), "no end")
+  expect_length(R8:::r8_bench_take(), 0L)
+})
+
+test_that("a jump out of the hook or of a call ends a map over items aborted, with its plan", {
+  leave <- function() {
+    signalCondition(structure(
+      class = c("leave_map", "condition"),
+      list(message = "leave", call = NULL)
+    ))
+  }
+  left <- function(expr) tryCatch(expr, leave_map = function(cnd) "left")
+  log <- recorder()
+  hook <- planned(log, leave)
+  expect_identical(
+    left(with_hook(hook, r8map(as.double(1:20), slow))),
+    "left"
+  )
+  expect_identical(events_of(log), c("begin", "update", "stages", "end"))
+  expect_identical(statuses_of(log), c("aborted", "aborted"))
+  # From the call of an item, once the hook has begun.
+  leaving <- declared(new_function(
+    "leaving",
+    function(v = arg(type_double())) {
+      Sys.sleep(0.03)
+      if (v >= 12) {
+        leave()
+      }
+      v
+    },
+    return_type = type_double()
+  ))
+  log <- recorder()
+  expect_identical(
+    left(with_hook(planned(log), r8map(as.double(1:12), leaving))),
+    "left"
+  )
+  events <- events_of(log)
+  expect_identical(events[[1L]], "begin")
+  expect_identical(utils::tail(events, 2L), c("stages", "end"))
+  expect_identical(statuses_of(log), c("aborted", "aborted"))
+  # A map over items inside the call of a map of a table, whose calls Rust
+  # makes: the jump out of the hook leaves both maps, each ended once.
+  inner <- declared(new_function(
+    "inner",
+    function(v = arg(type_vec(type_double()))) sum(r8map(v, slow)),
+    return_type = type_double()
+  ))
+  log <- recorder()
+  x <- Raven(g = c(1L, 1L), a = as.double(1:2))
+  long <- Raven(g = rep(1L, 20L), a = as.double(1:20))
+  expect_identical(
+    left(with_hook(planned(log, leave), r8map(long, inner, by = "g"))),
+    "left"
+  )
+  expect_identical(events_of(log), c("begin", "update", "stages", "end"))
+  # The next maps are outer maps, which run.
+  expect_identical(r8map(c(1, 2), fast), c(1, 2))
+  ran_in_r(expect_identical(r8map(x, inner, by = "g")[["a"]], 3))
 })
 
 test_that("rtemis.core draws the progress of a map under its own", {

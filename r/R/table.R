@@ -3083,27 +3083,6 @@ map_columns <- function(
 } # /R8::map_columns
 
 
-# %% map_place ----
-#' Where the work of a map runs, for its messages
-#'
-#' @param path Character \{"rust", "host"\}: The code that makes the calls of
-#'   its typed functions: R8's Rust, for a table, or a loop of R, for a list.
-#' @param functions Character: The qualified names of the functions called.
-#'
-#' @return A list of `path`, `functions`, and `in_rust`, whether a package
-#'   registered each body in compiled code.
-#'
-#' @keywords internal
-#' @noRd
-map_place <- function(path, functions) {
-  list(
-    path = path,
-    functions = functions,
-    in_rust = r8_body_in_rust(functions)
-  )
-} # /R8::map_place
-
-
 # %% verbosity_of ----
 #' The verbosity of a call
 #'
@@ -3125,37 +3104,6 @@ verbosity_of <- function(verbosity) {
   }
   as.integer(verbosity)
 } # /R8::verbosity_of
-
-
-# %% map_hook ----
-#' The hook of the progress of maps, which a host draws
-#'
-#' @return The option `r8.progress` where it holds a hook, a list of the
-#'   functions `begin(total, label, kind)`, which gives a handle,
-#'   `update(handle, current)`, and `end(handle, status)`, and, optionally,
-#'   `message(event)`, which takes R8's messages, and `stages(handle, plan)`,
-#'   which takes the plan of the map's run; `NULL` where the option is `NULL`,
-#'   its default, or `FALSE`, which turns the progress line off.
-#'
-#' @keywords internal
-#' @noRd
-map_hook <- function() {
-  hook <- getOption("r8.progress")
-  if (isFALSE(hook)) {
-    return(NULL)
-  }
-  if (
-    !is.null(hook) &&
-      (!is.list(hook) ||
-        !all(c("begin", "update", "end") %in% names(hook)) ||
-        !all(vapply(hook[c("begin", "update", "end")], is.function, NA)) ||
-        (!is.null(hook[["message"]]) && !is.function(hook[["message"]])) ||
-        (!is.null(hook[["stages"]]) && !is.function(hook[["stages"]])))
-  ) {
-    refuse_argument("r8.progress", hook, "progress_hook")
-  }
-  hook
-} # /R8::map_hook
 
 
 # %% hook_call ----
@@ -3206,183 +3154,6 @@ progress_unwound <- function(frame) {
   begun[["end"]](begun[["handle"]], begun[["status"]])
   invisible(NULL)
 } # /R8::progress_unwound
-
-
-# %% map_progress ----
-#' The calls of a map over items, with its progress and its messages
-#'
-#' A map over items reports its calls at a stride that doubles while reports
-#' come within 0.05 s and halves when they come after 0.2 s, and calls the
-#' hook's `begin` at the first report after 0.2 s, so that a shorter map reports
-#' nothing; `end` follows with `"completed"`, `"failed"` for an error, or
-#' `"aborted"` for any other jump out of the map, such as the user's interrupt,
-#' after `stages` with the plan of the run where the hook has `stages`.
-#'
-#' The map is open from its start to its end, at every verbosity
-#' (`r8_map_open()`, `r8_map_close()`): outer where no other map is open at its
-#' start and nested otherwise, and it writes its lines at its `verbosity`
-#' capped by the verbosity of the map that encloses it, so that `verbosity = 0L`
-#' silences the maps inside the call.
-#'
-#' At that verbosity 1 or more, a map writes a start line at its first report
-#' after 0.2 s and an end line when it completes after 0.2 s, in the words of
-#' `rtemis_r8::message`, each stating where the map runs, the end line with
-#' the wall time, the CPU time of the process, and the threads. Each line is
-#' a condition of R8 that every handler sees (`map_line()`): the hook's
-#' `message(event)` takes it where the hook has one, and without a hook the
-#' command's throttle prints the first line of each phase and kind (outer or
-#' nested) and counts the other end lines into one line of each kind when the
-#' command ends. A hook without `message` takes neither line; its `begin` and
-#' `end` take their place. Without a hook, where the session draws
-#' (`r8_progress_draw()`), the
-#' progress line takes the place of the start line: each report after 0.2 s
-#' draws it, and the map's exit, an error, a message, or the user's interrupt
-#' clears it, before R writes the error, the message, or the interrupt; the
-#' next report draws it again. Output of `cat()` to standard output is written
-#' after the line.
-#'
-#' @param total Integer: The calls.
-#' @param label Character: The name of the function mapped.
-#' @param run Function: Of one argument, a function of no arguments that counts
-#'   a call; gives the map's result.
-#' @param verbosity Integer: The call's verbosity.
-#' @param place List: Where the map runs (`map_place()`), evaluated for a
-#'   message alone.
-#' @param hook The hook (`map_hook()`).
-#' @param plan_end Function: Of the map's status, which ends the plan of its
-#'   run and gives it, a list of `nodes`, `call`, and `functions`, or `NULL`.
-#'
-#' @return The result of `run`.
-#'
-#' @keywords internal
-#' @noRd
-map_progress <- function(total, label, run, verbosity, place, hook, plan_end) {
-  open <- r8_map_open(verbosity)
-  on.exit(r8_map_close(open[["id"]]), add = TRUE)
-  verbosity <- open[["verbosity"]]
-  nested <- open[["nested"]]
-  progress <- !is.null(hook)
-  # `label` and `place` are evaluated only for a message or a hook.
-  talk <- verbosity >= 1L && (is.null(hook) || is.function(hook[["message"]]))
-  if (!progress && !talk) {
-    return(run(function() NULL))
-  }
-  started <- proc.time()
-  start <- started[["elapsed"]]
-  last <- start
-  done <- 0L
-  stride <- 1L
-  next_at <- 1L
-  handle <- NULL
-  begun <- FALSE
-  said <- FALSE
-  # Whether the map draws the progress line, keyed by its frame.
-  frame <- environment()
-  drawn <- FALSE
-  say <- function(phase, fields, wall = 0, cpu = 0) {
-    record <- r8_map_message(phase, c(list(label = label), place, fields))[[
-      "record"
-    ]]
-    map_line(record, phase, nested, wall, cpu)
-  }
-  report <- function() {
-    now <- proc.time()[["elapsed"]]
-    gap <- now - last
-    if (gap < 0.05) {
-      stride <<- stride * 2L
-    } else if (gap > 0.2) {
-      stride <<- max(1L, stride %/% 2L)
-    }
-    next_at <<- done + stride
-    if (!begun && !said && now - start < 0.2) {
-      return(invisible(NULL))
-    }
-    if (progress && !begun) {
-      handle <<- hook[["begin"]](total, label, "R8::map")
-      begun <<- TRUE
-    }
-    if (talk && !said) {
-      said <<- TRUE
-      drawn <<- !progress &&
-        r8_progress_draw(
-          frame,
-          label,
-          total,
-          done,
-          now - start,
-          progress_console()
-        )
-      if (!drawn) {
-        say("start", list(items = total, calls = total))
-      }
-    } else if (drawn) {
-      r8_progress_draw(frame, label, total, done, now - start, NULL)
-    }
-    last <<- now
-    if (begun) {
-      hook[["update"]](handle, done)
-    }
-    invisible(NULL)
-  }
-  step <- function() {
-    done <<- done + 1L
-    if (done >= next_at) report()
-  }
-  # An error fails the map; any other jump out of it, as the user's interrupt
-  # or an exiting handler, aborts it.
-  status <- "aborted"
-  on.exit(
-    {
-      if (drawn) {
-        r8_progress_end(frame)
-      }
-      plan <- plan_end(status)
-      if (begun) {
-        # A map that completes reports its last calls.
-        if (identical(status, "completed")) {
-          hook[["update"]](handle, total)
-        }
-        if (!is.null(plan) && is.function(hook[["stages"]])) {
-          hook[["stages"]](
-            handle,
-            plan_of(plan[["nodes"]], plan[["call"]], plan[["functions"]])
-          )
-        }
-        hook[["end"]](handle, status)
-      }
-      took <- proc.time() - started
-      if (talk && identical(status, "completed") && took[["elapsed"]] >= 0.2) {
-        wall <- took[["elapsed"]]
-        cpu <- took[["user.self"]] + took[["sys.self"]]
-        say("end", list(wall = wall, cpu = cpu, threads = 1L), wall, cpu)
-      }
-    },
-    add = TRUE
-  )
-  # The line is cleared before R writes an error, a message, or the
-  # interrupt.
-  out <- withCallingHandlers(
-    run(step),
-    error = function(cnd) {
-      status <<- "failed"
-      if (drawn) {
-        r8_progress_clear()
-      }
-    },
-    message = function(cnd) {
-      if (drawn) {
-        r8_progress_clear()
-      }
-    },
-    interrupt = function(cnd) {
-      if (drawn) {
-        r8_progress_clear()
-      }
-    }
-  )
-  status <- "completed"
-  out
-} # /R8::map_progress
 
 
 # %% progress_console ----
@@ -3444,116 +3215,149 @@ map_signature <- function(x, f, by, args, n_threads) {
 # %% map_items ----
 #' The method of r8map() for a list or an atomic vector and a typed function
 #'
-#' The calls are made in R. While `r8bench()` collects plans, or where the
-#' progress hook takes the plan of the run, the binding times the call: the
-#' plan of `rtemis_r8::plan::list_plan()`, whose `check` ends at the first
-#' call and whose `call` stage ends with the last (`r8_items_plan()`).
+#' The calls are made in R, and the binding holds the map's progress
+#' (`r8_items_progress()`): the loop calls it at the points of the count that it
+#' names (`r8_items_report()`), where it calls the hook of the option
+#' `r8.progress`, writes the start line, or draws the progress line, and the
+#' exit of the map's frame ends it (`r8_items_end()`): `"completed"`,
+#' `"failed"` for an error, or `"aborted"` for any other jump out of the map,
+#' such as the user's interrupt. An error of the hook is the map's error with
+#' the hook's own condition. The progress line is cleared before R writes an
+#' error, a message, or the interrupt of a call, and the next report draws it
+#' again.
+#'
+#' While `r8bench()` collects plans, or where the progress hook takes the plan
+#' of the run, the binding times the call: the plan of
+#' `rtemis_r8::plan::list_plan()`, whose `check` ends at the first call and
+#' whose `call` stage ends with the last (`r8_items_plan()`). The hook's
+#' `stages` takes the plan at every status.
 #'
 #' @keywords internal
 #' @noRd
 map_items <- function(x, f, by, args, n_threads, verbosity) {
   # A body in R runs on R's thread: the threads are checked, and unused.
   sig <- map_signature(x, f, by, args, n_threads)
-  hook <- map_hook()
+  progress <- table_result(
+    r8_items_progress(sig[["name"]], f, length(x), verbosity, environment()),
+    NULL
+  )
+  # The item after which the loop reports, `Inf` where the map reports
+  # nothing.
+  next_at <- progress[["next_at"]]
+  status <- "aborted"
+  # The plan of the run, once ended; each end after the first gives `NULL`.
+  run <- NULL
+  ended <- NULL
+  plan_end <- function(item = NULL, message = NULL) {
+    if (!is.null(run)) {
+      ended <<- r8_items_plan_end(run, status, item, message) %||% ended
+    }
+    ended
+  }
+  on.exit(
+    table_result(
+      r8_items_end(progress[["handle"]], status, plan_end()),
+      NULL
+    ),
+    add = TRUE
+  )
   run <- r8_items_plan(
     sig[["name"]],
     length(x),
     f,
-    is.function(hook[["stages"]]),
+    progress[["stages"]],
     environment()
   )
-  # The plan of the run, once ended; each end after the first gives `NULL`.
-  ended <- NULL
-  plan_end <- function(status, item = NULL, message = NULL) {
-    if (!is.null(run)) {
-      plan <- r8_items_plan_end(run, status, item, message)
-      if (!is.null(plan)) {
-        ended <<- plan
-      }
-    }
-    ended
-  }
-  if (!is.null(run)) {
-    on.exit(plan_end("aborted"), add = TRUE)
-  }
   call_f <- if (length(args) == 0L) {
     f
   } else {
     function(item) do.call(f, c(list(item), args))
   }
-  kind <- sig[["kind"]]
-  scalar <- list(
-    logical = NA,
-    integer = NA_integer_,
-    double = NA_real_,
-    character = NA_character_
-  )
   # The item whose call runs, for the message of its error; 0 outside a call.
   at <- 0L
+  each <- function(i) {
+    at <<- i
+    v <- call_f(x[[i]])
+    at <<- 0L
+    if (i >= next_at) {
+      next_at <<- table_result(r8_items_report(progress[["handle"]], i), NULL)
+    }
+    v
+  }
   failed <- function(cnd) {
+    r8_progress_clear()
+    status <<- "failed"
+    # An error of the hook or of the results is raised as it is.
     if (at == 0L) {
       return(invisible(NULL))
     }
-    plan_end("failed", at, conditionMessage(cnd))
-    name <- names(x)[at]
+    plan_end(at, conditionMessage(cnd))
     i <- at
     at <<- 0L
     r8_fail(
       "map_item_failed",
       called = sig[["name"]],
       item = i,
-      item_name = name,
+      item_name = names(x)[i],
       cause_code = cnd[["code"]],
       cause = cnd[["headline"]] %||% conditionMessage(cnd),
       data = list(parent = cnd)
     )
   }
+  if (!is.null(run)) {
+    r8_items_calls(run)
+  }
   out <- withCallingHandlers(
-    map_progress(
-      length(x),
-      sig[["name"]],
-      function(step) {
-        if (!is.null(run)) {
-          r8_items_calls(run)
-        }
-        each <- function(i) {
-          at <<- i
-          v <- call_f(x[[i]])
-          at <<- 0L
-          step()
-          v
-        }
-        out <- if (kind %in% names(scalar)) {
-          vapply(seq_along(x), each, scalar[[kind]], USE.NAMES = FALSE)
-        } else if (kind %in% c("date", "posixct", "civil_datetime")) {
-          values <- lapply(seq_along(x), each)
-          if (length(values) == 0L) {
-            if (kind == "date") {
-              as.Date(character())
-            } else if (kind == "civil_datetime") {
-              new_civil(double())
-            } else {
-              as.POSIXct(character(), tz = "UTC")
-            }
-          } else {
-            do.call(c, values)
-          }
-        } else {
-          lapply(seq_along(x), each)
-        }
-        plan_end("completed")
-        out
-      },
-      verbosity = verbosity,
-      place = map_place("host", sig[["name"]]),
-      hook = hook,
-      plan_end = plan_end
-    ),
-    error = failed
+    collect_items(seq_along(x), each, sig[["kind"]]),
+    error = failed,
+    message = function(cnd) r8_progress_clear(),
+    interrupt = function(cnd) r8_progress_clear()
   )
+  status <- "completed"
+  plan_end()
   names(out) <- names(x)
   out
 } # /R8::map_items
+
+
+# %% collect_items ----
+#' The results of a map over items, collected by their kind
+#'
+#' @param at Integer: The items, from 1.
+#' @param each Function: Of an item, its call.
+#' @param kind Character: The kind of the vector that collects the results
+#'   (`map_signature()`).
+#'
+#' @return An atomic vector, or a list for the kind `"list"`; for no item, an
+#'   empty vector of the kind.
+#'
+#' @keywords internal
+#' @noRd
+collect_items <- function(at, each, kind) {
+  scalar <- switch(
+    kind,
+    logical = NA,
+    integer = NA_integer_,
+    double = NA_real_,
+    character = NA_character_
+  )
+  if (!is.null(scalar)) {
+    return(vapply(at, each, scalar, USE.NAMES = FALSE))
+  }
+  values <- lapply(at, each)
+  if (kind == "list") {
+    return(values)
+  }
+  if (length(values) > 0L) {
+    return(do.call(c, values))
+  }
+  switch(
+    kind,
+    date = as.Date(character()),
+    civil_datetime = new_civil(double()),
+    posixct = as.POSIXct(character(), tz = "UTC")
+  )
+} # /R8::collect_items
 
 
 # %% map_items_dry_run ----

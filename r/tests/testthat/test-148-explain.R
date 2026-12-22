@@ -139,12 +139,26 @@ test_that("two summaries whose columns differ in order alone are two plans", {
 })
 
 test_that("the plan's engine is the one that the map's messages state", {
-  plan <- r8explain(r8map(m, spread, by = "combo"))
-  said <- r8_map_message(
-    "start",
-    c(list(label = q), map_place("rust", q))
+  # The start line of a map of 4 calls of 0.1 s is the plan's headline.
+  slow_spread <- declared(new_function(
+    "slow_spread",
+    function(x = arg(type_vec(type_double()))) {
+      Sys.sleep(0.1)
+      max(x) - min(x)
+    },
+    return_type = type_double()
+  ))
+  plan <- r8explain(r8map(m, slow_spread, by = "combo"))
+  expect_identical(plan$engine, "rust+r")
+  said <- character()
+  withCallingHandlers(
+    r8map(m, slow_spread, by = "combo"),
+    message = function(cnd) {
+      said <<- c(said, conditionMessage(cnd))
+      invokeRestart("muffleMessage")
+    }
   )
-  expect_identical(plan$engine, said$engine)
+  expect_match(said[[1L]], plan$headline, fixed = TRUE)
   plan <- r8explain(r8map(m, calc(median(each()))))
   expect_identical(plan$engine, "rust")
 })

@@ -51,16 +51,6 @@ impl Progress {
         }
     }
 
-    /// The line of a map of the phase `phase` of a message's event
-    /// ([`crate::message::Event`]): `map_started` for `"start"`, and
-    /// `map_completed` for `"end"`.
-    pub fn of_map_phase(phase: &str) -> Progress {
-        match phase {
-            "start" => Progress::MapStarted,
-            _ => Progress::MapCompleted,
-        }
-    }
-
     /// The phase of the line's event: `"start"` for `map_started`, and
     /// `"end"` for every other line.
     pub fn phase(self) -> &'static str {
@@ -110,8 +100,7 @@ mod tests {
             assert_eq!((d.code.as_str(), d.kind), (p.code(), Kind::Progress));
             assert_eq!(d.function.as_deref(), Some("R8::read"));
         }
-        for phase in ["start", "end"] {
-            assert_eq!(Progress::of_map_phase(phase).phase(), phase);
-        }
+        assert_eq!(Progress::MapStarted.phase(), "start");
+        assert_eq!(Progress::MapCompleted.phase(), "end");
     }
 }

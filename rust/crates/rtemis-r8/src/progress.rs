@@ -27,6 +27,10 @@ pub const TICKS: u32 = 1 << 14;
 /// whose steps are short.
 pub const HOOK_GAP: Duration = Duration::from_millis(10);
 
+/// The time from the start of counted work, such as a map of a typed function,
+/// before which a host shows nothing of it: neither a report nor a line.
+pub const QUIET: Duration = Duration::from_millis(200);
+
 thread_local! {
     static HOOK: Cell<Option<fn()>> = const { Cell::new(None) };
     static COUNT: Cell<u32> = const { Cell::new(0) };
@@ -81,7 +85,9 @@ pub fn call() {
 /// point, which a stride of steps sets: a point within 0.05 s of the last
 /// report doubles the stride and reports nothing; a later one reports, and
 /// halves the stride when it comes after 0.2 s. Reports thus come 0.05 to about
-/// 0.2 s apart, and a count that ends within 0.05 s reports nothing. At each
+/// 0.2 s apart, and a count that ends within 0.05 s reports nothing. A host
+/// that shows the count from its first report after [`QUIET`] shows nothing of
+/// one that ends within 0.05 s of a report before it. At each
 /// report the hook is called where [`HOOK_GAP`] has passed since its last
 /// call, so that a host ends the work on the user's interrupt whatever a step
 /// takes.
@@ -89,7 +95,7 @@ pub fn call() {
 pub struct Stride {
     next_at: u64,
     stride: u64,
-    last: std::time::Instant,
+    last: Instant,
 }
 
 impl Default for Stride {
@@ -101,10 +107,15 @@ impl Default for Stride {
 impl Stride {
     /// A count whose first point is its first step, timed from its creation.
     pub fn new() -> Stride {
+        Stride::starting(Instant::now())
+    }
+
+    /// A count that starts at `now`.
+    fn starting(now: Instant) -> Stride {
         Stride {
             next_at: 1,
             stride: 1,
-            last: std::time::Instant::now(),
+            last: now,
         }
     }
 
@@ -121,12 +132,12 @@ impl Stride {
         if done < self.next_at {
             return false;
         }
-        self.at_point(done)
+        self.at_point(done, Instant::now())
     }
 
+    /// Whether the point that `done` steps reach at `now` makes a report.
     #[cold]
-    fn at_point(&mut self, done: u64) -> bool {
-        let now = std::time::Instant::now();
+    fn at_point(&mut self, done: u64, now: Instant) -> bool {
         let gap = now.duration_since(self.last).as_secs_f64();
         if gap < 0.05 {
             self.stride = self.stride.saturating_mul(2);
@@ -441,8 +452,9 @@ pub fn clear(shown: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::Stride;
     use super::{Level, clear, clock, fraction_done, line_text, redraw, time_left, width};
+    use super::{QUIET, Stride};
+    use std::time::{Duration, Instant};
 
     #[test]
     fn the_hook_is_called_at_most_once_per_gap() {
@@ -655,12 +667,60 @@ mod tests {
         assert!(s.remaining(done) >= 1);
     }
 
+    /// The times in ms at which a count whose steps end at `ends`, in ms from
+    /// its start, reports.
+    fn reports(ends: impl IntoIterator<Item = u64>) -> Vec<u64> {
+        let start = Instant::now();
+        let mut s = Stride::starting(start);
+        let mut at = Vec::new();
+        for (i, ms) in ends.into_iter().enumerate() {
+            let done = i as u64 + 1;
+            if done >= s.next_at && s.at_point(done, start + Duration::from_millis(ms)) {
+                at.push(ms);
+            }
+        }
+        at
+    }
+
+    /// The reports at which a host shows the count.
+    fn shown(ends: impl IntoIterator<Item = u64>) -> Vec<u64> {
+        let quiet = QUIET.as_millis() as u64;
+        reports(ends)
+            .into_iter()
+            .filter(|ms| *ms >= quiet)
+            .collect()
+    }
+
+    #[test]
+    fn two_reports_are_at_least_50_ms_apart() {
+        for step in [1, 7, 20, 49, 50, 51, 120, 300] {
+            let at = reports((1..=2_000 / step).map(|i| i * step));
+            assert!(!at.is_empty(), "{step}");
+            assert!(at[0] >= 50, "{step}: {at:?}");
+            assert!(at.windows(2).all(|w| w[1] - w[0] >= 50), "{step}: {at:?}");
+        }
+        // The point at 49 ms doubles the stride, so the next one is the third
+        // step's.
+        assert_eq!(reports([49, 50, 99, 100]), [99]);
+    }
+
+    #[test]
+    fn a_count_that_ends_soon_after_the_quiet_time_may_show_nothing() {
+        // The step at 210 ms ends within 0.05 s of the report at 180 ms, which
+        // the quiet time holds back.
+        assert_eq!(reports([180, 210]), [180]);
+        assert!(shown([180, 210]).is_empty());
+        assert_eq!(shown([180, 230]), [230]);
+        assert_eq!(shown([140, 200]), [200]);
+        assert!(shown([199]).is_empty());
+    }
+
     #[test]
     fn a_stride_halves_when_reports_come_slowly() {
         let mut s = Stride::new();
         s.stride = 8;
         s.next_at = 8;
-        s.last = std::time::Instant::now() - std::time::Duration::from_millis(300);
+        s.last = Instant::now() - Duration::from_millis(300);
         assert!(s.advance_to(8));
         assert_eq!(s.stride, 4);
         assert_eq!(s.remaining(8), 4);

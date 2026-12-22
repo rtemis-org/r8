@@ -412,7 +412,7 @@ struct ItemsRun {
 /// which a map that starts while a call is open does not open.
 ///
 /// @param typed Character: The typed function's qualified name.
-/// @param items Integer: The items.
+/// @param items Number: The items.
 /// @param f Function: The typed function.
 /// @param stages Logical: Whether the progress hook takes the plan.
 /// @param frame Environment: The frame of the map's method, which `r8map()`
@@ -424,7 +424,7 @@ struct ItemsRun {
 #[extendr]
 fn r8_items_plan(
     typed: &str,
-    items: i32,
+    items: f64,
     f: Robj,
     stages: bool,
     frame: Robj,
@@ -447,7 +447,7 @@ fn r8_items_plan(
         &rtemis_r8::plan::ListCall {
             function: "R8::map",
             typed: &q,
-            items: u64::try_from(items).unwrap_or(0),
+            items: items.max(0.0) as u64,
             in_rust: crate::message::in_rust(typed),
             host: "r",
         },

@@ -3,10 +3,10 @@
 //!
 //! spec: R8/raven#summaries
 
+use extendr_api::Result;
 use extendr_api::prelude::*;
-use extendr_api::{Error, Result};
 use rtemis_r8::diagnostic::progress::Progress;
-use rtemis_r8::message::{Body, Path, Place, Size, line_text, map_end_text, map_start_text};
+use rtemis_r8::message::line_text;
 
 /// The language of the host, in the texts of messages.
 pub(crate) const HOST: &str = "R";
@@ -33,91 +33,6 @@ pub(crate) fn in_rust(qname: &str) -> bool {
         let key = unsafe { extendr_ffi::Rf_install(c.as_ptr()) };
         crate::exports::native_body(key).is_some()
     })
-}
-
-/// Whether a package registered the body of each function in compiled code.
-///
-/// @param qnames Character: The qualified names, or a vector of length 0.
-/// @return Logical: One for each name.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_body_in_rust(qnames: Robj) -> Logicals {
-    // R's strings read element by element: the array of an empty vector is no
-    // address that a slice takes.
-    let registered: Vec<Rbool> = crate::rview::strings(unsafe { qnames.get() })
-        .into_iter()
-        .map(|q| Rbool::from(q.is_some_and(|q| in_rust(&q))))
-        .collect();
-    Logicals::from_values(registered)
-}
-
-/// The record of a line of a long map, `map_started` or `map_completed`, and
-/// the engine of its work.
-///
-/// @param phase Character \{"start", "end"\}: The message.
-/// @param fields List: `label`, the function's name; `path`, `"rust"` for a
-///   table's map or `"host"` for a list's; `functions` and `in_rust`, the
-///   functions called and whether each body is compiled code; for `"start"`,
-///   `columns`, `groups`, `items`, and `calls`, each or `NULL`; for `"end"`,
-///   `wall`, `cpu`, and `threads`.
-/// @return List: `record`, the line's record, and `engine`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_map_message(phase: &str, fields: List) -> Result<List> {
-    let fields: Robj = fields.into();
-    let get = |name: &str| crate::rview::element(&fields, name);
-    // A number: an integer or a double.
-    let number = |name: &str| {
-        let v = get(name);
-        v.as_real().or_else(|| v.as_integer().map(f64::from))
-    };
-    let count = |name: &str| number(name).map(|x| x.max(0.0) as u64);
-    let functions: Vec<String> = get("functions")
-        .as_str_vector()
-        .map(|v| v.iter().map(|s| s.to_string()).collect())
-        .unwrap_or_default();
-    let in_rust: Vec<bool> = get("in_rust")
-        .as_logical_vector()
-        .map(|v| v.iter().map(|b| b.is_true()).collect())
-        .unwrap_or_default();
-    let place = Place {
-        path: if get("path").as_str() == Some("host") {
-            Path::Host
-        } else {
-            Path::Rust
-        },
-        bodies: functions
-            .into_iter()
-            .zip(in_rust.into_iter().chain(std::iter::repeat(false)))
-            .map(|(function, in_rust)| Body { function, in_rust })
-            .collect(),
-    };
-    let label = get("label").as_str().unwrap_or("f").to_string();
-    let text = match phase {
-        "start" => map_start_text(
-            &label,
-            &Size {
-                columns: count("columns"),
-                groups: count("groups"),
-                items: count("items"),
-                calls: count("calls"),
-            },
-            &place,
-            HOST,
-        ),
-        "end" => map_end_text(
-            number("wall").unwrap_or(0.0),
-            number("cpu").unwrap_or(0.0),
-            count("threads").unwrap_or(1).max(1),
-            &place,
-            HOST,
-        ),
-        other => return Err(Error::Other(format!("no message `{other}`"))),
-    };
-    let record = progress(Progress::of_map_phase(phase), text);
-    Ok(list!(record = record, engine = place.engine().name(HOST)))
 }
 
 /// The line of a message, `<timestamp> <text> [<caller>]`, the caller named as
@@ -314,8 +229,6 @@ extendr_module! {
     fn r8_qualified_names;
     fn r8_r_function_names;
     fn r8_word_namespace;
-    fn r8_body_in_rust;
-    fn r8_map_message;
     fn r8_message_line;
     fn r8_message_styled;
 }

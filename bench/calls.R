@@ -12,7 +12,9 @@
 # (`items()`) times the check of a call and its calls of a typed function
 # over a list and a vector: `spread()` and `spread_r()` over a list of 20
 # vectors, `scaled()` with a constant over 200 doubles, and over none, which
-# times the check alone.
+# times the check alone. `reported()` times the calls of a map over 200 and
+# 5,000 items at `verbosity` 0 and 1, without a hook and with one that does
+# nothing.
 # Times are medians of `reps` runs, in ms, one run for the body in R, and
 # medians of bench::mark() in microseconds at the size of rtemis's tuner. Run
 # against installed release builds of R8 and r8pkgR:
@@ -106,6 +108,30 @@ items <- function() {
   data.frame(expression = as.character(b$expression), median_us = round(as.numeric(b$median) * 1e6, 1))
 }
 
+# A map over items of a function whose body is R code, by its verbosity and
+# its hook.
+reported <- function() {
+  set.seed(6L)
+  hook <- list(begin = function(total, label, kind) 1L, update = function(h, n) NULL, end = function(h, s) NULL)
+  times <- function(n) {
+    x <- runif(n)
+    at <- function(verbosity) r8map(x, scaled, args = list(by = 2), verbosity = verbosity)
+    timed <- function(hook) {
+      op <- options(r8.progress = hook)
+      on.exit(options(op))
+      b <- bench::mark(v0 = at(0L), v1 = at(1L), check = FALSE, min_iterations = 100L)
+      as.numeric(b$median) * 1e6
+    }
+    data.frame(
+      items = n,
+      hook = rep(c("none", "empty"), each = 2L),
+      verbosity = c(0L, 1L, 0L, 1L),
+      median_us = round(c(timed(NULL), timed(hook)), 1)
+    )
+  }
+  rbind(times(200L), times(5000L))
+}
+
 main <- function() {
   cat("R8", as.character(packageVersion("R8")), "\n\n")
   print(do.call(rbind, lapply(c(1e2L, 1e4L, 1e5L), \(g) by_groups(1e6L, g))), row.names = FALSE)
@@ -113,6 +139,8 @@ main <- function() {
   print(tuner(), row.names = FALSE)
   cat("\n")
   print(items(), row.names = FALSE)
+  cat("\n")
+  print(reported(), row.names = FALSE)
 }
 
 if (sys.nframe() == 0L) main()

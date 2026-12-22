@@ -96,7 +96,7 @@ r8_bench_take <- function() .Call(wrap__r8_bench_take)
 #' which a map that starts while a call is open does not open.
 #'
 #' @param typed Character: The typed function's qualified name.
-#' @param items Integer: The items.
+#' @param items Number: The items.
 #' @param f Function: The typed function.
 #' @param stages Logical: Whether the progress hook takes the plan.
 #' @param frame Environment: The frame of the map's method, which `r8map()`
@@ -1581,28 +1581,6 @@ r8_r_function_names <- function(qualified) .Call(wrap__r8_r_function_names, qual
 #' @noRd
 r8_word_namespace <- function(word) .Call(wrap__r8_word_namespace, word)
 
-#' Whether a package registered the body of each function in compiled code.
-#'
-#' @param qnames Character: The qualified names, or a vector of length 0.
-#' @return Logical: One for each name.
-#' @keywords internal
-#' @noRd
-r8_body_in_rust <- function(qnames) .Call(wrap__r8_body_in_rust, qnames)
-
-#' The record of a line of a long map, `map_started` or `map_completed`, and
-#' the engine of its work.
-#'
-#' @param phase Character \{"start", "end"\}: The message.
-#' @param fields List: `label`, the function's name; `path`, `"rust"` for a
-#'   table's map or `"host"` for a list's; `functions` and `in_rust`, the
-#'   functions called and whether each body is compiled code; for `"start"`,
-#'   `columns`, `groups`, `items`, and `calls`, each or `NULL`; for `"end"`,
-#'   `wall`, `cpu`, and `threads`.
-#' @return List: `record`, the line's record, and `engine`.
-#' @keywords internal
-#' @noRd
-r8_map_message <- function(phase, fields) .Call(wrap__r8_map_message, phase, fields)
-
 #' The line of a message, `<timestamp> <text> [<caller>]`, the caller named as
 #' R names it: `[r8map]` for `R8::map`; plain, or in ANSI with `theme` and
 #' `depth` (`message_style()`), by the roles of `rtemis_r8::message::line_text()`.
@@ -1645,25 +1623,53 @@ r8_message_styled <- function(message, severity, style) .Call(wrap__r8_message_s
 #' @noRd
 r8_read_params <- function(x, env, reader, generic, formals) .Call(wrap__r8_read_params, x, env, reader, generic, formals)
 
-#' Opens a map of a list or a vector, whose calls R makes (R8's
-#' `map_progress()`), called at `verbosity`.
+#' Opens a map over the items of a list or a vector, whose calls R makes: the
+#' option `r8.progress`, read once, and the map's place among the open maps
+#' (`Open`).
+#' spec: R8/raven#summaries
 #'
-#' @param verbosity Integer: The map's verbosity.
-#' @return List: `id`, the map's number, which `r8_map_close()` takes;
-#'   `nested`, whether another map is open; and `verbosity`, the verbosity at
-#'   which it writes its lines, its own capped by the enclosing map's.
+#' @param name Character: The typed function's qualified name.
+#' @param f Function: The typed function.
+#' @param total Number: The items.
+#' @param verbosity Integer: The call's verbosity.
+#' @param frame Environment: The frame of the map's method, whose exit calls
+#'   `r8_items_end()`.
+#' @return List: `handle`, an external pointer to the map; `next_at`, the item
+#'   from 1 after which R calls `r8_items_report()`, `Inf` where the map
+#'   reports nothing; and `stages`, whether the hook takes the plan of the
+#'   run. The refusal `not_progress_hook` of another value of the option.
 #' @keywords internal
 #' @noRd
-r8_map_open <- function(verbosity) .Call(wrap__r8_map_open, verbosity)
+r8_items_progress <- function(name, f, total, verbosity, frame) .Call(wrap__r8_items_progress, name, f, total, verbosity, frame)
 
-#' Closes the map of a list or a vector numbered `id` (`r8_map_open()`), from
-#' the `on.exit()` of R8's `map_progress()`.
+#' Counts the items done at a point of the count of a map over items
+#' (`rtemis_r8::progress::Stride`), which reports them where 0.05 s have
+#' passed since the last report (`Progress`). A jump of R out of the hook or
+#' of a line's handler continues from here.
 #'
-#' @param id Number: The map's number.
-#' @return `NULL`.
+#' @param handle The external pointer of `r8_items_progress()`.
+#' @param done Number: The items done.
+#' @return Number: The item from 1 after which R calls the routine again; or
+#'   the refusal of class `r8_refused` that holds the condition of an error of
+#'   the hook, `hook`, which R's `table_result()` raises.
 #' @keywords internal
 #' @noRd
-r8_map_close <- function(id) .Call(wrap__r8_map_close, id)
+r8_items_report <- function(handle, done) .Call(wrap__r8_items_report, handle, done)
+
+#' Ends a map over items at the exit of its frame, whatever its status: closes
+#' it among the open maps, then ends its progress (`Progress::end()`), with
+#' the plan of its run where the hook has begun and takes it.
+#'
+#' @param handle The external pointer of `r8_items_progress()`.
+#' @param status Character \{"completed", "failed", "aborted"\}: How the map
+#'   ended.
+#' @param plan List or `NULL`: `nodes`, `call`, and `functions` of the run's
+#'   plan (`r8_items_plan_end()`).
+#' @return `NULL`, or the refusal that holds the condition of an error of the
+#'   hook, as `r8_items_report()` gives it.
+#' @keywords internal
+#' @noRd
+r8_items_end <- function(handle, status, plan) .Call(wrap__r8_items_end, handle, status, plan)
 
 #' The hook that a map from the frame `frame` began and did not end, which
 #' it forgets: R8's `progress_unwound()` calls its `stages` with the plan,
@@ -1678,34 +1684,6 @@ r8_map_close <- function(id) .Call(wrap__r8_map_close, id)
 #' @keywords internal
 #' @noRd
 r8_progress_unwound <- function(frame) .Call(wrap__r8_progress_unwound, frame)
-
-#' Draws the progress line of the map over a list or a vector from the frame
-#' `frame`, whose calls R makes (R8's `map_progress()`), at a report after
-#' 0.2 s: its first report opens its level where the session draws, with the
-#' facts `facts` of `progress_console()`, and each later report draws the
-#' line. The session draws without a hook in the option `r8.progress`, and
-#' where that option is not `FALSE`.
-#'
-#' @param frame Environment: The frame of the map's call.
-#' @param label Character: The name of the function mapped.
-#' @param total Number: The calls.
-#' @param done Number: The calls done.
-#' @param elapsed Number: The seconds since the map's start.
-#' @param facts List or `NULL`: `interactive`, `knitting`, `unicode`, and
-#'   `style`, at the first report; `NULL` at a later one.
-#' @return Logical: Whether the map draws the line.
-#' @keywords internal
-#' @noRd
-r8_progress_draw <- function(frame, label, total, done, elapsed, facts) .Call(wrap__r8_progress_draw, frame, label, total, done, elapsed, facts)
-
-#' Ends the level of the progress line of the map from the frame `frame`, and
-#' clears the line.
-#'
-#' @param frame Environment: The frame of the map's call.
-#' @return `NULL`.
-#' @keywords internal
-#' @noRd
-r8_progress_end <- function(frame) .Call(wrap__r8_progress_end, frame)
 
 #' Clears the progress line shown, so that a message of R8 starts at the start
 #' of an empty line.
