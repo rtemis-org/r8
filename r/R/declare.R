@@ -337,6 +337,10 @@ declare <- function(
   extends = NULL,
   defaults = list()
 ) {
+  # R's integer of the version: a number that R's integers do not hold, a
+  # fraction, or an `NA` is refused here, and one below 1 by the core's check of
+  # the declaration (`version_zero`). spec: R8/class-system#declaring-types
+  version <- argument_value(version, "version", "integer_bound")
   namespace <- declaring_namespace(env)
   package <- declaring_package(env)
   qname <- paste0(namespace, "::", name)
@@ -344,7 +348,7 @@ declare <- function(
     kind,
     name,
     description,
-    as.integer(version),
+    version,
     tag,
     members,
     rules,

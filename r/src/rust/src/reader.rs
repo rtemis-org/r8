@@ -401,7 +401,9 @@ fn r8_declare(
     let lookup = &*snapshot;
     let def = (|| -> Read<TypeDef> {
         let n = self::name(name, "/name")?;
-        let version = u32::try_from(version).unwrap_or(1);
+        // A negative version is read as 0, which the check of the declaration
+        // refuses as `version_zero`.
+        let version = u32::try_from(version).unwrap_or(0);
         let m = unsafe { members.get() };
         Ok(if kind == "enum" {
             TypeDef::Enum(EnumDef {

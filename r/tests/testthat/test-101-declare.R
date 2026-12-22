@@ -790,6 +790,60 @@ test_that("a rule's whole number is one of R's integers", {
   )
 })
 
+test_that("a type's version is a whole number from 1 that R's integers hold", {
+  declare_in("versions", {
+    declarations <- list(
+      function(v) {
+        new_struct("S", fields = list(a = type_double()), version = v)
+      },
+      function(v) new_enum("E", variants = list(A = variant()), version = v),
+      function(v) {
+        new_table_type("T", columns = list(a = type_double()), version = v)
+      }
+    )
+    refused <- list(
+      out_of_range = 2^31,
+      out_of_range = -2^31,
+      not_integer = 1.5,
+      not_integer = Inf,
+      na_value = NA,
+      type_mismatch = "2",
+      scalar_length = c(1, 2)
+    )
+    for (declare_type in declarations) {
+      for (i in seq_along(refused)) {
+        expect_no_warning(
+          e <- expect_error(
+            declare_type(refused[[i]]),
+            class = "r8_error_value_problems_argument"
+          )
+        )
+        expect_match(
+          conditionMessage(e),
+          paste0("`version` [", names(refused)[[i]], "]"),
+          fixed = TRUE
+        )
+      }
+      for (v in list(0, -1, -1L)) {
+        e <- expect_error(
+          declare_type(v),
+          class = "r8_error_declaration_failed"
+        )
+        expect_match(
+          conditionMessage(e),
+          "a type's version starts at 1 [version_zero at /version]",
+          fixed = TRUE
+        )
+      }
+      expect_match(
+        r8to_json(declare_type(.Machine$integer.max)),
+        "\"version\":2147483647",
+        fixed = TRUE
+      )
+    }
+  })
+})
+
 test_that("a declaration's lists of no IR form give declaration_not_read", {
   # Lists that are no form of the IR are one problem, `declaration_not_read`,
   # whose message the core words from the reader's.
