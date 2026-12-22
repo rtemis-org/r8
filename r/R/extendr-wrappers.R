@@ -2133,6 +2133,15 @@ r8_columns_type <- function() .Call(wrap__r8_columns_type)
 #' @noRd
 r8_table_schema <- function(x) .Call(wrap__r8_table_schema, x)
 
+#' The positions, from 1, of the columns of the table value `x` that its type
+#' marks `sensitive`. spec: R8/class-system#validation-messages
+#'
+#' @param x An R8 table.
+#' @return Integer.
+#' @keywords internal
+#' @noRd
+r8_table_sensitive <- function(x) .Call(wrap__r8_table_sensitive, x)
+
 #' `r8rules()`: the rules that the rows of the table value `x` satisfy, in
 #' the order of the core's `TableMetadata::rules_with_type()`, each a `rule()`
 #' value named by its ID, `""` for a rule without one; the list is unnamed

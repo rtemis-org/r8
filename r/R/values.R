@@ -786,6 +786,8 @@ type_diagnostic_problems <- NULL
 #' @param own_type Logical: Whether the type is that of an argument of R8's own
 #'   functions, which the user does not declare: the suggestions that change
 #'   the type are left out.
+#' @param hide_values Logical: Whether the content of every value found is
+#'   hidden, as `options(r8.show_values = FALSE)` hides it.
 #'
 #' @return Does not return; signals the error of `key`, whose field `problems`
 #'   holds the data frame of the problems (`r8_value_errors_frame()`).
@@ -811,7 +813,8 @@ value_abort <- function(
   fun = NULL,
   input_hints = TRUE,
   conform = FALSE,
-  own_type = FALSE
+  own_type = FALSE,
+  hide_values = FALSE
 ) {
   facts <- list(
     attempt = attempt,
@@ -821,7 +824,7 @@ value_abort <- function(
     trait_default = trait_default,
     errors = errors,
     inputs = inputs,
-    hide_values = isFALSE(getOption("r8.show_values")),
+    hide_values = hide_values || isFALSE(getOption("r8.show_values")),
     input_hints = input_hints,
     table = table,
     conform = conform,
@@ -877,6 +880,7 @@ r8_construct <- function(type_name, fields, variant = "", verbosity = 1L) {
 #' @param fun Optional character: The qualified name of the function that
 #'   refused, such as the constructor's.
 #' @param conform Logical: Whether `r8conform()` gave the fields.
+#' @param hide_values Logical: As `value_abort()` takes it.
 #'
 #' @return Does not return; signals `r8_value_error`.
 #'
@@ -894,7 +898,8 @@ construct_error <- function(
   column_of = NULL,
   table = FALSE,
   fun = NULL,
-  conform = FALSE
+  conform = FALSE,
+  hide_values = FALSE
 ) {
   value_abort(
     res[["errors"]],
@@ -908,7 +913,8 @@ construct_error <- function(
     column = column,
     column_of = column_of,
     fun = fun,
-    conform = conform
+    conform = conform,
+    hide_values = hide_values
   )
 } # /R8::construct_error
 

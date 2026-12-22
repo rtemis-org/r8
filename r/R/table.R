@@ -245,7 +245,11 @@ table_new <- function(qname, given, type, verbosity = 1L, from = NULL) {
       "",
       inputs = if (is.null(from)) given[["columns"]] else as.list(from),
       table = TRUE,
-      fun = qname
+      fun = qname,
+      # A table whose type marks a column `sensitive` shows no cell of any
+      # column, since the marks of the target type are not those of `from`.
+      # spec: R8/class-system#conversion-to-a-table-type
+      hide_values = !is.null(from) && length(r8_table_sensitive(from)) > 0L
     )
   }
   .Call(.r8_c_inform, verbosity)
@@ -2159,8 +2163,21 @@ t.r8_table <- function(x) t(as.matrix(x))
 #' @export
 is.na.r8_table <- function(x) is.na(as.data.frame(x))
 
+# The summary of a data frame, in which a column that the type marks `sensitive`
+# keeps its heading over `<sensitive>`. spec: R8/class-system#validation-messages
 #' @export
-summary.r8_table <- function(object, ...) summary(as.data.frame(object), ...)
+summary.r8_table <- function(object, ...) {
+  x <- as.data.frame(object)
+  sensitive <- r8_table_sensitive(object)
+  if (length(sensitive) == 0L) {
+    return(summary(x, ...))
+  }
+  x[sensitive] <- rep(list(logical(nrow(x))), length(sensitive))
+  out <- summary(x, ...)
+  out[, sensitive] <- NA_character_
+  out[1L, sensitive] <- "<sensitive>"
+  out
+}
 
 #' @export
 duplicated.r8_table <- function(x, incomparables = FALSE, ...) {

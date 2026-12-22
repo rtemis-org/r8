@@ -224,6 +224,138 @@ test_that("a sensitive field's or column's value is withheld on every path", {
   )
 })
 
+test_that("a table's sensitive column is withheld in a join, a pivot, a group, and a summary", {
+  Labs <- declare_in(
+    "tablesensitive",
+    new_table_type(
+      "Labs",
+      columns = list(
+        mrn = column(type_character(), sensitive = TRUE),
+        test = type_character(),
+        value = type_double()
+      )
+    )
+  )
+  x <- Labs(mrn = c("k-1", "k-1"), test = c("a", "a"), value = c(1, 2))
+  y <- Raven(mrn = c("k-1", "k-1"), z = 1:2)
+  refusals <- list(
+    # The key of either table, whose cells are equal.
+    join_relationship = \() {
+      r8join(x, y, by = "mrn", relationship = "many_to_one")
+    },
+    join_relationship = \() {
+      r8join(y, x, by = "mrn", relationship = "many_to_one")
+    },
+    pivot_cells_repeated = \() {
+      r8pivot(x, "test", values_from = "value", by = "mrn")
+    },
+    expression_no_value = \() {
+      r8summarize(x, list(r = calc(1 / (sum(value) - 3))), by = "mrn")
+    }
+  )
+  for (i in seq_along(refusals)) {
+    e <- tryCatch(refusals[[i]](), error = identity)
+    m <- conditionMessage(e)
+    expect_match(m, names(refusals)[[i]], fixed = TRUE)
+    expect_match(m, "<sensitive>", fixed = TRUE)
+    expect_no_match(m, "k-1", fixed = TRUE)
+  }
+  # A summary keeps the heading, and the other columns as for a data frame.
+  s <- summary(x)
+  plain <- summary(r8to_data_frame(x))
+  expect_identical(trimws(colnames(s)), trimws(colnames(plain)))
+  expect_identical(unname(s[, 1L]), c("<sensitive>", rep(NA, nrow(s) - 1L)))
+  expect_identical(s[, 3L], plain[, 3L])
+  expect_match(summary(x[0L, ])[1L, 1L], "<sensitive>", fixed = TRUE)
+})
+
+# What holds in 0.7.0: step 5 of rust-tables refuses the loss of a mark. The whole
+# refusal hides the cells, those that a rule of the table's own reads included.
+test_that("a table with a sensitive column shows no cell in the refusal of its conversion", {
+  t <- declare_in("tableconvert", {
+    labs <- function(name, sensitive) {
+      mrn <- column(type_character(), sensitive = sensitive)
+      new_table_type(name, columns = list(mrn = mrn, value = type_double()))
+    }
+    to <- function(name, ..., rules = NULL) {
+      new_table_type(name, columns = list(...), rules = rules, open = TRUE)
+    }
+    list(
+      Marked = labs("Marked", TRUE),
+      Plain = labs("Plain", FALSE),
+      Lacks = to(
+        "Lacks",
+        mrn = type_character(pattern = "^x-"),
+        site = type_character()
+      ),
+      Ruled = to("Ruled", value = type_double(), rules = list(rule(value < 1)))
+    )
+  })
+  refusal <- function(of, to) {
+    e <- tryCatch(
+      r8convert(of(mrn = "k-1234", value = 7.25), to),
+      error = identity
+    )
+    expect_s3_class(e, "r8_value_error")
+    paste(c(conditionMessage(e), unlist(e$problems)), collapse = "\n")
+  }
+  # Each type, the cell that its refusal shows, and what stays without it.
+  cases <- list(
+    list(t$Lacks, "k-1234", c("`mrn`", "^x-", "missing_column")),
+    list(t$Ruled, "7.25", "value < 1")
+  )
+  for (case in cases) {
+    expect_match(refusal(t$Plain, case[[1L]]), case[[2L]], fixed = TRUE)
+    m <- refusal(t$Marked, case[[1L]])
+    expect_no_match(m, "k-1234|7\\.25")
+    for (kept in case[[3L]]) {
+      expect_match(m, kept, fixed = TRUE)
+    }
+  }
+})
+
+# What holds in 0.7.0: step 5 of rust-tables gives each result the mark.
+test_that("a result of the type keeps a column's mark, and a raven holds none", {
+  Labs <- declare_in(
+    "tablemark",
+    new_table_type(
+      "Labs",
+      columns = list(
+        mrn = column(type_character(), sensitive = TRUE),
+        id = type_integer(),
+        note = column(type_character(), required = FALSE)
+      )
+    )
+  )
+  x <- Labs(mrn = c("k-1", "k-2"), id = 1:2, note = c("a", "b"))
+  y <- Raven(id = 1:2, z = 3:4)
+  shown <- function(x) paste(format(x), collapse = "\n")
+  keeps <- list(
+    r8filter(x, rule(id == 1L)),
+    r8sort(x, "id"),
+    x[1L, ],
+    x[, c("mrn", "id")],
+    r8select(x, c("mrn", "id")),
+    r8join(x, y, by = "id", relationship = "many_to_one")
+  )
+  for (k in keeps) {
+    expect_identical(class(k)[[1L]], class(x)[[1L]])
+    expect_match(shown(k), "<sensitive>", fixed = TRUE)
+    expect_no_match(shown(k), "k-1", fixed = TRUE)
+  }
+  leaves <- list(
+    x[, "mrn", drop = FALSE],
+    r8select(x, c("mrn", "note")),
+    r8join(y, x, by = "id"),
+    r8summarize(x, list(n = calc(n())), by = "mrn"),
+    r8to_raven(x)
+  )
+  for (k in leaves) {
+    expect_identical(class(k)[[1L]], class(y)[[1L]])
+    expect_match(shown(k), "k-1", fixed = TRUE)
+  }
+})
+
 test_that("a long string is cut in a message", {
   declare_in("msgcut", {
     P <- new_struct("P", fields = list(s = type_character(pattern = "^a$")))

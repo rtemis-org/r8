@@ -19,7 +19,7 @@ use crate::metadata::TableMetadata;
 use crate::name_index::{Found, NameIndex};
 
 /// A key column of a table: its name, its place among the table's columns,
-/// its type, and its unit.
+/// its type, its unit, and whether its cells are withheld.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KeyColumn {
     /// The column's name.
@@ -31,6 +31,8 @@ pub struct KeyColumn {
     pub ty: FieldType,
     /// Its unit, where it has one.
     pub unit: Option<String>,
+    /// The table's type marks it `sensitive`.
+    pub sensitive: bool,
 }
 
 /// The cells of a key column in a block of rows.
@@ -236,6 +238,7 @@ fn read_keys<'a, A: Access<'a>>(
             at,
             ty: cell.ty,
             unit,
+            sensitive: cell.sensitive,
         })
         .collect();
     Ok(KeyColumns {
@@ -336,8 +339,12 @@ impl<'a, A: Access<'a>> KeyColumns<'a, A> {
         self.eval.text_keys(k, lo, out)
     }
 
-    /// The cell of the row `r` of the key `k`, as a diagnosis shows it.
+    /// The cell of the row `r` of the key `k`, as a diagnosis shows it, withheld
+    /// in a `sensitive` column. spec: R8/class-system#validation-messages
     pub fn shown_cell(&self, k: usize, r: usize) -> Shown {
+        if self.keys[k].sensitive {
+            return Shown::Sensitive;
+        }
         self.eval.shown_cell(k, r)
     }
 }

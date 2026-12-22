@@ -4,7 +4,7 @@
 //! spec: R8/raven#values
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::checks::{check_access, check_table_access, validate_field_access};
 use extendr_api::SEXP;
@@ -3260,6 +3260,24 @@ fn r8_table_schema(x: Robj) -> Result<Robj> {
     Ok(out)
 }
 
+/// The positions, from 1, of the columns of the table value `x` that its type
+/// marks `sensitive`. spec: R8/class-system#validation-messages
+///
+/// @param x An R8 table.
+/// @return Integer.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_table_sensitive(x: Robj) -> Result<Vec<i32>> {
+    let h = Held::of(unsafe { x.get() }).map_err(fail)?;
+    let marked = h.def().columns.iter().filter(|c| c.field.sensitive);
+    let marked: HashSet<&str> = marked.map(|c| c.field.name.as_str()).collect();
+    let names = h.names.iter().zip(1..);
+    Ok(names
+        .filter_map(|(n, i)| marked.contains(&**n).then_some(i))
+        .collect())
+}
+
 /// The table value `x` in which each column that `facts` names has those facts
 /// in place of its own.
 ///
@@ -5047,6 +5065,7 @@ extendr_module! {
     fn r8_columns_value;
     fn r8_columns_type;
     fn r8_table_schema;
+    fn r8_table_sensitive;
     fn r8_table_rules;
     fn r8_table_to_raven;
     fn r8_table_copy;

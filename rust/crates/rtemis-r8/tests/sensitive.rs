@@ -13,6 +13,7 @@ use rtemis_r8::ir::{
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::{RSyntax, ValuesHidden};
 use rtemis_r8::report::{Texts, check_rules, check_table};
+use rtemis_r8::rules::key_cells::group_shown;
 use rtemis_r8::rules::{NoLookup, Shown, evaluate_computed_access};
 use rtemis_r8::validate::{Options, RuleCache, ValueError, check_field_access, validate};
 use serde_json::{Value, json};
@@ -528,6 +529,19 @@ fn a_report_withholds_the_columns_that_the_tables_own_type_marks() {
             }
         }
     }
+}
+
+/// The keys of a group, and with them the rows that a refusal of a join or of a
+/// pivot names, withhold the cell of a `sensitive` column.
+#[test]
+fn a_group_withholds_the_cell_of_a_sensitive_key() {
+    let doc = document();
+    let Some(TypeDef::Table(def)) = doc.types.get(1) else {
+        unreachable!("the second type is a table");
+    };
+    let v = json!({"$length": 1, "token": ["k-SECRET"], "n": [7.0]});
+    let group = group_shown(Json::new(&v), def, &["token", "n"], 0, &RSyntax);
+    assert_eq!(group.as_deref(), Some("`token` = <sensitive>, `n` = 7"));
 }
 
 /// The levels that a factor holds beyond its type's come from the data: they are

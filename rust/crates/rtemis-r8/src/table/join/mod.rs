@@ -697,9 +697,16 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
     ordered::given_of(call.ordered.as_ref(), &mut given);
     let by_y = call.by_y.unwrap_or(by);
     let y_argument = if call.by_y.is_some() { "by_y" } else { "by" };
-    let xs = key_columns_named(x, x_def, by).map_err(|e| unread_keys_refusal(e, Side::X, "by"))?;
-    let ys = key_columns_named(y, y_def, by_y)
+    let mut xs =
+        key_columns_named(x, x_def, by).map_err(|e| unread_keys_refusal(e, Side::X, "by"))?;
+    let mut ys = key_columns_named(y, y_def, by_y)
         .map_err(|e| unread_keys_refusal(e, Side::Y, y_argument))?;
+    // The cells of two keys that a join pairs are equal, so that a key that
+    // either table marks `sensitive` is withheld in both.
+    for (a, b) in xs.columns.keys.iter_mut().zip(&mut ys.columns.keys) {
+        a.sensitive |= b.sensitive;
+        b.sensitive = a.sensitive;
+    }
     for (side, rows) in [(Side::X, xs.rows), (Side::Y, ys.rows)] {
         if rows as u64 > MAX_ROWS {
             return Err(JoinRefusal::Rows {

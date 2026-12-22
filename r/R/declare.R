@@ -29,8 +29,10 @@
 #'   refused, naming the parameter to use.
 #' @param default Optional: The default value, used when the field is absent.
 #' @param description Character: What the field holds.
-#' @param sensitive Logical: Mask the value in printing, events, errors, and
-#'   differences.
+#' @param sensitive Logical: Withhold the value in prints, in messages, and in
+#'   the problems of a refusal or a report, which show `<sensitive>` in its
+#'   place. The value itself stays readable: `x$name`, `r8to_json()`, and a file
+#'   give it.
 #' @param unit Optional Character: A unit code, by convention UCUM, such as
 #'   `"mg"`; `NULL` for no unit.
 #' @param compute Optional `r8_calc`: For a field that admits an absent value,
@@ -130,8 +132,16 @@ calc_call <- function(e, env, arg) {
 #'   refused, naming the parameter to use.
 #' @param default Optional: The default value.
 #' @param description Character: What the column holds.
-#' @param sensitive Logical: Mask the values in printing, events, errors,
-#'   and differences.
+#' @param sensitive Logical: Withhold the value in prints, in messages, and in
+#'   the problems of a refusal or a report, which show `<sensitive>` in its
+#'   place. The value itself stays readable: `x$name`, `r8to_json()`, and a file
+#'   give it.
+#'   The mark belongs to the column of this type, and a result of the type keeps
+#'   it: that of a filter, a sort, a selection of rows, and a selection of
+#'   columns that holds every required one. A [Raven] holds no mark, so that its
+#'   cells print: the result of a selection of columns that lacks a required
+#'   one, of an aggregate, of `r8to_raven()`, and of a join, except one that
+#'   keeps the type of its `x` ([r8join()]).
 #' @param unit Optional Character: A unit code, by convention UCUM, such as
 #'   `"mg"`; `NULL` for no unit.
 #' @param unique Logical: The column's values are distinct.
