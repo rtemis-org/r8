@@ -24,7 +24,7 @@ use super::facts::Fact;
 use crate::access::ColumnFacts;
 use crate::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use crate::diagnostic::{Diagnostic, Kind, Severity};
-use crate::ir::notation::notation;
+use crate::ir::notation::column_notation;
 use crate::ir::{ColumnDef, FieldType, RuleDef, TableDef};
 use crate::message::pluralize;
 use crate::metadata::{ColumnKind, Merged, TableMetadata, declared_facts, merge_rules};
@@ -88,6 +88,9 @@ pub struct ReplacedColumn {
     /// The type in the table and the declared type, where the table's states a
     /// constraint that the declared one does not.
     pub types: Option<(FieldType, FieldType)>,
+    /// Whether the table's type or the declared one marks the column
+    /// `sensitive`.
+    pub sensitive: bool,
     /// Each fact that differs, with its text in the table and in the
     /// declaration.
     pub facts: Vec<(Fact, String, Option<String>)>,
@@ -156,7 +159,8 @@ impl Replaced {
         for c in &self.columns {
             let mut parts: Vec<String> = Vec::new();
             if let Some((held, declared)) = &c.types {
-                parts.push(format!("{} by {}", notation(held), notation(declared)));
+                let text = |t| column_notation(t, c.sensitive, s);
+                parts.push(format!("{} by {}", text(held), text(declared)));
             }
             for (fact, held, declared) in &c.facts {
                 let noun = match fact {
@@ -298,6 +302,7 @@ pub fn convert<'t>(
             columns.push(ReplacedColumn {
                 column: names[i].to_string(),
                 types,
+                sensitive: c.field.sensitive || was.is_some_and(|w| w.field.sensitive),
                 facts,
             });
         }

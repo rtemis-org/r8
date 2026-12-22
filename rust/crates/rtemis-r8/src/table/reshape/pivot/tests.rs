@@ -190,6 +190,13 @@ fn a_column_with_a_cell_that_no_row_gives_stores_the_optional_form() {
         "{:?}",
         d.detail
     );
+    // The name of a new column is a cell.
+    let (syntax, hidden) = (&RSyntax, true);
+    let d = p
+        .types
+        .record(&crate::problem::ValuesHidden { syntax, hidden });
+    let detail = d.unwrap().detail.unwrap();
+    assert!(detail.starts_with("  1 new column of `score`: double [0, Inf) to "));
 }
 
 #[test]

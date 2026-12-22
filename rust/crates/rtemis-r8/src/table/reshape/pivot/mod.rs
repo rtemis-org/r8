@@ -1600,6 +1600,8 @@ fn check<'a, A: Access<'a>>(
             function: "R8::pivot".to_string(),
             changes,
             aggregates: matches!(values, Values::Aggregates(_)),
+            names_sensitive: cols.keys[0].sensitive,
+            sensitive: x_def.columns.iter().any(|c| c.field.sensitive),
         },
         by_default,
         memory,

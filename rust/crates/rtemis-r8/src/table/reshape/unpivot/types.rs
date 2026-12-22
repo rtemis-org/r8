@@ -21,7 +21,7 @@
 
 use crate::diagnostic::{Diagnostic, Kind, Severity};
 use crate::ir::FieldType;
-use crate::ir::notation::notation;
+use crate::ir::notation::column_notation;
 use crate::message::pluralize;
 use crate::problem::{Syntax, and_list};
 
@@ -36,6 +36,8 @@ pub struct TypeChange {
     pub from: FieldType,
     /// The value column's type.
     pub to: FieldType,
+    /// Whether the type of a table marks the column `sensitive`.
+    pub sensitive: bool,
 }
 
 /// The column types that one unpivot's value columns widen.
@@ -89,8 +91,8 @@ impl UnpivotTypes {
                     "  {} in {}: {} to {}",
                     s.name(&c.column),
                     s.name(&c.value),
-                    notation(&c.from),
-                    notation(&c.to)
+                    column_notation(&c.from, c.sensitive, s),
+                    column_notation(&c.to, c.sensitive, s)
                 )
             })
             .collect();
@@ -133,6 +135,7 @@ mod tests {
                 value: "sbp".into(),
                 from: double(50.0, 250.0),
                 to: double(0.0, 300.0),
+                sensitive: false,
             }],
         };
         let d = t.record(&RSyntax).unwrap();

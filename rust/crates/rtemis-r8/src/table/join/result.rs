@@ -140,11 +140,14 @@ pub(super) fn joined_table(
     }
     let mut b = TableMetadata::builder(columns.len());
     let mut changes: Vec<TypeChange> = Vec::new();
+    let marked =
+        |t: &Input<'_>, i: usize| t.declared(&t.names[i]).is_some_and(|c| c.field.sensitive);
     // Lists the column `c` of `table` where the type `to` that it stores
     // differs from its type `from`; `None` is the default of the kind, the
     // optional form of `from`'s kind.
     let mut changed = |c: &JoinedColumn,
                        table: Option<Side>,
+                       sensitive: bool,
                        from: &Option<FieldType>,
                        to: &Option<FieldType>| {
         let Some(from) = from.as_ref().filter(|_| from != to) else {
@@ -160,6 +163,7 @@ pub(super) fn joined_table(
                 table,
                 from: from.clone(),
                 to,
+                sensitive,
             });
         }
     };
@@ -177,7 +181,7 @@ pub(super) fn joined_table(
                 } else {
                     ty.clone()
                 };
-                changed(c, Some(Side::X), &ty, &stored);
+                changed(c, Some(Side::X), marked(x, i), &ty, &stored);
                 (stored, facts)
             }
             Source::Key { x: i, y: j } => {
@@ -187,7 +191,7 @@ pub(super) fn joined_table(
                 } else {
                     ty.clone()
                 };
-                changed(c, None, &ty, &stored);
+                changed(c, None, marked(x, i) || marked(y, j), &ty, &stored);
                 (stored, facts)
             }
             Source::Y(j) => {
@@ -203,7 +207,7 @@ pub(super) fn joined_table(
                 } else {
                     ty.clone()
                 };
-                changed(c, Some(Side::Y), &ty, &stored);
+                changed(c, Some(Side::Y), marked(y, j), &ty, &stored);
                 (stored, facts)
             }
         };

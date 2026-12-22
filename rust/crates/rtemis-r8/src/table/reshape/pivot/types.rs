@@ -37,9 +37,9 @@
 use crate::diagnostic::call::{CallExpr, call, reference};
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::ir::FieldType;
-use crate::ir::notation::notation;
+use crate::ir::notation::column_notation;
 use crate::message::{group_digits, pluralize};
-use crate::problem::{Syntax, and_list};
+use crate::problem::{Syntax, and_list, hides_content};
 
 /// A new column whose type is the optional form of its source's type.
 #[derive(Debug, Clone, PartialEq)]
@@ -65,6 +65,12 @@ pub struct PivotTypes {
     /// Whether the new columns hold aggregates, whose cells that no row gives
     /// take the aggregate of no rows.
     pub aggregates: bool,
+    /// Whether the table's type marks the names column `sensitive`, whose cells
+    /// name the new columns.
+    pub names_sensitive: bool,
+    /// Whether the table's type marks a column `sensitive`, which an entry of
+    /// aggregates may read.
+    pub sensitive: bool,
 }
 
 impl PivotTypes {
@@ -109,12 +115,16 @@ impl PivotTypes {
         let mut detail: Vec<String> = lines
             .iter()
             .map(|(v, from, to, columns)| {
+                let columns = if self.names_sensitive || hides_content(s) {
+                    pluralize(columns.len() as u64, "new column", "new columns")
+                } else {
+                    listed(columns)
+                };
                 format!(
-                    "  {} of {}: {} to {}",
-                    listed(columns),
+                    "  {columns} of {}: {} to {}",
                     s.name(v),
-                    notation(from),
-                    notation(to)
+                    column_notation(from, self.sensitive, s),
+                    column_notation(to, self.sensitive, s)
                 )
             })
             .collect();

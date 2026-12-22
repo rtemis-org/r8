@@ -7,6 +7,7 @@ mod common;
 
 use rtemis_r8::access::Json;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
+use rtemis_r8::ir::notation::{column_notation, notation};
 use rtemis_r8::ir::{
     FieldDef, FieldType, IrDocument, Literal, LiteralRef, Logic, RuleDef, TypeDef, check_document,
 };
@@ -678,5 +679,22 @@ fn the_error_of_a_computed_field_withholds_a_sensitive_fields_value() {
         let errors = ValueError::computed_error("/y", e);
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].message.contains("SECRET-7"), !sensitive);
+    }
+}
+
+/// The notation of a column's type in a message of a table writes the number of
+/// a factor's levels where values are withheld.
+#[test]
+fn the_notation_of_a_column_withholds_levels() {
+    let ty = json!({"kind": "factor", "levels": ["SECRET-8", "b"], "ordered": true});
+    let ty = json!({"kind": "option", "inner": ty});
+    let ty: FieldType = serde_json::from_value(ty).unwrap();
+    let text = |sensitive: bool, hidden: bool| {
+        let syntax = &RSyntax;
+        column_notation(&ty, sensitive, &ValuesHidden { syntax, hidden })
+    };
+    assert_eq!(text(false, false), notation(&ty));
+    for withheld in [text(true, false), text(false, true)] {
+        assert_eq!(withheld, "optional ordered factor of 2 levels");
     }
 }

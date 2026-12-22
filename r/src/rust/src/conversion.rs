@@ -178,12 +178,13 @@ enum TypesNote {
 impl TypesNote {
     /// The message, `None` where it names no column.
     fn record(&self) -> Option<Diagnostic> {
+        let s = &crate::rview::refusal_syntax();
         match self {
-            TypesNote::Join(t) => t.record(&RSyntax),
-            TypesNote::Unpivot(t) => t.record(&RSyntax),
-            TypesNote::Pivot(t) => t.record(&RSyntax),
-            TypesNote::Converted(t) => t.record(&RSyntax),
-            TypesNote::Changed(t) => Some(t.record(&RSyntax)),
+            TypesNote::Join(t) => t.record(s),
+            TypesNote::Unpivot(t) => t.record(s),
+            TypesNote::Pivot(t) => t.record(s),
+            TypesNote::Converted(t) => t.record(s),
+            TypesNote::Changed(t) => Some(t.record(s)),
         }
     }
 }

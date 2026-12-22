@@ -315,6 +315,36 @@ test_that("options(r8.show_values = FALSE) hides the cells in the refusal of a t
   }
 })
 
+test_that("the messages of the types that a call changes withhold levels and cells", {
+  v <- type_factor(c("zq1", "zq2"))
+  tables <- declare_in("tabletypes", {
+    of <- function(name, sensitive) {
+      columns <- list(k = type_character(), v = v, i = type_integer())
+      columns <- lapply(columns, column, sensitive = sensitive)
+      new_table_type(name, columns = columns)
+    }
+    list(Marked = of("Marked", TRUE), Plain = of("Plain", FALSE))
+  })
+  any_levels <- list(v = type_factor_open())
+  id <- new_table_type("Id", columns = any_levels, open = TRUE)
+  text <- function(of) {
+    x <- of(k = c("zq3", "zq4"), v = factor(c("zq1", "zq2")), i = 1:2)
+    m <- capture_messages({
+      r8join(Raven(k = c("zq3", "zq5")), x, by = "k", how = "left")
+      r8pivot(x, "k", values_from = "v", by = "i")
+      r8convert(x, id)
+    })
+    paste(m, collapse = "")
+  }
+  expect_match(text(tables$Plain), "zq1.*zq3.*zq1")
+  marked <- text(tables$Marked)
+  expect_match(marked, "of 2 levels.*2 new columns of `v`.*of 2 levels")
+  expect_no_match(marked, "zq")
+  op <- options(r8.show_values = FALSE)
+  on.exit(options(op))
+  expect_no_match(text(tables$Plain), "zq")
+})
+
 # What holds in 0.7.0: step 5 of rust-tables refuses the loss of a mark. The whole
 # refusal hides the cells, those that a rule of the table's own reads included.
 test_that("a table with a sensitive column shows no cell in the refusal of its conversion", {

@@ -31,7 +31,7 @@ use super::{Given, MustMatch, Side};
 use crate::diagnostic::call::CallExpr;
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::ir::FieldType;
-use crate::ir::notation::notation;
+use crate::ir::notation::column_notation;
 use crate::message::pluralize;
 use crate::problem::Syntax;
 
@@ -47,6 +47,8 @@ pub struct TypeChange {
     pub from: FieldType,
     /// The type that the result stores.
     pub to: FieldType,
+    /// Whether the type of a table marks the column `sensitive`.
+    pub sensitive: bool,
 }
 
 /// The column types that one join's result changes, with the counts of the
@@ -94,7 +96,8 @@ impl JoinTypes {
                     Some(t) => format!("{} of {}", s.name(&c.name), s.name(t.name())),
                     None => format!("{}, a key", s.name(&c.name)),
                 };
-                format!("  {label}: {} to {}", notation(&c.from), notation(&c.to))
+                let text = |t| column_notation(t, c.sensitive, s);
+                format!("  {label}: {} to {}", text(&c.from), text(&c.to))
             })
             .collect();
         // The columns of `y` change where rows of `x` may match none, and the
@@ -219,6 +222,7 @@ mod tests {
                 table: Some(Side::Y),
                 from: double_min0(),
                 to: optional(double_min0()),
+                sensitive: false,
             }],
             1,
             0,
@@ -251,12 +255,14 @@ mod tests {
                     table: None,
                     from: integer_min(1),
                     to: integer_min(0),
+                    sensitive: false,
                 },
                 TypeChange {
                     name: "b".into(),
                     table: Some(Side::Y),
                     from: double_min0(),
                     to: optional(double_min0()),
+                    sensitive: false,
                 },
             ],
             0,

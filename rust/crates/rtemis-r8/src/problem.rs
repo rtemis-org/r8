@@ -610,12 +610,12 @@ pub fn neutral_of(s: &dyn Syntax) -> ValuesHidden<'static> {
 /// and "b"`, or their number, `2 levels`, where `hidden` withholds them, since
 /// the levels of a column may come from its data.
 /// spec: R8/class-system#validation-messages
-pub fn column_levels(levels: &[String], hidden: bool) -> String {
+pub fn column_levels<S: AsRef<str> + Clone>(levels: &[S], hidden: bool) -> String {
     let (shown, n) = listed_values(levels);
     if hidden {
         return crate::message::pluralize(n as u64, "level", "levels");
     }
-    let text = |l: &String| Neutral.lit(&Lit::Str(l.clone()));
+    let text = |l: &S| Neutral.lit(&Lit::Str(l.as_ref().to_string()));
     let mut items: Vec<String> = shown.iter().map(text).collect();
     if n > items.len() {
         items.push(others(n - items.len()));

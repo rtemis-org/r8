@@ -781,7 +781,7 @@ fn check<'a, A: Access<'a>>(
         let value = value_names[g];
         let shown = |t: Option<FieldType>| t.or_else(|| kind.default_type());
         value_types.push(shown(ty.clone()));
-        for ((from, _), name) in inputs.iter().zip(*group) {
+        for (((from, _), name), key) in inputs.iter().zip(*group).zip(keys) {
             let compared = if one_required {
                 required(from.clone(), kind)
             } else {
@@ -795,6 +795,7 @@ fn check<'a, A: Access<'a>>(
                     value: value.to_string(),
                     from: f,
                     to,
+                    sensitive: key.sensitive,
                 });
             }
         }
@@ -1246,6 +1247,30 @@ mod tests {
         let r = combined(&[vec!["a".into(), "b".into()], vec!["c".into(), "a".into()]]);
         assert_eq!(r.levels, ["a", "b", "c"]);
         assert_eq!(r.maps, vec![vec![1, 2], vec![3, 1]]);
+    }
+
+    #[test]
+    fn the_levels_of_a_marked_stacked_column_are_a_count_in_the_message_of_types() {
+        use serde_json::json;
+        for marked in [false, true] {
+            let factor = json!({"kind": "factor", "levels": ["SECRET", "b"]});
+            let def: TableDef = crate::ir::json::test_support::from_value(
+                json!({"name": "T", "version": 1, "open": false, "columns": [
+                    {"name": "f1", "type": factor, "sensitive": marked},
+                    {"name": "f2", "type": {"kind": "option", "inner": factor}},
+                ]}),
+                &crate::rules::NoLookup,
+            )
+            .unwrap();
+            let v = json!({"$length": 1, "f1": ["b"], "f2": [null]});
+            let c = call(Columns::One(&["f1", "f2"]));
+            let u = unpivot(crate::access::Json::new(&v), &def, &c).unwrap();
+            let d = u.types.record(&crate::problem::Neutral).unwrap();
+            let text = d.detail.unwrap();
+            assert_eq!(text.contains("SECRET"), !marked, "{text}");
+            let count = "factor of 2 levels to optional factor of 2 levels";
+            assert_eq!(text.contains(count), marked, "{text}");
+        }
     }
 
     /// A table of visits: an ID, two measures of two visits, and a rule.

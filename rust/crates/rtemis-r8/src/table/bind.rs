@@ -15,9 +15,10 @@ use crate::access::HostZone;
 use crate::diagnostic::call::{CallExpr, call, column_type, reference};
 use crate::diagnostic::tables::TableRefusal;
 use crate::diagnostic::{Received, Suggestion};
+use crate::ir::notation::column_notation;
 use crate::ir::{ColumnDef, FieldType, RuleDef, TableDef};
 use crate::message::group_digits;
-use crate::metadata::TableMetadata;
+use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
 use crate::problem::{Lit, Syntax, hides_content};
@@ -86,11 +87,20 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
             .first()
             .map(|j| &def.columns[j])
     };
+    let sensitive = |i: usize| declared(names[i].as_ref()).is_some_and(|c| c.field.sensitive);
+    // The type of a value's column as its call, or, for a factor whose levels
+    // are withheld, as its notation with their number.
     let type_text = |k: usize, i: usize| -> String {
         let ty = declared(names[i].as_ref())
             .map(|c| Cow::Borrowed(&c.ty))
             .or_else(|| values[k].1.stored_type(i).map(Cow::Borrowed))
             .or_else(|| held_type(k, i).map(Cow::Owned));
+        let factor = |t: &FieldType| matches!(ColumnKind::of(t), Some(ColumnKind::Factor { .. }));
+        if let Some(t) = ty.as_deref().filter(|t| factor(t))
+            && (sensitive(i) || hides_content(syntax))
+        {
+            return column_notation(t, sensitive(i), syntax);
+        }
         ty.as_deref()
             .and_then(column_type)
             .map_or_else(|| "another type".to_string(), |d| syntax.call(&d))
@@ -113,7 +123,6 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
     };
     let differing_type =
         |k: usize, i: usize| differing(k, i, "type", type_text(0, i), type_text(k, i), None);
-    let sensitive = |i: usize| declared(names[i].as_ref()).is_some_and(|c| c.field.sensitive);
     // The levels of a value's column, each a text or `NA`, the first eight
     // and the number of all where there are more; their number alone where they
     // are withheld.

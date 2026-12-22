@@ -6,7 +6,7 @@
 
 use super::decl::ColumnDef;
 use super::types::{CharacterType, DoubleType, FieldType, IntegerType};
-use crate::problem::{LISTED, number_text};
+use crate::problem::{LISTED, Syntax, column_levels, hides_content, number_text};
 
 /// The notation of `t`.
 ///
@@ -104,6 +104,25 @@ pub fn notation(t: &FieldType) -> String {
         FieldType::Named { name } => format!("`{name}`"),
         FieldType::Dyn { r#trait } => format!("implementor of `{trait}`"),
         FieldType::Subtype { of } => format!("subtype of `{of}`"),
+    }
+}
+
+/// `(&FieldType, bool, &dyn Syntax) -> String`: the notation of the type of a
+/// column in a message of a table, with the number of a factor's levels, `factor
+/// of 2 levels`, where the column is `sensitive` or `s` hides values.
+/// spec: R8/class-system#validation-messages
+pub fn column_notation(t: &FieldType, sensitive: bool, s: &dyn Syntax) -> String {
+    let text = notation(t);
+    let factor = match t {
+        FieldType::Option { inner } => inner,
+        t => t,
+    };
+    match factor {
+        FieldType::Factor { levels, .. } if sensitive || hides_content(s) => {
+            let count = format!(" of {}", column_levels(levels, true));
+            text.replacen(&string_set(levels), &count, 1)
+        }
+        _ => text,
     }
 }
 
