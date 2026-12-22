@@ -577,8 +577,7 @@ pub fn check_defaults(
 }
 
 /// A rule that a declaration's defaults violate, or over which its evaluation
-/// fails, found by
-/// [`rules_over_defaults`].
+/// fails, found by [`rules_over_defaults`].
 pub(crate) struct DefaultViolation {
     /// The rule's position among the declaration's rules.
     pub index: usize,
@@ -587,21 +586,41 @@ pub(crate) struct DefaultViolation {
     /// The violation as the start of a sentence: "the defaults violate rule
     /// 0 at n = 0", with the rule's ID for its position and its description in
     /// parentheses, where it has them; or, where the evaluation fails, "rule 0
-    /// does not evaluate over the defaults at n = 0, since `/` divides by
-    /// zero".
+    /// does not evaluate over the defaults at n = 0, since division by zero".
     pub sentence: String,
+}
+
+/// Whether `rule` reads a field of `scope` whose type names, or reaches, a type
+/// that `lookup` lacks.
+fn reads_unknown_type(
+    rule: &crate::rules::CompiledRule,
+    scope: &[FieldDef],
+    lookup: &dyn TypeLookup,
+) -> bool {
+    let mut names = Vec::new();
+    for f in scope.iter().filter(|f| rule.reads_field(f.name.as_str())) {
+        f.ty.collect_named_types(true, &mut names);
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut unknown = false;
+    for n in names {
+        crate::identity::walk(n, lookup, &mut |q, def| {
+            unknown |= def.is_none();
+            !unknown && seen.insert(q.clone())
+        });
+    }
+    unknown
 }
 
 /// The rules among `rules`, over the fields `scope`, that read none of the
 /// names `unset` and that the record `record` violates, or over which their
 /// evaluation fails, as it fails at every use that leaves the defaults: the
-/// check of a
-/// declaration's defaults, for the fields of a struct and the parameters of
-/// a function or a method, read through `record`. The record holds the
-/// defaults, filled; a name in
-/// `unset` has no constant default, so a rule that reads it is checked at
-/// each use alone. A rule that does not compile is left to the declaration's
-/// other checks.
+/// check of a declaration's defaults, for the fields of a struct and the
+/// parameters of a function or a method, read through `record`. The record
+/// holds the defaults, filled; a name in `unset` has no constant default, so a
+/// rule that reads it is checked at each use alone. A rule that does not
+/// compile is left to the declaration's other checks, and one whose evaluation
+/// fails over a type that `lookup` lacks to the check that holds the type.
 pub(crate) fn rules_over_defaults<'a, A: crate::access::Access<'a>>(
     rules: &[RuleDef],
     scope: &[FieldDef],
@@ -622,6 +641,9 @@ pub(crate) fn rules_over_defaults<'a, A: crate::access::Access<'a>>(
         let (paths, mut failed) = match rule.check_access(view, scope, lookup) {
             Ok(Outcome::Holds) => continue,
             Ok(Outcome::Violated { paths, .. }) => (paths, None),
+            // The check that holds the types that the rule reads decides on it,
+            // as the check of one document over an enum of another does not.
+            Err(_) if reads_unknown_type(&rule, scope, lookup) => continue,
             Err(e) => (Vec::new(), Some(e)),
         };
         let at = paths.first().map_or(&[][..], Vec::as_slice);

@@ -601,6 +601,14 @@ pub(crate) fn when_condition() -> Phrase {
     phrase!["a rule's ", name("when"), " condition"]
 }
 
+/// Whether `t` is the type of one value of an atomic type.
+fn is_atomic(t: &Ty) -> bool {
+    matches!(
+        t,
+        Ty::Bool | Ty::Number { .. } | Ty::String | Ty::Date | Ty::Posixct | Ty::Civil
+    )
+}
+
 /// Whether a number holds an integer exactly; an operand of another or an
 /// unknown type counts as exact, so that only a known double is flagged.
 fn exact_of(t: &Ty) -> bool {
@@ -608,6 +616,25 @@ fn exact_of(t: &Ty) -> bool {
         Ty::Number { exact, .. } => *exact,
         _ => true,
     }
+}
+
+/// Whether the literal `x` holds an integer exactly: a whole number of a
+/// magnitude up to 2^53, as `1` in `n + 1 == 3` is.
+fn is_exact_literal(x: f64) -> bool {
+    x.fract() == 0.0 && x.abs() <= 9_007_199_254_740_992.0
+}
+
+/// Whether the power of `parts`, its base and its exponent, holds its value
+/// exactly: an exact base with a whole literal of 0 or more as the exponent,
+/// or the literal 2 with an integer as the exponent.
+/// spec: R8/class-system#rules
+fn is_exact_power(parts: &[(Expr, Ty)]) -> bool {
+    let [(base, base_type), (exponent, exponent_type)] = parts else {
+        return false;
+    };
+    let whole = matches!(exponent, Expr::Lit(Scalar::Num(k)) if *k >= 0.0 && is_exact_literal(*k));
+    (whole && exact_of(base_type))
+        || (matches!(base, Expr::Lit(Scalar::Num(b)) if *b == 2.0) && int_of(exponent_type))
 }
 
 /// `e`, an operation of type `t`, wrapped in [`Op::AsInteger`] where it is a
@@ -779,7 +806,7 @@ impl Compiler<'_> {
                 Expr::Lit(Scalar::Num(d.get())),
                 Ty::Number {
                     unit: None,
-                    exact: false,
+                    exact: is_exact_literal(d.get()),
                     int: false,
                 },
             ),
@@ -1033,14 +1060,10 @@ impl Compiler<'_> {
             match &self.element {
                 Some(t) => {
                     // An element of an atomic type is missing, never absent.
-                    self.no_value = match t {
-                        Ty::Bool
-                        | Ty::Number { .. }
-                        | Ty::String
-                        | Ty::Date
-                        | Ty::Posixct
-                        | Ty::Civil => NoValue::Missing,
-                        _ => NoValue::Unstated,
+                    self.no_value = if is_atomic(t) {
+                        NoValue::Missing
+                    } else {
+                        NoValue::Unstated
                     };
                     (Root::Element, t.clone())
                 }
@@ -1969,6 +1992,9 @@ impl Compiler<'_> {
                     }
                 }
                 Some(Members::Enum { variants, .. }) => {
+                    // A value of a variant without the field holds none, whatever
+                    // the field's type states.
+                    self.no_value = NoValue::Unstated;
                     let mut found: Option<Ty> = None;
                     let mut unknown = false;
                     for (_, vf) in &variants {
@@ -1983,7 +2009,6 @@ impl Compiler<'_> {
                         };
                         if let Some(f) = fields.iter().find(|f| f.name.as_str() == seg) {
                             let t = Ty::of(&f.ty, f.unit.as_deref());
-                            self.no_value = NoValue::of(&f.ty);
                             match &found {
                                 Some(prev) if erase_exact(prev) != erase_exact(&t) => {
                                     self.error(
@@ -2154,17 +2179,7 @@ impl Compiler<'_> {
                             .hint(phrase![Operator::IsNull, " tests an absent field"]),
                     );
                 }
-                if !matches!(
-                    t,
-                    Ty::Bool
-                        | Ty::Number { .. }
-                        | Ty::String
-                        | Ty::Date
-                        | Ty::Posixct
-                        | Ty::Civil
-                        | Ty::Any
-                        | Ty::SemiStructured
-                ) {
+                if !is_atomic(&t) && !matches!(t, Ty::Any | Ty::SemiStructured) {
                     return self.error(
                         "rule_type",
                         path,
@@ -2440,7 +2455,13 @@ impl Compiler<'_> {
             self.labels(&parts, path);
         }
         let tys: Vec<Ty> = parts.iter().map(|(_, t)| t.clone()).collect();
-        let result = self.type_op(code, op, &tys, path);
+        let mut result = self.type_op(code, op, &tys, path);
+        if code == Op::Pow
+            && is_exact_power(&parts)
+            && let Ty::Number { exact, .. } = &mut result
+        {
+            *exact = true;
+        }
         // Strict equality of a double that arithmetic computed fails on a
         // rounding difference: 0.1 + 0.2 is not 0.3.
         if matches!(code, Op::Eq | Op::Ne) {

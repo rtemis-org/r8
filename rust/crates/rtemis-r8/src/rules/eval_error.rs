@@ -253,7 +253,7 @@ pub enum EvalError {
 fn found_text(x: &Shown, s: &dyn Syntax) -> String {
     match x {
         Shown::Length(1) => "an array of 1 element".to_string(),
-        Shown::Length(n) => format!("an array of {n} elements"),
+        Shown::Length(n) => format!("an array of {} elements", crate::message::group_digits(*n)),
         x => s.shown(x),
     }
 }

@@ -568,12 +568,24 @@ fn expand_entry(
                 expr(b.call),
                 ", of one column each",
             ])
-            .hint(phrase![
-                "state the column's name with ",
-                name("names"),
-                " of ",
-                Part::Function("R8::calc"),
-            ]),
+            .hint(match entry.name {
+                None => phrase![
+                    "state the column's name with ",
+                    name("names"),
+                    " of ",
+                    Part::Function("R8::calc"),
+                ],
+                // An entry takes its name or `names`, not both (`calc_names`).
+                Some(n) => phrase![
+                    "give ",
+                    name(n),
+                    " as ",
+                    name("names"),
+                    " of ",
+                    Part::Function("R8::calc"),
+                    ", in an entry without a name",
+                ],
+            }),
         )]);
     }
     // The selection that the expression expands over.

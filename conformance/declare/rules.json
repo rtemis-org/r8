@@ -6891,6 +6891,228 @@
       }
     },
     {
+      "id": "float-equality-exact",
+      "description": "A power of an integer with a whole literal of 0 or more as its exponent, a power of 2 with an integer exponent, and arithmetic of an integer with a whole literal are exact, so strict equality takes them.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "===": [
+                    {
+                      "^": [
+                        {
+                          "val": [
+                            "n"
+                          ]
+                        },
+                        2
+                      ]
+                    },
+                    16
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "===": [
+                    {
+                      "^": [
+                        2,
+                        {
+                          "val": [
+                            "n"
+                          ]
+                        }
+                      ]
+                    },
+                    16
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "===": [
+                    {
+                      "floor_mod": [
+                        {
+                          "+": [
+                            {
+                              "val": [
+                                "n"
+                              ]
+                            },
+                            1
+                          ]
+                        },
+                        2
+                      ]
+                    },
+                    0
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "===": [
+                    {
+                      "+": [
+                        {
+                          "val": [
+                            "n"
+                          ]
+                        },
+                        1
+                      ]
+                    },
+                    3
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "float-equality-inexact-literal",
+      "description": "A power of an integer with a fraction or a field as its exponent, and arithmetic with a fraction or with a whole literal above 2^53, are inexact.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "===": [
+                    {
+                      "^": [
+                        {
+                          "val": [
+                            "n"
+                          ]
+                        },
+                        0.5
+                      ]
+                    },
+                    4
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "===": [
+                    {
+                      "^": [
+                        {
+                          "val": [
+                            "n"
+                          ]
+                        },
+                        {
+                          "val": [
+                            "n"
+                          ]
+                        }
+                      ]
+                    },
+                    4
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "===": [
+                    {
+                      "+": [
+                        {
+                          "val": [
+                            "n"
+                          ]
+                        },
+                        0.5
+                      ]
+                    },
+                    4.5
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "===": [
+                    {
+                      "+": [
+                        {
+                          "val": [
+                            "n"
+                          ]
+                        },
+                        9007199254740994
+                      ]
+                    },
+                    4
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_float_equality",
+            "path": "/types/0/rules/0/invariant/===/0"
+          },
+          {
+            "code": "rule_float_equality",
+            "path": "/types/0/rules/1/invariant/===/0"
+          },
+          {
+            "code": "rule_float_equality",
+            "path": "/types/0/rules/2/invariant/===/0"
+          },
+          {
+            "code": "rule_float_equality",
+            "path": "/types/0/rules/3/invariant/===/0"
+          }
+        ]
+      }
+    },
+    {
       "id": "float-equality-abs-mean",
       "description": "Strict equality of an operation that gives one of its operands, over a computed double, is an error.",
       "op": "declare",

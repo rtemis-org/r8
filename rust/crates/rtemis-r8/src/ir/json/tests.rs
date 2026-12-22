@@ -567,3 +567,22 @@ fn the_kind_of_a_field_type_is_the_tag_of_its_document() {
         assert_eq!(ty.kind(), t["kind"], "{t}");
     }
 }
+
+#[test]
+fn a_rule_over_an_enum_of_another_document_is_left_to_the_check_that_holds_it() {
+    let kernels = doc(
+        "a",
+        json!([{"kind": "enum", "name": "Kernel", "tag": "type", "version": 1,
+            "variants": [{"name": "Linear", "kind": "unit"}, {"name": "Rbf", "kind": "unit"}]}]),
+        json!([]),
+    );
+    let mut fit = st(
+        "Fit",
+        json!([{"name": "kernel", "type": {"kind": "named", "name": "a::Kernel"},
+            "default": {"type": "Rbf"}}]),
+    );
+    fit["rules"] = json!([{"invariant": {"is_variant": [{"val": ["kernel"]}, "Rbf"]}}]);
+    let kernels = IrDocument::from_json(&kernels, &NoLookup).unwrap();
+    let fits = IrDocument::from_json(&doc("b", json!([fit]), json!([])), &kernels).unwrap();
+    assert_eq!(crate::ir::check_document(&fits), []);
+}

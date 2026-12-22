@@ -270,6 +270,7 @@ test_that("calcs() is identical to a list of calc() values", {
   # A constant is an option, and an expression that computes is a column.
   refuses(calcs(mean(alpha), names = "avg"), "calcs_option")
   refuses(calcs(mean(alpha), names = c("a", "b")), "calcs_option")
+  refuses(calcs(mean(alpha), names = paste0("avg_", "x")), "calcs_option")
   avg <- "avg"
   refuses(calcs(mean(alpha), names = val(avg)), "calcs_option")
   expect_identical(

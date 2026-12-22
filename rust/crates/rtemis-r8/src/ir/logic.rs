@@ -133,11 +133,13 @@ impl Logic {
         })
     }
 
-    /// Whether the expression is a constant: a literal, or an array of
-    /// constants.
+    /// Whether the expression is a constant: a literal, an array of constants,
+    /// or an operation of constants alone, such as `paste0("avg_", "x")`. An
+    /// operation without operands, such as `n()`, reads the rows.
     pub fn is_constant(&self) -> bool {
         match self {
-            Logic::Path(_) | Logic::Call { .. } => false,
+            Logic::Path(_) => false,
+            Logic::Call { args, .. } => !args.is_empty() && args.iter().all(Logic::is_constant),
             Logic::Array(items) => items.iter().all(Logic::is_constant),
             _ => true,
         }
