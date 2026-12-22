@@ -1432,6 +1432,34 @@
       }
     },
     {
+      "id": "listed-inner-kind-not-a-string",
+      "description": "The tag `kind` of the inner type of a listed option is a string.",
+      "op": "decode",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 1,
+        "v": [
+          1.0
+        ],
+        "$columns": {
+          "v": {
+            "kind": "option",
+            "inner": {
+              "kind": 0
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "column_type",
+            "path": "/$columns/v"
+          }
+        ]
+      }
+    },
+    {
       "id": "listed-factor-open-levels-not-strings",
       "description": "Levels that are no strings refuse the factor before they are compared, so no level reads as repeated.",
       "op": "decode",

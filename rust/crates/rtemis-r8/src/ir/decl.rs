@@ -996,7 +996,12 @@ pub enum ClassSystem {
 /// A type an impl names: its target, or one of its type arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    deny_unknown_fields,
+    remote = "Self"
+)]
 pub enum TypeRef {
     /// An R8 type, by its qualified name.
     Named {
@@ -1029,6 +1034,8 @@ pub enum TypeRef {
     /// Any value: a dispatched position that an impl does not specialize.
     Any,
 }
+
+crate::ir::tagged::text_tagged!(TypeRef, "kind");
 
 /// The shape of an object of a base kind, by its `dim`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

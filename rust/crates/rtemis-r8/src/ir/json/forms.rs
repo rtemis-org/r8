@@ -72,7 +72,7 @@ pub struct DocumentForm {
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "TypeDef"))]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", remote = "Self")]
 pub enum TypeForm {
     /// A struct.
     Struct(StructForm),
@@ -81,6 +81,8 @@ pub enum TypeForm {
     /// A table.
     Table(TableForm),
 }
+
+crate::ir::tagged::text_tagged!(TypeForm, "kind");
 
 /// A field of a struct, a struct variant, or a trait's required fields, and
 /// the field of a table column.
@@ -583,7 +585,12 @@ pub struct TypedImplMethodForm {
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "FieldType"))]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    deny_unknown_fields,
+    remote = "Self"
+)]
 pub enum FieldTypeForm {
     /// `type_logical()`: a boolean, not `NA`.
     Logical,
@@ -811,6 +818,8 @@ pub enum FieldTypeForm {
         of: QualifiedName,
     },
 }
+
+crate::ir::tagged::text_tagged!(FieldTypeForm, "kind");
 
 // The form holds each expression as its document tree, which the lowering
 // reads with `crate::rules::read`, each form outside the dialect a problem at

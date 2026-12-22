@@ -266,7 +266,7 @@ impl<'de> serde::Deserialize<'de> for FieldType {
     /// The type of its form ([`Mirrored::from_form`]), each default of a
     /// column read without a lookup.
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let form = FieldTypeForm::deserialize(d)?;
+        let form = <FieldTypeForm as serde::Deserialize>::deserialize(d)?;
         FieldType::from_form(form, &NoLookup).map_err(serde::de::Error::custom)
     }
 }
