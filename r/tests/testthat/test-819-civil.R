@@ -22,10 +22,7 @@ test_that("a date-time without an offset reads as a civil date-time without a zo
   expect_identical(x$mixed, c("2024-03-10 02:30", "2024-11-03T01:30:00Z"))
   expect_identical(
     r8columns(x)$type,
-    paste(
-      "optional",
-      c("civil date-time", "date-time, zone unset", "character")
-    )
+    c("civil date-time or NA", "date-time or NA, zone unset", "character or NA")
   )
 })
 

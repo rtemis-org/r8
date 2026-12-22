@@ -511,7 +511,7 @@ test_that("r8columns() gives the rows of R8::Columns of the corpus", {
         want <- vapply(rows, function(r) r[[k]] %||% NA_character_, "")
         expect_identical(
           as.character(got[[k]]),
-          want,
+          if (k == "type") r_types(want) else want,
           info = paste(case[["id"]], k)
         )
       }

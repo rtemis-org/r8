@@ -12,6 +12,8 @@ declare_in <- function(ns, expr) {
     as.list(parent.frame()),
     envir = new.env(parent = globalenv())
   )
+  # A nested call finds it where the tests run on an installed package too.
+  env[["declare_in"]] <- declare_in
   eval(substitute(expr), envir = env)
 }
 
