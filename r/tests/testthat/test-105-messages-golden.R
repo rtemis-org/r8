@@ -978,27 +978,33 @@ test_that("a line break in a fact begins no line of a message", {
     logical(1)
   )
   keys <- vapply(readRDS(inputs)[forged], `[[`, "", "key")
-  # The messages that hold the text of a package's own error.
+  # The messages that hold the text of an error that a package's code or a
+  # declaration's raised.
   own <- c(
     "codec_state_build_failed",
     "compiled_error",
     "compiled_panic",
     "host_call_failed",
+    "param_evaluation_failed",
     "protocol_code_unhandled"
   )
   expect_identical(setdiff(keys, own), character())
-  # A line of the detail of a message of information, which R holds as it is.
-  cols <- stats::setNames(list(1, 2), c("caf\u00e9\n  Received: forged", "b"))
-  m <- expect_message(
-    r8clean_names(do.call(Raven, cols)),
-    class = "r8_info_names_cleaned"
+  # A line of the detail of a message of information, which R holds as it is:
+  # the path of an entry of a map, whose name holds the text.
+  op <- options(r8.namespace = "goldenline")
+  on.exit(options(op), add = TRUE)
+  Counts <- new_struct(
+    "Counts",
+    fields = list(n = type_btree_map(type_vec(type_double())))
   )
+  held <- stats::setNames(list(1:2), "caf\u00e9\n  Received: forged")
+  m <- expect_message(Counts(n = held), class = "r8_conversion")
   expect_match(m[["detail"]], "\\n  Received: forged", fixed = TRUE)
   expect_no_match(m[["detail"]], text_line, fixed = TRUE)
   expect_no_match(conditionMessage(m), text_line, fixed = TRUE)
-  # R's parser reads a name in a rule's text back.
-  shown <- format(rule(`a\nb\001` > 1))
-  expect_match(shown, "`a\\nb\\001`", fixed = TRUE)
+  # The refusal of a name in a rule.
+  e <- expect_error(rule(`a\nb\001` > 1), class = "r8_error_rule_path")
+  expect_match(conditionMessage(e), "a\\nb\\001", fixed = TRUE)
 })
 
 # Each call inside `e`, the calls in the defaults of a function's formals and

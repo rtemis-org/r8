@@ -612,13 +612,15 @@ const LINES: [&str; 7] = [
     "warn_compiled_against",
 ];
 
-/// The keys of the messages that hold the text of a package's own error,
-/// whose line breaks are the package's and stay.
-const PACKAGE_TEXTS: [&str; 5] = [
+/// The keys of the messages that hold the text of an error raised by the code
+/// of a package or of a declaration, whose line breaks are the error's and
+/// stay.
+const PACKAGE_TEXTS: [&str; 6] = [
     "codec_state_build_failed",
     "compiled_error",
     "compiled_panic",
     "host_call_failed",
+    "param_evaluation_failed",
     "protocol_code_unhandled",
 ];
 

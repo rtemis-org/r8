@@ -134,7 +134,7 @@ test_that("an argument of optional() that a call leaves out is NULL", {
   )
   expect_identical(formals(short[["f"]]), formals(stated[["f"]]))
   p <- short[["P"]]()
-  expect_null(p@k)
+  expect_null(p$k)
   for (n in c("f", "g", "fits")) {
     call <- short[[n]]
     expect_identical(call(p), list(NULL))
