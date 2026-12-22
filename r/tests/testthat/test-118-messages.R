@@ -160,6 +160,10 @@ test_that("a sensitive field's or column's value is withheld on every path", {
         columns = list(
           key = column(type_character(pattern = "^k-"), sensitive = TRUE)
         )
+      ),
+      Other = new_table_type(
+        "Other",
+        columns = list(key = column(type_character(pattern = "^x-")))
       )
     )
   })
@@ -204,6 +208,20 @@ test_that("a sensitive field's or column's value is withheld on every path", {
   )
   found <- r8check(data.frame(key = "k-1"), rules = short)$problems$found
   expect_identical(found, "key = \"k-1\", nchar(key) = 3")
+  # Against another type, the marks of the value's own type hold.
+  found <- r8check(tb, type = t$Other)$problems
+  expect_identical(found$found, rep("key = <sensitive>", 2L))
+  expect_no_match(found$message, "k-", fixed = TRUE)
+  # A value of another declaration withholds every column.
+  declare_in(
+    "msgsensitive2",
+    new_table_type("Tb", columns = list(key = column(type_character())))
+  )
+  found <- r8check(tb, rules = short)$problems$found
+  expect_identical(
+    found,
+    rep("key = <sensitive>, nchar(key) = <sensitive>", 2L)
+  )
 })
 
 test_that("a long string is cut in a message", {

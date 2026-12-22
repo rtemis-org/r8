@@ -279,6 +279,10 @@ impl Item {
             if !item.rule {
                 item.subject = "a rule".to_string();
             }
+            // The note states an error of evaluation in the syntax `s`.
+            if e.code == "rule_error" {
+                item.expected = String::new();
+            }
             if let Some(d) = e.diagnosis.as_deref() {
                 for logic in d.invariant.iter().chain(d.when.iter()) {
                     for name in crate::rules::reads(logic) {
@@ -1001,7 +1005,7 @@ mod tests {
                 left: Shown::Absent,
                 right: Shown::Bool(true),
             }),
-            None,
+            Some(Box::default()),
         );
         assert_eq!(e.message, "cannot compare null and true");
         assert_eq!(

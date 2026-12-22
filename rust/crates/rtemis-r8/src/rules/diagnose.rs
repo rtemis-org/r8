@@ -9,7 +9,7 @@ use super::eval::{Env, Scalar, Val, unwrap_option};
 use super::ty::{Members, VariantFields, members};
 use super::{CompiledRule, TypeLookup};
 use crate::access::Access;
-use crate::ir::{FieldDef, FieldType};
+use crate::ir::{ColumnDef, FieldDef, FieldType, TypeDef};
 
 /// The number of characters of a string that a diagnosis shows.
 pub const SHOWN_CHARS: usize = 40;
@@ -60,6 +60,11 @@ pub enum Shown {
     Missing,
     /// A value of another kind than required, described: "a string".
     Kind(String),
+    /// A value described by a text that quotes its content, such as the one-line
+    /// text of an R8 value, and the description without the content, which stands
+    /// in its place where values are hidden: "a value of `demo::P`". Boxed, as
+    /// [`Shown::Zones`] is. spec: R8/class-system#validation-messages
+    Content(Box<[String; 2]>),
     /// A list whose name at this position, from 0, is missing, such as R's
     /// `NA`, which no name of a map can be.
     MissingName(i64),
@@ -76,6 +81,12 @@ pub enum Shown {
 }
 
 impl Shown {
+    /// `(text, kind) -> Shown`: a value described by `text`, which quotes its
+    /// content, and by `kind`, which does not ([`Shown::Content`]).
+    pub fn content(text: String, kind: impl Into<String>) -> Shown {
+        Shown::Content(Box::new([text, kind.into()]))
+    }
+
     /// Whether the value found describes a value as a whole, by its kind,
     /// its length or dimensions, its zones, its unit, or a missing name,
     /// which a report of a column writes after "found"; `false` for an element
@@ -85,6 +96,7 @@ impl Shown {
     pub fn is_description(&self) -> bool {
         match self {
             Shown::Kind(_)
+            | Shown::Content(_)
             | Shown::Length(_)
             | Shown::Dim(_)
             | Shown::Zone(_)
@@ -107,11 +119,11 @@ impl Shown {
     }
 
     /// `Shown -> noun`: the kind of a value that a message shows by its
-    /// content, such as "a number"; `None` for a description, an absence, and a
+    /// content, such as "a number"; `None` for another description, an absence, and a
     /// withheld value, which a message states where values are hidden
     /// ([`crate::problem::ValuesHidden`]). Every variant is listed, so that a
     /// new one states its answer. spec: R8/class-system#validation-messages
-    pub fn content_noun(&self) -> Option<&'static str> {
+    pub fn content_noun(&self) -> Option<&str> {
         match self {
             Shown::Number(_) => Some("a number"),
             Shown::Position(_) => Some("a position"),
@@ -119,6 +131,7 @@ impl Shown {
             Shown::String { .. } => Some("a string"),
             Shown::Date(_) => Some("a date"),
             Shown::DateTime(_) => Some("a date-time"),
+            Shown::Content(x) => Some(&x[1]),
             Shown::Zone(_)
             | Shown::Zones(_)
             | Shown::Unit(_)
@@ -278,7 +291,7 @@ pub(super) fn reads_any(
 
 /// Whether an expression over a value whose fields are `scope` reads a value
 /// that is, or that may be, [`sensitive`]; `element` as [`reads_any`] takes it.
-fn reads_sensitive(
+pub(super) fn reads_sensitive(
     e: &Expr,
     element: Option<&[Step]>,
     scope: &[FieldDef],
@@ -365,26 +378,30 @@ fn named<'a>(
 /// `(type, lookup, name) -> fields`: the declarations of the member `seg` of a
 /// value of the type, one for each variant of an enum that has it, and none
 /// where nothing declares it, as in a semi-structured value and in an extra
-/// column of a table. `None` where the type does not tell: a `dyn()`, a value of
-/// a class of the host, and a type that the lookup does not hold.
+/// column of a table. `None` where the type does not tell: a `dyn()`, a
+/// `subtype()`, whose child may mark a field that it inherits, a value of a class
+/// of the host, and a type that the lookup does not hold.
 fn fields_within<'a>(
     ty: &'a FieldType,
     lookup: &'a dyn TypeLookup,
     seg: &str,
 ) -> Option<Vec<&'a FieldDef>> {
+    let column =
+        |columns: &'a [ColumnDef]| named(columns.iter().map(|c| &c.field), seg).unwrap_or_default();
     match ty {
         FieldType::Option { inner: x }
         | FieldType::Vec { element: x, .. }
         | FieldType::BtreeMap { value: x, .. }
         | FieldType::IndexMap { value: x, .. } => fields_within(x, lookup, seg),
-        FieldType::Table { columns, .. } => {
-            Some(named(columns.iter().map(|c| &c.field), seg).unwrap_or_default())
-        }
+        FieldType::Table { columns, .. } => Some(column(columns)),
         FieldType::TableOf { of } => match members(lookup, of)? {
             Members::Struct(fields) => Some(named(fields, seg).unwrap_or_default()),
             Members::Enum { .. } => None,
         },
-        FieldType::Named { name } | FieldType::Subtype { of: name } => {
+        FieldType::Named { name } => {
+            if let TypeDef::Table(t) = lookup.find(name)? {
+                return Some(column(&t.columns));
+            }
             match members(lookup, name)? {
                 Members::Struct(fields) => named(fields, seg),
                 Members::Enum { variants, .. } => {
@@ -402,7 +419,7 @@ fn fields_within<'a>(
                 }
             }
         }
-        FieldType::Dyn { .. } | FieldType::HostClass { .. } => None,
+        FieldType::Dyn { .. } | FieldType::Subtype { .. } | FieldType::HostClass { .. } => None,
         _ => Some(Vec::new()),
     }
 }

@@ -1011,13 +1011,16 @@ test_that("options(r8.show_values = FALSE) hides the value found in every refusa
       )
     )
     D <- new_struct("D", fields = list(d = type_date()))
+    H <- new_struct("H", fields = list(d = D))
+    P <- new_struct("P", fields = list(p = type_posixct()))
+    L <- new_struct("L", fields = list(l = type_factor(levels = "a")))
     f <- new_function("f", function(n = arg(type_integer(min = 0L))) n)
     g <- new_function(
       "g",
       function(n = arg(type_integer())) n,
       return_type = type_integer(min = 0L)
     )
-    list(S = S, D = D, f = f, g = g)
+    list(S = S, D = D, H = H, P = P, L = L, f = f, g = g)
   })
   # The values are in variables, so that no call of a condition holds them.
   low <- -987654L
@@ -1044,7 +1047,15 @@ test_that("options(r8.show_values = FALSE) hides the value found in every refusa
     r8to_json(t[["D"]](d = as.Date(19723L))),
     fixed = TRUE
   )
+  # A value of another type, whose one-line text holds its fields; a time below
+  # the microsecond; and a level that the type does not declare.
+  other <- t[["S"]](n = 987654L, id = "id-1", u = "a")
+  instant <- as.POSIXct(0.98765432, origin = "1970-01-01", tz = "UTC")
+  levels <- factor("a", levels = c("a", text))
   use <- list(
+    another = function() t[["H"]](d = other),
+    instant = function() t[["P"]](p = instant),
+    level = function() t[["L"]](l = levels),
     constructor = function() t[["S"]](n = low, id = text, u = c(text, text)),
     field = function() x$n <- low,
     cell = function() table[2L, "n"] <- low,
@@ -1084,6 +1095,14 @@ test_that("options(r8.show_values = FALSE) hides the value found in every refusa
     expect_match(conditionMessage(hidden), "Expected: ", fixed = TRUE, info = u)
   }
   options(r8.show_values = FALSE)
+  # The description of a value stays without its content.
+  e <- tryCatch(use[["another"]](), r8_error = identity)
+  expect_match(conditionMessage(e), "a value of `hv1::S`", fixed = TRUE)
+  # A report states the rows that fail a rule, without their values.
+  cells <- data.frame(n = rep(low, 7L))
+  problems <- r8check(cells, rules = list(rule(n > 0L)))[["problems"]]
+  expect_identical(problems[["row"]], 1:7)
+  expect_identical(problems[["found"]], rep("", 7L))
   e <- tryCatch(use[["constructor"]](), r8_error = identity)
   # The allowed value nearest to a mistyped one gives it away; the nearest name
   # of a field stays.

@@ -371,6 +371,7 @@ pub fn shown_value(s: &Shown) -> Option<String> {
         Shown::Absent => "NULL".to_string(),
         Shown::Missing => "NA".to_string(),
         Shown::Kind(k) => k.clone(),
+        Shown::Content(x) => x[0].clone(),
         Shown::MissingName(p) => format!("a list whose name {} is NA", p + RSyntax.base() as i64),
         Shown::BitLength(_) | Shown::Class(_) => return s.neutral_phrase(),
         Shown::Zone(_) | Shown::Zones(_) | Shown::Unit(_) => super::found_phrase(s, &RSyntax),

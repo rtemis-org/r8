@@ -146,7 +146,8 @@ impl ValueError {
     /// host words the message in its syntax; `message` is its sentence in the
     /// host-neutral syntax. Every value the error found is withheld where the
     /// rule reads a `sensitive` field
-    /// ([`crate::rules::Diagnosis::reads_sensitive`]). spec: R8/class-system#validation-messages
+    /// ([`crate::rules::Diagnosis::reads_sensitive`]), and without a diagnosis,
+    /// which alone tells what the rule reads. spec: R8/class-system#validation-messages
     pub fn rule_error(
         rule: Option<Name>,
         index: usize,
@@ -158,7 +159,7 @@ impl ValueError {
             d.operands.clear();
             d
         });
-        if diagnosis.as_deref().is_some_and(|d| d.reads_sensitive) {
+        if diagnosis.as_deref().is_none_or(|d| d.reads_sensitive) {
             e.withhold();
         }
         ValueError {
@@ -2630,16 +2631,17 @@ impl<'l> Validator<'l, '_> {
             crate::problem::number_text(seconds)
         );
         let found = if count > 1 {
-            format!("{count} date-times below the microsecond, the first {found}")
+            let kind = format!("{count} date-times below the microsecond");
+            Shown::content(format!("{kind}, the first {found}"), kind)
         } else {
-            found
+            Shown::content(found, "a date-time below the microsecond")
         };
         self.as_noun("a date-time", |s| {
             s.report(
                 "not_microsecond",
                 if scalar { path } else { &at },
                 Problem::Microsecond,
-                Some(Shown::Kind(found)),
+                Some(found),
                 None,
             );
         });
@@ -3061,22 +3063,19 @@ impl<'l> Validator<'l, '_> {
             );
         }
         if !undeclared.is_empty() {
-            let found = format!(
-                "the further {} {}, which no cell holds",
-                if undeclared.len() == 1 {
-                    "level"
-                } else {
-                    "levels"
-                },
-                text(&undeclared)
+            let n = undeclared.len() as u64;
+            let found = Shown::content(
+                format!(
+                    "the further {} {}, which no cell holds",
+                    if n == 1 { "level" } else { "levels" },
+                    text(&undeclared)
+                ),
+                format!(
+                    "{}, which no cell holds",
+                    crate::message::pluralize(n, "further level", "further levels")
+                ),
             );
-            self.report(
-                "levels_undeclared",
-                path,
-                problem(),
-                Some(Shown::Kind(found)),
-                None,
-            );
+            self.report("levels_undeclared", path, problem(), Some(found), None);
         }
     }
 

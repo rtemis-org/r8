@@ -236,10 +236,11 @@ pub fn rule_text(r: &RuleDef, s: &dyn Syntax) -> String {
 
 /// A value as `s` writes it, for a value that a line of a report shows; `None`
 /// for a length, a dimension, and a value of another kind, which a field's
-/// line writes in its own form ([`field_text`]).
+/// line writes in its own form ([`field_text`]), and for one that `s` hides.
 fn value_text(x: &Shown, s: &dyn Syntax) -> Option<String> {
     match x {
         Shown::Length(_) | Shown::Dim(_) | Shown::Other => None,
+        _ if s.hides(x) => None,
         _ => Some(s.shown(x)),
     }
 }

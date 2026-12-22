@@ -849,7 +849,13 @@ mod tests {
                 diagnosis: Some(Box::new(read)),
                 ..problem("", "rule_violation", "")
             },
-            ValueError::rule_error(None, 1, String::new(), Box::new(operands), None),
+            ValueError::rule_error(
+                None,
+                1,
+                String::new(),
+                Box::new(operands),
+                Some(Box::default()),
+            ),
         ];
         let text = |hide_values: bool| {
             let c = Context {

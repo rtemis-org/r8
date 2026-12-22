@@ -7,11 +7,13 @@ mod common;
 
 use rtemis_r8::access::Json;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
-use rtemis_r8::ir::{FieldType, IrDocument, Literal, LiteralRef, RuleDef, TypeDef, check_document};
-use rtemis_r8::name::QualifiedName;
-use rtemis_r8::problem::RSyntax;
+use rtemis_r8::ir::{
+    FieldDef, FieldType, IrDocument, Literal, LiteralRef, Logic, RuleDef, TypeDef, check_document,
+};
+use rtemis_r8::name::{Name, QualifiedName};
+use rtemis_r8::problem::{RSyntax, ValuesHidden};
 use rtemis_r8::report::{Texts, check_rules, check_table};
-use rtemis_r8::rules::{NoLookup, Shown};
+use rtemis_r8::rules::{NoLookup, Shown, evaluate_computed_access};
 use rtemis_r8::validate::{Options, RuleCache, ValueError, check_field_access, validate};
 use serde_json::{Value, json};
 
@@ -261,8 +263,9 @@ fn holder(kind: &str, ty: &Value, rule: Option<&Value>, sensitive: bool) -> Opti
 }
 
 /// Every text of the refusal of `x` as `ns::T` of `doc`, and of its report where
-/// it is a table: the fields of each problem and the parts of the record.
-fn texts(kind: &str, x: &Value, doc: &IrDocument) -> Vec<String> {
+/// it is a table: the fields of each problem and the parts of the record; the
+/// texts of the record and of the report alone where values are `hidden`.
+fn texts(kind: &str, x: &Value, doc: &IrDocument, hidden: bool) -> Vec<String> {
     let v = match kind {
         "table" => json!({"$type": "ns::T", "$length": 1, "x": [x]}),
         "enum" => json!({"$type": "ns::T", "kind": "v", "x": x}),
@@ -272,11 +275,10 @@ fn texts(kind: &str, x: &Value, doc: &IrDocument) -> Vec<String> {
     let errors = validate(&v, &QualifiedName::parse("ns::T").unwrap(), doc);
     let mut out: Vec<_> = errors.iter().map(|e| format!("{e:?}")).collect();
     if !errors.is_empty() {
-        let c = Context::of(Site::Value, "ns::T");
-        out.push(format!(
-            "{:?}",
-            record(&errors, &c, &NoObjects, doc, &RSyntax)
-        ));
+        let mut c = Context::of(Site::Value, "ns::T");
+        c.hide_values = hidden;
+        let d = record(&errors, &c, &NoObjects, doc, &RSyntax);
+        out.extend([format!("{d:?}"), d.to_json(&RSyntax).to_string()]);
     }
     if let TypeDef::Table(t) = &doc.types[0]
         && let Ok((_, lines)) = check_table(
@@ -290,17 +292,22 @@ fn texts(kind: &str, x: &Value, doc: &IrDocument) -> Vec<String> {
             9,
         )
     {
-        let found = Texts::of(&lines, &t.rules, &t.columns, &RSyntax);
+        let syntax = &RSyntax;
+        let syntax = ValuesHidden { syntax, hidden };
+        let found = Texts::of(&lines, &t.rules, &t.columns, &syntax);
         out.extend(lines.iter().map(|l| format!("{:?}", l.problems)));
         out.extend(found.problems.iter().map(|p| format!("{p:?}")));
     }
+    // The problem itself holds the value, which its wording hides.
+    out.retain(|t| !hidden || !(t.starts_with("ValueError") || t.starts_with("[Problem")));
     out
 }
 
 /// Every problem that a list of values gives in a `sensitive` field of every
 /// kind of type is without the value, its length, and its nearest allowed value,
 /// in each part of the record and of a table's report; and the same field that
-/// is not `sensitive` shows them. The values are each given to every type under
+/// is not `sensitive` shows them, and no text holds the value where values are
+/// hidden, whose lengths stay. The values are each given to every type under
 /// every rule, so that a new kind of problem is under the test.
 #[test]
 fn no_part_of_an_error_holds_a_sensitive_value() {
@@ -313,6 +320,8 @@ fn no_part_of_an_error_holds_a_sensitive_value() {
         (json!(-1234.5), ["1234", "1,234", "nearest: Some"]),
         (json!(vec![1.0; 57]), ["= 57", "length 57", "of 57"]),
         (json!({"a": text}), ["1234", "57", "nearest: Some"]),
+        // More violations of one rule than have a diagnosis.
+        (json!(vec![1234.0; 9]), ["1234", "1,234", "nearest: Some"]),
     ];
     let types = [
         json!({"kind": "logical"}),
@@ -353,12 +362,16 @@ fn no_part_of_an_error_holds_a_sensitive_value() {
                 let open = holder(kind, ty, rule, false).unwrap();
                 for (value, marks) in &inputs {
                     let holds = |t: &String| marks.iter().any(|m| t.contains(m));
-                    for t in texts(kind, value, &withheld) {
+                    for t in texts(kind, value, &withheld, false) {
                         assert!(!holds(&t), "{kind} of {ty} under {rule:?}: {t}");
                     }
-                    let found = texts(kind, value, &open);
+                    let found = texts(kind, value, &open, false);
                     assert!(!found.iter().any(|t| t.contains("Sensitive")), "{found:?}");
                     shown += found.iter().filter(|t| holds(t)).count();
+                    for t in texts(kind, value, &open, true) {
+                        let held = ["1234", "1,234"].iter().any(|m| t.contains(m));
+                        assert!(!held, "{kind} of {ty} under {rule:?}: {t}");
+                    }
                 }
             }
         }
@@ -379,8 +392,17 @@ fn a_rule_withholds_what_it_computes_of_a_nested_sensitive_field() {
     let record = |name: &str, fields: Value| json!({"kind": "struct", "name": name, "description": "", "version": 1, "fields": fields});
     let mut key = record("Key", json!([inherited, token]));
     key["extends"] = json!("ns::Base");
+    // A child that marks the field that it inherits.
+    inherited["sensitive"] = json!(true);
+    let mut child = record("Child", json!([inherited]));
+    child["extends"] = json!("ns::Base");
+    let columns = json!([{"name": "id", "type": {"kind": "double"}, "sensitive": true}, n]);
+    let visits = json!({
+        "kind": "table", "name": "Visits", "description": "", "version": 1, "columns": columns
+    });
     let nchar = |x: Value| json!({"<": [{"nchar": [x]}, 3]});
     let next = |x: Value| json!({"<": [{"+": [x, 1]}, 3]});
+    let most = |x: Value| json!({"<": [{"max": [x]}, 3]});
     let val = |path: &[&str]| json!({"val": path});
     let cases = [
         (
@@ -397,16 +419,31 @@ fn a_rule_withholds_what_it_computes_of_a_nested_sensitive_field() {
         (next(val(&["shape", "n"])), false),
         // A member that the declared type of a `subtype()` does not hold.
         (nchar(val(&["one", "token"])), true),
+        // An inherited member, which a child of the declared type marks.
+        (next(val(&["child", "n"])), true),
+        (
+            json!({"all": [val(&["children"]), next(val(&[".x", "n"]))]}),
+            true,
+        ),
+        (next(val(&["child_by", "k", "n"])), true),
+        // The columns of a named table type, one of them marked.
+        (most(val(&["visits", "id"])), true),
+        (most(val(&["visits", "n"])), false),
         (nchar(val(&["note", "a"])), false),
     ];
     let rules: Vec<_> = cases.iter().map(|(r, _)| json!({"invariant": r})).collect();
+    let base = json!({"kind": "subtype", "of": "ns::Base"});
     let mut outer = record(
         "Outer",
         json!([
             {"name": "keys", "type": {"kind": "vec", "element": named("ns::Key")}},
             {"name": "by", "type": {"kind": "btree_map", "value": named("ns::Key")}},
             {"name": "shape", "type": named("ns::Shape")},
-            {"name": "one", "type": {"kind": "subtype", "of": "ns::Base"}},
+            {"name": "one", "type": base},
+            {"name": "child", "type": base},
+            {"name": "children", "type": {"kind": "vec", "element": base}},
+            {"name": "child_by", "type": {"kind": "btree_map", "value": base}},
+            {"name": "visits", "type": named("ns::Visits")},
             {"name": "note", "type": {"kind": "semi_structured"}}
         ]),
     );
@@ -415,7 +452,7 @@ fn a_rule_withholds_what_it_computes_of_a_nested_sensitive_field() {
         "kind": "enum", "name": "Shape", "description": "", "tag": "kind", "version": 1,
         "variants": [{"name": "key", "description": "", "kind": "newtype", "of": "ns::Key"}]
     });
-    let types = [record("Base", json!([n])), key, shape, outer];
+    let types = [record("Base", json!([n])), key, child, visits, shape, outer];
     let doc = json!({"$ir": 1, "namespace": "ns", "types": types});
     let doc: IrDocument = common::from_value(doc, &NoLookup).unwrap();
     assert_eq!(check_document(&doc), vec![]);
@@ -425,6 +462,10 @@ fn a_rule_withholds_what_it_computes_of_a_nested_sensitive_field() {
         "by": {"k": {"n": 1233.0, "token": "SECRET"}},
         "shape": {"kind": "key", "n": 1233.0, "token": "SECRET"},
         "one": {"$type": "ns::Key", "n": 1233.0, "token": "SECRET"},
+        "child": {"$type": "ns::Child", "n": 1233.0},
+        "children": [{"$type": "ns::Child", "n": 1233.0}],
+        "child_by": {"k": {"$type": "ns::Child", "n": 1233.0}},
+        "visits": {"$length": 1, "id": [1233.0], "n": [1233.0]},
         "note": {"a": "OPEN"}
     });
     let errors = validate(&v, &QualifiedName::parse("ns::Outer").unwrap(), &doc);
@@ -476,6 +517,69 @@ fn a_report_withholds_the_columns_that_the_tables_own_type_marks() {
                 assert_eq!(all.contains(mark), token, "{mark}: {all}");
             }
             assert_eq!(all.contains("n = 77"), n, "{all}");
+            // Under `options(r8.show_values = FALSE)`, no value of any column.
+            let hidden = ValuesHidden {
+                syntax: &RSyntax,
+                hidden: true,
+            };
+            let texts = format!("{:?}", Texts::of(&lines, &rules, &other, &hidden));
+            for mark in ["SECRET-5", "= 8", "77"] {
+                assert!(!texts.contains(mark), "{mark}: {texts}");
+            }
         }
+    }
+}
+
+/// The levels that a factor holds beyond its type's come from the data: they are
+/// withheld in a `sensitive` field, and their number stands in their place where
+/// values are hidden.
+#[test]
+fn the_further_levels_of_a_factor_are_content() {
+    let ty = json!({"kind": "factor", "levels": ["a", "b"]});
+    let ty: FieldType = serde_json::from_value(ty).unwrap();
+    let factor = Literal::Factor {
+        levels: ["a", "b", "SECRET-6"].map(Into::into).into(),
+        codes: [1, 2].into(),
+    };
+    let sentence = |sensitive: bool, hidden: bool| {
+        let options = Options {
+            sensitive,
+            ..Options::default()
+        };
+        let x = LiteralRef::new(&factor);
+        let errors = check_field_access(x, &ty, &document(), &mut RuleCache::new(), options).errors;
+        assert_eq!((errors.len(), errors[0].code), (1, "levels_undeclared"));
+        let syntax = &RSyntax;
+        errors[0]
+            .sentence(&ValuesHidden { syntax, hidden })
+            .unwrap()
+    };
+    assert!(sentence(false, false).contains("the further level \"SECRET-6\""));
+    let kind = "1 further level, which no cell holds";
+    assert!(sentence(false, true).contains(kind));
+    assert!(!sentence(true, false).contains("further"));
+}
+
+/// The error of a computed field withholds the values that its expression found
+/// where it reads a `sensitive` field.
+#[test]
+fn the_error_of_a_computed_field_withholds_a_sensitive_fields_value() {
+    let field = |name: &str, ty: FieldType| FieldDef::new(Name::new(name).unwrap(), ty);
+    let target = field("y", FieldType::Logical);
+    let logic: Logic = serde_json::from_value(json!({">": [{"val": ["meta"]}, 0]})).unwrap();
+    let value = json!({"meta": "SECRET-7"});
+    for sensitive in [true, false] {
+        let meta = FieldDef {
+            sensitive,
+            ..field("meta", FieldType::SemiStructured)
+        };
+        let x = Json::new(&value);
+        let found = evaluate_computed_access(&logic, &[meta], &NoLookup, &target, x);
+        let Err(e) = found else {
+            panic!("a text and a number do not compare");
+        };
+        let errors = ValueError::computed_error("/y", e);
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].message.contains("SECRET-7"), !sensitive);
     }
 }

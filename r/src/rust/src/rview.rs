@@ -1315,24 +1315,25 @@ fn relation(x: SEXP, name: &QualifiedName) -> Option<ValueRelation> {
     }
 }
 
-/// The R object `x` where a value of a named type is expected, in words: an
-/// R8 value's one-line text (`Received::line()`), and another object's kind,
-/// its class, and its sizes, without the text that it holds. The validator
-/// withholds either within a sensitive field.
+/// The R object `x` where a value of a named type is expected: an R8 value's
+/// one-line text (`Received::line()`), which is its content, and another
+/// object's kind, its class, and its sizes in words, without the text that it
+/// holds. The validator withholds either within a sensitive field.
 /// spec: R8/class-system#one-line-text
-fn found_object(x: SEXP) -> String {
+fn found_object(x: SEXP) -> Shown {
     use rtemis_r8::diagnostic::{Object, Received};
     let r = crate::diagnostic::received_of(x);
     if r.object == Object::Value {
-        return r.line(&rtemis_r8::problem::RSyntax);
+        let s = &rtemis_r8::problem::RSyntax;
+        return Shown::content(r.line(s), r.words(s));
     }
     if r.object == Object::Variant {
-        return format!(
+        return Shown::Kind(format!(
             "{} without its fields",
             r.words(&rtemis_r8::problem::RSyntax)
-        );
+        ));
     }
-    Received { text: None, ..r }.words(&rtemis_r8::problem::RSyntax)
+    Shown::Kind(Received { text: None, ..r }.words(&rtemis_r8::problem::RSyntax))
 }
 
 /// The error of a value that is not of the named type `name`: a value of
@@ -1353,7 +1354,7 @@ pub(crate) fn not_named_type_error(x: Option<SEXP>, name: &QualifiedName) -> For
             Form::problem("declaration_changed", value_of(Some(r)), None)
         }
         Some(r) => Form::type_mismatch(value_of(Some(r)), None),
-        None => Form::type_mismatch(value_of(None), Some(Shown::Kind(found_object(x)))),
+        None => Form::type_mismatch(value_of(None), Some(found_object(x))),
     }
 }
 

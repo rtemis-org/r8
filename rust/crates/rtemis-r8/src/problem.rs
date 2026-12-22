@@ -884,7 +884,8 @@ macro_rules! by_syntax {
 
 impl Syntax for ValuesHidden<'_> {
     fn hides(&self, x: &Shown) -> bool {
-        self.hidden && x.content_noun().is_some()
+        // A description stays, without the content that it quotes.
+        self.hidden && x.content_noun().is_some() && !x.is_description()
     }
     fn shown(&self, x: &Shown) -> String {
         match x.content_noun() {
@@ -1410,6 +1411,7 @@ impl Syntax for Neutral {
             Shown::Absent => "null".to_string(),
             Shown::Missing => "a missing value".to_string(),
             Shown::Kind(k) => k.clone(),
+            Shown::Content(x) => x[0].clone(),
             Shown::MissingName(p) => format!("a list whose name {p} is missing"),
             Shown::BitLength(_) | Shown::Class(_) => x.neutral_phrase().unwrap_or_default(),
             Shown::Zone(_) | Shown::Zones(_) | Shown::Unit(_) => found_phrase(x, self),
@@ -1552,10 +1554,6 @@ mod tests {
         );
     }
 
-    /// A sentence writes the remedy that its problem decides in each syntax,
-    /// the nearest zone of the database, the nearest allowed value, and the
-    /// action that the validator decides, each after `; `; an action is no
-    /// nearest value. spec: R8/cleanup#typed-messages
     /// Where values are hidden, a value shown by its content is written by its
     /// kind, and a length, dimensions, a kind, a zone, a unit, and an absence
     /// stay; every other method, and `shown()` where values are shown, is the
@@ -1609,6 +1607,13 @@ mod tests {
             for x in &stay {
                 assert_eq!((h.shown(x), h.hides(x)), (syntax.shown(x), false));
             }
+            // A description that quotes the content stays without it.
+            let x = Shown::content("<demo::P> n = 1234".into(), "a value of `demo::P`");
+            assert_eq!(
+                (h.shown(&x).as_str(), h.hides(&x)),
+                ("a value of `demo::P`", false)
+            );
+            assert_eq!(v.shown(&x), "<demo::P> n = 1234");
             assert_eq!(h.path(&at), syntax.path(&at));
             assert_eq!(h.base(), syntax.base());
             let one = (
@@ -1619,6 +1624,10 @@ mod tests {
         }
     }
 
+    /// A sentence writes the remedy that its problem decides in each syntax,
+    /// the nearest zone of the database, the nearest allowed value, and the
+    /// action that the validator decides, each after `; `; an action is no
+    /// nearest value. spec: R8/cleanup#typed-messages
     #[test]
     fn a_sentence_states_its_remedy_its_nearest_value_and_its_action() {
         let at = [Segment::Field("f".into())];

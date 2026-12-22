@@ -9,12 +9,12 @@ use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::tables::{Altered, Internal, ObjectAltered};
 use rtemis_r8::ir::{ColumnDef, FieldType, RuleDef, TypeDef};
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::problem::RSyntax;
+use rtemis_r8::problem::{RSyntax, ValuesHidden};
 use rtemis_r8::report::{Line, ProblemText, Texts, check_rules, check_table};
 use rtemis_r8::rules::TypeLookup;
 
 use crate::declare::registry;
-use crate::rview::{RView, is_null};
+use crate::rview::{RView, hides_values, is_null};
 
 fn fail(m: impl Into<String>) -> Error {
     Error::Other(m.into())
@@ -24,9 +24,14 @@ fn fail(m: impl Into<String>) -> Error {
 /// `requirement`, `checked`, `failed`, `missing`, and `errors`; and of each
 /// problem, `rule`, `row`, `columns`, `found`, `code`, and `message`, as
 /// [`Texts`] words them. `rules` are the rules that the report's lines name,
-/// and `columns` the declared columns.
+/// and `columns` the declared columns. `options(r8.show_values = FALSE)` hides the
+/// content of every value found. spec: R8/class-system#validation-messages
 fn report_to_list(rows: u64, lines: &[Line], rules: &[RuleDef], columns: &[ColumnDef]) -> Robj {
-    let texts = Texts::of(lines, rules, columns, &RSyntax);
+    let s = ValuesHidden {
+        syntax: &RSyntax,
+        hidden: hides_values(),
+    };
+    let texts = Texts::of(lines, rules, columns, &s);
     let mut counts: [Vec<f64>; 4] = Default::default();
     for l in lines {
         for (to, n) in counts

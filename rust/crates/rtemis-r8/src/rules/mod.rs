@@ -374,7 +374,9 @@ impl From<Box<EvalError>> for ComputedError {
 /// Evaluates a computed field's expression over a value in any host form,
 /// in the scope of `fields`. `Ok(None)` when the expression reads an absent
 /// field. A value without a scalar reading, such as a map or a struct, of a
-/// type other than the field's, is an error ([`EvalError::Computed`]).
+/// type other than the field's, is an error ([`EvalError::Computed`]). An error
+/// withholds the values that it found where the expression reads a `sensitive`
+/// field. spec: R8/class-system#validation-messages
 pub fn evaluate_computed_access<'a, A: Access<'a>>(
     logic: &crate::ir::Logic,
     fields: &[FieldDef],
@@ -390,14 +392,20 @@ pub fn evaluate_computed_access<'a, A: Access<'a>>(
         lookup,
         element: None,
     };
+    let withheld = |mut e: Box<EvalError>| {
+        if diagnose::reads_sensitive(&expr, None, fields, lookup) {
+            e.withhold();
+        }
+        e
+    };
     let declared = eval::unwrap_option(&target.ty);
-    Ok(match env.eval(&expr)? {
+    Ok(match env.eval(&expr).map_err(withheld)? {
         Err(Absent) => None,
         // A field of the computed field's type: the value itself.
         Ok(eval::Val::R(a, Some(ft))) if eval::unwrap_option(ft) == declared => {
             Some(Computed::Value(a))
         }
-        Ok(v) => match env.scalar(v)? {
+        Ok(v) => match env.scalar(v).map_err(withheld)? {
             Scalar::Other(t) => {
                 return Err(ComputedError::Eval(Box::new(EvalError::Computed {
                     field: target.name.to_string(),
