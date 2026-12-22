@@ -63,24 +63,11 @@ pub(crate) fn to_r<T: Serialize + ?Sized>(x: &T) -> std::result::Result<Robj, Er
     Ok(unsafe { Robj::from_sexp(sexp) })
 }
 
-/// Writes declarations as R objects: the form of each
+/// Writes the declaration `x` as R objects: its form
 /// (`rtemis_r8::ir::json::forms`), each default written by its type against
 /// `lookup`, such as the registry's snapshot. A default of a type that
 /// `lookup` does not hold, where its form needs the type, is an error.
 /// spec: R8/class-system#ir-document
-pub(crate) fn declarations_to_r<T: Mirrored>(
-    xs: &[T],
-    lookup: &dyn TypeLookup,
-) -> std::result::Result<Robj, Error> {
-    let forms = (xs.iter())
-        .map(|x| x.to_form(lookup))
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(|e| Error(e.to_string()))?;
-    to_r(&forms)
-}
-
-/// Writes the declaration `x` as R objects, as [`declarations_to_r`] writes
-/// each.
 pub(crate) fn declaration_to_r<T: Mirrored>(
     x: &T,
     lookup: &dyn TypeLookup,

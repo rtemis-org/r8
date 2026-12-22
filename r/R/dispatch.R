@@ -7,10 +7,6 @@
 # and the selection of a call's impl by the runtime's rule of dispatch.
 # spec: R8/class-system#multiple-dispatch
 
-# The most dispatched arguments a generic takes, one C routine per count.
-MAX_DISPATCH <- 3L
-
-
 # %% param_names ----
 #' The names of an IR method's parameters
 #'
@@ -83,71 +79,6 @@ dispatch_names <- function(params) {
   names <- param_names(params)
   if (any(marked)) names[marked] else names[1L]
 } # /R8::dispatch_names
-
-
-# %% check_dispatch ----
-#' Check the dispatched arguments of a generic or trait method
-#'
-#' @param dispatch Optional Character: The names; `NULL` for the first
-#'   argument.
-#' @param args Character: The formal argument names.
-#' @param label Character: The generic or method, for messages.
-#' @param replacement Logical: A replacement generic or method.
-#'
-#' @return Character: The dispatched argument names, in formal order.
-#'
-#' @keywords internal
-#' @noRd
-check_dispatch <- function(dispatch, args, label, replacement = FALSE) {
-  # The arguments of `implement<-` after the types it names.
-  reserved <- intersect(dispatch %||% args[[1L]], c("return_type", "value"))
-  if (length(reserved) > 0L) {
-    r8_fail(
-      "dispatch_name_reserved",
-      label = label,
-      reserved = reserved[[1L]]
-    )
-  }
-  if (is.null(dispatch)) {
-    return(args[[1L]])
-  }
-  if (
-    !is.character(dispatch) ||
-      length(dispatch) == 0L ||
-      anyNA(dispatch) ||
-      anyDuplicated(dispatch) > 0L
-  ) {
-    r8_fail(
-      "dispatch_invalid",
-      label = label
-    )
-  }
-  unknown <- setdiff(dispatch, setdiff(args, "..."))
-  if (length(unknown) > 0L) {
-    r8_fail(
-      "unknown_dispatch_argument",
-      label = label,
-      args = setdiff(args, "..."),
-      unknown = unknown
-    )
-  }
-  if (length(dispatch) > MAX_DISPATCH) {
-    r8_fail(
-      "dispatch_count",
-      label = label,
-      max_dispatch = MAX_DISPATCH
-    )
-  }
-  # R calls a replacement as `f<-`(x, value = v), so it dispatches on its
-  # first argument alone.
-  if (replacement && !identical(dispatch, args[[1L]])) {
-    r8_fail(
-      "replacement_generic_dispatch",
-      label = label
-    )
-  }
-  args[args %in% dispatch]
-} # /R8::check_dispatch
 
 
 # %% tuple_key ----

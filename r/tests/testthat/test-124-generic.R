@@ -447,47 +447,16 @@ test_that("the text of a generic is styled in every output type and wraps at the
   })
 })
 
-test_that("the core's builder gives the declaration of generic()", {
-  calls <- list(
-    describe = quote(generic(
-      "describe",
-      params(x, y, "*", n = arg(type_integer(), 1L)),
-      description = "Describes.",
-      dispatch = c("y", "x"),
-      return_type = "Self",
-      rules = list(rule(n > 0L))
-    )),
-    with_level = quote(generic("level<-", params(x, value)))
-  )
-  for (name in names(calls)) {
-    declare_in("corebuilt2", eval(calls[[name]]))
-    qname <- paste0("corebuilt2::", name)
-    record <- r8_trait_record(qname)
-    # R's table holds the trait with its IR, and a trait object its record.
-    trait <- .r8_traits[[qname]]
-    trait <- structure(
-      c(
-        unclass(trait)[c("name", "generics", "defaults")],
-        record = list(record)
-      ),
-      class = class(trait)
+test_that("a generic dispatches in the order of its parameters, with its stored defaults", {
+  declare_in("bound2", {
+    paired <- generic("paired", params(x, y), dispatch = c("y", "x"))
+    expect_identical(attr(paired, "r8_dispatch"), c("x", "y"))
+    scaled <- generic(
+      "scaled",
+      params(x, "*", by = arg(type_integer(), 2)),
+      return_type = type_double()
     )
-    built <- built_in_core("corebuilt2", calls[[name]])
-    expect_identical(built[["qname"]], qname)
-    expect_identical(r8_trait_record(qname), record)
-    expect_bound_alike(built, trait)
-  }
-  expect_identical(built[["dispatch"]], list("x"))
-  # The generic that R binds finds an impl, with its stored default.
-  scaled <- quote(generic(
-    "scaled",
-    params(x, "*", by = arg(type_integer(), 2)),
-    return_type = type_double()
-  ))
-  built <- built_in_core("corebuilt2", scaled)
-  scaled <- unclass(built[["trait"]])[["generics"]][["scaled"]]
-  expect_identical(formals(scaled)[["by"]], 2L)
-  declare_in("corebuilt2", {
+    expect_identical(formals(scaled)[["by"]], 2L)
     implement(scaled, "corebox") <- function(x, by) x[["n"]] * by
     box <- structure(list(n = 1.5), class = "corebox")
     expect_identical(scaled(box), 3)
@@ -496,9 +465,23 @@ test_that("the core's builder gives the declaration of generic()", {
   })
 })
 
-test_that("the core's builder refuses a generic as generic() does", {
+test_that("a type has its own method of `[`", {
+  # `[` states no formals, so that a method of any formals fits it.
+  declare_in("bracket", {
+    Track <- new_struct("Track", fields = list(at = type_vec(type_double())))
+    implement(`[`, Track) <- function(x, i) x$at[i]
+    track <- Track(at = c(1, 4, 9))
+    expect_identical(track[2:3], c(4, 9))
+    expect_error(
+      implement(`[<-`, Track) <- function(x, i, value) x,
+      class = "r8_error_implement_generic_refused"
+    )
+  })
+})
+
+test_that("each part of a generic that does not read is refused", {
   declare_in("corerefused2", generic("level<-", params(x, value)))
-  expect_refused_alike(
+  expect_refused(
     "corerefused2",
     list(
       generic_name_invalid = quote(generic("a.b", params(x))),
@@ -539,8 +522,8 @@ test_that("the core's builder refuses a generic as generic() does", {
       })
     )
   )
-  # R's code gives these another code.
-  expect_refused_by_core(
+  # The first refused part gives the refusal.
+  expect_refused(
     "corerefused2",
     list(
       return_type_invalid = quote(
@@ -559,12 +542,11 @@ test_that("a refused generic leaves its namespace free", {
     declaring_package = function(env) "pkgA",
     .package = "R8"
   )
-  masked <- quote({
-    `if` <- function(...) NULL
-    generic("g", params(x))
-  })
   expect_error(
-    built_in_core("corefree", masked),
+    declare_in("corefree", {
+      `if` <- function(...) NULL
+      generic("g", params(x))
+    }),
     class = "r8_error_base_masked"
   )
   expect_identical(r8_namespace_owner("corefree"), "")
@@ -712,7 +694,7 @@ test_that("the core refuses a call of implement() as R's code does", {
       )
     }
   )
-  expect_refused_by_core("coreimpl2", by_core)
+  expect_refused("coreimpl2", by_core, built_in_core)
   # A method for the type of another namespace.
   names(calls)[[6L]] <- "s3_method_orphan"
   expect_refused_alike("coreimpl3", calls[6L])

@@ -171,17 +171,14 @@ s4_reaches_s3 <- function(f) {
 #'
 #' @param f Function.
 #'
-#' @return Character.
+#' @return Character; `NULL` for a primitive that states no formals, such as
+#'   `[`.
 #'
 #' @keywords internal
 #' @noRd
 generic_formals <- function(f) {
-  if (is.primitive(f)) {
-    a <- args(f)
-    if (is.null(a)) character() else names(formals(a))
-  } else {
-    names(formals(f))
-  }
+  a <- args(f)
+  if (!is.null(a)) names(formals(a)) %||% character()
 } # /R8::generic_formals
 
 
@@ -216,7 +213,8 @@ formals_fit <- function(own, gen_args) {
 #' The formals fit as `formals_fit()` states.
 #'
 #' @param fn Function: The method.
-#' @param gen_args Character: The generic's formal argument names.
+#' @param gen_args Character: The generic's formal argument names; `NULL` for a
+#'   generic that states none, which a method of any formals fits.
 #' @param label Character: The generic's name, for the message.
 #'
 #' @return `NULL`, invisibly.
@@ -241,7 +239,7 @@ check_method_formals <- function(fn, gen_args, label) {
       )
     }
   }
-  if (!formals_fit(own, gen_args)) {
+  if (!is.null(gen_args) && !formals_fit(own, gen_args)) {
     r8_fail(
       "method_formals",
       label = label,
@@ -354,101 +352,20 @@ generic <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  replacement <- is.character(name) &&
-    length(name) == 1L &&
-    !is.na(name) &&
-    endsWith(name, "<-")
-  base <- if (replacement) substr(name, 1L, nchar(name) - 2L) else name
-  if (!is_name(base)) {
-    r8_fail(
-      "generic_name_invalid",
-      base = base
-    )
-  }
-  p <- as_params(params, "generic")
-  args <- p[["names"]]
-  if (
-    replacement &&
-      (length(args) < 2L || !identical(args[[length(args)]], "value"))
-  ) {
-    r8_fail(
-      "replacement_generic_params",
-      name = name
-    )
-  }
-  if (name %in% names(RESERVED_METHODS)[!nzchar(RESERVED_METHODS)]) {
-    r8_fail(
-      "generic_name_reserved",
-      name = name
-    )
-  }
   env <- parent.frame()
-  # R8 binds its own generics in R under the prefix `r8`, as `r8drop` for
-  # `R8::drop`, so their names shadow no function of another package.
-  own <- identical(environmentName(topenv(env)), "R8")
-  existing <- if (!own) existing_generic(name, env)
-  if (!is.null(existing)) {
-    if (!is.null(s3_generic_info(existing[["fn"]]))) {
-      r8_fail(
-        "generic_exists",
-        name = name,
-        package = existing[["package"]],
-        formals = generic_formals(existing[["fn"]])
-      )
-    }
-    r8_fail(
-      "generic_name_taken",
-      name = name,
-      package = existing[["package"]]
-    )
-  }
-  namespace <- declaring_namespace(env)
-  claim_namespace(namespace, declaring_package(env))
-  dispatch <- check_dispatch(dispatch, args, name, replacement = replacement)
-  # The trait of a replacement generic `f<-` is named `with_f`, the
-  # method's identifier in the other bindings.
-  trait_name <- if (replacement) paste0("with_", base) else name
-  qname <- paste0(namespace, "::", trait_name)
-  check_generic_trait(qname, name)
-  method <- list(
-    name = name,
-    description = description,
-    params = params_ir(p, dispatch, qname, "/methods/0/params")
-  )
-  method[["positional"]] <- p[["positional"]]
-  method[["return_type"]] <- return_type_ir(return_type, self = TRUE)
-  method[["rules"]] <- as_rules(rules)
-  g <- make_generic(
-    qname,
+  call <- generic_call(
     name,
-    with_stored_defaults(p),
+    params,
+    description,
     dispatch,
-    method[["return_type"]],
-    rules = length(method[["rules"]]) > 0L
+    return_type,
+    rules,
+    env
   )
-  ir <- list(
-    name = trait_name,
-    description = description,
-    methods = list(method),
-    generic = TRUE
-  )
-  trait <- with_record(
-    structure(
-      list(
-        name = qname,
-        ir = ir,
-        generics = stats::setNames(list(g), name),
-        defaults = list()
-      ),
-      class = "r8_trait"
-    ),
-    namespace
-  )
-  record_declaration(
-    env,
-    list(kind = "trait", trait = trait, namespace = namespace)
-  )
-  g
+  declared <- unwrap_declared(r8_new_generic(call))
+  methods <- stats::setNames(list(call["method"]), name)
+  trait <- bind_trait(methods, declared, env)
+  unclass(trait)[["generics"]][[1L]]
 } # /R8::generic
 
 
@@ -539,44 +456,6 @@ implement_call <- function(given, return_type, value, env) {
     namespace = namespace
   )
 } # /R8::implement_call
-
-
-# %% check_generic_trait ----
-#' Refuse a generic whose trait's name another declaration holds
-#'
-#' The trait of the generic `f` is `ns::f` and that of `f<-` is
-#' `ns::with_f`, so the generics `with_f` and `f<-` would share one trait, and
-#' `f<-` would take the place of a trait `with_f` that `new_trait()` declares.
-#'
-#' @param qname Character: The qualified name of the generic's trait.
-#' @param method Character: The generic's name.
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-check_generic_trait <- function(qname, method) {
-  t <- registered_trait(qname)
-  if (is.null(t)) {
-    return(invisible(NULL))
-  }
-  ir <- trait_ir(t)
-  other <- if (isTRUE(ir[["generic"]])) ir[["methods"]][[1L]][["name"]]
-  taken <- if (is.null(other)) {
-    endsWith(method, "<-")
-  } else {
-    !identical(other, method)
-  }
-  if (taken) {
-    r8_fail(
-      "generic_trait_taken",
-      method = method,
-      other = other,
-      qname = qname
-    )
-  }
-  invisible(NULL)
-} # /R8::check_generic_trait
 
 
 # %% classify_generic ----
@@ -739,9 +618,7 @@ observed_generic <- function(g) {
     reaches_s3 = s4 && s4_reaches_s3(g),
     s3 = s3[["name"]],
     package = s3[["package"]],
-    formals = if (!is.primitive(g) || !is.null(args(g))) {
-      generic_formals(g) %||% character()
-    }
+    formals = generic_formals(g)
   )
 } # /R8::observed_generic
 
@@ -788,6 +665,8 @@ known_function <- function(f) {
 #'   text. The declaration states this in a message.
 #' - Another S3 generic of base R or of an imported package, such as
 #'   `summary` or `predict`: an S3 method for the qualified class of `Type`.
+#'   `[` states no formals, so that its method states its own, such as
+#'   `function(x, i, ...)`.
 #' - The functions through which R8 reads, changes, and compares values
 #'   (`$`, `[[`, `@`, `as.list`, `$<-`, `[[<-`, `[<-`, `names<-`,
 #'   `length<-`, `dim<-`, `levels<-`, `==`, `!=`), the comparison and other

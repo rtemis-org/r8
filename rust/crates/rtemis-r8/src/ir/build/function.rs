@@ -268,8 +268,9 @@ fn head<V>(spec: &FunctionSpec<'_, V>) -> Result<Head, Vec<DeclError>> {
 /// `call -> qualified name`: the name of the function that a call declares,
 /// or the refusal of the first part before the parameters that has one: the
 /// name, the function given, `typed`, the description, the namespace, the
-/// body, and a masked function that the body's code calls. A host checks these before it evaluates the types of the parameters,
-/// whose member `params` this does not read.
+/// body, and a masked function that the body's code calls. A host checks these
+/// before it evaluates the types of the parameters, whose member `params` this
+/// does not read.
 /// spec: R8/class-system#typed-functions
 pub fn check_function<V>(spec: &FunctionSpec<'_, V>) -> Result<QualifiedName, Vec<DeclError>> {
     head(spec).map(|h| h.qname)

@@ -367,69 +367,37 @@ test_that("a trait's required fields are checked against each implementor", {
   })
 })
 
-test_that("the core's builder gives the declaration of new_trait()", {
-  calls <- list(
-    Empty = quote(new_trait("Empty")),
-    Fit = quote(new_trait(
+test_that("new_trait() binds a generic for each name that no package holds", {
+  Fit <- declare_in(
+    "bound",
+    new_trait(
       "Fit",
       methods = list(
         fit = trait_method(
-          params(spec, x, "*", n = arg(type_integer(), 1L, description = "N.")),
+          params(spec, x, "*", n = arg(type_integer(), 1)),
           dispatch = c("x", "spec"),
-          description = "Fits.",
           default_impl = function(spec, x, n) spec,
           return_type = "Self",
-          stochastic = TRUE,
           rules = list(positive = rule(n > 0L))
         ),
-        score = trait_method(params(x, y), dispatch = c("x", "y"))
-      )
-    )),
-    Shaped = quote(new_trait(
-      "Shaped",
-      methods = list(
-        dim = trait_method(params(x)),
         summary = trait_method(params(object, "..."))
-      ),
-      description = "Has a shape.",
-      tag = "kind",
-      required_fields = list(
-        size = type_double(),
-        name = field(type_character(), description = "The name.")
       )
-    ))
+    )
   )
-  for (name in names(calls)) {
-    trait <- declare_in("corebuilt", eval(calls[[name]]))
-    qname <- paste0("corebuilt::", name)
-    record <- r8_trait_record(qname)
-    built <- built_in_core("corebuilt", calls[[name]])
-    expect_identical(built[["qname"]], qname)
-    expect_identical(r8_trait_record(qname), record)
-    expect_bound_alike(built, trait)
-  }
-  expect_identical(built[["mapped"]], c(TRUE, TRUE))
-  expect_identical(built[["dispatch"]], list("x", "object"))
-  # What R binds: a generic for each name that no package holds, whose
-  # arguments dispatched on are in the order of the parameters.
-  built <- built_in_core("corebuilt", calls[["Fit"]])
-  expect_identical(built[["mapped"]], c(FALSE, FALSE))
-  expect_identical(built[["dispatch"]], list(c("spec", "x"), c("x", "y")))
-  mixed <- quote(new_trait(
-    "Mixed",
-    methods = list(
-      refit = trait_method(params(x)),
-      mean = trait_method(params(x, "..."))
-    ),
-    required_fields = NULL
-  ))
-  expect_identical(
-    built_in_core("corebuilt", mixed)[["mapped"]],
-    c(FALSE, TRUE)
-  )
+  fit <- Fit@fit
+  expect_s3_class(fit, "r8_generic")
+  # The arguments dispatched on are in the order of the parameters, and a
+  # default is in its stored form.
+  expect_identical(attr(fit, "r8_dispatch"), c("spec", "x"))
+  expect_identical(formals(fit)[["n"]], 1L)
+  expect_identical(Fit@summary, base::summary)
+  expect_identical(default_impl("bound::Fit", "fit")("a", "b", 1L), "a")
+  # A trait without methods and without required fields.
+  Empty <- declare_in("bound", new_trait("Empty", required_fields = NULL))
+  expect_length(unclass(Empty)[["generics"]], 0L)
 })
 
-test_that("the core's builder refuses a trait as new_trait() does", {
+test_that("each part of a trait that does not read is refused", {
   m <- function(...) {
     as.call(list(quote(trait_method), quote(params(x, y)), ...))
   }
@@ -500,8 +468,8 @@ test_that("the core's builder refuses a trait as new_trait() does", {
       required_fields = quote(list(a = type_double()))
     )
   )
-  expect_refused_alike("corerefused", calls)
-  # R's code gives these another code or another text.
+  expect_refused("corerefused", calls)
+  # The place of a refusal, and the first refused part.
   n <- quote(trait_method(params(x, n = arg(type_integer(), 1.5))))
   calls <- list(
     "in the method `fit`" = one(n),
@@ -536,7 +504,7 @@ test_that("the core's builder refuses a trait as new_trait() does", {
     ),
     members_not_list = t(required_fields = 1, tag = 1)
   )
-  expect_refused_by_core("corerefused", calls)
+  expect_refused("corerefused", calls)
 })
 
 test_that("the core checks a trait's name before R evaluates its methods", {
@@ -548,13 +516,13 @@ test_that("the core checks a trait's name before R evaluates its methods", {
     generic_name_reserved = quote(generic("levels<-", stop("read"))),
     generic_trait_taken = quote(generic("with_level", stop("read")))
   )
-  expect_refused_by_core("coretaken", calls)
+  expect_refused("coretaken", calls)
   # Nor does a replacement generic take the name of a trait.
   declare_in(
     "coretaken",
     new_trait("with_size", methods = list(size_of = trait_method(params(x))))
   )
-  expect_refused_alike(
+  expect_refused(
     "coretaken",
     list(generic_trait_taken = quote(generic("size<-", params(x, value))))
   )
@@ -563,7 +531,7 @@ test_that("the core checks a trait's name before R evaluates its methods", {
     .package = "R8"
   )
   expect_identical(r8_namespace_owner("coreclaim"), "")
-  built_in_core("coreclaim", quote(new_trait("T")))
+  declare_in("coreclaim", new_trait("T"))
   expect_identical(r8_namespace_owner("coreclaim"), "pkgA")
   testthat::local_mocked_bindings(
     declaring_package = function(env) "pkgB",
@@ -571,13 +539,18 @@ test_that("the core checks a trait's name before R evaluates its methods", {
   )
   calls <- list(
     namespace_owned = quote(new_trait("T", methods = stop("read"))),
-    namespace_owned = quote(generic("g", stop("read"))),
-    namespace_owned = quote({
-      describe <- summary
-      implement(describe, stop("read")) <- function(x) 1
-    })
+    namespace_owned = quote(generic("g", stop("read")))
   )
-  expect_refused_by_core("coreclaim", calls)
+  expect_refused("coreclaim", calls)
+  implemented <- quote({
+    describe <- summary
+    implement(describe, stop("read")) <- function(x) 1
+  })
+  expect_refused(
+    "coreclaim",
+    list(namespace_owned = implemented),
+    built_in_core
+  )
 })
 
 test_that("a masked function refuses a trait before it is registered", {
@@ -585,12 +558,11 @@ test_that("a masked function refuses a trait before it is registered", {
     declaring_package = function(env) "pkgA",
     .package = "R8"
   )
-  masked <- quote({
-    quote <- function(...) NULL
-    new_trait("T", methods = list(t1 = trait_method(params(x))))
-  })
   expect_error(
-    built_in_core("coremasked", masked),
+    declare_in("coremasked", {
+      quote <- function(...) NULL
+      new_trait("T", methods = list(t1 = trait_method(params(x))))
+    }),
     class = "r8_error_base_masked"
   )
   expect_identical(r8_namespace_owner("coremasked"), "")

@@ -36,7 +36,7 @@
 8	r/R/civil.R
 13	r/R/declare.R
 12	r/R/descriptions.R:descriptions  # raised 2026-12-19: The raises of the message `rule_aggregate_na`
-28	r/R/dispatch.R
+23	r/R/dispatch.R
 2	r/R/dots.R
 3	r/R/dry_run.R
 14	r/R/dry_run.R:descriptions  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
@@ -51,13 +51,13 @@
 1	r/R/format.R
 3	r/R/function.R
 15	r/R/generate.R
-36	r/R/generic.R
+28	r/R/generic.R
 5	r/R/identity.R
 8	r/R/integrate.R
 1	r/R/join.R
 14	r/R/join.R:descriptions
 4	r/R/message.R
-5	r/R/params.R
+3	r/R/params.R
 2	r/R/r8d.R
 4	r/R/rds.R
 6	r/R/register.R
@@ -74,7 +74,7 @@
 56	r/R/table.R:descriptions
 9	r/R/text.R
 1	r/R/text.R:descriptions
-56	r/R/traits.R  # raised 2026-12-22: register_impl() raises host_method_missing, which only R can find
+38	r/R/traits.R  # raised 2026-12-22: register_impl() raises host_method_missing, which only R can find
 13	r/R/types.R
 5	r/R/utils.R
 33	r/R/values.R  # raised 2026-12-19: The closings that R passes to a record count against R's wording until step 7
@@ -103,7 +103,7 @@
 3	r/src/rust/src/literal.rs
 2	r/src/rust/src/message.rs
 28	r/src/rust/src/oracle/encoder.rs
-2	r/src/rust/src/params.rs
+1	r/src/rust/src/params.rs
 8	r/src/rust/src/pins.rs
 3	r/src/rust/src/progress.rs
 10	r/src/rust/src/r8d.rs

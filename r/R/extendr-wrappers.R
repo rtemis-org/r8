@@ -663,14 +663,6 @@ r8_impl_record <- function(ir, namespace) .Call(wrap__r8_impl_record, ir, namesp
 #' @noRd
 r8_trait_ir <- function(name) .Call(wrap__r8_trait_ir, name)
 
-#' Whether the trait `name`, `namespace::Trait`, is registered.
-#'
-#' @param name Character: The qualified name.
-#' @return Logical.
-#' @keywords internal
-#' @noRd
-r8_trait_registered <- function(name) .Call(wrap__r8_trait_registered, name)
-
 #' Whether a type is registered.
 #'
 #' @param name Character: The qualified name.
@@ -2064,21 +2056,6 @@ r8_message_styled <- function(message, severity, style) .Call(wrap__r8_message_s
 #' @noRd
 r8_read_params <- function(x, env, reader) .Call(wrap__r8_read_params, x, env, reader)
 
-#' The IR parameters of a generic, a trait method, or a typed function
-#' (`rtemis_r8::ir::build::params()`).
-#'
-#' @param p An `r8_params`.
-#' @param dispatch Character: The names of the dispatched parameters.
-#' @param at Character: The path of the parameters in the declaration's IR,
-#'   at which a problem of a parameter is reported.
-#' @param qname Character: The declaration that the refusal of a parameter
-#'   names.
-#' @return List: The IR parameters in the order of the IR, or the refusal
-#'   `declaration_failed` of the parameters that do not read (`r8_refused`).
-#' @keywords internal
-#' @noRd
-r8_params_ir <- function(p, dispatch, at, qname) .Call(wrap__r8_params_ir, p, dispatch, at, qname)
-
 #' Opens a map over the items of a list or a vector, whose calls R makes: the
 #' option `r8.progress`, read once, and the map's place among the open maps
 #' (`Open`).
@@ -2741,15 +2718,6 @@ r8_changes_text <- function(x, width, unicode, style) .Call(wrap__r8_changes_tex
 #' @keywords internal
 #' @noRd
 r8_list_columns <- function(x, argument) .Call(wrap__r8_list_columns, x, argument)
-
-#' The required fields of `new_trait(required_fields = )`: each a field type,
-#' an R8 type object, or `field(type, description = )`; a default, a fill
-#' policy, `sensitive`, a unit, and extensions belong to a struct's field. A
-#' field that does not read is the refusal `declaration_failed` of the trait
-#' `qname`.
-#' @keywords internal
-#' @noRd
-r8_required_fields <- function(required_fields, qname) .Call(wrap__r8_required_fields, required_fields, qname)
 
 #' Declares a struct or an enum from the user's objects: checks the
 #' namespace's owner, reads the declaration, checks it, registers it with the

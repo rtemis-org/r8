@@ -396,7 +396,6 @@ pub static ENTRIES: &[Entry] = &[
     record("table_type_name_missing", Declaration, Severity::Error),
     record("table_type_not_writable", Declaration, Severity::Error),
     record("trait_generic_s4", Declaration, Severity::Error),
-    record("trait_methods_unnamed", Declaration, Severity::Error),
     record("trait_name_invalid", Declaration, Severity::Error),
     record("trait_name_taken", Declaration, Severity::Error),
     record("trait_unregistered", Dispatch, Severity::Error),

@@ -356,35 +356,10 @@ read_params <- function(exprs, env) {
 } # /R8::read_params
 
 
-# %% params_ir ----
-#' The IR parameters of a generic or trait method
-#'
-#' The core orders and checks them (`rtemis_r8::ir::build::params()`): the IR
-#' holds `...` last, where it takes entries, and leaves it out where it marks
-#' the boundary alone (`"*"`); the declaration's `positional`, the member
-#' `positional` of `p`, counts the parameters before it.
-#'
-#' @param p An `r8_params`.
-#' @param dispatch Character: The dispatched parameters' names.
-#' @param qname Character: The generic, function, or method, which a problem
-#'   of its parameters names.
-#' @param at Character: The path of the parameters in the declaration's IR,
-#'   such as `"/params"` for a function and `"/methods/0/params"` for a
-#'   generic, at which a problem of a parameter is reported.
-#'
-#' @return List: The IR `params`.
-#'
-#' @keywords internal
-#' @noRd
-params_ir <- function(p, dispatch, qname, at) {
-  unwrap(r8_params_ir(p, dispatch, at, qname))
-} # /R8::params_ir
-
-
 # %% with_stored_defaults ----
 #' Parameters with their constant defaults in stored form
 #'
-#' A constant default of a typed parameter, which `params_ir()` has checked,
+#' A constant default of a typed parameter, which the core has checked,
 #' becomes the formal's default in its stored form, such as `1L` for `1` and
 #' `type_integer()`, which a call then passes without a conversion, and the
 #' missing value of an option of a scalar type as R writes it, such as
@@ -435,30 +410,3 @@ return_type_ir <- function(x, self) {
   }
   r8_fail("return_type_invalid", self = self)
 } # /R8::return_type_ir
-
-
-# %% as_params ----
-#' The parameters given to `generic()` or `trait_method()`
-#'
-#' @param x The argument.
-#' @param fn Character: The function, by its name in R, for messages.
-#'
-#' @return `x`, an `r8_params`.
-#'
-#' @keywords internal
-#' @noRd
-as_params <- function(x, fn) {
-  if (inherits(x, "r8_params")) {
-    return(x)
-  }
-  names <- if (is.character(x)) {
-    x
-  } else if (is.function(x)) {
-    names(formals(x))
-  }
-  r8_fail(
-    "params_invalid",
-    fn = fn,
-    names = names
-  )
-} # /R8::as_params

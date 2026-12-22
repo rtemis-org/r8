@@ -122,8 +122,9 @@ pub fn check_trait(
 /// declaration, or each refusal of the first part that has one, in the order
 /// of the parts: the name and the namespace ([`check_trait()`]), a method's
 /// name that R8 holds, the description, the methods, the required fields, and
-/// the tag. A method whose name is an existing S3 generic's maps to that
-/// generic. The registry checks the declaration as a whole.
+/// the tag. The standard trait that R8 holds a name for declares it. A method
+/// whose name is an existing S3 generic's maps to that generic. The registry
+/// checks the declaration as a whole.
 /// spec: R8/class-system#traits-equality-and-conformance-in-r
 pub fn trait_def<'a, V: Access<'a>>(
     spec: TraitSpec<'_, V>,
@@ -132,9 +133,9 @@ pub fn trait_def<'a, V: Access<'a>>(
 ) -> Result<BuiltDeclaration<TraitDef>, Vec<DeclError>> {
     let at = |path: &'static str| move |m: ArgumentRefusal| vec![refused(path, m)];
     let qname = check_trait(spec.name.as_deref(), &spec.namespace, lookup).map_err(|e| vec![e])?;
-    if let Some((reserved, holder)) =
-        (spec.methods.names()).find_map(|n| reserved_method(n).map(|t| (n, t)))
-    {
+    let owner = qname.to_string();
+    let held = |n| reserved_method(n).filter(|t| *t != Some(&*owner));
+    if let Some((reserved, holder)) = (spec.methods.names()).find_map(|n| Some((n, held(n)?))) {
         let m = MethodNameReserved {
             reserved: reserved.to_string(),
             trait_name: holder.map(str::to_string),
@@ -144,7 +145,6 @@ pub fn trait_def<'a, V: Access<'a>>(
     let TextSpec::Text(description) = spec.description else {
         return Err(at("/description")(DescriptionInvalid {}.into()));
     };
-    let owner = qname.to_string();
     let given = (spec.methods.named("methods", &owner)).map_err(at("/methods"))?;
     let mut methods = Vec::with_capacity(given.len());
     let mut instructions = Vec::with_capacity(given.len());
@@ -765,6 +765,16 @@ pub(super) mod tests {
         for free in ["dim", "summary", "r8convert", "["] {
             assert_eq!(reserved_method(free), None, "{free}");
         }
+        // `R8::Display` declares `format`, and no trait of its name elsewhere.
+        let display = |namespace: &str| {
+            let mut s = xy();
+            rename(&mut s, "format");
+            s.name = Some("Display".into());
+            s.namespace.name = Some(namespace.into());
+            built(s).map(|_| ()).map_err(|e| e[0].code)
+        };
+        assert_eq!(display("R8"), Ok(()));
+        assert_eq!(display("demo"), Err("method_name_reserved"));
     }
 
     #[test]

@@ -954,36 +954,6 @@ fn evaluated(text: &str) -> Option<Robj> {
     crate::params::try_eval(unsafe { expr.get() }, unsafe { R_BaseEnv })
 }
 
-/// The required fields of `new_trait(required_fields = )`: each a field type,
-/// an R8 type object, or `field(type, description = )`; a default, a fill
-/// policy, `sensitive`, a unit, and extensions belong to a struct's field. A
-/// field that does not read is the refusal `declaration_failed` of the trait
-/// `qname`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_required_fields(required_fields: Robj, qname: &str) -> extendr_api::Result<Robj> {
-    let snapshot = crate::declare::snapshot()?;
-    let built = (|| -> Read<Vec<rtemis_r8::ir::RequiredField>> {
-        let fs = fields(
-            unsafe { required_fields.get() },
-            &*snapshot,
-            "/required_fields",
-        )?;
-        fs.into_iter()
-            .enumerate()
-            .map(|(i, f)| {
-                rtemis_r8::ir::RequiredField::from_field(f, &format!("/required_fields/{i}"))
-            })
-            .collect()
-    })();
-    Ok(match built {
-        Ok(r) => crate::irser::declarations_to_r(&r, &*snapshot)
-            .map_err(|e| extendr_api::Error::Other(e.to_string()))?,
-        Err(p) => declaration_problem(&p, qname),
-    })
-}
-
 /// The refusal `declaration_failed` of the declaration `qname` for the
 /// problem `p` of a part that does not read, which R's `unwrap()` raises
 /// ([`crate::declare::declaration_refused`]).
@@ -993,7 +963,6 @@ fn declaration_problem(p: &DeclError, qname: &str) -> Robj {
 
 extendr_module! {
     mod reader;
-    fn r8_required_fields;
     fn r8_declare;
     fn r8_ft_table;
     fn r8_default_source;

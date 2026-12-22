@@ -674,13 +674,6 @@ messages! {
         ))
     );
 
-    /// A trait's methods are not all named.
-    TraitMethodsUnnamed = "trait_methods_unnamed" {}
-    |m, s| format!(
-        "A trait has named methods: {}.",
-        named_argument(s, "name", &call("R8::trait_method", &[("", elided())]))
-    );
-
     /// `dispatch` is not distinct names of a generic's arguments.
     DispatchInvalid = "dispatch_invalid" {
         /// The generic or the trait method.

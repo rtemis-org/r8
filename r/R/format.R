@@ -232,6 +232,10 @@ print.r8_params <- function(x, ...) print_lines(x)
 format.r8_trait_method <- function(x, ...) {
   m <- unclass(x)
   m[["params"]] <- unclass(m[["params"]])
+  # A type stands in a list (`observed_checks()`), and "Self" by itself.
+  if (is.list(m[["return_type"]])) {
+    m[["return_type"]] <- m[["return_type"]][[1L]]
+  }
   r8_format_lines("trait_method", m)
 } # /R8::format.r8_trait_method
 

@@ -169,26 +169,17 @@ trait_method <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  p <- as_params(params, "trait_method")
-  if (!is.null(default_impl)) {
-    check_method_formals(
-      default_impl,
-      p[["names"]][!isTRUE(p[["closed"]]) | p[["names"]] != "..."],
-      "the default implementation"
-    )
-  }
-  structure(
-    list(
-      params = p,
-      description = description,
-      default_impl = default_impl,
-      stochastic = check_flag(stochastic, "stochastic"),
-      dispatch = dispatch,
-      return_type = return_type_ir(return_type, self = TRUE),
-      rules = as_rules(rules)
-    ),
-    class = "r8_trait_method"
+  call <- method_call(
+    params,
+    description,
+    default_impl,
+    stochastic,
+    dispatch,
+    return_type,
+    rules
   )
+  table_result(unwrap_declared(r8_check_method(call)))
+  call
 } # /R8::trait_method
 
 
@@ -377,7 +368,6 @@ trait_call <- function(name, methods, description, tag, required_fields, env) {
 #' @keywords internal
 #' @noRd
 existing_generic <- function(name, env) {
-  pkgs <- BASE_PACKAGES
   top <- topenv(env)
   # R8's standard traits map a method to R8's own S3 generic, such as
   # `format_line()`, which R8's namespace holds before it exports it.
@@ -388,21 +378,25 @@ existing_generic <- function(name, env) {
   ) {
     return(list(fn = get(name, envir = top), package = "R8"))
   }
-  if (isNamespace(top)) {
+  exported <- function(pkgs) {
+    for (p in pkgs) {
+      if (requireNamespace(p, quietly = TRUE) && exports_name(p, name)) {
+        return(list(fn = getExportedValue(p, name), package = p))
+      }
+    }
+  }
+  found <- exported(BASE_PACKAGES)
+  if (is.null(found) && isNamespace(top)) {
     imports <- utils::packageDescription(
       getNamespaceName(top),
       fields = "Imports"
     )
     if (is.character(imports) && !is.na(imports)) {
-      pkgs <- c(pkgs, trimws(sub("\\(.*", "", strsplit(imports, ",")[[1L]])))
+      imports <- strsplit(imports, ",")[[1L]]
+      found <- exported(trimws(sub("\\(.*", "", imports)))
     }
   }
-  for (p in pkgs) {
-    if (requireNamespace(p, quietly = TRUE) && exports_name(p, name)) {
-      return(list(fn = getExportedValue(p, name), package = p))
-    }
-  }
-  NULL
+  found
 } # /R8::existing_generic
 
 
@@ -460,28 +454,6 @@ s3_envir <- function(f) {
   env <- environment(f)
   if (is.null(env)) baseenv() else env
 } # /R8::s3_envir
-
-
-# Methods reserved for R8 and its standard traits, each with the trait of R8
-# that defines it for a type, or `""` for a method that no trait defines.
-RESERVED_METHODS <- c(
-  print = "R8::Print",
-  format = "R8::Display",
-  format_line = "R8::Display",
-  str = "R8::Debug",
-  `==` = "",
-  `$` = "",
-  `[[` = "",
-  `$<-` = "",
-  `[[<-` = "",
-  `[<-` = "",
-  `names<-` = "",
-  `length<-` = "",
-  `dim<-` = "",
-  `levels<-` = "",
-  `@` = "",
-  as.list = ""
-)
 
 
 # %% make_generic ----
@@ -601,7 +573,6 @@ make_generic <- function(
     }
     body <- as.call(c(list(as.name("{"), guard), rest))
   }
-  check_base_names(p[["env"]], method)
   structure(
     as.function(c(p[["formals"]], body), envir = p[["env"]]),
     class = c("r8_generic", "function"),
@@ -1351,253 +1322,11 @@ new_trait <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  if (!is_name(name)) {
-    r8_fail(
-      "trait_name_invalid",
-      name = name
-    )
-  }
-  reserved <- intersect(names(methods), names(RESERVED_METHODS))
-  # R8's own traits hold these names.
-  if (length(reserved) > 0L && !identical(topenv(parent.frame()), topenv())) {
-    r8_fail(
-      "method_name_reserved",
-      reserved = reserved[[1L]],
-      trait_name = RESERVED_METHODS[[reserved[[1L]]]]
-    )
-  }
   env <- parent.frame()
-  namespace <- declaring_namespace(env)
-  claim_namespace(namespace, declaring_package(env))
-  held <- registered_trait(paste0(namespace, "::", name))
-  if (!is.null(held) && isTRUE(trait_ir(held)[["generic"]])) {
-    held_method <- trait_ir(held)[["methods"]][[1L]][["name"]]
-    if (endsWith(held_method, "<-")) {
-      r8_fail(
-        "trait_name_taken",
-        namespace = namespace,
-        name = name,
-        held_method = held_method
-      )
-    }
-  }
-  trait <- with_record(
-    build_trait(
-      name,
-      methods,
-      description,
-      tag,
-      namespace,
-      env,
-      required_fields
-    ),
-    namespace
-  )
-  record_declaration(
-    env,
-    list(kind = "trait", trait = trait, namespace = namespace)
-  )
-  trait
+  call <- trait_call(name, methods, description, tag, required_fields, env)
+  declared <- unwrap_declared(r8_new_trait(call))
+  bind_trait(call[["methods"]], declared, env)
 } # /R8::new_trait
-
-
-# %% build_trait ----
-#' A trait object, without registering it
-#'
-#' @param name Character: The trait name.
-#' @param methods Named list: `trait_method()` calls.
-#' @param description Character: What the trait is.
-#' @param tag Optional Character: The tag member.
-#' @param namespace Character: The trait's namespace.
-#' @param env Environment: Where the trait is declared, for existing
-#'   generics.
-#' @param required_fields Named list: The required fields, as `new_trait()`
-#'   takes them.
-#'
-#' @return The trait object.
-#'
-#' @keywords internal
-#' @noRd
-build_trait <- function(
-  name,
-  methods,
-  description,
-  tag,
-  namespace,
-  env,
-  required_fields = list()
-) {
-  qname <- paste0(namespace, "::", name)
-  check_members(methods, "methods", qname)
-  # An empty list declares a trait without methods.
-  if (
-    length(methods) > 0L &&
-      (is.null(names(methods)) || any(!nzchar(names(methods))))
-  ) {
-    r8_fail("trait_methods_unnamed")
-  }
-  generics <- list()
-  methods_ir <- list()
-  for (m in names(methods)) {
-    tm <- methods[[m]]
-    if (!inherits(tm, "r8_trait_method")) {
-      r8_fail(
-        "method_not_trait_method",
-        m = m
-      )
-    }
-    p <- tm[["params"]]
-    existing <- existing_generic(m, env)
-    if (!is.null(existing)) {
-      if (!is_s3_generic(existing[["fn"]])) {
-        r8_fail(
-          "method_name_taken",
-          m = m,
-          package = existing[["package"]]
-        )
-      }
-      if (is_s4_generic(existing[["fn"]]) && !s4_reaches_s3(existing[["fn"]])) {
-        r8_fail(
-          "trait_generic_s4",
-          method = m,
-          package = existing[["package"]]
-        )
-      }
-      # A primitive without an `args()` form, such as `[`, states no formals
-      # to fit.
-      fn <- existing[["fn"]]
-      known <- !is.primitive(fn) || !is.null(args(fn))
-      gen_args <- if (known) generic_formals(fn)
-      if (!is.null(gen_args) && !formals_fit(p[["names"]], gen_args)) {
-        r8_fail(
-          "s3_method_formals",
-          method = m,
-          package = existing[["package"]],
-          formals = gen_args
-        )
-      }
-      if (isTRUE(p[["closed"]])) {
-        r8_fail(
-          "s3_method_boundary",
-          method = m,
-          package = existing[["package"]]
-        )
-      }
-    }
-    dispatch <- check_dispatch(
-      tm[["dispatch"]],
-      p[["names"]],
-      paste0(qname, "@", m),
-      replacement = endsWith(m, "<-")
-    )
-    if (!is.null(existing)) {
-      if (!identical(dispatch, p[["names"]][[1L]])) {
-        r8_fail(
-          "s3_method_dispatch",
-          m = m,
-          package = existing[["package"]]
-        )
-      }
-      check_mapped_method(tm, m, existing[["package"]])
-      generics[[m]] <- existing[["fn"]]
-    } else {
-      if (!is.null(tm[["default_impl"]])) {
-        check_method_defaults(
-          tm[["default_impl"]],
-          p[["names"]],
-          paste0(qname, "@", m),
-          p[["names"]][!vapply(p[["types"]], is.null, NA)]
-        )
-      }
-    }
-    method_ir <- list(
-      name = m,
-      description = tm[["description"]],
-      params = params_ir(
-        p,
-        dispatch,
-        paste0(qname, "@", m),
-        paste0("/methods/", length(methods_ir), "/params")
-      )
-    )
-    method_ir[["positional"]] <- p[["positional"]]
-    method_ir[["return_type"]] <- tm[["return_type"]]
-    method_ir[["rules"]] <- tm[["rules"]]
-    if (is.null(existing)) {
-      generics[[m]] <- make_generic(
-        qname,
-        m,
-        with_stored_defaults(p),
-        dispatch,
-        tm[["return_type"]],
-        rules = length(tm[["rules"]]) > 0L
-      )
-    }
-    if (tm[["stochastic"]]) {
-      method_ir[["stochastic"]] <- TRUE
-    }
-    if (!is.null(tm[["default_impl"]])) {
-      method_ir[["has_default_impl"]] <- TRUE
-    }
-    methods_ir[[length(methods_ir) + 1L]] <- method_ir
-  }
-  ir <- list(name = name, description = description, methods = methods_ir)
-  if (length(required_fields) > 0L) {
-    check_members(required_fields, "required_fields", qname)
-    ir[["required_fields"]] <- type_result(
-      r8_required_fields(required_fields, qname)
-    )
-  }
-  if (!is.null(tag)) {
-    ir[["tag"]] <- tag
-  }
-  trait <- structure(
-    list(
-      name = qname,
-      ir = ir,
-      generics = generics,
-      defaults = Filter(
-        Negate(is.null),
-        lapply(methods, function(tm) tm[["default_impl"]])
-      )
-    ),
-    class = "r8_trait"
-  )
-  trait
-} # /R8::build_trait
-
-
-# %% check_mapped_method ----
-#' Refuse what a trait method that maps an existing generic does not use
-#'
-#' R calls the existing generic, with its own formals, and each method with
-#' its own defaults, so such a method's parameters are names, without types
-#' and defaults, and it declares no return type.
-#'
-#' @param tm An `r8_trait_method`.
-#' @param method Character: Its name.
-#' @param package Character: The existing generic's package.
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-check_mapped_method <- function(tm, method, package) {
-  p <- tm[["params"]]
-  typed <- !vapply(p[["types"]], is.null, logical(1))
-  given <- typed | nzchar(p[["texts"]])
-  if (!any(given) && is.null(tm[["return_type"]])) {
-    return(invisible(NULL))
-  }
-  i <- match(TRUE, given)
-  r8_fail(
-    "s3_method_typed",
-    method = method,
-    package = package,
-    param = if (!is.na(i)) p[["names"]][[i]],
-    typed = !is.na(i) && typed[[i]]
-  )
-} # /R8::check_mapped_method
 
 
 # %% register_trait ----
@@ -1660,13 +1389,15 @@ keep_trait <- function(trait) {
 #'   `method` and `existing`.
 #' @param declared List: What `r8_new_trait()` or `r8_new_generic()` gives, the
 #'   methods in the same order.
+#' @param env Environment: Where the trait is declared, whose package records
+#'   the declaration for its load (`record_declaration()`).
 #'
 #' @return The trait object, which R keeps (`keep_trait()`), with its
 #'   declaration record.
 #'
 #' @keywords internal
 #' @noRd
-bind_trait <- function(methods, declared) {
+bind_trait <- function(methods, declared, env) {
   qname <- declared[["qname"]]
   generics <- list()
   defaults <- list()
@@ -1697,6 +1428,10 @@ bind_trait <- function(methods, declared) {
     class = "r8_trait"
   )
   keep_trait(trait)
+  record_declaration(
+    env,
+    list(kind = "trait", trait = trait, namespace = declared[["namespace"]])
+  )
   trait
 } # /R8::bind_trait
 
@@ -2456,42 +2191,6 @@ host_methods <- function(t, class, fns) {
   }
   adopted
 } # /R8::host_methods
-
-
-# %% with_record ----
-#' Register a trait and keep its declaration as a record
-#'
-#' @param trait A trait object holding its declaration as R lists.
-#' @param namespace Character: Its namespace.
-#'
-#' @return The trait object, holding its declaration record in place of the
-#'   lists.
-#'
-#' @keywords internal
-#' @noRd
-with_record <- function(trait, namespace) {
-  register_trait(trait, namespace)
-  t <- unclass(trait)
-  t[["record"]] <- r8_trait_record(t[["name"]])
-  t[["ir"]] <- NULL
-  structure(t, class = class(trait))
-} # /R8::with_record
-
-
-# %% registered_trait ----
-#' The trait of a name that the registry holds
-#'
-#' R's table also holds the traits that `begin_code()` set aside.
-#'
-#' @param qname Character: The qualified name.
-#'
-#' @return The trait object, or `NULL`.
-#'
-#' @keywords internal
-#' @noRd
-registered_trait <- function(qname) {
-  if (r8_trait_registered(qname)) .r8_traits[[qname]]
-} # /R8::registered_trait
 
 
 # %% trait_ir ----

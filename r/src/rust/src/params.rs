@@ -17,10 +17,10 @@ use extendr_ffi::{
 };
 use rtemis_r8::ir::build::{
     ArgSpec, Boundary, ConstantKind, DefaultSpec, DefaultValue, Observed, ParamSpec, ParamValue,
-    ParamsOf, TextSpec, TypeSpec, check_params, params,
+    ParamsOf, TextSpec, TypeSpec, check_params,
 };
 
-use crate::builders::{Raised, refused_call, type_kind, type_spec, type_value};
+use crate::builders::{Raised, refused_call, type_kind, type_spec};
 use crate::fieldtype::{deparse, symbol_name};
 use crate::reader::{entries, is_true, member, names_of, one_string};
 use crate::rview::{
@@ -922,40 +922,7 @@ pub(crate) fn specs_of(p: SEXP, type_of: fn(SEXP) -> TypeSpec) -> Vec<Spec> {
     out
 }
 
-/// The IR parameters of a generic, a trait method, or a typed function
-/// (`rtemis_r8::ir::build::params()`).
-///
-/// @param p An `r8_params`.
-/// @param dispatch Character: The names of the dispatched parameters.
-/// @param at Character: The path of the parameters in the declaration's IR,
-///   at which a problem of a parameter is reported.
-/// @param qname Character: The declaration that the refusal of a parameter
-///   names.
-/// @return List: The IR parameters in the order of the IR, or the refusal
-///   `declaration_failed` of the parameters that do not read (`r8_refused`).
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_params_ir(
-    p: Robj,
-    dispatch: crate::utf8::Utf8s,
-    at: &str,
-    qname: &str,
-) -> extendr_api::Result<Robj> {
-    let spec = specs_of(unsafe { p.get() }, type_value);
-    let dispatch: Vec<String> = dispatch.to_vec();
-    let snapshot = crate::declare::snapshot()?;
-    // The arguments are checked: a generic's by `ParamsOf::Method`.
-    let of = ParamsOf::Function;
-    match params(&spec, of, &dispatch, at, Observed::R, &*snapshot) {
-        Ok(built) => crate::irser::declarations_to_r(&built.params, &*snapshot)
-            .map_err(|e| extendr_api::Error::Other(e.to_string())),
-        Err(refusals) => Ok(refused_call(qname, &refusals, &Raised::new())),
-    }
-}
-
 extendr_module! {
     mod params;
     fn r8_read_params;
-    fn r8_params_ir;
 }

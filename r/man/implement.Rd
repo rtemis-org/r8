@@ -43,6 +43,8 @@ function and returns the value invisibly, and \code{format()} keeps its own
 text. The declaration states this in a message.
 \item Another S3 generic of base R or of an imported package, such as
 \code{summary} or \code{predict}: an S3 method for the qualified class of \code{Type}.
+\code{[} states no formals, so that its method states its own, such as
+\verb{function(x, i, ...)}.
 \item The functions through which R8 reads, changes, and compares values
 (\code{$}, \code{[[}, \code{@}, \code{as.list}, \verb{$<-}, \verb{[[<-}, \verb{[<-}, \verb{names<-},
 \verb{length<-}, \verb{dim<-}, \verb{levels<-}, \code{==}, \code{!=}), the comparison and other
