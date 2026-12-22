@@ -830,7 +830,7 @@ test_that("a raven read with a type_table() keeps the rules of the type", {
   expect_error(x$dbp <- 130L, class = "r8_value_error")
   expect_error(x$w <- -1, class = "r8_value_error")
   # A rule over an optional column that the file lacks is left, with a message.
-  f <- file_of("sbp,dbp", "120,80")
+  f <- file_of("sbp,dbp", "120,80", "130,85")
   expect_message(
     x <- r8read_table(f, type = t),
     "rules_dropped",

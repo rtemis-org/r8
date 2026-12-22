@@ -279,6 +279,11 @@ signal_seen <- function(env, what) {
     return(invisible())
   }
   text <- conditionMessage(cond)
+  # R's own error at a limit of `setTimeLimit()`, which R raises wherever the
+  # code that runs looks for an interrupt.
+  if (what == ".handleSimpleError" && text == "reached elapsed time limit") {
+    return(invisible())
+  }
   if (signal_recorded(cond)) {
     r8_signals$recorded <- c(utils::tail(r8_signals$recorded, 19L), text)
     return(invisible())
