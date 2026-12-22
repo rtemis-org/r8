@@ -9,7 +9,8 @@
 
 # By package, the external pointers to compiled functions that the closures
 # of its compiled methods hold (`register_compiled_method()`), cleared when the
-# package registers again or unloads (`clear_compiled_functions()`).
+# package has registered again (`end_load()`) or unloads
+# (`clear_compiled_functions()`).
 .r8_compiled_ptrs <- new.env(parent = emptyenv())
 
 # The packages whose `onUnload` hook clears their pointers.
@@ -74,6 +75,25 @@ r8register <- function(..., pkgname = NULL) {
   if (!isNamespace(ns)) {
     r8_fail("register_outside_onload")
   }
+  invisible(register_package(ns))
+} # /R8::r8register
+
+
+# %% register_package ----
+#' Register the declarations of a loaded package
+#'
+#' Registers the entries of the package's table and its compiled exports. A
+#' failure leaves what R8 held before (`fail_load()`).
+#'
+#' @param ns Environment: The package's namespace.
+#' @param warn Logical: Warn of what the registration changes for other
+#'   packages, and for the package's compiled code.
+#'
+#' @return Integer: The number of declarations registered.
+#'
+#' @keywords internal
+#' @noRd
+register_package <- function(ns, warn = TRUE) {
   pkg <- getNamespaceName(ns)
   table <- if (exists(".__r8__", envir = ns, inherits = FALSE)) {
     ns[[".__r8__"]]
@@ -83,20 +103,15 @@ r8register <- function(..., pkgname = NULL) {
   entries <- if (is.null(table)) list() else table[["entries"]]
   # The records were checked when the package was installed; they register
   # without the per-type check, and check_namespaces() checks every namespace
-  # the package owns whole. A failure restores the registry, the namespace
-  # claims included.
-  token <- r8_registry_save()
+  # the package owns whole.
+  load <- NULL
   done <- FALSE
-  # A failed registration also leaves no function bodies of the package.
   on.exit(
-    if (done) {
-      unwrap(r8_registry_release(token))
-    } else {
-      res <- r8_registry_restore(token)
-      r8_clear_functions(pkg)
-      unwrap(res)
+    if (!done && !is.null(load)) {
+      suspendInterrupts(fail_load(load))
     }
   )
+  suspendInterrupts(load <- begin_load(pkg))
   for (ns_name in unique(vapply(entries, function(e) e[["namespace"]], ""))) {
     claim_namespace(ns_name, pkg)
   }
@@ -130,11 +145,146 @@ r8register <- function(..., pkgname = NULL) {
   exports <- register_exports(pkg, entries)
   clear_variants()
   check_namespaces(pkg)
-  done <- TRUE
-  stale_elsewhere(pkg)
-  warn_changed_types(exports[["changed"]], pkg)
-  invisible(length(entries) + exports[["n"]])
-} # /R8::r8register
+  suspendInterrupts({
+    done <- TRUE
+    end_load(load)
+  })
+  if (warn) {
+    stale_elsewhere(pkg)
+    warn_changed_types(exports[["changed"]], pkg)
+  }
+  length(entries) + exports[["n"]]
+} # /R8::register_package
+
+
+# %% load_tables ----
+#' R's tables that a package's registration changes
+#'
+#' `.r8_unload_hooks` is absent, since R removes no hook that `setHook()` adds,
+#' and so are the caches, which are emptied (`fail_load()`).
+#'
+#' @return List of environments.
+#'
+#' @keywords internal
+#' @noRd
+load_tables <- function() {
+  list(
+    .r8_impls,
+    .r8_impl_of,
+    .r8_traits,
+    .r8_codecs,
+    .r8_compiled_methods,
+    .r8_compiled_ptrs
+  )
+} # /R8::load_tables
+
+
+# %% begin_load ----
+#' Begin a package's registration
+#'
+#' Copies the bindings of R's tables (`load_tables()`), and begins the load of
+#' the binding, which holds the registry and what the registration replaces of
+#' the package's compiled code (`r8_load_begin()`). The pointers of the
+#' package's earlier compiled methods leave their table uncleared, so that the
+#' table holds the pointers that the registration makes.
+#'
+#' @param pkg Character: The package.
+#'
+#' @return List, for `end_load()` or `fail_load()`: `package`; `tables`, the
+#'   copies; `ptrs`, the earlier pointers; and `token`, the binding's.
+#'
+#' @keywords internal
+#' @noRd
+begin_load <- function(pkg) {
+  load <- list(
+    package = pkg,
+    tables = lapply(load_tables(), as.list, all.names = TRUE),
+    ptrs = .r8_compiled_ptrs[[pkg]],
+    token = r8_load_begin(pkg)
+  )
+  if (!is.null(load[["ptrs"]])) {
+    rm(list = pkg, envir = .r8_compiled_ptrs)
+  }
+  load
+} # /R8::begin_load
+
+
+# %% end_load ----
+#' End a package's registration that succeeded
+#'
+#' Clears the pointers of the package's earlier compiled methods, unless
+#' another registration of the package is open, which may bring them back.
+#'
+#' @param load List: What `begin_load()` returned.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+end_load <- function(load) {
+  if (unwrap(r8_load_end(load[["token"]]))) {
+    r8_clear_external_ptrs(as.list(load[["ptrs"]]))
+  }
+  invisible(NULL)
+} # /R8::end_load
+
+
+# %% fail_load ----
+#' End a package's registration that failed
+#'
+#' Brings back the registry, R's tables, and the compiled functions, codecs,
+#' and bodies of the package's earlier registration, and clears the pointers
+#' that the registration made, so that a closure kept from it raises an error.
+#' The packages that registered while it ran, such as one that it loaded, are
+#' registered again, since the registry returns to the state before them.
+#'
+#' @param load List: What `begin_load()` returned.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+fail_load <- function(load) {
+  ended <- unwrap(r8_load_fail(load[["token"]]))
+  for (p in c(load[["package"]], ended)) {
+    r8_clear_external_ptrs(as.list(.r8_compiled_ptrs[[p]]))
+  }
+  tables <- load_tables()
+  for (i in seq_along(tables)) {
+    rm(list = ls(tables[[i]], all.names = TRUE), envir = tables[[i]])
+    held <- load[["tables"]][[i]]
+    # list2env() refuses a list without names, as an empty table's copy is.
+    if (length(held) > 0L) {
+      list2env(held, envir = tables[[i]])
+    }
+  }
+  clear_variants()
+  clear_dispatch()
+  register_again(ended)
+} # /R8::fail_load
+
+
+# %% register_again ----
+#' Register packages again, in order
+#'
+#' @param packages Character: The packages; one whose own load failed after it
+#'   registered is not loaded, and stays unregistered.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+register_again <- function(packages) {
+  if (length(packages) == 0L) {
+    return(invisible(NULL))
+  }
+  # An error of the first package leaves the others registered.
+  on.exit(register_again(packages[-1L]))
+  if (isNamespaceLoaded(packages[[1L]])) {
+    register_package(asNamespace(packages[[1L]]), warn = FALSE)
+  }
+  invisible(NULL)
+} # /R8::register_again
 
 
 # %% check_namespaces ----
@@ -230,7 +380,8 @@ register_exports <- function(pkg, entries = list()) {
     if (!isTRUE(e[["rust"]])) e[["name"]]
   })))
   # The bodies of an earlier registration go before the checks, so that a
-  # registration that fails, or a package without exports, keeps none.
+  # package without exports keeps none; the open load holds them until it ends,
+  # and brings them back when it fails.
   r8_clear_functions(pkg)
   # R_GetCCallable() raises an error for a package that registered no
   # exports.
@@ -269,9 +420,7 @@ register_exports <- function(pkg, entries = list()) {
   for (n in fns[["codecs"]]) {
     assign(n, pkg, envir = .r8_codecs)
   }
-  clear_compiled_functions(pkg)
-  # The function bodies replace those of an earlier registration, which
-  # clear_compiled_functions() removed.
+  clear_dispatch()
   r8_register_functions(ptr, pkg, namespace)
   if (is.null(.r8_unload_hooks[[pkg]])) {
     setHook(
@@ -421,9 +570,8 @@ file_exports_name <- function(pkg, name) {
 # %% clear_compiled_functions ----
 #' Clear the pointers to a package's compiled functions
 #'
-#' A closure that still holds one, after the package's library unloads or
-#' the package registers again, raises an error when called, and so does a
-#' function whose body is in Rust.
+#' A closure that still holds one after the package's library unloads raises
+#' an error when called, and so does a function whose body is in Rust.
 #'
 #' @param pkg Character: The package.
 #'
