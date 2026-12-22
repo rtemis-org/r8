@@ -1458,12 +1458,12 @@ test_that("a message shows the styles of its parts where R8's messages show styl
   line <- r8_message_line(
     at,
     text,
-    "R8io::read_table",
+    "R8::read_table",
     list(theme = NULL, depth = "256")
   )
   expect_identical(
     strip(line),
-    r8_message_line(at, text, "R8io::read_table", NULL)
+    r8_message_line(at, text, "R8::read_table", NULL)
   )
   expect_match(line, "^\033\\[38;5;[0-9]+m2026-12-10 10:00:00\033\\[0m ")
   # A setting that R8 refuses leaves the message plain, and the condition

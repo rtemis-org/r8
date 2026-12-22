@@ -117,7 +117,7 @@ fn a_read_above_the_limit_is_refused() {
     let s = specs(&[Kind::Infer, Kind::Infer]);
     let mut m = ReadMemory::new(
         MemoryLimit::Bytes(20),
-        "R8io::read_table",
+        "R8::read_table",
         "a/x.csv",
         Source::File,
     );
@@ -155,7 +155,7 @@ fn a_refused_allocation_ends_the_read() {
     assert!(read.columns.is_empty());
     let m = ReadMemory::new(
         MemoryLimit::Available,
-        "R8io::read_table",
+        "R8::read_table",
         "x.csv",
         Source::File,
     );
@@ -186,7 +186,7 @@ mod parquet {
         let s = vec![ColumnSpec::new(Kind::Infer); p.header().len()];
         let mut m = ReadMemory::new(
             MemoryLimit::Bytes(1),
-            "R8io::read_table",
+            "R8::read_table",
             "f.parquet",
             Source::File,
         );
@@ -205,7 +205,7 @@ mod parquet {
         );
         let mut m = ReadMemory::new(
             MemoryLimit::Unlimited,
-            "R8io::read_table",
+            "R8::read_table",
             "f.parquet",
             Source::File,
         );

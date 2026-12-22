@@ -180,7 +180,7 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
   file,
   ...,
   key = FALSE,
-  caller = "R8io::write_table"
+  caller = "R8::write_table"
 ) {
   if (...length() > 0L) {
     .refuse_dots(...)

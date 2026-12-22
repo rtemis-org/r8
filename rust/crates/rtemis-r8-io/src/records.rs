@@ -482,7 +482,7 @@ impl Refusal for IoRefusal {
                 use rtemis_r8::diagnostic::call::{call, reference};
                 vec![Suggestion::call(
                     call(
-                        "R8io::read_table",
+                        "R8::read_table",
                         &[
                             ("file", reference("file")),
                             (argument.as_str(), reference(argument)),
@@ -1116,7 +1116,7 @@ mod tests {
         ));
         let mut memory = crate::memory::ReadMemory::new(
             rtemis_r8::memory::MemoryLimit::Bytes(10),
-            "R8io::read_table",
+            "R8::read_table",
             "f.csv",
             crate::memory::Source::File,
         );

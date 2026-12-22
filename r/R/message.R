@@ -28,7 +28,7 @@
 #' @param x List or Character: The record of a progress line, as R8's
 #'   function gives it, or the lines of a text, which the caller words.
 #' @param caller Character: The qualified name of the function that writes it,
-#'   such as `"R8io::read_table"`, which the line writes as R names it,
+#'   such as `"R8::read_table"`, which the line writes as R names it,
 #'   `r8read_table`.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -39,7 +39,7 @@
 #' @return `NULL`, invisibly.
 #'
 #' @examples
-#' .message("2 columns read.", "R8io::read_table")
+#' .message("2 columns read.", "R8::read_table")
 #'
 #' @keywords internal
 #' @export

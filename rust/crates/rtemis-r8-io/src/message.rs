@@ -577,7 +577,7 @@ pub fn inference_report(
     unread: &[UnreadRow],
 ) -> Vec<String> {
     let mut out = vec![format!(
-        "<R8io::InferenceReport> {}, {}",
+        "<R8::InferenceReport> {}, {}",
         pluralize(rows, "row", "rows"),
         pluralize(columns.len() as u64, "column", "columns")
     )];

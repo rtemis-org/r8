@@ -130,10 +130,10 @@ test_that("a large key is a record that the writer raises, printed once in a com
     data.frame(label = factor(labels, levels = labels)),
     types = list(label = type_factor_open())
   )
-  k <- .descriptor(x, "v.parquet", key = TRUE, caller = "R8io::write_table")
+  k <- .descriptor(x, "v.parquet", key = TRUE, caller = "R8::write_table")
   record <- k[["message"]]
   expect_identical(record[["code"]], "descriptor_large")
-  expect_identical(record[["function_name"]], "R8io::write_table")
+  expect_identical(record[["function_name"]], "R8::write_table")
   expect_identical(
     record[["suggestions"]][[1L]][["text"]],
     paste0(

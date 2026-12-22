@@ -1,5 +1,5 @@
-# test-101-read.R
-# ::R8.io::
+# test-811-read.R
+# ::R8::
 # 2026- EDG rtemis.org
 
 # r8read_table(): what is read, what is inferred, and what is refused. The tests of
@@ -64,11 +64,11 @@ test_that("a raven of a read stores the types of its vectors and no other", {
   x <- r8read_table(f, verbosity = 0L)
   # A raven of the same vectors has the same metadata: each column of R's own
   # type stores no type, and the date-time stores its unset zone.
-  same <- do.call(R8::Raven, as.list(x))
+  same <- do.call(Raven, as.list(x))
   expect_identical(serialize(x, NULL), serialize(same, NULL))
-  expect_identical(R8::r8hash(x), R8::r8hash(same))
+  expect_identical(r8hash(x), r8hash(same))
   expect_identical(
-    R8::r8columns(x)$type,
+    r8columns(x)$type,
     c(
       "optional integer",
       "optional double [-Inf, Inf] or NaN",
@@ -104,9 +104,9 @@ test_that("a read writes one message of the file, the value, and its size", {
     paste0(" Read ", name, " as a raven: 3 rows x 2 columns. [r8read_table]\n")
   ))
   # With a table type, the value is of the type, by its qualified name.
-  Lab <- R8::new_table_type(
+  Lab <- new_table_type(
     "Lab",
-    columns = list(id = R8::type_integer(), lab = R8::type_double())
+    columns = list(id = type_integer(), lab = type_double())
   )
   m <- messages_of(r8read_table(
     f,
@@ -124,8 +124,8 @@ test_that("a read writes one message of the file, the value, and its size", {
     )
   ))
   # A type_table() gives a raven; a column of original texts is a column of it.
-  open <- R8::type_table(
-    columns = list(id = R8::type_integer(), lab = R8::type_double()),
+  open <- type_table(
+    columns = list(id = type_integer(), lab = type_double()),
     open = TRUE
   )
   m <- messages_of(r8read_table(
@@ -138,7 +138,7 @@ test_that("a read writes one message of the file, the value, and its size", {
   # A Parquet file, by its name.
   p <- tempfile(fileext = ".parquet")
   on.exit(unlink(p), add = TRUE)
-  r8write_table(R8::Raven(id = 1:3, lab = c(0.4, 0.05, 12)), p, verbosity = 0L)
+  r8write_table(Raven(id = 1:3, lab = c(0.4, 0.05, 12)), p, verbosity = 0L)
   m <- messages_of(r8read_table(p))
   expect_true(endsWith(
     m,
@@ -162,7 +162,7 @@ test_that("a read writes one message of the file, the value, and its size", {
   expect_length(seen, 1L)
   expect_identical(seen[[1L]][["level"]], "info")
   expect_identical(seen[[1L]][["phase"]], "end")
-  expect_identical(seen[[1L]][["caller"]], "R8io::read_table")
+  expect_identical(seen[[1L]][["caller"]], "R8::read_table")
   expect_identical(
     seen[[1L]][["text"]],
     paste0("Read ", name, " as a raven: 3 rows x 2 columns.")
@@ -192,8 +192,8 @@ test_that("a read names its file as the call gave it", {
   on.exit(setwd(old), add = TRUE)
   writeLines(c("id,lab", "1,0.4", "2,<0.1"), "a/x.csv")
   writeLines(c("id,lab", "1,0.4", "2,0.1"), "b/x.csv")
-  r8write_table(R8::Raven(id = 1:2), "a/x.parquet", verbosity = 0L)
-  r8write_table(R8::Raven(id = 1:2), "b/x.parquet", verbosity = 0L)
+  r8write_table(Raven(id = 1:2), "a/x.parquet", verbosity = 0L)
+  r8write_table(Raven(id = 1:2), "b/x.parquet", verbosity = 0L)
   # The message of `expr`, muffled.
   message_of <- function(expr) {
     text <- NULL
@@ -225,9 +225,9 @@ test_that("a read names its file as the call gave it", {
     fixed = TRUE
   )
   # A refusal of the read, and the report of the check.
-  Lab <- R8::new_table_type(
+  Lab <- new_table_type(
     "Lab",
-    columns = list(id = R8::type_integer(), lab = R8::type_double())
+    columns = list(id = type_integer(), lab = type_double())
   )
   refuses(
     r8read_table("a/x.csv", type = Lab, verbosity = 0L),
@@ -256,9 +256,9 @@ test_that("a file is read as a declared type", {
   expect_identical(x$stage, factor("I", c("I", "II")))
   expect_identical(x$lab, 1.5)
   # A declared number reads a text that inference leaves as it is.
-  T2 <- R8::new_table_type(
+  T2 <- new_table_type(
     "T2",
-    columns = list(a = R8::type_double(), b = R8::type_integer())
+    columns = list(a = type_double(), b = type_integer())
   )
   x <- r8read_table(
     file_of("a,b", "007,+5", "1e2,40.0"),
@@ -267,9 +267,9 @@ test_that("a file is read as a declared type", {
   )
   expect_identical(as.list(x), list(a = c(7, 100), b = c(5L, 40L)))
   # The other columns of an open type are inferred.
-  T3 <- R8::new_table_type(
+  T3 <- new_table_type(
     "T3",
-    columns = list(a = R8::type_character()),
+    columns = list(a = type_character()),
     open = TRUE
   )
   x <- r8read_table(file_of("a,b", "1,2"), type = T3, verbosity = 0L)
@@ -286,15 +286,15 @@ test_that("a file is read as a declared type", {
   # A type_table() gives a raven that satisfies it.
   x <- r8read_table(
     f,
-    type = R8::type_table(columns = list(lab = R8::type_double()), open = TRUE),
+    type = type_table(columns = list(lab = type_double()), open = TRUE),
     verbosity = 0L
   )
-  expect_true(inherits(x, R8::Raven))
+  expect_true(inherits(x, Raven))
   expect_error(
     r8read_table(
       f,
-      type = R8::type_table(
-        columns = list(age = R8::type_double(max = 5)),
+      type = type_table(
+        columns = list(age = type_double(max = 5)),
         open = TRUE
       )
     ),
@@ -305,7 +305,7 @@ test_that("a file is read as a declared type", {
     class = "r8_error_value_problems"
   )
   # A factor of open levels has those of its cells, in code-point order.
-  T4 <- R8::new_table_type("T4", columns = list(g = R8::type_factor_open()))
+  T4 <- new_table_type("T4", columns = list(g = type_factor_open()))
   expect_identical(
     levels(
       r8read_table(file_of("g", "b", "a", "B"), type = T4, verbosity = 0L)$g
@@ -315,13 +315,13 @@ test_that("a file is read as a declared type", {
 })
 
 test_that("a declared date-time column holds the zone of its type, and an open factor its flag", {
-  T <- R8::new_table_type(
+  T <- new_table_type(
     "Zoned",
     columns = list(
-      tokyo = R8::type_posixct(zone = "Asia/Tokyo"),
-      unset = R8::type_posixct(),
-      open = R8::type_posixct_open(),
-      grade = R8::type_factor_open(ordered = TRUE)
+      tokyo = type_posixct(zone = "Asia/Tokyo"),
+      unset = type_posixct(),
+      open = type_posixct_open(),
+      grade = type_factor_open(ordered = TRUE)
     )
   )
   f <- file_of(
@@ -361,7 +361,7 @@ test_that("texts that do not read are listed once, with the call that converts t
     "Suggestion: r8check_file(f, T) gives a report",
     fixed = TRUE
   )
-  expect_true(inherits(e[["report"]], "R8io::FileReport"))
+  expect_true(inherits(e[["report"]], "R8::FileReport"))
   codes <- list(
     seen = c("2024-02-30" = as.Date("2024-03-01")),
     stage = c("III" = "II"),
@@ -488,11 +488,11 @@ test_that("missing cells are the texts that are given", {
   )
   expect_identical(r8read_table(g, verbosity = 0L)$s, rep(NA, 4L))
   refuses(r8read_table(g, na_quoted = NA), "TRUE or FALSE", "r8_argument_error")
-  T <- R8::new_table_type(
+  T <- new_table_type(
     "M",
     columns = list(
-      a = R8::type_integer(),
-      s = R8::type_character(na = TRUE)
+      a = type_integer(),
+      s = type_character(na = TRUE)
     )
   )
   expect_error(
@@ -613,7 +613,7 @@ test_that("the format is the name's, or the argument's", {
   argument("`encoding` fails its declared type.", "x.csv", encoding = "utf8")
   argument("`file` fails its declared type.", c("a", "b"))
   argument("not a table type", "x.csv", type = 1)
-  argument("not a table type", "x.csv", type = R8::type_vec(R8::type_double()))
+  argument("not a table type", "x.csv", type = type_vec(type_double()))
   refuses(r8read_table("no-such.csv"), "is not a file", "r8_file_error")
 })
 
@@ -648,7 +648,7 @@ test_that("a date-time reads without seconds and with offsets of two and four di
 })
 
 test_that("a declared double refuses a whole number that it does not hold exactly", {
-  T <- R8::new_table_type("D", columns = list(x = R8::type_double()))
+  T <- new_table_type("D", columns = list(x = type_double()))
   f <- file_of("x", "1152921504606846976", "0.1")
   expect_identical(r8read_table(f, type = T, verbosity = 0L)$x, c(2^60, 0.1))
   refuses(
@@ -677,7 +677,7 @@ test_that("the factors of limits keep a value on its side of the limit", {
   for (above in c(0, 0.5, Inf)) {
     refuses(limits(above = above), "`above` [")
   }
-  T <- R8::new_table_type("Temps", columns = list(t = R8::type_double()))
+  T <- new_table_type("Temps", columns = list(t = type_double()))
   f <- file_of("t", "<5", ">1000", "2")
   expect_identical(
     r8read_table(
@@ -691,7 +691,7 @@ test_that("the factors of limits keep a value on its side of the limit", {
 })
 
 test_that("a limit of a negative number does not read, and the message and the report give the reason", {
-  T <- R8::new_table_type("Temps", columns = list(t = R8::type_double()))
+  T <- new_table_type("Temps", columns = list(t = type_double()))
   f <- file_of("t", "<-5", "<0", "3")
   reason <- "A limit of a negative number does not read, since a factor other than 1 moves its value across the limit: <-5 times 0.5 is -2.5."
   e <- refuses(r8read_table(f, type = T, limits = limits(below = 0.5)), reason)
@@ -720,9 +720,9 @@ test_that("an inferred column of doubles reads NaN and the infinite values", {
   rep <- r8infer(raw)
   same_type(
     rep$types$x,
-    R8::type_double(infinite = TRUE, nan = TRUE, na = TRUE)
+    type_double(infinite = TRUE, nan = TRUE, na = TRUE)
   )
-  same_type(rep$types$y, R8::type_double(infinite = TRUE))
+  same_type(rep$types$y, type_double(infinite = TRUE))
   expect_identical(
     rep$columns$type[[1L]],
     "optional double [-Inf, Inf] or NaN"
@@ -734,16 +734,16 @@ test_that("an inferred column of doubles reads NaN and the infinite values", {
   # A column of finite doubles states the finite type.
   same_type(
     r8infer(data.frame(z = as.character(c(1.5, 2:11))))$types$z,
-    R8::type_double()
+    type_double()
   )
 })
 
 test_that("a factor keeps its ordered flag, and a factor of no levels is refused", {
   # A declared factor and an open one read with the ordered flag of the type.
-  t <- R8::type_table(
+  t <- type_table(
     columns = list(
-      g = R8::type_factor(c("lo", "hi"), ordered = TRUE),
-      h = R8::type_factor_open(ordered = TRUE)
+      g = type_factor(c("lo", "hi"), ordered = TRUE),
+      h = type_factor_open(ordered = TRUE)
     )
   )
   x <- r8read_table(file_of("g,h", "hi,b", "lo,a"), type = t, verbosity = 0L)
@@ -756,7 +756,7 @@ test_that("a factor keeps its ordered flag, and a factor of no levels is refused
     n = c("1", "2")
   )
   rep <- r8infer(raw)
-  same_type(rep$types$g, R8::type_factor(c("lo", "hi"), ordered = TRUE))
+  same_type(rep$types$g, type_factor(c("lo", "hi"), ordered = TRUE))
   expect_identical(r8set_types(raw, types = rep$types)$g, raw$g)
   # A factor of no levels admits no value: a column of a table in memory, and an
   # open factor whose cells are all missing.
@@ -769,11 +769,11 @@ test_that("a factor keeps its ordered flag, and a factor of no levels is refused
     fixed = TRUE
   )
   expect_error(
-    r8set_types(none, types = list(f = R8::type_factor_open())),
+    r8set_types(none, types = list(f = type_factor_open())),
     class = "r8_error_factor_no_levels"
   )
-  open <- R8::type_table(
-    columns = list(f = R8::type_factor_open(na = TRUE))
+  open <- type_table(
+    columns = list(f = type_factor_open(na = TRUE))
   )
   expect_error(
     r8read_table(file_of("f,n", ",1", ",2"), type = open, verbosity = 0L),
@@ -787,7 +787,7 @@ test_that("a date-time keeps its zone, and the report states it", {
   rep <- r8infer(raw)
   same_type(
     rep$types$at,
-    R8::type_posixct(zone = "Europe/Paris", na = TRUE)
+    type_posixct(zone = "Europe/Paris", na = TRUE)
   )
   expect_identical(r8set_types(raw, types = rep$types)$at, at)
   # An inferred column of instants of a file, and of texts in memory, is unset
@@ -796,35 +796,35 @@ test_that("a date-time keeps its zone, and the report states it", {
   x <- r8read_table(file_of("at", "2026-03-01T08:00:00Z"), verbosity = 0L)
   expect_identical(attr(x$at, "tzone"), "")
   rep <- r8infer(data.frame(at = rep("2026-03-01T08:00:00Z", 10L)))
-  same_type(rep$types$at, R8::type_posixct())
+  same_type(rep$types$at, type_posixct())
   rep <- r8infer(
     data.frame(at = rep("2026-03-01 08:00", 10L)),
     time_zone = "Asia/Tokyo"
   )
-  same_type(rep$types$at, R8::type_posixct(zone = "Asia/Tokyo"))
+  same_type(rep$types$at, type_posixct(zone = "Asia/Tokyo"))
 })
 
 test_that("r8set_types() stores the types of the columns it names", {
   raw <- data.frame(n = c("1", "2"), s = c("a", "b"))
-  types <- list(n = R8::type_integer(min = 0L))
+  types <- list(n = type_integer(min = 0L))
   x <- r8set_types(raw, types = types)
-  cols <- R8::r8columns(x)
+  cols <- r8columns(x)
   expect_identical(cols$type[cols$name == "n"], "integer [0, Inf)")
-  t <- R8::type_table(columns = types, open = TRUE)
+  t <- type_table(columns = types, open = TRUE)
   y <- r8read_table(file_of("n,s", "1,a", "2,b"), type = t, verbosity = 0L)
-  cols <- R8::r8columns(y)
+  cols <- r8columns(y)
   expect_identical(cols$type[cols$name == "n"], "integer [0, Inf)")
 })
 
 test_that("a read and r8set_types() give each column the facts that its column states", {
   facts <- function(x) {
-    cols <- R8::r8columns(x)
+    cols <- r8columns(x)
     cols[order(cols$name), c("name", "unit", "description")]
   }
-  t <- R8::type_table(
+  t <- type_table(
     columns = list(
-      dose = R8::column(R8::type_double(), unit = "mg", description = "Dose."),
-      n = R8::type_integer()
+      dose = column(type_double(), unit = "mg", description = "Dose."),
+      n = type_integer()
     ),
     open = TRUE
   )
@@ -832,18 +832,18 @@ test_that("a read and r8set_types() give each column the facts that its column s
   expect_identical(facts(x)$unit, c("mg", NA, NA))
   expect_identical(facts(x)$description, c("Dose.", NA, NA))
   # A column that the file lacks has none.
-  t2 <- R8::type_table(
+  t2 <- type_table(
     columns = list(
-      n = R8::type_integer(),
-      w = R8::column(
-        R8::type_double(na = TRUE),
+      n = type_integer(),
+      w = column(
+        type_double(na = TRUE),
         unit = "kg",
         required = FALSE
       )
     )
   )
   expect_identical(
-    R8::r8columns(r8read_table(
+    r8columns(r8read_table(
       file_of("n", "1"),
       type = t2,
       verbosity = 0L
@@ -851,30 +851,30 @@ test_that("a read and r8set_types() give each column the facts that its column s
     NA_character_
   )
   # The schema of a raven reads its file back with its units.
-  r <- R8::r8set(
-    R8::Raven(age = c(40L, 52L), sbp = c(120, NA)),
+  r <- r8set(
+    Raven(age = c(40L, 52L), sbp = c(120, NA)),
     unit = c(age = "year", sbp = "mmHg")
   )
   f <- tempfile(fileext = ".csv")
   on.exit(unlink(f), add = TRUE)
   r8write_table(r, f, verbosity = 0L)
-  back <- r8read_table(f, type = R8::r8schema(r), verbosity = 0L)
-  expect_identical(R8::r8columns(back)$unit, c("year", "mmHg"))
+  back <- r8read_table(f, type = r8schema(r), verbosity = 0L)
+  expect_identical(r8columns(back)$unit, c("year", "mmHg"))
   # r8set_types() keeps the facts of each column, and a column() of `types`
   # gives its own.
   y <- r8set_types(
-    R8::r8set(
-      R8::Raven(dose = c("1.5", "2"), n = c("1", "2")),
+    r8set(
+      Raven(dose = c("1.5", "2"), n = c("1", "2")),
       unit = c(dose = "g", n = "count"),
       description = c(n = "Doses.")
     ),
     types = list(
-      dose = R8::column(R8::type_double(), unit = "mg"),
-      n = R8::type_integer()
+      dose = column(type_double(), unit = "mg"),
+      n = type_integer()
     ),
     verbosity = 0L
   )
-  expect_identical(R8::r8columns(y)$unit, c("mg", "count"))
-  expect_identical(R8::r8columns(y)$description, c(NA, "Doses."))
+  expect_identical(r8columns(y)$unit, c("mg", "count"))
+  expect_identical(r8columns(y)$description, c(NA, "Doses."))
   expect_identical(y$dose, c(1.5, 2))
 })

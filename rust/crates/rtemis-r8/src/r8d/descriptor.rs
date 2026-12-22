@@ -123,7 +123,7 @@ pub fn read_without_descriptor() -> crate::diagnostic::Suggestion {
     use crate::diagnostic::call::{call, reference};
     crate::diagnostic::Suggestion::call(
         call(
-            "R8io::read_table",
+            "R8::read_table",
             &[
                 ("file", reference("file")),
                 (
@@ -211,7 +211,7 @@ impl crate::diagnostic::Refusal for TypeRefused<'_> {
         use crate::diagnostic::call::{call, reference};
         vec![
             Suggestion::call(
-                call("R8io::read_table", &[("file", reference("file"))]),
+                call("R8::read_table", &[("file", reference("file"))]),
                 format!(
                     "reads the file by its descriptor, as a value of `{}`",
                     self.described
@@ -219,7 +219,7 @@ impl crate::diagnostic::Refusal for TypeRefused<'_> {
             ),
             Suggestion::call(
                 call(
-                    "R8io::read_table",
+                    "R8::read_table",
                     &[
                         ("file", reference("file")),
                         ("type", reference("type")),
@@ -1190,7 +1190,7 @@ mod tests {
     #[test]
     fn a_large_key_is_stated_with_the_levels_that_make_it_large() {
         use crate::problem::r::RSyntax;
-        let w = "R8io::write_table";
+        let w = "R8::write_table";
         let text = |size, levels: &[(String, u64)]| {
             key_diagnostic("v.parquet", w, size, levels).map(|d| d.render(&RSyntax))
         };
@@ -1229,14 +1229,14 @@ mod tests {
     fn the_counted_writes_of_a_large_key_are_one_summary() {
         use crate::problem::r::RSyntax;
         assert_eq!(descriptor_large_repeated(&[], &RSyntax), None);
-        let d = descriptor_large_repeated(&[("R8io::write_table".into(), 3)], &RSyntax).unwrap();
+        let d = descriptor_large_repeated(&[("R8::write_table".into(), 3)], &RSyntax).unwrap();
         assert_eq!(
             d.render(&RSyntax),
             "`r8write_table()` wrote a descriptor of 1 MB or more into the key `r8` of a Parquet file in 3 further calls. [descriptor_large_repeated]"
         );
-        assert_eq!(d.function.as_deref(), Some("R8io::write_table"));
+        assert_eq!(d.function.as_deref(), Some("R8::write_table"));
         let d = descriptor_large_repeated(
-            &[("R8io::write_table".into(), 2), ("R8::write".into(), 1)],
+            &[("R8::write_table".into(), 2), ("R8::write".into(), 1)],
             &RSyntax,
         )
         .unwrap();

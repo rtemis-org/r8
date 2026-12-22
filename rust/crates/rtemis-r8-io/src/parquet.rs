@@ -271,7 +271,7 @@ impl Parquet {
     /// Where `specs` has another length than the header.
     pub fn read(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, ParquetError> {
         let mut memory =
-            ReadMemory::new(MemoryLimit::Unlimited, "R8io::read_table", "", Source::File);
+            ReadMemory::new(MemoryLimit::Unlimited, "R8::read_table", "", Source::File);
         self.read_within(specs, options, &mut memory)
     }
 

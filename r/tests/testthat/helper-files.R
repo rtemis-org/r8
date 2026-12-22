@@ -1,5 +1,5 @@
 # helper-files.R
-# ::R8.io::
+# ::R8::
 # 2026- EDG rtemis.org
 
 # A file of lines, removed with the test.
@@ -13,16 +13,16 @@ file_of <- function(..., ext = ".csv", env = parent.frame()) {
 }
 
 labs_type <- function() {
-  R8::new_table_type(
+  new_table_type(
     "Labs",
     columns = list(
-      mrn = R8::column(R8::type_character(), unique = TRUE),
-      age = R8::type_integer(min = 0L, max = 120L),
-      seen = R8::type_date(na = TRUE),
-      stage = R8::type_factor(c("I", "II")),
-      lab = R8::type_double(min = 0)
+      mrn = column(type_character(), unique = TRUE),
+      age = type_integer(min = 0L, max = 120L),
+      seen = type_date(na = TRUE),
+      stage = type_factor(c("I", "II")),
+      lab = type_double(min = 0)
     ),
-    rules = list(young = R8::rule(age < 100))
+    rules = list(young = rule(age < 100))
   )
 }
 

@@ -1,5 +1,5 @@
-# test-105-smart.R
-# ::R8.io::
+# test-815-smart.R
+# ::R8::
 # 2026- EDG rtemis.org
 
 # `"smart"`: types decided from samples, the texts that do not fit, limits, and
@@ -46,7 +46,7 @@ test_that("a smart read decides each column's type and writes a message", {
   op <- options(r8.progress = list(message = function(event) seen <<- event))
   on.exit(options(op), add = TRUE)
   r8read_table(f, infer_types = "smart", limits = limits(below = 0.5))
-  expect_identical(seen[["caller"]], "R8io::read_table")
+  expect_identical(seen[["caller"]], "R8::read_table")
   expect_match(
     seen[["text"]],
     "^Read [^ ]+ as a raven: 40 rows x 6 columns\\.\n  text: `id` and `sex`; integer: `age`"
@@ -112,8 +112,8 @@ test_that("a text with a digit that does not fit stops the read", {
 
 test_that("limits apply to a declared column of numbers", {
   f <- file_of("crp,site", "1.2,A", "<0.3,B", ">50,A")
-  T <- R8::type_table(
-    columns = list(crp = R8::type_double(), site = R8::type_character())
+  T <- type_table(
+    columns = list(crp = type_double(), site = type_character())
   )
   x <- r8read_table(
     f,
@@ -164,7 +164,7 @@ test_that("an inferred column of few values is categorical where the call asks",
 
 test_that("a check of a file reports each column's type and the replaced texts", {
   f <- labs_smart()
-  T <- R8::type_table(columns = list(age = R8::type_integer()), open = TRUE)
+  T <- type_table(columns = list(age = type_integer()), open = TRUE)
   rep <- r8check_file(f, T, infer_types = "smart", limits = limits(below = 0.5))
   columns <- as.list(rep$columns)
   expect_identical(
@@ -185,7 +185,7 @@ test_that("a check of a file reports each column's type and the replaced texts",
 test_that("r8infer() gives the types of a table in memory and what they rest on", {
   raw <- r8read_table(labs_smart(), infer_types = "none", verbosity = 0L)
   rep <- r8infer(raw, categorical_text_max_levels = 4L)
-  expect_s3_class(rep, "R8io::InferenceReport")
+  expect_s3_class(rep, "R8::InferenceReport")
   expect_identical(rep$rows, 40L)
   expect_identical(names(rep$types), names(raw))
   expect_identical(format(rep$types$glucose), "<r8 field type> optional double")
@@ -231,7 +231,7 @@ test_that("a column of text of a table in memory reads as a file's column of the
   )
   # Under "smart", fewer than 10 cells read as "strict" reads them.
   few <- r8infer(data.frame(b = c("1", "2")))
-  same_type(few$types$b, R8::type_integer())
+  same_type(few$types$b, type_integer())
   expect_identical(as.list(few$columns)$type_basis, "few cells")
   # r8set_types() converts the columns and names them with their types.
   seen <- NULL
@@ -241,29 +241,29 @@ test_that("a column of text of a table in memory reads as a file's column of the
   expect_identical(out$n, c(1L, 2L, NA))
   expect_identical(out$zip, c("00123", "2", NA))
   expect_identical(out$none, c(NA_character_, NA_character_, NA_character_))
-  expect_identical(seen[["caller"]], "R8io::set_types")
+  expect_identical(seen[["caller"]], "R8::set_types")
   expect_identical(
     seen[["text"]],
     "raw: 3 rows. integer: `n`; double: `x`; date: `day`; text: `zip`, `mixed`, and `none`."
   )
 })
 
-test_that("r8infer() and r8set_types() take a value of type_dyn(R8::Tabular)", {
+test_that("r8infer() and r8set_types() take a value of type_dyn(Tabular)", {
   # A table of R8 reads as a data frame does.
   df <- data.frame(a = c("1", "2"), b = c("x", "y"))
   expect_identical(
-    as.list(r8infer(R8::r8to_raven(df))$columns),
+    as.list(r8infer(r8to_raven(df))$columns),
     as.list(r8infer(df)$columns)
   )
   expect_identical(
     as.list(r8set_types(
-      R8::r8to_raven(df),
-      types = list(a = R8::type_integer()),
+      r8to_raven(df),
+      types = list(a = type_integer()),
       verbosity = 0L
     )),
     as.list(r8set_types(
       df,
-      types = list(a = R8::type_integer()),
+      types = list(a = type_integer()),
       verbosity = 0L
     ))
   )
@@ -282,7 +282,7 @@ test_that("r8infer() and r8set_types() take a value of type_dyn(R8::Tabular)", {
     )
   )
   expect_error(
-    r8set_types(list(a = "1"), types = list(a = R8::type_integer())),
+    r8set_types(list(a = "1"), types = list(a = type_integer())),
     class = "r8_error_not_tabular"
   )
   refuses(
@@ -331,7 +331,7 @@ test_that("r8set_types() converts columns by their types, or infers them", {
   # A type pins one column; the other texts are inferred.
   z <- r8set_types(
     raw,
-    types = list(age = R8::type_character()),
+    types = list(age = type_character()),
     infer_types = "smart",
     limits = limits(below = 0.5),
     verbosity = 0L
@@ -339,21 +339,21 @@ test_that("r8set_types() converts columns by their types, or infers them", {
   expect_type(z$age, "character")
   expect_type(z$glucose, "double")
   # The other columns stay as they are, and a type's constraints are checked.
-  w <- r8set_types(raw, types = list(age = R8::type_integer()), verbosity = 0L)
+  w <- r8set_types(raw, types = list(age = type_integer()), verbosity = 0L)
   expect_type(w$glucose, "character")
   expect_error(
-    r8set_types(raw, types = list(age = R8::type_integer(max = 30L))),
+    r8set_types(raw, types = list(age = type_integer(max = 30L))),
     class = "r8_error_value_problems"
   )
   # A column of another type converts where its values are of the type exactly.
   v <- r8set_types(
     data.frame(n = c(1, 2)),
-    types = list(n = R8::type_integer()),
+    types = list(n = type_integer()),
     verbosity = 0L
   )
   expect_identical(v$n, 1:2)
   refuses(
-    r8set_types(raw, types = list(nope = R8::type_integer())),
+    r8set_types(raw, types = list(nope = type_integer())),
     "`nope` is not a column of the table.",
     "r8_error_unknown_column"
   )
@@ -373,7 +373,7 @@ test_that("r8set_types() refuses a data frame with row names, as R8 does", {
   )
   # r8to_raven() keeps the row names in a column, which r8set_types() takes.
   y <- r8set_types(
-    R8::r8to_raven(x, rownames_to = "rowname"),
+    r8to_raven(x, rownames_to = "rowname"),
     infer_types = "strict",
     verbosity = 0L
   )

@@ -160,7 +160,7 @@ mod tests {
         let counted = [
             (
                 summary_key("cost", "descriptor_large"),
-                "R8io::write_table",
+                "R8::write_table",
                 2,
             ),
             (summary_key("rules", "join_rules"), "R8::join", 1),

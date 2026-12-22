@@ -195,7 +195,7 @@ fn a_quoted_text_escapes_its_control_characters() {
 }
 
 /// `Limits::new()` takes `below` in [0, 1] and `above` in [1, Inf), the
-/// bounds that `R8io::Limits` declares, and refuses another factor with the
+/// bounds that `R8::Limits` declares, and refuses another factor with the
 /// refusal `limits_factor`, which the core words.
 #[test]
 fn the_factors_of_limits_keep_a_value_on_its_side() {

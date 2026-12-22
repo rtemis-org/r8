@@ -1,5 +1,5 @@
-# infer.R
-# ::R8.io::
+# file_infer.R
+# ::R8::
 # 2026- EDG rtemis.org
 
 # The types of a table in memory: their inference, and the conversion of columns to
@@ -29,7 +29,7 @@
 #' @param below Optional numeric \[0, 1\]: The factor of a limit below its number.
 #' @param above Optional numeric \[1, Inf): The factor of a limit above its number.
 #'
-#' @return A value of the struct `R8io::Limits`, for the arguments `limits` and
+#' @return A value of the struct `R8::Limits`, for the arguments `limits` and
 #'   `limits_in` of [r8read_table()], [r8check_file()], [r8infer()], and
 #'   [r8set_types()]; a factor outside its bounds is refused, of class
 #'   `r8_value_error`.
@@ -41,10 +41,10 @@
 #' @export
 limits <- function(..., below = NULL, above = NULL) {
   if (...length() > 0L) {
-    R8::.refuse_dots(...)
+    .refuse_dots(...)
   }
   type_limits(below = below, above = above)
-} # /R8.io::limits
+} # /limits
 
 
 # %% r8infer ----
@@ -56,14 +56,14 @@ limits <- function(..., below = NULL, above = NULL) {
 #' flag, a date-time its zone, and a civil date-time its type, whatever `time_zone`
 #' is; a factor of no levels, which admits no value, is an
 #' error. The report holds the types, as the
-#' named list that `columns` of [R8::new_table_type()] and `types` of [r8set_types()]
+#' named list that `columns` of [new_table_type()] and `types` of [r8set_types()]
 #' take, with what each rests on.
 #'
 #' A text with a digit that does not fit is listed in `unread`, where
 #' [r8set_types()] stops until `recode_in`, `na_strings_in`, or `limits` names it.
 #'
-#' @param x A value of `type_dyn(R8::Tabular)`: a data frame, an R8 table, or an object
-#'   of another class that implements [R8::Tabular]. [R8::r8to_raven()]
+#' @param x A value of `type_dyn(Tabular)`: a data frame, an R8 table, or an object
+#'   of another class that implements [Tabular]. [r8to_raven()]
 #'   makes a table of a named list of columns.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -76,7 +76,7 @@ limits <- function(..., below = NULL, above = NULL) {
 #'   of the memory of the read where it needs more than half the setting
 #'   `memory_limit` (section "Memory" of [r8read_table()]).
 #'
-#' @return A value of the struct `R8io::InferenceReport`: `rows`; `types`, the named
+#' @return A value of the struct `R8::InferenceReport`: `rows`; `types`, the named
 #'   list of the type of each column, the narrowest type that holds every cell: a
 #'   double that admits `Inf` or `NaN` where a cell holds one, a factor of its levels
 #'   with its ordered flag, a date-time of its zone (section "Time zones" of
@@ -115,7 +115,7 @@ r8infer <- function(
   verbosity = 1L
 ) {
   if (...length() > 0L) {
-    R8::.refuse_dots(...)
+    .refuse_dots(...)
   }
   verbosity <- check_verbosity(verbosity)
   check_string(infer_types, "infer_types", c("smart", "strict"))
@@ -134,11 +134,11 @@ r8infer <- function(
     time_zone,
     "x",
     profile = TRUE,
-    caller = "R8io::infer",
+    caller = "R8::infer",
     verbosity = verbosity
   )
   unread <- read[["unread"]]
-  types <- R8::.column_types(read[["types"]])
+  types <- .column_types(read[["types"]])
   type_inference_report(
     rows = length(columns[[1L]]),
     types = types,
@@ -152,7 +152,7 @@ r8infer <- function(
     ),
     na_strings_in = read[["na_strings_in"]]
   )
-} # /R8.io::r8infer
+} # /r8infer
 
 
 # %% r8set_types ----
@@ -172,18 +172,18 @@ r8infer <- function(
 #' `<name>.text` after it, as [r8read_table()] keeps them.
 #'
 #' A table holds no row names: a data frame whose row names are other than 1 to n
-#' is refused (`rownames_refused`), as [R8::r8to_raven()] refuses it, and
-#' `R8::r8to_raven(x, rownames_to = "rowname")` keeps them in a column of the
+#' is refused (`rownames_refused`), as [r8to_raven()] refuses it, and
+#' `r8to_raven(x, rownames_to = "rowname")` keeps them in a column of the
 #' table that `r8set_types()` then takes.
 #'
-#' @param x A value of `type_dyn(R8::Tabular)`: a data frame, an R8 table, or an object
-#'   of another class that implements [R8::Tabular]. [R8::r8to_raven()]
+#' @param x A value of `type_dyn(Tabular)`: a data frame, an R8 table, or an object
+#'   of another class that implements [Tabular]. [r8to_raven()]
 #'   makes a table of a named list of columns.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
 #' @param types Optional named list: The types of columns, by name, as
-#'   `columns` of [R8::new_table_type()] takes them, or `$types` of [r8infer()]:
+#'   `columns` of [new_table_type()] takes them, or `$types` of [r8infer()]:
 #'   `list(id = type_integer(), glucose = type_double(min = 0, na = TRUE))`.
 #' @param infer_types Character \{"none", "strict", "smart"\}: How the other columns
 #'   of text are read.
@@ -195,9 +195,9 @@ r8infer <- function(
 #'   than half the setting `memory_limit` (section "Memory" of
 #'   [r8read_table()]).
 #'
-#' @return An [R8::Raven], whose columns of `types` store their types and the unit
+#' @return An [Raven], whose columns of `types` store their types and the unit
 #'   and the description that a `column()` of `types` states, and whose other
-#'   columns keep their facts ([R8::r8columns()]); raises
+#'   columns keep their facts ([r8columns()]); raises
 #'   `r8_value_error` where a text does not read, a column does not satisfy its type,
 #'   or a data frame has row names, and `r8_argument_error` for a factor of no
 #'   levels.
@@ -206,7 +206,7 @@ r8infer <- function(
 #' raw <- data.frame(id = c("1", "2", "3"), glucose = c("5.4", "pending", "6.1"))
 #' r8set_types(
 #'   raw,
-#'   types = list(id = R8::type_integer(), glucose = R8::type_double(na = TRUE)),
+#'   types = list(id = type_integer(), glucose = type_double(na = TRUE)),
 #'   na_strings_in = list(glucose = "pending")
 #' )
 #'
@@ -228,12 +228,12 @@ r8set_types <- function(
   verbosity = 1L
 ) {
   if (...length() > 0L) {
-    R8::.refuse_dots(...)
+    .refuse_dots(...)
   }
   verbosity <- check_verbosity(verbosity)
   check_string(infer_types, "infer_types", c("none", "strict", "smart"))
   if (is.data.frame(x) && !default_rownames(x)) {
-    R8::.fail("rownames_refused", received = x)
+    .fail("rownames_refused", received = x)
   }
   columns <- table_columns(x)
   taken <- intersect(
@@ -241,7 +241,7 @@ r8set_types <- function(
     names(columns)
   )
   if (length(taken) > 0L) {
-    R8::.fail(
+    .fail(
       "column_exists",
       argument = "keep_text_in",
       name = taken[[1L]],
@@ -251,7 +251,7 @@ r8set_types <- function(
   }
   types <- check_types(types, names(columns))
   declared <- if (length(types) > 0L) {
-    declared_columns(R8::type_table(columns = types, open = TRUE))
+    declared_columns(type_table(columns = types, open = TRUE))
   }
   read_here <- names(columns) %in%
     names(types) |
@@ -272,23 +272,23 @@ r8set_types <- function(
     label,
     infer = !identical(infer_types, "none"),
     keep_text_in = keep_text_in,
-    caller = "R8io::set_types",
+    caller = "R8::set_types",
     verbosity = verbosity
   )
   if (nrow(read[["unread"]]) > 0L) {
-    R8::.raise(read_failure_record(
+    .raise(read_failure_record(
       label,
       read,
       NULL,
       paste0("r8infer(", label, ") gives a report"),
-      R8::.received_json(x),
+      .received_json(x),
       limits = limits
     ))
   }
   if (verbosity >= 1L && length(read[["inference"]]) > 0L) {
-    R8::.message(
+    .message(
       types_set_message(label, read[["rows"]], read[["inference"]]),
-      "R8io::set_types"
+      "R8::set_types"
     )
   }
   columns[read_here] <- read[["columns"]][names(columns)[read_here]]
@@ -300,17 +300,17 @@ r8set_types <- function(
   }
   # Each column keeps the facts that it has in `x`, and a column of `types`
   # takes those that its `column()` states.
-  facts <- R8::.tabular_facts(x)
+  facts <- .tabular_facts(x)
   facts[names(declared[["facts"]])] <- declared[["facts"]]
   out <- raven_of_read(columns, declared[["types"]], verbosity, facts)
-  if (is.null(of)) out else R8::r8set(out, of = of)
-} # /R8.io::r8set_types
+  if (is.null(of)) out else r8set(out, of = of)
+} # /r8set_types
 
 
 # %% default_rownames ----
 #' Whether the row names of a data frame are 1 to n
 #'
-#' The rule of [R8::r8to_raven()]: row names that R keeps in its compact form,
+#' The rule of [r8to_raven()]: row names that R keeps in its compact form,
 #' and the integers 1 to n, are a table's rows; any others are row names.
 #'
 #' @param x A data frame.
@@ -325,27 +325,27 @@ default_rownames <- function(x) {
   }
   rn <- attr(x, "row.names", exact = TRUE)
   is.integer(rn) && identical(rn, seq_along(rn))
-} # /R8.io::default_rownames
+} # /default_rownames
 
 
 # %% table_columns ----
 #' The columns of a table
 #'
-#' @param x A value of `type_dyn(R8::Tabular)`.
+#' @param x A value of `type_dyn(Tabular)`.
 #'
 #' @return Named list of vectors; signals `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
 table_columns <- function(x) {
-  columns <- R8::.tabular_columns(x)
+  columns <- .tabular_columns(x)
   keys <- names(columns)
   vectors <- vapply(columns, function(v) is.atomic(v) && is.null(dim(v)), NA)
   if (length(columns) == 0L) {
     io_fail("no_columns", received = x)
   }
   if (anyDuplicated(keys) > 0L) {
-    R8::.fail(
+    .fail(
       "name_repeated",
       argument = "x",
       name = keys[[anyDuplicated(keys)]],
@@ -357,7 +357,7 @@ table_columns <- function(x) {
     io_fail("column_not_vector", column = keys[[at]], received = columns[[at]])
   }
   columns
-} # /R8.io::table_columns
+} # /table_columns
 
 
 # %% check_types ----
@@ -374,16 +374,16 @@ check_types <- function(types, columns) {
   if (is.null(types)) {
     return(list())
   }
-  if (inherits(types, "R8io::InferenceReport")) {
-    R8::.refuse_argument("types", types, "types")
+  if (inherits(types, "R8::InferenceReport")) {
+    .refuse_argument("types", types, "types")
   }
   types <- check_by_column(types, "types", "list(id = type_integer())")
   missing <- setdiff(names(types), columns)
   if (length(missing) > 0L) {
-    R8::.fail("unknown_column", name = missing[[1L]], fields = columns)
+    .fail("unknown_column", name = missing[[1L]], fields = columns)
   }
   types
-} # /R8.io::check_types
+} # /check_types
 
 
 # %% read_columns ----
@@ -424,7 +424,7 @@ read_columns <- function(
   infer = TRUE,
   profile = FALSE,
   keep_text_in = NULL,
-  caller = "R8io::infer",
+  caller = "R8::infer",
   verbosity = 1L
 ) {
   keep_text_in <- check_column_names(keep_text_in, "keep_text_in")
@@ -471,8 +471,8 @@ read_columns <- function(
     cell[["time_zone"]],
     label,
     profile,
-    R8::.memory_limit(),
+    .memory_limit(),
     caller
   )
   read_outcome(res, label, declared, cell[["recode_in"]], verbosity)
-} # /R8.io::read_columns
+} # /read_columns

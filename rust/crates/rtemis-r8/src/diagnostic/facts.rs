@@ -89,7 +89,7 @@ pub enum Takes {
     Args,
     /// A plain list of new values of fields.
     PlainList,
-    /// A value of `R8io::limits()`.
+    /// A value of `R8::limits()`.
     Limits,
     /// A named list by the names of columns.
     ByColumn,

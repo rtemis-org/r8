@@ -1,5 +1,5 @@
-# test-112-memory.R
-# ::R8.io::
+# test-822-memory.R
+# ::R8::
 # 2026- EDG rtemis.org
 
 # The memory of a read: each read states the memory it needs, from the file's
@@ -144,7 +144,7 @@ test_that("a read of a text file is checked before its text, its columns, and it
 test_that("a read of a Parquet file states its need from the metadata", {
   in_temporary_dir()
   r8write_table(
-    R8::Raven(id = 1:3, lab = c(0.4, 0.05, 12)),
+    Raven(id = 1:3, lab = c(0.4, 0.05, 12)),
     "x.parquet",
     verbosity = 0L
   )
@@ -167,8 +167,8 @@ test_that("a read of a Parquet file states its need from the metadata", {
 test_that("the check of a file and the inference of a table are checked as reads", {
   in_temporary_dir()
   writeLines(c("id,lab", "1,0.4", "2,<0.1"), "x.csv")
-  Lab <- R8::type_table(
-    columns = list(id = R8::type_integer(), lab = R8::type_double()),
+  Lab <- type_table(
+    columns = list(id = type_integer(), lab = type_double()),
     open = TRUE
   )
   expect_memory_checked(
@@ -176,16 +176,16 @@ test_that("the check of a file and the inference of a table are checked as reads
     function() r8check_file("x.csv", Lab, verbosity = 0L),
     "x.csv"
   )
-  x <- R8::r8to_raven(data.frame(id = c("1", "2"), lab = c("0.4", "<0.1")))
+  x <- r8to_raven(data.frame(id = c("1", "2"), lab = c("0.4", "<0.1")))
   expect_memory_checked(
     function() r8infer(x),
     function() r8infer(x, verbosity = 0L),
     "x"
   )
   expect_memory_checked(
-    function() r8set_types(x, types = list(id = R8::type_integer())),
+    function() r8set_types(x, types = list(id = type_integer())),
     function() {
-      r8set_types(x, types = list(id = R8::type_integer()), verbosity = 0L)
+      r8set_types(x, types = list(id = type_integer()), verbosity = 0L)
     },
     "x"
   )

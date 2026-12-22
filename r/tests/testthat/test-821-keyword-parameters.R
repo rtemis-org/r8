@@ -1,5 +1,5 @@
-# test-111-keyword-parameters.R
-# ::R8.io::
+# test-821-keyword-parameters.R
+# ::R8::
 # 2026- EDG rtemis.org
 
 # Keyword-only parameters: each function of R8.io with optional parameters
@@ -80,12 +80,12 @@ test_that("each export of R8.io refuses an extra argument, a prefix, and an unkn
 
 test_that("a type given by position to r8read_table() is refused with its name", {
   e <- expect_error(
-    r8read_table("labs.csv", R8::Raven),
+    r8read_table("labs.csv", Raven),
     class = "r8_error_call_arguments_unmatched"
   )
   expect_match(
     conditionMessage(e),
-    "write type = R8::Raven: the parameters after `file` take their arguments by name",
+    "write type = Raven: the parameters after `file` take their arguments by name",
     fixed = TRUE
   )
 })

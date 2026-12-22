@@ -1,5 +1,5 @@
-# test-107-texts.R
-# ::R8.io::
+# test-817-texts.R
+# ::R8::
 # 2026- EDG rtemis.org
 
 # The original texts of the cells that did not read as written: `keep_text_in`.
@@ -29,19 +29,19 @@ test_that("the 37 cells of <0.3 are found by their texts after a read", {
     verbosity = 0L
   )
   expect_identical(names(x), c("id", "crp", "crp.text", "ferritin"))
-  expect_identical(R8::r8columns(x)$of, c(NA, NA, "crp", NA))
-  low <- R8::r8filter(x, R8::rule(crp.text == "<0.3"))
+  expect_identical(r8columns(x)$of, c(NA, NA, "crp", NA))
+  low <- r8filter(x, rule(crp.text == "<0.3"))
   expect_identical(nrow(low), 37L)
   expect_identical(unique(low$crp), 0.15)
   # A cell that read as written, and an empty one, have no text.
   expect_identical(x$crp.text[c(1L, 250L)], c(NA_character_, NA))
   expect_identical(x$crp.text[[238L]], "hemolyzed")
   # A declared column with recode_in.
-  Labs <- R8::new_table_type(
+  Labs <- new_table_type(
     "Labs",
     columns = list(
-      id = R8::type_integer(),
-      crp = R8::type_double(na = TRUE)
+      id = type_integer(),
+      crp = type_double(na = TRUE)
     ),
     open = TRUE
   )
@@ -54,9 +54,9 @@ test_that("the 37 cells of <0.3 are found by their texts after a read", {
     verbosity = 0L
   )
   expect_match(class(y)[[1L]], "::Labs$")
-  expect_identical(nrow(R8::r8filter(y, R8::rule(crp.text == "<0.3"))), 37L)
+  expect_identical(nrow(r8filter(y, rule(crp.text == "<0.3"))), 37L)
   expect_identical(names(y), c("id", "crp", "crp.text", "ferritin"))
-  expect_identical(R8::r8columns(y)$of[[3L]], "crp")
+  expect_identical(r8columns(y)$of[[3L]], "crp")
   # The column of texts is data: in the hash and in equality.
   plain <- r8read_table(
     f,
@@ -65,8 +65,8 @@ test_that("the 37 cells of <0.3 are found by their texts after a read", {
     na_strings_in = list(crp = "hemolyzed"),
     verbosity = 0L
   )
-  expect_false(R8::r8equal(y, plain))
-  expect_identical(R8::r8drop(y, "crp.text")$crp, plain$crp)
+  expect_false(r8equal(y, plain))
+  expect_identical(r8drop(y, "crp.text")$crp, plain$crp)
 })
 
 test_that("keep_text_in names columns of the file", {
@@ -91,12 +91,12 @@ test_that("keep_text_in names columns of the file", {
     r8read_table(g, keep_text_in = "crp"),
     "`keep_text_in` names `crp.text`, a column of the table."
   )
-  Closed <- R8::new_table_type(
+  Closed <- new_table_type(
     "Closed",
     columns = list(
-      id = R8::type_integer(),
-      crp = R8::type_character(),
-      ferritin = R8::type_integer()
+      id = type_integer(),
+      crp = type_character(),
+      ferritin = type_integer()
     )
   )
   bad(
@@ -119,11 +119,11 @@ test_that("a Parquet file keeps the texts of its cells", {
     data.frame(id = 1:4, crp = c("1.2", "<0.3", "-99", "2.5")),
     f
   )
-  Labs <- R8::new_table_type(
+  Labs <- new_table_type(
     "Labs",
     columns = list(
-      id = R8::type_integer(),
-      crp = R8::type_double(na = TRUE)
+      id = type_integer(),
+      crp = type_double(na = TRUE)
     ),
     open = TRUE
   )
@@ -154,7 +154,7 @@ test_that("r8set_types keeps the original texts of a table in memory", {
   )
   expect_identical(names(x), c("id", "crp", "crp.text"))
   expect_identical(x$crp.text[11:12], c("<0.3", "pending"))
-  expect_identical(R8::r8columns(x)$of, c(NA, NA, "crp"))
+  expect_identical(r8columns(x)$of, c(NA, NA, "crp"))
   raw$crp.text <- "a"
   refuses(
     r8set_types(raw, infer_types = "smart", keep_text_in = "crp"),

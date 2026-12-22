@@ -1,5 +1,5 @@
-# report.R
-# ::R8.io::
+# file_report.R
+# ::R8::
 # 2026- EDG rtemis.org
 
 # The report of a file: what R8 reports of its columns and rows, and what does not
@@ -20,18 +20,18 @@ file_columns_type <- NULL
 
 declare_file_report <- function() {
   ns <- topenv()
-  of <- R8::.report_types()
-  count <- R8::type_integer(min = 0L)
-  row <- R8::type_integer(min = 1L)
-  text <- R8::type_character()
+  of <- .report_types()
+  count <- type_integer(min = 0L)
+  row <- type_integer(min = 1L)
+  text <- type_character()
   set <- function(name, value) assign(name, value, envir = ns)
   set(
     "file_unread_type",
-    R8::new_table_type(
+    new_table_type(
       "Unread",
       columns = list(
         column = text,
-        text = R8::type_character(na = TRUE),
+        text = type_character(na = TRUE),
         cells = count,
         first_row = row
       ),
@@ -40,7 +40,7 @@ declare_file_report <- function() {
   )
   set(
     "file_recoded_type",
-    R8::new_table_type(
+    new_table_type(
       "Recoded",
       columns = list(column = text, text = text, value = text, cells = count),
       description = "The texts of a file that read as given values."
@@ -48,15 +48,15 @@ declare_file_report <- function() {
   )
   set(
     "file_replaced_type",
-    R8::new_table_type(
+    new_table_type(
       "Replaced",
       columns = list(
         column = text,
         text = text,
-        value = R8::type_character(na = TRUE),
+        value = type_character(na = TRUE),
         cells = count,
         first_row = row,
-        why = R8::type_character(
+        why = type_character(
           values = c("missing code", "missing by smart", "limit", "recoded")
         )
       ),
@@ -65,12 +65,12 @@ declare_file_report <- function() {
   )
   set(
     "file_columns_type",
-    R8::new_table_type(
+    new_table_type(
       "Columns",
       columns = list(
         column = text,
         type = text,
-        type_basis = R8::type_character(
+        type_basis = type_character(
           values = c(
             "declared",
             "inferred",
@@ -83,7 +83,7 @@ declare_file_report <- function() {
         ),
         cells = count,
         missing = count,
-        fits = R8::type_double(min = 0, max = 1, na = TRUE),
+        fits = type_double(min = 0, max = 1, na = TRUE),
         distinct = count
       ),
       description = "The type of each column, the basis of the type, its cells that are not missing, its missing cells, the share of its cells that fit the type where samples decided it, and its distinct values that are not missing."
@@ -96,26 +96,26 @@ declare_file_report <- function() {
   # agree at each bound. spec: R8/io#the-package
   set(
     "type_limits",
-    R8::new_struct(
+    new_struct(
       "Limits",
       fields = list(
-        below = R8::type_double(min = 0, max = 1, na = TRUE),
-        above = R8::type_double(min = 1, na = TRUE)
+        below = type_double(min = 0, max = 1, na = TRUE),
+        above = type_double(min = 1, na = TRUE)
       ),
       description = "The factors of the limits of a column of numbers: `<0.3` reads as 0.3 times `below`, from 0 to 1, and `>1000` as 1000 times `above`, finite and 1 or more, so that a limit reads as a value on its side."
     )
   )
   set(
     "file_lines_type",
-    R8::new_table_type(
+    new_table_type(
       "Lines",
-      columns = list(line = R8::type_double(min = 1), cells = count),
+      columns = list(line = type_double(min = 1), cells = count),
       description = "The lines of a file that have another number of cells than the header."
     )
   )
   set(
     "type_file_report",
-    R8::new_struct(
+    new_struct(
       "FileReport",
       extends = of[["report"]],
       fields = list(
@@ -123,7 +123,7 @@ declare_file_report <- function() {
         unread = file_unread_type,
         recoded = file_recoded_type,
         lines = file_lines_type,
-        other_lines = R8::type_double(min = 0),
+        other_lines = type_double(min = 0),
         columns = file_columns_type,
         replaced = file_replaced_type
       ),
@@ -132,30 +132,30 @@ declare_file_report <- function() {
   )
   set(
     "type_inference_report",
-    R8::new_struct(
+    new_struct(
       "InferenceReport",
       fields = list(
         rows = count,
-        types = R8::optional(R8::host_class("list")),
+        types = optional(host_class("list")),
         columns = file_columns_type,
         replaced = file_replaced_type,
         unread = file_unread_type,
-        na_strings_in = R8::optional(R8::host_class("list"))
+        na_strings_in = optional(host_class("list"))
       ),
       description = "The types of a table decided by `r8infer()`: the named list of column types, the basis of each, the texts read as missing or as other values, the texts with a digit that do not read, and the texts that `\"smart\"` made missing, by column."
     )
   )
-  R8::impl(
-    R8::Display,
+  impl(
+    Display,
     target = type_file_report,
     methods = list(format = function(x, ...) file_report_text(x))
   )
-  R8::impl(
-    R8::Display,
+  impl(
+    Display,
     target = type_inference_report,
     methods = list(format = function(x, ...) inference_report_text(x))
   )
-} # /R8.io::declare_file_report
+} # /declare_file_report
 
 
 # %% file_report ----
@@ -167,13 +167,13 @@ declare_file_report <- function() {
 #' @param declared What `declared_columns()` gives.
 #' @param limit Integer: The problems listed for each column and rule.
 #'
-#' @return A value of `R8io::FileReport`.
+#' @return A value of `R8::FileReport`.
 #'
 #' @keywords internal
 #' @noRd
 file_report <- function(file, read, type, declared, limit) {
-  of <- R8::.report_types()
-  checked <- R8::r8check(list_frame_of(read), type = type, limit = limit)
+  of <- .report_types()
+  checked <- r8check(list_frame_of(read), type = type, limit = limit)
   unread <- read[["unread"]]
   lines <- read[["lines"]]
   rules <- as.list(checked[["rules"]])
@@ -255,7 +255,7 @@ file_report <- function(file, read, type, declared, limit) {
     columns = columns_table(read),
     replaced = replaced_table(read)
   )
-} # /R8.io::file_report
+} # /file_report
 
 
 # %% list_frame_of ----
@@ -272,13 +272,13 @@ list_frame_of <- function(read) {
   attr(out, "row.names") <- .set_row_names(read[["rows"]])
   class(out) <- "data.frame"
   out
-} # /R8.io::list_frame_of
+} # /list_frame_of
 
 
 # %% file_report_text ----
 #' The text of a report of a file
 #'
-#' @param x A value of `R8io::FileReport`.
+#' @param x A value of `R8::FileReport`.
 #'
 #' @return Character: Lines.
 #'
@@ -286,7 +286,7 @@ list_frame_of <- function(read) {
 #' @noRd
 file_report_text <- function(x) {
   c(
-    format(R8::r8upcast(x, R8::.report_types()[["report"]])),
+    format(r8upcast(x, .report_types()[["report"]])),
     file_report_lines(
       x[["other_lines"]],
       as.list(x[["unread"]]),
@@ -295,7 +295,7 @@ file_report_text <- function(x) {
       as.list(x[["recoded"]])
     )
   )
-} # /R8.io::file_report_text
+} # /file_report_text
 
 
 # %% type_text ----
@@ -309,7 +309,7 @@ file_report_text <- function(x) {
 #' @noRd
 type_text <- function(type) {
   sub("^<r8 field type> ", "", format(type)[[1L]])
-} # /R8.io::type_text
+} # /type_text
 
 
 # %% columns_table ----
@@ -325,7 +325,7 @@ type_text <- function(type) {
 #'
 #' @keywords internal
 #' @noRd
-columns_table <- function(read, types = R8::.column_types(read[["types"]])) {
+columns_table <- function(read, types = .column_types(read[["types"]])) {
   p <- read[["profiles"]]
   file_columns_type(
     column = p[["column"]],
@@ -343,7 +343,7 @@ columns_table <- function(read, types = R8::.column_types(read[["types"]])) {
     fits = ifelse(is.nan(p[["fits"]]), NA_real_, p[["fits"]]),
     distinct = as.integer(p[["distinct"]])
   )
-} # /R8.io::columns_table
+} # /columns_table
 
 
 # %% replaced_table ----
@@ -365,13 +365,13 @@ replaced_table <- function(read) {
     first_row = r[["first_row"]],
     why = r[["why"]]
   )
-} # /R8.io::replaced_table
+} # /replaced_table
 
 
 # %% inference_report_text ----
 #' The text of an inference
 #'
-#' @param x A value of `R8io::InferenceReport`.
+#' @param x A value of `R8::InferenceReport`.
 #'
 #' @return Character: Lines.
 #'
@@ -384,4 +384,4 @@ inference_report_text <- function(x) {
     as.list(x[["replaced"]]),
     as.list(x[["unread"]])
   )
-} # /R8.io::inference_report_text
+} # /inference_report_text

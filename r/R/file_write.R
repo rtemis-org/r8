@@ -1,5 +1,5 @@
-# write.R
-# ::R8.io::
+# file_write.R
+# ::R8::
 # 2026- EDG rtemis.org
 
 # %% r8write_table ----
@@ -26,8 +26,8 @@
 #' @section Descriptor:
 #' With `descriptor = TRUE`, the write writes the table's descriptor: its type and
 #' the declarations of the types it holds, its column types, facts, and rules, the
-#' levels of each column of [R8::type_factor_open()], the zone of each column of
-#' [R8::type_posixct_open()], and a digest of each column's cells. A Parquet file
+#' levels of each column of [type_factor_open()], the zone of each column of
+#' [type_posixct_open()], and a digest of each column's cells. A Parquet file
 #' holds it under the key `r8` of its key-value metadata, and a CSV or TSV file has
 #' it beside it, in the file of its name and `.r8h`: `visits.csv.r8h`. A write with
 #' a descriptor writes a CSV file with commas and a TSV file with tabs, and refuses
@@ -90,19 +90,19 @@
 #'
 #' @examples
 #' file <- tempfile(fileext = ".csv")
-#' r8write_table(R8::Raven(a = c(1.5, NA), b = c("x", "NA")), file)
+#' r8write_table(Raven(a = c(1.5, NA), b = c("x", "NA")), file)
 #' readLines(file)
 #' r8read_table(file)
-#' r8write_table(R8::Raven(a = 1:3), file, overwrite = TRUE)
+#' r8write_table(Raven(a = 1:3), file, overwrite = TRUE)
 #' unlink(file)
 #'
 #' file <- tempfile(fileext = ".parquet")
-#' r8write_table(R8::Raven(a = c(1.5, NA), b = c("x", "NA")), file)
+#' r8write_table(Raven(a = c(1.5, NA), b = c("x", "NA")), file)
 #' r8read_table(file)
 #' unlink(file)
 #'
 #' file <- tempfile(fileext = ".csv")
-#' x <- R8::Raven(site = factor(c("north", "south"), levels = c("north", "south", "east")))
+#' x <- Raven(site = factor(c("north", "south"), levels = c("north", "south", "east")))
 #' r8write_table(x, file, descriptor = TRUE)
 #' y <- r8read_table(file)
 #' identical(y, x)
@@ -120,28 +120,28 @@ r8write_table <- function(
   verbosity = 1L
 ) {
   if (...length() > 0L) {
-    R8::.refuse_dots(...)
+    .refuse_dots(...)
   }
   verbosity <- check_verbosity(verbosity)
   if (!isTRUE(descriptor) && !isFALSE(descriptor)) {
-    descriptor <- R8::.argument_value(
+    descriptor <- .argument_value(
       descriptor,
       "descriptor",
-      R8::type_logical()
+      type_logical()
     )
   }
   if (!isTRUE(overwrite) && !isFALSE(overwrite)) {
-    overwrite <- R8::.argument_value(
+    overwrite <- .argument_value(
       overwrite,
       "overwrite",
-      R8::type_logical()
+      type_logical()
     )
   }
   if (is.data.frame(x)) {
-    x <- R8::r8to_raven(x)
+    x <- r8to_raven(x)
   }
   if (!inherits(x, "r8_table")) {
-    R8::.refuse_argument("x", x, "tabular")
+    .refuse_argument("x", x, "tabular")
   }
   form <- file_format(file, format, delimiter, call = "write")
   if (form[["compressed"]]) {
@@ -158,9 +158,9 @@ r8write_table <- function(
   label <- enc2utf8(file)
   refused <- write_table_check(path, label, descriptor && !parquet, overwrite)
   if (!is.null(refused)) {
-    R8::.raise(refused)
+    .raise(refused)
   }
-  columns <- as.list(R8::r8to_data_frame(x))
+  columns <- as.list(r8to_data_frame(x))
   columns <- lapply(columns, function(v) {
     if (is.character(v)) {
       return(enc2utf8(v))
@@ -172,7 +172,7 @@ r8write_table <- function(
   })
   names(columns) <- enc2utf8(names(columns))
   described <- if (descriptor) {
-    R8::.descriptor(x, label, key = parquet, caller = "R8io::write_table")
+    .descriptor(x, label, key = parquet, caller = "R8::write_table")
   }
   res <- write_table_file(
     columns,
@@ -186,16 +186,16 @@ r8write_table <- function(
     overwrite
   )
   if (!is.null(res[["record"]])) {
-    R8::.raise(res[["record"]])
+    .raise(res[["record"]])
   }
   if (verbosity >= 1L) {
-    R8::.message(res[["message"]], "R8io::write_table")
+    .message(res[["message"]], "R8::write_table")
     if (!is.null(described[["message"]])) {
-      R8::.raise_record(described[["message"]])
+      .raise_record(described[["message"]])
     }
     if (!is.null(res[["stays"]])) {
-      R8::.message(res[["stays"]], "R8io::write_table")
+      .message(res[["stays"]], "R8::write_table")
     }
   }
   invisible(file)
-} # /R8.io::r8write_table
+} # /r8write_table

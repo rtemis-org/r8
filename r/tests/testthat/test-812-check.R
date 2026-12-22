@@ -1,5 +1,5 @@
-# test-102-check.R
-# ::R8.io::
+# test-812-check.R
+# ::R8::
 # 2026- EDG rtemis.org
 
 # r8check_file(): the report of a file.
@@ -7,11 +7,11 @@
 test_that("a report has every problem of a file, and refuses nothing", {
   T <- labs_type()
   r <- r8check_file(file_of(labs_lines), T)
-  expect_true(inherits(r, "R8io::FileReport"))
+  expect_true(inherits(r, "R8::FileReport"))
   expect_true(inherits(r, "R8::Report"))
   expect_identical(r$rows, 4L)
   expect_identical(
-    as.list(R8::r8select(r$rules, c("rule", "checked", "failed", "missing"))),
+    as.list(r8select(r$rules, c("rule", "checked", "failed", "missing"))),
     list(
       rule = c("mrn", "age", "seen", "stage", "lab", "young"),
       checked = rep(4L, 6),
@@ -67,7 +67,7 @@ test_that("a report has every problem of a file, and refuses nothing", {
   )
   # A missing cell of a column that has none is a problem of its own.
   expect_identical(
-    as.list(R8::r8filter(r$problems, R8::rule(rule == "lab")))[c(
+    as.list(r8filter(r$problems, rule(rule == "lab")))[c(
       "row",
       "code"
     )],
@@ -76,17 +76,17 @@ test_that("a report has every problem of a file, and refuses nothing", {
 })
 
 test_that("a cell that does not read has no answer in a rule", {
-  T <- R8::new_table_type(
+  T <- new_table_type(
     "R",
     columns = list(
-      a = R8::type_double(na = TRUE),
-      b = R8::type_double()
+      a = type_double(na = TRUE),
+      b = type_double()
     ),
-    rules = list(order = R8::rule(a < b))
+    rules = list(order = rule(a < b))
   )
   r <- r8check_file(file_of("a,b", "1,2", "x,3", "5,4", ",1"), T)
   expect_identical(
-    as.list(R8::r8select(r$rules, c("rule", "failed", "missing"))),
+    as.list(r8select(r$rules, c("rule", "failed", "missing"))),
     list(
       rule = c("a", "b", "order"),
       failed = c(1L, 0L, 1L),
@@ -96,9 +96,9 @@ test_that("a cell that does not read has no answer in a rule", {
 })
 
 test_that("problems are limited, and counts are not", {
-  T <- R8::new_table_type(
+  T <- new_table_type(
     "L",
-    columns = list(a = R8::type_double(), b = R8::type_double(max = 5))
+    columns = list(a = type_double(), b = type_double(max = 5))
   )
   f <- file_of("a,b", rep(c("x,9", "y,1", "1,9"), 100))
   r <- r8check_file(f, T, limit = 3)
@@ -143,8 +143,8 @@ test_that("a report prints what holds, what does not read, and what was recoded"
 
 test_that("a report is a value", {
   r <- r8check_file(file_of(labs_lines), labs_type())
-  expect_true(R8::r8equal(
-    R8::r8from_json(type_file_report, R8::r8to_json(r)),
+  expect_true(r8equal(
+    r8from_json(type_file_report, r8to_json(r)),
     r
   ))
 })

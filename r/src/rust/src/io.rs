@@ -508,7 +508,7 @@ fn column_specs(
 }
 
 /// The factors of a limit below and above, from R's `c(below, above)`, where
-/// `NA` gives no factor. The struct `R8io::Limits` declares the bounds that
+/// `NA` gives no factor. The struct `R8::Limits` declares the bounds that
 /// `Limits::new()` checks, `below` in [0, 1] and `above` in [1, Inf), and R
 /// refuses a factor outside them as it builds the value, before the read, so
 /// every factor here is within them. spec: R8/io#the-package
@@ -519,7 +519,7 @@ fn factors(x: &Robj) -> Limits {
             .filter(|v| !v.is_nan())
     };
     Limits::new(side(0), side(1))
-        .expect("`R8io::Limits` declares the bounds that `Limits::new()` checks")
+        .expect("`R8::Limits` declares the bounds that `Limits::new()` checks")
 }
 
 /// The options of a read, or the refusal of the time zone; `time_zone` `None`
@@ -673,7 +673,7 @@ macro_rules! or_refused {
 ///   `R8::.memory_limit()` gives it: `NULL` for the built-in limit, a number of
 ///   bytes, or `Inf`.
 /// @param caller Character: The qualified name of the function that reads,
-///   such as `"R8io::read_table"`, which the messages of its memory name.
+///   such as `"R8::read_table"`, which the messages of its memory name.
 /// @return List: what was read, with `memory`, the record of the message
 ///   `memory_share` or `NULL`; or `refused` and `message` or `record`. The
 ///   text's need is checked from the file's size before it is loaded, the

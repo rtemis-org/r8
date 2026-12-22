@@ -1,5 +1,5 @@
-# read.R
-# ::R8.io::
+# file_read.R
+# ::R8::
 # 2026- EDG rtemis.org
 
 # Files of tables: what is read, what does not read, and the report of it.
@@ -29,12 +29,12 @@
 #' `infer_types`, where the type is open, and is an error where it is not.
 #'
 #' A declared factor has the levels and the ordered flag of its type. A column of
-#' [R8::type_factor_open()] has the levels of its cells, in code-point order, and the
+#' [type_factor_open()] has the levels of its cells, in code-point order, and the
 #' ordered flag of its type; one whose cells are all missing reads as a factor of no
 #' levels, which admits no value, and is an error that names the column. A declared
 #' date-time column has the zone of its type, and `""` for an unset or an open zone,
 #' whatever `time_zone` is.
-#' A raven read with an [R8::type_table()] stores the type of each declared column,
+#' A raven read with an [type_table()] stores the type of each declared column,
 #' and each column has the unit and the description that its `column()` states.
 #'
 #' @section Without a type:
@@ -81,8 +81,8 @@
 #' type declares `crp` and after the declared columns otherwise. It holds the text of
 #' each cell that did not read as written: a text of `recode_in`, a missing code
 #' other than the empty cell, a limit, and a text that `"smart"` makes missing. It is
-#' missing where the cell read as written. [R8::r8columns()] states that `crp.text`
-#' is `of` `crp`, and [R8::r8filter()] finds the cells by their texts:
+#' missing where the cell read as written. [r8columns()] states that `crp.text`
+#' is `of` `crp`, and [r8filter()] finds the cells by their texts:
 #' `r8filter(x, rule(crp.text == "<0.3"))`. A column `crp.text` of the file is an
 #' error, as is a closed type, which holds no column that it does not declare.
 #'
@@ -124,7 +124,7 @@
 #' @section Time zones:
 #' A date-time without an offset, a CSV text such as `2024-03-10 08:15:00` or a
 #' Parquet TIMESTAMP that is not adjusted to UTC, is a civil date-time
-#' ([R8::type_civil_datetime()]) where `time_zone` is `NULL`, and otherwise the
+#' ([type_civil_datetime()]) where `time_zone` is `NULL`, and otherwise the
 #' instant at which a clock in `time_zone` shows it. A clock reading that the zone
 #' skips or shows twice, at a change of daylight saving time, does not read. A
 #' date-time with an offset or `Z`, and a Parquet TIMESTAMP adjusted to UTC, is an
@@ -157,7 +157,7 @@
 #'
 #' @section Memory:
 #' A read checks the memory it needs against the setting `memory_limit` of R8
-#' ([R8::r8setting()]), as [R8::r8pivot()] does, before each allocation that
+#' ([r8setting()]), as [r8pivot()] does, before each allocation that
 #' grows with the file. A CSV or TSV file's text is checked from the file's size
 #' before it is loaded; the columns, from a bound of the rows, the count of the
 #' line ends of the text, before they are built, each column at the width of its
@@ -181,8 +181,8 @@
 #' descriptor: under the key `r8` of a Parquet file, and beside a CSV or TSV file, in
 #' the file of its name and `.r8h`. With `descriptor = TRUE`, a read takes the
 #' descriptor where the file has one, and reads the value that it describes: its type,
-#' facts, and rules, the levels of each column of [R8::type_factor_open()], and the
-#' zone of each column of [R8::type_posixct_open()]. The value is `identical()` to the
+#' facts, and rules, the levels of each column of [type_factor_open()], and the
+#' zone of each column of [type_posixct_open()]. The value is `identical()` to the
 #' value written. The message of the read names the descriptor: `Read visits.csv as
 #' labkit::Visits by its descriptor visits.csv.r8h: 3 rows x 4 columns.` `descriptor`
 #' may also be the path of a `.r8h` file elsewhere, which the read takes for a file of
@@ -203,8 +203,8 @@
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
-#' @param type Optional table type: An R8 table type ([R8::new_table_type()]), or an
-#'   [R8::type_table()], of which the result is a [R8::Raven].
+#' @param type Optional table type: An R8 table type ([new_table_type()]), or an
+#'   [type_table()], of which the result is a [Raven].
 #' @param infer_types Character \{"strict", "smart", "none"\}: How the columns without
 #'   a declared type are read.
 #' @param na_strings Character: The texts of missing cells.
@@ -241,7 +241,7 @@
 #'   the read (section "Message") and the message of its memory (section
 #'   "Memory").
 #'
-#' @return `r8read_table()`: A value of `type`, or a [R8::Raven], or the value that
+#' @return `r8read_table()`: A value of `type`, or a [Raven], or the value that
 #'   the file's descriptor describes; raises `r8_value_error` with the report, in the
 #'   field `report`, where a cell does not read, and `r8_file_error` for a malformed
 #'   file and for cells other than those that the descriptor describes.
@@ -252,9 +252,9 @@
 #' writeLines(c("id,lab", "1,0.4", "2,<0.1", "3,12"), file)
 #' r8read_table(file)
 #'
-#' Labs <- R8::new_table_type("Labs", columns = list(
-#'   id = R8::type_integer(),
-#'   lab = R8::type_double(min = 0)
+#' Labs <- new_table_type("Labs", columns = list(
+#'   id = type_integer(),
+#'   lab = type_double(min = 0)
 #' ))
 #' try(r8read_table(file, type = Labs))
 #' r8check_file(file, Labs)$unread
@@ -285,7 +285,7 @@ r8read_table <- function(
   verbosity = 1L
 ) {
   if (...length() > 0L) {
-    R8::.refuse_dots(...)
+    .refuse_dots(...)
   }
   start <- proc.time()[["elapsed"]]
   verbosity <- check_verbosity(verbosity)
@@ -353,7 +353,7 @@ r8read_table <- function(
     keep_text_in = keep_text_in,
     na_quoted = na_quoted,
     opened = opened[["file"]],
-    caller = "R8io::read_table",
+    caller = "R8::read_table",
     verbosity = verbosity
   )
   if (nrow(read[["unread"]]) > 0L || read[["lines"]][["all"]] > 0) {
@@ -363,7 +363,7 @@ r8read_table <- function(
       file_report(file, read, type, columns, 1000L)
     }
     file_expr <- deparse_or(substitute(file), "file")
-    R8::.raise(
+    .raise(
       read_failure_record(
         file,
         read,
@@ -405,13 +405,13 @@ r8read_table <- function(
     )
   }
   if (!is.null(type) && !nominal) {
-    R8::r8validate(out, type = type)
+    r8validate(out, type = type)
   }
   if (!is.null(read[["of"]])) {
-    out <- R8::r8set(out, of = read[["of"]])
+    out <- r8set(out, of = read[["of"]])
   }
   if (verbosity >= 1L) {
-    R8::.message(
+    .message(
       table_read_message(
         file,
         if (nominal) attr(type, "r8_name"),
@@ -420,11 +420,11 @@ r8read_table <- function(
         proc.time()[["elapsed"]] - start,
         read[["inference"]]
       ),
-      "R8io::read_table"
+      "R8::read_table"
     )
   }
   out
-} # /R8.io::r8read_table
+} # /r8read_table
 
 
 # %% check_descriptor ----
@@ -448,7 +448,7 @@ check_descriptor <- function(descriptor) {
     io_fail("descriptor_invalid", received = descriptor)
   }
   invisible(NULL)
-} # /R8.io::check_descriptor
+} # /check_descriptor
 
 
 # %% open_parquet ----
@@ -482,7 +482,7 @@ open_parquet <- function(file, form) {
     read_outcome(opened, file, NULL, NULL)
   }
   opened
-} # /R8.io::open_parquet
+} # /open_parquet
 
 
 # %% find_descriptor ----
@@ -524,7 +524,7 @@ find_descriptor <- function(file, form, descriptor, opened) {
     return(NULL)
   }
   list(bytes = readBin(r8h, "raw", file.size(r8h)), named = basename(r8h))
-} # /R8.io::find_descriptor
+} # /find_descriptor
 
 
 # %% read_by_descriptor ----
@@ -534,7 +534,7 @@ find_descriptor <- function(file, form, descriptor, opened) {
 #' `""` and `"NA"` of an unquoted cell of a CSV or TSV file and the nulls of a
 #' Parquet file as its missing cells, as [r8write_table()] writes them; then
 #' builds the value that the descriptor describes and checks its cells against
-#' the descriptor's digests (`R8::.descriptor_value()`).
+#' the descriptor's digests (`.descriptor_value()`).
 #'
 #' @param file,type,verbosity As [r8read_table()] takes them.
 #' @param form What `file_format()` gives.
@@ -557,7 +557,7 @@ read_by_descriptor <- function(
   verbosity
 ) {
   label <- file
-  declared <- R8::.descriptor_type(
+  declared <- .descriptor_type(
     found[["bytes"]],
     label,
     found = found[["named"]],
@@ -581,11 +581,11 @@ read_by_descriptor <- function(
     limit = 1L,
     na_quoted = identical(form[["format"]], "parquet"),
     opened = opened,
-    caller = "R8io::read_table",
+    caller = "R8::read_table",
     verbosity = verbosity
   )
   if (read[["lines"]][["all"]] > 0) {
-    R8::.raise(
+    .raise(
       read_failure_record(
         label,
         read,
@@ -595,7 +595,7 @@ read_by_descriptor <- function(
       )
     )
   }
-  res <- R8::.descriptor_value(
+  res <- .descriptor_value(
     declared[["descriptor"]],
     read[["columns"]],
     read[["rows"]],
@@ -605,16 +605,16 @@ read_by_descriptor <- function(
     seconds = proc.time()[["elapsed"]] - start
   )
   if (verbosity >= 1L) {
-    R8::.message(res[["message"]], "R8io::read_table")
+    .message(res[["message"]], "R8::read_table")
   }
   res[["value"]]
-} # /R8.io::read_by_descriptor
+} # /read_by_descriptor
 
 
 # %% raven_of_read ----
 #' A raven of the columns that a read gives
 #'
-#' A column that `types` names stores its type, which `R8::r8to_raven()` checks;
+#' A column that `types` names stores its type, which `r8to_raven()` checks;
 #' another column has the type of its R vector, which for doubles admits `Inf` and
 #' `NaN`. A column that `facts` names has those facts: the unit and the
 #' description that a declared table type states, or the facts of the column of a
@@ -622,37 +622,37 @@ read_by_descriptor <- function(
 #'
 #' @param columns Named list: The columns.
 #' @param types Optional named list: The declared types of columns.
-#' @param verbosity Integer: As `R8::r8to_raven()` takes it.
-#' @param facts Optional named list: The facts of columns, as `R8::.set_facts()`
+#' @param verbosity Integer: As `r8to_raven()` takes it.
+#' @param facts Optional named list: The facts of columns, as `.set_facts()`
 #'   takes them.
 #'
-#' @return A [R8::Raven].
+#' @return A [Raven].
 #'
 #' @keywords internal
 #' @noRd
 raven_of_read <- function(columns, types = NULL, verbosity = 1L, facts = NULL) {
   out <- if (length(types) == 0L) {
-    do.call(R8::Raven, columns)
+    do.call(Raven, columns)
   } else {
     types <- types[intersect(names(types), names(columns))]
-    R8::r8to_raven(list_frame(columns), types = types, verbosity = verbosity)
+    r8to_raven(list_frame(columns), types = types, verbosity = verbosity)
   }
   facts <- facts[intersect(names(facts), names(columns))]
   if (length(facts) > 0L) {
-    out <- R8::.set_facts(out, facts)
+    out <- .set_facts(out, facts)
   }
   out
-} # /R8.io::raven_of_read
+} # /raven_of_read
 
 
 # %% r8check_file ----
 #' @rdname r8read_table
 #'
-#' @param against A table type: an R8 table type, or an [R8::type_table()].
+#' @param against A table type: an R8 table type, or an [type_table()].
 #' @param limit Integer: The problems listed for each column and rule.
 #'
-#' @return `r8check_file()`: A value of the struct `R8io::FileReport`, which extends
-#'   `R8::Report` ([R8::r8check()]) with `file`; `unread`, a table of the texts that do
+#' @return `r8check_file()`: A value of the struct `R8::FileReport`, which extends
+#'   `R8::Report` ([r8check()]) with `file`; `unread`, a table of the texts that do
 #'   not read, with the number of their cells and the first row; `recoded`, a table of
 #'   the texts that `recode_in` names, with their values and the number of their cells;
 #'   `lines`, the lines that have another number of cells than the header; `columns`,
@@ -686,7 +686,7 @@ r8check_file <- function(
   verbosity = 1L
 ) {
   if (...length() > 0L) {
-    R8::.refuse_dots(...)
+    .refuse_dots(...)
   }
   verbosity <- check_verbosity(verbosity)
   if (
@@ -697,7 +697,7 @@ r8check_file <- function(
       limit != round(limit) ||
       limit > .Machine[["integer.max"]]
   ) {
-    limit <- R8::.argument_value(limit, "limit", R8::type_integer(min = 0L))
+    limit <- .argument_value(limit, "limit", type_integer(min = 0L))
   }
   columns <- declared_columns(against, "against")
   if (is.null(columns)) {
@@ -721,11 +721,11 @@ r8check_file <- function(
     limit = as.integer(limit),
     profile = TRUE,
     na_quoted = na_quoted,
-    caller = "R8io::check_file",
+    caller = "R8::check_file",
     verbosity = verbosity
   )
   file_report(file, read, against, columns, as.integer(limit))
-} # /R8.io::r8check_file
+} # /r8check_file
 
 
 # %% declared_columns ----
@@ -734,7 +734,7 @@ r8check_file <- function(
 #' @param type The type, or `NULL`.
 #' @param arg Character: The argument.
 #'
-#' @return What `R8::.table_type()` gives, or `NULL` without a type; signals
+#' @return What `.table_type()` gives, or `NULL` without a type; signals
 #'   `r8_argument_error`.
 #'
 #' @keywords internal
@@ -743,16 +743,16 @@ declared_columns <- function(type, arg = "type") {
   if (is.null(type)) {
     return(NULL)
   }
-  columns <- R8::.table_type(type)
+  columns <- .table_type(type)
   if (is.null(columns)) {
     refuse_type(arg, type)
   }
   columns
-} # /R8.io::declared_columns
+} # /declared_columns
 
 refuse_type <- function(arg, type) {
-  R8::.refuse_argument(arg, type, "table_type")
-} # /R8.io::refuse_type
+  .refuse_argument(arg, type, "table_type")
+} # /refuse_type
 
 
 # %% check_string ----
@@ -768,10 +768,10 @@ refuse_type <- function(arg, type) {
 #' @noRd
 check_string <- function(x, arg, values) {
   if (!is.character(x) || length(x) != 1L || is.na(x) || !x %in% values) {
-    x <- R8::.argument_value(x, arg, R8::type_character(values = values))
+    x <- .argument_value(x, arg, type_character(values = values))
   }
   x
-} # /R8.io::check_string
+} # /check_string
 
 
 # %% check_texts ----
@@ -786,10 +786,10 @@ check_string <- function(x, arg, values) {
 #' @noRd
 check_texts <- function(x, arg) {
   if (!is.character(x) || is.object(x) || anyNA(x)) {
-    x <- R8::.argument_value(x, arg, R8::type_vec(R8::type_character()))
+    x <- .argument_value(x, arg, type_vec(type_character()))
   }
   enc2utf8(x)
-} # /R8.io::check_texts
+} # /check_texts
 
 
 # %% check_column_names ----
@@ -807,10 +807,10 @@ check_column_names <- function(x, arg) {
     return(character())
   }
   if (!is.character(x) || is.object(x) || anyNA(x) || !is.null(names(x))) {
-    x <- R8::.argument_value(x, arg, R8::type_vec(R8::type_character()))
+    x <- .argument_value(x, arg, type_vec(type_character()))
   }
   enc2utf8(x)
-} # /R8.io::check_column_names
+} # /check_column_names
 
 
 # %% check_by_column ----
@@ -837,11 +837,11 @@ check_by_column <- function(x, arg, form) {
       !all(nzchar(keys)) ||
       anyDuplicated(keys) > 0L
   ) {
-    R8::.refuse_argument(arg, x, "by_column")
+    .refuse_argument(arg, x, "by_column")
   }
   names(x) <- enc2utf8(keys)
   x
-} # /R8.io::check_by_column
+} # /check_by_column
 
 
 # %% check_recode ----
@@ -865,7 +865,7 @@ check_recode <- function(x) {
         is.null(names(v)) ||
         anyNA(names(v))
     ) {
-      R8::.refuse_argument(paste0("recode_in$", key), v, "recodes")
+      .refuse_argument(paste0("recode_in$", key), v, "recodes")
     }
     if (anyNA(v)) {
       io_fail(
@@ -881,7 +881,7 @@ check_recode <- function(x) {
     names(x[[key]]) <- enc2utf8(names(v))
   }
   x
-} # /R8.io::check_recode
+} # /check_recode
 
 
 # %% file_format ----
@@ -905,7 +905,7 @@ file_format <- function(
   call = "read"
 ) {
   if (!is.character(file) || length(file) != 1L || is.na(file)) {
-    file <- R8::.argument_value(file, "file", R8::type_character())
+    file <- .argument_value(file, "file", type_character())
   }
   formats <- c("csv", "tsv", "parquet")
   compressed <- grepl("\\.gz$", file, ignore.case = TRUE)
@@ -955,7 +955,7 @@ file_format <- function(
     encoding = encoding,
     compressed = compressed
   )
-} # /R8.io::file_format
+} # /file_format
 
 
 # %% read_file ----
@@ -968,7 +968,7 @@ file_format <- function(
 #' @param profile Logical: Whether the read describes each column for a report.
 #' @param keep_text_in,na_quoted,verbosity As [r8read_table()] takes them.
 #' @param caller Character: The qualified name of the function that reads, such
-#'   as `"R8io::read_table"`, which the messages of its memory name.
+#'   as `"R8::read_table"`, which the messages of its memory name.
 #' @param opened Optional external pointer: The open Parquet file of
 #'   `open_parquet()`, which the read takes in place of opening `file`.
 #'
@@ -997,13 +997,13 @@ read_file <- function(
   keep_text_in = NULL,
   na_quoted = TRUE,
   opened = NULL,
-  caller = "R8io::read_table",
+  caller = "R8::read_table",
   verbosity = 1L
 ) {
   form <- file_format(file, format, delimiter, encoding)
   keep_text_in <- check_column_names(keep_text_in, "keep_text_in")
   if (!isTRUE(na_quoted) && !isFALSE(na_quoted)) {
-    na_quoted <- R8::.argument_value(na_quoted, "na_quoted", R8::type_logical())
+    na_quoted <- .argument_value(na_quoted, "na_quoted", type_logical())
   }
   if (identical(form[["format"]], "parquet") && !na_quoted) {
     io_fail(
@@ -1046,7 +1046,7 @@ read_file <- function(
       cell[["time_zone"]],
       file,
       profile,
-      R8::.memory_limit(),
+      .memory_limit(),
       caller
     )
   } else {
@@ -1070,7 +1070,7 @@ read_file <- function(
       file,
       profile,
       na_quoted,
-      R8::.memory_limit(),
+      .memory_limit(),
       caller
     )
   }
@@ -1081,7 +1081,7 @@ read_file <- function(
     cell[["recode_in"]],
     verbosity
   )
-} # /R8.io::read_file
+} # /read_file
 
 
 # %% cell_arguments ----
@@ -1111,10 +1111,10 @@ cell_arguments <- function(
     !is.null(time_zone) &&
       (!is.character(time_zone) || length(time_zone) != 1L || is.na(time_zone))
   ) {
-    time_zone <- R8::.argument_value(
+    time_zone <- .argument_value(
       time_zone,
       "time_zone",
-      R8::type_character(na = TRUE)
+      type_character(na = TRUE)
     )
   }
   categoricals <- c(
@@ -1152,7 +1152,7 @@ cell_arguments <- function(
     categoricals = categoricals,
     time_zone = if (!is.null(time_zone)) enc2utf8(time_zone)
   )
-} # /R8.io::cell_arguments
+} # /cell_arguments
 
 
 # %% check_levels ----
@@ -1177,10 +1177,10 @@ check_levels <- function(x, arg) {
       x != round(x) ||
       x > .Machine[["integer.max"]]
   ) {
-    x <- R8::.argument_value(x, arg, R8::type_integer(min = 1L))
+    x <- .argument_value(x, arg, type_integer(min = 1L))
   }
   as.integer(x)
-} # /R8.io::check_levels
+} # /check_levels
 
 
 # %% check_verbosity ----
@@ -1194,14 +1194,14 @@ check_levels <- function(x, arg) {
 #' @noRd
 check_verbosity <- function(x) {
   if (!is.numeric(x) || length(x) != 1L || is.na(x) || x < 0 || x != round(x)) {
-    x <- R8::.argument_value(
+    x <- .argument_value(
       x,
       "verbosity",
-      R8::type_integer(min = 0L, whole_doubles = TRUE)
+      type_integer(min = 0L, whole_doubles = TRUE)
     )
   }
   as.integer(x)
-} # /R8.io::check_verbosity
+} # /check_verbosity
 
 
 # %% read_outcome ----
@@ -1222,7 +1222,7 @@ check_verbosity <- function(x) {
 read_outcome <- function(res, label, declared, recode_in, verbosity = 1L) {
   if (!is.null(res[["refused"]])) {
     if (!is.null(res[["record"]])) {
-      R8::.raise(res[["record"]])
+      .raise(res[["record"]])
     }
     io_fail(
       "file_unreadable",
@@ -1232,7 +1232,7 @@ read_outcome <- function(res, label, declared, recode_in, verbosity = 1L) {
     )
   }
   if (!is.null(res[["memory"]]) && verbosity >= 1L) {
-    R8::.raise(res[["memory"]])
+    .raise(res[["memory"]])
   }
   for (part in c(
     "unread",
@@ -1248,13 +1248,13 @@ read_outcome <- function(res, label, declared, recode_in, verbosity = 1L) {
     check_recoded_values(res[["recoded"]], recode_in, declared)
   }
   res
-} # /R8.io::read_outcome
+} # /read_outcome
 
 
 # %% limits_factors ----
 #' The factors of limits as the binding takes them
 #'
-#' @param x A value of `R8io::Limits`, or `NULL`.
+#' @param x A value of `R8::Limits`, or `NULL`.
 #' @param arg Character: The argument.
 #'
 #' @return Double: `c(below, above)`, `NA` for a side without a factor; signals
@@ -1266,12 +1266,12 @@ limits_factors <- function(x, arg) {
   if (is.null(x)) {
     return(c(NA_real_, NA_real_))
   }
-  if (!inherits(x, "R8io::Limits")) {
-    R8::.refuse_argument(arg, x, "limits")
+  if (!inherits(x, "R8::Limits")) {
+    .refuse_argument(arg, x, "limits")
   }
   side <- function(v) if (is.null(v)) NA_real_ else as.double(v)
   c(side(x[["below"]]), side(x[["above"]]))
-} # /R8.io::limits_factors
+} # /limits_factors
 
 
 # %% list_frame ----
@@ -1287,7 +1287,7 @@ list_frame <- function(x) {
   attr(x, "row.names") <- .set_row_names(length(x[[1L]]))
   class(x) <- "data.frame"
   x
-} # /R8.io::list_frame
+} # /list_frame
 
 
 # %% unpack_file ----
@@ -1321,7 +1321,7 @@ unpack_file <- function(path, file) {
     parts[[length(parts) + 1L]] <- part
   }
   if (length(parts) == 0L) raw() else do.call(c, parts)
-} # /R8.io::unpack_file
+} # /unpack_file
 
 
 # %% check_recoded_values ----
@@ -1347,7 +1347,7 @@ check_recoded_values <- function(recoded, recode_in, declared) {
       value <- unname(recode_in[[key]][text])
       ok <- tryCatch(
         {
-          R8::r8validate(value, type = type)
+          r8validate(value, type = type)
           NULL
         },
         # What the type takes, from the condition's data.
@@ -1365,7 +1365,7 @@ check_recoded_values <- function(recoded, recode_in, declared) {
     }
   }
   invisible(NULL)
-} # /R8.io::check_recoded_values
+} # /check_recoded_values
 
 
 # %% read_failure_record ----
@@ -1376,12 +1376,12 @@ check_recoded_values <- function(recoded, recode_in, declared) {
 #' @param type The type, or `NULL`.
 #' @param report Character: The call that gives a report, with its gloss.
 #' @param received Character: The record's Received in JSON: the file, as
-#'   `file_received()` describes it, or the table, as `R8::.received_json()` does.
-#' @param limits A value of `R8io::Limits`, or `NULL`: `limits` of the call,
+#'   `file_received()` describes it, or the table, as `.received_json()` does.
+#' @param limits A value of `R8::Limits`, or `NULL`: `limits` of the call,
 #'   whose factors the suggested `limits()` keeps.
 #'
 #' @return Character: The JSON text of the record `lines_unequal` or
-#'   `cells_unread`, which `R8::.raise()` raises.
+#'   `cells_unread`, which `.raise()` raises.
 #'
 #' @keywords internal
 #' @noRd
@@ -1413,19 +1413,19 @@ read_failure_record <- function(
     received,
     report
   )
-} # /R8.io::read_failure_record
+} # /read_failure_record
 
 deparse_or <- function(e, other) {
   text <- deparse(e, width.cutoff = 60L)
   if (length(text) == 1L) text else other
-} # /R8.io::deparse_or
+} # /deparse_or
 
 type_kind <- function(type) {
   kind <- type[["kind"]]
   if (identical(kind, "option")) type[["inner"]][["kind"]] else kind
-} # /R8.io::type_kind
+} # /type_kind
 
 type_name <- function(type) {
   name <- attr(type, "r8_name")
   if (is.null(name)) "type_table()" else name
-} # /R8.io::type_name
+} # /type_name

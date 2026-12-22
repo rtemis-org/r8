@@ -1,5 +1,5 @@
-# test-106-corpus.R
-# ::R8.io::
+# test-816-corpus.R
+# ::R8::
 # 2026- EDG rtemis.org
 
 # The cases of the operation `read` of the conformance corpus at the root of
@@ -28,7 +28,7 @@ corpus_kind <- function(x) {
   } else {
     "character"
   }
-} # /R8.io::corpus_kind
+} # /corpus_kind
 
 corpus_cells <- function(x) {
   text <- if (is.factor(x)) {
@@ -60,7 +60,7 @@ corpus_cells <- function(x) {
     x
   }
   lapply(seq_along(text), function(i) if (is.na(text[[i]])) NULL else text[[i]])
-} # /R8.io::corpus_cells
+} # /corpus_cells
 
 corpus_type <- function(kind) {
   # `{"factor": [levels]}`, or `{"factor": null}` for the open factor, each with
@@ -69,21 +69,21 @@ corpus_type <- function(kind) {
     ordered <- isTRUE(kind[["ordered"]])
     levels <- kind[["factor"]]
     if (is.null(levels)) {
-      return(R8::type_factor_open(ordered = ordered, na = TRUE))
+      return(type_factor_open(ordered = ordered, na = TRUE))
     }
-    return(R8::type_factor(unlist(levels), ordered = ordered, na = TRUE))
+    return(type_factor(unlist(levels), ordered = ordered, na = TRUE))
   }
   switch(
     kind,
-    logical = R8::type_logical(na = TRUE),
-    integer = R8::type_integer(na = TRUE),
-    double = R8::type_double(na = TRUE),
-    date = R8::type_date(na = TRUE),
-    posixct = R8::type_posixct(na = TRUE),
-    civil_datetime = R8::type_civil_datetime(na = TRUE),
-    R8::type_character(na = TRUE)
+    logical = type_logical(na = TRUE),
+    integer = type_integer(na = TRUE),
+    double = type_double(na = TRUE),
+    date = type_date(na = TRUE),
+    posixct = type_posixct(na = TRUE),
+    civil_datetime = type_civil_datetime(na = TRUE),
+    type_character(na = TRUE)
   )
-} # /R8.io::corpus_type
+} # /corpus_type
 
 # The rows of a table of the report as sorted texts, for comparison as a multiset.
 corpus_rows <- function(rows) {
@@ -94,7 +94,7 @@ corpus_rows <- function(rows) {
     },
     ""
   ))
-} # /R8.io::corpus_rows
+} # /corpus_rows
 
 run_read_case <- function(case) {
   o <- case[["options"]]
@@ -111,7 +111,7 @@ run_read_case <- function(case) {
   }
   columns <- o[["columns"]]
   declared <- if (length(columns) > 0L) {
-    declared_columns(R8::type_table(
+    declared_columns(type_table(
       columns = lapply(columns, corpus_type),
       open = TRUE
     ))
@@ -127,7 +127,7 @@ run_read_case <- function(case) {
     }
   }
   by_column <- function(x, f) if (length(x) == 0L) NULL else lapply(x, f)
-  # `limits_refused` names the side whose factor `R8io::Limits` refuses, as
+  # `limits_refused` names the side whose factor `R8::Limits` refuses, as
   # the crate's `Limits::new()` refuses it.
   if (!is.null(case[["expect"]][["limits_refused"]])) {
     factors <- c(list(o[["limits"]]), unname(o[["limits_in"]]))
@@ -342,7 +342,7 @@ run_read_case <- function(case) {
     }
   }
   ok
-} # /R8.io::run_read_case
+} # /run_read_case
 
 test_that("the read cases of the conformance corpus pass", {
   conformance <- test_path("..", "..", "..", "conformance")

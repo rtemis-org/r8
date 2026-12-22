@@ -188,7 +188,7 @@ pub struct ReadMemory {
 
 impl ReadMemory {
     /// The memory of a read of `source`, labeled `label` (a file as the call
-    /// gave it), by the function `function`, such as `R8io::read_table`, under
+    /// gave it), by the function `function`, such as `R8::read_table`, under
     /// `limit`.
     pub fn new(limit: MemoryLimit, function: &str, label: &str, source: Source) -> ReadMemory {
         ReadMemory {
@@ -399,7 +399,7 @@ mod tests {
     fn a_need_above_the_limit_is_refused() {
         let mut m = ReadMemory::new(
             MemoryLimit::Bytes(1000),
-            "R8io::read_table",
+            "R8::read_table",
             "a/x.csv",
             Source::File,
         );
@@ -421,7 +421,7 @@ mod tests {
                 .text(&RSyntax)
                 .starts_with("raise the setting")
         );
-        assert_eq!(d.function.as_deref(), Some("R8io::read_table"));
+        assert_eq!(d.function.as_deref(), Some("R8::read_table"));
     }
 
     /// A need above half the limit runs, and the read keeps the facts of the
@@ -431,7 +431,7 @@ mod tests {
     fn a_need_above_half_the_limit_keeps_the_largest() {
         let mut m = ReadMemory::new(
             MemoryLimit::Bytes(1000),
-            "R8io::read_table",
+            "R8::read_table",
             "x.csv",
             Source::File,
         );
@@ -449,7 +449,7 @@ mod tests {
         );
         let mut m = ReadMemory::new(
             MemoryLimit::Available,
-            "R8io::read_table",
+            "R8::read_table",
             "x.csv",
             Source::File,
         );
@@ -483,7 +483,7 @@ mod tests {
         };
         let mut m = ReadMemory::new(
             MemoryLimit::Bytes(1),
-            "R8io::read_table",
+            "R8::read_table",
             "~/a.csv",
             Source::File,
         );
@@ -494,7 +494,7 @@ mod tests {
         );
         let r = m.admit(&need, 1, 2).unwrap_err();
         assert!(received(&r).ends_with("; the file `~/a.csv` of at most 1 row and 2 columns"));
-        let mut m = ReadMemory::new(MemoryLimit::Bytes(1), "R8io::infer", "x", Source::Table);
+        let mut m = ReadMemory::new(MemoryLimit::Bytes(1), "R8::infer", "x", Source::Table);
         let r = m.admit(&need, 3, 1).unwrap_err();
         assert!(received(&r).ends_with("; the table `x` of 3 rows and 1 column"));
     }

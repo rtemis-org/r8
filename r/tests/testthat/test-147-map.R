@@ -826,7 +826,7 @@ test_that("every message of R8 reaches one channel in one layout", {
   # `.message()` is the writer of r8map() and of the packages built on R8.
   lines <- character()
   withCallingHandlers(
-    .message("labs.csv: 40 rows.", "R8io::read_table"),
+    .message("labs.csv: 40 rows.", "R8::read_table"),
     message = function(cnd) {
       lines <<- c(lines, conditionMessage(cnd))
       invokeRestart("muffleMessage")
@@ -839,14 +839,14 @@ test_that("every message of R8 reaches one channel in one layout", {
   seen <- NULL
   op <- options(r8.progress = list(message = function(event) seen <<- event))
   on.exit(options(op))
-  expect_silent(.message("labs.csv: 40 rows.", "R8io::read_table"))
+  expect_silent(.message("labs.csv: 40 rows.", "R8::read_table"))
   expect_identical(
     seen[c("level", "phase", "text", "caller")],
     list(
       level = "info",
       phase = "end",
       text = "labs.csv: 40 rows.",
-      caller = "R8io::read_table"
+      caller = "R8::read_table"
     )
   )
   expect_s3_class(seen[["time"]], "POSIXct")
@@ -857,7 +857,7 @@ test_that("a message of two lines writes two, and escapes a line break within on
   text_of <- function(type) {
     m <- expect_message(with_opts(
       list(r8.output_type = type),
-      .message(lines, "R8io::read_table")
+      .message(lines, "R8::read_table")
     ))
     conditionMessage(m)
   }
@@ -869,7 +869,7 @@ test_that("a message of two lines writes two, and escapes a line break within on
   # The hook takes the lines as one text, a name as the caller gives it.
   seen <- NULL
   hook <- list(message = function(event) seen <<- event)
-  with_opts(list(r8.progress = hook), .message(lines, "R8io::read_table"))
+  with_opts(list(r8.progress = hook), .message(lines, "R8::read_table"))
   expect_identical(seen[["text"]], "Read labs.csv.\n  text: `a\nb`.")
 })
 

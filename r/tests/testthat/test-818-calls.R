@@ -1,5 +1,5 @@
-# test-108-calls.R
-# ::R8.io::
+# test-818-calls.R
+# ::R8::
 # 2026- EDG rtemis.org
 
 # An error of R8.io names the user's call of the function that refused, and
@@ -8,17 +8,17 @@
 test_that("each exported function's refusal names the user's call", {
   # Each export with one refusal, the call and the function that refused.
   refusals <- list(
-    limits = list(quote(limits(below = "a")), "R8io::Limits"),
+    limits = list(quote(limits(below = "a")), "R8::Limits"),
     r8check_file = list(
-      quote(r8check_file(1, against = R8::type_table(open = TRUE))),
-      "R8io::check_file"
+      quote(r8check_file(1, against = type_table(open = TRUE))),
+      "R8::check_file"
     ),
-    r8infer = list(quote(r8infer(1)), "R8io::infer"),
-    r8read_table = list(quote(r8read_table(1)), "R8io::read_table"),
-    r8set_types = list(quote(r8set_types(1)), "R8io::set_types"),
+    r8infer = list(quote(r8infer(1)), "R8::infer"),
+    r8read_table = list(quote(r8read_table(1)), "R8::read_table"),
+    r8set_types = list(quote(r8set_types(1)), "R8::set_types"),
     r8write_table = list(
       quote(r8write_table(1, tempfile())),
-      "R8io::write_table"
+      "R8::write_table"
     )
   )
   expect_setequal(names(refusals), getNamespaceExports("R8.io"))
@@ -37,11 +37,11 @@ test_that("the calls that a message of texts writes read back with R's parser", 
     "2,gr\u00f6\u00dfe,x",
     "3,a'b,2"
   )
-  T <- R8::type_table(
+  T <- type_table(
     columns = list(
-      `if` = R8::type_double(),
-      `Sepal Length` = R8::type_double(),
-      lab = R8::type_double()
+      `if` = type_double(),
+      `Sepal Length` = type_double(),
+      lab = type_double()
     ),
     open = TRUE
   )
@@ -78,7 +78,7 @@ test_that("a record's fact `received` that does not read is refused", {
   # core's words.
   internal <- function(key, facts, cause) {
     expect_error(
-      R8::.raise(io_record(key, facts)),
+      .raise(io_record(key, facts)),
       paste("Cause:", cause),
       fixed = TRUE,
       class = "r8_error_internal"
@@ -96,7 +96,7 @@ test_that("a record's fact `received` that does not read is refused", {
   )
   internal(
     "column_not_vector",
-    list(received = R8::.received_json(1)),
+    list(received = .received_json(1)),
     "the message `column_not_vector` names the fact `column`, which the host does not give"
   )
   internal(

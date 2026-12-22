@@ -1,5 +1,5 @@
-# test-110-descriptor.R
-# ::R8.io::
+# test-820-descriptor.R
+# ::R8::
 # 2026- EDG rtemis.org
 
 # A table's descriptor: `r8write_table(descriptor = TRUE)` writes it under the
@@ -17,7 +17,7 @@ refused <- function(expr, code) {
 # them.
 every_kind <- function() {
   ny <- "2024-01-01 10:00:00"
-  R8::r8to_raven(
+  r8to_raven(
     data.frame(
       int = c(1L, NA, -3L),
       dbl = c(1.5, NA, NaN),
@@ -31,31 +31,31 @@ every_kind <- function() {
       utc = as.POSIXct(c(ny, NA, "2020-06-01 00:00:01"), tz = "UTC"),
       blank = .POSIXct(c(1, NA, 3.5), tz = ""),
       tokyo = as.POSIXct(c(ny, NA, ny), tz = "Asia/Tokyo"),
-      civil = R8::r8as_civil(c(ny, NA, "1900-02-28 23:59:59.25")),
+      civil = r8as_civil(c(ny, NA, "1900-02-28 23:59:59.25")),
       open = factor(c("chr2", "chr1", NA), levels = c("chr1", "chr2", "chrX")),
       stringsAsFactors = FALSE
     ),
     types = list(
-      tokyo = R8::type_posixct_open(na = TRUE),
-      open = R8::type_factor_open(na = TRUE)
+      tokyo = type_posixct_open(na = TRUE),
+      open = type_factor_open(na = TRUE)
     )
   )
 }
 
 visits_type <- function() {
-  R8::new_table_type(
+  new_table_type(
     "Visits",
     columns = list(
-      id = R8::column(R8::type_integer(), unique = TRUE),
-      weight = R8::column(
-        R8::type_double(min = 0, na = TRUE),
+      id = column(type_integer(), unique = TRUE),
+      weight = column(
+        type_double(min = 0, na = TRUE),
         unit = "kg",
         description = "The weight at the visit."
       ),
-      site = R8::type_factor_open(),
-      seen = R8::type_posixct_open(na = TRUE)
+      site = type_factor_open(),
+      seen = type_posixct_open(na = TRUE)
     ),
-    rules = list(light = R8::rule(weight < 500))
+    rules = list(light = rule(weight < 500))
   )
 }
 
@@ -101,7 +101,7 @@ test_that("a value written with its descriptor reads back identical, in each for
       }
       expect_message(y <- r8read_table(f), by, fixed = TRUE)
       expect_identical(y, x, info = ext)
-      expect_identical(R8::r8hash(y), R8::r8hash(x), info = ext)
+      expect_identical(r8hash(y), r8hash(x), info = ext)
     }
   }
 })
@@ -214,7 +214,7 @@ test_that("a read by a descriptor refuses each option of a read of the cells, an
     )
   }
   e <- refused(
-    r8read_table(f, type = R8::type_table(open = TRUE)),
+    r8read_table(f, type = type_table(open = TRUE)),
     "descriptor_type"
   )
   expect_s3_class(e, "r8_argument_error")
@@ -419,9 +419,9 @@ test_that("a write with a descriptor refuses a .r8h file that exists, and replac
 test_that("a large key of a Parquet file is stated, with the columns whose levels make it large", {
   n <- 90000L
   labels <- sprintf("level-%06d", seq_len(n))
-  x <- R8::r8to_raven(
+  x <- r8to_raven(
     data.frame(id = seq_len(n), label = factor(labels, levels = labels)),
-    types = list(label = R8::type_factor_open())
+    types = list(label = type_factor_open())
   )
   p <- tempfile(fileext = ".parquet")
   on.exit(unlink(p), add = TRUE)
@@ -433,7 +433,7 @@ test_that("a large key of a Parquet file is stated, with the columns whose level
   expect_length(m, 2L)
   expect_match(m[[1L]], "with its descriptor in its key `r8`", fixed = TRUE)
   expect_s3_class(large, "r8_info_descriptor_large")
-  expect_identical(large[["function_name"]], "R8io::write_table")
+  expect_identical(large[["function_name"]], "R8::write_table")
   expect_match(
     m[[2L]],
     paste0(

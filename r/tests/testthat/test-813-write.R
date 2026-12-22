@@ -1,5 +1,5 @@
-# test-103-write.R
-# ::R8.io::
+# test-813-write.R
+# ::R8::
 # 2026- EDG rtemis.org
 
 # r8write_table(): what is written reads back.
@@ -20,16 +20,16 @@ test_that("a table that is written reads back as it was", {
     "007",
     "TRUE"
   )
-  T <- R8::new_table_type(
+  T <- new_table_type(
     "Back",
     columns = list(
-      d = R8::type_double(infinite = TRUE, nan = TRUE, na = TRUE),
-      i = R8::type_integer(na = TRUE),
-      l = R8::type_logical(na = TRUE),
-      s = R8::type_character(na = TRUE),
-      f = R8::type_factor(texts, na = TRUE),
-      u = R8::type_date(na = TRUE),
-      t = R8::type_posixct(zone = "UTC", na = TRUE)
+      d = type_double(infinite = TRUE, nan = TRUE, na = TRUE),
+      i = type_integer(na = TRUE),
+      l = type_logical(na = TRUE),
+      s = type_character(na = TRUE),
+      f = type_factor(texts, na = TRUE),
+      u = type_date(na = TRUE),
+      t = type_posixct(zone = "UTC", na = TRUE)
     )
   )
   x <- T(
@@ -59,7 +59,7 @@ test_that("a table that is written reads back as it was", {
     } else {
       r8read_table(f, type = T, na_quoted = FALSE, verbosity = 0L)
     }
-    expect_true(R8::r8equal(back, x))
+    expect_true(r8equal(back, x))
     unlink(f)
   }
 })
@@ -70,7 +70,7 @@ test_that("a file is written as it is read", {
   r8write_table(data.frame(a = c(1.5, NA), b = c("x", "NA")), f, verbosity = 0L)
   expect_identical(readLines(f), c("a,b", "1.5,x", ",\"NA\""))
   r8write_table(
-    R8::Raven(a = c(1L, NA)),
+    Raven(a = c(1L, NA)),
     f,
     delimiter = ";",
     overwrite = TRUE,
@@ -79,7 +79,7 @@ test_that("a file is written as it is read", {
   expect_identical(r8read_table(f, verbosity = 0L)$a, c(1L, NA))
   latin1 <- "caf\xe9"
   Encoding(latin1) <- "latin1"
-  r8write_table(R8::Raven(a = latin1), f, overwrite = TRUE, verbosity = 0L)
+  r8write_table(Raven(a = latin1), f, overwrite = TRUE, verbosity = 0L)
   expect_identical(r8read_table(f, verbosity = 0L)$a, "café")
   refuses(
     r8write_table(1, f),
@@ -87,31 +87,31 @@ test_that("a file is written as it is read", {
     "r8_error_not_tabular"
   )
   refuses(
-    r8write_table(R8::Raven(a = 1), "x.txt"),
+    r8write_table(Raven(a = 1), "x.txt"),
     "ends in no format of R8.io",
     "r8_error_format_unknown"
   )
   # A file of R8's own format, or of R's, is written by R8's function of it.
   refuses(
-    r8write_table(R8::Raven(a = 1), "x.r8d"),
+    r8write_table(Raven(a = 1), "x.r8d"),
     'r8write(x, file = "x.r8d") writes R8\'s file of one value',
     "r8_error_format_unknown"
   )
   refuses(
-    r8write_table(R8::Raven(a = 1), "x.rds"),
+    r8write_table(Raven(a = 1), "x.rds"),
     'r8write_rds(x, file = "x.rds")',
     "r8_error_format_unknown"
   )
   refuses(
-    r8write_table(R8::Raven(a = 1), "x.csv.gz"),
+    r8write_table(Raven(a = 1), "x.csv.gz"),
     "compression",
     "r8_argument_error"
   )
-  refuses(r8write_table(R8::Raven(), f), "no column", "r8_argument_error")
+  refuses(r8write_table(Raven(), f), "no column", "r8_argument_error")
   # A file that is not written is named as the call gave it.
   nowhere <- file.path(tempdir(), "no-such-dir", "x.csv")
   refuses(
-    r8write_table(R8::Raven(a = 1), nowhere),
+    r8write_table(Raven(a = 1), nowhere),
     paste0("`", nowhere, "` is not written: "),
     "r8_error_file_not_written"
   )
@@ -122,7 +122,7 @@ test_that("r8write_table() refuses a file that exists, and replaces it with over
   dir.create(dir)
   on.exit(unlink(dir, recursive = TRUE), add = TRUE)
   files <- function() list.files(dir, all.files = TRUE, no.. = TRUE)
-  x <- R8::Raven(id = 1:3, dose = c(2.5, NA, 4))
+  x <- Raven(id = 1:3, dose = c(2.5, NA, 4))
   for (name in c("v.csv", "v.tsv", "v.parquet")) {
     f <- file.path(dir, name)
     writeLines("before", f)
@@ -166,7 +166,7 @@ test_that("r8write_table() refuses a file that exists before it converts or desc
   on.exit(unlink(dir, recursive = TRUE), add = TRUE)
   f <- file.path(dir, "v.csv")
   writeLines("before", f)
-  x <- R8::Raven(id = 1:3)
+  x <- Raven(id = 1:3)
   # Neither the columns nor the descriptor is built for a refused write.
   local_mocked_bindings(
     r8to_data_frame = function(...) stop("the columns are built"),
@@ -185,7 +185,7 @@ test_that("r8write_table() states what it wrote, and returns the file invisibly"
   dir <- tempfile()
   dir.create(dir)
   on.exit(unlink(dir, recursive = TRUE), add = TRUE)
-  x <- R8::Raven(id = 1:3, dose = c(2.5, NA, 4))
+  x <- Raven(id = 1:3, dose = c(2.5, NA, 4))
   f <- file.path(dir, "v.csv")
   # The size is the file's, read once the write ends.
   m <- expect_message(out <- withVisible(r8write_table(x, f)), "Wrote ")
