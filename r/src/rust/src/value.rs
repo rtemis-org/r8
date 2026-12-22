@@ -15,10 +15,11 @@ use std::sync::Arc;
 
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::messages::declaration::refused_at_dispatch;
 use rtemis_r8::diagnostic::tables::SerializedFault::{Column, Declarations, Metadata, Part};
 use rtemis_r8::diagnostic::tables::{self, SerializedFault, SerializedPart};
 use rtemis_r8::identity::Digest;
-use rtemis_r8::ir::{FieldType, TypeDef, VariantKind};
+use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
@@ -209,24 +210,7 @@ fn field_type<'a>(
     lookup: &'a dyn TypeLookup,
     name: &str,
 ) -> Option<&'a FieldType> {
-    let fields: &[rtemis_r8::ir::FieldDef] = match def {
-        TypeDef::Struct(s) => &s.fields,
-        TypeDef::Table(_) => return None,
-        TypeDef::Enum(e) => {
-            let v = e
-                .variants
-                .iter()
-                .find(|v| Some(v.name.as_str()) == variant)?;
-            match &v.kind {
-                VariantKind::Unit => return None,
-                VariantKind::Struct { fields, .. } => fields,
-                VariantKind::Newtype { of } => match lookup.find(of) {
-                    Some(TypeDef::Struct(s)) => &s.fields,
-                    _ => return None,
-                },
-            }
-        }
-    };
+    let fields = field_defs(def, variant, lookup)?;
     fields
         .iter()
         .find(|f| f.name.as_str() == name)
@@ -240,22 +224,31 @@ pub(crate) fn field_names<'a>(
     variant: Option<&str>,
     lookup: &'a dyn TypeLookup,
 ) -> Option<Vec<&'a str>> {
-    fn names(fs: &[rtemis_r8::ir::FieldDef]) -> Vec<&str> {
-        fs.iter().map(|f| f.name.as_str()).collect()
+    if let TypeDef::Table(t) = def {
+        return Some(t.columns.iter().map(|c| c.name.as_str()).collect());
     }
+    let fields = field_defs(def, variant, lookup)?;
+    Some(fields.iter().map(|f| f.name.as_str()).collect())
+}
+
+/// The fields of a value of the struct or the enum `def`, of the variant
+/// `variant` for an enum, in the order in which the value holds them; `None` for
+/// a table and when the enum declares no such variant.
+fn field_defs<'a>(
+    def: &'a TypeDef,
+    variant: Option<&str>,
+    lookup: &'a dyn TypeLookup,
+) -> Option<&'a [FieldDef]> {
     match def {
-        TypeDef::Struct(s) => Some(names(&s.fields)),
-        TypeDef::Table(t) => Some(t.columns.iter().map(|c| c.name.as_str()).collect()),
+        TypeDef::Struct(s) => Some(&s.fields),
+        TypeDef::Table(_) => None,
         TypeDef::Enum(e) => {
-            let v = e
-                .variants
-                .iter()
-                .find(|v| Some(v.name.as_str()) == variant)?;
+            let v = (e.variants.iter()).find(|v| Some(v.name.as_str()) == variant)?;
             match &v.kind {
-                VariantKind::Unit => Some(Vec::new()),
-                VariantKind::Struct { fields, .. } => Some(names(fields)),
+                VariantKind::Unit => Some(&[]),
+                VariantKind::Struct { fields, .. } => Some(fields),
                 VariantKind::Newtype { of } => match lookup.find(of) {
-                    Some(TypeDef::Struct(s)) => Some(names(&s.fields)),
+                    Some(TypeDef::Struct(s)) => Some(&s.fields),
                     _ => None,
                 },
             }
@@ -1003,18 +996,22 @@ pub(crate) enum Admission {
     /// Each admits the value of its type, or none is registered.
     Admitted,
     /// The value or one that it holds fails its type or is refused, which the
-    /// validator states at its path.
+    /// validator states at its path. It runs the codec of a refused value again
+    /// to state the refusal, once for each value that holds it: `k + 1` runs in
+    /// a validation of a value that `k` values hold, and one more in
+    /// [`refusal()`], which checks before it validates.
     Invalid,
     /// The codec of the value's type refuses its fields.
     Refused(Box<Diagnostic>),
 }
 
-/// `x -> Admission`: checks a value under the codecs on which it depends, once:
-/// the values that it holds first, then its own fields, from which the codec of
-/// its type builds a state (`crate::rust_stored::check()`); and gives the value
-/// the identity of a checked one, in place, so that a later use compares two
-/// numbers. A value of another declaration, or with no codec to ask, is
-/// admitted without a read of its fields.
+/// `x -> Admission`: checks a value, or each value of a list, under the codecs
+/// on which it depends, once: the values that it holds first, then its own
+/// fields, from which the codec of its type builds a state
+/// (`crate::rust_stored::check()`); and gives the value the identity of a
+/// checked one, in place, so that a later use compares two numbers. A value of
+/// another declaration, or with no codec to ask, is admitted without a read of
+/// its fields.
 ///
 /// An object of R that another variable, list, or environment also holds is one
 /// value, and each holder sees the same value before and after: the same
@@ -1032,35 +1029,44 @@ pub(crate) enum Admission {
 /// scope it is the refusal `host_call_failed`.
 /// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
 pub(crate) fn admit(x: SEXP) -> Admission {
-    if !is_unchecked(x) {
+    if is_value(x) && !is_unchecked(x) {
         return Admission::Admitted;
     }
-    let docs = crate::declare::registry().snapshot();
-    crate::rust_stored::catch_jump(|| admit_all(x, &docs))
+    crate::rust_stored::catch_jump(|| admit_all(x))
         .unwrap_or_else(|| Admission::Refused(crate::rust_stored::field_unread()))
 }
 
 /// [`admit()`] of the object `x`, a value or a list that holds some, without its
-/// protection. The nesting of a value bounds the recursion ([`fit()`]).
-fn admit_all(x: SEXP, docs: &Snapshot) -> Admission {
-    if crate::rview::sexptype(x) != SEXPTYPE::VECSXP || (is_value(x) && !is_unchecked(x)) {
-        return Admission::Admitted;
-    }
-    // Read before a codec runs, which may register another.
-    let of = type_name(x)
-        .and_then(|t| QualifiedName::parse(&t).ok())
-        .map(|q| (crate::exports::codec_number(&q, docs), q));
-    let held = (0..crate::rview::xlen(x)).all(|i| {
+/// protection. The nesting of a value bounds the recursion ([`fit()`]). Of a
+/// struct or an enum, a field is read only where its type may hold a value,
+/// since a value with a state keeps each field that is read.
+fn admit_all(x: SEXP) -> Admission {
+    let admitted = |i: usize| {
         let e = unsafe { VECTOR_ELT(x, i as isize) };
-        matches!(admit_all(e, docs), Admission::Admitted)
-    });
-    if !held {
+        matches!(admit_all(e), Admission::Admitted)
+    };
+    let Some(id) = id(x) else {
+        return if (0..elements(x)).all(admitted) {
+            Admission::Admitted
+        } else {
+            Admission::Invalid
+        };
+    };
+    let q = match type_name(x).map(|t| QualifiedName::parse(&t)) {
+        Some(Ok(q)) if standing(id) == Standing::Unchecked => q,
+        _ => return Admission::Admitted,
+    };
+    let docs = crate::declare::registry().snapshot();
+    // Read before a codec runs, which may register another.
+    let number = crate::exports::codec_number(&q, &*docs);
+    let variant = variant(x);
+    let fields = (docs.find(&q)).and_then(|def| field_defs(def, variant.as_deref(), &*docs));
+    let may_hold =
+        |i: usize| fields.is_none_or(|fs| fs.get(i).is_some_and(|f| f.ty.may_hold_value()));
+    if !(0..crate::rview::xlen(x)).all(|i| !may_hold(i) || admitted(i)) {
         return Admission::Invalid;
     }
-    let (Some(id), Some((number, q))) = (id(x), of) else {
-        return Admission::Admitted;
-    };
-    let found = crate::rust_stored::check(x, &q, checked_under(id), docs);
+    let found = crate::rust_stored::check(x, &q, checked_under(id), &*docs);
     if matches!(found, Admission::Admitted) {
         let checked: unsafe extern "C" fn(SEXP, f64) -> SEXP =
             unsafe { std::mem::transmute(load_fn(&CHECKED)) };
@@ -1071,11 +1077,30 @@ fn admit_all(x: SEXP, docs: &Snapshot) -> Admission {
     found
 }
 
-/// `x -> Option<refusal>`: the refusal of the value `x` by a codec on which it
-/// depends, the codec's own (`codec_state_build_failed`), or, for a value that
-/// it holds, the record of the problems at their paths (`value_problems`);
-/// `None` for a value that [`admit()`] admits.
+/// The number of the elements of the list `x` among which a walk looks for
+/// values: 0 for an object that is no list, and for one of a class of R, whose
+/// elements the validator does not read, except a data frame, the form of a
+/// table field.
+fn elements(x: SEXP) -> usize {
+    let is_list = crate::rview::sexptype(x) == SEXPTYPE::VECSXP;
+    let is_object = unsafe { extendr_ffi::Rf_isObject(x) } != extendr_ffi::Rboolean::FALSE;
+    if is_list && (!is_object || crate::rview::inherits(x, "data.frame")) {
+        crate::rview::xlen(x)
+    } else {
+        0
+    }
+}
+
+/// `x -> Option<refusal>`: the refusal of the value `x`, or of the first among a
+/// list of values, by a codec on which it depends, the codec's own
+/// (`codec_state_build_failed`), or, for a value that it holds, the record of
+/// the problems at their paths (`value_problems`); `None` for a value that
+/// [`admit()`] admits.
 pub(crate) fn refusal(x: SEXP) -> Option<Box<Diagnostic>> {
+    if !is_value(x) {
+        let of = |i| refusal(unsafe { VECTOR_ELT(x, i as isize) });
+        return (0..elements(x)).find_map(of);
+    }
     match admit(x) {
         Admission::Admitted => None,
         Admission::Refused(d) => Some(d),
@@ -1158,8 +1183,8 @@ pub(crate) fn meeting<T>(f: impl FnOnce() -> T) -> (T, Option<SEXP>) {
 /// `crate::rview::check_type()`. Every other walk that asks it reads a checked
 /// value, or none for which this function runs a codec: a hash, a document, and
 /// the literal of a default follow a validation of the same value; an equality
-/// follows [`refusal()`] of both; `r8resolve()` follows `require_current()`;
-/// and a layout and a write of a `.r8d` file read an unchecked value under
+/// and a write of a `.r8d` file follow [`refusal()`]; `r8resolve()` follows
+/// `require_current()`; and a layout reads an unchecked value under
 /// [`looking()`], as a file's reader does.
 pub(crate) fn usable(x: SEXP) -> std::result::Result<(), Option<Box<Diagnostic>>> {
     let id = id(x).ok_or(None)?;
@@ -1289,6 +1314,9 @@ pub(crate) fn other(x: SEXP) -> Option<OtherDeclaration> {
 /// depends, which checks it here at its first use ([`admit()`]).
 ///
 /// @param x An R8 value.
+/// @param trait_name,method Optional Character: The trait and the method of a
+///   dispatched call whose argument `x` is, which the refusal of a codec then
+///   names (`refused_at_dispatch()`).
 /// @return List: `message`, character; `changes`, character, what differs;
 ///   `keeps_meaning`, logical, whether `r8update()` converts the value; or
 ///   `record`, the record of a codec's refusal; or `NULL` for a value of the
@@ -1297,7 +1325,11 @@ pub(crate) fn other(x: SEXP) -> Option<OtherDeclaration> {
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_value_other(x: Robj) -> Result<Robj> {
+fn r8_value_other(
+    x: Robj,
+    #[extendr(default = "NULL")] trait_name: Nullable<String>,
+    #[extendr(default = "NULL")] method: Nullable<String>,
+) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { x.get() }, || {
         let xs = unsafe { x.get() };
         if let Some(o) = other(xs) {
@@ -1311,7 +1343,13 @@ fn r8_value_other(x: Robj) -> Result<Robj> {
         }
         Ok(refusal(xs).map_or_else(
             || ().into(),
-            |d| list!(record = crate::diagnostic::record_r(&d)).into(),
+            |d| {
+                let d = match (&trait_name, &method) {
+                    (Nullable::NotNull(t), Nullable::NotNull(m)) => refused_at_dispatch(*d, t, m),
+                    _ => *d,
+                };
+                list!(record = crate::diagnostic::record_r(&d)).into()
+            },
         ))
     })
 }
@@ -1479,19 +1517,6 @@ fn update_value(
     Ok(Some(out))
 }
 
-/// `x -> Option<refusal>`: the refusal of the first value among `x`, a value or
-/// a list that holds some, that a codec does not admit ([`refusal()`]).
-fn refusal_within(x: SEXP) -> Option<Box<Diagnostic>> {
-    if is_value(x) {
-        return refusal(x);
-    }
-    let n = match crate::rview::sexptype(x) {
-        SEXPTYPE::VECSXP => crate::rview::xlen(x),
-        _ => 0,
-    };
-    (0..n).find_map(|i| refusal_within(unsafe { VECTOR_ELT(x, i as isize) }))
-}
-
 /// The value of `x` under the registered declarations of its type and of the
 /// types that it holds.
 ///
@@ -1522,7 +1547,7 @@ fn r8_update_value(x: Robj, differences: bool) -> Result<List> {
             found = rtemis_r8::update::Updated::default();
             let out = update_value(xs, &docs, 2 * rtemis_r8::validate::MAX_NESTING, &mut found)?;
             // The values that the update kept, whose codecs check them here.
-            match refusal_within(out.as_ref().map_or(xs, |v| unsafe { v.get() })) {
+            match refusal(out.as_ref().map_or(xs, |v| unsafe { v.get() })) {
                 Some(d) => Err(Refused::Codec(crate::table::refusal(&d))),
                 None => Ok(out),
             }

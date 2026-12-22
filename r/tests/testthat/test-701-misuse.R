@@ -137,29 +137,28 @@ scenario(
     )
     info <- paste(out, collapse = "\n")
     expect_true("fields 2 1 " %in% out, info = info)
-    expect_true(
-      any(startsWith(
-        out,
-        "width `pkgr::Interval` has 1 cross-field rule violation. [value_problems]"
-      )),
-      info = info
+    # The whole refusal: the rule, the fields that it reads, and the call.
+    refused <- function(what, type, lo, method) {
+      sprintf(
+        "%s `pkgr::%s` has 1 cross-field rule violation. [value_problems]\n  rule `ordered` [rule_violation]\n    Expected: lo <= hi\n    Received: lo = %d, hi = 1\n  in an argument of the call of `pkgr::%s` (method `%s`) \n",
+        what,
+        type,
+        lo,
+        method,
+        method
+      )
+    }
+    expect_match(
+      info,
+      refused("width", "Interval", 2L, "width"),
+      fixed = TRUE
     )
-    expect_true(
-      "write 7 " %in%
-        out ||
-        any(startsWith(
-          out,
-          "write `pkgr::Interval` has 1 cross-field rule violation. [value_problems]"
-        )),
-      info = info
-    )
+    expect_true("write 7 " %in% out, info = info)
     expect_true("validate TRUE " %in% out, info = info)
-    expect_true(
-      any(startsWith(
-        out,
-        "nested `pkgr::Panel` has 1 cross-field rule violation. [value_problems]"
-      )),
-      info = info
+    expect_match(
+      info,
+      refused("nested", "Panel", 3L, "contents"),
+      fixed = TRUE
     )
     expect_true("random TRUE TRUE " %in% out, info = info)
   }

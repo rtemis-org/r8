@@ -1484,6 +1484,22 @@ mod tests {
             d.headline,
             "An argument of the call of `up3::one` (method `one`) is made under another declaration."
         );
+        // The refusal of an argument keeps its lines, before that of the call.
+        let line = "  in an argument of the call of `up3::one` (method `one`)";
+        for (detail, lines) in [
+            (None, line.to_string()),
+            (
+                Some("  `n`: 3 is odd".to_string()),
+                format!("  `n`: 3 is odd\n{line}"),
+            ),
+        ] {
+            let refused = Diagnostic {
+                detail,
+                ..d.clone()
+            };
+            let at = declaration::refused_at_dispatch(refused, "up3::one", "one");
+            assert_eq!((at.headline, at.detail), (d.headline.clone(), Some(lines)));
+        }
     }
 
     /// The reader refuses the facts of a message of several items whose

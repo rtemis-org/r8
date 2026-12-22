@@ -330,6 +330,18 @@ fn a_types_reach_states_the_types_it_names_and_whether_it_holds_others() {
             extensions: Default::default(),
         }),
     ]);
+    // A field that may hold a value, of a type that it names or not.
+    let r#dyn = FieldType::Dyn { r#trait: q("p::T") };
+    for (ty, holds, unnamed) in [
+        (FieldType::Logical, false, false),
+        (map(FieldType::Logical), false, false),
+        (map(named("p::A")), true, false),
+        (map(subtype), true, true),
+        (r#dyn, true, true),
+    ] {
+        let found = (ty.may_hold_value(), ty.may_hold_unnamed());
+        assert_eq!(found, (holds, unnamed), "{ty:?}");
+    }
     for (ty, reached, unnamed) in [
         ("p::A", vec!["p::A"], false),
         ("p::B", vec!["p::A", "p::B"], false),

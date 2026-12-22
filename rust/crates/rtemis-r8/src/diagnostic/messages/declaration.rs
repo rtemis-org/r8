@@ -8,6 +8,7 @@ use super::{
     Fact, FactError, FactProblem, FactSource, GivenName, Source, messages, named_argument,
     string_literal,
 };
+use crate::diagnostic::Diagnostic;
 use crate::diagnostic::call::{
     CallExpr, assign, call, elided, function_literal, hole, logical, method, short_name,
     type_object, variable,
@@ -1079,10 +1080,7 @@ messages! {
         message: String,
     }
     |m, s| {
-        let subject = format!(
-            "An argument of the call of `{}` (method `{}`)",
-            m.trait_name, m.method
-        );
+        let subject = format!("An {}", dispatched_argument(&m.trait_name, &m.method));
         format!("{}.", changed(&subject, &m.message))
     };
 
@@ -1646,6 +1644,24 @@ impl Fact for MembersOwner {
 /// `message` states.
 fn changed(subject: &str, message: &str) -> String {
     format!("{subject} is {message}")
+}
+
+/// An argument of a dispatched call, by the trait and the method called.
+fn dispatched_argument(trait_name: &str, method: &str) -> String {
+    format!("argument of the call of `{trait_name}` (method `{method}`)")
+}
+
+/// `(refusal, trait, method) -> refusal`: the refusal of a value that is an
+/// argument of a call dispatched on it, which a line after those of the refusal
+/// states with the trait and the method.
+/// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
+pub fn refused_at_dispatch(mut d: Diagnostic, trait_name: &str, method: &str) -> Diagnostic {
+    let line = format!("  in an {}", dispatched_argument(trait_name, method));
+    d.detail = Some(match d.detail {
+        Some(lines) => format!("{lines}\n{line}"),
+        None => line,
+    });
+    d
 }
 
 /// The value of another declaration, the fact `subject` of

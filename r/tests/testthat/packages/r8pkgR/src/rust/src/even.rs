@@ -96,4 +96,6 @@ pub struct Batch {
 pub struct Tally {
     /// The count.
     pub count: SubtypeValue<Count>,
+    /// A note, a field that holds no value.
+    pub note: Option<String>,
 }

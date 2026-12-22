@@ -357,19 +357,25 @@ display_impl <- function(x, method = "format") {
 #'   header.
 #' @param table_style Optional character: The style of a table, `NULL` for the
 #'   setting `table_style`.
+#' @param other List or `NULL`: `r8_value_other(x)`, which runs the codec that
+#'   refuses `x`, given by a caller that has it.
 #'
 #' @return An `r8_text` object.
 #'
 #' @keywords internal
 #' @noRd
-value_text <- function(x, summary = NULL, table_style = NULL) {
+value_text <- function(
+  x,
+  summary = NULL,
+  table_style = NULL,
+  other = r8_value_other(x)
+) {
   if (!is_value(x)) {
     return(as_r8_text(c(
       r8_not_value_text(),
       utils::capture.output(print(unclass(x)))
     )))
   }
-  other <- r8_value_other(x)
   if (!is.null(other)) {
     note <- if (is.null(other[["record"]])) {
       paste0(sub("^made", "Made", other[["message"]]), ".")
@@ -1279,8 +1285,13 @@ display_method <- function(f) {
     html_style = NULL,
     ...
   ) {
+    other <- r8_value_other(x)
     format(
-      if (is.null(r8_value_other(x))) as_r8_text(f(x, ...)) else value_text(x),
+      if (is.null(other)) {
+        as_r8_text(f(x, ...))
+      } else {
+        value_text(x, other = other)
+      },
       output_type = output_type,
       theme = theme,
       inline = inline,
@@ -1307,8 +1318,13 @@ display_method <- function(f) {
 print_method <- function(f) {
   force(f)
   function(x, output_type = NULL, theme = NULL, ...) {
-    if (!is.null(r8_value_other(x))) {
-      print(value_text(x), output_type = output_type, theme = theme)
+    other <- r8_value_other(x)
+    if (!is.null(other)) {
+      print(
+        value_text(x, other = other),
+        output_type = output_type,
+        theme = theme
+      )
       return(invisible(x))
     }
     determined <- determine_output(output_type)

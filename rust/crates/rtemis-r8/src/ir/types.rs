@@ -753,7 +753,8 @@ impl FieldType {
     /// `ty -> bool`: whether a value of the type may hold a value of a type
     /// that the declaration does not name: an implementor of the trait of
     /// `type_dyn()`, or a descendant of the struct of `type_subtype()`, also
-    /// within an option, a vector, or a map.
+    /// within an option, a vector, or a map. Whether it may hold a value at all
+    /// is [`FieldType::may_hold_value()`].
     /// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
     pub fn may_hold_unnamed(&self) -> bool {
         match self {
@@ -764,6 +765,18 @@ impl FieldType {
             | FieldType::IndexMap { value: ty, .. } => ty.may_hold_unnamed(),
             _ => false,
         }
+    }
+
+    /// `ty -> bool`: whether a value of the type may hold a value of a declared
+    /// type, one that the declaration names or not: a walk over the values that
+    /// a value holds reads such a field alone. Whether it may hold a value of a
+    /// type that the declaration does not name is
+    /// [`FieldType::may_hold_unnamed()`].
+    /// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
+    pub fn may_hold_value(&self) -> bool {
+        let mut named = Vec::new();
+        self.collect_named_types(false, &mut named);
+        !named.is_empty() || self.may_hold_unnamed()
     }
 
     /// `true` for the base types that hold one value: logical, integer,

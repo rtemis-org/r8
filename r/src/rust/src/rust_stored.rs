@@ -245,7 +245,10 @@ fn streamed_fields(x: SEXP) -> Option<SEXP> {
 /// builds a state from them. A value that a stream gave without a state takes
 /// that state, and any other keeps its form, whose state is dropped. A type
 /// without such a codec admits `x` unread. A codec whose type was declared
-/// otherwise after its registration refuses it (`codec_stale`).
+/// otherwise after its registration refuses it (`codec_stale`). The validator
+/// reads the fields of `x`, whose own standing is the caller's to decide, and
+/// refuses a value of another declaration in one of them: the declaration of
+/// `x` does not cover a value of a type that it does not name.
 /// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
 pub(crate) fn check(x: SEXP, q: &QualifiedName, number: u64, lookup: &dyn TypeLookup) -> Admission {
     let vt = match crate::exports::codec_after(&q.to_string(), number) {
@@ -253,18 +256,17 @@ pub(crate) fn check(x: SEXP, q: &QualifiedName, number: u64, lookup: &dyn TypeLo
         Ok(None) => return Admission::Admitted,
         Err(e) => return Admission::Refused(Box::new(Diagnostic::message(&e, &RSyntax))),
     };
-    // `x` itself reads as a value of its type, which this check decides.
-    let errors = crate::value::looking(|| {
-        crate::construct::with_cache(|cache| {
-            crate::checks::validate_access(crate::rview::RView::Whole(x), q, lookup, cache)
-        })
+    let variant = crate::value::variant(x);
+    let draft = crate::rview::RView::Draft(x, variant.as_deref().unwrap_or(""), None);
+    let errors = crate::construct::with_cache(|cache| {
+        crate::checks::validate_access(draft, q, lookup, cache)
     });
-    if errors.is_none_or(|e| !e.is_empty()) {
+    if !errors.is_empty() {
         return Admission::Invalid;
     }
     let streamed = streamed_fields(x);
     let fields = streamed.unwrap_or_else(|| crate::value::fields(x));
-    let state = match crate::value::variant(x).as_deref() {
+    let state = match variant.as_deref() {
         None => from_fields(vt, fields),
         Some(v) => from_variant(vt, v, fields),
     };

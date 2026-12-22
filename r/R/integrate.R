@@ -27,8 +27,9 @@ shown_text <- function(x, output_type) {
     return(x)
   }
   f <- .r8_impls[[paste("R8::Print", "print", value_type(x), sep = "|")]]
-  if (is.null(f) || !is.null(r8_value_other(x))) {
-    return(value_text(x))
+  other <- r8_value_other(x)
+  if (is.null(f) || !is.null(other)) {
+    return(value_text(x, other = other))
   }
   out <- NULL
   written <- utils::capture.output(

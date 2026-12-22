@@ -102,7 +102,10 @@ fn not_a_value(x: SEXP) -> Robj {
 /// holds (`rtemis_r8::r8d::write_file()`). A new file in the directory of
 /// `file` takes its place once written; a file at `file` is refused without
 /// `overwrite` (`file_exists`), and a write that the file system refuses is
-/// `file_not_written`.
+/// `file_not_written`. A value that a codec on which it depends refuses is not
+/// written, since `r8read()` refuses it (`crate::value::refusal()`), with the
+/// record of its other uses.
+/// spec: R8/r8d#files-in-r
 ///
 /// @param x An R8 value.
 /// @param file Character: The path.
@@ -127,6 +130,9 @@ fn r8_write_r8d(x: Robj, file: &str, label: &str, overwrite: bool) -> Result<Rob
     };
     let lookup: &dyn TypeLookup = &made;
     crate::interrupt::interruptible_if(true, || {
+        if let Some(d) = crate::value::refusal(xs) {
+            return Ok(refusal(&d));
+        }
         let written = crate::value::looking(|| {
             rtemis_r8::r8d::write_file(Path::new(file), RView::Whole(xs), &q, lookup, overwrite)
         });

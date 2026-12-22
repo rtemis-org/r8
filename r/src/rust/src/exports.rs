@@ -188,22 +188,27 @@ pub(crate) fn codec(name: &str) -> std::result::Result<Option<*const Codec>, Cod
 /// value of a type that it does not name; 0 where no codec is registered. The
 /// number of a registration rises and is never given twice, so that a value
 /// checked under an earlier codec, less strict than the latest one of its type,
-/// is checked again.
+/// is checked again. The types are walked once for a type and a generation of the
+/// registry, which `lookup` is (`crate::construct::per_type()`).
 /// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
 pub(crate) fn codec_number(q: &QualifiedName, lookup: &dyn rtemis_r8::rules::TypeLookup) -> u64 {
-    let c = compiled_entries().lock().unwrap_or_else(|e| e.into_inner());
-    if c.types.is_empty() {
+    static CACHE: crate::construct::PerType<u64> = OnceLock::new();
+    let entries = || compiled_entries().lock().unwrap_or_else(|e| e.into_inner());
+    if entries().types.is_empty() {
         return 0;
     }
-    let reach = rtemis_r8::identity::reach(q, lookup);
-    let number = |v: &CodecPtr| v.number;
-    let latest = if reach.unnamed {
-        c.types.values().map(number).max()
-    } else {
-        let named = reach.types.iter().map(ToString::to_string);
-        named.filter_map(|t| c.types.get(&t)).map(number).max()
-    };
-    latest.unwrap_or(0)
+    crate::construct::per_type(&CACHE, q, || {
+        let c = entries();
+        let reach = rtemis_r8::identity::reach(q, lookup);
+        let number = |v: &CodecPtr| v.number;
+        let latest = if reach.unnamed {
+            c.types.values().map(number).max()
+        } else {
+            let named = reach.types.iter().map(ToString::to_string);
+            named.filter_map(|t| c.types.get(&t)).map(number).max()
+        };
+        latest.unwrap_or(0)
+    })
 }
 
 /// `(type, number) -> codec`: the codec of the type `name` ([`codec()`]) that a

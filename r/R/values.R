@@ -97,12 +97,13 @@ require_current <- function(x) invisible(.Call(.r8_c_require, x))
 #' @return `NULL` for a value that its codecs admit and for one whose type is
 #'   not registered; otherwise does not return: signals `declaration_changed` for
 #'   a value that a call reads, `declaration_changed_dispatch` for an argument of
-#'   a dispatched call, and the refusal of a codec for either.
+#'   a dispatched call, and the refusal of a codec for either, which names the
+#'   generic and the method of a dispatched call.
 #'
 #' @keywords internal
 #' @noRd
 other_abort <- function(x, ..., trait_name = NULL, method = NULL) {
-  other <- r8_value_other(x)
+  other <- r8_value_other(x, trait_name = trait_name, method = method)
   if (is.null(other)) {
     return(invisible(NULL))
   }

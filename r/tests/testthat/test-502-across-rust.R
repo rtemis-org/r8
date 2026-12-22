@@ -238,7 +238,11 @@ scenario(
     info <- paste(out, collapse = "\n")
     expect_true("first 2 2 " %in% out, info = info)
     expect_true("second 2 " %in% out, info = info)
-    expect_true(any(grepl("^third .*pkgs::Tile", out)), info = info)
+    expect_true(
+      "third `pkgr::Panel` has 1 invalid field. [value_problems]" %in% out,
+      info = info
+    )
+    expect_true("    Received: a value of `pkgs::Tile`" %in% out, info = info)
     expect_true(
       "then pkgs::Tile; none; square 1; 4 2 2 " %in% out,
       info = info

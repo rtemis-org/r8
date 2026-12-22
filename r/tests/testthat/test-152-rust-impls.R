@@ -777,7 +777,7 @@ test_that("a value that no codec has checked is checked once, at its first use, 
       "held <- new_function('held', function(c = arg(Count)) c$n); held_bag <- new_function('held_bag', function(b = arg(Bag)) b$c$n)",
       "Sack <- new_struct('Sack', fields = list(b = Bag))",
       "four <- Count(n = 4L); bag_four <- bag(four)",
-      "use <- list(validate = r8validate, field = bag, argument = function(x) held(x), dispatch = function(x) size(x), equal = function(x) r8equal(x, four), hash = r8hash, update = r8update, document = r8to_json)",
+      "use <- list(validate = r8validate, field = bag, argument = function(x) held(x), dispatch = function(x) size(x), equal = function(x) r8equal(x, four), hash = r8hash, update = r8update, document = r8to_json, file = function(x) r8write(x, tempfile(fileext = '.r8d'), verbosity = 0L))",
       "for (s in names(made)) for (u in names(use)) {",
       "  f <- use[[u]]; odd <- made[[s]](1233L); even <- made[[s]](1234L)",
       "  say(s, u, why(f(odd)), why(f(odd)), ran(f(even)), ran(f(even)), odd$n, even$n)",
@@ -798,6 +798,27 @@ test_that("a value that no codec has checked is checked once, at its first use, 
       "x <- saved()$even; l <- list(x); say('shared', ran(r8validate(x)), ran(r8validate(l[[1L]])))",
       # A refused value prints its fields and the codec's refusal.
       "p <- utils::capture.output(print(saved()$odd)); say('print', any(grepl('1233', p)), any(grepl('1233 is odd [pkgr_odd]', p, fixed = TRUE)))",
+      # So it does with an impl of Display, after one check: a run of the codec
+      # as the `Bag` is checked, and two as its refusal is stated.
+      "text <- function(x) utils::capture.output(print(x))",
+      "invisible(impl(Display, target = Bag, methods = list(format = function(x, ...) paste('bag', x$c$n))))",
+      "x <- saved()$bag_odd; say('display', ran(p <- text(x)), any(grepl('`bags::Bag` has 1 ', p, fixed = TRUE)), text(saved()$bag_even))",
+      # A refusal at dispatch names the generic and the method.
+      "e <- tryCatch(size(saved()$odd), error = conditionMessage); say('call', endsWith(e, '\\n  in an argument of the call of `bags::size` (method `size`)'))",
+      # A refused value writes no file.
+      "f <- tempfile(fileext = '.r8d'); say('unwritten', why(r8write(saved()$odd, f, verbosity = 0L)), file.exists(f))",
+      # An object of a class of R, which the validator does not read, is not
+      # searched for values.
+      "Boxed <- new_struct('Boxed', fields = list(c = Count, h = type_option(host_class('box'))))",
+      "x <- unserialize(serialize(Boxed(c = four, h = structure(list(saved()$odd), class = 'box')), NULL)); say('host', ran(r8validate(x)), ran(r8validate(x)))",
+      # The default of a constructor that a file holds is checked where the
+      # constructor holds it, in a list too.
+      "Listed <- unserialize(serialize(new_struct('Listed', fields = list(l = field(type_vec(Count), default = list(four)), k = type_integer())), NULL)); invisible(Listed(k = 1L)); say('list_default', ran(r8validate(formals(Listed)$l[[1L]])))",
+      # A value of another declaration inside one that a codec builds.
+      "disk <- function(u) { D <- new_struct('Disk', fields = list(name = type_character(), u = u)); impl(Figure, target = D, methods = list(area = function(x) 1, scaled = function(x, by) x)); D }",
+      "Disk <- disk(type_integer()); unit <- Interval(lo = 0, hi = 1); implement(size, Panel) <- function(x) 0L; implement(size, Tally) <- function(x) 0L",
+      "b <- serialize(Panel(range = unit, frame = unit, figure = Disk(name = 'd', u = 1L)), NULL); say('same_held', size(unserialize(b)))",
+      "Disk <- disk(type_character()); say('other_held', grepl('`figure` [declaration_changed]', tryCatch(size(unserialize(b)), error = conditionMessage), fixed = TRUE))",
       # A value inside another is refused at its path, and one admitted alone
       # is not checked again inside the other.
       "b <- saved()$bag_odd; e <- tryCatch(r8validate(b), error = identity); say('nested', b$c$n, e$problems$path, e$problems$code)",
@@ -807,7 +828,9 @@ test_that("a value that no codec has checked is checked once, at its first use, 
       "b <- saved()$bag_odd; say('unrepaired', why(b$k <- 2L), b$k); b$c$n <- 1236L; say('repaired_nested', b$c$n, why(r8validate(b)))",
       # A `Tally` holds any subtype of `Count`: a package loaded later has a
       # codec on which it may depend, and the value's own codecs do not run.
-      "t <- Tally(count = four); library(r8pkgS); say('later', ran(r8validate(t)), ran(r8validate(four)))",
+      # The check reads the field that holds a value, and no other.
+      "t <- Tally(count = four); u <- Tally(count = four, note = 'x'); invisible(u$count); s <- r8size(u)",
+      "library(r8pkgS); say('later', ran(r8validate(t)), ran(r8validate(four))); say('unread', size(u), r8size(u) == s, { u$note; r8size(u) > s })",
       # A codec registered again, which may be stricter, checks each value again.
       "unloadNamespace('r8pkgS'); unloadNamespace('r8pkgR'); suppressPackageStartupMessages(library(r8pkgR))",
       "say('again', ran(r8validate(four)), ran(r8validate(four)))"
@@ -822,7 +845,8 @@ test_that("a value that no codec has checked is checked once, at its first use, 
     "equal",
     "hash",
     "update",
-    "document"
+    "document",
+    "file"
   )
   # Two refusals, one run of the codec at the first use of an admitted value
   # and none at the second, and the fields as the file holds them, for a value
@@ -848,6 +872,14 @@ test_that("a value that no codec has checked is checked once, at its first use, 
   expect_true("built 0 0 " %in% out, info = info)
   expect_true("shared 1 0 " %in% out, info = info)
   expect_true("print TRUE TRUE " %in% out, info = info)
+  expect_true("display 3 TRUE bag 1234 " %in% out, info = info)
+  expect_true("call TRUE " %in% out, info = info)
+  expect_true("unwritten refused FALSE " %in% out, info = info)
+  expect_true("host 1 0 " %in% out, info = info)
+  expect_true("list_default 0 " %in% out, info = info)
+  expect_true("same_held 0 " %in% out, info = info)
+  expect_true("other_held TRUE " %in% out, info = info)
+  expect_true("unread 0 TRUE TRUE " %in% out, info = info)
   expect_true(
     "nested 1233 /c codec_state_build_failed " %in% out,
     info = info

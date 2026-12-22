@@ -143,8 +143,8 @@ pub(crate) fn default_r(
 /// cache is valid only for `lookup` the registry: a caller with another
 /// lookup computes the hash directly.
 pub(crate) fn registry_declaration_hash(q: &QualifiedName, lookup: &dyn TypeLookup) -> Digest {
-    static CACHE: Hashes = OnceLock::new();
-    registry_hash(&CACHE, q, || {
+    static CACHE: PerType<Digest> = OnceLock::new();
+    per_type(&CACHE, q, || {
         rtemis_r8::identity::declaration_hash(q, lookup)
     })
 }
@@ -152,16 +152,19 @@ pub(crate) fn registry_declaration_hash(q: &QualifiedName, lookup: &dyn TypeLook
 /// The value declaration hash of a registered type, which documents hold, kept
 /// as [`registry_declaration_hash`] keeps its own.
 pub(crate) fn registry_value_hash(q: &QualifiedName, lookup: &dyn TypeLookup) -> Digest {
-    static CACHE: Hashes = OnceLock::new();
-    registry_hash(&CACHE, q, || {
+    static CACHE: PerType<Digest> = OnceLock::new();
+    per_type(&CACHE, q, || {
         rtemis_r8::identity::value_declaration_hash(q, lookup)
     })
 }
 
-/// The hashes of registered types, at a generation of the registry.
-type Hashes = OnceLock<Mutex<(u64, HashMap<QualifiedName, Digest>)>>;
+/// What each registered type has, such as a hash, at a generation of the
+/// registry.
+pub(crate) type PerType<T> = OnceLock<Mutex<(u64, HashMap<QualifiedName, T>)>>;
 
-fn registry_hash(cache: &Hashes, q: &QualifiedName, hash: impl FnOnce() -> Digest) -> Digest {
+/// `(cache, type, f) -> T`: what `cache` holds for the type `q`, which `f` gives
+/// once for a type and a generation. `f` reads no other entry of `cache`.
+pub(crate) fn per_type<T: Copy>(cache: &PerType<T>, q: &QualifiedName, f: impl FnOnce() -> T) -> T {
     let m = cache.get_or_init(|| Mutex::new((0, HashMap::new())));
     let mut guard = m.lock().unwrap_or_else(|e| e.into_inner());
     let g = GENERATION.load(Ordering::Relaxed);
@@ -169,12 +172,12 @@ fn registry_hash(cache: &Hashes, q: &QualifiedName, hash: impl FnOnce() -> Diges
         guard.1.clear();
         guard.0 = g;
     }
-    if let Some(h) = guard.1.get(q) {
-        return *h;
+    if let Some(held) = guard.1.get(q) {
+        return *held;
     }
-    let h = hash();
-    guard.1.insert(q.clone(), h);
-    h
+    let found = f();
+    guard.1.insert(q.clone(), found);
+    found
 }
 
 fn fail(message: impl Into<String>) -> Error {
@@ -1450,8 +1453,8 @@ fn formal_defaults(
                 if let Some(d) = declared
                     && extendr_ffi::R_compute_identical(CAR(a), d.get(), STRICT) != Rboolean::FALSE
                 {
-                    // A default that a package saved, whose value the
-                    // declaration's default states.
+                    // A default that a package saved, a value or a list of
+                    // values, which the declaration's default states.
                     crate::value::admit(CAR(a));
                     SET_VECTOR_ELT(out, k as R_xlen_t, CAR(a));
                 }

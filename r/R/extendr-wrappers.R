@@ -1766,7 +1766,10 @@ r8_progress_force <- function(width, unicode) .Call(wrap__r8_progress_force, wid
 #' holds (`rtemis_r8::r8d::write_file()`). A new file in the directory of
 #' `file` takes its place once written; a file at `file` is refused without
 #' `overwrite` (`file_exists`), and a write that the file system refuses is
-#' `file_not_written`.
+#' `file_not_written`. A value that a codec on which it depends refuses is not
+#' written, since `r8read()` refuses it (`crate::value::refusal()`), with the
+#' record of its other uses.
+#' spec: R8/r8d#files-in-r
 #'
 #' @param x An R8 value.
 #' @param file Character: The path.
@@ -2930,6 +2933,9 @@ r8_sha256 <- function(x, n) .Call(wrap__r8_sha256, x, n)
 #' depends, which checks it here at its first use ([`admit()`]).
 #'
 #' @param x An R8 value.
+#' @param trait_name,method Optional Character: The trait and the method of a
+#'   dispatched call whose argument `x` is, which the refusal of a codec then
+#'   names (`refused_at_dispatch()`).
 #' @return List: `message`, character; `changes`, character, what differs;
 #'   `keeps_meaning`, logical, whether `r8update()` converts the value; or
 #'   `record`, the record of a codec's refusal; or `NULL` for a value of the
@@ -2937,7 +2943,7 @@ r8_sha256 <- function(x, n) .Call(wrap__r8_sha256, x, n)
 #'   registered.
 #' @keywords internal
 #' @noRd
-r8_value_other <- function(x) .Call(wrap__r8_value_other, x)
+r8_value_other <- function(x, trait_name = NULL, method = NULL) .Call(wrap__r8_value_other, x, trait_name, method)
 
 #' The value of `x` under the registered declarations of its type and of the
 #' types that it holds.
