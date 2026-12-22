@@ -2303,8 +2303,8 @@ subset.r8_table <- function(x, ...) {
 #' list(age = c(40.5, 52)), types = list(age = type_double()))`, and
 #' `calc(type = )` the new type of an expression. A name of `types` that no
 #' entry of `values` sets converts that column of `x` to the type:
-#' `r8set(x, types = list(age = type_option(type_double())))` is
-#' `r8set(x, list(age = x$age), types = list(age = type_option(type_double())))`,
+#' `r8set(x, types = list(age = type_double(na = TRUE)))` is
+#' `r8set(x, list(age = x$age), types = list(age = type_double(na = TRUE)))`,
 #' with the same checks and messages. A column with missing values converts to
 #' a type in [type_option()] alone. A column of texts converted to another kind
 #' is refused; `R8.io::r8set_types()` reads texts as the values of their types.

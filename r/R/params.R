@@ -85,7 +85,7 @@ arg_default <- function(default) {
 #'   (is.null(mtry)) mtry <- ...`; a value given is checked against the type,
 #'   so `mtry = NA_integer_` is refused.
 #' - At an option of a scalar type, its missing value `NA`, or a value of the
-#'   type: `min_gain = arg(type_option(type_double()), NA)` shows `min_gain =
+#'   type: `min_gain = arg(type_double(na = TRUE), NA)` shows `min_gain =
 #'   NA_real_`, and the body tests it with `is.na()`. At an option of another
 #'   type, such as `type_option(type_vec(type_double()))`, the one default is
 #'   `NULL`, the option's value null.
@@ -99,7 +99,7 @@ arg_default <- function(default) {
 #' null, which `arg(type_option(type))` without a default also admits.
 #'
 #' At an option of a scalar type whose default is a value, such as `gain =
-#' arg(type_option(type_double()), 0.5)`, R's `NULL` and Python's `None`
+#' arg(type_double(na = TRUE), 0.5)`, R's `NULL` and Python's `None`
 #' differ. In R, an omitted argument and `NULL` give `0.5`, and `NA` gives the
 #' missing value; in Python, an omitted argument gives `0.5`, and `None` gives
 #' the missing value. Each host's null is the argument not given where the
@@ -168,8 +168,8 @@ arg_default <- function(default) {
 #'     NULL,
 #'     description = "The square root of the number of columns, rounded down."
 #'   ),
-#'   min_gain = arg(type_option(type_double()), NA),
-#'   gain = arg(type_option(type_double()), 0.5),
+#'   min_gain = arg(type_double(na = TRUE), NA),
+#'   gain = arg(type_double(na = TRUE), 0.5),
 #'   weights = arg(type_option(type_vec(type_double())), NULL)
 #' )
 #'

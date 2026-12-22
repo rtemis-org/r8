@@ -69,7 +69,7 @@
 #' The columns of a table that the join fills with missing cells, those of
 #' `y` in a left join, of `x` in a right join, and of both in a full join,
 #' take the optional form of their types, `type_double(min = 0)` becoming
-#' `type_option(type_double(min = 0))`, unless `must_match` requires the
+#' `type_double(min = 0, na = TRUE)`, unless `must_match` requires the
 #' other table's rows to match. The key of a right and a full join stores the
 #' least type that admits the cells of both keys. Each column keeps the unit
 #' and the description of its table, and a key those of `x`. The types follow

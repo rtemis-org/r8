@@ -80,7 +80,7 @@ limits <- function(..., below = NULL, above = NULL) {
 #'   list of the type of each column, the narrowest type that holds every cell: a
 #'   double that admits `Inf` or `NaN` where a cell holds one, a factor of its levels
 #'   with its ordered flag, a date-time of its zone (section "Time zones" of
-#'   [r8read_table()]), and `type_option()` of it where
+#'   [r8read_table()]), with `na = TRUE` where
 #'   the column has a missing cell; `columns`, a table of each column's type, the
 #'   basis of the type, `type_basis` (`inferred`, `kept`, `few cells`, `text again`,
 #'   `identifiers`, or `few values`), its cells, its missing cells, the share of its
@@ -184,7 +184,7 @@ r8infer <- function(
 #'   refused, naming the parameter to use.
 #' @param types Optional named list: The types of columns, by name, as
 #'   `columns` of [R8::new_table_type()] takes them, or `$types` of [r8infer()]:
-#'   `list(id = type_integer(), glucose = type_option(type_double(min = 0)))`.
+#'   `list(id = type_integer(), glucose = type_double(min = 0, na = TRUE))`.
 #' @param infer_types Character \{"none", "strict", "smart"\}: How the other columns
 #'   of text are read.
 #' @param na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,keep_text_in,time_zone
@@ -206,7 +206,7 @@ r8infer <- function(
 #' raw <- data.frame(id = c("1", "2", "3"), glucose = c("5.4", "pending", "6.1"))
 #' r8set_types(
 #'   raw,
-#'   types = list(id = R8::type_integer(), glucose = R8::type_option(R8::type_double())),
+#'   types = list(id = R8::type_integer(), glucose = R8::type_double(na = TRUE)),
 #'   na_strings_in = list(glucose = "pending")
 #' )
 #'

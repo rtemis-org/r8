@@ -128,7 +128,7 @@ r8check <- function(
 #' @examples
 #' op <- options(r8.namespace = "demo")
 #' Fit <- new_struct("FitSettings", fields = list(
-#'   mtry = field(type_option(type_integer(min = 1L)), context = TRUE)
+#'   mtry = field(type_integer(min = 1L, na = TRUE), context = TRUE)
 #' ))
 #' r8validate(Fit())
 #' try(r8validate(Fit(), complete = TRUE))
@@ -373,7 +373,7 @@ declare_report <- function() {
       "ReportProblems",
       columns = result_columns(list(
         rule = type_character(),
-        row = type_option(type_integer(min = 1L)),
+        row = type_integer(min = 1L, na = TRUE),
         columns = type_character(),
         found = type_character(),
         code = type_character(),
@@ -388,7 +388,7 @@ declare_report <- function() {
     new_struct(
       "Report",
       fields = list(
-        type = type_option(type_character()),
+        type = type_character(na = TRUE),
         rows = type_integer(min = 0L),
         rules = report_rules_type,
         problems = report_problems_type

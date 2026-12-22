@@ -1114,7 +1114,7 @@ cell_arguments <- function(
     time_zone <- R8::.argument_value(
       time_zone,
       "time_zone",
-      R8::type_option(R8::type_character())
+      R8::type_character(na = TRUE)
     )
   }
   categoricals <- c(

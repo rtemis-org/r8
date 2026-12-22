@@ -50,8 +50,8 @@
 #'
 #' @examples
 #' field(type_double(exclusive_min = 0), default = 1, description = "Cost.")
-#' field(type_option(type_double()), compute = calc(dose_mg / 1000))
-#' field(type_option(type_integer(min = 1L)), context = TRUE)
+#' field(type_double(na = TRUE), compute = calc(dose_mg / 1000))
+#' field(type_integer(min = 1L, na = TRUE), context = TRUE)
 #'
 #' @export
 field <- function(
@@ -147,7 +147,7 @@ calc_call <- function(e, env, arg) {
 #' @examples
 #' type_table(columns = list(
 #'   id = column(type_character(), unique = TRUE),
-#'   note = column(type_option(type_character()), required = FALSE)
+#'   note = column(type_character(na = TRUE), required = FALSE)
 #' ))
 #'
 #' @export

@@ -165,7 +165,7 @@ other_abort <- function(x, ..., trait_name = NULL, method = NULL) {
 #' v <- Visit(age = 40L)
 #' Visit <- new_struct("Visit", fields = list(
 #'   age = type_integer(min = 0L),
-#'   site = type_option(type_character())
+#'   site = type_character(na = TRUE)
 #' ))
 #' try(r8to_json(v))
 #' r8update(v)
@@ -601,11 +601,11 @@ r8diagnostic <- function(cnd) {
 #' @noRd
 declare_diagnostic <- function() {
   ns <- topenv()
-  text <- type_option(type_character())
-  count <- type_option(type_integer(min = 0L))
+  text <- type_character(na = TRUE)
+  count <- type_integer(min = 0L, na = TRUE)
   # A size of an object, which passes R's integers for a long vector, as
   # length() gives it.
-  size <- type_option(type_double(min = 0, integers = TRUE))
+  size <- type_double(min = 0, integers = TRUE, na = TRUE)
   assign(
     "type_diagnostic_received",
     new_struct(
@@ -617,7 +617,7 @@ declare_diagnostic <- function() {
         rows = size,
         columns = size,
         text = text,
-        at = type_option(type_position())
+        at = type_position(na = TRUE)
       ),
       description = "The object that a call received, as a record describes it: its kind, class, and sizes, a whole number each; its text; and the position of one element in its argument."
     ),
@@ -628,7 +628,7 @@ declare_diagnostic <- function() {
     new_struct(
       "DiagnosticSuggestion",
       fields = list(
-        call = type_option(type_character()),
+        call = type_character(na = TRUE),
         gloss = type_character()
       ),
       description = "An action of a record: its call as the line of the host that wrote it, missing for an action in words, and its gloss."

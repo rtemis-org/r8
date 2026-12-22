@@ -908,9 +908,9 @@ declare_style <- function() {
   new_struct(
     "Style",
     fields = list(
-      color = type_option(type_character(pattern = "^#[0-9A-Fa-f]{6}$")),
-      bold = type_option(type_logical()),
-      italic = type_option(type_logical())
+      color = type_character(pattern = "^#[0-9A-Fa-f]{6}$", na = TRUE),
+      bold = type_logical(na = TRUE),
+      italic = type_logical(na = TRUE)
     ),
     description = "The style of a role of R8's text: a color as a hex code, bold, and italic."
   )

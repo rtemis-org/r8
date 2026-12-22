@@ -73,17 +73,17 @@ column_of <- function(kind, n) {
 
 # The stored type of a column of `kind`, for the table `typed`.
 type_of <- function(kind) {
-  type_option(switch(
+  switch(
     kind,
-    integer = type_integer(min = 1L),
-    double = type_double(),
-    text = type_character(),
-    logical = type_logical(),
-    factor = type_factor(letters[1:5]),
-    date = type_date(),
-    datetime = type_posixct(zone = "UTC"),
-    civil = type_civil_datetime()
-  ))
+    integer = type_integer(min = 1L, na = TRUE),
+    double = type_double(na = TRUE),
+    text = type_character(na = TRUE),
+    logical = type_logical(na = TRUE),
+    factor = type_factor(letters[1:5], na = TRUE),
+    date = type_date(na = TRUE),
+    datetime = type_posixct(zone = "UTC", na = TRUE),
+    civil = type_civil_datetime(na = TRUE)
+  )
 }
 
 set.seed(2026L)

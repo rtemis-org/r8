@@ -849,7 +849,7 @@ r8_method_missing_refusal <- function(trait_name, method, types, chains, values,
 #' levels and a date-time of a stated or unset zone constrain their class, as
 #' `type_double(min = 0)` constrains a double, and name no position;
 #' `type_factor_open()` is the one spelling of the class `factor`, whose
-#' objects hold missing codes or none, so `type_factor_open(missing = TRUE)`
+#' objects hold missing codes or none, so `type_factor_open(na = TRUE)`
 #' names none.
 #' spec: R8/class-system#host-classes
 #'

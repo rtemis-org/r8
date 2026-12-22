@@ -132,9 +132,9 @@ declare_changes <- function() {
     new_table_type(
       "ChangedColumns",
       columns = result_columns(list(
-        table = type_option(type_character(values = c("x", "y"))),
-        column = type_option(type_character()),
-        to = type_option(type_character()),
+        table = type_character(values = c("x", "y"), na = TRUE),
+        column = type_character(na = TRUE),
+        to = type_character(na = TRUE),
         change = type_character(
           values = c(
             "kept",
@@ -150,8 +150,8 @@ declare_changes <- function() {
             "read"
           )
         ),
-        type = type_option(type_character()),
-        type_to = type_option(type_character())
+        type = type_character(na = TRUE),
+        type_to = type_character(na = TRUE)
       )),
       description = "The columns of a table before and after a call."
     ),
@@ -162,11 +162,11 @@ declare_changes <- function() {
     new_table_type(
       "Selections",
       columns = result_columns(list(
-        entry = type_option(type_integer(min = 1L)),
+        entry = type_integer(min = 1L, na = TRUE),
         each = type_character(),
         column = type_character(),
         selected = type_logical(),
-        left_out = type_option(type_character())
+        left_out = type_character(na = TRUE)
       )),
       description = paste(
         "The columns that each each() of a call considers, whether it selects",
@@ -184,8 +184,8 @@ declare_changes <- function() {
         fact = type_character(
           values = c("unit", "description", "of", "source_name")
         ),
-        from = type_option(type_character()),
-        to = type_option(type_character())
+        from = type_character(na = TRUE),
+        to = type_character(na = TRUE)
       )),
       description = "The facts of columns that a call changes, each before and after."
     ),
@@ -212,14 +212,14 @@ declare_changes <- function() {
       columns = result_columns(list(
         table = type_character(values = c("x", "y")),
         position = type_integer(min = 1L),
-        id = type_option(type_character()),
+        id = type_character(na = TRUE),
         kept = type_logical(),
         id_to = column(
-          type_option(type_character()),
+          type_character(na = TRUE),
           description = "The rule's ID in the result."
         ),
         equal_to = column(
-          type_option(type_integer(min = 1L)),
+          type_integer(min = 1L, na = TRUE),
           description = "The position of the rule of `x` as which the result holds a rule of `y`."
         )
       )),
@@ -233,7 +233,7 @@ declare_changes <- function() {
       "KeptRules",
       columns = result_columns(list(
         position = type_integer(min = 1L),
-        id = type_option(type_character()),
+        id = type_character(na = TRUE),
         kept = type_logical()
       )),
       description = "The rules of the table of a reshape, each with whether the result keeps it."
@@ -276,7 +276,7 @@ declare_changes <- function() {
         x = type_vec(type_character()),
         y = type_vec(type_character()),
         condition = type_character(),
-        max_distance = type_option(type_character()),
+        max_distance = type_character(na = TRUE),
         x_missing = count,
         y_missing = count
       ),
@@ -314,7 +314,7 @@ declare_changes <- function() {
       fields = list(
         call = type_character(),
         rows = type_integer(min = 0L),
-        rows_after = type_option(type_integer(min = 0L)),
+        rows_after = type_integer(min = 0L, na = TRUE),
         columns = changes_columns_type,
         selections = type_option(changes_selections_type),
         facts = type_option(changes_facts_type),
