@@ -463,6 +463,18 @@ pub fn with_stated_types(
         .collect()
 }
 
+/// Withholds, in the problems `errors` of a write, the levels of each factor
+/// column whose type `declared` does not name: neither the table's type nor the
+/// call states them ([`ValueError::withhold_levels()`]). The host calls it where
+/// it hides values. spec: R8/class-system#values-withheld
+pub fn withhold_own_levels(errors: &mut [ValueError], declared: &dyn Fn(&str) -> bool) {
+    for e in errors {
+        if matches!(e.segments.first(), Some(crate::problem::Segment::Column(k)) if !declared(k)) {
+            e.withhold_levels();
+        }
+    }
+}
+
 #[cfg(test)]
 mod set_types_tests {
     use super::*;

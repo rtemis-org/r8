@@ -159,6 +159,7 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
                 let (mut checked, changes) = alone(&h, k, &ty, value, lookup)?;
                 if !checked.is_empty() {
                     number_rows(&mut checked, &at, xlen(value));
+                    super::withhold_own_levels(&mut checked, &h, &|_| false);
                     return problems(&checked);
                 }
                 // A value that the column's type admits in another storage,

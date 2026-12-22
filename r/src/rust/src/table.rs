@@ -2428,11 +2428,24 @@ fn checked_part(
     if let Some(rows) = &part.rows {
         rtemis_r8::table::part::number_rows(&mut checked.errors, rows, rows.len());
     }
+    withhold_own_levels(&mut checked.errors, h, &|k| {
+        given.iter().any(|g| g.name == k && g.stated_type.is_some())
+    });
     let own_rules = part.meta.as_ref().map_or(&[][..], |m| m.rules());
     number_rules(&mut checked.errors, &def.rules, h.meta.rules(), &|r| {
         part.rules.contains(r) || own_rules.contains(r)
     });
     Err(checked.errors)
+}
+
+/// Under `options(r8.show_values = FALSE)`, withholds in `errors` the levels
+/// of each factor column that neither the type of `h` declares nor the call
+/// states (`stated`). spec: R8/class-system#values-withheld
+fn withhold_own_levels(errors: &mut [ValueError], h: &Held, stated: &dyn Fn(&str) -> bool) {
+    if crate::rview::hides_values() {
+        let declares = |k: &str| h.def().columns.iter().any(|c| c.name.as_str() == k);
+        rtemis_r8::table::part::withhold_own_levels(errors, &|k| declares(k) || stated(k));
+    }
 }
 
 /// The given columns of `r8set()`: the vectors `columns`, named `keys`, each

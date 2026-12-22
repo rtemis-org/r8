@@ -283,6 +283,8 @@ test_that("options(r8.show_values = FALSE) hides the cells in the refusal of a t
     a = factor("zq1", ordered = TRUE),
     b = factor("zq2", ordered = TRUE)
   ))
+  levels <- c("zq1", "zq2")
+  own <- r8to_raven(data.frame(a = factor(levels)))
   refusals <- list(
     join_relationship = \() {
       r8join(x, same, by = "k", relationship = "one_to_one")
@@ -305,6 +307,13 @@ test_that("options(r8.show_values = FALSE) hides the cells in the refusal of a t
     },
     unpivot_levels = \() r8unpivot(two, c("a", "b")),
     bind_column = \() rbind(f("zq1"), f("zq2")),
+    not_a_level = \() r8set(two, list(a = "zq3")),
+    not_a_level = \() {
+      two[1, "a"] <- "zq3"
+      two
+    },
+    levels_order = \() r8set(own, list(a = factor(levels, rev(levels)))),
+    levels_absent = \() r8set(own, list(a = factor(levels[c(1, 1)]))),
     column_type_changed = \() {
       r8set(r8set(two, list(v = 1)), calcs(a = v * 2))
     },
@@ -316,16 +325,35 @@ test_that("options(r8.show_values = FALSE) hides the cells in the refusal of a t
     conditionMessage(tryCatch(refuse(), error = identity))
   }
   content <- "zq[12]\"|734[01]"
-  for (code in names(refusals)) {
-    shown <- text(refusals[[code]])
+  for (i in seq_along(refusals)) {
+    code <- names(refusals)[[i]]
+    shown <- text(refusals[[i]])
     expect_match(shown, code, fixed = TRUE)
     expect_match(shown, content)
     op <- options(r8.show_values = FALSE)
-    hidden <- text(refusals[[code]])
+    hidden <- text(refusals[[i]])
     options(op)
     expect_match(hidden, code, fixed = TRUE)
     expect_no_match(hidden, content)
   }
+  # The levels that a declared type or the call states are no content.
+  op <- options(r8.show_values = FALSE)
+  on.exit(options(op), add = TRUE)
+  expect_match(text(refusals$not_a_level), "one of the column's 1 level\n")
+  Of <- declare_in("levelshidden", {
+    new_table_type("Of", columns = list(a = type_factor(levels)))
+  })
+  expect_match(
+    text(\() r8set(Of(a = factor(levels)), list(a = c("zq3", "zq1")))),
+    'one of the levels "zq1" or "zq2"',
+    fixed = TRUE
+  )
+  stated <- list(a = type_factor(levels))
+  expect_match(
+    text(\() r8set(own, list(a = c("zq3", "zq1")), types = stated)),
+    'one of the levels "zq1" or "zq2"',
+    fixed = TRUE
+  )
 })
 
 test_that("the messages of the types that a call changes withhold levels and cells", {

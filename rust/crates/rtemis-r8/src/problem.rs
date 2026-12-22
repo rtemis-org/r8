@@ -431,7 +431,8 @@ pub enum Problem {
     /// (`levels_order`, `levels_absent`, `levels_undeclared`).
     /// spec: R8/class-system#validation
     Levels {
-        /// The first declared levels, at most [`LISTED`].
+        /// The first declared levels, at most [`LISTED`]; none where they are
+        /// withheld ([`crate::validate::ValueError::withhold_levels()`]).
         levels: Vec<Lit>,
         /// The number of declared levels.
         total: usize,
@@ -644,6 +645,21 @@ pub fn levels_text(
     } else {
         joined
     }
+}
+
+/// The levels of a [`Problem::Level`]: `the levels "a" or "b"`, or their
+/// number where none is listed.
+fn level_set(levels: &[Lit], total: usize, lit: &dyn Fn(&Lit) -> String) -> String {
+    if levels.is_empty() {
+        return own_levels(total);
+    }
+    format!("the levels {}", one_of(levels, total, lit))
+}
+
+/// The levels of a table's own column, withheld: `the column's 2 levels`.
+fn own_levels(total: usize) -> String {
+    let n = crate::message::pluralize(total as u64, "level", "levels");
+    format!("the column's {n}")
 }
 
 /// Whether `s` hides the content of values, as [`ValuesHidden`] does.
@@ -1138,7 +1154,7 @@ impl Problem {
                 format!("be one of {}", one_of(values, *total, &lit))
             }
             Problem::Level { levels, total } => {
-                format!("be one of the levels {}", one_of(levels, *total, &lit))
+                format!("be one of {}", level_set(levels, *total, &lit))
             }
             Problem::Variant {
                 of,
@@ -1174,6 +1190,9 @@ impl Problem {
             ),
             Problem::Cells(n) => format!("have {n} cells, one per row"),
             Problem::Code(k) => format!("be a code from 1 to {k}"),
+            Problem::Levels { levels, total, .. } if levels.is_empty() => {
+                format!("have {}, in their order", own_levels(*total))
+            }
             Problem::Levels {
                 levels,
                 total,
@@ -1251,7 +1270,7 @@ impl Problem {
             Problem::Number => "a number".to_string(),
             Problem::OneOf { values, total } => format!("one of {}", one_of(values, *total, &lit)),
             Problem::Level { levels, total } => {
-                format!("one of the levels {}", one_of(levels, *total, &lit))
+                format!("one of {}", level_set(levels, *total, &lit))
             }
             Problem::Variant {
                 of,
@@ -1291,6 +1310,19 @@ impl Problem {
             ),
             Problem::Cells(n) => format!("{n} cells, one per row"),
             Problem::Code(k) => format!("a code from 1 to {k}"),
+            Problem::Levels {
+                levels,
+                total,
+                ordered,
+            } if levels.is_empty() => format!(
+                "{} {}, in their order",
+                if *ordered {
+                    "an ordered factor of"
+                } else {
+                    "a factor of"
+                },
+                own_levels(*total)
+            ),
             Problem::Levels {
                 levels,
                 total,

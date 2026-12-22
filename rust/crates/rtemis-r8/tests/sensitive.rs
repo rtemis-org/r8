@@ -6,16 +6,17 @@
 mod common;
 
 use rtemis_r8::access::Json;
-use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
+use rtemis_r8::diagnostic::problems::{Context, Item, NoObjects, Site, record};
 use rtemis_r8::ir::notation::{column_notation, notation};
 use rtemis_r8::ir::{
     FieldDef, FieldType, IrDocument, Literal, LiteralRef, Logic, RuleDef, TypeDef, check_document,
 };
 use rtemis_r8::name::{Name, QualifiedName};
-use rtemis_r8::problem::{RSyntax, ValuesHidden};
+use rtemis_r8::problem::{Lit, Problem, RSyntax, Segment, ValuesHidden};
 use rtemis_r8::report::{Texts, check_rules, check_table};
 use rtemis_r8::rules::key_cells::group_shown;
 use rtemis_r8::rules::{NoLookup, Shown, evaluate_computed_access};
+use rtemis_r8::table::part::withhold_own_levels;
 use rtemis_r8::validate::{
     Options, RuleCache, ValueError, check_access, check_field_access, validate,
 };
@@ -733,6 +734,59 @@ fn the_notation_of_a_column_withholds_levels() {
             let ty: FieldType = serde_json::from_value(ty).unwrap();
             assert_eq!(column_notation(&ty, true, &RSyntax), want);
         }
+    }
+}
+
+/// A refusal of a factor column whose levels are the table's own states their
+/// number once they are withheld, and that of a column whose type states them
+/// the levels.
+#[test]
+fn a_refusal_withholds_the_levels_of_a_tables_own_column() {
+    let levels = || vec![Lit::Str("SECRET1".into()), Lit::Str("SECRET2".into())];
+    let level = Problem::Level {
+        levels: levels(),
+        total: 2,
+    };
+    let all = |ordered| Problem::Levels {
+        levels: levels(),
+        total: 2,
+        ordered,
+    };
+    for (code, problem, want) in [
+        ("not_a_level", level, "one of the column's 2 levels"),
+        (
+            "levels_order",
+            all(false),
+            "a factor of the column's 2 levels, in their order",
+        ),
+        (
+            "levels_absent",
+            all(true),
+            "an ordered factor of the column's 2 levels, in their order",
+        ),
+        (
+            "levels_undeclared",
+            all(false),
+            "a factor of the column's 2 levels, in their order",
+        ),
+    ] {
+        let of = |k: &str| ValueError {
+            code,
+            segments: vec![Segment::Column(k.into())],
+            problem: Some(problem.clone()),
+            found: Some(Shown::Kind("levels without SECRET1".into())),
+            ..Default::default()
+        };
+        let mut errors = [of("own"), of("declared")];
+        withhold_own_levels(&mut errors, &|k| k == "declared");
+        let texts = |e: &ValueError| {
+            let item = Item::of(e, &RSyntax);
+            (item.expected, item.fix.unwrap_or_default() + &e.message)
+        };
+        let ((own, rest), (declared, _)) = (texts(&errors[0]), texts(&errors[1]));
+        assert_eq!(own, want);
+        assert!(!rest.contains("SECRET2"), "{rest}");
+        assert!(declared.contains("SECRET2"), "{declared}");
     }
 }
 

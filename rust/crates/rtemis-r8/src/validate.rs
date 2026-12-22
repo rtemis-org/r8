@@ -224,6 +224,28 @@ impl ValueError {
         self.nearest.as_deref().filter(|_| !hidden)
     }
 
+    /// Withholds the levels of the factor column that the problem is of, where
+    /// they are the table's own and may come from its data: the problem states
+    /// their number, and its suggestion the action without their code. The
+    /// levels that a declared type states are no content.
+    /// spec: R8/class-system#values-withheld
+    pub fn withhold_levels(&mut self) {
+        let Some(Problem::Level { levels, .. } | Problem::Levels { levels, .. }) =
+            &mut self.problem
+        else {
+            return;
+        };
+        levels.clear();
+        if self.code == "levels_absent" {
+            self.found = Some(Shown::Kind("a factor without some of the levels".into()));
+        }
+        let hidden = crate::problem::ValuesHidden {
+            syntax: &crate::problem::Neutral,
+            hidden: true,
+        };
+        self.message = self.sentence(&hidden).unwrap_or_default();
+    }
+
     /// Withholds the value found ([`Shown::Sensitive`]), for a value within a
     /// `sensitive` field, and with it the nearest allowed value or zone, which
     /// gives it away; a problem that finds no value, such as an unknown field,
@@ -3091,7 +3113,10 @@ impl<'l> Validator<'l, '_> {
             "levels_order",
             path,
             declared,
-            Some(Shown::Kind(format!("the levels {found}"))),
+            Some(Shown::content(
+                format!("the levels {found}"),
+                "the levels in another order",
+            )),
             None,
         );
     }
