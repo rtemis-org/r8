@@ -837,6 +837,24 @@ test_that("an S4 class is matched by its package, and an S3 class by its name", 
   })
 })
 
+test_that("each impl of a chain runs once where the last continues with R's method", {
+  declare_in("hck7", {
+    ran <- character()
+    Turns <- new_trait("Turns", methods = list(rev = trait_method(params(x))))
+    turn <- function(name) {
+      function(x) {
+        ran <<- c(ran, name)
+        r8next_impl()
+      }
+    }
+    impl(Turns, target = "hcsub7", methods = list(rev = turn("sub")))
+    impl(Turns, target = "hctrack7", methods = list(rev = turn("track")))
+    x <- structure(1:2, class = c("hcsub7", "hctrack7"))
+    expect_identical(as.integer(rev(x)), 2:1)
+    expect_identical(ran, c("sub", "track"))
+  })
+})
+
 test_that("an object whose S4 class is removed has its own class alone", {
   skip_if_not_installed("Matrix")
   methods::setClass(

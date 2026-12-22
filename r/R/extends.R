@@ -216,6 +216,14 @@ r8next_impl <- function(...) {
       up <- up + 1L
     }
     dispatch_frame <- sys.frame(sys.parent(up))
+    # An impl that another one continued runs in the frame of the first: the
+    # classes after its own are next.
+    classes <- dispatch_frame[[".Class"]]
+    at <- match(host_key_class(after), classes)
+    if (!is.na(at)) {
+      assign(".Class", classes[-seq_len(at)], envir = dispatch_frame)
+      on.exit(assign(".Class", classes, envir = dispatch_frame))
+    }
     return(do.call("NextMethod", list(), envir = dispatch_frame))
   }
   if (is.null(fn)) {
