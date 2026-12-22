@@ -4,7 +4,7 @@
 
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic::facts::{Takes, WrongKind};
-use crate::diagnostic::messages::{Message, declaration, params, r_package};
+use crate::diagnostic::messages::{Message, declaration, dispatch, params, r_package};
 use crate::ir::check::DeclError;
 use crate::ir::decl_error::DeclErrorKind as K;
 use crate::problem::Syntax;
@@ -54,9 +54,13 @@ refusals! {
     }
     declaration {
         BaseMasked, ConverterSourceCount, DescriptionInvalid, DispatchCount, DispatchInvalid,
-        DispatchNameReserved, DispatchedPositionNull, FunctionNameInvalid, GenericExists,
+        DispatchNameReserved, DispatchedPositionConstrained, DispatchedPositionInvalid,
+        DispatchedPositionNull, FunctionNameInvalid, GenericExists,
         GenericNameInvalid, GenericNameReserved, GenericNameTaken, GenericTraitTaken,
-        GenericTraitUnregistered, ImplementFollowsDim,
+        GenericTraitUnregistered, HostClassAny, HostClassClassInvalid, HostClassImplicitPackage,
+        HostClassImplicitSystem, HostClassNotImplicit, HostClassPackageInvalid, HostClassQualified,
+        HostClassR8Value, HostClassS4OldClass, HostClassS4PackageMissing, HostClassS7Invalid,
+        ImplTypesCount, ImplWithoutType, ImplementFollowsDim,
         ImplementGenericConvert, ImplementGenericInvalid, ImplementGenericRefused,
         ImplementGenericS4, ImplementNotGeneric, ImplementTypeInvalid, MembersNamedTwice, MembersNotList,
         MembersUnnamed, MethodDefault, MethodFormals, MethodNameReserved, MethodNameTaken,
@@ -65,6 +69,10 @@ refusals! {
         ReplacementGenericDispatch, ReplacementGenericParams, S3MethodBoundary, S3MethodDispatch, S3MethodFormals, S3MethodOrphan, S3MethodTypes,
         S3MethodTyped, TableMethodReserved, TraitGenericS4, TraitNameInvalid, TraitNameTaken, TypedInvalid,
         UnknownDispatchArgument,
+    }
+    dispatch {
+        DispatchedPositionFieldType, DispatchedPositionScalar, ImplArgumentNotDispatched,
+        ImplArgumentTwice,
     }
     r_package {
         NamespaceInvalid, NamespaceOptionInvalid, NamespaceOwned, RustBodyOutsidePackage,

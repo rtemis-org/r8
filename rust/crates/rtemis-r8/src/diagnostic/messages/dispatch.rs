@@ -5,7 +5,7 @@
 //!
 //! spec: R8/cleanup#typed-messages
 
-use super::{Fact, FactError, FactSource, Source, messages, string_literal};
+use super::{CodeToWrite, Fact, FactError, FactSource, messages, string_literal};
 use crate::diagnostic::call::{call, elided, type_object, variable};
 use crate::problem::Syntax;
 
@@ -362,12 +362,12 @@ messages! {
     /// a vector by `type_vec()` of its element.
     /// spec: R8/class-system#host-classes
     DispatchedPositionScalar = "dispatched_position_scalar" {
-        /// The field type that names the position, as the host writes it.
-        write: Source,
+        /// The field type that names the position.
+        write: CodeToWrite,
     }
     |m, s| format!(
         "A dispatched position names the kind of an R object, which holds one value as a vector of one, so a scalar type names no position: write {}.",
-        m.write
+        m.write.text(s)
     );
 
     /// A typed function is not registered.

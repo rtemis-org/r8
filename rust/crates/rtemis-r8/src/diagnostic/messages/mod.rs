@@ -188,6 +188,31 @@ impl fmt::Display for Source {
     }
 }
 
+/// Code that a message tells the caller to write.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CodeToWrite {
+    /// A call of R8, which each syntax writes in its own way.
+    Call(crate::diagnostic::call::CallExpr),
+    /// The code as the host wrote it.
+    Text(String),
+}
+
+impl CodeToWrite {
+    /// The code in the syntax `s`.
+    pub(crate) fn text(&self, s: &dyn Syntax) -> String {
+        match self {
+            CodeToWrite::Call(c) => s.call(c),
+            CodeToWrite::Text(t) => t.clone(),
+        }
+    }
+}
+
+impl Fact for CodeToWrite {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        src.string(name).map(CodeToWrite::Text)
+    }
+}
+
 /// A value given as a name: the string, where the host gives one string.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GivenName(pub Option<String>);

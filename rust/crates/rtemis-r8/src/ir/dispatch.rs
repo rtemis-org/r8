@@ -667,6 +667,27 @@ const fn r_class(
     }
 }
 
+/// R's implicit classes: the names that `.class2()` derives from an object
+/// without a class attribute, from its type and its `dim` attribute.
+/// spec: R8/class-system#host-classes
+pub const IMPLICIT_CLASSES: &[&str] = &[
+    "NULL",
+    "integer",
+    "double",
+    "numeric",
+    "character",
+    "logical",
+    "complex",
+    "raw",
+    "list",
+    "function",
+    "matrix",
+    "array",
+    "environment",
+    "name",
+    "call",
+];
+
 /// The entry of [`FIELD_TYPE_CLASSES`] of the class `class` of the host
 /// `host` without a package, or `None` for a class that no field type states.
 pub fn field_type_class(host: &str, class: &str) -> Option<&'static FieldTypeClass> {
