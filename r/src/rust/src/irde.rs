@@ -3,10 +3,12 @@
 //!
 //! A named list is a map; an unnamed list is a sequence; an atomic vector is
 //! a sequence where the IR type expects one, and otherwise a scalar when its
-//! length is one and a sequence when it is not; `NULL` is `null`. Where the IR expects an integer, a whole double of
-//! magnitude at most 2^53 reads as that integer, and a string of class
-//! `r8_int64`, from `int64(text)`, as the integer of its decimal digits; an
-//! `r8_int64` reads as a number anywhere. A declaration holds no `NA` and no
+//! length is one and a sequence when it is not; `NULL` is `null`. Where the IR
+//! expects an integer, a whole double of magnitude at most 2^53 reads as that
+//! integer, inside serde's buffer of a tagged type as well
+//! (`rtemis_r8::semi_structured::in_host_form_of_32_bits`), and a string of
+//! class `r8_int64`, from `int64(text)`, as the integer of its decimal digits;
+//! an `r8_int64` reads as a number anywhere. A declaration holds no `NA` and no
 //! number that is not finite; an error names the path of the value.
 //! spec: R8/class-system#declaring-types
 
@@ -86,10 +88,12 @@ impl de::Error for Error {
 }
 
 /// Reads an IR type from the R object `x`, each number without a declared
-/// type in R's kinds (`rtemis_r8::semi_structured::in_host_form`).
+/// type in R's kinds (`rtemis_r8::semi_structured::in_host_form_of_32_bits`).
 pub(crate) fn from_r<T: de::DeserializeOwned>(x: SEXP) -> Result<T, Error> {
     let path = &Path::Root;
-    rtemis_r8::semi_structured::in_host_form(|| T::deserialize(De { x, elt: None, path }))
+    rtemis_r8::semi_structured::in_host_form_of_32_bits(|| {
+        T::deserialize(De { x, elt: None, path })
+    })
 }
 
 /// Reads a declaration from the R object `x`: its form
@@ -131,6 +135,14 @@ struct De<'p> {
 const NA_INTEGER: i32 = i32::MIN;
 const NA_LOGICAL: i32 = i32::MIN;
 
+/// The largest magnitude, 2^53, up to which a double holds every integer.
+const EXACT_DOUBLE: f64 = 9007199254740992.0;
+
+/// Whether `d` is beyond R's integers and within [`EXACT_DOUBLE`].
+fn beyond_integers(d: f64) -> bool {
+    d.abs() > f64::from(i32::MAX) && d.abs() <= EXACT_DOUBLE
+}
+
 impl De<'_> {
     fn fail(&self, message: &str) -> Error {
         Error(format!("{}: {message}", self.path))
@@ -169,7 +181,7 @@ impl De<'_> {
             return None;
         }
         let d = unsafe { *REAL(self.x).add(self.elt.unwrap_or(0)) };
-        (d.fract() == 0.0 && d.abs() <= 9007199254740992.0).then_some(d as i64)
+        (d.fract() == 0.0 && d.abs() <= EXACT_DOUBLE).then_some(d as i64)
     }
 
     /// An integer member: `int64()`, a whole double, or any other value.
@@ -201,7 +213,12 @@ impl De<'_> {
                 },
                 SEXPTYPE::REALSXP => {
                     let d = *REAL(x).add(i);
-                    if d.is_finite() {
+                    if d.fract() == 0.0 && beyond_integers(d) {
+                        // An integer to serde's buffer of a tagged type, and
+                        // the double to a tree
+                        // (`in_host_form_of_32_bits()`).
+                        v.visit_i64(d as i64)
+                    } else if d.is_finite() {
                         v.visit_f64(d)
                     } else {
                         Err(self.fail("a declaration holds finite numbers only"))

@@ -1093,3 +1093,57 @@ test_that("like of another kind than a table is refused before the reader", {
     expect_false(R8:::r8_is_registered("like1::L2"))
   })
 })
+
+test_that("a count beyond R's integers declares, prints, and travels", {
+  # R holds a count from 2^31 as a whole double, which a type's form reads as
+  # the count.
+  # spec: R8/class-system#ir-document
+  types <- list(
+    min_length = function(n) type_vec(type_double(), min_length = n),
+    max_length = function(n) type_vec(type_double(), max_length = n),
+    nrow = function(n) type_matrix(type = type_double(), nrow = n),
+    ncol = function(n) type_matrix(type = type_double(), ncol = n),
+    dim = function(n) type_array(type = type_double(), dim = c(n, 2)),
+    sparse_nrow = function(n) {
+      type_sparse_matrix(type = type_double(), nrow = n)
+    },
+    sparse_ncol = function(n) type_sparse_matrix(type = type_double(), ncol = n)
+  )
+  for (member in names(types)) {
+    for (n in c(2^31 - 1, 2^31, 2^32 - 1)) {
+      info <- paste(member, n)
+      digits <- format(n, digits = 10L, scientific = FALSE)
+      type <- types[[member]](n)
+      expect_match(paste(format(type), collapse = " "), digits, info = info)
+      Counted <- declare_in(
+        "counts",
+        new_struct("Counted", fields = list(a = type), version = 1L)
+      )
+      expect_match(paste(format(Counted), collapse = " "), digits, info = info)
+      expect_match(r8to_json(Counted), digits, fixed = TRUE, info = info)
+      # The record of the declaration reads back to the same declaration.
+      path <- tempfile(fileext = ".rds")
+      on.exit(unlink(path), add = TRUE)
+      saveRDS(Counted, path)
+      expect_identical(format(readRDS(path)), format(Counted), info = info)
+    }
+  }
+  # Where no declared type decides a number's kind, it stays the double.
+  r <- rule(a < 3e9, description = "m", id = "LARGE")
+  expect_identical(r[["invariant"]][["<"]][[2L]], 3e9)
+  Large <- declare_in(
+    "counts",
+    new_struct(
+      "Large",
+      fields = list(
+        a = type_double(max = 3e9),
+        s = field(type_semi_structured(), default = 3e9)
+      ),
+      rules = list(r)
+    )
+  )
+  x <- Large(a = 1)
+  expect_identical(x$s, 3e9)
+  expect_match(r8to_json(x), "\"s\":3000000000", fixed = TRUE)
+  expect_error(Large(a = 3e9), "LARGE")
+})
