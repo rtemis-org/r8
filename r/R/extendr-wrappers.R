@@ -559,16 +559,6 @@ r8_logic_parse <- function(json) .Call(wrap__r8_logic_parse, json)
 #' @noRd
 r8_ir_same <- function(original, written) .Call(wrap__r8_ir_same, original, written)
 
-#' The text of a call document in R's syntax, or in the neutral syntax of the
-#' shell.
-#'
-#' @param json Character: The call document.
-#' @param syntax Character \{"r", "neutral"\}.
-#' @return Character.
-#' @keywords internal
-#' @noRd
-r8_call_text <- function(json, syntax) .Call(wrap__r8_call_text, json, syntax)
-
 #' The formals of the constructor of a struct or a newtype variant
 #' (`variant_formals()` in `reader.rs`), from the declaration of the enum in
 #' the registry.

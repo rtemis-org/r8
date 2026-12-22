@@ -4,85 +4,7 @@
 
 # Messages as records: the condition's classes and fields, the text of a
 # headline and its labeled lines, and the call of each suggestion, which R's
-# parser reads back to the same call document.
-
-# The canonical JSON text (RFC 8785) of `x`, a named list as an object and an
-# unnamed list as an array.
-canonical_json <- function(x) {
-  quote_text <- function(s) {
-    paste0("\"", gsub("\"", "\\\"", s, fixed = TRUE), "\"")
-  }
-  if (is.list(x) && !is.null(names(x))) {
-    keys <- sort(names(x), method = "radix")
-    members <- vapply(
-      keys,
-      function(k) paste0(quote_text(k), ":", canonical_json(x[[k]])),
-      ""
-    )
-    return(paste0("{", paste(members, collapse = ","), "}"))
-  }
-  if (is.list(x)) {
-    return(paste0(
-      "[",
-      paste(vapply(x, canonical_json, ""), collapse = ","),
-      "]"
-    ))
-  }
-  if (is.character(x)) {
-    return(quote_text(x))
-  }
-  if (is.logical(x)) {
-    return(tolower(as.character(x)))
-  }
-  format(x)
-}
-
-# The call document of an R call that a suggestion writes: a function of R8 by
-# its name in the shell, its arguments by name, a name of a type object as
-# `$type`, any other name as `$ref`, and `do.call(f, x)` as `$splice`.
-call_document <- function(e, env = parent.frame()) {
-  value <- function(x) {
-    if (is.null(x)) {
-      return(NULL)
-    }
-    if (is.symbol(x)) {
-      v <- get0(as.character(x), envir = env)
-      if (inherits(v, "r8_type")) {
-        return(list("$type" = attr(v, "r8_name")))
-      }
-      return(list("$ref" = as.character(x)))
-    }
-    if (is.call(x)) {
-      f <- as.character(x[[1L]])
-      if (identical(f, "c") || identical(f, "list")) {
-        return(lapply(as.list(x)[-1L], value))
-      }
-      return(document(x))
-    }
-    x
-  }
-  qualified <- function(f) {
-    if (!f %in% getNamespaceExports("R8")) {
-      return(f)
-    }
-    paste0("R8::", sub("^(r8|type_)", "", f))
-  }
-  document <- function(x) {
-    f <- as.character(x[[1L]])
-    if (identical(f, "do.call")) {
-      return(list(
-        "$function" = qualified(as.character(x[[2L]])),
-        "$splice" = value(x[[3L]])
-      ))
-    }
-    matched <- as.list(match.call(get(f, envir = env), x))[-1L]
-    list(
-      "$function" = qualified(f),
-      arguments = lapply(matched, value)
-    )
-  }
-  canonical_json(document(e))
-}
+# parser reads.
 
 test_that("a value where a type object is taken is a record of its kind", {
   P <- declare_in(
@@ -255,7 +177,7 @@ test_that("an unknown column is a record with the nearest name", {
   expect_length(e[["suggestions"]], 0L)
 })
 
-test_that("each suggested call is R's line, which R's parser reads back to the core's call", {
+test_that("each suggested call is R's line, which R's parser reads", {
   Vitals <- declare_in(
     "rec2",
     new_table_type("Vitals", columns = list(age = type_double()))
@@ -271,58 +193,26 @@ test_that("each suggested call is R's line, which R's parser reads back to the c
     tryCatch(Raven(matrix(1:4, 2)), error = identity),
     tryCatch(Vitals(data.frame(age = 1)), error = identity)
   )
-  neutral <- c(
-    "schema(type)",
-    "to_raven(x)",
-    "to_raven(x)",
-    "to_raven(as.data.frame(x))",
-    "convert(x, type = Vitals)"
+  lines <- c(
+    "r8schema(type)",
+    "r8to_raven(x)",
+    "r8to_raven(x)",
+    "r8to_raven(as.data.frame(x))",
+    "r8convert(x, type = Vitals)"
   )
   for (i in seq_along(calls)) {
     s <- calls[[i]][["suggestions"]][[1L]]
     text <- s[["call"]]
+    expect_identical(text, lines[[i]])
     expect_true(startsWith(s[["text"]], paste0(text, " ")), info = text)
-    # The document of the call that R's parser reads is the core's call,
-    # which the shell writes in the neutral syntax.
-    doc <- call_document(str2lang(text))
-    expect_identical(r8_call_text(doc, "r"), text)
-    expect_identical(r8_call_text(doc, "neutral"), neutral[[i]])
+    expect_true(is.call(str2lang(text)), info = text)
   }
 })
 
-test_that("a call document writes the member of the caller's value in each syntax", {
-  doc <- "{\"$member\":\"site\",\"of\":{\"$variable\":\"tys\"}}"
-  expect_identical(r8_call_text(doc, "r"), "tys$site")
-  expect_identical(r8_call_text(doc, "neutral"), "tys[\"site\"]")
-  # A name that R's parser reads only in backticks: a reserved word and a
-  # name with a space.
-  doc <- "{\"$member\":\"if\",\"of\":{\"$variable\":\"my var\"}}"
-  expect_identical(r8_call_text(doc, "r"), "`my var`$`if`")
-  expect_identical(
-    eval(str2lang(r8_call_text(doc, "r")), list(`my var` = list(`if` = 1L))),
-    1L
-  )
-})
-
 test_that("R's syntax writes names and strings that R's parser reads back", {
-  # The JSON text of the string `s`.
-  json_string <- function(s) {
-    parts <- vapply(
-      utf8ToInt(s),
-      function(c) {
-        if (c == 34L) {
-          "\\\""
-        } else if (c == 92L) {
-          "\\\\"
-        } else if (c < 32L) {
-          sprintf("\\u%04x", c)
-        } else {
-          intToUtf8(c)
-        }
-      },
-      ""
-    )
-    paste0("\"", paste(parts, collapse = ""), "\"")
+  # The expression of the rule `e` as R8 prints it.
+  written <- function(e) {
+    sub("^<r8 rule> ", "", format(eval(as.call(list(quote(rule), e)))))
   }
   # A name that R does not read as a symbol, a reserved word among them, is
   # in backticks.
@@ -335,10 +225,10 @@ test_that("R's syntax writes names and strings that R's parser reads back", {
     "a`b",
     "gr\u00f6\u00dfe"
   )) {
-    text <- r8_call_text(paste0("{\"$ref\":", json_string(n), "}"), "r")
-    expect_identical(str2lang(text), as.name(n), info = text)
+    text <- written(call(">", as.name(n), 0))
+    expect_identical(str2lang(text)[[2L]], as.name(n), info = text)
   }
-  expect_identical(r8_call_text("{\"$ref\":\"if\"}", "r"), "`if`")
+  expect_identical(written(quote(`if` > 0)), "`if` > 0")
   # Control characters, text other than ASCII, a combining mark, zero-width
   # and bidirectional controls, unassigned code points, and characters above
   # U+FFFF.
@@ -351,35 +241,19 @@ test_that("R's syntax writes names and strings that R's parser reads back", {
     "\u0080\u2028\u202e\u2066\u0378\U0002FFFE",
     "\u0001\u007f\u0080"
   )) {
-    text <- r8_call_text(json_string(s), "r")
-    expect_identical(eval(str2lang(text)), s, info = text)
+    text <- written(call("==", quote(x), s))
+    expect_identical(str2lang(text)[[3L]], s, info = text)
   }
   # The form of R's print, for the code points that every UTF-8 session
   # escapes.
   if (l10n_info()[["UTF-8"]]) {
     for (s in c("a\u0001\u007f\a\v", "\u0080\u2028\u0378\U0002FFFE")) {
-      expect_identical(r8_call_text(json_string(s), "r"), deparse(s))
+      expect_identical(
+        written(call("==", quote(x), s)),
+        paste("x ==", deparse(s))
+      )
     }
   }
-})
-
-test_that("a call document reads as R's call and as the shell's typed call", {
-  doc <- paste0(
-    "{\"$function\":\"R8::to_raven\",\"arguments\":{",
-    "\"types\":{\"ratio\":{\"$function\":\"R8::double\",",
-    "\"arguments\":{\"infinite\":true,\"nan\":true}}},",
-    "\"x\":{\"$ref\":\"x\"}}}"
-  )
-  text <- r8_call_text(doc, "r")
-  expect_identical(
-    text,
-    "r8to_raven(x, types = list(ratio = type_double(infinite = TRUE, nan = TRUE)))"
-  )
-  expect_identical(
-    r8_call_text(doc, "neutral"),
-    "to_raven(x, types = {ratio: double(infinite = true, nan = true)})"
-  )
-  expect_identical(call_document(str2lang(text)), doc)
 })
 
 test_that("the line Received describes what R holds", {

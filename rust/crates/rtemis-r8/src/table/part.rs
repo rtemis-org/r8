@@ -530,11 +530,11 @@ mod set_types_tests {
     }
 
     /// The suggestion's call names its table `x`, so that the caller's
-    /// expression of `x` takes its place; the call reads back from its call
-    /// document and is written in each syntax.
+    /// expression of `x` takes its place, and the call is written in each
+    /// syntax.
     #[test]
-    fn the_suggestion_reads_back_from_its_document_in_each_syntax() {
-        use crate::diagnostic::call::{CallExpr, variable};
+    fn the_suggestion_is_written_in_each_syntax() {
+        use crate::diagnostic::call::variable;
         use crate::problem::{Neutral, Syntax};
         let types = std::collections::HashMap::from([(
             "site".to_string(),
@@ -548,14 +548,12 @@ mod set_types_tests {
         let out = with_stated_types(&[e], &types, &|_| None, &RSyntax);
         let call = out[0].suggestion.as_ref().unwrap().call.clone().unwrap();
         let call = call.with_arguments(&|n| (n == "x").then(|| variable("my table")));
-        let read = CallExpr::from_document(&call.to_document()).unwrap();
-        assert_eq!(read, call);
         assert_eq!(
-            RSyntax.call(&read),
+            RSyntax.call(&call),
             "r8set(`my table`, types = list(site = type_character(na = TRUE)))"
         );
         assert_eq!(
-            Neutral.call(&read),
+            Neutral.call(&call),
             "set(`my table`, types = list(site = character(na = true)))"
         );
     }

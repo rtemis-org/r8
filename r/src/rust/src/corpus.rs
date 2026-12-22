@@ -1,15 +1,14 @@
 //! The JSON documents of R8's tests: the suites of the conformance corpus
-//! (`conformance/README.md`), their IR documents, the canonical text of a
-//! fixture, and call documents (`diagnostic::call`), each between JSON text
-//! and R objects. The functions are internal, and R8's tests alone call them:
-//! a test runs against any build of R8, a build for CRAN included.
+//! (`conformance/README.md`), their IR documents, and the canonical text of
+//! a fixture, each between JSON text and R objects. The functions are
+//! internal, and R8's tests alone call them: a test runs against any build of
+//! R8, a build for CRAN included.
 
 use extendr_api::prelude::*;
-use extendr_api::{Error, Result};
+use extendr_api::Result;
 use rtemis_r8::canonical::canonical_text;
 use rtemis_r8::ir::build::BuildError;
 use rtemis_r8::ir::json::forms::DocumentForm;
-use rtemis_r8::problem::{RSyntax, Syntax};
 use rtemis_r8::rules::{DocumentSet, Fault};
 use rtemis_r8::tree::Exact;
 use serde_json::{Map, Value};
@@ -225,24 +224,6 @@ fn r8_canonical_json(json: crate::utf8::Utf8) -> Result<String> {
     Ok(canonical_text(&v))
 }
 
-/// The text of a call document in R's syntax, or in the neutral syntax of the
-/// shell.
-///
-/// @param json Character: The call document.
-/// @param syntax Character \{"r", "neutral"\}.
-/// @return Character.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_call_text(json: &str, syntax: &str) -> Result<String> {
-    let doc =
-        rtemis_r8::diagnostic::call::CallExpr::from_document_text(json).map_err(Error::Other)?;
-    Ok(match syntax {
-        "neutral" => rtemis_r8::problem::Neutral.call(&doc),
-        _ => RSyntax.call(&doc),
-    })
-}
-
 extendr_module! {
     mod corpus;
     fn r8_ir_json;
@@ -251,5 +232,4 @@ extendr_module! {
     fn r8_ir_parse;
     fn r8_logic_parse;
     fn r8_ir_same;
-    fn r8_call_text;
 }
