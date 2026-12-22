@@ -286,7 +286,24 @@ pub enum ParseErrorKind {
 }
 
 impl ParseErrorKind {
-    /// The code of the catalog that names the refusal.
+    /// Every code that [`ParseErrorKind::code`] gives, in code-point order;
+    /// each is an entry of the core's catalog or of its table of a rule's
+    /// codes (`rtemis_r8::diagnostic::catalog::RULE_CODES`).
+    pub const CODES: &[&str] = &[
+        "rule_call",
+        "rule_comparison_chained",
+        "rule_if_without_else",
+        "rule_na_rm",
+        "rule_negation_ambiguous",
+        "rule_number",
+        "rule_operator",
+        "rule_path",
+        "rule_syntax",
+        "too_deep",
+        "val_in_text",
+    ];
+
+    /// The code that names the refusal, one of [`ParseErrorKind::CODES`].
     pub fn code(&self) -> &'static str {
         use ParseErrorKind as K;
         match self {
@@ -412,24 +429,32 @@ mod tests {
         ]
     }
 
-    /// Asserts that `text` is refused with a kind that `is` accepts, worded
-    /// under the kind's code, and that `accepted` parses.
-    fn refuses(text: &str, is: fn(&ParseErrorKind) -> bool, accepted: &str) {
+    /// Asserts that `text` is refused with a kind that `is` accepts, and that
+    /// `accepted` parses; gives the kind's code.
+    fn refuses(text: &str, is: fn(&ParseErrorKind) -> bool, accepted: &str) -> &'static str {
         let e = parse(text).expect_err(text);
         assert!(is(e.kind()), "{text}: {:?}", e.kind());
         assert!(parse(accepted).is_ok(), "{accepted}");
+        e.kind().code()
     }
 
     /// Each refusal of the lexer and the parser gives its kind and the kind's
-    /// code, and the text beside it that the kind does not refuse parses.
+    /// code, and the text beside it that the kind does not refuse parses; the
+    /// codes of the refusals are [`ParseErrorKind::CODES`].
     #[test]
     fn each_refusal_gives_its_kind() {
+        let mut codes = std::collections::BTreeSet::new();
         for (text, is, accepted) in cases() {
-            refuses(text, is, accepted);
+            codes.insert(refuses(text, is, accepted));
         }
         let deep_parens = format!("{}a{}", "(".repeat(130), ")".repeat(130));
-        refuses(&deep_parens, |k| *k == K::RecursionLimitExceeded, "(((a)))");
+        codes.insert(refuses(
+            &deep_parens,
+            |k| *k == K::RecursionLimitExceeded,
+            "(((a)))",
+        ));
         let deep_calls = format!("{}a{}", "abs(".repeat(60), ")".repeat(60));
-        refuses(&deep_calls, |k| *k == K::TooDeep, "abs(abs(a))");
+        codes.insert(refuses(&deep_calls, |k| *k == K::TooDeep, "abs(abs(a))"));
+        assert_eq!(codes.into_iter().collect::<Vec<_>>(), ParseErrorKind::CODES);
     }
 }

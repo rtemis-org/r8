@@ -67,6 +67,67 @@ const fn record(code: &'static str, kind: Kind, severity: Severity) -> Entry {
 /// the one that the compiled code returned.
 pub const COMPILED: [&str; 2] = ["compiled_error", "compiled_panic"];
 
+/// The code of each problem of a rule (`RuleError::code`), in code-point
+/// order: the compiler's, the reader's of the IR, the parser's of r8's text
+/// (`ParseErrorKind::CODES`), and those of `each()` and of a computed column.
+/// A message of the catalog shows it beside the problem, and a code that is
+/// also an entry of the catalog, such as `too_deep`, names the same refusal.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+pub const RULE_CODES: &[&str] = &[
+    "calc_name",
+    "calc_name_key",
+    "calc_name_repeated",
+    "calc_names",
+    "calc_summary",
+    "calc_type",
+    "column_type",
+    "each_argument",
+    "each_base_type",
+    "each_column",
+    "each_key",
+    "each_none",
+    "each_pattern",
+    "each_two",
+    "map_each",
+    "rule_aggregate",
+    "rule_arity",
+    "rule_array_literal",
+    "rule_call",
+    "rule_call_argument",
+    "rule_call_type",
+    "rule_call_unknown",
+    "rule_comparison_chained",
+    "rule_date",
+    "rule_each",
+    "rule_element",
+    "rule_error",
+    "rule_field",
+    "rule_field_ambiguous",
+    "rule_float_equality",
+    "rule_if_without_else",
+    "rule_level",
+    "rule_loose_equality",
+    "rule_missing_constant",
+    "rule_na_rm",
+    "rule_negation_ambiguous",
+    "rule_not_logical",
+    "rule_number",
+    "rule_operands_form",
+    "rule_operation",
+    "rule_operator",
+    "rule_path",
+    "rule_probability",
+    "rule_syntax",
+    "rule_truncated_remainder",
+    "rule_type",
+    "rule_unit",
+    "rule_variant",
+    "rule_when",
+    "rule_zone",
+    "too_deep",
+    "val_in_text",
+];
+
 /// The messages of R8's conditions, in the order of their codes; R8.io's are
 /// [`IO_ENTRIES`].
 pub static ENTRIES: &[Entry] = &[
@@ -886,6 +947,21 @@ mod tests {
             if let Some(base) = c.strip_suffix("_invalid") {
                 assert!(!codes.contains(base), "`{base}` and `{c}`");
             }
+        }
+    }
+
+    /// Each code of a rule's problems is `[a-z][a-z0-9_]*`, once, in
+    /// code-point order, and each code of the parser's refusals is an entry of
+    /// the catalog or of [`RULE_CODES`].
+    #[test]
+    fn the_codes_of_a_rules_problems_are_listed() {
+        assert!(RULE_CODES.iter().all(|c| is_code(c)));
+        assert!(RULE_CODES.windows(2).all(|w| w[0] < w[1]));
+        for c in rtemis_r8_parser::ParseErrorKind::CODES {
+            assert!(
+                RULE_CODES.contains(c) || entries().any(|e| e.code == *c),
+                "`{c}`"
+            );
         }
     }
 

@@ -31,8 +31,13 @@ pub struct RuleError {
 }
 
 impl RuleError {
-    /// The error of the code `code` at `path`.
+    /// The error of the code `code`, an entry of
+    /// [`RULE_CODES`](crate::diagnostic::catalog::RULE_CODES), at `path`.
     pub fn new(code: &'static str, path: impl Into<String>, fault: Fault) -> RuleError {
+        debug_assert!(
+            crate::diagnostic::catalog::RULE_CODES.contains(&code),
+            "the code `{code}` is no entry of RULE_CODES"
+        );
         RuleError {
             code,
             path: path.into(),
