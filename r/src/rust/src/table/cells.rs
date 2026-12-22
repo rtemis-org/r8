@@ -183,7 +183,14 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
         .zip(&new)
         .map(|(k, v)| (&**k, unsafe { v.get() }))
         .collect();
-    match super::written(&h, &changes, AssignCall::WriteCells { rows: &at })? {
+    // Without `i`, the write is of whole columns, as `x$a <- value` is, and
+    // drops their facts.
+    let call = if is_null(is) {
+        AssignCall::Write
+    } else {
+        AssignCall::WriteCells { rows: &at }
+    };
+    match super::written(&h, &changes, call)? {
         Ok((v, more)) => {
             made.extend(more);
             if !made.is_empty() {
@@ -273,12 +280,6 @@ fn same_storage(col: SEXP, value: SEXP) -> bool {
         && (!inherits(col, "POSIXct") || zone(col) == zone(value))
 }
 
-/// Whether `value` is a logical vector of missing values alone, R's `NA`.
-fn all_missing_logical(value: SEXP) -> bool {
-    plain(value, SEXPTYPE::LGLSXP)
-        && (0..xlen(value)).all(|i| unsafe { *LOGICAL(value).add(i) } == i32::MIN)
-}
-
 /// The column `col` as [`StoredAs::of()`] reads it.
 fn column_cells(col: SEXP) -> ColumnCells {
     if plain(col, SEXPTYPE::INTSXP) {
@@ -296,7 +297,7 @@ fn given_cells<'a>(value: SEXP) -> GivenCells<'a> {
         GivenCells::Integers
     } else if plain(value, SEXPTYPE::REALSXP) {
         GivenCells::Doubles(doubles(value))
-    } else if all_missing_logical(value) {
+    } else if plain(value, SEXPTYPE::LGLSXP) && crate::rview::logical_na_alone(value) {
         GivenCells::Missing
     } else {
         GivenCells::Other

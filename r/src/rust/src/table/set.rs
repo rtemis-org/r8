@@ -178,6 +178,27 @@ struct Call {
     functions: Robj,
 }
 
+/// A column that a call gives, as the facts of the result read it.
+struct SetCells<'a, 'u> {
+    name: &'a str,
+    /// The unit of its expression.
+    unit: Option<&'u str>,
+    /// Whether its cells are texts.
+    text: bool,
+    /// Whether it is a column of `x` that `types` converts
+    /// ([`SetCall::converts()`]).
+    converts: bool,
+}
+
+/// Whether the cells of the vector `v`, stored as the type `ty` where the call
+/// states one, are texts.
+fn is_text(v: SEXP, ty: Option<&FieldType>) -> bool {
+    match ty.and_then(ColumnKind::of) {
+        Some(kind) => kind == ColumnKind::Character,
+        None => sexptype(v) == SEXPTYPE::STRSXP,
+    }
+}
+
 impl Call {
     /// `f` on the call's threads, under its mode of messages and its
     /// permissions, which the user's interrupt and R's time limits end where
@@ -270,25 +291,28 @@ impl Call {
     }
 
     /// The facts of the columns of the result, in order, after the call gives
-    /// `columns`, each its name, the unit of its expression, and whether its
-    /// cells are texts, and states its facts; or the refusal of a unit stated
+    /// `columns`, and states its facts; or the refusal of a unit stated
     /// against an expression, or of a fact that does not hold.
     fn facts_after<'a>(
         &'a self,
-        columns: &[(&'a str, Option<&str>, bool)],
+        columns: &[SetCells<'a, '_>],
     ) -> std::result::Result<Facts<'a>, Robj> {
         let s = RSyntax;
-        let units = || columns.iter().map(|&(name, unit, _)| (name, unit));
+        let written = || columns.iter().filter(|c| !c.converts);
+        let units = || written().map(|c| (c.name, c.unit));
         if let Some(r) = stated_unit_refusal(&self.stated, units()) {
             return Err(refusal(&Diagnostic::refusal(&r, &s)));
         }
         let mut facts = held_facts(&self.h);
         facts.set_cells(units(), &self.h.def().columns);
+        for c in columns.iter().filter(|c| c.converts) {
+            facts.convert(c.name, c.text);
+        }
         facts.state(&self.stated);
         let text = |i: usize| {
             let name = facts.names()[i];
-            match columns.iter().find(|c| c.0 == name) {
-                Some(&(_, _, text)) => text,
+            match columns.iter().find(|c| c.name == name) {
+                Some(c) => c.text,
                 None => sexptype(self.h.column(i)) == SEXPTYPE::STRSXP,
             }
         };
@@ -370,6 +394,11 @@ impl Call {
         }
         let (mut names, mut vectors, mut finite) = (vec![], vec![], vec![]);
         let (mut types, mut units, mut is_computed) = (vec![], vec![], vec![]);
+        let converts: Vec<bool> = columns
+            .columns
+            .iter()
+            .map(|&c| columns.converts(c))
+            .collect();
         for i in 0..columns.columns.len() {
             let name = columns.name(i);
             names.push(name);
@@ -405,11 +434,15 @@ impl Call {
         let facts: Option<Vec<ColumnFacts>> = if self.stated.is_empty() {
             None
         } else {
-            let set: Vec<(&str, Option<&str>, bool)> = names
+            let set: Vec<SetCells<'_, '_>> = names
                 .iter()
-                .zip(&vectors)
-                .zip(&units)
-                .map(|((&name, &v), unit)| (name, unit.as_deref(), sexptype(v) == SEXPTYPE::STRSXP))
+                .enumerate()
+                .map(|(i, &name)| SetCells {
+                    name,
+                    unit: units[i].as_deref(),
+                    text: is_text(vectors[i], types[i].as_ref()),
+                    converts: converts[i],
+                })
                 .collect();
             match self.facts_after(&set) {
                 Ok(f) => Some(f.into_facts()),
@@ -438,6 +471,8 @@ impl Call {
             &is_computed,
             &units,
             facts.as_deref(),
+            &self.stated,
+            &converts,
         )? {
             Ok(v) => Ok(Ok(v)),
             Err(errors) => Ok(Err(self.problems(&errors, &names, &vectors)?)),
@@ -557,14 +592,17 @@ impl Call {
         if let Some(refused) = computed_unit_refusal(&self.h, computed_units) {
             return Ok(Err(refused));
         }
-        let set: Vec<(&str, Option<&str>, bool)> = columns
+        let set: Vec<SetCells<'_, '_>> = columns
             .iter()
-            .map(|&(name, column)| match column {
-                Err(k) => {
-                    let text = ColumnKind::of(&kinds[k].0) == Some(ColumnKind::Character);
-                    (name, kinds[k].1.as_deref(), text)
-                }
-                Ok(v) => (name, None, sexptype(v) == SEXPTYPE::STRSXP),
+            .zip(&set.columns)
+            .map(|(&(name, column), &c)| SetCells {
+                name,
+                unit: column.err().and_then(|k| kinds[k].1.as_deref()),
+                text: match column {
+                    Err(k) => ColumnKind::of(&kinds[k].0) == Some(ColumnKind::Character),
+                    Ok(v) => is_text(v, self.types.get(name)),
+                },
+                converts: set.converts(c),
             })
             .collect();
         let facts = match self.facts_after(&set) {

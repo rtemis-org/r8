@@ -314,6 +314,12 @@ impl SetCall {
         Ok(at.into_iter().map(|(i, _)| i).collect())
     }
 
+    /// Whether the column `c` of the call is a column of `x` that `types`
+    /// converts ([`SetCall::add_converted()`]).
+    pub fn converts(&self, c: SetColumn) -> bool {
+        matches!(c, SetColumn::Vector(at) if at >= self.entries.len())
+    }
+
     /// Adds the columns that the `calc()` entries compute, each named
     /// `names[k]` and computed by the `calc()` entry `entry[k]`, counted
     /// among the `calc()` entries from 0, in their place among the columns:
@@ -531,6 +537,7 @@ mod tests {
         a.types = vec![("c", dbl()), ("a", dbl()), ("b", dbl())];
         let mut c = SetCall::of(&a).unwrap();
         assert_eq!(c.add_converted(&position), Ok(vec![1, 2]));
+        assert!(!c.converts(SetColumn::Vector(0)) && c.converts(SetColumn::Vector(2)));
         assert_eq!(
             c.columns,
             [

@@ -136,6 +136,25 @@ pub struct ChangedFact<'f> {
     pub after: Option<&'f str>,
 }
 
+/// The facts of the column `column` that differ between `before` and `after`,
+/// in the order of [`Fact::ALL`].
+pub fn changed_facts<'f>(
+    column: &'f str,
+    before: Option<&'f ColumnFacts>,
+    after: Option<&'f ColumnFacts>,
+) -> impl Iterator<Item = ChangedFact<'f>> {
+    Fact::ALL.into_iter().filter_map(move |fact| {
+        let text = |f: Option<&'f ColumnFacts>| f.and_then(|f| fact.of(f));
+        let (before, after) = (text(before), text(after));
+        (before != after).then_some(ChangedFact {
+            column,
+            fact,
+            before,
+            after,
+        })
+    })
+}
+
 /// The columns of a table, in order, each with its facts, which a call changes.
 #[derive(Debug)]
 pub struct Facts<'n> {
@@ -190,6 +209,15 @@ impl<'n> Facts<'n> {
             if f.of.as_deref().is_some_and(|of| changed.contains(of)) {
                 f.of = None;
             }
+        }
+    }
+
+    /// Gives the column `name` the storage of another type, whose cells are
+    /// texts where `text` holds: it keeps its facts, and `of`, which a column of
+    /// texts alone has, only where its cells are texts.
+    pub fn convert(&mut self, name: &str, text: bool) {
+        if !text && let Some(i) = self.names.iter().position(|n| *n == name) {
+            self.facts[i].of = None;
         }
     }
 
@@ -283,21 +311,10 @@ impl<'n> Facts<'n> {
     /// The facts that differ from those of the table, `before`, whose columns
     /// are the first of the result: by column, in order.
     pub fn changes<'f>(&'f self, before: &'f [ColumnFacts]) -> Vec<ChangedFact<'f>> {
-        let mut out = Vec::new();
-        for (i, (column, f)) in self.names.iter().zip(&self.facts).enumerate() {
-            for fact in Fact::ALL {
-                let (before, after) = (before.get(i).and_then(|b| fact.of(b)), fact.of(f));
-                if before != after {
-                    out.push(ChangedFact {
-                        column,
-                        fact,
-                        before,
-                        after,
-                    });
-                }
-            }
-        }
-        out
+        let columns = self.names.iter().zip(&self.facts).enumerate();
+        columns
+            .flat_map(|(i, (column, f))| changed_facts(column, before.get(i), Some(f)))
+            .collect()
     }
 
     /// The facts of each column, in order.

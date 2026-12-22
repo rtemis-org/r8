@@ -382,6 +382,11 @@ test_that("a written column has no unit and no description but its declaration's
     class = "r8_info_facts_dropped"
   )
   expect_no_message(r8set(kept, list(d = c(1, 2, 3)), verbosity = 0))
+  expect_match(conditionMessage(m), "r8set(x, unit = c(\"d\" = \"kg\")", fixed = TRUE)
+  # A fact that the call removes is not listed.
+  expect_no_message(
+    r8set(kept, list(d = c(1, 2, 3)), unit = c(d = NA), description = c(d = NA))
+  )
   # A column that keeps its facts gives no message.
   expect_no_message(
     r8set(kept, list(d = c(1, 2, 3)), unit = c(d = "g"), description = c(d = "M"))
@@ -407,7 +412,15 @@ test_that("a write of cells keeps the unit, the description, and `of`", {
   expect_no_message(r[rule(dose > 2), "dose_text"] <- NA)
   expect_identical(r8columns(r), about)
   expect_identical(r8validate(r), r)
-  # A write of the whole column drops them, and `of` of the column that names it.
+  # A conversion of the column keeps them.
+  whole <- expect_no_message(r8set(r, types = list(dose = type_integer())))
+  expect_identical(r8columns(whole)$unit, about$unit)
+  expect_identical(r8columns(whole)$description, about$description)
+  # A write of the whole column drops them, and `of` of the column that names it;
+  # without rows, `x[, j] <- value` is one.
+  every <- r
+  expect_message(every[, "dose"] <- 5, class = "r8_info_facts_dropped")
+  expect_true(all(is.na(r8columns(every)$unit)))
   m <- expect_message(r[["dose"]] <- c(7, 8, 9), class = "r8_info_facts_dropped")
   expect_match(conditionMessage(m), "  `dose_text`: `of`, \"dose\"", fixed = TRUE)
   expect_true(all(is.na(r8columns(r)$of)))

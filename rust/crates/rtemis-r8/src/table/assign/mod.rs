@@ -31,11 +31,12 @@ use std::collections::HashSet;
 use crate::access::ColumnFacts;
 use crate::ir::{ColumnDef, FieldDef, FieldType, RuleDef, TableDef};
 use crate::metadata::{
-    Part as ColumnPart, TableMetadata, column_order, is_default, retarget_facts,
+    ColumnKind, Part as ColumnPart, TableMetadata, column_order, is_default, retarget_facts,
 };
 use crate::name::{Name, QualifiedName};
 use crate::name_index::NameIndex;
 use crate::rules::rule_reads;
+use crate::table::facts::{Fact, Statement, changed_facts};
 use crate::table::facts_dropped::FactsDropped;
 use crate::table::part::computed_type_problem;
 use crate::validate::ValueError;
@@ -69,6 +70,9 @@ pub enum AssignCall<'a> {
         /// The facts of every column of the result, in order, where the call
         /// states them.
         facts: Option<&'a [ColumnFacts]>,
+        /// The statements of the call, of which one that removes a fact is no
+        /// drop to report.
+        statements: &'a [Statement],
     },
 }
 
@@ -86,6 +90,10 @@ pub struct GivenColumn<'a> {
     pub computed_type: Option<FieldType>,
     /// The unit that the call gives it.
     pub unit: Option<&'a str>,
+    /// Whether its vector is the column of `x` of its name, which the call
+    /// converts to `stated_type`: the column keeps its facts, as a conversion of
+    /// the table does.
+    pub converts: bool,
     /// The type that the host infers of its vector, `None` for the default of
     /// the vector's kind.
     pub inferred_type: Option<FieldType>,
@@ -224,7 +232,7 @@ pub fn assign<'m, 'n>(
     };
     let mode = match call {
         AssignCall::Write | AssignCall::WriteCells { .. } => Mode::Write,
-        AssignCall::Set { facts } => Mode::Set(facts),
+        AssignCall::Set { facts, .. } => Mode::Set(facts),
     };
     let mut d = described(&t, given, mode)?;
     if let AssignCall::WriteCells { rows } = call
@@ -244,15 +252,25 @@ pub fn assign<'m, 'n>(
             .first()
             .is_some()
     };
-    let changed: HashSet<&str> = given.iter().map(|g| g.name).collect();
+    let changed: HashSet<&str> = given
+        .iter()
+        .filter(|g| !g.converts)
+        .map(|g| g.name)
+        .collect();
     let cells = matches!(call, AssignCall::WriteCells { .. });
     // The facts of the given column `j` at the position `k` of the result: in
-    // a write of cells, those of the column that it replaces; otherwise the
-    // unit that `r8set()` gives a column that the table's type does not
+    // a write of cells and in a conversion, those of the column that it
+    // replaces, without `of` where its cells are no texts; otherwise the unit
+    // that `r8set()` gives a column that the table's type does not
     // declare.
     let facts_of = |k: usize, j: usize| -> ColumnFacts {
-        if cells {
-            return meta.facts(k).cloned().unwrap_or_default();
+        if cells || given[j].converts {
+            let mut facts = meta.facts(k).cloned().unwrap_or_default();
+            let kind = given[j].stated_type.as_ref().and_then(ColumnKind::of);
+            if kind.is_some_and(|k| k != ColumnKind::Character) {
+                facts.of = None;
+            }
+            return facts;
         }
         let mut facts = ColumnFacts::default();
         if matches!(mode, Mode::Set(_)) && !declared(given[j].name) {
@@ -339,15 +357,34 @@ pub fn assign<'m, 'n>(
             None if cells => composed,
             None => retarget_facts(composed, &|t| (!changed.contains(t)).then(|| t.to_string())),
         };
-        // The write drops the facts of a column that it writes, and `of` of a
-        // column that names one; the call itself states any other removal.
+        // The write drops the facts of a column that it writes, `of` of a
+        // column that names one, and `of` of a column that it converts to
+        // another kind than texts; the call itself states any other removal.
         if meta.has_facts() && !cells {
+            let statements = match call {
+                AssignCall::Set { statements, .. } => statements,
+                _ => &[],
+            };
             for i in 0..width {
-                if let Some(held) = meta.facts(i)
-                    && (changed.contains(&*name_at(i))
-                        || held.of.as_deref().is_some_and(|t| changed.contains(t)))
-                {
-                    dropped.add(&name_at(i), held, composed.facts(i));
+                let Some(held) = meta.facts(i) else {
+                    continue;
+                };
+                let name = name_at(i);
+                let read = |t: &str| changed.contains(t);
+                if !given.iter().any(|g| g.name == name) && !held.of.as_deref().is_some_and(read) {
+                    continue;
+                }
+                let lost: Vec<(Fact, String)> = changed_facts(&name, Some(held), composed.facts(i))
+                    .filter(|c| c.after.is_none())
+                    .filter(|c| {
+                        !statements
+                            .iter()
+                            .any(|s| s.column == c.column && s.fact == c.fact)
+                    })
+                    .filter_map(|c| Some((c.fact, c.before?.to_string())))
+                    .collect();
+                if !lost.is_empty() {
+                    dropped.columns.push((name.to_string(), lost));
                 }
             }
         }
@@ -774,7 +811,10 @@ mod tests {
             &["a", "b"],
             &[z],
             true,
-            AssignCall::Set { facts: None },
+            AssignCall::Set {
+                facts: None,
+                statements: &[],
+            },
         )
         .expect("a description");
         assert_eq!(
@@ -808,7 +848,10 @@ mod tests {
             &["a", "b"],
             &[given("z")],
             true,
-            AssignCall::Set { facts: None },
+            AssignCall::Set {
+                facts: None,
+                statements: &[],
+            },
         )
         .expect_err("a problem");
         assert_eq!(e[0].code, "unknown_column");
@@ -832,7 +875,10 @@ mod tests {
             &["a"],
             &[stated(FieldType::Date)],
             true,
-            AssignCall::Set { facts: None },
+            AssignCall::Set {
+                facts: None,
+                statements: &[],
+            },
         )
         .expect_err("a problem");
         assert_eq!(e[0].code, "calc_type_declared");
@@ -846,7 +892,10 @@ mod tests {
             &["a"],
             &[stated(double())],
             true,
-            AssignCall::Set { facts: None },
+            AssignCall::Set {
+                facts: None,
+                statements: &[],
+            },
         )
         .expect("a description");
         // A declared column is checked against its declaration and stores no type.
@@ -900,7 +949,10 @@ mod tests {
             &["a"],
             &[computed],
             true,
-            AssignCall::Set { facts: None },
+            AssignCall::Set {
+                facts: None,
+                statements: &[],
+            },
         )
         .expect_err("a problem");
         assert_eq!(e[0].code, "column_type_changed");
@@ -1001,6 +1053,7 @@ mod tests {
             true,
             AssignCall::Set {
                 facts: Some(&facts),
+                statements: &[],
             },
         )
         .expect("a description");
@@ -1036,7 +1089,13 @@ mod tests {
         }
         for (call, function) in [
             (AssignCall::Write, None),
-            (AssignCall::Set { facts: None }, Some("R8::set")),
+            (
+                AssignCall::Set {
+                    facts: None,
+                    statements: &[],
+                },
+                Some("R8::set"),
+            ),
         ] {
             let a =
                 assigned(&def, &meta, &names, &[given("dose")], true, call).expect("a description");
@@ -1070,9 +1129,47 @@ mod tests {
             &names,
             &[g],
             true,
-            AssignCall::Set { facts: None },
+            AssignCall::Set {
+                facts: None,
+                statements: &[],
+            },
         )
         .expect("a description");
         assert_eq!(a.dropped.columns[0].1.len(), 1);
+        // A unit that the call removes is no drop to report.
+        let set = |statements| AssignCall::Set {
+            facts: None,
+            statements,
+        };
+        let removed = [Statement {
+            column: "dose".to_string(),
+            fact: Fact::Unit,
+            text: None,
+        }];
+        let a = assigned(&def, &meta, &names, &[given("dose")], true, set(&removed))
+            .expect("a description");
+        assert_eq!(a.dropped.columns[0].1[0].0, Fact::Description);
+        // A conversion keeps the facts, and `of` for a column of texts alone.
+        let converted = |name, ty| GivenColumn {
+            stated_type: Some(ty),
+            converts: true,
+            ..given(name)
+        };
+        let whole = [converted("dose", FieldType::Integer(Default::default()))];
+        let a = assigned(&def, &meta, &names, &whole, true, set(&[])).expect("a description");
+        assert_eq!(
+            (a.meta.facts(0), a.meta.facts(1)),
+            (Some(&dose), Some(&text))
+        );
+        assert!(a.dropped.is_empty());
+        let factor = [converted(
+            "dose_text",
+            FieldType::FactorOpen {
+                ordered: false,
+                missing: false,
+            },
+        )];
+        let a = assigned(&def, &meta, &names, &factor, true, set(&[])).expect("a description");
+        assert_eq!(a.dropped.columns[0].1, vec![(Fact::Of, "dose".to_string())]);
     }
 }

@@ -1185,8 +1185,6 @@ fn missing_columns(columns: SEXP, given: &HashMap<String, FieldType>) -> Option<
             continue;
         }
         let typed = match inner.factor_parts() {
-            // A column of no cell is no missing cell of a factor.
-            Some(_) if !crate::rview::factor_na_alone(col) => None,
             Some((levels, ordered)) => crate::construct::factor(col, levels, ordered, true),
             None => crate::construct::atomic(col, inner, true),
         };
@@ -2431,14 +2429,16 @@ fn checked_part(
 }
 
 /// The given columns of `r8set()`: the vectors `columns`, named `keys`, each
-/// of the type that `types` states, computed where `computed` is true, and of
-/// the unit that `units` gives.
+/// of the type that `types` states, computed where `computed` is true, of the
+/// unit that `units` gives, and a column of the table that the call converts
+/// where `converts` is true.
 fn set_given<'a>(
     keys: &[&'a str],
     columns: &[SEXP],
     types: &[Option<FieldType>],
     computed: &[bool],
     units: &'a [Option<String>],
+    converts: &[bool],
 ) -> Vec<GivenColumn<'a>> {
     keys.iter()
         .zip(columns)
@@ -2456,6 +2456,7 @@ fn set_given<'a>(
                 })
                 .flatten(),
             unit: units.get(j).and_then(|u| u.as_deref()),
+            converts: converts.get(j).copied().unwrap_or(false),
             inferred_type: crate::rview::vector_type(v),
         })
         .collect()
@@ -2466,7 +2467,8 @@ fn set_given<'a>(
 /// takes the type that `types` gives it, or else the type of its vector, and a
 /// column that the table's type does not declare has the unit that `units`
 /// gives it as its one fact, or the facts that `facts` gives it, where the call
-/// states facts. A column whose entry of `finite` is true is known
+/// states facts by its `statements`; a column that `converts` marks keeps its
+/// facts. A column whose entry of `finite` is true is known
 /// to hold only finite numbers and missing cells, as a computation reports for
 /// a column that it computed, and is not scanned against a double type without
 /// bounds. A column whose `calc(type = )` names its type is converted to it as
@@ -2483,15 +2485,18 @@ fn set_columns(
     computed: &[bool],
     units: &[Option<String>],
     facts: Option<&[ColumnFacts]>,
+    statements: &[rtemis_r8::table::facts::Statement],
+    converts: &[bool],
 ) -> Result<std::result::Result<Robj, Vec<ValueError>>> {
-    let given = set_given(keys, columns, types, computed, units);
+    let given = set_given(keys, columns, types, computed, units, converts);
     let known: Vec<SEXP> = columns
         .iter()
         .zip(finite)
         .filter(|&(_, &f)| f)
         .map(|(&v, _)| v)
         .collect();
-    match assigned(h, &given, columns, &known, AssignCall::Set { facts })? {
+    let call = AssignCall::Set { facts, statements };
+    match assigned(h, &given, columns, &known, call)? {
         Ok((v, mut made)) => {
             made.retain(|c| {
                 c.is_permitted()
@@ -2524,7 +2529,7 @@ fn check_set_columns(
     types: &[Option<FieldType>],
     pending: &[GivenColumn<'_>],
 ) -> Result<std::result::Result<(), Vec<ValueError>>> {
-    let given = set_given(keys, columns, types, &[], &[]);
+    let given = set_given(keys, columns, types, &[], &[], &[]);
     let (sources, part) = match dry_run(
         h.def(),
         &h.q,

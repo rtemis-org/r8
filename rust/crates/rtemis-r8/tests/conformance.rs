@@ -1873,6 +1873,7 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                 stated_type: type_of(&g["stated_type"]),
                 computed_type: type_of(&g["computed_type"]),
                 unit: g["unit"].as_str(),
+                converts: g["converts"].as_bool().unwrap_or(false),
                 inferred_type: type_of(&g["inferred_type"]),
             })
             .collect()
@@ -1936,6 +1937,7 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         Some("write_cells") => AssignCall::WriteCells { rows: &rows },
         Some("set") => AssignCall::Set {
             facts: stated.as_deref(),
+            statements: &[],
         },
         Some("dry_run") => {
             return match dry_run(def, &ty, &meta, &position, &held_type, &given, &pending) {
