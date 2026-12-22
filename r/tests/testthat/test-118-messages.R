@@ -266,12 +266,15 @@ test_that("a table's sensitive column is withheld in a join, a pivot, a group, a
   expect_identical(trimws(colnames(s)), trimws(colnames(plain)))
   expect_identical(unname(s[, 1L]), c("<sensitive>", rep(NA, nrow(s) - 1L)))
   expect_identical(s[, 3L], plain[, 3L])
-  expect_match(summary(x[0L, ])[1L, 1L], "<sensitive>", fixed = TRUE)
+  none <- r8filter(x, rule(value > 9))
+  expect_match(summary(none)[1L, 1L], "<sensitive>", fixed = TRUE)
 })
 
 test_that("options(r8.show_values = FALSE) hides the cells in the refusal of a table", {
   x <- Raven(k = c("zq1", "zq1"), g = c("zq2", "zq2"), v = c(1, 2))
-  y <- function(k) Raven(k = c(k, k), w = c(1, 2))
+  # A suggestion repeats the caller's code, which holds no cell here.
+  same <- Raven(k = c("zq1", "zq1"), w = c(1, 2))
+  other <- Raven(k = c("zq2", "zq2"), w = c(1, 2))
   spans <- Raven(k = "zq1", from = 7341, to = 7340)
   f <- function(..., ordered = TRUE) {
     r8to_raven(data.frame(f = factor(c(...), c(...), ordered = ordered)))
@@ -282,12 +285,19 @@ test_that("options(r8.show_values = FALSE) hides the cells in the refusal of a t
   ))
   refusals <- list(
     join_relationship = \() {
-      r8join(x, y("zq1"), by = "k", relationship = "one_to_one")
+      r8join(x, same, by = "k", relationship = "one_to_one")
     },
-    join_must_match = \() r8join(x, y("zq2"), by = "k", must_match = "x"),
+    join_must_match = \() r8join(x, other, by = "k", must_match = "x"),
     join_outer_levels = \() r8join(f("zq1"), f("zq2"), by = "f", how = "full"),
     join_endpoints_inverted = \() {
-      r8join_overlap(spans, spans, "[]", by = "k", endpoints = c("from", "to"))
+      r8join_overlap(
+        Raven(k = "zq1", at = 7341),
+        spans,
+        "[]",
+        by = "k",
+        point = "at",
+        endpoints_y = c("from", "to")
+      )
     },
     pivot_cells_repeated = \() r8pivot(x, "k", values_from = "v", by = "g"),
     pivot_name = \() {
@@ -419,7 +429,7 @@ test_that("a rule finds the same over a value given and over its stored form", {
       type_factor(levels),
       "high",
       factor("high", levels),
-      quote(x == "low")
+      quote(length(x) > 1)
     ),
     list(type_double(), 2L, 2, quote(x < 2)),
     list(type_integer(), 2, 2L, quote(x < 2L)),
@@ -450,8 +460,8 @@ test_that("options(r8.show_values = FALSE) hides an object's text and a pivot's 
     v = factor(c("zq1", "zq2", "zq1"))
   )
   refusals <- list(
-    "Received: a value of `textshidden::P`" = \() r8to_raven(P(s = "zq")),
-    "Received: a text" = \() r8to_raven("zq"),
+    "Received: a value of `textshidden::P`" = \() r8sort(P(s = "zq"), "s"),
+    "Received: a text" = \() r8sort("zq", "s"),
     "a value of `factor of 2 levels`" = \() {
       r8pivot(f, "k", values_from = "v", by = "id", fill = "zq3")
     }
@@ -477,7 +487,7 @@ test_that("a table with a sensitive column shows no cell in the refusal of its c
       mrn <- column(type_character(), sensitive = sensitive)
       new_table_type(name, columns = list(mrn = mrn, value = type_double()))
     }
-    to <- function(name, ..., rules = NULL) {
+    to <- function(name, ..., rules = list()) {
       new_table_type(name, columns = list(...), rules = rules, open = TRUE)
     }
     list(
@@ -536,7 +546,7 @@ test_that("a result of the type keeps a column's mark, and a raven holds none", 
     x[1L, ],
     x[, c("mrn", "id")],
     r8select(x, c("mrn", "id")),
-    r8join(x, y, by = "id", relationship = "many_to_one")
+    r8join(x, y, by = "id", how = "semi")
   )
   for (k in keeps) {
     expect_identical(class(k)[[1L]], class(x)[[1L]])
@@ -546,6 +556,7 @@ test_that("a result of the type keeps a column's mark, and a raven holds none", 
   leaves <- list(
     x[, "mrn", drop = FALSE],
     r8select(x, c("mrn", "note")),
+    r8join(x, y, by = "id"),
     r8join(y, x, by = "id"),
     r8summarize(x, list(n = calc(n())), by = "mrn"),
     r8to_raven(x)
