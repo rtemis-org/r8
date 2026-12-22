@@ -3230,6 +3230,17 @@ r8_roles <- function() .Call(wrap__r8_roles)
 #' @noRd
 r8_text_encode <- function(text, output_type, theme, depth, html_classes, inline) .Call(wrap__r8_text_encode, text, output_type, theme, depth, html_classes, inline)
 
+#' The stylesheet of the html classes mode: the rules of `theme`, and
+#' those of R8's light and dark themes that differ from them, for the roles
+#' outside `named`.
+#'
+#' @param theme List: A theme table, or `NULL` for R8's theme.
+#' @param named Character: The roles the theme names.
+#' @return Character: The stylesheet.
+#' @keywords internal
+#' @noRd
+r8_css_text <- function(theme, named) .Call(wrap__r8_css_text, theme, named)
+
 #' What refuses the name or the namespace of a call that declares, before R
 #' evaluates the call's other arguments, whose types a refused declaration
 #' leaves unregistered (`rtemis_r8::ir::build::check_trait()`,
@@ -3292,17 +3303,6 @@ r8_new_generic <- function(call) .Call(wrap__r8_new_generic, call)
 #' @keywords internal
 #' @noRd
 r8_implement <- function(call) .Call(wrap__r8_implement, call)
-
-#' The stylesheet of the html classes mode: the rules of `theme`, and
-#' those of R8's light and dark themes that differ from them, for the roles
-#' outside `named`.
-#'
-#' @param theme List: A theme table, or `NULL` for R8's theme.
-#' @param named Character: The roles the theme names.
-#' @return Character: The stylesheet.
-#' @keywords internal
-#' @noRd
-r8_css_text <- function(theme, named) .Call(wrap__r8_css_text, theme, named)
 
 #' A call of a typed function's compiled body that runs.
 #'
