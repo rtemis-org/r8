@@ -1001,6 +1001,7 @@ test_that("a value's problems cross as a pointer, and a condition saved and read
 })
 
 test_that("options(r8.show_values = FALSE) hides the value found in every refusal of a value", {
+  skip_without_oracle()
   t <- declare_in("hv1", {
     S <- new_struct(
       "S",
@@ -1026,9 +1027,7 @@ test_that("options(r8.show_values = FALSE) hides the value found in every refusa
   low <- -987654L
   text <- "id-987654"
   x <- t[["S"]](n = 1L, id = "id-1", u = "a")
-  bad <- unclass(x)
-  bad[["n"]] <- low
-  class(bad) <- class(x)
+  bad <- oracle_any_value(list(n = low, id = "id-1", u = "a"), "hv1::S")
   table <- r8to_raven(
     data.frame(n = 1:2),
     types = list(n = type_integer(min = 0L))
