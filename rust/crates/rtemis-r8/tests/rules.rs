@@ -976,9 +976,13 @@ fn a_column_that_a_table_does_not_have_is_refused_by_its_name() {
         "$columns": {"id": {"kind": "character"}}}});
     let value = rtemis_r8::access::Json::new(&value);
     let e = rule.check_access(value, fields, &docs).unwrap_err();
-    for (s, table) in [(&Neutral as &dyn Syntax, "/x"), (&RSyntax, "x")] {
-        assert_eq!(e.sentence(s), format!("`{table}` has no column `n`"));
-    }
+    let text = |s: &dyn Syntax| e.sentence(s);
+    let rest = "holds for a table without it";
+    assert_eq!(
+        text(&RSyntax),
+        format!("`x` has no column `n`; a rule that begins with `is.null(x$n) ||` {rest}")
+    );
+    assert!(text(&Neutral).starts_with("`/x` has no column `n`; "));
     let shown = rule.diagnose_access(value, fields, &docs, &[]);
     assert_eq!(shown.fields[0].1, Shown::Absent);
 }

@@ -13,7 +13,7 @@
 use super::diagnose::Shown;
 use super::text::operator_in;
 use crate::access::Form;
-use crate::ir::Operator;
+use crate::ir::{FieldPath, Logic, Operator};
 use crate::problem::{Segment, Syntax};
 
 /// Why an expression has no value: the same cause in a rule of a value, in a
@@ -319,15 +319,31 @@ impl EvalError {
             EvalError::UnknownEnum => {
                 "the variant of an enum outside the lookup cannot be read".to_string()
             }
-            EvalError::NoColumn { table, column } => format!(
-                "{} has no column {}",
-                if table.is_empty() {
-                    "the table".to_string()
-                } else {
-                    format!("`{}`", crate::diagnostic::problems::plain(&s.path(table)))
-                },
-                s.name(column)
-            ),
+            EvalError::NoColumn { table, column } => {
+                let name = s.name(column);
+                // The expression that asks for the column, where the path of
+                // the table is one that a rule writes.
+                let names = table.iter().map(|x| match x {
+                    Segment::Field(n) | Segment::Key(n, _) => Some(n.clone()),
+                    _ => None,
+                });
+                match names.collect::<Option<Vec<String>>>() {
+                    Some(mut path) if !path.is_empty() => {
+                        let at = crate::diagnostic::problems::plain(&s.path(table)).to_string();
+                        path.push(column.clone());
+                        let read = FieldPath::new(&path).map_or(Logic::Null, Logic::Path);
+                        let asked = Logic::Call {
+                            op: Operator::IsNull,
+                            args: vec![read].into(),
+                        };
+                        format!(
+                            "`{at}` has no column {name}; a rule that begins with `{} ||` holds for a table without it",
+                            super::text::text_in(&asked, s)
+                        )
+                    }
+                    _ => format!("the table has no column {name}"),
+                }
+            }
             EvalError::Probability(found) => format!(
                 "the probability of {} is a number from 0 to 1, found {}",
                 op(Operator::Quantile),
