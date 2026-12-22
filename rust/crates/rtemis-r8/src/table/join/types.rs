@@ -171,6 +171,7 @@ impl JoinTypes {
                     "keeps the rows that match, and the types",
                 ),
             ],
+            problems: Vec::new(),
             cause: None,
         })
     }

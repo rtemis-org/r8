@@ -737,7 +737,7 @@ type_diagnostic_problems <- NULL
 #'   hidden, as `options(r8.show_values = FALSE)` hides it.
 #'
 #' @return Does not return; signals the error of `key`, whose field `problems`
-#'   holds the data frame of the problems (`r8_value_errors_frame()`).
+#'   holds the data frame of the problems.
 #'
 #' @keywords internal
 #' @noRd
@@ -785,8 +785,7 @@ value_abort <- function(
   )
   # The fact is present only for an impl's method.
   facts[["tuple"]] <- tuple
-  problems <- r8_value_errors_frame(errors, facts)
-  r8_raise(r8_message(key, facts, "error"), data = list(problems = problems))
+  r8_raise(r8_message(key, facts, "error"))
 } # /R8::value_abort
 
 

@@ -558,6 +558,7 @@ pub fn message_noted(
         expected: None,
         received: None,
         suggestions: Vec::new(),
+        problems: Vec::new(),
         cause: None,
     }
     .checked()

@@ -408,6 +408,38 @@ impl Cause {
     }
 }
 
+/// A problem of a value, as a record of a refusal holds it, from which a host
+/// makes its own table of the problems, and which holds no content of a value
+/// that the record withholds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProblemRow {
+    /// The problem's code, such as `below_min`.
+    pub code: String,
+    /// The place, a JSON Pointer such as `/w/1`.
+    pub path: String,
+    /// The ID of the rule that the value breaks.
+    pub rule: Option<String>,
+    /// The position of that rule among its scope's rules, from 1.
+    pub rule_index: Option<u64>,
+    /// The sentence of the problem in the syntax of the record.
+    pub message: String,
+    /// The sentence under the neutral syntax.
+    pub neutral_message: String,
+    /// What the value is expected to be.
+    pub expected: String,
+    /// The place, which each host writes as its own code.
+    pub place: Vec<crate::problem::Segment>,
+    /// The nearest allowed value or name.
+    pub suggestion: Option<String>,
+    /// The suggestion that the problem's code or the object given decides
+    /// ([`problems::given_suggestions`]).
+    pub hint: Option<String>,
+    /// The values that a violated rule read; `None` where `hidden`.
+    pub diagnosis: Option<Box<crate::rules::Diagnosis>>,
+    /// The record withholds the content of every value found.
+    pub hidden: bool,
+}
+
 /// What a host object is, from the closed set of kinds that a host's
 /// describer gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -740,6 +772,8 @@ pub struct Diagnostic {
     pub received: Option<Received>,
     /// The actions that the runtime computes, each a line.
     pub suggestions: Vec<Suggestion>,
+    /// The problems of a value, for a host's own table of them.
+    pub problems: Vec<ProblemRow>,
     /// The error that caused an error of a called function.
     pub cause: Option<Cause>,
 }
@@ -814,6 +848,7 @@ impl Diagnostic {
             expected: Some(f.expected(s)),
             received: Some(f.received(s)),
             suggestions: f.suggestions(s),
+            problems: Vec::new(),
             cause: None,
         }
         .checked()
@@ -839,6 +874,7 @@ impl Diagnostic {
             expected: None,
             received: None,
             suggestions: f.suggestions(s),
+            problems: Vec::new(),
             cause: None,
         }
         .checked()
@@ -949,6 +985,7 @@ impl Diagnostic {
             expected: None,
             received: None,
             suggestions: Vec::new(),
+            problems: Vec::new(),
             cause: None,
         })
     }
@@ -1069,6 +1106,7 @@ mod tests {
             expected: None,
             received: None,
             suggestions: Vec::new(),
+            problems: Vec::new(),
             cause: None,
         }
     }
@@ -1155,6 +1193,7 @@ mod tests {
                 ..Received::of(Object::Table)
             }),
             suggestions: vec![Suggestion::words("convert the table")],
+            problems: Vec::new(),
             cause: None,
         };
         assert_eq!(
@@ -1178,6 +1217,7 @@ mod tests {
             expected: None,
             received: None,
             suggestions: Vec::new(),
+            problems: Vec::new(),
             cause: None,
         };
         let d = d.with_function(Some("demo::f".into()));

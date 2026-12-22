@@ -646,6 +646,7 @@ impl Diagnostic {
             expected: None,
             received: None,
             suggestions: m.suggestions(),
+            problems: Vec::new(),
             cause: None,
         }
     }

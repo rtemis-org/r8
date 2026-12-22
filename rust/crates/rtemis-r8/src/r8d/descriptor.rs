@@ -977,6 +977,7 @@ fn key_diagnostic(
         expected: None,
         received: None,
         suggestions,
+        problems: Vec::new(),
         cause: None,
     }))
 }

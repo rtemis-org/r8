@@ -142,6 +142,7 @@ impl PivotTypes {
             expected: None,
             received: None,
             suggestions: Vec::new(),
+            problems: Vec::new(),
             cause: None,
         }))
     }
@@ -242,6 +243,7 @@ impl PivotByDefault {
                     "states the id columns"
                 },
             )],
+            problems: Vec::new(),
             cause: None,
         }
         .checked()

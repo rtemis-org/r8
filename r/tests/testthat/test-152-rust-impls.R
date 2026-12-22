@@ -924,15 +924,22 @@ test_that("options(r8.show_values = FALSE) withholds the values that a rule read
       "for (u in names(use)) {",
       "  shown <- tryCatch(use[[u]](), error = identity)",
       "  op <- options(r8.show_values = FALSE); hidden <- tryCatch(use[[u]](), error = identity); options(op)",
-      "  cat(u, hidden$code, grepl('Expected: lo <= hi', conditionMessage(hidden), fixed = TRUE), shows(shown), shows(hidden), '\\n')",
+      "  cat(u, hidden$code, grepl('Expected: lo <= hi', conditionMessage(hidden), fixed = TRUE), shows(shown), shows(hidden), shown$problems$code, names(shown$problems)[11L], hidden$problems$code, length(hidden$problems), '\\n')",
       "}"
     )
   )
   # The rule stays in the message, the value shows by default, and it is in no
-  # text of the condition under the option, its JSON included.
+  # text of the condition under the option, its JSON included. The problems are
+  # a data frame, though R8's Rust raises the refusal, with the column
+  # `diagnosis` where values are shown.
   for (u in c("dispatch", "update", "equal", "write", "made", "validate")) {
     expect_true(
-      paste(u, "value_problems TRUE TRUE FALSE ") %in% out,
+      paste(
+        u,
+        "value_problems TRUE TRUE FALSE",
+        "rule_violation diagnosis rule_violation 10 "
+      ) %in%
+        out,
       info = paste(c(u, out), collapse = "\n")
     )
   }

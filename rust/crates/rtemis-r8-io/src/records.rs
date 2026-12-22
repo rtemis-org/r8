@@ -563,6 +563,7 @@ pub fn unread_record(text: &str, received: Received, report: &str) -> Diagnostic
             .then(|| Suggestion::words(report.trim_end_matches('.')))
             .into_iter()
             .collect(),
+        problems: Vec::new(),
         cause: None,
     }
     .checked()
@@ -656,6 +657,7 @@ pub fn columns_unread_record(
             })
             .into_iter()
             .collect(),
+        problems: Vec::new(),
         cause: None,
     }
     .checked()

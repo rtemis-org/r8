@@ -13,8 +13,9 @@
 #'
 #' @param record List: The record, as the binding gives it (`r8_message()`):
 #'   `class`, `severity`, `kind`, `message`, `code`, `function_name`,
-#'   `headline`, `detail`, `expected`, `received`, `suggestions`, and `cause`.
-#' @param data List: Further fields of the condition, such as `problems`.
+#'   `headline`, `detail`, `expected`, `received`, `suggestions`, `cause`, and
+#'   `problems`, the data frame of a value's problems or `NULL`.
+#' @param data List: Further fields of the condition, such as `parent`.
 #' @param call Optional call: The condition's call.
 #' @param fun Optional Character: The qualified name of the function that the
 #'   condition names.
@@ -40,10 +41,10 @@ r8_condition <- function(
       "expected",
       "received",
       "suggestions",
-      "cause"
+      "cause",
+      "problems"
     )],
-    list(problems = data[["problems"]]),
-    data[setdiff(names(data), "problems")]
+    data
   )
   style <- message_style()
   if (!is.null(style)) {
@@ -106,7 +107,7 @@ message_style <- function() {
 #' that no later message states them.
 #'
 #' @param record List: The record, as the binding gives it (`r8_message()`).
-#' @param data List: Further fields of the condition, such as `problems`.
+#' @param data List: Further fields of the condition, such as `parent`.
 #' @param frame Integer or `NULL`: The frame from which the walk to the user's
 #'   call starts, such as the frame of the loop of a typed function's calls
 #'   for an error that its calling handler raises; `NULL` for the frame of
@@ -480,7 +481,7 @@ r8_command_end <- function(...) {
 #'   logical values, and the R objects that the line Received describes; the
 #'   fact `function` is the qualified name of the function that refused. A
 #'   fact is not named `data`.
-#' @param data List: Further fields of the condition, such as `problems`.
+#' @param data List: Further fields of the condition, such as `parent`.
 #'
 #' @return Does not return.
 #'

@@ -148,6 +148,7 @@ impl AggregatesNa {
             expected: None,
             received: None,
             suggestions: vec![Suggestion::words(suggestion)],
+            problems: Vec::new(),
             cause: None,
         }
     }

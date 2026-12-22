@@ -358,6 +358,7 @@ pub fn method_missing_refusal(
             ..Received::of(Object::Other)
         }),
         suggestions,
+        problems: Vec::new(),
         cause: None,
     }
     .checked()

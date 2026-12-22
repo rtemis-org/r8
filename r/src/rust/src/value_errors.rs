@@ -3,9 +3,9 @@
 //! pointer of class `r8_value_errors`, which R passes to `value_abort()`
 //! unread. R reads their codes alone (`r8_value_error_codes()`); the record
 //! (`errors::value_problems()`, through the core's `problems::record()`),
-//! and the data frame of the condition's `problems`
-//! (`r8_value_errors_frame()`), read the typed problems, and [`Given`]
-//! describes the objects given to the core. The pointer
+//! whose rows give the data frame of the condition's `problems`
+//! ([`record_problems()`]), reads the typed problems, and [`Given`] describes
+//! the objects given to the core. The pointer
 //! never reaches a user: a condition is saved and serialized, and it holds
 //! the data frame. R's collector frees the problems with the pointer.
 //! spec: R8/cleanup#typed-messages
@@ -13,13 +13,14 @@
 use crate::errors::Facts;
 use extendr_api::Result;
 use extendr_api::prelude::*;
-use rtemis_r8::diagnostic::Diagnostic;
-use rtemis_r8::diagnostic::Received;
 use rtemis_r8::diagnostic::given::{GivenFactor, GivenFacts};
-use rtemis_r8::diagnostic::problems::{Objects, SiteSuggestion, given_context, optional_flag};
+use rtemis_r8::diagnostic::problems::{
+    Objects, SiteSuggestion, given_context, given_suggestions, optional_flag, problem_rows,
+};
 use rtemis_r8::diagnostic::tables::{Check, Internal};
+use rtemis_r8::diagnostic::{Diagnostic, ProblemRow, Received};
 use rtemis_r8::problem::r::r_path;
-use rtemis_r8::problem::{Neutral, RSyntax, Segment, ValuesHidden, positioned};
+use rtemis_r8::problem::{RSyntax, Segment, ValuesHidden};
 use rtemis_r8::validate::ValueError;
 
 /// The problems that one call of the binding found, in the order the core
@@ -69,12 +70,6 @@ pub(crate) fn value_errors_of(x: &Robj) -> std::result::Result<&[ValueError], Bo
         Err(_) if x.is_null() || x.inherits("r8_value_errors") => Ok(&[]),
         Err(_) => Err(Box::new(Internal::record_of(&Check::ValueErrors, &RSyntax))),
     }
-}
-
-/// The sentence of the problem `e` under the syntax `s`: its typed problem's
-/// sentence, or the core's text where the problem is untyped.
-pub(crate) fn sentence(e: &ValueError, s: &dyn rtemis_r8::problem::Syntax) -> String {
-    e.sentence(s).unwrap_or_else(|| e.message.clone())
 }
 
 /// The objects given for the places of the problems `errors`: `inputs` where
@@ -197,46 +192,23 @@ fn r8_value_error_codes(x: Robj) -> Result<Vec<String>> {
     Ok(errors.iter().map(|e| e.code.to_string()).collect())
 }
 
-/// The problems of a value as a data frame, the condition's field `problems`
-/// and the result of `r8check_call()`: `code`, `path` (the JSON Pointer),
-/// `rule`, `rule_index` (from 1, as `r8rules()` indexes it), `message` (the
-/// sentence in R), `neutral_message` (the sentence in the neutral syntax, which
-/// `r8diagnostic()` reads), `expected`, `where` (the path in R),
-/// `suggestion` (the nearest allowed name or value), and `hint`, and, unless the fact `hide_values` is `TRUE` or
-/// `x` holds no problems, the list column `diagnosis`.
-///
-/// @param x The problems, of class `r8_value_errors`, or `NULL` for none;
-///   another object is refused as a failure of R8's own check.
-/// @param facts List: The facts of the condition's message, which
-///   `value_abort()` gives `r8_message()`: `inputs`, `input_hints`, `table`,
-///   `conform`, and `own_type` decide the column `hint`
-///   (`rtemis_r8::diagnostic::problems::given_suggestions()`), and
-///   `hide_values`, `TRUE` under `options(r8.show_values = FALSE)`, hides the
-///   content of every value found. A fact not given is `NULL` or `FALSE`.
-/// @return A data frame of one row per problem.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_value_errors_frame(x: Robj, #[extendr(default = "list()")] facts: Robj) -> Result<Robj> {
-    use rtemis_r8::diagnostic::problems::Item;
-    let errors = value_errors_of(&x).map_err(|d| crate::values::fail(d.render(&RSyntax)))?;
-    let n = errors.len();
-    let f = Facts::of("r8_value_errors_frame", facts);
-    let hidden = optional_flag(&f, "hide_values").map_err(|e| e.render(&RSyntax))?;
-    let r = ValuesHidden {
-        syntax: &RSyntax,
-        hidden,
-    };
-    let neutral = ValuesHidden {
-        syntax: &Neutral,
-        hidden,
-    };
-    let hint = rtemis_r8::diagnostic::problems::given_suggestions(
-        errors,
-        given_context(&f).map_err(|e| e.render(&RSyntax))?.as_ref(),
-        &Given::of(&f),
-        &r,
-    );
+/// `(rows, diagnosed) -> data frame`: the problems of a value, one row
+/// for each: `code`, `path` (the JSON Pointer), `rule`, `rule_index` (from 1,
+/// as `r8rules()` indexes it), `message` (the sentence in R),
+/// `neutral_message` (the sentence in the neutral syntax, which
+/// `r8diagnostic()` reads), `expected`, `where` (the path in R), `suggestion`
+/// (the nearest allowed name or value), and `hint`, and, where `diagnosed`,
+/// the list column `diagnosis`.
+fn frame(rows: &[ProblemRow], diagnosed: bool) -> Robj {
+    fn column<'a, T>(rows: &'a [ProblemRow], of: impl Fn(&'a ProblemRow) -> T) -> Robj
+    where
+        Vec<T>: Into<Robj>,
+    {
+        rows.iter().map(of).collect::<Vec<T>>().into()
+    }
+    // The rule's position among its scope's rules, from 1.
+    // spec: R8/class-system#positions
+    let index = |r: &ProblemRow| r.rule_index.and_then(|i| i32::try_from(i).ok());
     let mut names = vec![
         "code",
         "path",
@@ -250,69 +222,72 @@ fn r8_value_errors_frame(x: Robj, #[extendr(default = "list()")] facts: Robj) ->
         "hint",
     ];
     let mut values: Vec<Robj> = vec![
-        errors.iter().map(|e| e.code).collect::<Vec<_>>().into(),
-        errors
-            .iter()
-            .map(|e| e.path_in(&r))
-            .collect::<Vec<_>>()
-            .into(),
-        errors
-            .iter()
-            .map(|e| e.rule.as_ref().map(|r| r.to_string()))
-            .collect::<Vec<_>>()
-            .into(),
-        // The rule's position among its scope's rules, from 1.
-        // spec: R8/class-system#positions
-        errors
-            .iter()
-            .map(|e| e.rule_index.and_then(|i| i32::try_from(i + 1).ok()))
-            .collect::<Vec<_>>()
-            .into(),
-        errors
-            .iter()
-            .map(|e| sentence(e, &r))
-            .collect::<Vec<_>>()
-            .into(),
-        errors
-            .iter()
-            .map(|e| sentence(e, &neutral))
-            .collect::<Vec<_>>()
-            .into(),
-        errors
-            .iter()
-            .map(|e| Item::of(e, &r).expected)
-            .collect::<Vec<_>>()
-            .into(),
-        errors
-            .iter()
-            .map(|e| r_path(&positioned(&e.segments, hidden)))
-            .collect::<Vec<_>>()
-            .into(),
-        errors
-            .iter()
-            .map(|e| e.nearest_shown(&r).map(str::to_string))
-            .collect::<Vec<_>>()
-            .into(),
-        hint.into(),
+        column(rows, |r| r.code.as_str()),
+        column(rows, |r| r.path.as_str()),
+        column(rows, |r| r.rule.as_deref()),
+        column(rows, index),
+        column(rows, |r| r.message.as_str()),
+        column(rows, |r| r.neutral_message.as_str()),
+        column(rows, |r| r.expected.as_str()),
+        column(rows, |r| r_path(&r.place)),
+        column(rows, |r| r.suggestion.as_deref()),
+        column(rows, |r| r.hint.as_deref()),
     ];
-    if !hidden && !x.is_null() {
+    if diagnosed {
         names.push("diagnosis");
-        values.push(
-            List::from_values(errors.iter().map(|e| {
-                e.diagnosis
-                    .as_deref()
-                    .map_or(Robj::from(()), crate::values::diagnosis_r)
-            }))
-            .into(),
-        );
+        let of = |d: &rtemis_r8::rules::Diagnosis| crate::values::diagnosis_r(d);
+        let diagnoses = rows
+            .iter()
+            .map(|r| r.diagnosis.as_deref().map_or(().into(), of));
+        values.push(List::from_values(diagnoses).into());
     }
     let mut out: Robj = List::from_names_and_values(names, values)
         .map(Robj::from)
         .unwrap_or_default();
-    let rows = i32::try_from(n).unwrap_or(i32::MAX);
-    let _ = out.set_attrib("row.names", vec![Rint::na(), Rint::from(-rows)]);
+    let n = i32::try_from(rows.len()).unwrap_or(i32::MAX);
+    let _ = out.set_attrib("row.names", vec![Rint::na(), Rint::from(-n)]);
     let _ = out.set_class(["data.frame"]);
-    Ok(out)
+    out
+}
+
+/// `record -> data frame or NULL`: the field `problems` of the condition of the
+/// record `d` ([`frame()`]), with the column `diagnosis` unless the record
+/// withholds the values found; `NULL` for a record without problems.
+/// spec: R8/cleanup#typed-messages
+pub(crate) fn record_problems(d: &Diagnostic) -> Robj {
+    let first = d.problems.first();
+    first.map_or(().into(), |r| frame(&d.problems, !r.hidden))
+}
+
+/// The problems of a value as a data frame, of the columns of a condition's
+/// field `problems` (`record_problems()`), for a result that lists problems
+/// and raises none, such as that of `r8check_call()`; without the column
+/// `diagnosis` where the fact `hide_values` is `TRUE` or `x` holds no
+/// problems.
+///
+/// @param x The problems, of class `r8_value_errors`, or `NULL` for none;
+///   another object is refused as a failure of R8's own check.
+/// @param facts List: The facts of a message of the problems: `inputs`,
+///   `input_hints`, `table`, `conform`, and `own_type` decide the column
+///   `hint` (`rtemis_r8::diagnostic::problems::given_suggestions()`), and
+///   `hide_values`, `TRUE` under `options(r8.show_values = FALSE)`, hides the
+///   content of every value found. A fact not given is `NULL` or `FALSE`.
+/// @return A data frame of one row per problem.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_value_errors_frame(x: Robj, #[extendr(default = "list()")] facts: Robj) -> Result<Robj> {
+    let errors = value_errors_of(&x).map_err(|d| crate::values::fail(d.render(&RSyntax)))?;
+    let f = Facts::of("r8_value_errors_frame", facts);
+    let hidden = optional_flag(&f, "hide_values").map_err(|e| e.render(&RSyntax))?;
+    let given = given_context(&f).map_err(|e| e.render(&RSyntax))?;
+    let syntax = ValuesHidden {
+        syntax: &RSyntax,
+        hidden,
+    };
+    let hints = given_suggestions(errors, given.as_ref(), &Given::of(&f), &syntax);
+    let rows = problem_rows(errors, hints, hidden, &RSyntax);
+    Ok(frame(&rows, !hidden && !x.is_null()))
 }
 
 extendr_module! {

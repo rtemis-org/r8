@@ -649,6 +649,7 @@ fn message(code: &str, headline: String, lines: Vec<String>) -> Diagnostic {
         expected: None,
         received: None,
         suggestions: Vec::new(),
+        problems: Vec::new(),
         cause: None,
     }
     .checked()

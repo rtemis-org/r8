@@ -3370,20 +3370,17 @@ r8_update_value <- function(x, differences) .Call(wrap__r8_update_value, x, diff
 #' @noRd
 r8_value_error_codes <- function(x) .Call(wrap__r8_value_error_codes, x)
 
-#' The problems of a value as a data frame, the condition's field `problems`
-#' and the result of `r8check_call()`: `code`, `path` (the JSON Pointer),
-#' `rule`, `rule_index` (from 1, as `r8rules()` indexes it), `message` (the
-#' sentence in R), `neutral_message` (the sentence in the neutral syntax, which
-#' `r8diagnostic()` reads), `expected`, `where` (the path in R),
-#' `suggestion` (the nearest allowed name or value), and `hint`, and, unless the fact `hide_values` is `TRUE` or
-#' `x` holds no problems, the list column `diagnosis`.
+#' The problems of a value as a data frame, of the columns of a condition's
+#' field `problems` (`record_problems()`), for a result that lists problems
+#' and raises none, such as that of `r8check_call()`; without the column
+#' `diagnosis` where the fact `hide_values` is `TRUE` or `x` holds no
+#' problems.
 #'
 #' @param x The problems, of class `r8_value_errors`, or `NULL` for none;
 #'   another object is refused as a failure of R8's own check.
-#' @param facts List: The facts of the condition's message, which
-#'   `value_abort()` gives `r8_message()`: `inputs`, `input_hints`, `table`,
-#'   `conform`, and `own_type` decide the column `hint`
-#'   (`rtemis_r8::diagnostic::problems::given_suggestions()`), and
+#' @param facts List: The facts of a message of the problems: `inputs`,
+#'   `input_hints`, `table`, `conform`, and `own_type` decide the column
+#'   `hint` (`rtemis_r8::diagnostic::problems::given_suggestions()`), and
 #'   `hide_values`, `TRUE` under `options(r8.show_values = FALSE)`, hides the
 #'   content of every value found. A fact not given is `NULL` or `FALSE`.
 #' @return A data frame of one row per problem.

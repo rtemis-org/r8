@@ -18,10 +18,10 @@ use crate::diagnostic::given::{
     GivenContext, GivenFacts, flags_closing, is_time_nan, suggestions_of_given,
 };
 use crate::diagnostic::messages::{FactError, FactProblem, FactSource};
-use crate::diagnostic::{Diagnostic, Received, Suggestion, catalog};
+use crate::diagnostic::{Diagnostic, ProblemRow, Received, Suggestion, catalog};
 use crate::ir::{TypeDef, VariantKind};
 use crate::name::QualifiedName;
-use crate::problem::{Lit, Segment, Syntax, ValuesHidden};
+use crate::problem::{Lit, Neutral, Segment, Syntax, ValuesHidden};
 use crate::rules::TypeLookup;
 use crate::validate::ValueError;
 
@@ -448,9 +448,9 @@ pub fn record(
     let mut texts = suggestions(&groups);
     let given = given_suggestions(errors, context.given.as_ref(), objects, s);
     let admitted = admits.is_some();
-    let hints = errors.iter().zip(given).filter_map(|(e, h)| {
+    let hints = errors.iter().zip(&given).filter_map(|(e, h)| {
         let covered = admitted && e.code == "nan_value" && !is_time_nan(e);
-        h.filter(|_| !covered)
+        h.clone().filter(|_| !covered)
     });
     for t in hints
         .chain(column_lines)
@@ -462,9 +462,12 @@ pub fn record(
             texts.push(t);
         }
     }
+    let problems = problem_rows(errors, given, hidden, s);
     // spec: R8/class-system#r8s-own-typed-functions
     if let Some(w) = &wrong {
-        return w.record(s);
+        let mut d = w.record(s);
+        d.problems = problems;
+        return d;
     }
     let entry = catalog::record_entry(context.site.code())
         .expect("every site's code is an entry of the catalog");
@@ -487,8 +490,46 @@ pub fn record(
                     .flatten(),
             )
             .collect(),
+        problems,
         cause: None,
     }
+}
+
+/// `(problems, hints, hidden, syntax) -> rows`: the rows of the problems
+/// `errors` with the hint of each ([`given_suggestions`]), worded in `s`;
+/// `hidden` withholds the content of every value found.
+pub fn problem_rows(
+    errors: &[ValueError],
+    hints: Vec<Option<String>>,
+    hidden: bool,
+    s: &dyn Syntax,
+) -> Vec<ProblemRow> {
+    let s: &dyn Syntax = &ValuesHidden { syntax: s, hidden };
+    let neutral = ValuesHidden {
+        syntax: &Neutral,
+        hidden,
+    };
+    let sentence = |e: &ValueError, s| e.sentence(s).unwrap_or_else(|| e.message.clone());
+    errors
+        .iter()
+        .zip(hints)
+        .map(|(e, hint)| ProblemRow {
+            code: e.code.to_string(),
+            path: e.path_in(&neutral),
+            rule: e.rule.as_ref().map(|r| r.to_string()),
+            // The rule's position among its scope's rules, from 1, as
+            // `r8rules()` indexes it. spec: R8/class-system#positions
+            rule_index: e.rule_index.map(|i| i as u64 + 1),
+            message: sentence(e, s),
+            neutral_message: sentence(e, &neutral),
+            expected: Item::of(e, s).expected,
+            place: crate::problem::positioned(&e.segments, hidden),
+            suggestion: e.nearest_shown(&neutral).map(str::to_string),
+            hint,
+            diagnosis: e.diagnosis.clone().filter(|_| !hidden),
+            hidden,
+        })
+        .collect()
 }
 
 /// The refusal of a wrong kind of object, where the one problem of a call's
@@ -872,6 +913,29 @@ mod tests {
         ] {
             assert!(hidden.contains(part), "{part}: {hidden}");
         }
+    }
+
+    /// Each row holds its problem's parts in the host's syntax, and no
+    /// diagnosis where the values are withheld.
+    #[test]
+    fn a_row_holds_its_problem_in_the_syntax_of_the_record() {
+        let e = ValueError {
+            rule_index: Some(1),
+            diagnosis: Some(Box::default()),
+            ..problem("a", "type_mismatch", "a number")
+        };
+        let row = |hidden| {
+            let hint = vec![Some("give a number".to_string())];
+            problem_rows(std::slice::from_ref(&e), hint, hidden, &RSyntax).remove(0)
+        };
+        let shown = row(false);
+        assert_eq!(shown.expected, Item::of(&e, &RSyntax).expected);
+        assert_eq!(shown.place, e.segments);
+        assert_eq!(shown.hint.as_deref(), Some("give a number"));
+        assert_eq!((shown.hidden, shown.diagnosis.is_some()), (false, true));
+        assert_eq!(shown.rule_index, Some(2));
+        let hidden = row(true);
+        assert_eq!((hidden.hidden, hidden.diagnosis.is_some()), (true, false));
     }
 
     /// Each site takes its code and its headline.

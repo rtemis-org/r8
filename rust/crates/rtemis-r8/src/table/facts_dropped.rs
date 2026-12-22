@@ -99,6 +99,7 @@ impl FactsDropped {
                 expected: None,
                 received: None,
                 suggestions: self.suggestions(s),
+                problems: Vec::new(),
                 cause: None,
             }
             .checked(),
