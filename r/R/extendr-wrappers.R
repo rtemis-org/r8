@@ -2293,9 +2293,11 @@ r8_params_ir <- function(names, types, constants, texts, descriptions, columns_o
 #' @noRd
 r8_required_fields <- function(required_fields, qname) .Call(wrap__r8_required_fields, required_fields, qname)
 
-#' Declares a struct or an enum from the user's objects: claims the
-#' namespace, reads the declaration, checks it, registers it, and writes its
-#' record.
+#' Declares a struct or an enum from the user's objects: checks the
+#' namespace's owner, reads the declaration, checks it, registers it with the
+#' claim of the namespace, and writes its record. A declaration refused
+#' claims no namespace.
+#' spec: R8/class-system#registry
 #'
 #' @param kind Character: `"struct"` or `"enum"`.
 #' @param name Character: The type name.
@@ -2311,13 +2313,12 @@ r8_required_fields <- function(required_fields, qname) .Call(wrap__r8_required_f
 #' @param defaults List: The child's defaults of inherited fields, by name.
 #' @param parent_formals List: The parent constructor's formals.
 #' @param qname Character: The type's qualified name.
-#' @return List: `owner`, the package that owns the namespace when it is not
-#'   `package`, otherwise `""`; `refusal`, the `r8_refused` list of
-#'   `declaration_failed` for the declaration's problems, each in a rule
-#'   showing its expression, otherwise `NULL`; `record`, the record when the
-#'   declaration registers, otherwise `NULL`; and `required`, the names of a
-#'   struct's required fields; or the `r8_refused` list of the registry's
-#'   refusal.
+#' @return List: `refusal`, the `r8_refused` list of `declaration_failed` for
+#'   the declaration's problems, each in a rule showing its expression,
+#'   otherwise `NULL`; `record`, the record when the declaration registers,
+#'   otherwise `NULL`; and `required`, the names of a struct's required
+#'   fields; or the `r8_refused` list of the registry's refusal, that of a
+#'   namespace of another package included.
 #' @keywords internal
 #' @noRd
 r8_declare <- function(kind, name, description, version, tag, members, rules, namespace, package, parent, defaults, parent_formals, qname) .Call(wrap__r8_declare, kind, name, description, version, tag, members, rules, namespace, package, parent, defaults, parent_formals, qname)

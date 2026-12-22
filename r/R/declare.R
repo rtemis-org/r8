@@ -359,9 +359,6 @@ declare <- function(
     if (is.null(extends)) list() else as.list(formals(extends)),
     qname
   ))
-  if (nzchar(out[["owner"]])) {
-    namespace_abort(namespace, package, out[["owner"]])
-  }
   unwrap(out[["refusal"]])
   clear_variants()
   clear_dispatch()

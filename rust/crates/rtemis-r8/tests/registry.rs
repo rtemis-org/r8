@@ -73,6 +73,47 @@ fn a_namespace_belongs_to_the_first_package_that_claims_it() {
 }
 
 #[test]
+fn a_refused_declaration_claims_no_namespace() {
+    let r = Registry::new();
+    let out = r.declare_type_for(&ns(), "pkgA", ty(BAD)).unwrap();
+    assert!(!out.problems.is_empty());
+    assert_eq!(r.owner("ns"), None);
+    // Another package declares into the namespace, and owns it.
+    assert_eq!(r.check_owner("ns", "pkgB"), Ok(()));
+    let out = r.declare_type_for(&ns(), "pkgB", ty(GOOD)).unwrap();
+    assert!(out.changed && out.problems.is_empty());
+    assert_eq!(r.owner("ns").as_deref(), Some("pkgB"));
+    // The first package, and code outside a package, are refused, and the
+    // registry is unchanged.
+    let g = r.generation();
+    for (package, named) in [("pkgA", Some("pkgA")), ("", None)] {
+        let owned = RegistryError::NamespaceOwned {
+            namespace: "ns".to_string(),
+            owner: "pkgB".to_string(),
+            package: named.map(str::to_string),
+        };
+        assert_eq!(r.check_owner("ns", package), Err(owned.clone()));
+        let refused = r.declare_type_for(&ns(), package, ty(GOOD)).unwrap_err();
+        assert_eq!(refused, owned);
+        assert_eq!(
+            refused.record(&rtemis_r8::problem::RSyntax).code,
+            "namespace_owned"
+        );
+    }
+    assert_eq!(r.generation(), g);
+}
+
+#[test]
+fn code_outside_a_package_leaves_a_namespace_to_a_package() {
+    let r = Registry::new();
+    r.declare_type_for(&ns(), "", ty(GOOD)).unwrap();
+    assert_eq!(r.owner("ns"), None);
+    // The same declaration changes nothing, and claims the namespace.
+    assert!(!r.declare_type_for(&ns(), "pkgA", ty(GOOD)).unwrap().changed);
+    assert_eq!(r.owner("ns").as_deref(), Some("pkgA"));
+}
+
+#[test]
 fn a_restore_brings_back_the_documents_and_the_owners() {
     let r = Registry::new();
     let token = r.save();

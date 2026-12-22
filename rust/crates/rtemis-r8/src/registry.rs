@@ -93,6 +93,17 @@ pub enum RegistryError {
     /// `restore()` or `release()` was given a token other than the most
     /// recent `save()`'s.
     Unbalanced,
+    /// The namespace of a declaration belongs to another package; the
+    /// registry is unchanged.
+    NamespaceOwned {
+        /// The namespace.
+        namespace: String,
+        /// The package that owns it.
+        owner: String,
+        /// The package that declares into it; `None` for code outside a
+        /// package.
+        package: Option<String>,
+    },
 }
 
 impl std::fmt::Display for RegistryError {
@@ -104,13 +115,20 @@ impl std::fmt::Display for RegistryError {
             RegistryError::Unbalanced => f.write_str(
                 "the registry's saved states are restored or released in the reverse order of their saves",
             ),
+            RegistryError::NamespaceOwned {
+                namespace, owner, ..
+            } => write!(
+                f,
+                "the namespace `{namespace}` belongs to the package '{owner}'"
+            ),
         }
     }
 }
 
 impl RegistryError {
-    /// The record of R8's failure `internal` that the error is, in the syntax
-    /// `s`: [`Check::RegistryOrder`] or [`Check::DeclarationCheck`].
+    /// The record of the error in the syntax `s`: R8's failure `internal`
+    /// ([`Check::RegistryOrder`] or [`Check::DeclarationCheck`]), or the
+    /// refusal `namespace_owned`.
     /// spec: R8/class-system#registry
     ///
     /// [`Check::RegistryOrder`]: crate::diagnostic::tables::Check::RegistryOrder
@@ -120,6 +138,18 @@ impl RegistryError {
         let check = match self {
             RegistryError::CheckPanicked => Check::DeclarationCheck,
             RegistryError::Unbalanced => Check::RegistryOrder,
+            RegistryError::NamespaceOwned {
+                namespace,
+                owner,
+                package,
+            } => {
+                let m = crate::diagnostic::messages::r_package::NamespaceOwned {
+                    namespace: namespace.clone(),
+                    owner: owner.clone(),
+                    package: package.clone(),
+                };
+                return crate::diagnostic::Diagnostic::message(&m, s);
+            }
         };
         Internal::record_of(&check, s)
     }
@@ -167,6 +197,55 @@ impl State {
 
     fn bump_generation(&mut self) {
         self.generation += 1;
+    }
+
+    /// The package that owns `namespace` and refuses it to `package` (`""`
+    /// for code outside a package), if any.
+    fn owner_against(&self, namespace: &str, package: &str) -> Option<&str> {
+        match self.owners.get(namespace) {
+            Some(Owner::Package(owner)) if owner != package => Some(owner),
+            _ => None,
+        }
+    }
+
+    /// The refusal of `namespace` to `package`, where another package owns it.
+    fn check_owner(&self, namespace: &str, package: &str) -> Result<(), RegistryError> {
+        match self.owner_against(namespace, package) {
+            None => Ok(()),
+            Some(owner) => Err(RegistryError::NamespaceOwned {
+                namespace: namespace.to_string(),
+                owner: owner.to_string(),
+                package: (!package.is_empty()).then(|| package.to_string()),
+            }),
+        }
+    }
+
+    /// Gives `namespace` to `package`, where no package owns it; code outside
+    /// a package marks it unowned.
+    fn own(&mut self, namespace: &str, package: &str) {
+        if !matches!(self.owners.get(namespace), Some(Owner::Package(_))) {
+            self.owners
+                .insert(namespace.to_string(), Owner::of(package));
+        }
+    }
+
+    /// `(namespace, package, declaration's put) -> outcome`: the owner's
+    /// check, the declaration by `put`, and the claim of the namespace for
+    /// `package`, under the caller's one lock. A declaration refused, for its
+    /// problems or by an error, leaves the owners as they were.
+    /// spec: R8/class-system#registry
+    fn declare_for(
+        &mut self,
+        ns: &Name,
+        package: &str,
+        put: impl FnOnce(&mut State) -> Result<Outcome, RegistryError>,
+    ) -> Result<Outcome, RegistryError> {
+        self.check_owner(ns.as_str(), package)?;
+        let out = put(self)?;
+        if out.problems.is_empty() {
+            self.own(ns.as_str(), package);
+        }
+        Ok(out)
     }
 
     fn put_type(&mut self, ns: &Name, def: TypeDef) -> Result<Outcome, RegistryError> {
@@ -593,6 +672,22 @@ impl Registry {
         self.state().put_type(ns, def)
     }
 
+    /// `(namespace, package, declaration) -> outcome`: as
+    /// [`Registry::declare_type`], for the package `package` (`""` for code
+    /// outside a package), which claims the namespace in the same operation.
+    /// A namespace of another package is [`RegistryError::NamespaceOwned`],
+    /// and a declaration with problems claims nothing.
+    /// spec: R8/class-system#registry
+    pub fn declare_type_for(
+        &self,
+        ns: &Name,
+        package: &str,
+        def: TypeDef,
+    ) -> Result<Outcome, RegistryError> {
+        self.state()
+            .declare_for(ns, package, |s| s.put_type(ns, def))
+    }
+
     /// Checks the trait declaration `def` and registers it, replacing a
     /// trait of the same name.
     pub fn declare_trait(&self, ns: &Name, def: TraitDef) -> Result<Outcome, RegistryError> {
@@ -845,22 +940,24 @@ impl Registry {
     /// and refuses the claim, if any.
     pub fn claim(&self, namespace: &str, package: &str) -> Option<String> {
         let mut state = self.state();
-        match state.owners.get(namespace) {
-            Some(Owner::Package(owner)) if owner != package => Some(owner.clone()),
-            Some(Owner::Package(_)) => None,
-            Some(Owner::Unowned) if package.is_empty() => None,
-            _ => {
-                state
-                    .owners
-                    .insert(namespace.to_string(), Owner::of(package));
-                None
-            }
+        if let Some(owner) = state.owner_against(namespace, package) {
+            return Some(owner.to_string());
         }
+        state.own(namespace, package);
+        None
     }
 
     /// The stale structs, sorted by qualified name.
     pub fn stale_types(&self) -> Vec<QualifiedName> {
         self.snapshot().stale_types()
+    }
+
+    /// `(namespace, package) -> nothing, or RegistryError::NamespaceOwned`:
+    /// whether `package` (`""` for code outside a package) may declare into
+    /// `namespace`, without claiming it, which a host reads before the rest
+    /// of a declaration, so that the refusal of the namespace comes first.
+    pub fn check_owner(&self, namespace: &str, package: &str) -> Result<(), RegistryError> {
+        self.state().check_owner(namespace, package)
     }
 
     /// The package that owns `namespace`, without claiming it.

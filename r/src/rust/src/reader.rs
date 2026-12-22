@@ -329,9 +329,11 @@ fn variants(x: SEXP, lookup: &impl TypeLookup) -> Read<Vec<VariantDef>> {
     Ok(out)
 }
 
-/// Declares a struct or an enum from the user's objects: claims the
-/// namespace, reads the declaration, checks it, registers it, and writes its
-/// record.
+/// Declares a struct or an enum from the user's objects: checks the
+/// namespace's owner, reads the declaration, checks it, registers it with the
+/// claim of the namespace, and writes its record. A declaration refused
+/// claims no namespace.
+/// spec: R8/class-system#registry
 ///
 /// @param kind Character: `"struct"` or `"enum"`.
 /// @param name Character: The type name.
@@ -347,13 +349,12 @@ fn variants(x: SEXP, lookup: &impl TypeLookup) -> Read<Vec<VariantDef>> {
 /// @param defaults List: The child's defaults of inherited fields, by name.
 /// @param parent_formals List: The parent constructor's formals.
 /// @param qname Character: The type's qualified name.
-/// @return List: `owner`, the package that owns the namespace when it is not
-///   `package`, otherwise `""`; `refusal`, the `r8_refused` list of
-///   `declaration_failed` for the declaration's problems, each in a rule
-///   showing its expression, otherwise `NULL`; `record`, the record when the
-///   declaration registers, otherwise `NULL`; and `required`, the names of a
-///   struct's required fields; or the `r8_refused` list of the registry's
-///   refusal.
+/// @return List: `refusal`, the `r8_refused` list of `declaration_failed` for
+///   the declaration's problems, each in a rule showing its expression,
+///   otherwise `NULL`; `record`, the record when the declaration registers,
+///   otherwise `NULL`; and `required`, the names of a struct's required
+///   fields; or the `r8_refused` list of the registry's refusal, that of a
+///   namespace of another package included.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -380,23 +381,10 @@ fn r8_declare(
     let namespace: &str = &namespace;
     let package: &str = &package;
     let parent: &str = &parent;
-    let owner = crate::declare::claim_namespace(namespace, package)?;
-    let empty = || {
-        list!(
-            code = Vec::<String>::new(),
-            path = Vec::<String>::new(),
-            message = Vec::<String>::new()
-        )
-    };
-    if !owner.is_empty() {
-        return Ok(list!(
-            owner = owner,
-            problems = empty(),
-            record = (),
-            formals = (),
-            required = Vec::<bool>::new()
-        ));
-    }
+    crate::declare::ok_or_return!(
+        crate::declare::registry().check_owner(namespace, package),
+        crate::declare::refused
+    );
     let snapshot = crate::declare::snapshot()?;
     let lookup = &*snapshot;
     let def = (|| -> Read<TypeDef> {
@@ -447,7 +435,6 @@ fn r8_declare(
         Ok(Ok(d)) => d,
         Ok(Err(errors)) => {
             return Ok(list!(
-                owner = "",
                 refusal = crate::declare::declaration_refused(qname, &errors),
                 record = (),
                 formals = (),
@@ -456,7 +443,6 @@ fn r8_declare(
         }
         Err(p) => {
             return Ok(list!(
-                owner = "",
                 refusal = declaration_problem(&p, qname),
                 record = (),
                 formals = (),
@@ -478,7 +464,7 @@ fn r8_declare(
         namespace: Name::new(namespace).map_err(|e| extendr_api::Error::Other(e.to_string()))?,
         name: def.name().clone(),
     };
-    let declared = crate::declare::declare_type(def, namespace)?;
+    let declared = crate::declare::declare_type(def, namespace, Some(package))?;
     let (refusal, stale) = crate::declare::ok_or_return!(declared, |r| r);
     let failed = !refusal.is_null();
     let record = if failed {
@@ -487,7 +473,6 @@ fn r8_declare(
         Robj::from(crate::declare::type_record(&q)?.as_slice())
     };
     Ok(list!(
-        owner = "",
         refusal = refusal,
         record = record,
         formals = formals,

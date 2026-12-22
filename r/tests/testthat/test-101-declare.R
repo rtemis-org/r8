@@ -337,6 +337,33 @@ test_that("a restored registry takes back the declarations made after its save",
   expect_identical(Q(x = 1)$x, 1)
 })
 
+test_that("a refused declaration leaves its namespace to another package", {
+  token <- R8:::r8_registry_save()
+  on.exit(R8:::r8_registry_restore(token))
+  declare_from <- function(package, type) {
+    testthat::local_mocked_bindings(
+      declaring_package = function(env) package,
+      .package = "R8"
+    )
+    declare_in("claimrefused", new_struct("S", fields = list(x = type)))
+  }
+  # A default that is no value of its type, and an object that is no type.
+  expect_error(
+    declare_from("pkgA", field(type_double(min = 0), default = -1)),
+    class = "r8_error_declaration_failed"
+  )
+  expect_error(declare_from("pkgA", "double"), class = "r8_declaration_error")
+  expect_identical(R8:::r8_namespace_owner("claimrefused"), "")
+  declare_from("pkgB", type_double())
+  expect_identical(R8:::r8_namespace_owner("claimrefused"), "pkgB")
+  # The refusal of the namespace comes before the declaration's problems.
+  expect_error(
+    declare_from("pkgA", "double"),
+    "belongs to the package 'pkgB'; package 'pkgA' declares into it",
+    class = "r8_error_namespace_owned"
+  )
+})
+
 test_that("a write to a value of an unregistered type is refused", {
   token <- R8:::r8_registry_save()
   Gone <- declare_in(

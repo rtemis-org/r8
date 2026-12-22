@@ -50,7 +50,7 @@ fn fail(message: impl Into<String>) -> Error {
 #[extendr]
 fn r8_declare_type(ir: Robj, namespace: crate::utf8::Utf8, qname: &str) -> Result<Robj> {
     with_declaration(&ir, qname, |def: TypeDef| {
-        Ok(declare_type(def, &namespace)?.map_or_else(Robj::from, |(r, _)| r))
+        Ok(declare_type(def, &namespace, None)?.map_or_else(Robj::from, |(r, _)| r))
     })
 }
 
@@ -92,7 +92,7 @@ pub(crate) type Registered<T> = Result<std::result::Result<T, List>>;
 
 /// The `r8_refused` list of the registry's error `e` (`RegistryError::record()`);
 /// `table::refusal()` builds a list, so the conversion holds.
-fn refused<T: From<List>>(e: rtemis_r8::registry::RegistryError) -> T {
+pub(crate) fn refused<T: From<List>>(e: rtemis_r8::registry::RegistryError) -> T {
     T::from(List::try_from(crate::table::refusal(&e.record(&RSyntax))).unwrap())
 }
 
@@ -107,10 +107,20 @@ pub(crate) use ok_or_return;
 /// Checks the type declaration `def` in its namespace and registers it, as
 /// `r8_declare_type()` does; the refusal of its problems
 /// ([`refused_or_null`]), and the qualified names of the structs the
-/// declaration leaves stale.
-pub(crate) fn declare_type(def: TypeDef, namespace: &str) -> Registered<(Robj, Vec<String>)> {
+/// declaration leaves stale. The declaration claims the namespace for
+/// `package`, `""` for code outside a package; `None` claims none.
+/// spec: R8/class-system#registry
+pub(crate) fn declare_type(
+    def: TypeDef,
+    namespace: &str,
+    package: Option<&str>,
+) -> Registered<(Robj, Vec<String>)> {
     let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
-    let out = ok_or_return!(registry().declare_type(&ns, def), |e| Err(refused(e)));
+    let declared = match package {
+        Some(p) => registry().declare_type_for(&ns, p, def),
+        None => registry().declare_type(&ns, def),
+    };
+    let out = ok_or_return!(declared, |e| Err(refused(e)));
     if out.changed {
         crate::construct::record_registry_change();
     }
@@ -460,12 +470,6 @@ pub(crate) fn declare_impl(def: rtemis_r8::ir::ImplDef, namespace: &str) -> Regi
 fn r8_claim_namespace(namespace: crate::utf8::Utf8, package: crate::utf8::Utf8) -> Result<String> {
     let namespace: &str = &namespace;
     let package: &str = &package;
-    claim_namespace(namespace, package)
-}
-
-/// Claims `namespace` for `package`, as `r8_claim_namespace()` does: the
-/// owner that holds it already, or `""`.
-pub(crate) fn claim_namespace(namespace: &str, package: &str) -> Result<String> {
     Ok(registry().claim(namespace, package).unwrap_or_default())
 }
 
