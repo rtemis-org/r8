@@ -7,7 +7,7 @@
   error rule_violation at "" rule Some("RBF_GAMMA") index Some(0): gamma is at most 10.
     sentence None
     fix None
-    diagnosis Diagnosis { invariant: Some(Call { op: Le, args: [Path(FieldPath(["kernel", "gamma"])), Double(10.0)] }), when: None, fields: [([Field("kernel"), Field("gamma")], Number("20"))], operands: [], element: None, reads_sensitive: false }
+    diagnosis Diagnosis { invariant: Some(Call { op: Le, args: [Path(FieldPath(["kernel", "gamma"])), Double(10.0)] }), when: None, fields: [([Field("kernel"), Field("gamma")], Number("20"))], operands: [], difference: None, element: None, reads_sensitive: false }
 == svm cost
   error below_min at "/cost" rule None index None: `/cost` must be above 0; found -1.
     sentence Some("`/cost` must be above 0; found -1.")

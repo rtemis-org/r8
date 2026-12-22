@@ -888,12 +888,16 @@ test_that("a rule compares the names of two matrix parameters", {
   b <- named(c("r1", "r2"), c("c1", "c2", "c3"))
   expect_true(f(b, b))
   expect_true(f(b[, c("c1", "c3")], b))
-  expect_error(
+  e <- expect_error(
     f(b[2:1, ], b),
     "rownames(a) == rownames(b)",
     fixed = TRUE,
     class = "r8_error_value_problems_argument"
   )
+  # The message states where the names first differ.
+  difference <- 'the first difference at element 1: "r2" and "r1"'
+  expect_match(conditionMessage(e), difference, fixed = TRUE)
+  expect_identical(e$problems$diagnosis[[1L]]$difference, difference)
   expect_error(
     f(b[, c("c3", "c1")], b),
     "is_subsequence(colnames(a), colnames(b))",

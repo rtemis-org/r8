@@ -5,11 +5,12 @@
 //! `sensitive` is withheld.
 
 use super::compile::{ArgValue, Expr, Op, Root, Step};
-use super::eval::{Env, Scalar, Val, unwrap_option};
+use super::eval::{Env, Scalar, Val, scalar_eq, sequence, unwrap_option};
 use super::ty::{Members, VariantFields, members};
 use super::{CompiledRule, TypeLookup};
-use crate::access::Access;
+use crate::access::{Access, absent_at};
 use crate::ir::{ColumnDef, FieldDef, FieldType, TypeDef};
+use crate::problem::{Position, Syntax};
 
 /// The number of characters of a string that a diagnosis shows.
 pub const SHOWN_CHARS: usize = 40;
@@ -190,6 +191,38 @@ impl Shown {
     }
 }
 
+/// Where two vectors that a rule compares by `==` first differ.
+/// spec: R8/class-system#validation-messages
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Difference {
+    /// The position of the element, from 0.
+    pub at: u64,
+    /// The element of each vector there, in the order of the comparison; `None`
+    /// for a vector that ends before it.
+    pub elements: [Option<Shown>; 2],
+}
+
+impl Difference {
+    /// `(self, syntax) -> phrase`: "the first difference at element 2: "r2" and
+    /// "r1"", with `none` for a vector that ends before it, and the position
+    /// alone where an element is `sensitive` or the syntax hides it.
+    pub fn text(&self, s: &dyn Syntax) -> String {
+        let at = format!(
+            "the first difference at element {}",
+            Position(self.at).text(s)
+        );
+        let held = || self.elements.iter().flatten();
+        if held().any(|x| *x == Shown::Sensitive || s.hides(x)) {
+            return at;
+        }
+        let [a, b] = [0, 1].map(|i| {
+            let x = self.elements[i].as_ref();
+            x.map_or_else(|| "none".to_string(), |x| s.shown(x))
+        });
+        format!("{at}: {a} and {b}")
+    }
+}
+
 /// The values a failed rule read, with the rule's expressions.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Diagnosis {
@@ -204,6 +237,9 @@ pub struct Diagnosis {
     /// `sum(p)` in `sum(p) <= 1`, as its positions in the rule's invariant
     /// ([`crate::ir::Logic::at`], `[0]`), with its value.
     pub operands: Vec<(Vec<usize>, Shown)>,
+    /// The first difference of the two vectors that the rule compares by `==`,
+    /// where neither is a literal.
+    pub difference: Option<Difference>,
     /// The element `.x` of an `all()` that fails, for a violation at an
     /// element.
     pub element: Option<Shown>,
@@ -219,7 +255,8 @@ impl Diagnosis {
     pub fn withhold(&mut self) {
         let fields = self.fields.iter_mut().map(|(_, x)| x);
         let operands = self.operands.iter_mut().map(|(_, x)| x);
-        for x in fields.chain(operands).chain(&mut self.element) {
+        let compared = (self.difference.iter_mut()).flat_map(|d| d.elements.iter_mut().flatten());
+        for x in (fields.chain(operands).chain(compared)).chain(&mut self.element) {
             *x = Shown::Sensitive;
         }
         self.reads_sensitive = true;
@@ -518,6 +555,7 @@ impl CompiledRule {
         }
         if path.is_empty() {
             out.operands = operands(&env, &self.invariant, &[], None);
+            out.difference = difference(&env, &self.invariant, withheld(&self.invariant));
             return out;
         }
         // A failing element of an `all()`: its value and the computed
@@ -602,4 +640,75 @@ fn operands<'l, 'a, A: Access<'a>>(
         out.push(([at, &[i]].concat(), s));
     }
     out
+}
+
+/// The first difference of the two vectors that the comparison `==` at the top
+/// of `e` reads, neither a literal, each element read in place up to it;
+/// `None` for another expression and for elements that are not scalars. The
+/// elements are withheld where `withheld` holds.
+fn difference<'l, 'a, A: Access<'a>>(
+    env: &Env<'l, A>,
+    e: &Expr,
+    withheld: bool,
+) -> Option<Difference> {
+    let Expr::Op(Op::Eq, args) = e else {
+        return None;
+    };
+    let [a, b] = args.as_slice() else {
+        return None;
+    };
+    if matches!(a, Expr::Lit(_)) || matches!(b, Expr::Lit(_)) {
+        return None;
+    }
+    let (a, b) = (env.eval(a).ok()?.ok()?, env.eval(b).ok()?.ok()?);
+    let (n, m) = (length(&a)?, length(&b)?);
+    let shown = |x: Scalar| match x {
+        _ if withheld => Shown::Sensitive,
+        Scalar::Null => Shown::Missing,
+        x => shown_scalar(x),
+    };
+    for at in 0..n.max(m) {
+        let of = |v, n| {
+            if at < n {
+                item(env, v, at).map(Some)
+            } else {
+                Some(None)
+            }
+        };
+        let (x, y) = (of(&a, n)?, of(&b, m)?);
+        if !matches!((&x, &y), (Some(x), Some(y)) if scalar_eq(x, y)) {
+            return Some(Difference {
+                at: at as u64,
+                elements: [x.map(shown), y.map(shown)],
+            });
+        }
+    }
+    None
+}
+
+/// The number of elements of a vector, read in place or computed; `None` for
+/// another value.
+fn length<'a, A: Access<'a>>(v: &Val<'_, A>) -> Option<usize> {
+    match v {
+        Val::V(Scalar::Array(xs)) => Some(xs.len()),
+        v => sequence(v).and_then(|(a, element)| a.vec(element).ok()),
+    }
+}
+
+/// The element at `at` of a vector that [`length`] counts; `None` for one that
+/// is no scalar.
+fn item<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: &Val<'l, A>, at: usize) -> Option<Scalar> {
+    let x = match v {
+        Val::V(Scalar::Array(xs)) => xs[at].clone(),
+        v => {
+            let (a, element) = sequence(v)?;
+            let x = a.item(at);
+            if absent_at(x, element) {
+                Scalar::Null
+            } else {
+                env.scalar(Val::R(x, Some(element))).ok()?
+            }
+        }
+    };
+    (!matches!(x, Scalar::Other(_) | Scalar::Array(_))).then_some(x)
 }

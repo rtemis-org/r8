@@ -185,7 +185,8 @@ the R functions of the same name, or exist in rules only:\tabular{ll}{
 A violation is an \code{r8_value_error} that shows the rule's ID and description,
 when it has them, the path, the rule in R, and the values it read: the scalar fields, the
 length or dimensions of larger fields, computed operands such as
-\code{sum(p)}, and the failing elements \code{.x} of an \code{all()}. A field declared
+\code{sum(p)}, the first element where two vectors compared by \code{==} differ, and
+the failing elements \code{.x} of an \code{all()}. A field declared
 \code{field(..., sensitive = TRUE)} shows as \verb{<sensitive>}, and
 \code{options(r8.show_values = FALSE)} hides the content of every value found in a
 refusal of a value, and leaves its length, dimensions, or kind. R itself

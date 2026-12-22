@@ -321,8 +321,13 @@ impl Item {
                             }
                         })
                         .collect();
-                    if !read.is_empty() {
-                        item.received = Some(read.join(", "));
+                    let compared = d.difference.iter().map(|x| x.text(s));
+                    let parts: Vec<String> = (Some(read.join(", ")).into_iter())
+                        .filter(|x| !x.is_empty())
+                        .chain(compared)
+                        .collect();
+                    if !parts.is_empty() {
+                        item.received = Some(parts.join("; "));
                     }
                 }
             }

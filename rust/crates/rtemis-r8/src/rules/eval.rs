@@ -1487,7 +1487,7 @@ const TEXT_BLOCK: usize = 4096;
 
 /// The handle and the element type of a reference to a sequence: a value of
 /// a `vec()` type, or a column's cells; `None` for another value.
-fn sequence<'l, A: Copy>(v: &Val<'l, A>) -> Option<(A, &'l FieldType)> {
+pub(super) fn sequence<'l, A: Copy>(v: &Val<'l, A>) -> Option<(A, &'l FieldType)> {
     match v {
         Val::R(a, Some(ft)) => match unwrap_option(ft) {
             FieldType::Vec { element, .. } => Some((*a, element.as_ref())),

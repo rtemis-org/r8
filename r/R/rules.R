@@ -147,7 +147,8 @@
 #' A violation is an `r8_value_error` that shows the rule's ID and description,
 #' when it has them, the path, the rule in R, and the values it read: the scalar fields, the
 #' length or dimensions of larger fields, computed operands such as
-#' `sum(p)`, and the failing elements `.x` of an `all()`. A field declared
+#' `sum(p)`, the first element where two vectors compared by `==` differ, and
+#' the failing elements `.x` of an `all()`. A field declared
 #' `field(..., sensitive = TRUE)` shows as `<sensitive>`, and
 #' `options(r8.show_values = FALSE)` hides the content of every value found in a
 #' refusal of a value, and leaves its length, dimensions, or kind. R itself

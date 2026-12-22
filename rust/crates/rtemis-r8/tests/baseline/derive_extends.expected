@@ -11,11 +11,11 @@
   error rule_violation at "" rule Some("ordered") index Some(0):
     sentence None
     fix None
-    diagnosis Diagnosis { invariant: Some(Call { op: Le, args: [Path(FieldPath(["lo"])), Path(FieldPath(["hi"]))] }), when: None, fields: [([Field("lo")], Number("9")), ([Field("hi")], Sensitive)], operands: [], element: None, reads_sensitive: true }
+    diagnosis Diagnosis { invariant: Some(Call { op: Le, args: [Path(FieldPath(["lo"])), Path(FieldPath(["hi"]))] }), when: None, fields: [([Field("lo")], Number("9")), ([Field("hi")], Sensitive)], operands: [], difference: None, element: None, reads_sensitive: true }
   error rule_violation at "" rule Some("labeled") index Some(1):
     sentence None
     fix None
-    diagnosis Diagnosis { invariant: Some(Call { op: StrictNe, args: [Path(FieldPath(["label"])), String("")] }), when: None, fields: [([Field("label")], String { text: "", cut: false })], operands: [], element: None, reads_sensitive: false }
+    diagnosis Diagnosis { invariant: Some(Call { op: StrictNe, args: [Path(FieldPath(["label"])), String("")] }), when: None, fields: [([Field("label")], String { text: "", cut: false })], operands: [], difference: None, element: None, reads_sensitive: false }
 == window defaults
   value Window { base: Range { lo: 0.0, hi: 10.0, unit: Some("s") }, label: "w" }
   document {"$type":"demo::Window","$types":{"demo::Window":2},"$declarations":{"demo::Window":"sha256:d670b50ae2e23b6eb812f0e930c9b635489f6384930d2b731ad5501d9becbaa3"},"lo":0,"hi":10,"unit":"s","label":"w"}
@@ -23,7 +23,7 @@
   error rule_violation at "" rule Some("ordered") index Some(0):
     sentence None
     fix None
-    diagnosis Diagnosis { invariant: Some(Call { op: Le, args: [Path(FieldPath(["lo"])), Path(FieldPath(["hi"]))] }), when: None, fields: [([Field("lo")], Number("3")), ([Field("hi")], Sensitive)], operands: [], element: None, reads_sensitive: true }
+    diagnosis Diagnosis { invariant: Some(Call { op: Le, args: [Path(FieldPath(["lo"])), Path(FieldPath(["hi"]))] }), when: None, fields: [([Field("lo")], Number("3")), ([Field("hi")], Sensitive)], operands: [], difference: None, element: None, reads_sensitive: true }
 == window unit null
   value Window { base: Range { lo: 0.0, hi: 10.0, unit: None }, label: "w" }
   document {"$type":"demo::Window","$types":{"demo::Window":2},"$declarations":{"demo::Window":"sha256:d670b50ae2e23b6eb812f0e930c9b635489f6384930d2b731ad5501d9becbaa3"},"lo":0,"hi":10,"unit":null,"label":"w"}

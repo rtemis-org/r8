@@ -810,3 +810,87 @@ fn a_path_keeps_the_names_outside_a_sensitive_field() {
     let e = check_field_access(x, &ty, &doc, &mut cache, sensitive).errors;
     assert_eq!((e[0].path.as_str(), e[0].segments.len()), ("", 0));
 }
+
+/// A failed `==` of two vectors states the first element where they differ, by
+/// its position and both elements, `none` for a vector that ends before it; the
+/// position alone where a field is `sensitive` or values are hidden.
+/// spec: R8/class-system#validation-messages
+#[test]
+fn a_failed_comparison_of_two_vectors_states_their_first_difference() {
+    let val = |n: &str| json!({"val": [n]});
+    let names = |op: &str| json!({"===": [{op: [val("a")]}, {op: [val("b")]}]});
+    let texts = json!({"kind": "vec", "element": {"kind": "character"}, "min_length": 1});
+    let vec = |e: Value| json!({"kind": "vec", "element": e});
+    let matrix = json!({"kind": "matrix", "element": {"kind": "double"}});
+    let m = |rows: [&str; 2]| json!({"shape": [2, 1], "data": [1, 2], "dimnames": [rows, null]});
+    let double = json!({"kind": "option", "inner": {"kind": "double"}});
+    let factor = |levels: Value| json!({"levels": levels, "codes": [1]});
+    let received = |ty: &Value, rule: &Value, a: &Value, b: &Value, sensitive, hidden| {
+        let doc = json!({"$ir": 1, "namespace": "ns", "types": [{
+            "kind": "struct", "name": "T", "description": "", "version": 1,
+            "fields": [
+                {"name": "a", "type": ty, "sensitive": sensitive}, {"name": "b", "type": ty}
+            ],
+            "rules": [{"invariant": rule}]
+        }]});
+        let doc: IrDocument = common::from_value(doc, &NoLookup).unwrap();
+        let v = json!({"$type": "ns::T", "a": a, "b": b});
+        let errors = validate(&v, &QualifiedName::parse("ns::T").unwrap(), &doc);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        let mut c = Context::of(Site::Value, "ns::T");
+        c.hide_values = hidden;
+        record(&errors, &c, &NoObjects, &doc, &RSyntax).render(&RSyntax)
+    };
+    let equal = json!({"===": [val("a"), val("b")]});
+    for (ty, rule, a, b, at, elements) in [
+        (
+            &matrix,
+            names("rownames"),
+            m(["r1", "r2"]),
+            m(["r1", "x"]),
+            2,
+            r#""r2" and "x""#,
+        ),
+        (
+            &texts,
+            equal.clone(),
+            json!(["p", "q"]),
+            json!(["p"]),
+            2,
+            r#""q" and none"#,
+        ),
+        (
+            &vec(double),
+            equal.clone(),
+            json!([1, 2, null]),
+            json!([1, 2, 3]),
+            3,
+            "NA and 3",
+        ),
+        (
+            &json!({"kind": "factor_open"}),
+            names("levels"),
+            factor(json!(["u", "v"])),
+            factor(json!(["w", "v"])),
+            1,
+            r#""u" and "w""#,
+        ),
+    ] {
+        let place = format!("the first difference at element {at}");
+        let holds = |d: &str, text: &str| {
+            let found = find_text(d, &place).unwrap_or_else(|| panic!("{d}"));
+            assert!(found.ends_with(text), "{found}");
+        };
+        holds(
+            &received(ty, &rule, &a, &b, false, false),
+            &format!("{place}: {elements}"),
+        );
+        holds(&received(ty, &rule, &a, &b, true, false), &place);
+        holds(&received(ty, &rule, &a, &b, false, true), &place);
+    }
+}
+
+/// The first line of the message `d` that holds `text`.
+fn find_text(d: &str, text: &str) -> Option<String> {
+    d.lines().find(|l| l.contains(text)).map(str::to_string)
+}
