@@ -451,25 +451,14 @@ r8convert <- function(
   }
   key <- from_key(x, target)
   if (!is.null(key)) {
-    fn <- .r8_impls[[key]][["from"]]
-    out <- from_call(fn, x, verbosity, reorder_levels, round_to_microsecond)
-    if (!is_value(out) || !identical(value_type(out), target)) {
-      s <- r8_key_positions(key)[[2L]]
-      if (is_host_key(s)) {
-        s <- host_key_class(s)
-      }
-      r8_fail(
-        "from_impl_result",
-        source = if (grepl("::", s, fixed = TRUE)) {
-          paste0("`", s, "`")
-        } else {
-          encodeString(s, quote = "\"")
-        },
-        target = target,
-        received = out
-      )
-    }
-    return(out)
+    return(convert_from(
+      key,
+      target,
+      x,
+      verbosity,
+      reorder_levels,
+      round_to_microsecond
+    ))
   }
   if (r8 && identical(target, "R8::Raven") && inherits(x, "r8_table")) {
     return(r8to_raven(x, verbosity = verbosity))
@@ -567,15 +556,68 @@ from_key <- function(x, target) {
 } # /R8::from_key
 
 
+# %% convert_from ----
+#' The value that an impl of `From` gives, checked to be of its target
+#'
+#' The one path of a conversion through `From`: of [r8convert()], and of an
+#' argument that a method takes after its conversion (`converted_first()`). A
+#' result that is no value of `target` raises `r8_result_error`
+#' (`from_impl_result`).
+#'
+#' @param key Character: The key of the impl of `R8::From`.
+#' @param target Character: The qualified name of the impl's type.
+#' @param x The value to convert.
+#' @param verbosity,reorder_levels,round_to_microsecond As [r8convert()] takes
+#'   them.
+#'
+#' @return A value of the type `target`.
+#'
+#' @keywords internal
+#' @noRd
+convert_from <- function(
+  key,
+  target,
+  x,
+  verbosity,
+  reorder_levels,
+  round_to_microsecond
+) {
+  fn <- .r8_impls[[key]][["from"]]
+  # An impl of another package is the code of that package and runs without the
+  # permissions of the call.
+  out <- if (identical(topenv(environment(fn)), topenv())) {
+    from_call(fn, x, verbosity, reorder_levels, round_to_microsecond)
+  } else {
+    fn(x)
+  }
+  if (is_value(out) && identical(value_type(out), target)) {
+    return(out)
+  }
+  s <- r8_key_positions(key)[[2L]]
+  if (is_host_key(s)) {
+    s <- host_key_class(s)
+  }
+  r8_fail(
+    "from_impl_result",
+    source = if (grepl("::", s, fixed = TRUE)) {
+      paste0("`", s, "`")
+    } else {
+      encodeString(s, quote = "\"")
+    },
+    target = target,
+    received = out
+  )
+} # /R8::convert_from
+
+
 # %% from_call ----
-#' Call an impl of `From`
+#' Call an impl of `From` that R8 declares
 #'
 #' An impl that R8 declares, such as `From("list")` for [Raven], converts
 #' under the permissions of the call, `reorder_levels` and
-#' `round_to_microsecond`, as an explicit conversion; an impl of another
-#' package is the code of that package and runs without them.
+#' `round_to_microsecond`, as an explicit conversion.
 #'
-#' @param fn The impl's function.
+#' @param fn The function of an impl that R8 declares.
 #' @param x The value to convert.
 #' @param verbosity,reorder_levels,round_to_microsecond As [r8convert()] takes
 #'   them.
@@ -585,9 +627,6 @@ from_key <- function(x, target) {
 #' @keywords internal
 #' @noRd
 from_call <- function(fn, x, verbosity, reorder_levels, round_to_microsecond) {
-  if (!identical(topenv(environment(fn)), topenv())) {
-    return(fn(x))
-  }
   mode <- .Call(
     .r8_c_enter,
     verbosity,

@@ -148,6 +148,25 @@ test_that("From converts through r8convert(), Type@from(), and r8converter()", {
   expect_match(r8to_json(Money), "MoneyS")
 })
 
+test_that("a method takes the value of From where it is of the impl's type", {
+  declare_in("std_raven", {
+    impl(
+      From(host_class("std_raven_source", package = "std_raven")),
+      target = Raven,
+      methods = list(from = function(x) if (length(x) > 0L) x[[1L]] else x)
+    )
+  })
+  good <- structure(list(Raven(a = 1L)), class = "std_raven_source")
+  bad <- structure(list(), class = "std_raven_source")
+  # The first call of the class and the cached call refuse the result alike.
+  r8clear_dispatch()
+  for (i in 1:2) {
+    expect_error(r8to_raven(bad), class = "r8_error_from_impl_result")
+  }
+  expect_error(r8convert(bad, Raven), class = "r8_error_from_impl_result")
+  expect_identical(r8to_raven(good), Raven(a = 1L))
+})
+
 test_that("a converter is the generic of the conversions to its target", {
   declare_in("cv1", {
     Range <- new_struct(

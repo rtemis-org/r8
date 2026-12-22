@@ -1101,8 +1101,9 @@ r8_find_impl <- function(
 #' @param source_key Character: The key of the impl of `R8::From`.
 #'
 #' @return Function: It converts the value under the call's `reorder_levels`
-#'   and `round_to_microsecond` (`from_call()`) and calls `impl` with the
-#'   converted value and every other argument.
+#'   and `round_to_microsecond`, refuses a result that is no value of the
+#'   impl's type (`convert_from()`), and calls `impl` with the converted value
+#'   and every other argument.
 #'
 #' @keywords internal
 #' @noRd
@@ -1110,11 +1111,12 @@ converted_first <- function(impl, source_key) {
   # The caller assigns the result to its own `impl`, which an unforced argument
   # would read at the first call: a function that calls itself.
   force(impl)
-  from <- .r8_impls[[source_key]][["from"]]
+  target <- r8_key_positions(source_key)[[1L]]
   function(x, ...) {
     a <- list(...)
-    converted <- from_call(
-      from,
+    converted <- convert_from(
+      source_key,
+      target,
       x,
       a[["verbosity"]] %||% 1L,
       isTRUE(a[["reorder_levels"]]),
