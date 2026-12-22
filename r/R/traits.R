@@ -1358,7 +1358,8 @@ new_trait <- function(
     )
   }
   reserved <- intersect(names(methods), names(RESERVED_METHODS))
-  if (length(reserved) > 0L) {
+  # R8's own traits hold these names.
+  if (length(reserved) > 0L && !identical(topenv(parent.frame()), topenv())) {
     r8_fail(
       "method_name_reserved",
       reserved = reserved[[1L]],

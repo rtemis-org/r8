@@ -352,49 +352,8 @@ params <- function(...) {
 #' @keywords internal
 #' @noRd
 read_params <- function(exprs, env) {
-  if (is.null(.r8_reader[["loaded"]])) {
-    return(bare_params(exprs, env))
-  }
   unwrap_declared(r8_read_params(exprs, env, param_reader()))
 } # /R8::read_params
-
-
-# %% bare_params ----
-#' The parameters of R8's own declarations made before its shared object loads
-#'
-#' R8's files declare the standard traits when they are sourced, at install
-#' and in `load_all()`, before `.onLoad`; their parameters are bare names, with
-#' the dots last, which this reads without the reader in Rust.
-#'
-#' @param exprs List: The unevaluated arguments of `params()`.
-#' @param env Environment: Where the parameters are declared.
-#'
-#' @return An `r8_params`.
-#'
-#' @keywords internal
-#' @noRd
-bare_params <- function(exprs, env) {
-  nms <- vapply(exprs, as.character, "")
-  if (!is.null(names(exprs)) && any(nzchar(names(exprs)))) {
-    stop("R8's shared object is not loaded: a parameter with a default.")
-  }
-  n <- length(nms)
-  structure(
-    list(
-      names = nms,
-      formals = stats::setNames(rep(list(quote(expr = )), n), nms),
-      types = vector("list", n),
-      constants = vector("list", n),
-      texts = character(n),
-      descriptions = character(n),
-      columns_of = character(n),
-      positional = NULL,
-      closed = FALSE,
-      env = env
-    ),
-    class = "r8_params"
-  )
-} # /R8::bare_params
 
 
 # %% params_ir ----
@@ -403,9 +362,7 @@ bare_params <- function(exprs, env) {
 #' The core orders and checks them (`rtemis_r8::ir::build::params()`): the IR
 #' holds `...` last, where it takes entries, and leaves it out where it marks
 #' the boundary alone (`"*"`); the declaration's `positional`, the member
-#' `positional` of `p`, counts the parameters before it. The parameters of the
-#' standard traits, which R8's files declare before its shared object loads,
-#' are names alone (`bare_params()`), written in R.
+#' `positional` of `p`, counts the parameters before it.
 #'
 #' @param p An `r8_params`.
 #' @param dispatch Character: The dispatched parameters' names.
@@ -420,9 +377,6 @@ bare_params <- function(exprs, env) {
 #' @keywords internal
 #' @noRd
 params_ir <- function(p, dispatch, qname, at) {
-  if (is.null(.r8_reader[["loaded"]])) {
-    return(dispatch_params(p[["names"]], dispatch))
-  }
   unwrap(r8_params_ir(p, dispatch, at, qname))
 } # /R8::params_ir
 

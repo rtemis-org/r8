@@ -150,28 +150,6 @@ check_dispatch <- function(dispatch, args, label, replacement = FALSE) {
 } # /R8::check_dispatch
 
 
-# %% dispatch_params ----
-#' The IR parameters of a signature with its dispatched arguments
-#'
-#' A signature that dispatches on its first argument alone carries no mark.
-#'
-#' @param args Character: The formal argument names.
-#' @param dispatch Character: The dispatched argument names.
-#'
-#' @return List: The IR `params`.
-#'
-#' @keywords internal
-#' @noRd
-dispatch_params <- function(args, dispatch) {
-  if (identical(dispatch, args[[1L]])) {
-    return(as.list(args))
-  }
-  lapply(args, function(a) {
-    if (a %in% dispatch) list(name = a, dispatch = TRUE) else a
-  })
-} # /R8::dispatch_params
-
-
 # %% tuple_key ----
 #' The key of an impl's tuple of positions
 #'

@@ -2,9 +2,8 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# The standard traits, declared by R8 in its namespace `R8`. They are built
-# when R8 is installed and registered when it loads; this file is sourced
-# last, after the functions it uses.
+# The standard traits, which `.onLoad()` declares in R8's namespace `R8` and binds
+# here (`STANDARD_TRAITS`).
 
 # %% Display ----
 #' Standard traits
@@ -87,87 +86,23 @@
 #'
 #' @name standard_traits
 #' @export
-Display <- build_trait(
-  "Display",
-  list(
-    format = trait_method(
-      params(x, "..."),
-      description = "The text that print() shows."
-    ),
-    format_line = trait_method(
-      params(x, "..."),
-      description = "The one-line format.",
-      default_impl = function(x, ...) format_line.default(x)
-    )
-  ),
-  "A value's text for users.",
-  NULL,
-  "R8",
-  environment()
-)
+Display <- NULL
 
 #' @rdname standard_traits
 #' @export
-Debug <- build_trait(
-  "Debug",
-  list(
-    str = trait_method(
-      params(object, "..."),
-      description = "The structure, for developers."
-    )
-  ),
-  "A value's structure for developers.",
-  NULL,
-  "R8",
-  environment()
-)
+Debug <- NULL
 
 #' @rdname standard_traits
 #' @export
-Shape <- build_trait(
-  "Shape",
-  list(dim = trait_method(params(x), description = "The dimensions.")),
-  "A value's dimensions.",
-  NULL,
-  "R8",
-  environment()
-)
+Shape <- NULL
 
 #' @rdname standard_traits
 #' @export
-PartialOrd <- build_trait(
-  "PartialOrd",
-  list(
-    partial_cmp = trait_method(
-      params(x, y),
-      description = "The order of x relative to y, or NA when not ordered."
-    )
-  ),
-  "An order between values of a type.",
-  NULL,
-  "R8",
-  environment()
-)
+PartialOrd <- NULL
 
 #' @rdname standard_traits
 #' @export
-Print <- build_trait(
-  "Print",
-  list(
-    print = trait_method(
-      params(x, "..."),
-      description = "Writes the value to the console."
-    )
-  ),
-  "A value's console output, in place of its format().",
-  NULL,
-  "R8",
-  environment()
-)
-
-# R8 declares `Tabular` when it loads (`declare_tabular_trait()`): the
-# parameters of its method `to_raven` have defaults, which the reader in Rust
-# reads.
+Print <- NULL
 
 #' @rdname standard_traits
 #' @export
@@ -175,22 +110,15 @@ Tabular <- NULL
 
 #' @rdname standard_traits
 #' @export
-Table <- build_trait(
-  "Table",
-  list(),
-  "A value of a table type.",
-  NULL,
-  "R8",
-  environment()
-)
+Table <- NULL
 
 #' @rdname standard_traits
 #' @export
-r8partial_cmp <- unclass(PartialOrd)[["generics"]][["partial_cmp"]]
+r8partial_cmp <- NULL
 
 # %% r8to_raven ----
 # R8 binds the method `to_raven` of `Tabular` when it loads
-# (`declare_tabular_trait()`).
+# (`STANDARD_TRAITS`).
 
 #' A data frame, a table, or a named list of columns as a raven
 #'
@@ -772,87 +700,147 @@ declare_conversion <- function(converter, source, fn, env) {
 } # /R8::@.r8_struct_type
 
 
-# %% declare_tabular_trait ----
-#' Declare the standard trait `Tabular` and bind `r8to_raven()`
+# %% display_format_line ----
+#' The default of `Display`'s method `format_line`
 #'
-#' `Tabular` has the required method `columns` and the provided method
-#' `to_raven`, whose default implementation is the raven of the columns that
-#' `columns` gives (`raven_from()`). R8's impls for tables and data frames
-#' define their own `to_raven` (`declare_tabular()`).
+#' @param x A value.
+#' @param ... Further arguments, which are ignored.
 #'
-#' @param ns Environment: R8's namespace.
-#'
-#' @return `NULL`, invisibly.
+#' @return Character: The one-line text of the value.
 #'
 #' @keywords internal
 #' @noRd
-declare_tabular_trait <- function(ns) {
-  # The arguments of `params()` as a quoted call, which R CMD check does not
-  # read as variables.
-  declared <- quote(
-    params(
-      x,
-      "*",
-      rownames_to = NULL,
-      drop_rownames = arg(type_logical(), default = FALSE),
-      types = NULL,
-      rules = NULL,
-      reorder_levels = arg(type_logical(), default = FALSE),
-      round_to_microsecond = arg(type_logical(), default = FALSE),
-      verbosity = arg(
-        type_integer(min = 0L, whole_doubles = TRUE),
-        default = 1L
-      )
-    )
+display_format_line <- function(x, ...) {
+  format_line.default(x)
+} # /R8::display_format_line
+
+
+# %% tabular_to_raven ----
+#' The default of `Tabular`'s method `to_raven`
+#'
+#' The raven of the columns that the method `columns` gives (`raven_from()`).
+#' R8's impls for tables and data frames define their own (`declare_tabular()`).
+#'
+#' @param x,rownames_to,drop_rownames,types,rules,reorder_levels,round_to_microsecond,verbosity
+#'   The arguments of [r8to_raven()].
+#'
+#' @return A value of [Raven].
+#'
+#' @keywords internal
+#' @noRd
+tabular_to_raven <- function(
+  x,
+  rownames_to,
+  drop_rownames,
+  types,
+  rules,
+  reorder_levels,
+  round_to_microsecond,
+  verbosity
+) {
+  raven_from(
+    x,
+    "columns",
+    rownames_to,
+    drop_rownames,
+    types,
+    rules,
+    reorder_levels,
+    round_to_microsecond,
+    verbosity
   )
-  tabular <- build_trait(
+} # /R8::tabular_to_raven
+
+
+# The standard traits without type parameters, which `.onLoad()` declares and
+# binds in R8's namespace, once the shared object that checks them is loaded.
+# The declarations are a quoted call, whose parameters R CMD check does not read
+# as variables.
+STANDARD_TRAITS <- quote({
+  Display <- new_trait(
+    "Display",
+    methods = list(
+      format = trait_method(
+        params(x, "..."),
+        description = "The text that print() shows."
+      ),
+      format_line = trait_method(
+        params(x, "..."),
+        description = "The one-line format.",
+        default_impl = display_format_line
+      )
+    ),
+    description = "A value's text for users."
+  )
+  Debug <- new_trait(
+    "Debug",
+    methods = list(
+      str = trait_method(
+        params(object, "..."),
+        description = "The structure, for developers."
+      )
+    ),
+    description = "A value's structure for developers."
+  )
+  Shape <- new_trait(
+    "Shape",
+    methods = list(
+      dim = trait_method(params(x), description = "The dimensions.")
+    ),
+    description = "A value's dimensions."
+  )
+  PartialOrd <- new_trait(
+    "PartialOrd",
+    methods = list(
+      partial_cmp = trait_method(
+        params(x, y),
+        description = "The order of x relative to y, or NA when not ordered."
+      )
+    ),
+    description = "An order between values of a type."
+  )
+  r8partial_cmp <- unclass(PartialOrd)[["generics"]][["partial_cmp"]]
+  Print <- new_trait(
+    "Print",
+    methods = list(
+      print = trait_method(
+        params(x, "..."),
+        description = "Writes the value to the console."
+      )
+    ),
+    description = "A value's console output, in place of its format()."
+  )
+  Tabular <- new_trait(
     "Tabular",
-    list(
+    methods = list(
       columns = trait_method(
-        read_params(list(quote(x)), environment()),
+        params(x),
         description = "The columns, a named list of vectors of one length."
       ),
       to_raven = trait_method(
-        read_params(as.list(declared)[-1L], environment()),
-        description = "A raven of the columns.",
-        # The provided method: the raven of the columns that `columns` gives.
-        default_impl = function(
+        params(
           x,
-          rownames_to,
-          drop_rownames,
-          types,
-          rules,
-          reorder_levels,
-          round_to_microsecond,
-          verbosity
-        ) {
-          raven_from(
-            x,
-            "columns",
-            rownames_to,
-            drop_rownames,
-            types,
-            rules,
-            reorder_levels,
-            round_to_microsecond,
-            verbosity
+          "*",
+          rownames_to = NULL,
+          drop_rownames = arg(type_logical(), default = FALSE),
+          types = NULL,
+          rules = NULL,
+          reorder_levels = arg(type_logical(), default = FALSE),
+          round_to_microsecond = arg(type_logical(), default = FALSE),
+          verbosity = arg(
+            type_integer(min = 0L, whole_doubles = TRUE),
+            default = 1L
           )
-        }
+        ),
+        description = "A raven of the columns.",
+        default_impl = tabular_to_raven
       )
     ),
-    "A value that gives named columns.",
-    NULL,
-    "R8",
-    ns
+    description = "A value that gives named columns."
   )
-  assign("Tabular", tabular, envir = ns)
-  assign(
-    "r8to_raven",
-    unclass(tabular)[["generics"]][["to_raven"]],
-    envir = ns
-  )
-  invisible(NULL)
-} # /R8::declare_tabular_trait
+  r8to_raven <- unclass(Tabular)[["generics"]][["to_raven"]]
+  Table <- new_trait("Table", description = "A value of a table type.")
+})
 
 
 # The native symbols of R8's C routines that R calls through `.Call()`
@@ -897,8 +885,6 @@ declare_tabular_trait <- function(ns) {
   # The environment variables of R8's settings, whose values every later call
   # takes.
   r8_read_environment()
-  # From here, the reader of parameters in Rust reads every declaration.
-  .r8_reader[["loaded"]] <- TRUE
   # An unknown value of the option waits for the first call that reads it.
   try(sync_math(), silent = TRUE)
   for (w in rule_word_names()) {
@@ -937,10 +923,7 @@ declare_tabular_trait <- function(ns) {
   assign(".r8_c_set_cells", .r8_native[["set_cells"]], envir = ns)
   assign(".r8_c_get_cells", .r8_native[["get_cells"]], envir = ns)
   claim_namespace("R8", "R8")
-  declare_tabular_trait(ns)
-  for (t in list(Display, Debug, Shape, PartialOrd, Print, Tabular, Table)) {
-    register_trait(t, "R8")
-  }
+  eval(STANDARD_TRAITS, ns)
   register_trait(
     structure(
       list(
