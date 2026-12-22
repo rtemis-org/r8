@@ -49,14 +49,12 @@ RUST_ROOTS = [
 ]
 R_ROOTS = ["r/R"]
 
-# `record_json()` of the binding of table files writes a record that crosses
-# into R as JSON text (spec: R8/cleanup#the-guard-of-json).
 # A call or a declaration of `from_json()`, `from_json_text()`, or
 # `to_json()`, and a map of JSON values, `Map<String, Value>`, count as well:
 # each reads or writes JSON through a method or an imported type.
 RUST_JSON = re.compile(
     r"serde_json|json!\s*\(|\bcanonical_text\b|\btext_hash\b"
-    r"|\bValue::(?:Null|Bool|Number|String|Array|Object)\b|\brecord_json\b"
+    r"|\bValue::(?:Null|Bool|Number|String|Array|Object)\b"
     r"|\bfrom_json(?:_text)?\s*\(|\bto_json\s*\("
     r"|\bMap<\s*String\s*,\s*(?:serde_json::)?Value\s*>"
 )
@@ -67,11 +65,8 @@ VALUE_FN = re.compile(r"(\b[A-Z]\w*::|\bfn\s+)?\b(?:to|from)_value\s*\(")
 # binding (`r/src/rust/src/table.rs`) and `RustStored` of `rtemis-r8-api`,
 # called as `T::from_value()`.
 R_READERS = ("Held::", "T::")
-# A call of `.raise()` in the functions of table files passes a record's JSON
-# text (spec: R8/cleanup#the-guard-of-json).
 R_JSON = re.compile(
-    r"jsonlite|\bfromJSON\b|\btoJSON\b|\br8_\w*json\w*"
-    r"|\.received_json\b|\b\w+_json\s*\(|(?<!\w)\.raise\s*\("
+    r"jsonlite|\bfromJSON\b|\btoJSON\b|\br8_\w*json\w*|\b\w+_json\s*\("
 )
 TEST_ATTR = re.compile(r"^#\[cfg\(test\)\]\s*$")
 MOD_LINE = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{")

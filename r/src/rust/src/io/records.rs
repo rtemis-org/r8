@@ -1,27 +1,21 @@
 //! The records and the lines of the messages of a file, worded by
 //! `rtemis_r8_io` from R's facts and lists.
 
-use extendr_api::Result;
 use extendr_api::prelude::*;
-use rtemis_r8::diagnostic::Received;
-use rtemis_r8::diagnostic::messages::{FactError, FactProblem, FactSource, MessageRefusal};
+use rtemis_r8::diagnostic::messages::{FactError, FactProblem, FactSource};
 
 use super::vectors::{NA_INTEGER, factors};
+use crate::diagnostic::{received_of, record_r};
 
 /// What is refused: its kind and the parts that R's message names.
 pub(super) fn refusal(kind: &str, message: String) -> Robj {
     list!(refused = kind, message = message).into()
 }
 
-/// The JSON text of a record, worded in R's syntax, which R raises with
-/// `.raise()`.
-pub(super) fn record_json(d: &rtemis_r8::diagnostic::Diagnostic) -> String {
-    d.to_json(&rtemis_r8::problem::RSyntax).to_string()
-}
-
-/// What is refused as a record: its kind and the record's JSON text.
+/// What is refused as a record: its kind and the record, which R raises with
+/// `r8_raise()`.
 pub(super) fn record_refusal(kind: &str, d: &rtemis_r8::diagnostic::Diagnostic) -> Robj {
-    list!(refused = kind, record = record_json(d)).into()
+    list!(refused = kind, record = record_r(d)).into()
 }
 
 /// The record of an argument that a read refuses, of the core's records or of `rtemis_r8_io`'s.
@@ -178,28 +172,34 @@ fn column_rows(l: &List) -> Vec<rtemis_r8_io::message::ColumnRow> {
 ///
 /// @param label Character: The name of the file or the table.
 /// @param type_name Character: The type, or `NA` for none.
-/// @param rows Double: The rows read.
+/// @param rows,columns Double: The rows and the columns read.
 /// @param unread List: `column`, `text`, `cells`, and `first_row` of the texts.
 /// @param limits Double: The two factors of `limits` in the call, the factor
 ///   below first, each `NA` where the call gives none; the suggested
 ///   `limits()` keeps them.
-/// @param received Character: The file or the table, as R8 describes it in JSON
-///   (`.received_json()`); a text that does not read is refused.
+/// @param received The table that the call takes, which the line Received
+///   describes, or `NULL` for the file `label` of `rows` and `columns`.
 /// @param report Character: The call that gives a report, with its gloss.
-/// @return Character: The record's JSON text.
+/// @return List: The record, which `r8_raise()` raises.
 /// @keywords internal
 /// @noRd
 #[extendr]
+#[allow(clippy::too_many_arguments)]
 fn unread_record(
     label: &str,
     type_name: Robj,
     rows: f64,
+    columns: f64,
     unread: List,
     limits: Robj,
-    received: &str,
+    received: Robj,
     report: &str,
-) -> Result<String> {
-    let received = Received::from_fact("cells_unread", "received", Some(received));
+) -> List {
+    let received = if received.is_null() {
+        rtemis_r8_io::records::file(label, rows as u64, columns as u64)
+    } else {
+        received_of(unsafe { received.get() })
+    };
     let type_name = type_name
         .as_str()
         .filter(|_| !type_name.is_na())
@@ -212,11 +212,9 @@ fn unread_record(
         factors(&limits),
         &rtemis_r8::problem::RSyntax,
     );
-    let record = match received {
-        Ok(r) => rtemis_r8_io::records::unread_record(&text, r, report),
-        Err(e) => MessageRefusal::Fact(e).record(&rtemis_r8::problem::RSyntax),
-    };
-    Ok(record_json(&record))
+    record_r(&rtemis_r8_io::records::unread_record(
+        &text, received, report,
+    ))
 }
 
 /// R's list of facts as the core reads them: each fact a character vector, a
@@ -296,22 +294,25 @@ impl FactSource for Facts<'_> {
 }
 
 /// The record of the message `key` of a file from its facts, as R raises it with
-/// `.raise()` (`rtemis_r8_io::records::from_facts()`): an argument of a
+/// `r8_raise()` (`rtemis_r8_io::records::from_facts()`): an argument of a
 /// read or a write that does not apply, or a file that does not read; a key
 /// or a fact that the core refuses gives the record of code `internal`.
 ///
 /// @param key Character: The record's code.
-/// @param facts List: The facts, by name; `received` is the JSON text of
-///   `.received_json()`.
-/// @return Character: The record's JSON text.
+/// @param facts List: The facts, by name; `received` is the object at
+///   fault, which the line Received describes.
+/// @return List: The record, which `r8_raise()` raises.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn io_record(key: &str, facts: List) -> String {
+fn io_record(key: &str, facts: List) -> List {
     let s = rtemis_r8::problem::RSyntax;
+    let received = (facts.iter())
+        .find(|(n, _)| *n == "received")
+        .map(|(_, x)| received_of(unsafe { x.get() }));
     let facts = Facts { key, list: &facts };
-    let d = rtemis_r8_io::records::from_facts(key, &facts, &s);
-    record_json(&d.unwrap_or_else(|e| e.record(&s)))
+    let d = rtemis_r8_io::records::from_facts(key, &facts, received.as_ref(), &s);
+    record_r(&d.unwrap_or_else(|e| e.record(&s)))
 }
 
 /// The lines of the message of a read of a table from a file
@@ -367,32 +368,17 @@ fn types_set_message(label: &str, rows: f64, inference: Vec<String>) -> Robj {
     }
 }
 
-/// The description of the file of a read in a record, as `.received_json()`
-/// describes an object in JSON (`rtemis_r8_io::records::file()`).
-///
-/// @param label Character: The name of the file.
-/// @param rows,columns Double: The rows and the columns of the file.
-/// @return Character: The JSON text.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn file_received(label: &str, rows: f64, columns: f64) -> String {
-    rtemis_r8_io::records::file(label, rows as u64, columns as u64)
-        .to_json()
-        .to_string()
-}
-
 /// The record of the lines of another width than the header
 /// (`lines_unequal`).
 ///
 /// @param label Character: The name of the file.
 /// @param width Integer: The cells of the header.
 /// @param lines List: `line` and `cells` of the first lines, and `all`, their number.
-/// @return Character: The record's JSON text.
+/// @return List: The record, which `r8_raise()` raises.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn lines_record(label: &str, width: i32, lines: List) -> String {
+fn lines_record(label: &str, width: i32, lines: List) -> List {
     let (line, cells) = (
         column_numbers(&lines, "line"),
         column_numbers(&lines, "cells"),
@@ -406,7 +392,7 @@ fn lines_record(label: &str, width: i32, lines: List) -> String {
         .zip(&cells)
         .map(|(&l, &c)| (l as u64, c as usize))
         .collect();
-    record_json(&rtemis_r8::diagnostic::Diagnostic::condition(
+    record_r(&rtemis_r8::diagnostic::Diagnostic::condition(
         &rtemis_r8_io::records::FileState::LinesUnequal {
             file: label.to_string(),
             width: width.max(0) as usize,
@@ -480,7 +466,6 @@ extendr_module! {
     fn io_record;
     fn table_read_message;
     fn types_set_message;
-    fn file_received;
     fn lines_record;
     fn file_report_lines;
     fn inference_report_lines;

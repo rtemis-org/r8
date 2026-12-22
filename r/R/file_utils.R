@@ -7,11 +7,11 @@
 #'
 #' The binding words the record of the message `.key` from its facts
 #' (`io_record()`), and R8 raises it with the call and the function of the
-#' user's call (`.raise()`).
+#' user's call (`r8_raise()`).
 #'
 #' @param .key Character: The record's code, such as `"format_unknown"`.
 #' @param ... The facts that the record names, by name; `received` is an object
-#'   at fault, which R8 describes (`.received_json()`).
+#'   at fault, which the line Received describes.
 #' @param data List: Further fields of the condition.
 #'
 #' @return Does not return.
@@ -19,11 +19,7 @@
 #' @keywords internal
 #' @noRd
 io_fail <- function(.key, ..., data = list()) {
-  facts <- list(...)
-  if ("received" %in% names(facts)) {
-    facts[["received"]] <- .received_json(facts[["received"]])
-  }
-  .raise(io_record(.key, facts), data = data)
+  r8_raise(io_record(.key, list(...)), data = data)
 } # /io_fail
 
 

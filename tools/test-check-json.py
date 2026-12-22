@@ -115,14 +115,12 @@ def main() -> int:
 
 
 def r_lines() -> int:
-    """The cases of `R_JSON` for the crossings of the functions of table files:
-    a call of `.raise()`, which passes a record's JSON text, its definition,
-    and `.raise_record()`, which takes no JSON."""
+    """The cases of `R_JSON`: a call of a function of the binding that reads or
+    writes JSON, and the raise of a record, which takes a list."""
     cases = [
-        ('    .raise(res[["record"]])', True),
-        ("  .raise(io_record(.key, facts), data = data)", True),
-        ('    facts[["received"]] <- .received_json(facts[["received"]])', True),
-        (".raise <- function(record, data = list()) {", False),
+        ("  r8_ir_json(x)", True),
+        ("  text <- value_json(x)", True),
+        ('    r8_raise(res[["record"]])', False),
         ("  .raise_record(x)", False),
     ]
     failed = 0
@@ -154,8 +152,6 @@ def rust_lines() -> int:
         ("unsafe fn from_value(x: SEXP) -> Result<Self>;", False),
         ("unsafe fn from_value(x: #api::sys::SEXP) -> #api::Result<Self> {", False),
         ("let mut columns = List::from_values([", False),
-        ("Ok(record_json(&record))", True),
-        ("fn record_json(d: &rtemis_r8::diagnostic::Diagnostic) -> String {", True),
         ("let record = d.record(&s);", False),
         ("let d = Diagnostic::from_json(&v)?;", True),
         ("pub fn from_json_text(text: &str) -> Result<Self, String> {", True),

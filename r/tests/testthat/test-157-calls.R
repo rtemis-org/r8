@@ -33,9 +33,6 @@ test_that("each exported function's refusal names its function and the user's ca
     .descriptor_type = quote(.descriptor_type(as.raw(1), "x.csv")),
     .descriptor_value = quote(.descriptor_value(as.raw(1), list(), 0, "x.csv")),
     .fail = quote(.fail("unknown_column", name = "a", fields = "b")),
-    .raise = quote(.raise(
-      "{\"code\": \"no_columns\", \"kind\": \"argument\", \"severity\": \"error\", \"headline\": \"A.\"}"
-    )),
     .raise_record = quote(.raise_record(
       r8_message("unknown_column", list(name = "a", fields = "b"), "error")
     )),
@@ -154,7 +151,6 @@ test_that("each exported function's refusal names its function and the user's ca
     ".refuse_dots",
     ".memory_limit",
     ".message",
-    ".received_json",
     ".report_types",
     ".table_type",
     ".user_call",

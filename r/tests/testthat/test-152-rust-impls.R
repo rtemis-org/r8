@@ -913,17 +913,16 @@ test_that("options(r8.show_values = FALSE) withholds the values that a rule read
       "shows <- function(e) any(grepl('1234', texts(e), fixed = TRUE))",
       "for (u in names(use)) {",
       "  shown <- tryCatch(use[[u]](), error = identity)",
-      "  op <- options(r8.show_values = FALSE); hidden <- tryCatch(use[[u]](), error = identity)",
-      "  again <- tryCatch(.raise(as.character(r8to_json(r8diagnostic(hidden)))), error = identity); options(op)",
-      "  cat(u, hidden$code, grepl('Expected: lo <= hi', conditionMessage(hidden), fixed = TRUE), shows(shown), shows(hidden), again$code, shows(again), '\\n')",
+      "  op <- options(r8.show_values = FALSE); hidden <- tryCatch(use[[u]](), error = identity); options(op)",
+      "  cat(u, hidden$code, grepl('Expected: lo <= hi', conditionMessage(hidden), fixed = TRUE), shows(shown), shows(hidden), '\\n')",
       "}"
     )
   )
   # The rule stays in the message, the value shows by default, and it is in no
-  # text of the condition under the option, nor of one raised from its JSON.
+  # text of the condition under the option, its JSON included.
   for (u in c("dispatch", "update", "equal", "write", "made", "validate")) {
     expect_true(
-      paste(u, "value_problems TRUE TRUE FALSE value_problems FALSE ") %in% out,
+      paste(u, "value_problems TRUE TRUE FALSE ") %in% out,
       info = paste(c(u, out), collapse = "\n")
     )
   }

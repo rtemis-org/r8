@@ -11,9 +11,7 @@ use rtemis_r8_io::{
     ReadOptions, Replacement, Scalar, Zone, decode, number_text, read_stored,
 };
 
-use super::records::{
-    self, argument_record, header_refusal, keep_text_record, record_refusal, refusal,
-};
+use super::records::{argument_record, header_refusal, keep_text_record, record_refusal, refusal};
 use super::vectors::{
     Form, Vector, factors, kind, named_elements, non_na_strings, scalar, strings, texts, vector,
 };
@@ -200,7 +198,8 @@ pub(super) fn limit_of(x: &Robj) -> MemoryLimit {
         .unwrap_or_default()
 }
 
-/// The record of the refusal `read_memory`, which R raises with `.raise()`.
+/// The record of the refusal `read_memory`, which R raises with
+/// `r8_raise()`.
 pub(super) fn memory_refusal(r: &MemoryRefused) -> Robj {
     record_refusal(
         "memory",
@@ -259,7 +258,7 @@ pub(super) fn outcome(
     }
     let share = memory
         .share()
-        .map(|m| records::record_json(&m.record(&rtemis_r8::problem::RSyntax)));
+        .map(|m| crate::diagnostic::record_r(&m.record(&rtemis_r8::problem::RSyntax)));
     read_to_list(header, specs, read, profile, share)
 }
 
@@ -548,7 +547,7 @@ fn read_to_list(
     specs: &[ColumnSpec],
     mut read: Read,
     profile: bool,
-    memory: Option<String>,
+    memory: Option<List>,
 ) -> Result<Robj> {
     let row = |r: u64| r as i32 + 1;
     let inference =

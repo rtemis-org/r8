@@ -276,12 +276,12 @@ r8set_types <- function(
     verbosity = verbosity
   )
   if (nrow(read[["unread"]]) > 0L) {
-    .raise(read_failure_record(
+    r8_raise(read_failure_record(
       label,
       read,
       NULL,
       paste0("r8infer(", label, ") gives a report"),
-      .received_json(x),
+      received = x,
       limits = limits
     ))
   }

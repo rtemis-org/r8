@@ -7,7 +7,7 @@
 //! spec: R8/io#the-crate
 
 use rtemis_r8::diagnostic::call::CallExpr;
-use rtemis_r8::diagnostic::messages::{FactSource, MessageRefusal};
+use rtemis_r8::diagnostic::messages::{FactError, FactProblem, FactSource, MessageRefusal};
 use rtemis_r8::diagnostic::{
     Condition, Diagnostic, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion,
 };
@@ -814,25 +814,29 @@ pub fn header_state(file: &str, header: &[String]) -> Option<FileState> {
     })
 }
 
-/// The record of the message `key` of a table file from the facts that `src` gives, in the
+/// The record of the message `key` of a table file from the facts that `src` gives and
+/// `received`, the host's description of the object at fault, in the
 /// syntax `s`, as a host raises it: an argument of a read or a write that does
 /// not apply ([`IoRefusal`]), or a file that does not read ([`FileState`]).
-/// The fact `received` is the JSON text of [`Received::to_json`]; `call`
-/// `"write"` marks a write of [`IoRefusal::FormatUnknown`]; an empty or absent
+/// `call` `"write"` marks a write of [`IoRefusal::FormatUnknown`]; an empty or absent
 /// `descriptor` of [`IoRefusal::DescriptorOption`] is the key `r8` of the
 /// file; and `encoding`, a flag, a file of [`FileState::Unreadable`] whose
 /// text is in another encoding. A key that no host raises this way is
-/// [`MessageRefusal::Key`], and a fact that differs from its declaration
-/// [`MessageRefusal::Fact`].
+/// [`MessageRefusal::Key`]; a fact that differs from its declaration, and an
+/// absent `received` that the message names, is [`MessageRefusal::Fact`].
 /// spec: R8/io#the-crate
 pub fn from_facts(
     key: &str,
     src: &dyn FactSource,
+    received: Option<&Received>,
     s: &dyn Syntax,
 ) -> Result<Diagnostic, MessageRefusal> {
     let text = |name: &str| src.string(name);
-    let received =
-        || Received::from_fact(key, "received", src.optional_string("received")?.as_deref());
+    let received = || {
+        received
+            .cloned()
+            .ok_or_else(|| FactError::new(key, "received", FactProblem::Missing))
+    };
     let refusal = match key {
         "no_columns" => IoRefusal::NoColumns {
             received: received()?,
@@ -919,7 +923,6 @@ pub fn from_facts(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtemis_r8::diagnostic::messages::{FactError, FactProblem};
     use rtemis_r8::problem::Neutral;
 
     #[test]
@@ -1242,22 +1245,20 @@ mod tests {
 
     #[test]
     fn a_record_reads_from_its_facts() {
-        let received = text("f.txt").to_json().to_string();
+        let received = text("f.txt");
         fn given(
             key: &str,
             facts: &[(&str, &str)],
             flags: &[&str],
+            received: Option<&Received>,
         ) -> Result<Diagnostic, MessageRefusal> {
-            from_facts(key, &Given { key, facts, flags }, &Neutral)
+            from_facts(key, &Given { key, facts, flags }, received, &Neutral)
         }
         let d = given(
             "format_unknown",
-            &[
-                ("file", "f.txt"),
-                ("call", "write"),
-                ("received", &received),
-            ],
+            &[("file", "f.txt"), ("call", "write")],
             &[],
+            Some(&received),
         );
         let r = IoRefusal::FormatUnknown {
             file: "f.txt".into(),
@@ -1267,12 +1268,9 @@ mod tests {
         assert_eq!(d, Ok(Diagnostic::refusal(&r, &Neutral)));
         let d = given(
             "descriptor_option",
-            &[
-                ("argument", "skip"),
-                ("file", "v.parquet"),
-                ("received", &received),
-            ],
+            &[("argument", "skip"), ("file", "v.parquet")],
             &[],
+            Some(&received),
         )
         .unwrap();
         assert!(
@@ -1284,6 +1282,7 @@ mod tests {
             "file_unreadable",
             &[("file", "f.csv"), ("why", "invalid UTF-8")],
             &["encoding"],
+            None,
         )
         .unwrap();
         let state = FileState::Unreadable {
@@ -1294,23 +1293,24 @@ mod tests {
         assert_eq!(d, Diagnostic::condition(&state, &Neutral));
         assert_eq!(d.suggestions.len(), 1);
         assert_eq!(
-            given("no_record", &[], &[]),
+            given("no_record", &[], &[], None),
             Err(MessageRefusal::Key("no_record".into()))
         );
         assert_eq!(
-            given("file_missing", &[], &[]),
+            given("file_missing", &[], &[], None),
             Err(MessageRefusal::Fact(FactError::new(
                 "file_missing",
                 "file",
                 FactProblem::Missing
             )))
         );
-        assert!(matches!(
-            given("no_columns", &[("received", "{")], &[]),
-            Err(MessageRefusal::Fact(FactError {
-                problem: FactProblem::NotReceived,
-                ..
-            }))
-        ));
+        assert_eq!(
+            given("no_columns", &[], &[], None),
+            Err(MessageRefusal::Fact(FactError::new(
+                "no_columns",
+                "received",
+                FactProblem::Missing
+            )))
+        );
     }
 }

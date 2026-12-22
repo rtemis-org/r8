@@ -70,14 +70,13 @@ test_that("the calls that a message of texts writes read back with R's parser", 
   )
 })
 
-test_that("a record's fact `received` that does not read is refused", {
-  # The crate reads `received`, R8's description of the object at fault; a
-  # text that does not read, a fact the record names that is absent, and a key
-  # of no record of a table file give the record of code `internal`, its cause in the
-  # core's words.
+test_that("a record's fact that the call leaves out is refused", {
+  # A fact that the record names and the call leaves out, `received` among
+  # them, and a key of no record of a table file give the record of code
+  # `internal`, its cause in the core's words.
   internal <- function(key, facts, cause) {
     expect_error(
-      .raise(io_record(key, facts)),
+      r8_raise(io_record(key, facts)),
       paste("Cause:", cause),
       fixed = TRUE,
       class = "r8_error_internal"
@@ -85,17 +84,12 @@ test_that("a record's fact `received` that does not read is refused", {
   }
   internal(
     "no_columns",
-    list(received = "{}"),
-    "the fact `received` of the message `no_columns` is not R8's description of an object"
-  )
-  internal(
-    "no_columns",
     list(),
     "the message `no_columns` names the fact `received`, which the host does not give"
   )
   internal(
     "column_not_vector",
-    list(received = .received_json(1)),
+    list(received = 1),
     "the message `column_not_vector` names the fact `column`, which the host does not give"
   )
   internal(

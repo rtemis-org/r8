@@ -7,7 +7,6 @@ use rtemis_r8_io::Cells;
 
 #[cfg(feature = "parquet")]
 use super::parquet::parquet_cells;
-use super::records;
 use super::vectors::Vector;
 use crate::interrupt::interruptible_if;
 
@@ -61,7 +60,7 @@ fn not_written_record(
     path: &str,
     label: &str,
     cells: bool,
-) -> String {
+) -> List {
     let n = rtemis_r8::file::NotWritten::of(e, |p| {
         if p == std::path::Path::new(path) {
             label.to_string()
@@ -69,7 +68,7 @@ fn not_written_record(
             format!("{label}.r8h")
         }
     });
-    records::record_json(&n.record(cells.then_some(label), &rtemis_r8::problem::RSyntax))
+    crate::diagnostic::record_r(&n.record(cells.then_some(label), &rtemis_r8::problem::RSyntax))
 }
 
 /// Checks the targets of a write of a table before any work
@@ -84,7 +83,7 @@ fn not_written_record(
 /// @param beside Logical: Whether the write writes a descriptor beside the
 ///   file, `<path>.r8h`.
 /// @param overwrite Logical: Whether the write replaces the files that exist.
-/// @return `NULL`, or the JSON text of the record.
+/// @return `NULL`, or the record as a list, which `r8_raise()` raises.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -123,7 +122,7 @@ fn write_table_check(path: &str, label: &str, beside: bool, overwrite: bool) -> 
 /// @param overwrite Logical: Whether the write replaces the files that exist.
 /// @return `list(message = <text>, stays = <text or NULL>)`, `stays` the
 ///   message of a `.r8h` file that stays beside the file; or
-///   `list(record = <JSON text>)`, the record of a file that is not written:
+///   `list(record = <list>)`, the record of a file that is not written:
 ///   `file_exists`, or `file_not_written`.
 /// @keywords internal
 /// @noRd

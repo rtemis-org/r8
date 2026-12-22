@@ -88,8 +88,6 @@ pub mod tables;
 pub mod typed_function;
 pub mod types;
 
-use serde_json::Value;
-
 use crate::problem::{Lit, Syntax, action::HostAction};
 
 /// Whether a message is an error, which stops the call, a warning, or
@@ -253,11 +251,6 @@ impl Kind {
         Kind::Progress,
     ];
 
-    /// The kind of the name `name` ([`Kind::name`]).
-    pub fn from_name(name: &str) -> Option<Kind> {
-        Kind::ALL.into_iter().find(|k| k.name() == name)
-    }
-
     /// The condition classes of the kind at `severity`, the most specific
     /// first, before `r8_error`, `r8_warning`, or `r8_info`: a kind's own
     /// class, then the class of the kind it refines, such as `r8_result_error`
@@ -415,7 +408,7 @@ impl Cause {
     }
 }
 
-/// A problem of a value, as the JSON form of a record holds it: its code, its
+/// A problem of a value, as a record holds it: its code, its
 /// place as a JSON Pointer, the rule that it breaks by its ID and position, its
 /// sentence under the neutral syntax, and the nearest allowed value or name.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -432,39 +425,6 @@ pub struct ProblemRow {
     pub message: String,
     /// The nearest allowed value or name.
     pub suggestion: Option<String>,
-}
-
-impl ProblemRow {
-    /// The rows `rows` in the JSON form of a table of R8: its number of rows
-    /// as `$length`, and a column for each member.
-    pub fn table(rows: &[ProblemRow]) -> Value {
-        serde_json::json!({
-            "$length": rows.len(),
-            "code": rows.iter().map(|r| r.code.as_str()).collect::<Vec<_>>(),
-            "path": rows.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
-            "rule": rows.iter().map(|r| r.rule.as_deref()).collect::<Vec<_>>(),
-            "rule_index": rows.iter().map(|r| r.rule_index).collect::<Vec<_>>(),
-            "message": rows.iter().map(|r| r.message.as_str()).collect::<Vec<_>>(),
-            "suggestion": rows.iter().map(|r| r.suggestion.as_deref()).collect::<Vec<_>>(),
-        })
-    }
-
-    /// The rows of a table in its JSON form ([`ProblemRow::table`]).
-    pub fn from_table(v: &Value) -> Vec<ProblemRow> {
-        let n = v.get("$length").and_then(Value::as_u64).unwrap_or(0) as usize;
-        let at = |k: &str, i: usize| v.get(k).and_then(|c| c.get(i));
-        let text = |k: &str, i: usize| at(k, i).and_then(Value::as_str).map(String::from);
-        (0..n)
-            .map(|i| ProblemRow {
-                code: text("code", i).unwrap_or_default(),
-                path: text("path", i).unwrap_or_default(),
-                rule: text("rule", i),
-                rule_index: at("rule_index", i).and_then(Value::as_u64),
-                message: text("message", i).unwrap_or_default(),
-                suggestion: text("suggestion", i),
-            })
-            .collect()
-    }
 }
 
 /// What a host object is, from the closed set of kinds that a host's
@@ -546,11 +506,6 @@ impl Object {
         }
     }
 
-    /// The kind of the name `name` ([`Object::name`]).
-    pub fn from_name(name: &str) -> Option<Object> {
-        Object::ALL.into_iter().find(|o| o.name() == name)
-    }
-
     /// The object as the subject of a headline, with its article: `a value`,
     /// `a table`.
     pub fn noun(self) -> &'static str {
@@ -608,56 +563,6 @@ pub struct Received {
 }
 
 impl Received {
-    /// The description as a JSON object: `kind`, and `class`, `length`,
-    /// `rows`, `columns`, and `text` where they apply.
-    pub fn to_json(&self) -> Value {
-        serde_json::json!({
-            "kind": self.object.name(),
-            "class": self.class,
-            "length": self.length,
-            "rows": self.rows,
-            "columns": self.columns,
-            "text": self.text,
-            "at": self.at,
-        })
-    }
-
-    /// The description of the JSON text of its object ([`Received::to_json`]).
-    pub fn from_json_text(text: &str) -> Option<Received> {
-        Received::from_json(&serde_json::from_str(text).ok()?)
-    }
-
-    /// The description that the fact `fact` of the message `key` holds, as
-    /// the JSON text of [`Received::to_json`]: refused as
-    /// [`messages::FactProblem::Missing`] where the host gives no text, and as
-    /// [`messages::FactProblem::NotReceived`] where the text does not read as
-    /// a description. spec: R8/cleanup#typed-messages
-    pub fn from_fact(
-        key: &str,
-        fact: &str,
-        text: Option<&str>,
-    ) -> Result<Received, messages::FactError> {
-        use messages::{FactError, FactProblem};
-        let text = text.ok_or_else(|| FactError::new(key, fact, FactProblem::Missing))?;
-        Received::from_json_text(text)
-            .ok_or_else(|| FactError::new(key, fact, FactProblem::NotReceived))
-    }
-
-    /// The description of its JSON object ([`Received::to_json`]).
-    pub fn from_json(v: &Value) -> Option<Received> {
-        let text = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
-        let number = |k: &str| v.get(k).and_then(Value::as_u64);
-        Some(Received {
-            object: Object::from_name(v.get("kind")?.as_str()?)?,
-            class: text("class"),
-            length: number("length"),
-            rows: number("rows"),
-            columns: number("columns"),
-            text: text("text"),
-            at: number("at"),
-        })
-    }
-
     /// The description of an object of the kind `object`, without a class or
     /// sizes.
     pub fn of(object: Object) -> Received {
@@ -1002,96 +907,6 @@ impl Diagnostic {
             }
         }
         self
-    }
-
-    /// The record as a JSON object, which a host reads back
-    /// ([`Diagnostic::from_json`]): `code`, `kind`, `severity`, `function`,
-    /// `headline`, `detail`, `expected`, `received`, `suggestions` (each `call`
-    /// and `gloss`), and `cause`; a member that does not apply is null. A
-    /// suggestion of an action of a host is its words in `s`, the syntax in
-    /// which the record is worded, as a suggestion in words.
-    /// spec: R8/cleanup#typed-messages
-    pub fn to_json(&self, s: &dyn Syntax) -> Value {
-        let text = |t: &Option<String>| t.as_deref().map_or(Value::Null, Value::from);
-        serde_json::json!({
-            "code": self.code,
-            "kind": self.kind.name(),
-            "severity": self.severity.name(),
-            "function_name": text(&self.function),
-            "headline": self.headline,
-            "detail": text(&self.detail),
-            "expected": text(&self.expected),
-            "received": self.received.as_ref().map_or(Value::Null, Received::to_json),
-            "suggestions": self.suggestions.iter().map(|x| serde_json::json!({
-                "call": x.call.as_ref().map_or(Value::Null, call::CallExpr::to_document),
-                "gloss": x.gloss_in(s),
-            })).collect::<Vec<_>>(),
-            "cause": self.cause.as_ref().map_or(Value::Null, |c| serde_json::json!({
-                "code": text(&c.code),
-                "headline": c.headline,
-            })),
-            "problems": ProblemRow::table(&self.problems),
-        })
-    }
-
-    /// The record of its JSON object ([`Diagnostic::to_json`]), or `None`
-    /// where it does not read, a severity other than those that
-    /// [`Severity::name`] writes included. A suggestion's `call` is a call document, or a
-    /// string, the line of the host that wrote the record, as
-    /// `R8::Diagnostic` holds it, which every syntax writes as it stands
-    /// ([`call::CallExpr::Source`]); a call document that does not read
-    /// ([`call::DocumentFault`]) makes the record `None`.
-    pub fn from_json(v: &Value) -> Option<Diagnostic> {
-        let text = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
-        let severity = Severity::from_name(v.get("severity")?.as_str()?)?;
-        Some(Diagnostic {
-            code: text("code")?,
-            kind: Kind::from_name(v.get("kind")?.as_str()?)?,
-            severity,
-            function: text("function_name"),
-            headline: text("headline")?,
-            detail: text("detail"),
-            expected: text("expected"),
-            received: v.get("received").and_then(Received::from_json),
-            suggestions: v
-                .get("suggestions")
-                .and_then(Value::as_array)
-                .map(|a| {
-                    a.iter()
-                        .map(|s| {
-                            let call = match s.get("call").filter(|c| !c.is_null()) {
-                                None => None,
-                                Some(c) => Some(match c.as_str() {
-                                    Some(line) => call::CallExpr::Source(line.to_string()),
-                                    None => call::CallExpr::from_document(c).ok()?,
-                                }),
-                            };
-                            Some(Suggestion {
-                                action: None,
-                                call,
-                                gloss: s
-                                    .get("gloss")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or_default()
-                                    .to_string(),
-                            })
-                        })
-                        .collect::<Option<Vec<_>>>()
-                })
-                .unwrap_or(Some(Vec::new()))?,
-            problems: v
-                .get("problems")
-                .map(ProblemRow::from_table)
-                .unwrap_or_default(),
-            cause: v.get("cause").filter(|c| !c.is_null()).map(|c| Cause {
-                code: c.get("code").and_then(Value::as_str).map(String::from),
-                headline: c
-                    .get("headline")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string(),
-            }),
-        })
     }
 
     /// The summary `code`, of the kind `kind` and the severity `info`, of the
@@ -1465,92 +1280,6 @@ mod tests {
         assert_eq!(text.line(&Neutral), "the text \"agee\"");
     }
 
-    /// A record reads back from its JSON object.
-    #[test]
-    fn a_record_reads_back_from_its_json() {
-        let d = Diagnostic {
-            code: "raven_one_table".into(),
-            kind: Kind::Value,
-            severity: Severity::Error,
-            function: Some("R8::Raven".into()),
-            headline: "One argument is a table, not a column.".into(),
-            detail: None,
-            expected: Some("columns by name".into()),
-            received: Some(Received {
-                class: Some("data.frame".into()),
-                rows: Some(150),
-                columns: Some(5),
-                ..Received::of(Object::Table)
-            }),
-            suggestions: vec![Suggestion::words("convert the table")],
-            problems: Vec::new(),
-            cause: Some(Cause {
-                code: Some("below_min".into()),
-                headline: "`n` fails its declared type.".into(),
-            }),
-        };
-        assert_eq!(Diagnostic::from_json(&d.to_json(&Neutral)), Some(d.clone()));
-        // Each severity reads as written; an unknown severity, which read as
-        // an error, makes the record `None`.
-        for severity in [Severity::Error, Severity::Warning, Severity::Info] {
-            let mut v = d.to_json(&Neutral);
-            v["severity"] = severity.name().into();
-            assert_eq!(
-                Diagnostic::from_json(&v).map(|r| r.severity),
-                Some(severity)
-            );
-        }
-        let mut v = d.to_json(&Neutral);
-        v["severity"] = "fatal".into();
-        assert_eq!(Diagnostic::from_json(&v), None);
-    }
-
-    /// A suggestion of an action of a host reads back as its words in the
-    /// syntax of the record's JSON object.
-    #[test]
-    fn an_action_of_a_host_reads_back_as_its_words() {
-        let d = Diagnostic {
-            code: "not_mappable_function".into(),
-            kind: Kind::Argument,
-            severity: Severity::Error,
-            function: None,
-            headline: "A function returns several values.".into(),
-            detail: None,
-            expected: None,
-            received: None,
-            suggestions: vec![Suggestion::action(HostAction::MapOverGroups)],
-            problems: Vec::new(),
-            cause: None,
-        };
-        let r = crate::problem::r::RSyntax;
-        let back = Diagnostic::from_json(&d.to_json(&r)).unwrap();
-        assert_eq!(
-            back.suggestions,
-            vec![Suggestion::words(d.suggestions[0].text(&r))]
-        );
-        assert!(back.suggestions[0].gloss.contains("r8map("));
-    }
-
-    /// A suggestion's call that a host wrote as its line reads back as that
-    /// line, which every syntax writes as it stands.
-    #[test]
-    fn a_suggestion_s_line_reads_back_as_the_host_wrote_it() {
-        let mut v = Diagnostic::from_json(&serde_json::json!({
-            "code": "raven_one_table",
-            "kind": "value",
-            "severity": "error",
-            "headline": "One argument is a table, not a column.",
-            "suggestions": [{"call": "r8to_raven(x)", "gloss": "converts a data frame or a table"}],
-        }))
-        .unwrap();
-        let s = v.suggestions.remove(0);
-        assert_eq!(s.call, Some(call::CallExpr::Source("r8to_raven(x)".into())));
-        assert_eq!(
-            s.text(&crate::problem::Neutral),
-            "r8to_raven(x) converts a data frame or a table"
-        );
-    }
-
     /// Every kind of an argument or a value error requires the pair, and no
     /// other kind does.
     #[test]
@@ -1573,31 +1302,6 @@ mod tests {
             StateKind::Internal,
         ] {
             assert!(!Kind::from(k).requires_pair());
-        }
-    }
-
-    /// A fact `received` reads as R8's description of an object, and is
-    /// refused in the core's words where the host gives none or its text does
-    /// not read as a description. spec: R8/cleanup#typed-messages
-    #[test]
-    fn a_received_fact_reads_or_is_refused() {
-        let table = Received {
-            rows: Some(2),
-            columns: Some(1),
-            ..Received::of(Object::Table)
-        };
-        let text = table.to_json().to_string();
-        let read = |t: Option<&str>| Received::from_fact("no_columns", "received", t);
-        assert_eq!(read(Some(&text)).unwrap(), table);
-        assert_eq!(
-            read(None).unwrap_err().to_string(),
-            "the message `no_columns` names the fact `received`, which the host does not give"
-        );
-        for t in ["{}", r#"{"kind": "nothing"}"#, "not JSON"] {
-            assert_eq!(
-                read(Some(t)).unwrap_err().to_string(),
-                "the fact `received` of the message `no_columns` is not R8's description of an object"
-            );
         }
     }
 }

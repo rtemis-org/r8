@@ -1145,25 +1145,6 @@ r8_received_kinds <- function() .Call(wrap__r8_received_kinds)
 #' @noRd
 r8_received <- function(x) .Call(wrap__r8_received, x)
 
-#' The description of an R object as JSON, as a package of R8's runtime gives
-#' it to its own records (`rtemis_r8::diagnostic::Received::to_json()`).
-#'
-#' @param x Object.
-#' @return Character: The JSON text.
-#' @keywords internal
-#' @noRd
-r8_received_json <- function(x) .Call(wrap__r8_received_json, x)
-
-#' The record of a message from its JSON form, as a package of R8's runtime
-#' words it (`rtemis_r8::diagnostic::Diagnostic::from_json()`), as the list
-#' from which R raises its condition.
-#'
-#' @param json Character: The record's JSON text.
-#' @return List: The record, as `r8_message()` returns it.
-#' @keywords internal
-#' @noRd
-r8_record_from_json <- function(json) .Call(wrap__r8_record_from_json, json)
-
 #' The record of the message `key`, an error, a warning, or information, with
 #' the facts it names, as the list from which R raises its condition. A
 #' request that the core refuses, a key outside the catalog, a fact that
@@ -3221,34 +3202,24 @@ table_read_message <- function(label, value, rows, columns, seconds, inference) 
 #' @noRd
 types_set_message <- function(label, rows, inference) .Call(wrap__types_set_message, label, rows, inference)
 
-#' The description of the file of a read in a record, as `.received_json()`
-#' describes an object in JSON (`rtemis_r8_io::records::file()`).
-#'
-#' @param label Character: The name of the file.
-#' @param rows,columns Double: The rows and the columns of the file.
-#' @return Character: The JSON text.
-#' @keywords internal
-#' @noRd
-file_received <- function(label, rows, columns) .Call(wrap__file_received, label, rows, columns)
-
 #' The record of the texts that do not read (`cells_unread`): its headline,
 #' the texts and the arguments that complete the read as its detail, and the
 #' call that gives a report as its suggestion.
 #'
 #' @param label Character: The name of the file or the table.
 #' @param type_name Character: The type, or `NA` for none.
-#' @param rows Double: The rows read.
+#' @param rows,columns Double: The rows and the columns read.
 #' @param unread List: `column`, `text`, `cells`, and `first_row` of the texts.
 #' @param limits Double: The two factors of `limits` in the call, the factor
 #'   below first, each `NA` where the call gives none; the suggested
 #'   `limits()` keeps them.
-#' @param received Character: The file or the table, as R8 describes it in JSON
-#'   (`.received_json()`); a text that does not read is refused.
+#' @param received The table that the call takes, which the line Received
+#'   describes, or `NULL` for the file `label` of `rows` and `columns`.
 #' @param report Character: The call that gives a report, with its gloss.
-#' @return Character: The record's JSON text.
+#' @return List: The record, which `r8_raise()` raises.
 #' @keywords internal
 #' @noRd
-unread_record <- function(label, type_name, rows, unread, limits, received, report) .Call(wrap__unread_record, label, type_name, rows, unread, limits, received, report)
+unread_record <- function(label, type_name, rows, columns, unread, limits, received, report) .Call(wrap__unread_record, label, type_name, rows, columns, unread, limits, received, report)
 
 #' The record of the lines of another width than the header
 #' (`lines_unequal`).
@@ -3256,20 +3227,20 @@ unread_record <- function(label, type_name, rows, unread, limits, received, repo
 #' @param label Character: The name of the file.
 #' @param width Integer: The cells of the header.
 #' @param lines List: `line` and `cells` of the first lines, and `all`, their number.
-#' @return Character: The record's JSON text.
+#' @return List: The record, which `r8_raise()` raises.
 #' @keywords internal
 #' @noRd
 lines_record <- function(label, width, lines) .Call(wrap__lines_record, label, width, lines)
 
 #' The record of the message `key` of a file from its facts, as R raises it with
-#' `.raise()` (`rtemis_r8_io::records::from_facts()`): an argument of a
+#' `r8_raise()` (`rtemis_r8_io::records::from_facts()`): an argument of a
 #' read or a write that does not apply, or a file that does not read; a key
 #' or a fact that the core refuses gives the record of code `internal`.
 #'
 #' @param key Character: The record's code.
-#' @param facts List: The facts, by name; `received` is the JSON text of
-#'   `.received_json()`.
-#' @return Character: The record's JSON text.
+#' @param facts List: The facts, by name; `received` is the object at
+#'   fault, which the line Received describes.
+#' @return List: The record, which `r8_raise()` raises.
 #' @keywords internal
 #' @noRd
 io_record <- function(key, facts) .Call(wrap__io_record, key, facts)
@@ -3388,7 +3359,7 @@ read_vectors <- function(columns, declared, other, na_strings, na_strings_in, re
 #' @param overwrite Logical: Whether the write replaces the files that exist.
 #' @return `list(message = <text>, stays = <text or NULL>)`, `stays` the
 #'   message of a `.r8h` file that stays beside the file; or
-#'   `list(record = <JSON text>)`, the record of a file that is not written:
+#'   `list(record = <list>)`, the record of a file that is not written:
 #'   `file_exists`, or `file_not_written`.
 #' @keywords internal
 #' @noRd
@@ -3406,7 +3377,7 @@ write_table_file <- function(columns, path, label, format, delimiter, descriptor
 #' @param beside Logical: Whether the write writes a descriptor beside the
 #'   file, `<path>.r8h`.
 #' @param overwrite Logical: Whether the write replaces the files that exist.
-#' @return `NULL`, or the JSON text of the record.
+#' @return `NULL`, or the record as a list, which `r8_raise()` raises.
 #' @keywords internal
 #' @noRd
 write_table_check <- function(path, label, beside, overwrite) .Call(wrap__write_table_check, path, label, beside, overwrite)

@@ -453,42 +453,6 @@ argument_rules <- function(fun, values) {
 } # /R8::.fail
 
 
-# %% .raise ----
-#' Raise the condition of a record in its JSON form
-#'
-#' For packages of R8's runtime that word their own records: raises the record
-#' that `json` holds (`rtemis_r8::diagnostic::Diagnostic::to_json()`), with the
-#' classes of its code and kind, the call and the function of the user's call.
-#' A record of the severity `info`, such as `memory_share`, is signaled to every
-#' handler and printed at the first call of its function and code in the
-#' top-level command, as R8's own messages are, and counted at the others.
-#'
-#' @param json Character: The record's JSON text.
-#' @param ... Must be empty. Marks the end of the positional parameters:
-#'   every parameter after it is passed by its full name; an entry here is
-#'   refused, naming the parameter to use.
-#' @param data List: Further fields of the condition.
-#'
-#' @return `NULL`, invisibly, for a warning and a message; an error does not
-#'   return.
-#'
-#' @examples
-#' json <- paste0(
-#'   "{\"code\": \"no_columns\", \"kind\": \"argument\", ",
-#'   "\"severity\": \"error\", \"headline\": \"`x` has no column.\"}"
-#' )
-#' tryCatch(.raise(json), error = conditionMessage)
-#'
-#' @keywords internal
-#' @export
-.raise <- function(json, ..., data = list()) {
-  if (...length() > 0L) {
-    .refuse_dots(...)
-  }
-  r8_raise(r8_record_from_json(json), data = data)
-} # /R8::.raise
-
-
 # %% .raise_record ----
 #' Raise the condition of a record of R8
 #'
@@ -523,9 +487,9 @@ argument_rules <- function(fun, values) {
 #' The record of an R8 error or warning
 #'
 #' Returns the record that an R8 condition carries as a value of the declared
-#' type `R8::Diagnostic`, which mirrors the record's JSON form member for
-#' member, so that `r8to_json(r8diagnostic(cnd))` is the record that the shell
-#' and an agent read: `code`; `kind` and `severity`; `function_name`, the
+#' type `R8::Diagnostic`, which holds the record member for member, so that
+#' `r8to_json(r8diagnostic(cnd))` is the record that the shell and an agent
+#' read: `code`; `kind` and `severity`; `function_name`, the
 #' qualified name of the function that refused; `headline`; `detail`;
 #' `expected`; `received`, the description of the object received, whose
 #' sizes are whole numbers and whose `at`, the position of one element of the
@@ -702,27 +666,6 @@ type_diagnostic_received <- NULL
 type_diagnostic_suggestion <- NULL
 type_diagnostic_cause <- NULL
 type_diagnostic_problems <- NULL
-
-
-# %% .received_json ----
-#' The description of an R object in a record
-#'
-#' For packages of R8's runtime: the line Received of an object as R8
-#' describes it, in its JSON form (`rtemis_r8::diagnostic::Received`).
-#'
-#' @param x Object.
-#'
-#' @return Character: The JSON text: `kind`, and `class`, `length`, `rows`,
-#'   `columns`, and `text` where they apply.
-#'
-#' @examples
-#' .received_json(iris)
-#'
-#' @keywords internal
-#' @export
-.received_json <- function(x) {
-  r8_received_json(x)
-} # /R8::.received_json
 
 
 # %% value_abort ----

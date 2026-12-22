@@ -2,9 +2,8 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# The record of an R8 error as a value of `R8::Diagnostic`, which holds the
-# members of the core's JSON form of the record, and the plain fields of the
-# condition that it is built from.
+# The record of an R8 error as a value of `R8::Diagnostic`, and the plain
+# fields of the condition that it is built from.
 
 test_that("a condition carries the record's kind, severity, detail, and function", {
   e <- tryCatch(r8check(1), error = identity)
@@ -68,7 +67,7 @@ test_that("a value's problems are rows of host-neutral columns", {
   expect_identical(e$problems$where, c("w[2]", "w[3]"))
 })
 
-test_that("the core reads the JSON of the value back to the same message", {
+test_that("r8from_json() reads the JSON of the value back to the same value", {
   S <- declare_in(
     "diag3",
     new_struct("S", fields = list(n = type_integer()))
@@ -84,10 +83,8 @@ test_that("the core reads the JSON of the value back to the same message", {
     )
   )
   for (e in conditions) {
-    json <- r8to_json(r8diagnostic(e))
-    again <- tryCatch(.raise(json), error = identity)
-    expect_identical(conditionMessage(again), conditionMessage(e))
-    expect_identical(again[["code"]], e[["code"]])
+    d <- r8diagnostic(e)
+    expect_true(r8equal(r8from_json(type_diagnostic, r8to_json(d)), d))
   }
 })
 

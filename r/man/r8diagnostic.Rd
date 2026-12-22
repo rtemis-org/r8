@@ -15,9 +15,9 @@ A value of \code{R8::Diagnostic}.
 }
 \description{
 Returns the record that an R8 condition carries as a value of the declared
-type \code{R8::Diagnostic}, which mirrors the record's JSON form member for
-member, so that \code{r8to_json(r8diagnostic(cnd))} is the record that the shell
-and an agent read: \code{code}; \code{kind} and \code{severity}; \code{function_name}, the
+type \code{R8::Diagnostic}, which holds the record member for member, so that
+\code{r8to_json(r8diagnostic(cnd))} is the record that the shell and an agent
+read: \code{code}; \code{kind} and \code{severity}; \code{function_name}, the
 qualified name of the function that refused; \code{headline}; \code{detail};
 \code{expected}; \code{received}, the description of the object received, whose
 sizes are whole numbers and whose \code{at}, the position of one element of the

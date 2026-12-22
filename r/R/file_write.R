@@ -158,7 +158,7 @@ r8write_table <- function(
   label <- enc2utf8(file)
   refused <- write_table_check(path, label, descriptor && !parquet, overwrite)
   if (!is.null(refused)) {
-    .raise(refused)
+    r8_raise(refused)
   }
   columns <- as.list(r8to_data_frame(x))
   columns <- lapply(columns, function(v) {
@@ -186,7 +186,7 @@ r8write_table <- function(
     overwrite
   )
   if (!is.null(res[["record"]])) {
-    .raise(res[["record"]])
+    r8_raise(res[["record"]])
   }
   if (verbosity >= 1L) {
     .message(res[["message"]], "R8::write_table")

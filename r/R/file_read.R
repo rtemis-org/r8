@@ -363,7 +363,7 @@ r8read_table <- function(
       file_report(file, read, type, columns, 1000L)
     }
     file_expr <- deparse_or(substitute(file), "file")
-    .raise(
+    r8_raise(
       read_failure_record(
         file,
         read,
@@ -383,11 +383,6 @@ r8read_table <- function(
             ") gives a report"
           )
         },
-        file_received(
-          file,
-          read[["rows"]],
-          length(read[["columns"]])
-        ),
         limits = limits
       ),
       data = list(report = report)
@@ -585,13 +580,12 @@ read_by_descriptor <- function(
     verbosity = verbosity
   )
   if (read[["lines"]][["all"]] > 0) {
-    .raise(
+    r8_raise(
       read_failure_record(
         label,
         read,
         NULL,
-        "",
-        file_received(label, read[["rows"]], length(read[["columns"]]))
+        ""
       )
     )
   }
@@ -1222,7 +1216,7 @@ check_verbosity <- function(x) {
 read_outcome <- function(res, label, declared, recode_in, verbosity = 1L) {
   if (!is.null(res[["refused"]])) {
     if (!is.null(res[["record"]])) {
-      .raise(res[["record"]])
+      r8_raise(res[["record"]])
     }
     io_fail(
       "file_unreadable",
@@ -1232,7 +1226,7 @@ read_outcome <- function(res, label, declared, recode_in, verbosity = 1L) {
     )
   }
   if (!is.null(res[["memory"]]) && verbosity >= 1L) {
-    .raise(res[["memory"]])
+    r8_raise(res[["memory"]])
   }
   for (part in c(
     "unread",
@@ -1375,13 +1369,13 @@ check_recoded_values <- function(recoded, recode_in, declared) {
 #' @param read What `read_file()` gives.
 #' @param type The type, or `NULL`.
 #' @param report Character: The call that gives a report, with its gloss.
-#' @param received Character: The record's Received in JSON: the file, as
-#'   `file_received()` describes it, or the table, as `.received_json()` does.
+#' @param received The table that the line Received describes, or `NULL` for
+#'   the file.
 #' @param limits A value of `R8::Limits`, or `NULL`: `limits` of the call,
 #'   whose factors the suggested `limits()` keeps.
 #'
-#' @return Character: The JSON text of the record `lines_unequal` or
-#'   `cells_unread`, which `.raise()` raises.
+#' @return List: The record `lines_unequal` or `cells_unread`, which
+#'   `r8_raise()` raises.
 #'
 #' @keywords internal
 #' @noRd
@@ -1390,7 +1384,7 @@ read_failure_record <- function(
   read,
   type,
   report,
-  received,
+  received = NULL,
   limits = NULL
 ) {
   lines <- read[["lines"]]
@@ -1402,6 +1396,7 @@ read_failure_record <- function(
     label,
     if (is.null(type)) NA_character_ else type_name(type),
     read[["rows"]],
+    length(read[["columns"]]),
     list(
       column = unread[["column"]],
       text = unread[["text"]],
