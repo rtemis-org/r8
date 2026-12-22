@@ -296,7 +296,7 @@ c.r8_text <- function(...) {
 #' @keywords internal
 #' @noRd
 display_types <- function() {
-  impl_types("R8::Display|format|")
+  r8_impl_types("R8::Display", "format")
 } # /R8::display_types
 
 
@@ -308,25 +308,8 @@ display_types <- function() {
 #' @keywords internal
 #' @noRd
 line_types <- function() {
-  impl_types("R8::Display|format_line|")
+  r8_impl_types("R8::Display", "format_line")
 } # /R8::line_types
-
-
-# %% impl_types ----
-#' The types with an impl of one method
-#'
-#' @param prefix Character: `"Trait|method|"`.
-#'
-#' @return Character: The qualified type names, without the trait's default.
-#'
-#' @keywords internal
-#' @noRd
-impl_types <- function(prefix) {
-  keys <- ls(.r8_impls, all.names = TRUE)
-  keys <- keys[startsWith(keys, prefix)]
-  types <- substring(keys, nchar(prefix) + 1L)
-  types[nzchar(types)]
-} # /R8::impl_types
 
 
 # %% display_impl ----

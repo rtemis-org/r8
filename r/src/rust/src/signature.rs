@@ -40,6 +40,7 @@ use extendr_ffi::{
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::conversions::{Named, Subject};
+use rtemis_r8::diagnostic::dispatch::TABULAR;
 use rtemis_r8::diagnostic::problems::{
     GivenArgument, SiteSuggestion, argument_suggestions, rule_suggestions,
 };
@@ -2214,19 +2215,31 @@ fn r8_trait_text(trait_name: crate::utf8::Utf8, defaults: List, width: i32) -> R
     )))
 }
 
-/// The text of a converter (`rtemis_r8::callable::converter_text()`), each
-/// source as `position_text()` writes it.
+/// The text of a converter (`rtemis_r8::callable::converter_text()`): the
+/// sources of the impls of `R8::From` that convert to its type, each as
+/// `position_text()` writes it.
 ///
 /// @param target Character: The qualified name of the type it converts to.
-/// @param sources Character: The keys of the positions its methods convert
-///   from.
+/// @param table Logical: The type is a table, to which any tabular object
+///   converts.
 /// @return List: The parts of an `r8_text`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_converter_text(target: crate::utf8::Utf8, sources: Vec<String>) -> List {
-    let sources: Vec<String> = sources.iter().map(|s| position_text(s)).collect();
-    crate::text::text_to_r(&rtemis_r8::callable::converter_text(&target, &sources))
+fn r8_converter_text(target: crate::utf8::Utf8, table: bool) -> Result<List> {
+    let target: &str = &target;
+    let mut sources: Vec<String> = crate::declare::from_sources(target)?
+        .iter()
+        .map(|source| match source {
+            TypeRef::HostClass { class, .. } => position_text(class),
+            other => position_text(&other.to_string()),
+        })
+        .collect();
+    if table {
+        sources.push(TABULAR.to_string());
+    }
+    let text = rtemis_r8::callable::converter_text(target, &sources);
+    Ok(crate::text::text_to_r(&text))
 }
 
 /// The return types that the methods of a generic or trait method declare.

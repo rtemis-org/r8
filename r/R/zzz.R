@@ -651,20 +651,12 @@ converter_target <- function(f) {
 #' @param ... Passed to `print()` of the text: `output_type` and `theme`.
 #' @export
 print.r8_converter <- function(x, ...) {
-  target <- attr(converter_target(x), "r8_name")
-  keys <- ls(.r8_impls, all.names = TRUE)
-  keys <- keys[
-    startsWith(keys, "R8::From|") & endsWith(keys, paste0("|", target))
-  ]
-  sources <- substr(
-    keys,
-    nchar("R8::From|") + 1L,
-    nchar(keys) - nchar(target) - 1L
+  target <- converter_target(x)
+  text <- r8_converter_text(
+    attr(target, "r8_name"),
+    inherits(target, "r8_table_type")
   )
-  if (inherits(converter_target(x), "r8_table_type")) {
-    sources <- c(sources, "R8::Tabular")
-  }
-  print(new_r8_text(r8_converter_text(target, sources)), ...)
+  print(new_r8_text(text), ...)
   invisible(x)
 } # /R8::print.r8_converter
 

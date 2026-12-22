@@ -891,6 +891,17 @@ r8_field_type_classes <- function() .Call(wrap__r8_field_type_classes)
 #' @noRd
 r8_dispatch_ambiguities <- function(trait_name) .Call(wrap__r8_dispatch_ambiguities, trait_name)
 
+#' The types whose impl of a trait defines a method.
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method name.
+#' @return Character: The position of each impl that defines the method, in
+#'   the order of the declarations: a qualified type name, or a host class's
+#'   name in double quotes.
+#' @keywords internal
+#' @noRd
+r8_impl_types <- function(trait_name, method) .Call(wrap__r8_impl_types, trait_name, method)
+
 #' Checks a trait declaration in its namespace and registers it.
 #'
 #' @param ir List: The trait's declaration, as `new_trait()` builds it.
@@ -2602,16 +2613,17 @@ r8_function_text <- function(qname, defaults, rust, width) .Call(wrap__r8_functi
 #' @noRd
 r8_trait_text <- function(trait_name, defaults, width) .Call(wrap__r8_trait_text, trait_name, defaults, width)
 
-#' The text of a converter (`rtemis_r8::callable::converter_text()`), each
-#' source as `position_text()` writes it.
+#' The text of a converter (`rtemis_r8::callable::converter_text()`): the
+#' sources of the impls of `R8::From` that convert to its type, each as
+#' `position_text()` writes it.
 #'
 #' @param target Character: The qualified name of the type it converts to.
-#' @param sources Character: The keys of the positions its methods convert
-#'   from.
+#' @param table Logical: The type is a table, to which any tabular object
+#'   converts.
 #' @return List: The parts of an `r8_text`.
 #' @keywords internal
 #' @noRd
-r8_converter_text <- function(target, sources) .Call(wrap__r8_converter_text, target, sources)
+r8_converter_text <- function(target, table) .Call(wrap__r8_converter_text, target, table)
 
 #' Validates the arguments of a call that the tests did not pass.
 #'

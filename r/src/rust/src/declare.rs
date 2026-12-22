@@ -912,6 +912,39 @@ fn r8_dispatch_select(
     .into())
 }
 
+/// The sources of the impls of `R8::From` that convert to the type `target`,
+/// in the order of the declarations.
+pub(crate) fn from_sources(target: &str) -> Result<Vec<rtemis_r8::ir::TypeRef>> {
+    let from = QualifiedName::parse(rtemis_r8::diagnostic::dispatch::FROM)
+        .map_err(|e| fail(e.to_string()))?;
+    Ok(snapshot()?
+        .trait_impls(&from)
+        .filter(|(_, i)| i.target.to_string() == target)
+        .filter_map(|(_, i)| i.type_args.first().cloned())
+        .collect())
+}
+
+/// The types whose impl of a trait defines a method.
+///
+/// @param trait_name Character: The trait's qualified name.
+/// @param method Character: The method name.
+/// @return Character: The position of each impl that defines the method, in
+///   the order of the declarations: a qualified type name, or a host class's
+///   name in double quotes.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_impl_types(trait_name: crate::utf8::Utf8, method: crate::utf8::Utf8) -> Result<Vec<String>> {
+    let method: &str = &method;
+    let tr = QualifiedName::parse(&trait_name).map_err(|e| fail(e.to_string()))?;
+    let docs = snapshot()?;
+    Ok(docs
+        .trait_impls(&tr)
+        .filter(|(_, i)| i.methods.iter().any(|m| m.name().as_str() == method))
+        .map(|(_, i)| position_string(&i.target))
+        .collect())
+}
+
 /// The ambiguous pairs among a trait's registered impls.
 ///
 /// @param trait_name Character: The trait's qualified name.
@@ -1447,6 +1480,7 @@ extendr_module! {
     fn r8_base_keys;
     fn r8_field_type_classes;
     fn r8_dispatch_ambiguities;
+    fn r8_impl_types;
     fn r8_declare_trait;
     fn r8_declare_function;
     fn r8_function_record;
