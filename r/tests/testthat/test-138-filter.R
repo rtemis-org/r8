@@ -39,7 +39,7 @@ test_that("r8filter() keeps the rows where a rule is true", {
   expect_identical(kept(x, rule(age >= 18)), c(2L, 5L))
   expect_identical(kept(x, rule(!(age >= 18))), c(1L, 6L))
   expect_identical(kept(x, rule(is.na(age))), 3:4)
-  y <- r8to_raven(data.frame(v = c(1, NA, NaN)))
+  y <- r8to_raven(data.frame(row = 1:3, v = c(1, NA, NaN)))
   expect_identical(kept(y, rule(is.nan(v))), 3L)
   expect_identical(kept(y, rule(is.na(v) && !is.nan(v))), 2L)
   expect_identical(kept(y, rule(is.nan(v + 1))), 3L)

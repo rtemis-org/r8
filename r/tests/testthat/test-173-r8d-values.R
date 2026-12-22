@@ -419,13 +419,14 @@ test_that("a write keeps the fields of a value of another declaration inside one
   before <- linear_holder("r8d_within", list(note = type_character()))
   linear <- before$Linear(slope = 1, note = "kept")
   x <- before$Holder(model = linear, models = list(linear))
+  study <- before$Study(holders = list(x))
   now <- linear_holder("r8d_within")
   y <- round_trip(x, file)
   expect_identical(y$model$note, "kept")
   expect_identical(y$models[[1L]]$note, "kept")
   # A type whose own fields name every type reaches the type_dyn() fields of
   # `Holder`.
-  z <- round_trip(before$Study(holders = list(x)), file)
+  z <- round_trip(study, file)
   expect_identical(z$holders[[1L]]$model$note, "kept")
   # A file holds one declaration of each type.
   x$models <- list(now$Linear(slope = 2))

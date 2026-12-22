@@ -207,7 +207,7 @@ test_that("R pivots the tables of the corpus as the crate pivots them", {
         for (k in c("column", "to", "change", "type", "type_to")) {
           expect_identical(
             ch[[k]],
-            vapply(dw[["columns"]], function(c) cell_text(c[[k]]), ""),
+            r_types(vapply(dw[["columns"]], function(c) cell_text(c[[k]]), "")),
             info = paste(id, "dry run", k)
           )
         }

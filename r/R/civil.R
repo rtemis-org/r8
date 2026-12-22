@@ -13,6 +13,9 @@
 # %% civil_result ----
 #' Return the result of a conversion, or raise its refusal
 #'
+#' The refusal of a date-time below the microsecond suggests the ways to round
+#' it, `round_to_microsecond = TRUE` among them.
+#'
 #' @param res The binding's result: the vector, a refusal of class
 #'   `r8_refused`, or problems of class `r8_problems`.
 #'
@@ -26,7 +29,7 @@ civil_result <- function(res) {
     value_abort(
       res[["errors"]],
       key = "value_problems_argument",
-      input_hints = FALSE
+      input_hints = "not_microsecond" %in% r8_value_error_codes(res[["errors"]])
     )
   }
   res

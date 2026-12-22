@@ -169,7 +169,11 @@ test_that("R joins the tables of the corpus as the crate joins them", {
             for (k in c("table", "column", "to", "change", "type", "type_to")) {
               expect_identical(
                 ch[[k]],
-                vapply(dw[["columns"]], function(c) cell_text(c[[k]]), ""),
+                r_types(vapply(
+                  dw[["columns"]],
+                  function(c) cell_text(c[[k]]),
+                  ""
+                )),
                 info = paste(id, "dry run", k)
               )
             }
@@ -265,7 +269,7 @@ test_that("R joins the tables of the corpus as the crate joins them", {
           cols <- r8columns(value)
           expect_identical(
             stats::setNames(cols[["type"]], cols[["name"]]),
-            unlist(expect[["types"]]),
+            r_types(unlist(expect[["types"]])),
             info = paste(id, "types")
           )
           out <- r8_json_parse(r8to_json(joined()))

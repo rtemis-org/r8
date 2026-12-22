@@ -418,7 +418,7 @@ test_that("R's NA is the missing value of a factor type", {
     new_function(
       "f",
       function(x = arg(G, NA)) x,
-      returns = G
+      return_type = G
     )
   })
   expect_silent(expect_identical(f(NA), na))

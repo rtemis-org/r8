@@ -407,7 +407,13 @@ test_that("a factor's levels are withheld in a dry run and beside a stated type"
   said <- function(marked) {
     y <- Arms(marked)(k = c(1L, 1L), v = c("a", "b"), arm = f("zq1", "zq2"))
     runs <- list(
-      r8dry_run(r8join(x, y, by = "k", how = "left")),
+      r8dry_run(r8join(
+        x,
+        y,
+        by = "k",
+        how = "left",
+        relationship = "many_to_many"
+      )),
       r8dry_run(r8pivot(y, "v", values_from = "arm", by = "k")),
       r8dry_run(r8unpivot(y, "arm")),
       r8dry_run(r8select(y, c("k", "arm")))

@@ -441,7 +441,7 @@ test_that("a computed date-time of operands in two zones is refused unless calc(
     quote(r8summarize(r, list(z = calc(max(t1), type = tokyo))))
   )) {
     e <- refuses(eval(call), "expression_problems")
-    expect_identical(e$problems$code, "zone_mismatch")
+    expect_match(conditionMessage(e), "`z` [zone_mismatch]", fixed = TRUE)
   }
   e <- refuses(
     r8set(r, list(z = r$t1), types = list(z = tokyo)),

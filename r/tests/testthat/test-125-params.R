@@ -402,12 +402,12 @@ test_that("a rule over constant defaults is checked at the declaration", {
     ),
     "/rules/0"
   )
-  # A rule that does not evaluate over the defaults: the mean of no number.
+  # A rule that does not evaluate over the defaults: a division by 0.
   refused(
     new_function(
       "f5",
-      function(w = arg(type_vec(type_double()), numeric())) w,
-      rules = list(rule(mean(w) > 0))
+      function(a = arg(type_double(), 1), n = arg(type_double(), 0)) a / n,
+      rules = list(rule(a / n > 0))
     ),
     "/rules/0"
   )

@@ -91,7 +91,7 @@ test_that("R summarizes and maps the tables of the corpus as the crate does", {
         expect_identical(cols[["name"]], names(want[["types"]]), info = id)
         expect_identical(
           cols[["type"]],
-          unname(unlist(want[["types"]])),
+          r_types(unname(unlist(want[["types"]]))),
           info = id
         )
         for (k in names(want[["keys"]])) {

@@ -3441,7 +3441,7 @@ kind: argument
 `min` and `exclusive_min` violate a cross-argument rule. [value_problems_argument]
   rule `min_side` [rule_violation]
     `min` and `exclusive_min` bound the same side; give one of them.
-    Expected: is.null(min) || is.null(exclusive_min)
+    Expected: is.na(min) || is.na(exclusive_min)
     Received: min = 0, exclusive_min = 0
 
 ## value_problems_argument (error)
@@ -3450,7 +3450,7 @@ kind: argument
 `max` and `exclusive_max` violate a cross-argument rule. [value_problems_argument]
   rule `max_side` [rule_violation]
     `max` and `exclusive_max` bound the same side; give one of them.
-    Expected: is.null(max) || is.null(exclusive_max)
+    Expected: is.na(max) || is.na(exclusive_max)
     Received: max = 1, exclusive_max = 2
 
 ## value_problems_argument (error)
@@ -3499,7 +3499,7 @@ kind: argument
 `min_length` and `max_length` violate a cross-argument rule. [value_problems_argument]
   rule `lengths_order` [rule_violation]
     `min_length` is at most `max_length`.
-    Expected: is.null(min_length) || is.null(max_length) || min_length <= max_length
+    Expected: is.na(min_length) || is.na(max_length) || min_length <= max_length
     Received: min_length = 3, max_length = 2
 
 ## value_problems_argument (error)

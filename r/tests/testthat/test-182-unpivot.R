@@ -212,7 +212,7 @@ test_that("R unpivots the tables of the corpus as the crate unpivots them", {
         for (k in c("column", "to", "change", "type", "type_to")) {
           expect_identical(
             ch[[k]],
-            vapply(dw[["columns"]], function(c) cell_text(c[[k]]), ""),
+            r_types(vapply(dw[["columns"]], function(c) cell_text(c[[k]]), "")),
             info = paste(id, "dry run", k)
           )
         }
@@ -284,7 +284,7 @@ test_that("R unpivots the tables of the corpus as the crate unpivots them", {
         cols <- r8columns(run$value)
         expect_identical(
           stats::setNames(cols[["type"]], cols[["name"]])[names(types)],
-          unlist(types),
+          r_types(unlist(types)),
           info = paste(id, "types")
         )
       }
