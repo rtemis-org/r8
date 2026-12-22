@@ -319,12 +319,7 @@ pub(super) fn joined_table(
 /// The optional form of the type `ty`, `None` for the default of its kind,
 /// which is optional: the cells of `ty` and the missing cell.
 pub fn optional(ty: Option<FieldType>) -> Option<FieldType> {
-    ty.map(|t| match t {
-        FieldType::Option { .. } => t,
-        other => FieldType::Option {
-            inner: Box::new(other),
-        },
-    })
+    ty.map(|t| crate::ir::build::with_na(t, true))
 }
 
 /// The least type of one kind that admits every cell of `a` and every cell of
@@ -339,13 +334,8 @@ pub fn optional(ty: Option<FieldType>) -> Option<FieldType> {
 /// spec: R8/joins#the-result
 pub fn union(a: Option<FieldType>, b: Option<FieldType>) -> Option<FieldType> {
     let (a, b) = (a?, b?);
-    let is_option = |t: &FieldType| matches!(t, FieldType::Option { .. });
-    let opt = is_option(&a) || is_option(&b);
-    let inner = |t: FieldType| match t {
-        FieldType::Option { inner } => *inner,
-        other => other,
-    };
-    let (a, b) = (inner(a), inner(b));
+    let ((a, p), (b, q)) = (a.split_missing(), b.split_missing());
+    let (a, b, missing) = (a.into_owned(), b.into_owned(), p || q);
     let u = match (a, b) {
         (FieldType::Integer(p), FieldType::Integer(q)) => FieldType::Integer(IntegerType {
             min: p.min.zip(q.min).map(|(a, b)| a.min(b)),
@@ -401,11 +391,7 @@ pub fn union(a: Option<FieldType>, b: Option<FieldType>) -> Option<FieldType> {
         },
         (a, _) => a,
     };
-    Some(if opt {
-        FieldType::Option { inner: Box::new(u) }
-    } else {
-        u
-    })
+    Some(crate::ir::build::with_na(u, missing))
 }
 
 /// The lower bound of a union: the lesser of two, exclusive where both are

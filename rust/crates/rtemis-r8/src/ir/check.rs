@@ -6,7 +6,6 @@
 //! tag members of the traits a type implements) run when the registry holds
 //! every declaration, and the rule dialect is checked in M1.
 
-use std::borrow::Cow;
 use std::collections::HashSet;
 
 use crate::validate::MAX_NESTING;
@@ -1212,14 +1211,7 @@ impl Checker<'_> {
         self.fields(&fields, &format!("{path}/columns"), FieldsAt::Column);
         self.rules(rules, &fields, Scope::Rows, &format!("{path}/rules"));
         for (i, c) in columns.iter().enumerate() {
-            if is_missing_factor(&c.ty) {
-                self.report(
-                    &format!("{path}/columns/{i}/type"),
-                    K::ColumnFactorMember {
-                        column: Some(c.name.to_string()),
-                    },
-                );
-            } else if is_position(&c.ty) {
+            if is_position(&c.ty) {
                 self.report(
                     &format!("{path}/columns/{i}/type"),
                     K::TableColumn {
@@ -1583,76 +1575,18 @@ fn is_position(ty: &FieldType) -> bool {
 }
 
 /// `true` for the types a table column holds: a scalar base type other than
-/// a position, a factor (`type_factor()` of stated levels or
-/// `type_factor_open()`) without `missing`, or `option()` of one; a position
-/// names an element of another sequence, and a table column holds none. A column of `type_factor_open()` holds,
-/// in each value, the levels of that value's vector, and a bind combines
-/// them. A factor column with missing cells is `option()` of a factor type,
-/// the one form of the IR ([`is_missing_factor`]), which a host declares by
-/// the argument `na` of the factor's constructor ([`column_type`]).
+/// a position, an option of one, or a factor (`type_factor()` of stated levels
+/// or `type_factor_open()`), whose member `missing` admits a missing cell; a
+/// position names an element of another sequence, and a table column holds
+/// none. A column of `type_factor_open()` holds, in each value, the levels of
+/// that value's vector, and a bind combines them. An option of a factor type,
+/// `optional()`, is an absent factor, which no column holds.
 /// spec: R8/class-system#declaration-checks
 pub fn is_column_type(ty: &FieldType) -> bool {
-    let column = |t: &FieldType| {
-        (t.is_scalar() && !matches!(t, FieldType::Position))
-            || (t.is_factor() && !t.factor_missing())
-    };
-    column(ty) || matches!(ty, FieldType::Option { inner, .. } if column(inner))
-}
-
-/// `type -> column type`: the column type of the IR that a host's field type
-/// `ty` declares in a column: `option()` of a factor type for a factor whose
-/// codes may be missing (`type_factor(levels, na = TRUE)`), and `ty` itself
-/// for every other type. `None` for `option()` of a factor type, whose one
-/// spelling in a host is the argument `na` ([`declared_column_type`]): a
-/// column has a missing cell and no missing factor.
-/// spec: R8/class-system#factors
-pub fn column_type(ty: FieldType) -> Option<FieldType> {
-    let without = match ty {
-        FieldType::Option { ref inner } if inner.is_factor() => return None,
-        FieldType::Factor {
-            levels,
-            ordered,
-            missing: true,
-        } => FieldType::Factor {
-            levels,
-            ordered,
-            missing: false,
-        },
-        FieldType::FactorOpen {
-            ordered,
-            missing: true,
-        } => FieldType::FactorOpen {
-            ordered,
-            missing: false,
-        },
-        ty => return Some(ty),
-    };
-    Some(FieldType::Option {
-        inner: Box::new(without),
-    })
-}
-
-/// `column type -> type`: the field type by which a host declares the column
-/// type `ty` of the IR, the inverse of [`column_type`]: a factor whose codes
-/// may be missing for `option()` of a factor type, and `ty` itself for every
-/// other type. A host gives a column's type to its user, and writes the call
-/// of one, in this form. spec: R8/class-system#factors
-pub fn declared_column_type(ty: &FieldType) -> Cow<'_, FieldType> {
+    let atomic = |t: &FieldType| t.is_scalar() && !matches!(t, FieldType::Position);
     match ty {
-        FieldType::Option { inner } if inner.is_factor() => {
-            Cow::Owned(super::build::with_na((**inner).clone(), true))
-        }
-        ty => Cow::Borrowed(ty),
-    }
-}
-
-/// `true` for a factor type whose member `missing` is `true`, or `option()` of
-/// one: no column type of the IR, whose form is `option()` of the factor type
-/// without the member. spec: R8/class-system#declaration-checks
-pub fn is_missing_factor(ty: &FieldType) -> bool {
-    match ty {
-        FieldType::Option { inner } => inner.factor_missing(),
-        t => t.factor_missing(),
+        FieldType::Option { inner } => atomic(inner),
+        t => atomic(t) || t.is_factor(),
     }
 }
 
@@ -1662,12 +1596,6 @@ pub fn is_missing_factor(ty: &FieldType) -> bool {
 /// one and each distinct, and a zone's name; each path relative to the type.
 /// spec: R8/class-system#table-metadata
 pub fn check_column_type(ty: &FieldType) -> Vec<DeclError> {
-    if is_missing_factor(ty) {
-        return vec![DeclError::of_kind(
-            String::new(),
-            K::ColumnFactorMember { column: None },
-        )];
-    }
     if is_position(ty) {
         return vec![DeclError::of_kind(
             String::new(),

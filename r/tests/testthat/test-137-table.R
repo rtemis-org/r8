@@ -2053,7 +2053,7 @@ test_that("r8schema() of a table gives its columns, which declare a table type",
   expect_identical(cols[[1L]][["unit"]], "cm")
   # Every level of a factor, also one that no row holds.
   expect_identical(
-    unlist(cols[[5L]][["type"]][["inner"]][["levels"]]),
+    unlist(cols[[5L]][["type"]][["levels"]]),
     levels(iris[["Species"]])
   )
   declare_in("schema1", {

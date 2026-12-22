@@ -3527,11 +3527,9 @@ impl<'l> Validator<'l, '_> {
                     // levels from a type, such as none or one repeated.
                     Ok(crate::metadata::ColumnKind::Factor { ordered }) => {
                         let before = self.count;
-                        let open = FieldType::Option {
-                            inner: Box::new(FieldType::FactorOpen {
-                                ordered,
-                                missing: false,
-                            }),
+                        let open = FieldType::FactorOpen {
+                            ordered,
+                            missing: true,
                         };
                         self.cells(&open, false, *x, n, &P::Col(path, k));
                         if self.count == before {
@@ -3736,7 +3734,7 @@ impl<'l> Validator<'l, '_> {
             return false;
         }
         let len = if inner.factor_parts().is_some() {
-            match self.factor(inner, optional, true, cells, p) {
+            match self.factor(inner, inner.factor_missing(), true, cells, p) {
                 Some(len) if len as u64 == n => {
                     self.storage(inner, cells, len, p);
                     return true;
@@ -4305,11 +4303,11 @@ pub fn check_column<'a, A: Access<'a>>(
 /// `cells` states: a factor of the vector's levels and ordered flag, a
 /// date-time of the vector's zone, or an open factor or date-time.
 fn is_implied_by_vector<'a, A: Access<'a>>(st: &FieldType, cells: A) -> bool {
-    let inner = match st {
-        FieldType::Option { inner } => inner.as_ref(),
-        // A column that admits no missing cell states a constraint.
-        _ => return false,
-    };
+    let (inner, missing) = unwrap_option(st);
+    // A column that admits no missing cell states a constraint.
+    if !missing && !st.factor_missing() {
+        return false;
+    }
     match inner {
         FieldType::FactorOpen { .. } | FieldType::PosixctOpen { .. } => true,
         FieldType::Factor {

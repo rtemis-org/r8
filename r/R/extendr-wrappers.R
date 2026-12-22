@@ -1394,9 +1394,8 @@ r8_nearest_name <- function(name, candidates) .Call(wrap__r8_nearest_name, name,
 #' The types of a table's columns that the record `record` holds
 #' (`rtemis_r8::record::encode_column_types()`), as a named list of
 #' `r8_field_type` objects in the record's order, each distinct type built
-#' once, as R declares the column's type
-#' (`rtemis_r8::ir::declared_column_type()`). Another package gives R8 the
-#' column types that it decides in this form, such as a reader of files.
+#' once. Another package gives R8 the column types that it decides in this
+#' form, such as a reader of files.
 #'
 #' @param record Raw: The record.
 #' @return Named list; for a record that does not read, such as one of another
@@ -1405,17 +1404,6 @@ r8_nearest_name <- function(name, candidates) .Call(wrap__r8_nearest_name, name,
 #' @keywords internal
 #' @noRd
 r8_column_types_of_record <- function(record) .Call(wrap__r8_column_types_of_record, record)
-
-#' The column types `types` of a declaration as R declares them
-#' (`rtemis_r8::ir::declared_column_type()`), so that each is given back to a
-#' function that takes column types: a factor column with missing cells is
-#' `type_factor(levels, na = TRUE)`; every other type is the element given.
-#'
-#' @param types List of `r8_field_type`: The columns' types in the IR.
-#' @return List of `r8_field_type`.
-#' @keywords internal
-#' @noRd
-r8_declared_column_types <- function(types) .Call(wrap__r8_declared_column_types, types)
 
 #' `type_logical()`, `type_position()`, `type_date()`, and
 #' `type_civil_datetime()`, the constructors of an atomic type whose one
@@ -2354,7 +2342,7 @@ r8_table_new <- function(columns, type_name, own, types, rules) .Call(wrap__r8_t
 #' @noRd
 r8_table_convert <- function(x, type_name) .Call(wrap__r8_table_convert, x, type_name)
 
-#' Whether `type` declares a column type (`rtemis_r8::ir::column_type()`): an
+#' Whether `type` declares a column type (`rtemis_r8::ir::is_column_type()`): an
 #' atomic type or a factor, with `na = TRUE` or without it, that passes the
 #' checks of a field's type (`rtemis_r8::ir::check_column_type()`).
 #'

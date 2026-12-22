@@ -12,7 +12,7 @@
 use std::borrow::Cow;
 
 use crate::access::HostZone;
-use crate::diagnostic::call::{CallExpr, call, column_type, reference};
+use crate::diagnostic::call::{CallExpr, call, field_type, reference};
 use crate::diagnostic::tables::TableRefusal;
 use crate::diagnostic::{Received, Suggestion};
 use crate::ir::notation::column_notation;
@@ -102,7 +102,7 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
             return column_notation(t, sensitive(i), syntax);
         }
         ty.as_deref()
-            .and_then(column_type)
+            .and_then(field_type)
             .map_or_else(|| "another type".to_string(), |d| syntax.call(&d))
     };
     let differing = |k: usize,
@@ -154,10 +154,6 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
         let ty = declared(names[i].as_ref())
             .map(|c| &c.ty)
             .or_else(|| first_meta.stored_type(i));
-        let ty = match ty {
-            Some(FieldType::Option { inner }) => Some(inner.as_ref()),
-            ty => ty,
-        };
         matches!(ty, Some(FieldType::FactorOpen { ordered: false, .. }))
     };
     // The call that resolves differing levels of column `i` in value `k`:
@@ -172,14 +168,7 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
             .map(|c| Cow::Borrowed(&c.ty))
             .or_else(|| first_meta.stored_type(i).map(Cow::Borrowed))
             .or_else(|| held_type(0, i).map(Cow::Owned))?;
-        let (inner, option) = match first_ty.as_ref() {
-            FieldType::Option { inner } => (inner.as_ref(), true),
-            ty => (ty, false),
-        };
-        let ordered = match inner {
-            FieldType::Factor { ordered, .. } | FieldType::FactorOpen { ordered, .. } => *ordered,
-            _ => false,
-        };
+        let ordered = first_ty.factor_parts().is_some_and(|(_, ordered)| ordered);
         if !ordered {
             return Some(Suggestion::call(
                 call(
@@ -203,24 +192,17 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
         if hidden || sorted.0 != sorted.1 || a.iter().any(Option::is_none) {
             return None;
         }
-        let factor = FieldType::Factor {
+        let ty = FieldType::Factor {
             levels: a.into_iter().flatten().map(Box::from).collect(),
             ordered: true,
-            missing: false,
-        };
-        let ty = if option {
-            FieldType::Option {
-                inner: Box::new(factor),
-            }
-        } else {
-            factor
+            missing: first_ty.factor_missing(),
         };
         Some(Suggestion::call(
             call(
                 "R8::to_raven",
                 &[
                     ("x", reference("x")),
-                    ("types", CallExpr::record([(column, column_type(&ty)?)])),
+                    ("types", CallExpr::record([(column, field_type(&ty)?)])),
                     ("reorder_levels", CallExpr::from(true)),
                 ],
             ),
@@ -701,9 +683,7 @@ mod tests {
     #[test]
     fn an_unordered_open_factor_combines_its_levels_once() {
         let r = q("pkg::Raven");
-        let open = Some(FieldType::Option {
-            inner: Box::new(factor_open()),
-        });
+        let open = Some(crate::ir::build::with_na(factor_open(), true));
         let m = stored(&[open, None]);
         let combined = by_levels(
             &[(&r, &m), (&r, &m), (&r, &m)],

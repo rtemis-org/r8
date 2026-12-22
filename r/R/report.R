@@ -495,7 +495,10 @@ report_text <- function(x) {
   of <- lapply(columns, function(c) {
     t <- c[["type"]]
     optional <- identical(t[["kind"]], "option")
-    list(base = if (optional) t[["inner"]] else t, optional = optional)
+    list(
+      base = if (optional) t[["inner"]] else t,
+      optional = optional || isTRUE(t[["missing"]])
+    )
   })
   names <- if (is.null(names(columns))) {
     vapply(columns, `[[`, "", "name")
@@ -528,7 +531,6 @@ report_text <- function(x) {
   types <- lapply(columns, function(c) {
     structure(unclass(c[["type"]]), class = "r8_field_type")
   })
-  types <- r8_declared_column_types(types)
   names(types) <- out[["name"]]
   facts <- lapply(columns, function(c) {
     f <- list(unit = c[["unit"]], description = c[["description"]])

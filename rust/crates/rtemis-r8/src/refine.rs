@@ -188,21 +188,13 @@ fn as_double(t: &IntegerType) -> DoubleType {
     }
 }
 
-/// The type `ty` within an option, and whether it is an option.
-fn inner_of(ty: &FieldType) -> (&FieldType, bool) {
-    match ty {
-        FieldType::Option { inner } => (inner, true),
-        other => (other, false),
-    }
-}
-
 /// Whether each value of the column type `have` is a value of the column type
 /// `want`, where both are of one kind; `false` where it is not decided, such as
 /// for two patterns that differ.
 pub(crate) fn is_column_within(have: &FieldType, want: &FieldType) -> bool {
-    let ((h, missing), (w, admits)) = (inner_of(have), inner_of(want));
+    let ((h, missing), (w, admits)) = (have.split_missing(), want.split_missing());
     (admits || !missing)
-        && match (h, w) {
+        && match (&*h, &*w) {
             (FieldType::Integer(h), FieldType::Integer(w)) => integer_within(h, w),
             (FieldType::Double(h), FieldType::Double(w)) => double_within(h, w),
             (FieldType::Character(h), FieldType::Character(w)) => character_within(h, w),
@@ -218,11 +210,11 @@ pub(crate) fn is_column_within(have: &FieldType, want: &FieldType) -> bool {
 /// zone.
 pub(crate) fn loosens(held: &FieldType, to: &FieldType) -> bool {
     use FieldType as T;
-    let ((h, missing), (t, admits)) = (inner_of(held), inner_of(to));
+    let ((h, missing), (t, admits)) = (held.split_missing(), to.split_missing());
     if admits && !missing {
         return true;
     }
-    match (h, t) {
+    match (&*h, &*t) {
         (T::Integer(h), T::Integer(t)) => !integer_within(t, h),
         (T::Double(h), T::Double(t)) => !double_within(t, h),
         (T::Double(h), T::Integer(t)) => !double_within(&as_double(t), h),

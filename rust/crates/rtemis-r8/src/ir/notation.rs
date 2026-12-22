@@ -42,23 +42,15 @@ pub fn notation(t: &FieldType) -> String {
             ordered,
             missing,
         } => format!(
-            "{}factor{}{}",
+            "{}{}factor{}",
+            if *missing { "optional " } else { "" },
             if *ordered { "ordered " } else { "" },
             string_set(levels),
-            if *missing {
-                ", codes may be missing"
-            } else {
-                ""
-            }
         ),
         FieldType::FactorOpen { ordered, missing } => format!(
-            "{}factor of any levels{}",
+            "{}{}factor of any levels",
+            if *missing { "optional " } else { "" },
             if *ordered { "ordered " } else { "" },
-            if *missing {
-                ", codes may be missing"
-            } else {
-                ""
-            }
         ),
         FieldType::Matrix {
             element,

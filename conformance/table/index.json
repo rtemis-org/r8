@@ -30,14 +30,12 @@
             {
               "name": "g",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "factor",
-                  "levels": [
-                    "a",
-                    "b"
-                  ]
-                }
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
               },
               "description": ""
             }
@@ -215,7 +213,7 @@
               "a"
             ]
           },
-          "hash": "sha256:c4e10c45c0e279ca8850b0f82a374420da2a70233861228c6dccacc54676ae10"
+          "hash": "sha256:e3bed1ecfe0e800df9d31324d32cde05bd67c3ba2b8c981164a77efddc0cee1c"
         }
       }
     },
@@ -266,7 +264,7 @@
               "b"
             ]
           },
-          "hash": "sha256:8e57aef50bff33a0fe21c83b559e9ada253910829a57e55ff03d37ca68eee416"
+          "hash": "sha256:d521ae2a5ae21b7d5c783c2db82ed1c7f0fe50150200d37e0ac1c56d72dec625"
         }
       }
     },
@@ -319,7 +317,7 @@
               "b"
             ]
           },
-          "hash": "sha256:f58ea34ab35ba7b81f5cc1c7938c7d7faaf84439bb05cda1cc73e65effa7cfe7"
+          "hash": "sha256:39ddc06c75938ccf27627e9cc7ca817a08de6ab63106c01d971a77d8bb5b77d7"
         }
       }
     },
@@ -369,7 +367,7 @@
               null
             ]
           },
-          "hash": "sha256:47b7561331cf15b05e78277138112e6595255cc73853f9db6944cbe7be65b951"
+          "hash": "sha256:244628f98d375ccfb4516ad7c2f92a8ae9d284623867da9ce43e546c473d75b8"
         }
       }
     },
@@ -488,14 +486,12 @@
                 "kind": "double"
               },
               "g": {
-                "kind": "option",
-                "inner": {
-                  "kind": "factor",
-                  "levels": [
-                    "a",
-                    "b"
-                  ]
-                }
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
               }
             },
             "$order": [
@@ -524,7 +520,7 @@
               }
             ]
           },
-          "hash": "sha256:1e4aacd846eecd7aa90c7f3b65c65c2e9f48ede30dca836f9b298e5995b274a6"
+          "hash": "sha256:357f863e8a8cbfaf44e8bcbfc65191fd09c8bc50d56448f19b60c96125e3a39f"
         },
         "messages": [
           {
@@ -686,14 +682,12 @@
                 "kind": "double"
               },
               "g": {
-                "kind": "option",
-                "inner": {
-                  "kind": "factor",
-                  "levels": [
-                    "a",
-                    "b"
-                  ]
-                }
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
               }
             },
             "$order": [
@@ -722,7 +716,7 @@
               }
             ]
           },
-          "hash": "sha256:1e4aacd846eecd7aa90c7f3b65c65c2e9f48ede30dca836f9b298e5995b274a6"
+          "hash": "sha256:357f863e8a8cbfaf44e8bcbfc65191fd09c8bc50d56448f19b60c96125e3a39f"
         },
         "messages": [
           {
@@ -790,14 +784,12 @@
                 "kind": "integer"
               },
               "g": {
-                "kind": "option",
-                "inner": {
-                  "kind": "factor",
-                  "levels": [
-                    "a",
-                    "b"
-                  ]
-                }
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
               }
             },
             "$order": [
@@ -805,7 +797,7 @@
               "g"
             ]
           },
-          "hash": "sha256:257efbe682a7b8ba720850e9b741b5f3916033e2a20434ddb0b914da1211130c"
+          "hash": "sha256:fc5aac7309fe86426914a45679989c1e3c6a2f7b1ebdfa6ba897e1672cd9e1f6"
         },
         "messages": [
           {

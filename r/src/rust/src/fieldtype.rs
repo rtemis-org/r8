@@ -131,11 +131,12 @@ pub(crate) fn field_type(x: SEXP) -> Built<FieldType> {
 }
 
 /// The column type of the IR that the field type argument `x` declares in a
-/// column (`rtemis_r8::ir::column_type()`); `None` for an object that is no
+/// column (`rtemis_r8::ir::is_column_type()`); `None` for an object that is no
 /// field type and for `optional()` of a factor type.
 /// spec: R8/class-system#factors
 pub(crate) fn column_type(x: SEXP) -> Option<FieldType> {
-    rtemis_r8::ir::column_type(field_type(x).ok()?)
+    let ty = field_type(x).ok()?;
+    (!matches!(&ty, FieldType::Option { inner } if inner.is_factor())).then_some(ty)
 }
 
 /// The R list of a field type, of class `r8_field_type`.
@@ -148,9 +149,8 @@ fn field_type_list(t: &FieldType) -> Robj {
 /// The types of a table's columns that the record `record` holds
 /// (`rtemis_r8::record::encode_column_types()`), as a named list of
 /// `r8_field_type` objects in the record's order, each distinct type built
-/// once, as R declares the column's type
-/// (`rtemis_r8::ir::declared_column_type()`). Another package gives R8 the
-/// column types that it decides in this form, such as a reader of files.
+/// once. Another package gives R8 the column types that it decides in this
+/// form, such as a reader of files.
 ///
 /// @param record Raw: The record.
 /// @return Named list; for a record that does not read, such as one of another
@@ -171,39 +171,13 @@ fn r8_column_types_of_record(record: Raw) -> extendr_api::Result<Robj> {
         .map(|(_, t)| {
             built
                 .entry(rtemis_r8::record::type_bytes(t))
-                .or_insert_with(|| field_type_list(&rtemis_r8::ir::declared_column_type(t)))
+                .or_insert_with(|| field_type_list(t))
                 .clone()
         })
         .collect();
     let mut out = List::from_values(values);
     out.set_names(columns.iter().map(|(n, _)| n.as_str()))?;
     Ok(out.into())
-}
-
-/// The column types `types` of a declaration as R declares them
-/// (`rtemis_r8::ir::declared_column_type()`), so that each is given back to a
-/// function that takes column types: a factor column with missing cells is
-/// `type_factor(levels, na = TRUE)`; every other type is the element given.
-///
-/// @param types List of `r8_field_type`: The columns' types in the IR.
-/// @return List of `r8_field_type`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_declared_column_types(types: List) -> List {
-    let is_factor = |x: SEXP| {
-        crate::rview::list_member(x, "inner")
-            .and_then(|i| crate::rview::list_member(i, "kind"))
-            .and_then(|k| string_elt(k, 0).map(|k| matches!(&*k, "factor" | "factor_open")))
-            .unwrap_or(false)
-    };
-    List::from_values(types.values().map(|t| {
-        let x = unsafe { t.get() };
-        let factor = is_factor(x).then(|| field_type(x).ok()).flatten();
-        factor.map_or(t, |ty| {
-            field_type_list(&rtemis_r8::ir::declared_column_type(&ty))
-        })
-    }))
 }
 
 /// An argument of a constructor as [`constructor_refusal()`] reads it: its name, the key
@@ -1796,7 +1770,6 @@ extendr_module! {
     mod fieldtype;
     fn r8_nearest_name;
     fn r8_column_types_of_record;
-    fn r8_declared_column_types;
     fn r8_ft_atomic;
     fn r8_ft_integer;
     fn r8_field;

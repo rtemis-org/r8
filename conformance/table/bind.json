@@ -30,14 +30,12 @@
             {
               "name": "g",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "factor",
-                  "levels": [
-                    "a",
-                    "b"
-                  ]
-                }
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
               },
               "description": ""
             }
@@ -227,7 +225,7 @@
               "b"
             ]
           },
-          "hash": "sha256:9b0cf1d3d48bae32881802503d41af5c0430f6396b159b1abbbbfad395b428e8"
+          "hash": "sha256:f215dbab7578355f1c7fd9ffe769d80f43bfd2d3b13e11ca2f0a62ca5b119364"
         }
       }
     },
@@ -288,7 +286,7 @@
               "b"
             ]
           },
-          "hash": "sha256:9b0cf1d3d48bae32881802503d41af5c0430f6396b159b1abbbbfad395b428e8"
+          "hash": "sha256:f215dbab7578355f1c7fd9ffe769d80f43bfd2d3b13e11ca2f0a62ca5b119364"
         }
       }
     },

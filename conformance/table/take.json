@@ -30,14 +30,12 @@
             {
               "name": "g",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "factor",
-                  "levels": [
-                    "a",
-                    "b"
-                  ]
-                }
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
               },
               "description": ""
             }
@@ -225,7 +223,7 @@
               "b"
             ]
           },
-          "hash": "sha256:9b0cf1d3d48bae32881802503d41af5c0430f6396b159b1abbbbfad395b428e8"
+          "hash": "sha256:f215dbab7578355f1c7fd9ffe769d80f43bfd2d3b13e11ca2f0a62ca5b119364"
         }
       }
     },
@@ -283,7 +281,7 @@
               "a"
             ]
           },
-          "hash": "sha256:c4e10c45c0e279ca8850b0f82a374420da2a70233861228c6dccacc54676ae10"
+          "hash": "sha256:e3bed1ecfe0e800df9d31324d32cde05bd67c3ba2b8c981164a77efddc0cee1c"
         }
       }
     },
@@ -329,7 +327,7 @@
             "w": [],
             "g": []
           },
-          "hash": "sha256:70ddaf36ee7e809eaaa76f237a7d4deb14710ae4dec658bb80325ce892fa0cb7"
+          "hash": "sha256:4ce188fca24ed14f9b5dde9bb5fb6e99d744cdab0d902dac81ae7648ac776f6c"
         }
       }
     },
@@ -455,7 +453,7 @@
               "b"
             ]
           },
-          "hash": "sha256:9b0cf1d3d48bae32881802503d41af5c0430f6396b159b1abbbbfad395b428e8"
+          "hash": "sha256:f215dbab7578355f1c7fd9ffe769d80f43bfd2d3b13e11ca2f0a62ca5b119364"
         }
       }
     },
@@ -521,14 +519,12 @@
                 "kind": "double"
               },
               "g": {
-                "kind": "option",
-                "inner": {
-                  "kind": "factor",
-                  "levels": [
-                    "a",
-                    "b"
-                  ]
-                }
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
               }
             },
             "$order": [
@@ -557,7 +553,7 @@
               }
             ]
           },
-          "hash": "sha256:1e4aacd846eecd7aa90c7f3b65c65c2e9f48ede30dca836f9b298e5995b274a6"
+          "hash": "sha256:357f863e8a8cbfaf44e8bcbfc65191fd09c8bc50d56448f19b60c96125e3a39f"
         },
         "messages": [
           {

@@ -39,14 +39,12 @@
             {
               "name": "g",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "factor",
-                  "levels": [
-                    "a",
-                    "b"
-                  ]
-                }
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
               },
               "description": ""
             }
@@ -143,14 +141,12 @@
             {
               "name": "g",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "factor",
-                  "levels": [
-                    "a",
-                    "b"
-                  ]
-                }
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
               },
               "description": ""
             },

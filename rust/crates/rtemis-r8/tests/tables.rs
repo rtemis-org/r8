@@ -398,7 +398,7 @@ fn a_group_is_named_by_the_cells_of_its_keys() {
         "civil": ["2026-12-01T10:20:30.500000", null],
         "$columns": {
             "t": {"kind": "option", "inner": {"kind": "character"}},
-            "f": {"kind": "option", "inner": {"kind": "factor", "levels": ["x", "y"]}},
+            "f": {"kind": "factor", "levels": ["x", "y"], "missing": true},
             "l": {"kind": "option", "inner": {"kind": "logical"}},
             "i": {"kind": "option", "inner": {"kind": "integer"}},
             "d": {"kind": "option", "inner": {"kind": "double"}},

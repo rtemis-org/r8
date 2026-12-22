@@ -225,48 +225,40 @@
           {
             "name": "f1",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "factor",
-                "levels": [
-                  "x",
-                  "y"
-                ]
-              }
+              "kind": "factor",
+              "levels": [
+                "x",
+                "y"
+              ],
+              "missing": true
             },
             "description": ""
           },
           {
             "name": "f2",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "factor",
-                "levels": [
-                  "y",
-                  "x"
-                ]
-              }
+              "kind": "factor",
+              "levels": [
+                "y",
+                "x"
+              ],
+              "missing": true
             },
             "description": ""
           },
           {
             "name": "o1",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "factor_open"
-              }
+              "kind": "factor_open",
+              "missing": true
             },
             "description": ""
           },
           {
             "name": "o2",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "factor_open"
-              }
+              "kind": "factor_open",
+              "missing": true
             },
             "description": ""
           },

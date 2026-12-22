@@ -486,7 +486,7 @@ enum NoValue {
 impl NoValue {
     fn of(ty: &FieldType) -> Self {
         match ty {
-            FieldType::Option { inner } if inner.is_scalar() => NoValue::Missing,
+            t if t.admits_missing() => NoValue::Missing,
             FieldType::Option { .. } => NoValue::Absent,
             _ => NoValue::Unstated,
         }

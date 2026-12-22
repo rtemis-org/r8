@@ -100,46 +100,36 @@ fn a_column_takes_no_fill_policy_and_a_required_field_its_type_and_description()
     assert_eq!(e.path, "/required_fields/0");
 }
 
-/// A host declares a factor column with missing cells by the argument `na` of
-/// the factor type, which the IR holds as `option()` of the factor type;
-/// `declared_column_type()` gives it back, and `optional()` of a factor type
-/// is refused in a column.
+/// A factor column with missing cells is the factor type with its member
+/// `missing`, as a field of the type is, and an atomic column with missing
+/// cells is `option()` of its type; `optional()` of a factor type is no column
+/// type. spec: R8/class-system#factors
 #[test]
-fn a_factor_column_is_declared_by_na_and_held_as_an_option() {
+fn a_factor_column_with_missing_cells_is_the_factor_type() {
     use rtemis_r8::ir::build::{factor, factor_open, with_na};
-    use rtemis_r8::ir::{column_type, declared_column_type};
-    let of = |ty: FieldType| {
-        let mut f = field("c");
-        f.ty = ty;
-        ColumnDef::from_field(f, false, true, "/columns/0")
-    };
+    use rtemis_r8::ir::{check_column_type, is_column_type};
     let stated = factor(vec!["a".to_string(), "b".to_string()], true, false).expect("a factor");
     for plain in [stated, factor_open(false, false)] {
-        let declared = with_na(plain.clone(), true);
-        assert!(declared.factor_missing());
-        let held = FieldType::Option {
-            inner: Box::new(plain.clone()),
+        let missing = with_na(plain.clone(), true);
+        assert!(missing.admits_missing() && !plain.admits_missing());
+        assert_eq!(*missing.split_missing().0, plain);
+        for ty in [&plain, &missing] {
+            let mut f = field("c");
+            f.ty = ty.clone();
+            let c = ColumnDef::from_field(f, false, true, "/columns/0").expect("a column");
+            assert_eq!(c.field.ty, *ty);
+            assert!(check_column_type(ty).is_empty());
+        }
+        let absent = FieldType::Option {
+            inner: Box::new(missing),
         };
-        assert_eq!(of(declared.clone()).expect("a column").field.ty, held);
-        assert_eq!(*declared_column_type(&held), declared);
-        assert_eq!(of(plain.clone()).expect("a column").field.ty, plain);
-        assert_eq!(*declared_column_type(&plain), plain);
-        assert_eq!(column_type(held.clone()), None);
-        let e = of(held).expect_err("an option of a factor");
-        assert_eq!(
-            fact(&e),
-            (
-                "table_column",
-                "/columns/0/type",
-                "column `c` of a table admits a missing cell with `na = TRUE` in the factor type, without `optional()`"
-                    .to_string()
-            )
-        );
+        assert!(!is_column_type(&absent) && !absent.admits_missing());
+        assert_eq!(check_column_type(&absent)[0].code, "column_type");
     }
     let number = with_na(FieldType::Logical, true);
     assert!(matches!(&number, FieldType::Option { inner } if **inner == FieldType::Logical));
-    assert_eq!(of(number.clone()).expect("a column").field.ty, number);
-    assert_eq!(*declared_column_type(&number), number);
+    assert!(number.admits_missing() && is_column_type(&number));
+    assert_eq!(with_na(number.clone(), true), number);
 }
 
 #[test]

@@ -10,7 +10,7 @@
 
 use super::ordered::{Arg, Bounds, DistanceProblem};
 use super::{How, MustMatch, Relationship, Side};
-use crate::diagnostic::call::{CallExpr, call, column_type, reference};
+use crate::diagnostic::call::{CallExpr, call, field_type, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::FieldType;
 use crate::memory::MemoryRefusal;
@@ -1237,7 +1237,7 @@ impl Refusal for JoinRefusal {
             // The conversion where its call holds at most `SUGGESTED` values
             // (`call::suggested()`), and in words where it holds more.
             JoinRefusal::OuterKinds { y, x_type, .. }
-            | JoinRefusal::OuterLevels { y, x_type, .. } => column_type(x_type)
+            | JoinRefusal::OuterLevels { y, x_type, .. } => field_type(x_type)
                 .map(|t| {
                     let types = CallExpr::record([(y.as_str(), t)]);
                     let c = call("R8::to_raven", &[("x", reference("y")), ("types", types)]);

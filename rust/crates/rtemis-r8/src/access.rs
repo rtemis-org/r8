@@ -1713,8 +1713,8 @@ pub fn column_type<'m, 'a, A: Access<'a>>(
 /// ordered flag, or the open factor of that flag where the levels make no type
 /// (none, a missing level, or one repeated); a date-time of the zone that its
 /// host form states ([`Access::datetime_zone`]); and the default type of any
-/// other kind ([`ColumnKind::default_type`]); each within an option,
-/// since cells may be missing. `None` for a column that no kind holds.
+/// other kind ([`ColumnKind::default_type`]); each admits a missing
+/// cell. `None` for a column that no kind holds.
 /// [`column_type`] reads the stored type, then the declared type, then the
 /// kind's default, and so reads neither the levels nor the zone of the host
 /// form. spec: R8/class-system#table-metadata
@@ -1738,9 +1738,7 @@ pub fn infer_column_type<'a, A: Access<'a>>(v: A, name: &str, cells: A) -> Optio
         },
         kind => return kind.default_type(),
     };
-    Some(FieldType::Option {
-        inner: Box::new(base),
-    })
+    Some(crate::ir::build::with_na(base, true))
 }
 
 /// A column of a table as [`typed_columns`] gives it: its name, its cells,

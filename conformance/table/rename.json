@@ -30,14 +30,12 @@
             {
               "name": "g",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "factor",
-                  "levels": [
-                    "a",
-                    "b"
-                  ]
-                }
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
               },
               "description": ""
             }
@@ -309,14 +307,12 @@
             "kind": "double"
           },
           "g": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "a",
-                "b"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "a",
+              "b"
+            ],
+            "missing": true
           }
         },
         "$order": [
@@ -382,14 +378,12 @@
                 "kind": "double"
               },
               "g": {
-                "kind": "option",
-                "inner": {
-                  "kind": "factor",
-                  "levels": [
-                    "a",
-                    "b"
-                  ]
-                }
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
               }
             },
             "$order": [
@@ -419,7 +413,7 @@
               }
             ]
           },
-          "hash": "sha256:73c2f59758aeb97df747a65e9dbaa263ae1f074cf7590e5fd420f2ceac3e80fb"
+          "hash": "sha256:2a48abc0a0c0aae66f6ad60f25936fd310d88bfbae4b852482fa4ce272a0538a"
         }
       }
     },

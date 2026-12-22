@@ -73,14 +73,12 @@
           {
             "name": "f",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "factor",
-                "levels": [
-                  "a",
-                  "b"
-                ]
-              }
+              "kind": "factor",
+              "levels": [
+                "a",
+                "b"
+              ],
+              "missing": true
             },
             "description": ""
           }
@@ -1265,14 +1263,12 @@
         ],
         "$columns": {
           "f": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "lo",
-                "hi"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "lo",
+              "hi"
+            ],
+            "missing": true
           }
         }
       },
@@ -1292,14 +1288,12 @@
         ],
         "$columns": {
           "f": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "lo",
-                "hi"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "lo",
+              "hi"
+            ],
+            "missing": true
           }
         }
       },
@@ -1503,11 +1497,9 @@
         ],
         "$columns": {
           "f": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": []
-            }
+            "kind": "factor",
+            "levels": [],
+            "missing": true
           }
         }
       },
@@ -1515,7 +1507,7 @@
         "errors": [
           {
             "code": "factor_no_levels",
-            "path": "/$columns/f/inner"
+            "path": "/$columns/f"
           }
         ]
       }

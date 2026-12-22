@@ -818,6 +818,48 @@ impl FieldType {
         )
     }
 
+    /// `ty -> bool`: whether the type admits a missing value, R's `NA`: an
+    /// option of an atomic type, or a factor type whose codes may be missing.
+    /// An option of any other type, a factor's included, admits an absent
+    /// value, R's `NULL`. spec: R8/class-system#factors
+    pub fn admits_missing(&self) -> bool {
+        match self {
+            FieldType::Option { inner } => inner.is_scalar(),
+            t => t.factor_missing(),
+        }
+    }
+
+    /// `ty -> (type, bool)`: the type without its missing value, and whether
+    /// it admits one ([`FieldType::admits_missing()`]).
+    pub fn split_missing(&self) -> (Cow<'_, FieldType>, bool) {
+        match self {
+            FieldType::Option { inner } if inner.is_scalar() => (Cow::Borrowed(inner), true),
+            FieldType::Factor {
+                levels,
+                ordered,
+                missing: true,
+            } => (
+                Cow::Owned(FieldType::Factor {
+                    levels: levels.clone(),
+                    ordered: *ordered,
+                    missing: false,
+                }),
+                true,
+            ),
+            FieldType::FactorOpen {
+                ordered,
+                missing: true,
+            } => (
+                Cow::Owned(FieldType::FactorOpen {
+                    ordered: *ordered,
+                    missing: false,
+                }),
+                true,
+            ),
+            t => (Cow::Borrowed(t), false),
+        }
+    }
+
     /// `true` for the types whose missing value is a host's missing value of
     /// no type of its own, R's logical `NA`: the atomic types, and a factor
     /// type of declared levels. `type_factor_open()`, whose levels each value

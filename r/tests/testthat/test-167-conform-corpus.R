@@ -37,7 +37,7 @@ conform_type <- function(t, na = isTRUE(t[["missing"]])) {
     factor = type_factor(
       unlist(t[["levels"]]),
       ordered = isTRUE(t[["ordered"]]),
-      na = na
+      na = na || isTRUE(t[["missing"]])
     ),
     vec = type_vec(conform_type(t[["element"]])),
     btree_map = type_btree_map(conform_type(t[["value"]])),
@@ -45,15 +45,7 @@ conform_type <- function(t, na = isTRUE(t[["missing"]])) {
     semi_structured = type_semi_structured(),
     table = type_table(
       columns = stats::setNames(
-        lapply(t[["columns"]], function(c) {
-          type <- c[["type"]]
-          if (identical(type[["inner"]][["kind"]], "factor")) {
-            # A factor column with missing cells is the IR's option of it.
-            conform_type(type[["inner"]], na = TRUE)
-          } else {
-            conform_type(type)
-          }
-        }),
+        lapply(t[["columns"]], function(c) conform_type(c[["type"]])),
         vapply(t[["columns"]], `[[`, "", "name")
       )
     ),

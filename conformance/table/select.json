@@ -30,14 +30,12 @@
             {
               "name": "g",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "factor",
-                  "levels": [
-                    "a",
-                    "b"
-                  ]
-                }
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
               },
               "description": ""
             }
@@ -250,7 +248,7 @@
               "b"
             ]
           },
-          "hash": "sha256:9b0cf1d3d48bae32881802503d41af5c0430f6396b159b1abbbbfad395b428e8"
+          "hash": "sha256:f215dbab7578355f1c7fd9ffe769d80f43bfd2d3b13e11ca2f0a62ca5b119364"
         }
       }
     },
@@ -307,7 +305,7 @@
               "b"
             ]
           },
-          "hash": "sha256:9b0cf1d3d48bae32881802503d41af5c0430f6396b159b1abbbbfad395b428e8"
+          "hash": "sha256:f215dbab7578355f1c7fd9ffe769d80f43bfd2d3b13e11ca2f0a62ca5b119364"
         }
       }
     },
@@ -364,14 +362,12 @@
             ],
             "$columns": {
               "g": {
-                "kind": "option",
-                "inner": {
-                  "kind": "factor",
-                  "levels": [
-                    "a",
-                    "b"
-                  ]
-                }
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
               },
               "w": {
                 "kind": "double"
@@ -403,7 +399,7 @@
               }
             ]
           },
-          "hash": "sha256:8c7b852083faca5018be3f768508c2b4d36a013374bc56e61629fbcb9697245a"
+          "hash": "sha256:cc6773d58fbdbf39935c0aa4d3d374bd698b03fb44dc89bb339d5a8aedf8e888"
         },
         "messages": [
           {
@@ -470,14 +466,12 @@
                 "kind": "integer"
               },
               "g": {
-                "kind": "option",
-                "inner": {
-                  "kind": "factor",
-                  "levels": [
-                    "a",
-                    "b"
-                  ]
-                }
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
               }
             },
             "$order": [
@@ -485,7 +479,7 @@
               "g"
             ]
           },
-          "hash": "sha256:257efbe682a7b8ba720850e9b741b5f3916033e2a20434ddb0b914da1211130c"
+          "hash": "sha256:fc5aac7309fe86426914a45679989c1e3c6a2f7b1ebdfa6ba897e1672cd9e1f6"
         },
         "messages": [
           {
@@ -963,14 +957,12 @@
             ],
             "$columns": {
               "g": {
-                "kind": "option",
-                "inner": {
-                  "kind": "factor",
-                  "levels": [
-                    "a",
-                    "b"
-                  ]
-                }
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
               },
               "id": {
                 "kind": "integer"
@@ -981,7 +973,7 @@
               "id"
             ]
           },
-          "hash": "sha256:f80a3ebe8184792eb05cf129770bb937f904c824efd760c33fda0a83c1dacb78"
+          "hash": "sha256:1934a9b604a058d04dcb6f29632343934846e6db8a15c0139c266f4f234d4d23"
         },
         "messages": [
           {
@@ -1046,7 +1038,7 @@
               "b"
             ]
           },
-          "hash": "sha256:9b0cf1d3d48bae32881802503d41af5c0430f6396b159b1abbbbfad395b428e8"
+          "hash": "sha256:f215dbab7578355f1c7fd9ffe769d80f43bfd2d3b13e11ca2f0a62ca5b119364"
         }
       }
     },

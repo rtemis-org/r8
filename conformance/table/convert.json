@@ -30,14 +30,12 @@
             {
               "name": "g",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "factor",
-                  "levels": [
-                    "a",
-                    "b"
-                  ]
-                }
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
               },
               "description": ""
             }
@@ -227,14 +225,12 @@
             "kind": "double"
           },
           "g": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "a",
-                "b"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "a",
+              "b"
+            ],
+            "missing": true
           }
         },
         "$order": [
@@ -288,7 +284,7 @@
               "b"
             ]
           },
-          "hash": "sha256:9b0cf1d3d48bae32881802503d41af5c0430f6396b159b1abbbbfad395b428e8"
+          "hash": "sha256:f215dbab7578355f1c7fd9ffe769d80f43bfd2d3b13e11ca2f0a62ca5b119364"
         }
       }
     },
@@ -392,14 +388,12 @@
             "kind": "double"
           },
           "g": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "a",
-                "b"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "a",
+              "b"
+            ],
+            "missing": true
           }
         },
         "$order": [
@@ -462,7 +456,7 @@
               "b"
             ]
           },
-          "hash": "sha256:9b0cf1d3d48bae32881802503d41af5c0430f6396b159b1abbbbfad395b428e8"
+          "hash": "sha256:f215dbab7578355f1c7fd9ffe769d80f43bfd2d3b13e11ca2f0a62ca5b119364"
         },
         "messages": [
           {
@@ -504,14 +498,12 @@
             "kind": "double"
           },
           "g": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "a",
-                "b"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "a",
+              "b"
+            ],
+            "missing": true
           }
         },
         "$order": [
@@ -577,14 +569,12 @@
             "kind": "double"
           },
           "g": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "a",
-                "b"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "a",
+              "b"
+            ],
+            "missing": true
           }
         },
         "$order": [
@@ -659,7 +649,7 @@
               }
             ]
           },
-          "hash": "sha256:faf317dcd350b436d25c43ecfe3d5a18b0d897902d5a9e70e2431dfea026c648"
+          "hash": "sha256:16d6b216259f8e379cad8cdaed183b676a4fa000e4700d38a0da152212ed7676"
         },
         "messages": [
           {

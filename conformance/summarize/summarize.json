@@ -14,15 +14,13 @@
           {
             "name": "ward",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "factor",
-                "levels": [
-                  "ICU",
-                  "Cardiology",
-                  "Oncology"
-                ]
-              }
+              "kind": "factor",
+              "levels": [
+                "ICU",
+                "Cardiology",
+                "Oncology"
+              ],
+              "missing": true
             },
             "description": ""
           },

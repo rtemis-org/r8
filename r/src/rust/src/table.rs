@@ -1170,23 +1170,25 @@ pub(crate) fn unit_problems(x: SEXP, ty: &FieldType, lookup: &dyn TypeLookup) ->
 }
 
 /// The columns `columns`, a named list, with each column of `NA` alone whose
-/// type in `given` is an option of a scalar type, or of a factor type of
-/// declared levels, in the stored form of that type, or `None` where no column is: R's logical `NA` is the missing value of
-/// each of them, which a column of no other value holds as a logical
-/// vector, as `read.csv()` reads an empty column. spec: R8/class-system#values-in-r
+/// type in `given` is an option of a scalar type, or a factor type of declared
+/// levels with `na = TRUE`, in the stored form of that type, or `None` where no
+/// column is: R's logical `NA` is the missing value of each of them, which a
+/// column of no other value holds as a logical vector, as `read.csv()` reads an
+/// empty column. spec: R8/class-system#values-in-r
 fn missing_columns(columns: SEXP, given: &HashMap<String, FieldType>) -> Option<Robj> {
     let mut out: Option<Robj> = None;
     for (i, k) in names_of(columns).iter().enumerate() {
         let col = unsafe { VECTOR_ELT(columns, i as R_xlen_t) };
-        let Some(FieldType::Option { inner, .. }) = given.get(k) else {
+        let Some(ty) = given.get(k).filter(|t| t.admits_missing()) else {
             continue;
         };
+        let (inner, _) = ty.split_missing();
         if !inner.takes_untyped_missing() || !crate::rview::all_missing_logical(col) {
             continue;
         }
         let typed = match inner.factor_parts() {
             Some((levels, ordered)) => crate::construct::factor(col, levels, ordered, true),
-            None => crate::construct::atomic(col, inner, true),
+            None => crate::construct::atomic(col, &inner, true),
         };
         let Some(typed) = typed else {
             continue;
@@ -1207,7 +1209,7 @@ fn missing_columns(columns: SEXP, given: &HashMap<String, FieldType>) -> Option<
     out
 }
 
-/// Whether `type` declares a column type (`rtemis_r8::ir::column_type()`): an
+/// Whether `type` declares a column type (`rtemis_r8::ir::is_column_type()`): an
 /// atomic type or a factor, with `na = TRUE` or without it, that passes the
 /// checks of a field's type (`rtemis_r8::ir::check_column_type()`).
 ///

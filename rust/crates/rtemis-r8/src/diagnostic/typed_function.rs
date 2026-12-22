@@ -97,10 +97,7 @@ pub struct CalcHostFunction {
 /// of values, and pattern are left out, so that the parameter takes the cells
 /// of any column of the base type. `None` for a type that is no column type.
 pub fn cells_type(column: &FieldType) -> Option<FieldType> {
-    let (inner, optional) = match column {
-        FieldType::Option { inner } => (&**inner, true),
-        other => (other, false),
-    };
+    let (inner, optional) = column.split_missing();
     let option = |t: FieldType| {
         if optional {
             FieldType::Option { inner: Box::new(t) }
@@ -114,7 +111,7 @@ pub fn cells_type(column: &FieldType) -> Option<FieldType> {
         max_length: None,
         unique: false,
     };
-    Some(match inner {
+    Some(match &*inner {
         FieldType::Logical => vec(FieldType::Logical),
         FieldType::Integer(_) => vec(FieldType::Integer(Default::default())),
         FieldType::Double(d) => vec(FieldType::Double(DoubleType {
@@ -286,11 +283,11 @@ mod tests {
             ("n".into(), FieldType::Integer(Default::default())),
             (
                 "ward".into(),
-                raven(FieldType::Factor {
+                FieldType::Factor {
                     levels: vec!["a".into(), "b".into()].into(),
                     ordered: false,
-                    missing: false,
-                }),
+                    missing: true,
+                },
             ),
         ]
     }

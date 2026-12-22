@@ -73,14 +73,12 @@
           {
             "name": "f",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "factor",
-                "levels": [
-                  "a",
-                  "b"
-                ]
-              }
+              "kind": "factor",
+              "levels": [
+                "a",
+                "b"
+              ],
+              "missing": true
             },
             "description": ""
           }
@@ -988,14 +986,12 @@
         ],
         "$columns": {
           "f": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "lo",
-                "hi"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "lo",
+              "hi"
+            ],
+            "missing": true
           },
           "t": {
             "kind": "option",
@@ -1027,7 +1023,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"inner\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"]},\"kind\":\"option\"},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"],\"missing\":true},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
       }
     },
     {
@@ -1055,14 +1051,12 @@
         ],
         "$columns": {
           "f": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "lo",
-                "hi"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "lo",
+              "hi"
+            ],
+            "missing": true
           },
           "t": {
             "kind": "option",
@@ -1094,7 +1088,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:70590bf4de9bafb1f273ab765b9a917c10754e8ea71f0800ded1b1eb941bfd11"
+        "hash": "sha256:5f1561f9dbbb63dec2c211f9007e7111380d5fb08c9d7e4fd04b1a208137f126"
       }
     },
     {
@@ -1122,14 +1116,12 @@
         ],
         "$columns": {
           "f": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "hi",
-                "lo"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "hi",
+              "lo"
+            ],
+            "missing": true
           },
           "t": {
             "kind": "option",
@@ -1161,7 +1153,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"inner\":{\"kind\":\"factor\",\"levels\":[\"hi\",\"lo\"]},\"kind\":\"option\"},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"kind\":\"factor\",\"levels\":[\"hi\",\"lo\"],\"missing\":true},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
       }
     },
     {
@@ -1189,14 +1181,12 @@
         ],
         "$columns": {
           "f": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "hi",
-                "lo"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "hi",
+              "lo"
+            ],
+            "missing": true
           },
           "t": {
             "kind": "option",
@@ -1228,7 +1218,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:25164eb041cbd2eb1ab595b489ece6ecc44d520ebec68a652b4fc8648263b36e"
+        "hash": "sha256:0c2286da3ac6eb5d6fdc16e692a018c76d4d3f9944a43ff7533fd8c27d354833"
       }
     },
     {
@@ -1256,15 +1246,13 @@
         ],
         "$columns": {
           "f": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "lo",
-                "hi",
-                "mid"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "lo",
+              "hi",
+              "mid"
+            ],
+            "missing": true
           },
           "t": {
             "kind": "option",
@@ -1296,7 +1284,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"inner\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\",\"mid\"]},\"kind\":\"option\"},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\",\"mid\"],\"missing\":true},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
       }
     },
     {
@@ -1324,15 +1312,13 @@
         ],
         "$columns": {
           "f": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "lo",
-                "hi",
-                "mid"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "lo",
+              "hi",
+              "mid"
+            ],
+            "missing": true
           },
           "t": {
             "kind": "option",
@@ -1364,7 +1350,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:aede5258592b1ea408cfb1c1ff32f01618de68354a8b92ee6883d0bc5ff3c3a1"
+        "hash": "sha256:2e88fd1697763f6aa5d2f2961f443565222dd276aeb2bc4ba7152148f84ac3f9"
       }
     },
     {
@@ -1392,15 +1378,13 @@
         ],
         "$columns": {
           "f": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "lo",
-                "hi"
-              ],
-              "ordered": true
-            }
+            "kind": "factor",
+            "levels": [
+              "lo",
+              "hi"
+            ],
+            "ordered": true,
+            "missing": true
           },
           "t": {
             "kind": "option",
@@ -1432,7 +1416,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"inner\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"],\"ordered\":true},\"kind\":\"option\"},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"],\"missing\":true,\"ordered\":true},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
       }
     },
     {
@@ -1460,15 +1444,13 @@
         ],
         "$columns": {
           "f": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "lo",
-                "hi"
-              ],
-              "ordered": true
-            }
+            "kind": "factor",
+            "levels": [
+              "lo",
+              "hi"
+            ],
+            "ordered": true,
+            "missing": true
           },
           "t": {
             "kind": "option",
@@ -1500,7 +1482,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:0baf042e92e0f691c718d6db5f038a904b03ad482983db3e417ae428af68e200"
+        "hash": "sha256:a2f2df52c2b8e553c134843a9fe29c98641d86af3a9beee748ef98d164b5d5e9"
       }
     },
     {
@@ -1528,14 +1510,12 @@
         ],
         "$columns": {
           "f": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "lo",
-                "hi"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "lo",
+              "hi"
+            ],
+            "missing": true
           },
           "t": {
             "kind": "option",
@@ -1567,7 +1547,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"inner\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"]},\"kind\":\"option\"},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"UTC\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"],\"missing\":true},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"UTC\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
       }
     },
     {
@@ -1595,14 +1575,12 @@
         ],
         "$columns": {
           "f": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "lo",
-                "hi"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "lo",
+              "hi"
+            ],
+            "missing": true
           },
           "t": {
             "kind": "option",
@@ -1634,7 +1612,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:9bca2ad37ce91cb2c01662765d2998bb375a1a53fa03d5a40d96ed8468cd77bd"
+        "hash": "sha256:0a5f1c16caa36e69dade7a25cf5fc951c769b606ad56b008871da9a78003ca8f"
       }
     },
     {
@@ -1662,14 +1640,12 @@
         ],
         "$columns": {
           "f": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "lo",
-                "hi"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "lo",
+              "hi"
+            ],
+            "missing": true
           },
           "t": {
             "kind": "option",
@@ -1700,7 +1676,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"inner\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"]},\"kind\":\"option\"},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"],\"missing\":true},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
       }
     },
     {
@@ -1728,14 +1704,12 @@
         ],
         "$columns": {
           "f": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "lo",
-                "hi"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "lo",
+              "hi"
+            ],
+            "missing": true
           },
           "t": {
             "kind": "option",
@@ -1766,7 +1740,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:b955ceb55bec6e5855a2fbe3e43d62e6120847485cd72dcae23f3f85771a3236"
+        "hash": "sha256:e36d0cf0b24d239268ab7d606f3eb7729abbc9a439b00f13a9cd03fdafdba0f7"
       }
     },
     {
@@ -1794,14 +1768,12 @@
         ],
         "$columns": {
           "f": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "lo",
-                "hi"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "lo",
+              "hi"
+            ],
+            "missing": true
           },
           "t": {
             "kind": "option",
@@ -1835,7 +1807,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"d\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"f\":{\"inner\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"]},\"kind\":\"option\"},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+        "json": "{\"$columns\":{\"d\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"f\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"],\"missing\":true},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
       }
     },
     {
@@ -1863,14 +1835,12 @@
         ],
         "$columns": {
           "f": {
-            "kind": "option",
-            "inner": {
-              "kind": "factor",
-              "levels": [
-                "lo",
-                "hi"
-              ]
-            }
+            "kind": "factor",
+            "levels": [
+              "lo",
+              "hi"
+            ],
+            "missing": true
           },
           "t": {
             "kind": "option",
@@ -1904,7 +1874,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:acbc73bfd227e5dfee81a88dfa69c0739386677ca6dd2dc9aecbae472aeaab46"
+        "hash": "sha256:7e8521610438c2e5d50c9bf5aa854e86c7fb5521e32cbeef1ac432948441e288"
       }
     },
     {

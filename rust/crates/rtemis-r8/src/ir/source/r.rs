@@ -697,13 +697,10 @@ pub fn field_source(f: &FieldDef, cx: &SourceContext) -> Result<String, SourceEr
 
 /// `(column, context) -> source`: a column as [`field_source`] writes a
 /// field, with `unique = TRUE` and `required = FALSE` where the column
-/// declares them, under `column()` in place of `field()`; a factor column with
-/// missing cells is the factor type with `na = TRUE`
-/// ([`crate::ir::declared_column_type`]).
+/// declares them, under `column()` in place of `field()`.
 /// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn column_source(c: &ColumnDef, cx: &SourceContext) -> Result<String, SourceError> {
-    let ty = crate::ir::declared_column_type(&c.field.ty);
-    member_source(&c.field, &ty, c.required, c.unique, cx)
+    member_source(&c.field, &c.field.ty, c.required, c.unique, cx)
 }
 
 /// `(field, type, required, unique, context) -> source`: the writer of
@@ -1935,7 +1932,7 @@ mod tests {
             "columns": [
                 {"name": "a", "type": {"kind": "logical"}, "unique": true},
                 {"name": "b", "type": {"kind": "double"}, "required": false},
-                {"name": "g", "type": {"kind": "option", "inner": {"kind": "factor_open"}}}
+                {"name": "g", "type": {"kind": "factor_open", "missing": true}}
             ],
             "open": true,
             "rules": [{"invariant": {"<": [{"val": ["b"]}, 1]}}]

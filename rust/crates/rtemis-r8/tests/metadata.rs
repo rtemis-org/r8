@@ -16,7 +16,7 @@ use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::record::{self, RecordError};
 
 fn opt(t: FieldType) -> FieldType {
-    FieldType::Option { inner: Box::new(t) }
+    rtemis_r8::ir::build::with_na(t, true)
 }
 
 fn finite() -> FieldType {

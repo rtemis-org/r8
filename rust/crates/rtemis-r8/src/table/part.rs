@@ -367,10 +367,7 @@ pub fn computed_type_problem(
     let kind = b.map_or("a value", ColumnKind::noun);
     // The types as a declaration writes them, without the missing cells that
     // every column of a raven admits.
-    let plain = |t: &crate::ir::FieldType| match t {
-        crate::ir::FieldType::Option { inner } => (**inner).clone(),
-        other => other.clone(),
-    };
+    let plain = |t: &crate::ir::FieldType| t.split_missing().0.into_owned();
     let (held, computed) = (
         &plain(held),
         &match b {
@@ -428,18 +425,15 @@ pub fn with_stated_types(
     s: &dyn crate::problem::Syntax,
 ) -> Vec<ValueError> {
     use crate::diagnostic::Suggestion;
-    use crate::diagnostic::call::{call, column_type, logical, reference, suggested};
-    use crate::ir::FieldType;
+    use crate::diagnostic::call::{call, field_type, logical, reference, suggested};
     let admitting = |name: &str| {
         let ty = match types.get(name)? {
-            FieldType::Option { .. } => return None,
-            t => FieldType::Option {
-                inner: Box::new(t.clone()),
-            },
+            t if t.admits_missing() => return None,
+            t => crate::ir::build::with_na(t.clone(), true),
         };
         let written = match stated(name) {
             Some(e) => e,
-            None => column_type(&ty)?,
+            None => field_type(&ty)?,
         };
         let list = call("base::list", &[(name, written)]);
         let set = call("R8::set", &[("x", reference("x")), ("types", list)]);

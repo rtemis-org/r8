@@ -35,15 +35,13 @@
           {
             "name": "ward",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "factor",
-                "levels": [
-                  "ICU",
-                  "Cardiology",
-                  "Oncology"
-                ]
-              }
+              "kind": "factor",
+              "levels": [
+                "ICU",
+                "Cardiology",
+                "Oncology"
+              ],
+              "missing": true
             },
             "description": ""
           },
@@ -168,15 +166,13 @@
           {
             "name": "ward",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "factor",
-                "levels": [
-                  "Oncology",
-                  "ICU",
-                  "Cardiology"
-                ]
-              }
+              "kind": "factor",
+              "levels": [
+                "Oncology",
+                "ICU",
+                "Cardiology"
+              ],
+              "missing": true
             },
             "description": ""
           },
@@ -201,15 +197,13 @@
           {
             "name": "ward",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "factor",
-                "levels": [
-                  "ICU",
-                  "Cardiology",
-                  "Oncology"
-                ]
-              }
+              "kind": "factor",
+              "levels": [
+                "ICU",
+                "Cardiology",
+                "Oncology"
+              ],
+              "missing": true
             },
             "description": ""
           },
@@ -1321,7 +1315,7 @@
                   "columns": 4,
                   "path": "rust",
                   "format": 1,
-                  "plan_hash": "sha256:3ca58308d51ce93c5143c20869fd2d3624464c970f6b4eca98a80c24b9d9b330",
+                  "plan_hash": "sha256:de9e2948603c225dd9c7f184c1fbc1a1407b0e6cbfc84e0d1bb49632a9402991",
                   "n_threads": 1
                 }
               },
@@ -2195,7 +2189,7 @@
                   "columns": 5,
                   "path": "rust",
                   "format": 1,
-                  "plan_hash": "sha256:f0831f6105a71253f606b1bc82a32e6435b809778bd1172f6fcdc0490401ef50",
+                  "plan_hash": "sha256:73fd11eb3944083f78abe3d85109e32e5f4f6c4465dfe3550c3903f4b615be2b",
                   "n_threads": 1
                 }
               },
@@ -2517,7 +2511,7 @@
                   "columns": 5,
                   "path": "rust",
                   "format": 1,
-                  "plan_hash": "sha256:a79483c9b9407f3ec1b287a69a134a17b06a94da2e46a4163386179b5cca9a3f",
+                  "plan_hash": "sha256:313e3d54f8844f2ef61bca2a540f4e9590dbab3b2ccb2fbaa3541524b18d8d4b",
                   "n_threads": 1
                 }
               },
@@ -4417,7 +4411,7 @@
                   "columns": 6,
                   "path": "rust",
                   "format": 1,
-                  "plan_hash": "sha256:720bb3ffb587cc14dbb9c5c2b0004fd2640e878b45e4e9ac805f5bd5ab133384",
+                  "plan_hash": "sha256:4e8aaf876d1bf73ebd3b830988418749d860688535640532f8a6b2cdf59ebb13",
                   "n_threads": 1
                 }
               },

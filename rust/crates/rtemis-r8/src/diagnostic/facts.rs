@@ -1337,16 +1337,19 @@ impl Condition for LeavesStale {
 /// The suggestion for the field type `ty` given where a column type is
 /// taken and refused, in the syntax `s`: for `optional()` of a factor type,
 /// the factor type with `na = TRUE`, the one spelling of a factor column with
-/// missing cells ([`crate::ir::column_type`]); `None` for another type.
+/// missing cells ([`crate::ir::is_column_type`]); `None` for another type.
 /// spec: R8/class-system#factors
 pub fn column_type_suggestion(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<Suggestion> {
-    if !matches!(ty, crate::ir::FieldType::Option { inner } if inner.is_factor()) {
-        return None;
-    }
+    let factor = match ty {
+        crate::ir::FieldType::Option { inner } if inner.is_factor() => {
+            crate::ir::build::with_na((**inner).clone(), true)
+        }
+        _ => return None,
+    };
     // The call where it holds at most `SUGGESTED` values
     // (`call::suggested()`), and the argument alone where it holds more.
     Some(
-        match super::call::suggested(super::call::column_type(ty)?) {
+        match super::call::suggested(super::call::field_type(&factor)?) {
             Some(c) => Suggestion::call(c, "declares a factor column whose cells may be missing"),
             None => Suggestion::words(format!(
                 "declare a factor column whose cells may be missing with `{}` in the factor type, without `{}`",

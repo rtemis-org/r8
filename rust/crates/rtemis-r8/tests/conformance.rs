@@ -2997,14 +2997,7 @@ fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                         Some(r) => Some(r.levels.clone()),
                         None => {
                             let at = v.columns[0];
-                            let declared = def.columns[at].ty.factor_parts().or_else(|| match &def
-                                .columns[at]
-                                .ty
-                            {
-                                rtemis_r8::ir::FieldType::Option { inner } => inner.factor_parts(),
-                                _ => None,
-                            });
-                            match declared {
+                            match def.columns[at].ty.factor_parts() {
                                 Some((Some(l), _)) => {
                                     Some(l.iter().map(|x| x.to_string()).collect())
                                 }

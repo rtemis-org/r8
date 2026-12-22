@@ -359,8 +359,10 @@ impl Writer<'_> {
             other => (other, false),
         };
         let s = match inner {
-            FieldType::Factor { levels, .. } => self.factor(Some(levels), optional),
-            FieldType::FactorOpen { .. } => self.factor(None, optional),
+            FieldType::Factor {
+                levels, missing, ..
+            } => self.factor(Some(levels), *missing),
+            FieldType::FactorOpen { missing, .. } => self.factor(None, *missing),
             other => {
                 let cell = self.ty(other);
                 let cell = if optional { nullable(cell) } else { cell };

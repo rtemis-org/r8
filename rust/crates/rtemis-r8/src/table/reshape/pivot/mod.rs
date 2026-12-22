@@ -605,10 +605,7 @@ fn inner(t: &FieldType) -> &FieldType {
 fn required(t: Option<&FieldType>, kind: Option<ColumnKind>) -> Option<FieldType> {
     t.cloned()
         .or_else(|| kind.and_then(ColumnKind::default_type))
-        .map(|t| match t {
-            FieldType::Option { inner } => *inner,
-            other => other,
-        })
+        .map(|t| t.split_missing().0.into_owned())
 }
 
 /// Whether the cell `i` of `cells` is missing; `levels` is the number of a

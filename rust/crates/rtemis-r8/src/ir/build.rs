@@ -847,7 +847,8 @@ pub fn posixct_open(round_to_microsecond: bool) -> FieldType {
 /// `(type, na) -> type`: the type of the constructor of an atomic type or of a
 /// factor with its argument `na`, by which every host's constructor declares
 /// that the type admits a missing value: with `na`, `option()` of an atomic
-/// type, and a factor type whose codes may be missing.
+/// type, and a factor type whose codes may be missing. An option is given
+/// back as it is.
 /// spec: R8/class-system#ir-document
 pub fn with_na(ty: FieldType, na: bool) -> FieldType {
     if !na {
@@ -865,6 +866,7 @@ pub fn with_na(ty: FieldType, na: bool) -> FieldType {
             ordered,
             missing: true,
         },
+        option @ FieldType::Option { .. } => option,
         inner => FieldType::Option {
             inner: Box::new(inner),
         },

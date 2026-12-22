@@ -1290,13 +1290,7 @@ impl Read {
             },
             Kind::Text | Kind::Infer | Kind::Smart => FieldType::Character(Default::default()),
         };
-        if any_missing(cells) {
-            FieldType::Option {
-                inner: Box::new(base),
-            }
-        } else {
-            base
-        }
+        rtemis_r8::ir::build::with_na(base, any_missing(cells))
     }
 }
 

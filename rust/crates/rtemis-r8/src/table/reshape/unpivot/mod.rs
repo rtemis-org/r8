@@ -549,10 +549,8 @@ fn unread_refusal(e: KeysNotRead) -> UnpivotRefusal {
 /// The type `t` of a column of the kind `kind` in the form that admits no
 /// missing cell; `None` for the default of the kind stands for its type.
 fn required(t: Option<FieldType>, kind: ColumnKind) -> Option<FieldType> {
-    t.or_else(|| kind.default_type()).map(|t| match t {
-        FieldType::Option { inner } => *inner,
-        other => other,
-    })
+    t.or_else(|| kind.default_type())
+        .map(|t| t.split_missing().0.into_owned())
 }
 
 /// The type `t` without its option.

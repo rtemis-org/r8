@@ -64,15 +64,13 @@
           {
             "name": "stage",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "factor",
-                "levels": [
-                  "I",
-                  "II",
-                  "III"
-                ]
-              }
+              "kind": "factor",
+              "levels": [
+                "I",
+                "II",
+                "III"
+              ],
+              "missing": true
             },
             "description": ""
           },
