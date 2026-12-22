@@ -2372,10 +2372,11 @@ fn run_check(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         Some(rules) => {
             let rules: Vec<RuleDef> =
                 need!(serde_json::from_value(rules.clone()), "`options.rules`");
-            check_rules(table, &rules, docs, 10)
+            check_rules(table, Some(&[]), &rules, docs, 10)
         }
         None => check_table(
             table,
+            Some(&[]),
             &|_| None,
             &def.columns,
             def.open,

@@ -7,10 +7,10 @@ mod common;
 
 use rtemis_r8::access::Json;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
-use rtemis_r8::ir::{FieldType, IrDocument, Literal, LiteralRef, TypeDef, check_document};
+use rtemis_r8::ir::{FieldType, IrDocument, Literal, LiteralRef, RuleDef, TypeDef, check_document};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
-use rtemis_r8::report::{Texts, check_table};
+use rtemis_r8::report::{Texts, check_rules, check_table};
 use rtemis_r8::rules::{NoLookup, Shown};
 use rtemis_r8::validate::{Options, RuleCache, ValueError, check_field_access, validate};
 use serde_json::{Value, json};
@@ -281,6 +281,7 @@ fn texts(kind: &str, x: &Value, doc: &IrDocument) -> Vec<String> {
     if let TypeDef::Table(t) = &doc.types[0]
         && let Ok((_, lines)) = check_table(
             Json::new(&v),
+            Some(&[]),
             &|_| None,
             &t.columns,
             t.open,
@@ -435,5 +436,46 @@ fn a_rule_withholds_what_it_computes_of_a_nested_sensitive_field() {
         assert_eq!(d.operands.len(), 1, "{rule}");
         assert_eq!(d.operands[0].1 == Shown::Sensitive, *sensitive, "{rule}");
         assert!(!format!("{e:?}").contains("SECRET"), "{e:?}");
+    }
+}
+
+/// A table held against rules alone, or against another type, withholds the
+/// columns that its own type marks, whose declaration the report takes apart;
+/// every column where that declaration is not found; and none of a table of no
+/// type.
+#[test]
+fn a_report_withholds_the_columns_that_the_tables_own_type_marks() {
+    let doc = document();
+    let Some(TypeDef::Table(own)) = doc.types.get(1) else {
+        unreachable!("the second type is a table");
+    };
+    let mut other = own.columns.to_vec();
+    other[0].field.sensitive = false;
+    let rules: Vec<RuleDef> = serde_json::from_value(json!([
+        {"invariant": {"<": [{"nchar": [{"val": ["token"]}]}, 3]}},
+        {"invariant": {"<": [{"val": ["n"]}, 3]}}
+    ]))
+    .unwrap();
+    let v = json!({
+        "$length": 1, "token": ["SECRET-5"], "n": [77.0],
+        "$columns": {"token": {"kind": "character"}, "n": {"kind": "double"}}
+    });
+    for (own, token, n) in [
+        (Some(&own.columns[..]), false, true),
+        (None, false, false),
+        (Some(&[][..]), true, true),
+    ] {
+        let x = Json::new(&v);
+        let (_, alone) = check_rules(x, own, &rules, &doc, 9).unwrap();
+        let (_, typed) = check_table(x, own, &|_| None, &other, true, &rules, &doc, 9).unwrap();
+        for lines in [alone, typed] {
+            let texts = Texts::of(&lines, &rules, &other, &RSyntax);
+            let all = format!("{lines:?} {texts:?}");
+            // The value and the number of its characters.
+            for mark in ["SECRET-5", "nchar(token) = 8"] {
+                assert_eq!(all.contains(mark), token, "{mark}: {all}");
+            }
+            assert_eq!(all.contains("n = 77"), n, "{all}");
+        }
     }
 }

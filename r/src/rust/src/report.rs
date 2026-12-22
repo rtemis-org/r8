@@ -8,6 +8,7 @@ use extendr_api::{Error, Result, SEXP};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::tables::{Altered, Internal, ObjectAltered};
 use rtemis_r8::ir::{ColumnDef, FieldType, RuleDef, TypeDef};
+use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::report::{Line, ProblemText, Texts, check_rules, check_table};
 use rtemis_r8::rules::TypeLookup;
@@ -71,6 +72,22 @@ fn report_to_list(rows: u64, lines: &[Line], rules: &[RuleDef], columns: &[Colum
     list!(rows = rows as f64, lines = lines, problems = problems).into()
 }
 
+/// `(value, lookup) -> columns`: the declared columns of the type of an R8 table,
+/// whose `sensitive` ones a report withholds; `None` where the value is of
+/// another declaration than the registered one.
+/// spec: R8/class-system#validation-messages
+fn own_columns(x: SEXP, lookup: &dyn TypeLookup) -> Option<&[ColumnDef]> {
+    let id = crate::value::id(x)?;
+    if !crate::value::current(id) && !crate::value::is_unchecked(x) {
+        return None;
+    }
+    let q = QualifiedName::parse(&crate::value::type_name_of(id)?).ok()?;
+    match lookup.find(&q)? {
+        TypeDef::Table(t) => Some(&t.columns[..]),
+        _ => None,
+    }
+}
+
 /// The refusal of `type` of a check, which is no type of a table.
 fn not_table_type(ty: SEXP) -> Robj {
     crate::table::refusal(
@@ -102,10 +119,11 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
         let docs = registry().snapshot();
         let lookup: &dyn TypeLookup = &*docs;
         // A value's units are those of its columns.
-        let view = if is_null(unsafe { value.get() }) {
-            RView::Draft(xs, "", None)
+        let (view, own) = if is_null(unsafe { value.get() }) {
+            (RView::Draft(xs, "", None), Some(&[][..]))
         } else {
-            RView::Whole(unsafe { value.get() })
+            let x = unsafe { value.get() };
+            (RView::Whole(x), own_columns(x, lookup))
         };
         let given = match crate::reader::rules(unsafe { rules.get() }, "/rules") {
             Ok(r) => r,
@@ -121,12 +139,12 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
             }
         };
         let done = if is_null(unsafe { r#type.get() }) {
-            check_rules(view, &given, lookup, limit)
+            check_rules(view, own, &given, lookup, limit)
                 .map(|(rows, lines)| report_to_list(rows, &lines, &given, &[]))
         } else {
             let ty = crate::fieldtype::field_type(unsafe { r#type.get() })
                 .map_err(|e| fail(e.to_string()))?;
-            let (columns, open, own) = match &ty {
+            let (columns, open, declared) = match &ty {
                 FieldType::Table {
                     columns,
                     open,
@@ -138,10 +156,10 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
                 },
                 _ => return Ok(not_table_type(unsafe { r#type.get() })),
             };
-            let all: Vec<_> = own.into_iter().chain(given).collect();
+            let all: Vec<_> = declared.into_iter().chain(given).collect();
             let units = crate::table::units_of(unsafe { value.get() });
             let unit_of = |name: &str| units.get(name).cloned();
-            check_table(view, &unit_of, &columns, open, &all, lookup, limit)
+            check_table(view, own, &unit_of, &columns, open, &all, lookup, limit)
                 .map(|(rows, lines)| report_to_list(rows, &lines, &all, &columns))
         };
         match done {

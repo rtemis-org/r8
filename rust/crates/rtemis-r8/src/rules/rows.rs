@@ -317,6 +317,15 @@ impl RowRule {
         self.rows.cells.iter().map(|c| &*c.name)
     }
 
+    /// Withholds the cells of the columns whose names `sensitive` holds for, and
+    /// what the rule computes of them, beside those of its scope's `sensitive`
+    /// columns.
+    pub(crate) fn withhold(&mut self, sensitive: impl Fn(&str) -> bool) {
+        for c in &mut self.rows.cells {
+            c.sensitive |= sensitive(&c.name);
+        }
+    }
+
     /// Counts the rows of `0..rows` by what the rule is in them, and gives the
     /// first `limit` rows that fail, with the values it reads there. A rule
     /// that reads whole columns only is read once, for the table.

@@ -195,6 +195,15 @@ test_that("a sensitive field's or column's value is withheld on every path", {
   })
   withheld(r8set(tb, list(key = c("k-1", "SECRET-7"))))
   withheld(r8convert(data.frame(key = c("k-1", "SECRET-8")), Tb))
+  # A report of rules alone withholds the cells and what a rule computes of them.
+  short <- list(rule(nchar(key) < 2))
+  found <- r8check(tb, rules = short)$problems$found
+  expect_identical(
+    found,
+    rep("key = <sensitive>, nchar(key) = <sensitive>", 2L)
+  )
+  found <- r8check(data.frame(key = "k-1"), rules = short)$problems$found
+  expect_identical(found, "key = \"k-1\", nchar(key) = 3")
 })
 
 test_that("a long string is cut in a message", {

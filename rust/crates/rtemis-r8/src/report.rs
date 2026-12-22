@@ -300,10 +300,25 @@ fn value_message(e: &ValueError, s: &dyn Syntax) -> String {
     }
 }
 
+/// `(own, column) -> bool`: whether a report withholds the cells of the column of
+/// the name: `own` holds the declared columns of the type that the table is a
+/// value of, none for a table of no type, and is `None` where that type's
+/// declaration is not found, so that every column is withheld.
+/// spec: R8/class-system#validation-messages
+fn withheld(own: Option<&[ColumnDef]>, column: &str) -> bool {
+    own.is_none_or(|own| {
+        own.iter()
+            .any(|c| c.field.sensitive && c.field.name.as_str() == column)
+    })
+}
+
 /// The rows of `table` held against `rules`, with at most `limit` problems for
-/// each: the number of rows, and a line for each rule.
+/// each: the number of rows, and a line for each rule. The cells of the columns
+/// that the table's own type marks `sensitive`, `own`, are withheld
+/// (`withheld()`).
 pub fn check_rules<'a, A: Access<'a>>(
     table: A,
+    own: Option<&[ColumnDef]>,
     rules: &[RuleDef],
     lookup: &dyn TypeLookup,
     limit: usize,
@@ -316,7 +331,7 @@ pub fn check_rules<'a, A: Access<'a>>(
         .enumerate()
         .map(|(i, r)| {
             let rule = RowRule::report(r, &held, lookup);
-            rule_line(i, rule, table, t.rows, limit)
+            rule_line(i, rule, table, own, t.rows, limit)
         })
         .collect();
     Ok((t.rows, lines))
@@ -327,9 +342,15 @@ pub fn check_rules<'a, A: Access<'a>>(
 /// a line for each declared column, for each column that the type does not admit,
 /// and for each rule. `unit_of` gives the unit of a column of `table` by its
 /// name, which is held against the declared one
-/// ([`crate::metadata::unit_problem`]).
+/// ([`crate::metadata::unit_problem`]). The cells of the columns that `columns` or
+/// the table's own type, `own`, marks `sensitive` are withheld (`withheld()`).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the parts of a table type and of its value, which a host holds apart"
+)]
 pub fn check_table<'a, A: Access<'a>, C: Column>(
     table: A,
+    own: Option<&[ColumnDef]>,
     unit_of: &dyn Fn(&str) -> Option<String>,
     columns: &[C],
     open: bool,
@@ -385,7 +406,7 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
                     &mut cache,
                     limit,
                     Options {
-                        sensitive: f.sensitive,
+                        sensitive: f.sensitive || withheld(own, name),
                         ..Options::default()
                     },
                 );
@@ -468,7 +489,7 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
                 None => Ok(rule),
             }
         });
-        lines.push(rule_line(i, rule, table, t.rows, limit));
+        lines.push(rule_line(i, rule, table, own, t.rows, limit));
     }
     Ok((t.rows, lines))
 }
@@ -477,6 +498,7 @@ fn rule_line<'a, A: Access<'a>>(
     index: usize,
     rule: Result<RowRule, Vec<RuleError>>,
     table: A,
+    own: Option<&[ColumnDef]>,
     rows: u64,
     limit: usize,
 ) -> Line {
@@ -487,7 +509,10 @@ fn rule_line<'a, A: Access<'a>>(
         kind: Kind::Unread(errors),
     };
     let rule = match rule {
-        Ok(rule) => rule,
+        Ok(mut rule) => {
+            rule.withhold(|column| withheld(own, column));
+            rule
+        }
         Err(errors) => {
             line.problems.push(unread(errors));
             return line;
@@ -905,6 +930,7 @@ mod text_tests {
         let table = table();
         let (_, found) = check_table(
             Json::new(&table),
+            Some(&[]),
             &|_| None,
             &t.columns,
             true,
@@ -969,7 +995,8 @@ mod text_tests {
     fn a_report_of_rules_has_a_line_for_each_rule() {
         let t = visits();
         let table = table();
-        let (_, found) = check_rules(Json::new(&table), &t.rules, &NoLookup, 10).unwrap();
+        let (_, found) =
+            check_rules(Json::new(&table), Some(&[]), &t.rules, &NoLookup, 10).unwrap();
         let r = Texts::of::<ColumnDef>(&found, &t.rules, &[], &RSyntax);
         assert_eq!(
             lines(&r),
