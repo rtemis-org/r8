@@ -4509,13 +4509,8 @@ fn r8_plan_text(nodes: Robj, form: &str) -> Result<Robj> {
     }
 }
 
-/// The lines of the text of a plan, as `format()` gives them: the header with
-/// the plan's headline `headline`, which is the first node's; a line for each
-/// stage with its engine and its text, the engines aligned, in the plan's order;
-/// the line that names the functions whose bodies in R run on R's thread, with
-/// the call that writes the signature of a body in Rust; and, for a plan that
-/// calls a function, the line of what a plan does not state. The stages' IDs
-/// are the plan's nodes' (`as.data.frame()`).
+/// The lines of the text of a plan, as `format()` gives them
+/// (`rtemis_r8::plan::lines()`).
 ///
 /// @param nodes List: The nodes of the plan.
 /// @param headline Character: The plan's headline.
@@ -4527,45 +4522,7 @@ fn r8_plan_lines(nodes: Robj, headline: &str) -> Result<Vec<String>> {
     let plan = rtemis_r8::plan::Plan {
         nodes: crate::irde::from_r(unsafe { nodes.get() }).map_err(|e| Error::Other(e.0))?,
     };
-    let texts = rtemis_r8::plan::stage_texts(&plan);
-    let stages = &plan.nodes[plan.nodes.len().min(1)..];
-    let engine = |n: &rtemis_r8::plan::Node| match n.meta.engine.as_deref() {
-        Some("rust") => "Rust",
-        Some(_) => "R",
-        None => "NA",
-    };
-    let engine_width = stages.iter().map(|n| engine(n).len()).max().unwrap_or(0);
-    let mut lines = vec![format!("<r8 plan> {headline}")];
-    for (n, text) in stages.iter().zip(&texts) {
-        lines.push(format!("  {:<engine_width$}  {text}", engine(n)));
-    }
-    let calls = |n: &rtemis_r8::plan::Node| n.kind.strip_prefix("r8.").unwrap_or(&n.kind) == "call";
-    let mut in_r: Vec<&str> = Vec::new();
-    for n in stages.iter().filter(|n| calls(n)) {
-        if n.meta.language.as_deref() == Some("r")
-            && let Some(f) = n.meta.function.as_deref()
-            && !in_r.contains(&f)
-        {
-            in_r.push(f);
-        }
-    }
-    if !in_r.is_empty() {
-        let calls: Vec<String> = in_r
-            .iter()
-            .map(|f| format!("r8rust_signature({})", f.rsplit("::").next().unwrap_or(f)))
-            .collect();
-        lines.push(format!(
-            "  A body in R runs on R's thread; {} writes the signature of its body in Rust.",
-            calls.join(", ")
-        ));
-    }
-    if stages.iter().any(calls) {
-        lines.push(
-            "  The plan does not state what a body in R does inside, or whether a body in Rust calls R."
-                .to_string(),
-        );
-    }
-    Ok(lines)
+    Ok(rtemis_r8::plan::lines(&plan, headline, &RSyntax))
 }
 
 /// The SHA-256 of a text's UTF-8 bytes, for the identity of a body of R code.

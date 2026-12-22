@@ -15,9 +15,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::diagnostic::call::{call, short_name, variable};
 use crate::ir::Logic;
 use crate::message::{Body, Path, Place, Size, pluralize, start_text};
 use crate::name::QualifiedName;
+use crate::problem::Syntax;
 use crate::rules::TypeLookup;
 use crate::rules::calc::Planned;
 
@@ -711,6 +713,59 @@ pub fn stage_texts(plan: &Plan) -> Vec<String> {
     plan.nodes.iter().skip(1).map(stage_text).collect()
 }
 
+/// `(plan, headline, syntax) -> lines`: the print of a plan: the header with
+/// `headline`, the plan's [`headline()`]; a line for each stage with its
+/// engine and its text, the engines aligned, in the plan's order; the line
+/// that names the functions whose bodies in the host's language run on the
+/// host's thread, with the call that writes the signature of a body in Rust;
+/// and, for a plan that calls a function, the line of what a plan does not
+/// state. The stages' IDs are the nodes' ([`Node::node_id`]).
+pub fn lines(plan: &Plan, headline: &str, s: &dyn Syntax) -> Vec<String> {
+    let host = s.host();
+    let stages = &plan.nodes[plan.nodes.len().min(1)..];
+    let engine = |n: &Node| match n.meta.engine.as_deref() {
+        Some("rust") => "Rust",
+        Some(_) => host,
+        None => s.missing_value(),
+    };
+    let engine_width = stages.iter().map(|n| engine(n).len()).max().unwrap_or(0);
+    let mut lines = vec![format!("<r8 plan> {headline}")];
+    for n in stages {
+        lines.push(format!("  {:<engine_width$}  {}", engine(n), stage_text(n)));
+    }
+    let calls = |n: &&Node| n.kind.strip_prefix("r8.").unwrap_or(&n.kind) == "call";
+    let mut in_host: Vec<&str> = Vec::new();
+    for n in stages.iter().filter(calls) {
+        if n.meta.language.as_deref().is_some_and(|l| l != "rust")
+            && let Some(f) = n.meta.function.as_deref()
+            && !in_host.contains(&f)
+        {
+            in_host.push(f);
+        }
+    }
+    if !in_host.is_empty() {
+        let signatures: Vec<String> = in_host
+            .iter()
+            .map(|f| {
+                s.call(&call(
+                    "R8::rust_signature",
+                    &[("", variable(short_name(f)))],
+                ))
+            })
+            .collect();
+        lines.push(format!(
+            "  A body in {host} runs on {host}'s thread; {} writes the signature of its body in Rust.",
+            signatures.join(", ")
+        ));
+    }
+    if stages.iter().any(|n| calls(&n)) {
+        lines.push(format!(
+            "  The plan does not state what a body in {host} does inside, or whether a body in Rust calls {host}."
+        ));
+    }
+    lines
+}
+
 /// The text of a stage in a flowchart: its kind, its label, and its count.
 fn stage_text(n: &Node) -> String {
     let short = n.kind.strip_prefix("r8.").unwrap_or(&n.kind);
@@ -866,6 +921,43 @@ mod tests {
             text.contains("s4[\"call pkgr::spread: #quot;sbp#quot;, 3 calls (Rust)\"]:::failed\n")
         );
         assert!(text.contains("s5[\"assemble (R)\"]:::pending\n"));
+    }
+
+    /// The print aligns the engines, names each function with a body in the
+    /// host's language once, and states what a plan with a call leaves out.
+    #[test]
+    fn a_plan_prints_its_stages_and_the_bodies_of_the_host() {
+        use crate::problem::r::RSyntax;
+        let mut p = plan();
+        let unstated = "  The plan does not state what a body in R does inside, or whether a body in Rust calls R.";
+        assert_eq!(
+            lines(&p, "H", &RSyntax),
+            [
+                "<r8 plan> H",
+                "  R     check",
+                "  Rust  compile",
+                "  Rust  call pkgr::spread: \"sbp\", 3 calls",
+                "  R     assemble",
+                unstated,
+            ]
+        );
+        p.nodes[3].meta.language = Some("r".into());
+        p.nodes[3].meta.function = Some("pkgr::spread".into());
+        p.nodes[2].meta.engine = None;
+        p.nodes.push(p.nodes[3].clone());
+        let text = lines(&p, "H", &RSyntax);
+        assert_eq!(text[2], "  NA    compile");
+        assert_eq!(
+            text[text.len() - 2..],
+            [
+                "  A body in R runs on R's thread; r8rust_signature(spread) writes the signature of its body in Rust.",
+                unstated,
+            ]
+        );
+        p.nodes.truncate(3);
+        assert_eq!(lines(&p, "H", &RSyntax).len(), 3);
+        p.nodes.clear();
+        assert_eq!(lines(&p, "H", &RSyntax), ["<r8 plan> H"]);
     }
 
     #[test]
