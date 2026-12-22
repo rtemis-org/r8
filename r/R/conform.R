@@ -25,13 +25,11 @@ has_unique_names <- function(x) {
 #' Makes the changes of an R object that keep every value, which a call that
 #' names its type makes without a message: an `Rle` expanded, a `POSIXlt` read
 #' as a `POSIXct`, and the step that the core gives for the field's type
-#' (`r8_conform_fields()`): a character vector read as a factor of the declared
-#' levels, each element of a list conformed, and a struct constructed from a
-#' list whose members each have a name of their own. A text outside the
-#' declared levels becomes a level after them, which construction refuses as
-#' `not_a_level`, naming the text. Every other form, its attributes included,
-#' reaches construction as given, which decides each change and each refusal
-#' under the permissions of the call.
+#' (`r8_conform_fields()`): each element of a list conformed, and a struct
+#' constructed from a list whose members each have a name of their own. Every
+#' other form, texts given for a factor and attributes included, reaches
+#' construction as given, which decides each change and each refusal under the
+#' permissions of the call.
 #'
 #' @param x The value.
 #' @param step Optional list: The step of the field's type, or `NULL` for a
@@ -57,17 +55,6 @@ conform_value <- function(x, step, known) {
   }
   switch(
     step[["kind"]],
-    # Texts with attributes, such as names, a label, or `dim`, reach
-    # construction, which refuses or removes them.
-    factor = if (is.character(x) && is.null(attributes(x))) {
-      declared <- step[["levels"]]
-      texts <- unique(x[!is.na(x)])
-      x <- factor(
-        x,
-        levels = c(declared, setdiff(texts, declared)),
-        ordered = step[["ordered"]]
-      )
-    },
     elements = if (is.list(x)) {
       x[] <- lapply(x, conform_value, step = step[["step"]], known = known)
     },

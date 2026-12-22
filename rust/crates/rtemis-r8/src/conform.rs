@@ -17,20 +17,9 @@ use crate::rules::TypeLookup;
 /// the form that it names, and passes a value of another form as given.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConformStep<'d> {
-    /// The value reaches construction as given.
+    /// The value reaches construction as given, a vector of texts for a factor
+    /// included, which construction reads as cells of the declared levels.
     AsGiven,
-    /// A vector of texts becomes a categorical vector of `levels`, in their
-    /// order, with the declared `ordered` flag. A text outside `levels` stays
-    /// in the value, as a level after the declared ones, so that construction
-    /// refuses it by name (`not_a_level`). A host type that turns such a text
-    /// into a missing value, as `pandas.Categorical` does, takes the extended
-    /// levels.
-    Factor {
-        /// The declared levels, in order.
-        levels: &'d [Box<str>],
-        /// An ordered factor.
-        ordered: bool,
-    },
     /// Each element of a list takes the step.
     Elements(Box<ConformStep<'d>>),
     /// A list whose members each have a name of their own becomes a value of
@@ -47,12 +36,6 @@ pub enum ConformStep<'d> {
 pub fn conform_step<'d>(ty: &'d FieldType, types: &dyn TypeLookup) -> ConformStep<'d> {
     match ty {
         FieldType::Option { inner } => conform_step(inner, types),
-        FieldType::Factor {
-            levels, ordered, ..
-        } => ConformStep::Factor {
-            levels,
-            ordered: *ordered,
-        },
         FieldType::Vec { element, .. } => {
             ConformStep::Elements(Box::new(conform_step(element, types)))
         }
@@ -118,8 +101,7 @@ mod tests {
     }
 
     /// Each field's step follows its type; a struct that holds itself names
-    /// itself, and an absent type, an enum, a map, and an open factor are as
-    /// given.
+    /// itself, and an absent type, an enum, a map, and a factor are as given.
     #[test]
     fn each_field_takes_the_step_of_its_type() {
         let set = set();
@@ -128,21 +110,16 @@ mod tests {
         let found: Vec<(&str, ConformStep)> = (fields.into_iter())
             .map(|(n, step)| (n.as_str(), step))
             .collect();
-        let levels: [Box<str>; 2] = ["lo".into(), "hi".into()];
-        let factor = || ConformStep::Factor {
-            levels: &levels,
-            ordered: true,
-        };
         let itself = || ConformStep::Struct(&node);
         assert_eq!(
             found,
             [
                 ("x", ConformStep::AsGiven),
-                ("level", factor()),
+                ("level", ConformStep::AsGiven),
                 ("open", ConformStep::AsGiven),
                 ("below", itself()),
                 ("all", ConformStep::Elements(Box::new(itself()))),
-                ("levels", ConformStep::Elements(Box::new(factor()))),
+                ("levels", ConformStep::Elements(Box::new(ConformStep::AsGiven))),
                 ("map", ConformStep::AsGiven),
                 ("far", ConformStep::AsGiven),
                 ("color", ConformStep::AsGiven),

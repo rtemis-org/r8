@@ -1165,15 +1165,11 @@ fn r8_type_ir(name: crate::utf8::Utf8) -> Result<Robj> {
 
 /// A step of `r8conform()` as R applies it (`rtemis_r8::conform::ConformStep`):
 /// `NULL` for a value taken as given, and otherwise a list of `kind` and its
-/// members: `"factor"` with `levels` and `ordered`, `"elements"` with `step`,
-/// the step of each element, and `"struct"` with `name`.
+/// members: `"elements"` with `step`, the step of each element, and `"struct"`
+/// with `name`.
 fn conform_step_to_r(step: &ConformStep) -> Robj {
     match step {
         ConformStep::AsGiven => Robj::from(()),
-        ConformStep::Factor { levels, ordered } => {
-            let levels: Vec<&str> = levels.iter().map(|l| &**l).collect();
-            list!(kind = "factor", levels = levels, ordered = *ordered).into()
-        }
         ConformStep::Elements(of) => list!(kind = "elements", step = conform_step_to_r(of)).into(),
         ConformStep::Struct(name) => list!(kind = "struct", name = name.to_string()).into(),
     }
@@ -1185,8 +1181,8 @@ fn conform_step_to_r(step: &ConformStep) -> Robj {
 ///
 /// @param name Character: The struct's qualified name.
 /// @return Named list: By field, in order, `NULL` for a value taken as given,
-///   or a list of `kind` (`"factor"`, `"elements"`, or `"struct"`) and the
-///   members of the step; or for a type that the registry does not hold, the
+///   or a list of `kind` (`"elements"` or `"struct"`) and the members of the
+///   step; or for a type that the registry does not hold, the
 ///   refusal `unknown_type` of class `r8_refused` (`unknown_type()`).
 /// @keywords internal
 /// @noRd
