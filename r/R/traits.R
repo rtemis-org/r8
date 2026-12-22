@@ -6,6 +6,10 @@
 # a trait looks up the impl for the qualified type of its first argument.
 .r8_impls <- new.env(parent = emptyenv())
 
+# The default implementations of the methods of traits, by `"Trait|method"`,
+# each stamped with its provider, whose type is `""`.
+.r8_defaults <- new.env(parent = emptyenv())
+
 # The methods that implement() declares for an R8 type of an S3 generic of
 # another package, which has no trait, by `"package::generic|type"`, each
 # stamped with its provider: the generic's qualified name, its name, and the
@@ -751,8 +755,7 @@ cache_impl <- function(key, args, impl) {
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param method Character: The method name.
-#' @param key Character: The key of the positions (`tuple_key()`), or `""` for
-#'   the trait's default implementation.
+#' @param key Character: The key of the positions (`tuple_key()`).
 #'
 #' @return Character.
 #'
@@ -768,8 +771,7 @@ impl_slot <- function(trait_name, method, key) {
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param method Character: The method name.
-#' @param type Character: The qualified type name, a class, or `""` for the
-#'   trait's default implementation.
+#' @param type Character: The key of the impl's positions (`tuple_key()`).
 #' @param fn Function: The impl.
 #'
 #' @return `NULL`, invisibly.
@@ -780,9 +782,7 @@ put_impl <- function(trait_name, method, type, fn) {
   # The provider, which r8next_impl() reads from the running impl.
   attr(fn, "r8_provider") <- c(trait_name, method, type)
   assign(impl_slot(trait_name, method, type), fn, envir = .r8_impls)
-  if (nzchar(type)) {
-    mark_impl(trait_name, type)
-  }
+  mark_impl(trait_name, type)
   drop_dispatch(trait_name, method)
   invisible(NULL)
 } # /R8::put_impl
@@ -797,8 +797,7 @@ put_impl <- function(trait_name, method, type, fn) {
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param method Character: The method name.
-#' @param type Character: The key of the impl's positions (`tuple_key()`), or
-#'   `""` for the trait's default implementation.
+#' @param type Character: The key of the impl's positions (`tuple_key()`).
 #'
 #' @return `NULL`, invisibly.
 #'
@@ -814,6 +813,64 @@ drop_impl <- function(trait_name, method, type) {
 } # /R8::drop_impl
 
 
+# %% method_key ----
+#' The name of a trait's method in R's tables
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method name.
+#'
+#' @return Character: `"Trait|method"`.
+#'
+#' @keywords internal
+#' @noRd
+method_key <- function(trait_name, method) {
+  paste(trait_name, method, sep = "|")
+} # /R8::method_key
+
+
+# %% put_default ----
+#' Record a trait's default implementation of a method
+#'
+#' Drops the method's cached dispatch. The function carries its provider, as an
+#' impl's does (`put_impl()`), with no type.
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method name.
+#' @param fn Optional Function: The default implementation; `NULL` for a
+#'   method without one, which removes that of an earlier declaration.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+put_default <- function(trait_name, method, fn) {
+  key <- method_key(trait_name, method)
+  if (!is.null(fn)) {
+    attr(fn, "r8_provider") <- c(trait_name, method, "")
+    assign(key, fn, envir = .r8_defaults)
+  } else if (exists(key, envir = .r8_defaults, inherits = FALSE)) {
+    rm(list = key, envir = .r8_defaults)
+  }
+  drop_dispatch(trait_name, method)
+  invisible(NULL)
+} # /R8::put_default
+
+
+# %% default_impl ----
+#' A trait's default implementation of a method
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method name.
+#'
+#' @return The function, or `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+default_impl <- function(trait_name, method) {
+  .r8_defaults[[method_key(trait_name, method)]]
+} # /R8::default_impl
+
+
 # %% drop_dispatch ----
 #' Drop a method's cached dispatch
 #'
@@ -825,7 +882,7 @@ drop_impl <- function(trait_name, method, type) {
 #' @keywords internal
 #' @noRd
 drop_dispatch <- function(trait_name, method) {
-  key <- paste(trait_name, method, sep = "|")
+  key <- method_key(trait_name, method)
   if (exists(key, envir = .r8_dispatch, inherits = FALSE)) {
     rm(list = key, envir = .r8_dispatch)
   }
@@ -1412,13 +1469,7 @@ register_trait <- function(trait, namespace) {
   }
   assign(t[["name"]], trait, envir = .r8_traits)
   for (m in names(t[["generics"]])) {
-    default <- t[["defaults"]][[m]]
-    if (is.null(default)) {
-      # An earlier declaration of the trait may have given one.
-      drop_impl(t[["name"]], m, "")
-    } else {
-      set_impl(t[["name"]], m, "", default)
-    }
+    put_default(t[["name"]], m, t[["defaults"]][[m]])
     if (!inherits(t[["generics"]][[m]], "r8_generic")) {
       # The S3 methods of the classes whose impls omit the method follow the
       # trait's declaration.
@@ -1912,7 +1963,7 @@ register_impl <- function(entry) {
 omit_method <- function(t, m, key) {
   drop_impl(t[["name"]], m, key)
   if (!inherits(t[["generics"]][[m]], "r8_generic")) {
-    default <- .r8_impls[[impl_slot(t[["name"]], m, "")]]
+    default <- default_impl(t[["name"]], m)
     register_class_method(t, m, key, default %||% missing_method(t, m))
   }
   invisible(NULL)

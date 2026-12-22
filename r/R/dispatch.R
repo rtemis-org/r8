@@ -814,13 +814,13 @@ select_tuple <- function(trait_name, method, args, above = NULL) {
     key <- if (length(r) == 1L) r else tuple_key(r)
     return(
       .r8_impls[[paste(trait_name, method, key, sep = "|")]] %||%
-        .r8_impls[[paste(trait_name, method, "", sep = "|")]]
+        default_impl(trait_name, method)
     )
   }
   if (is.null(r)) {
     return(
       if (!is.null(above) && nzchar(above)) {
-        .r8_impls[[paste(trait_name, method, "", sep = "|")]]
+        default_impl(trait_name, method)
       }
     )
   }

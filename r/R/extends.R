@@ -377,5 +377,5 @@ chosen_impl <- function(trait_name, method, dispatch, values, chosen) {
     return(.r8_s3_impls[[slot]])
   }
   .r8_impls[[paste(trait_name, method, key, sep = "|")]] %||%
-    .r8_impls[[paste(trait_name, method, "", sep = "|")]]
+    default_impl(trait_name, method)
 } # /R8::chosen_impl
