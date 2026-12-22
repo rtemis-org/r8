@@ -29,6 +29,8 @@ d <- data.frame(
   stringsAsFactors = FALSE
 )
 commit <- meta$build$commit %||% meta$label
+# The package R8.io, where the run read and wrote Parquet through it.
+parquet_by <- if (is.null(meta$packages[["R8.io"]])) "" else paste0(" and, for Parquet, R8.io ", meta$packages[["R8.io"]])
 # The median of a measurement, `NA` where the run holds none.
 m <- function(data, system, operation, metric = "wall") {
   v <- d$value[d$data == data & d$system == system & d$operation == operation & d$metric == metric]
@@ -103,7 +105,7 @@ ratio <- function(a, b) sprintf("%.0f", b / a)
 
 ## Summary
 
-This chapter measures R8's own file of a table, `.r8d`, written by `r8write()` and read by `r8read()`, beside R's `saveRDS()` and `readRDS()`, R8's `r8write_rds()` and `r8read_rds()`, and Parquet through `r8write_table()` and `r8read_table()`: the time of a write, of a read, and of a read of 30 columns, and the size of each file. The measurements come from one run of the benchmark of files in the r8 repository, [`bench/files/`](https://github.com/rtemis-org/r8/tree/`r commit`/bench/files), of R8 `r meta$packages$R8`, built from that commit: `r meta$cpu`, `r meta$platform`; `r meta$r`, rustc `r meta$build$rustc`. The numbers describe that machine; `just bench-files` reproduces them on another.
+This chapter measures R8's own file of a table, `.r8d`, written by `r8write()` and read by `r8read()`, beside R's `saveRDS()` and `readRDS()`, R8's `r8write_rds()` and `r8read_rds()`, and Parquet through `r8write_table()` and `r8read_table()`: the time of a write, of a read, and of a read of 30 columns, and the size of each file. The measurements come from one run of the benchmark of files in the r8 repository, [`bench/files/`](https://github.com/rtemis-org/r8/tree/`r commit`/bench/files), of R8 `r meta$packages$R8``r parquet_by`, built from that commit: `r meta$cpu`, `r meta$platform`; `r meta$r`, rustc `r meta$build$rustc`. The numbers describe that machine; `just bench-files` reproduces them on another.
 
 The tables below give, for each table of `r rows_text` rows and `r columns_text` columns and each system, the median time of a write, of a read of the whole file, and of a read of 30 columns; the size of the file; and the most memory of R's heap during a read beyond its use at the read's start. Lower is less time or less memory. @fig-files shows them by table.
 
