@@ -1706,12 +1706,12 @@ r8_r_function_names <- function(qualified) .Call(wrap__r8_r_function_names, qual
 #' @noRd
 r8_word_namespace <- function(word) .Call(wrap__r8_word_namespace, word)
 
-#' The line of a message, `<timestamp> <text> [<caller>]`, the caller named as
+#' The text of a message, `<timestamp> <text> [<caller>]`, the caller named as
 #' R names it: `[r8map]` for `R8::map`; plain, or in ANSI with `theme` and
 #' `depth` (`message_style()`), by the roles of `rtemis_r8::message::line_text()`.
 #'
 #' @param timestamp Character: The time, as `"%Y-%m-%d %H:%M:%S"` writes it.
-#' @param text Character: The message.
+#' @param text Character: The lines of the message.
 #' @param caller Character: The qualified name of the function that writes
 #'   it, such as `"R8::map"`, or `""`.
 #' @param style List or `NULL`: `theme`, a theme table or `NULL` for R8's

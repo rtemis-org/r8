@@ -28,8 +28,16 @@ refused, naming the parameter to use.}
 
 \item{description}{Character: What the column holds.}
 
-\item{sensitive}{Logical: Mask the values in printing, events, errors,
-and differences.}
+\item{sensitive}{Logical: Withhold the value in prints, in messages, and in
+the problems of a refusal or a report, which show \verb{<sensitive>} in its
+place. The value itself stays readable: \code{x$name}, \code{r8to_json()}, and a file
+give it.
+The mark belongs to the column of this type, and a result of the type keeps
+it: that of a filter, a sort, a selection of rows, and a selection of
+columns that holds every required one. A \link{Raven} holds no mark, so that its
+cells print: the result of a selection of columns that lacks a required
+one, of an aggregate, of \code{r8to_raven()}, and of a join, except one that
+keeps the type of its \code{x} (\code{\link[=r8join]{r8join()}}).}
 
 \item{unit}{Optional Character: A unit code, by convention UCUM, such as
 \code{"mg"}; \code{NULL} for no unit.}

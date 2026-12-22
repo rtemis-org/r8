@@ -48,7 +48,7 @@ columns, or column types that neither its vectors nor the field state is
 refused (\code{table_field_metadata}), and so is a value of a table type that
 \code{\link[=new_table_type]{new_table_type()}} declares (\code{table_field_type}); \code{\link[=r8to_data_frame]{r8to_data_frame()}} gives
 its columns. A document's table field holds no \code{"$rules"} (\code{table_form}).
-A field of \code{type_option(host_class("data.table"))} holds the object as
+A field of \code{optional(host_class("data.table"))} holds the object as
 given, unchecked (\code{\link[=host_class]{host_class()}}).
 }
 \examples{

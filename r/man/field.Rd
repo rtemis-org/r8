@@ -27,8 +27,10 @@ refused, naming the parameter to use.}
 
 \item{description}{Character: What the field holds.}
 
-\item{sensitive}{Logical: Mask the value in printing, events, errors, and
-differences.}
+\item{sensitive}{Logical: Withhold the value in prints, in messages, and in
+the problems of a refusal or a report, which show \verb{<sensitive>} in its
+place. The value itself stays readable: \code{x$name}, \code{r8to_json()}, and a file
+give it.}
 
 \item{unit}{Optional Character: A unit code, by convention UCUM, such as
 \code{"mg"}; \code{NULL} for no unit.}

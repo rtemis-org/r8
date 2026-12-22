@@ -8,7 +8,7 @@
 }
 \arguments{
 \item{x}{List or Character: The record of a progress line, as R8's
-function gives it, or a text, which the caller words.}
+function gives it, or the lines of a text, which the caller words.}
 
 \item{caller}{Character: The qualified name of the function that writes it,
 such as \code{"R8io::read_table"}, which the line writes as R names it,
@@ -37,6 +37,8 @@ channel in one layout. A record is a condition of the classes
 the line states and whose line holds no code: it is signaled to every
 handler, also where the hook takes the line, and prints where no handler
 muffles it. A text is the caller's own line, a \code{simpleMessage} of no code.
+Each element of a text is a line of its own, with the caller at the end of the
+last; a line break within an element is escaped, as \verb{\\\\n}.
 A progress line that a map draws is cleared first, so that the message
 starts a line of its own; the map's next report draws it again. Where R8's
 messages show styles (\code{message_style()}), the timestamp and the caller are

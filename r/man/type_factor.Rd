@@ -31,9 +31,9 @@ and a column of any texts is \code{\link[=type_character]{type_character()}}.
 result, and a column of a table, as \code{na = TRUE} of \code{\link[=type_double]{type_double()}} admits a
 missing number. A parameter that takes the cells of a factor column with
 missing cells, as a typed function in \code{\link[=calc]{calc()}} does, is of a factor type
-with \code{na = TRUE}. A factor is one value, as a vector is: \code{\link[=type_option]{type_option()}} of
+with \code{na = TRUE}. A factor is one value, as a vector is: \code{\link[=optional]{optional()}} of
 a factor admits \code{NULL} for the whole factor. A column has no \code{NULL}, and
-refuses \code{type_option()} of a factor type (\code{table_column}).
+refuses \code{optional()} of a factor type (\code{table_column}).
 
 A character vector whose texts name levels of a factor type, ordered or
 not, is stored as the factor of the type's levels, at construction, at a

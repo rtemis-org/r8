@@ -40,7 +40,7 @@ object given as \code{class} names its own name and package.}
 }
 \value{
 An object of class \code{r8_host_class}, which is also a field type:
-\code{type_option(host_class("lm"))} declares a field that holds an object whose
+\code{optional(host_class("lm"))} declares a field that holds an object whose
 class vector contains \code{"lm"}, host-only, absent from documents and from
 the content hash.
 }
@@ -48,7 +48,7 @@ the content hash.
 Names a class that R8 did not declare: an S3 class, an implicit class of a
 kind without a field type, such as \code{"list"}, \code{"function"}, or \code{"NULL"}, an
 S4 class, or an S7 class. It is a dispatched position of an impl of an R8
-generic or trait, and a field type inside \code{type_option()}. A dispatched
+generic or trait, and a field type inside \code{optional()}. A dispatched
 position on a class matches an object whose class vector, as \code{\link[=.class2]{.class2()}}
 reports it, contains the class; the nearer the class is to the front of that
 vector, the more specific the impl. An implicit class matches an object of
@@ -80,13 +80,13 @@ are needed for an S4 class, and an S7 class is given as its class object.
 }
 \section{A field of an R class}{
 
-A field of \code{type_option(host_class(class))} holds an object whose class
+A field of \code{optional(host_class(class))} holds an object whose class
 vector contains \code{class}, unchanged: R8 neither checks its contents nor
 converts it, so a grouped tibble keeps its groups and a \code{data.table}
 its key and its reference semantics. The field is host-only: a document
 writes it as \code{null}, \code{\link[=r8equal]{r8equal()}} compares it with \code{\link[=identical]{identical()}}, and
 \code{\link[=r8hash]{r8hash()}} reads its place and not its contents. Since a document cannot carry it, the field is
-declared inside \code{\link[=type_option]{type_option()}}, and \code{host_class()} outside one is
+declared inside \code{\link[=optional]{optional()}}, and \code{host_class()} outside one is
 refused (\code{host_outside_option}). A class without a package whose objects a
 field type states (\code{logical}, \code{integer}, \code{double}, \code{numeric}, \code{character},
 \code{raw}, \code{matrix}, \code{array}, \code{factor}, \code{Date}, \code{POSIXct}, and
@@ -108,11 +108,11 @@ implement(shape_text, type_matrix()) <- function(x) {
 }
 shape_text(data.frame(a = 1:3))
 shape_text(diag(2))
-field(type_option(host_class("lm")), context = TRUE)
+field(optional(host_class("lm")), context = TRUE)
 # A field that holds a data frame of any class as given.
 Snapshot <- new_struct(
   "Snapshot",
-  fields = list(data = type_option(host_class("data.frame")))
+  fields = list(data = optional(host_class("data.frame")))
 )
 d <- data.frame(a = 1:3)
 identical(Snapshot(data = d)$data, d)

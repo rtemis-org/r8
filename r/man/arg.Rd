@@ -73,7 +73,7 @@ the argument or gives \code{NULL}, and decides the value, as in \code{if (is.nul
 so \code{mtry = NA_integer_} is refused.
 \item At an option of a scalar type, its missing value \code{NA}, or a value of the
 type: \code{min_gain = arg(type_double(na = TRUE), NA)} shows \code{min_gain = NA_real_}, and the body tests it with \code{is.na()}. At an option of another
-type, such as \code{type_option(type_vec(type_double()))}, the one default is
+type, such as \code{optional(type_vec(type_double()))}, the one default is
 \code{NULL}, the option's value null.
 }
 
@@ -82,8 +82,9 @@ value of the parameter's type: it takes a value as the default, so
 \code{f(n_trees = NULL)} gives \code{500L} and \code{f(min_gain = NULL)} gives \code{NA_real_};
 the body receives it where the function decides the default; and it is a
 missing required argument, \code{missing_argument}, where the parameter has no
-default. At a \code{\link[=type_option]{type_option()}}, \code{NULL} is the value null, which the parameter
-also admits without a default.
+default. A parameter of \code{\link[=optional]{optional()}} takes \code{NULL} as a value, and as its
+default where it states none: \code{arg(optional(T))} and
+\code{arg(optional(T), NULL)} are one declaration.
 
 At an atomic type with \code{na = TRUE} whose default is a value, such as \code{gain = arg(type_double(na = TRUE), 0.5)}, R's \code{NULL} and Python's \code{None}
 differ. In R, an omitted argument and \code{NULL} give \code{0.5}, and \code{NA} gives the
@@ -110,7 +111,7 @@ params(
   ),
   min_gain = arg(type_double(na = TRUE), NA),
   gain = arg(type_double(na = TRUE), 0.5),
-  weights = arg(type_option(type_vec(type_double())), NULL)
+  weights = arg(optional(type_vec(type_double())))
 )
 
 }
