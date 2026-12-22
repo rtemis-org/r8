@@ -33,7 +33,7 @@ pub struct ResolvedMethod {
     pub from: Option<ImplKey>,
 }
 
-/// What `r8upcast()` makes of a value.
+/// How a value becomes one of an ancestor of its type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Upcast {
     /// The value, whose type is the one named.
@@ -363,8 +363,8 @@ impl Snapshot {
     }
 
     /// `(key, method, args) -> its provider`: the method of the impl that a
-    /// continuation names, as `r8next_impl(Type)` does, or the trait's default
-    /// implementation where the impl omits it. The impl is registered and
+    /// running one names to continue to, or the trait's default implementation
+    /// where the impl omits it. The impl is registered and
     /// applies to `args`.
     /// spec: R8/class-system#multiple-dispatch
     pub fn named_impl(
