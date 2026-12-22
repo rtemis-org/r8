@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The names of the dimensions of a matrix and of a table in a rule, `colnames()` and `rownames()`; `is_subsequence()`; and a quantifier over an array that an operator computes.",
+  "description": "The names of the dimensions of a matrix and of a table in a rule, `colnames()` and `rownames()`; `is_subsequence()`; the types of a table's columns, `column_types()`; and a quantifier over an array that an operator computes.",
   "ir": [
     {
       "$ir": 1,
@@ -202,6 +202,34 @@
               "name": "age",
               "type": {
                 "kind": "integer"
+              },
+              "description": ""
+            }
+          ],
+          "open": true
+        },
+        {
+          "kind": "table",
+          "name": "Arms",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "n",
+              "type": {
+                "kind": "integer",
+                "min": 0
+              },
+              "description": ""
+            },
+            {
+              "name": "arm",
+              "type": {
+                "kind": "factor",
+                "levels": [
+                  "u",
+                  "v"
+                ]
               },
               "description": ""
             }
@@ -441,6 +469,58 @@
               "description": "Each level has two characters or fewer."
             }
           ]
+        },
+        {
+          "kind": "struct",
+          "name": "Kept",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "x",
+              "type": {
+                "kind": "dyn",
+                "trait": "ns::Tabled"
+              },
+              "description": ""
+            },
+            {
+              "name": "y",
+              "type": {
+                "kind": "dyn",
+                "trait": "ns::Tabled"
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "TYPES",
+              "invariant": {
+                "===": [
+                  {
+                    "column_types": [
+                      {
+                        "val": [
+                          "x"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "column_types": [
+                      {
+                        "val": [
+                          "y"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "y has the column types of x."
+            }
+          ]
         }
       ],
       "traits": [
@@ -464,6 +544,14 @@
           "target": {
             "kind": "named",
             "name": "ns::Cohort"
+          },
+          "methods": []
+        },
+        {
+          "trait": "ns::Tabled",
+          "target": {
+            "kind": "named",
+            "name": "ns::Arms"
           },
           "methods": []
         }
@@ -1423,6 +1511,415 @@
             "rule": "SHORT"
           }
         ]
+      }
+    },
+    {
+      "id": "types-of-rows",
+      "description": "A table and some of its rows have the same column types, whatever the cells.",
+      "op": "decode",
+      "type": "ns::Kept",
+      "input": {
+        "x": {
+          "$type": "ns::Arms",
+          "$length": 2,
+          "n": [
+            1,
+            2
+          ],
+          "arm": [
+            "u",
+            "v"
+          ]
+        },
+        "y": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            2
+          ],
+          "arm": [
+            "v"
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "types-of-no-rows",
+      "description": "A table without rows keeps its column types.",
+      "op": "decode",
+      "type": "ns::Kept",
+      "input": {
+        "x": {
+          "$type": "ns::Arms",
+          "$length": 2,
+          "n": [
+            1,
+            2
+          ],
+          "arm": [
+            "u",
+            "v"
+          ]
+        },
+        "y": {
+          "$type": "ns::Arms",
+          "$length": 0,
+          "n": [],
+          "arm": []
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "types-of-other-columns",
+      "description": "Two tables of other columns.",
+      "op": "decode",
+      "type": "ns::Kept",
+      "input": {
+        "x": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ]
+        },
+        "y": {
+          "$type": "ns::Cohort",
+          "$length": 1,
+          "id": [
+            "p1"
+          ],
+          "age": [
+            41
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "TYPES"
+          }
+        ]
+      }
+    },
+    {
+      "id": "types-of-more-columns",
+      "description": "A table with a further column.",
+      "op": "decode",
+      "type": "ns::Kept",
+      "input": {
+        "x": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ]
+        },
+        "y": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            1.5
+          ],
+          "$columns": {
+            "e": {
+              "kind": "double"
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "TYPES"
+          }
+        ]
+      }
+    },
+    {
+      "id": "types-of-extra-columns",
+      "description": "An extra column has the type that the table states.",
+      "op": "decode",
+      "type": "ns::Kept",
+      "input": {
+        "x": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            1.5
+          ],
+          "$columns": {
+            "e": {
+              "kind": "double"
+            }
+          }
+        },
+        "y": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            2.5
+          ],
+          "$columns": {
+            "e": {
+              "kind": "double"
+            }
+          }
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "types-differ-by-bound",
+      "description": "A bound is part of a type.",
+      "op": "decode",
+      "type": "ns::Kept",
+      "input": {
+        "x": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            1.5
+          ],
+          "$columns": {
+            "e": {
+              "kind": "double",
+              "min": 0
+            }
+          }
+        },
+        "y": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            1.5
+          ],
+          "$columns": {
+            "e": {
+              "kind": "double"
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "TYPES"
+          }
+        ]
+      }
+    },
+    {
+      "id": "types-differ-by-missing",
+      "description": "Whether cells may be missing is part of a type.",
+      "op": "decode",
+      "type": "ns::Kept",
+      "input": {
+        "x": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            1.5
+          ],
+          "$columns": {
+            "e": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            }
+          }
+        },
+        "y": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            1.5
+          ],
+          "$columns": {
+            "e": {
+              "kind": "double"
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "TYPES"
+          }
+        ]
+      }
+    },
+    {
+      "id": "types-differ-by-level-order",
+      "description": "The order of a factor's levels is part of its type.",
+      "op": "decode",
+      "type": "ns::Kept",
+      "input": {
+        "x": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            "a"
+          ],
+          "$columns": {
+            "e": {
+              "kind": "factor",
+              "levels": [
+                "a",
+                "b"
+              ]
+            }
+          }
+        },
+        "y": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            "a"
+          ],
+          "$columns": {
+            "e": {
+              "kind": "factor",
+              "levels": [
+                "b",
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "TYPES"
+          }
+        ]
+      }
+    },
+    {
+      "id": "types-ignore-names",
+      "description": "The names of the columns are no part of their types.",
+      "op": "decode",
+      "type": "ns::Kept",
+      "input": {
+        "x": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            1.5
+          ],
+          "$columns": {
+            "e": {
+              "kind": "double"
+            }
+          }
+        },
+        "y": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "w": [
+            1.5
+          ],
+          "$columns": {
+            "w": {
+              "kind": "double"
+            }
+          }
+        }
+      },
+      "expect": {
+        "valid": true
       }
     }
   ]

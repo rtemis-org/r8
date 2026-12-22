@@ -444,6 +444,9 @@ pub enum Ty {
     /// A raw vector, which a rule compares as a whole and whose bytes
     /// `length()` counts.
     Raw,
+    /// The types of a table's columns (`column_types()`), which a rule compares
+    /// by `==` alone.
+    ColumnTypes,
     /// Unknown until run time: a member of a value that states its own type,
     /// and of a named type the lookup does not hold.
     Any,
@@ -534,6 +537,7 @@ impl Ty {
             Ty::Dyn(q) => format!("a value that implements `{q}`"),
             Ty::Subtype(q) => format!("a value of `{q}` or of a type that extends it"),
             Ty::Raw => "a raw vector".into(),
+            Ty::ColumnTypes => "the types of a table's columns".into(),
             Ty::Any => "a value of unknown type".into(),
         }
     }

@@ -103,6 +103,7 @@ pub const SPELLINGS: &[Spelling] = &[
     s(Operator::All, "all", Function),
     s(Operator::Any, "any", Function),
     s(Operator::Subset, "subset", Function),
+    s(Operator::ColumnTypes, "column_types", Function),
     s(Operator::IsSubsequence, "is_subsequence", Function),
     s(Operator::NonIncreasing, "non_increasing", Function),
     s(Operator::NonDecreasing, "non_decreasing", Function),

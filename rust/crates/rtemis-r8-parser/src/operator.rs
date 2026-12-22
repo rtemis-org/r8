@@ -209,6 +209,9 @@ operators! {
     /// `rownames`: the names of the rows of a matrix, in order; missing where it
     /// has none.
     Rownames = "rownames",
+    /// `column_types`: the types of the columns of a table, in order, compared by
+    /// `==`.
+    ColumnTypes = "column_types",
     /// `is_subsequence`: the first vector is the second with elements left out
     /// and the order kept.
     IsSubsequence = "is_subsequence",

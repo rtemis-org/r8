@@ -112,7 +112,7 @@ struct Key<'s>(&'s Scalar);
 impl Hash for Key<'_> {
     fn hash<H: Hasher>(&self, h: &mut H) {
         match self.0 {
-            Scalar::Null | Scalar::Other(_) => h.write_u8(0),
+            Scalar::Null | Scalar::Other(_) | Scalar::Types(_) => h.write_u8(0),
             Scalar::Bool(b) => (1u8, b).hash(h),
             // One `NaN`, and one zero.
             Scalar::Num(x) if x.is_nan() => (2u8, f64::NAN.to_bits()).hash(h),

@@ -971,6 +971,70 @@ test_that("a rule reads a data frame given to type_dyn(Tabular) as a table", {
   }
 })
 
+test_that("a rule compares the column types of two tables", {
+  same <- declare_in("fn_types", {
+    new_function(
+      "same",
+      function(x = arg(type_dyn(Tabular)), y = arg(type_dyn(Tabular))) TRUE,
+      rules = list(rule(column_types(x) == column_types(y)))
+    )
+  })
+  x <- data.frame(
+    a = c(1L, NA, 3L),
+    arm = factor(c("u", "v", NA), levels = c("u", "v")),
+    at = as.POSIXct("2026-01-01", tz = "America/New_York") + 0:2
+  )
+  tables <- list(x, r8to_raven(x, verbosity = 0))
+  if (requireNamespace("tibble", quietly = TRUE)) {
+    tables <- c(tables, list(tibble::as_tibble(x)))
+  }
+  # Rows of a table keep its types: without each `NA`, and without a row.
+  for (x in tables) {
+    expect_true(same(x, x[!is.na(x$a), ]))
+    expect_true(same(x, x[!is.na(x$arm), ]))
+    expect_true(same(x, x[integer(), ]))
+    expect_true(same(x, tables[[2L]]))
+  }
+  x <- tables[[1L]]
+  fewer <- transform(x, arm = droplevels(arm[c(1L, 1L, 1L)]))
+  e <- expect_error(same(x, fewer), "column_types(x)", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    paste0(
+      "the first difference at column 2, `arm`: ",
+      'optional factor {"u", "v"} and optional factor {"u"}'
+    ),
+    fixed = TRUE
+  )
+  expect_error(same(x, transform(x, a = a / 2)), "column 1, `a`", fixed = TRUE)
+  utc <- as.POSIXct(as.numeric(x$at), tz = "UTC")
+  expect_error(same(x, transform(x, at = utc)), "`at`", fixed = TRUE)
+  expect_error(same(x, cbind(x, b = 1)), "and none|none and", perl = TRUE)
+  # A list has no type of a column.
+  nested <- x
+  nested$l <- list(1, 2, 3)
+  expect_error(same(x, nested), "column `l` is a list", fixed = TRUE)
+})
+
+test_that("a declared column type is compared with its constraints", {
+  Doses <- declare_in("fn_types", {
+    new_table_type("Doses", columns = list(dose = type_double(min = 0)))
+  })
+  same <- declare_in("fn_types", {
+    new_function(
+      "same_table",
+      function(x = arg(type_dyn(Table)), y = arg(type_dyn(Table))) TRUE,
+      rules = list(rule(column_types(x) == column_types(y)))
+    )
+  })
+  x <- Doses(dose = c(1, 2, 3))
+  expect_true(same(x, x[c(1, 3), ]))
+  expect_true(same(x, r8filter(x, rule(dose > 1))))
+  # A raven made of a data frame has the types of its vectors.
+  y <- r8to_raven(as.data.frame(x), verbosity = 0)
+  expect_error(same(x, y), "column 1, `dose`", fixed = TRUE)
+})
+
 test_that("a bare name of a column in a columns_of argument raises R8's hint", {
   # Reading a promise's expression is API from R 4.6.
   skip_if(getRversion() < "4.6.0", "R before 4.6")

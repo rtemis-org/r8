@@ -138,6 +138,7 @@ pub enum Op {
     Dim,
     Colnames,
     Rownames,
+    ColumnTypes,
     Abs,
     Sum,
     Nchar,
@@ -222,6 +223,7 @@ impl Op {
             Op::Dim => O::Dim,
             Op::Colnames => O::Colnames,
             Op::Rownames => O::Rownames,
+            Op::ColumnTypes => O::ColumnTypes,
             Op::Abs => O::Abs,
             Op::Sum => O::Sum,
             Op::Nchar => O::Nchar,
@@ -629,6 +631,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::Dim => (Op::Dim, 1..=1),
         O::Colnames => (Op::Colnames, 1..=1),
         O::Rownames => (Op::Rownames, 1..=1),
+        O::ColumnTypes => (Op::ColumnTypes, 1..=1),
         O::Abs => (Op::Abs, 1..=1),
         O::Sum => (Op::Sum, 1..=1),
         O::Nchar => (Op::Nchar, 1..=1),
@@ -903,6 +906,7 @@ impl Compiler<'_> {
     fn equality(&mut self, a: &Ty, b: &Ty, path: &str, op: Operator) {
         fn compatible(a: &Ty, b: &Ty) -> bool {
             match (a, b) {
+                (Ty::ColumnTypes, x) | (x, Ty::ColumnTypes) => *x == Ty::ColumnTypes,
                 (Ty::Any | Ty::SemiStructured, _) | (_, Ty::Any | Ty::SemiStructured) => true,
                 (Ty::Dyn(_) | Ty::Subtype(_), Ty::Dyn(_) | Ty::Subtype(_) | Ty::Named(_))
                 | (Ty::Named(_), Ty::Dyn(_) | Ty::Subtype(_)) => true,
@@ -1988,6 +1992,7 @@ impl Compiler<'_> {
                 | O::Dim
                 | O::Colnames
                 | O::Rownames
+                | O::ColumnTypes
                 | O::Levels
                 | O::All
                 | O::Any
@@ -2727,23 +2732,28 @@ impl Compiler<'_> {
                     Some(_) => num,
                 }
             }
-            Op::Nrow | Op::Ncol | Op::Colnames => {
+            Op::Nrow | Op::Ncol | Op::Colnames | Op::ColumnTypes => {
                 let sized = match &t[0] {
-                    Ty::Table { .. } | Ty::Matrix(_) | Ty::Dyn(_) | Ty::Any => true,
+                    Ty::Matrix(_) => code != Op::ColumnTypes,
+                    Ty::Table { .. } | Ty::Dyn(_) | Ty::Any => true,
                     // A table type, or a type that the lookup does not hold.
                     Ty::Named(q) => members(self.lookup, q).is_none(),
                     _ => false,
                 };
                 if !sized {
+                    let takes = match code {
+                        Op::ColumnTypes => "a table",
+                        _ => "a table or a matrix",
+                    };
                     self.error(
                         "rule_type",
                         &format!("{path}/0"),
-                        Fault::wrong(Shape::Operand, op, "takes", "a table or a matrix")
-                            .found(&t[0]),
+                        Fault::wrong(Shape::Operand, op, "takes", takes).found(&t[0]),
                     );
                 }
                 match code {
                     Op::Colnames => Ty::Array(Box::new(Ty::String)),
+                    Op::ColumnTypes => Ty::ColumnTypes,
                     _ => num,
                 }
             }

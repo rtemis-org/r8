@@ -132,6 +132,8 @@ pub enum Takes {
     TableOrMatrix,
     /// A matrix.
     Matrix,
+    /// A table.
+    Table,
     /// Strings and numbers, which `paste0()` joins.
     Joinable,
     /// An array, which `%in%` searches.
@@ -156,6 +158,7 @@ impl Takes {
             Takes::Factor => "takes a factor",
             Takes::TableOrMatrix => "takes a table or a matrix",
             Takes::Matrix => "takes a matrix",
+            Takes::Table => "takes a table",
             Takes::Joinable => "joins strings and numbers",
             Takes::Searchable => "searches an array",
             Takes::Needle => "over a string takes a string",

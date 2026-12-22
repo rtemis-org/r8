@@ -890,6 +890,50 @@ fn a_failed_comparison_of_two_vectors_states_their_first_difference() {
     }
 }
 
+/// A failed `==` of the types of two tables' columns states the first column
+/// that differs by both types, and a factor's levels by their number where the
+/// column is `sensitive` or values are hidden.
+/// spec: R8/class-system#validation-messages
+#[test]
+fn a_failed_comparison_of_column_types_states_both_types() {
+    let received = |sensitive: bool, hidden: bool| {
+        let table = |name: &str, levels: Value, sensitive: bool| {
+            let ty = json!({"kind": "factor", "levels": levels});
+            json!({"kind": "table", "name": name, "description": "", "version": 1, "columns": [
+                {"name": "n", "type": {"kind": "integer"}},
+                {"name": "arm", "type": ty, "sensitive": sensitive}
+            ]})
+        };
+        let types = |x: &str| json!({"column_types": [{"val": [x]}]});
+        let named = |name: &str| json!({"kind": "named", "name": name});
+        let doc = json!({"$ir": 1, "namespace": "ns", "types": [
+            table("A", json!(["u", "v"]), sensitive),
+            table("B", json!(["u", "v", "w"]), false),
+            {"kind": "struct", "name": "T", "description": "", "version": 1,
+             "fields": [{"name": "a", "type": named("ns::A")}, {"name": "b", "type": named("ns::B")}],
+             "rules": [{"invariant": {"===": [types("a"), types("b")]}}]}
+        ]});
+        let doc: IrDocument = common::from_value(doc, &NoLookup).unwrap();
+        let rows = json!({"$length": 1, "n": [1], "arm": ["u"]});
+        let v = json!({"$type": "ns::T", "a": rows, "b": rows});
+        let errors = validate(&v, &QualifiedName::parse("ns::T").unwrap(), &doc);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        let mut c = Context::of(Site::Value, "ns::T");
+        c.hide_values = hidden;
+        let d = record(&errors, &c, &NoObjects, &doc, &RSyntax).render(&RSyntax);
+        find_text(&d, "the first difference").unwrap_or_else(|| panic!("{d}"))
+    };
+    let place = "the first difference at column 2, `arm`: factor";
+    let text = received(false, false);
+    let levels = format!(r#"{place} {{"u", "v"}} and factor {{"u", "v", "w"}}"#);
+    assert!(text.ends_with(&levels), "{text}");
+    for (sensitive, hidden) in [(true, false), (false, true)] {
+        let text = received(sensitive, hidden);
+        let counts = format!("{place} of 2 levels and factor of 3 levels");
+        assert!(text.ends_with(&counts), "{text}");
+    }
+}
+
 /// The first line of the message `d` that holds `text`.
 fn find_text(d: &str, text: &str) -> Option<String> {
     d.lines().find(|l| l.contains(text)).map(str::to_string)

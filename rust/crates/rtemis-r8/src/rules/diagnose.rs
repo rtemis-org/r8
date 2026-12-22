@@ -5,12 +5,13 @@
 //! `sensitive` is withheld.
 
 use super::compile::{ArgValue, Expr, Op, Root, Step};
-use super::eval::{Env, Scalar, Val, scalar_eq, sequence, unwrap_option};
+use super::eval::{ColumnType, Env, Scalar, Val, scalar_eq, sequence, unwrap_option};
 use super::ty::{Members, VariantFields, members};
 use super::{CompiledRule, TypeLookup};
 use crate::access::{Access, absent_at};
+use crate::ir::notation::column_notation;
 use crate::ir::{ColumnDef, FieldDef, FieldType, TypeDef};
-use crate::problem::{Position, Syntax};
+use crate::problem::{Neutral, Position, Syntax};
 
 /// The number of characters of a string that a diagnosis shows.
 pub const SHOWN_CHARS: usize = 40;
@@ -197,6 +198,9 @@ impl Shown {
 pub struct Difference {
     /// The position of the element, from 0.
     pub at: u64,
+    /// The name of the column there, of the first table that has one, where the
+    /// vectors are the types of two tables' columns.
+    pub column: Option<Box<str>>,
     /// The element of each vector there, in the order of the comparison; `None`
     /// for a vector that ends before it.
     pub elements: [Option<Shown>; 2],
@@ -204,13 +208,14 @@ pub struct Difference {
 
 impl Difference {
     /// `(self, syntax) -> phrase`: "the first difference at element 2: "r2" and
-    /// "r1"", with `none` for a vector that ends before it, and the position
+    /// "r1"", or "at column 2, `dose`: double and integer", with `none` for a vector that ends before it, and the position
     /// alone where an element is `sensitive` or the syntax hides it.
     pub fn text(&self, s: &dyn Syntax) -> String {
-        let at = format!(
-            "the first difference at element {}",
-            Position(self.at).text(s)
-        );
+        let n = Position(self.at).text(s);
+        let at = match &self.column {
+            Some(name) => format!("the first difference at column {n}, {}", s.name(name)),
+            None => format!("the first difference at element {n}"),
+        };
         let held = || self.elements.iter().flatten();
         if held().any(|x| *x == Shown::Sensitive || s.hides(x)) {
             return at;
@@ -471,6 +476,7 @@ pub(super) fn shown_scalar(s: Scalar) -> Shown {
         Scalar::DateTime(m) => Shown::DateTime(crate::canonical::datetime_text(m)),
         Scalar::Civil(m) => Shown::DateTime(crate::canonical::civil_datetime_text(m)),
         Scalar::Array(xs) => Shown::Length(xs.len() as u64),
+        Scalar::Types(xs) => Shown::Length(xs.len() as u64),
         Scalar::Other(t) => Shown::Kind(t.describe()),
     }
 }
@@ -662,9 +668,15 @@ fn difference<'l, 'a, A: Access<'a>>(
     }
     let (a, b) = (env.eval(a).ok()?.ok()?, env.eval(b).ok()?.ok()?);
     let (n, m) = (length(&a)?, length(&b)?);
-    let shown = |x: Scalar| match x {
+    let shown = |x: Scalar, sensitive: bool| match x {
         _ if withheld => Shown::Sensitive,
         Scalar::Null => Shown::Missing,
+        // A type by its notation, and by one with the number of a factor's
+        // levels where values are hidden or the column is `sensitive`.
+        Scalar::Types(t) => {
+            let text = |counted| column_notation(&t[0].ty, counted, &Neutral);
+            Shown::content(text(sensitive), text(true))
+        }
         x => shown_scalar(x),
     };
     for at in 0..n.max(m) {
@@ -677,9 +689,18 @@ fn difference<'l, 'a, A: Access<'a>>(
         };
         let (x, y) = (of(&a, n)?, of(&b, m)?);
         if !matches!((&x, &y), (Some(x), Some(y)) if scalar_eq(x, y)) {
+            let types: Vec<ColumnType> = ([&x, &y].into_iter().flatten())
+                .filter_map(|x| match x {
+                    Scalar::Types(t) => Some(t[0].clone()),
+                    _ => None,
+                })
+                .collect();
+            let column = types.first().map(|t| t.name.clone());
+            let sensitive = types.iter().any(|t| t.sensitive);
             return Some(Difference {
                 at: at as u64,
-                elements: [x.map(shown), y.map(shown)],
+                column,
+                elements: [x, y].map(|x| x.map(|x| shown(x, sensitive))),
             });
         }
     }
@@ -691,6 +712,7 @@ fn difference<'l, 'a, A: Access<'a>>(
 fn length<'a, A: Access<'a>>(v: &Val<'_, A>) -> Option<usize> {
     match v {
         Val::V(Scalar::Array(xs)) => Some(xs.len()),
+        Val::V(Scalar::Types(xs)) => Some(xs.len()),
         v => sequence(v).and_then(|(a, element)| a.vec(element).ok()),
     }
 }
@@ -700,6 +722,7 @@ fn length<'a, A: Access<'a>>(v: &Val<'_, A>) -> Option<usize> {
 fn item<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: &Val<'l, A>, at: usize) -> Option<Scalar> {
     let x = match v {
         Val::V(Scalar::Array(xs)) => xs[at].clone(),
+        Val::V(Scalar::Types(xs)) => Scalar::Types([xs[at].clone()].into()),
         v => {
             let (a, element) = sequence(v)?;
             let x = a.item(at);

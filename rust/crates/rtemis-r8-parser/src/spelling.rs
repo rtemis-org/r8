@@ -184,6 +184,7 @@ fn is_function(op: Operator) -> bool {
         | O::AsDouble
         | O::Colnames
         | O::Rownames
+        | O::ColumnTypes
         | O::IsSubsequence => true,
         O::StrictEq
         | O::StrictNe

@@ -76,8 +76,8 @@
 #' `*`, `/`, `%/%`, `%%`, `^`), logical operators (`&&`, `||`, `!`; `&` and `|` are the
 #' same as `&&` and `||`), `%in%`, `if`, `is.na()`, `is.null()`, `is_variant()`,
 #' `is.finite()`, `coalesce()`, `length()`, `nchar()`, `nrow()`, `ncol()`,
-#' `dim()`, `colnames()`, `rownames()`, `levels()`, `abs()`, `sign()`,
-#' `sqrt()`, `log()`, `log10()`,
+#' `dim()`, `colnames()`, `rownames()`, `column_types()`, `levels()`,
+#' `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
 #' `log2()`, `log1p()`, `exp()`, `floor()`, `ceiling()`, `trunc()`, `round()`,
 #' `as_integer()`, `as_double()`,
 #' `min()`, `max()`, `pmin()`, `pmax()`, `sum()`, `mean()`, `median()`,
@@ -133,7 +133,8 @@
 #' | `subset(x, y)` | Every element of the vector `x` is an element of `y`. |
 #' | `is_subsequence(x, y)` | The vector `x` is `y` with elements left out and the order kept: `is_subsequence(colnames(x), colnames(y))`. |
 #' | `colnames(x)`, `rownames(x)` | The column names of a table or a matrix, and the row names of a matrix. A matrix without them has a missing value there, as an absent field is, so that a comparison of them holds; `!is.null(rownames(x))` requires them. |
-#' | `nrow(x)`, `ncol(x)`, `colnames(x)` | A parameter of `type_dyn(Tabular)` reads its data frame, tibble, or R8 table alike. |
+#' | `column_types(x)` | The R8 type of each column of a table, in order, which `==` and `!=` alone compare: `column_types(x) == column_types(y)`. A type is the one that the table states, or else the one of the column's vector: its kind, a factor's levels, and a date-time's zone. The cells do not change it, so that rows of `x` have the types of `x`. |
+#' | `nrow(x)`, `ncol(x)`, `colnames(x)`, `column_types(x)` | A parameter of `type_dyn(Tabular)` reads its data frame, tibble, or R8 table alike. |
 #' | `disjoint(x, y)` | No element of the vector `x` is an element of `y`, a vector of the same element type. |
 #' | `in_bounds(p, n)` | Each position of `p`, a [type_position()] or a vector of them, names one of `n` elements: from 1 to `n` in R. |
 #' | `non_decreasing(x)`, `non_increasing(x)` | The vector `x` is in order. |

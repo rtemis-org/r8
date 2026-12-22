@@ -30,7 +30,7 @@
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use super::compile::{Collection, Expr, Op, Root, Step, VariantTag};
 use super::diagnose::shown_scalar;
@@ -39,8 +39,8 @@ use super::exact::ExactSum;
 use super::search::{Items, Searches};
 use super::ty::{Ty, TypeLookup};
 use crate::access::{
-    Access, Dense, Names, Read, SemiNode, Sparse, Table, absent_at, valid_civil_datetime,
-    valid_date, valid_posixct,
+    Access, Dense, Names, Read, SemiNode, Sparse, Table, absent_at, infer_column_type,
+    valid_civil_datetime, valid_date, valid_posixct,
 };
 use crate::canonical::{
     civil_datetime_micros, civil_datetime_text, date_days, date_text, datetime_micros,
@@ -49,6 +49,7 @@ use crate::canonical::{
 use crate::emit::number_text;
 use crate::ir::{ColumnDef, FieldDef, FieldType, Operator, TypeDef, VariantKind};
 use crate::name::QualifiedName;
+use crate::name_index::{NameIndex, find_at};
 
 /// An expression read an absent value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,12 +76,34 @@ pub enum Scalar {
     /// An array, from a vector, a factor, a list of a semi-structured value,
     /// `levels()`, or `dim()`.
     Array(Vec<Scalar>),
+    /// The types of a table's columns, in order (`column_types()`).
+    Types(Arc<[ColumnType]>),
     /// A value without a scalar reading, by its type: a map, a struct or an
     /// enum value of fields, a matrix, a table, or a value whose type the
     /// evaluator does not know and that is none of the seven kinds of a
     /// semi-structured value. No scalar equals it, and an operator that reads
     /// a number, a string, a logical, or an order refuses it, naming its type.
     Other(Ty),
+}
+
+/// The type of a column, as `column_types()` gives it. Two are equal where the
+/// types are, by `==` over the typed IR.
+/// spec: R8/workflows#guarantees
+#[derive(Debug, Clone)]
+pub struct ColumnType {
+    /// The column's name, by which a message finds it.
+    pub name: Box<str>,
+    /// The type.
+    pub ty: FieldType,
+    /// The table's type marks the column `sensitive`, so that a message states
+    /// the number of a factor's levels in their place.
+    pub sensitive: bool,
+}
+
+impl PartialEq for ColumnType {
+    fn eq(&self, other: &Self) -> bool {
+        self.ty == other.ty
+    }
 }
 
 impl Scalar {
@@ -97,6 +120,7 @@ impl Scalar {
             Scalar::DateTime(_) => "a date-time".to_string(),
             Scalar::Civil(_) => "a civil date-time".to_string(),
             Scalar::Array(_) => "an array".to_string(),
+            Scalar::Types(_) => Ty::ColumnTypes.describe(),
             Scalar::Other(t) => t.describe(),
         }
     }
@@ -885,7 +909,13 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 if args.len() == 1
                     && matches!(
                         op,
-                        Op::Length | Op::Nrow | Op::Ncol | Op::Dim | Op::Colnames | Op::Rownames
+                        Op::Length
+                            | Op::Nrow
+                            | Op::Ncol
+                            | Op::Dim
+                            | Op::Colnames
+                            | Op::Rownames
+                            | Op::ColumnTypes
                     )
                 {
                     let v = val!(self.eval(&args[0]));
@@ -1181,6 +1211,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 _ => return None,
             });
         }
+        if op == Op::ColumnTypes {
+            let read = self.column_types(a, ft)?.map_err(Failure::from);
+            return Some(read.map(|types| Ok(Val::V(Scalar::Types(types.into())))));
+        }
         let extent = match self.extent(a, ft)? {
             Ok(read) => read,
             Err(e) => return Some(Err(e.into())),
@@ -1209,6 +1243,57 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 crate::access::concrete(a, ft, self.lookup)?.ok()?.0,
             )),
         }
+    }
+
+    /// The types of the columns of `a`, a table of the type `ft`, in order: the
+    /// type that the table stores for a column, the one that its type declares,
+    /// or the one that the column's vector states
+    /// ([`crate::access::infer_column_type`]): its kind, a factor's levels and
+    /// order, and a date-time's zone, which no cell changes. `None` for a value
+    /// that is no table. spec: R8/class-system#table-metadata
+    fn column_types(&self, a: A, ft: &FieldType) -> Option<Read<Vec<ColumnType>>> {
+        fn read<'a, A: Access<'a>, C: crate::ir::Column>(
+            a: A,
+            columns: &[C],
+            open: bool,
+        ) -> Read<Vec<ColumnType>> {
+            let t = a.table(columns, open)?;
+            let meta = a.table_metadata(columns, &t)?;
+            let index = NameIndex::new(columns.len());
+            let named = |j: usize| columns[j].field().name.as_str();
+            (t.columns.iter().enumerate())
+                .map(|(i, (name, cells))| {
+                    let declared = find_at(&index, i, name, named).map(|j| columns[j].field());
+                    let ty = match (meta.stored_type(i), declared) {
+                        (Some(stored), _) => stored.clone(),
+                        (None, Some(f)) => f.ty.clone(),
+                        // A column of no kind is refused with its reason.
+                        (None, None) => a.column_kind(name, *cells).map(|_| {
+                            infer_column_type(a, name, *cells)
+                                .expect("a column of a kind states a type")
+                        })?,
+                    };
+                    let sensitive = declared.is_some_and(|f| f.sensitive);
+                    Ok(ColumnType {
+                        name: Box::from(&**name),
+                        ty,
+                        sensitive,
+                    })
+                })
+                .collect()
+        }
+        Some(match unwrap_option(ft) {
+            FieldType::Table { columns, open, .. } => read(a, columns, *open),
+            FieldType::TableOf { of } => match self.lookup.find(of)? {
+                TypeDef::Struct(s) => read(a, &s.fields, false),
+                _ => return None,
+            },
+            FieldType::Dyn { .. } if a.is_untyped_table() => read::<A, ColumnDef>(a, &[], true),
+            ft => match self.lookup.find(&*self.type_name(a, ft)?)? {
+                TypeDef::Table(t) => read(a, &t.columns, t.open),
+                _ => return None,
+            },
+        })
     }
 
     /// The dimensions of `a`, a matrix, an array, or a table of the type
@@ -1437,6 +1522,7 @@ impl<'a, A: Access<'a>> Extent<'a, A> {
 fn takes_extent(op: Op) -> Takes {
     match op {
         Op::Rownames => Takes::Matrix,
+        Op::ColumnTypes => Takes::Table,
         _ => Takes::TableOrMatrix,
     }
 }
@@ -2153,7 +2239,7 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
             }
             bool_(ok)
         }
-        Op::Nrow | Op::Ncol | Op::Dim | Op::Colnames | Op::Rownames => {
+        Op::Nrow | Op::Ncol | Op::Dim | Op::Colnames | Op::Rownames | Op::ColumnTypes => {
             Err(kind_error(op.operator(), takes_extent(op), a[0].kind()))
         }
     }

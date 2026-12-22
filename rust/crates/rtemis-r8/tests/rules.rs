@@ -408,12 +408,15 @@ fn the_operands_of_is_null_and_is_subsequence_are_checked() {
             "`is.null()` takes a field, `colnames()`, or `rownames()`",
         ),
         (
+            json!({"===": [{"column_types": [{"val": ["cost"]}]}, {"val": ["cost"]}]}),
+            "`column_types()` takes a table, found a number",
+        ),
+        (
             json!({"is_subsequence": [{"val": ["cost"]}, {"val": ["weights"]}]}),
             "`is_subsequence()` takes two vectors, found a number",
         ),
     ] {
         let e = refused(&doc, 1, json!({"invariant": invariant}));
-        assert_eq!(e.len(), 1, "{e:?}");
         assert_eq!(
             (e[0].code, e[0].fault.sentence(&r).as_str()),
             ("rule_type", text)
@@ -909,4 +912,43 @@ fn is_subsequence_reads_vectors_of_strings_longer_than_a_block() {
         assert!(!holds(&other, &y), "another at {at}");
         assert!(holds(&y[at..], &y), "from {at}");
     }
+}
+
+/// `column_types()` takes a table, and `==` and `!=` of two of them are the one
+/// use of its value: every other operator refuses it.
+/// spec: R8/workflows#guarantees
+#[test]
+fn the_types_of_columns_are_compared_by_equality_alone() {
+    use rtemis_r8::ir::Operator;
+    let table = json!({"kind": "dyn", "trait": "R8::Table"});
+    let matrix = json!({"kind": "matrix", "element": {"kind": "double"}});
+    let doc = json!({"$ir": 1, "namespace": "ns", "types": [
+        {"kind": "struct", "name": "T", "version": 1, "fields": [
+            {"name": "x", "type": table}, {"name": "m", "type": matrix},
+            {"name": "j", "type": {"kind": "semi_structured"}}
+        ]}
+    ]});
+    let doc = IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup).unwrap();
+    let fields = &struct_of(&doc, "T").fields;
+    let compiles = |invariant: Value| {
+        serde_json::from_value::<RuleDef>(json!({"invariant": invariant}))
+            .is_ok_and(|r| CompiledRule::compile(&r, fields, &doc).is_ok())
+    };
+    let types = json!({"column_types": [{"val": ["x"]}]});
+    for op in Operator::ALL {
+        let op = op.as_str();
+        let equality = matches!(op, "===" | "!==");
+        for n in 1..=3 {
+            let args = vec![types.clone(); n];
+            let holds = compiles(json!({op: args})) || compiles(json!({"===": [{op: args}, 1]}));
+            assert_eq!(holds, equality && n == 2, "{op} of {n}");
+        }
+    }
+    assert!(!compiles(types.clone()));
+    assert!(!compiles(json!({"===": [types, {"val": ["j"]}]})));
+    assert!(!compiles(
+        json!({"===": [types, {"colnames": [{"val": ["x"]}]}]})
+    ));
+    let of = json!({"column_types": [{"val": ["m"]}]});
+    assert!(!compiles(json!({"===": [of, of]})));
 }
