@@ -763,3 +763,50 @@ fn the_names_of_a_map_are_content() {
         }
     }
 }
+
+/// The path of a problem in a `sensitive` map ends at that map alone: the names of
+/// the maps outside the `sensitive` field stay.
+#[test]
+fn a_path_keeps_the_names_outside_a_sensitive_field() {
+    let integers = json!({"kind": "btree_map", "value": {"kind": "integer", "max": 1}});
+    let maps = json!({"kind": "btree_map", "value": integers});
+    let doc: IrDocument = common::from_value(
+        json!({"$ir": 1, "namespace": "ns", "types": [
+            {"kind": "struct", "name": "In", "description": "", "version": 1,
+             "fields": [{"name": "m", "sensitive": true, "type": maps}]},
+            {"kind": "struct", "name": "Out", "description": "", "version": 1,
+             "fields": [{"name": "of", "type": {
+                "kind": "btree_map", "value": {"kind": "named", "name": "ns::In"}}}]}
+        ]}),
+        &NoLookup,
+    )
+    .unwrap();
+    let one = |k: &str, x: Literal| Literal::Map([(Box::from(k), x)].into());
+    let field = |k: &str, x: Literal| Literal::Record([(Box::from(k), x)].into());
+    let inner = field("m", one("SECRET", one("SECRET", Literal::Integer(2))));
+    let value = field("of", one("ward", inner));
+    let name = QualifiedName::parse("ns::Out").unwrap();
+    let (x, mut cache) = (LiteralRef::new(&value), RuleCache::new());
+    let e = check_access(x, &name, &doc, &mut cache, Options::default()).errors;
+    let found: Vec<_> = e.iter().map(|e| (e.code, e.path.as_str())).collect();
+    assert_eq!(found, [("above_max", "/of/ward/m")]);
+    assert_eq!(
+        rtemis_r8::problem::r::r_path(&e[0].segments),
+        "of[[\"ward\"]]$m"
+    );
+    // A map that a host checks alone, as the value of a write to the field.
+    let ty: FieldType = common::from_value(
+        json!({"kind": "btree_map",
+        "value": {"kind": "integer", "max": 1}}),
+        &NoLookup,
+    )
+    .unwrap();
+    let value = one("SECRET", Literal::Integer(2));
+    let sensitive = Options {
+        sensitive: true,
+        ..Options::default()
+    };
+    let x = LiteralRef::new(&value);
+    let e = check_field_access(x, &ty, &doc, &mut cache, sensitive).errors;
+    assert_eq!((e[0].path.as_str(), e[0].segments.len()), ("", 0));
+}

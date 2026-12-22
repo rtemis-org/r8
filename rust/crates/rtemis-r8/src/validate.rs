@@ -683,10 +683,12 @@ enum P<'p> {
     /// A key of a `btree_map()` or of a semi-structured map, and the position of
     /// its entry.
     MapKey(&'p P<'p>, &'p str, usize),
-    /// An entry of a map within a `sensitive` field, whose names are its content:
-    /// the path of every problem at it or below it is the map's.
-    /// spec: R8/class-system#validation-messages
-    Entry(&'p P<'p>),
+    /// The value of the `sensitive` field, column, or root at the path, which adds
+    /// no segment. The names of a map are its content: the path of a problem
+    /// within such a value ends at the first map whose entry it would name
+    /// ([`P::end()`]). A check builds the same step for every entry, and only a
+    /// problem reads this one. spec: R8/class-system#validation-messages
+    Sensitive(&'p P<'p>),
     /// A table column.
     Col(&'p P<'p>, &'p str),
     /// An element of a sequence that holds each element as a value of its
@@ -699,29 +701,37 @@ enum P<'p> {
     Raw(&'p P<'p>, &'p str),
 }
 
-impl P<'_> {
+impl<'p> P<'p> {
+    /// The JSON Pointer of a problem at the path.
     fn render(&self) -> String {
-        if self.ended() {
-            return crate::problem::pointer(&self.segments());
-        }
+        self.end().1.unwrap_or(self).text()
+    }
+
+    fn text(&self) -> String {
         match self {
             P::Root(s) => s.to_string(),
+            P::Sensitive(p) => p.text(),
             P::Key(p, k) | P::MapKey(p, k, _) | P::Col(p, k) => {
-                format!("{}/{}", p.render(), esc(k))
+                format!("{}/{}", p.text(), esc(k))
             }
-            P::Idx(p, i) | P::Arr(p, i) => format!("{}/{i}", p.render()),
-            P::Raw(p, s) => format!("{}{s}", p.render()),
-            P::Entry(_) => unreachable!("an entry ends the path"),
+            P::Idx(p, i) | P::Arr(p, i) => format!("{}/{i}", p.text()),
+            P::Raw(p, s) => format!("{}{s}", p.text()),
         }
     }
 
-    /// Whether the path is at or below an [`P::Entry`].
-    fn ended(&self) -> bool {
+    /// Whether the path is within a `sensitive` value, and the map at which the
+    /// path of a problem ends: the outermost one of that value whose entry the
+    /// path names, `None` for a path that names none.
+    fn end(&self) -> (bool, Option<&P<'p>>) {
         match self {
-            P::Root(_) => false,
-            P::Entry(_) => true,
-            P::Key(p, _) | P::MapKey(p, ..) | P::Col(p, _) | P::Raw(p, _) => p.ended(),
-            P::Idx(p, _) | P::Arr(p, _) => p.ended(),
+            P::Root(_) => (false, None),
+            P::Sensitive(p) => (true, p.end().1),
+            P::MapKey(p, ..) => {
+                let (sensitive, end) = p.end();
+                (sensitive, end.or(sensitive.then_some(p)))
+            }
+            P::Key(p, _) | P::Col(p, _) | P::Raw(p, _) => p.end(),
+            P::Idx(p, _) | P::Arr(p, _) => p.end(),
         }
     }
 
@@ -731,7 +741,7 @@ impl P<'_> {
     fn below(&self, tail: Vec<Segment>, reads_sensitive: bool) -> Vec<Segment> {
         let mut out = self.segments();
         let found = |s: &Segment| matches!(s, Segment::Key(_, Some(_)));
-        if !self.ended() {
+        if self.end().1.is_none() {
             out.extend(
                 tail.into_iter()
                     .take_while(|s| !(reads_sensitive && found(s))),
@@ -759,30 +769,31 @@ impl P<'_> {
         }
     }
 
+    /// The segments of a problem at the path.
     fn segments(&self) -> Vec<Segment> {
-        let mut out = match self {
+        self.end().1.unwrap_or(self).steps()
+    }
+
+    fn steps(&self) -> Vec<Segment> {
+        let (p, step) = match self {
             P::Root(_) => return Vec::new(),
-            P::Key(p, _)
-            | P::MapKey(p, ..)
-            | P::Entry(p)
-            | P::Col(p, _)
-            | P::Idx(p, _)
-            | P::Arr(p, _)
-            | P::Raw(p, _) => p.segments(),
+            P::Sensitive(p) => return p.steps(),
+            P::Key(p, k) => (p, Segment::Field(k.to_string())),
+            P::MapKey(p, k, i) => (p, Segment::Key(k.to_string(), Some(*i as u64))),
+            P::Col(p, k) => (p, Segment::Column(k.to_string())),
+            P::Idx(p, i) => (p, Segment::Element(*i as u64, Held::Boxed)),
+            P::Arr(p, i) => (p, Segment::Element(*i as u64, Held::Unboxed)),
+            P::Raw(p, s) => (p, Segment::Form(s.to_string())),
         };
-        if self.ended() {
-            return out;
-        }
-        out.push(match self {
-            P::Root(_) | P::Entry(_) => unreachable!(),
-            P::Key(_, k) => Segment::Field(k.to_string()),
-            P::MapKey(_, k, i) => Segment::Key(k.to_string(), Some(*i as u64)),
-            P::Col(_, k) => Segment::Column(k.to_string()),
-            P::Idx(_, i) => Segment::Element(*i as u64, Held::Boxed),
-            P::Arr(_, i) => Segment::Element(*i as u64, Held::Unboxed),
-            P::Raw(_, s) => Segment::Form(s.to_string()),
-        });
+        let mut out = p.steps();
+        out.push(step);
         out
+    }
+
+    /// `(path, bool) -> path`: `self`, within a `sensitive` value where
+    /// `sensitive` states it.
+    fn within(&'p self, sensitive: bool) -> P<'p> {
+        if sensitive { P::Sensitive(self) } else { *self }
     }
 }
 
@@ -2247,16 +2258,9 @@ impl<'l> Validator<'l, '_> {
                         Some(_) => {}
                     }
                 }
-                let p = self.entry(path, &k, i);
+                let p = P::MapKey(path, &k, i);
                 if seen.insert(k.clone(), i).is_some() {
-                    let problem = Problem::Quoted {
-                        text: format!(
-                            "two entries are named `{k}`; the keys of a map are distinct"
-                        ),
-                        withheld: "two entries have one name; the keys of a map are distinct"
-                            .into(),
-                    };
-                    self.report("duplicate_key", &p, problem, None, None);
+                    self.duplicate_key(&k, &p);
                 }
                 self.key(keys, &k, &p);
                 self.value(value, x, &p);
@@ -2340,7 +2344,7 @@ impl<'l> Validator<'l, '_> {
             );
         }
         for (i, (k, x)) in entries.iter().enumerate() {
-            let p = self.entry(path, k, i);
+            let p = P::MapKey(path, k, i);
             if k.is_empty() {
                 self.report("invalid_key", &p, Problem::NonEmptyKey, None, None);
             }
@@ -2799,13 +2803,16 @@ impl<'l> Validator<'l, '_> {
         }
     }
 
-    /// The path of the entry `key` of the map at `path`, at the position `i`.
-    fn entry<'p>(&self, path: &'p P<'p>, key: &'p str, i: usize) -> P<'p> {
-        if self.sensitive > 0 {
-            P::Entry(path)
-        } else {
-            P::MapKey(path, key, i)
-        }
+    /// Reports the entry at `path`, whose name `k` an entry before it has. Out of
+    /// the walk of the entries, which reports none in a valid map.
+    #[cold]
+    #[inline(never)]
+    fn duplicate_key(&mut self, k: &str, path: &P) {
+        let problem = Problem::Quoted {
+            text: format!("two entries are named `{k}`; the keys of a map are distinct"),
+            withheld: "two entries have one name; the keys of a map are distinct".into(),
+        };
+        self.report("duplicate_key", path, problem, None, None);
     }
 
     fn key(&mut self, keys: &CharacterType, k: &str, path: &P) {
@@ -3489,7 +3496,7 @@ impl<'l> Validator<'l, '_> {
         for (name, ty, unique, sensitive, cells) in &cells {
             let p = P::Col(path, name);
             self.sensitive += u32::from(*sensitive);
-            self.cells(ty, *unique, *cells, n, &p);
+            self.cells(ty, *unique, *cells, n, &p.within(*sensitive));
             self.sensitive -= u32::from(*sensitive);
         }
         if !rules.is_empty() && self.count == before {
@@ -3895,7 +3902,8 @@ impl<'l> Validator<'l, '_> {
             } else {
                 self.sensitive += u32::from(f.sensitive);
                 self.table_rows = compiled.and_then(|o| o.table_rows(index));
-                self.value(&f.ty, x, &P::Key(path, f.name.as_str()));
+                let p = P::Key(path, f.name.as_str());
+                self.value(&f.ty, x, &p.within(f.sensitive));
                 self.table_rows = None;
                 self.sensitive -= u32::from(f.sensitive);
             }
@@ -3999,7 +4007,7 @@ impl<'l> Validator<'l, '_> {
             }
             if !prefix.is_empty() {
                 e.segments = path.below(e.segments, false);
-                e.path = if path.ended() {
+                e.path = if path.end().1.is_some() {
                     path.render()
                 } else {
                     path.render() + &e.path
@@ -4226,7 +4234,9 @@ pub fn check_column<'a, A: Access<'a>>(
 ) -> ColumnCheck {
     let mut v = Validator::new(lookup, cache, options);
     v.limit = limit;
-    let read = v.cells(ty, unique, cells, rows, &P::Col(&P::Root(""), name));
+    let (root, sensitive) = (P::Root(""), options.sensitive);
+    let path = P::Col(&root, name);
+    let read = v.cells(ty, unique, cells, rows, &path.within(sensitive));
     ColumnCheck {
         rows: v.elements,
         read,
@@ -4362,7 +4372,7 @@ pub fn check_field_access<'a, A: Access<'a>>(
     options: Options,
 ) -> Checked {
     let mut v = Validator::new(lookup, cache, options);
-    v.value(ty, value, &P::Root(""));
+    v.value(ty, value, &P::Root("").within(options.sensitive));
     v.into_checked()
 }
 
@@ -4378,7 +4388,9 @@ pub fn check_argument_access<'a, A: Access<'a>>(
     options: Options,
 ) -> Checked {
     let mut v = Validator::new(lookup, cache, options);
-    v.value(ty, value, &P::Key(&P::Root(""), name));
+    let root = P::Root("");
+    let path = P::Key(&root, name);
+    v.value(ty, value, &path.within(options.sensitive));
     v.into_checked()
 }
 
@@ -4399,7 +4411,9 @@ pub fn check_table_access<'a, A: Access<'a>, C: crate::ir::Column>(
     options: Options,
 ) -> Checked {
     let mut v = Validator::new(lookup, cache, options);
-    v.table(columns, open, rules, None, value, &P::Root(""));
+    let path = P::Root("");
+    let path = path.within(options.sensitive);
+    v.table(columns, open, rules, None, value, &path);
     v.into_checked()
 }
 
@@ -4413,7 +4427,7 @@ pub fn check_access<'a, A: Access<'a>>(
     options: Options,
 ) -> Checked {
     let mut v = Validator::new(lookup, cache, options);
-    v.named_type(ty, value, &P::Root(""), &[]);
+    v.named_type(ty, value, &P::Root("").within(options.sensitive), &[]);
     v.into_checked()
 }
 
@@ -4439,7 +4453,7 @@ pub fn check_construction<'a, A: Access<'a>>(
 ) -> Checked {
     let mut v = Validator::new(lookup, cache, options);
     v.mask = Some(Mask::Given(given));
-    v.named_type(ty, value, &P::Root(""), &[]);
+    v.named_type(ty, value, &P::Root("").within(options.sensitive), &[]);
     v.into_checked()
 }
 
@@ -4466,7 +4480,7 @@ pub fn check_change<'a, A: Access<'a>>(
 ) -> Checked {
     let mut v = Validator::new(lookup, cache, options);
     v.mask = Some(Mask::Changed(changed));
-    v.named_type(ty, value, &P::Root(""), &[]);
+    v.named_type(ty, value, &P::Root("").within(options.sensitive), &[]);
     v.into_checked()
 }
 
@@ -4502,11 +4516,9 @@ pub(crate) fn defaults_found(
                 let mut v = Validator::new(lookup, &mut cache, Options::default());
                 v.sensitive = u32::from(f.sensitive);
                 let root = P::Root("");
-                v.value(
-                    &f.ty,
-                    crate::ir::LiteralRef::new(d),
-                    &P::Key(&root, f.name.as_str()),
-                );
+                let path = P::Key(&root, f.name.as_str());
+                let d = crate::ir::LiteralRef::new(d);
+                v.value(&f.ty, d, &path.within(f.sensitive));
                 v.errors.into_boxed_slice()
             }
         })
