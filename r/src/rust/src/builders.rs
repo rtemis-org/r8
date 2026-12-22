@@ -1,0 +1,137 @@
+//! The calls that declare, as R observes them, to the specifications of the
+//! core's builders (`rtemis_r8::ir::build`), and a builder's refusal as R
+//! raises it. R states what it alone sees, a function's body, the namespace
+//! of the code, and the value of a type's expression; the core decides every
+//! refusal.
+//! spec: R8/class-system#typed-functions
+
+use extendr_api::prelude::*;
+use extendr_ffi::{SEXP, SEXPTYPE, VECTOR_ELT};
+use rtemis_r8::ir::build::{BodySpec, FunctionSpec, NamespaceSpec, ParamSpec, TextSpec, TypeSpec};
+use rtemis_r8::ir::{DeclError, RuleDef};
+use rtemis_r8::problem::RSyntax;
+use rtemis_r8::registry::RegistryError;
+
+use crate::reader::{Read, is_true, member, one_string};
+use crate::rview::{inherits, is_null, sexptype};
+
+/// The conditions that R raised while it read the parts of a call, by the
+/// path of each part in the declaration.
+pub(crate) type Raised = Vec<(String, SEXP)>;
+
+/// `condition -> text`: the message of a condition of R.
+fn condition_text(condition: SEXP) -> String {
+    one_string(member(condition, "message")).unwrap_or_default()
+}
+
+/// `(finished, path, conditions) -> TypeSpec`: the type that the expression at
+/// `path` gives, as `finish()` of `param_reader()` returns it: a type in a list
+/// of one, or the condition raised, which `raised` keeps.
+pub(crate) fn type_spec(finished: SEXP, path: &str, raised: &mut Raised) -> TypeSpec {
+    if inherits(finished, "condition") {
+        raised.push((path.to_string(), finished));
+        return TypeSpec::Failed {
+            condition: condition_text(finished),
+        };
+    }
+    let x = unsafe { VECTOR_ELT(finished, 0) };
+    if inherits(x, "r8_trait") {
+        return TypeSpec::Trait(one_string(member(x, "name")).unwrap_or_default());
+    }
+    if !inherits(x, "r8_type") && !inherits(x, "r8_field_type") {
+        return TypeSpec::Other;
+    }
+    crate::fieldtype::field_type(x).map_or_else(TypeSpec::Invalid, TypeSpec::Type)
+}
+
+/// `list(ns, package) -> NamespaceSpec`: the namespace of the declaring code,
+/// as `observed_namespace()` gives it, with the package that the registry
+/// refuses it for (`Registry::check_owner()`). Its text is the value as R's `paste0()` writes it, an
+/// `NA` as `NA`, and R code for one that is no scalar.
+fn namespace_spec(x: SEXP) -> NamespaceSpec {
+    let ns = member(x, "ns");
+    let name = one_string(ns);
+    let package = one_string(member(x, "package")).filter(|p| !p.is_empty());
+    let owner = name.as_deref().and_then(|n| {
+        let by = package.as_deref().unwrap_or_default();
+        match crate::declare::registry().check_owner(n, by) {
+            Err(RegistryError::NamespaceOwned { owner, .. }) => Some(owner),
+            _ => None,
+        }
+    });
+    NamespaceSpec {
+        text: crate::errors::scalar_text(ns).unwrap_or_else(|_| crate::fieldtype::deparse(ns)),
+        name,
+        package,
+        owner,
+    }
+}
+
+/// `(function, place) -> BodySpec`: where the body of the function given is,
+/// by the place of `rust()` in it that `rust_place()` gives. A primitive, a
+/// typed function, and any other object are no function to declare.
+fn body_spec(f: SEXP, place: SEXP) -> BodySpec {
+    if sexptype(f) != SEXPTYPE::CLOSXP || inherits(f, "r8_function") {
+        return BodySpec::Other(crate::diagnostic::received_of(f));
+    }
+    match one_string(place).as_deref() {
+        Some("whole") => BodySpec::Rust,
+        Some("part") => BodySpec::RustInPart,
+        _ => BodySpec::Host,
+    }
+}
+
+/// `(rules or condition, conditions) -> rules or problem`: the rules as
+/// `as_rules()` gives them, or the condition that it raised, which `raised`
+/// keeps for its place in the order of the refusals.
+fn rules_spec(x: SEXP, raised: &mut Raised) -> Read<Vec<RuleDef>> {
+    if inherits(x, "condition") {
+        raised.push(("/rules".to_string(), x));
+        return Err(DeclError::not_read_at("/rules", condition_text(x)));
+    }
+    crate::reader::rules(x, "/rules")
+}
+
+/// `(call, parameters, conditions) -> FunctionSpec`: the call of
+/// `new_function()` that `function_call()` observes, with the parameters that
+/// the reader of formals gives.
+/// spec: R8/class-system#typed-functions
+pub(crate) fn function_spec<V>(
+    call: SEXP,
+    params: Vec<ParamSpec<V>>,
+    raised: &mut Raised,
+) -> FunctionSpec<V> {
+    let of = |key: &str| member(call, key);
+    let return_type = of("return_type");
+    FunctionSpec {
+        name: one_string(of("name")),
+        namespace: namespace_spec(of("namespace")),
+        body: body_spec(of("fn"), of("rust")),
+        params,
+        refuses_dots: is_true(of("refuses_dots")),
+        return_type: (!is_null(return_type))
+            .then(|| type_spec(return_type, "/return_type", raised)),
+        rules: rules_spec(of("rules"), raised),
+        description: one_string(of("description")).map_or(TextSpec::Other, TextSpec::Text),
+        typed: one_string(of("typed")),
+    }
+}
+
+/// `(name, refusals, conditions) -> condition or r8_refused list`: what R
+/// raises for a call that a builder refuses: the condition that R raised at
+/// the first refusal's path, the refusal under its own code, or
+/// `declaration_failed` of the declaration `qname` for every problem; `NULL`
+/// for none.
+/// spec: R8/class-system#typed-functions
+pub(crate) fn refused_call(qname: &str, refusals: &[DeclError], raised: &Raised) -> Robj {
+    let Some(first) = refusals.first() else {
+        return ().into();
+    };
+    if let Some((_, c)) = raised.iter().find(|(path, _)| *path == first.path) {
+        return unsafe { Robj::from_sexp(*c) };
+    }
+    match first.own_record(&RSyntax) {
+        Some(d) => crate::table::refusal(&d),
+        None => crate::declare::declaration_refused(qname, refusals),
+    }
+}

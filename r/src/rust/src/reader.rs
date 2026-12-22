@@ -28,7 +28,7 @@ use crate::rview::{
 
 /// A problem of reading a declaration, worded by the core in R's syntax
 /// ([`DeclError::message_in`]). spec: R8/cleanup#typed-messages
-type Read<T> = std::result::Result<T, DeclError>;
+pub(crate) type Read<T> = std::result::Result<T, DeclError>;
 
 /// The name `s` of a declared column ([`Name::column`]).
 fn column_name(s: &str, path: &str) -> Read<Name> {
@@ -44,7 +44,7 @@ fn read<T: serde::de::DeserializeOwned>(x: SEXP, path: &str) -> Read<T> {
 }
 
 /// The member `key` of a named list, or `NULL`.
-fn member(x: SEXP, key: &str) -> SEXP {
+pub(crate) fn member(x: SEXP, key: &str) -> SEXP {
     let names = attr(x, sym_names());
     for i in 0..xlen(x) {
         if string_elt(names, i).as_deref() == Some(key) {
@@ -69,11 +69,11 @@ fn entries(x: SEXP) -> Vec<(String, SEXP)> {
         .collect()
 }
 
-fn is_true(x: SEXP) -> bool {
+pub(crate) fn is_true(x: SEXP) -> bool {
     sexptype(x) == SEXPTYPE::LGLSXP && xlen(x) == 1 && unsafe { *extendr_ffi::LOGICAL(x) } == 1
 }
 
-fn one_string(x: SEXP) -> Option<String> {
+pub(crate) fn one_string(x: SEXP) -> Option<String> {
     (sexptype(x) == SEXPTYPE::STRSXP && xlen(x) == 1)
         .then(|| string_elt(x, 0).map(|s| s.into_owned()))
         .flatten()

@@ -100,8 +100,11 @@ pub struct FunctionSpec<V> {
     pub refuses_dots: bool,
     /// The type of the function's value.
     pub return_type: Option<TypeSpec>,
-    /// The rules over the typed parameters.
-    pub rules: Vec<RuleDef>,
+    /// The rules over the typed parameters, or the problem of the first that
+    /// does not read. The host reads them before the call, and
+    /// [`function()`] raises the problem in its place, after every other
+    /// part's.
+    pub rules: Result<Vec<RuleDef>, DeclError>,
     /// What the function does.
     pub description: TextSpec,
     /// Whether every parameter has a type, `"mixed"` or `"strict"`, where the
@@ -136,9 +139,10 @@ pub enum Instruction {
 /// function's declaration, or each refusal of the first part that has one, in
 /// the order of the parts: the name, the function given, `typed`, the
 /// description, the namespace, the body, the parameters
-/// ([`check_params`]), their types and defaults, and the return type. The
-/// registry checks the declaration as a whole, its rules included
-/// ([`crate::registry::Registry::declare_function`]).
+/// ([`check_params`]), their types and defaults, the return type, and the
+/// rules that do not read. The registry checks the declaration as a whole,
+/// what its rules state included, and claims the namespace
+/// ([`crate::registry::Registry::declare_function_for`]).
 /// spec: R8/class-system#typed-functions
 pub fn function<'a, V: Access<'a>>(
     spec: FunctionSpec<V>,
@@ -188,6 +192,7 @@ pub fn function<'a, V: Access<'a>>(
             ));
         }
     };
+    let rules = spec.rules.map_err(|e| vec![e])?;
     Ok(BuiltDeclaration {
         decl: FunctionDef {
             name,
@@ -195,7 +200,7 @@ pub fn function<'a, V: Access<'a>>(
             params: built.params,
             positional: built.boundary.positional,
             return_type,
-            rules: spec.rules,
+            rules,
             typed,
             stochastic: false,
             on: None,
@@ -262,7 +267,7 @@ mod tests {
             params: vec![typed("x", None)],
             refuses_dots: false,
             return_type: None,
-            rules: Vec::new(),
+            rules: Ok(Vec::new()),
             description: TextSpec::Text(String::new()),
             typed: Some("mixed".into()),
         }
@@ -288,7 +293,7 @@ mod tests {
 
     /// Each part of the call that is refused, in the order of the parts, with
     /// the code and the path of its refusal.
-    const REFUSED: [(Change, &str, &str); 13] = [
+    const REFUSED: [(Change, &str, &str); 14] = [
         (
             |s| s.name = Some("2a".into()),
             "function_name_invalid",
@@ -352,6 +357,11 @@ mod tests {
             "field_type",
             "/return_type",
         ),
+        (
+            |s| s.rules = Err(DeclError::not_read_at("/rules", "no rule")),
+            "declaration_not_read",
+            "/rules",
+        ),
     ];
 
     #[test]
@@ -366,7 +376,10 @@ mod tests {
             );
             // A problem of the declaration itself has no record of its own.
             let own = e[0].own_record(&RSyntax).map(|d| d.code);
-            let listed = matches!(code, "default_invalid" | "field_type");
+            let listed = matches!(
+                code,
+                "default_invalid" | "field_type" | "declaration_not_read"
+            );
             assert_eq!(own.as_deref(), (!listed).then_some(code));
         }
     }
@@ -445,15 +458,15 @@ mod tests {
         );
         let registry = crate::registry::Registry::new();
         let ns = Name::new("demo").unwrap();
-        let out = registry.declare_function(&ns, b.decl).unwrap();
-        assert!(out.changed);
+        let declare = |def| registry.declare_function_for(&ns, "demo", def).unwrap();
+        assert!(declare(b.decl).changed);
+        assert_eq!(registry.owner("demo").as_deref(), Some("demo"));
         // `"strict"` admits neither an untyped parameter nor `...`, which the
         // check of the declaration refuses.
         s.typed = Some("strict".into());
         let strict = built(s).unwrap().decl;
         assert_eq!(strict.typed, Typed::Strict);
-        let out = registry.declare_function(&ns, strict).unwrap();
-        assert!(out.refusal(&RSyntax).is_some());
+        assert!(declare(strict).refusal(&RSyntax).is_some());
     }
 
     #[test]

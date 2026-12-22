@@ -733,6 +733,20 @@ impl Registry {
         self.state().put_function(ns, def)
     }
 
+    /// `(namespace, package, declaration) -> outcome`: as
+    /// [`Registry::declare_function`], with the claim of the namespace for
+    /// `package`, as [`Registry::declare_type_for`] states it.
+    /// spec: R8/class-system#registry
+    pub fn declare_function_for(
+        &self,
+        ns: &Name,
+        package: &str,
+        def: FunctionDef,
+    ) -> Result<Outcome, RegistryError> {
+        self.state()
+            .declare_for(ns, package, |s| s.put_function(ns, def))
+    }
+
     /// The record of the function `q`, with the types that its parameters and
     /// its return type name.
     pub fn function_record(&self, q: &QualifiedName) -> Option<Vec<u8>> {

@@ -852,6 +852,25 @@ rust <- function() {
 #' @keywords internal
 #' @noRd
 rust_body <- function(fn) {
+  place <- rust_place(fn)
+  if (identical(place, "part")) {
+    r8_fail("rust_body_partial")
+  }
+  identical(place, "whole")
+} # /R8::rust_body
+
+
+# %% rust_place ----
+#' Where a function's body calls `rust()`
+#'
+#' @param fn Function: The function given to `new_function()`.
+#'
+#' @return Character: `"whole"`, where the body is `rust()` as `rust_body()`
+#'   states it; `"part"`, where the body calls it elsewhere; or `"none"`.
+#'
+#' @keywords internal
+#' @noRd
+rust_place <- function(fn) {
   # `rust` alone is R8's when it names R8's function, or no function, where
   # `fn` is defined; a package may define a function of its own of that name.
   bare <- get0("rust", envir = environment(fn), mode = "function")
@@ -877,7 +896,7 @@ rust_body <- function(fn) {
     b <- b[[3L]]
   }
   if (is_rust(b) && length(b) == 1L) {
-    return(TRUE)
+    return("whole")
   }
   calls_rust <- function(e) {
     if (!is.call(e)) {
@@ -895,11 +914,54 @@ rust_body <- function(fn) {
     }
     any(vapply(as.list(e), calls_rust, NA))
   }
-  if (calls_rust(body(fn))) {
-    r8_fail("rust_body_partial")
-  }
-  FALSE
-} # /R8::rust_body
+  if (calls_rust(body(fn))) "part" else "none"
+} # /R8::rust_place
+
+
+# %% function_call ----
+#' What R observes of a call of `new_function()`
+#'
+#' The evaluation of the rules or of the return type can raise a condition,
+#' which stands in the part's place: the core refuses the parts in their order,
+#' and R raises the condition where that part's refusal is the first.
+#'
+#' @param name,fn,rules,return_type,description,typed The arguments of
+#'   `new_function()`, as given.
+#' @param env Environment: Where the function is declared.
+#'
+#' @return List, as the core's builder of functions reads it: the arguments;
+#'   `namespace` (`observed_namespace()`); `rust`, the place of `rust()` in the
+#'   body (`rust_place()`); `refuses_dots`, whether the body refuses the entries
+#'   of `...` first (`dots_guard()`); and `return_type` and `rules` as read, or
+#'   the condition raised.
+#'
+#' @keywords internal
+#' @noRd
+function_call <- function(
+  name,
+  fn,
+  rules,
+  return_type,
+  description,
+  typed,
+  env
+) {
+  declared <- is.function(fn) && !is.primitive(fn)
+  list(
+    name = name,
+    fn = fn,
+    namespace = observed_namespace(env),
+    rust = if (declared) rust_place(fn),
+    refuses_dots = declared && !is.null(dots_guard(fn)),
+    return_type = tryCatch(
+      if (!is.null(return_type)) param_reader()[["finish"]](return_type),
+      error = identity
+    ),
+    rules = tryCatch(as_rules(rules), error = identity),
+    description = description,
+    typed = typed
+  )
+} # /R8::function_call
 
 
 # %% r8rust_signature ----

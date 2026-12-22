@@ -87,18 +87,22 @@ fn r_number(x: f64, digits: usize) -> String {
 /// The text of a fact as R's `paste0()` writes it: a string, a number, or a
 /// logical value; nothing for `NULL` or a vector of length 0.
 fn fact_text(key: &str, name: &str, x: SEXP) -> std::result::Result<String, FactError> {
+    scalar_text(x).map_err(|problem| FactError::new(key, name, problem))
+}
+
+/// `R object -> text`: the text of [`fact_text`], or why `x` has none.
+pub(crate) fn scalar_text(x: SEXP) -> std::result::Result<String, FactProblem> {
     let n = xlen(x);
     if n == 0 {
         return Ok(String::new());
     }
-    let refused = |problem| Err(FactError::new(key, name, problem));
     if n > 1 {
-        return refused(FactProblem::Values(n as u64));
+        return Err(FactProblem::Values(n as u64));
     }
     Ok(match sexptype(x) {
         SEXPTYPE::STRSXP => string_elt(x, 0).map_or_else(|| "NA".to_string(), |s| s.into_owned()),
         SEXPTYPE::INTSXP if crate::rview::inherits(x, "factor") => {
-            return refused(FactProblem::Factor);
+            return Err(FactProblem::Factor);
         }
         SEXPTYPE::INTSXP => match crate::rview::int_elt(x, 0) {
             i32::MIN => "NA".to_string(),
@@ -110,7 +114,7 @@ fn fact_text(key: &str, name: &str, x: SEXP) -> std::result::Result<String, Fact
             i32::MIN => "NA".to_string(),
             _ => "TRUE".to_string(),
         },
-        _ => return refused(FactProblem::NotScalar),
+        _ => return Err(FactProblem::NotScalar),
     })
 }
 

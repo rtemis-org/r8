@@ -424,6 +424,54 @@ test_that("typed = \"strict\" asks a type of every parameter", {
   expect_identical(none(), 1)
 })
 
+test_that("the first refused part of a declaration gives the refusal", {
+  # The parts in their order, each with an argument that is refused.
+  untyped <- function(x) x
+  bad <- list(
+    function_name_invalid = list(name = "2a"),
+    typed_invalid = list(typed = "all"),
+    description_invalid = list(description = 1),
+    param_type_invalid = list(fn = function(x = arg(1)) x),
+    return_type_invalid = list(return_type = "Self"),
+    not_rules = list(rules = 1)
+  )
+  given <- list(name = "f", fn = untyped)
+  for (i in seq_along(bad)) {
+    for (j in seq(i, length(bad))) {
+      args <- utils::modifyList(given, c(bad[[i]], bad[[j]]))
+      expect_error(
+        do.call(new_function, args),
+        class = paste0("r8_error_", names(bad)[[i]])
+      )
+    }
+  }
+  # The expression of a type or of the rules that raises an error gives its
+  # condition in its part's place.
+  expect_error(
+    new_function("2a", untyped, return_type = stop("no type")),
+    class = "r8_error_function_name_invalid"
+  )
+  expect_error(
+    new_function("2a", untyped, rules = stop("no rules")),
+    class = "r8_error_function_name_invalid"
+  )
+  expect_error(
+    new_function("f", untyped, return_type = stop("no type"), rules = 1),
+    "no type"
+  )
+  observed <- function_call(
+    name = "f",
+    fn = untyped,
+    rules = stop("no rules"),
+    return_type = stop("no type"),
+    description = "",
+    typed = "mixed",
+    env = globalenv()
+  )
+  expect_identical(conditionMessage(observed[["return_type"]]), "no type")
+  expect_identical(conditionMessage(observed[["rules"]]), "no rules")
+})
+
 test_that("a declaration refuses what is no typed function", {
   refuses <- function(expr, code) {
     expect_error(expr, class = paste0("r8_error_", code))

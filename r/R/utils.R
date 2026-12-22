@@ -752,13 +752,11 @@ declaring_namespace <- function(env) {
     if (!is.null(table[["namespace"]])) {
       return(table[["namespace"]])
     }
-    pkg <- getNamespaceName(top)
-    declared <- utils::packageDescription(pkg, fields = "Config/R8/namespace")
-    ns <- if (is.character(declared) && !is.na(declared)) declared else pkg
+    ns <- given_namespace(top)
     if (!is_name(ns)) {
       r8_fail(
         "namespace_invalid",
-        pkg = pkg,
+        pkg = getNamespaceName(top),
         ns = ns
       )
     }
@@ -773,7 +771,7 @@ declaring_namespace <- function(env) {
     }
     return(ns)
   }
-  ns <- getOption("r8.namespace", "global")
+  ns <- given_namespace(top)
   if (!is_name(ns)) {
     r8_fail(
       "namespace_option_invalid",
@@ -782,6 +780,49 @@ declaring_namespace <- function(env) {
   }
   ns
 } # /R8::declaring_namespace
+
+
+# %% given_namespace ----
+#' The namespace that a package or the session states, unchecked
+#'
+#' @param top Environment: The top-level environment of the declaring code.
+#'
+#' @return The namespace that the `DESCRIPTION` of the package states, or the
+#'   package's name; outside a package, the value of the option
+#'   `r8.namespace`, of any type, or `"global"`.
+#'
+#' @keywords internal
+#' @noRd
+given_namespace <- function(top) {
+  if (!isNamespace(top)) {
+    return(getOption("r8.namespace", "global"))
+  }
+  pkg <- getNamespaceName(top)
+  declared <- utils::packageDescription(pkg, fields = "Config/R8/namespace")
+  if (is.character(declared) && !is.na(declared)) declared else pkg
+} # /R8::given_namespace
+
+
+# %% observed_namespace ----
+#' What R observes of the namespace of a declaration
+#'
+#' @param env Environment: Where the declaration is made.
+#'
+#' @return List, as the core's builders read it: `ns`, the namespace as stated,
+#'   which the core checks; and `package`, the declaring package, or `""`.
+#'
+#' @keywords internal
+#' @noRd
+observed_namespace <- function(env) {
+  top <- topenv(env)
+  kept <- if (isNamespace(top)) {
+    get0(".__r8__", envir = top, inherits = FALSE)[["namespace"]]
+  }
+  list(
+    ns = kept %||% unname(given_namespace(top)),
+    package = declaring_package(env)
+  )
+} # /R8::observed_namespace
 
 
 # %% declaring_package ----
