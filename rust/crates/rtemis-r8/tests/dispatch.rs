@@ -755,7 +755,7 @@ fn a_refused_call_is_worded_from_its_facts() {
     let called = Some("core::combine".to_string());
     assert_eq!(
         refused("core::Absent", "m", &[]).0,
-        "`core::Absent` is not a registered trait (method `m`); load the package that declares it."
+        "`core::Absent` is not a registered trait (method `m`)."
     );
     assert_eq!(
         refused("core::Combine", "m", &[]).0,

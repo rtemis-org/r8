@@ -200,6 +200,17 @@ pub enum Instruction {
         /// The parameter dispatched on, the first.
         dispatch: Vec<String>,
     },
+    /// Binds the functions of an impl's methods: a generic of R8 finds each
+    /// under the impl's key ([`crate::ir::ImplKey::text`]), and an existing
+    /// generic of the host takes each as a method of its own.
+    BindMethods {
+        /// The methods whose functions the host holds from earlier calls of
+        /// `implement()`, before those of the call.
+        kept: Vec<String>,
+        /// The methods that the impl's class already has, which stay as they
+        /// are.
+        adopted: Vec<String>,
+    },
 }
 
 /// The parts of a call before its parameters.

@@ -26,17 +26,18 @@ impl<T> Members<T> {
         given.iter().filter_map(|(n, _)| n.as_deref())
     }
 
-    /// The members by name, of the argument `what` of the declaration
-    /// `owner`, or the refusal of an object that is no list, of a member
-    /// without a name, and of a name given twice.
+    /// The members by name, of the argument `what` of a declaration of the
+    /// kind `owner_kind`, named `owner` where it has a name, or the refusal of
+    /// an object that is no list, of a member without a name, and of a name
+    /// given twice.
     pub(super) fn named(
         self,
         what: &str,
-        owner: &str,
+        owner_kind: MembersOwner,
+        owner: Option<&str>,
     ) -> Result<Vec<(String, T)>, ArgumentRefusal> {
         let what = what.to_string();
-        let owner = Some(owner.to_string());
-        let owner_kind = MembersOwner::Named;
+        let owner = owner.map(str::to_string);
         let Members::List(given) = self else {
             return Err(MembersNotList {
                 what,

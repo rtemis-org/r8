@@ -13,9 +13,9 @@ use super::refusal::{ArgumentRefusal, refused};
 use crate::access::Access;
 use crate::diagnostic::messages::GivenName;
 use crate::diagnostic::messages::declaration::{
-    BaseMasked, DescriptionInvalid, GenericTraitTaken, MethodNameReserved, MethodNameTaken,
-    MethodNotTraitMethod, S3MethodBoundary, S3MethodDispatch, S3MethodFormals, S3MethodTyped,
-    TraitGenericS4, TraitNameInvalid, TraitNameTaken,
+    BaseMasked, DescriptionInvalid, GenericTraitTaken, MembersOwner, MethodNameReserved,
+    MethodNameTaken, MethodNotTraitMethod, S3MethodBoundary, S3MethodDispatch, S3MethodFormals,
+    S3MethodTyped, TraitGenericS4, TraitNameInvalid, TraitNameTaken,
 };
 use crate::ir::check::DeclError;
 use crate::ir::decl::{FieldDef, MethodDef, RequiredField, TraitDef};
@@ -145,7 +145,10 @@ pub fn trait_def<'a, V: Access<'a>>(
     let TextSpec::Text(description) = spec.description else {
         return Err(at("/description")(DescriptionInvalid {}.into()));
     };
-    let given = (spec.methods.named("methods", &owner)).map_err(at("/methods"))?;
+    let given = (spec
+        .methods
+        .named("methods", MembersOwner::Named, Some(&owner)))
+    .map_err(at("/methods"))?;
     let mut methods = Vec::with_capacity(given.len());
     let mut instructions = Vec::with_capacity(given.len());
     for (i, (name, m)) in given.into_iter().enumerate() {
@@ -153,8 +156,10 @@ pub fn trait_def<'a, V: Access<'a>>(
         methods.push(def);
         instructions.push(bind);
     }
-    let fields =
-        (spec.required_fields.named("required_fields", &owner)).map_err(at("/required_fields"))?;
+    let fields = (spec
+        .required_fields
+        .named("required_fields", MembersOwner::Named, Some(&owner)))
+    .map_err(at("/required_fields"))?;
     let required_fields = (fields.into_iter().enumerate())
         .map(|(i, (_, f))| RequiredField::from_field(f?, &format!("/required_fields/{i}")))
         .collect::<Result<_, _>>()
@@ -218,7 +223,7 @@ fn trait_method<'a, V: Access<'a>>(
         }
         None => {
             if let Some(f) = &spec.default_impl {
-                check_defaults(f, &params, &label).map_err(at)?;
+                check_defaults(f, &params.typed(), &label).map_err(at)?;
             }
             if let Some(n) = given.masked {
                 let (method, typed) = (name, false);

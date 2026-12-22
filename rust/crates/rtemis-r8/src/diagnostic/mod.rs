@@ -748,6 +748,13 @@ impl Suggestion {
     }
 }
 
+/// The suggestion in words ([`Suggestion::words`]).
+impl From<String> for Suggestion {
+    fn from(text: String) -> Suggestion {
+        Suggestion::words(text)
+    }
+}
+
 /// An error or a warning of R8, as every host reads it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Diagnostic {

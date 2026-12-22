@@ -139,6 +139,12 @@ impl<'p, V> Checked<'p, V> {
         names
     }
 
+    /// The parameters but the boundary, each with whether it has a type.
+    pub(super) fn typed(&self) -> Vec<(&'p str, bool)> {
+        let named = |s| name_of(s).map(|n| (n, is_typed(s)));
+        self.spec.iter().filter_map(named).collect()
+    }
+
     /// The first parameter with a type or a default, and whether it has a
     /// type.
     pub(super) fn first_given(&self) -> Option<(&'p str, bool)> {
@@ -260,31 +266,46 @@ pub(super) fn formals_fit(own: &[&str], formals: &[&str]) -> bool {
     }
 }
 
+/// `method -> formals`: the names of the formals of a function that
+/// implements the declared method `m`, each with whether its parameter has a
+/// type. The declaration holds `...` last and the number of its positional
+/// parameters, after which the formals hold it.
+/// spec: R8/class-system#keyword-only-parameters
+pub(super) fn formals_of(m: &MethodDef) -> Vec<(&str, bool)> {
+    let mut all: Vec<(&str, bool)> = (m.params.iter())
+        .map(|p| (p.name(), p.ty().is_some()))
+        .collect();
+    if let (Some(k), Some(("...", _))) = (m.positional, all.last()) {
+        let last = all.len() - 1;
+        all[k.min(last)..].rotate_right(1);
+    }
+    all
+}
+
 /// The check of the defaults of the function `f`, whose formals fit the
-/// parameters `params` of the method `label`: the method gives its
-/// parameters their defaults, and declares `verbosity`.
-pub(super) fn check_defaults<V>(
+/// parameters `params` of the method `label`, each with whether it has a
+/// type: the method gives its parameters their defaults, and declares
+/// `verbosity`.
+pub(super) fn check_defaults(
     f: &ImplFunction,
-    params: &Checked<'_, V>,
+    params: &[(&str, bool)],
     label: &str,
 ) -> Result<(), ArgumentRefusal> {
     let ImplFunction::Function(own) = f else {
         return Ok(());
     };
     let label = label.to_string();
-    let names = params.names();
-    if !names.contains(&VERBOSITY) && own.iter().any(|f| f.name == VERBOSITY) {
+    if params.iter().all(|(n, _)| *n != VERBOSITY) && own.iter().any(|f| f.name == VERBOSITY) {
         return Err(MethodVerbosity { label }.into());
     }
-    for s in params.spec {
-        let Some(name) = name_of(s) else { continue };
-        let given = own.iter().find(|f| f.name == name);
+    for &(name, typed) in params {
+        let given = own.iter().find(|f| f.name == name && name != "...");
         if let Some(default) = given.and_then(|f| f.default.as_ref()) {
             return Err(MethodDefault {
                 label,
                 param: name.to_string(),
                 default: Source(default.clone()),
-                typed: is_typed(s),
+                typed,
             }
             .into());
         }

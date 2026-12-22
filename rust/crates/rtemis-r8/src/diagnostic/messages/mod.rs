@@ -697,9 +697,9 @@ macro_rules! fact_name {
 ///
 /// A fact whose name in the host is no Rust name is written after its type:
 /// `type_name: String = "type"`. The suggestions of a message follow its text as
-/// `, suggests [...]`. The block gives each message's struct, its
-/// [`Message`], `KEYS`, the keys of the module's messages, and `from_facts()`,
-/// the module's arm of [`from_facts()`].
+/// `, suggests [...]`, each in words or as a [`Suggestion`]. The block gives
+/// each message's struct, its [`Message`], `KEYS`, the keys of the module's
+/// messages, and `from_facts()`, the module's arm of [`from_facts()`].
 ///
 /// A message of several items, one line each, holds each item's facts in
 /// vectors of one value per item, which a clause `same_lengths(a, b, c)`
@@ -762,7 +762,7 @@ macro_rules! messages {
                 }
                 $(fn suggestions(&self) -> Vec<$crate::diagnostic::Suggestion> {
                     let $m = self;
-                    $suggestions.map($crate::diagnostic::Suggestion::words).to_vec()
+                    $suggestions.map($crate::diagnostic::Suggestion::from).to_vec()
                 })?
             }
         )*

@@ -53,13 +53,15 @@ refusals! {
         ReturnTypeInvalid, UnknownArgParameter,
     }
     declaration {
-        BaseMasked, ConverterSourceCount, DescriptionInvalid, DispatchCount, DispatchInvalid,
+        BaseMasked, ConverterSourceCount, ConverterSourceInvalid, DescriptionInvalid, DispatchCount, DispatchInvalid,
         DispatchNameReserved, DispatchedPositionConstrained, DispatchedPositionInvalid,
-        DispatchedPositionNull, FunctionNameInvalid, GenericExists,
+        DispatchedPositionNull, FromReserved, FunctionNameInvalid, GenericExists,
         GenericNameInvalid, GenericNameReserved, GenericNameTaken, GenericTraitTaken,
         GenericTraitUnregistered, HostClassAny, HostClassClassInvalid, HostClassImplicitPackage,
         HostClassImplicitSystem, HostClassNotImplicit, HostClassPackageInvalid, HostClassQualified,
-        HostClassR8Value, HostClassS4OldClass, HostClassS4PackageMissing, HostClassS7Invalid,
+        HostClassR8Value, HostClassS4OldClass, HostClassS4PackageMissing, HostClassS4Unknown, HostClassS7Invalid, HostMethodExists,
+        HostMethodS4, ImplMethodMissing, ImplTargetForSeveral, ImplTargetInvalid,
+        ImplTargetsForOne, ImplTargetsInvalid,
         ImplTypesCount, ImplWithoutType, ImplementFollowsDim,
         ImplementGenericConvert, ImplementGenericInvalid, ImplementGenericRefused,
         ImplementGenericS4, ImplementNotGeneric, ImplementTypeInvalid, MembersNamedTwice, MembersNotList,
@@ -68,11 +70,11 @@ refusals! {
         MethodReturnType, MethodVerbosity,
         ReplacementGenericDispatch, ReplacementGenericParams, S3MethodBoundary, S3MethodDispatch, S3MethodFormals, S3MethodOrphan, S3MethodTypes,
         S3MethodTyped, TableMethodReserved, TraitGenericS4, TraitNameInvalid, TraitNameTaken, TypedInvalid,
-        UnknownDispatchArgument,
+        UnknownDispatchArgument, UnknownImplMethod,
     }
     dispatch {
         DispatchedPositionFieldType, DispatchedPositionScalar, ImplArgumentNotDispatched,
-        ImplArgumentTwice,
+        ImplArgumentTwice, TraitUnregistered,
     }
     r_package {
         NamespaceInvalid, NamespaceOptionInvalid, NamespaceOwned, RustBodyOutsidePackage,

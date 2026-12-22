@@ -22,6 +22,7 @@ use crate::validate::compiled_pattern;
 mod function;
 mod generic;
 mod generic_def;
+mod impl_def;
 mod implement;
 mod member;
 mod method;
@@ -38,6 +39,7 @@ pub use generic::{
     GenericIdentity, GenericTarget, KnownAs, RFunction, RFunctionKind, generic_target,
 };
 pub use generic_def::{GenericSpec, check_generic, generic_def};
+pub use impl_def::{ClassMethod, ImplMethodSpec, ImplObserved, ImplSpec, ImplTypes, impl_def};
 pub use implement::{
     GivenPosition, ImplementGeneric, ImplementSpec, Implemented, check_table_method, implement,
 };

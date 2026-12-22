@@ -6,7 +6,8 @@
 //! spec: R8/cleanup#typed-messages
 
 use super::{CodeToWrite, Fact, FactError, FactSource, messages, string_literal};
-use crate::diagnostic::call::{call, elided, type_object, variable};
+use crate::diagnostic::Suggestion;
+use crate::diagnostic::call::{CallExpr, call, elided, short_name, type_object, variable};
 use crate::problem::Syntax;
 
 /// The clause of a refusal that names the declared classes of the name given.
@@ -399,15 +400,24 @@ messages! {
         trait_name: String,
         /// The method that the call names, where it names one.
         method: Option<String>,
+        /// The code that names the trait declares into the trait's namespace.
+        own: bool,
     }
     |m, s| format!(
-        "`{}` is not a registered trait{}; load the package that declares it.",
+        "`{}` is not a registered trait{}.",
         m.trait_name,
         m.method
             .as_ref()
             .map(|x| format!(" (method `{x}`)"))
             .unwrap_or_default()
-    );
+    ),
+    suggests [if m.own {
+        let name = CallExpr::Text(short_name(&m.trait_name).to_string());
+        let new_trait = call("R8::new_trait", &[("", name), ("methods", elided())]);
+        Suggestion::call(new_trait, "declares it")
+    } else {
+        Suggestion::words("load the package that declares it")
+    }];
 
     /// No package registered the body in Rust of a typed function, or of an
     /// impl whose package was unloaded after R8 registered it.

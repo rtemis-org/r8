@@ -97,6 +97,7 @@ impl DispatchRefusal {
             DispatchRefusal::TraitUnregistered => message(&TraitUnregistered {
                 trait_name,
                 method: Some(method_name),
+                own: false,
             }),
             DispatchRefusal::MethodUnknown => message(&UnknownTraitMethod {
                 name: method_name,

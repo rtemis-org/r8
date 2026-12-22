@@ -184,7 +184,7 @@ fn declared(
         .map(|i| match i {
             Instruction::MapGeneric { dispatch } => (true, dispatch.into()),
             Instruction::BindGeneric { dispatch, .. } => (false, dispatch.into()),
-            Instruction::BindFunction { .. } => unreachable!(),
+            Instruction::BindFunction { .. } | Instruction::BindMethods { .. } => unreachable!(),
         })
         .unzip();
     let package = package.unwrap_or_default();

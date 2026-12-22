@@ -2593,7 +2593,8 @@ r8rules <- function(x) {
         r8_fail(
           "trait_unregistered",
           trait_name = trait,
-          method = attr(x, "r8_method")
+          method = attr(x, "r8_method"),
+          own = FALSE
         )
     )
   }

@@ -42,7 +42,8 @@ signature_abort <- function(key, ...) {
   r8_fail(
     "trait_unregistered",
     trait_name = sub("\\|.*$", "", key),
-    method = key_method(key)
+    method = key_method(key),
+    own = FALSE
   )
 } # /R8::signature_abort
 
