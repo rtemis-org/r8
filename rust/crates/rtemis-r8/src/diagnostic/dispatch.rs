@@ -11,6 +11,7 @@ use super::messages::dispatch::{
     NextImplUnregistered, ObjectAlteredDispatch, TraitUnregistered, TypeStaleDispatch,
     UnknownTraitMethod,
 };
+use super::relations::Relation;
 use super::{Diagnostic, Kind, Object, Received, Severity, Suggestion};
 use crate::compiled::Snapshot;
 use crate::ir::dispatch::{Arg, applying, arg_text, positions};
@@ -77,7 +78,7 @@ impl DispatchRefusal {
     /// [`Snapshot::resolve`], [`Snapshot::next_impl`], or
     /// [`Snapshot::named_impl`] of `docs` refused. `None` for a value of
     /// another declaration, whose difference the host reads from the value,
-    /// and for the refusals of an upcast.
+    /// and for the refusals of an upcast ([`DispatchRefusal::upcast_record`]).
     /// spec: R8/class-system#multiple-dispatch
     pub fn record(
         &self,
@@ -163,6 +164,37 @@ impl DispatchRefusal {
             | DispatchRefusal::UpcastOfStale(_)
             | DispatchRefusal::NotAncestor { .. } => return None,
         })
+    }
+
+    /// The record of the upcast of a value of the type `source` to `target`,
+    /// which [`Snapshot::check_upcast`] refused; `received` is the type object
+    /// given, as the host describes it. `None` for the refusal of a call.
+    /// spec: R8/class-system#inheritance
+    pub fn upcast_record(
+        &self,
+        source: &QualifiedName,
+        target: &QualifiedName,
+        received: Received,
+        s: &dyn Syntax,
+    ) -> Option<Diagnostic> {
+        let relation = match self {
+            DispatchRefusal::UpcastOfStale(t) => Relation::TypeStale {
+                type_name: t.type_name.to_string(),
+                parent: t.parent.as_ref().map(ToString::to_string)?,
+                received: Received {
+                    class: Some(t.type_name.to_string()),
+                    ..Received::of(Object::Type)
+                },
+            },
+            DispatchRefusal::NotAncestor { ancestors } => Relation::NotAncestor {
+                target: target.to_string(),
+                source: source.to_string(),
+                ancestors: ancestors.iter().map(ToString::to_string).collect(),
+                received,
+            },
+            _ => return None,
+        };
+        Some(Diagnostic::refusal(&relation, s))
     }
 }
 

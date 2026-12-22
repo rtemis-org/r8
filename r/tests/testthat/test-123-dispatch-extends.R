@@ -247,7 +247,16 @@ test_that("r8upcast() and r8convert() return the value of an ancestor", {
     expect_identical(r8ancestors(C), c("dx4::B", "dx4::A"))
     expect_identical(r8ancestors(x), c("dx4::B", "dx4::A"))
     expect_identical(r8ancestors(A), character())
-    expect_error(r8upcast(a, C), class = "r8_error_not_ancestor")
+    expect_error(
+      r8upcast(a, C),
+      "`dx4::C` is not an ancestor of `dx4::A`",
+      class = "r8_error_not_ancestor"
+    )
+    expect_error(
+      r8upcast(b, C),
+      "one of the ancestors `dx4::A`",
+      class = "r8_error_not_ancestor"
+    )
     expect_error(
       impl(From(C), target = A, methods = list(from = function(x) A(a = x$a))),
       class = "r8_error_from_reserved"

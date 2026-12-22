@@ -535,6 +535,8 @@ scenario(
         impl("Sized", "Point", "area", "one"),
         size,
         "R8::implement(size, Point) <- function(x) 'one'",
+        "advance <- R8::generic('advance', R8::params(x))",
+        "R8::implement(advance, Wide) <- function(x) { getOption('update')(); R8::r8next_impl() }",
         "R8::implement(size, 'data.frame') <- function(x) 'one'",
         "R8::implement(summary, Point) <- function(object, ...) 'one'",
         "R8::implement(unique, Point) <- function(x, incomparables, ...) 'one'"
@@ -558,7 +560,8 @@ scenario(
           ", required_fields = list(w = R8::type_double())"
         ),
         impl("Sized", "Wide", "area", "two"),
-        size
+        size,
+        "advance <- R8::generic('advance', R8::params(x))"
       )
     )
     calls <- c(
@@ -601,6 +604,21 @@ scenario(
       child = "Child",
       unique = "^other$",
       first = "^one one *$"
+    )
+    # The update runs inside a call of an impl that pa 2.0.0 leaves out.
+    inside <- said(
+      first,
+      c(
+        load,
+        "options(update = function() {",
+        update(second),
+        "})",
+        "say('continued', pa::advance(pa::Wide(x = 2, w = 3)))"
+      )
+    )
+    expect_said(
+      inside,
+      continued = "pa::Wide.*calls r8next_impl\\(\\), and left the registry during its call"
     )
 
     in_rust <- function(impls) {

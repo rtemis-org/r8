@@ -458,12 +458,6 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
         "json_not_utf8" => Relation::JsonNotUtf8 {
             received: received()?,
         },
-        "not_ancestor" => Relation::NotAncestor {
-            target: f.text("target")?,
-            source: f.text("source")?,
-            ancestors: f.strings("ancestors")?,
-            received: received()?,
-        },
         "type_stale" => {
             let type_name = f.text("type_name")?;
             Relation::TypeStale {

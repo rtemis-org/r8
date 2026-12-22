@@ -711,6 +711,36 @@ fn a_stale_type_is_refused_by_a_call_and_by_an_upcast() {
         .unwrap_err();
     assert_eq!(upcast, DispatchRefusal::UpcastOfStale(stale));
     assert_eq!(upcast.code(), "type_stale");
+    assert_eq!(
+        upcast_text(&docs, "core::A1", "core::A"),
+        "`core::A1` is declared against another declaration of `core::A` than the registered one."
+    );
+    assert_eq!(
+        upcast_text(&docs, "core::A", "core::B"),
+        "`core::B` is not an ancestor of `core::A`."
+    );
+    use rtemis_r8::diagnostic::{Object, Received};
+    let received = Received::of(Object::Type);
+    let of = |e: &DispatchRefusal| {
+        let s = &rtemis_r8::problem::RSyntax;
+        e.upcast_record(&q("core::A1"), &q("core::A"), received.clone(), s)
+    };
+    // The refusal of a call is no refusal of an upcast.
+    assert!(of(&call).is_none());
+}
+
+/// The headline of the refused upcast of a value of `source` to `target`,
+/// whose record has the refusal's code.
+fn upcast_text(docs: &rtemis_r8::compiled::Snapshot, source: &str, target: &str) -> String {
+    use rtemis_r8::diagnostic::{Object, Received};
+    let (source, target) = (q(source), q(target));
+    let e = docs.check_upcast(&source, &target).unwrap_err();
+    let s = &rtemis_r8::problem::RSyntax;
+    let d = e
+        .upcast_record(&source, &target, Received::of(Object::Type), s)
+        .unwrap();
+    assert_eq!(d.code, e.code());
+    d.headline
 }
 
 /// The refusal of a call of `method` of the trait `tr` with `args`, in R's

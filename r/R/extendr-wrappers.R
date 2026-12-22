@@ -868,6 +868,18 @@ r8_resolve <- function(trait_name, method, types, chains) .Call(wrap__r8_resolve
 #' @noRd
 r8_next_provider <- function(trait_name, method, types, chains, running, named) .Call(wrap__r8_next_provider, trait_name, method, types, chains, running, named)
 
+#' Whether a value of a type upcasts to a struct
+#' (`rtemis_r8::compiled::Snapshot::check_upcast()`).
+#'
+#' @param source,target Character: The qualified names of the value's type
+#'   and of the struct.
+#' @param type The struct's type object, which the refusal describes.
+#' @return `NULL` where the value holds the struct's fields; otherwise the
+#'   refusal, an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_check_upcast <- function(source, target, type) .Call(wrap__r8_check_upcast, source, target, type)
+
 #' The record of a call of a trait's method that no impl serves
 #' (`rtemis_r8::resolution::DispatchRefusal::record()`).
 #'

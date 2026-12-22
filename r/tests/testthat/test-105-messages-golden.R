@@ -843,6 +843,13 @@ golden_recipes <- function() {
     }),
     all_two_fields = raised(function() {
       rule(all(a < b), description = "m", id = "PAIR")
+    }),
+    upcast_to_child = raised(function() {
+      types <- declare_in("dx4", {
+        A <- new_struct("A", fields = list(a = type_double()))
+        list(A = A, C = new_struct("C", extends = A))
+      })
+      r8upcast(types[["A"]](a = 1), types[["C"]])
     })
   )
 }

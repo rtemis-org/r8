@@ -112,19 +112,7 @@ r8upcast <- function(x, type, ..., verbosity = 1L) {
   if (identical(source, target)) {
     return(x)
   }
-  a <- ancestry(source)
-  if (isTRUE(a[["stale"]])) {
-    stale_abort(source, a[["parent"]])
-  }
-  if (!target %in% a[["ancestors"]]) {
-    r8_fail(
-      "not_ancestor",
-      target = target,
-      source = source,
-      ancestors = a[["ancestors"]],
-      received = type
-    )
-  }
+  unwrap(r8_check_upcast(source, target, type))
   if (identical(attr(type, "r8_storage"), "rust")) {
     check_codec(target, attr(type, "r8_package") %||% "")
   }

@@ -1051,6 +1051,33 @@ fn r8_next_provider(
     }
 }
 
+/// Whether a value of a type upcasts to a struct
+/// (`rtemis_r8::compiled::Snapshot::check_upcast()`).
+///
+/// @param source,target Character: The qualified names of the value's type
+///   and of the struct.
+/// @param type The struct's type object, which the refusal describes.
+/// @return `NULL` where the value holds the struct's fields; otherwise the
+///   refusal, an object of class `r8_refused`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_check_upcast(
+    source: crate::utf8::Utf8,
+    target: crate::utf8::Utf8,
+    r#type: Robj,
+) -> Result<Robj> {
+    let name = |s: &str| QualifiedName::parse(s).map_err(|e| fail(e.to_string()));
+    let (source, target) = (name(&source)?, name(&target)?);
+    let Err(e) = snapshot()?.check_upcast(&source, &target) else {
+        return Ok(().into());
+    };
+    let received = crate::diagnostic::received_of(unsafe { r#type.get() });
+    e.upcast_record(&source, &target, received, &RSyntax)
+        .map(|d| crate::table::refusal(&d))
+        .ok_or_else(|| fail(e.code()))
+}
+
 /// The sources of the impls of `R8::From` that convert to the type `target`,
 /// in the order of the declarations.
 pub(crate) fn from_sources(target: &str) -> Result<Vec<rtemis_r8::ir::TypeRef>> {
@@ -1679,6 +1706,7 @@ extendr_module! {
     fn r8_check_namespaces;
     fn r8_resolve;
     fn r8_next_provider;
+    fn r8_check_upcast;
     fn r8_method_missing_refusal;
     fn r8_position_of_field_type;
     fn r8_impl_key;
