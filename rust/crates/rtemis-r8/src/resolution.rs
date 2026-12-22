@@ -95,7 +95,10 @@ pub enum DispatchRefusal {
     TypeStale(StaleType),
     /// No impl serves the call, or the one that applies omits a method
     /// that has no default implementation.
-    MethodMissing,
+    MethodMissing {
+        /// Whether an impl applies, which omits the method.
+        omitted: bool,
+    },
     /// Two impls apply, neither more specific than the other in every
     /// position.
     Ambiguous(Box<AmbiguousCall>),
@@ -124,6 +127,13 @@ pub enum DispatchRefusal {
     },
 }
 
+/// The refusal of a call to which no impl applies.
+const NOT_SERVED: DispatchRefusal = DispatchRefusal::MethodMissing { omitted: false };
+
+/// The refusal of a call whose impl omits a method without a default
+/// implementation.
+const OMITTED: DispatchRefusal = DispatchRefusal::MethodMissing { omitted: true };
+
 impl DispatchRefusal {
     /// The code of the refusal in the catalog.
     pub fn code(&self) -> &'static str {
@@ -134,7 +144,7 @@ impl DispatchRefusal {
             DispatchRefusal::OtherDeclaration { .. } => "declaration_changed_dispatch",
             DispatchRefusal::TypeStale(_) => "type_stale_dispatch",
             DispatchRefusal::UpcastOfStale(_) => "type_stale",
-            DispatchRefusal::MethodMissing => "method_missing",
+            DispatchRefusal::MethodMissing { .. } => "method_missing",
             DispatchRefusal::Ambiguous(_) => "dispatch_ambiguous",
             DispatchRefusal::NextOfFrom => "next_impl_of_from",
             DispatchRefusal::RunningDoesNotApply { .. } => "next_impl_not_descendant",
@@ -339,22 +349,20 @@ impl Snapshot {
         let (t, m) = self.method_of(tr, method)?;
         if let Some(imp) = self.ranked(tr, t, args)?.select(None)? {
             return Ok(ResolvedMethod {
-                provider: provider_of(imp, m).ok_or(DispatchRefusal::MethodMissing)?,
+                provider: provider_of(imp, m).ok_or(OMITTED)?,
                 from: None,
             });
         }
         let ([arg], Some(raven)) = (args, from_route(tr, method)) else {
-            return Err(DispatchRefusal::MethodMissing);
+            return Err(NOT_SERVED);
         };
-        let from = self
-            .convert_source(&raven, arg)?
-            .ok_or(DispatchRefusal::MethodMissing)?;
+        let from = self.convert_source(&raven, arg)?.ok_or(NOT_SERVED)?;
         let imp = self
             .ranked(tr, t, &[Arg::Type(raven)])?
             .select(None)?
-            .ok_or(DispatchRefusal::MethodMissing)?;
+            .ok_or(NOT_SERVED)?;
         Ok(ResolvedMethod {
-            provider: provider_of(imp, m).ok_or(DispatchRefusal::MethodMissing)?,
+            provider: provider_of(imp, m).ok_or(OMITTED)?,
             from: Some(from),
         })
     }
@@ -414,7 +422,7 @@ impl Snapshot {
                 position: ranked.position_apart(self, k, args),
             });
         }
-        provider_of(ranked.impls[k], m).ok_or(DispatchRefusal::MethodMissing)
+        provider_of(ranked.impls[k], m).ok_or(OMITTED)
     }
 
     /// `(key, method) -> the method`: the method that the impl `key` defines;

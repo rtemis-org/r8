@@ -35,12 +35,6 @@
 # earlier calls gave it (`impl_declare(merge = TRUE)`).
 .r8_impl_methods <- new.env(parent = emptyenv())
 
-# The methods that a value without an impl of their trait reaches through an
-# impl of `From` of its class to a type with one, by `"Trait|method"`: the
-# qualified name of that type. R8 declares `to_raven` of `Tabular` through
-# `R8::Raven`, so that `r8to_raven()` takes a named list (`declare_tabular()`).
-.r8_via_from <- new.env(parent = emptyenv())
-
 # The ancestors of each type through `extends`, by qualified type, as
 # `r8_type_ancestors()` returns them; cleared with the dispatch cache and
 # when records register.
@@ -633,7 +627,8 @@ replacement_abort <- function(key, x, out) {
     if (is.null(t)) {
       s3_impl_in_chain(trait_name, type)
     } else if (r8) {
-      select_tuple(trait_name, method, list(x))
+      found <- resolve_method(trait_name, method, list(x))
+      provider_fn(trait_name, method, found[["provider"]])
     },
     error = function(e) NULL
   )
@@ -771,8 +766,8 @@ cache_at <- function(key, keys, impl) {
 #' The functions replace those of an earlier declaration of the impl. The
 #' cached dispatch of a method that the impl omits goes too: a call may have
 #' cached the function of an ancestor, which the impl precedes. An impl of
-#' `R8::From` drops the methods reached through one (`.r8_via_from`), whose
-#' cached function holds the conversion.
+#' `R8::From` drops `to_raven()`, whose cached function may hold the conversion
+#' of an argument (`converted_first()`).
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param key Character: The impl's key (`r8_impl_key()`).
@@ -793,10 +788,7 @@ put_impl <- function(trait_name, key, fns, methods = names(fns)) {
     drop_dispatch(trait_name, m)
   }
   if (identical(trait_name, "R8::From")) {
-    rm(
-      list = intersect(names(.r8_via_from), names(.r8_dispatch)),
-      envir = .r8_dispatch
-    )
+    drop_dispatch("R8::Tabular", "to_raven")
   }
   invisible(fns)
 } # /R8::put_impl
@@ -1052,7 +1044,7 @@ s3_impl_in_chain <- function(generic, type, after = NULL) {
 # %% r8_find_impl ----
 #' The impl of a trait method for the values of its dispatched arguments
 #'
-#' Resolves through the core's rule of dispatch (`select_tuple()`), over the
+#' Resolves through the core's rule of dispatch (`resolve_method()`), over the
 #' chain of each argument: an R8 value's type and its ancestors, or another
 #' object's class vector as `.class2()` gives it.
 #'
@@ -1074,11 +1066,12 @@ r8_find_impl <- function(
   args,
   key = paste(trait_name, method, sep = "|")
 ) {
-  impl <- select_tuple(trait_name, method, args)
-  if (is.null(impl)) {
-    impl <- via_from(trait_name, method, args, key)
-  }
+  found <- resolve_method(trait_name, method, args)
+  impl <- provider_fn(trait_name, method, found[["provider"]])
   if (!is.null(impl)) {
+    if (!is.null(found[["from"]])) {
+      impl <- converted_first(impl, found[["from"]])
+    }
     cache_impl(key, args, impl)
     return(impl)
   }
@@ -1100,32 +1093,24 @@ r8_find_impl <- function(
 } # /R8::r8_find_impl
 
 
-# %% via_from ----
-#' The impl of a method reached through `From`
+# %% converted_first ----
+#' An impl that converts its argument through `From`
 #'
-#' For a method that `.r8_via_from` names, a value without an impl of the
-#' trait whose class has an impl of `From` to the method's type: an impl that
-#' converts the value with it, under the call's `reorder_levels` and
-#' `round_to_microsecond` (`from_call()`), and calls the type's impl of the
-#' method with the converted value and every other argument.
+#' @param impl Function: The impl of the method for the type of the converted
+#'   value.
+#' @param source_key Character: The key of the impl of `R8::From`.
 #'
-#' @param trait_name,method,args,key As `r8_find_impl()` takes them.
-#'
-#' @return The impl function, or `NULL`.
+#' @return Function: It converts the value under the call's `reorder_levels`
+#'   and `round_to_microsecond` (`from_call()`) and calls `impl` with the
+#'   converted value and every other argument.
 #'
 #' @keywords internal
 #' @noRd
-via_from <- function(trait_name, method, args, key) {
-  target <- .r8_via_from[[key]]
-  if (is.null(target) || length(args) != 1L) {
-    return(NULL)
-  }
-  source_key <- from_key(args[[1L]], target)
-  if (is.null(source_key)) {
-    return(NULL)
-  }
+converted_first <- function(impl, source_key) {
+  # The caller assigns the result to its own `impl`, which an unforced argument
+  # would read at the first call: a function that calls itself.
+  force(impl)
   from <- .r8_impls[[source_key]][["from"]]
-  impl <- named_impl_fn(trait_name, method, target)
   function(x, ...) {
     a <- list(...)
     converted <- from_call(
@@ -1137,7 +1122,7 @@ via_from <- function(trait_name, method, args, key) {
     )
     impl(converted, ...)
   }
-} # /R8::via_from
+} # /R8::converted_first
 
 
 # %% value_type_text ----
@@ -2109,15 +2094,11 @@ class_impl_method <- function(t, m, key, x) {
   }
   package <- attr(classes, "package", exact = TRUE)[at] %||% ""
   chain <- structure(class, package = package)
-  r <- r8_dispatch_select(t[["name"]], NA_character_, list(chain), NULL)
-  if (is.null(r)) {
+  found <- unwrap(r8_resolve(t[["name"]], m, NA_character_, list(chain)))
+  if (is.null(found)) {
     return(NULL)
   }
-  if (is.list(r)) {
-    refuse_ambiguous(r, t[["name"]], m, NA_character_, FALSE)
-  }
-  fn <- .r8_impls[[r]][[m]] %||%
-    default_impl(t[["name"]], m) %||%
+  fn <- provider_fn(t[["name"]], m, found[["provider"]]) %||%
     missing_method(t, m)
   class_method(t, m, key, fn)
 } # /R8::class_impl_method

@@ -130,7 +130,7 @@ impl DispatchRefusal {
                 })
                 .with_function(function)
             }
-            DispatchRefusal::MethodMissing => method_missing(docs, tr, method, args, s)?,
+            DispatchRefusal::MethodMissing { .. } => method_missing(docs, tr, method, args, s)?,
             DispatchRefusal::OtherDeclaration { .. }
             | DispatchRefusal::NextOfFrom
             | DispatchRefusal::RunningDoesNotApply { .. }

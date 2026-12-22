@@ -835,29 +835,73 @@ dispatch_key <- function(x) {
 } # /R8::dispatch_key
 
 
-# %% select_tuple ----
-#' The impl of a trait method for the values of its dispatched arguments
+# %% resolve_method ----
+#' What a call of a trait's method runs
 #'
-#' Selects the impl through the runtime's rule of dispatch over the registered
-#' impls (`r8_dispatch_select()`): the most specific applicable impl provides
-#' the method, or the trait's default implementation when that impl omits it.
-#' A call that no impl applies to has no method, as a provided method of a Rust
-#' trait serves the types that implement the trait alone; after a running impl,
-#' the trait's default implementation is next (`r8next_impl()`).
+#' Resolves through the core's rule of dispatch over the registered impls
+#' (`r8_resolve()`): the most specific applicable impl provides the method, or
+#' the trait's default implementation when that impl omits it. A call that no
+#' impl applies to has no method, as a provided method of a Rust trait serves
+#' the types that implement the trait alone.
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param method Character: The method name.
 #' @param args List: The values of the dispatched arguments.
-#' @param above Optional Character: The key of the running impl, for
-#'   `r8next_impl()`.
 #'
-#' @return The impl function, or `NULL` when no impl applies and no impl
-#'   runs. An ambiguous call or a stale argument raises
-#'   `r8_dispatch_error`.
+#' @return List: `provider` and `from`, as `r8_resolve()` gives them, or `NULL`
+#'   when no impl applies. An ambiguous call, a stale argument, or an object
+#'   with the class of an R8 value that is none raises `r8_dispatch_error`.
 #'
 #' @keywords internal
 #' @noRd
-select_tuple <- function(trait_name, method, args, above = NULL) {
+resolve_method <- function(trait_name, method, args) {
+  for (x in args) {
+    if (is_value(x)) {
+      other_abort(x, trait_name = trait_name, method = method)
+    }
+  }
+  a <- dispatch_args(args)
+  unwrap(r8_resolve(trait_name, method, a[["types"]], a[["chains"]]))
+} # /R8::resolve_method
+
+
+# %% provider_fn ----
+#' The function of a provider of a method
+#'
+#' @param trait_name,method Character: The trait's qualified name and the
+#'   method.
+#' @param provider Optional Character: The provider, as `r8_resolve()` gives
+#'   it.
+#'
+#' @return The function, or `NULL` where nothing provides the method.
+#'
+#' @keywords internal
+#' @noRd
+provider_fn <- function(trait_name, method, provider) {
+  if (is.null(provider) || is.na(provider)) {
+    NULL
+  } else if (nzchar(provider)) {
+    .r8_impls[[provider]][[method]]
+  } else {
+    default_impl(trait_name, method)
+  }
+} # /R8::provider_fn
+
+
+# %% select_tuple ----
+#' The impl that follows a running one for the values of its arguments
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method name.
+#' @param args List: The values of the dispatched arguments.
+#' @param above Character: The key of the running impl.
+#'
+#' @return The impl function, or `NULL` when nothing follows. An ambiguous
+#'   call or a stale argument raises `r8_dispatch_error`.
+#'
+#' @keywords internal
+#' @noRd
+select_tuple <- function(trait_name, method, args, above) {
   for (x in args) {
     if (is_value(x)) {
       other_abort(x, trait_name = trait_name, method = method)
@@ -870,22 +914,25 @@ select_tuple <- function(trait_name, method, args, above = NULL) {
     }
   }
   a <- dispatch_args(args)
-  types <- a[["types"]]
-  chains <- a[["chains"]]
-  r <- r8_dispatch_select(trait_name, types, chains, above)
-  if (is.character(r)) {
-    return(.r8_impls[[r]][[method]] %||% default_impl(trait_name, method))
-  }
-  if (is.null(r)) {
+  r <- r8_dispatch_select(trait_name, a[["types"]], a[["chains"]], above)
+  if (!is.list(r)) {
     return(
-      if (!is.null(above) && nzchar(above)) {
+      (if (!is.null(r)) .r8_impls[[r]][[method]]) %||%
         default_impl(trait_name, method)
-      }
     )
   }
   switch(
     r[["kind"]],
-    ambiguous = refuse_ambiguous(r, trait_name, method, types, !is.null(above)),
+    ambiguous = r8_fail(
+      "dispatch_ambiguous",
+      trait_name = trait_name,
+      method = method,
+      types = a[["types"]],
+      above = TRUE,
+      tuple = r[["tuple"]],
+      other = r[["other"]],
+      meet = r[["meet"]]
+    ),
     stale = stale_abort(
       r[["stale"]],
       ancestry(r[["stale"]])[["parent"]],
@@ -893,34 +940,6 @@ select_tuple <- function(trait_name, method, args, above = NULL) {
     )
   )
 } # /R8::select_tuple
-
-
-# %% refuse_ambiguous ----
-#' Refuse a call whose arguments fit two impls equally
-#'
-#' @param r List: `tuple`, `other`, and `meet`, as `r8_dispatch_select()` and
-#'   `r8_from_key()` give them.
-#' @param trait_name,method Character: The trait's qualified name and the
-#'   method.
-#' @param types Character: The R8 type of each argument, or `NA`.
-#' @param above Logical: Whether the call continues after a running impl.
-#'
-#' @return Raises `r8_dispatch_error`.
-#'
-#' @keywords internal
-#' @noRd
-refuse_ambiguous <- function(r, trait_name, method, types, above) {
-  r8_fail(
-    "dispatch_ambiguous",
-    trait_name = trait_name,
-    method = method,
-    types = types,
-    above = above,
-    tuple = r[["tuple"]],
-    other = r[["other"]],
-    meet = r[["meet"]]
-  )
-} # /R8::refuse_ambiguous
 
 
 # %% r8ambiguities ----

@@ -615,38 +615,24 @@ fn r8_classes_named(key: crate::utf8::Utf8, method: Robj) -> Result<Vec<String>>
 ///
 /// @param target Character: The qualified name of the type to convert to.
 /// @param types,chains What `dispatch_args()` gives for the object.
-/// @return Character: the impl's key; `NULL` for none; otherwise a list:
-///   `kind` (`"ambiguous"`), `tuple` and `other` (the sources of two impls
-///   that the object fits equally), and `meet`, empty.
+/// @return Character: the impl's key; `NULL` for none; the refusal, of class
+///   `r8_refused`, of an object that the sources of two impls fit equally.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_from_key(target: crate::utf8::Utf8, types: Robj, chains: List) -> Result<Robj> {
-    use rtemis_r8::ir::{ImplKey, dispatch::Arg};
-    use rtemis_r8::resolution::DispatchRefusal;
+    use rtemis_r8::ir::dispatch::Arg;
     let target = QualifiedName::parse(&target).map_err(|e| fail(e.to_string()))?;
     let args = dispatch_args(&types, &chains)?;
-    let arg = args.first().unwrap_or(&Arg::Other);
-    let source = |k: &ImplKey| -> Vec<String> {
-        k.type_args
-            .first()
-            .map(position_string)
-            .into_iter()
-            .collect()
-    };
-    Ok(match snapshot()?.convert_source(&target, arg) {
-        Ok(Some(k)) => k.text().into(),
-        Ok(None) => ().into(),
-        Err(DispatchRefusal::Ambiguous(a)) => list!(
-            kind = "ambiguous",
-            tuple = source(&a.first),
-            other = source(&a.second),
-            meet = Vec::<String>::new()
-        )
-        .into(),
-        // `r8ancestors()` or the selection of a method refused a stale type.
-        Err(e) => return Err(fail(e.code())),
-    })
+    let docs = snapshot()?;
+    match docs.convert_source(&target, args.first().unwrap_or(&Arg::Other)) {
+        Ok(k) => Ok(k.map_or_else(|| ().into(), |k| k.text().into())),
+        Err(e) => {
+            let from = rtemis_r8::diagnostic::dispatch::FROM;
+            let from = QualifiedName::parse(from).map_err(|e| fail(e.to_string()))?;
+            refused_call(&docs, &e, &from, "from", &args)
+        }
+    }
 }
 
 /// The positions of the impl that a key names.
@@ -833,6 +819,72 @@ fn dispatch_args(types: &Robj, chains: &List) -> Result<Vec<rtemis_r8::ir::dispa
         .collect())
 }
 
+/// The refusal `e` of a call of `method` of the trait `tr` with `args`, of
+/// class `r8_refused`, which R raises (`unwrap()`).
+fn refused_call(
+    docs: &rtemis_r8::compiled::Snapshot,
+    e: &rtemis_r8::resolution::DispatchRefusal,
+    tr: &QualifiedName,
+    method: &str,
+    args: &[rtemis_r8::ir::dispatch::Arg],
+) -> Result<Robj> {
+    e.record(docs, tr, method, args, &RSyntax)
+        .map(|d| crate::table::refusal(&d))
+        .ok_or_else(|| fail(e.code()))
+}
+
+/// What a call of a trait's method runs
+/// (`rtemis_r8::compiled::Snapshot::resolve()`).
+///
+/// @param trait_name Character: The trait's qualified name.
+/// @param method Character: The method.
+/// @param types Character: The R8 type of each dispatched argument, `NA`
+///   for a value of no R8 type.
+/// @param chains List: For each argument of no R8 type, what
+///   `dispatch_facts()` gives; `NULL` for a value of an R8 type.
+/// @return List: `provider`, the key of the impl that defines the method, `""`
+///   for the trait's default implementation, or `NA` where the impl that
+///   applies omits a method without one; and `from`, the key of the impl of
+///   `R8::From` that converts the argument first, or `NULL`. `NULL` where no
+///   impl applies. Another refusal is an object of class `r8_refused`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_resolve(
+    trait_name: crate::utf8::Utf8,
+    method: crate::utf8::Utf8,
+    types: Robj,
+    chains: List,
+) -> Result<Robj> {
+    use rtemis_r8::ir::dispatch::Arg;
+    use rtemis_r8::resolution::{DispatchRefusal, MethodProvider};
+    let tr = QualifiedName::parse(&trait_name).map_err(|e| fail(e.to_string()))?;
+    let docs = snapshot()?;
+    let mut args = dispatch_args(&types, &chains)?;
+    // An object with the class of an R8 value whose type R does not read.
+    for a in &mut args {
+        if matches!(&*a, Arg::Classes { classes, .. } if classes.iter().any(|c| c.name == "r8_value"))
+        {
+            *a = Arg::Altered;
+        }
+    }
+    match docs.resolve(&tr, &method, &args) {
+        Ok(m) => {
+            let provider = match &m.provider {
+                MethodProvider::Impl(k) => k.text(),
+                MethodProvider::Default => String::new(),
+            };
+            let from: Robj = m.from.map_or_else(|| ().into(), |k| k.text().into());
+            Ok(list!(provider = provider, from = from).into())
+        }
+        Err(DispatchRefusal::MethodMissing { omitted: false }) => Ok(().into()),
+        Err(DispatchRefusal::MethodMissing { omitted: true }) => {
+            Ok(list!(provider = Rstr::na(), from = ()).into())
+        }
+        Err(e) => refused_call(&docs, &e, &tr, &method, &args),
+    }
+}
+
 /// The record of a call of a trait's method that no impl serves
 /// (`rtemis_r8::resolution::DispatchRefusal::record()`).
 ///
@@ -843,7 +895,7 @@ fn dispatch_args(types: &Robj, chains: &List) -> Result<Vec<rtemis_r8::ir::dispa
 ///
 /// @param trait_name Character: The trait's qualified name.
 /// @param method Character: The method.
-/// @param types,chains As `r8_dispatch_select()` takes them.
+/// @param types,chains As `r8_resolve()` takes them.
 /// @param values List: The values of the dispatched arguments, in order.
 /// @return List: The record, as `r8_message()` returns it.
 /// @keywords internal
@@ -863,7 +915,8 @@ fn r8_method_missing_refusal(
     let args = dispatch_args(&types, &chains)?;
     let (Some(t), Some(mut d)) = (
         docs.trait_of(&tr),
-        DispatchRefusal::MethodMissing.record(&docs, &tr, &method, &args, &RSyntax),
+        DispatchRefusal::MethodMissing { omitted: false }
+            .record(&docs, &tr, &method, &args, &RSyntax),
     ) else {
         return Err(fail(format!("`{tr}` is not a registered trait")));
     };
@@ -899,19 +952,17 @@ fn r8_method_missing_refusal(
     Ok(crate::diagnostic::record_r(&d))
 }
 
-/// Selects the impl for a call of a trait among its registered impls, with the core's
-/// rule of multiple dispatch.
+/// Selects the impl that follows a running one, for `r8next_impl()`, with the
+/// core's rule of multiple dispatch.
 ///
 /// @param trait_name Character: The trait's qualified name.
 /// @param types Character: The R8 type of each dispatched argument, `NA`
 ///   for a value of no R8 type.
 /// @param chains List: For each argument of no R8 type, its class vector
 ///   as `.class2()` gives it; `NULL` for a value of an R8 type.
-/// @param above Optional Character: The key of the running impl, for the next
-///   impl.
-/// @return Character: the providing impl's key; `NULL` when no impl
-///   applies: after a running impl, the trait's default implementation is
-///   next, and otherwise the call has no method; otherwise
+/// @param above Character: The key of the running impl.
+/// @return Character: the providing impl's key; `NULL` when no impl applies,
+///   and the trait's default implementation is next; otherwise
 ///   a list: `kind` (`"ambiguous"` or `"stale"`), `tuple` and `other` (the two
 ///   impls of an ambiguous pair), `meet` (their positionwise more specific
 ///   tuple; empty for two classes that the call cannot tell apart), and
@@ -923,7 +974,7 @@ fn r8_dispatch_select(
     trait_name: crate::utf8::Utf8,
     types: Robj,
     chains: List,
-    above: Robj,
+    above: crate::utf8::Utf8,
 ) -> Result<Robj> {
     let trait_name: &str = &trait_name;
     use rtemis_r8::ir::dispatch::{Selection, ambiguous_meet, select};
@@ -940,20 +991,14 @@ fn r8_dispatch_select(
             .map(|(_, i)| i)
             .collect();
     let args = dispatch_args(&types, &chains)?;
-    let above = match crate::utf8::one(&above) {
-        Some(key) => {
-            let key = impl_key(&key)?;
-            Some(
-                impls
-                    .iter()
-                    .position(|i| key.names(i))
-                    .ok_or_else(|| fail("the running impl is not registered"))?,
-            )
-        }
-        None => None,
-    };
+    let key = impl_key(&above)?;
+    let above = impls
+        .iter()
+        .position(|i| key.names(i))
+        .ok_or_else(|| fail("the running impl is not registered"))?;
     let none: Vec<String> = Vec::new();
-    let (kind, tuple, other, meet, stale) = match select(&*docs, &impls, arity, &args, above) {
+    let (kind, tuple, other, meet, stale) = match select(&*docs, &impls, arity, &args, Some(above))
+    {
         Selection::Impl(k) => return Ok(Robj::from(rtemis_r8::ir::ImplKey::from(impls[k]).text())),
         Selection::None => return Ok(Robj::from(())),
         Selection::Ambiguous(a, b) => {
@@ -1642,6 +1687,7 @@ extendr_module! {
     fn r8_namespace_owner;
     fn r8_package_namespaces;
     fn r8_check_namespaces;
+    fn r8_resolve;
     fn r8_dispatch_select;
     fn r8_method_missing_refusal;
     fn r8_position_of_field_type;

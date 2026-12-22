@@ -559,10 +559,7 @@ from_key <- function(x, target) {
     }
   }
   a <- dispatch_args(list(x))
-  r <- r8_from_key(target, a[["types"]], a[["chains"]])
-  if (is.list(r)) {
-    refuse_ambiguous(r, "R8::From", "from", a[["types"]], FALSE)
-  }
+  r <- unwrap(r8_from_key(target, a[["types"]], a[["chains"]]))
   if (!is.null(r) && !is.null(at)) {
     cache_at("R8::From|from", c(target, at), r)
   }

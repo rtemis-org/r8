@@ -805,19 +805,35 @@ r8_package_namespaces <- function(package) .Call(wrap__r8_package_namespaces, pa
 #' @noRd
 r8_check_namespaces <- function(package, namespaces, imports = character()) .Call(wrap__r8_check_namespaces, package, namespaces, imports)
 
-#' Selects the impl for a call of a trait among its registered impls, with the core's
-#' rule of multiple dispatch.
+#' What a call of a trait's method runs
+#' (`rtemis_r8::compiled::Snapshot::resolve()`).
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method.
+#' @param types Character: The R8 type of each dispatched argument, `NA`
+#'   for a value of no R8 type.
+#' @param chains List: For each argument of no R8 type, what
+#'   `dispatch_facts()` gives; `NULL` for a value of an R8 type.
+#' @return List: `provider`, the key of the impl that defines the method, `""`
+#'   for the trait's default implementation, or `NA` where the impl that
+#'   applies omits a method without one; and `from`, the key of the impl of
+#'   `R8::From` that converts the argument first, or `NULL`. `NULL` where no
+#'   impl applies. Another refusal is an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_resolve <- function(trait_name, method, types, chains) .Call(wrap__r8_resolve, trait_name, method, types, chains)
+
+#' Selects the impl that follows a running one, for `r8next_impl()`, with the
+#' core's rule of multiple dispatch.
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param types Character: The R8 type of each dispatched argument, `NA`
 #'   for a value of no R8 type.
 #' @param chains List: For each argument of no R8 type, its class vector
 #'   as `.class2()` gives it; `NULL` for a value of an R8 type.
-#' @param above Optional Character: The key of the running impl, for the next
-#'   impl.
-#' @return Character: the providing impl's key; `NULL` when no impl
-#'   applies: after a running impl, the trait's default implementation is
-#'   next, and otherwise the call has no method; otherwise
+#' @param above Character: The key of the running impl.
+#' @return Character: the providing impl's key; `NULL` when no impl applies,
+#'   and the trait's default implementation is next; otherwise
 #'   a list: `kind` (`"ambiguous"` or `"stale"`), `tuple` and `other` (the two
 #'   impls of an ambiguous pair), `meet` (their positionwise more specific
 #'   tuple; empty for two classes that the call cannot tell apart), and
@@ -836,7 +852,7 @@ r8_dispatch_select <- function(trait_name, types, chains, above) .Call(wrap__r8_
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param method Character: The method.
-#' @param types,chains As `r8_dispatch_select()` takes them.
+#' @param types,chains As `r8_resolve()` takes them.
 #' @param values List: The values of the dispatched arguments, in order.
 #' @return List: The record, as `r8_message()` returns it.
 #' @keywords internal
@@ -894,9 +910,8 @@ r8_classes_named <- function(key, method) .Call(wrap__r8_classes_named, key, met
 #'
 #' @param target Character: The qualified name of the type to convert to.
 #' @param types,chains What `dispatch_args()` gives for the object.
-#' @return Character: the impl's key; `NULL` for none; otherwise a list:
-#'   `kind` (`"ambiguous"`), `tuple` and `other` (the sources of two impls
-#'   that the object fits equally), and `meet` (one of them).
+#' @return Character: the impl's key; `NULL` for none; the refusal, of class
+#'   `r8_refused`, of an object that the sources of two impls fit equally.
 #' @keywords internal
 #' @noRd
 r8_from_key <- function(target, types, chains) .Call(wrap__r8_from_key, target, types, chains)

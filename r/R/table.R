@@ -325,7 +325,8 @@ tabular_impl <- function(x) {
   if (inherits(x, "r8_value") && !is_value(x)) {
     return(NULL)
   }
-  select_tuple("R8::Tabular", "columns", list(x))
+  found <- resolve_method("R8::Tabular", "columns", list(x))
+  provider_fn("R8::Tabular", "columns", found[["provider"]])
 } # /R8::tabular_impl
 
 
@@ -554,7 +555,6 @@ declare_tabular <- function(ns) {
   impl_declare(Table, Raven, list(), NULL, ns)
   # A named list of columns converts by `r8convert(x, Raven)`.
   impl_declare(From("list"), Raven, list(from = raven_of_list), NULL, ns)
-  assign("R8::Tabular|to_raven", "R8::Raven", envir = .r8_via_from)
   invisible(NULL)
 } # /R8::declare_tabular
 
