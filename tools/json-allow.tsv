@@ -17,7 +17,7 @@ document	rust/crates/rtemis-r8/src/value_schema.rs  # the JSON Schema of a type'
 1	r/R/values.R
 4	r/src/rust/src/declare.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 1	r/src/rust/src/oracle.rs
-62	r/src/rust/src/oracle/encoder.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
+61	r/src/rust/src/oracle/encoder.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 10	rust/crates/rtemis-r8/src/access.rs
 13	rust/crates/rtemis-r8/src/diagnostic/call.rs  # raised 2026-12-19: A call document structures a member and a variable of the caller's code
 5	rust/crates/rtemis-r8/src/ir/logic.rs
