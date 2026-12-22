@@ -2210,6 +2210,11 @@ class: r8_error_params_dots_typed r8_declaration_error r8_error error condition
 kind: declaration
 `...` takes no type and no default; params() takes it as the string "...". [params_dots_typed]
 
+## params_dots_typed (error)
+class: r8_error_params_dots_typed r8_declaration_error r8_error error condition
+kind: declaration
+`...` among a function's parameters takes no type and no default; declare it as `...` alone. [params_dots_typed]
+
 ## params_empty (error)
 class: r8_error_params_empty r8_declaration_error r8_error error condition
 kind: declaration

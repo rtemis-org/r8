@@ -34,6 +34,7 @@
 #' With `typed = "mixed"`, a parameter may have no type, and the function may take
 #' `...`; a call checks the parameters that have types. With `typed = "strict"`,
 #' every parameter has a type and there is no `...`, which the declaration checks.
+#' `...` itself takes no type and no default (`params_dots_typed`).
 #'
 #' @section A body in Rust:
 #' A function of a package whose body is exactly [rust()], alone or after the

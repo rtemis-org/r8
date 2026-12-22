@@ -559,6 +559,9 @@ test_that("a declaration refuses what is no typed function", {
   }
   refuses(new_function("2a", function(x) x), "function_name_invalid")
   refuses(new_function("f", sum), "not_host_function")
+  # `...` takes no default, which no call reads.
+  e <- refuses(new_function("f", function(x, ... = 1) x), "params_dots_typed")
+  expect_match(conditionMessage(e), "declare it as `...` alone", fixed = TRUE)
   refuses(
     new_function("f", "x"),
     "not_host_function"

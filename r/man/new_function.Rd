@@ -71,6 +71,7 @@ decides gives it, or the missing value of an option.
 With \code{typed = "mixed"}, a parameter may have no type, and the function may take
 \code{...}; a call checks the parameters that have types. With \code{typed = "strict"},
 every parameter has a type and there is no \code{...}, which the declaration checks.
+\code{...} itself takes no type and no default (\code{params_dots_typed}).
 }
 
 \section{A body in Rust}{

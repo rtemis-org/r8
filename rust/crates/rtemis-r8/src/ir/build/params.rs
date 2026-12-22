@@ -296,7 +296,7 @@ pub fn check_params<V>(
     let mut found = Vec::new();
     let mut names = Vec::with_capacity(spec.len());
     for (i, s) in spec.iter().enumerate() {
-        match argument_name(s, i, observed) {
+        match argument_name(s, i, of, observed) {
             Ok(n) => names.push(n),
             Err(m) => found.push(refused(format!("/{i}"), m)),
         }
@@ -342,10 +342,12 @@ pub fn check_params<V>(
 }
 
 /// The name of the parameter that the argument `s`, the one at `i` from 0,
-/// declares; `...` for either boundary.
+/// declares; `...` for either boundary. The parameters of a function are its
+/// own formals.
 fn argument_name<V>(
     s: &ParamSpec<V>,
     i: usize,
+    of: ParamsOf,
     observed: Observed,
 ) -> Result<&str, ArgumentRefusal> {
     let position = i as i64 + 1;
@@ -367,7 +369,8 @@ fn argument_name<V>(
     };
     let given = || name.clone();
     if name == "..." {
-        return Err(text::ParamsDotsTyped {}.into());
+        let formal = of == ParamsOf::Function;
+        return Err(text::ParamsDotsTyped { formal }.into());
     }
     if name.starts_with(FRAME_PREFIX) {
         return Err(text::ParamNameReservedPrefix { given: given() }.into());
@@ -1024,6 +1027,14 @@ mod tests {
             (vec![], "params_empty"),
         ] {
             assert_eq!(refusals(&spec, ParamsOf::Method)[0].0, code);
+        }
+        // `...` takes no value: neither in params() nor in a function's own
+        // formals, where the refusal names no call of params().
+        for (of, params) in [(ParamsOf::Method, true), (ParamsOf::Function, false)] {
+            let dots = named("...", ParamValue::Default(expression("1")));
+            let e = check_params(&[bare("x"), dots], of, Observed::R).unwrap_err();
+            assert_eq!((e[0].code, e[0].path.as_str()), ("params_dots_typed", "/1"));
+            assert_eq!(e[0].message_in(&RSyntax).contains("params()"), params);
         }
         // A function's parameters may be none, or begin with `...`.
         let none: [Spec<'_>; 0] = [];

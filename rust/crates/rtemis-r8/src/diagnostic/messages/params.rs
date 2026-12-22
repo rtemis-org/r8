@@ -71,12 +71,20 @@ messages! {
     };
 
     /// `...` is given a type or a default.
-    ParamsDotsTyped = "params_dots_typed" {}
-    |m, s| format!(
-        "`...` takes no type and no default; {} takes it as the string {}.",
-        s.function("R8::params"),
-        string_literal(s, "...")
-    );
+    ParamsDotsTyped = "params_dots_typed" {
+        /// Whether `...` is one of a function's own formals, and not an
+        /// argument of `params()`.
+        formal: bool,
+    }
+    |m, s| if m.formal {
+        "`...` among a function's parameters takes no type and no default; declare it as `...` alone.".to_string()
+    } else {
+        format!(
+            "`...` takes no type and no default; {} takes it as the string {}.",
+            s.function("R8::params"),
+            string_literal(s, "...")
+        )
+    };
 
     /// An argument of `params()` is empty, as a trailing comma leaves it.
     ParamsArgumentEmpty = "params_argument_empty" {
