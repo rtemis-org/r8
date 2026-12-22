@@ -563,7 +563,8 @@ pub const MAX_NESTING: u32 = 100;
 const ENVELOPE: [&str; 4] = ["$type", "$types", "$declarations", "$ir"];
 
 /// The most rules that a [`RuleCache`] holds: more than the rules of one
-/// table of some thousands of columns, each with several of its own.
+/// table of some thousands of columns, each with several of its own. A table
+/// with more rules than this compiles them again at each validation.
 const RULE_CACHE_LIMIT: usize = 16_384;
 
 /// The compiled rules of tables' metadata, kept between validations: the

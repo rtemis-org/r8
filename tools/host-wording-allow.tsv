@@ -13,14 +13,14 @@
 0	host:python/src:descriptions
 0	host:python/src:raises
 21	host:python/src:wording
-295	host:r/R:codes  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+297	host:r/R:codes  # raised 2026-12-22: two bare stop() of table.R are coded refusals
 144	host:r/R:descriptions  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
-13	host:r/R:raises
+11	host:r/R:raises
 479	host:r/R:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 73	host:r/src/rust/src:codes  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 0	host:r/src/rust/src:descriptions
 88	host:r/src/rust/src:raises  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
-647	host:r/src/rust/src:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+629	host:r/src/rust/src:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
 0	host:r/src:descriptions
 0	host:r/src:raises
@@ -85,7 +85,6 @@
 1	r/src/field.c
 3	r/src/rust/src/bench.rs
 6	r/src/rust/src/call.rs
-1	r/src/rust/src/civil.rs
 10	r/src/rust/src/construct.rs
 11	r/src/rust/src/corpus.rs
 30	r/src/rust/src/declare.rs
@@ -107,14 +106,14 @@
 2	r/src/rust/src/params.rs
 8	r/src/rust/src/pins.rs
 3	r/src/rust/src/progress.rs
-17	r/src/rust/src/r8d.rs
+10	r/src/rust/src/r8d.rs
 21	r/src/rust/src/reader.rs
 2	r/src/rust/src/report.rs
 40	r/src/rust/src/rust_stored.rs
-57	r/src/rust/src/rview.rs
+54	r/src/rust/src/rview.rs
 5	r/src/rust/src/settings.rs
 22	r/src/rust/src/signature.rs
-40	r/src/rust/src/table.rs
+33	r/src/rust/src/table.rs
 1	r/src/rust/src/table/cells.rs
 3	r/src/rust/src/table/changes.rs
 3	r/src/rust/src/table/filter.rs
