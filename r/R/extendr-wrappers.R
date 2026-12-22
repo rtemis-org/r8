@@ -950,8 +950,8 @@ r8_field_type_classes <- function() .Call(wrap__r8_field_type_classes)
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @return data.frame: `first`, `second`, and `meet`, each a tuple as
-#'   `"(ns::A, ns::B)"`, and `namespaces`, the namespaces that declare the
-#'   pair.
+#'   `"(ns::A, ns::B)"`, `NA` for the meet of two impls that no call can tell
+#'   apart, and `namespaces`, the namespaces that declare the pair.
 #' @keywords internal
 #' @noRd
 r8_dispatch_ambiguities <- function(trait_name) .Call(wrap__r8_dispatch_ambiguities, trait_name)
@@ -967,6 +967,29 @@ r8_dispatch_ambiguities <- function(trait_name) .Call(wrap__r8_dispatch_ambiguit
 #' @keywords internal
 #' @noRd
 r8_impls_defining <- function(trait_name, method, position) .Call(wrap__r8_impls_defining, trait_name, method, position)
+
+#' Whether a trait has an impl on an S4 class at a position of R8's S3 methods,
+#' which hold a class by its name.
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param position Character: The class's name in double quotes.
+#' @return Logical.
+#' @keywords internal
+#' @noRd
+r8_has_s4_impl <- function(trait_name, position) .Call(wrap__r8_has_s4_impl, trait_name, position)
+
+#' Whether an impl applies to a call, by the core's order
+#' (`rtemis_r8::ir::dispatch::applying()`).
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param key Character: The impl's key.
+#' @param types,chains What `dispatch_args()` gives for the dispatched
+#'   arguments.
+#' @return Logical: for each dispatched argument, whether the impl's position
+#'   takes it.
+#' @keywords internal
+#' @noRd
+r8_impl_applies <- function(trait_name, key, types, chains) .Call(wrap__r8_impl_applies, trait_name, key, types, chains)
 
 #' The types whose impl of a trait defines a method, or omits it.
 #'
@@ -1843,9 +1866,6 @@ write_table_check <- function(path, label, beside, overwrite) .Call(wrap__write_
 #' @keywords internal
 #' @noRd
 write_table_file <- function(columns, path, label, format, delimiter, descriptor, overwrite) .Call(wrap__write_table_file, columns, path, label, format, delimiter, descriptor, overwrite)
-
-#' Begins a load of `package`: saves the registry and holds what the load
-#' replaces of the package's compiled code.
 
 #' Begins a load of `package`: saves the registry, withdraws the package's
 #' declarations from it, and holds what the load replaces of the package's
@@ -3233,7 +3253,8 @@ r8_calls_raised <- function(id, at, message) .Call(wrap__r8_calls_raised, id, at
 #' calls the progress hook; `say`, `.message()`; `inform`, `r8_inform()`;
 #' `unwound`, `progress_unwound()`; `console`, `progress_console()`, the
 #' facts from which the binding decides whether the session draws the
-#' progress line; and `plan`, `plan_of()`.
+#' progress line; `plan`, `plan_of()`; and `facts`, `dispatch_facts()`, the
+#' classes of an object.
 #'
 #' @param callers List: The functions, by these names.
 #' @return `NULL`.

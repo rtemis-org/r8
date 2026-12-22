@@ -17,12 +17,14 @@ its own class and package.}
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
-\item{package}{Character: The package that defines the class. Left out,
-the class matches the same objects, since a field and a dispatched
-position read the class vector alone; \code{package} decides which package
-may declare an impl on the class (the package it names may, beside the
-package of the generic or trait), and appears where R8 prints the class.
-Required for an S4 class; not taken by an implicit class.}
+\item{package}{Character: The package that defines the class. It decides
+which package may declare an impl on the class (the package it names may,
+beside the package of the generic or trait), and appears where R8 prints
+the class. Required for an S4 class, which an object of the class of that
+package matches, or of a class that extends it. An object states no
+package of its S3 class: a field and a dispatched position match an S3
+class by its name, and a second impl on a class of the same name is
+refused. Not taken by an implicit class.}
 
 \item{system}{Character: The class system. Left out, an S3 class, or the
 implicit class of one of the names below. \code{"s3"}: a name in an object's
@@ -33,7 +35,13 @@ an object without a class attribute, from its type and \code{dim} attribute:
 \code{environment}, \code{name}, or \code{call}; a string naming one of these is
 implicit, and \code{"s3"} given with one is refused. \code{"s4"}: a class defined
 with \code{methods::setClass()}, which requires \code{package}; \code{r8register()}
-checks at load that the package defines an S4 class of that name.
+checks at load that the package defines an S4 class of that name. Where
+\code{pkgload::load_all()} loads two packages that each define a class of one
+name, R may record the wrong one as the class of an object or as the class
+that a subclass extends. R's own S3 dispatch keeps the superclasses of an
+S4 class by its name alone, so an S3 generic called on an object of the
+second class of a name may look for the methods of the first one's
+superclasses.
 \code{"s7"}: a class of \code{S7::new_class()}, with \code{package} the package that
 defines it, or \code{""} for a class defined outside a package; an S7 class
 object given as \code{class} names its own name and package.}

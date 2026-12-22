@@ -15,9 +15,9 @@ arguments' types, keyed by each argument's type or class vector, and
 clears the cache when an impl is declared. An S4 class's superclasses
 belong to its class definition, so \code{methods::setIs()} or
 \code{methods::setClassUnion()} on an existing class changes the chain of
-objects of that class without an impl's declaration; a session that does
-so after a generic of an impl on the new superclass ran calls
-\code{r8clear_dispatch()}.
+objects of that class without an impl's declaration, as \code{setClass()} does
+that defines a class again with other superclasses; a session that does
+so after a generic ran on such an object calls \code{r8clear_dispatch()}.
 }
 \examples{
 r8clear_dispatch()

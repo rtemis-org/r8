@@ -22,9 +22,23 @@ An \code{r8_field_type}.
 }
 \description{
 A matrix in compressed sparse column form, a \code{dgCMatrix} (package Matrix)
-in R.
+in R. The value keeps the names of its rows and of its columns, which are
+part of its equality, its hash, and its documents, as those of a
+\code{\link[=type_matrix]{type_matrix()}} are; the names of the \code{dimnames} themselves are refused, and
+the cached factorizations of the slot \code{factors} are left out.
 }
 \examples{
 type_sparse_matrix()
+
+# A rule reads the names of the rows
+op <- options(r8.namespace = "demo")
+n_cells <- new_function(
+  "n_cells",
+  function(a = arg(type_sparse_matrix()), b = arg(type_sparse_matrix())) {
+    nrow(a)
+  },
+  rules = list(rule(rownames(a) == rownames(b)))
+)
+options(op)
 
 }
