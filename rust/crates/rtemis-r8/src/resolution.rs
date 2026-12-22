@@ -200,8 +200,7 @@ impl<'s> Ranked<'s> {
                     above: above.is_some(),
                 })))
             }
-            // `most_specific()` reads ranks, which hold no stale type.
-            Selection::None | Selection::Stale(_) => Ok(None),
+            Selection::None => Ok(None),
         }
     }
 

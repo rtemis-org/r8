@@ -867,8 +867,7 @@ pub enum Arg {
 }
 
 /// The impl that dispatch selects for a call.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Selection {
+pub(crate) enum Selection {
     /// The impl at this index of the list given, which provides every method
     /// of the trait.
     Impl(usize),
@@ -879,8 +878,6 @@ pub enum Selection {
     None,
     /// Two applicable impls, each more specific in some position.
     Ambiguous(usize, usize),
-    /// An argument's type is stale.
-    Stale(QualifiedName),
 }
 
 /// The open table of no declared column, which every table is.
@@ -1012,29 +1009,6 @@ fn rank(p: &TypeRef, chain: &Chain) -> Option<usize> {
         }
         _ => None,
     }
-}
-
-/// Selects the impl for a call of a trait of `arity` dispatched positions, whose
-/// arguments are `args`, among `impls`: the most specific applicable impl.
-/// With `above`, the impl at that index is the running one, and the result
-/// is the most specific applicable impl that is less specific than it, for
-/// `r8next_impl()`.
-pub fn select(
-    lookup: &dyn TypeLookup,
-    impls: &[&ImplDef],
-    arity: usize,
-    args: &[Arg],
-    above: Option<usize>,
-) -> Selection {
-    for a in args {
-        if let Arg::Type(t) = a
-            && lookup.is_stale(t)
-        {
-            return Selection::Stale(t.clone());
-        }
-    }
-    let tuples: Vec<Vec<&TypeRef>> = impls.iter().map(|i| positions(i, arity)).collect();
-    most_specific(&ranks(lookup, &tuples, args), above)
 }
 
 /// For each of `tuples`, the types of an impl's positions, the rank of each

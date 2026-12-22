@@ -5,9 +5,7 @@
 
 mod common;
 
-use rtemis_r8::ir::dispatch::{
-    Arg, ObjectClass, Selection, ambiguities, impls_by_namespace, positions, select,
-};
+use rtemis_r8::ir::dispatch::{Arg, ObjectClass, ambiguities, impls_by_namespace};
 use rtemis_r8::ir::{ImplDef, ImplKey, TraitDef, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::registry::Registry;
@@ -62,7 +60,7 @@ fn imp(target: &str, other: &str) -> ImplDef {
     };
     common::from_value(
         json!({"trait": "core::Combine", "target": pos(target),
-        "type_args": [pos(other)], "methods": []}),
+        "type_args": [pos(other)], "methods": ["combine"]}),
         &rtemis_r8::rules::NoLookup,
     )
     .unwrap()
@@ -98,6 +96,27 @@ fn registry() -> Registry {
     )
     .unwrap();
     r
+}
+
+/// The impls that a call of `combine()` of the trait `tr` with `args` selects
+/// or, with `running`, that follow it: one, none, or the two between which the
+/// call does not decide.
+fn selected(r: &Registry, tr: &str, args: &[Arg], running: Option<&ImplDef>) -> Vec<ImplKey> {
+    let (docs, tr) = (r.snapshot(), q(tr));
+    let provider = match running {
+        None => docs.resolve(&tr, "combine", args).map(|m| Some(m.provider)),
+        Some(i) => docs.next_impl(&tr, "combine", &MethodProvider::Impl(i.into()), args),
+    };
+    match provider {
+        Ok(Some(MethodProvider::Impl(k))) => vec![k],
+        Ok(None) | Err(DispatchRefusal::MethodMissing { omitted: false }) => vec![],
+        Err(DispatchRefusal::Ambiguous(a)) => vec![a.first, a.second],
+        other => panic!("{other:?}"),
+    }
+}
+
+fn keys(impls: &[&ImplDef]) -> Vec<ImplKey> {
+    impls.iter().map(|i| ImplKey::from(*i)).collect()
 }
 
 fn codes(out: &rtemis_r8::registry::Outcome) -> Vec<&'static str> {
@@ -224,57 +243,25 @@ fn the_namespace_check_reports_each_ambiguity_once() {
 #[test]
 fn the_next_impl_is_the_unique_less_specific_one() {
     let r = registry();
-    for (t, o) in [
-        ("core::A", "core::B"),
-        ("core::A1", "core::B"),
-        ("core::A", "core::B1"),
-        ("core::A1", "core::B1"),
-    ] {
-        let out = r.declare_impl(&name("core"), imp(t, o)).unwrap();
+    let [ab, a1b, ab1, a1b1] = [
+        imp("core::A", "core::B"),
+        imp("core::A1", "core::B"),
+        imp("core::A", "core::B1"),
+        imp("core::A1", "core::B1"),
+    ];
+    for i in [&ab, &a1b, &ab1, &a1b1] {
+        let out = r.declare_impl(&name("core"), i.clone()).unwrap();
         assert!(codes(&out).is_empty(), "{:?}", out.problems);
     }
-    let docs = r.snapshot();
-    let tr = q("core::Combine");
-    let found = impls_by_namespace(&docs, &tr);
-    let impls: Vec<&ImplDef> = found.iter().map(|(_, i)| *i).collect();
-    let arity = docs.trait_of(&tr).unwrap().dispatch_arity();
     let args = [Arg::Type(q("core::A1")), Arg::Type(q("core::B1"))];
-    let tuple = |k: usize| {
-        positions(impls[k], arity)
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-    };
-    let Selection::Impl(top) = select(&*docs, &impls, arity, &args, None) else {
-        panic!("dispatch selects the meet for the call");
-    };
-    assert_eq!(tuple(top), ["core::A1", "core::B1"]);
+    let after = |running: Option<&ImplDef>| selected(&r, "core::Combine", &args, running);
+    assert_eq!(after(None), keys(&[&a1b1]));
     // From the meet, both (A1, B) and (A, B1) are next.
-    let Selection::Ambiguous(a, b) = select(&*docs, &impls, arity, &args, Some(top)) else {
-        panic!("two impls are next");
-    };
-    let mut next = [tuple(a), tuple(b)];
-    next.sort();
-    assert_eq!(
-        next,
-        [
-            vec!["core::A".to_string(), "core::B1".to_string()],
-            vec!["core::A1".to_string(), "core::B".to_string()]
-        ]
-    );
+    assert_eq!(after(Some(&a1b1)), keys(&[&a1b, &ab1]));
     // From (A1, B), the next is (A, B), then none: the trait's default
     // implementation.
-    let a1b = (0..impls.len())
-        .find(|&k| tuple(k) == ["core::A1", "core::B"])
-        .unwrap();
-    let Selection::Impl(k) = select(&*docs, &impls, arity, &args, Some(a1b)) else {
-        panic!("one impl is next");
-    };
-    assert_eq!(tuple(k), ["core::A", "core::B"]);
-    assert_eq!(
-        select(&*docs, &impls, arity, &args, Some(k)),
-        Selection::None
-    );
+    assert_eq!(after(Some(&a1b)), keys(&[&ab]));
+    assert_eq!(after(Some(&ab)), []);
 }
 
 #[test]
@@ -306,36 +293,20 @@ fn an_impl_for_a_raven_applies_to_every_table_after_its_own() {
         common::from_value(
             json!({"trait": "R8::Combine",
             "target": {"kind": "named", "name": target}, "type_args": [{"kind": "any"}],
-            "methods": []}),
+            "methods": ["combine"]}),
             &rtemis_r8::rules::NoLookup,
         )
         .unwrap()
     };
-    assert!(codes(&r.declare_impl(&r8, impl_of("R8::Raven")).unwrap()).is_empty());
-    let docs = r.snapshot();
-    let tr = q("R8::Combine");
-    let found = impls_by_namespace(&docs, &tr);
-    let impls: Vec<&ImplDef> = found.iter().map(|(_, i)| *i).collect();
-    let arity = docs.trait_of(&tr).unwrap().dispatch_arity();
-    let call = |t: &str| select(&*docs, &impls, arity, &[Arg::Type(q(t)), Arg::Other], None);
+    let (raven, visits) = (impl_of("R8::Raven"), impl_of("pa::Visits"));
+    assert!(codes(&r.declare_impl(&r8, raven.clone()).unwrap()).is_empty());
+    let call = |t: &str| selected(&r, "R8::Combine", &[Arg::Type(q(t)), Arg::Other], None);
     // A table of another type is a raven.
-    assert!(matches!(call("pa::Visits"), Selection::Impl(_)));
-    assert!(matches!(call("R8::Raven"), Selection::Impl(_)));
+    assert_eq!(call("pa::Visits"), keys(&[&raven]));
+    assert_eq!(call("R8::Raven"), keys(&[&raven]));
     // The table's own impl comes first.
-    assert!(codes(&r.declare_impl(&name("pa"), impl_of("pa::Visits")).unwrap()).is_empty());
-    let docs = r.snapshot();
-    let found = impls_by_namespace(&docs, &tr);
-    let impls: Vec<&ImplDef> = found.iter().map(|(_, i)| *i).collect();
-    let Selection::Impl(k) = select(
-        &*docs,
-        &impls,
-        arity,
-        &[Arg::Type(q("pa::Visits")), Arg::Other],
-        None,
-    ) else {
-        panic!("an impl applies");
-    };
-    assert_eq!(positions(impls[k], arity)[0].to_string(), "pa::Visits");
+    assert!(codes(&r.declare_impl(&name("pa"), visits.clone()).unwrap()).is_empty());
+    assert_eq!(call("pa::Visits"), keys(&[&visits]));
 }
 
 #[test]
@@ -518,7 +489,8 @@ fn an_impl_of_a_class_of_one_host_applies_to_no_object_of_another() {
     let host_class = |host: &str, system: &str, class: &str| -> ImplDef {
         common::from_value(
             json!({"trait": "core::Combine", "target": {"kind": "host_class", "host": host,
-            "class": class, "system": system}, "type_args": [{"kind": "any"}], "methods": []}),
+            "class": class, "system": system}, "type_args": [{"kind": "any"}],
+            "methods": ["combine"]}),
             &rtemis_r8::rules::NoLookup,
         )
         .unwrap()
@@ -530,8 +502,8 @@ fn an_impl_of_a_class_of_one_host_applies_to_no_object_of_another() {
         host_class("python", "implicit", "list"),
     ];
     let impls: Vec<&ImplDef> = impls.iter().collect();
-    let docs = registry().snapshot();
-    let call = |a: Arg| select(&*docs, &impls, 2, &[a, Arg::Other], None);
+    let r = declared(&impls);
+    let call = |a: Arg| selected(&r, "core::Combine", &[a, Arg::Other], None);
     let classes = |host: &str| Arg::Classes {
         host: host.into(),
         classes: vec!["Table".to_string().into()],
@@ -541,13 +513,13 @@ fn an_impl_of_a_class_of_one_host_applies_to_no_object_of_another() {
         storage: "list".into(),
         dims: 0,
     };
-    assert_eq!(call(classes("r")), Selection::Impl(0));
-    assert_eq!(call(classes("python")), Selection::Impl(1));
-    assert_eq!(call(list("r")), Selection::Impl(2));
-    assert_eq!(call(list("python")), Selection::Impl(3));
-    assert_eq!(call(classes("other")), Selection::None);
+    assert_eq!(call(classes("r")), keys(&impls[0..=0]));
+    assert_eq!(call(classes("python")), keys(&impls[1..=1]));
+    assert_eq!(call(list("r")), keys(&impls[2..=2]));
+    assert_eq!(call(list("python")), keys(&impls[3..=3]));
+    assert_eq!(call(classes("other")), []);
     // No pair of them is ambiguous.
-    assert!(ambiguities(&*docs, &impls, 2, &|_, _| true).is_empty());
+    assert!(ambiguities(&*r.snapshot(), &impls, 2, &|_, _| true).is_empty());
 }
 
 /// An impl of `core::Combine` for the class `Track` of `package`.
@@ -555,10 +527,20 @@ fn track(package: &str, system: &str) -> ImplDef {
     common::from_value(
         json!({"trait": "core::Combine", "target": {"kind": "host_class", "host": "r",
             "package": package, "class": "Track", "system": system},
-            "type_args": [{"kind": "any"}], "methods": []}),
+            "type_args": [{"kind": "any"}], "methods": ["combine"]}),
         &rtemis_r8::rules::NoLookup,
     )
     .unwrap()
+}
+
+/// The registry of `registry()` with `impls` in `core`.
+fn declared(impls: &[&ImplDef]) -> Registry {
+    let r = registry();
+    for i in impls {
+        let out = r.declare_impl(&name("core"), (*i).clone()).unwrap();
+        assert!(codes(&out).is_empty(), "{:?}", out.problems);
+    }
+    r
 }
 
 /// An object of the classes `classes`, each a name and its package.
@@ -579,26 +561,27 @@ fn object(classes: &[(&str, &str)]) -> Arg {
 fn an_impl_of_an_s4_class_applies_to_the_class_of_its_package() {
     let impls = [track("gps", "s4"), track("audio", "s4"), track("", "s3")];
     let impls: Vec<&ImplDef> = impls.iter().collect();
-    let docs = registry().snapshot();
-    let call = |impls: &[&ImplDef], a: Arg| select(&*docs, impls, 2, &[a, Arg::Other], None);
+    let r = declared(&impls);
+    let call = |r: &Registry, a: Arg| selected(r, "core::Combine", &[a, Arg::Other], None);
     for (package, k) in [("gps", 0), ("audio", 1)] {
         // The class itself, and an object of a subclass of another package.
         let own = object(&[("Track", package)]);
         let sub = object(&[("Run", "app"), ("Track", package)]);
-        assert_eq!(call(&impls, own), Selection::Impl(k));
-        assert_eq!(call(&impls, sub), Selection::Impl(k));
+        assert_eq!(call(&r, own), keys(&impls[k..=k]));
+        assert_eq!(call(&r, sub), keys(&impls[k..=k]));
     }
     // An S3 object, or a class of a third package, has the S3 class alone.
-    assert_eq!(call(&impls, object(&[("Track", "")])), Selection::Impl(2));
-    assert_eq!(call(&impls, object(&[("Track", "x")])), Selection::Impl(2));
-    assert_eq!(call(&impls[..2], object(&[("Track", "")])), Selection::None);
+    assert_eq!(call(&r, object(&[("Track", "")])), keys(&impls[2..]));
+    assert_eq!(call(&r, object(&[("Track", "x")])), keys(&impls[2..]));
+    let s4 = declared(&impls[..2]);
+    assert_eq!(call(&s4, object(&[("Track", "")])), []);
     // After the S4 class, the S3 class of its name is next.
     let args = [object(&[("Track", "gps")]), Arg::Other];
     assert_eq!(
-        select(&*docs, &impls, 2, &args, Some(0)),
-        Selection::Impl(2)
+        selected(&r, "core::Combine", &args, Some(impls[0])),
+        keys(&impls[2..])
     );
-    assert!(ambiguities(&*docs, &impls, 2, &|_, _| true).is_empty());
+    assert!(ambiguities(&*r.snapshot(), &impls, 2, &|_, _| true).is_empty());
 }
 
 #[test]
@@ -902,12 +885,12 @@ fn a_declared_method_is_that_of_the_impl_itself() {
         r.declare_impl(&name("core"), i.clone()).unwrap();
         r.snapshot().declared_method(key, "combine").is_some()
     };
-    // An impl that omits the method declares none.
-    assert!(!find(&i, &key));
-    i.methods = vec![rtemis_r8::name::MethodName::new("combine").unwrap().into()];
     assert!(find(&i, &key));
     // A descendant's key names no impl.
     assert!(!find(&i, &ImplKey::from(&imp("core::A1", "core::B"))));
+    // An impl that omits the method declares none.
+    i.methods.clear();
+    assert!(!find(&i, &key));
 }
 
 #[test]
@@ -922,8 +905,8 @@ fn a_key_without_an_impl_gives_the_declared_classes_of_its_name() {
         ("class:s/frame", "core::B1"),
     ] {
         let mut i = imp(target, other);
-        if target == "class:p/frame" {
-            i.methods = vec![rtemis_r8::name::MethodName::new("combine").unwrap().into()];
+        if target == "class:q/frame" {
+            i.methods.clear();
         }
         // The class of the package `q` is that package's to declare.
         let ns = if target == "class:q/frame" {
